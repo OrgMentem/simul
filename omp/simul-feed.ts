@@ -311,6 +311,19 @@ const ENVELOPE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Tool results that hand a prompt to another pane: `turn.hands` records both.
 const SIMUL_TOOLS = { simul_message: true, simul_spawn: true };
 
+// The tool an agent calls while its turn goes on but waits for you to act
+// outside the chat (FEED.md `turn.needs_you`). Simul moves its card to
+// Needs you until newer text, a message or the turn's end.
+const NEEDS_YOU = "needs_you";
+
+// The `action` of a needs_you call as one line (LIMIT.need, Simul's need on a
+// card); null when it has no text.
+function needsYouAction(args: Obj | undefined): string | null {
+	const action = args?.action;
+	if (typeof action !== "string" || !NON_WS.test(action)) return null;
+	return line(action, LIMIT.need);
+}
+
 // Lineage (CONTEXT.md: spawn, parent, reports to). The simul_spawn tool starts omp
 // with SPAWN_ENV set; that omp's main session stores it once as a custom
 // session entry, so a resume in another pane keeps it. A later entry of the
@@ -1011,13 +1024,22 @@ function line(text: string, limit: number): string {
 	return clip(m ? m[1] : flat, limit);
 }
 
+// transcript.luau narration: the text of a thinking block omp marks
+// `narration` (Claude's words to the user between calls, not its reasoning),
+// which Simul treats as the agent's text. Null for any other block.
+function narrationOf(part: Obj | null): string | null {
+	return part?.type === "thinking" && part.narration === true && typeof part.thinking === "string" && part.thinking
+		? part.thinking : null;
+}
+
 function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
 	const parts: string[] = [];
 	if (Array.isArray(content)) {
 		for (const item of content) {
 			const part = obj(item);
-			if (part?.type === "text" && typeof part.text === "string") parts.push(part.text);
+			const text = part?.type === "text" && typeof part.text === "string" ? part.text : narrationOf(part);
+			if (text !== null) parts.push(text);
 		}
 	}
 	return parts.join("\n");
@@ -1093,6 +1115,7 @@ function isEmpty(content: unknown): boolean {
 			const part = obj(item);
 			if (part?.type === "toolCall") return false;
 			if (part?.type === "text" && typeof part.text === "string" && NON_WS.test(part.text)) return false;
+			if (NON_WS.test(narrationOf(part) ?? "")) return false;
 		}
 	}
 	return true;
@@ -2323,6 +2346,14 @@ class Feed {
 	handSeq = new WeakMap<Hand, number>();
 	bashHands = new Map<string, Hand[]>();
 	say: string | null = null;
+	// When omp wrote `say` (FEED.md `turn.say_at`).
+	sayAt: number | null = null;
+	// The open `needs_you` request of the working turn (FEED.md `turn.needs_you`):
+	// what the agent asked you to do outside the chat, and when.
+	needsYou: { action: string; at: number } | null = null;
+	// This turn's calls that ask in the chat (`ask`, an `eval` cell that runs
+	// `tool.ask`): their results are your answers, which end the request.
+	askCalls = new Set<string>();
 	hands: Hand[] = [];
 	// Other agents' requests that expect a reply from this agent and got none
 	// in a hand yet, and this agent's hands to the sender of a turn (by id)
@@ -2848,6 +2879,9 @@ class Feed {
 		this.turnReQuestion = undefined;
 		this.bashHands.clear();
 		this.say = null;
+		this.sayAt = null;
+		this.needsYou = null;
+		this.askCalls.clear();
 		this.hands = [];
 		this.asks = [];
 		this.topics.clear();
@@ -2978,8 +3012,20 @@ class Feed {
 		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
 		else if (message.role === "developer") this.#wentOn("developer");
-		else if (message.role === "custom") this.#wentOn(message.customType);
+		else if (message.role === "custom") {
+			if (message.customType === "irc:incoming") this.heard();
+			this.#wentOn(message.customType);
+		}
 		if (message.role === "assistant" && this.runFresh !== null) this.runFresh = false;
+	}
+
+	// Another agent's message reached the turn (a steer, an aside, an omp
+	// message), or you answered its ask: it ends the agent's open request to
+	// you (FEED.md `turn.needs_you`), and its newest text no longer asks.
+	heard(): void {
+		this.say = null;
+		this.sayAt = null;
+		this.needsYou = null;
 	}
 
 	// A prompt typed or sent starts a turn: what the last turn handed over and
@@ -3001,6 +3047,7 @@ class Feed {
 			if (this.steers.length > LIMIT.steers) this.steers.shift();
 			this.steerSeq.set(steer.from_pane, ++this.seq);
 			this.#asked(steer);
+			this.heard();
 			// omp goes on with it, also after a complete reply: the turn works
 			// again, so an abort that follows ends it (as a prompt would).
 			this.working = true;
@@ -3008,6 +3055,7 @@ class Feed {
 			return;
 		}
 		if (message.synthetic === true || (agent && env === undefined)) {
+			if (agent) this.heard();
 			this.#wentOn(agent ? "agent" : "custom");
 			return;
 		}
@@ -3045,6 +3093,9 @@ class Feed {
 		this.workKinds.clear();
 		this.workCalls.clear();
 		this.say = null;
+		this.sayAt = null;
+		this.needsYou = null;
+		this.askCalls.clear();
 		this.promptFrom = irc === undefined ? PREFIX.exec(text)?.[1] ?? null : null;
 		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
 	}
@@ -3201,13 +3252,20 @@ class Feed {
 		this.dialog = null;
 		this.askId = null;
 		let calls = 0;
+		const said = textOf(message.content);
+		// Newer text ends the open request; a needs_you call in this same
+		// message opens one below (transcript.luau needs_you).
+		if (NON_WS.test(said)) this.needsYou = null;
 		if (typeof message.content === "string" && message.content) this.#addItem({ k: "text", text: clip(message.content, LIMIT.stream_text) });
 		if (Array.isArray(message.content)) {
 			for (const item of message.content) {
 				const part = obj(item);
-				if (part?.type === "thinking" && this.work !== null) this.work.thoughts += 1;
-				if (part?.type === "thinking") this.#addItem(thoughtItem(part));
-				else if (part?.type === "text" && typeof part.text === "string" && part.text) this.#addItem({ k: "text", text: clip(part.text, LIMIT.stream_text) });
+				const said = narrationOf(part);
+				if (said !== null) this.#addItem({ k: "text", text: clip(said, LIMIT.stream_text) });
+				else if (part?.type === "thinking") {
+					if (this.work !== null) this.work.thoughts += 1;
+					this.#addItem(thoughtItem(part));
+				} else if (part?.type === "text" && typeof part.text === "string" && part.text) this.#addItem({ k: "text", text: clip(part.text, LIMIT.stream_text) });
 				if (part?.type !== "toolCall" || typeof part.name !== "string") continue;
 				calls += 1;
 				const name = line(part.name, LIMIT.tool);
@@ -3236,8 +3294,16 @@ class Feed {
 					if (typeof part.id === "string") this.bashHands.set(part.id, hands);
 				} else if (part.name === "task") {
 					for (const item of taskLinesOf(args)) this.#taskLine(item.name, item.task);
+				} else if (part.name === NEEDS_YOU) {
+					const action = needsYouAction(args);
+					if (action !== null) this.needsYou = { action, at };
+				} else if (part.name === "eval" && typeof part.id === "string" && typeof args?.code === "string" && /tool\.ask\s*\(/.test(args.code)) {
+					this.askCalls.add(part.id);
 				} else if (part.name === "ask") {
-					if (typeof part.id === "string") this.askPasswords.set(part.id, passwordNames(args));
+					if (typeof part.id === "string") {
+						this.askPasswords.set(part.id, passwordNames(args));
+						this.askCalls.add(part.id);
+					}
 					const dialog = dialogOf(args);
 					if (dialog !== null) {
 						this.dialog = dialog;
@@ -3248,12 +3314,16 @@ class Feed {
 		}
 		const ended = stop !== "toolUse" && (typeof stop === "string" || calls === 0);
 		if (!ended) {
-			const said = textOf(message.content);
-			if (said !== "") this.say = clip(said, LIMIT.say);
+			if (NON_WS.test(said)) {
+				this.say = clip(said, LIMIT.say);
+				this.sayAt = at;
+			}
 			this.working = true;
 			return;
 		}
 		this.say = null;
+		this.sayAt = null;
+		this.needsYou = null;
 		// The message before this one, when it was a complete reply of this
 		// turn, becomes an earlier reply (the first and the newest after it
 		// stay). This one is a later reply when a complete reply came before
@@ -3334,6 +3404,9 @@ class Feed {
 
 	#foldToolResult(message: Obj, at: number): void {
 		this.working = true;
+		// Your answer to an ask ends the request; the text that asked it no
+		// longer asks (transcript.luau, the toolResult).
+		if (message.toolName === "ask" || (typeof message.toolCallId === "string" && this.askCalls.has(message.toolCallId))) this.heard();
 		this.streamCall(message.toolCallId, item => {
 			const out = outputTail(message.content);
 			if (out !== undefined) item.out = out;
@@ -4114,6 +4187,7 @@ class Feed {
 			} else if (entry.type === "custom_message") {
 				owners.clear();
 				this.#refresh = null;
+				if (entry.customType === "irc:incoming") this.heard();
 				this.#wentOn(entry.customType);
 			} else if (entry.type === "compaction") {
 				owners.clear();
@@ -4277,6 +4351,8 @@ class Feed {
 				items_omitted: this.itemsOmitted,
 				items_whole: this.itemsWhole,
 				say: this.working ? this.say : null,
+				say_at: this.working && this.say !== null ? round3(this.sayAt) : null,
+				needs_you: this.working && this.needsYou !== null ? { action: this.needsYou.action, at: round3(this.needsYou.at) } : null,
 				hands: this.hands.map(hand => ({ ...hand, at: round3(hand.at) })),
 				...(this.work !== null ? { work: this.work } : {}),
 				last: last
@@ -4712,6 +4788,36 @@ export default function simulFeed(pi: FeedApi) {
 			},
 		});
 		sendMessage = (params: MessageArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
+		// Returns at once. The main session's fold opens the request from the
+		// call (FEED.md `turn.needs_you`); a subagent's call and a call from
+		// inside another call (an eval cell) are not in that session's
+		// messages, so they open it here.
+		pi.registerTool<{ action: string }>({
+			name: NEEDS_YOU, label: "Needs you", loadMode: "essential",
+			description: "Tell the user that your turn waits for them to act outside the chat: approve a Touch ID or security key prompt, "
+				+ "approve a sign-in on their phone, sign in on a web page, or choose something in another pane. "
+				+ "Call it when you ask for such an action and keep working or wait for its result. It returns at once. "
+				+ "action: what the user must do, one short sentence that starts with a verb (\"Approve the Touch ID prompt for the NAS sign-in\"). "
+				+ "Simul shows your card in Needs you until you write more text, the user sends you a message, or your turn ends. "
+				+ "Use ask instead when you need an answer in the chat.",
+			parameters: z.object({ action: z.string() }),
+			async execute(callId: string, params: { action: string }, _signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
+				const action = needsYouAction(obj(params));
+				if (action === null) throw new Error("needs_you.action is empty: say what the user must do.");
+				// As `handed`: a call from inside another call counts only while
+				// that call still runs in the main session's working turn, so a
+				// cell left running does not open a request in a later turn.
+				const outer = outerCall(callId, ctx);
+				const main = MAIN;
+				if ((inSub(ctx) || outer !== null) && main !== undefined && !main.closed && main.working
+					&& (outer === null || main.tools.some(t => outer(t) && t.started_at !== null && t.ended_at === null))) {
+					main.needsYou = { action, at: nowS() };
+					main.dirty();
+				}
+				return { content: [{ type: "text", text: `The user sees your request: ${action}. It shows until you write more text, the user sends you a message, or your turn ends.` }],
+					details: { action } };
+			},
+		});
 		pi.registerTool<SpawnArgs>({
 			name: "simul_spawn", label: "Simul spawn", loadMode: "essential",
 			description: "Start an omp agent in a Tern pane: a new one with its first prompt, or an existing session with resume. "
@@ -5745,6 +5851,7 @@ export default function simulFeed(pi: FeedApi) {
 		if (event.toolName !== "ask" || str(event.parentToolCallId) === null) return;
 		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
 		feed.dropAsk(event.toolCallId);
+		feed.heard();
 		feed.dirty();
 	});
 

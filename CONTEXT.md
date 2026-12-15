@@ -144,6 +144,13 @@ _Avoid_: finish, wrap up, ship, mark as done
 End an agent's pane.
 _Avoid_: kill, dismiss, remove
 
+**Mid-turn request**:
+A request to you that a working agent makes while its turn goes on: to act
+outside the chat (approve a prompt, touch a key, sign in, choose in another
+pane) and let it go on. Its card is in needs you until the agent writes more,
+gets a message or ends its turn. An answer in the chat is an `ask`, not this.
+_Avoid_: interruption, blocker
+
 **Dismiss**:
 Take an agent out of needs you until it changes. Its pane stays open.
 _Avoid_: mark as done, done (a turn is done), close, snooze (snooze sets a time)

@@ -65,6 +65,8 @@ type Pane = {
 	-- (both times are omp's, to the millisecond).
 	fed_at: number?,
 	move: string?,
+	-- omp's time (epoch s) of the newest branch move the feed told.
+	move_at: number?,
 	-- Epoch s a rewind began, while its text has not shown in omp's composer.
 	armed: number?,
 	-- How the rewind that is armed, or whose prompt is linked, was told: a
@@ -234,7 +236,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 	if tree ~= nil then
 		local key = tree.from .. ">" .. (tree.to or "") .. "@" .. tostring(tree.at)
 		if key ~= p.move then
-			p.move = key
+			p.move, p.move_at = key, tree.at
 			local fed_at = p.fed_at
 			if p.session ~= nil and fed_at ~= nil and tree.at > fed_at and now - tree.at <= Rewound.ARM_S then
 				moved(p, tree, now)
@@ -266,6 +268,23 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		end
 	end
 	return p.text, if p.text ~= nil then p.shown_in else nil, if p.text ~= nil then p.card else nil
+end
+
+-- Whether the feed told a move of the pane's branch at or after epoch s
+-- `at` (the rewind page waits for it: lib/rewind_page.luau). omp's clock
+-- (to the millisecond) and the window's `os.time()` agree on one machine; a
+-- move told before the second the rewind went, or the move `before` (the
+-- newest when it went: Rewound.move_key), is not it.
+function Rewound.moved_after(pane: number, at: number, before: string?): boolean
+	local p = panes[pane]
+	return p ~= nil and p.move_at ~= nil and (p.move_at :: number) >= at and p.move ~= before
+end
+
+-- The feed's newest branch move of the pane as this half saw it (its
+-- `from>to@at`), so a later wait can tell a new move from it.
+function Rewound.move_key(pane: number): string?
+	local p = panes[pane]
+	return if p ~= nil then p.move else nil
 end
 
 -- The card's Edit & resend went to omp for its message `expect` (omp's own

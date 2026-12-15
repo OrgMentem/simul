@@ -56,9 +56,9 @@ local function shape(key: string, value: any): boolean
 			end
 		end
 		return true
-	elseif string.match(key, "^rewind_v1:") then
-		return type(value.pane) == "number" and type(value.req) == "string" and type(value.turns) == "table"
-			and type(value.earlier) == "number"
+	elseif string.match(key, "^rewind_v2:") then
+		return type(value.pane) == "number" and type(value.req) == "string" and type(value.sf) == "string"
+			and type(value.rows) == "table" and type(value.earlier) == "number"
 	elseif string.match(key, "^roster_v2:") or string.match(key, "^roster_winlist_v2:") then
 		if type(value.window) ~= "string" or type(value.gen) ~= "string"
 			or not integer(value.rev) or type(value.agents) ~= "table" or type(value.facts) ~= "table" then return false end
@@ -79,7 +79,7 @@ end
 -- tombstone file stay (`tools/kv-sweep.sh --stale-lists` removes them offline).
 local function reclaimable(key: string): boolean
 	-- A rewind page's turns (Contracts.rewind_key) go with their roster too.
-	return string.match(key, "^roster_v2:%d+$") ~= nil or string.match(key, "^rewind_v1:%d+$") ~= nil
+	return string.match(key, "^roster_v2:%d+$") ~= nil or string.match(key, "^rewind_v2:%d+$") ~= nil
 end
 
 function Store.new(api: any): any

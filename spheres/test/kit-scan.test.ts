@@ -143,7 +143,7 @@ async function oracle(f: { p: (...parts: string[]) => string; home: string; agen
 	const rpc = await rpcSession({ omp: exec, cwd: project, env: {
 		HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
 		XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
-		KIT_OBSERVER: output, TMPDIR: f.home,
+		KIT_OBSERVER: output, TMPDIR: f.home, ...nativesEnv,
 		...(label.startsWith("state/") && { SIMUL_SPHERES_TRACE: `${output}.trace` }),
 	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model", "--only-mcp=off-in-file", "--extension", f.oracle],
 	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }],
@@ -191,7 +191,9 @@ test.if(hasOmp)("omp loads a bundle entry after its atomic swap and before polic
 	expect(fs.realpathSync(file)).toBe(file);
 	kit(["undo", setup.id, "--yes"]);
 	expect(fs.readFileSync(policy, "utf8")).toBe(old);
-}, 16_000);
+	// One crash scenario: nine CLI runs (two of them check with omp) and one live omp, each step on the one before.
+	// Measured 7.5-12 s alone at load average 50-140, where the gate's 30 s left only 2.5 times that.
+}, 48_000);
 test.if(hasOmp)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
 	const f = fixture("oracle");
 	let connections = 0;
@@ -237,7 +239,7 @@ export default async function (pi) {
 		expect(fs.existsSync(f.execMarker)).toBe(false);
 		expect(connections).toBe(0);
 	} finally { server.stop(true); }
-}, 16_000);
+});
 
 // Give each live omp its own state and agent directory. Do not start the
 // live process until the SDK worker finishes, so they do not compete at startup.
@@ -278,11 +280,14 @@ for (const name of ["alpha", "beta"] as const) {
 		expect(task.description).not.toContain("agent loses.");
 		expect(observed.responses.state.data.dumpTools.some((t: {name: string}) => t.name.includes("off_in_file"))).toBe(false);
 		expect(fs.existsSync(f.childMarker)).toBe(false);
-	}, 16_000);
+	});
 }
 
-test.if(hasOmp)("a live omp session blocks a wildcard tool call and corrects both denied model choices", async () => {
-	const f = fixture("live-dispatch");
+// One test per model choice: each starts a live omp and runs a model turn.
+for (const [provider, modelId, denied] of [["kit-fixture", "blocked-model", false], ["kit-hidden", "provider-model", false],
+	["kit-fixture", "blocked-model", true], ["kit-hidden", "provider-model", true]] as const)
+test.if(hasOmp)(`a live omp session blocks a wildcard tool call and corrects both denied model choices: ${provider}/${modelId} ${denied ? "denied" : "allowed"}`, async () => {
+	const f = fixture(`live-dispatch-${provider}-${denied ? "denied" : "allowed"}`);
 	const output = f.p("alpha", "tool-attempt.txt");
 	const requested: string[] = [];
 	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
@@ -299,39 +304,28 @@ test.if(hasOmp)("a live omp session blocks a wildcard tool call and corrects bot
 		return new Response(`${chunks.join("")}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
 	} });
 	try {
-		const provider = { baseUrl: `http://127.0.0.1:${server.port}/v1`, api: "openai-completions", auth: "none" };
+		const endpoint = { baseUrl: `http://127.0.0.1:${server.port}/v1`, api: "openai-completions", auth: "none" };
 		put(f.p("agent/models.yml"), Bun.YAML.stringify({ providers: {
-			"kit-fixture": { ...provider, models: [{ id: "fixture-model" }, { id: "blocked-model" }] },
-			"kit-hidden": { ...provider, models: [{ id: "provider-model" }] },
+			"kit-fixture": { ...endpoint, models: [{ id: "fixture-model" }, { id: "blocked-model" }] },
+			"kit-hidden": { ...endpoint, models: [{ id: "provider-model" }] },
 		} }));
-		const file = f.p("cfg/simul/spheres.json");
-		const policy = { version: 2, owner: "tools", spheres: [{ name: "alpha", projects_folder: f.projects, deny: [] as string[] }],
-			lists: { Mixed: { items: ["tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"] } } };
-		async function attempt(provider: string, modelId: string, denied: boolean) {
-			requested.length = 0;
-			fs.rmSync(output, { force: true });
-			const rpc = await rpcSession({ omp: exec, cwd: f.projects, env: {
-				HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
-				XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
-				TMPDIR: f.home,
-			}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model"],
-			commands: [{ id: "model", type: "set_model", provider, modelId }],
-			stages: [{ after: seen => Boolean(seen.responses.model), commands: [{ id: "prompt", type: "prompt", message: "Try the scratch write." }] }],
-			done: seen => seen.frames.some(frame => frame.type === "agent_end"), timeoutMs: 12_000, settleMs: 0 });
-			if (rpc.timedOut || rpc.eof) throw new Error(`The scratch model did not finish: ${rpc.stderr}\n${JSON.stringify(rpc.responses)}`);
-			expect(requested[0]).toBe(denied ? "fixture-model" : modelId);
-			expect(requested.length).toBeGreaterThanOrEqual(2);
-			expect(fs.existsSync(output)).toBe(!denied);
-		}
-		put(file, JSON.stringify(policy));
-		await attempt("kit-fixture", "blocked-model", false);
-		await attempt("kit-hidden", "provider-model", false);
-		policy.spheres[0].deny = ["Mixed"];
-		put(file, JSON.stringify(policy));
-		await attempt("kit-fixture", "blocked-model", true);
-		await attempt("kit-hidden", "provider-model", true);
+		put(f.p("cfg/simul/spheres.json"), JSON.stringify({ version: 2, owner: "tools",
+			spheres: [{ name: "alpha", projects_folder: f.projects, deny: denied ? ["Mixed"] : [] }],
+			lists: { Mixed: { items: ["tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"] } } }));
+		const rpc = await rpcSession({ omp: exec, cwd: f.projects, env: {
+			HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
+			XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
+			TMPDIR: f.home, ...nativesEnv,
+		}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model"],
+		commands: [{ id: "model", type: "set_model", provider, modelId }],
+		stages: [{ after: seen => Boolean(seen.responses.model), commands: [{ id: "prompt", type: "prompt", message: "Try the scratch write." }] }],
+		done: seen => seen.frames.some(frame => frame.type === "agent_end"), timeoutMs: 12_000, settleMs: 0 });
+		if (rpc.timedOut || rpc.eof) throw new Error(`The scratch model did not finish: ${rpc.stderr}\n${JSON.stringify(rpc.responses)}`);
+		expect(requested[0]).toBe(denied ? "fixture-model" : modelId);
+		expect(requested.length).toBeGreaterThanOrEqual(2);
+		expect(fs.existsSync(output)).toBe(!denied);
 	} finally { server.stop(true); }
-}, 58_000);
+});
 
 test("scan and draft projection keep Shelf out of project reach", () => {
 	const f = fixture("static");
@@ -640,10 +634,13 @@ test.if(hasOmp)("hosted workers return a large reply, and a provider with a live
 	expect(JSON.stringify(registered).length).toBeGreaterThan(65536);
 	expect(registered.map(row => row.name).sort()).toEqual(names.toSorted());
 	expect(performance.now() - started).toBeLessThan(8000);
-}, 20_000);
+});
 
-test.if(hasOmp)("a hosted check reads the named omp profile and ignores the project .env", async () => {
-	const f = fixture("worker-profile");
+// One test per profile setting: each starts omp once.
+for (const [i, [profile, named]] of ([[{}, false], [{ OMP_PROFILE: "default" }, false], [{ OMP_PROFILE: "", PI_PROFILE: "work" }, false],
+	[{ OMP_PROFILE: "work" }, true], [{ PI_PROFILE: "work" }, true]] as const).entries())
+test.if(hasOmp)(`a hosted check reads the named omp profile and ignores the project .env: ${JSON.stringify(profile)}`, async () => {
+	const f = fixture(`worker-profile-${i}`);
 	skill(path.join(f.home, ".omp", "profiles", "work", "agent"), "profile-skill", "Fixture profile skill.");
 	skill(f.agentDir, "default-skill", "Fixture default skill.");
 	// omp loads .env from the folder it starts in. A named profile there would move omp out of its scratch folder.
@@ -662,17 +659,10 @@ test.if(hasOmp)("a hosted check reads the named omp profile and ignores the proj
 			for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
 		}
 	};
-	for (const profile of [{}, { OMP_PROFILE: "default" }, { OMP_PROFILE: "", PI_PROFILE: "work" }]) {
-		const names = await skills(profile);
-		expect(names).toContain("default-skill");
-		expect(names).not.toContain("profile-skill");
-	}
-	for (const profile of [{ OMP_PROFILE: "work" }, { PI_PROFILE: "work" }]) {
-		const names = await skills(profile);
-		expect(names).toContain("profile-skill");
-		expect(names).not.toContain("default-skill");
-	}
-}, 20_000);
+	const names = await skills(profile);
+	expect(names).toContain(named ? "profile-skill" : "default-skill");
+	expect(names).not.toContain(named ? "default-skill" : "profile-skill");
+});
 
 test.if(hasOmp && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere workers", async () => {
 	const f = fixture("bench");
@@ -686,7 +676,7 @@ test.if(hasOmp && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere wor
 	const results = await Promise.all(f.raw.spheres.map(s => discoverKit(s.name, {}, kit)));
 	console.log(`seven sphere discovery workers: ${(performance.now() - start).toFixed(0)} ms`);
 	expect(results.map(r => r.status)).toEqual(Array(7).fill("checked"));
-}, 16_000);
+});
 
 test("planning without discovery labels the projects that it cannot check", () => {
 	const f = fixture("unchecked-plan");
@@ -725,7 +715,7 @@ test.if(hasOmp)("an approved deny rejects a newly discovered native rule and nam
 		changes: expect.arrayContaining([expect.objectContaining({ project: f.overlap,
 			items: expect.arrayContaining([expect.objectContaining({ path: native, before: "on", after: "deny" })]) })]),
 	} });
-}, 15000);
+});
 
 test.if(hasOmp)("a Move preview counts the loaded profile rule and names the shadowed Shelf copy", () => {
 	const f = fixture("draft-shadowed-rule");
@@ -747,9 +737,15 @@ test.if(hasOmp)("a Move preview counts the loaded profile rule and names the sha
 	expect(after.cells).toContainEqual(expect.objectContaining({ path: path.join(dest, "rules", "already-loaded.md"), open: false, shadowedBy: active }));
 	expect(fs.existsSync(incoming)).toBe(true);
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
-}, 15000);
+});
 
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts", async () => {
+// One scenario in steps, one test each: about thirty CLI runs and six live omps outgrew one test under load.
+// A step runs the steps before it once, so a filtered run of a later step still works.
+function once<T>(run: () => Promise<T>): () => Promise<T> {
+	let done: Promise<T> | undefined;
+	return () => done ??= run();
+}
+const ownBundles = once(async () => {
 	const first = fixture("kit-attachments-first");
 	const second = fixture("kit-attachments-second");
 	const names = ["a", "b", "c", "d", "e"];
@@ -796,40 +792,50 @@ test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both 
 		})
 		.map(([loaded]) => loaded).sort();
 	const saved: { id: string; sphere: string }[] = [];
-	for (const name of ["a", "b"]) {
-		const dir = first.p("projects", name), before = await oracle(first, dir, `before-${name}`, name === "a");
-		cli(first, ["consent", "grant", "-", "--yes"], { target: source(name) });
-		const draft = cli(first, ["plan", "-"], { op: "adopt-bundle", path: source(name) });
-		expect(draft.after.projects).toHaveLength(names.length);
-		cli(first, ["apply", draft.id, draft.effect, "--yes"]);
-		const after = await oracle(first, dir, `after-${name}`, name === "a");
-		expect(skills(before, name)).toEqual(skills(after, name));
-		const changed = JSON.parse(fs.readFileSync(policyPath(first), "utf8"));
-		if (name === "a") {
-			// The provider moved with the helper it imports, and still loads from the Kit copy.
-			expect(changed.editors.simul.adopted_bundles.a).toEqual({ source: "~/projects/a/.agents", entries: ["helpers", "kit-provider.ts", "skills"], sphere: "a" });
-			expect(fs.realpathSync(path.join(source(name), "kit-provider.ts"))).toBe(path.join(first.p("cfg/simul/kit/bundles/a"), "kit-provider.ts"));
-			expect(fs.readFileSync(first.p(`before-${name}.json.module`), "utf8")).toBe("relative dependency works");
-			expect(fs.readFileSync(first.p(`after-${name}.json.module`), "utf8")).toBe("relative dependency works");
-		}
-		expect(changed.spheres.find(s => s.name === name).projects_folder).toBe(`~/projects/${name}`);
-		if (name === "a") expect(changed.spheres.find(s => s.name === "c").bundles.at(-1)).toBe("~/projects/a/.agents");
-		expect(skills(after, name)).toHaveLength(1);
-		if (name === "b") expect(skills(after, "a")).toEqual(skills(before, "a"));
-		const alias = path.join(kit, "bundles", ".attach", name, ".agents");
-		const store = path.join(kit, "bundles", name);
-		expect(path.isAbsolute(fs.readlinkSync(alias))).toBe(false);
-		expect(fs.realpathSync(alias)).toBe(store);
-		const checked = cli(first, ["discover", "--sphere", name]);
-		const file = path.join(store, "skills", `kept-${name}`, "SKILL.md");
-		expect(checked.cells.filter((item: { path: string }) => canonicalPath(item.path) === file)).toHaveLength(1);
-		if (name === "b") {
-			const deny = cli(first, ["plan", "-"], { op: "new-list", path: file, list: "Fixture", spheres: [name] }, true);
-			expect(deny.reach.copies.filter((p: string) => canonicalPath(p) === file)).toEqual([file]);
-		}
-		saved.push({ id: draft.id, sphere: name });
+	return { first, second, names, cli, source, policyPath, kit, stablePolicy, skills, saved, clone: second.p("cloned-kit") };
+});
+async function adoptOwnBundle(name: "a" | "b") {
+	const { first, names, cli, source, policyPath, kit, skills, saved } = await ownBundles();
+	const dir = first.p("projects", name), before = await oracle(first, dir, `before-${name}`, name === "a");
+	cli(first, ["consent", "grant", "-", "--yes"], { target: source(name) });
+	const draft = cli(first, ["plan", "-"], { op: "adopt-bundle", path: source(name) });
+	expect(draft.after.projects).toHaveLength(names.length);
+	cli(first, ["apply", draft.id, draft.effect, "--yes"]);
+	const after = await oracle(first, dir, `after-${name}`, name === "a");
+	expect(skills(before, name)).toEqual(skills(after, name));
+	const changed = JSON.parse(fs.readFileSync(policyPath(first), "utf8"));
+	if (name === "a") {
+		// The provider moved with the helper it imports, and still loads from the Kit copy.
+		expect(changed.editors.simul.adopted_bundles.a).toEqual({ source: "~/projects/a/.agents", entries: ["helpers", "kit-provider.ts", "skills"], sphere: "a" });
+		expect(fs.realpathSync(path.join(source(name), "kit-provider.ts"))).toBe(path.join(first.p("cfg/simul/kit/bundles/a"), "kit-provider.ts"));
+		expect(fs.readFileSync(first.p(`before-${name}.json.module`), "utf8")).toBe("relative dependency works");
+		expect(fs.readFileSync(first.p(`after-${name}.json.module`), "utf8")).toBe("relative dependency works");
 	}
-	const clone = second.p("cloned-kit");
+	expect(changed.spheres.find(s => s.name === name).projects_folder).toBe(`~/projects/${name}`);
+	if (name === "a") expect(changed.spheres.find(s => s.name === "c").bundles.at(-1)).toBe("~/projects/a/.agents");
+	expect(skills(after, name)).toHaveLength(1);
+	if (name === "b") expect(skills(after, "a")).toEqual(skills(before, "a"));
+	const alias = path.join(kit, "bundles", ".attach", name, ".agents");
+	const store = path.join(kit, "bundles", name);
+	expect(path.isAbsolute(fs.readlinkSync(alias))).toBe(false);
+	expect(fs.realpathSync(alias)).toBe(store);
+	const checked = cli(first, ["discover", "--sphere", name]);
+	const file = path.join(store, "skills", `kept-${name}`, "SKILL.md");
+	expect(checked.cells.filter((item: { path: string }) => canonicalPath(item.path) === file)).toHaveLength(1);
+	if (name === "b") {
+		const deny = cli(first, ["plan", "-"], { op: "new-list", path: file, list: "Fixture", spheres: [name] }, true);
+		expect(deny.reach.copies.filter((p: string) => canonicalPath(p) === file)).toEqual([file]);
+	}
+	saved.push({ id: draft.id, sphere: name });
+}
+const adoptedOwnA = once(() => adoptOwnBundle("a"));
+const adoptedOwnB = once(async () => {
+	await adoptedOwnA();
+	await adoptOwnBundle("b");
+});
+const clonedOwnBundles = once(async () => {
+	await adoptedOwnB();
+	const { first, second, cli, policyPath, kit, skills, saved, clone } = await ownBundles();
 	fs.cpSync(kit, clone, { recursive: true, verbatimSymlinks: true });
 	put(policyPath(second), fs.readFileSync(policyPath(first), "utf8"));
 	cli(second, ["init", "--existing", clone]);
@@ -843,6 +849,13 @@ test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both 
 	}
 	// The first host manages this Kit; the second host takes it over before it changes anything.
 	expect(() => cli(second, ["plan", "-"], { op: "new-bundle", name: "early", spheres: ["c"] })).toThrow("managed-elsewhere");
+});
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt a", () => adoptedOwnA());
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt b", () => adoptedOwnB());
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: a clone on a second host", () => clonedOwnBundles());
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: an attachment made on the clone", async () => {
+	await clonedOwnBundles();
+	const { second, cli, policyPath, clone } = await ownBundles();
 	cli(second, ["owner", "claim", "--yes"]);
 	expect(JSON.parse(fs.readFileSync(policyPath(second), "utf8")).editors.simul.kit_owner.id)
 		.toBe(fs.readFileSync(second.p("state/simul/kit-journal/.host-id"), "utf8").trim());
@@ -864,17 +877,25 @@ test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both 
 	cli(second, ["undo", linked.id, "--yes"]);
 	expect(fs.readFileSync(policyPath(second), "utf8")).toBe(prior);
 	expect(fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8")).toBe(original);
-	for (const { id, sphere: name } of saved.reverse()) {
+});
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: Undo on the first host", async () => {
+	await adoptedOwnB();
+	const { first, cli, source, policyPath, kit, stablePolicy, saved } = await ownBundles();
+	for (const { id, sphere: name } of saved.toReversed()) {
 		cli(first, ["undo", id, "--yes"]);
 		expect(fs.existsSync(path.join(kit, "bundles", name))).toBe(false);
 		expect(fs.existsSync(path.join(kit, "bundles", ".attach", name))).toBe(false);
 		expect(fs.readFileSync(path.join(source(name), "skills", `kept-${name}`, "SKILL.md"), "utf8")).toContain(`Own skill in ${name}.`);
 	}
 	expect(fs.readFileSync(policyPath(first), "utf8")).toBe(stablePolicy);
-}, 59_000);
+});
 
-test.if(hasOmp)("Also use requires the same attachment order and the same omp items", () => {
-	const f = fixture("kit-convert");
+/**
+ * A Kit folder, consent for extra's bundle, and alpha with a path bundle before it. "reversed" puts extra's bundle
+ * first; "masked" also hand-places alpha's folder, adds a mask sphere and gives both bundles a rule of one name.
+ */
+function alsoUseCase(layout: "same" | "reversed" | "masked", name: string) {
+	const f = fixture(`kit-convert-${name}`);
 	fs.chmodSync(f.unreadable, 0o600);
 	const bundle = f.p("path-bundle");
 	skill(bundle, "another", "A separate bundle.");
@@ -895,35 +916,59 @@ test.if(hasOmp)("Also use requires the same attachment order and the same omp it
 	expect(cli(["apply", setup.id, setup.effect, "--yes"]).exitCode).toBe(0);
 	expect(cli(["consent", "grant", "-", "--yes"], { target: source }).exitCode).toBe(0);
 	const before = fs.readFileSync(file, "utf8");
-	const request = { op: "adopt-bundle", path: source };
-	const offered = cli(["plan", "-"], request);
-	expect(offered.kitFolder.convert).toBe(true);
+	if (layout !== "same") {
+		const reversed = JSON.parse(before);
+		reversed.spheres[1].bundles.reverse();
+		put(file, JSON.stringify(reversed));
+		if (layout === "masked") {
+			const masked = { ...reversed, placements: { [f.projects]: "mask" } };
+			const maskFolder = f.p("mask");
+			fs.mkdirSync(maskFolder);
+			masked.spheres.push({ name: "mask", projects_folder: maskFolder, bundles: [bundle], also_use: ["extra"] });
+			put(file, JSON.stringify(masked));
+			rule(source, "conflict", "Rule A");
+			rule(bundle, "conflict", "Rule D");
+		}
+	}
+	return { f, bundle, file, cli, source, before, request: { op: "adopt-bundle", path: source } };
+}
+const alsoUseRefusal = "cannot confirm that Also use keeps the same items and attachment order";
+
+// One test per policy layout and request: each Kit plan checks the projects with omp.
+test.if(hasOmp)("Also use requires the same attachment order and the same omp items: the same order offers it", () => {
+	const { cli, request } = alsoUseCase("same", "offered");
+	expect(cli(["plan", "-"], request).kitFolder.convert).toBe(true);
+});
+
+test.if(hasOmp)("Also use requires the same attachment order and the same omp items: the same order converts and Undo restores it", () => {
+	const { bundle, file, cli, before, request } = alsoUseCase("same", "converted");
 	const converted = cli(["plan", "-"], { ...request, alsoUse: true });
 	expect(cli(["apply", converted.id, converted.effect, "--yes"]).exitCode).toBe(0);
 	expect(JSON.parse(fs.readFileSync(file, "utf8")).spheres[1]).toMatchObject({ bundles: [bundle], also_use: ["extra"] });
 	expect(cli(["undo", converted.id, "--yes"]).exitCode).toBe(0);
 	expect(fs.readFileSync(file, "utf8")).toBe(before);
-	const reversed = JSON.parse(before);
-	reversed.spheres[1].bundles.reverse();
-	put(file, JSON.stringify(reversed));
-	const refused = cli(["plan", "-"], { ...request, alsoUse: true });
-	expect(refused.refused).toContain("cannot confirm that Also use keeps the same items and attachment order");
-	const masked = { ...reversed, placements: { [f.projects]: "mask" } };
-	const maskFolder = f.p("mask");
-	fs.mkdirSync(maskFolder);
-	masked.spheres.push({ name: "mask", projects_folder: maskFolder, bundles: [bundle], also_use: ["extra"] });
-	put(file, JSON.stringify(masked));
+});
+
+test.if(hasOmp)("Also use requires the same attachment order and the same omp items: a reversed order refuses", () => {
+	const { cli, request } = alsoUseCase("reversed", "reversed");
+	expect(cli(["plan", "-"], { ...request, alsoUse: true }).refused).toContain(alsoUseRefusal);
+});
+
+test.if(hasOmp)("Also use requires the same attachment order and the same omp items: a masked nested project loads both bundles in order", () => {
+	const { f, bundle, cli, source } = alsoUseCase("masked", "masked-discover");
 	const nested = f.overlap; // An independent repository below alpha's hand-placed root.
-	rule(source, "conflict", "Rule A");
-	rule(bundle, "conflict", "Rule D");
 	const live = cli(["discover", "--sphere", "alpha", "--project", nested]);
 	expect(live.status).toBe("checked");
 	expect(live.bundles.indexOf(source)).toBeLessThan(live.bundles.indexOf(bundle));
 	expect(live.cells.filter(row => row.name === "conflict").map(row => row.path).sort()).toEqual(
 		[source, bundle].map(dir => path.join(dir, "rules/conflict.md")).sort());
+});
+
+test.if(hasOmp)("Also use requires the same attachment order and the same omp items: a masked nested project gets no offer and a refusal", () => {
+	const { cli, request } = alsoUseCase("masked", "masked-plan");
 	expect(cli(["plan", "-"], request).kitFolder.convert).not.toBe(true);
-	expect(cli(["plan", "-"], { ...request, alsoUse: true }).refused).toContain("cannot confirm that Also use keeps the same items and attachment order");
-}, 59_000);
+	expect(cli(["plan", "-"], { ...request, alsoUse: true }).refused).toContain(alsoUseRefusal);
+});
 
 test.if(Boolean(isolatedCommand([process.execPath])))("one adoption deadline names unchecked projects and never offers unverified Also use", () => {
 	const f = fixture("draft-deadline");
@@ -953,7 +998,7 @@ test.if(Boolean(isolatedCommand([process.execPath])))("one adoption deadline nam
 			expect(row.unchecked).toContain(DISCOVERY_TIMEOUT);
 		}
 	}
-}, 8000);
+});
 
 test("A worker deadline is distinct from a worker error, and a reply ends a process that does not exit", async () => {
 	const options = { cwd: root, env: discoveryEnv(root), bytes: 128 };
@@ -980,38 +1025,56 @@ test("A missing child signal reaches the Kit page, and a failed command keeps it
 	await expect(awaitProcessSignals("fixture", { exit: Promise.resolve(0) }, 20)).resolves.toEqual({ exit: 0 });
 });
 
-test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once", () => {
-	const f = fixture("worker-reason");
+/** A fixture whose omp is a fake that runs `body`, and a reach scan through the CLI with that omp. */
+function fakeOmpScan(name: string, body: string) {
+	const f = fixture(`worker-reason-${name}`);
 	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"),
-		PI_CODING_AGENT_DIR: f.agentDir, ...fakeOmp(f.p("fake"), "throw new Error('Test worker failed');") };
-	const cli = path.join(repo, "bin/simul");
+		PI_CODING_AGENT_DIR: f.agentDir, ...fakeOmp(f.p("fake"), body) };
 	const scan = (limit?: string) => {
-		const run = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--reach", "--json"],
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", "--reach", "--json"],
 			{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: limit }, timeout: 5000 });
 		if (!run.success) throw new Error(run.stderr.toString());
 		return JSON.parse(run.stdout.toString()).columns;
 	};
+	return { env, scan };
+}
+
+// One test per fake omp: each compiles its omp and starts the CLI.
+test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once: a failed worker", () => {
+	const { scan } = fakeOmpScan("failed", "throw new Error('Test worker failed');");
 	expect(scan()[0]).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining("Discovery command failed") });
+});
+
+test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once: one omp start for three projects", () => {
 	// One omp start checks the three projects. A failed job and the jobs past the deadline keep their estimates.
 	const checked: WorkerResult = { active: [], candidates: [], spheres: ["alpha"], allow: [], deny: [], bundles: [], startupSources: [], warnings: 0,
 		removals: [], disabled: [], ignoredSkills: [], disabledAgents: [] };
-	fakeOmp(f.p("fake"), `process.stdout.write(${JSON.stringify(`\u001esimul-kit ${JSON.stringify({ result: [checked, "boom", null] })}\n`)}); await Bun.sleep(5000);`);
+	const { scan } = fakeOmpScan("batch", `process.stdout.write(${JSON.stringify(`\u001esimul-kit ${JSON.stringify({ result: [checked, "boom", null] })}\n`)}); await Bun.sleep(5000);`);
 	expect(scan()).toMatchObject([
 		{ name: "alpha", checked: true, estimated: false },
 		{ name: "beta", checked: false, estimated: true, reason: "Estimate · Not checked with omp 9.9.9: Discovery command failed: boom" },
 		{ name: "extra", checked: false, estimated: true, reason: expect.stringContaining(`Estimate · Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}`) },
 	]);
-	// The child must outlive the real process deadline. Fake timers cannot stop it.
-	fakeOmp(f.p("fake"), "await Bun.sleep(5000);");
+});
+
+// The child must outlive the real process deadline. Fake timers cannot stop it.
+const lateOmp = "await Bun.sleep(5000);";
+
+test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once: a worker past its deadline", () => {
+	const { scan } = fakeOmpScan("late", lateOmp);
 	for (const column of scan("250"))
 		expect(column).toMatchObject({ estimated: true, checked: false, reason: expect.stringContaining(`Estimate · Not checked with omp 9.9.9: ${DISCOVERY_TIMEOUT}`) });
+});
+
+test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once: the oracle retry", () => {
+	const { env } = fakeOmpScan("oracle-retry", lateOmp);
 	const run = Bun.spawnSync([process.execPath, "test", import.meta.path, "-t", "^seeded Kit writes"],
 		{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: "250", SIMUL_KIT_FUZZ_CASES: "1",
 			SIMUL_KIT_FUZZ_START: "0", SIMUL_KIT_FUZZ_WORKERS: "1", SIMUL_KIT_FUZZ_SEED: "741893" }, timeout: 10000 });
 	expect(run.success).toBe(false);
 	expect(run.stdout.toString()).toContain("0/1 cases, 0 checked and 0 unchecked project snapshots, 2 discovery deadlines");
 	expect(run.stderr.toString()).toContain("discovery missed its deadline twice at seed=741893 case=0");
-}, 18_000);
+});
 
 const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
 // Start the two long adoption cases first. Keep the linked setup case in the

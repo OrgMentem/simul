@@ -108,7 +108,7 @@ test("Kit shows bounded detector and provenance evidence without exporting crede
 		expect(fs.existsSync(marker)).toBe(false);
 		expectNoStoredSecret(f.root, secret, bodySecret, foldedSecret);
 	} finally { f.close(); }
-}, 15_000);
+});
 
 test("Planning and recovery refuse a secret-bearing rule before saving its contents in a journal", () => {
 	const f = fixture();
@@ -303,7 +303,9 @@ test("Waiting updates follow the actual launch attachments, and the check change
 		expect(f.current(first.id).pending).toEqual(firstUpdate);
 		expect(f.current(second.id).pending).toEqual(secondUpdate);
 	} finally { f.close(); }
-}, 15_000);
+	// Two Git sources with a waiting update before the first query: two installs, two checks and 24 Git commands.
+	// Measured 5.8-8 s alone at load average 115-160 (12 s once), where the gate's 30 s left under 4 times that.
+}, 48_000);
 
 function moveFixture() {
 	const f = fixture(), destination = path.join(f.aProject, ".agents");
@@ -332,30 +334,35 @@ test("Learned move checks ownership and previews lost scope and name clashes bef
 	} finally { f.close(); }
 });
 
-for (const undo of [false, true]) test(`Learned ${undo ? "Undo" : "move"} can finish after a crash at each journal step`, () => {
-	function crashAt(point: string, index?: number) {
-		const { f, destination, source, target } = moveFixture();
-		try {
-			f.grant(destination);
-			const before = read(source);
-			const draft = f.plan({ op: "file-in", name: "learned", learnedSphere: "a" });
-			if (undo) f.ok(["apply", draft.id, draft.effect, "--yes"]);
-			if (point === "prepared:0" || point === "staged:0") expect(draft.steps[0].type).toBe("mkdir");
-			const command = undo ? ["undo", draft.id, "--yes"] : ["apply", draft.id, draft.effect, "--yes"];
-			const crash = f.cli(command, undefined, index === undefined ? point : `${point}:${index}`);
-			if (index !== undefined && !crash.crash) {
-				expect(crash.status).toBe(0);
-				expect(crash.reply!.steps.length).toBe(index);
-				return false;
-			}
-			expect(crash.crash).toBe("SIGKILL");
-			const id = undo ? f.ok(["recover", draft.id]).undo! : draft.id;
-			expect(f.ok(["recover", id, "finish", "--yes"]).phase).toBe("done");
-			expect(read(undo ? source : target)).toBe(before);
-			expect(fs.existsSync(undo ? target : source)).toBe(false);
-			return true;
-		} finally { f.close(); }
+// One test per crash point: the points start about 110 CLI runs, and two tests with a loop each took 7-18 s
+// under load. The Learned move and its Undo each have two steps. A crash point at index 2 must not fire: that
+// test proves the other points cover every step.
+const learnedSteps = 2;
+for (const undo of [false, true]) {
+	const boundaries = ["intent", "effect", "receipt"].flatMap(boundary => Array.from({ length: learnedSteps + 1 }, (_, index) => `${boundary}:${index}`));
+	for (const point of ["pending", "done", ...(undo ? [] : ["prepared:0", "staged:0"]), ...boundaries]) {
+		test(`Learned ${undo ? "Undo" : "move"} can finish after a crash at each journal step (${point})`, () => {
+			const { f, destination, source, target } = moveFixture();
+			try {
+				f.grant(destination);
+				const before = read(source);
+				const draft = f.plan({ op: "file-in", name: "learned", learnedSphere: "a" });
+				if (undo) f.ok(["apply", draft.id, draft.effect, "--yes"]);
+				if (point === "prepared:0" || point === "staged:0") expect(draft.steps[0].type).toBe("mkdir");
+				const command = undo ? ["undo", draft.id, "--yes"] : ["apply", draft.id, draft.effect, "--yes"];
+				const crash = f.cli(command, undefined, point);
+				if (point.endsWith(`:${learnedSteps}`)) {
+					expect(crash.crash).toBeNull();
+					expect(crash.status).toBe(0);
+					expect(crash.reply!.steps.length).toBe(learnedSteps);
+					return;
+				}
+				expect(crash.crash).toBe("SIGKILL");
+				const id = undo ? f.ok(["recover", draft.id]).undo! : draft.id;
+				expect(f.ok(["recover", id, "finish", "--yes"]).phase).toBe("done");
+				expect(read(undo ? source : target)).toBe(before);
+				expect(fs.existsSync(undo ? target : source)).toBe(false);
+			} finally { f.close(); }
+		});
 	}
-	for (const point of ["pending", "done", ...(undo ? [] : ["prepared:0", "staged:0"])]) crashAt(point);
-	for (const boundary of ["intent", "effect", "receipt"]) for (let index = 0; crashAt(boundary, index); index++) { /* all steps */ }
-}, 15_000);
+}

@@ -297,7 +297,7 @@ end
 -- lists agent titles, so it takes Tern's middle width on the Mac.
 function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string, sub: string, body: any, foot: any?): any
 	local bottom = touch(ctx)
-	local large = kind == "keys" or kind == "sessions" or kind == "rewind"
+	local large = kind == "keys" or kind == "sessions"
 	return U.node("overlay", {
 		key = "sheet", role = "ar." .. kind, head = title, meta = sub, icon = icon,
 		modal = true, actions = { outside = "sheet-cancel" },
@@ -765,7 +765,8 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	elseif sheet.kind == "sessions" then
 		content = Sessions.render(ctx, sheet)
 	elseif sheet.kind == "rewind" then
-		content = require("./rewind_page").render(ctx, sheet, Sheets.panel)
+		-- The rewind page holds the body's place (lib/rewind_page.luau `takeover`).
+		return nil
 	else
 		return nil
 	end

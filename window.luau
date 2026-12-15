@@ -543,6 +543,9 @@ local Cross: {
 	queue_head: (cx: WindowCx) -> (),
 	queue_ask: (cx: WindowCx, roster: number, pane: number) -> (),
 	queue_dismiss: (cx: WindowCx, roster: number) -> (),
+	-- By pane, the time of each working agent's mid-turn request the last
+	-- poll saw (`simul.asking`); nil before the first poll.
+	asking: { [number]: number }?,
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, placed = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
@@ -1131,7 +1134,12 @@ end
 local function announce(kind: string, due: { Agent })
 	local mine = false
 	for _, agent in due do
-		if claim(agent.pane, kind, agent.since) and Cross.matches(agent.pane) then
+		-- Each mid-turn request is a transition of its own, named by its time:
+		-- two requests a moment apart both sound.
+		local request = if kind == "asking" then agent.midturn else nil
+		local claimed = if request ~= nil and request.at ~= nil then claim(agent.pane, string.format("asking@%.3f", request.at), request.at)
+			else claim(agent.pane, kind, agent.since)
+		if claimed and Cross.matches(agent.pane) then
 			mine = true
 		end
 	end
@@ -1574,7 +1582,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 	end
 	local panes: { [string]: Contracts.TurnFacts } = {}
 	for _, agent in list do
-		if locals == nil or locals[agent.pane] == true or agent.state == "parked" then
+		if locals == nil or locals[agent.pane] == true or agent.state == "parked" or agent.parked == true then
 			local key = tostring(agent.pane)
 			local facts = turns.panes[key]
 			if type(facts) == "table" then
@@ -1598,6 +1606,8 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.reports_to, agent.cancelled = Contracts.reports_to(agent.lineage, choice)
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil
 				agent.intent_kind = agent.reason_kind
+				-- A working turn's open request to you (simul.mid_turn).
+				agent.midturn = if type(facts.midturn) == "table" and facts.midturn.kind == "midturn" then facts.midturn else nil
 				if type(facts.prompt_from) == "string" then
 					agent.prompt_from = facts.prompt_from
 				end
@@ -2192,6 +2202,7 @@ local function poll(cx: WindowCx)
 		agent.snooze_alert = entry.snooze_alert
 		agent.snoozed_at = entry.snoozed_at
 		agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
+		agent.request_dismissed, agent.request_read = entry.request_dismissed, entry.request_read
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -2205,7 +2216,13 @@ local function poll(cx: WindowCx)
 		-- the lane of Tern's state (0.133.0), kept as `parked_state`, so a
 		-- finished turn queues it too; no verb reaches it until it is back.
 		agent.parked = if parked_ids[item.pane] then true else nil
-		if agent.parked and agent.state ~= "waiting_input" and agent.state ~= "exited" then
+		-- A working agent that asks you to act outside the chat (an open
+		-- mid-turn request you have not dismissed, simul.mid_turn) needs you
+		-- as a wait for input does: it keeps its state, marked parked.
+		local turn_facts = if turns ~= nil then turns.panes[tostring(item.pane)] else nil
+		local request = if type(turn_facts) == "table" and type(turn_facts.midturn) == "table" then turn_facts.midturn else nil
+		local asking = agent.state == "working" and request ~= nil and request.kind == "midturn" and request.at ~= agent.request_dismissed
+		if agent.parked and agent.state ~= "waiting_input" and agent.state ~= "exited" and not asking then
 			agent.parked_state = agent.state
 			agent.state = "parked"
 		end
@@ -2270,6 +2287,7 @@ local function poll(cx: WindowCx)
 				agent.snooze_alert = entry.snooze_alert
 				agent.snoozed_at = entry.snoozed_at
 				agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
+				agent.request_dismissed, agent.request_read = entry.request_dismissed, entry.request_read
 				agent.result = entry.result
 			end
 		end
@@ -2333,6 +2351,16 @@ local function poll(cx: WindowCx)
 			announce("waiting", waiting)
 		end
 	end
+	-- A working agent that newly asks you to act outside the chat sounds as
+	-- a wait does: Tern raises no alert for it.
+	local asking = simul.asking(list)
+	if Cross.asking ~= nil then
+		local due = simul.newly_asking(Cross.asking, asking, list)
+		if #due > 0 then
+			announce("asking", due)
+		end
+	end
+	Cross.asking = asking
 	local seen: { [number]: string } = {}
 	local alive: { [number]: boolean } = {}
 	local focused_agent: number? = nil
@@ -3071,6 +3099,24 @@ end
 -- sets a snoozed agent's own wake time to `alert` (0.83.0). A wake's `at`
 -- is the dismissal it judged: a newer `background_done` mark stays.
 local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
+	-- A mid-turn request's card (simul.mid_turn): you dismiss that request
+	-- alone (`request_dismissed`, by its `at`), not the working spell, so
+	-- its crew links stay and a later request or the turn's end shows again.
+	local request = agent.midturn
+	if (mode == "request" or mode == nil or mode == "snooze") and request ~= nil and request.at ~= nil and simul.mid_turn(agent) then
+		if fixture.enabled then
+			fixture.mark_request(agent.pane, "request_dismissed", request.at)
+		else
+			require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), agent.pane, "request_dismissed", request.at))
+		end
+		agent.request_dismissed = request.at
+		simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
+		export(cx, os.time(), cx.session:focused())
+		return
+	end
+	if mode == "request" then
+		return
+	end
 	if mode == "alert" then
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
@@ -3844,50 +3890,115 @@ local real_verbs = {
 		end
 		return ok, err
 	end,
-	-- The rewind page's read (lib/rewind_page.luau): omp's own nodes of its
-	-- newest `want` messages, for the roster to copy.
-	rewind_read = function(cx: any, pane: number, want: number, key: string, req: string): (boolean, string?)
+	-- The rewind page (lib/rewind_page.luau): omp's own rewind page in the
+	-- agent's pane, opened (`open`; nothing may wait in omp's queue, which a
+	-- rewind drops) or read and stored for the roster under `key`. The third
+	-- value says the open went and the read waits for omp's page
+	-- (Actions `check_rewinds`).
+	rewind_read = function(cx: any, pane: number, want: number, key: string, req: string, gen: string, open: boolean?): (boolean, string?, boolean?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		local read, why = require("./lib/rewind_page").read(function(opts: any): any
+		local RewindPage = require("./lib/rewind_page")
+		local function surface(opts: any): any
 			return cx.session:surface(pane, opts)
-		end, want)
-		if read == nil then
-			return false, why
 		end
-		local value: any = read
-		value.schema, value.at, value.pane, value.req = Contracts.SCHEMA, os.time(), pane, req
-		return attempt(function()
-			require("./lib/store").set(tern, key, value)
-		end)
+		if open then RewindPage.own(key, gen, pane) end
+		if RewindPage.overlay(surface) == nil then
+			if not open then return false, RewindPage.CLOSED end
+			local docked, dock = pcall(function()
+				return cx.session:surface(pane, simul.DOCK_READ)
+			end)
+			if not docked or simul.cut(dock) then
+				return false, "its pane cannot be read"
+			elseif #simul.queue(dock) > 0 then
+				return false, "omp holds queued messages: let them go first"
+			end
+			local opened, why = RewindPage.open_overlay(surface, function(ev: any) cx.session:event(pane, ev) end)
+			return opened, why, opened
+		end
+		return RewindPage.save(surface, key, pane, want, req, gen, function(k: string, v: any) require("./lib/store").set(tern, k, v) end)
 	end,
-	-- Rewind on the rewind page: omp's Edit & resend on the picked message's
-	-- pen, as `edit_turn` presses the newest one's.
-	rewind_to = function(cx: any, pane: number, pen: string, text: string, seen: { users: number, newest: string, sig: string, last: string?, deadline: number? }?): (boolean, string?)
+	-- A move on omp's rewind page: a node's own act or a key (RewindPage.Op).
+	-- Returns omp's pick before it, which the read waits to see change.
+	rewind_do = function(cx: any, pane: number, op: any): (boolean, string?, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		local docked, dock = pcall(function()
-			return cx.session:surface(pane, simul.DOCK_READ)
-		end)
-		if not docked or simul.cut(dock) then
-			return false, "its pane cannot be read"
-		elseif #simul.queue(dock) > 0 then
-			return false, "omp holds queued messages: let them go first"
-		end
-		local found, full, sf = require("./lib/rewind_page").target(function(opts: any): any
+		local RewindPage = require("./lib/rewind_page")
+		local function surface(opts: any): any
 			return cx.session:surface(pane, opts)
-		end, pen, text, seen)
-		if found == nil then
-			return false, sf
 		end
-		if seen ~= nil and seen.deadline ~= nil and os.time() > seen.deadline then
-			return false, "it waited too long: check omp's pane"
-		end
+		local sf = RewindPage.overlay(surface)
+		if sf == nil then return false, RewindPage.CLOSED end
+		local before = RewindPage.pick_of(surface)
 		local ok, err = attempt(function()
-			cx.session:event(pane, { ev = "action", id = found, act = "edit-turn", sf = sf })
+			if op.kind == "act" then
+				cx.session:event(pane, { ev = "action", id = op.id, act = op.act, sf = sf })
+			else
+				cx:run(pane, RewindPage.KEYS[op.key])
+			end
 		end)
-		if ok then
-			require("./lib/rewound").arm(pane, full, os.time())
+		return ok, err, before
+	end,
+	-- Rewind here on omp's rewind page, while omp's pick and page are those
+	-- the roster showed; `cancel` closes omp's page instead.
+	rewind_to = function(cx: any, pane: number, key: string, pick: string?, sf: string?, cancel: boolean?, going: boolean?): (boolean, string?, string?)
+		local RewindPage = require("./lib/rewind_page")
+		local function surface(opts: any): any
+			return cx.session:surface(pane, opts)
 		end
-		return ok, err
+		if cancel then
+			return attempt(function()
+				RewindPage.close(key, pane, function(at: number): any
+					return function(opts: any): any return cx.session:surface(at, opts) end
+				end, function(at: number, ev: any) cx.session:event(at, ev) end,
+				function(k: string, v: any) require("./lib/store").set(tern, k, v) end, going)
+			end)
+		end
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local now = RewindPage.overlay(surface)
+		if now == nil then return false, RewindPage.CLOSED end
+		if now ~= sf or pick == nil or not RewindPage.picked(surface, pick) then
+			return false, RewindPage.MOVED
+		end
+		-- omp's pick goes again with the rewind, in the same input stream: a
+		-- move still on its way to omp cannot change the target. The third
+		-- value is the feed's last branch move, which the rewind must follow.
+		local before = require("./lib/rewound").move_key(pane)
+		local ok, err = attempt(function()
+			cx.session:event(pane, { ev = "action", id = pick, act = "rewind-pick", sf = now })
+			cx.session:event(pane, { ev = "action", id = "dock/0/actions/rewind", act = "rewind", sf = now })
+		end)
+		return ok, err, before
+	end,
+	-- One look at a rewind page's pending ack (RewindPage.Check).
+	rewind_poll = function(cx: any, check: any, now_s: number, now_ms: number): (string?, string?, any?)
+		local RewindPage = require("./lib/rewind_page")
+		local pane = check.pane
+		local function surface(opts: any): any
+			return cx.session:surface(pane, opts)
+		end
+		local function set(k: string, v: any) require("./lib/store").set(tern, k, v) end
+		if check.kind ~= "go" and not RewindPage.current(check.key, pane) then
+			-- Its block closed the page meanwhile: omp's page goes too when it
+			-- opened late; a newer page of the roster stays as it is.
+			if check.kind == "open" then
+				local late = RewindPage.overlay(surface)
+				if late ~= nil then
+					cx.session:event(pane, { ev = "action", id = "dock/0/actions/cancel", act = "cancel", sf = late })
+				end
+			end
+			return "failed", RewindPage.CLOSED
+		end
+		local status, detail, moved = RewindPage.poll(surface, check, now_s, now_ms, function(): (boolean, string?)
+			return RewindPage.save(surface, check.key, pane, check.want, check.req, check.gen, set)
+		end, function(at: number): boolean
+			return require("./lib/rewound").moved_after(pane, at, check.before)
+		end)
+		if check.kind == "go" and status == "done" then RewindPage.settled(pane) end
+		if check.kind == "go" and status == "done" and RewindPage.is(check.key, check.sf) then
+			-- omp closed its page when it rewound (a receipt of an earlier
+			-- page leaves a newer one alone).
+			RewindPage.close(check.key, pane, function(): any return surface end, function() end, set)
+		end
+		return status, detail, moved
 	end,
 	-- The new-agent form's message for a session it resumed, after what
 	-- omp's composer holds (a blank line between), unsent. False while omp
@@ -4409,7 +4520,10 @@ local real_verbs = {
 				end
 				local known = Model.by_pane(agents, pane)
 				local parked = (info ~= nil and info.parked == true) or (known ~= nil and known.parked == true)
-				if parked and state ~= "waiting_input" then
+				-- A parked agent that asks you to act while it works keeps its
+				-- state in the list (poll), as one that waits for input does.
+				local asking = state == "working" and known ~= nil and known.state == "working" and known.parked == true
+				if parked and state ~= "waiting_input" and not asking then
 					state = "parked"
 				end
 				return { state = state, cwd = str(item.cwd) or "", session = session }, nil
@@ -4465,17 +4579,36 @@ local fixture_verbs = {
 	edit_turn = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.edit_turn(pane, text)
 	end,
-	rewind_read = function(_cx: any, pane: number, want: number, key: string, req: string): (boolean, string?)
+	rewind_read = function(_cx: any, pane: number, want: number, key: string, req: string, gen: string): (boolean, string?, boolean?)
 		local read, why = fixture.verbs.rewind_read(pane, want)
 		if read == nil then
 			return false, why
 		end
-		read.schema, read.at, read.pane, read.req = Contracts.SCHEMA, os.time(), pane, req
+		read.schema, read.at, read.pane, read.req, read.gen = Contracts.SCHEMA, os.time(), pane, req, gen
 		require("./lib/store").set(tern, key, read)
 		return true, nil
 	end,
-	rewind_to = function(_cx: any, pane: number, _pen: string, text: string): (boolean, string?)
-		return fixture.verbs.edit_turn(pane, text)
+	rewind_do = function(_cx: any, pane: number, op: any): (boolean, string?, string?)
+		return fixture.verbs.rewind_do(pane, op)
+	end,
+	rewind_to = function(_cx: any, pane: number, key: string, pick: string?, _sf: string?, cancel: boolean?, _going: boolean?): (boolean, string?)
+		if cancel then
+			require("./lib/store").set(tern, key, nil)
+			return true, nil
+		end
+		return fixture.verbs.rewind_to(pane, pick)
+	end,
+	-- The fixture answers at once: a move reads again, a rewind is done.
+	rewind_poll = function(_cx: any, check: any, _now_s: number, _now_ms: number): (string?, string?)
+		if check.kind == "go" then
+			require("./lib/store").set(tern, check.key, nil)
+			return "done", nil
+		end
+		local read, why = fixture.verbs.rewind_read(check.pane, check.want)
+		if read == nil then return "failed", why end
+		read.schema, read.at, read.pane, read.req, read.gen = Contracts.SCHEMA, os.time(), check.pane, check.req, check.gen
+		require("./lib/store").set(tern, check.key, read)
+		return "done", nil
 	end,
 	fill = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.fill(pane, text)
@@ -4701,6 +4834,16 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 				end
 			end
 		end
+	end
+	-- A dismissal sent from a mid-turn request's card (lib/actions.luau):
+	-- only that request, still open (`at`); a later request or a finished
+	-- turn the card did not show stays in the queue.
+	if mode == "request" then
+		if agent ~= nil and agent.midturn ~= nil and agent.midturn.at == at and simul.mid_turn(agent) then
+			dismiss_pane(cx, agent, mode, nil, nil, at)
+			dirty = true
+		end
+		return
 	end
 	if crew and agent ~= nil and not simul.needs_you(agent) then
 		if agent.state == "idle" and agent.dismissed ~= true then
@@ -4969,6 +5112,7 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		window = Contracts.window_name(cx:window_key()),
 		gen = OWNER,
 		now = os.time(),
+		now_ms = tern.now(),
 		roster_pane = pane,
 		agents = agents,
 		listed = Cross.listed == true,
@@ -4987,8 +5131,34 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		-- dismissal's does (`Alert.clear`). A card of another spell is left
 		-- alone: a late read never marks a newer one. False when this window
 		-- has no such spell (the roster's pip shows the list's word again).
-		mark_read = function(read_cx: WindowCx, read_pane: number, at: number, state: string?): boolean
+		mark_read = function(read_cx: WindowCx, read_pane: number, at: number, state: string?, asked: number?): boolean
 			local agent = Model.by_pane(agents, read_pane)
+			-- A mid-turn request's card: the read marks that request alone
+			-- (simul.seen), not the working spell, and only the request the
+			-- card showed (`asked`, its `at`): a late read of one that another
+			-- request replaced marks neither. A read without `asked` is a
+			-- finished turn's card's.
+			local request = if agent ~= nil then agent.midturn else nil
+			if asked ~= nil then
+				if agent == nil or request == nil or request.at ~= asked or not simul.mid_turn(agent) or agent.since ~= at then
+					return false
+				end
+			elseif agent ~= nil and simul.mid_turn(agent) then
+				return false
+			end
+			if agent ~= nil and request ~= nil and request.at ~= nil and asked ~= nil and agent.since == at then
+				if agent.request_read ~= request.at then
+					if fixture.enabled then
+						fixture.mark_request(read_pane, "request_read", request.at)
+					else
+						require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), read_pane, "request_read", request.at))
+					end
+					agent.request_read = request.at
+					export(read_cx, os.time(), read_cx.session:focused())
+					dirty = true
+				end
+				return true
+			end
 			if agent ~= nil and agent.read == true and agent.since == at then
 				return true
 			end
@@ -5151,6 +5321,22 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if not read_out or not read_ack then
 		error(string.format("cannot read the actions of roster %d", pane), 0)
 	end
+	-- A rewind page whose block reloaded: omp's page closes (lib/rewind_page.luau).
+	if remote ~= true and outbox ~= nil then
+		local rewind_key = Contracts.rewind_key(pane)
+		require("./lib/rewind_page").reap(rewind_key, outbox.gen, function(): any
+			local ok, value = pcall(require("./lib/store").get, tern, rewind_key)
+			return if ok then value else nil
+		end, function(at: number)
+			require("./lib/rewind_page").close(rewind_key, at,
+				function(p: number): any return function(opts: any): any return cx.session:surface(p, opts) end end,
+				function(p: number, ev: any) cx.session:event(p, ev) end,
+				function(k: string, v: any) require("./lib/store").set(tern, k, v) end)
+		end)
+		-- omp's page shown again after a page closed mid-rewind closes too.
+		require("./lib/rewind_page").linger(function(p: number): any return function(opts: any): any return cx.session:surface(p, opts) end end,
+			function(p: number, ev: any) cx.session:event(p, ev) end, os.time())
+	end
 	if outbox ~= nil then
 		local mine: { Contracts.Action } = {}
 		for _, record in outbox.records do
@@ -5282,10 +5468,14 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 			if type(gen) == "string" then
 				require("./lib/store").set(tern, Contracts.list_key(pane), nil)
 			end
-			-- Its rewind page's last read (lib/rewind_page.luau), when it had one.
+			-- Its rewind page (lib/rewind_page.luau), when it had one: omp's
+			-- page closes and the last read goes.
 			local read_rw, held_rw = pcall(require("./lib/store").get, tern, Contracts.rewind_key(pane))
 			if read_rw and held_rw ~= nil then
-				require("./lib/store").set(tern, Contracts.rewind_key(pane), nil)
+				pcall(require("./lib/rewind_page").close, Contracts.rewind_key(pane), if type(held_rw) == "table" then held_rw.pane else nil,
+					function(at: number): any return function(opts: any): any return cx.session:surface(at, opts) end end,
+					function(at: number, ev: any) cx.session:event(at, ev) end,
+					function(k: string, v: any) require("./lib/store").set(tern, k, v) end)
 			end
 			-- The roster closed: this half's memory of its records goes too.
 			require("./lib/actions").forget(pane)

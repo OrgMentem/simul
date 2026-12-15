@@ -103,8 +103,11 @@ function signal(pid: number, sig: NodeJS.Signals): void {
  * or after 3 s more. A process that still runs stays recorded, for the last pass at exit.
  */
 export async function stop(root?: number, graceMs = 2000): Promise<void> {
-	refresh();
 	const mine = () => [...known].filter(([, rec]) => root === undefined || rec.root === root);
+	// A record gets its root from its recorded parent. With no record of this root left (an earlier stop removed
+	// them, or the process ended before `track`), no `ps` pass can find a process of this root: skip them all.
+	if (!mine().length) return;
+	refresh();
 	const live = () => {
 		const t = table();
 		return mine().filter(([pid, rec]) => alive(pid, rec, t));

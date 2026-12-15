@@ -135,7 +135,7 @@ end
 -- roster's open page, in lib/store.luau. One key per roster: each read
 -- replaces the last.
 function Contracts.rewind_key(roster_pane: number): string
-	return "rewind_v1:" .. tostring(roster_pane)
+	return "rewind_v2:" .. tostring(roster_pane)
 end
 
 -- The action a home window sends a roster block (`cx.session:event`) when
@@ -571,6 +571,13 @@ Contracts.TIME = {
 	-- read again after this, past the classifier's rest after a failure
 	-- (Gateway.PAUSE_S, 600 s); sooner once another turn gets an answer.
 	classify_retry_s = 660,
+	-- A working agent's newest text goes to the classifier as a possible
+	-- mid-turn request once the agent wrote nothing newer for this long: an
+	-- agent often reads or edits on after it asks (host.luau Classify.settle_mid).
+	midturn_quiet_s = 15,
+	-- Such a read that got no answer is read again after this
+	-- (LIMIT.classify_tries reads in all): the request is urgent.
+	midturn_retry_s = 30,
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,
@@ -844,7 +851,9 @@ export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
 -- `finished`: a finished turn whose reason is not known yet (no classifier or
 -- rules answer for this turn so far); the card shows the plain label. `undrawn`:
 -- Tern lists the agent but draws no surface for it (its pane looks blank).
-export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered"
+-- `midturn`: a mid-turn request (CONTEXT.md): a working agent waits for you
+-- to act outside the chat (TurnFacts.midturn); its turn has not finished.
+export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered" | "midturn"
 export type ReasonSource = "signal" | "classifier" | "rules"
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
@@ -882,6 +891,9 @@ export type Reason = {
 	-- in my last message still need your answer"): that turn's requests, so
 	-- the open card can show what it points to. Display only.
 	earlier: Earlier?,
+	-- A `midturn` reason's time (epoch s): when omp wrote the text or the
+	-- `needs_you` call that asks. A dismissal before it does not hide it.
+	at: number?,
 }
 
 -- An open omp question dialog. `question` and `options` come from the
@@ -1416,8 +1428,9 @@ export type ActKind =
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
-	| "rewind-read" -- the rewind page's turns: omp's newest payload.turns messages of the agent's pane, stored under Contracts.rewind_key (lib/rewind_page.luau)
-	| "rewind-to" -- omp's Edit & resend on the rewind page's pick, payload { pen = its pen's node id, text = the message } (lib/rewind_page.luau)
+	| "rewind-read" -- the rewind page: omp's own rewind page (payload.open opens it first), from omp's payload.turns newest messages, stored under Contracts.rewind_key (lib/rewind_page.luau)
+	| "rewind-do" -- a move on omp's rewind page, payload { op = RewindPage.Op, turns }, then a read as rewind-read (lib/rewind_page.luau)
+	| "rewind-to" -- Rewind here on omp's rewind page, payload { pick = omp's picked node, sf = its page }, or { cancel = true } (lib/rewind_page.luau)
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
 	| "cold-skip" -- cancels omp's own compaction before the next send of an idle omp by its composer chip (lib/v_cold.luau run_choice)
@@ -1533,7 +1546,7 @@ export type AnswerCheck = { pane: number, sig: string, at: number }
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean? }
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check)
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 
@@ -1575,6 +1588,12 @@ export type TurnFacts = {
 	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
+	-- The working turn's open mid-turn request (host.luau `Classify.settle_mid`):
+	-- a `midturn` reason from the agent's `needs_you` call (source "signal")
+	-- or from the classifier's reading of its newest text after
+	-- TIME.midturn_quiet_s of silence (source "classifier"). Nil when none is
+	-- open; it never stands for `turn`, the finished one.
+	midturn: Reason?,
 	-- "aborted" when the user stopped `turn` (omp's errorMessage
 	-- OmpWords.USER_INTERRUPT), "error" when it failed (omp's `error`, a
 	-- provider's refusal too), else nil: omp's own aborts, other stops and a

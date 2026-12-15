@@ -707,15 +707,21 @@ end
 -- Adds the open working card's body to `out`: the stream, then the pill's
 -- box (a zero-height anchor after the body that the pill and its hovercard
 -- hang from). False when the turn was not read yet: the card keeps its fill.
-function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): boolean
+-- `last`: a line that stands for the call that runs now, after the stream's
+-- newest item (a mid-turn request's "Waiting for you", lib/v_card.luau): the
+-- running calls then stay in their fold, so no second live row shows.
+function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }, last: any?): boolean
 	local detail = ctx.detail
 	if detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
 		return false
 	end
 	local stream = detail.stream
-	local kids = stream_nodes(ctx, agent.pane, agent.cwd, stream, kit, agent.state == "working", agent.undrawn == true)
+	local kids = stream_nodes(ctx, agent.pane, agent.cwd, stream, kit, agent.state == "working" and last == nil, agent.undrawn == true)
 	if stream.omitted > 0 then
 		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
+	end
+	if last ~= nil then
+		table.insert(kids, last)
 	end
 	local segs = segments(detail, agent)
 	table.insert(out, U.el("div", {

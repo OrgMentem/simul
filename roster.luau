@@ -1915,7 +1915,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	-- show on the page (C17), never as a notice.
 	-- Its hooks come from the page's first act (`perform`); a record from
 	-- before a reload, whose page did not come back, just goes.
-	if record.act == "rewind-read" or record.act == "rewind-to" then
+	if record.act == "rewind-read" or record.act == "rewind-do" or record.act == "rewind-to" then
 		local hooks = (roster :: any).rewind_hooks
 		if hooks ~= nil then
 			require("./lib/rewind_page").absorb(ui, record, ack, final, hooks)
@@ -5633,7 +5633,8 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes }) ~= nil or sent
 			end
 		else
-			sent = make_action(roster, "dismiss", pane, nil, nil) ~= nil
+			local request = Model.mid_turn(agent)
+			sent = make_action(roster, "dismiss", pane, nil, if request ~= nil and request.at ~= nil then { mode = "request", at = request.at } else nil) ~= nil
 		end
 		if sent then
 			Lanes.release(roster.ui)
@@ -5644,7 +5645,12 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
 	-- a shorter wake time when the cache has less than the setting's left.
 	local payload: any = if mode ~= nil then { mode = mode } else nil
-	if mode == "snooze" and agent ~= nil then
+	-- A mid-turn request's card dismisses that request alone, so a finished
+	-- turn that came meanwhile stays (window.luau dismiss_agent).
+	local request = if agent ~= nil and (mode == nil or mode == "snooze") then Model.mid_turn(agent) else nil
+	if request ~= nil and request.at ~= nil then
+		payload = { mode = "request", at = request.at }
+	elseif mode == "snooze" and agent ~= nil then
 		payload.alert = require("./lib/snooze").start_alert(ctx_of(roster), agent)
 	end
 	if agent == nil or agent.lane ~= "needs" then
@@ -7836,7 +7842,11 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		table.insert(children, note)
 	end
 	-- An open project page takes the body's place (lib/v_page.luau).
-	local page = require("./lib/v_page").render(ctx)
+	-- The rewind page takes it before a project page (lib/rewind_page.luau);
+	-- a page that went some other way than its own acts closes omp's page.
+	require("./lib/rewind_page").sync(ui, (roster :: any).rewind_hooks)
+	local rewinding = require("./lib/rewind_page").takeover(ctx)
+	local page = rewinding or require("./lib/v_page").render(ctx)
 	local kit = page == nil and ui.view == "projects" and (ui :: any).arena_kit == true
 	-- A pivot tap's own render keeps the cards it last drew (the `pivot` act).
 	local hold = roster.pivot_hold
@@ -7891,7 +7901,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- prototype: the wrapping col carries no key of its own.
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `bar_hide` hides Tern's phone top bar (base.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. (if rewinding ~= nil then " has-rewind" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
 	-- The open card whose omp swipe deck you entered takes its lane on a
 	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).
@@ -8125,11 +8135,11 @@ tern.block.define("roster", {
 		-- The needs-you card you read here (lib/read.luau): its spell counts as
 		-- seen. Never a notice: with the list stale or the outbox full it
 		-- waits for a later render.
-		require("./lib/read").view(roster, ctx, function(pane: number, since: number, state: string): boolean?
+		require("./lib/read").view(roster, ctx, function(pane: number, since: number, state: string, request: number?): boolean?
 			if not roster.started or stale_now(roster) or #roster.outbox >= C.LIMIT.out_records then
 				return nil
 			end
-			return make_action(roster, "read", pane, nil, { at = since, state = state }, true) ~= nil
+			return make_action(roster, "read", pane, nil, { at = since, state = state, request = request }, true) ~= nil
 		end)
 		require("./lib/slow_render").mark("recent+arrival")
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card

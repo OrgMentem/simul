@@ -427,7 +427,7 @@ local function flourish_of(agent: C.Agent, now: number): string?
 		return "shake"
 	elseif kind == "done" then
 		return "tick"
-	elseif kind == "dialog" or kind == "waiting" then
+	elseif kind == "dialog" or kind == "waiting" or kind == "midturn" then
 		local _, tone = Model.clock(agent.cache, now)
 		return if tone == "warm" or tone == "expiring" then "fire" else nil
 	elseif kind == "offers" then

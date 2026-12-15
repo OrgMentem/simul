@@ -1821,15 +1821,27 @@ local function fill_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	return box
 end
 
+-- "Waiting for you · <need>" in the request's tone (Model.waits_for_you):
+-- the line of a mid-turn request's card where a working card says what it
+-- waits for, closed in its header and open at its stream's end.
+function Card.waits_for_you(ctx: C.ViewCtx, request: C.Reason, key: string): any
+	local mark = Palette.mark(ctx.settings.palette, request)
+	local need = Model.waits_for_you(request)
+	return U.el("div", { key = key, class = "ar-card-you is-t-" .. mark.tone }, {
+		U.mark_icon(mark.icon, "ar-card-you-i", "i"),
+		U.text("ar-card-you-t", if need ~= nil then "Waiting for you · " .. need else "Waiting for you", "t"),
+	})
+end
+
 -- `fill`: the card is open in a lane, where the carousel gives it the lane's
 -- room (fill_box).
 local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill: boolean, tab: { any }?): { any }
 	local main_kids: { any } = {}
 	local stop = open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent))
+	local parts = if tab == nil then Card.head_parts(ctx, agent) else nil
 	if tab ~= nil then
 		if stop then table.insert(tab, stop_icon(agent, "ar-ct-x is-stop")) end
 	else
-		local parts = Card.head_parts(ctx, agent)
 		local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" or agent.handing_off then "working" else "idle") }
 		local trail = if parts ~= nil then parts.trail else {}
 		local mark = draft_mark(ctx, agent)
@@ -1841,12 +1853,36 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 			table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(ctx, agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
 		end
 	end
+	-- A mid-turn request (Model.mid_turn): the card is in needs you while the
+	-- turn goes on. Its need sits under the header as a needs-you card's
+	-- does, led by the reason's words, and the line that says what the
+	-- agent waits for says it waits for you.
+	local request = Model.mid_turn(agent)
+	if request ~= nil and request.need ~= nil and request.need ~= "" then
+		local tone = Palette.mark(ctx.settings.palette, request).tone
+		local need: any = U.text("ar-card-need is-t-" .. tone, request.need, "need")
+		local words: any? = nil
+		if tab ~= nil then
+			local _, label = reason_marks(ctx, agent, Model.age(math.max(0, ctx.now - agent.since)))
+			words = label
+		elseif parts ~= nil then
+			words = parts.words
+		end
+		if words ~= nil then
+			need = U.div("ar-card-lead is-t-" .. tone, { words, need }, "lead")
+		end
+		table.insert(main_kids, need)
+	end
 	-- The open card's stream ends with the call it runs now, so the header
 	-- keeps no step line above it (user, 2026-11-07: "the current command
 	-- shows immediately after the header, which breaks the oldest > newest
 	-- sequencing").
 	local streamed = open and ctx.detail ~= nil and ctx.detail.pane == agent.pane and ctx.detail.stream ~= nil
 	local step = if streamed then nil else step_of(agent)
+	if request ~= nil and not streamed then
+		table.insert(main_kids, Card.waits_for_you(ctx, request, "you"))
+		step = nil
+	end
 	if step ~= nil then
 		-- The raw command is the plain line's tooltip.
 		local current = agent.progress ~= nil and agent.progress.current ~= nil and agent.progress.current ~= ""
@@ -1889,7 +1925,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	local out: { any } = {}
 	if #main_kids > 0 then table.insert(out, main_area(agent, "is-working", main_kids)) end
 	if open then
-		local shown = Stream.render(ctx, agent, KIT, out)
+		local shown = Stream.render(ctx, agent, KIT, out, if request ~= nil then Card.waits_for_you(ctx, request, "you") else nil)
 		if not shown then
 			local box = if fill then fill_box(ctx, agent) else nil
 			if box ~= nil then
@@ -2244,6 +2280,10 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
 	if agent.state == "parked" then
 		kids = if in_crew then { parked_open(ctx, agent) } else parked_card(ctx, agent, open)
+	elseif Model.mid_turn(agent) ~= nil then
+		-- A working agent that waits for you to act outside the chat keeps
+		-- its working body: the stream, the pill and the steer field.
+		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects", tab)
 	elseif agent.lane == "needs" or agent.snoozed then
 		kids = needs_card(ctx, agent, open, tab)
 	elseif agent.lane == "working" then

@@ -15,7 +15,7 @@ import { adoptionInMove, JournalBusy, save as saveKitState, withJournal, type Op
 import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
-import { recordIntent, recordLanded, withImageQueue } from "../kit/policy-image";
+import { dropImage, recordIntent, recordLanded, withImageQueue } from "../kit/policy-image";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, KitBridgeLinkConflict, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
@@ -640,7 +640,8 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				// The spheres file history records this write like any other, so the sweep does not take it for an outside edit.
 				withImageQueue(target, () => {
 					let image: ReturnType<typeof recordIntent> = undefined;
-					const ok = publishText(target, scratch, text, base, mode(lstat(target)!), temp => {
+					let ok: boolean;
+					try { ok = publishText(target, scratch, text, base, mode(lstat(target)!), temp => {
 						image = recordIntent(target, text, "folder move", temp);
 						j.kit_policy!.published = evidence(temp)!;
 						save(file, j);
@@ -650,7 +651,9 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 						j.kit_policy = { scratch, identity: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } };
 						save(file, j);
 						hook("allocated:kit-policy");
-					});
+					}); } catch (error) { if (image) dropImage(image.file); throw error; }
+					// A write that did not rename removes its own record.
+					if (!ok && image) dropImage(image.file);
 					if (!ok) throw new Error(`The spheres file changed: ${target}`);
 					recordLanded(image);
 				});

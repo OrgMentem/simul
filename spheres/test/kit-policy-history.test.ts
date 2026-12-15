@@ -1013,3 +1013,34 @@ test("only inodes classify an interrupted write: a folder swapped in and restore
 		expect(f.images()).toEqual([]);
 	} finally { f.close(); }
 }, 120_000);
+
+test("a hard-link backup restored over a landed write keeps its record (gate 10)", () => {
+	const f = history();
+	try {
+		const backup = f.rel("backup.json");
+		fs.linkSync(f.policy, backup);
+		expect(f.tsWrite(withDeny(f.raw(), "landed"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+		// The old file comes back by its inode: that proves nothing about the rename.
+		fs.renameSync(backup, f.policy);
+		expect(f.sweep().commits).toEqual([]);
+		expect(f.images()).toHaveLength(1);
+		expect(f.status()).toMatchObject({ gap: true });
+		expect(f.gitOk("outside").files![0]).toMatchObject({ discard: "1 interrupted write will be discarded" });
+	} finally { f.close(); }
+}, 120_000);
+
+test("a writer stopped before its rename: the sweep drops its record and its temp file (gate 10)", () => {
+	const f = history();
+	try {
+		const old = read(f.policy), dir = path.dirname(f.policy);
+		const temps = () => fs.readdirSync(dir).filter(name => name.endsWith(".tmp"));
+		expect(f.tsWrite(withDeny(f.raw(), "lost"), "policy-image:intent").signalCode).toBe("SIGKILL");
+		expect(read(f.policy)).toBe(old);
+		expect(f.images()).toHaveLength(1);
+		expect(temps()).toHaveLength(1);
+		expect(f.sweep().commits).toEqual([]);
+		expect(f.images()).toEqual([]);
+		expect(temps()).toEqual([]);
+		expect(f.status()).toMatchObject({ pending: 0, gap: false });
+	} finally { f.close(); }
+}, 120_000);

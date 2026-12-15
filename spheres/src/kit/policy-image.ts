@@ -23,9 +23,9 @@ export interface PolicyImage { version: 1; seq: number; intent: string; writer: 
 	dest?: string;
 	/** A random ID made with the record: `seq` starts again after Stop, the ID never repeats. */
 	id?: string;
-	/** `device:inode` of the file the rename replaces (null: none) and of the temp file it renames. A rename keeps the
-	 * inode, so the live file's inode alone tells whether the rename happened. */
-	beforeIno?: string | null; afterIno?: string }
+	/** The temp file the writer renames and its `device:inode`. A rename keeps the inode: the live file with that inode
+	 * means the rename happened, and the temp file still there with it means it did not. */
+	afterPath?: string; afterIno?: string }
 /** The host flag: snapshots are on for this host. `snapshot` is the hash Start committed. */
 export interface PolicyFlag { version: 1; snapshot: string }
 export interface ImageFile { file: string; record: PolicyImage }
@@ -215,9 +215,8 @@ export function recordIntent(target: string, after: string | Uint8Array, writer:
 	const seq = last + 1;
 	writePrivate(counter, `${seq}\n`);
 	const secret = scanBlobs([{ path: "spheres.json", text }]).length > 0;
-	const beforeIno = inodeOf(fs.statSync(target, { bigint: true, throwIfNoEntry: false })) ?? null;
-	const afterIno = inodeOf(fs.lstatSync(temp, { bigint: true }));
-	const record: PolicyImage = { version: 1, seq, id: randomUUID(), beforeIno, afterIno, dest: destinationOf(target), intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
+	const afterPath = path.resolve(temp), afterIno = inodeOf(fs.lstatSync(afterPath, { bigint: true }));
+	const record: PolicyImage = { version: 1, seq, id: randomUUID(), afterPath, afterIno, dest: destinationOf(target), intent: safeIntent(intentOf(writer, beforeText, text), writer), writer,
 		before: before ? hash(before) : null, after: hash(next), state: "intent",
 		...(editorOnly(beforeText, text) && { editorOnly: true as const }), ...(secret ? { secret: true as const } : { image: text }) };
 	const file = path.join(imagesDir(journal), `${String(seq).padStart(12, "0")}.json`);
@@ -234,10 +233,11 @@ export function recordLanded(image: ImageFile | undefined) {
 }
 
 /** Steps 1 to 3 around one write of `target`. Call it under the policy lock. */
-export function withImage<T>(target: string, after: string | Uint8Array, writer: string, write: (beforeRename: (temp: string) => void) => T): T {
+export function withImage<T>(target: string, after: string | Uint8Array, writer: string, write: (beforeRename: (temp: string) => () => void) => T): T {
 	return withImageQueue(target, () => {
 		let image: ImageFile | undefined;
-		const out = write(temp => { image = recordIntent(target, after, writer, temp); });
+		// A failed rename removes its own record before the temp file goes.
+		const out = write(temp => { image = recordIntent(target, after, writer, temp); return () => { if (image) dropImage(image.file); image = undefined; }; });
 		checkpoint("policy-image:renamed");
 		recordLanded(image);
 		return out;
@@ -252,10 +252,16 @@ if (import.meta.main) {
 		if (verb === "intent" && first && second) {
 			const image = recordIntent(first, fs.readFileSync(second), "Edit spheres", second);
 			if (image) console.log(image.file);
+		} else if (verb === "abort" && first && !second) {
+			dropImage(first);
+		} else if (verb === "abort" && first && second) {
+			// The intent step failed, maybe after its record: drop the record that names this temp file.
+			const journal = recording(first), temp = path.resolve(second);
+			if (journal) for (const row of listImages(journal)) if (row.record.state === "intent" && row.record.afterPath === temp) dropImage(row.file);
 		} else if (verb === "landed" && first) {
 			const record = JSON.parse(fs.readFileSync(first, "utf8")) as PolicyImage;
 			recordLanded({ file: first, record });
-		} else throw new Error("Use policy-image.ts intent REG CANDIDATE | landed RECORD");
+		} else throw new Error("Use policy-image.ts intent REG CANDIDATE | landed RECORD | abort RECORD | abort REG CANDIDATE");
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT" && verb === "landed") process.exit(0);
 		console.log(error instanceof Error ? error.message : String(error));

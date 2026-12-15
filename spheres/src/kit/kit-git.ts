@@ -1101,13 +1101,12 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 		const { record } = row;
 		if (record.state === "intent") {
 			if (busy) { chain.busy = true; stopped = true; break; }
-			// The writer stopped between its record and its mark. A rename keeps the inode, so only inodes prove the outcome:
-			// the open file Kit read, or a file a later writer recorded it replaced. Its temp file's inode means the rename
-			// happened; the replaced file's inode means it did not. Anything else (no inode record, another file, a path
-			// Kit cannot tie to the read) keeps the record apart, as ambiguous, for outside review; the walk goes on.
-			const seen = new Set([liveIno, ...records.slice(index + 1).map(other => other.record.beforeIno)].filter(Boolean));
-			if (record.afterIno && seen.has(record.afterIno)) chain.landed.push(row);
-			else if (record.beforeIno && seen.has(record.beforeIno)) { chain.settled.push(row); continue; }
+			// The writer stopped between its record and its mark. A rename keeps the inode: the open file Kit read with the
+			// temp file's inode means the rename happened; the temp file still at its path with that inode means it did not
+			// (the sweep removes it). Anything else keeps the record apart, as ambiguous, for outside review.
+			if (record.afterIno && liveIno === record.afterIno) chain.landed.push(row);
+			else if (record.afterPath && record.afterIno
+				&& inodeOf(fs.lstatSync(record.afterPath, { bigint: true, throwIfNoEntry: false })) === record.afterIno) { chain.settled.push(row); continue; }
 			else { chain.ambiguous.push(row); continue; }
 		}
 		if (record.after === cur && record.before !== cur) { chain.settled.push(row); continue; }
@@ -1194,7 +1193,10 @@ function sweepLocked(ctx: LocalState, root: string, store: Store, reviewed?: Tar
 			finish(root, p.commit, treeOf(root, p.old), [{ path: SNAPSHOT, to: blob }]);
 			writeSnapshot(root, snapshotAt(root, headOf(root)));
 		}
+		// A rename that never happened: its record goes, then its temp file (when it is still that file).
+		const { afterPath, afterIno, state } = row.record;
 		dropImage(row.file);
+		if (state === "intent" && afterPath && inodeOf(fs.lstatSync(afterPath, { bigint: true, throwIfNoEntry: false })) === afterIno) fs.rmSync(afterPath, { force: true });
 	}
 	for (const row of chain.publish) {
 		const now = targetOf(root);

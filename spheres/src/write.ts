@@ -19,17 +19,19 @@ export class Refused extends Error {
 }
 
 /** Two-space JSON with a final newline, via a temp file in the same folder and a rename. */
-export function writeJsonAtomic(file: string, value: unknown, beforeRename?: (temp: string) => void): void {
+export function writeJsonAtomic(file: string, value: unknown, beforeRename?: (temp: string) => (() => void) | void): void {
 	writeTextAtomic(file, JSON.stringify(value, null, 2) + "\n", beforeRename);
 }
 
 /** Text via a durable temp file in the same folder and a rename. The file keeps its mode; a new file gets 0600.
- * `beforeRename` sees the durable temp file (the spheres file history records its inode). */
-export function writeTextAtomic(file: string, text: string, beforeRename?: (temp: string) => void): void {
+ * `beforeRename` sees the durable temp file (the spheres file history records it) and can return an abort step,
+ * which runs before a failed write deletes the temp file. */
+export function writeTextAtomic(file: string, text: string, beforeRename?: (temp: string) => (() => void) | void): void {
 	const dir = path.dirname(file);
 	fs.mkdirSync(dir, { recursive: true });
 	const mode = (fs.statSync(file, { throwIfNoEntry: false })?.mode ?? 0o600) & 0o7777;
 	const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+	let abort: (() => void) | void;
 	try {
 		const fd = fs.openSync(tmp, "wx", 0o600);
 		try {
@@ -37,9 +39,10 @@ export function writeTextAtomic(file: string, text: string, beforeRename?: (temp
 			fs.writeFileSync(fd, text);
 			fs.fsyncSync(fd);
 		} finally { fs.closeSync(fd); }
-		beforeRename?.(tmp);
+		abort = beforeRename?.(tmp);
 		fs.renameSync(tmp, file);
 	} catch (e) {
+		abort?.();
 		fs.rmSync(tmp, { force: true });
 		throw e;
 	}

@@ -1,19 +1,21 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fixture, json, skill, write } from "./kit-engine-fixture";
 import { kitSourceCli, sourceFixture, upstreamPath, type SourceDraft } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
 
+// A child that runs out of its time fails with no message. The cap matches the fixture's CLI runs: a scan or a usage
+// refresh took up to 1 s alone at load average 160.
 function scan(f: { aProject: string; env: Record<string, string | undefined> }, ...args: string[]) {
-	const reply = Bun.spawnSync([process.execPath, kitSourceCli, "scan", ...args, "--json"], { cwd: f.aProject, env: f.env, stdout: "pipe", stderr: "pipe", timeout: 4000 });
+	const reply = Bun.spawnSync([process.execPath, kitSourceCli, "scan", ...args, "--json"], { cwd: f.aProject, env: f.env, stdout: "pipe", stderr: "pipe", timeout: 10_000 });
 	if (!reply.success) throw new Error(reply.stderr.toString());
 	return JSON.parse(reply.stdout.toString());
 }
 
 function refreshUsage(f: { env: Record<string, string | undefined> }, at: number, budget?: number) {
 	const code = `import {scanKit} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/scan.ts"))}; import {refreshSkillUsage,skillUsageNotices} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/skill-usage.ts"))}; const at=Number(process.argv[1]), scan=scanKit({chezmoi:false}); const out=refreshSkillUsage(scan,at,process.argv[2] ? Number(process.argv[2]) : undefined); skillUsageNotices(scan,at); console.log(JSON.stringify({...out,notices:scan.notices}));`;
-	const proc = Bun.spawnSync([process.execPath, "-e", code, "--", String(at), ...(budget === undefined ? [] : [String(budget)])], { env: f.env, stdout: "pipe", stderr: "pipe", timeout: 4000 });
+	const proc = Bun.spawnSync([process.execPath, "-e", code, "--", String(at), ...(budget === undefined ? [] : [String(budget)])], { env: f.env, stdout: "pipe", stderr: "pipe", timeout: 10_000 });
 	if (!proc.success) throw new Error(proc.stderr.toString());
 	return JSON.parse(proc.stdout.toString()) as { complete: boolean; bytes: number; notices: KitNotice[] };
 }
@@ -87,10 +89,16 @@ test("Package review reads declared npm metadata and local skills without execut
 	} finally { f.close(); }
 });
 
-test("The requested Git tree and explicit manifest evidence select suggested spheres", () => {
-	const f = sourceFixture();
-	try {
-		const { rust, go, python } = scopes(f);
+// One test per resolve: each one fetches the source (about 1 s under load, up to 2.5 s seen), and five in one test
+// took 5-15 s. A resolve changes nothing that another one reads, so the tests share one remote.
+describe("The requested Git tree and explicit manifest evidence select suggested spheres", () => {
+	type Resolved = { skills: { name: string }[]; suggestedSpheres: { sphere: string; projects: string[]; stacks: string[] }[] };
+	const input = "https://github.com/fixture/stacks.git";
+	let f: ReturnType<typeof sourceFixture> | undefined, projects: ReturnType<typeof scopes>;
+	const resolve = (request: object) => f!.source<Resolved>("resolve", request);
+	beforeAll(() => {
+		f = sourceFixture();
+		projects = scopes(f);
 		const remote = f.remote("stacks"), source = ".agents/skills/example";
 		fs.mkdirSync(path.join(remote.cwd, ".agents/skills"), { recursive: true });
 		f.git(remote.cwd, "mv", upstreamPath, source);
@@ -99,28 +107,44 @@ test("The requested Git tree and explicit manifest evidence select suggested sph
 		remote.publish("Add tagged skill and an unrelated skill");
 		f.git(remote.cwd, "tag", "v1.2.3");
 		f.git(remote.cwd, "push", "-q", "origin", "refs/tags/v1.2.3");
-		f.gitConfig(`url.file://${remote.bare}.insteadOf`, "https://github.com/fixture/stacks.git");
-		const result = f.source<{ skills: { name: string }[]; suggestedSpheres: { sphere: string; projects: string[]; stacks: string[] }[] }>("resolve", { input: "https://github.com/fixture/stacks/tree/v1.2.3/.agents/skills" });
+		f.gitConfig(`url.file://${remote.bare}.insteadOf`, input);
+		f.gitConfig(`url.file://${remote.bare}.insteadOf`, "https://github.com/vercel/next.js.git");
+		json(path.join(f.aProject, "package.json"), { dependencies: { next: "^16" } });
+	});
+	afterAll(() => f?.close());
+
+	test("(tree)", () => {
+		const { rust, go, python } = projects;
+		const result = resolve({ input: "https://github.com/fixture/stacks/tree/v1.2.3/.agents/skills" });
 		expect(result.skills.map(row => row.name)).toEqual(["example"]);
 		expect(result.suggestedSpheres.map(row => ({ ...row, projects: row.projects.sort(), stacks: row.stacks.sort() }))).toEqual([
 			{ sphere: "a", projects: [go, rust].sort(), stacks: ["go", "rust"] },
 			{ sphere: "b", projects: [python], stacks: ["python"] },
 		]);
-		const input = "https://github.com/fixture/stacks.git";
-		const tagged = f.source("resolve", { input, sourceHint: { tag: "v1.2.3", prefix: ".agents/skills" } });
-		expect(tagged).toMatchObject({ ref: { kind: "tag", name: "v1.2.3" }, skills: [expect.objectContaining({ name: "example" })] });
-		const fallback = f.source("resolve", { input, sourceHint: { tag: "v9.9.9", prefix: ".agents/skills" } });
-		expect(fallback).toMatchObject({ fellBack: true, ref: { kind: "branch", name: "main" }, skills: [expect.objectContaining({ name: "example" })] });
-		const unrelated = f.source<{ suggestedSpheres: unknown[] }>("resolve", { input: "https://github.com/fixture/stacks/tree/v1.2.3/skills" });
-		expect(unrelated.suggestedSpheres).toEqual([]);
-		json(path.join(f.aProject, "package.json"), { dependencies: { next: "^16" } });
-		f.gitConfig(`url.file://${remote.bare}.insteadOf`, "https://github.com/vercel/next.js.git");
-		const curated = f.source<{ suggestedSpheres: unknown[] }>("resolve", { input: "https://github.com/vercel/next.js/tree/v1.2.3/skills" });
-		expect(curated.suggestedSpheres).toEqual([{ sphere: "a", projects: [f.aProject], stacks: ["nextjs"] }]);
-	} finally { f.close(); }
+	});
+
+	test("(tag hint)", () => {
+		expect(resolve({ input, sourceHint: { tag: "v1.2.3", prefix: ".agents/skills" } }))
+			.toMatchObject({ ref: { kind: "tag", name: "v1.2.3" }, skills: [expect.objectContaining({ name: "example" })] });
+	});
+
+	test("(missing tag hint)", () => {
+		expect(resolve({ input, sourceHint: { tag: "v9.9.9", prefix: ".agents/skills" } }))
+			.toMatchObject({ fellBack: true, ref: { kind: "branch", name: "main" }, skills: [expect.objectContaining({ name: "example" })] });
+	});
+
+	test("(unrelated tree)", () => {
+		expect(resolve({ input: "https://github.com/fixture/stacks/tree/v1.2.3/skills" }).suggestedSpheres).toEqual([]);
+	});
+
+	test("(curated remote)", () => {
+		expect(resolve({ input: "https://github.com/vercel/next.js/tree/v1.2.3/skills" }).suggestedSpheres)
+			.toEqual([{ sphere: "a", projects: [f!.aProject], stacks: ["nextjs"] }]);
+	});
 });
 
-test("A matching installed source offers Attach instead of Add, and Undo removes only the new attachment", () => {
+/** The next.js source installed in sphere a, and a project in sphere b whose next package ships the same skill. */
+function installedNext() {
 	const f = sourceFixture();
 	try {
 		const remote = f.remote("next"),
@@ -132,14 +156,31 @@ test("A matching installed source offers Attach instead of Add, and Undo removes
 		json(path.join(pkg, "package.json"), { name: "next", version: "16.5.1" });
 		skill(path.join(pkg, ".agents"), "fixture-skill");
 		const notices = () => scan(f).notices.filter((n: KitNotice) => n.kind === "stack-skills");
-		expect(notices()).toEqual([expect.objectContaining({ existingBundle: installed.bundle, existingSource: installed.id })]);
-		expect(notices()[0].action.request.input).toBeUndefined();
-		const missing = skill(path.join(pkg, ".agents"), "not-installed");
+		return { f, remote, installed, pkg, notices };
+	} catch (error) {
+		f.close();
+		throw error;
+	}
+}
+
+// Two tests, each with its own install: as one test they took 6-16 s under load.
+test("A matching installed source offers Attach instead of Add, and Undo removes only the new attachment (Attach)", () => {
+	const { f, installed, pkg, notices } = installedNext();
+	try {
+		const offer = notices();
+		expect(offer).toEqual([expect.objectContaining({ existingBundle: installed.bundle, existingSource: installed.id })]);
+		expect(offer[0].action.request.input).toBeUndefined();
+		skill(path.join(pkg, ".agents"), "not-installed");
 		const local = notices()[0];
 		expect(local.skills.map((row: { name: string }) => row.name).sort()).toEqual(["fixture-skill", "not-installed"]);
 		expect(local.existingSource).toBeUndefined();
 		expect(local.action.request.input).toBeUndefined();
-		fs.rmSync(path.dirname(missing), { recursive: true });
+	} finally { f.close(); }
+});
+
+test("A matching installed source offers Attach instead of Add, and Undo removes only the new attachment (Undo)", () => {
+	const { f, remote, installed, notices } = installedNext();
+	try {
 		const repeated = f.run(["source", "attach", "-", "--json"], { id: installed.id, spheres: ["a", "b"] });
 		expect(JSON.parse(repeated.stdout).refused).toContain("already uses this source");
 		const { draft } = f.source<{ draft: SourceDraft }>("attach", { id: installed.id, spheres: ["b"] });
@@ -155,11 +196,14 @@ test("A matching installed source offers Attach instead of Add, and Undo removes
 		expect(fs.existsSync(installed.generation)).toBe(false);
 		const updated = f.current(installed.id);
 		f.undo(draft.id);
-		expect(f.current(installed.id).spheres).toEqual(["a"]);
-		expect(f.current(installed.id).commit).toBe(updated.commit);
+		const after = f.current(installed.id);
+		expect(after.spheres).toEqual(["a"]);
+		expect(after.commit).toBe(updated.commit);
 		expect(fs.readFileSync(path.join(updated.generation, upstreamPath, "SKILL.md"), "utf8")).toContain("Second automatic update.");
 	} finally { f.close(); }
-});
+	// One install, Attach, two automatic updates (each a Git push and a source check) and Undo, each step on the one
+	// before. Measured 7-15 s alone at load average 95-145, where the gate's 30 s left 2 times that.
+}, 60_000);
 
 test("The context estimate counts the attached Git skill instead of its same-named Global skill", () => {
 	const f = sourceFixture();
@@ -205,7 +249,9 @@ test("Updating a source keeps verified reads from its earlier skill generation",
 		const result = JSON.parse(fs.readFileSync(path.join(cache, subdir, "snapshot.json"), "utf8"));
 		expect(result.rows).toEqual([{ path: path.join(after.generation, upstreamPath, "SKILL.md"), sphere: "a", reads: 1 }]);
 	} finally { f.close(); }
-});
+	// One install, then an update (a Git push, a source check, review and apply) between two usage refreshes, each step
+	// on the one before. Measured 3.6-12 s alone at load average 95-150, where the gate's 30 s left 2.5 times that.
+}, 48_000);
 
 test("Only verified successful omp skill reads use the cached observation, and append or replacement invalidates it", () => {
 	const f = fixture();
@@ -288,4 +334,4 @@ test("Only verified successful omp skill reads use the cached observation, and a
 		expect(unused(limited)).toEqual([]);
 		expect(refresh(now + 42 * 3_600_000, 4096).bytes).toBe(0);
 	} finally { f.close(); }
-}, 15_000);
+});

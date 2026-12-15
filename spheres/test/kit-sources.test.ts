@@ -283,7 +283,9 @@ test("An existing omp session keeps its skill generation while a new session loa
 		expect(loaded).toBe(skillFile(f.current(before.id)));
 		expect(read(loaded!)).toBe(read(remote.file("SKILL.md")));
 	} finally { f.close(); }
-}, 12_000);
+	// An install and two omp sessions, the first open across two checks. Measured 7.9-13.2 s alone at load
+	// average 45-176, where the gate's 30 s left 2.3 times that.
+}, 54_000);
 
 test("A same-name skill clash reports the loaded bundle and can change the winner in one sphere", async () => {
 	const f = sourceFixture();
@@ -301,7 +303,9 @@ test("A same-name skill clash reports the loaded bundle and can change the winne
 		expect(await f.session(f.aProject)).toBe(skillFile(other));
 		expect(await f.session(f.bProject)).toBe(skillFile(first));
 	} finally { f.close(); }
-}, 18_000);
+	// Two installs and three omp sessions. Measured 6.7-16.8 s alone at load average 45-176, where the gate's
+	// 30 s left 1.8 times that.
+}, 68_000);
 
 test("A clash with a global skill can make it win in just one sphere", async () => {
 	const f = sourceFixture();
@@ -317,7 +321,9 @@ test("A clash with a global skill can make it win in just one sphere", async () 
 		expect(await f.session(f.aProject)).toBe(global);
 		expect(await f.session(f.bProject)).toBe(skillFile(installed));
 	} finally { f.close(); }
-}, 15_000);
+	// An install and three omp sessions. Measured 6.4-13.3 s alone at load average 45-176, where the gate's
+	// 30 s left 2.3 times that.
+}, 54_000);
 
 test("Text only waits when upstream would replace a locally executable text file", () => {
 	const f = sourceFixture();

@@ -87,60 +87,60 @@ test("Adopt refuses a changed install without trashing it or changing the lock",
 	} finally { f.close(); }
 });
 
+// One test per crash point: each case restarts the real CLI several times, so a
+// loop over every boundary in one test adds up past the gate's limit under load.
+// The step count is fixed per operation; the "pending" case checks it against
+// the plan, so a new step fails here instead of going untested.
+const applySteps = { add: 3, update: 3, adopt: 5 } as const;
 for (const op of ["add", "update", "adopt"] as const) {
-	test(`An interrupted source ${op} recovers at every Apply boundary and can Undo`, () => {
-		const points = ["pending", "done"];
-		for (const [index, point] of points.entries()) {
-			const f = sourceFixture();
-			try {
-				const remote = f.remote(), policy = JSON.parse(read(f.policy));
-				let draft: SourceDraft;
-				let expectedCommit = remote.initial;
-				let setup: InstallLock | undefined;
-				if (op === "update") {
-					const installed = f.install(remote.url);
-					f.source("configure", { id: installed.id, setting: "tell" });
-					expectedCommit = remote.markdown();
-					f.check(installed.id);
-					({ draft } = f.source<{ draft: SourceDraft }>("review", { id: installed.id }));
-				} else if (op === "adopt") {
-					setup = makeInstall(f, remote, "project");
-					({ draft } = f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a"] }));
-				} else draft = f.prepare(remote.url);
-				if (index === 0) {
-					const { steps } = f.ok<SourceReceipt>(["recover", draft.id, "--json"]);
-					expect(steps.length).toBeGreaterThan(0);
-					for (const [step] of steps.entries()) points.push(`intent:${step}`, `effect:${step}`, `receipt:${step}`);
-				}
-				const interrupted = f.run(["apply", draft.id, draft.effect, "--yes", "--json"], undefined, { SIMUL_KIT_TEST_CRASH: point });
-				if (interrupted.signal !== "SIGKILL") throw new Error(`Expected a crash at ${point}: ${interrupted.detail}`);
-				expect(f.ok<SourceReceipt>(["recover", draft.id, "finish", "--yes", "--json"]).phase).toBe("done");
-				const installed = f.current(draft.source.id);
-				expect(installed.commit).toBe(expectedCommit);
-				expect(read(skillFile(installed))).toBe(read(remote.file("SKILL.md")));
-				expect(f.list().sources.map(source => source.id)).toEqual([installed.id]);
-				if (setup) {
-					expect(fs.existsSync(setup.installed)).toBe(false);
-					expect(JSON.parse(read(setup.lock))).toEqual(setup.remaining);
-				}
-				expect(f.undo(draft.id).phase).toBe("done");
-				if (setup) {
-					expect(read(path.join(setup.installed, "SKILL.md"))).toBe(remote.base);
-					expect(JSON.parse(read(setup.lock))).toEqual(setup.original);
-				}
-				if (op === "update") {
-					const restored = f.current(installed.id);
-					expect(restored.commit).toBe(remote.initial);
-					expect(read(skillFile(restored))).toBe(remote.base);
-				} else {
-					expect(f.list().sources).toEqual([]);
-					expect(JSON.parse(read(f.policy))).toEqual(policy);
-				}
-			} catch (error) {
-				throw new Error(`${op}, crash at ${point}: ${error instanceof Error ? error.message : error}`, { cause: error });
-			} finally { f.close(); }
-		}
-	}, 120_000);
+	const steps = applySteps[op];
+	const points = ["pending", "done", ...Array.from({ length: steps }, (_, step) => [`intent:${step}`, `effect:${step}`, `receipt:${step}`]).flat()];
+	for (const point of points) test(`An interrupted source ${op} recovers at every Apply boundary and can Undo (${point})`, () => {
+		const f = sourceFixture();
+		try {
+			const remote = f.remote(), policy = JSON.parse(read(f.policy));
+			let draft: SourceDraft;
+			let expectedCommit = remote.initial;
+			let setup: InstallLock | undefined;
+			if (op === "update") {
+				const installed = f.install(remote.url);
+				f.source("configure", { id: installed.id, setting: "tell" });
+				expectedCommit = remote.markdown();
+				f.check(installed.id);
+				({ draft } = f.source<{ draft: SourceDraft }>("review", { id: installed.id }));
+			} else if (op === "adopt") {
+				setup = makeInstall(f, remote, "project");
+				({ draft } = f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a"] }));
+			} else draft = f.prepare(remote.url);
+			if (point === "pending") expect(f.ok<SourceReceipt>(["recover", draft.id, "--json"]).steps.length).toBe(steps);
+			const interrupted = f.run(["apply", draft.id, draft.effect, "--yes", "--json"], undefined, { SIMUL_KIT_TEST_CRASH: point });
+			if (interrupted.signal !== "SIGKILL") throw new Error(`Expected a crash at ${point}: ${interrupted.detail}`);
+			expect(f.ok<SourceReceipt>(["recover", draft.id, "finish", "--yes", "--json"]).phase).toBe("done");
+			const installed = f.current(draft.source.id);
+			expect(installed.commit).toBe(expectedCommit);
+			expect(read(skillFile(installed))).toBe(read(remote.file("SKILL.md")));
+			expect(f.list().sources.map(source => source.id)).toEqual([installed.id]);
+			if (setup) {
+				expect(fs.existsSync(setup.installed)).toBe(false);
+				expect(JSON.parse(read(setup.lock))).toEqual(setup.remaining);
+			}
+			expect(f.undo(draft.id).phase).toBe("done");
+			if (setup) {
+				expect(read(path.join(setup.installed, "SKILL.md"))).toBe(remote.base);
+				expect(JSON.parse(read(setup.lock))).toEqual(setup.original);
+			}
+			if (op === "update") {
+				const restored = f.current(installed.id);
+				expect(restored.commit).toBe(remote.initial);
+				expect(read(skillFile(restored))).toBe(remote.base);
+			} else {
+				expect(f.list().sources).toEqual([]);
+				expect(JSON.parse(read(f.policy))).toEqual(policy);
+			}
+		} catch (error) {
+			throw new Error(`${op}, crash at ${point}: ${error instanceof Error ? error.message : error}`, { cause: error });
+		} finally { f.close(); }
+	});
 }
 
 test("Source fetches do not run a fixture hook, Git filter, or credential helper", () => {
@@ -211,7 +211,7 @@ test("A fetch refuses several individually small objects that exceed the cache b
 		}
 		expect(stored).toBeLessThanOrEqual(budget);
 	} finally { f.close(); }
-}, 10_000);
+});
 
 for (const op of ["Add", "Adopt"] as const) {
 	test(`${op} Undo still works after Undo replaces the source marker`, () => {

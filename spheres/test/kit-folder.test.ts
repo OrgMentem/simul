@@ -343,14 +343,27 @@ function recoveryPoints(steps: Reply["steps"]) {
 		...(["stage-tree", "patch"].includes(type) || type === "hold-original" && target ? ["staged"] : [])].map(point => `${point}:${i}`)), "done"];
 }
 
-test.each(["finish", "put-back"])("%s recovers adoption at every journal boundary", choice => {
-	const starting = layout();
-	const base = adopt(starting);
-	const points = recoveryPoints(base.steps);
+// Each boundary and choice is its own test: one test over every boundary started
+// five CLI processes per point (44 points) and ran past 59 s in a busy release gate.
+// The test checks that the plan still has exactly these boundaries, so a new step
+// fails here instead of going untested.
+const adoptionPoints = ["pending", "intent:0", "effect:0", "receipt:0", "prepared:0", "intent:1", "effect:1", "receipt:1", "prepared:1", "staged:1",
+	"intent:2", "effect:2", "receipt:2", "prepared:2", "staged:2", "intent:3", "effect:3", "receipt:3", "intent:4", "effect:4", "receipt:4", "prepared:4",
+	"intent:5", "effect:5", "receipt:5", "prepared:5", "intent:6", "effect:6", "receipt:6", "intent:7", "effect:7", "receipt:7", "staged:7",
+	"intent:8", "effect:8", "receipt:8", "staged:8", "intent:9", "effect:9", "receipt:9", "prepared:9", "staged:9", "done"];
+const cloneInitPoints = ["pending", "intent:0", "effect:0", "receipt:0", "intent:1", "effect:1", "receipt:1", "done"];
+const shelfSetupPoints = ["pending", "intent:0", "effect:0", "receipt:0", "prepared:0", "intent:1", "effect:1", "receipt:1", "prepared:1",
+	"intent:2", "effect:2", "receipt:2", "prepared:2", "intent:3", "effect:3", "receipt:3", "intent:4", "effect:4", "receipt:4", "prepared:4", "staged:4", "done"];
+const firstInitPoints = ["pending", "intent:0", "effect:0", "receipt:0", "prepared:0", "intent:1", "effect:1", "receipt:1", "prepared:1",
+	"intent:2", "effect:2", "receipt:2", "intent:3", "effect:3", "receipt:3", "done"];
+const choices = ["finish", "put-back"] as const;
+
+for (const choice of choices) for (const point of adoptionPoints) test(`${choice} recovers adoption at every journal boundary (${point})`, () => {
+	const f = layout();
 	try {
-		for (const [index, point] of points.entries()) {
-			const f = starting;
-			const draft = index === 0 ? base : f.plan({ op: "adopt-bundle", path: f.own });
+		const draft = adopt(f);
+		expect(recoveryPoints(draft.steps)).toEqual(adoptionPoints);
+		{
 			const before = read(f.policy), bytes = read(f.file), info = fs.statSync(f.file);
 			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
 			if (choice === "finish") {
@@ -365,10 +378,10 @@ test.each(["finish", "put-back"])("%s recovers adoption at every journal boundar
 			expect(fs.statSync(f.file).ino).toBe(info.ino);
 			expect(fs.existsSync(f.destination)).toBe(false);
 		}
-	} finally { starting.close(); }
-}, 59_000);
+	} finally { f.close(); }
+});
 
-test.each(["finish", "put-back"])("%s recovers clone init at every journal boundary", choice => {
+for (const choice of choices) for (const point of cloneInitPoints) test(`${choice} recovers clone init at every journal boundary (${point})`, () => {
 	const f = fixture();
 	try {
 		const clone = f.rel("clone"), old = f.rel("config/simul/kit"), source = path.join(f.aProject, ".agents");
@@ -377,9 +390,9 @@ test.each(["finish", "put-back"])("%s recovers clone init at every journal bound
 		fs.mkdirSync(source);
 		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, editors: { simul: { kit_folder: old,
 			adopted_bundles: { a: { sphere: "a", source, entries: ["skills"] } } } } });
-		const before = read(f.policy), base = f.plan(request), link = path.join(source, "skills");
-		for (const [i, point] of recoveryPoints(base.steps).entries()) {
-			const draft = i === 0 ? base : f.plan(request);
+		const before = read(f.policy), draft = f.plan(request), link = path.join(source, "skills");
+		expect(recoveryPoints(draft.steps)).toEqual(cloneInitPoints);
+		{
 			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
 			if (choice === "finish") {
 				f.ok(["recover", draft.id, "finish", "--yes"]);
@@ -395,7 +408,7 @@ test.each(["finish", "put-back"])("%s recovers clone init at every journal bound
 			expect(fs.existsSync(f.rel("state/simul/kit-consent.json"))).toBe(false);
 		}
 	} finally { f.close(); }
-}, 59_000);
+});
 
 test("an interrupted Undo of a Kit folder link must finish before Put back", () => {
 	const f = fixture();
@@ -1008,9 +1021,9 @@ test("Undo uses the verified copy after an interrupted disposal removes only par
 
 const otherVolume = process.env.SIMUL_KIT_TEST_OTHER_VOLUME ?? (process.platform === "linux" && fs.existsSync("/dev/shm") ? "/dev/shm" : "");
 
-for (const crossDisk of [false, true]) {
-	test.skipIf(crossDisk && !otherVolume).each(["finish", "put-back"])(
-		`%s recovers Shelf setup ${crossDisk ? "on another disk" : "on the same disk"} at every journal boundary`, choice => {
+for (const crossDisk of [false, true]) for (const choice of choices) for (const point of shelfSetupPoints) {
+	test.skipIf(crossDisk && !otherVolume)(
+		`${choice} recovers Shelf setup ${crossDisk ? "on another disk" : "on the same disk"} at every journal boundary (${point})`, () => {
 			const f = fixture(), parent = crossDisk ? fs.realpathSync(fs.mkdtempSync(path.join(otherVolume, "kit-setup-oracle-"))) : f.rel("config/simul");
 			try {
 				const file = skill(f.shelf, "before-setup"), bytes = read(file), before = read(f.policy);
@@ -1019,9 +1032,9 @@ for (const crossDisk of [false, true]) {
 				const original = fs.statSync(file);
 				if (crossDisk) f.grant(parent);
 				const dest = path.join(parent, "kit"), request = { op: "setup-folder", destination: dest };
-				const base = f.plan(request), relocated = path.join(dest, "shelf", path.relative(f.shelf, file));
-				for (const [i, point] of recoveryPoints(base.steps).entries()) {
-					const draft = i === 0 ? base : f.plan(request);
+				const draft = f.plan(request), relocated = path.join(dest, "shelf", path.relative(f.shelf, file));
+				expect(recoveryPoints(draft.steps)).toEqual(shelfSetupPoints);
+				{
 					expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
 					if (choice === "finish") {
 						f.ok(["recover", draft.id, "finish", "--yes"]);
@@ -1037,7 +1050,7 @@ for (const crossDisk of [false, true]) {
 					expect(read(f.policy)).toBe(before);
 				}
 			} finally { if (crossDisk) fs.rmSync(parent, { recursive: true, force: true }); f.close(); }
-		}, 59_000);
+		});
 }
 test.skipIf(!otherVolume)("A Shelf moved to another disk keeps dates and supports older Undo entries", () => {
 	const f = fixture();
@@ -1284,7 +1297,7 @@ test("A retained provider stays in Kit at its original path, and the next host i
 	} finally { f.close(); }
 });
 
-test("first init creates the standard config parent and both links in one draft", () => {
+for (const choice of choices) for (const point of firstInitPoints) test(`first init creates the standard config parent and both links in one draft (${choice} at ${point})`, () => {
 	const f = fixture();
 	try {
 		const clone = f.rel("clone"), config = path.dirname(f.policy), portable = path.join(config, "kit");
@@ -1295,24 +1308,22 @@ test("first init creates the standard config parent and both links in one draft"
 		expect(draft.steps.some(s => s.type === "mkdir" && s.paths[0] === config)).toBe(true);
 		expect(draft.steps.filter(s => s.type === "link").map(s => s.paths[0]).sort()).toEqual([portable, f.policy].sort());
 		expect(fs.existsSync(config)).toBe(false);
-		for (const point of recoveryPoints(draft.steps)) for (const choice of ["finish", "put-back"]) {
-			const fresh = f.plan({ op: "init-existing", destination: clone });
-			expect(f.cli(["apply", fresh.id, fresh.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
-			if (choice === "finish" || point === "done") {
-				f.ok(["recover", fresh.id, "finish", "--yes"]);
-				expect(fs.realpathSync(f.policy)).toBe(policy);
-				expect(fs.realpathSync(portable)).toBe(clone);
-				const undo = f.undo(fresh);
-				f.ok(["recover", undo.id, "finish", "--yes"]);
-			} else {
-				const result = f.cli(["recover", fresh.id, choice, "--yes"]);
-				expect(result.status, `${point}: ${JSON.stringify(result.reply)}`).toBe(0);
-			}
-			expect(fs.existsSync(f.env.XDG_CONFIG_HOME)).toBe(false);
-			expect(read(policy)).toContain(portable);
+		expect(recoveryPoints(draft.steps)).toEqual(firstInitPoints);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+		if (choice === "finish" || point === "done") {
+			f.ok(["recover", draft.id, "finish", "--yes"]);
+			expect(fs.realpathSync(f.policy)).toBe(policy);
+			expect(fs.realpathSync(portable)).toBe(clone);
+			const undo = f.undo(draft);
+			f.ok(["recover", undo.id, "finish", "--yes"]);
+		} else {
+			const result = f.cli(["recover", draft.id, choice, "--yes"]);
+			expect(result.status, `${point}: ${JSON.stringify(result.reply)}`).toBe(0);
 		}
+		expect(fs.existsSync(f.env.XDG_CONFIG_HOME)).toBe(false);
+		expect(read(policy)).toContain(portable);
 	} finally { f.close(); }
-}, 59_000);
+});
 
 test("second-host init names each missing import of a present retained provider", () => {
 	const f = layout();
@@ -1342,23 +1353,21 @@ test("second-host init names each missing import of a present retained provider"
 	} finally { f.close(); }
 });
 
-test.each(["finish", "put-back"])("%s recovers the first policy file before publication", choice => {
+for (const choice of choices) for (const point of ["scratch-allocated", "scratch", "prepared", "effect"]) test(`${choice} recovers the first policy file before publication (${point})`, () => {
 	const f = fixture();
 	try {
 		fs.unlinkSync(f.policy);
 		const config = path.dirname(f.policy), before = fs.readdirSync(config).sort();
-		for (const point of ["scratch-allocated", "scratch", "prepared", "effect"] as const) {
-			const draft = f.plan({ op: "setup-folder" });
-			const policy = draft.steps.findIndex(step => step.type === "file" && step.paths[0] === f.policy);
-			expect(policy).toBeGreaterThan(-1);
-			expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `${point}:${policy}`).crash).toBe("SIGKILL");
-			if (point === "scratch") fs.writeFileSync(path.join(config, `.kit-write-${draft.id}-${policy}`), '{"version":');
-			f.ok(["recover", draft.id, choice, "--yes"]);
-			if (choice === "finish") {
-				expect(JSON.parse(read(f.policy)).editors.simul.kit_folder).toBe("~/config/simul/kit");
-				f.undo(draft);
-			}
-			expect(fs.readdirSync(config).sort()).toEqual(before);
+		const draft = f.plan({ op: "setup-folder" });
+		const policy = draft.steps.findIndex(step => step.type === "file" && step.paths[0] === f.policy);
+		expect(policy).toBeGreaterThan(-1);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `${point}:${policy}`).crash).toBe("SIGKILL");
+		if (point === "scratch") fs.writeFileSync(path.join(config, `.kit-write-${draft.id}-${policy}`), '{"version":');
+		f.ok(["recover", draft.id, choice, "--yes"]);
+		if (choice === "finish") {
+			expect(JSON.parse(read(f.policy)).editors.simul.kit_folder).toBe("~/config/simul/kit");
+			f.undo(draft);
 		}
+		expect(fs.readdirSync(config).sort()).toEqual(before);
 	} finally { f.close(); }
 });

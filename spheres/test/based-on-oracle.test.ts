@@ -7,7 +7,7 @@ import { json, read, write } from "./kit-engine-fixture";
 
 const { start, count } = cases(undefined, 10);
 test("based-on oracle: seeded graph and policy operations", () => runCases(start, count, graphSequence), 600_000);
-test("based-on oracle: named cycle refusals", () => runCases(start, Math.min(count, 8), cycleSequence), 15_000);
+test("based-on oracle: named cycle refusals", () => runCases(start, Math.min(count, 8), cycleSequence));
 const outside = cases("SIMUL_BASED_ON_OUTSIDE_CASES", 10);
 test("based-on oracle: seeded outside edits", () => runCases(outside.start, outside.count, outsideSequence), 600_000);
 
@@ -16,9 +16,10 @@ test("based-on oracle: seeded outside edits", () => runCases(outside.start, outs
 const publish = ["pending", ...[0, 1].flatMap(i => ["intent", "prepared", "staged", "effect", "receipt"].map(at => `${at}:${i}`)), "done"];
 const rollback = ["pending", "intent:0", "effect:0", "receipt:0", "intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"];
 
-for (const [operation, boundaries] of [["apply", publish], ["undo", rollback]] as const) {
-	test(`based-on oracle: ${operation} boundaries, Finish or Put back`, () => runCases(start, 2 * boundaries.length, (seed, trace) => {
-		const index = (seed - start) >>> 0;
+// One test per case: each case restarts the CLI four to six times, so the whole
+// sweep in one test outlasts the gate's limit under load.
+for (const [operation, boundaries] of [["apply", publish], ["undo", rollback]] as const) for (let index = 0; index < 2 * boundaries.length; index++) {
+	test(`based-on oracle: ${operation} boundaries, Finish or Put back (${index < boundaries.length ? "" : "Finish killed at "}${boundaries[index % boundaries.length]})`, () => runCases((start + index) >>> 0, 1, (seed, trace) => {
 		const point = boundaries[index % boundaries.length];
 		const restart = index >= boundaries.length;
 		const f = drive();
@@ -75,11 +76,11 @@ for (const [operation, boundaries] of [["apply", publish], ["undo", rollback]] a
 			}
 			assert.deepEqual(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-")), []);
 		} finally { f.close(); }
-	}), 35_000);
+	}));
 }
 
 const returnBoundaries = ["pending", "intent:0", "effect:0", "receipt:0", "done"];
-test("based-on oracle: Put back survives a crash at every folder return boundary", () => runCases(start, returnBoundaries.length, (seed, trace) => {
+for (const [index, point] of returnBoundaries.entries()) test(`based-on oracle: Put back survives a crash at every folder return boundary (${point})`, () => runCases((start + index) >>> 0, 1, (seed, trace) => {
 	const f = drive();
 	try {
 		const folder = f.rel("child"), before = read(f.policy);
@@ -91,7 +92,6 @@ test("based-on oracle: Put back survives a crash at every folder return boundary
 		assert.equal(undo.crash, "SIGKILL", JSON.stringify(undo.reply));
 		const id = f.ok(["recover", plan.id]).undo!;
 		assert(f.ok(["recover", id]).actions?.includes("put-back"));
-		const point = returnBoundaries[(seed - start) >>> 0];
 		trace.push(`kill Put back at ${point}`, "Finish the folder return");
 		const stopped = f.crash(["recover", id, "put-back", "--yes"], undefined, point);
 		assert.equal(stopped.crash, "SIGKILL", JSON.stringify(stopped.reply));
@@ -104,7 +104,7 @@ test("based-on oracle: Put back survives a crash at every folder return boundary
 		assert.equal(read(f.policy), before);
 		assert.equal(fs.existsSync(folder), false);
 	} finally { f.close(); }
-}), 15_000);
+}));
 
 test("based-on oracle: a new policy owner cannot inherit an approval", () => {
 	const f = drive();
@@ -141,7 +141,7 @@ test("based-on oracle: folder-only recovery does not need write access to policy
 		assert.equal(fs.existsSync(destination), false);
 		assert.deepEqual(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-")), []);
 	} finally { f.close(); }
-}), 10_000);
+}));
 
 test("based-on oracle: cleanup protects references of a new sphere with a reused name", () => runCases(start, 1, (seed, trace) => {
 	const f = drive();
@@ -169,7 +169,7 @@ test("based-on oracle: cleanup protects references of a new sphere with a reused
 			assert(actions?.length, "Recovery refused and no action remained");
 		}
 	} finally { f.close(); }
-}), 10_000);
+}));
 
 test("based-on oracle: a competing write leaves an actionable publication conflict", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -200,7 +200,7 @@ test("based-on oracle: a competing write leaves an actionable publication confli
 		assert(fs.statSync(folder).isDirectory());
 		assert.equal(f.ok(["recover", plan.id]).phase, "kept");
 	} finally { f.close(); }
-}), 10_000);
+}));
 
 const chez = Bun.which("chezmoi");
 
@@ -238,7 +238,7 @@ for (const cut of ["receipt:1", "intent:2"]) test.skipIf(!chez)(`new sphere Put 
 		assert.equal(read(f.policy), before);
 		assert(!fs.existsSync(folder));
 	} finally { f.close(); }
-}, 15_000);
+});
 
 test.skipIf(!chez)("based-on oracle: Put back after a refused chezmoi Undo deploy", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -278,4 +278,4 @@ test.skipIf(!chez)("based-on oracle: Put back after a refused chezmoi Undo deplo
 		assert.equal(fs.statSync(folder).ino, inode, "Put back did not return the original folder");
 		assert.deepEqual(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-")), []);
 	} finally { f.close(); }
-}), 15_000);
+}));

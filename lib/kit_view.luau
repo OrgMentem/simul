@@ -253,9 +253,6 @@ local function status(st)
 			title = if st.provisional == "cache" then "These rows are from the last check. Kit is checking with omp again."
 				elseif st.provisional == "paint" then "These rows are estimates. Kit is checking with omp."
 				else "Kit is checking with omp." })
-	elseif st.model.reach_stale then
-		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
-			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
 	end
 	return out
 end

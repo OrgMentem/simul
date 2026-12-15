@@ -199,8 +199,7 @@ local function merge_scan(st, data, light)
 		col.checked, col.estimated, col.stale = not previous.estimated, previous.estimated, true
 		col.remoteDependent = col.remoteDependent or previous.remoteDependent
 		col.bundles, col.cells = previous.bundles, {}
-		col.reason = "What omp loads may have changed. Check with omp."
-		data.reachStale = true
+		col.reason = "What loads changed since the last check"
 		for id, raw_cell in previous.raw_cells do
 			local item = old.items[tonumber(id)]
 			if item and keep[item.key] then col.cells[tostring(index[item.key])] = raw_cell end
@@ -353,7 +352,7 @@ end
 -- Rows from a full scan of this visit or one before it, with no change the
 -- light scan has found since.
 local function fresh(st)
-	if not st.model or st.provisional or st.error or not st.full_at or st.model.reach_stale or st.unverified then return false end
+	if not st.model or st.provisional or st.error or not st.full_at or st.unverified then return false end
 	if now(st) - st.full_at >= FRESH_MS then return false end
 	for _, col in st.model.columns do if col.stale or col.remoteDependent then return false end end
 	return true
@@ -383,7 +382,10 @@ end
 local scan, watch
 
 -- One reply of a scan that started in this visit's write state. A probe that
--- finds a change asks for a full scan and shows nothing of its own.
+-- finds a change asks for a full scan and shows nothing of its own. A timer
+-- scan that finds one shows it at once, with the last check for the items
+-- that did not change, and asks for a full scan. Its fingerprint is the new
+-- one, so a full scan that fails runs again only after the next change.
 local function apply(st, data, mode)
 	if (mode == "light" or mode == "probe") and data.unchanged then
 		-- A probe comes from an open, and a leave dropped what these read: read them again.
@@ -404,7 +406,10 @@ local function apply(st, data, mode)
 			if notice.ownerCheckFailed then merge_scan(st, data, false); break end
 		end
 	end
-	if light and st.write.plan then st.write.stale = true end
+	if light then
+		queue(st, "full")
+		if st.write.plan then st.write.stale = true end
+	end
 	if mode == "full" then
 		-- `sourcesUnverified`: the scan could not stamp every project source omp reads.
 		st.full_at, st.needs_secrets, st.unverified = now(st), Write.needs_status(data), data.sourcesUnverified == true

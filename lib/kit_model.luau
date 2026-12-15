@@ -63,7 +63,7 @@ function Model.cell(item, column)
 			reason = column.reason, tone = "unknown" }
 	end
 	if column.stale and not column.cells[tostring(item.index)] then
-		return { label = "Unknown", reason = "The source changed. Check with omp.", tone = "unknown" }
+		return { label = "Unknown", reason = "The source changed since the last check", tone = "unknown" }
 	end
 	return column.cells[tostring(item.index)] or CLOSED
 end
@@ -114,7 +114,7 @@ function Model.load(raw)
 	local model = { home = raw.home, omp = raw.omp, columns = raw.columns, notices = {}, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
 		row_notices = {}, stack_by_bundle = {}, stack_scopes = {}, cost_by_sphere = {}, cost_warnings = {}, start_budget = raw.startBudget }
-	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
+	model.policy_path = raw.policyFile
 	model.kit_folder, model.default_kit_folder = raw.kitFolder, raw.defaultKitFolder
 	-- Another host owns this Kit: the page shows it and changes nothing.
 	model.managed_on = raw.managedOn

@@ -765,15 +765,15 @@ function commitOutside(ctx: LocalState, token: string) {
 				try { commit = commitChanges(root, target, changes, message, store); }
 				catch (error) { refuse(reason(error)); }
 				// An ambiguous record whose file already matches HEAD: approval accepts the live file, so the record goes.
-				if (!commit && policy && files.length === 1 && chain?.ambiguous) {
-					for (const { file } of [...chain.settled, ...chain.waiting]) dropImage(file);
+				if (!commit && policy && files.length === 1 && chain?.ambiguous.length) {
+					for (const { file } of chain.ambiguous) dropImage(file);
 					return { files: files.map(({ blob: _blob, ...row }) => row), settled: [] };
 				}
 				if (!commit) refuse("There are no outside changes to commit");
 				const notices = finish(root, commit, tree, changes);
 				if (policy && chain) {
 					writeSnapshot(root, chain.live);
-					for (const { file } of [...chain.settled, ...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting]) dropImage(file);
+					for (const { file } of [...chain.settled, ...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting, ...chain.ambiguous]) dropImage(file);
 				}
 				const settled: string[] = [];
 				const next = treeOf(root, commit);
@@ -1046,8 +1046,9 @@ interface Chain {
 	/** Records from the stop on, and trailing editor-only records that wait for the next policy change. */
 	waiting: ImageFile[];
 	gap: boolean; secret: boolean; busy: boolean;
-	/** An `intent` record for another file than the link names now: kept for outside review, never classified. */
-	ambiguous?: true;
+	/** `intent` records that no evidence from their own file classifies: kept apart for outside review, never deleted
+	 * by the sweep. Approval removes only these. */
+	ambiguous: ImageFile[];
 }
 
 /** Walk the open records from the committed snapshot. Reads only; the sweep and Commit outside changes act on it. */
@@ -1055,17 +1056,19 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	// List first, then sample the lock and the live file: a writer holds its lock from before its record to after its
 	// rename, so a listed `intent` either shows its writer busy or has its rename (or none) in the later sample. A
 	// record made after the list is not in this walk, so it is never settled against an older read.
-	const target = linkTarget(ctx.policy);
+	// The destination is read on both sides of the live read, so `liveHash` is evidence for exactly `dest`.
+	const destination = () => { try { return destinationOf(ctx.policy); } catch { return undefined; } };
+	const dest = destination();
 	const all = listImages(ctx.dir);
 	checkpoint("policy-chain:listed");
 	const busy = writerBusy(ctx);
 	const live = livePolicy(ctx), liveHash = live && hash(live);
 	// The link moved while Kit sampled it: classify nothing against bytes of another file.
-	if (linkTarget(ctx.policy) !== target)
-		return { live, publish: [], settled: [], landed: [], waiting: all, gap: false, secret: false, busy: true };
+	if (destination() !== dest)
+		return { live, publish: [], settled: [], landed: [], waiting: all, ambiguous: [], gap: false, secret: false, busy: true };
 	const committed = snapshotAt(root, head);
 	let cur = committed && hash(committed);
-	const chain: Chain = { live, publish: [], settled: [], landed: [], waiting: [], gap: false, secret: false, busy: false };
+	const chain: Chain = { live, publish: [], settled: [], landed: [], waiting: [], ambiguous: [], gap: false, secret: false, busy: false };
 	// A batch whose commit a branch already holds is settled first, folded records included, before the rest meets HEAD.
 	const published = new Set<number>();
 	for (const { record } of all) {
@@ -1074,20 +1077,21 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	}
 	const records = all.filter(row => !published.has(row.record.seq));
 	chain.settled.push(...all.filter(row => published.has(row.record.seq)));
-	const dest = live ? destinationOf(ctx.policy) : undefined;
+	// A record without `dest` predates it and names the file the link names now.
+	const destOf = (row: ImageFile) => row.record.dest ?? dest;
 	let folded: ImageFile[] = [], stopped = false;
 	for (const [index, row] of records.entries()) {
 		const { record } = row;
 		if (record.state === "intent") {
 			if (busy) { chain.busy = true; stopped = true; break; }
-			// The writer renamed onto another file than the link names now: no read here proves whether it renamed, so
-			// the record stays and the change shows for outside review.
-			if (record.dest && record.dest !== dest) { chain.gap = chain.ambiguous = true; chain.waiting.push(...folded, ...records.slice(index)); folded = []; stopped = true; break; }
-			// The writer stopped between its record and its mark: the next record, or else the live file, tells whether it renamed.
-			const next = index + 1 < records.length ? records[index + 1].record.before : liveHash;
-			if (next === record.after) chain.landed.push(row);
-			else if (next === record.before) { chain.settled.push(row); continue; }
-			else { chain.gap = true; chain.waiting.push(...folded, ...records.slice(index)); folded = []; stopped = true; break; }
+			// The writer stopped between its record and its mark. Only evidence from its own file tells whether it renamed:
+			// the next record for that file, or else the live read when the link still names it. Without that evidence the
+			// record is never deleted: it stays apart, as ambiguous, for outside review, and the walk goes on.
+			const later = records.slice(index + 1).find(other => destOf(other) === destOf(row));
+			const next = later ? later.record.before : destOf(row) === dest ? liveHash : undefined;
+			if (next !== undefined && next === record.after) chain.landed.push(row);
+			else if (next !== undefined && next === record.before) { chain.settled.push(row); continue; }
+			else { chain.ambiguous.push(row); continue; }
 		}
 		if (record.after === cur && record.before !== cur) { chain.settled.push(row); continue; }
 		if (record.before !== cur || record.secret) {
@@ -1104,11 +1108,13 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 	chain.waiting.push(...folded);
 	if (!stopped && liveHash !== cur) chain.gap = true;
 	// The writes after the stop undid themselves (a secret taken out again): nothing is left to commit.
-	else if (chain.gap && liveHash === cur && !chain.ambiguous) {
-		chain.gap = false;
-		chain.settled.push(...chain.waiting);
-		chain.waiting = [];
+	// Only records for the file the live read came from; a record for another file stays for review.
+	else if (chain.gap && liveHash === cur) {
+		chain.settled.push(...chain.waiting.filter(row => destOf(row) === dest));
+		chain.waiting = chain.waiting.filter(row => destOf(row) !== dest);
+		chain.gap = chain.waiting.length > 0;
 	}
+	if (chain.ambiguous.length) chain.gap = true;
 	chain.secret = chain.gap && !!live && scanBlobs([{ path: SNAPSHOT, text: live.toString("utf8") }]).length > 0;
 	return chain;
 }

@@ -856,3 +856,50 @@ test("a writer stopped after its rename, then a retargeted link: the record stay
 		expect(f.status()).toMatchObject({ pending: 0, gap: false });
 	} finally { f.close(); }
 }, 120_000);
+
+test("an intent takes evidence only from records for its own file (gate 6)", () => {
+	const f = history();
+	try {
+		const first = f.rel("targets/one.json"), second = f.rel("targets/two.json");
+		write(first, read(f.policy));
+		write(second, read(f.policy));
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		expect(f.tsWrite(withDeny(f.raw(), "on-a"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+		fs.rmSync(f.policy);
+		fs.symlinkSync(second, f.policy);
+		f.tsWrite(withDeny(f.raw(), "on-b"));
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		// B's record starts where A started, but it says nothing about A: A's landed edit publishes.
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.committed()).toBe(read(first));
+		expect(f.images()).toHaveLength(1);
+	} finally { f.close(); }
+}, 120_000);
+
+test("approving an ambiguous intent removes only it; landed writes on the current file publish (gate 6)", () => {
+	const f = history();
+	try {
+		const first = f.rel("targets/one.json"), second = f.rel("targets/two.json"), original = read(f.policy);
+		write(first, original);
+		write(second, original);
+		fs.rmSync(f.policy);
+		fs.symlinkSync(first, f.policy);
+		expect(f.tsWrite(withDeny(f.raw(), "on-a"), "policy-image:renamed").signalCode).toBe("SIGKILL");
+		fs.rmSync(f.policy);
+		fs.symlinkSync(second, f.policy);
+		const start = f.count();
+		f.tsWrite(withDeny(f.raw(), "on-b"));
+		f.tsWrite(JSON.parse(original));
+		expect(f.status()).toMatchObject({ pending: 2, gap: true });
+		expect(f.sweep().commits).toHaveLength(2);
+		expect(f.count()).toBe(start + 2);
+		expect(f.images()).toHaveLength(1);
+		const listed = f.gitOk("outside");
+		f.gitOk("outside", listed.token!, "--yes");
+		expect(f.count()).toBe(start + 2);
+		expect(f.images()).toEqual([]);
+		expect(f.status()).toMatchObject({ pending: 0, gap: false });
+	} finally { f.close(); }
+}, 120_000);

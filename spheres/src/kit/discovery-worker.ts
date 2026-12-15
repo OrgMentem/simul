@@ -62,6 +62,33 @@ export interface DeclarativeInput {
 	adopting?: boolean;
 }
 
+/**
+ * Run the jobs one at a time until `deadline`, on this process's clock. A job
+ * that fails gives its error text; a job still running at the deadline, and
+ * every job after it, gives null. A job does not start with less time left
+ * than the fastest finished job took. A result over `bytes` as JSON is an
+ * error, so one large project does not cost the other projects their results.
+ */
+export async function runJobs<J, R>(jobs: readonly J[], run: (job: J) => Promise<R>, deadline: number, bytes: number): Promise<(R | string | null)[]> {
+	const results: (R | string | null)[] = jobs.map(() => null);
+	let fastest = 0;
+	for (const [i, job] of jobs.entries()) {
+		const started = performance.now(), left = deadline - started;
+		if (left <= fastest) break;
+		const expired = Promise.withResolvers<undefined>();
+		const timer = setTimeout(expired.resolve, left);
+		const outcome = await Promise.race([expired.promise, Promise.try(run, job).then(result => ({ result }),
+			(error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))]);
+		clearTimeout(timer);
+		if (!outcome) break;
+		results[i] = !("result" in outcome) ? outcome.error
+			: Buffer.byteLength(JSON.stringify(outcome.result)) > bytes ? "Discovery reply exceeds the limit" : outcome.result;
+		const took = performance.now() - started;
+		fastest = i ? Math.min(fastest, took) : took;
+	}
+	return results;
+}
+
 async function declarative(agentDir: string, home: string, project: string, profile: string | undefined, input: DeclarativeInput): Promise<WorkerResult> {
 	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [], adopting } = input;
 	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
@@ -264,7 +291,13 @@ if (requestFile) {
 		// A killed Kit process cannot remove the request or stop this process: do both here.
 		fs.rmSync(requestFile);
 		setTimeout(() => process.kill(process.pid, "SIGKILL"), request.ms).unref();
+		// One omp start checks many projects in turn. Every check sets omp's project folder and process folder
+		// itself, and binds its own settings only while it runs; omp's other caches key on the paths that they
+		// read, which do not change during one Kit check. Reply before the deadline, with what is done.
 		const result = request.mode === "provider" ? await provider(request.file, request.project)
+			: request.mode === "declarative-batch"
+				? await runJobs(request.jobs, job => declarative(request.agentDir, request.home, job.project, request.profile, job.input),
+					request.ms - Math.min(750, Math.ceil(request.ms / 8)), request.jobBytes)
 			: await declarative(request.agentDir, request.home, request.project, request.profile, request.input);
 		reply = JSON.stringify({ result });
 	} catch (error) {

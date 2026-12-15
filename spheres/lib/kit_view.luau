@@ -61,13 +61,14 @@ end
 
 local function textfield(buf, key, placeholder, mono)
 	return U.node("editor", { key = key, role = if mono then "kit-in-m" else "kit-in", text = buf.text,
-		cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf), placeholder = placeholder, maxLines = 1 })
+		cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf), placeholder = placeholder })
 end
 
 local function display(st, phone)
 	local model = st.model
 	local writable = model and not model.managed_on
 	local sources = st.phone and writable and not st.review and Sources.idle(st)
+	local folder_here = not st.callbacks.folder_settings
 	local function option(key, label, icon, act, checked)
 		return U.div("ar-vm-line", { U.el("div", { key = "t", class = "ar-vm-row" .. (if checked then " is-on" else ""),
 			title = label, attrs = { role = "button", ["aria-label"] = label, ["aria-pressed"] = if checked ~= nil then tostring(checked) else nil },
@@ -109,11 +110,13 @@ local function display(st, phone)
 				if sources then option("add-source", "Add source…", "branch", "kit-s-new") else nil,
 				if sources then option("import", "Import from skills CLI…", "terminal", "kit-s-import") else nil,
 				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
-				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
-					elseif writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
+				-- Simul keeps the Kit folder's host setup in Settings › Projects › Kit
+				-- (lib/kit_settings.luau); the Spheres block has no Settings, so here.
+				if folder_here and model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
+					elseif folder_here and writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
 				if writable and model.kit_folder then option("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
 				-- Linking this host to a copied Kit is host-local, so a host that does not manage the Kit offers it too.
-				if model and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
+				if folder_here and model and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
 			), "list"),
 		}, "sec"),
 	})
@@ -223,7 +226,7 @@ local function status(st)
 	end
 	if st.error then
 		table.insert(out, { bad = true, text = "Check failed", title = st.error, label = "Try again", act = "kit-refresh" })
-	elseif omp.status ~= "ready" then
+	elseif omp.status ~= "ready" and omp.status ~= "checking" then
 		-- The scan says whether a column is an estimate; with none, nothing was checked.
 		local estimated = false
 		for _, col in st.model.columns do estimated = estimated or col.estimated == true end
@@ -243,7 +246,14 @@ local function status(st)
 	end
 	local git = Git.state(st)
 	if git then table.insert(out, { text = git.text, label = git.label, act = git.act, title = git.title, joined = true }) end
-	if st.model.reach_stale then
+	-- Rows from the last check (on disk, or before this visit) or estimates
+	-- stay in view while the full scan runs.
+	if st.pending == "full" then
+		table.insert(out, { text = "Checking with omp", short = "Checking", busy = true,
+			title = if st.provisional == "cache" then "These rows are from the last check. Kit is checking with omp again."
+				elseif st.provisional == "paint" then "These rows are estimates. Kit is checking with omp."
+				else "Kit is checking with omp." })
+	elseif st.model.reach_stale then
 		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
 			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
 	end
@@ -257,7 +267,7 @@ local function status_chips(st)
 		if s.bad then continue end
 		local label = if st.wide then s.text else s.short or s.text
 		if s.joined and s.label then label = label .. " · " .. s.label end
-		local kids = nodes(if s.busy then U.wait_spinner(s.label) else nil, U.text("", label, "t"))
+		local kids = nodes(if s.busy then U.wait_spinner(s.label or s.text) else nil, U.text("", label, "t"))
 		-- A control stays a button while it waits, so its box does not change.
 		table.insert(out, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
 			title = s.title .. (s.more or ""),
@@ -276,7 +286,7 @@ local function status_rows(st, phone)
 			if s.bad then U.icon("x-circle") else nil,
 			U.el("span", { key = "t", class = "kit-status-t", title = s.title, text = if s.bad then s.text .. ": " .. s.title else s.text }),
 			if s.label then button("act", s.label, s.act) else nil,
-			if s.busy then U.wait_spinner(s.label) else nil
+			if s.busy then U.wait_spinner(s.label or s.text) else nil
 		), "status-" .. i))
 	end
 	return out
@@ -797,7 +807,7 @@ local function cost_rows(st, drawer)
 				actions = { click = if pick then "kit-sphere=" .. col.name elseif drawer then "kit-cost-view=" .. col.name else "kit-column=" .. col.index } },
 				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
 					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
-						if col.estimated and st.model.omp.status == "ready" then "Estimate" else nil), " · "), "p") else nil,
+						if col.estimated and (st.model.omp.status == "ready" or st.model.omp.status == "checking") then "Estimate" else nil), " · "), "p") else nil,
 					if warning and not draft then U.icon("warn") else nil,
 					if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
 		end

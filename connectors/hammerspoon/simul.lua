@@ -40,7 +40,7 @@ M.config = {
   queue = { mods = hyper, key = "i" },
   -- kanata push-msg -> plugin chord. "agent:next" is Hyper+A's own action.
   messages = {
-    ["agent:prev"] = { mods = hyper, key = "k" },
+    ["agent:prev"] = { mods = hyper, key = "u" },
     ["agent:back"] = { mods = hyper, key = "h" },
     ["agent:dismiss"] = { mods = hyper, key = "n" },
     ["agent:roster"] = { mods = hyper, key = "s" },

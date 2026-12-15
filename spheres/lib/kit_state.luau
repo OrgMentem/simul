@@ -13,6 +13,21 @@ local SEEN = "kit_reviewed_v1"
 local LEFT = "kit_faults_left_v1"
 local TOUR_SEEN = "kit_tour_seen_v1"
 local MAX_OUTPUT = 4 * 1024 * 1024
+-- The last full scan's reply, in the plugin's data folder: a page that opens
+-- with no rows shows it while it checks again. Raise CACHE_V when a reply
+-- changes in a way that this page could not read from an older one.
+local CACHE_FILE, CACHE_V = "/kit-last-scan.json", 1
+local WATCH_MS = 10000
+-- A page that opens again keeps its last omp check this long when the light
+-- scan finds no change; past it, the page checks with omp again. The light
+-- scan reads what Kit itself scans, not every source omp finds on its own
+-- (a project's own folders, a Git remote), so the time stays short.
+local FRESH_MS = 2 * 60 * 1000
+-- What decides which Kit a scan reads: the cache holds the reply of one of them.
+local CACHE_ENV = { "OMP_PROFILE", "PI_PROFILE", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR",
+	"XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "SIMUL_SPHERES" }
+-- A probe is a light scan that turns into a full one when it finds a change.
+local RANK = { light = 1, probe = 2, full = 3 }
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
@@ -31,15 +46,18 @@ local function argv(api, args)
 	return Move.bun_args(dir .. "/src/kit/read-cli.ts", args)
 end
 
-local function cli(st, args, timeout, done, stdin)
-	local api = st.api
+local function child_env(api)
 	local home = api.getenv("SIMUL_KIT_FIXTURE_HOME")
 	local config = api.getenv("TERN_CONFIG_DIR")
-	local env = if home and config and config:find("/tmp/tern-sandbox/", 1, true) then {
+	return if home and config and config:find("/tmp/tern-sandbox/", 1, true) then {
 		HOME = home, XDG_CONFIG_HOME = home .. "/cfg", XDG_STATE_HOME = home .. "/state", PI_CODING_AGENT_DIR = home .. "/agent",
 		XDG_CACHE_HOME = home .. "/cache", XDG_DATA_HOME = home .. "/data",
 	} else nil
-	local ok = pcall(api.process.run, argv(api, args), { timeout_ms = timeout, env = env, stdin = stdin }, done)
+end
+
+local function cli(st, args, timeout, done, stdin)
+	local api = st.api
+	local ok = pcall(api.process.run, argv(api, args), { timeout_ms = timeout, env = child_env(api), stdin = stdin }, done)
 	if not ok then done({ status = 1, stderr = "Kit cannot start Bun on this host" }) end
 end
 
@@ -90,7 +108,9 @@ function Kit.init(ui, api, saved, callbacks)
 		-- The review shows one list: "new" (learned skills to file) or "fault".
 		-- A record from before the split holds `true`; `progress` resolves it.
 		review = if saved.review == "new" or saved.review == "fault" or saved.review == true then saved.review else nil,
-		seen = {}, left = {}, stamp = 0, visit = 0, dirty = true, review_count = 0,
+		-- `visit` changes with each open and each write; `writes` and `opens`
+		-- count them apart, so a scan knows which one came since it started.
+		seen = {}, left = {}, stamp = 0, visit = 0, writes = 0, opens = 0, dirty = true, review_count = 0,
 		-- Typed text of sheets closed without a send, by sheet kind and target
 		-- (kit_sources, kit_write). Memory only: Kit.save leaves it out, so a
 		-- reload drops these drafts.
@@ -98,6 +118,8 @@ function Kit.init(ui, api, saved, callbacks)
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
+	-- Installing Spheres for Kit reloads every plugin: the asked form survives it.
+	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
 		elseif type(saved.write) == "table" then saved.write else {}
 	if st.write.plan then st.write.stale = true end
@@ -117,7 +139,7 @@ function Kit.save(st)
 	if undo and type(undo.op) == "string" and undo.op:match("^source%-") then undo = { id = undo.id, op = undo.op } end
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending,
+		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
 		write = if not st.write.source_only then st.write else nil,
 		source_recovery = if st.write.source_only and st.recover_id then true else nil, source_draft = st.sources.lease }
 end
@@ -186,9 +208,40 @@ local function merge_scan(st, data, light)
 	end
 end
 
-local function receive(st, data, light)
+-- A form asked for from outside Kit (Simul's Settings › Projects › Kit): it
+-- opens once a scan has loaded the model, before the tour, which waits. Rows
+-- from disk or estimates are not that scan.
+local function run_queued(st)
+	local act = st.queued
+	if not act or not st.model or st.provisional or not st.active then return end
+	-- A write or a grant that still runs would refuse the form; its scan reply opens it.
+	if st.write_busy or st.recover_id or st.recovery or st.consent_pending then return end
+	-- A tour that began before the scan comes back after the form.
+	if st.tour then st.tour_pending = true end
+	st.queued, st.tour, st.tip, st.display = nil, nil, nil, nil
+	-- The asked form replaces an open one; a form with typed text keeps it as its draft.
+	if st.write.form then Kit.act(st, "kit-w-close") end
+	Kit.act(st, act)
+end
+
+function Kit.queue(st, act)
+	if not st then return end
+	st.queued = act
+	run_queued(st)
+	if st.queued and st.callbacks.save then st.callbacks.save() end
+	st.callbacks.render()
+end
+
+-- `mode`: "full" or "light" for a scan; "cache" for the last full reply from
+-- disk and "paint" for a light reply before the first full one. Those two only
+-- show rows: they start no other check and change no state of their own.
+local settle
+local function receive(st, data, mode)
+	local light, shown = mode == "light", mode == "cache" or mode == "paint"
+	-- A hidden page starts no reads of its own: the next open does.
+	local quiet = shown or not st.active
 	st.model = Model.load(data)
-	if st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
+	if not shown and st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
 		st.undo = nil
 		if st.callbacks.save then st.callbacks.save() end
 	end
@@ -202,18 +255,33 @@ local function receive(st, data, light)
 			end
 		end
 	end
-	if data.sourceSupport then Sources.refresh(st, light) end
-	if not light then Write.secret_status(st, data) end
-	Git.refresh(st, light)
+	if not quiet then
+		if data.sourceSupport then Sources.refresh(st, light) end
+		if not light then Write.secret_status(st, data) end
+		Git.refresh(st, light)
+	end
+	-- `provisional`: "cache" (the last check, from disk) or "paint" (estimates).
+	if mode ~= "light" then st.provisional = if shown then mode else nil end
 	st.stamp += 1
-	st.error = nil
+	-- A failed first full scan keeps its error under estimates: no full scan runs then.
+	if not (light and st.provisional) then st.error = nil end
+	settle(st)
+	run_queued(st)
+end
+
+-- The sphere column and the open item for the current model: after a scan,
+-- and on an open that keeps the rows it has.
+function settle(st)
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
 	local edit = st.write.form
 	local key = if edit and edit.kind == "edit" then edit.item else st.selected or st.restoring
-	st.selected = if key and st.model.by_key[key] then key else nil
+	local found = key and st.model.by_key[key] ~= nil
+	st.selected = if found then key else nil
 	local restoring = st.restoring
-	st.restoring = nil
+	-- Rows from disk or estimates can lack an item that only omp finds: the
+	-- full scan opens it again.
+	st.restoring = if st.provisional and key and not found then key else nil
 	local current = st.model.columns[st.column]
 	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
 	mark(st)
@@ -227,20 +295,80 @@ local function select_sphere(st, sphere)
 	mark(st)
 end
 
-local function scan(st, light)
-	if not st.active or st.write_busy then return end
-	local budget = st.callbacks.budget and st.callbacks.budget()
-	if light and st.scan_budget ~= budget then light = false end
-	if st.pending then
-		if not light then st.rescan = true end
-		return
+local function cache_key(api)
+	local env = child_env(api)
+	local parts = { if env then env.HOME else api.getenv("HOME") or "" }
+	for _, name in CACHE_ENV do table.insert(parts, name .. "=" .. ((env and env[name]) or api.getenv(name) or "")) end
+	return table.concat(parts, "\n")
+end
+
+local function cache_path(api)
+	local dir = api.plugin and api.plugin.data
+	return if dir and api.fs then dir .. CACHE_FILE else nil
+end
+
+-- Notices whose text the page never shows (Model.load drops it): an MCP
+-- server's start error can hold a token, so the file never gets that text.
+local UNSHOWN_TEXT = { ["broken-skill"] = true, ["rule-secret"] = true, ["mcp-start-failure"] = true }
+
+-- Before `receive`: Model.load links rows into the reply, which JSON cannot hold.
+local function save_cache(st, data)
+	local file = cache_path(st.api)
+	if not file then return end
+	local notices = {}
+	for i, notice in data.notices do
+		if UNSHOWN_TEXT[notice.kind] then
+			notice = table.clone(notice)
+			notice.message = nil
+		end
+		notices[i] = notice
 	end
-	local visit = st.visit
-	st.pending, st.scan_budget = true, budget
+	local copy = table.clone(data)
+	copy.notices = notices
+	pcall(function()
+		st.api.fs.write(file, st.api.json.encode({ v = CACHE_V, key = cache_key(st.api), reply = copy }))
+	end)
+end
+
+local function complete(data, mode)
+	return type(data) == "table" and type(data.columns) == "table" and type(data.items) == "table" and type(data.bundles) == "table"
+		and type(data.notices) == "table" and (mode == "light" or mode == "probe" or type(data.omp) == "table")
+end
+
+local function load_cache(st)
+	local file = cache_path(st.api)
+	if not file then return nil end
+	local read, text = pcall(st.api.fs.read, file, MAX_OUTPUT + 4096)
+	if not read then return nil end
+	local ok, raw = pcall(st.api.json.decode, text)
+	if not ok or type(raw) ~= "table" or raw.v ~= CACHE_V or raw.key ~= cache_key(st.api) then return nil end
+	local data = raw.reply
+	return if complete(data, "cache") and data.version == 1 then data else nil
+end
+
+local function now(st)
+	return if st.api.now then st.api.now() else 0
+end
+
+-- Rows from a full scan of this visit or one before it, with no change the
+-- light scan has found since.
+local function fresh(st)
+	if not st.model or st.provisional or st.error or not st.full_at or st.model.reach_stale or st.unverified then return false end
+	if now(st) - st.full_at >= FRESH_MS then return false end
+	for _, col in st.model.columns do if col.stale or col.remoteDependent then return false end end
+	return true
+end
+
+local function queue(st, mode)
+	if not st.next_scan or RANK[mode] > RANK[st.next_scan] then st.next_scan = mode end
+end
+
+local function scan_args(st, mode, budget)
+	local light = mode ~= "full"
 	local args = { "scan", if light then "--refresh" else "--reach", "--json" }
-	if light and st.fingerprint then table.insert(args, st.fingerprint) end
+	if light and mode ~= "paint" and st.fingerprint then table.insert(args, st.fingerprint) end
 	local input
-	if light and st.owner_sources and next(st.owner_sources) then
+	if light and mode ~= "paint" and st.owner_sources and next(st.owner_sources) then
 		table.insert(args, "--owner-sources")
 		input = st.api.json.encode(st.owner_sources)
 	end
@@ -249,48 +377,130 @@ local function scan(st, light)
 		local probes = st.callbacks.start_probes()
 		if probes then table.insert(args, "--start-probes"); table.insert(args, st.api.json.encode(probes)) end
 	end
+	return args, input
+end
+
+local scan, watch
+
+-- One reply of a scan that started in this visit's write state. A probe that
+-- finds a change asks for a full scan and shows nothing of its own.
+local function apply(st, data, mode)
+	if (mode == "light" or mode == "probe") and data.unchanged then
+		-- A probe comes from an open, and a leave dropped what these read: read them again.
+		local light = mode == "light"
+		if data.sourceSupport then Sources.refresh(st, light) end
+		Git.refresh(st, light)
+		if not light and st.needs_secrets then Write.secret_status(st) end
+		return
+	end
+	if mode == "probe" then queue(st, "full"); return end
+	if not complete(data, mode) then st.error = "Update the Simul CLI on this host"; return end
+	local light = mode == "light"
+	if light and not st.model then return end
+	data.omp = data.omp or st.model.omp
+	if light then merge_scan(st, data, true)
+	elseif st.model then
+		for _, notice in data.notices do
+			if notice.ownerCheckFailed then merge_scan(st, data, false); break end
+		end
+	end
+	if light and st.write.plan then st.write.stale = true end
+	if mode == "full" then
+		-- `sourcesUnverified`: the scan could not stamp every project source omp reads.
+		st.full_at, st.needs_secrets, st.unverified = now(st), Write.needs_status(data), data.sourcesUnverified == true
+		save_cache(st, data)
+	end
+	receive(st, data, mode)
+end
+
+-- The rows at once, before the full scan: the light scan's estimates, about
+-- a sixth of its time. A model from anywhere else wins.
+local function paint(st)
+	local opens, writes = st.opens, st.writes
+	local args = scan_args(st, "paint", st.callbacks.budget and st.callbacks.budget())
+	cli(st, args, 30000, function(res)
+		-- Only beside a full scan that still runs: one that failed keeps its error.
+		if st.model or not st.active or st.pending ~= "full" or st.opens ~= opens or st.writes ~= writes then return end
+		local data = result(st, res)
+		if not data or data.unchanged or not complete(data, "light") then return end
+		data.omp = { status = "checking" }
+		receive(st, data, "paint")
+		st.callbacks.render()
+	end)
+end
+
+-- `mode`: "full" (default), "light" (the timer) or "probe" (an open). One
+-- scan runs at a time: a probe or full scan asked for meanwhile waits for it.
+function scan(st, mode)
+	mode = mode or "full"
+	if not st.active or st.write_busy then return end
+	local budget = st.callbacks.budget and st.callbacks.budget()
+	if mode ~= "full" and st.scan_budget ~= budget then mode = "full" end
+	if st.pending then
+		if mode ~= "light" then queue(st, mode) end
+		return
+	end
+	local writes, opens = st.writes, st.opens
+	st.pending, st.scan_budget = mode, budget
+	local args, input = scan_args(st, mode, budget)
 	cli(st, args, 30000, function(res)
 		st.pending = nil
-		if not st.active then return end
-		if visit ~= st.visit or st.rescan then st.rescan = nil; scan(st); return end
 		local data, why = result(st, res)
-		if light and data and data.unchanged then
-			if data.sourceSupport then Sources.refresh(st, true) end
-			Git.refresh(st, true)
-			return
-		end
-		if data and type(data.columns) == "table" and type(data.items) == "table" and type(data.bundles) == "table"
-			and type(data.notices) == "table" and (light or type(data.omp) == "table") then
-			if not light or st.model then
-				data.omp = data.omp or st.model.omp
-				if light then merge_scan(st, data, true)
-				elseif st.model then
-					for _, notice in data.notices do
-						if notice.ownerCheckFailed then merge_scan(st, data, false); break end
-					end
-				end
-				if light and st.write.plan then st.write.stale = true end
-				receive(st, data, light)
-			end
+		-- A write since the start makes the reply old: it wants a full scan,
+		-- which could not start while this one ran or while Kit was hidden.
+		if writes ~= st.writes then
+			queue(st, "full")
 		else
-			st.error = why or "Update the Simul CLI on this host"
+			if not st.active then
+				-- Taken in quietly; the next open shows it and probes for changes.
+				if data and mode == "full" then apply(st, data, mode) end
+			elseif data then
+				apply(st, data, mode)
+				-- A reply from before this visit: the light scan says whether it still holds.
+				if opens ~= st.opens and mode ~= "probe" then queue(st, if fresh(st) then "probe" else "full") end
+			elseif mode == "probe" or opens ~= st.opens then
+				-- A failed probe, or a scan from before this visit that failed: check again now.
+				queue(st, "full")
+			else
+				st.error = why or "Update the Simul CLI on this host"
+			end
 		end
+		-- A hidden Kit keeps what waits for the next open.
+		if not st.active then return end
+		local next_mode = st.next_scan
+		st.next_scan = nil
+		watch(st.api)
+		if next_mode then scan(st, next_mode) end
 		st.callbacks.render()
 	end, input)
 end
 
+-- The ten-second light scan. Tern can drop a due timer callback when another
+-- one runs over its budget, which ends a chain like this one with no error
+-- (window.luau, `start_chain`): an open or a scan reply starts a new chain
+-- when the last tick is older than three periods, and the old chain stops at
+-- its next call.
 local watching = setmetatable({}, { __mode = "k" })
-local function watch(api)
-	if watching[api] or not api.timer then return end
-	watching[api] = true
+function watch(api)
+	if not api.timer then return end
+	local at = if api.now then api.now() else 0
+	local chain = watching[api]
+	if chain and at - chain.beat < 3 * WATCH_MS then return end
+	chain = { beat = at }
+	watching[api] = chain
 	local function tick()
+		if watching[api] ~= chain then return end
+		chain.beat = if api.now then api.now() else 0
 		local active = false
 		for _, st in states do
-			if st.active and st.api == api then active = true; scan(st, true) end
+			if st.active and st.api == api then
+				active = true
+				if st.callbacks.timed then st.callbacks.timed("kit.tick", scan, st, "light") else scan(st, "light") end
+			end
 		end
-		if active then api.timer(10000, tick) else watching[api] = nil end
+		if active then api.timer(WATCH_MS, tick) else watching[api] = nil end
 	end
-	api.timer(10000, tick)
+	api.timer(WATCH_MS, tick)
 end
 
 function Kit.enter(st)
@@ -301,7 +511,7 @@ end
 
 local function tour_blocked(st)
 	local write = st.write
-	return Sources.screen(st) or Git.screen(st) or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	return st.queued or Sources.screen(st) or Git.screen(st) or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
 		or st.proactive_panel or (st.secrets and st.secrets.form)
 		or (write.picked and #write.picked > 0)
@@ -334,13 +544,30 @@ function Kit.open(st, sphere)
 	ok, records = pcall(st.api.kv.get, LEFT)
 	st.left = if ok and type(records) == "table" then records else {}
 	st.visit += 1
+	st.opens += 1
 	st.write_scan = function()
 		st.visit += 1
-		scan(st)
+		st.writes += 1
+		-- A write that ends while Kit is hidden checks at the next open.
+		if st.active then scan(st) else queue(st, "full") end
 	end
 	watch(st.api)
 	Write.resume_edit(st)
-	if not Write.restore(st) then scan(st) end
+	-- No rows yet: the last full reply on disk, at once, while the checks below run.
+	if not st.model then
+		local cached = load_cache(st)
+		if cached and not pcall(receive, st, cached, "cache") then st.model, st.provisional = nil, nil end
+	end
+	if st.model then
+		settle(st)
+		-- A return that keeps its rows gets no scan reply: a form asked for meanwhile opens here.
+		run_queued(st)
+	end
+	if Write.restore(st) or st.pending then return end
+	local waiting = st.next_scan
+	st.next_scan = nil
+	if not st.model then paint(st) end
+	scan(st, if waiting ~= "full" and fresh(st) then "probe" else "full")
 end
 
 function Kit.leave(st)
@@ -353,6 +580,8 @@ function Kit.leave(st)
 	st.proactive_panel = nil
 	st.write_focus = nil
 	st.secrets = nil
+	-- A form asked for from Settings belongs to that visit.
+	st.queued = nil
 end
 
 function Kit.folded(st, source)
@@ -428,7 +657,8 @@ function Kit.progress(st)
 		end
 	end
 	st.hidden_rows = #flattened - #st.rows
-	if st.cursor_key then
+	-- Rows from disk or estimates can lack the cursor's row: the full scan finds it.
+	if st.cursor_key and not st.provisional then
 		for _, item in st.visible do if item.key == st.cursor_key then return end end
 		st.cursor_key = nil
 	end

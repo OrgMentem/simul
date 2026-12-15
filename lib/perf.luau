@@ -3,22 +3,30 @@
 -- median, the 90th percentile and the largest of the times recorded since the
 -- last line, in milliseconds. A hook that runs over its budget pauses (50 ms of
 -- Lua in a window half, ten times that with native calls), and the poll's
--- parts (`poll.*`), each kv store (`set.*`) and each callback (`cb.<hook>`,
--- wall time from `clock`, and `cb.<hook>.lua` from `cpu`) say which call
--- comes close. A poll at SLOW_MS or more also gets a line of its own, at most
--- once a minute. Pure: the window passes the clocks (`tern.now`, `os.clock`).
+-- parts (`poll.*`), each kv store (`set.*`) and each callback (`cb.<hook>`)
+-- say which call comes close. Tern counts only Lua time against the 50 ms,
+-- not its native calls (`cx` reads, `tern.kv`, `tern.fs`, `tern.json`), and
+-- Luau has no clock of Lua time alone (`os.clock` runs with the wall), so the
+-- window times its native calls (`Perf.native`) and every `.lua` name is the
+-- wall time less theirs: `poll.<part>.lua` and `cb.<hook>.lua`. A poll at
+-- SLOW_MS or more also gets a line of its own, at most once a minute. Pure:
+-- the window passes the clock (`tern.now`).
 
 local Perf = {}
 
 Perf.EVERY_MS = 600000
 Perf.SLOW_MS = 100
 Perf.SLOW_EVERY_MS = 60000
+-- A call with this much Lua is past half of the window's 50 ms budget.
+Perf.SLOW_LUA_MS = 30
 -- Times kept per name between two lines; later ones only count.
 Perf.KEEP = 1200
 
 export type State = {
 	clock: () -> number, -- ms
-	cpu: () -> number, -- s
+	native: number, -- ms in native calls (`Perf.native`) so far
+	depth: number, -- native calls open now: an inner one counts in the outer
+	mark_native: number, -- `native` at the last `start` or `mark`
 	since: number, -- clock() of the last line
 	samples: { [string]: { number } },
 	dropped: { [string]: number },
@@ -28,10 +36,16 @@ export type State = {
 	slow_at: number, -- clock() of the last slow line
 }
 
-function Perf.new(clock: () -> number, cpu: () -> number): State
-	return {
+-- The newest State: the window half makes one (window.luau), so a module that
+-- times a callback of its own adds to the same summary (lib/kit_arena.luau).
+Perf.shared = nil :: State?
+
+function Perf.new(clock: () -> number): State
+	local state: State = {
 		clock = clock,
-		cpu = cpu,
+		native = 0,
+		depth = 0,
+		mark_native = 0,
 		since = clock(),
 		samples = {},
 		dropped = {},
@@ -40,6 +54,8 @@ function Perf.new(clock: () -> number, cpu: () -> number): State
 		parts = {},
 		slow_at = -math.huge,
 	}
+	Perf.shared = state
+	return state
 end
 
 -- Records one time under `name`.
@@ -60,22 +76,65 @@ end
 -- Starts the parts of one poll.
 function Perf.start(state: State)
 	state.mark = state.clock()
+	state.mark_native = state.native
 	table.clear(state.parts)
 end
 
--- Ends one part of the poll: the time since the last mark, under "poll.<name>".
+-- Ends one part of the poll: the time since the last mark, under
+-- "poll.<name>", and its Lua time under "poll.<name>.lua".
 function Perf.mark(state: State, name: string)
 	local now = state.clock()
 	local ms = now - state.mark
-	state.mark = now
+	local lua = math.max(0, ms - (state.native - state.mark_native))
+	state.mark, state.mark_native = now, state.native
 	Perf.add(state, "poll." .. name, ms)
-	table.insert(state.parts, string.format("%s %.1f", name, ms))
+	Perf.add(state, "poll." .. name .. ".lua", lua)
+	table.insert(state.parts, string.format("%s %.1f (lua %.1f)", name, ms, lua))
 end
 
 -- Starts the clock of the poll's current part again: a poll that waited for
 -- its next call (`lib/slice.luau`) does not count the wait.
 function Perf.resume(state: State)
 	state.mark = state.clock()
+	state.mark_native = state.native
+end
+
+-- Runs the native call `fn(...)` and counts its wall time as native (not Lua);
+-- returns what it returns. A native call inside another counts once.
+function Perf.native<A..., R...>(state: State, fn: (A...) -> R..., ...: A...): R...
+	local started = state.clock()
+	state.depth += 1
+	local function done(ok: boolean, ...: any): R...
+		state.depth -= 1
+		if state.depth == 0 then
+			state.native += state.clock() - started
+		end
+		if not ok then
+			error((...), 0)
+		end
+		return ...
+	end
+	return done(pcall(fn, ...))
+end
+
+-- Counts the native calls of `api` (the `tern` module) that the window makes
+-- most (`tern.kv`, `tern.fs`, `tern.json`, `tern.process.run`) as native, in
+-- place; a member Tern does not let it replace stays as it was. True when all
+-- were replaced.
+function Perf.count_api(state: State, api: any): boolean
+	local all = true
+	for _, path in { { "kv", "get" }, { "kv", "set" }, { "fs", "read" }, { "fs", "write" }, { "json", "encode" }, { "json", "decode" }, { "process", "run" } } do
+		local ok = pcall(function()
+			local owner = api[path[1]]
+			local fn = owner[path[2]]
+			if type(fn) ~= "function" then error("no " .. path[1] .. "." .. path[2]) end
+			owner[path[2]] = function(...)
+				return Perf.native(state, fn, ...)
+			end
+		end)
+		all = all and ok
+	end
+	return all
 end
 
 -- Runs `fn(...)` and records its wall time under `name`; returns what it
@@ -90,12 +149,14 @@ function Perf.timed<A..., R...>(state: State, name: string, fn: (A...) -> R..., 
 end
 
 -- Runs one callback `fn(...)` and records its wall time under "cb.<hook>" and
--- its Lua clock under "cb.<hook>.lua"; returns what it returns.
+-- its Lua time (the wall less the native calls) under "cb.<hook>.lua";
+-- returns what it returns.
 function Perf.call<A..., R...>(state: State, hook: string, fn: (A...) -> R..., ...: A...): R...
-	local wall, lua = state.clock(), state.cpu()
+	local wall, native = state.clock(), state.native
 	local function done(...: R...): R...
-		Perf.add(state, "cb." .. hook, state.clock() - wall)
-		Perf.add(state, "cb." .. hook .. ".lua", (state.cpu() - lua) * 1000)
+		local ms = state.clock() - wall
+		Perf.add(state, "cb." .. hook, ms)
+		Perf.add(state, "cb." .. hook .. ".lua", math.max(0, ms - (state.native - native)))
 		return ...
 	end
 	return done(fn(...))
@@ -149,15 +210,17 @@ function Perf.flush(state: State): string?
 	return line
 end
 
--- The line of a poll that took `took` ms, when it took SLOW_MS or more and no
--- such line came in the last SLOW_EVERY_MS; else nil.
-function Perf.slow(state: State, took: number): string?
+-- The line of a poll's call that took `took` ms, `lua` of them Lua, when it
+-- took SLOW_MS or more or ran SLOW_LUA_MS of Lua, and no such line came in
+-- the last SLOW_EVERY_MS; else nil. The parts are the poll's so far.
+function Perf.slow(state: State, took: number, lua: number?): string?
 	local now = state.clock()
-	if took < Perf.SLOW_MS or now - state.slow_at < Perf.SLOW_EVERY_MS then
+	if (took < Perf.SLOW_MS and (lua == nil or lua < Perf.SLOW_LUA_MS)) or now - state.slow_at < Perf.SLOW_EVERY_MS then
 		return nil
 	end
 	state.slow_at = now
-	return string.format("%d ms: %s", took, table.concat(state.parts, ", "))
+	local head = if lua ~= nil then string.format("%d ms (lua %d)", took, lua) else string.format("%d ms", took)
+	return head .. ": " .. table.concat(state.parts, ", ")
 end
 
 return Perf

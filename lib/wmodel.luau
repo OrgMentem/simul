@@ -50,6 +50,12 @@ export type Input = {
 	folder_spheres: { [string]: { string } }?,
 	-- Whether the folder of an agent's pane is gone (Agent.cwd_gone).
 	gone: ((pane: number, cwd: string) -> boolean)?,
+	-- A safe point of the window's poll (`lib/slice.luau`), called after
+	-- each agent: a build of many agents does not run past Tern's 50 ms of
+	-- Lua in one call (the user's Mac, 2026-12-15: 30 agents, 30 ms of Lua
+	-- before the first safe point, more with the display off). True stops
+	-- the build: its facts went old while it waited.
+	pause: (() -> boolean)?,
 }
 
 local LIMIT = C.LIMIT
@@ -445,9 +451,12 @@ local function background_rows(rows: { C.Background }?): { C.Background }
 end
 
 -- The list (rev is set by the publisher in window.luau).
-function WModel.build(input: Input): C.List
+function WModel.build(input: Input): C.List?
 	local now = input.now
 	builds += 1
+	-- This build's stamp: another build may run while this one waits.
+	local stamp = builds
+	local pause = input.pause
 	local panes = if input.turns ~= nil then input.turns.panes else nil
 
 	local queue_index: { [number]: number } = {}
@@ -464,12 +473,18 @@ function WModel.build(input: Input): C.List
 			d = derive(agent, facts)
 			memo[agent.pane] = d
 		end
-		d.stamp = builds
+		d.stamp = stamp
 		memos[agent.pane] = d
+		if pause ~= nil and pause() then
+			return nil
+		end
 	end
-	for pane, d in memo do
-		if d.stamp ~= builds then
-			memo[pane] = nil
+	-- A newer build that ran while this one waited prunes for itself.
+	if builds == stamp then
+		for pane, d in memo do
+			if d.stamp ~= stamp then
+				memo[pane] = nil
+			end
 		end
 	end
 
@@ -671,6 +686,9 @@ function WModel.build(input: Input): C.List
 			projects += 1
 		end
 		table.insert(agents, row)
+		if pause ~= nil and pause() then
+			return nil
+		end
 	end
 
 	-- The places no agent's project names: cards with no agent line.

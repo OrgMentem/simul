@@ -447,6 +447,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS, touch(ctx)) do table.insert(body, node) end
 	elseif page == Sheets.PROJECTS then
 		for _, node in SpheresEditor.settings_page(ctx, discovery) do table.insert(body, node) end
+		table.insert(body, group("Kit"))
+		for _, node in require("./kit_settings").settings_page(ctx) do table.insert(body, node) end
 		table.insert(body, group("Focus"))
 		for _, node in require("./focus_ui").settings_page(ctx) do table.insert(body, node) end
 	end

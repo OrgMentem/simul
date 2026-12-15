@@ -453,7 +453,7 @@ function G.sheet(st, cx, button, overlay)
 			table.insert(body, line("Kit commits a copy of the spheres file after each change. Git never writes the file itself.", "why"))
 			if policy.gap then table.insert(body, line("The file changed outside Kit. Review it in Commit outside changes.", "gap")) end
 			foot = { button("close", "Close", close), button("stop", "Stop history", if busy then nil else "kit-g-stop"),
-				if policy.gap or policy.secret then button("outside", "Review outside changes", "kit-g-outside") else nil,
+				if policy.gap or policy.secret then button("outside", "Review changes", "kit-g-outside") else nil,
 				if (policy.pending or 0) > 0 and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }
 		elseif policy.owner ~= "none" then
 			table.insert(body, line("Kit can commit a copy of the spheres file after each change. The file stays where it is.", "why"))
@@ -504,7 +504,7 @@ function G.sheet(st, cx, button, overlay)
 					elseif file.diffWithheld then
 						table.insert(cells, U.text("kit-ro", "Kit does not show the changes: the committed version holds a plaintext secret. The commit holds the file as it is now; a push still refuses the older commit.", "withheld"))
 					elseif file.diff then
-						table.insert(cells, U.div("kit-diff", G.diff_lines(file.diff), "diff"))
+						table.insert(cells, U.div("kit-field", G.diff_lines(file.diff), "diff"))
 					end
 					table.insert(body, U.div("kit-field", cells, "file-" .. i))
 				else
@@ -542,7 +542,9 @@ function G.sheet(st, cx, button, overlay)
 	local clean = {}
 	for i = 1, table.maxn(foot) do if foot[i] then table.insert(clean, foot[i]) end end
 	if busy then table.insert(clean, U.wait_spinner(title)) end
-	return overlay(cx, "kit-git", title, icon, close, { U.div("kit-ib", body, "ib") }, clean, form.screen ~= "outside")
+	-- The outside list, the Git sheet (its remote URL) and the history sheet (its footer) need the wider sheet.
+	local wide = form.screen == "outside" or form.screen == "repo" or form.screen == "policy"
+	return overlay(cx, "kit-git", title, icon, close, { U.div("kit-ib", body, "ib") }, clean, not wide)
 end
 
 return G

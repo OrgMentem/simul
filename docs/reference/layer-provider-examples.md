@@ -27,7 +27,7 @@ rows=$(jq -j '.dirs[] | . + "\u0000"' | while IFS= read -r -d '' dir; do
 done) || exit 1
 
 printf '%s\n' "$rows" | jq -s \
-    '{simul_layer: 1, label: "TODO", icon: "flag", title: "TODO and FIXME lines",
+    '{simul_layer: 1, label: "TODO", icon: "list-checks", title: "TODO and FIXME lines",
       every: 600, dirs: from_entries}'
 ```
 

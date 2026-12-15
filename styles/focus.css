@@ -138,7 +138,7 @@
 	&:not(.is-on) .ar-fc-stack { opacity: 0.5; }
 }
 .ar-fc-stack { display: flex; flex: none; align-items: center; padding-left: 5px; }
-.ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--_4); box-shadow: 0 0 0 1px rgb(from var(--pop-bg) r g b / 100%); }
+.ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--_4); box-shadow: 0 0 0 1px var(--pop-face, var(--pop-bg)); }
 .ar-fc-tile .ar-ptile { width: 22px; height: 22px; font: 600 11px/1 var(--sans); }
 .ar-fc-more { margin-left: 5px; color: var(--t3); font: 12px/1 var(--sans); }
 .ar-fc-count { flex: none; min-width: 16px; color: var(--sf-c-warning); font: 600 12px/1 var(--sans); text-align: right; }

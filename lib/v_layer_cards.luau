@@ -96,7 +96,7 @@ local function quiet_line(rows: { Row }, ctx: C.ViewCtx, id: string, open: boole
 	for _, row in rows do table.insert(names, C.project_label(ctx.settings, row.name)) end
 	return U.el("div", { class = "ar-prow ar-lquiet" .. (if open then " is-open" else ""), key = "quiet", title = if open then "Hide the quiet projects" else "Show the quiet projects: " .. table.concat(names, ", "), actions = { click = "layers=quiet:" .. id } }, {
 		U.text("ar-pstate", tostring(#rows) .. " quiet", "n"),
-		if open then U.icon("chevron-up") else U.text("ar-lquiet-names", table.concat(names, " · "), "names"),
+		if open then U.icon("chev-up") else U.text("ar-lquiet-names", table.concat(names, " · "), "names"),
 	})
 end
 

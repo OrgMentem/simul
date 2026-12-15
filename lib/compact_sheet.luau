@@ -581,7 +581,7 @@ local function foot(v: View, open: boolean): any
 	end
 	table.insert(kids, U.el("button", { key = "more", class = "cpx-more" .. (if open then " is-open" else ""),
 		attrs = { ["aria-expanded"] = tostring(open) }, actions = { click = "compact-more=" .. v.pane } },
-		{ U.text("cpx-more-t", if open then "Hide the choices" else "Other choices", "t"), U.icon(if open then "chevron-up" else "chevron-down") }))
+		{ U.text("cpx-more-t", if open then "Hide the choices" else "Other choices", "t"), U.icon(if open then "chev-up" else "chev") }))
 	return U.div("cpx-foot", kids, "foot")
 end
 

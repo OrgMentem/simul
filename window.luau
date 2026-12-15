@@ -112,7 +112,7 @@ local BACK_KEY = MOD .. "+alt+shift+j"
 local HEAD_KEY = "ctrl+cmd+alt+j"
 -- The chords the kanata agent layer reaches through Hammerspoon (macOS only,
 -- like HEAD_KEY). Hyper plus a key Hammerspoon does not bind itself.
-local PREV_KEY = "ctrl+cmd+alt+k"
+local PREV_KEY = "ctrl+cmd+alt+u"
 local RECENT_KEY = "ctrl+cmd+alt+h"
 local DISMISS_KEY = "ctrl+cmd+alt+n"
 local ROSTER_KEY = "ctrl+cmd+alt+s"
@@ -521,6 +521,7 @@ local Cross: {
 	Restart: any,
 	FolderMove: any,
 	MoveWindow: any,
+	move_tick: (nil, string?, WindowCx?) -> (),
 	-- A new agent's first message or a resumed session's message is still
 	-- watched (lib/actions.luau `watch_starts`): `act_for` looks at it while
 	-- its roster holds nothing, `act_step` while no roster is left.
@@ -2546,18 +2547,24 @@ function Cross.sleep_drive(_: nil, _err: string?, cx: WindowCx?)
 	Perf.call(perf, "sleep", drive, 2, cx)
 end
 
+function Cross.move_tick(_: nil, _err: string?, cx: WindowCx?)
+	if cx == nil then return end
+	Perf.call(perf, "sleep.move", Cross.MoveWindow.tick, cx, function(_owner: WindowCx, memory: Places.Memory)
+		place_memory = memory
+		place_memory_sig = Places.signature(memory)
+		places_at = 0
+	end)
+end
+
 -- The sleep loop also starts the watch loop, at its first call: a process
 -- spawn at load counts against the 500 ms a window load gets.
 local watch_started = tern.runtime.os == "windows"
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	tern.sleep(SLEEP_MS):next(sleep_loop)
-	if cx ~= nil then
-		Perf.call(perf, "sleep.move", Cross.MoveWindow.tick, cx, function(_owner: WindowCx, memory: Places.Memory)
-			place_memory = memory
-			place_memory_sig = Places.signature(memory)
-			places_at = 0
-		end)
-	end
+	-- The move tick gets an `await` call of its own: at p90 30 ms beside a
+	-- drive of up to 48 ms, one call ran past Tern's 50 ms (tern.log,
+	-- 2026-12-15 perf lines: sleep.move max 55 ms).
+	if cx ~= nil then tern.sleep(0):next(Cross.move_tick) end
 	if Cross.paused.timer ~= nil then
 		tern.sleep(0):next(Cross.sleep_drive)
 		Perf.call(perf, "sleep.act", act_step, cx)

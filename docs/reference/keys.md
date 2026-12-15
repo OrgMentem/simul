@@ -32,7 +32,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌥⌘j` | Next agent that needs you |
 | `⌃⌥⌘i` | Simul at the agent that needs you most |
 | `⌃⌥⌘j` | Agent that needs you most |
-| `⌃⌥⌘k` | Previous agent in the queue |
+| `⌃⌥⌘u` | Previous agent in the queue |
 | `⌃⌥⌘h` | Recently focused agent |
 | `⌃⌥⌘s` | Show Simul |
 | `⌃⌥⌘1–5` | Jump to marker 1 to 5 |

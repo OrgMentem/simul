@@ -78,7 +78,7 @@ This example adds a **CI** chip:
 ```sh
 d="${XDG_STATE_HOME:-$HOME/.local/state}/simul/layers"
 mkdir -p "$d"
-jq -n '{ simul_layer: 1, label: "CI", icon: "flag",
+jq -n '{ simul_layer: 1, label: "CI", icon: "activity",
   dirs: { "/Users/me/code/app": { bits: [{ text: "build red", tone: "bad" }] } } }' >"$d/.ci.tmp"
 mv "$d/.ci.tmp" "$d/ci.json"
 ```

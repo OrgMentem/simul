@@ -15,7 +15,7 @@ agents in **Needs you**, even when crew members share a card:
 | Command | Does |
 | --- | --- |
 | **Jump to next agent that needs you** `⌥⌘j` (`Ctrl+Alt+j` on Linux and Windows) | Goes forward and wraps from the last agent to the first. |
-| **Jump to previous agent that needs you** `⌃⌥⌘k` | Goes backward and wraps from the first agent to the last. |
+| **Jump to previous agent that needs you** `⌃⌥⌘u` | Goes backward and wraps from the first agent to the last. |
 
 From a pane outside the queue, the next command goes to the first agent and
 the previous command goes to the last. With an empty queue, both stay put and

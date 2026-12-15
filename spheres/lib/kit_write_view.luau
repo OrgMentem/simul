@@ -478,7 +478,7 @@ function V.bar(st, button, detail)
 		plaintext_controls(st, button, lines, controls)
 		if Write.can_replace(st) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.write.manual then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
-		if st.write.manual and type(st.write.manual.text) == "string" then
+		if st.write.manual and type(st.write.manual.text) == "string" and type(st.write.manual.target) == "string" then
 			table.insert(controls, button("open-edit", "Open in editor", "kit-w-open-edit"))
 		end
 		if not owner and req and st.write.consentTarget then

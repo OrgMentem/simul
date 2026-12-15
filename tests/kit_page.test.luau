@@ -2251,6 +2251,22 @@ do
 	click("kit-w-clear")
 	while #queue > 0 do reply(raw) end
 
+	-- A copy-only handoff names no file: Copy edit, and no Open in editor.
+	refresh(with(policy({ owner = "chezmoi" })))
+	click("kit-g-history")
+	reply({ version = 1, commits = { { commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "s", outside = false } } })
+	while #queue > 0 do reply(with(policy({ owner = "chezmoi" }))) end
+	click("kit-g-restore=abc1234def")
+	reply({ version = 1, refused = "Edit the template source", actions = { "Copy edit" }, manualEdit = { text = "{\"version\":2}" } })
+	bar = View.footer(page)[1]
+	check("a copy-only restore offers Copy edit without Open in editor", acts(bar, "kit-w-copy-edit") and not acts(bar, "kit-w-open-edit"))
+	opened = nil
+	click("kit-w-open-edit")
+	click("kit-w-copy-edit")
+	check("a copy-only restore copies the text and opens nothing", copied == "{\"version\":2}" and opened == nil)
+	click("kit-w-clear")
+	while #queue > 0 do reply(raw) end
+
 	refresh(with(policy({ gap = true }), { outside = 1 }))
 	click("kit-g-outside")
 	reply({ version = 1, head = "abc", token = "tok-p", files = { { path = "policy/spheres.json", change = "changed", policy = true,

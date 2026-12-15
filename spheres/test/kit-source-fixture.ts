@@ -105,6 +105,9 @@ export function sourceFixture() {
 		GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C",
 		SIMUL_KIT_TEST_GIT_CONFIG: config,
 		SIMUL_SPHERES_BUNDLE: f.rel("spheres-bundle"),
+		// The user's unpacked omp addon (./omp-natives): without it the first omp start in each fixture home
+		// unpacks its own 130 MB copy, about 2 s alone and much longer while parallel tests write theirs.
+		...(f.env.PI_NATIVES_DIR && { PI_NATIVES_DIR: f.env.PI_NATIVES_DIR }),
 	};
 	function git(cwd: string, ...args: string[]) {
 		const p = Bun.spawnSync([gitBin, "-c", "user.name=Kit fixture", "-c", "user.email=fixture@example.invalid",
@@ -219,6 +222,10 @@ export default function (pi) {
 		const observed = f.rel("observed.json");
 		fs.rmSync(observed, { force: true });
 		let loaded: string | null = null;
+		// The 5 s bound only omp's own time: its start and its replies. `onReady` is the test's work while the
+		// session is open (Kit CLI runs and Git pushes), so its time does not count against omp.
+		const started = Date.now();
+		let testMs = 0;
 		const result = await rpcSession({ omp, cwd: project, env: { ...env, KIT_SOURCE_OBSERVER: observed },
 			args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model", "--only-mcp=off-in-file", "--extension", observer],
 			commands: [{ id: "before", type: "get_state" }],
@@ -226,12 +233,15 @@ export default function (pi) {
 				after({ responses }) {
 					if (!responses.before || !fs.existsSync(observed)) return false;
 					loaded = JSON.parse(fs.readFileSync(observed, "utf8"));
+					const work = Date.now();
 					if (onReady && loaded !== null) onReady(loaded);
+					testMs = Date.now() - work;
 					return true;
 				},
 				commands: [{ id: "after", type: "get_state" }],
-			}], timeoutMs: 5_000 });
-		if (result.timedOut || !result.responses.after) throw new Error(`Scratch omp did not finish: ${JSON.stringify(result)}`);
+			}],
+			done: ({ responses }) => "after" in responses || Date.now() - started - testMs > 5_000 });
+		if (!result.responses.after) throw new Error(`Scratch omp did not finish: ${JSON.stringify(result)}`);
 		return loaded as string | null;
 	}
 	return { ...f, env, git, gitConfig, remote, run, ok, source, session, prepare, list, current, apply, undo, install, check };

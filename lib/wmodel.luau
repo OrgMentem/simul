@@ -454,8 +454,6 @@ end
 function WModel.build(input: Input): C.List?
 	local now = input.now
 	builds += 1
-	-- This build's stamp: another build may run while this one waits.
-	local stamp = builds
 	local pause = input.pause
 	local panes = if input.turns ~= nil then input.turns.panes else nil
 
@@ -473,18 +471,17 @@ function WModel.build(input: Input): C.List?
 			d = derive(agent, facts)
 			memo[agent.pane] = d
 		end
-		d.stamp = stamp
+		d.stamp = builds
 		memos[agent.pane] = d
 		if pause ~= nil and pause() then
 			return nil
 		end
 	end
-	-- A newer build that ran while this one waited prunes for itself.
-	if builds == stamp then
-		for pane, d in memo do
-			if d.stamp ~= stamp then
-				memo[pane] = nil
-			end
+	-- A newer build stops the one that waits (`pause`), so this one is the
+	-- newest here.
+	for pane, d in memo do
+		if d.stamp ~= builds then
+			memo[pane] = nil
 		end
 	end
 

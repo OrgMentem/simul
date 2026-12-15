@@ -315,9 +315,12 @@ process.stdin.on("data", chunk => {
 		expect(read(h.mcp)).not.toContain(TOKEN);
 
 		const deliver = write(h.f.rel("deliver.ts"), `import { createMCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
-const { manager, result } = await createMCPManager(${JSON.stringify(h.f.aProject)}, { extensionRoots: { explicit: [${JSON.stringify(h.f.a)}], mode: "merge", configured: [], configuredLevel: "user" } });
+const { manager } = await createMCPManager(${JSON.stringify(h.f.aProject)}, { extensionRoots: { explicit: [${JSON.stringify(h.f.a)}], mode: "merge", configured: [], configuredLevel: "user" } });
+// createMCPManager stops waiting after 250 ms, and a busy host needs longer to start the server.
+// Wait for its first tools, as omp does before a turn, with a deadline well inside the test's.
+const startup = await manager.waitForStartup(10_000);
 await manager.disconnectAll?.();
-await Bun.write(Bun.stdout, JSON.stringify({ connected: result.connectedServers }) + "\\n");
+await Bun.write(Bun.stdout, JSON.stringify(startup) + "\\n");
 // omp refuses process.exit while it loads a module; end before it makes a session.
 process.kill(process.pid, "SIGKILL");
 `);
@@ -328,7 +331,8 @@ process.kill(process.pid, "SIGKILL");
 			const p = Bun.spawnSync([omp!, "--no-extensions", "-e", deliver, "--no-session", "--mode", "rpc", "--allow-home"],
 				{ env: { ...h.hostEnv(), ...(natives && { PI_NATIVES_DIR: natives }) }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
 			expect(p.stdout.toString() + p.stderr.toString()).not.toContain(TOKEN);
-			expect(JSON.parse(p.stdout.toString().trim().split("\n").at(-1)!).connected).toContain("tool");
+			// The reply also names pending and failed servers, with the error, so a failure shows its cause.
+			expect(JSON.parse(p.stdout.toString().trim().split("\n").at(-1)!)).toMatchObject({ connected: expect.arrayContaining(["tool"]) });
 			return read(mark).trim().split("\n");
 		};
 		const received = connect();

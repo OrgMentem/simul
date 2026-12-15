@@ -3137,8 +3137,10 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		agent.snooze_panes = if mode == "snooze" and group ~= nil then group.panes else nil
 	end
 	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
-	-- A build that waits with the agent's old row stops (`publish_rosters`).
+	-- A build that waits with the agent's old row stops (`publish_rosters`),
+	-- and the action loop publishes the new order within ACTION_MS.
 	Cross.placed += 1
+	dirty = true
 	export(cx, os.time(), cx.session:focused())
 end
 

@@ -113,9 +113,11 @@ test.if(Boolean(hostChez))("Done recovery keeps a held folder which chezmoi now 
 	} finally { f.close(); }
 });
 
-test("standalone setup recovers its folder and policy through publication and Undo", () => {
-	for (const point of ["intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0",
-		"intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {
+// Each crash point is its own test. A point starts four to eight CLI processes
+// (0.4-2.2 s at load 65); one test over all points took over 15 s in a busy release gate.
+for (const point of ["intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0",
+	"intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {
+	test(`standalone setup recovers its folder and policy through publication and Undo after a crash at ${point}`, () => {
 		const f = fixture();
 		try {
 			const dest = f.rel("clients"), request = { op: "new-sphere", name: "clients", destination: dest, template: "a", createFolder: true };
@@ -130,11 +132,11 @@ test("standalone setup recovers its folder and policy through publication and Un
 			expect(fs.existsSync(dest)).toBe(false);
 			expect(read(f.policy)).toBe(bytes);
 		} finally { f.close(); }
-	}
-}, 15_000);
+	});
+}
 
-test("standalone Undo resumes staging and policy reversal at every retained directory boundary", () => {
-	for (const point of ["pending", "intent:0", "effect:0", "receipt:0", "intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {
+for (const point of ["pending", "intent:0", "effect:0", "receipt:0", "intent:1", "prepared:1", "staged:1", "effect:1", "receipt:1", "done"]) {
+	test(`standalone Undo resumes staging and policy reversal at the retained directory boundary ${point}`, () => {
 		const f = fixture();
 		try {
 			const parent = f.rel("first"), dest = path.join(parent, "projects"), bytes = read(f.policy);
@@ -148,8 +150,8 @@ test("standalone Undo resumes staging and policy reversal at every retained dire
 			expect(fs.readdirSync(f.root).filter(name => name.startsWith(".kit-held-"))).toEqual([]);
 			expect(read(f.policy)).toBe(bytes);
 		} finally { f.close(); }
-	}
-}, 15_000);
+	});
+}
 
 test("Undo can finish after policy publication without touching a replacement projects folder", () => {
 	const f = fixture();
@@ -187,8 +189,8 @@ test("Create Undo refuses to remove a replacement sphere with the same name and 
 	} finally { f.close(); }
 });
 
-test("Put back can restore the staged directory before Undo writes policy", () => {
-	for (const point of ["pending", "intent:0", "effect:0", "receipt:0", "done"]) {
+for (const point of ["pending", "intent:0", "effect:0", "receipt:0", "done"]) {
+	test(`Put back can restore the staged directory before Undo writes policy after Put back stops at ${point}`, () => {
 		const f = fixture();
 		try {
 			const destination = f.rel("clients");
@@ -206,8 +208,8 @@ test("Put back can restore the staged directory before Undo writes policy", () =
 			expect(f.undo(plan).phase).toBe("done");
 			expect(fs.existsSync(destination)).toBe(false);
 		} finally { f.close(); }
-	}
-}, 15_000);
+	});
+}
 
 test("returning a held directory lets the original interrupted Apply finish", () => {
 	const f = fixture();
@@ -589,8 +591,8 @@ test("the policy lock does not claim the shared parent in the standalone setup j
 });
 
 for (const op of ["new-sphere", "break-link", "relink"]) {
-	test(`${op} recovers through each policy replacement boundary and Undo restores exact bytes`, () => {
-		for (const boundary of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0"]) {
+	for (const boundary of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0"]) {
+		test(`${op} recovers through the policy replacement boundary ${boundary} and Undo restores exact bytes`, () => {
 			const f = fixture();
 			try {
 				const dest = f.rel("client");
@@ -618,12 +620,12 @@ for (const op of ["new-sphere", "break-link", "relink"]) {
 				f.undo(draft);
 				expect(read(f.policy)).toBe(bytes);
 			} finally { f.close(); }
-		}
-	}, 15_000);
+		});
+	}
 }
 
-test("A hand edit at each link publication boundary cannot inherit an unapproved replacement", () => {
-	for (const point of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0", "done"]) {
+for (const point of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0", "receipt:0", "done"]) {
+	test(`A hand edit at the link publication boundary ${point} cannot inherit an unapproved replacement`, () => {
 		const f = fixture();
 		try {
 			const id = "b6316fc5-e501-414e-9012-495c4d30887c";
@@ -652,8 +654,8 @@ test("A hand edit at each link publication boundary cannot inherit an unapproved
 			f.undo(use);
 			expect(read(f.policy)).toBe(original);
 		} finally { f.close(); }
-	}
-}, 15_000);
+	});
+}
 
 test("The first sphere can recover before publication and Undo removes the new file", () => {
 	const f = fixture();
@@ -671,7 +673,7 @@ test("The first sphere can recover before publication and Undo removes the new f
 		f.undo(draft);
 		expect(fs.existsSync(f.policy)).toBe(false);
 	} finally { f.close(); }
-}, 15_000);
+});
 
 test("A save between field staging and publish does not overwrite either writer", () => {
 	for (const key of ["other", "description"]) {

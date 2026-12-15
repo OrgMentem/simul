@@ -253,9 +253,6 @@ local function status(st)
 			title = if st.provisional == "cache" then "These rows are from the last check. Kit is checking with omp again."
 				elseif st.provisional == "paint" then "These rows are estimates. Kit is checking with omp."
 				else "Kit is checking with omp." })
-	elseif st.model.reach_stale then
-		table.insert(out, { text = "May have changed", short = "Check with omp", label = "Check with omp",
-			title = "What omp loads may have changed. Check with omp.", act = if st.pending then nil else "kit-refresh" })
 	end
 	return out
 end
@@ -1070,7 +1067,8 @@ item_detail = function(st, wide, cx)
 	local links = {}
 	if not editing and item.path:sub(1, 1) == "/" then
 		if item.owner_stale then
-			table.insert(links, button("check-source", "Check source", "kit-refresh", "kit-link"))
+			-- A full scan that runs already checks the owner again.
+			table.insert(links, button("check-source", "Check source", if st.pending == "full" then nil else "kit-refresh", "kit-link"))
 		elseif (item.owner and item.owner.source) or item.group.kind == "package" then
 			table.insert(links, button("open-source", "Open source", "kit-source=" .. value, "kit-link"))
 		else table.insert(links, button("open-editor", "Open in editor", "kit-open=" .. value, "kit-link")) end

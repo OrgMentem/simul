@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { inspect } from "node:util";
 import { resolveBasedOn } from "../src/based-on";
 import { editSpheresFile } from "../src/edit";
 import { kitWriteCli } from "../src/kit/engine/cli";
@@ -99,7 +100,8 @@ export async function runCases(start: number, count: number, run: (seed: number,
 		try { await run(seed, trace); }
 		catch (error) {
 			failures++;
-			console.error(`based-on oracle seed=${seed} trace=${trace.join(" → ")}\n${String(error)}`);
+			// The stack and fields too: a failed assert can have an empty message.
+			console.error(`based-on oracle seed=${seed} trace=${trace.join(" → ")}\n${inspect(error)}`);
 		}
 	}
 	assert.equal(failures, 0, `based-on oracle: ${failures} failures in ${count} sequences from seed ${start}`);

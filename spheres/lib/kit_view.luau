@@ -68,6 +68,7 @@ local function display(st, phone)
 	local model = st.model
 	local writable = model and not model.managed_on
 	local sources = st.phone and writable and not st.review and Sources.idle(st)
+	local folder_here = not st.callbacks.folder_settings
 	local function option(key, label, icon, act, checked)
 		return U.div("ar-vm-line", { U.el("div", { key = "t", class = "ar-vm-row" .. (if checked then " is-on" else ""),
 			title = label, attrs = { role = "button", ["aria-label"] = label, ["aria-pressed"] = if checked ~= nil then tostring(checked) else nil },
@@ -109,11 +110,13 @@ local function display(st, phone)
 				if sources then option("add-source", "Add source…", "branch", "kit-s-new") else nil,
 				if sources then option("import", "Import from skills CLI…", "terminal", "kit-s-import") else nil,
 				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
-				if model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
-					elseif writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
+				-- Simul keeps the Kit folder's host setup in Settings › Projects › Kit
+				-- (lib/kit_settings.luau); the Spheres block has no Settings, so here.
+				if folder_here and model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
+					elseif folder_here and writable and model.default_kit_folder then option("set-up", "Set up Kit folder", "folder", "kit-w-setup-folder") else nil,
 				if writable and model.kit_folder then option("give", "Give to Simul", "box", "kit-w-adopt-folder") else nil,
 				-- Linking this host to a copied Kit is host-local, so a host that does not manage the Kit offers it too.
-				if model and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
+				if folder_here and model and model.default_kit_folder then option("existing", "Use existing Kit folder", "link", "kit-w-init-existing") else nil
 			), "list"),
 		}, "sec"),
 	})

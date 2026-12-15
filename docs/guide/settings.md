@@ -254,6 +254,17 @@ changing any file. Sending the draft starts omp with a request to suggest
 spheres and wait for your agreement before writing the file or moving
 folders.
 
+### Kit
+
+**Kit folder** shows the [Kit folder](kit.md#set-up-a-kit-folder) that the
+spheres file names, or **Not set up**. You do not need a Kit folder: Kit
+reads the bundles that are on the host already.
+
+- **Set up…** opens Kit with the **Set up Kit folder** form.
+- **Use existing…** opens Kit with the **Use existing Kit folder** form. Use it
+  to link this host to a Kit folder that you copied from another host.
+- **Open** opens the Kit folder. It shows after you set up a Kit folder.
+
 ### Focus
 
 The checks include spheres when Simul follows that Focus. A Focus with no
@@ -280,8 +291,8 @@ Separate entries in `SIMUL_ROOTS` with colons (`:`).
 On desktop, the [Settings sheet keys](../reference/keys.md#settings-sheet)
 select tabs, change settings and restore the selected setting to its
 default. **(default)** marks a setting at its default. On **Projects**,
-only **Start budget** takes the row cursor. The **Spheres** and **Focus**
-controls need direct selection.
+only **Start budget** takes the row cursor. The **Spheres**, **Kit** and
+**Focus** controls need direct selection.
 
 While you edit a quick action, digit keys enter text and the field-switch
 key moves between fields. `⏎`, **Save** and a tab change save the edit. The

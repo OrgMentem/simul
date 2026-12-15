@@ -90,7 +90,8 @@ A form that holds text you type has no **Cancel** button: **Add source**, **Edit
 
 ## Set up a Kit folder
 
-1. Open **Kit display**. Select **Set up Kit folder**.
+1. In Simul, open **Settings › Projects**. Under **Kit**, select **Set up…**.
+   In Spheres, open **Kit display** and select **Set up Kit folder**.
 2. Review the path. The default is `~/.config/simul/kit`.
 3. Select **Review change**, then **Apply**.
 
@@ -131,7 +132,7 @@ Make the change on the managing host, then copy the files again.
 An item whose secret the other host cannot read shows **Secret not readable on this host**.
 
 To link the other host to the copy, run `simul kit init --existing PATH` there with the path to the Kit folder.
-You can also use **Kit display › Use existing Kit folder**.
+You can also use **Settings › Projects › Kit › Use existing…** in Simul, or **Kit display › Use existing Kit folder** in Spheres.
 The command makes this host's links into the Kit folder and lists the files or folders the host still needs.
 It does not change the Kit folder, the spheres file or the managing host.
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.

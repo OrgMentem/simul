@@ -2121,3 +2121,57 @@ do
 	check("after the change applies, the item's edit reads the file again", edit(1, "After").buffers.description.text == "After")
 	Kit.leave(page)
 end
+
+-- Simul's Settings › Projects › Kit asks for Set up Kit folder before Kit has
+-- scanned, on a first visit whose tour is still due: the form opens once the
+-- scan lands, and Simul's Kit display no longer offers the folder rows.
+do
+	while requests[1] do table.remove(requests, 1) end
+	kv.kit_tour_seen_v1 = nil
+	local queued = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
+	Kit.enter(queued)
+	Kit.open(queued)
+	Kit.queue(queued, "kit-w-setup-folder")
+	check("a queued Kit form waits for the scan", queued.write.form == nil and queued.queued == "kit-w-setup-folder")
+	-- Installing Spheres reloads the plugin before the scan: the saved view keeps the ask.
+	local saved = Kit.save(queued)
+	Kit.leave(queued)
+	while requests[1] do table.remove(requests, 1) end
+	queued = Kit.init({}, api, saved, { render = function() end, focus = function() end, folder_settings = true })
+	Kit.enter(queued)
+	Kit.open(queued)
+	local raw = scan(2)
+	raw.defaultKitFolder = "/home/.config/simul/kit"
+	finish(raw)
+	drain_secrets()
+	local form = queued.write.form
+	check("the queued Set up Kit folder opens after the scan, ahead of the tour",
+		form ~= nil and form.kind == "setup-folder" and queued.queued == nil and Kit.tour_step(queued) == nil
+		and form.buffers.folder.text == "~/.config/simul/kit")
+	Kit.act(queued, "kit-w-close")
+	queued.display = true
+	local popup = View.find(queued)
+	check("with folder settings elsewhere, Kit display has no Kit folder rows",
+		not any_node(popup, function(p) return p.title == "Set up Kit folder" or p.title == "Use existing Kit folder" end)
+		and any_node(popup, function(p) return p.title == "New bundle…" end))
+	Kit.leave(queued)
+end
+
+-- A form asked for from Settings belongs to that visit: leaving Kit before
+-- the scan drops it, so a later visit opens no form.
+do
+	while requests[1] do table.remove(requests, 1) end
+	local left = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
+	Kit.open(left)
+	Kit.queue(left, "kit-w-init-existing")
+	Kit.leave(left)
+	Kit.open(left)
+	local raw = scan(2)
+	raw.defaultKitFolder = "/home/.config/simul/kit"
+	-- The first visit's scan ends after the second visit began, so Kit scans again.
+	finish(raw)
+	finish(raw)
+	drain_secrets()
+	check("leaving Kit drops a form asked for from Settings", left.write.form == nil and left.queued == nil)
+	Kit.leave(left)
+end

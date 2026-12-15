@@ -98,6 +98,8 @@ function Kit.init(ui, api, saved, callbacks)
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
+	-- Installing Spheres for Kit reloads every plugin: the asked form survives it.
+	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
 		elseif type(saved.write) == "table" then saved.write else {}
 	if st.write.plan then st.write.stale = true end
@@ -117,7 +119,7 @@ function Kit.save(st)
 	if undo and type(undo.op) == "string" and undo.op:match("^source%-") then undo = { id = undo.id, op = undo.op } end
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending,
+		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
 		write = if not st.write.source_only then st.write else nil,
 		source_recovery = if st.write.source_only and st.recover_id then true else nil, source_draft = st.sources.lease }
 end
@@ -186,6 +188,27 @@ local function merge_scan(st, data, light)
 	end
 end
 
+-- A form asked for from outside Kit (Simul's Settings › Projects › Kit): it
+-- opens once a scan has loaded the model, before the tour, which waits.
+local function run_queued(st)
+	local act = st.queued
+	if not act or not st.model or not st.active then return end
+	-- A tour that began before the scan comes back after the form.
+	if st.tour then st.tour_pending = true end
+	st.queued, st.tour, st.tip, st.display = nil, nil, nil, nil
+	-- The asked form replaces an open one; a form with typed text keeps it as its draft.
+	if st.write.form then Kit.act(st, "kit-w-close") end
+	Kit.act(st, act)
+end
+
+function Kit.queue(st, act)
+	if not st then return end
+	st.queued = act
+	run_queued(st)
+	if st.queued and st.callbacks.save then st.callbacks.save() end
+	st.callbacks.render()
+end
+
 local function receive(st, data, light)
 	st.model = Model.load(data)
 	if st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
@@ -217,6 +240,7 @@ local function receive(st, data, light)
 	local current = st.model.columns[st.column]
 	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
 	mark(st)
+	run_queued(st)
 end
 
 local function select_sphere(st, sphere)
@@ -301,7 +325,7 @@ end
 
 local function tour_blocked(st)
 	local write = st.write
-	return Sources.screen(st) or Git.screen(st) or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	return st.queued or Sources.screen(st) or Git.screen(st) or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
 		or st.proactive_panel or (st.secrets and st.secrets.form)
 		or (write.picked and #write.picked > 0)
@@ -353,6 +377,8 @@ function Kit.leave(st)
 	st.proactive_panel = nil
 	st.write_focus = nil
 	st.secrets = nil
+	-- A form asked for from Settings belongs to that visit.
+	st.queued = nil
 end
 
 function Kit.folded(st, source)

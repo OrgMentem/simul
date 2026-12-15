@@ -68,6 +68,8 @@ function Arena.init(roster, saved, frame, ask)
 		start_probes = function() return start_probes(roster) end,
 		save = function() return pcall(function() roster.cx:save() end) end,
 		ask = ask,
+		-- The Kit folder's setup rows live in Settings › Projects › Kit (lib/kit_settings.luau).
+		folder_settings = true,
 	})
 end
 

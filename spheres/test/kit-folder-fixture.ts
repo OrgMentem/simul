@@ -41,6 +41,11 @@ export const adoptionPoints = ["pending", "intent:0", "effect:0", "receipt:0", "
 export const cloneInitPoints = ["pending", "intent:0", "effect:0", "receipt:0", "intent:1", "effect:1", "receipt:1", "done"];
 export const shelfSetupPoints = ["pending", "intent:0", "effect:0", "receipt:0", "prepared:0", "intent:1", "effect:1", "receipt:1", "prepared:1",
 	"intent:2", "effect:2", "receipt:2", "prepared:2", "intent:3", "effect:3", "receipt:3", "intent:4", "effect:4", "receipt:4", "prepared:4", "staged:4", "done"];
+// On another disk the Shelf is copied (stage-tree) and the original held (hold-original)
+// instead of moved, so the plan has one more step and other boundaries.
+export const shelfSetupPointsOtherDisk = ["pending", "intent:0", "effect:0", "receipt:0", "prepared:0", "intent:1", "effect:1", "receipt:1", "prepared:1",
+	"intent:2", "effect:2", "receipt:2", "prepared:2", "intent:3", "effect:3", "receipt:3", "prepared:3", "staged:3", "intent:4", "effect:4", "receipt:4",
+	"intent:5", "effect:5", "receipt:5", "prepared:5", "staged:5", "done"];
 export const firstInitPoints = ["pending", "intent:0", "effect:0", "receipt:0", "prepared:0", "intent:1", "effect:1", "receipt:1", "prepared:1",
 	"intent:2", "effect:2", "receipt:2", "intent:3", "effect:3", "receipt:3", "done"];
 export const choices = ["finish", "put-back"] as const;

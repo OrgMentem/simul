@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write, type Reply } from "./kit-engine-fixture";
-import { recoveryPoints, shelfSetupPoints, choices, otherVolume } from "./kit-folder-fixture";
+import { recoveryPoints, shelfSetupPoints, shelfSetupPointsOtherDisk, choices, otherVolume } from "./kit-folder-fixture";
 
 test("Set up keeps Shelf dates and Undo reaches a Shelf entry from before the move", () => {
 	const f = fixture();
@@ -159,7 +159,7 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("Finish 
 	} finally { f.close(); }
 });
 
-for (const crossDisk of [false, true]) for (const choice of choices) for (const point of shelfSetupPoints) {
+for (const crossDisk of [false, true]) for (const choice of choices) for (const point of crossDisk ? shelfSetupPointsOtherDisk : shelfSetupPoints) {
 	test.skipIf(crossDisk && !otherVolume)(
 		`${choice} recovers Shelf setup ${crossDisk ? "on another disk" : "on the same disk"} at every journal boundary (${point})`, () => {
 			const f = fixture(), parent = crossDisk ? fs.realpathSync(fs.mkdtempSync(path.join(otherVolume, "kit-setup-oracle-"))) : f.rel("config/simul");
@@ -171,7 +171,7 @@ for (const crossDisk of [false, true]) for (const choice of choices) for (const 
 				if (crossDisk) f.grant(parent);
 				const dest = path.join(parent, "kit"), request = { op: "setup-folder", destination: dest };
 				const draft = f.plan(request), relocated = path.join(dest, "shelf", path.relative(f.shelf, file));
-				expect(recoveryPoints(draft.steps)).toEqual(shelfSetupPoints);
+				expect(recoveryPoints(draft.steps)).toEqual(crossDisk ? shelfSetupPointsOtherDisk : shelfSetupPoints);
 				{
 					expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
 					if (choice === "finish") {

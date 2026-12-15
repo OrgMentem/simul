@@ -98,25 +98,30 @@ do
 		check("shell_sends(" .. string.format("%q", case.command) .. ")", found[#found] == case.want, show(found))
 	end
 	check("shell sends: fan-out keeps both targets", table.concat(Transcript.shell_sends("tern send 8 text first; tern send 9 text second"), ",") == "8,9")
-	-- A pasted blob is one long word. Compare the same scan at two sizes:
-	-- quadrupling the bytes takes about four times the work, not sixteen.
-	local function scan(bytes: number): (number, boolean)
-		local blob = string.rep("a", bytes) .. "; tern run 55 x"
-		local best = math.huge
-		local correct = true
-		for _ = 1, 7 do
-			local began = os.clock()
-			for _ = 1, 8 do
-				local found = Transcript.shell_sends(blob)
-				correct = correct and #found == 1 and found[1] == 55
-			end
-			best = math.min(best, os.clock() - began)
-		end
-		return best, correct
+	-- A pasted blob is one long word. Compare the same scan at two sizes: 16
+	-- times the bytes takes about 16 times the time when the scan is linear, and
+	-- over 130 times when it is quadratic (a word joined per character, as it
+	-- once was). The bound of 48 leaves a margin of about three either way.
+	-- The code gives no count of its work, so this measures time. os.clock is
+	-- wall time, and load slows some calls. Each sample is one short call, so
+	-- most samples run without a pause, and the fastest of many is the true
+	-- cost. Small and big take turns, so a slow period hits both alike.
+	local small_blob = string.rep("a", 2000) .. "; tern run 55 x"
+	local big_blob = string.rep("a", 32000) .. "; tern run 55 x"
+	local small, big = math.huge, math.huge
+	local correct = true
+	local function sample(blob: string): number
+		local began = os.clock()
+		local found = Transcript.shell_sends(blob)
+		local spent = os.clock() - began
+		correct = correct and #found == 1 and found[1] == 55
+		return spent
 	end
-	local small, small_ok = scan(20000)
-	local big, big_ok = scan(80000)
-	check("shell sends: a 20 KB word stays linear", small_ok and big_ok and big < 8 * small, string.format("%.2fx", big / small))
+	for _ = 1, 40 do
+		small = math.min(small, sample(small_blob))
+		big = math.min(big, sample(big_blob))
+	end
+	check("shell sends: a 32 KB word stays linear", correct and big < 48 * small, string.format("%.2fx", big / small))
 	check("prefix: NAME", Transcript.prefix("[PLAN session] do it") == "PLAN")
 	check("prefix: leading spaces", Transcript.prefix("  [OPS session] x") == "OPS")
 	check("prefix: nothing after the bracket", Transcript.prefix("[PLAN session]") == "PLAN")

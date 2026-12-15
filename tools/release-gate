@@ -33,7 +33,8 @@ state=${SIMUL_RELEASE_GATE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul/re
 [[ $state = /* ]] || state=$PWD/$state
 # The omp agent folder resolver of this script's own checkout (a release folder
 # under test may be a bare copy).
-. "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/omp-agent-dir.sh"
+gate_tools=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+. "$gate_tools/omp-agent-dir.sh"
 
 CDPATH= cd -- "$release_dir"
 dir=$PWD
@@ -92,7 +93,8 @@ else
 	done
 	printf 'Checking the spheres Bun tests.\n'
 	mkdir -p -- "$(dirname "$state")"
-	bun test --only-failures --parallel=6 --timeout=30000 \
+	# The lock helper comes from this script's checkout, like omp-agent-dir.sh.
+	"$gate_tools/heavy-tests-lock" bun test --only-failures --parallel=6 --timeout=30000 \
 		--timings "$state.timings.json" --update-timings "${tests[@]}"
 	bun spheres/probes/oracle.ts
 fi

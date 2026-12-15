@@ -89,9 +89,12 @@ releases, pass the same commit to `tern-release` for each plugin.
 
 Release only from main. Merge your branch into main, take the next version
 above both main and the live release, then run `tern-release simul`.
-`tools/release-branch` names `main`, and `tern-release` refuses a commit
-that is not on it. If another release runs, `tern-release` waits for it and
-then releases the newest main. Do not wrap it in a wait loop.
+Without a REF, `tern-release` releases HEAD of the recorded source
+checkout, which is the primary checkout of the repository since 0.415.6.
+That checkout must be on main; otherwise pass a REF on main, as in
+`tern-release simul REF`. `tools/release-branch` names `main`, and
+`tern-release` refuses a commit that is not on it. If another release runs,
+`tern-release` waits for it. Do not wrap it in a wait loop.
 
 Each `tern-release` of Simul also publishes it. When the new release is
 live, `tern-release` runs `tools/release-publish` from the release folder.
@@ -140,7 +143,9 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   events, the Simul message inbox included. `tools/inbox-check.sh` is not in the
   runner: run it in a Tern pane to check the inbox with a real omp and an
   open `ask` form. It opens one tab and makes one short model call.
-- `tests/spheres.test.sh` runs the tests in `spheres/` and needs Bun.
+- `tests/spheres.test.sh` runs the tests in `spheres/` and needs Bun. It
+  takes the heavy-test lock (`tools/heavy-tests-lock`), so it waits while a
+  release gate or another run of these tests uses the CPUs.
 - `tern-release` runs `tools/release-gate` before every Simul release. The
   gate checks the shared fixtures with the Luau tests, starts omp through
   `simul doctor`, and checks that the new release can read the spheres file
@@ -149,7 +154,10 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   `~/.omp/agent/config.yml` (including its absence) differs from the last
   full pass, the gate also runs the Bun tests and the oracle without
   model calls. The Bun tests run in 6 worker processes and give each test
-  30 seconds, so a full gate takes about 5 minutes. The oracle always runs
+  30 seconds, so a full gate takes about 5 minutes. The Bun tests take the
+  heavy-test lock, `~/.local/state/simul/heavy-tests.lock`
+  (`SIMUL_HEAVY_TESTS_LOCK` overrides it), so only one such run uses the
+  CPUs at a time; a waiting gate prints the lock file. The oracle always runs
   its synthetic cases and runs the real-config cases only when the config
   file exists. The gate does not run the startup probes. `tern-release`
   keeps the output of each gate in

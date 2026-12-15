@@ -17,7 +17,7 @@ for access there.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Arrival sound | Off | Plays when an agent starts waiting for input or when its turn finishes or fails. |
+| Arrival sound | Off | Plays when an agent starts waiting for input, asks you to act while it works, or when its turn finishes or fails. |
 | Arrival banner | Everywhere | Shows the name of an agent that enters **Needs you**. **Everywhere** also shows it when **Needs you** is out of sight. **Needs you** shows it only in that lane. If you choose **Off**, Simul still highlights the card's arrival and pulses its rail pip. |
 | Snooze alert | 5m | Sets how long before the cache goes cold a snoozed card wakes by default. Choose **2m**, **5m**, **10m** or **15m**. You can change the alert per card. Simul can adjust the wake time before idle compaction or when little cache time remains. See [Snooze before compaction](../decides/prompt-cache.md#snooze-before-compaction). |
 | Dismissed cards | Stay idle | At the snooze alert, **Stay idle** leaves the card in **Idle** and turns its rail pip and the Idle count red. **Return** moves the card back to **Needs you**, once. A card that you dismiss after its snooze alert stays in **Idle**, also after it came back. |

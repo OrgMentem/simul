@@ -1393,6 +1393,38 @@ html.tn-touch .ar-card.is-open {
 		color: var(--warn);
 	}
 }
+/* "Waiting for you · <need>" of a mid-turn request (lib/v_card.luau
+   Card.waits_for_you): where a working card says what it waits for, in the
+   reason's tone (rail.css `is-t-*`); in the open card, the stream's last line. */
+.ar-card-you {
+	display: flex;
+	flex: none;
+	align-items: flex-start;
+	gap: 7px;
+	min-width: 0;
+	min-height: 22px;
+	font-size: 12.5px;
+	font-weight: 600;
+	line-height: 1.45;
+	color: var(--_i, var(--sf-c-warning));
+	& .ar-card-you-i {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		height: 18px;
+	}
+	& .sf-icon {
+		width: 13px;
+		height: 13px;
+	}
+	& .ar-card-you-t {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+}
+.ar-s-body > .ar-card-you {
+	padding-top: 4px;
+}
 /* The reply field and chips sit at the card's bottom (user, 2026-11-05). */
 .ar-card.is-open > .sf-meter {
 	margin-top: auto;

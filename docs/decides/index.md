@@ -19,6 +19,7 @@ that wait for or report to another agent, see [Which lane?](queue.md#which-lane)
 | --- | --- | --- |
 | 1 | Tern no longer draws the omp agent's pane. | **not drawn**. See [Troubleshooting](../reference/troubleshooting.md#the-pane-is-blank-but-omp-still-runs). |
 | 2 | Tern says the agent needs input. | **dialog** for an open [omp question](../guide/dialogs.md), or **waiting** for other input. |
+| 2 | The agent works but waits for you to act outside the chat. | **waits for you**. See [Requests while an agent works](#requests-while-an-agent-works). |
 | 3 | The turn failed. | **failed**. The open card shows why, such as a provider error, a used-up quota or a refusal. |
 | 4 | The receiver did not start on a message or finished without sending the expected reply. | **not started** or **unanswered**. |
 | 5 | The agent marked a to-do as blocked and gave a reason. | **blocked**, with the first non-empty reason. |
@@ -27,6 +28,36 @@ that wait for or report to another agent, see [Which lane?](queue.md#which-lane)
 
 Simul can use a finished turn's reason only if the turn's reply timestamp
 is no more than 60 seconds before the agent entered its current state.
+
+## Requests while an agent works
+
+An agent can ask you to act outside the chat and wait while its turn goes
+on: approve a Touch ID or security key prompt, approve a sign-in on your
+phone, sign in on a web page, or choose something in another pane. Simul
+calls this a mid-turn request. The card moves to **Needs you** with the
+reason **waits for you**, and [**Arrival sound**](../guide/settings.md#alerts)
+plays as for a wait. The card keeps
+the agent's stream and its field for a message while it works. It shows
+what you must do, and its last line says **Waiting for you** with that need.
+
+Simul finds a mid-turn request in two ways:
+
+- **The agent says so.** With omp, the agent can call the `needs_you`
+  tool with what you must do. The card moves at once and shows those words.
+- **The classifier reads it.** When the agent writes nothing more for 15
+  seconds after its newest text, the classifier reads that text once. The
+  request counts only if the agent cannot go on without it and only you can
+  do it, and if it asks for an action, not a wait. For example, "please
+  click Use a security key and approve with Touch ID" counts. A note the
+  agent writes to itself, such as "Commit and run full suite.", does not.
+  With [**Classifier model**](../guide/settings.md#classifier) **Off**, only
+  the tool counts.
+
+The request ends, and the card goes back to **Working**, when the agent
+writes more text, when you or another agent send it a message, or when its
+turn ends. A finished turn then gets its own reason. Text in the same
+message as the tool call does not end the request. If you dismiss the card,
+it stays in **Working** until the agent makes a new request.
 
 ## What the classifier reads
 

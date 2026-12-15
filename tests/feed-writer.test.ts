@@ -157,6 +157,7 @@ try {
 	// Runs inside `appendEntry`, which the report calls right before it posts its message (the receipt wait follows).
 	let onAppend: ((customType: string, data: unknown) => void) | undefined;
 	let messageTool: { execute: (id: string, params: { to: string; text: string; expects_reply?: boolean; reply_to?: string }) => Promise<unknown> } | undefined;
+	let needsYouTool: { execute: (id: string, params: { action: string }) => Promise<unknown> } | undefined;
 	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string; keep_open?: boolean };
 	let spawnTool: { execute: (id: string, params: SpawnParams, signal?: AbortSignal, update?: unknown, context?: typeof ctx) => Promise<unknown> } | undefined;
 	const appended: Array<{ customType: string; data: unknown }> = [];
@@ -241,6 +242,7 @@ try {
 			assert.equal(tool.loadMode, "essential");
 			if (tool.name === "simul_message") messageTool = tool;
 			else if (tool.name === "simul_spawn") spawnTool = tool;
+			else if (tool.name === "needs_you") needsYouTool = tool;
 			else assert.fail(`unexpected tool ${tool.name}`);
 		},
 		sendMessage(message, options) { customs.push({ message, options }); },
@@ -942,12 +944,14 @@ try {
 		{ type: "thinking", thinking: "Before\n**Find the caller**\nThe body." },
 		call("stream-read", "read"), call("stream-todo", "todo"), call("stream-ask", "ask"),
 		{ type: "thinking", thinking: "First words\n without a heading" }, { type: "thinking" },
+		{ type: "thinking", narration: true, thinking: "Please approve the prompt with Touch ID." },
 	], { stopReason: "toolUse" });
 	emit("tool_execution_start", { toolCallId: "stream-read", toolName: "read" });
 	emit("tool_execution_end", { toolCallId: "stream-read", toolName: "read", isError: true,
 		result: { content: [{ type: "text", text: "prefix" + "界".repeat(605) + "END" }] } });
 	value = flush();
-	assert.deepEqual(value.turn.items.map(item => item.k), ["text", "think", "call", "think", "think"]);
+	assert.deepEqual(value.turn.items.map(item => item.k), ["text", "think", "call", "think", "think", "text"]);
+	assert.equal(value.turn.items[5].text, "Please approve the prompt with Touch ID.", "a narration block is the agent's text, not a thought");
 	assert.equal(value.turn.prompt, "Show the stream");
 	assert.equal(value.turn.whole, true);
 	message("assistant", [{ type: "toolCall", id: "q", name: "ask", arguments: { html: '<form><input type="checkbox" name="to"><input type="password" name="key"></form>' } }], { stopReason: "toolUse" });
@@ -1042,7 +1046,7 @@ try {
 	message("assistant", Array.from({ length: 65 }, (_, i) => ({ type: "text", text: `${i}` })), { stopReason: "toolUse" });
 	value = flush();
 	assert.equal(value.turn.items.length, 60);
-	assert.equal(value.turn.omitted, 10);
+	assert.equal(value.turn.omitted, 11);
 	assert.equal(value.turn.items[0].text, "5");
 	message("user", "Reset stream");
 	value = flush();
@@ -1579,6 +1583,90 @@ try {
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 	assert.equal(record(rawTurn.last).error, undefined);
 	console.log("ok   writer: a failed turn carries omp's words, cut at 2000; a finished one none");
+	// A mid-turn request (FEED.md turn.say_at, turn.needs_you): the newest
+	// text's time, and the needs_you call that newer text, a message, a prompt
+	// or the turn's end closes (text in the call's own message does not).
+	const liveTurn = () => record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	const askYou = (id: string, text?: string) => message("assistant", [
+		...(text === undefined ? [] : [{ type: "text", text }]),
+		{ type: "toolCall", id, name: "needs_you", arguments: { action: "  Approve the\nTouch ID prompt  " } }], { stopReason: "toolUse" });
+	message("user", "Turn off the recycle bin on the NAS");
+	message("assistant", [{ type: "text", text: "Please click Use a security key and approve with Touch ID." }, call("mt-1", "read")], { stopReason: "toolUse" });
+	flush();
+	let mid = liveTurn();
+	assert.equal(mid.say, "Please click Use a security key and approve with Touch ID.");
+	assert.equal(typeof mid.say_at, "number", "the newest text says when omp wrote it");
+	assert.equal(mid.needs_you, null);
+	const firstSay = mid.say_at as number;
+	message("assistant", [call("mt-2", "read")], { stopReason: "toolUse" });
+	flush();
+	assert.equal(liveTurn().say_at, firstSay, "a message with no text keeps the newest text and its time");
+	askYou("ny-1", "I opened the sign-in page.");
+	flush();
+	mid = liveTurn();
+	assert.deepEqual({ ...record(mid.needs_you), at: undefined }, { action: "Approve the Touch ID prompt", at: undefined },
+		"the call's action is one line, and text in the call's own message does not close it");
+	assert.equal(typeof record(mid.needs_you).at, "number");
+	assert.ok((mid.say_at as number) >= firstSay);
+	message("assistant", [call("mt-3", "read")], { stopReason: "toolUse" });
+	flush();
+	assert.notEqual(liveTurn().needs_you, null, "calls with no text keep the request open");
+	message("assistant", [{ type: "text", text: "Signed in." }, call("mt-4", "read")], { stopReason: "toolUse" });
+	flush();
+	assert.equal(liveTurn().needs_you, null, "newer text closes the request");
+	askYou("ny-2");
+	message("user", "[simul_message id: steer09; from: 5; title: Lead; reply: no; re: -]\nGo on", { steering: true });
+	flush();
+	mid = liveTurn();
+	assert.equal(mid.needs_you, null, "another agent's message closes the request");
+	assert.equal(mid.say, null);
+	assert.equal(mid.say_at, null, "and the text before it asks no more");
+	askYou("ny-w", "Check it.");
+	message("assistant", [{ type: "text", text: "  \n " }, call("mt-5", "read")], { stopReason: "toolUse" });
+	flush();
+	mid = liveTurn();
+	assert.notEqual(mid.needs_you, null, "text of white space alone does not close the request");
+	assert.equal(mid.say, "Check it.", "nor replace the newest text");
+	irc("irc-mt", "412", "A note");
+	flush();
+	assert.equal(liveTurn().needs_you, null, "an omp message from another agent closes the request");
+	askYou("ny-a", "Check it.");
+	message("user", "A note from a peer", { attribution: "agent" });
+	flush();
+	assert.equal(liveTurn().needs_you, null, "another agent's message without an envelope closes it");
+	askYou("ny-3");
+	flush();
+	assert.notEqual(liveTurn().needs_you, null);
+	message("user", "Use the passkey instead");
+	flush();
+	assert.equal(liveTurn().needs_you, null, "a prompt closes the request");
+	askYou("ny-4", "Waiting for the sign-in.");
+	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+	flush();
+	mid = liveTurn();
+	assert.equal(mid.needs_you, null, "the turn's end closes the request");
+	assert.equal(mid.say_at, null);
+	assert.ok(needsYouTool);
+	await assert.rejects(needsYouTool.execute("ny-empty", { action: "  " }), /empty/);
+	assert.deepEqual(record(record(await needsYouTool.execute("ny-5", { action: "Approve the prompt" })).details), { action: "Approve the prompt" },
+		"the tool returns at once with the action");
+	// From an eval cell: only while that cell still runs in the working turn.
+	message("user", "Sign in");
+	message("assistant", [{ type: "toolCall", id: "cell-1", name: "eval", arguments: {} }], { stopReason: "toolUse" });
+	emit("tool_execution_start", { toolCallId: "cell-1", toolName: "eval" });
+	const askCellCtx = { ...ctx, toolContext: { parentToolCallId: "cell-1" } };
+	await (needsYouTool as { execute: (id: string, p: { action: string }, s?: AbortSignal, u?: unknown, c?: unknown) => Promise<unknown> })
+		.execute("ny-cell", { action: "Touch the key" }, undefined, undefined, askCellCtx);
+	assert.equal(record(flush() && liveTurn().needs_you).action, "Touch the key", "a running cell's call opens the request");
+	message("assistant", [{ type: "text", text: "Signed in." }, call("mt-6", "read")], { stopReason: "toolUse" });
+	emit("tool_execution_end", { toolCallId: "cell-1", toolName: "eval", result: { content: [] } });
+	await (needsYouTool as { execute: (id: string, p: { action: string }, s?: AbortSignal, u?: unknown, c?: unknown) => Promise<unknown> })
+		.execute("ny-late", { action: "Touch the key again" }, undefined, undefined, askCellCtx);
+	flush();
+	assert.equal(liveTurn().needs_you, null, "a cell whose call ended opens none");
+	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+	flush();
+	console.log("ok   writer: needs_you opens a mid-turn request; newer text, a message, a prompt and the turn's end close it");
 	assert.ok(messageTool);
 	delete process.env.TERN_PANE;
 	await assert.rejects(messageTool.execute("missing", { to: "9", text: "x" }), /TERN_PANE/);

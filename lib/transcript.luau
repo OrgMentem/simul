@@ -518,8 +518,18 @@ function Transcript.message_body(text: string): string?
 	return rest
 end
 
+-- The text of a narration block: a thinking block omp marks `narration`
+-- (Claude's words to the user between calls, not its reasoning), which Simul
+-- treats as the agent's text. Nil for any other block.
+local function narration(part: any): string?
+	if part.type == "thinking" and part.narration == true and type(part.thinking) == "string" and part.thinking ~= "" then
+		return part.thinking
+	end
+	return nil
+end
+
 -- The text of a user or assistant message's content: a string, or the `text`
--- blocks of a list joined by newlines.
+-- and narration blocks of a list joined by newlines.
 local function text_of(content: any): string
 	if type(content) == "string" then
 		return content
@@ -527,8 +537,11 @@ local function text_of(content: any): string
 	local parts: { string } = {}
 	if type(content) == "table" then
 		for _, part in content do
-			if type(part) == "table" and part.type == "text" and type(part.text) == "string" then
-				table.insert(parts, part.text)
+			if type(part) == "table" then
+				local text = if part.type == "text" and type(part.text) == "string" then part.text else narration(part)
+				if text ~= nil then
+					table.insert(parts, text)
+				end
 			end
 		end
 	end
@@ -536,7 +549,7 @@ local function text_of(content: any): string
 end
 
 -- Whether an assistant message's content holds nothing: no text and no tool
--- call (a thinking block alone counts as nothing).
+-- call (a thinking block alone counts as nothing; a narration block is text).
 local function empty(content: any): boolean
 	if type(content) == "string" then
 		return string.find(content, "%S") == nil
@@ -547,6 +560,8 @@ local function empty(content: any): boolean
 				if part.type == "toolCall" then
 					return false
 				elseif part.type == "text" and type(part.text) == "string" and string.find(part.text, "%S") ~= nil then
+					return false
+				elseif string.find(narration(part) or "", "%S") ~= nil then
 					return false
 				end
 			end
@@ -737,6 +752,10 @@ type Memo = {
 	work_calls: { [string]: boolean }, -- counted ids; true once their failure was counted
 	pending_hands: { [string]: { C.Hand } },
 	say: string?, -- omp's newest text of the current turn, while it works
+	say_at: number?, -- when omp wrote `say` (epoch s)
+	-- The agent's open `needs_you` request while the turn works (omp/FEED.md
+	-- `turn.needs_you`): what you must do, and when omp wrote the call.
+	needs_you: { action: string, at: number }?,
 	subs: { C.Subagent }, -- the `task` subagents of the current turn
 	tan_files: { dir: string, paths: { [string]: boolean } }?, -- this session's /tan dispatches across turns
 	started: number?, -- epoch s of the current turn's prompt, when its line was read
@@ -1123,6 +1142,8 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.started = turn.started_at
 	if old ~= nil and old.started == turn.started_at then memo.pending_hands = old.pending_hands end
 	memo.say = turn.say
+	memo.say_at = turn.say_at
+	memo.needs_you = if turn.needs_you ~= nil then { action = turn.needs_you.action, at = turn.needs_you.at } else nil
 	memo.prompt = turn.prompt
 	if turn.items ~= nil or start_irc ~= nil then
 		-- Use the transcript's answers from this turn when the size guard omits them.
@@ -1550,6 +1571,18 @@ function Transcript.classify_input(pane: number, who: string): Reasons.ClassifyI
 	return { opening = memo.prompt or "", who = who, blocks = blocks }
 end
 
+-- What the classifier reads for a mid-turn request (Reasons.midturn): the
+-- prompt that started `pane`'s working turn as context, from `who`, and the
+-- agent's newest text (`Transcript.say`) as the one block, after tool
+-- results. Nil when the turn finished or the agent wrote no text.
+function Transcript.midturn_input(pane: number, who: string): Reasons.ClassifyInput?
+	local memo = memos[pane]
+	if memo == nil or not memo.working or memo.say == nil or string.find(memo.say, "%S") == nil then
+		return nil
+	end
+	return { opening = memo.prompt or "", who = who, blocks = { { after = C.CLASSIFY.AFTER.tools, text = memo.say } } }
+end
+
 -- Whether `pane`'s finished turn has every visible text block of the transcript
 -- fold (`memo.blocks`, with its final message): a feed alone gives only the
 -- replies' ends, until a transcript read has reached the feed's last message.
@@ -1890,6 +1923,22 @@ function Transcript.say(pane: number): string?
 	return if memo ~= nil and memo.working then memo.say else nil
 end
 
+-- When omp wrote `pane`'s `Transcript.say` (epoch s); nil whenever that is.
+function Transcript.say_at(pane: number): number?
+	local memo = memos[pane]
+	return if memo ~= nil and memo.working and memo.say ~= nil then memo.say_at else nil
+end
+
+-- `pane`'s open `needs_you` request while its turn works: the action the
+-- agent asked of you and when it asked (omp/FEED.md `turn.needs_you`). Newer
+-- text, a prompt, another agent's message in the turn and the turn's end
+-- close it; nil when none is open.
+function Transcript.needs_you(pane: number): { action: string, at: number }?
+	local memo = memos[pane]
+	local open = if memo ~= nil and memo.working then memo.needs_you else nil
+	return if open ~= nil then { action = open.action, at = open.at } else nil
+end
+
 -- When `pane`'s current turn began (its prompt's time, epoch s); nil when
 -- that line was not read.
 function Transcript.turn_start(pane: number): number?
@@ -2074,6 +2123,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at, start_irc = irc,
 			prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil }
 		memo.say = nil
+		memo.say_at = nil
+		memo.needs_you = nil
 		memo.subs = {}
 		fold = new_fold()
 		fold.opened = text ~= nil
@@ -2130,6 +2181,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				reset_work(memo, nil, false)
 				memo.stream = { items = {}, omitted = 0, whole = false }
 				memo.say = nil
+				memo.say_at = nil
+				memo.needs_you = nil
 				memo.subs = {}
 				memo.final = nil
 				memo.full_text = nil
@@ -2200,6 +2253,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					files.paths[child] = true
 				end
 			end
+			-- Another omp's message reached the turn: it ends the agent's open
+			-- request to you (simul-feed.ts #heard).
+			if entry.customType == "irc:incoming" then
+				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
+			end
 			went_on(fold, entry.customType)
 			continue
 		end
@@ -2239,11 +2297,17 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				table.insert(steers, steer)
 				if #steers > C.LIMIT.steers then table.remove(steers, 1) end
 				facts.steers = steers
+				-- A message to the agent ends its open request to you: its
+				-- newest text no longer asks (simul-feed.ts #heard).
+				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
 				-- omp goes on with it, also after a complete reply: the turn
 				-- works again, so an abort that follows ends it.
 				memo.working = true
 				went_on(fold, "agent")
 			elseif message.synthetic == true or (message.attribution == "agent" and not simul_message) then
+				if message.attribution == "agent" then
+					memo.say, memo.say_at, memo.needs_you = nil, nil, nil
+				end
 				went_on(fold, if message.attribution == "agent" then "agent" else "custom")
 			else
 				prompted(text, at)
@@ -2268,6 +2332,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			facts.dialog = nil
 			memo.ask = nil
 			local calls = 0
+			local written = text_of(message.content)
+			-- Newer text ends the open request; a needs_you call in this same
+			-- message opens one below (simul-feed.ts #foldAssistant).
+			if string.find(written, "%S") ~= nil then
+				memo.needs_you = nil
+			end
 			-- A message without an ask call says what the agent did or found:
 			-- the next ask's card shows it (`posts`). Its writes follow it.
 			local asks = false
@@ -2289,7 +2359,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			if type(message.content) == "table" then
 				for _, part in message.content do
-					if type(part) == "table" and part.type == "thinking" then
+					local said = if type(part) == "table" then narration(part) else nil
+					if said ~= nil then
+						add_item(memo, { k = "text", text = Progress.clip(said, C.LIMIT.stream_text) })
+						add_block(fold, said)
+					elseif type(part) == "table" and part.type == "thinking" then
 						work.thoughts = (work.thoughts or 0) + 1
 						add_item(memo, thought(part))
 					elseif type(part) == "table" and part.type == "text" and type(part.text) == "string" and part.text ~= "" then
@@ -2332,6 +2406,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							if type(args.text) == "string" and Feed.hand(hand) then memo.pending_hands[part.id] = { hand :: C.Hand } end
 						elseif name == "task" then
 							subagents_of(memo.subs, part.arguments)
+						elseif name == "needs_you" and type(part.arguments) == "table" and type(part.arguments.action) == "string"
+							and string.find(part.arguments.action, "%S") ~= nil then
+							memo.needs_you = { action = Progress.line(part.arguments.action, C.LIMIT.need), at = at }
 						elseif name == "write" and type(part.arguments) == "table" and type(part.arguments.path) == "string"
 							and string.sub(part.arguments.path, 1, 6) == "out://" and type(part.arguments.content) == "string"
 							and string.find(part.arguments.content, "%S") ~= nil then
@@ -2377,14 +2454,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			local ended = stop ~= "toolUse" and (type(stop) == "string" or calls == 0)
 			if not ended then
-				local said = text_of(message.content)
-				if said ~= "" then
-					memo.say = Progress.clip(said, C.LIMIT.say)
+				if string.find(written, "%S") ~= nil then
+					memo.say = Progress.clip(written, C.LIMIT.say)
+					memo.say_at = at
 				end
 			end
 			if ended then
 				work.ended = at
-				memo.say = nil
+				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
 				local stopped = if type(stop) == "string" then stop else "stop"
 				local id = entry.id
 				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)

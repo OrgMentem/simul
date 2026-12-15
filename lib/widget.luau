@@ -62,7 +62,7 @@ export type Commands = { head: string, open: string }
 
 -- The reason words of the cards, with shorter words for the widget's head;
 -- without a reason, a wait for input "waits" and a finished turn "finished".
-local SHORT_LABELS: { [string]: string } = { waiting = "waits" }
+local SHORT_LABELS: { [string]: string } = { waiting = "waits", midturn = "waits" }
 
 -- The agent's short name: its title's tag ("W3"), else its title, clipped.
 function W.short(agent: simul.Agent): string

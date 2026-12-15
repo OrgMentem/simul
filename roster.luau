@@ -5633,7 +5633,8 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes }) ~= nil or sent
 			end
 		else
-			sent = make_action(roster, "dismiss", pane, nil, nil) ~= nil
+			local request = Model.mid_turn(agent)
+			sent = make_action(roster, "dismiss", pane, nil, if request ~= nil and request.at ~= nil then { mode = "request", at = request.at } else nil) ~= nil
 		end
 		if sent then
 			Lanes.release(roster.ui)
@@ -5644,7 +5645,12 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
 	-- a shorter wake time when the cache has less than the setting's left.
 	local payload: any = if mode ~= nil then { mode = mode } else nil
-	if mode == "snooze" and agent ~= nil then
+	-- A mid-turn request's card dismisses that request alone, so a finished
+	-- turn that came meanwhile stays (window.luau dismiss_agent).
+	local request = if agent ~= nil and (mode == nil or mode == "snooze") then Model.mid_turn(agent) else nil
+	if request ~= nil and request.at ~= nil then
+		payload = { mode = "request", at = request.at }
+	elseif mode == "snooze" and agent ~= nil then
 		payload.alert = require("./lib/snooze").start_alert(ctx_of(roster), agent)
 	end
 	if agent == nil or agent.lane ~= "needs" then

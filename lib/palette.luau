@@ -10,11 +10,11 @@
 -- palette block; the palettes only decide which tone a reason gets:
 --
 --   signal       stuck (failed, undrawn, blocked) is the failure tone; "your
---                answer" (dialog, waiting, asks, offers, and the groups
---                decide, tell and sign in) is the needs-you tone; the rest is
---                muted. The rail shows each card's glyph.
---   multicolour  stuck is the failure tone; dialog and waiting the needs-you
---                tone; decide, tell and sign in one hue (ask); do another;
+--                answer" (dialog, waiting, midturn, asks, offers, and the
+--                groups decide, tell and sign in) is the needs-you tone; the
+--                rest is muted. The rail shows each card's glyph.
+--   multicolour  stuck is the failure tone; dialog, waiting and midturn the
+--                needs-you tone; decide, tell and sign in one hue (ask); do another;
 --                done its own (ok); the rest is muted. The rail shows bars.
 --   mono         only stuck has a colour. The rail shows bars.
 --
@@ -38,7 +38,7 @@ Palette.NAMES = { "signal", "multicolour", "mono" }
 -- Tern's icon set, so pills draw in the same stroke as every other control
 -- (0.98.0; until then Unicode glyphs, some from fallback fonts). `finished`
 -- has none: U.mark_icon draws a dot. `pause` stays the idle lane's, so
--- `waiting` is a raised hand.
+-- `waiting` is a raised hand, and so is `midturn`: both wait for you.
 Palette.ICON = {
 	undrawn = "eye-off",
 	dialog = "diamond",
@@ -52,6 +52,7 @@ Palette.ICON = {
 	awaits = "clock",
 	not_taken = "warn",
 	unanswered = "help",
+	midturn = "hand",
 	-- The request groups (a classified `asks`).
 	decide = "flow",
 	tell = "message",
@@ -111,7 +112,7 @@ function Palette.group(reason: C.Reason?): string?
 end
 
 local STUCK: { [string]: boolean } = { failed = true, undrawn = true, blocked = true }
-local YOU: { [string]: boolean } = { dialog = true, waiting = true, asks = true, offers = true }
+local YOU: { [string]: boolean } = { dialog = true, waiting = true, midturn = true, asks = true, offers = true }
 local ANSWER: { [string]: boolean } = { decide = true, tell = true, sign_in = true }
 
 -- The tone of a reason kind (and a group) in a palette.
@@ -135,7 +136,7 @@ function Palette.tone(palette: string?, kind: string, group: string?): string
 		end
 		return if group == "step" then "do" else "mute"
 	end
-	if kind == "dialog" or kind == "waiting" then
+	if kind == "dialog" or kind == "waiting" or kind == "midturn" then
 		return "now"
 	elseif kind == "asks" or kind == "offers" then
 		return "ask"

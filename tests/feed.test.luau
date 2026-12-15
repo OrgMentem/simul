@@ -16,7 +16,8 @@ local function sample(path: string?, pid: number?)
 		state = "working", state_since = 980, compacting = false, retrying = false,
 		wait = { kind = "ask", label = "Which?", since = 981 },
 		run = { started_at = 980, will_continue = false }, step = { index = 2, started_at = 990 },
-		turn = { started_at = 980, working = true, prompt_from = "Peer", say = "Checking",
+		turn = { started_at = 980, working = true, prompt_from = "Peer", say = "Checking", say_at = 984.5,
+			needs_you = { action = "Approve the Touch ID prompt", at = 984.75 },
 			hands = { { to = 7, at = 985, id = "hand7", expects_reply = false }, { to = 8, at = 986, id = "hand8", expects_reply = false } }, steers = {}, answers = {},
 			last = { id = "turn-1", at = 970, stop = "stop", text = "Done", final_tail = "Done", final_chars = 4 } },
 		dialog = { question = "Which?", options = { "One", "Two" } },
@@ -37,6 +38,20 @@ local function sample(path: string?, pid: number?)
 end
 
 check("complete schema validates", Feed.validate(sample(), PATH) ~= nil)
+
+-- The newest text's time and the open needs_you request are additive detail:
+-- a bad value reads as absent and keeps the feed.
+for _, case in {
+	{ "turn text time", function(v) v.turn.say_at = "now" end, "say_at" },
+	{ "needs_you shape", function(v) v.turn.needs_you = "Approve" end, "needs_you" },
+	{ "needs_you action", function(v) v.turn.needs_you = { action = string.rep("x", 161), at = 985 } end, "needs_you" },
+	{ "needs_you time", function(v) v.turn.needs_you = { action = "Approve the prompt" } end, "needs_you" },
+} do
+	local value = sample()
+	case[2](value)
+	local feed = Feed.validate(value, PATH)
+	check("a bad " .. case[1] .. " reads as absent and keeps the feed", feed ~= nil and (feed :: any).turn[case[3]] == nil)
+end
 do
 	local value = sample()
 	value.turn.hands = { { to = 7, at = 985 } }

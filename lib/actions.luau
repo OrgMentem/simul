@@ -1707,7 +1707,7 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		-- (0.352.0): a snooze of one of a crew's members (lib/snooze.luau), with
 		-- its group (0.353.0): payload.group, its id, and payload.panes, the
 		-- members it snoozes.
-		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake" or payload.mode == "alert" or payload.mode == "crew-snooze") then payload.mode else nil
+		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake" or payload.mode == "alert" or payload.mode == "crew-snooze" or payload.mode == "request") then payload.mode else nil
 		local alert = if (mode == "alert" or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.alert) == "string" and C.read_choice("snooze_alert", payload.alert) == payload.alert then payload.alert else nil
 		local group: { id: string, panes: { number } }? = nil
 		if mode == "crew-snooze" and payload ~= nil and type(payload.group) == "string" and #payload.group <= 64 and type(payload.panes) == "table" then
@@ -1722,8 +1722,13 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			group = { id = payload.group, panes = {} }
 		end
 		-- A wake (0.379.2) names the dismissal it judged (payload.at,
-		-- `dismissed_at`), so a late one leaves a newer one alone.
-		local at = if mode == "wake" and payload ~= nil and type(payload.at) == "number" then payload.at else nil
+		-- `dismissed_at`), so a late one leaves a newer one alone. A
+		-- "request" dismissal (a mid-turn request's card, simul.mid_turn)
+		-- names that request by its `at`, and takes nothing else.
+		local at = if (mode == "wake" or mode == "request") and payload ~= nil and type(payload.at) == "number" then payload.at else nil
+		if mode == "request" and at == nil then
+			return make_ack(ctx, "failed", "no request named")
+		end
 		return call(ctx, function()
 			ctx.dismiss(cx, pane :: number, mode, alert, group, at)
 		end)

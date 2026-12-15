@@ -14,6 +14,10 @@ The request includes up to 20,000 characters of visible agent text, keeping the 
 It includes up to 2,000 characters of the prompt that began the turn.
 If the model puts requests together, Simul can repeat the request with the first answer and a note asking the model to split them.
 
+The same model also reads a working agent's newest text when the agent writes nothing more for 15 seconds, to find a [mid-turn request](../decides/index.md#requests-while-an-agent-works).
+That request includes up to 400 characters of that text and up to 2,000 characters of the prompt that began the turn.
+**Off** stops these requests too.
+
 See [Why an agent needs you](../decides/index.md) for how Simul reads finished turns.
 
 ## Cold-return recommendations

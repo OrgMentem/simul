@@ -217,7 +217,9 @@ part of the work, not a kind.
 | `turn.task` | S? | The request this turn works on, fixed when the turn began: `turn.start_env.id` when that envelope expects a reply, else the request that the hand it answers was about while that request still waits for a reply (§4.3, the report's `re:`): the writer records, for every hand this agent sends to a turn's sender (before any steer from that sender in the turn), the request that turn worked on, so the answer to a question, and the reply to an acknowledgement of that answer, both work on it; `null` when there is none, also for a turn you began and for a follow-up to a report that answered its request. A later hand that answers it does not clear it. Writers before 0.225.1 omit it. | `TurnFacts.task`: only a reply to it keeps a worker reported (`Links.prepare`) |
 | `turn.re_question` | B? | Whether the prompt that began this turn answers a question of this agent, fixed when the turn began (like `turn.task`; a steer never changes it): `true` when `turn.start_env.reply_to` names a hand of this session that expected a reply, `false` when it names one that expected none (a report, a reply or a message, the automatic report included: its id is known before the delivery waits for the receipt, and a `simul-answered` entry keeps it across a replay), `null` when there is no start envelope, no `reply_to`, or a hand id this writer does not know (the writer keeps its newest 64 hands). Writers before this field omit it. | `TurnFacts.re_question`: used by `Links` `request`: `false` makes the turn's request known: none (an answer to a report asks for nothing, and no request closed), unless `turn.task` names an open one |
 | `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.start_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. The writer sends `[]` when there are none. Resets with `turn.hands`. | `TurnFacts.steers` |
-| `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
+| `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended, and after another agent's message joins the turn (a steer or an aside), until the agent writes text again. | `Transcript.say(pane)` |
+| `turn.say_at` | T? | When omp wrote `turn.say` (its assistant message's time); `null` whenever `turn.say` is. Writers before Simul 0.413.4 omit it; a reader treats a bad value as absent. | `Transcript.say_at(pane)` (the host's mid-turn classifier waits for 15 s of silence after it) |
+| `turn.needs_you` | object? | The agent's open request to you while the turn works: `{ action: S, at: T }` from its newest `needs_you` call (below), `action` the call's text as a line of at most 160 code points, `at` when omp wrote the message with the call. A later assistant message with text ends it (text in the same message as the call does not; text of white space alone is no text), and so does a prompt, another agent's message that joins the turn (a steer, an aside, an `irc:incoming` message), or the turn's end. `null` when there is none. Writers before Simul 0.413.4 omit it; a reader treats a bad value as absent. | `Transcript.needs_you(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
 | `turn.prompt` | S? | The prompt that began this turn: text parts joined with `\n`, or `details.message` for an omp message. The writer clips it to 2 000 code points; the size guard can cut it to 400 and then 80 (§6), and never removes it. | `Transcript.stream(pane).prompt` |
 | `turn.answers` | object[]? | The user's newest `ask` answers in this turn, one per named form field in form order, at most 8: `{ question: S, answer: S }` as omp's result `details.answers` gives them (a multi-select's labels joined with `, `, free text as `Other: …`, `""` when left empty), question ≤ 600 and answer ≤ 600 code points. A password field's answer is masked as `•` (at most 12). The writer records answers only for a call that this turn showed (its form names the password fields). An omp before HTML forms gives `{ question, selectedOptions, customInput }` (or `results` of those), mapped to the same rows. `[]` until one is answered. If the size guard omits this field, the reader takes answers from the transcript for the same turn. | `Stream.answers` |
@@ -247,6 +249,15 @@ part of the work, not a kind.
 | `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
 | `tools_full_omitted` | B | `true` when the size guard set every `tools[].full` to `null` (or emptied `tools`); `false` otherwise, so a `null` `full` means the call has no full argument. | `Transcript.feed_needs_detail` |
+
+The `needs_you` tool (`{ action: S }`) returns at once. An agent calls it
+when its turn goes on but waits for you to act outside the chat: approve a
+Touch ID or security key prompt, approve a sign-in on a phone, sign in on a
+web page, or choose in another pane. The writer opens the request when it
+folds the assistant message with the call, also in a replay. A call from a
+subagent or from inside another call (an eval cell) is not in the main
+session's messages: the tool opens the request then, with the time of the
+call, and only while the main session's turn works and that outer call still runs. The transcript fold reads the call the same way (`Transcript.needs_you`).
 
 `turn.hands` resets at the next prompt that starts a turn and stays after the turn finishes.
 Shell hands track shell calls. A failed shell result retracts the attempted
@@ -301,7 +312,8 @@ calls no longer in `tools`. It excludes `todo` and `ask`. `kinds` contains at
 most 32 unique, nonempty lowercase names in first-call order. Each `n` is a
 positive integer. `calls` equals their sum. `failed` counts each call id once
 when its result reports `isError`; it cannot exceed `calls`. `thoughts` counts
-assistant content blocks with `type = "thinking"`. All counts are finite,
+assistant content blocks with `type = "thinking"`, except narration blocks
+(`narration: true`, see the stream items below). All counts are finite,
 nonnegative integers. A new user prompt resets them.
 
 The writer omits `turn.work` until it sees the prompt, including when the
@@ -321,7 +333,7 @@ Each assistant content part produces one item in its original order:
 
 | Item | Fields |
 | --- | --- |
-| Text | `k: "text"`, `text: S` (≤ 2 000). |
+| Text | `k: "text"`, `text: S` (≤ 2 000). A `thinking` block with `narration: true` (the model's words to the user between calls) is text too, and so is it everywhere the feed reads an assistant message's text. |
 | Thought | `k: "think"`, `title: S` (line ≤ 120), `text: S?` (≤ 1 200). The title is the first bold `**…**` heading, else the first words. A block without readable thinking text uses `Thinking` and omits `text`. |
 | Call | `k: "call"`, `id: S?`, `name: S` (nonempty line ≤ 120), `target: S?` (line ≤ 120, same `target_of` as tools), `full: S?` (≤ 600, same `full_of`), `out: S?` (last 600 code points of result text), `failed: B?`, `started: T?`, `ended: T?`. |
 
@@ -854,6 +866,8 @@ ghost: the ghost says omp still offers them. Writers before 0.405.0 omit it.
 | `Transcript.tools(pane)` | `tools` (`{ name, target, id, full, failed }` per row) |
 | `Transcript.work(pane)` | `turn.work` plus turn times; otherwise a partial count from `tools` (§4.3) |
 | `Transcript.say(pane)` | `turn.say` |
+| `Transcript.say_at(pane)` | `turn.say_at` |
+| `Transcript.needs_you(pane)` | `turn.needs_you` |
 | `Transcript.turn_start(pane)` | `turn.started_at` |
 | `Transcript.subagents(pane)` and roster `Subagents.rows(look)` (find + stat + 64 KB tail every second) | `subagents` (`name`/`kind` from `Subagents.label(path)`, `state`, `task`, `tool`) |
 | `cache.fallback` / `NEWEST_SCRIPT` ("cwd" link) | §3.6 |

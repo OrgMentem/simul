@@ -552,4 +552,38 @@ do
 	check("read_classify_stats drops a bad call and a bad token count", read_back ~= nil and #read_back.calls == 2 and read_back.calls[2].out == nil and C.read_classify_stats({ calls = {} }) == nil)
 end
 
+-- A mid-turn request (Reasons.midturn): the classifier's answer about a
+-- working agent's newest text counts only for a request for an action that
+-- the agent cannot go on without and that only you can do. Real texts from
+-- the user's sessions.
+do
+	local DSM = 'A security key prompt should be open on this Mac for the DSM sign-in, so please click "Use a security key" and approve with Touch ID. I\'ll change the recycle bin setting once the page moves on.'
+	local SELF = "Commit and run full suite."
+	local function input(text: string): Reasons.ClassifyInput
+		return { opening = "Turn off the recycle bin on the NAS share.", who = Reasons.who(false), blocks = { { after = C.CLASSIFY.AFTER.tools, text = text } } }
+	end
+	local quote = 'please click "Use a security key" and approve with Touch ID'
+	local found, shaped = Reasons.midturn({ requests = { { quote = quote, category = 4, need = "Approve the security key prompt",
+		required = true, only_user = true } } }, input(DSM), 1234.5)
+	check("midturn: a security key prompt the agent waits on counts", shaped and found ~= nil and found.kind == "midturn"
+		and found.source == "classifier" and found.need == quote and found.at == 1234.5 and found.requests ~= nil and #found.requests == 1)
+	local own, own_shaped = Reasons.midturn({ requests = { { quote = SELF, category = 5, required = true, only_user = false } } }, input(SELF), 1)
+	check("midturn: the agent's note to itself (only_user false) does not count", own_shaped and own == nil)
+	local optional = Reasons.midturn({ requests = { { quote = quote, category = 4, required = false, only_user = true } } }, input(DSM), 1)
+	check("midturn: a request the agent can go on without does not count", optional == nil)
+	local waits = Reasons.midturn({ requests = { { quote = quote, category = 9, required = true, only_user = true } } }, input(DSM), 1)
+	check("midturn: a wait does not count", waits == nil)
+	local unknown = Reasons.midturn({ requests = { { quote = quote, category = 4, only_user = true } } }, input(DSM), 1)
+	check("midturn: a request with no required flag does not count", unknown == nil)
+	local mixed = Reasons.midturn({ requests = {
+		{ quote = SELF, category = 5, required = true, only_user = false },
+		{ quote = quote, category = 4, required = true, only_user = true },
+	} }, input(SELF .. " " .. DSM), 1)
+	check("midturn: only the requests that count stay, and the need is theirs", mixed ~= nil and mixed.need == quote and #(mixed.requests or {}) == 1)
+	local none, none_shaped = Reasons.midturn({ requests = {} }, input(DSM), 1)
+	check("midturn: no request is an answer with no request", none == nil and none_shaped)
+	local bad, bad_shaped = Reasons.midturn("not json", input(DSM), 1)
+	check("midturn: an answer of the wrong shape is no answer", bad == nil and not bad_shaped)
+end
+
 T.done()

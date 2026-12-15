@@ -543,6 +543,9 @@ local Cross: {
 	queue_head: (cx: WindowCx) -> (),
 	queue_ask: (cx: WindowCx, roster: number, pane: number) -> (),
 	queue_dismiss: (cx: WindowCx, roster: number) -> (),
+	-- By pane, the time of each working agent's mid-turn request the last
+	-- poll saw (`simul.asking`); nil before the first poll.
+	asking: { [number]: number }?,
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, placed = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
@@ -1131,7 +1134,12 @@ end
 local function announce(kind: string, due: { Agent })
 	local mine = false
 	for _, agent in due do
-		if claim(agent.pane, kind, agent.since) and Cross.matches(agent.pane) then
+		-- Each mid-turn request is a transition of its own, named by its time:
+		-- two requests a moment apart both sound.
+		local request = if kind == "asking" then agent.midturn else nil
+		local claimed = if request ~= nil and request.at ~= nil then claim(agent.pane, string.format("asking@%.3f", request.at), request.at)
+			else claim(agent.pane, kind, agent.since)
+		if claimed and Cross.matches(agent.pane) then
 			mine = true
 		end
 	end
@@ -1598,6 +1606,8 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.reports_to, agent.cancelled = Contracts.reports_to(agent.lineage, choice)
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil
 				agent.intent_kind = agent.reason_kind
+				-- A working turn's open request to you (simul.mid_turn).
+				agent.midturn = if type(facts.midturn) == "table" and facts.midturn.kind == "midturn" then facts.midturn else nil
 				if type(facts.prompt_from) == "string" then
 					agent.prompt_from = facts.prompt_from
 				end
@@ -2192,6 +2202,7 @@ local function poll(cx: WindowCx)
 		agent.snooze_alert = entry.snooze_alert
 		agent.snoozed_at = entry.snoozed_at
 		agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
+		agent.request_dismissed, agent.request_read = entry.request_dismissed, entry.request_read
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -2270,6 +2281,7 @@ local function poll(cx: WindowCx)
 				agent.snooze_alert = entry.snooze_alert
 				agent.snoozed_at = entry.snoozed_at
 				agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
+				agent.request_dismissed, agent.request_read = entry.request_dismissed, entry.request_read
 				agent.result = entry.result
 			end
 		end
@@ -2333,6 +2345,16 @@ local function poll(cx: WindowCx)
 			announce("waiting", waiting)
 		end
 	end
+	-- A working agent that newly asks you to act outside the chat sounds as
+	-- a wait does: Tern raises no alert for it.
+	local asking = simul.asking(list)
+	if Cross.asking ~= nil then
+		local due = simul.newly_asking(Cross.asking, asking, list)
+		if #due > 0 then
+			announce("asking", due)
+		end
+	end
+	Cross.asking = asking
 	local seen: { [number]: string } = {}
 	local alive: { [number]: boolean } = {}
 	local focused_agent: number? = nil
@@ -3071,6 +3093,24 @@ end
 -- sets a snoozed agent's own wake time to `alert` (0.83.0). A wake's `at`
 -- is the dismissal it judged: a newer `background_done` mark stays.
 local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
+	-- A mid-turn request's card (simul.mid_turn): you dismiss that request
+	-- alone (`request_dismissed`, by its `at`), not the working spell, so
+	-- its crew links stay and a later request or the turn's end shows again.
+	local request = agent.midturn
+	if (mode == "request" or mode == nil or mode == "snooze") and request ~= nil and request.at ~= nil and simul.mid_turn(agent) then
+		if fixture.enabled then
+			fixture.mark_request(agent.pane, "request_dismissed", request.at)
+		else
+			require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), agent.pane, "request_dismissed", request.at))
+		end
+		agent.request_dismissed = request.at
+		simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
+		export(cx, os.time(), cx.session:focused())
+		return
+	end
+	if mode == "request" then
+		return
+	end
 	if mode == "alert" then
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
@@ -4786,6 +4826,16 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 			end
 		end
 	end
+	-- A dismissal sent from a mid-turn request's card (lib/actions.luau):
+	-- only that request, still open (`at`); a later request or a finished
+	-- turn the card did not show stays in the queue.
+	if mode == "request" then
+		if agent ~= nil and agent.midturn ~= nil and agent.midturn.at == at and simul.mid_turn(agent) then
+			dismiss_pane(cx, agent, mode, nil, nil, at)
+			dirty = true
+		end
+		return
+	end
 	if crew and agent ~= nil and not simul.needs_you(agent) then
 		if agent.state == "idle" and agent.dismissed ~= true then
 			dismiss_pane(cx, agent, mode, alert, group)
@@ -5074,6 +5124,22 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		-- has no such spell (the roster's pip shows the list's word again).
 		mark_read = function(read_cx: WindowCx, read_pane: number, at: number, state: string?): boolean
 			local agent = Model.by_pane(agents, read_pane)
+			-- A mid-turn request's card: the read marks that request alone
+			-- (simul.seen), not the working spell.
+			local request = if agent ~= nil then agent.midturn else nil
+			if agent ~= nil and request ~= nil and request.at ~= nil and simul.mid_turn(agent) and agent.since == at then
+				if agent.request_read ~= request.at then
+					if fixture.enabled then
+						fixture.mark_request(read_pane, "request_read", request.at)
+					else
+						require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), read_pane, "request_read", request.at))
+					end
+					agent.request_read = request.at
+					export(read_cx, os.time(), read_cx.session:focused())
+					dirty = true
+				end
+				return true
+			end
 			if agent ~= nil and agent.read == true and agent.since == at then
 				return true
 			end

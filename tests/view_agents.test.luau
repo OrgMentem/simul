@@ -1324,6 +1324,36 @@ do
 	quiet.detail.stream = nil
 	check("stream: no stream keeps the fallback", #Fake.by_class(open_card_of(quiet), "ar-s-body") == 0)
 	check("stream: context stays under the body", Fake.by_key(open_card, "ctx") ~= nil)
+	-- A mid-turn request: the working agent's card in needs you keeps its
+	-- stream and steer field, shows the need in the needs tone, and ends its
+	-- stream with "Waiting for you"; closed, that line stands for the step.
+	local function asking_ctx(open: boolean)
+		local m = open_ctx()
+		local agent = by_pane(m.list, 105)
+		agent.lane = "needs"
+		agent.reason = { kind = "midturn", source = "classifier", need = "please approve with Touch ID", at = NOW - 20,
+			requests = { { quote = "please approve with Touch ID", kind = "use", need = "Approve the security key prompt", required = true, only_user = true } } }
+		m.ui.lane, m.ui.cursor = "needs", { needs = 105 }
+		if not open then m.ui.open = nil end
+		return m
+	end
+	local asking = open_card_of(asking_ctx(true))
+	local you = Fake.by_class(asking, "ar-card-you")
+	check("midturn: the open card keeps the stream and ends it with the waiting line",
+		Fake.has_class(asking, "is-needs") and #Fake.by_class(asking, "ar-s-body") == 1 and #you == 1
+		and Fake.text(you[1]) == "Waiting for you · Approve the security key prompt" and Fake.has_class(you[1], "is-t-you"))
+	check("midturn: the waiting line replaces the live call row, which shows without a request",
+		#Fake.all(asking, function(n) return Fake.has_class(n, "is-live") end) == 0
+		and #Fake.all(open_card_of(open_ctx()), function(n) return Fake.has_class(n, "is-live") end) > 0)
+	local need = Fake.by_key(asking, "need")
+	check("midturn: the need sits under the header in the needs tone", need ~= nil and Fake.text(need) == "please approve with Touch ID"
+		and Fake.has_class(need, "ar-card-need") and Fake.has_class(need, "is-t-you"))
+	check("midturn: the reason reads waits for you", string.find(Fake.text(asking), "waits for you", 1, true) ~= nil)
+	check("midturn: the field still steers the working agent", string.find(Fake.text(asking) .. tostring(Fake.find(asking, function(n)
+		return type(n.p) == "table" and n.p.placeholder == "Message it while it works…" end) ~= nil), "true", 1, true) ~= nil)
+	local closed = open_card_of(asking_ctx(false))
+	local closed_you = Fake.by_class(closed, "ar-card-you")
+	check("midturn: the closed card says it waits for you in place of its step", #closed_you == 1 and Fake.by_key(closed, "step") == nil)
 
 	local wrap_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
 	by_pane(wrap_ctx.list, 105).progress = { done = 18, total = 18, phase_i = 6, phase_n = 6 }

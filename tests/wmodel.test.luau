@@ -447,6 +447,21 @@ do
 	check("an agent that does not need you has no kind", busy.reason_kind == nil)
 end
 
+-- A mid-turn request (simul.mid_turn): the working agent's row sits in needs
+-- you with the `midturn` reason, the need and the request's time; the queue
+-- weighs it as a wait for input.
+do
+	local since = NOW - 300
+	local asking = mk(4, "working", since, { midturn = { kind = "midturn", source = "signal", need = "Approve the sign-in on your phone", at = NOW - 20 } })
+	local plain = mk(5, "working", since)
+	local list = build({ asking, plain }, { [4] = tf({ turn_started = since }), [5] = tf({ turn_started = since }) })
+	local row = find(list, 4)
+	check("midturn: the row is in needs you with its reason, need and time", row.lane == "needs" and row.state == "working"
+		and row.reason ~= nil and row.reason.kind == "midturn" and row.reason.need == "Approve the sign-in on your phone" and row.reason.at == NOW - 20 and row.queue == 1)
+	check("midturn: a working agent without a request stays working", find(list, 5).lane == "working" and find(list, 5).reason == nil)
+	check("midturn: mark_reasons gives the card's kind", asking.reason_kind == "midturn")
+end
+
 -- The experimental automatic dismissal takes only a report the classifier
 -- read (`done` from source classifier: it found no request) of the turn that
 -- ended this spell, with the setting on.

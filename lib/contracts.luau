@@ -571,6 +571,13 @@ Contracts.TIME = {
 	-- read again after this, past the classifier's rest after a failure
 	-- (Gateway.PAUSE_S, 600 s); sooner once another turn gets an answer.
 	classify_retry_s = 660,
+	-- A working agent's newest text goes to the classifier as a possible
+	-- mid-turn request once the agent wrote nothing newer for this long: an
+	-- agent often reads or edits on after it asks (host.luau Classify.settle_mid).
+	midturn_quiet_s = 15,
+	-- Such a read that got no answer is read again after this
+	-- (LIMIT.classify_tries reads in all): the request is urgent.
+	midturn_retry_s = 30,
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,
@@ -844,7 +851,9 @@ export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
 -- `finished`: a finished turn whose reason is not known yet (no classifier or
 -- rules answer for this turn so far); the card shows the plain label. `undrawn`:
 -- Tern lists the agent but draws no surface for it (its pane looks blank).
-export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered"
+-- `midturn`: a mid-turn request (CONTEXT.md): a working agent waits for you
+-- to act outside the chat (TurnFacts.midturn); its turn has not finished.
+export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered" | "midturn"
 export type ReasonSource = "signal" | "classifier" | "rules"
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
@@ -882,6 +891,9 @@ export type Reason = {
 	-- in my last message still need your answer"): that turn's requests, so
 	-- the open card can show what it points to. Display only.
 	earlier: Earlier?,
+	-- A `midturn` reason's time (epoch s): when omp wrote the text or the
+	-- `needs_you` call that asks. A dismissal before it does not hide it.
+	at: number?,
 }
 
 -- An open omp question dialog. `question` and `options` come from the
@@ -1576,6 +1588,12 @@ export type TurnFacts = {
 	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
+	-- The working turn's open mid-turn request (host.luau `Classify.settle_mid`):
+	-- a `midturn` reason from the agent's `needs_you` call (source "signal")
+	-- or from the classifier's reading of its newest text after
+	-- TIME.midturn_quiet_s of silence (source "classifier"). Nil when none is
+	-- open; it never stands for `turn`, the finished one.
+	midturn: Reason?,
 	-- "aborted" when the user stopped `turn` (omp's errorMessage
 	-- OmpWords.USER_INTERRUPT), "error" when it failed (omp's `error`, a
 	-- provider's refusal too), else nil: omp's own aborts, other stops and a

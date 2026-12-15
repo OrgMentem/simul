@@ -2226,8 +2226,9 @@ do
 		find(bar, "~/alpha/app: 3 → 1 item · ≈3.4k → ≈630 tokens") ~= nil)
 	page.phone = true
 	bar = View.footer(page)[1]
-	check("a phone shows a sphere's before and after on their own lines",
-		find(bar, "alpha: Denies skill:x") ~= nil and find(bar, "→ Nothing") ~= nil and find(bar, "alpha: Denies skill:x → Nothing") == nil)
+	check("a phone names only what changes, one line for each sphere",
+		find(bar, "alpha: Stops denying skill:x") ~= nil and find(bar, "beta: New sphere · Uses ~/beta/.agents") ~= nil
+		and find(bar, "alpha: Denies skill:x → Nothing") == nil)
 	page.phone = false
 	bar = View.footer(page)[1]
 	check("the Restore draft offers Apply", acts(bar, "kit-w-apply=restore-1:hash"))

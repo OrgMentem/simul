@@ -1167,7 +1167,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
 			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], target: error instanceof KitRefusal ? error.target : undefined, code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
 			manualEdit: error instanceof CopyListEdit || error instanceof CopyPolicyEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,

@@ -258,11 +258,16 @@ local text_suffixes = { conf = true, ini = true, json = true, jsonc = true, md =
 local function request(st, cmd, args, input, done)
 	if st.write_busy then return end
 	local write, visit = st.write, st.visit
-	st.write_busy, write.error, write.owner_result, st.owner_open = true, nil, nil, nil
+	st.write_busy, write.error, write.owner_result, write.refusal, st.owner_open = true, nil, nil, nil, nil
 	st.write_cli(cmd, args, input, function(raw, why)
 		st.write_busy = nil
 		if st.write ~= write then return end
 		write.error = why
+		-- A refusal that names where the reader can fix it gets a button that opens that place.
+		local actions = why and raw and type(raw.target) == "string" and raw.target:match("^/") and raw.actions or {}
+		for _, action in actions do
+			if action == "Open source" or action == "Open in editor" then write.refusal = { target = raw.target, label = action }; break end
+		end
 		-- `plan` and the rebuild at `apply` refuse an item with a plaintext secret: file and line, never the value.
 		local finding = why and raw and raw.code == "plaintext-secret" and raw.finding
 		write.plaintext = if type(finding) == "table" and type(finding.path) == "string" and type(finding.line) == "number"
@@ -379,6 +384,9 @@ local function restore_pending(st)
 	end
 end
 
+-- Choice sheets that start a plan and show its plain refusal, instead of the bar.
+local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true }
+
 local function plan(st, draft, quick_cell)
 	local write = st.write
 	local form = write.form
@@ -440,6 +448,10 @@ local function plan(st, draft, quick_cell)
 			restore_pending(st)
 		elseif name_form and why and not (raw and (raw.consentTarget or raw.openUndo)) then
 			write.form, write.request = name_form, nil
+		elseif form and refusal_sheets[form.kind] and why
+			and not (raw and (raw.consentTarget or raw.openUndo or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
+			-- A choice sheet keeps a plain refusal: the reader sees it where they chose.
+			write.form, write.request = form, nil
 		end
 		if Write.owner_result(st) then return end
 		write.consentTarget = raw and raw.consentTarget
@@ -698,7 +710,7 @@ function Write.choices(st, sheet)
 		choice("new", labels["new-bundle"], "kit-w-new-bundle", "plus")
 	elseif kind == "adopt-bundle" and not sheet.target then
 		for _, bundle in st.model.bundles do
-			if not bundle.managedSource and bundle.adoptable and bundle.exists then
+			if not bundle.managedSource and bundle.adoptable and bundle.exists and not bundle.adoptBlock then
 				choice("give" .. (#out + 1), bundle.ownSphere or bundle.label, "kit-w-folder-pick=" .. bundle.path, "box", Model.short(bundle.path, st.model.home))
 			end
 		end
@@ -726,7 +738,7 @@ local form_actions = {
 	["setup-folder"] = { ["kit-w-review"] = true },
 	["init-existing"] = { ["kit-w-review"] = true },
 	journal = { ["kit-w-old-undo"] = true, ["kit-w-old-done"] = true },
-	["adopt-bundle"] = { ["kit-w-folder-pick"] = true, ["kit-w-review"] = true },
+	["adopt-bundle"] = { ["kit-w-folder-pick"] = true, ["kit-w-review"] = true, ["kit-w-adopt-open"] = true },
 }
 -- A sphere with the old name is a candidate, never an automatic reconnection.
 function Write.returned_template(st, col)
@@ -763,12 +775,12 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit" and act ~= "kit-w-open-edit"
 		and act ~= "kit-w-owner-retry"
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-details"
-		and act ~= "kit-w-review-journal" then return true end
+		and act ~= "kit-w-review-journal" and act ~= "kit-w-refusal-open" then return true end
 	-- A form with typed text opens over a parked draft: each keeps its own (`reopen`).
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
 		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
 		and act ~= "kit-w-edit" and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing" then return true end
-	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
+	if sheet and act ~= "kit-w-close" and act ~= "kit-w-refusal-open" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
 	if act == "kit-w-break-link" or act == "kit-w-relink" then
 		local col = st.model and st.model.columns[st.column]
@@ -911,7 +923,7 @@ function Write.act(st, act, value, row_item)
 		st.write.form = fields_sheet("adopt-bundle")
 	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" then
 		for _, bundle in st.model.bundles do
-			if bundle.path == value and not bundle.managedSource and bundle.adoptable and bundle.exists then
+			if bundle.path == value and not bundle.managedSource and bundle.adoptable and bundle.exists and not bundle.adoptBlock then
 				if bundle.ownSphere then plan(st, { op = "adopt-bundle", path = bundle.path })
 				else
 					sheet.target = bundle.path
@@ -929,6 +941,12 @@ function Write.act(st, act, value, row_item)
 				break
 			end
 		end
+	elseif act == "kit-w-adopt-open" and sheet and sheet.kind == "adopt-bundle" then
+		for _, bundle in st.model.bundles do
+			if bundle.adoptBlock and bundle.adoptBlock.target == value then st.callbacks.open(value); break end
+		end
+	elseif act == "kit-w-refusal-open" and write.refusal then
+		st.callbacks.open(write.refusal.target)
 	elseif act == "kit-w-details" and write.plan then
 		write.details = not write.details or nil
 	elseif act == "kit-w-stage-again" and write.stage_again and st.recover_id then

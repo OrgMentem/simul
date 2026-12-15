@@ -2763,4 +2763,39 @@ do
 		{ render = function() end, focus = function() end })
 	check("a reload during the Also use draft keeps the paths draft", reloaded.write.plan ~= nil and reloaded.write.plan.id == "paths-4"
 		and reloaded.write.request.alsoUse == nil and reloaded.write.paths_plan == nil)
+
+	-- A bundle with nothing to move says why in the picker; a refusal stays in the picker, with its button.
+	local opened
+	local picker_page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function(path) opened = path end })
+	local braw = scan(1)
+	braw.kitFolder = "/home/kit"
+	table.insert(braw.bundles, { kind = "sphere", path = "/home/play/.agents", owner = { kind = "plain" }, adoptable = true, exists = true, ownSphere = "play" })
+	table.insert(braw.bundles, { kind = "sphere", path = "/home/life/.agents", owner = { kind = "plain" }, adoptable = true, exists = true, ownSphere = "life",
+		adoptBlock = { why = "links", target = "/home/.local/share/chezmoi/life" } })
+	table.insert(braw.bundles, { kind = "sphere", path = "/home/bare/.agents", owner = { kind = "plain" }, adoptable = true, exists = true, ownSphere = "bare",
+		adoptBlock = { why = "empty" } })
+	open_page(picker_page, nil, queue)
+	while #queue > 0 do reply(braw) end
+	Kit.event(picker_page, { ev = "action", act = "kit-w-adopt-folder" })
+	local picker = View.sheet(picker_page, mac)
+	check("the picker says why a bundle of links cannot move, and offers no move for it",
+		has(picker, "Its items are links into ~/.local/share/chezmoi/life. Edit them there.") and has(picker, "It has no Kit items.")
+		and button(picker, "kit-w-folder-pick=/home/life/.agents") == nil and button(picker, "kit-w-folder-pick=/home/play/.agents") ~= nil)
+	Kit.event(picker_page, { ev = "action", act = "kit-w-folder-pick", value = "/home/life/.agents" })
+	check("a pick of a bundle of links plans nothing", #queue == 0)
+	Kit.event(picker_page, { ev = "action", act = "kit-w-adopt-open", value = "/home/.local/share/chezmoi/life" })
+	check("Open shows where the linked items live", opened == "/home/.local/share/chezmoi/life")
+	Kit.event(picker_page, { ev = "action", act = "kit-w-folder-pick", value = "/home/play/.agents" })
+	reply({ version = 1, refused = "/home/play/.agents/skills/x is a link to /home/dots/x. Kit changes only plain files and folders.",
+		actions = { "Open source" }, target = "/home/dots/x" })
+	picker = View.sheet(picker_page, mac)
+	check("a refused pick stays in the picker with the refusal, its paths under ~", picker_page.write.form ~= nil
+		and picker_page.write.form.kind == "adopt-bundle" and picker_page.write.request == nil
+		and has(picker, "~/play/.agents/skills/x is a link to ~/dots/x."))
+	check("the refusal's own action is a button", button(picker, "kit-w-refusal-open") ~= nil)
+	Kit.event(picker_page, { ev = "action", act = "kit-w-refusal-open" })
+	check("the refusal's button opens the place it names", opened == "/home/dots/x")
+	Kit.event(picker_page, { ev = "action", act = "kit-w-close" })
+	check("Cancel closes the picker and its refusal", picker_page.write.form == nil and picker_page.write.error == nil)
+	Kit.leave(picker_page)
 end

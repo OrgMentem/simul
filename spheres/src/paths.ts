@@ -45,6 +45,24 @@ export function isUnder(p: string, folder: string): boolean {
 	return p === folder || p.startsWith(folder + "/");
 }
 
+/** Where each of `names` in `root` that is a symbolic link points. */
+export function linkedEntries(root: string, names: string[]): Map<string, string> {
+	const links = new Map<string, string>();
+	for (const name of names) {
+		const file = path.join(root, name);
+		if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) links.set(name, path.resolve(root, fs.readlinkSync(file)));
+	}
+	return links;
+}
+
+/** The deepest folder that holds every target, unless that is the home folder or above it. */
+export function linkFolder(targets: string[], home: string): string | undefined {
+	if (!targets.length) return undefined;
+	let folder = path.dirname(targets[0]);
+	for (const target of targets) while (!isUnder(target, folder)) folder = path.dirname(folder);
+	return isUnder(home, folder) ? undefined : folder;
+}
+
 /** Keep paths below the home folder portable across hosts. */
 export function portablePath(file: string, home: string): string {
 	return file !== home && isUnder(file, home) ? `~/${path.relative(home, file)}` : file;

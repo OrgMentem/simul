@@ -234,6 +234,14 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 [data-role='kit-sheet'] .sph-choice-row.is-current { opacity: .55; }
 [data-role='kit-sheet'] .sph-choice-row.is-cur { box-shadow: inset 0 0 0 1px var(--l3); background: var(--sf-shade); }
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) { gap: 0; }
+/* Move to Kit: a bundle with nothing to move, with why and a way to where its items live. */
+[data-role='kit-sheet'] .kit-off { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 9px; margin-bottom: 4px; }
+[data-role='kit-sheet'] .kit-off > .sf-icon { width: 13px; height: 13px; color: var(--t3); }
+.kit-off-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kit-off-t > .sph-value { color: var(--t2); }
+.kit-off-why { color: var(--t3); font-size: 12px; overflow-wrap: anywhere; }
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-off-open { min-height: 28px; padding: 0 10px; background: none; box-shadow: inset 0 0 0 1px var(--l2); color: var(--t2); font-size: 12.5px; }
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-off-open:hover { background: var(--sf-shade); color: var(--t1); }
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) > :is(.kit-strong, .kit-note-text) { margin-bottom: 8px; }
 [data-role='kit-sheet'] .kit-bar { padding: 8px 0 0; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -357,7 +365,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-seg .ar-btn { min-height: 44px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-links .kit-link { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
 	.kit-acts { gap: 8px; }
 	.kit-acts .ar-btn { min-height: 44px; }
 	.kit-meta-k, .kit-fl { font-size: 12.5px; }
@@ -408,7 +416,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-seg .ar-btn { min-height: 44px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-links .kit-link { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
 	.kit-acts { gap: 8px; }
 	.kit-acts .ar-btn { min-height: 44px; }
 	.kit-meta-k, .kit-fl { font-size: 12.5px; }

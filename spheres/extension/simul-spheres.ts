@@ -1,5 +1,6 @@
 // Apply sphere bundles, settings and policy to an omp session.
 // simul-spheres policy capability: rule-lists-v1
+// simul-spheres policy capability: project-deny-v1
 //
 // Install: a symbolic link in the agent folder's extensions/ to this file. omp follows only relative
 // imports from an extension file when it rewrites `@oh-my-pi/*` imports, and it starts from the realpath,

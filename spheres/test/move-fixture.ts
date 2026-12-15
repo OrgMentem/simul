@@ -113,7 +113,8 @@ export function changesFixture(f: Fixture) {
 	fs.symlinkSync("child", path.join(from, "portable"));
 	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(to) },
 		{ name: "aux", projects_folder: path.join(from, "notes"), auto_adds: [{ kind: "folder", value: path.join(from, "child") }] }],
-		placements: { [from]: "work", [path.join(from, "child")]: "work", [path.join(from, "notes")]: null } });
+		placements: { [from]: "work", [path.join(from, "child")]: "work", [path.join(from, "notes")]: null },
+		lists: { Private: { items: ["tool:edit"] } }, projects: { [path.join(from, "child")]: { deny: ["Private"] }, [path.join(root, "kept")]: { deny: ["Private"] } } });
 	return { wt, other, link, abs };
 }
 
@@ -129,6 +130,7 @@ export function assertChanges(f: Fixture, info: ReturnType<typeof changesFixture
 	expect(fs.readlinkSync(path.join(to, "portable"))).toBe("child");
 	const policy = JSON.parse(fs.readFileSync(spheres, "utf8"));
 	expect(policy.placements).toEqual({ [path.join(to, "child")]: "work", [path.join(to, "notes")]: null });
+	expect(policy.projects).toEqual({ [path.join(to, "child")]: { deny: ["Private"] }, [path.join(f.root, "kept")]: { deny: ["Private"] } });
 	expect(policy.spheres[1].projects_folder).toBe(path.join(to, "notes"));
 	expect(policy.spheres[1].auto_adds[0].value).toBe(path.join(to, "child"));
 	expect(fs.existsSync(from)).toBe(false);

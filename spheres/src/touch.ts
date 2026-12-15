@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { canonicalExisting, canonicalPath, projectFacts, type FactsCache } from "./anchors.ts";
 import { depth, isUnder, normalize } from "./paths.ts";
 import { sphereFolders, type SpheresFile } from "./spheres-file.ts";
-import { whichExplain } from "./which.ts";
+import { PROJECT_DENY, whichExplain } from "./which.ts";
 
 // The touch rule (R5, R6): what a tool call touches, what each touched path is, and how a touch
 // changes the allow and deny of a session tree. dev/spheres/design-history.md "The touch rule" is the design.
@@ -408,10 +408,11 @@ export function taskCopyRelative(p: string, worktrees: string): string | null {
 }
 
 /**
- * `inSphere`: the path exists and is in an sphere; its allow and deny apply. `unchanged`: no change (see
- * `PathClass.unchanged`). `unknown`: the class step threw; brief 3B blocks the tool call and commits nothing.
+ * `inSphere`: the path exists and is in an sphere; its allow and deny apply. `projectDeny`: the path exists and is
+ * in no sphere, but its project has its own deny; that deny applies and every allowance stays. `unchanged`: no change
+ * (see `PathClass.unchanged`). `unknown`: the class step threw; brief 3B blocks the tool call and commits nothing.
  */
-export type Kind = "inSphere" | "unchanged" | "unknown";
+export type Kind = "inSphere" | "projectDeny" | "unchanged" | "unknown";
 
 /** Why an unchanged path changes nothing (dev/spheres/design-history.md "The touch rule, amended"). */
 export type UnchangedReason = "no spheres file" | "missing" | "no sphere" | "bundle";
@@ -427,9 +428,9 @@ export interface PathClass {
 	spheres: string[];
 	/** inSphere: the path's allow (CONTRACT §3 rule 3); otherwise []. */
 	allow: string[];
-	/** inSphere: the path's deny (rule 4); otherwise []. */
+	/** inSphere and projectDeny: the path's deny (rule 4); otherwise []. */
 	deny: string[];
-	/** inSphere: each of `deny` with the path's spheres that give it; otherwise {}. A record for `/why`. */
+	/** inSphere and projectDeny: each of `deny` with the path's spheres (or PROJECT_DENY) that give it; otherwise {}. A record for `/why`. */
 	denySpheres: Record<string, string[]>;
 	/** unchanged: why it changes nothing; otherwise null. */
 	unchanged: UnchangedReason | null;
@@ -470,10 +471,10 @@ function classOne(p: string, via: string | null, ctx: ClassContext, read = p): P
 	const bundle = ctx.bundles.find(b => isUnder(anchors[0], b));
 	if (bundle) return { ...none, kind: "unchanged", unchanged: "bundle", anchors, unchangedBy: bundle };
 	const w = whichExplain(facts, ctx.spheresFile, ctx.home);
-	if (w.spheres.length) {
-		const denySpheres = Object.fromEntries(w.deny.map(l => [l, w.hits.filter(h => h.deny.includes(l)).map(h => h.name)]));
-		return { ...none, kind: "inSphere", unchanged: null, anchors, spheres: w.spheres, allow: w.allow, deny: w.deny, denySpheres };
-	}
+	const denySpheres = Object.fromEntries(w.deny.map(l => [l, [...w.hits.filter(h => h.deny.includes(l)).map(h => h.name),
+		...(w.projectDeny.includes(l) ? [PROJECT_DENY] : [])]]));
+	if (w.spheres.length) return { ...none, kind: "inSphere", unchanged: null, anchors, spheres: w.spheres, allow: w.allow, deny: w.deny, denySpheres };
+	if (w.deny.length) return { ...none, kind: "projectDeny", unchanged: null, anchors, deny: w.deny, denySpheres };
 	return { ...none, kind: "unchanged", unchanged: "no sphere", anchors };
 }
 
@@ -597,9 +598,9 @@ export function transition(state: TreeState, classes: readonly PathClass[], at: 
 	const changes: Touch[] = [];
 	for (const c of classes) {
 		if (c.kind === "unchanged") continue;
-		const keep = new Set(c.kind === "inSphere" ? c.allow : []);
+		const keep = new Set(c.kind === "inSphere" ? c.allow : c.kind === "projectDeny" ? allow : []);
 		const dropped = allow.filter(g => !keep.has(g));
-		const added = [...new Set(c.kind === "inSphere" ? c.deny : [])].filter(l => !deny.has(l)).sort();
+		const added = [...new Set(c.kind === "inSphere" || c.kind === "projectDeny" ? c.deny : [])].filter(l => !deny.has(l)).sort();
 		if (!dropped.length && !added.length) continue;
 		allow = allow.filter(g => keep.has(g));
 		for (const l of added) deny.add(l);

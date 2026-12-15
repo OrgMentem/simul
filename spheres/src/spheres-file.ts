@@ -7,7 +7,7 @@ import { canonicalPath } from "./anchors.ts";
 export type Raw = Record<string, unknown>;
 export type ItemKind = "model" | "provider" | "tool" | "skill" | "rule" | "mcp" | "agent" | "extension";
 export interface Problem { code: string; at: string }
-export interface Issue extends Problem { sphere?: string; list?: string }
+export interface Issue extends Problem { sphere?: string; list?: string; project?: string }
 export interface AutoAdd { kind: "folder" | "remote" | "marker"; value: string }
 export interface Sphere {
 	name: string;
@@ -24,7 +24,9 @@ export interface Sphere {
 }
 export interface SphereList { restricted: boolean; items: string[] }
 export interface MarkerRoots { copy: string; kit: string }
-export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList>; movingKit?: { id: string; markers?: MarkerRoots } }
+/** One project's own policy: lists it denies on top of its spheres' denies. */
+export interface ProjectPolicy { deny: string[] }
+export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; projects: Record<string, ProjectPolicy>; lists: Record<string, SphereList>; movingKit?: { id: string; markers?: MarkerRoots } }
 export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; links: Record<string, BasedOnState>; problems: Problem[]; issues: Issue[] })
@@ -148,7 +150,7 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 	const effective = resolved.raw;
 	const problems: Problem[] = resolved.problems;
 	const issues: Issue[] = [];
-	const report = (code: string, at: string, source?: { sphere: string } | { list: string }) => {
+	const report = (code: string, at: string, source?: { sphere: string } | { list: string } | { project: string }) => {
 		problems.push({ code, at });
 		if (source) issues.push({ code, at, ...source });
 	};
@@ -222,7 +224,23 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 		else if (value !== null && (typeof value !== "string" || !seen.has(value))) report("unknown_sphere", at);
 		else if (!Object.hasOwn(placements, p)) placements[p] = value as string | null;
 	}
-	return { present: true, raw: effective, links: resolved.states, owner: effective.owner === "tools" ? "tools" : "hand", spheres, placements, lists, problems, issues };
+	const projects: Parsed["projects"] = Object.create(null);
+	if (effective.projects !== undefined && !isMap(effective.projects)) report("invalid_projects", "/projects");
+	if (isMap(effective.projects)) for (const [key, entry] of Object.entries(effective.projects)) {
+		const at = `/projects/${pointer(key)}`;
+		const p = folderPath(key, home);
+		if (p === null) { report("invalid_project_path", at); continue; }
+		// A broken entry still matches its project, so a start there reports the skipped deny.
+		if (!isMap(entry)) { report("invalid_project", at, { project: p }); projects[p] ??= { deny: [] }; continue; }
+		if (entry.deny !== undefined && !Array.isArray(entry.deny)) report("unknown_list", `${at}/deny`, { project: p });
+		const deny = new Set(projects[p]?.deny);
+		for (const [i, v] of array(entry.deny).entries()) {
+			if (typeof v !== "string" || !Object.hasOwn(lists, v)) { report("unknown_list", `${at}/deny/${i}`, { project: p }); continue; }
+			deny.add(v);
+		}
+		projects[p] = { deny: [...deny] };
+	}
+	return { present: true, raw: effective, links: resolved.states, owner: effective.owner === "tools" ? "tools" : "hand", spheres, placements, projects, lists, problems, issues };
 }
 
 export const projectsFolderOf = (sphere: Sphere) => sphere.projects_folder;

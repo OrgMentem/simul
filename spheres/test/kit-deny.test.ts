@@ -87,6 +87,87 @@ test("lifting an exact deny still reports a restriction from an unmatched allow 
 	} finally { f.close(); }
 });
 
+test("a project cell denies an item in one project only, and an old extension refuses it", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const one = f.rel("ap/one"), two = f.rel("ap/two");
+		for (const dir of [one, two]) fs.mkdirSync(dir, { recursive: true });
+		const stale = write(f.rel("old/simul-spheres.ts"), "// simul-spheres policy capability: rule-lists-v1\nexport default () => {};\n");
+		const old = link(f.env.PI_CODING_AGENT_DIR, stale);
+		f.refuse(["plan", "-"], /Project denies are not active.*Update the extension/, { op: "deny", path: file, inProjects: [one] });
+		fs.unlinkSync(old);
+		link(f.env.PI_CODING_AGENT_DIR);
+		f.refuse(["plan", "-"], /one sphere or one project/, { op: "deny", path: file, spheres: ["a"], inProjects: [one] });
+		const p = f.plan({ op: "deny", path: file, inProjects: [one], projects: [one, two] });
+		expect(p).toMatchObject({ reach: { list: "Off in ~/ap/one", item: "skill:publish-docs", projectAttachments: [one] } });
+		const cell = (j: typeof p, dir: string) => j.after.projects.find(row => row.path === dir)?.cells.find(c => c.path === file);
+		expect([cell(p, one)?.open, cell(p, two)?.open, cell(p, f.aProject)?.open]).toEqual([false, true, true]);
+		expect(p.warnings).toContain(`Project ${one}: denies skill:publish-docs`);
+		f.apply(p);
+		expect(readPolicy(f).projects).toEqual({ "~/ap/one": { deny: ["Off in ~/ap/one"] } });
+		const which = Bun.spawnSync([process.execPath, bin, "which", "--json", one], { env: f.env });
+		expect(JSON.parse(which.stdout.toString())).toMatchObject({ spheres: ["a"], deny: ["Off in ~/ap/one"], project_deny: ["Off in ~/ap/one"] });
+		f.undo(p);
+		expect(readPolicy(f).projects).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("a host whose extension cannot read project entries gets no policy write while an entry denies", () => {
+	const f = fixture();
+	try {
+		const first = skill(f.a, "publish-docs"), second = skill(f.a, "draft-notes");
+		const one = f.rel("ap/one");
+		fs.mkdirSync(one, { recursive: true });
+		const current = link(f.env.PI_CODING_AGENT_DIR);
+		f.apply(f.plan({ op: "deny", path: first, inProjects: [one] }));
+		fs.unlinkSync(current);
+		link(f.env.PI_CODING_AGENT_DIR, write(f.rel("old/simul-spheres.ts"), "// simul-spheres policy capability: rule-lists-v1\nexport default () => {};\n"));
+		f.refuse(["plan", "-"], /Project denies are not active/, { op: "other-list", path: second, list: "Off in ~/ap/one" });
+		const lift = f.plan({ op: "lift", path: first, inProjects: [one] });
+		f.refuse(["apply", lift.id, lift.effect, "--yes"], /Project denies are not active/);
+		expect(readPolicy(f).lists["Off in ~/ap/one"].items).toEqual(["skill:publish-docs"]);
+		// A change that does not write the spheres file goes on.
+		f.grant(f.a);
+		f.apply(f.plan({ op: "edit", path: second, fields: { description: "Notes in draft" }, expected: { description: "A short description" } }));
+		expect(read(second)).toContain("Notes in draft");
+	} finally { f.close(); }
+});
+
+test("a project lift leaves a list that also denies elsewhere", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const one = f.rel("ap/one");
+		fs.mkdirSync(one, { recursive: true });
+		link(f.env.PI_CODING_AGENT_DIR);
+		const raw = readPolicy(f);
+		raw.lists = { "Off in ~/ap/one": { items: ["skill:publish-docs"] } };
+		raw.projects = { "~/ap/one": { deny: ["Off in ~/ap/one"] }, "~/ap": { deny: ["Off in ~/ap/one"] } };
+		json(f.policy, raw);
+		f.refuse(["plan", "-"], /also applies in .*\/ap.*Other list/, { op: "lift", path: file, inProjects: [one], list: "Off in ~/ap/one" });
+	} finally { f.close(); }
+});
+
+test("a project's Off cell keeps its own list, and never shares another project's list", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const one = f.rel("ap/one");
+		fs.mkdirSync(one, { recursive: true });
+		link(f.env.PI_CODING_AGENT_DIR);
+		const raw = readPolicy(f);
+		raw.lists = { "Off in ~/ap/one": { items: [] }, "Off in ~/ap/old": { items: [] } };
+		// After a move, the entry keeps the list named for the old folder; another project uses this folder's name.
+		raw.projects = { "~/ap/one": { deny: ["Off in ~/ap/old"] }, "~/ap/two": { deny: ["Off in ~/ap/one"] } };
+		json(f.policy, raw);
+		expect(f.plan({ op: "deny", path: file, inProjects: [one] }).reach?.list).toBe("Off in ~/ap/old");
+		raw.projects = { "~/ap/two": { deny: ["Off in ~/ap/one"] } };
+		json(f.policy, raw);
+		expect(f.plan({ op: "deny", path: file, inProjects: [one] }).reach?.list).toBe("Off in ~/ap/one 2");
+	} finally { f.close(); }
+});
+
 test("a clone, a named profile downgrade, and recovery all keep the compatible root", () => {
 	const f = fixture(), clone = fixture();
 	try {

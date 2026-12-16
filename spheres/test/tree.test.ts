@@ -453,5 +453,23 @@ describe("a tree with nothing to change (brief 3B2a follow-up)", () => {
 		const n = N.session("Main", ALLOWED);
 		await correct(N.tree, n);
 		expect(modelString(n.current)).toBe("s/strict");
+		// A project entry's model deny is model policy too.
+		const projectDeny = canonicalSpheresFile(spheresFileFrom({ version: 2, spheres: [], projects: { [`${tmp}/locked`]: { deny: ["lim"] } }, lists: { lim: { items: ["provider:g"] } } }, "/h"));
+		const P = lab([], { reg: projectDeny, deny: ["lim"] });
+		const q = P.session("Main", ALLOWED);
+		await correct(P.tree, q);
+		expect(modelString(q.current)).toBe("s/strict");
+	});
+
+	test("a project deny not yet in force keeps the tree checking: a read into the project, or a search from above it, adds it", async () => {
+		const reg = canonicalSpheresFile(spheresFileFrom({ version: 2, spheres: [], projects: { [`${tmp}/locked`]: { deny: ["lim"] } }, lists: { lim: { items: ["tool:grep"] } } }, "/h"));
+		const read = lab([], { reg });
+		read.session("Main", { provider: "unrestricted", id: "open" });
+		await touch(read.tree, "read", { path: `${tmp}/locked` }, `${tmp}/work/proj`);
+		expect(read.tree.state.deny).toEqual(["lim"]);
+		const search = lab([], { reg });
+		search.session("Main", { provider: "unrestricted", id: "open" });
+		await touch(search.tree, "grep", { pattern: "x", path: tmp }, `${tmp}/work/proj`);
+		expect(search.tree.state.deny).toEqual(["lim"]);
 	});
 });

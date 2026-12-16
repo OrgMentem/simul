@@ -46,6 +46,13 @@ In a bundle's heading row, a large dot marks the sphere's own bundle and a ring 
 
 To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
 
+After the check, the sheet can change the item for that project only:
+
+- **Off in this project** shows when omp loads the item there. The draft denies the item in that folder, its subfolders and its worktrees. The other projects of the sphere keep it.
+- **On in this project** shows when the project's own `Off in` list denies the item. The draft removes the item from that list.
+
+The deny lives in a [project entry](../reference/spheres-file.md#project-entries) in the spheres file. Agents in the project cannot change it.
+
 Kit checks what omp loads with the omp that is installed on the host, so a check uses omp's own rules at the version that your sessions run. A check starts no session, MCP server or extension, and it does not change your omp installation. After you upgrade omp, the next check uses the new version. **Estimated** means Kit could not check a sphere; hover or select it to see the cause. If omp is not installed, Kit shows **omp not found** and estimates what loads. Checks need the compiled omp executable; for an npm or bun install, Kit shows **omp cannot run**.
 
 Kit shows rows as soon as it opens. After Simul or Spheres reloads, Kit shows the result of its last check and **Checking with omp** until the new check ends. Without an earlier check, Kit first shows estimates. If you come back to Kit within 2 minutes and nothing that Kit reads has changed, Kit keeps its last check and does not run omp again. An omp upgrade counts as a change. A sphere whose bundles depend on a project's Git remote gets a new check each time. While Kit is open, it reads its folders every 10 seconds. When a skill, rule or setting changed, Kit shows the change at once and checks with omp again by itself. Until that check ends, the items that changed show **Unknown**. One check runs omp once for all spheres. If omp takes more than about 20 seconds, the spheres that it did not check show **Estimated**.

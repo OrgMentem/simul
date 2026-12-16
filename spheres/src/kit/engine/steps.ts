@@ -41,6 +41,8 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
 	shelfRelocation?: { from: string; to: string; nodes: { path: string; item: NodeEvidence; copy?: NodeEvidence }[] };
 	selection?: { kind: string; path: string; name: string }[]; destination?: string;
+	/** The write adds a project deny (`forward`), or its Undo does (`inverse`): the host needs project-deny-v1 for it. */
+	projectDeny?: { forward: boolean; inverse: boolean };
 	lostReach?: string[]; shadowing?: string[];
 	restore?: { commit: string; spheres: { name: string; before?: SphereReach; after?: SphereReach }[] };
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
@@ -56,8 +58,13 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
 
-function kitFootprint({ spheres, placements, lists, owner, editors }: Raw) {
-	return JSON.stringify([spheres, placements, lists, owner, editors]);
+/** Project entries in key order: a folder move re-adds the keys it moves, which changes the file's own order. */
+export function sortedProjects(projects: unknown) {
+	return isMap(projects) ? Object.fromEntries(Object.entries(projects).sort(([a], [b]) => a.localeCompare(b))) : projects;
+}
+
+function kitFootprint({ spheres, placements, lists, owner, editors, projects }: Raw) {
+	return JSON.stringify([spheres, placements, lists, owner, editors, ...(projects !== undefined ? [sortedProjects(projects)] : [])]);
 }
 
 export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
@@ -95,7 +102,12 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 		return global || allowed.length || denied.length ? [[identities.get(name) ?? name, allowed, denied, item?.kind === "rule" &&
 			Array.isArray(settings.disabledExtensions) && settings.disabledExtensions.includes(`rule:${item.id}`)]] : [];
 	});
-	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined, ...(locals ? [locals] : [])]);
+	const projectRefs = Object.entries(parsed.projects).flatMap(([folder, { deny }]) => {
+		const denied = deny.filter(n => relevant.has(n));
+		return global || denied.length ? [[folder, denied]] : [];
+	}).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined,
+		...(locals ? [locals] : []), ...(projectRefs.length ? [{ projects: projectRefs }] : [])]);
 }
 
 /** The adoption key stays fixed. Edit spheres renames references, not the bundle source. */
@@ -160,7 +172,9 @@ export type Step = FolderStep
 	| ({ type: "rmdir" } & CreatedFolder)
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
 	| { type: "return-folder"; from: string; to: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch }
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch;
+		/** A folder move made this step unsafe to run (relocate.ts): the reason it refuses. */
+		unsafe?: string }
 	| ({ type: "deploy" } & Deploy)
 	| { type: "backup"; source: string; target: string; item: NodeEvidence }
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
@@ -349,6 +363,7 @@ export function cleanHeldFolders(step: Extract<Step, { type: "hold-folders" }>) 
 }
 
 export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: boolean) {
+	if (step.unsafe) refuse(step.unsafe, "Open in editor");
 	const info = stat(step.path);
 	if (!info && step.remove && resumed) return null;
 	if (!info && !step.create) changed(step.path);

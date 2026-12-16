@@ -645,6 +645,44 @@ finish(pattern_scan())
 check("Undo also clears the wide project result and keeps the checked path",
 	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")
 
+local function visible(node, text)
+	if not node then return false end
+	if node.p.title == text or node.p.text == text or node.p.head == text then return true end
+	for _, child in node.c or {} do if visible(child, text) then return true end end
+	return false
+end
+
+-- A project check offers Off where omp loads the item, and On where the project's own Off list denies it.
+local phone = { cols = 48, rows = 45 }
+after_undo.wide = false
+Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
+local review = { kind = "rule", name = "review", path = "/home/alpha/.agents/rules/review.md" }
+local function project_check(cell, own)
+	Kit.act(after_undo, "kit-check")
+	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
+end
+project_check({ kind = review.kind, name = review.name, path = review.path, state = "open" })
+check("an open project check offers Off in this project", visible(View.sheet(after_undo, phone), "Off in this project"))
+Kit.act(after_undo, "kit-w-project-off")
+check("Off in this project denies the item in the checked folder only",
+	inputs.request.op == "deny" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.spheres == nil
+		and inputs.request.list == nil and inputs.request.projects[1] == "/home/alpha/nested")
+finish({ version = 1, refused = "stop" })
+Kit.act(after_undo, "kit-w-clear")
+project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested", reason = "Closed by list Off in ~/alpha/nested" },
+	{ "Off in ~/alpha/nested" })
+check("a project's own Off list offers On in this project", visible(View.sheet(after_undo, phone), "On in this project"))
+Kit.act(after_undo, "kit-w-project-on")
+check("On in this project lifts the project's own list",
+	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
+finish({ version = 1, refused = "stop" })
+Kit.act(after_undo, "kit-w-clear")
+project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha", reason = "Closed by list Off in ~/alpha" })
+local sheet = View.sheet(after_undo, phone)
+check("a deny from a list the project does not own alone offers no project change",
+	not visible(sheet, "On in this project") and not visible(sheet, "Off in this project"))
+Kit.act(after_undo, "kit-close")
+
 local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end })
 open_page(adopted)
 local adoption_scan = scan(10)
@@ -669,12 +707,6 @@ local function owner_scan(fingerprint, stamp, owner, light)
 	data.ownerSources[package_a] = "package A"
 	if light then data.omp = nil end
 	return data
-end
-local function visible(node, text)
-	if not node then return false end
-	if node.p.title == text or node.p.text == text or node.p.head == text then return true end
-	for _, child in node.c or {} do if visible(child, text) then return true end end
-	return false
 end
 local checked = { kind = "chezmoi", source = template, reason = "chezmoi template", writable = false }
 local unchecked = { kind = "git", writable = true }

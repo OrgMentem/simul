@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { SpheresFile } from "./spheres-file.ts";
+import { ANY_PROJECT, type ProjectPolicy, type SpheresFile } from "./spheres-file.ts";
 import { isUnder } from "./paths.ts";
 import type { ProjectFacts } from "./which.ts";
 
@@ -83,6 +83,11 @@ export interface Anchors {
 	/** Primary checkout and worktree top, when the path is in a linked git worktree. */
 	worktree: { top: string; primary: string } | null;
 	repo: { top: string; common: string } | null;
+	/**
+	 * In a worktree whose gitdir is gone, the same place in the primary checkout that its `.git` file still names.
+	 * Unverified, so it only keeps a project deny: it never places the path or grants an allow.
+	 */
+	denyAnchor?: string;
 }
 
 /** git's own test for a folder that is a git dir (setup.c is_git_directory): `HEAD`, `objects/` and `refs/`. */
@@ -101,7 +106,7 @@ function isGitDir(dir: string): boolean {
  * (a bare repo and a submodule have none). A folder that is itself a git dir (a bare repo, or a `.git`
  * folder) ends the search, as it ends git's.
  */
-function repository(dir: string): { top: string; common: string; worktree: Anchors["worktree"] } | null {
+function repository(dir: string): { top: string; common: string; worktree: Anchors["worktree"]; stale?: { top: string; primary: string } } | null {
 	let top = dir;
 	for (;;) {
 		const dotGit = path.join(top, ".git");
@@ -118,7 +123,10 @@ function repository(dir: string): { top: string; common: string; worktree: Ancho
 			const common = readText(path.join(gitdir, "commondir"), 8192)?.trim();
 			const commonDir = path.resolve(gitdir, common ?? ".");
 			const primary = common && path.basename(commonDir) === ".git" ? canonicalPath(path.dirname(commonDir)) : null;
-			return { top, common: commonDir, worktree: primary && primary !== top ? { top, primary } : null };
+			// A primary checkout that moved leaves its worktrees naming the old gitdir until their Git repair.
+			const gone = common === undefined && !fs.existsSync(gitdir) ? /^(.+)\/\.git\/worktrees\/[^/]+$/.exec(gitdir) : null;
+			const stale = gone && canonicalPath(gone[1]) !== top ? { top, primary: canonicalPath(gone[1]) } : undefined;
+			return { top, common: commonDir, worktree: primary && primary !== top ? { top, primary } : null, ...(stale && { stale }) };
 		}
 		if (isGitDir(top)) return null;
 		const parent = path.dirname(top);
@@ -136,6 +144,8 @@ export function anchorsFor(p: string): Anchors {
 export function anchorsOfCanonical(first: string): Anchors {
 	const repo = repository(existingDir(first));
 	const worktree = repo?.worktree ?? null;
+	const stale = repo?.stale;
+	if (stale) return { anchors: [first], worktree: null, repo, denyAnchor: path.join(stale.primary, path.relative(stale.top, first)) };
 	if (!worktree) return { anchors: [first], worktree: null, repo };
 	const rel = path.relative(worktree.top, first);
 	return { anchors: [first, path.join(worktree.primary, rel)], worktree, repo };
@@ -151,7 +161,19 @@ export function canonicalSpheresFile(r: SpheresFile): SpheresFile {
 			auto_adds: d.auto_adds.map(a => a.kind === "folder" ? { ...a, value: canonicalPath(a.value) } : a),
 		})),
 		placements: Object.fromEntries(Object.entries(r.placements).reverse().map(([p, value]) => [canonicalPath(p), value])),
+		projects: canonicalProjects(r.projects),
+		issues: r.issues.map(issue => issue.project === undefined || issue.project === ANY_PROJECT ? issue : { ...issue, project: canonicalPath(issue.project) }),
 	};
+}
+
+/** Two spellings of one project folder unite their denies. */
+function canonicalProjects(projects: Record<string, ProjectPolicy>): Record<string, ProjectPolicy> {
+	const out: Record<string, ProjectPolicy> = Object.create(null);
+	for (const [p, entry] of Object.entries(projects)) {
+		const key = canonicalPath(p);
+		out[key] = { deny: [...new Set([...(out[key]?.deny ?? []), ...entry.deny])] };
+	}
+	return out;
 }
 
 type RootFacts = Omit<ProjectFacts, "anchors"> & { kataUnavailable?: true };
@@ -171,7 +193,7 @@ const initMarkers: Record<string, true> = { ".git": true, ".git/HEAD": true, ".g
 
 export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"]; kataUnavailable?: true } {
 	const real = canonicalPath(p);
-	const { anchors, repo, worktree } = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
+	const { anchors, repo, worktree, denyAnchor } = newRepo ? { anchors: [real], repo: null, worktree: null, denyAnchor: undefined } : anchorsOfCanonical(real);
 	let root = repo?.top ?? real;
 	if (!repo) {
 		try {
@@ -210,5 +232,5 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 		};
 		cache?.set(root, facts);
 	}
-	return { ...facts, anchors, worktree };
+	return { ...facts, anchors, worktree, ...(denyAnchor && { deny_anchors: [denyAnchor] }) };
 }

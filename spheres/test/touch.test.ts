@@ -191,7 +191,7 @@ describe("class of a path", () => {
 	afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 	const real = fs.realpathSync(tmp);
 	const W = `${real}/w`; // canonical: every test but the /var one gives canonical paths
-	for (const d of ["dev/pub/r/src", "dev/pub/r/deep/x", "dev/pub/r/gen/y", "dev/.agents/skills/x", "clients/m", "private/p", "wt/t1a2b/m/deep/x", "wt/other/m", "repo/src"])
+	for (const d of ["dev/pub/r/src", "dev/pub/r/deep/x", "dev/pub/r/gen/y", "dev/.agents/skills/x", "clients/m", "private/p", "solo/q/src", "wt/t1a2b/m/deep/x", "wt/other/m", "repo/src"])
 		fs.mkdirSync(`${W}/${d}`, { recursive: true });
 	for (const f of ["dev/pub/r/a.ts", "dev/pub/r/deep/x/f.ts", "dev/.agents/skills/x/SKILL.md", "clients/m/grades.csv", "clients/m/x", "private/p/secret.txt", "wt/t1a2b/m/deep/x/f.ts", "wt/other/m/f.ts"])
 		fs.writeFileSync(`${W}/${f}`, "");
@@ -231,6 +231,38 @@ describe("class of a path", () => {
 	test("an sphere with a deny", () => {
 		const [c] = one(`${W}/clients/m/grades.csv`);
 		expect([c.kind, c.allow, c.deny]).toEqual(["inSphere", [], ["student"]]);
+	});
+
+	test("a project entry adds its deny below its folder; in no sphere it keeps every allow", () => {
+		const projects = canonicalSpheresFile(spheresFileFrom({ ...reg.present && reg.raw,
+			projects: { [`${tmp}/w/solo/q`]: { deny: ["generated"] }, [`${tmp}/w/dev/pub/r/src`]: { deny: ["student"] } } }, HOME));
+		const one = (p: string) => classify([{ path: p, tree: false, field: "t" }], { ...ctx, spheresFile: projects });
+		const [solo] = one(`${W}/solo/q/src`);
+		expect([solo.kind, solo.deny, solo.denySpheres]).toEqual(["projectDeny", ["generated"], { generated: ["@project"] }]);
+		const after = transition(allowed(), [solo], 0).state;
+		expect([after.allow, after.deny]).toEqual([["training", "extra"], ["generated"]]);
+		const [inside] = one(`${W}/dev/pub/r/src`);
+		expect([inside.kind, inside.allow, inside.deny]).toEqual(["inSphere", ["training", "extra"], ["student"]]);
+		expect(one(`${W}/dev/pub/r/a.ts`)[0].deny).toEqual([]);
+	});
+
+	test("a project deny holds inside an attached bundle, and in a worktree whose primary checkout moved", () => {
+		const moved = `${W}/stale-wt`;
+		fs.mkdirSync(`${moved}/src`, { recursive: true });
+		// Git repair has not run: the worktree still names the old primary checkout's gitdir.
+		fs.writeFileSync(`${moved}/.git`, `gitdir: ${W}/gone/app/.git/worktrees/stale-wt\n`);
+		const projects = canonicalSpheresFile(spheresFileFrom({ ...reg.present && reg.raw,
+			projects: { [`${tmp}/w/dev`]: { deny: ["generated"] }, [`${tmp}/w/gone/app`]: { deny: ["student"] } } }, HOME));
+		const one = (p: string) => classify([{ path: p, tree: false, field: "t" }], { ...ctx, spheresFile: projects });
+		const [bundle] = one(`${W}/dev/.agents/skills/x/SKILL.md`);
+		expect([bundle.kind, bundle.deny]).toEqual(["projectDeny", ["generated"]]);
+		expect(transition(allowed(), [bundle], 0).state.allow).toEqual(["training", "extra"]);
+		const [worktree] = one(`${moved}/src`);
+		expect([worktree.anchors, worktree.deny]).toEqual([[`${moved}/src`], ["student"]]);
+		// The unverified anchor keeps a deny only: a sphere at the old path gives it no allow.
+		const sphere = canonicalSpheresFile(spheresFileFrom({ ...reg.present && reg.raw,
+			spheres: [{ name: "old", projects_folder: `${tmp}/w/gone`, allow: ["training"] }] }, HOME));
+		expect(classify([{ path: `${moved}/src`, tree: false, field: "t" }], { ...ctx, spheresFile: sphere })[0].kind).toBe("unchanged");
 	});
 
 	test("an attached bundle is unchanged, also inside an sphere with no allow", () => {
@@ -399,7 +431,7 @@ describe("class of a path", () => {
 
 const cls = (kind: PathClass["kind"], allow: string[] = [], deny: string[] = []): PathClass => ({
 	path: `/${kind}/${allow.join("+")}/${deny.join("+")}`, via: null, kind, anchors: [], spheres: kind === "inSphere" ? ["d"] : [], allow, deny,
-	denySpheres: Object.fromEntries((kind === "inSphere" ? deny : []).map(l => [l, ["d"]])), unchanged: kind === "unchanged" ? "no sphere" : null, unchangedBy: null,
+	denySpheres: Object.fromEntries((kind === "inSphere" || kind === "projectDeny" ? deny : []).map(l => [l, ["d"]])), unchanged: kind === "unchanged" ? "no sphere" : null, unchangedBy: null,
 });
 
 describe("transition", () => {
@@ -413,6 +445,7 @@ describe("transition", () => {
 			[cls("inSphere", ["b", "a", "c"]), g => g, []],
 			[cls("inSphere", ["a", "b"], ["l1"]), g => g, ["l1"]],
 			[cls("inSphere", [], ["l1", "l0"]), () => [], ["l0", "l1"]],
+			[cls("projectDeny", [], ["l1"]), g => g, ["l1"]],
 		];
 		for (const g of inForce)
 			for (const [c, allow, added] of classes) {

@@ -2,15 +2,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { anchorsOfCanonical, canonicalPath } from "../../anchors";
+import { anchorsOfCanonical, canonicalPath, canonicalSpheresFile, projectFacts } from "../../anchors";
 import { parseSpheresFile, isMap, kitFolderOf, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize, portablePath } from "../../paths";
-import { starPattern } from "../../which";
+import { starPattern, which } from "../../which";
 import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
-import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
+import { CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
@@ -192,12 +192,15 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 			tokens: cells.reduce((n, cell) => n + (cell.open ? cell.tokens ?? 0 : 0), 0) };
 	}) };
 }
-function targets(policy: SpheresFile, approved?: string[]) {
+/** The folders a draft checks. `previous`: the policy before the write, so a project entry the write removes is checked too. */
+function targets(policy: SpheresFile, approved?: string[], previous?: SpheresFile) {
 	const result = new Set(approved?.map(absolute));
 	if (policy.present) {
 		for (const sphere of policy.spheres) for (const dir of sphereFolders(sphere)) result.add(dir);
 		for (const dir of Object.keys(policy.placements)) result.add(dir);
+		for (const dir of Object.keys(policy.projects)) result.add(dir);
 	}
+	if (previous?.present) for (const dir of Object.keys(previous.projects)) result.add(dir);
 	return [...result].sort();
 }
 
@@ -481,6 +484,19 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 	const restored = parseSpheresFile(text, scan.home);
 	if (!restored.present || restored.problems.length) refuse(`The spheres file in ${short} is not a valid spheres file`);
 	if (!scan.policy.present) refuse("There is no spheres file to restore into", "Open in editor");
+	// Also a restore that the person pastes: an older extension would load what the restored entries deny.
+	const restoredPolicy = draftPolicy(restored, scan.home);
+	if (projectDenyGrows(scan.policy, restoredPolicy)) requireProjectDenySupport(scan.home, scan.agentDir);
+	// What each project folder denies in force, with the facts a start there reads (worktree, remotes, markers):
+	// the items and patterns of every list that its spheres and its entry deny.
+	const views = [canonicalSpheresFile(scan.policy), canonicalSpheresFile(restoredPolicy)];
+	for (const dir of new Set([...Object.keys(scan.policy.projects), ...Object.keys(restored.projects)])) {
+		const facts = projectFacts(dir);
+		const [was, now] = views.map(file => new Set(file.present ? which(facts, file, scan.home).deny.flatMap(list => file.lists[list]?.items ?? []) : []));
+		const added = [...now].filter(member => !was.has(member)), removed = [...was].filter(member => !now.has(member));
+		if (added.length) p.warnings.add(`Project ${dir}: denies ${added.join(", ")}`);
+		if (removed.length) p.warnings.add(`Project ${dir}: stops denying ${removed.join(", ")}`);
+	}
 	// A manual Restore goes where the person can edit it: a file chezmoi deploys is overwritten by the next apply, so
 	// the text goes to its verified source, or the person uses `chezmoi edit` when Kit cannot verify one.
 	const handoff = (message: string): never => {
@@ -990,7 +1006,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const doc = document(readText(real(p.ctx.policy)), "policy");
 		const original = doc.data, linked = hasBasedOnPolicy(original);
 		const shown = linked ? document(JSON.stringify(resolveBasedOn(original, p.scan.home).raw), "policy").data : original;
-		const draft = listEdits(shown, p.scan.policy, req, item);
+		const draft = listEdits(shown, p.scan.policy, req, item, p.scan.home);
 		if (!draft.edits.length) refuse("The policy already has this value");
 		patch(shown, draft.edits, p.ctx.policy);
 		const next = linked ? prepareBasedOn(original, shown, "effective", { home: p.scan.home }) : shown;
@@ -999,9 +1015,11 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const issue = ruleOverlayProblem(candidate, draft.list);
 		if (issue) refuse(issue);
 		const policy = selectRulePolicy(candidate, p.scan.home, () => ruleProfileSupport(p.scan.home, p.scan.agentDir)).policy;
-		const reach = listReach(p.scan.policy, policy, draft, copies);
+		// The person pastes this edit: an older extension on the host would load what it denies.
+		if (projectDenyGrows(p.scan.policy, policy)) requireProjectDenySupport(p.scan.home, p.scan.agentDir);
+		const reach = listReach(p.scan.policy, policy, draft, copies, p.scan.home);
 		const changed = scanKit({ policy, items: scan.items, chezmoi: false });
-		const folders = targets(policy, req.projects);
+		const folders = targets(policy, req.projects, p.scan.policy);
 		projectListReach(reach, changed.policy, summarize(scan, folders, project).projects, summarize(changed, folders, project).projects);
 		// A pasted patch has no journal step to publish materialized fields.
 		const edits = linked ? policyMembershipEdits(original, next, draft.edits, candidate.links, true) : draft.edits;
@@ -1010,9 +1028,9 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	const source = document(readText(owner.physical), "policy");
 	const baseline = parseSpheresFile(source.render(), p.scan.home);
 	const policy = draftPolicy(baseline, p.scan.home);
-	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy, req, item);
+	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy, req, item, p.scan.home);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
-	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
+	p.reach = listReach(p.scan.policy, p.policy, draft, copies, p.scan.home);
 	p.listLift = !draft.adding;
 }
 
@@ -1265,7 +1283,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const linked = op === "new-sphere" || op === "break-link" || op === "relink";
 	// Reattaching a sphere changes every sphere based on it. Approve those effects,
 	// not only the one folder the person named.
-	const paths = op === "init-existing" || op === "setup-folder" || op === "claim-owner" ? [] : !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects)
+	const paths = op === "init-existing" || op === "setup-folder" || op === "claim-owner" ? [] : !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects, scan.policy)
 		: request.projects ? [...request.projects] : (sampleFolder ? [sampleFolder] : []);
 	if (op === "new-sphere" && sampleFolder && !paths.includes(sampleFolder)) paths.push(sampleFolder);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
@@ -1341,6 +1359,11 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				else p.warnings.add(`${name}: ${p.reach.item} stays off ${next.reason === "file" ? "in its source file" : "in omp settings"}`);
 			} else if (prior.open !== next.open) p.warnings.add(`${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`);
 		}
+		for (const dir of p.reach.projectAttachments ?? []) p.warnings.add(`Project ${dir}: its entry denies list ${p.reach.list}`);
+		for (const change of p.reach.policyChanges) if (change.project)
+			p.warnings.add(`Project ${change.project}: ${change.after.open ? "allows" : "denies"} ${change.member}`);
+		for (const row of p.reach.projects ?? []) if (row.cells.length && p.reach.projectAttachments?.includes(row.path))
+			p.warnings.add(`Project ${row.path}: ${row.cells.some(cell => cell.after) ? "allows" : "denies"} ${p.reach.item}`);
 	}
 	const sphere = linked && p.policy.present && Array.isArray(p.policy.raw.spheres)
 		? p.policy.raw.spheres.find(row => isMap(row) && row.name === request.name) as Raw | undefined : undefined;
@@ -1416,6 +1439,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	}
 	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation, restore };
+	// Any write that adds a project deny needs an extension that reads it, also an item added to a list an entry denies.
+	const forward = projectDenyGrows(scan.policy, p.policy), inverse = projectDenyGrows(p.policy, scan.policy);
+	if (forward) requireProjectDenySupport(scan.home, scan.agentDir);
+	if (forward || inverse) plan.projectDeny = { forward, inverse };
 	if (learnedMove && scan.policy.present) {
 		const destination = learnedMove.destination, name = learnedMove.name;
 		const lostReach: string[] = [], shadowing = new Set<string>();

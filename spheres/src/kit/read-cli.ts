@@ -492,7 +492,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 					// Spheres file history: a write made outside Kit shows here without any writer running (slice 15).
 					policyHistory: policyHistory(localState(ompProfile())),
 					policy: policy.present ? { present: true, owner: policy.owner,
-						spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
+						spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements, projects: policy.projects } : policy };
 			}
 		}
 	} else if (op === "waiting-updates") {

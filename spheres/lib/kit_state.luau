@@ -745,7 +745,8 @@ local function project_check(st, item, col)
 		local data, why = result(st, res)
 		if data and type(data.cells) == "table" then
 			st.project_result = { path = data.project or path, cell = Model.project_cell(st.model, item, data),
-				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked" }
+				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked",
+				own_lists = if type(data.projectLists) == "table" then data.projectLists else {} }
 		else st.project_error = why end
 		st.callbacks.render()
 	end)

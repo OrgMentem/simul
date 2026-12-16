@@ -16,6 +16,7 @@ import { sameInode } from "./folder-steps";
 import { providerMoves, providerPathType, retainedImports } from "./module-closure";
 import { ClaimInSource, deliveredCopy, hostName, managedOn } from "../kit-owner";
 import { scanBlobs } from "../secrets";
+import { holdsProjectDenies, requireProjectDenySupport } from "../deny";
 import { PlaintextSecret } from "../secret-steps";
 
 interface FolderPlanner {
@@ -342,6 +343,8 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(policyText, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");
+	// An imported spheres file's project denies need an extension that reads them on this host.
+	if (!present && holdsProjectDenies(policy)) requireProjectDenySupport(scan.home, scan.agentDir);
 	const elsewhere = managedOn(policy, scan.home) !== undefined;
 	// Only the delivered Kit path itself may be a link, and only on a host that does not manage the Kit.
 	if (alias && !(elsewhere && kit.path === existing)) plainPath(existing);

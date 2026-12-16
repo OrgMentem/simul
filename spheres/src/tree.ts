@@ -225,16 +225,17 @@ function idle(t: Tree): boolean {
 	const reg = t.classContext.spheresFile;
 	if (!reg.present) return true;
 	const inForce = new Set(t.state.deny);
-	return !reg.issues.some(i => i.sphere !== undefined) && reg.spheres.every(d => d.deny.every(l => inForce.has(l)));
+	return !reg.issues.some(i => i.sphere !== undefined || i.project !== undefined) && reg.spheres.every(d => d.deny.every(l => inForce.has(l)))
+		&& Object.values(reg.projects).every(entry => entry.deny.every(l => inForce.has(l)));
 }
 
 /**
- * No model policy means no restricted model pattern and no sphere deny that names a model or provider.
+ * No model policy means no restricted model pattern and no sphere or project deny that names a model or provider.
  * In that case the model checks leave every model to omp.
  */
 export function noModelPolicy(t: Tree): boolean {
 	const reg = t.classContext.spheresFile;
-	return t.rule.restricted.length === 0 && (!reg.present || reg.spheres.every(d =>
+	return t.rule.restricted.length === 0 && (!reg.present || [...reg.spheres, ...Object.values(reg.projects)].every(d =>
 		d.deny.every(name => !reg.lists[name]?.items.some(item => item.startsWith("model:") || item.startsWith("provider:")))));
 }
 

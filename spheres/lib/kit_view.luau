@@ -1037,6 +1037,12 @@ item_detail = function(st, wide, cx)
 	if checked then
 		table.insert(children, field("Project check · " .. checked.cell.label,
 			Model.short(checked.path, model.home) .. ": " .. (checked.cell.reason or "No reason from omp"), "check-result"))
+		local change = Write.can_deny(item) and Write.project_action(st, item)
+		if change then
+			local off = change.act == "kit-w-project-off"
+			table.insert(children, U.div("kit-seg", { button("project", if off then "Off in this project" else "On in this project",
+				if st.write_busy then nil else change.act) }, "project-change"))
+		end
 	end
 	-- The foot changes the item; these only open it somewhere, so they sit in
 	-- the body, quiet, on every width.

@@ -154,6 +154,13 @@ file's absolute `path`. Add `name` if the file holds more than one item.
 For a cell, give one sphere in `spheres` and omit `list`. Kit uses
 `Off in NAME`. For another list, give its name in `list`.
 
+To deny in one project only, give its folder in `inProjects` instead of
+`spheres`. Kit writes a [project entry](../reference/spheres-file.md#project-entries)
+and uses `Off in ~/PATH` for the cell. After a folder move, the cell
+keeps the list that the entry already has. Projects in the same sphere
+keep the item. Kit refuses any change that adds a project deny when an
+omp profile has an extension that cannot read project entries.
+
 If the spheres file has `owner: "hand"`, Kit needs local permission to
 write through the owner. Use `simul kit consent grant REQUEST.json --yes`
 to enrol the exact source, target and adapter. For a template or a file

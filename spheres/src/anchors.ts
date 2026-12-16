@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ProjectPolicy, SpheresFile } from "./spheres-file.ts";
+import type { SpheresFile } from "./spheres-file.ts";
 import { isUnder } from "./paths.ts";
 import type { ProjectFacts } from "./which.ts";
 
@@ -151,19 +151,7 @@ export function canonicalSpheresFile(r: SpheresFile): SpheresFile {
 			auto_adds: d.auto_adds.map(a => a.kind === "folder" ? { ...a, value: canonicalPath(a.value) } : a),
 		})),
 		placements: Object.fromEntries(Object.entries(r.placements).reverse().map(([p, value]) => [canonicalPath(p), value])),
-		projects: canonicalProjects(r.projects),
-		issues: r.issues.map(issue => issue.project === undefined ? issue : { ...issue, project: canonicalPath(issue.project) }),
 	};
-}
-
-/** Two spellings of one project folder unite their denies. */
-function canonicalProjects(projects: Record<string, ProjectPolicy>): Record<string, ProjectPolicy> {
-	const out: Record<string, ProjectPolicy> = Object.create(null);
-	for (const [p, entry] of Object.entries(projects)) {
-		const key = canonicalPath(p);
-		out[key] = { deny: [...new Set([...(out[key]?.deny ?? []), ...entry.deny])] };
-	}
-	return out;
 }
 
 type RootFacts = Omit<ProjectFacts, "anchors"> & { kataUnavailable?: true };

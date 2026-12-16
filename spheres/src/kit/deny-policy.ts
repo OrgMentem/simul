@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { array, isMap, pointer, readSpheresFile, spheresFileFrom, splitItem, type SpheresFile } from "../spheres-file.ts";
 
 export const RULE_ITEMS = "rule_items";
-export type PolicyCapability = "rule-lists-v1" | "project-deny-v1";
+const CAPABILITY = /^\/\/ simul-spheres policy capability: rule-lists-v1$/m;
 const DISABLE = "extension-module:simul-spheres";
 
 export interface RuleSupport {
@@ -12,12 +12,8 @@ export interface RuleSupport {
 	warnings: string[];
 }
 
-/**
- * Whether the extension of every omp profile on this host reads `capability`.
- * This check reads installed files. It does not start omp or load a profile's code.
- */
-export function ruleProfileSupport(home: string, agentDir: string, env = process.env, runtime = true, capability: PolicyCapability = "rule-lists-v1"): RuleSupport {
-	const line = new RegExp(`^// simul-spheres policy capability: ${capability}$`, "m");
+/** This check reads installed files. It does not start omp or load a profile's code. */
+export function ruleProfileSupport(home: string, agentDir: string, env = process.env, runtime = true): RuleSupport {
 	const root = path.join(home, env.PI_CONFIG_DIR || ".omp");
 	const profiles = new Map<string, string>();
 	const add = (dir: string, label: string) => {
@@ -40,7 +36,7 @@ export function ruleProfileSupport(home: string, agentDir: string, env = process
 		const extension = path.join(dir, "extensions", "simul-spheres.ts");
 		let reason: string | undefined;
 		try {
-			if (!fs.statSync(extension).isFile() || !line.test(fs.readFileSync(extension, "utf8"))) reason = "Update the extension";
+			if (!fs.statSync(extension).isFile() || !CAPABILITY.test(fs.readFileSync(extension, "utf8"))) reason = "Update the extension";
 			else {
 				const config = ["config.yml", "config.yaml"].map(name => path.join(dir, name)).find(file => fs.existsSync(file));
 				if (config && array((Bun.YAML.parse(fs.readFileSync(config, "utf8")) as { disabledExtensions?: unknown } | null)?.disabledExtensions).includes(DISABLE))

@@ -1,7 +1,6 @@
 import type { TreeState } from "./touch.ts";
 import { type AttachSources, NO_MODEL, type SpheresChange, type ModelName, type PatternSource, type Plan, patternMatches, type ModelRule, modelAllowed, type Write } from "./plan.ts";
 import type { PolicyState } from "./policy-state.ts";
-import { PROJECT_DENY } from "./which.ts";
 
 // The report of `/why` (dev/spheres/design-history.md "See the policy (brief 4A)" §3): one object built from the facts the session kept
 // when it decided, and its two forms, text and JSON. Pure: no disk, no omp, no spheres file read.
@@ -233,14 +232,11 @@ export function whyText(r: WhyReport, home: string): string {
 		out.push(`allow: ${list(p.allow.now)} (at start: ${list(p.allow.start)}); deny: ${list(p.deny.now)} (at start: ${list(p.deny.start)})`);
 		for (const x of p.restricted) out.push(`restricted ${x.pattern} (${x.lists.join(", ")}): ${x.allowedHere ? "allowed here" : "not allowed here"}; ${counted(x.models)}`);
 		for (const l of p.denyInForce) {
-			const spheres = l.spheres.filter(s => s !== PROJECT_DENY);
-			const from = [spheres.length ? `sphere ${spheres.join(", ")}` : "", l.spheres.includes(PROJECT_DENY) ? "project entry" : ""].filter(Boolean).join("; ");
-			out.push(`deny ${l.name} (${from || "no sphere"})`);
+			out.push(`deny ${l.name} (${l.spheres.length ? `sphere ${l.spheres.join(", ")}` : "no sphere"})`);
 			for (const x of l.patterns) out.push(`  blocks ${x.pattern}; ${counted(x.models)}`);
 		}
 		for (const t of p.touches) {
-			const inside = t.spheres.join(", ") || "no sphere";
-			const where = t.via ? `${tilde(t.via, home)} (below: ${tilde(t.path, home)}, in ${inside})` : `${tilde(t.path, home)} (in ${inside})`;
+			const where = t.via ? `${tilde(t.via, home)} (below: ${tilde(t.path, home)}, in ${t.spheres.join(", ")})` : `${tilde(t.path, home)} (in ${t.spheres.join(", ")})`;
 			const what = [t.dropped.length ? `dropped allow ${t.dropped.join(", ")}` : "", t.added.length ? `added deny ${t.added.join(", ")}` : ""].filter(Boolean).join("; ");
 			out.push(`touch ${new Date(t.at).toTimeString().slice(0, 8)} ${where}: ${what}`);
 		}

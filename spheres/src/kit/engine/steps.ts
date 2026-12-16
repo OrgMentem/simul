@@ -56,8 +56,8 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
 
-function kitFootprint({ spheres, placements, lists, owner, editors, projects }: Raw) {
-	return JSON.stringify([spheres, placements, lists, owner, editors, ...(projects !== undefined ? [projects] : [])]);
+function kitFootprint({ spheres, placements, lists, owner, editors }: Raw) {
+	return JSON.stringify([spheres, placements, lists, owner, editors]);
 }
 
 export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "after">) {
@@ -95,12 +95,7 @@ export function policyFootprint(data: Raw, guard: Omit<PolicyGuard, "before" | "
 		return global || allowed.length || denied.length ? [[identities.get(name) ?? name, allowed, denied, item?.kind === "rule" &&
 			Array.isArray(settings.disabledExtensions) && settings.disabledExtensions.includes(`rule:${item.id}`)]] : [];
 	});
-	const projectRefs = Object.entries(parsed.projects).flatMap(([folder, { deny }]) => {
-		const denied = deny.filter(n => relevant.has(n));
-		return global || denied.length ? [[folder, denied]] : [];
-	}).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined,
-		...(locals ? [locals] : []), ...(projectRefs.length ? [{ projects: projectRefs }] : [])]);
+	return JSON.stringify([listState, refs.sort((a, b) => String(a[0]).localeCompare(String(b[0]))), touchesReferences ? list?.items : undefined, ...(locals ? [locals] : [])]);
 }
 
 /** The adoption key stays fixed. Edit spheres renames references, not the bundle source. */

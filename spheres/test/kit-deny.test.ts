@@ -87,32 +87,6 @@ test("lifting an exact deny still reports a restriction from an unmatched allow 
 	} finally { f.close(); }
 });
 
-test("a project cell denies an item in one project only, and an old extension refuses it", () => {
-	const f = fixture();
-	try {
-		const file = skill(f.a, "publish-docs");
-		const one = f.rel("ap/one"), two = f.rel("ap/two");
-		for (const dir of [one, two]) fs.mkdirSync(dir, { recursive: true });
-		const stale = write(f.rel("old/simul-spheres.ts"), "// simul-spheres policy capability: rule-lists-v1\nexport default () => {};\n");
-		const old = link(f.env.PI_CODING_AGENT_DIR, stale);
-		f.refuse(["plan", "-"], /Project denies are not active.*Update the extension/, { op: "deny", path: file, inProjects: [one] });
-		fs.unlinkSync(old);
-		link(f.env.PI_CODING_AGENT_DIR);
-		f.refuse(["plan", "-"], /one sphere or one project/, { op: "deny", path: file, spheres: ["a"], inProjects: [one] });
-		const p = f.plan({ op: "deny", path: file, inProjects: [one], projects: [one, two] });
-		expect(p).toMatchObject({ reach: { list: "Off in ~/ap/one", item: "skill:publish-docs", projectAttachments: [one] } });
-		const cell = (j: typeof p, dir: string) => j.after.projects.find(row => row.path === dir)?.cells.find(c => c.path === file);
-		expect([cell(p, one)?.open, cell(p, two)?.open, cell(p, f.aProject)?.open]).toEqual([false, true, true]);
-		expect(p.warnings).toContain(`Project ${one}: denies skill:publish-docs`);
-		f.apply(p);
-		expect(readPolicy(f).projects).toEqual({ "~/ap/one": { deny: ["Off in ~/ap/one"] } });
-		const which = Bun.spawnSync([process.execPath, bin, "which", "--json", one], { env: f.env });
-		expect(JSON.parse(which.stdout.toString())).toMatchObject({ spheres: ["a"], deny: ["Off in ~/ap/one"], project_deny: ["Off in ~/ap/one"] });
-		f.undo(p);
-		expect(readPolicy(f).projects).toBeUndefined();
-	} finally { f.close(); }
-});
-
 test("a clone, a named profile downgrade, and recovery all keep the compatible root", () => {
 	const f = fixture(), clone = fixture();
 	try {

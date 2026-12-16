@@ -8,7 +8,7 @@ import { linkTarget } from "../../paths";
 import { isMap, kitFolderOf, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
 import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, JournalMissing, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
-import { CopyListEdit, requireProjectDenySupport, requireRuleSupport } from "../deny";
+import { CopyListEdit, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
@@ -110,7 +110,6 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 				&& (change.create ? now === target && isLink(change.path, change.target) : now === entry && !exists(change.path));
 			if (now !== previous && !published || next && linkTarget(next) !== target) refuse("The policy link changed");
 			if (journal.plan.reach?.item.startsWith("rule:")) requireRuleSupport(os.homedir(), ompProfile());
-			if (journal.plan.reach?.projectAttachments?.length) requireProjectDenySupport(os.homedir(), ompProfile());
 		};
 		verify();
 		fn(policyFd, verify);
@@ -864,9 +863,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					replace: ["path", "name (for a file with multiple items)", "destination"],
 					"remove|delete": ["path and name (or items)"],
 					"edit|rename": ["path", "name (current item)", "fields (new values)"],
-					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere or one project)", "spheres", "inProjects (project folders; optional)"],
-					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres", "inProjects (project folders; optional)"],
-					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres", "inProjects (project folders; optional)"],
+					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere)", "spheres"],
+					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
+					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres"],
 					"setup-folder": ["destination (absolute path; optional)"],
 					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
 					"init-existing": ["destination (absolute path)"],

@@ -182,21 +182,6 @@ describe("allows and denies at startup", () => {
 		expect(all(p).map(w => w.id)).toEqual(["task.disabledAgents", "tui.maxFps", "disabledProviders"]);
 	});
 
-	test("a project entry denies in its folder only, also in no sphere; a broken entry degrades the start", () => {
-		const reg = { ...REG, projects: { "/w/dev/one": { deny: ["clients-remove"] }, "/elsewhere/p": { deny: ["no-mistral"] }, "/w/dev/bad": { deny: ["missing"] } } };
-		const one = plan("/w/dev/one", { reg });
-		expect(one.deny).toEqual(["clients-remove"]);
-		expect(one.denySpheres).toEqual({ "clients-remove": ["@project"] });
-		expect(written(one)["task.disabledAgents"]).toEqual(["explore"]);
-		expect(plan("/w/dev/two", { reg }).deny).toEqual([]);
-		const clients = plan("/w/clients/m", { reg: { ...reg, projects: { "/w/clients/m": { deny: ["clients-remove", "no-mistral"] } } } });
-		expect(clients.denySpheres).toEqual({ student: ["clients"], "clients-remove": ["clients", "@project"], "no-mistral": ["@project"] });
-		const outside = plan("/elsewhere/p", { reg });
-		expect([outside.spheres, written(outside).disabledProviders]).toEqual([[], ["mistral"]]);
-		expect(plan("/w/dev/bad", { reg }).policyState).toEqual({ state: "degraded", reason: "deny_skipped" });
-		expect(plan("/w/dev/two", { reg }).policyState).toEqual({ state: "applied" });
-	});
-
 	test("planning again over the written values writes nothing (a child restates nothing)", () => {
 		for (const a of ["/w/dev/pub/r", "/w/mixed/x", "/w/clients/m"]) {
 			const first = plan(a);

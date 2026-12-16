@@ -163,15 +163,6 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 			}
 			raw.placements = placements;
 		}
-		if (isMap(raw.projects)) {
-			const projects: Raw = Object.create(null);
-			for (const [key, value] of Object.entries(raw.projects)) {
-				const next = folder(key);
-				if (Object.hasOwn(projects, next)) refuse(`A project entry already names ${next}`);
-				projects[next] = value;
-			}
-			raw.projects = projects;
-		}
 		const editor = isMap(raw.editors) ? raw.editors.simul : undefined;
 		if (!isMap(editor)) return;
 		fields(editor, "kit_folder");
@@ -183,10 +174,10 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		return before === JSON.stringify(doc.data) ? text : doc.render();
 	};
 	const footprint = (value: string) => {
-		const [spheres, placements, lists, owner, editors, ...rest] = JSON.parse(value);
-		const snapshot: Raw = { spheres, placements, lists, owner, editors, ...(rest.length && { projects: rest[0] }) };
+		const [spheres, placements, lists, owner, editors] = JSON.parse(value);
+		const snapshot = { spheres, placements, lists, owner, editors };
 		policy(snapshot);
-		return JSON.stringify([snapshot.spheres, snapshot.placements, snapshot.lists, snapshot.owner, snapshot.editors, ...(rest.length ? [snapshot.projects] : [])]);
+		return JSON.stringify([snapshot.spheres, snapshot.placements, snapshot.lists, snapshot.owner, snapshot.editors]);
 	};
 	const effect = (step: Step, digests: ReadonlyMap<string, string>) => {
 		switch (step.type) {

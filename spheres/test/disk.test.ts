@@ -469,7 +469,7 @@ describe("cli", () => {
 	test("which: json schema and text; no spheres file", () => {
 		const r = cli(["which", dir, "--json"]);
 		expect(r.code).toBe(0);
-		expect(JSON.parse(r.out)).toEqual({ path: dir, anchors: [dir], spheres_file: { file: regFile(), present: false, reason: "no file" }, spheres: [], allow: [], deny: [], project_deny: [], in_sphere: null });
+		expect(JSON.parse(r.out)).toEqual({ path: dir, anchors: [dir], spheres_file: { file: regFile(), present: false, reason: "no file" }, spheres: [], allow: [], deny: [], in_sphere: null });
 		writeReg({ version: 2, owner: "tools", spheres: [{ name: "a", projects_folder: dir, allow: ["g"], deny: ["l"] }], lists: { g: { restricted: true, items: ["model:x/y"] }, l: { items: ["tool:grep"] } } });
 		const j = JSON.parse(cli(["which", path.join(dir, "x"), "--json"]).out);
 		expect(j).toMatchObject({ spheres: ["a"], allow: ["g"], deny: ["l"], in_sphere: "a", spheres_file: { present: true, owner: "tools" } });

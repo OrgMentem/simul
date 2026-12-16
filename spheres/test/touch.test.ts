@@ -191,7 +191,7 @@ describe("class of a path", () => {
 	afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 	const real = fs.realpathSync(tmp);
 	const W = `${real}/w`; // canonical: every test but the /var one gives canonical paths
-	for (const d of ["dev/pub/r/src", "dev/pub/r/deep/x", "dev/pub/r/gen/y", "dev/.agents/skills/x", "clients/m", "private/p", "solo/q/src", "wt/t1a2b/m/deep/x", "wt/other/m", "repo/src"])
+	for (const d of ["dev/pub/r/src", "dev/pub/r/deep/x", "dev/pub/r/gen/y", "dev/.agents/skills/x", "clients/m", "private/p", "wt/t1a2b/m/deep/x", "wt/other/m", "repo/src"])
 		fs.mkdirSync(`${W}/${d}`, { recursive: true });
 	for (const f of ["dev/pub/r/a.ts", "dev/pub/r/deep/x/f.ts", "dev/.agents/skills/x/SKILL.md", "clients/m/grades.csv", "clients/m/x", "private/p/secret.txt", "wt/t1a2b/m/deep/x/f.ts", "wt/other/m/f.ts"])
 		fs.writeFileSync(`${W}/${f}`, "");
@@ -209,7 +209,6 @@ describe("class of a path", () => {
 			{ name: "ghost", projects_folder: `${tmp}/w/ghost` },
 		],
 		lists: { training: { restricted: true, items: [] }, extra: { restricted: true, items: [] }, generated: { items: [] }, student: { items: [] } },
-		projects: { [`${tmp}/w/solo/q`]: { deny: ["generated"] }, [`${tmp}/w/dev/pub/r/src`]: { deny: ["student"] } },
 	}, HOME));
 	const ctx: ClassContext = { spheresFile: reg, home: HOME, bundles: [`${W}/dev/.agents`], taskCopies: { worktrees: `${W}/wt`, source: `${W}/dev/pub/r` } };
 	const one = (p: string, tree = false, exclude?: string[]) => classify([{ path: p, tree, field: "t", ...(exclude ? { exclude } : {}) }], ctx);
@@ -232,16 +231,6 @@ describe("class of a path", () => {
 	test("an sphere with a deny", () => {
 		const [c] = one(`${W}/clients/m/grades.csv`);
 		expect([c.kind, c.allow, c.deny]).toEqual(["inSphere", [], ["student"]]);
-	});
-
-	test("a project entry adds its deny below its folder; in no sphere it keeps every allow", () => {
-		const [solo] = one(`${W}/solo/q/src`);
-		expect([solo.kind, solo.deny, solo.denySpheres]).toEqual(["projectDeny", ["generated"], { generated: ["@project"] }]);
-		const after = transition(allowed(), [solo], 0).state;
-		expect([after.allow, after.deny]).toEqual([["training", "extra"], ["generated"]]);
-		const [inside] = one(`${W}/dev/pub/r/src`);
-		expect([inside.kind, inside.allow, inside.deny]).toEqual(["inSphere", ["training", "extra"], ["student"]]);
-		expect(one(`${W}/dev/pub/r/a.ts`)[0].deny).toEqual([]);
 	});
 
 	test("an attached bundle is unchanged, also inside an sphere with no allow", () => {
@@ -410,7 +399,7 @@ describe("class of a path", () => {
 
 const cls = (kind: PathClass["kind"], allow: string[] = [], deny: string[] = []): PathClass => ({
 	path: `/${kind}/${allow.join("+")}/${deny.join("+")}`, via: null, kind, anchors: [], spheres: kind === "inSphere" ? ["d"] : [], allow, deny,
-	denySpheres: Object.fromEntries((kind === "inSphere" || kind === "projectDeny" ? deny : []).map(l => [l, ["d"]])), unchanged: kind === "unchanged" ? "no sphere" : null, unchangedBy: null,
+	denySpheres: Object.fromEntries((kind === "inSphere" ? deny : []).map(l => [l, ["d"]])), unchanged: kind === "unchanged" ? "no sphere" : null, unchangedBy: null,
 });
 
 describe("transition", () => {
@@ -424,7 +413,6 @@ describe("transition", () => {
 			[cls("inSphere", ["b", "a", "c"]), g => g, []],
 			[cls("inSphere", ["a", "b"], ["l1"]), g => g, ["l1"]],
 			[cls("inSphere", [], ["l1", "l0"]), () => [], ["l0", "l1"]],
-			[cls("projectDeny", [], ["l1"]), g => g, ["l1"]],
 		];
 		for (const g of inForce)
 			for (const [c, allow, added] of classes) {

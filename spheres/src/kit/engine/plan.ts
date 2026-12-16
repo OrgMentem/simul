@@ -10,7 +10,7 @@ import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedFiel
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
-import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
+import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
@@ -197,7 +197,6 @@ function targets(policy: SpheresFile, approved?: string[]) {
 	if (policy.present) {
 		for (const sphere of policy.spheres) for (const dir of sphereFolders(sphere)) result.add(dir);
 		for (const dir of Object.keys(policy.placements)) result.add(dir);
-		for (const dir of Object.keys(policy.projects)) result.add(dir);
 	}
 	return [...result].sort();
 }
@@ -981,7 +980,6 @@ function projectListReach(reach: ListReach, policy: SpheresFile, before: Project
 function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>) {
 	if (item.kind === "rule") requireRuleSupport(p.scan.home, p.scan.agentDir);
-	if (req.inProjects?.length && req.op !== "lift") requireProjectDenySupport(p.scan.home, p.scan.agentDir);
 	const copies = p.scan.items.filter(other => other.kind === item.kind && other.name === item.name).map(other => other.path).sort();
 	let owner: Owner;
 	try {
@@ -992,7 +990,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const doc = document(readText(real(p.ctx.policy)), "policy");
 		const original = doc.data, linked = hasBasedOnPolicy(original);
 		const shown = linked ? document(JSON.stringify(resolveBasedOn(original, p.scan.home).raw), "policy").data : original;
-		const draft = listEdits(shown, p.scan.policy, req, item, p.scan.home);
+		const draft = listEdits(shown, p.scan.policy, req, item);
 		if (!draft.edits.length) refuse("The policy already has this value");
 		patch(shown, draft.edits, p.ctx.policy);
 		const next = linked ? prepareBasedOn(original, shown, "effective", { home: p.scan.home }) : shown;
@@ -1001,7 +999,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const issue = ruleOverlayProblem(candidate, draft.list);
 		if (issue) refuse(issue);
 		const policy = selectRulePolicy(candidate, p.scan.home, () => ruleProfileSupport(p.scan.home, p.scan.agentDir)).policy;
-		const reach = listReach(p.scan.policy, policy, draft, copies, p.scan.home);
+		const reach = listReach(p.scan.policy, policy, draft, copies);
 		const changed = scanKit({ policy, items: scan.items, chezmoi: false });
 		const folders = targets(policy, req.projects);
 		projectListReach(reach, changed.policy, summarize(scan, folders, project).projects, summarize(changed, folders, project).projects);
@@ -1012,9 +1010,9 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	const source = document(readText(owner.physical), "policy");
 	const baseline = parseSpheresFile(source.render(), p.scan.home);
 	const policy = draftPolicy(baseline, p.scan.home);
-	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy, req, item, p.scan.home);
+	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy, req, item);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
-	p.reach = listReach(p.scan.policy, p.policy, draft, copies, p.scan.home);
+	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
 	p.listLift = !draft.adding;
 }
 
@@ -1343,11 +1341,6 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				else p.warnings.add(`${name}: ${p.reach.item} stays off ${next.reason === "file" ? "in its source file" : "in omp settings"}`);
 			} else if (prior.open !== next.open) p.warnings.add(`${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`);
 		}
-		for (const dir of p.reach.projectAttachments ?? []) p.warnings.add(`Project ${dir}: its entry denies list ${p.reach.list}`);
-		for (const change of p.reach.policyChanges) if (change.project)
-			p.warnings.add(`Project ${change.project}: ${change.after.open ? "allows" : "denies"} ${change.member}`);
-		for (const row of p.reach.projects ?? []) if (row.cells.length && p.reach.projectAttachments?.includes(row.path))
-			p.warnings.add(`Project ${row.path}: ${row.cells.some(cell => cell.after) ? "allows" : "denies"} ${p.reach.item}`);
 	}
 	const sphere = linked && p.policy.present && Array.isArray(p.policy.raw.spheres)
 		? p.policy.raw.spheres.find(row => isMap(row) && row.name === request.name) as Raw | undefined : undefined;

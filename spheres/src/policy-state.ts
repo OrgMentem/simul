@@ -27,11 +27,9 @@ export function policyState(file: SpheresFile, reasons: ReadonlySet<UnavailableR
 	return { state: file.present ? "applied" : "not_configured" };
 }
 
-/** `projects`: the project entries in force (Explained.projectEntries). */
-export function hasSkippedDeny(file: SpheresFile, deny: readonly string[], holding: readonly string[], projects: readonly string[] = []): boolean {
+export function hasSkippedDeny(file: SpheresFile, deny: readonly string[], holding: readonly string[]): boolean {
 	return file.present && file.issues.some(issue =>
 		issue.list !== undefined && (file.lists[issue.list]?.restricted || deny.includes(issue.list)) ||
-		issue.sphere !== undefined && holding.includes(issue.sphere) ||
-		issue.project !== undefined && projects.includes(issue.project),
+		issue.sphere !== undefined && holding.includes(issue.sphere),
 	);
 }

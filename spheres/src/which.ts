@@ -27,14 +27,8 @@ export interface Hit {
 export interface Explained extends Which {
 	hits: Hit[];
 	otherByHand: boolean;
-	/** The lists the project entries deny, for every entry whose folder holds an anchor. */
-	projectDeny: string[];
-	/** The project entries that matched, as the spheres file names them after normalising. */
-	projectEntries: string[];
 }
 export const tied = (a: Hit, b: Hit) => a.rank === b.rank && a.depth === b.depth;
-/** The source of a project's own deny where a record names the spheres that give a deny. Not a valid sphere name. */
-export const PROJECT_DENY = "@project";
 
 export function normalizeRemote(raw: string): string | null {
 	const url = raw.trim();
@@ -73,18 +67,11 @@ export function whichExplain(input: readonly string[] | ProjectFacts, file: Sphe
 	const facts: ProjectFacts = "anchors" in input ? input : { anchors: input, project_keys: input, remotes: [], kata_project: null };
 	const hits: Hit[] = [];
 	let placement: string | null | undefined;
-	const projectDeny = new Set<string>(), projectEntries: string[] = [];
 	if (file.present) {
 		const anchors = facts.anchors.map(p => normalize(p, home)).filter(p => p !== null);
 		for (const key of facts.project_keys) {
 			const p = normalize(key, home);
 			if (p !== null && Object.hasOwn(file.placements, p)) { placement = file.placements[p]; break; }
-		}
-		// A deny holds in the whole folder: any subfolder, and a linked worktree through its primary-checkout anchor.
-		for (const [folder, entry] of Object.entries(file.projects)) {
-			if (!anchors.some(a => isUnder(a, folder))) continue;
-			projectEntries.push(folder);
-			for (const list of entry.deny) projectDeny.add(list);
 		}
 		let remotes: (string | null)[] | undefined;
 		for (const sphere of file.spheres) {
@@ -124,8 +111,7 @@ export function whichExplain(input: readonly string[] | ProjectFacts, file: Sphe
 		spheres: hits.map(h => h.name),
 		in_sphere: otherByHand ? null : hits[0]?.name ?? null,
 		allow: otherByHand ? [] : [...new Set(hits.filter(h => tied(h, hits[0])).flatMap(h => h.allow))],
-		deny: [...new Set([...hits.flatMap(h => h.deny), ...projectDeny])],
-		projectDeny: [...projectDeny], projectEntries,
+		deny: [...new Set(hits.flatMap(h => h.deny))],
 	};
 }
 

@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.418.4
+
+- **No Cancel button in the other sheets either.** Edit spheres, the
+  folder move, the Kit import review and **Manage this Kit here?** close
+  with `esc`, a tap outside or a pull down on the phone. A move that waits
+  for agents offers **Stop the move** on its row.
+
 ## Changes in 0.418.3
 
 - **Project denies are withdrawn for now.** 0.418.2 also carried an

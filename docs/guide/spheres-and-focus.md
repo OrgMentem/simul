@@ -82,7 +82,7 @@ holds new projects. It also supplies the sphere's own bundle if it contains
   items. **Allow** opens a restricted list. A deny still wins.
 - If an edit might lift a deny, **Allow again?** lists the affected lists
   and projects. Simul [checks what it knows and asks when it is not sure](../reference/limits.md#edit-spheres).
-  **Cancel** keeps the deny in place.
+  Close the sheet to keep the deny in place.
 - After **Delete**, **Undo** restores the sphere with its references.
 
 On the [phone](phone.md#projects-on-the-phone), the Edit spheres bar

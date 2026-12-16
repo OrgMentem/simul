@@ -129,9 +129,11 @@ end
 -- card's live state. The form itself comes from the `ask` call (omp/FEED.md
 -- §4.10) and the final answers from its result (§4.3 `turn.answers`).
 
--- The option a note is for, from omp's note heading (role `omp.ask.note`)
+-- The option a note is for, from omp's note heading (role `omp.ask.note`),
+-- or from the title of omp 19.7's note editor (role `omp.ask.note.editor`):
 -- "Note for <label>"; nil for any other text.
--- Also checked: omp 18.15 (2026-11-02), omp 18.20 (2026-11-13).
+-- Also checked: omp 18.15 (2026-11-02), omp 18.20 (2026-11-13), omp 19.7.0's
+-- editor title (2026-12-16, its source).
 -- Used by: lib/ask.luau `read_card` (`Read.note_for`, the "note" step), which
 -- lib/ask.luau `Ask.converge` matches to the card's option labels.
 function OmpWords.note_for(text: string): string?
@@ -156,8 +158,9 @@ end
 
 -- Whether a span of an option row's detail is omp's note mark: a dim span
 -- that starts with "✎" ("  ✎ draft · " before a draft note); the note
--- itself follows it.
--- Also checked: omp 18.15, 2026-11-02.
+-- itself follows it. omp 19.7 draws no mark: the detail is the note alone.
+-- Also checked: omp 18.15, 2026-11-02; omp 19.6.1 and 19.7.0, 2026-12-16
+-- (their source).
 -- Used by: lib/ask.luau `option_note` (`Item.note`).
 local NOTE_MARK = "✎"
 function OmpWords.note_mark(text: string, style: any): boolean

@@ -403,6 +403,46 @@ test("full reach reads Git remotes but refresh does not replace that estimate", 
 	expect(scan("--reach")).toMatchObject({ estimated: true, remoteDependent: true, bundles: expect.arrayContaining([remoteBundle]) });
 	expect(scan("--refresh")).toMatchObject({ estimated: false, remoteDependent: true, cells: {} });
 });
+
+test("a scan names the project entries that deny each item and the folders to check, and a new folder changes it", () => {
+	const f = fixture("project-entries");
+	const one = f.p("alpha", "one"), two = f.p("alpha", "two");
+	for (const dir of [one, two]) fs.mkdirSync(dir, { recursive: true });
+	fs.symlinkSync(two, f.p("alpha", "linked"));
+	// Nine more entries deny one list: a reply names eight projects of an item and counts the rest.
+	const wide = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`~/far/p${i}`, { deny: ["Wide"] }]));
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw,
+		lists: { ...f.raw.lists, "Off in ~/alpha/one": { items: ["skill:publish-*", "skill:publish-ok"] }, Shared: { items: ["skill:publish-ok"] },
+			Wide: { items: ["skill:publish-no"] } },
+		projects: { "~/alpha/one": { deny: ["Off in ~/alpha/one", "Shared"] }, "~/alpha/two": { deny: ["Shared"] }, ...wide } }));
+	const scan = (...args: string[]) => {
+		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "scan", "--json", "--refresh", ...args], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+		} });
+		expect(result.exitCode).toBe(0);
+		return JSON.parse(result.stdout.toString());
+	};
+	const first = scan();
+	type Row = { name: string; projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
+	const row = (name: string): Row => first.items.find((item: Row) => item.name === name);
+	const entries = (indexes: number[] = []) => indexes.map(i => first.projectEntries[i - 1]);
+	// A list two entries deny is no one entry's own: Kit cannot lift it for one project.
+	const ok = row("publish-ok");
+	expect(entries(ok.projectDeny)).toEqual([{ project: one, list: "Off in ~/alpha/one" }, { project: one, list: "Shared" }, { project: two, list: "Shared" }]);
+	expect(entries(ok.projectLift)).toEqual([{ project: one, list: "Off in ~/alpha/one" }]);
+	// A pattern denies publish-no: no exact member to take out. Two lists of one project count as one project.
+	const far = row("publish-no");
+	expect(entries(far.projectDeny)[0]).toEqual({ project: one, list: "Off in ~/alpha/one" });
+	expect([far.projectDeny?.length, far.projectLift, far.projectDenyMore]).toEqual([8, undefined, 2]);
+	expect(row("kit-clash").projectDeny).toBeUndefined();
+	// Each entry's pair once, however many items it denies.
+	expect(first.projectEntries).toHaveLength(12);
+	const alpha = first.columns.find((col: { name: string }) => col.name === "alpha");
+	// Not .agents: a hidden folder is no project.
+	expect(alpha.folders).toEqual([f.p("alpha", "linked"), one, f.overlap, two]);
+	fs.mkdirSync(f.p("alpha", "three"));
+	expect(scan(first.fingerprint).unchanged).toBeUndefined();
+});
 test("without omp, discovery returns unchecked cells and the scan names the missing omp", async () => {
 	const f = fixture("no-omp");
 	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });

@@ -664,7 +664,17 @@ local function visible(node, text)
 	return false
 end
 
--- A project check offers Off where omp loads the item, and On where the project's own Off list denies it.
+local function by_key(node, key)
+	if not node then return nil end
+	if node.p and node.p.key == key then return node end
+	for _, child in node.c or {} do
+		local found = by_key(child, key)
+		if found then return found end
+	end
+	return nil
+end
+
+-- A project check offers Turn off where omp loads the item, and Turn on where the project's own Off list denies it.
 local phone = { cols = 48, rows = 45 }
 after_undo.wide = false
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
@@ -674,25 +684,75 @@ local function project_check(cell, own)
 	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
 end
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "open" })
-check("an open project check offers Off in this project", visible(sheet_or_item(after_undo, phone), "Off in this project"))
+check("an open project check offers Turn off, named for the folder", visible(sheet_or_item(after_undo, phone), "Turn off in nested")
+	and visible(sheet_or_item(after_undo, phone), "Turn off review in ~/alpha/nested"))
+after_undo.project.text = "/home/alpha/other"
 Kit.act(after_undo, "kit-w-project-off")
-check("Off in this project denies the item in the checked folder only",
+check("a folder field that no longer names the checked folder hides the change",
+	not visible(sheet_or_item(after_undo, phone), "Turn off in nested") and #requests == 0)
+after_undo.project.text = "/home/alpha/nested"
+Kit.act(after_undo, "kit-w-project-off")
+check("Turn off denies the item in the checked folder only",
 	inputs.request.op == "deny" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.spheres == nil
 		and inputs.request.list == nil and inputs.request.projects[1] == "/home/alpha/nested")
+check("while Kit plans it, the pressed control breathes and takes no tap",
+	string.find(by_key(by_key(sheet_or_item(after_undo, phone), "project-change"), "project").p.class or "", "is-flying", 1, true) ~= nil)
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested", reason = "Closed by list Off in ~/alpha/nested" },
 	{ "Off in ~/alpha/nested" })
-check("a project's own Off list offers On in this project", visible(sheet_or_item(after_undo, phone), "On in this project"))
+local own_sheet = sheet_or_item(after_undo, phone)
+check("a project's own Off list offers Turn on and says where the deny holds", visible(own_sheet, "Turn on in nested")
+	and visible(own_sheet, "Off in ~/alpha/nested and its subfolders. The project's entry in the spheres file sets this."))
 Kit.act(after_undo, "kit-w-project-on")
-check("On in this project lifts the project's own list",
+check("Turn on lifts the project's own list",
 	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha", reason = "Closed by list Off in ~/alpha" })
 local sheet = sheet_or_item(after_undo, phone)
 check("a deny from a list the project does not own alone offers no project change",
-	not visible(sheet, "On in this project") and not visible(sheet, "Off in this project"))
+	not visible(sheet, "Turn on in nested") and not visible(sheet, "Turn off in nested")
+	and visible(sheet, "~/alpha/nested: List Off in ~/alpha denies every attached item of this kind with the name review."))
+
+-- The scan names each project entry that denies the item (Who gets it) and the folders to check.
+local entries = pattern_scan()
+entries.projectEntries = { { project = "/home/alpha/nested", list = "Off in ~/alpha/nested" }, { project = "/home/alpha/shared", list = "Team" } }
+entries.items[2].projectDeny, entries.items[2].projectLift, entries.items[2].projectDenyMore = { 1, 2 }, { 1 }, 3
+local Write = require("../lib/kit_write")
+entries.columns[1].folders = { "/home/alpha/nested", "/home/alpha/other", "/home/alpha/web" }
+Kit.act(after_undo, "kit-refresh")
+finish(entries)
+local who = sheet_or_item(after_undo, phone)
+check("Who gets it lists each project entry, and offers Turn on only for the entry's own list",
+	visible(who, "Off in ~/alpha/nested") and visible(who, "Turn on review in ~/alpha/nested")
+	and visible(who, "Off in ~/alpha/shared · list Team") and not visible(who, "Turn on review in ~/alpha/shared"))
+check("a check at the folder of an entry the scan found offers Turn on once, in Who gets it", not visible(who, "Turn on in nested"))
+check("Who gets it counts the entries past those the scan names", visible(who, "Off in 3 more projects"))
+Kit.act(after_undo, "kit-w-project-lift", Write.project_lift_value(entries.projectEntries[1]))
+check("Turn on in Who gets it lifts that entry's list without a check",
+	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
+finish({ version = 1, refused = "stop" })
+Kit.act(after_undo, "kit-w-clear")
+Kit.act(after_undo, "kit-w-project-lift", Write.project_lift_value(entries.projectEntries[2]))
+check("an entry Kit cannot lift for one project gets no lift", #requests == 0)
+-- The same list at the checked folder: the check's Turn on stays, as Who gets it shows its own.
+project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested 2", reason = "Closed" },
+	{ "Off in ~/alpha/nested 2" })
+check("a check whose own list differs from the scan's keeps its Turn on", visible(sheet_or_item(after_undo, phone), "Turn on in nested"))
+check("the folder field offers the folders in the projects folder, the named one pressed",
+	visible(who, "Check ~/alpha/web") and by_key(who, "p1").p.attrs["aria-pressed"] == "true"
+		and by_key(who, "p2").p.attrs["aria-pressed"] == "false")
+after_undo.project.text = "~/alpha/WE"
+check("a name typed after the last / narrows the folders", visible(sheet_or_item(after_undo, phone), "Check ~/alpha/web")
+	and not visible(sheet_or_item(after_undo, phone), "Check ~/alpha/other"))
+Kit.act(after_undo, "kit-project-pick", "/home/alpha/missing")
+check("a folder the scan does not offer is not picked", after_undo.project_pending == nil and after_undo.project.text == "~/alpha/WE")
+Kit.act(after_undo, "kit-project-pick", "/home/alpha/web")
+check("picking a folder names it in the field and checks it with omp",
+	after_undo.project.text == "~/alpha/web" and after_undo.project_pending ~= nil)
+finish({ version = 1, status = "checked", project = "/home/alpha/web", cells = { { kind = review.kind, name = review.name, path = review.path, state = "open" } } })
+check("the picked folder's check offers Turn off there", visible(sheet_or_item(after_undo, phone), "Turn off in web"))
 Kit.act(after_undo, "kit-close")
 
 local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end })

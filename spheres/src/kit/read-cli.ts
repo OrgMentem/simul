@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { takeOpt, Usage } from "../cli-args.ts";
-import { isMap, readSpheresFile } from "../spheres-file.ts";
+import { isMap, projectOwnLists, readSpheresFile, type SpheresFile } from "../spheres-file.ts";
+import { itemMatches, type ItemKind } from "../plan.ts";
 import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS, startDiscoveryBatch, type DiscoveryBatch } from "./discover.ts";
 import { installedOmp, installedOmpVersion, ompAbsence, ompState, type OmpHost } from "./omp-host.ts";
 import { ompProfileName } from "../move/common.ts";
@@ -118,6 +119,57 @@ function startContext(flags: string[]) {
 	return { startBudget, probes };
 }
 
+/** A list that a project entry denies. The reply holds each pair once, in `projectEntries`. */
+interface ProjectEntry { project: string; list: string }
+/**
+ * On an item: the `projectEntries` (1-based) that deny it, at most PROJECT_DENY_SHOWN of them, with
+ * `projectDenyMore` projects that none of them names. `projectLift`: those Kit can lift here, because only that
+ * entry uses the list and the list names the item itself, not a pattern.
+ */
+type ProjectDenied = KitItem & { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
+/** Entries per item in a reply: every item can match lists that many entries deny. */
+const PROJECT_DENY_SHOWN = 8;
+
+/**
+ * Records on each item the project entries that deny it, and returns the entries; nothing when no entry denies.
+ * The sphere columns check the projects folders, not these.
+ */
+function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): ProjectEntry[] | undefined {
+	if (!policy.present) return undefined;
+	const table: ProjectEntry[] = [];
+	const rows = Object.entries(policy.projects).flatMap(([project, entry]) => {
+		const own = projectOwnLists(policy, project);
+		return entry.deny.map(list => ({ project, list, own: own.includes(list), index: table.push({ project, list }) }));
+	});
+	if (!rows.length) return undefined;
+	for (const item of items) {
+		const target = { kind: item.kind as ItemKind, id: item.name }, label = `${item.kind}:${item.name}`;
+		const shown = new Set<string>(), left = new Set<string>();
+		for (const row of rows) {
+			const members = policy.lists[row.list]?.items;
+			if (!members?.some(text => itemMatches(text, target))) continue;
+			if ((item.projectDeny?.length ?? 0) === PROJECT_DENY_SHOWN) { left.add(row.project); continue; }
+			shown.add(row.project);
+			(item.projectDeny ??= []).push(row.index);
+			if (row.own && members.includes(label)) (item.projectLift ??= []).push(row.index);
+		}
+		for (const project of shown) left.delete(project);
+		if (left.size) item.projectDenyMore = left.size;
+	}
+	return table;
+}
+
+/** The project folders Kit offers to check in a sphere: the folders directly inside its projects folder, by name. */
+function projectChoices(folder: string | null): string[] {
+	if (!folder) return [];
+	try {
+		return fs.readdirSync(folder, { withFileTypes: true }).filter(entry => !entry.name.startsWith(".")
+			&& (entry.isDirectory() || entry.isSymbolicLink() && fs.statSync(path.join(folder, entry.name), { throwIfNoEntry: false })?.isDirectory()))
+			.map(entry => path.join(folder, entry.name)).sort().slice(0, PROJECT_CHOICES);
+	} catch { return []; }
+}
+const PROJECT_CHOICES = 50;
+
 /** A full scan's omp check, and the project sources as they were before it started. */
 interface ReachCheck { batch: DiscoveryBatch; sources: ProjectSources }
 
@@ -132,7 +184,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	stackNotices(scan);
 	skillUsageNotices(scan);
 	const costs = contextCosts(scan, projectKit, startBudget, probes);
-	const items: (KitItem & SourceFacts)[] = [];
+	const items: (ProjectDenied & SourceFacts)[] = [];
 	const identities = new Map<string, number>();
 	const facts = new Map<string, SourceFacts>();
 	let capped = false;
@@ -150,6 +202,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const spheres = policy.present ? policy.spheres : [];
 	const bundleInfo = bundles.map(bundleFacts);
 	const projects = projectFolders(scan), sources = check?.sources ?? projectSources(scan, projects);
+	const choices = spheres.map(sphere => projectChoices(sphere.projects_folder));
 	// `reach`: what omp loads depends on these. The fingerprint adds the start context, which a probe changes alone.
 	let reach = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
 		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
@@ -162,7 +215,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		omp === undefined ? installedOmpVersion(home) ?? null : omp?.version ?? null,
 		// omp also reads project sources that are not Kit items, such as .omp/rules in a projects folder.
 		sources.stamps])).digest("hex");
-	const context = JSON.stringify([startBudget, costs, notices.filter(n => n.kind === "high-context-cost")]);
+	// The folders to pick from change the page, not what omp loads.
+	const context = JSON.stringify([startBudget, costs, notices.filter(n => n.kind === "high-context-cost"), choices]);
 	let fingerprint = createHash("sha256").update(reach + context).digest("hex");
 	const unverified = sources.unverified && { sourcesUnverified: true };
 	const refreshedSources = watched && ownerSourceStamps(Object.keys(watched));
@@ -209,10 +263,11 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 			: omp ? "The check did not complete for this sphere"
 			: absent!.reason);
 		columns.push({ name: sphere.name, project: report?.project ?? sphere.projects_folder, checked,
-			basedOn: policy.present ? policy.links[sphere.name] : undefined,
+			basedOn: policy.present ? policy.links[sphere.name] : undefined, folders: choices[i],
 			estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
+	const projectEntries = markProjectDenies(policy, items);
 	if (omp && scan.kitFolder && policy.present) {
 		const checked = columns.filter(col => col.checked);
 		if (checked.length) {
@@ -226,7 +281,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
-		lists: policy.present ? Object.keys(policy.lists) : [],
+		lists: policy.present ? Object.keys(policy.lists) : [], ...(projectEntries && { projectEntries }),
 		omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
 }
 

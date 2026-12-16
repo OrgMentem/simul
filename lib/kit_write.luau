@@ -69,10 +69,11 @@ end
 
 -- The project change the item's last check offers: Off where omp loads the item, On where a list
 -- that only this project's entry uses denies it (`projectLists` of the check). Nil when the check is
--- for another item or is not done.
+-- for another item or is not done, or when the folder field no longer names the checked folder.
 function Write.project_action(st, item)
 	local result = st.project_result
 	if not result or not result.checked or result.item_path ~= item.path or result.kind ~= item.kind or result.name ~= item.name then return nil end
+	if st.project.text ~= result.typed then return nil end
 	local cell = result.cell
 	if cell.tone == "open" then return { act = "kit-w-project-off", path = result.path } end
 	local list = cell.list
@@ -80,6 +81,12 @@ function Write.project_action(st, item)
 		return { act = "kit-w-project-on", path = result.path, list = list }
 	end
 	return nil
+end
+
+-- The value of `kit-w-project-lift` for a project entry row (`item.project_denies`): the list's byte length,
+-- `:`, the list, then the folder. A list or a folder can hold any character, so no separator alone is safe.
+function Write.project_lift_value(entry)
+	return #entry.list .. ":" .. entry.list .. entry.project
 end
 
 local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf", delete = "Move to the Trash",
@@ -1006,6 +1013,17 @@ function Write.act(st, act, value, row_item)
 		local draft = item_request(item, if act == "kit-w-project-on" then "lift" else "deny")
 		draft.inProjects = { result.path }
 		if act == "kit-w-project-on" then draft.list = result.list end
+		plan(st, draft)
+	elseif act == "kit-w-project-lift" and item and Write.can_deny(item) then
+		-- A project entry that the scan found (`project_denies`), named by `Write.project_lift_value`, whose
+		-- list only that entry uses and names the item: no check needed.
+		local entry
+		for _, row in item.project_denies or {} do
+			if row.lift and Write.project_lift_value(row) == value then entry = row; break end
+		end
+		if not entry then return true end
+		local draft = item_request(item, "lift")
+		draft.inProjects, draft.list = { entry.project }, entry.list
 		plan(st, draft)
 	elseif act == "kit-w-edit-limits" and sheet and sheet.limits and st.model.policy_path then
 		st.callbacks.open(st.model.policy_path)

@@ -326,17 +326,10 @@ local function list_nodes(x: X, data: Data?, agent: C.Agent): { any }
 	return list
 end
 
--- The one row in the reply area's place: Cancel, ↑ and ↓ around the pick's
--- place among the points it can take, omp's own page, and Rewind here (its
+-- The one row in the reply area's place: Cancel, ↑ and ↓ to move the pick
+-- (no count: the pick's own edge says where it is), omp's own page, and Rewind here (its
 -- ⏎ in the key bar: a cap would crowd the row on a narrow lane).
 local function bar_node(x: X, data: Data?): any
-	local counter = ""
-	if data ~= nil and x.pick ~= nil then
-		local list = targets(data)
-		for k, i in list do
-			if i == x.pick then counter = k .. "/" .. #list end
-		end
-	end
 	local going = x.going ~= nil
 	local ready = data ~= nil and x.pick ~= nil and x.req == nil and not going
 	return U.div("ar-rwc-bar", {
@@ -344,7 +337,6 @@ local function bar_node(x: X, data: Data?): any
 			U.ibutton("cancel", "x", "Cancel the rewind", "rwp-cancel", "ar-rwc-round"),
 			U.div("ar-rwc-pad", {
 				U.ibutton("up", "chev-up", "Earlier", if data ~= nil then "rwp-move=-1" else nil, "ar-rwc-step"),
-				U.el("span", { key = "at", class = "ar-rwc-at" }, { U.text("", counter, "t") }),
 				U.ibutton("down", "chev", "Later", if data ~= nil then "rwp-move=1" else nil, "ar-rwc-step"),
 			}, "pad"),
 			U.ibutton("full", "list", "Every step: omp's own rewind page, with its forks", "rwp-full", "ar-rwc-round"),

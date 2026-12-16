@@ -43,7 +43,8 @@ export type Data = {
 -- request's nonce).
 export type Ask = { target: string?, last: string?, undo: boolean, of: string? }
 
-RC.OUTLINE_BYTES = 300 * 1024
+-- omp/simul-feed.ts OUTLINE_BYTES (512 KiB) with room to spare.
+RC.OUTLINE_BYTES = 576 * 1024
 
 -- Window side --------------------------------------------------------------------------
 

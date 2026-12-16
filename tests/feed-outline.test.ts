@@ -109,7 +109,7 @@ try {
 	// A compaction inside a turn, before the rest of its rows.
 	const u3 = user("go on");
 	const c1 = add({ type: "compaction", summary: "\n\n  ## Goal  \nmore", firstKeptEntryId: u3 });
-	const a3 = assistant([text("x".repeat(1600))]);
+	const a3 = assistant([text("x".repeat(32100))]);
 	let outline = outlineOf(branch, "outline");
 	assert.deepEqual(outline, {
 		schema: 1, session_id: "outline", leaf: a3, users: 3, earlier: 0,
@@ -120,7 +120,7 @@ try {
 			{ id: a2, k: "answer", text: "", steps: 2, edits: 0, tail: 1, at: at(a2) },
 			{ id: u3, k: "user", text: "go on", at: at(u3) },
 			{ id: c1, k: "compaction", text: "## Goal" },
-			{ id: a3, k: "answer", text: `${"x".repeat(1499)}…`, more: true, steps: 0, edits: 0, at: at(a3) },
+			{ id: a3, k: "answer", text: `${"x".repeat(31999)}…`, more: true, steps: 0, edits: 0, at: at(a3) },
 		],
 	});
 	console.log("ok   outline: user rows, final answers with steps and edits, a text-less turn, a compaction row, clipping");
@@ -129,16 +129,18 @@ try {
 	const lead = [
 		{ type: "compaction", id: "c0", summary: "old summary" },
 		{ type: "message", id: "a0", message: { role: "assistant", content: [text("hello")] } },
-		{ type: "message", id: "u9", message: { role: "user", content: "x".repeat(4100) } },
+		{ type: "message", id: "u9", message: { role: "user", content: "x".repeat(32100) } },
+		{ type: "message", id: "a9", message: { role: "assistant", content: [text("y".repeat(20000))] } },
 		{ type: "message", id: "t9", message: { role: "assistant", content: [{ type: "thinking", thinking: "…" }] } },
 	];
 	outline = outlineOf(lead, "outline");
 	assert.deepEqual(outline.rows, [
 		{ id: "c0", k: "compaction", text: "old summary" },
 		{ id: "a0", k: "answer", text: "hello", steps: 0, edits: 0, at: null },
-		{ id: "u9", k: "user", text: `${"x".repeat(3999)}…`, at: null },
+		{ id: "u9", k: "user", text: `${"x".repeat(31999)}…`, at: null },
+		{ id: "a9", k: "answer", text: "y".repeat(20000), steps: 0, edits: 0, at: null },
 	]);
-	console.log("ok   outline: a turn before the first user message; a user text clipped at 4000");
+	console.log("ok   outline: a turn before the first user message; a long answer whole; a user text clipped at 32000");
 
 	// The newest 60 turns with a user row; `earlier` counts the dropped user messages.
 	const long: Entry[] = [{ type: "message", id: "a-lead", message: { role: "assistant", content: [text("lead")] } }];
@@ -152,15 +154,21 @@ try {
 	assert.equal(outline.rows.length, 120);
 	assert.equal(outline.rows[0].id, "u10");
 	assert.equal(outline.leaf, "a69");
-	// Over 262144 bytes: the oldest kept turns go until the file fits.
+	// Over 524288 bytes: the oldest kept turns go until the file fits.
 	const big: Entry[] = [];
 	for (let i = 0; i < 60; i += 1) {
 		big.push({ type: "message", id: `u${i}`, message: { role: "user", content: "é".repeat(4000) } });
-		big.push({ type: "message", id: `a${i}`, message: { role: "assistant", content: [text("a".repeat(1000))] } });
+		big.push({ type: "message", id: `a${i}`, message: { role: "assistant", content: [text("a".repeat(6000))] } });
 	}
 	outline = outlineOf(big, "outline");
 	const bytes = Buffer.byteLength(JSON.stringify({ ...outline, at: 1765756800.123 }));
-	assert.ok(bytes <= 262144, `${bytes} bytes`);
+	assert.ok(bytes <= 524288, `${bytes} bytes`);
+	// The newest turn always fits, at the clip in the worst case (3-byte code points).
+	const huge: Entry[] = [
+		{ type: "message", id: "uh", message: { role: "user", content: "中".repeat(40000) } },
+		{ type: "message", id: "ah", message: { role: "assistant", content: [text("中".repeat(40000))] } },
+	];
+	assert.equal(outlineOf(huge, "outline").rows.length, 2);
 	assert.ok(outline.earlier > 0 && outline.rows.length === (60 - outline.earlier) * 2);
 	assert.equal(outline.rows[0].id, `u${outline.earlier}`);
 	console.log("ok   outline: the 60-turn cap and the byte cap move the first row on and count `earlier`");

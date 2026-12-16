@@ -201,6 +201,9 @@ local function spans_text(spans: any, skip: string?): string
 	if type(spans) ~= "table" then
 		return ""
 	end
+	if type(spans.t) == "string" then
+		return spans.t
+	end
 	local parts: { string } = {}
 	for _, span in spans do
 		if type(span) == "table" and type(span.t) == "string" and (skip == nil or span.s ~= skip) then
@@ -209,6 +212,8 @@ local function spans_text(spans: any, skip: string?): string
 	end
 	return table.concat(parts)
 end
+
+Ask.spans_text = spans_text
 
 local function trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or text

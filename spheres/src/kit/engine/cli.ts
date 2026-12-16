@@ -5,10 +5,10 @@ import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { linkTarget } from "../../paths";
-import { isMap, kitFolderOf, kitItemName, readSpheresFile, type Raw } from "../../spheres-file";
+import { isMap, kitFolderOf, kitItemName, parseSpheresFile, readSpheresFile, type Raw } from "../../spheres-file";
 import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, JournalMissing, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
-import { CopyListEdit, requireRuleSupport } from "../deny";
+import { CopyListEdit, holdsProjectDenies, requireProjectDenySupport, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
@@ -65,6 +65,26 @@ function ownerCommand(step: Step) {
 	if (step.type === "link" && step.stow) return { command: stowArgs(step.stow) };
 	return {};
 }
+/**
+ * Whether this write meets project denies that an older extension would skip: the live file has one, or a step
+ * still to run writes a project entry (a patch of `projects`, a new spheres file, or a link to one). This also
+ * covers a journal from an earlier version, which has no `projectDeny` record.
+ */
+function meetsProjectDenies(ctx: LocalState, journal: Journal) {
+	if (holdsProjectDenies(readSpheresFile(ctx.policy, os.homedir()))) return true;
+	for (const step of journal.plan.steps.slice(journal.cursor)) {
+		if (step.type === "patch" && step.format === "policy" && step.edits.some(edit => edit.keys[0] === "projects" && edit.after.present)) return true;
+		// A deployment of the spheres file from its source (chezmoi): the source text is what lands.
+		if (step.type === "deploy" && real(step.target) === real(ctx.policy) && exists(step.source)
+			&& holdsProjectDenies(parseSpheresFile(readText(step.source), os.homedir()))) return true;
+		if ((step.type !== "file" && step.type !== "link") || step.path !== ctx.policy) continue;
+		const linked = step.type === "link" ? path.resolve(path.dirname(step.path), step.target) : undefined;
+		const source = step.type === "file" ? step.text : linked && exists(linked) ? readText(linked) : null;
+		if (source !== null && holdsProjectDenies(parseSpheresFile(source, os.homedir()))) return true;
+	}
+	return false;
+}
+
 function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void, configParents = false) {
 	const foldersOnly = (journal.plan.op === "restore-new-sphere-folders" &&
 		journal.plan.steps.every((step, index) => index < journal.cursor || step.type === "return-folder")) ||
@@ -110,6 +130,9 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 				&& (change.create ? now === target && isLink(change.path, change.target) : now === entry && !exists(change.path));
 			if (now !== previous && !published || next && linkTarget(next) !== target) refuse("The policy link changed");
 			if (journal.plan.reach?.item.startsWith("rule:")) requireRuleSupport(os.homedir(), ompProfile());
+			// The draft's own check, and the live file: a journal from an earlier version, or a policy that changed
+			// since the draft, can hold project denies that an older extension would skip.
+			if (journal.plan.projectDeny?.forward || (policy || change) && meetsProjectDenies(ctx, journal)) requireProjectDenySupport(os.homedir(), ompProfile());
 		};
 		verify();
 		fn(policyFd, verify);
@@ -631,7 +654,8 @@ function inverse(ctx: LocalState, j: Journal) {
 		else b.steps.push(protectLegacyRulePatch(j.plan, step));
 	}
 	const reach = j.plan.reach && { ...j.plan.reach, spheres: j.plan.reach.spheres.map(row => ({ ...row, before: row.after, after: row.before })) };
-	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
+	const projectDeny = j.plan.projectDeny && { forward: j.plan.projectDeny.inverse, inverse: j.plan.projectDeny.forward };
+	const undo: Journal = { version: 1, host: ctx.host, plan: { ...j.plan, id, op: `undo-${j.plan.op}`, before: j.plan.after, after: j.plan.before, reach, steps: b.steps, refreshRename: undefined, projectDeny }, phase: "planned", cursor: 0, inverse: [], parent: j.plan.id };
 	return undo;
 }
 function restorableSetup(j: Journal) {
@@ -863,9 +887,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					replace: ["path", "name (for a file with multiple items)", "destination"],
 					"remove|delete": ["path and name (or items)"],
 					"edit|rename": ["path", "name (current item)", "fields (new values)"],
-					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere)", "spheres"],
-					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
-					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres"],
+					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere or one project)", "spheres", "inProjects (project folders; optional)"],
+					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres", "inProjects (project folders; optional)"],
+					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres", "inProjects (project folders; optional)"],
 					"setup-folder": ["destination (absolute path; optional)"],
 					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
 					"init-existing": ["destination (absolute path)"],

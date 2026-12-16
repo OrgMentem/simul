@@ -14,7 +14,7 @@ Kit offers a short tour on your first visit. To take it again, open **Kit displa
 
 ## Read what a sphere gets
 
-The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time.
+The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time. There, an item that the sphere does not get stays in its bundle, dimmed, with **Does not get**.
 
 In a wide window, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session. Hover a row to see its description tokens. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 
@@ -27,24 +27,31 @@ Use **Find** to look for an item by name, description or bundle. Use the display
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-dark.webp#only-dark)
 
-![Spheres shows one sphere at a time in Kit on the phone](../assets/screenshots/kit-phone-dark.webp)
+![Kit shows one sphere at a time on the phone](../assets/screenshots/kit-phone-dark.webp)
 
-Each cell has one mark. **Kit hint** shows the legend. On the phone, the list holds what the sphere in view gets, so a row has no dot. A row shows a mark only for another state. An item with a fault that omp does not load stays in the list, dimmed, with **Not loaded**. The last group holds the items that the sphere does not get. A review lists items of every sphere, so there a dot marks an item that the sphere in view gets. A flame marks a new learned skill. Outside a review, a label names the bundle only when it is not the sphere's own.
+Each cell has one mark. **Kit hint** shows the legend. On the phone, a row that the sphere in view gets has no dot. A row shows a mark only for another state. An item with a fault that omp does not load shows **Not loaded**. A review lists items of every sphere, so there a dot marks an item that the sphere in view gets. A flame marks a new learned skill. Outside a review, a label names the bundle when Kit groups by kind.
 
 | Mark | State | What it means |
 | --- | --- | --- |
 | Dot | | omp loads this item in the sphere's projects folder. |
-| Slashed circle | **Denied** | A list closes every attached item of the same kind and name. The item sheet names the list and any other copies it closes. |
+| Slashed circle | **Denied** | A list closes every attached item of the same kind and name. The item's details name the list and any other copies it closes. |
 | Lock | **Not allowed** | A restricted list closes the item. Only an allow of the same glob opens a restricted glob. |
 | Power mark | **Off in file** | The source file turns this item off. |
-| Half dot | **Namespace** | omp gives the skill a different name. The item sheet shows the name. |
-| | **Lost** | Another item with the same name wins. The item sheet shows its path. |
-| | **Unknown** | Kit cannot check the item. The item sheet gives the reason. Kit does not run executable providers in the background. |
+| Half dot | **Namespace** | omp gives the skill a different name. The item's details show the name. |
+| | **Lost** | Another item with the same name wins. The item's details show its path. |
+| | **Unknown** | Kit cannot check the item. The item's details give the reason. Kit does not run executable providers in the background. |
 | | **Varies** | Kit needs a project folder to check what omp loads. |
 
 In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
-To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
+To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item's details. It does not change the sphere's column or start MCP servers.
+
+After the check, the details can change the item for that project only:
+
+- **Off in this project** shows when omp loads the item there. The draft denies the item in that folder, its subfolders and its worktrees. The other projects of the sphere keep it.
+- **On in this project** shows when the project's own `Off in` list denies the item. The draft removes the item from that list.
+
+The deny lives in a [project entry](../reference/spheres-file.md#project-entries) in the spheres file. Agents in the project cannot change it.
 
 Kit checks what omp loads with the omp that is installed on the host, so a check uses omp's own rules at the version that your sessions run. A check starts no session, MCP server or extension, and it does not change your omp installation. After you upgrade omp, the next check uses the new version. **Estimated** means Kit could not check a sphere; hover or select it to see the cause. If omp is not installed, Kit shows **omp not found** and estimates what loads. Checks need the compiled omp executable; for an npm or bun install, Kit shows **omp cannot run**.
 
@@ -52,9 +59,11 @@ Kit shows rows as soon as it opens. After Simul or Spheres reloads, Kit shows th
 
 ## Inspect an item
 
-Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
+Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. In a narrow window and on the phone, the details cover the list. Select × at the top of the details to return to the list. Kit has no context estimate for an MCP server without cached tools.
 
-Kit's sheets and panels have no **Close** button. On the Mac, press `esc` or click outside a sheet to close it. On the phone, pull the sheet down or tap outside it.
+The Mac and the phone each show their own layout of the same Kit at the same time. The Mac's layout follows the width of its pane. The phone's layout follows the phone's screen.
+
+Kit's sheets have no **Close** button. On the Mac, press `esc` or click outside a sheet to close it. On the phone, pull the sheet down or tap outside it.
 
 The **Spheres** bundle holds the `spheres-kit` skill. Every session with a spheres file gets it, in every sphere and in Other. The skill tells agents how to read and change what sessions get through `simul kit`. Spheres ships the skill and a release updates it, so Kit cannot move or change it. You can deny it in a sphere.
 
@@ -88,7 +97,7 @@ To deny an item for one sphere on the Mac, select its dot in that sphere's colum
 
 Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On an upright phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
 
-Kit's sheets have no **Cancel** button, and neither do Edit spheres and the folder move. Press `esc`, pull the sheet down on the phone or tap outside it to close the sheet. A sheet with a draft drops the draft. A form that holds text you type keeps it: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. An edit in the Mac's item panel keeps **Cancel**, because that panel is not a sheet.
+Kit's sheets have no **Cancel** button, and neither do Edit spheres and the folder move. Press `esc`, pull the sheet down on the phone or tap outside it to close the sheet. A sheet with a draft drops the draft. A form that holds text you type keeps it: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. An edit in an item's details keeps **Cancel**, because the details are not a sheet.
 
 ## Set up a Kit folder
 

@@ -85,10 +85,10 @@ function cmdWhich(args: string[]): number {
 	const facts = projectFacts(p);
 	const { anchors } = facts;
 	const w = whichExplain(facts, canonicalSpheresFile(reg), HOME);
-	const out = { path: p, anchors, spheres_file: regInfo(reg), spheres: w.spheres, allow: w.allow, deny: w.deny, in_sphere: w.in_sphere };
+	const out = { path: p, anchors, spheres_file: regInfo(reg), spheres: w.spheres, allow: w.allow, deny: w.deny, project_deny: w.projectDeny, in_sphere: w.in_sphere };
 	if (json) console.log(JSON.stringify(out, null, 2));
 	else
-		console.log(`spheres    ${words(w.spheres)}\nallow    ${words(w.allow)}\ndeny     ${words(w.deny)}\nin_sphere  ${w.in_sphere ?? "Other"}`);
+		console.log(`spheres    ${words(w.spheres)}\nallow    ${words(w.allow)}\ndeny     ${words(w.deny)}${w.projectDeny.length ? `  (project entry: ${words(w.projectDeny)})` : ""}\nin_sphere  ${w.in_sphere ?? "Other"}`);
 	return 0;
 }
 
@@ -96,7 +96,8 @@ function cmdExplain(args: string[]): number {
 	const p = resolveArg(args);
 	const reg = loadSpheresFile();
 	const a = projectFacts(p);
-	const w = whichExplain(a, canonicalSpheresFile(reg), HOME);
+	const canon = canonicalSpheresFile(reg);
+	const w = whichExplain(a, canon, HOME);
 	const L: string[] = [];
 	L.push(`path      ${p}`);
 	L.push(`anchor 1  ${a.anchors[0]}  (the path, symbolic links resolved)`);
@@ -111,8 +112,9 @@ function cmdExplain(args: string[]): number {
 	if (w.hits.length) {
 		const top = w.hits.filter(h => tied(h, w.hits[0]));
 		L.push(`allow     ${words(w.allow)}  (${w.otherByHand ? "Other by hand" : `from ${top.map(h => h.name).join(", ")}`})`);
-		L.push(`deny      ${words(w.deny)}  (every deny of every matching sphere)`);
-	}
+		L.push(`deny      ${words(w.deny)}  (every deny of every matching sphere${w.projectDeny.length ? ", and the project entry" : ""})`);
+	} else if (w.projectDeny.length) L.push(`deny      ${words(w.deny)}  (the project entry)`);
+	for (const entry of w.projectEntries) L.push(`project   ${entry}: deny ${words(canon.present ? canon.projects[entry].deny : [])}`);
 	L.push(`in_sphere   ${w.in_sphere ?? "Other"}`);
 	console.log(L.join("\n"));
 	return 0;

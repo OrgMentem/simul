@@ -24,7 +24,7 @@ Writers wait for the move to finish before they write the policy.
 
 ## 2. The spheres file
 
-Use this structure to define spheres, placements and lists:
+Use this structure to define spheres, placements, project entries and lists:
 
 ```json
 {
@@ -49,6 +49,7 @@ Use this structure to define spheres, placements and lists:
     { "name": "papers", "projects_folder": "~/papers" }
   ],
   "placements": { "~/source/ledger": "papers", "~/source/fork": null },
+  "projects": { "~/source/tide": { "deny": ["client data"] } },
   "lists": {
     "frontier": { "restricted": true, "items": ["model:*/frontier-*", "provider:example"] },
     "client data": { "items": ["tool:web_search", "mcp:notion", "skill:publish-*"] }
@@ -63,6 +64,7 @@ Use this structure to define spheres, placements and lists:
 | `owner` | `"tools"` or `"hand"`. Missing or unknown means `"hand"`. See [Writing the spheres file](#5-writing-the-spheres-file). |
 | `spheres` | Array in display order. Readers reject a file without this array. |
 | `placements` | Project paths mapped to sphere names or `null` for **Other** by hand. Missing entries mean **Auto**. Readers report unknown names and treat them as **Auto**. |
+| `projects` | Project folders mapped to a project entry. See [Project entries](#project-entries). The default is empty. |
 | `lists` | Maps names to [list definitions](#lists-and-items). The default is empty. |
 | `editors` | Objects keyed by editor name. The default is empty. Each editor keeps other editors' objects unchanged. |
 
@@ -179,6 +181,42 @@ The plan names the affected spheres and shows what changes in their projects.
 It names added and removed tool, provider and model patterns separately.
 The pattern text does not prove which items exist in a running session.
 
+### Project entries
+
+A project entry adds denies to one folder. Use this key in each entry:
+
+| Key | Meaning |
+| --- | --- |
+| `deny` | Array of names of open or restricted lists that the folder denies. |
+
+The entry applies to every path in its folder, also when the folder is in
+no sphere. In a linked Git worktree, the entry of the primary checkout
+applies too. The denies of the entry join the denies of every sphere that
+holds the folder. A project entry has no `allow`.
+
+A session applies the entry when it starts in the folder. It also applies
+the entry when a tool reads a path in the folder, or searches a folder
+above it.
+
+Readers report an unknown list or an invalid entry. If the entry holds the
+start folder, the session starts with the policy state `degraded`. If
+`projects` is not an object, every session starts `degraded`.
+
+An extension without the capability `project-deny-v1` ignores `projects`
+and loads what an entry denies. Kit refuses a change that adds a project
+deny unless the extension of every omp profile on the host has that
+capability. That includes an item added to a list that an entry
+denies, a Restore, an Undo that puts a deny back, and the import of a
+spheres file on a new host. While an entry denies, Kit makes no change to
+the spheres file on a host that lacks the capability. A lift of a
+project's own list must not change a list that a sphere or another
+project uses.
+
+A folder move takes the entry of each moved folder to its new path. Until
+the move repairs the spheres file, a session that starts in the folder
+reads the entry at the folder's current place. If the new path already
+has an entry, the move stops before it moves the folder.
+
 ### Lists and items
 
 Use list names of one to 64 characters. Each list has an `items` array
@@ -243,7 +281,8 @@ and folder auto-adds:
 
 ## 3. Which spheres hold a folder
 
-Run `simul which PATH` to see the matches. Use the real folder path
+Run `simul which PATH` to see the matches. Its `project_deny` gives the denies
+of the project entries that hold the path. Use the real folder path
 as the first anchor. In a linked Git worktree, use the same relative
 path in the primary checkout as the second anchor. For placements,
 check the real project root first, then the primary checkout's root.

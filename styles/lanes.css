@@ -114,6 +114,21 @@
 	flex: none;
 	overflow-y: visible;
 }
+/* Find's History: with a lane other than Idle on view, a narrow screen shows
+   it under that lane and a wide one under Idle (lib/v_lanes.luau
+   history_place). One tree serves both, so both copies are drawn. A lane
+   whose only rows are the narrow copy is empty on a wide screen. */
+.ar-lane .ar-lane-body .is-hist-narrow {
+	display: none;
+}
+.ar-empty-wide {
+	display: flex;
+	flex-direction: column;
+}
+.ar-lane.is-empty-wide .ar-lane-body {
+	flex: none;
+	overflow-y: visible;
+}
 
 .ar-loading { width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 22px; padding: 20px; }
 [data-role='ar.native-empty'] {
@@ -157,6 +172,7 @@
 		flex: 3 1 0;
 	}
 	.ar-lane.is-empty,
+	.ar-lane.is-empty-wide,
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: none;
 	}
@@ -197,7 +213,7 @@
 :where(.pw-1100) .ar-lane.is-idle {
 	flex: 3 1 0;
 }
-:where(.pw-1100) .ar-lane.is-empty, .ar-app.is-all-clear:where(.pw-1100) .ar-lane.is-needs {
+:where(.pw-1100) .ar-lane.is-empty, :where(.pw-1100) .ar-lane.is-empty-wide, .ar-app.is-all-clear:where(.pw-1100) .ar-lane.is-needs {
 	flex: none;
 }
 :where(.pw-1100) :where(.ar-lanes.n-2) .ar-stack.is-a, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-stack.is-b {
@@ -260,6 +276,17 @@
 	.sf-region.sf-region .ar-lhead {
 		display: none;
 	}
+	/* Find's History sits under the lane on view (lib/v_lanes.luau history_place). */
+	.ar-lane .ar-lane-body .is-hist-narrow {
+		display: flex;
+	}
+	.ar-lane .ar-lane-body .is-hist-wide {
+		display: none;
+	}
+	.ar-lane.is-empty-wide .ar-lane-body {
+		flex: 1 1 0;
+		overflow-y: auto;
+	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
@@ -305,6 +332,17 @@
 	/* The toggle names the lane: no lane header. */
 	.sf-region.sf-region .ar-lhead {
 		display: none;
+	}
+	/* Find's History sits under the lane on view (lib/v_lanes.luau history_place). */
+	.ar-lane .ar-lane-body .is-hist-narrow {
+		display: flex;
+	}
+	.ar-lane .ar-lane-body .is-hist-wide {
+		display: none;
+	}
+	.ar-lane.is-empty-wide .ar-lane-body {
+		flex: 1 1 0;
+		overflow-y: auto;
 	}
 }
 /* end short copy */

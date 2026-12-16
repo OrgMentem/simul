@@ -7,6 +7,7 @@ import type { DeclarativeInput, WorkerResult, WorkerRow } from "./discovery-work
 import { installedOmp, ompAbsence, runHostedWorker, type OmpHost } from "./omp-host.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
 import { KIT_VERSION, type KitCell, type KitItem, type KitNotice } from "./types.ts";
+import { projectOwnLists } from "../spheres-file.ts";
 import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
@@ -31,6 +32,8 @@ export interface KitDiscovery {
 	spheres: string[];
 	bundles: string[];
 	notices: KitNotice[];
+	/** The lists of the project's own entry that nothing else uses (projectOwnLists): Kit can lift these for it alone. */
+	projectLists?: string[];
 }
 
 export const DISCOVERY_WORKER_MS = 6_000;
@@ -238,5 +241,7 @@ async function finishCheck(check: SphereCheck, { omp, project }: WorkerJob, opti
 				: "Provider could not run in isolation or reached its limit";
 		}
 	}
-	return { version: KIT_VERSION, sphere, project, ompVersion: omp.version, status: "checked", cells, spheres: result.spheres, bundles: result.bundles, notices };
+	const own = options.project && kit.policy.present ? projectOwnLists(kit.policy, canonicalPath(path.resolve(options.project))) : [];
+	return { version: KIT_VERSION, sphere, project, ompVersion: omp.version, status: "checked", cells, spheres: result.spheres, bundles: result.bundles, notices,
+		...(own.length && { projectLists: own }) };
 }

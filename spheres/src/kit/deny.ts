@@ -1,5 +1,8 @@
 import { itemDecision, type ItemDecision } from "../plan.ts";
-import { isMap, listName, splitItem, type ItemKind, type Raw, type SpheresFile } from "../spheres-file.ts";
+import { normalize } from "../paths.ts";
+import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
+import { which } from "../which.ts";
+import { isMap, listName, projectOwnLists, splitItem, startOnly, type ItemKind, type Raw, type SpheresFile } from "../spheres-file.ts";
 import { RULE_ITEMS, ruleProfileSupport, selectRulePolicy, type RuleSupport } from "./deny-policy.ts";
 import { KitRefusal, refuse } from "./engine/disk.ts";
 import { get, value, type Edit, type Key } from "./engine/fields.ts";
@@ -8,6 +11,8 @@ export interface DenyRequest {
 	op: string;
 	list?: string;
 	spheres?: string[];
+	/** Project folders whose own entry denies the list, next to `spheres`. */
+	inProjects?: string[];
 	action?: unknown;
 	restricted?: unknown;
 }
@@ -18,7 +23,9 @@ export interface ListReach {
 	item: string;
 	copies: string[];
 	attachments?: string[];
-	policyChanges: { sphere: string | null; member: string; before?: ItemDecision; after: ItemDecision; pattern?: true }[];
+	/** The project folders whose entry starts to deny the list. */
+	projectAttachments?: string[];
+	policyChanges: { sphere: string | null; project?: string; member: string; before?: ItemDecision; after: ItemDecision; pattern?: true }[];
 	spheres: { sphere: string | null; before?: ListImpact; after?: ListImpact }[];
 	projects?: { path: string; cells: { path: string; before: boolean; after: boolean }[] }[];
 }
@@ -29,6 +36,45 @@ export function requireRuleSupport(home: string, agentDir: string): RuleSupport 
 	const support = ruleProfileSupport(home, agentDir);
 	if (!support.supported) refuse(`Rule lists are not active on this host. ${support.warnings.join("; ")}`, "Check rule support", "Update the extension");
 	return support;
+}
+
+/** The file has a project entry that denies a list: a host that reads it needs project-deny-v1. */
+export function holdsProjectDenies(file: SpheresFile): boolean {
+	return file.present && Object.values(file.projects).some(entry => entry.deny.length > 0);
+}
+
+/** An older extension ignores a project entry and would load what it denies. */
+export function requireProjectDenySupport(home: string, agentDir: string): RuleSupport {
+	const support = ruleProfileSupport(home, agentDir, process.env, true, "project-deny-v1");
+	if (!support.supported) refuse(`Project denies are not active on this host. ${support.warnings.join("; ")}`, "Update the extension");
+	return support;
+}
+
+/**
+ * Whether `after` denies an item in some project entry that `before` does not: a new list in an entry, or a new
+ * item in a list an entry already denies. Only such a write needs the project-deny-v1 extension on the host.
+ */
+export function projectDenyGrows(before: SpheresFile, after: SpheresFile): boolean {
+	if (!after.present) return false;
+	for (const [folder, entry] of Object.entries(after.projects)) {
+		const prior = before.present ? before.projects[folder]?.deny ?? [] : [];
+		for (const list of entry.deny) {
+			const had = before.present && prior.includes(list) ? before.lists[list]?.items ?? [] : [];
+			if ((after.lists[list]?.items ?? []).some(item => !had.includes(item))) return true;
+		}
+	}
+	return false;
+}
+
+/** The key of a project entry: the spelling the file already uses for this folder, else `~/…` below home. */
+export function projectKey(raw: Raw, folder: string, home: string): string {
+	const real = canonicalPath(folder);
+	const existing = isMap(raw.projects) ? Object.keys(raw.projects).find(key => {
+		const local = normalize(key, home);
+		return local !== null && canonicalPath(local) === real;
+	}) : undefined;
+	if (existing !== undefined) return existing;
+	return folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder;
 }
 
 export class CopyListEdit extends KitRefusal {
@@ -60,13 +106,48 @@ function mappingParents(data: Raw, keys: string[]) {
 	return missing;
 }
 
-export function listEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item: DenyItem): ListChange {
+/**
+ * The list of one project's Off cell: the entry's own `Off in …` list, which keeps its old name after a folder
+ * move; else a new `Off in ~/PATH`, numbered past every list that exists. `policy`: canonical; `real`: canonical folder.
+ */
+function projectCellList(policy: Extract<SpheresFile, { present: true }>, real: string, folder: string, home: string, lifting: boolean): string {
+	const own = projectOwnLists(policy, real).find(list => list.startsWith("Off in "));
+	if (own) return own;
+	if (lifting) refuse("This project has no Off list of its own. Select Other list.");
+	// A new cell takes a name no list has, so it never brings in the members of an existing list.
+	const base = `Off in ${projectKey({}, folder, home)}`;
+	for (let n = 1; ; n++) {
+		const name = n === 1 ? base : `${base} ${n}`;
+		if (!Object.hasOwn(policy.lists, name)) return name;
+	}
+}
+
+export function listEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item: DenyItem, home: string): ListChange {
 	if (!policy.present) refuse("Configure spheres before editing a list");
 	const selected = [...new Set(req.spheres ?? [])];
+	if (req.inProjects !== undefined && (!Array.isArray(req.inProjects) || req.inProjects.some(p => typeof p !== "string")))
+		refuse("Give inProjects as a list of folders");
+	const projects = [...new Set((req.inProjects ?? []).map(p => {
+		const folder = normalize(p, home);
+		if (folder === null || folder === home) refuse(`Give an absolute or ~/ project folder other than home: ${p}`);
+		return folder;
+	}))];
 	const defaultCell = req.list === undefined && (req.op === "deny" || req.op === "lift");
-	if (defaultCell && selected.length !== 1) refuse("Select one sphere for this cell");
-	const list = defaultCell ? `Off in ${selected[0]}` : req.list;
-	if (typeof list !== "string" || !listName(list)) refuse("Enter a list name with 1 to 64 characters");
+	if (defaultCell && selected.length + projects.length !== 1) refuse("Select one sphere or one project for this cell");
+	// Ownership compares folders as Kit's project check does: through their real paths.
+	const canon = canonicalSpheresFile(policy), owners = projects.map(canonicalPath);
+	if (!canon.present) refuse("Configure spheres before editing a list");
+	const list = !defaultCell ? req.list : selected.length ? `Off in ${selected[0]}` : projectCellList(canon, owners[0], projects[0], home, req.op === "lift");
+	if (typeof list !== "string" || !listName(list)) refuse(defaultCell && projects.length ? "The project folder name is too long for a list name. Select Other list." : "Enter a list name with 1 to 64 characters");
+	if (req.op === "lift" && projects.length) {
+		// A project lift removes the member from the list: only a list that each project denies and nothing else uses.
+		const others = [...canon.spheres.filter(s => s.deny.includes(list) || s.allow.includes(list)).map(s => s.name),
+			...Object.entries(canon.projects).filter(([dir, entry]) => !owners.includes(dir) && entry.deny.includes(list)).map(([dir]) => dir)];
+		if (canon.lists[list]?.restricted || others.length)
+			refuse(`The list ${list} also applies ${others.length ? `in ${others.join(", ")}` : "as a restricted list"}. Lift it in Other list.`);
+		const missing = owners.filter(dir => !canon.projects[dir]?.deny.includes(list));
+		if (missing.length) refuse(`The list ${list} does not deny in ${missing.join(", ")}`);
+	}
 	const label = `${item.kind}:${item.name}`, parsed = splitItem(label);
 	if (!parsed || item.name.includes("*")) refuse(`Kit cannot write a deny for ${label}`);
 	const [kind, id] = parsed;
@@ -107,10 +188,20 @@ export function listEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item:
 			touchesReferences = true;
 		}
 	}
+	if (adding) for (const folder of projects) {
+		const container = ["projects", projectKey(raw, folder, home)];
+		const edit = membership(raw, [...container, "deny"], list, true, mappingParents(raw, container));
+		if (edit) {
+			if (kind === "rule" && existing?.items.some(entry => !entry.startsWith("rule:")))
+				refuse(`The list ${list} has other kinds of items. Choose a new list.`);
+			edits.push(edit);
+			touchesReferences = true;
+		}
+	}
 	return { list, kind, id, adding, edits, touchesReferences };
 }
 
-export function listReach(before: SpheresFile, after: SpheresFile, draft: ListChange, copies: string[]): ListReach {
+export function listReach(before: SpheresFile, after: SpheresFile, draft: ListChange, copies: string[], home: string): ListReach {
 	const list = draft.list;
 	const names = new Set<string | null>();
 	for (const policy of [before, after]) if (policy.present) {
@@ -137,10 +228,32 @@ export function listReach(before: SpheresFile, after: SpheresFile, draft: ListCh
 				policyChanges.push({ sphere, member, before: was, after: now });
 		}
 	}
+	// A project entry adds to the denies of its spheres: compare the whole policy at that folder.
+	const projects = new Set<string>();
+	for (const policy of [before, after]) if (policy.present)
+		for (const [folder, entry] of Object.entries(policy.projects)) if (entry.deny.includes(list)) projects.add(folder);
+	for (const project of projects) for (const member of members) {
+		const [kind, id] = splitItem(member)!;
+		const was = before.present ? which([project], before, home) : undefined;
+		const now = after.present ? which([project], after, home) : undefined;
+		if (!was?.deny.includes(list) && now?.deny.includes(list) && id.includes("*") && after.present && after.lists[list]?.items.includes(member)) {
+			policyChanges.push({ sphere: null, project, member, after: { open: false, reason: "deny", list }, pattern: true });
+			continue;
+		}
+		// The project's own check (ListReach.projects) shows the items omp loads at startup.
+		if (startOnly(kind)) continue;
+		const prior = itemDecision(before, was?.allow ?? [], was?.deny ?? [], { kind, id });
+		const next = itemDecision(after, now?.allow ?? [], now?.deny ?? [], { kind, id });
+		if (prior.open !== next.open || prior.reason !== next.reason || prior.list !== next.list)
+			policyChanges.push({ sphere: null, project, member, before: prior, after: next });
+	}
 	const attachments = draft.edits.flatMap(edit => {
 		const sphere = edit.keys[1];
 		return edit.keys[0] === "spheres" && typeof sphere === "object" && "sphere" in sphere && edit.keys[2] === "deny" && edit.after.value === true
 			? [sphere.sphere] : [];
 	});
-	return { list, item: `${draft.kind}:${draft.id}`, copies, attachments, policyChanges, spheres: [...names].map(sphere => ({ sphere })) };
+	const projectAttachments = draft.edits.flatMap(edit => edit.keys[0] === "projects" && typeof edit.keys[1] === "string" && edit.keys[2] === "deny" && edit.after.value === true
+		? [normalize(edit.keys[1], home) ?? edit.keys[1]] : []);
+	return { list, item: `${draft.kind}:${draft.id}`, copies, attachments, ...(projectAttachments.length && { projectAttachments }), policyChanges,
+		spheres: [...names].map(sphere => ({ sphere })) };
 }

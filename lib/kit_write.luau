@@ -67,6 +67,21 @@ function Write.can_deny(item)
 	return Write.can_item(item) and item.group.kind ~= "shelf"
 end
 
+-- The project change the item's last check offers: Off where omp loads the item, On where a list
+-- that only this project's entry uses denies it (`projectLists` of the check). Nil when the check is
+-- for another item or is not done.
+function Write.project_action(st, item)
+	local result = st.project_result
+	if not result or not result.checked or result.item_path ~= item.path or result.kind ~= item.kind or result.name ~= item.name then return nil end
+	local cell = result.cell
+	if cell.tone == "open" then return { act = "kit-w-project-off", path = result.path } end
+	local list = cell.list
+	if cell.tone == "deny" and not cell.manual and list and table.find(result.own_lists or {}, list) then
+		return { act = "kit-w-project-on", path = result.path, list = list }
+	end
+	return nil
+end
+
 local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf", delete = "Move to the Trash",
 	edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list", ["other-list"] = "Other list" }
 
@@ -983,6 +998,14 @@ function Write.act(st, act, value, row_item)
 		local draft = item_request(source, if act == "kit-w-lift" then "lift" else "deny")
 		draft.spheres = { sheet.column }
 		if act == "kit-w-lift" then draft.list = sheet.list end
+		plan(st, draft)
+	elseif (act == "kit-w-project-off" or act == "kit-w-project-on") and item and Write.can_deny(item) then
+		-- The project check names the folder; its project entry holds the deny (`inProjects`).
+		local result = Write.project_action(st, item)
+		if not result or result.act ~= act then return true end
+		local draft = item_request(item, if act == "kit-w-project-on" then "lift" else "deny")
+		draft.inProjects = { result.path }
+		if act == "kit-w-project-on" then draft.list = result.list end
 		plan(st, draft)
 	elseif act == "kit-w-edit-limits" and sheet and sheet.limits and st.model.policy_path then
 		st.callbacks.open(st.model.policy_path)

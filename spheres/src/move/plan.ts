@@ -43,6 +43,8 @@ function mergeProviders(plan: Plan, reply: ProviderPlan) {
 	for (const change of plan.changes) if (change.kind === "spheres_file" && change.kit) {
 		mandatory.add(change.id);
 		for (const id of change.kit.links) mandatory.add(id);
+		// The fence ends only after each worktree names the new checkout: its project denies depend on it.
+		if (change.expected.projects) for (const row of plan.changes) if (row.kind === "worktree") mandatory.add(row.id);
 	}
 	plan.changes = plan.changes.filter(change => {
 		let keep = true;

@@ -1,4 +1,4 @@
-import type { FileReason, SpheresFile } from "./spheres-file.ts";
+import { ANY_PROJECT, type FileReason, type SpheresFile } from "./spheres-file.ts";
 
 export type UnavailableReason = FileReason | "plan_failed" | "rollback_failed";
 export type DegradedReason = "deny_skipped" | "rewrite_failed" | "needs_restart";
@@ -27,9 +27,11 @@ export function policyState(file: SpheresFile, reasons: ReadonlySet<UnavailableR
 	return { state: file.present ? "applied" : "not_configured" };
 }
 
-export function hasSkippedDeny(file: SpheresFile, deny: readonly string[], holding: readonly string[]): boolean {
+/** `projects`: the project entries in force (Explained.projectEntries). */
+export function hasSkippedDeny(file: SpheresFile, deny: readonly string[], holding: readonly string[], projects: readonly string[] = []): boolean {
 	return file.present && file.issues.some(issue =>
 		issue.list !== undefined && (file.lists[issue.list]?.restricted || deny.includes(issue.list)) ||
-		issue.sphere !== undefined && holding.includes(issue.sphere),
+		issue.sphere !== undefined && holding.includes(issue.sphere) ||
+		issue.project !== undefined && (issue.project === ANY_PROJECT || projects.includes(issue.project)),
 	);
 }

@@ -745,7 +745,8 @@ local function project_check(st, item, col)
 		local data, why = result(st, res)
 		if data and type(data.cells) == "table" then
 			st.project_result = { path = data.project or path, cell = Model.project_cell(st.model, item, data),
-				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked" }
+				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked",
+				own_lists = if type(data.projectLists) == "table" then data.projectLists else {} }
 		else st.project_error = why end
 		st.callbacks.render()
 	end)
@@ -795,7 +796,7 @@ function Kit.unused_target(st, notice)
 	local item = st.model.items[notice.item]
 	if not item or not Write.can_deny(item) then return nil end
 	for _, col in st.model.columns do
-		if col.name == notice.sphere and (not (st.phone or st.only) or col.index == st.column) then
+		if col.name == notice.sphere and (not st.only or col.index == st.column) then
 			if Model.cell(item, col).tone == "open" then return item, col end
 			return nil
 		end
@@ -871,12 +872,13 @@ function Kit.act(st, act, value)
 	end
 	if st.model and act:match("^kit%-w%-") then
 		if st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end
-		if act == "kit-w-cell-row" then
+		if act == "kit-w-cell-row" or act == "kit-w-cell-pick" then
 			local id, column = (value or ""):match("^(%d+:%d+):(%d+)$")
 			local item = id and item_value(st, id)
 			-- On the Mac a click on a cell drafts a plain deny or lift at once;
-			-- a tap on the phone opens the choices, since a finger also scrolls there.
-			if item then return Write.act(st, if st.phone then "kit-w-cell" else "kit-w-cell-quick", column, item) end
+			-- a tap on the phone's cell (`kit-w-cell-pick`) opens the choices,
+			-- since a finger also scrolls there.
+			if item then return Write.act(st, if act == "kit-w-cell-pick" then "kit-w-cell" else "kit-w-cell-quick", column, item) end
 			return true
 		end
 		local directed = act == "kit-w-pick" or act:match("^kit%-w%-row%-")
@@ -896,13 +898,16 @@ function Kit.act(st, act, value)
 	elseif act == "kit-proactive-skill" then
 		local skill = type(panel) == "table" and panel.kind == "stack-skills" and panel.skills[tonumber(value) or 0]
 		if skill and skill.path:sub(1, 1) == "/" and skill.path:sub(-9) == "/SKILL.md" then st.callbacks.open(skill.path) end
-	elseif act == "kit-cost" and st.model then st.proactive_panel = "cost"
+	elseif act == "kit-cost" and st.model then
+		-- The phone's sphere row (`kit-cost=pick`) opens the list it picks a sphere from.
+		st.proactive_panel, st.cost_pick = "cost", value == "pick"
 	elseif act == "kit-sphere" and st.model then
 		-- A row of the phone's list of spheres: that sphere, with Find and the review as they are.
 		-- By name: a scan can reorder the spheres while the sheet is open.
 		st.proactive_panel = nil
 		for _, col in st.model.columns do
-			if col.name == value then change_column(st, col.index, true); break end
+			-- The Mac, which draws the same tree, keeps all its columns.
+			if col.name == value then change_column(st, col.index, false); break end
 		end
 	elseif act == "kit-cost-view" and st.model then
 		for _, col in st.model.columns do
@@ -918,7 +923,7 @@ function Kit.act(st, act, value)
 		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
 		if not notice then return true end
 		if notice.kind == "stack-skills" then
-			local col = (st.only or st.phone) and st.model.columns[st.column]
+			local col = st.only and st.model.columns[st.column]
 			if col and col.name ~= notice.sphere then return true end
 			if notice.input or notice.existing_source then
 				Sources.review_stack(st, notice)

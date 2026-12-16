@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath } from "../anchors";
+import { sortedProjects } from "./engine/steps";
 import { basedOn, bundleSources } from "../based-on";
 import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
@@ -148,6 +149,33 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		paths(sphere, "bundles");
 		folderRules(sphere.auto_adds);
 	};
+	// The live policy refuses a collision before the rename (move/spheres.ts). An older record, such as a Restore's
+	// Undo, can still hold both folders: its moved entry keeps the old key, and the step that holds it refuses to run.
+	let collided = false;
+	// Keys compare as folders, as the live move compares them: `~/B` and `/home/me/B` name one entry.
+	const identity = (key: string) => { const local = normalize(key, route.home); return local === null ? key : canonicalPath(local); };
+	const projectMap = (value: unknown) => {
+		if (!isMap(value)) return value;
+		const keys = Object.keys(value), taken = new Set(keys.filter(key => folder(key) === key).map(identity));
+		const projects: Raw = Object.create(null);
+		for (const key of keys) {
+			const next = folder(key);
+			const moved = next !== key;
+			const kept = moved && taken.has(identity(next)) ? key : next;
+			if (moved && kept === key) collided = true;
+			taken.add(identity(kept));
+			projects[kept] = value[key];
+		}
+		return projects;
+	};
+	// A list guard ends with the project rows that deny the list: folders in their normalised form, sorted.
+	const listGuard = (value: string) => {
+		const parts = JSON.parse(value) as unknown[], last = parts.at(-1);
+		if (!isMap(last) || !Array.isArray(last.projects)) return value;
+		last.projects = (last.projects as [string, unknown][]).map(([dir, denied]) => [normalize(folder(dir), route.home) ?? dir, denied] as [string, unknown])
+			.sort((a, b) => a[0].localeCompare(b[0]));
+		return JSON.stringify(parts);
+	};
 	const policy = (raw: Raw) => {
 		if (Array.isArray(raw.spheres)) for (const sphere of raw.spheres) sphereRow(sphere);
 		for (const entry of Object.values(basedOn(raw) ?? {})) basedOnEntry(entry);
@@ -163,6 +191,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 			}
 			raw.placements = placements;
 		}
+		if (isMap(raw.projects)) raw.projects = projectMap(raw.projects);
 		const editor = isMap(raw.editors) ? raw.editors.simul : undefined;
 		if (!isMap(editor)) return;
 		fields(editor, "kit_folder");
@@ -174,10 +203,10 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		return before === JSON.stringify(doc.data) ? text : doc.render();
 	};
 	const footprint = (value: string) => {
-		const [spheres, placements, lists, owner, editors] = JSON.parse(value);
-		const snapshot = { spheres, placements, lists, owner, editors };
+		const [spheres, placements, lists, owner, editors, ...rest] = JSON.parse(value);
+		const snapshot: Raw = { spheres, placements, lists, owner, editors, ...(rest.length && { projects: rest[0] }) };
 		policy(snapshot);
-		return JSON.stringify([snapshot.spheres, snapshot.placements, snapshot.lists, snapshot.owner, snapshot.editors]);
+		return JSON.stringify([snapshot.spheres, snapshot.placements, snapshot.lists, snapshot.owner, snapshot.editors, ...(rest.length ? [sortedProjects(snapshot.projects)] : [])]);
 	};
 	const effect = (step: Step, digests: ReadonlyMap<string, string>) => {
 		switch (step.type) {
@@ -207,6 +236,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 				break;
 			case "patch":
 				fields(step, "path");
+				collided = false;
 				if (step.format === "policy") {
 					for (const edit of step.edits) {
 						const leaf = edit.keys.at(-1);
@@ -214,8 +244,11 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						if (typeof edit.member === "string" && (leaf === "bundles"
 							|| (edit.keys[0] === "editors" && edit.keys[2] === "based_on" && edit.keys[4] === "overrides" && edit.keys[5] === "bundles")))
 							edit.member = at(edit.member);
+						// A project entry's key is its folder.
+						if (edit.keys[0] === "projects" && typeof edit.keys[1] === "string") edit.keys[1] = folder(edit.keys[1]);
 						for (const side of [edit.before, edit.after]) {
-							if (leaf === "projects_folder" && typeof side.value === "string") side.value = folder(side.value);
+							if (edit.keys.length === 1 && edit.keys[0] === "projects") side.value = projectMap(side.value);
+							else if (leaf === "projects_folder" && typeof side.value === "string") side.value = folder(side.value);
 							else if (leaf === "auto_adds") folderRules(side.value);
 							else if (leaf === "kit_folder") fields(side, "value");
 							else if (leaf === "bundles") paths(side, "value");
@@ -231,6 +264,9 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						if (guard.kind === "kit") {
 							guard.before = footprint(guard.before);
 							guard.after = footprint(guard.after);
+						} else if (guard.kind === "list") {
+							guard.before = listGuard(guard.before);
+							guard.after = listGuard(guard.after);
 						}
 						if (guard.kind !== "list") fields(guard, "key");
 					}
@@ -241,6 +277,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 					if (step.nextDigest) step.nextDigest = digests.get(step.nextDigest) ?? step.nextDigest;
 					if (step.templateDigest) step.templateDigest = digests.get(step.templateDigest) ?? step.templateDigest;
 					if (movedPolicy && matches(step.staged ?? null, movedPolicy.before)) step.staged = movedPolicy.after;
+					if (collided) step.unsafe = `A folder move gave two project entries in this change one folder (${route.to}). Edit the spheres file by hand.`;
 				}
 				for (const deploy of [step.deploy, step.sourceRollback]) if (deploy) {
 					fields(deploy, "target", "source");

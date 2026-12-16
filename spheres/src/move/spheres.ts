@@ -13,13 +13,20 @@ import { parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
 import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocateBundleRoles, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
+import { load } from "../kit/journal";
+import { stepPaths } from "../kit/engine/steps";
 import { policyEntryMoves, restoreKitLinkText, type PolicyEntryMove } from "../kit/move-bridge";
 
-function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
+/** `knownKeys`: the placement and project keys the plan moves, before and after. */
+function operands(raw: Raw, from: string, to: string, knownKeys: Set<string>, names: Set<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
-	if (isMap(raw.placements)) for (const [key, value] of Object.entries(raw.placements)) {
-		const local = normalize(key, h);
-		if (knownPlacements.has(key) || (local && (isUnder(local, from) || isUnder(local, to)))) placements[key] = value;
+	const projects: Record<string, unknown> = Object.create(null);
+	for (const [field, out] of [["placements", placements], ["projects", projects]] as const) {
+		const entries = raw[field];
+		if (isMap(entries)) for (const [key, value] of Object.entries(entries)) {
+			const local = normalize(key, h);
+			if (knownKeys.has(key) || (local && (isUnder(local, from) || isUnder(local, to)))) out[key] = value;
+		}
 	}
 	for (const sphere of array(raw.spheres)) {
 		if (!isMap(sphere) || typeof sphere.name !== "string" || !names.has(sphere.name)) continue;
@@ -41,7 +48,7 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 		adopted[name] = { source: record.source, ...(Object.hasOwn(record, "attachment_base") && { attachment_base: record.attachment_base }) };
 	}
 	const kit_folder = editor?.kit_folder;
-	return { placements, folders, ...(Object.keys(adopted).length && { adopted }), ...(typeof kit_folder === "string" && { kit_folder }) };
+	return { placements, folders, ...(Object.keys(projects).length && { projects }), ...(Object.keys(adopted).length && { adopted }), ...(typeof kit_folder === "string" && { kit_folder }) };
 }
 
 export function sphereContextMatches(plan: Plan, lockedFile: string, ctx: LocalState): boolean {
@@ -198,6 +205,26 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			delete nextPlacements[key];
 			nextPlacements[nextKey] = value;
 		}
+		// A project entry follows its folder, so its deny stays in force there.
+		const projectEntries = isMap(raw.projects) ? raw.projects : undefined, nextProjects = { ...projectEntries };
+		const movedProjects = new Map<string, string>();
+		if (projectEntries) {
+			const projectKeys = new Set(Object.keys(projectEntries).map(key => {
+				const p = normalize(key, h);
+				return p && canonicalPath(p);
+			}));
+			for (const [key, value] of Object.entries(projectEntries)) {
+				if (!budget.left) { budget.mark(folder); return null; }
+				const nextKey = folderPath(key);
+				if (nextKey === key) continue;
+				const next = normalize(nextKey, h)!;
+				if (projectKeys.has(next)) conflict = `A project entry already names ${next}`;
+				projectKeys.add(next);
+				movedProjects.set(key, nextKey);
+				delete nextProjects[key];
+				nextProjects[nextKey] = value;
+			}
+		}
 		// Keep each adopted bundle's source with its sphere's projects folder.
 		const nextRecords: Record<string, unknown> = {};
 		let recordsMoved = false;
@@ -222,8 +249,8 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				drops.push({ path: p, sphere: value });
 			}
 		}
-		const known = new Set([...movedKeys.keys(), ...movedKeys.values()]);
-		const nextRaw = { ...raw, spheres: nextSpheres, placements: nextPlacements };
+		const known = new Set([...movedKeys.keys(), ...movedKeys.values(), ...movedProjects.keys(), ...movedProjects.values()]);
+		const nextRaw = { ...raw, spheres: nextSpheres, placements: nextPlacements, ...(projectEntries && { projects: nextProjects }) };
 		if (recordsMoved || kitMoving) {
 			const editors = isMap(raw.editors) ? raw.editors : {};
 			const editor = isMap(editors.simul) ? editors.simul : {};
@@ -235,16 +262,31 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		}
 		const expected = operands(raw, from, to, known, names);
 		const desired = operands(nextRaw, from, to, known, names);
-		const writesPolicy = movedKeys.size || names.size || recordsMoved || kitMoving || bundlePaths.length;
+		const writesPolicy = movedKeys.size || movedProjects.size || names.size || recordsMoved || kitMoving || bundlePaths.length;
 		if (writesPolicy && raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		const parents = moveParents(from, to);
 		const receipts = kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops, folderPath });
-		const needsKit = kitMoving || (declared !== undefined && policyEntryMoves(file, target, from)) || receipts.length > 0 || kitLinks.length > 0;
+		// A moved project entry goes through the fenced path: startups read the before or after policy for the folder's
+		// actual place until the repair, and a conflict refuses before the rename.
+		// A receipt whose steps or access reach into the Kit folder (or a consent record) keeps its checks. A
+		// receipt that only writes the spheres file, such as a project deny, does not depend on the Kit folder:
+		// the policy text it keeps can name the folder without using it.
+		const rootReceipt = (key: string) => {
+			if (key.startsWith("consent") || !kitRoot || !declared) return true;
+			const { plan } = load(ctx, key);
+			return [...plan.steps.flatMap(stepPaths), ...plan.access.map(entry => entry.path)]
+				.some(file => isUnder(file, declared.path) || isUnder(canonicalPath(file), kitRoot));
+		};
+		const rootRepair = kitMoving || (declared !== undefined && policyEntryMoves(file, target, from)) || kitLinks.length > 0
+			|| receipts.some(row => rootReceipt(row.key));
+		const needsKit = rootRepair || receipts.length > 0 || movedProjects.size > 0;
 		if (!writesPolicy && !needsKit) return null;
 		const policy = needsKit ? evidence(target) : null;
-		const kitStat = needsKit && kitRoot ? lstat(kitRoot) : null;
-		if (needsKit && (!policy || kitRoot && !kitStat?.isDirectory())) throw new Error(`The Kit folder or spheres file changed: ${kitRoot ?? target}`);
-		const kit = policy ? Object.assign(kitRoot && kitStat ? { root: kitRoot,
+		// The Kit folder can be offline when the move does not reach it.
+		const fencedRoot = rootRepair ? kitRoot : undefined;
+		const kitStat = needsKit && fencedRoot ? lstat(fencedRoot) : null;
+		if (needsKit && (!policy || fencedRoot && !kitStat?.isDirectory())) throw new Error(`The Kit folder or spheres file changed: ${fencedRoot ?? target}`);
+		const kit = policy ? Object.assign(fencedRoot && kitStat ? { root: fencedRoot,
 			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) } } : {}, { parents, policy,
 			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort(),
 			...(!writesPolicy && { readOnlyPolicy: true as const }),
@@ -262,6 +304,10 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, to: string, h: string, bridgeRoot?: string) {
 	const root = change.kit!.root;
 	const after = change.kit!.readOnlyPolicy ? structuredClone(raw) : patchMovePolicy(structuredClone(raw), change);
+	// A linked worktree outside the move names the old primary checkout until its Git repair: the after view
+	// keeps each moved project entry at the old path too, so that worktree keeps the deny.
+	if (change.expected.projects && isMap(after.projects))
+		for (const [key, entry] of Object.entries(change.expected.projects)) if (!Object.hasOwn(after.projects, key)) after.projects[key] = entry;
 	if (!root) return { configured: change.file, from, to, before: raw, after };
 	const next = rebase(root, from, to), before = structuredClone(raw);
 	function project(view: Raw, activeRoot: string) {
@@ -315,6 +361,11 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 		for (const key of Object.keys(change.expected.placements)) delete next[key];
 		raw.placements = Object.assign(next, change.desired.placements);
 	}
+	if (change.expected.projects || change.desired.projects) {
+		const next = { ...(isMap(raw.projects) ? raw.projects : {}) };
+		for (const key of Object.keys(change.expected.projects ?? {})) delete next[key];
+		raw.projects = Object.assign(next, change.desired.projects);
+	}
 	for (const sphere of array(raw.spheres)) {
 		if (!isMap(sphere) || typeof sphere.name !== "string" || !Object.hasOwn(change.desired.folders, sphere.name)) continue;
 		const next = change.desired.folders[sphere.name];
@@ -340,7 +391,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 	kit?: { move: string; policyEntry?: PolicyEntryMove; publish(file: string, raw: Raw): void; finish(file: string): void }) {
 	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
-	const knownPlacements = new Set([...Object.keys(change.expected.placements), ...Object.keys(change.desired.placements)]);
+	const knownKeys = new Set([change.expected, change.desired].flatMap(side => [...Object.keys(side.placements), ...Object.keys(side.projects ?? {})]));
 	const names = new Set(Object.keys(change.expected.folders));
 	requireParent(file, change.target.parent);
 	withLock(`${file}.lock`, () => {
@@ -357,7 +408,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		const currentText = kit ? text(file) : null;
 		const raw = kit ? currentText && parseWriterJson(currentText) : readForWrite(file);
 		if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);
-		const actual = operands(raw, from, to, knownPlacements, names);
+		const actual = operands(raw, from, to, knownKeys, names);
 		let next: Raw;
 		if (equal(actual, change.desired)) {
 			if (!patchBundlePaths(raw, change)) { kit?.finish(file); return; }

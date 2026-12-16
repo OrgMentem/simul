@@ -151,31 +151,40 @@ end
 -- is on (lib/search.luau), under the lane shown on a narrow screen, under idle
 -- on a wide one. A row resumes its session (`resume`, as a project card's
 -- last line does). At most SHOWN rows; the rest are a count.
+-- One tree serves the Mac and the phone, and the pane's size comes from the
+-- client that used it last, so the size cannot pick the lane: with another
+-- lane on view, the section is drawn twice and lanes.css shows one copy,
+-- `is-hist-wide` under idle and `is-hist-narrow` under the lane on view.
+-- With idle on view there is one copy for every width (""). nil: no copy.
 Lanes.SHOWN = 50
-local function history_lane(ctx: C.ViewCtx): C.Lane
-	local narrow = C.narrow(ctx.ui.settings_cols, ctx.ui.settings_rows)
-	return if narrow then ctx.ui.lane else "idle"
+local function history_place(ctx: C.ViewCtx, lane: C.Lane): string?
+	local closed = ctx.closed
+	if closed == nil or not closed.on or #closed.all == 0 then
+		return nil
+	end
+	if lane == "idle" then
+		return if ctx.ui.lane == "idle" then "" else " is-hist-wide"
+	end
+	return if lane == ctx.ui.lane then " is-hist-narrow" else nil
 end
 
 local function history_nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
-	local closed = ctx.closed
-	if closed == nil or not closed.on or #closed.all == 0 then
+	local place = history_place(ctx, lane)
+	if place == nil then
 		return {}
 	end
-	if lane ~= history_lane(ctx) then
-		return {}
-	end
-	local out: { any } = { U.div("ar-bg-head ar-hist-head", {
+	local closed = ctx.closed :: any
+	local out: { any } = { U.div("ar-bg-head ar-hist-head" .. place, {
 		U.text("ar-bg-t", "History", "t"),
 		U.text("ar-hist-n", tostring(#closed.all), "n"),
 	}, "hist") }
 	for i, entry in closed.all do
 		if i > Lanes.SHOWN then
-			table.insert(out, U.text("ar-hist-more", string.format("%d more · add more text to Find", #closed.all - Lanes.SHOWN), "hist-more"))
+			table.insert(out, U.text("ar-hist-more" .. place, string.format("%d more · add more text to Find", #closed.all - Lanes.SHOWN), "hist-more"))
 			break
 		end
 		local project = string.match(entry.cwd, "([^/]+)/*$") or ""
-		table.insert(out, U.el("div", { key = "h" .. tostring(i), class = "ar-card is-row is-closed" }, {
+		table.insert(out, U.el("div", { key = "h" .. tostring(i), class = "ar-card is-row is-closed" .. place }, {
 			Card.head_row({ key = "main", class = "ar-card-main is-row", title = "Resume this session", actions = { click = "resume=" .. entry.file } },
 				U.text("ar-card-title", entry.title, "title"), nil, { U.el("span", { class = "ar-hist-icon" }, { U.icon("history") }) }, {
 					U.text("ar-card-project", project, "project"),
@@ -202,6 +211,10 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 	end
 	local kids: { any } = {}
 	local background = background_nodes(ctx, list, lane)
+	-- A History that only a narrow screen shows (`is-hist-narrow`): the lane
+	-- also draws its empty state, which only a wide screen shows (lanes.css).
+	local narrow_only = history_place(ctx, lane) == " is-hist-narrow"
+	local wide_rows = #background
 	for _, node in history_nodes(ctx, lane) do
 		table.insert(background, node)
 	end
@@ -209,18 +222,21 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 	for _, node in RecentClosed.nodes(ctx, lane) do
 		table.insert(background, node)
 	end
-	if #agents == 0 and #background == 0 then
+	if not narrow_only then wide_rows = #background end
+	if #agents == 0 and wide_rows == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		-- Agents that work inside a crew card in needs you (Top.spill): the lane has no card, but they work.
 		local spill = if lane == "working" and not filtered then Top.spill(list) else 0
-		table.insert(kids, U.node("empty", {
+		local empty = U.node("empty", {
 			key = "empty", role = "ar.native-empty",
 			icon = if filtered then "search" elseif lane == "needs" then "check" else "inbox",
 			title = if filtered then "No matching agents" elseif lane == "needs" then "All clear"
 				elseif spill > 0 then "No working card of its own" else EMPTY_TEXT[lane],
 			text = if spill > 0 then U.plural(spill, "agent works", "agents work") .. " in a crew card in Needs you" else nil,
 			variant = "center",
-		}))
+		})
+		-- An `empty` node takes no class: a box carries the narrow screen's hide.
+		table.insert(kids, if narrow_only then U.div("ar-empty-wide is-hist-wide", { empty }, "empty-wide") else empty)
 	end
 	-- The carousel (lib/carousel.luau): each card's signed distance from the
 	-- open card of this lane. A lane without the open card is quiet (headers
@@ -296,9 +312,15 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 			class ..= " is-dim"
 		end
 	end
-	local history = ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0 and history_lane(ctx) == lane
-	if count == 0 and not history and not RecentClosed.has(ctx, lane) then
-		class ..= " is-empty"
+	local place = history_place(ctx, lane)
+	local history = place ~= nil
+	if count == 0 and not RecentClosed.has(ctx, lane) then
+		-- A History that only a narrow screen shows: empty on a wide one (lanes.css).
+		if not history then
+			class ..= " is-empty"
+		elseif place == " is-hist-narrow" then
+			class ..= " is-empty-wide"
+		end
 	end
 	if history then
 		class ..= " has-history"

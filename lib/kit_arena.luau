@@ -141,9 +141,9 @@ function Arena.body(ui, cx)
 	return if st then View.body(st, st.status, cx) else nil
 end
 
-function Arena.layer(ui, cx)
+function Arena.layer(ui)
 	local st = Kit.get(ui)
-	return View.sheet(st, cx)
+	return View.sheet(st)
 end
 
 function Arena.event(roster, ev)

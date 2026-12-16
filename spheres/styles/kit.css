@@ -231,9 +231,6 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-layer .kit-sheet > * { flex: none; }
 .kit-layer .sf-ov-foot { flex: none; }
 .sf-layer .kit-layer .ar-sheet-f { display: flex; flex-wrap: wrap; gap: 8px; }
-/* A drawer is as tall as what it holds, up to its share of the block, so a short
-   sheet leaves the page in view above it. */
-.sf-layer .ar-sheet-layer.kit-layer > .sf-overlay.side-bottom > .sf-ov-card { flex: 0 1 auto; max-height: var(--ov-size); }
 [data-role='kit-sheet'] .sph-choice-row { margin-bottom: 4px; }
 [data-role='kit-sheet'] .sph-choice-row > .sf-icon { width: 13px; height: 13px; color: var(--t3); }
 [data-role='kit-sheet'] .sph-choice-row.is-current { opacity: .55; }

@@ -8308,11 +8308,11 @@ tern.block.define("roster", {
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
 		local layer = (if move_open then move.sheet(ctx, require("./lib/spheres_editor").home, move.owner(roster)) else nil)
 			or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
-		if layer == nil then layer = require("./lib/new_kit_waiting").layer(ui, cx) end
+		if layer == nil then layer = require("./lib/new_kit_waiting").layer(ui) end
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil then layer = require("./lib/project_setup").layer(require("./lib/spheres_editor").setup(ui), ctx) end
-		if layer == nil and ui.view == "projects" and (ui :: any).arena_kit == true then layer = require("./lib/kit_arena").layer(ui, cx) end
+		if layer == nil and ui.view == "projects" and (ui :: any).arena_kit == true then layer = require("./lib/kit_arena").layer(ui) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 			if layer == nil then

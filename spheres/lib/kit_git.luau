@@ -399,7 +399,7 @@ end
 
 local CHANGE = { added = "Added", changed = "Changed", removed = "Removed" }
 
-function G.sheet(st, cx, button, overlay)
+function G.sheet(st, button, overlay)
 	local g = st.git
 	local form = g.form
 	if not form or not st.model then return nil end
@@ -551,7 +551,7 @@ function G.sheet(st, cx, button, overlay)
 	if busy then table.insert(clean, U.wait_spinner(title)) end
 	-- The outside list, the Git sheet (its remote URL) and the history sheet (its footer) need the wider sheet.
 	local wide = form.screen == "outside" or form.screen == "repo" or form.screen == "policy"
-	return overlay(cx, "kit-git", title, icon, close, { U.div("kit-ib", body, "ib") }, clean, not wide)
+	return overlay("kit-git", title, icon, close, { U.div("kit-ib", body, "ib") }, clean, not wide)
 end
 
 return G

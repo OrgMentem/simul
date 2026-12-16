@@ -70,6 +70,22 @@ function V.verbs(st, item, button, row, review)
 	return out
 end
 
+-- omp's check never runs executable providers, so a checked row always says so. As a draft line it would show in every draft.
+local PROVIDERS = "Executable providers are not checked"
+local function unchecked_reason(row)
+	return if row.unchecked ~= PROVIDERS then row.unchecked else nil
+end
+
+-- Counts compare only rows of one kind: omp's check against omp's check, an estimate against an estimate.
+local function same_check(before, after)
+	return (before.checked == true) == (after.checked == true)
+end
+
+-- One or two projects by name; more by their number.
+local function projects_text(folders)
+	return if #folders <= 2 then table.concat(folders, ", ") else tostring(#folders) .. " projects"
+end
+
 local function change_count(before, after)
 	-- The noun takes the after count's form: "3 → 1 item".
 	return (before and before.count or 0) .. " → " .. U.plural(after and after.count or 0, "item", "items") .. " · "
@@ -82,7 +98,7 @@ function V.project(st, col)
 	for i, project in draft.after.projects do
 		if project.path == col.project then
 			local before = draft.before.projects[i]
-			if before.count ~= project.count or before.tokens ~= project.tokens then
+			if same_check(before, project) and (before.count ~= project.count or before.tokens ~= project.tokens) then
 				local estimated = before.unchecked and not before.checked or project.unchecked and not project.checked
 				return (if estimated then "Estimate · " else "") .. change_count(before, project)
 			end
@@ -201,8 +217,8 @@ local function review_folder(st, draft, button, overlay)
 	local changes = {}
 	for _, change in draft.changes or {} do
 		for _, item in change.items do
-			table.insert(changes, short(change.project) .. " · " .. item.name .. ": " .. item.before .. " → " .. item.after
-				.. (if item.shadowedBy then " · " .. short(item.shadowedBy) else ""))
+			table.insert(changes, short(change.project) .. " · " .. (if change.estimate then "Estimate · " else "")
+				.. item.name .. ": " .. item.before .. " → " .. item.after .. (if item.shadowedBy then " · " .. short(item.shadowedBy) else ""))
 		end
 	end
 	local checked, missing, causes = 0, {}, {}
@@ -469,7 +485,13 @@ function V.bar(st, button)
 			line(before)
 			line(after)
 		end
-		-- One line for each project: its items, grouped by how they change.
+		-- Projects that share a line share it once: the same item change, the same reason a check did not run.
+		local shared, shared_order = {}, {}
+		local function share(text, folder)
+			if not shared[text] then shared[text] = {}; table.insert(shared_order, text) end
+			table.insert(shared[text], folder)
+		end
+		-- A project's items, grouped by how they change.
 		for _, change in draft.changes or {} do
 			local groups, order = {}, {}
 			for _, item in change.items do
@@ -478,34 +500,30 @@ function V.bar(st, button)
 				if not groups[how] then groups[how] = {}; table.insert(order, how) end
 				table.insert(groups[how], item.name)
 			end
-			local parts = { Model.short(change.project, st.model.home) }
+			local parts = {}
 			for _, how in order do table.insert(parts, table.concat(groups[how], ", ") .. ": " .. how) end
-			line(table.concat(parts, " · "))
+			share((if change.estimate then "Estimate · " else "") .. table.concat(parts, " · "), Model.short(change.project, st.model.home))
 		end
-		-- One cause for many projects is one line, not a line for each project.
-		local same, causes = {}, {}
-		for i, project in draft.after.projects do
-			local why = draft.before.projects[i].unchecked
-			if why and why == project.unchecked then
-				if not same[why] then same[why] = {}; table.insert(causes, why) end
-				table.insert(same[why], Model.short(project.path, st.model.home))
-			end
-		end
-		for _, why in causes do
-			local folders = same[why]
-			line((if #folders == 1 then folders[1] else tostring(#folders) .. " projects") .. " · Not checked: " .. why)
-		end
+		local counts = {}
 		for i, project in draft.after.projects do
 			local before = draft.before.projects[i]
 			local folder = Model.short(project.path, st.model.home)
-			if not (before.unchecked and before.unchecked == project.unchecked) then
-				if before.unchecked then line(folder .. " · Before unchecked: " .. before.unchecked) end
-				if project.unchecked then line(folder .. " · After unchecked: " .. project.unchecked) end
+			local was, now = unchecked_reason(before), unchecked_reason(project)
+			if was or now then
+				share(if was == now then "Not checked: " .. now
+					elseif not was then "Not checked after the change: " .. now
+					elseif not now then "Not checked before the change: " .. was
+					else "Not checked: " .. was .. " → " .. now, folder)
 			end
-			if before.count ~= project.count or before.tokens ~= project.tokens then
-				line(folder .. ": " .. (if (before.unchecked and not before.checked) or (project.unchecked and not project.checked) then "Estimate · " else "") .. change_count(before, project))
+			if same_check(before, project) and (before.count ~= project.count or before.tokens ~= project.tokens) then
+				table.insert(counts, folder .. ": " .. (if (before.unchecked and not before.checked) or (project.unchecked and not project.checked) then "Estimate · " else "") .. change_count(before, project))
 			end
 		end
+		for _, text in shared_order do line(projects_text(shared[text]) .. " · " .. text) end
+		-- Many count lines wait under Details.
+		local open = st.write.details == true
+		if #counts <= 3 or open then for _, text in counts do line(text) end end
+		if #counts > 3 then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
 		if #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
 		for _, warning in draft.warnings do
 			line(if warning == "This leaves Learned. Every sphere that did not deny it had it."

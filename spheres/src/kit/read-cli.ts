@@ -11,7 +11,7 @@ import { ompProfileName } from "../move/common.ts";
 import { kitLocation, kitPolicy, projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, DISCOVERY_TIMEOUT } from "./discovery-isolation.ts";
 import { summarize, type ProjectKit } from "./engine/plan.ts";
-import { previewFiles } from "./preview-files.ts";
+import { linksIntoMirror, nativeSources, previewFiles } from "./preview-files.ts";
 import { projectFolders, projectSources, type ProjectSources } from "./project-sources.ts";
 import type { WorkerResult } from "./discovery-worker.ts";
 import { KitRefusal, under } from "./engine/disk.ts";
@@ -292,8 +292,12 @@ function effectiveProjection() {
 				return [];
 			}
 			if (!adopting && mirror?.aliases.some(([original]) =>
-				[".agents", ".agent", ".omp", ".claude", ".cursor", ".codex"].includes(path.basename(original)) && under(folder, path.dirname(original)))) {
+				nativeSources.includes(path.basename(original)) && under(folder, path.dirname(original)))) {
 				map.set(folder, "The planned change touches a native project source");
+				return [];
+			}
+			if (!adopting && mirror && linksIntoMirror(folder, scan.home, mirror.sources)) {
+				map.set(folder, "A project source links to the changed files; its planned files are unchecked");
 				return [];
 			}
 			return [{ folder, input: { policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting } }];

@@ -102,6 +102,11 @@ fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackwa
 fixture.rewound = {} :: { [string]: string }
 -- The panes whose rewind a card's resend asked for (`Agent.rewound_card`).
 fixture.rewound_card = {} :: { [string]: boolean }
+-- The rewind on the card's answers (`verbs.card_rewind`) until the
+-- window's check takes them, by request nonce; the panes whose last card
+-- rewind an Undo can still take back.
+fixture.card_answers = {} :: { [string]: any }
+fixture.card_undo = {} :: { [string]: boolean }
 -- omp's idle-compaction settings and its plan for a session's model, as a
 -- feed carries them (FEED.md `idle_compaction`): on, from 200K tokens, 300 s
 -- for a short cache, server compaction while warm, then Smolscan,
@@ -4556,6 +4561,46 @@ function verbs.rewind_to(pane: number, pick: string?): (boolean, string?)
 		return verbs.edit_turn(pane, text, true)
 	end
 	return true, nil
+end
+
+-- The rewind on the card (lib/rewind_card.luau): the extension's outline of
+-- the same five turns, and its rewind: a message of yours comes back to
+-- "omp's composer" and the answer carries it; Undo takes it out again.
+function verbs.card_outline(pane: number): (any?, string?)
+	record("card_outline", pane)
+	if not fixture.enabled then
+		return nil, "the fixture is off"
+	end
+	if find(pane, os.time()) == nil then
+		return nil, "no such agent"
+	end
+	local rows = require("./rewind_turns").outline(rewind_prompt(pane))
+	local users = 0
+	for _, row in rows do
+		if row.k == "user" then users += 1 end
+	end
+	return { card = true, rows = rows, users = users, earlier = 0 }, nil
+end
+
+function verbs.card_rewind(pane: number, target: string?, undo: boolean): any
+	record("card_rewind", pane)
+	local key = tostring(pane)
+	if undo then
+		if not fixture.card_undo[key] then
+			return { ok = false, why = "the session moved on since the rewind" }
+		end
+		fixture.card_undo[key], fixture.rewound[key], fixture.rewound_card[key] = nil, nil, nil
+		return { ok = true, undo = true }
+	end
+	for _, row in require("./rewind_turns").outline(rewind_prompt(pane)) do
+		if row.id == target then
+			fixture.card_undo[key] = true
+			if row.k ~= "user" then return { ok = true, leaf = row.id } end
+			verbs.edit_turn(pane, row.text)
+			return { ok = true, gave = row.text, leaf = "fx-before-" .. row.id }
+		end
+	end
+	return { ok = false, why = "that point is not on this branch" }
 end
 
 -- omp's `/resume` of the session a rewind left (Undo on the card's mark):

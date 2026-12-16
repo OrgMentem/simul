@@ -197,4 +197,35 @@ function RewindTurns.rewind(pane: number, pick: string?, newest: string?): (bool
 	return true, nil
 end
 
+-- The same turns as the extension's outline (lib/rewind_card.luau): your
+-- messages and each turn's last reply, with its steps and edits. Its ids
+-- are omp's with `-` for `/`, as an outline's entry ids hold no slash.
+function RewindTurns.outline(newest: string?): { any }
+	local out = {}
+	local steps, edits, answer = 0, 0, nil
+	local function close()
+		if answer ~= nil then
+			table.insert(out, { id = (string.gsub(answer.id, "/", "-")), k = "answer", text = answer.p.text, steps = steps, edits = edits })
+		end
+		steps, edits, answer = 0, 0, nil
+	end
+	for _, row in page(newest) do
+		if row.p.role == "omp.user" then
+			close()
+			for _, kid in row.c do
+				if kid.k == "md" then table.insert(out, { id = (string.gsub(row.id, "/", "-")), k = "user", text = kid.p.text }) end
+			end
+		elseif row.k == "tool" then
+			steps += 1
+			if row.p.name == "edit" then edits += 1 end
+		elseif row.k == "col" then
+			for _, part in row.c do
+				if part.k == "md" then answer = part end
+			end
+		end
+	end
+	close()
+	return out
+end
+
 return RewindTurns

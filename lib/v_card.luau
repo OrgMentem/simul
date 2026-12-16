@@ -2294,6 +2294,11 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 	else
 		kids = idle_card(ctx, agent, open, tab)
 	end
+	-- The rewind on the open card, or the Undo of the last one
+	-- (lib/rewind_card.luau `card`).
+	if open then
+		kids = require("./rewind_card").card(ctx, agent, kids)
+	end
 	-- The top edge (Card.top_edge), the same on every card; a crew member's
 	-- tab has none: the crew's line stands for it (Crew.card).
 	local line: any?, cache_class = nil, ""
@@ -2329,8 +2334,9 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 		if typing then keep_stream(child) end
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
 			if in_crew and child.p.key == "body" then child.p.key = Card.box_key(agent, true) end
-			-- The turn's prompt first, above the response (lib/v_prompt.luau).
-			if open then Prompt.decorate(ctx, agent, child) end
+			-- The turn's prompt first, above the response (lib/v_prompt.luau);
+			-- not over the rewind's rows.
+			if open and string.find(child.p.class or "", "ar-rwc", 1, true) == nil then Prompt.decorate(ctx, agent, child) end
 			if open and scroll_box ~= nil then
 				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end

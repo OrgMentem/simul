@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.423.3
+
+- **Spheres: Move to Kit shows a bundle whose skills are all links as
+  links**, with **Open**, instead of refusing on the first link.
+
 ## Changes in 0.423.2
 
 - **On the phone, the Copy… sheet also copies the part you held**, such as

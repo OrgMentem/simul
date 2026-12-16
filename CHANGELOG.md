@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.422.2
+
+- **Settings switches work again on Tern 0.9.58.** A click or tap on a
+  switch in Settings, or on **Pin to the top** in a project's page, no
+  longer flips the setting twice.
+
 ## Changes in 0.422.0
 
 - **On the phone, Effort is one row that opens a sheet**, as

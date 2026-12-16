@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.422.0
+
+- **On the phone, Effort is one row that opens a sheet**, as
+  **Compact context…** does. The sheet has a row for each thinking level,
+  with the current level ticked. Before, the menu had six **Set effort
+  to** rows.
+
 ## Changes in 0.421.0
 
 - **Simul and Spheres keep their colours on Tern 0.9.57 and later.** That

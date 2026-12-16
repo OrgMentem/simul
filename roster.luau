@@ -6026,6 +6026,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	-- A small pane's thinking level sheet (lib/effort_sheet.luau).
+	if require("./lib/effort_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "cold-skip" then
 		-- omp's own compaction before the next send stays out, by its
@@ -8323,6 +8325,10 @@ tern.block.define("roster", {
 		if layer == nil and ui.sheet == nil then
 			layer = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
+		-- The thinking level sheet (lib/effort_sheet.luau), likewise.
+		if layer == nil and ui.sheet == nil then
+			layer = require("./lib/effort_sheet").layer(ctx)
+		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		local scroll = extra.composer_scroll
 		roster.composer_scroll = if scroll and scroll.seen then scroll else nil
@@ -8464,6 +8470,11 @@ tern.block.define("roster", {
 		end
 		-- Esc closes the compaction sheet (lib/compact_sheet.luau).
 		if require("./lib/compact_sheet").key(roster, key, function(a, v) perform(roster, a, v, nil, nil) end) then
+			cx:render()
+			return true
+		end
+		-- Esc closes the thinking level sheet (lib/effort_sheet.luau).
+		if require("./lib/effort_sheet").key(roster.ui, key) then
 			cx:render()
 			return true
 		end

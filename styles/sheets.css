@@ -61,6 +61,10 @@
 	& .ar-set.is-cur { background: var(--accent-tint-strong, rgb(from var(--accent) r g b / 14%)); border-color: transparent; }
 	/* A value column: the switch or choices at the right edge, "(default)" under it. */
 	& .ar-set-r .ar-set-sw { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+	/* The switch takes no pointer: a click or tap on it reaches the row, whose
+	   `set=` action flips the setting once. Tern 0.9.58 sent the switch's
+	   change and then the row's click, so the setting flipped twice. */
+	& .ar-set .sf-switch { pointer-events: none; }
 	& .ar-set-d { color: var(--t3); font-size: 10.5px; opacity: 0.8; white-space: nowrap; }
 	/* A switch's marker keeps its line when empty, so a tap that leaves or
 	   reaches the default moves neither the switch nor the rows under it. */

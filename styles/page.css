@@ -59,6 +59,7 @@
 .ar-pg-ft{padding-top:2px;font-size:13px;color:var(--t1)}
 .ar-pg-pass .ar-pg-ft {padding:0}
 .ar-pg-fa,.ar-pg-sc{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:none;max-width:100%}
+.ar-pg-set .sf-switch{pointer-events:none}
 .ar-pg-set .ar-pg-sc{flex-wrap:nowrap}
 .ar-pg-sn{font:500 13px var(--sans);color:var(--t1);overflow-wrap:anywhere}
 .ar-pg-big{display:flex;align-items:baseline;gap:8px;padding-bottom:6px}

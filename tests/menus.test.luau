@@ -678,18 +678,6 @@ do
 		end
 	end
 	check("a switch's on is its setting's value", follows)
-	-- Tern names an unkeyed node by its place in the id, so a wrapper without
-	-- a key put `.r.0.sw` into the change id and a tap on the switch did
-	-- nothing (0.129.0 to 0.168.0).
-	local resolves = true
-	for i, field in Sheets.SETTINGS do
-		if type(field.default) == "boolean" then
-			local switch = row_switch(i)
-			local id = if switch ~= nil then Fake.event_id(tabs[field.page], switch, "layer") else nil
-			resolves = resolves and id ~= nil and Sheets.parse_switch(id) == i
-		end
-	end
-	check("a tap on a switch reaches its setting: the change id Tern builds names the row", resolves)
 	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-1") :: Fake.Node) == "set=" .. Sheets.SETTINGS[1].name)
 	local sound_node, windows_node = row_node(rows_by_name.sound), row_node(rows_by_name.all_windows)
 	check(
@@ -702,16 +690,6 @@ do
 		return n.k == "switch"
 	end)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
-	local switch_row = 0
-	for i, field in Sheets.SETTINGS do
-		if field.name == "update_check" then switch_row = i end
-	end
-	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-" .. switch_row .. ".r.t.sw") == switch_row)
-	check(
-		"a change on another node names no row",
-		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.t.sw") == nil
-			and Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-7.r.logo.editor") == nil
-	)
 	-- A drop in a settings list names its line's place and the place it went to.
 	local q = #Sheets.SETTINGS
 	local qa_act, qa_value = Sheets.dragged({ ev = "action", act = "qa-drag", item = "main.layer.scrim.sheet.content.body.inner.qa.row-" .. (q + 3), value = 0 })

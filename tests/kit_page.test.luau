@@ -5,7 +5,7 @@ local View = require("../lib/kit_view")
 -- What covers the list: a sheet, or the open item, which is the pane in the
 -- body on every width (lib/kit_view.luau V.body).
 local function sheet_or_item(st, cx)
-	return View.sheet(st, cx) or (st and st.selected and st.model and View.body(st, nil, cx)) or nil
+	return View.sheet(st) or (st and st.selected and st.model and View.body(st, nil, cx)) or nil
 end
 local Keys = require("../lib/kit_keys")
 local Git = require("../lib/kit_git")
@@ -145,7 +145,7 @@ Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
 check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.g1.r1")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
 -- An open item is the pane beside the table on every width, never a sheet.
-check("an open item is the pane, not a sheet", View.sheet(state, { cols = 140, rows = 45 }) == nil
+check("an open item is the pane, not a sheet", View.sheet(state) == nil
 	and any_node(View.body(state, nil, { cols = 140, rows = 45 }), function(p) return p.key == "kit-item" end))
 verify_children(View.body(state, nil, { cols = 140, rows = 45 }))
 Kit.act(state, "kit-close")
@@ -1445,7 +1445,7 @@ do
 			if action then return action end
 		end
 	end
-	local action = follow(Waiting.layer(ui, cx))
+	local action = follow(Waiting.layer(ui))
 	check("the launch review uses the candidate's Follow rename label", action ~= nil)
 	Waiting.event(roster, { ev = "action", act = action }, frame)
 	finish_waiting({ status = 0, stdout = renamed })

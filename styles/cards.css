@@ -113,7 +113,7 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	margin: -5px -7px -5px 0;
 	color: var(--t3);
 	&:hover {
-		background: var(--l2);
+		background: var(--fill-3, var(--l2));
 		color: var(--t1);
 	}
 	&.is-close:hover {
@@ -310,7 +310,7 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	height: 18px;
 	padding: 0 6px;
 	border-radius: 9px;
-	background: rgb(from var(--bad) r g b / 16%);
+	background: var(--bad-tint-strong, rgb(from var(--bad) r g b / 16%));
 	color: var(--sf-c-error);
 	font-size: 11.5px;
 	font-weight: 600;
@@ -1067,7 +1067,7 @@ html.tn-touch .ar-card.is-open {
 	overflow-y: auto;
 	padding: 5px 8px;
 	border-radius: var(--_b);
-	background: var(--l1);
+	background: var(--fill-2, var(--l1));
 	font-family: var(--mono, monospace);
 	font-size: 11px;
 	line-height: 1.45;
@@ -1138,7 +1138,7 @@ html.tn-touch .ar-card.is-open {
 	font: inherit;
 	cursor: pointer;
 	&:hover, &.is-on {
-		background: var(--l1);
+		background: var(--fill-2, var(--l1));
 		color: var(--t1);
 	}
 }
@@ -1230,7 +1230,7 @@ html.tn-touch .ar-card.is-open {
 	color: var(--t3);
 	cursor: pointer;
 	&:hover {
-		background: var(--l1);
+		background: var(--fill-2, var(--l1));
 		color: var(--t1);
 	}
 }
@@ -1288,7 +1288,7 @@ html.tn-touch .ar-card.is-open {
 		cursor: pointer;
 	}
 	&:hover {
-		background: var(--l1);
+		background: var(--fill-2, var(--l1));
 	}
 }
 }
@@ -1337,7 +1337,7 @@ html.tn-touch .ar-card.is-open {
 	margin: 2px 0 6px 22px;
 	padding: 5px 8px;
 	border-radius: var(--_b);
-	background: var(--code-bg, var(--l1));
+	background: var(--bg-4, var(--code-bg, var(--l1)));
 	font-family: var(--tv-font, var(--mono, monospace));
 	font-size: 11px;
 	line-height: 1.45;
@@ -1447,7 +1447,7 @@ html.tn-touch .ar-card.is-open {
 	box-sizing: border-box;
 	border: 0;
 	border-radius: var(--_b);
-	background: var(--chip-bg);
+	background: var(--fill-2, var(--chip-bg));
 	white-space: nowrap;
 	&:hover {
 		background: var(--sf-shade);
@@ -1505,7 +1505,7 @@ html.tn-touch .ar-card.is-open {
 		box-sizing: border-box;
 		border: 1px solid var(--l2);
 		border-radius: var(--_q);
-		background: var(--l1);
+		background: var(--fill-2, var(--l1));
 		font-family: var(--sans);
 		font-size: 13px;
 		line-height: 1.5;
@@ -1684,7 +1684,7 @@ html.tn-touch .ar-card.is-open {
 	min-height: 0;
 	max-height: 260px;
 	margin: 0 12px 8px;
-	border: 1px solid rgb(from var(--accent) r g b / 35%);
+	border: 1px solid var(--accent-border, rgb(from var(--accent) r g b / 35%));
 	border-radius: var(--_b);
 	background: rgb(from var(--accent) r g b / 7%);
 	overflow: hidden;
@@ -1760,7 +1760,7 @@ html.tn-touch .ar-card.is-open {
 	min-height: 28px;
 	padding: 0 4px 0 10px;
 	border-radius: var(--_b);
-	background: var(--l2);
+	background: var(--fill-3, var(--l2));
 	color: var(--t2);
 	font-size: 12.5px;
 	& > .sf-icon {
@@ -1781,7 +1781,7 @@ html.tn-touch .ar-card.is-open {
 .ar-qwait {
 	flex: none;
 	padding: 1px 7px;
-	border: 1px solid rgb(from var(--accent) r g b / 45%);
+	border: 1px solid var(--accent-ring, rgb(from var(--accent) r g b / 45%));
 	border-radius: var(--_f);
 	color: var(--accent);
 	font-size: 10.5px;
@@ -1877,7 +1877,7 @@ html.tn-touch .ar-card.is-open {
 	padding: 4px 14px 4px 4px;
 	border: 1px solid var(--l2);
 	border-radius: var(--_b);
-	background: var(--l1);
+	background: var(--fill-2, var(--l1));
 	& .sf-image,
 	& .sf-img-frame {
 		width: 44px;
@@ -1898,7 +1898,7 @@ html.tn-touch .ar-card.is-open {
 	width: 44px;
 	height: 56px;
 	border-radius: 6px;
-	background: var(--l2);
+	background: var(--fill-3, var(--l2));
 }
 .ar-attach-meta {
 	display: flex;
@@ -2664,9 +2664,9 @@ html.tn-touch .ar-card.is-open {
 }
 /* Tern steps colours and drops card box-shadow, so tint holds then ends. */
 @keyframes ar-aa {
-	0% { opacity: 0; transform: translateY(-10px); border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
-	18% { opacity: 1; transform: none; border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
-	99% { opacity: 1; transform: none; border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
+	0% { opacity: 0; transform: translateY(-10px); border-color: var(--accent); background-color: var(--accent-tint-strong, rgb(from var(--accent) r g b / 14%)); }
+	18% { opacity: 1; transform: none; border-color: var(--accent); background-color: var(--accent-tint-strong, rgb(from var(--accent) r g b / 14%)); }
+	99% { opacity: 1; transform: none; border-color: var(--accent); background-color: var(--accent-tint-strong, rgb(from var(--accent) r g b / 14%)); }
 	100% { opacity: 1; transform: none; }
 }
 @keyframes ar-av {
@@ -2935,9 +2935,9 @@ html.tn-touch .ar-card.is-open {
 /* Edit and resend (lib/resend.luau, lib/v_prompt.luau): the message being
    edited, the band that says what the send drops over the dimmed turn, and
    the resend's buttons under the field. The pen is lit while you edit. */
-.ar-prompt.is-resend .ar-prompt-b { border: 1px dashed var(--accent); background: rgb(from var(--accent) r g b / 8%); opacity: .7; }
+.ar-prompt.is-resend .ar-prompt-b { border: 1px dashed var(--accent); background: var(--accent-tint, rgb(from var(--accent) r g b / 8%)); opacity: .7; }
 .sf-region.sf-region .ar-qbtn.is-on { color: var(--accent); }
-.ar-resend { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--_b); background: var(--chip-bg); font-size: 12.5px; color: var(--t1); }
+.ar-resend { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--_b); background: var(--fill-2, var(--chip-bg)); font-size: 12.5px; color: var(--t1); }
 .ar-resend-r {
 	display: flex; align-items: flex-start; gap: 8px;
 	& .sf-icon { flex: none; margin-top: 1px; color: var(--t2); }
@@ -2992,14 +2992,14 @@ html.tn-touch .ar-card.is-open {
 }
 .ar-hd-tile.is-gone > .ar-ptile {
 	display: inline-flex; align-items: center; justify-content: center;
-	background: var(--l1); color: var(--t3);
+	background: var(--fill-2, var(--l1)); color: var(--t3);
 	& .sf-icon { width: 62%; height: 62%; }
 }
 /* Ask an unreported worker's parent to land its work. */
 .sf-region.sf-region {
 & .ar-crew-act {
 	display: inline-flex; flex: none; align-items: center; height: 26px; padding: 0 10px;
-	border-radius: var(--_f); background: var(--l2); font-size: 12px; color: var(--t1);
+	border-radius: var(--_f); background: var(--fill-3, var(--l2)); font-size: 12px; color: var(--t1);
 	&:hover { background: var(--sf-shade); }
 }
 }
@@ -3023,18 +3023,18 @@ html.tn-touch .ar-card.is-open {
 .ar-card.ar-crew {
 	& [data-role='ar.crew-tabs'] { --tab-h: 24px; display: flex; align-self: stretch; flex: none; margin: 6px 10px 0; }
 	& .ar-crew-members { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; padding: 2px; scroll-padding: 0 2px; }
-	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: var(--tab-h); padding: 0 0 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t2); white-space: nowrap; background: var(--chip-bg); }
+	& .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: var(--tab-h); padding: 0 0 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t2); white-space: nowrap; background: var(--fill-2, var(--chip-bg)); }
 	& .ar-ct .ar-ct-x { flex: none; width: var(--tab-h); height: 100%; color: var(--t3); border-radius: 6px; }
 	& .ar-ct .ar-ct-x.is-close { margin-left: -5px; }
-	& .ar-ct .ar-ct-x:hover { background: var(--l2); color: var(--sf-c-error); }
+	& .ar-ct .ar-ct-x:hover { background: var(--fill-3, var(--l2)); color: var(--sf-c-error); }
 	& .ar-ct .ar-ct-x .sf-icon { width: 12px; height: 12px; }
 	& .ar-ct:is(:hover, .is-on) { color: var(--t1); }
 	& .ar-ct:not(.is-on):hover { background: var(--sf-shade); }
-	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 22%)); box-shadow: 0 0 0 1px rgb(from var(--t1) r g b / 35%); }
+	& .ar-ct.is-on { background: light-dark(var(--bg-4, var(--card)), rgb(from var(--t1) r g b / 22%)); box-shadow: 0 0 0 1px rgb(from var(--t1) r g b / 35%); }
 }
 .sf-region.sf-region .ar-crew .ar-crew-titles {
 	display: inline-flex; align-items: center; height: 32px; margin: -6px 0; padding: 0 4px; border-radius: 7px; color: var(--t2);
-	&:hover { color: var(--t1); background: var(--l2); }
+	&:hover { color: var(--t1); background: var(--fill-3, var(--l2)); }
 }
 .ar-card.ar-crew [data-role='ar.crew-tabs']:not(.ar-crew-list) .ar-crew-members {
 	padding-right: 18px;
@@ -3060,7 +3060,7 @@ html.tn-touch .ar-card.is-open {
 	& .ar-s-pill { display: none; }
 }
 .ar-card.ar-crew [data-role='ar.crew-tabs'].ar-crew-list {
-	border-radius: 9px; background: var(--l1);
+	border-radius: 9px; background: var(--fill-2, var(--l1));
 	& > [data-role=ar-crew-scroll] {
 		flex: 0 1 auto; min-height: 0;
 		& > .sf-scroll-view { display: flex; flex-direction: column; gap: 2px; padding: 2px 12px 2px 2px; overscroll-behavior: contain; }
@@ -3068,7 +3068,7 @@ html.tn-touch .ar-card.is-open {
 	}
 	& .ar-crew-workers { display: flex; flex-direction: column; gap: 2px; margin-left: 13px; padding-left: 4px; border-left: 1px solid var(--l3); }
 	& .ar-ct { min-height: 34px; height: auto; align-self: stretch; padding-right: 0; background: none; }
-	& .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
+	& .ar-ct.is-on { background: light-dark(var(--bg-4, var(--card)), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
 	& .ar-ct-full { flex: 1; min-width: 0; padding: 7px 0; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.25; }
 	& .ar-ct .ar-ct-x { height: 34px; width: 34px; }
 }
@@ -3134,7 +3134,7 @@ html.tn-touch .ar-card.is-open {
 	& .sf-icon{width:11px;height:11px}
 }
 .ar-mk-block.is-quote{padding-left:calc(1.5 * var(--sf-cw,7.8px));border-left:2px solid var(--omp-mdQuoteBorder,var(--l3));color:var(--omp-mdQuote,var(--t2))}
-.ar-mk-line code,.ar-mk-tbl code{font:12.5px var(--tv-font,var(--mono));padding:0 .3em;border-radius:4px;color:var(--omp-mdCode,var(--t1));background:var(--chip-bg)}
+.ar-mk-line code,.ar-mk-tbl code{font:12.5px var(--tv-font,var(--mono));padding:0 .3em;border-radius:4px;color:var(--omp-mdCode,var(--t1));background:var(--fill-2, var(--chip-bg))}
 /* A link in a marked line or cell (0.363.0) as Tern's Markdown draws one
    (Tern 0.9.43: `.sf-region .md a`, `.sf-link`): the link colour, a pointer
    and a faint underline. A path is `.sf-md .md .sf-t-path.sf-link`: the name
@@ -3191,14 +3191,14 @@ html.tn-touch .ar-card.is-open {
    first listed ask's group sits on the bubble's top edge; no inner box. The
    bubble takes the asks' palette tone (`is-t-<tone>`), as their marks. */
 .ar-mk-tray{
-	position:relative;z-index:2;display:flex;flex-direction:column;gap:8px;margin:10px 12px 0;padding:12px 12px 10px;border:1px solid rgb(from var(--pt,var(--warn)) r g b/45%);border-radius:12px;background:linear-gradient(var(--well),var(--well)) var(--_a);
+	position:relative;z-index:2;display:flex;flex-direction:column;gap:8px;margin:10px 12px 0;padding:12px 12px 10px;border:1px solid rgb(from var(--pt,var(--warn)) r g b/45%);border-radius:12px;background:linear-gradient(var(--bg-1, var(--well)),var(--bg-1, var(--well))) var(--_a);
 	/* Folded, or opened only by a mark (whose pop-out answers it): the button
 	   stands in for it. */
 	&:is(.is-folded,.is-auto){display:none}
 	/* The tail: a 16 px square turned 45° at right 9 px; its centre on the foot
 	   puts its tip 11 px down, under the button's top (the button draws over
 	   it). */
-	&::after{content:'';position:absolute;right:9px;bottom:-8px;width:16px;height:16px;box-sizing:border-box;border:solid rgb(from var(--pt,var(--warn)) r g b/45%);border-width:0 1px 1px 0;background:linear-gradient(var(--well),var(--well)) var(--_a);transform:rotate(45deg)}
+	&::after{content:'';position:absolute;right:9px;bottom:-8px;width:16px;height:16px;box-sizing:border-box;border:solid rgb(from var(--pt,var(--warn)) r g b/45%);border-width:0 1px 1px 0;background:linear-gradient(var(--bg-1, var(--well)),var(--bg-1, var(--well))) var(--_a);transform:rotate(45deg)}
 	&.is-closing::after{display:none}
 }
 .ar-mk-edge{position:absolute;top:-9px;left:11px;display:flex}
@@ -3251,8 +3251,8 @@ html.tn-touch .ar-card.is-open {
 @media (max-width:520px){.ar-mk-tray{margin-left:6px}.ar-mk-items{max-height:30vh}}
 /* A kind with its number, when the tray lists several. The kind chips mask
    the bubble's edge with its colour. */
-.ar-mk-tray .ar-mk-g{padding:0 6px;border-radius:99px;font:10.5px/16px var(--mono);background:linear-gradient(var(--well),var(--well)) var(--_a)}
-.ar-mk-kind{display:inline-flex;align-items:center;border:1px solid var(--l2);border-radius:99px;background:linear-gradient(var(--well),var(--well)) var(--_a)}
+.ar-mk-tray .ar-mk-g{padding:0 6px;border-radius:99px;font:10.5px/16px var(--mono);background:linear-gradient(var(--bg-1, var(--well)),var(--bg-1, var(--well))) var(--_a)}
+.ar-mk-kind{display:inline-flex;align-items:center;border:1px solid var(--l2);border-radius:99px;background:linear-gradient(var(--bg-1, var(--well)),var(--bg-1, var(--well))) var(--_a)}
 .ar-mk-tray .ar-mk-kind>.ar-mk-g{border:0;padding-left:4px}
 .ar-mk-kind-n{padding-left:7px;font:600 10.5px/16px var(--mono);color:var(--t3)}
 /* The line, a btw answer and the bubble (lib/ask_bubble.luau Bubble.lift):

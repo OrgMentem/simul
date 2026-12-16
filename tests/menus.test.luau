@@ -33,6 +33,7 @@ local ACTS: { [string]: boolean } = {
 	["compact-open"] = true,
 	["role-switch"] = true,
 	["role-level"] = true,
+	["effort-set"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
 	["sheet-new"] = true,
@@ -67,11 +68,16 @@ local function agent(pane: number, lane: C.Lane, state: string, extra: { [string
 	return a
 end
 
--- The entry ids, in order (separators and headers left out).
+-- The entry ids, in order (separators and headers left out). The Copy
+-- submenu's entries stand in its place, as on a small pane.
 local function ids(menu: { any }): { string }
 	local out: { string } = {}
 	for _, e in menu do
-		if type(e) == "table" and e.id ~= nil then
+		if type(e) == "table" and e.label == "Copy" and e.items ~= nil then
+			for _, id in ids(e.items) do
+				table.insert(out, id)
+			end
+		elseif type(e) == "table" and e.id ~= nil then
 			table.insert(out, e.id)
 		end
 	end
@@ -86,6 +92,21 @@ local function entry(menu: { any }, id: string): any
 	for _, e in menu do
 		if type(e) == "table" and e.id == id then
 			return e
+		elseif type(e) == "table" and e.items ~= nil then
+			local found = entry(e.items, id)
+			if found ~= nil then
+				return found
+			end
+		end
+	end
+	return nil
+end
+
+-- A submenu by its row's label.
+local function submenu(menu: { any }, label: string): { any }?
+	for _, e in menu do
+		if type(e) == "table" and e.label == label and e.items ~= nil then
+			return e.items
 		end
 	end
 	return nil
@@ -397,7 +418,9 @@ local function group_of(m: { any }, id: string): string
 			end
 			group = {}
 		elseif type(e) == "table" and e.id ~= nil then
-			table.insert(group, e.id)
+			for _, one in ids({ e }) do
+				table.insert(group, one)
+			end
 		end
 	end
 	return if table.find(group, id) ~= nil then table.concat(group, " ") else ""
@@ -413,6 +436,44 @@ do
 	check("a background row names a row; its copy entries are one group", entry(row, "copy").label == "Copy row text" and group_of(row, "copy") == "copy-path=g4|/work/ledger copy" and wellformed(row) and tidy(row))
 	check("a past line names a line; its copy entries are one group", entry(Menus.past(past, facts, { noun = "line" }), "copy").label == "Copy line text" and group_of(past_menu, "copy") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl copy")
 	check("a menu with only its header still has none (no copy row alone)", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil and Menus.background({ pane = 5, title = "bg", cwd = "" } :: any) == nil)
+	-- Two or more copy entries: one Copy submenu on the Mac (user,
+	-- 2026-12-16), the rows themselves on a small pane, one row alone as is.
+	local copy = submenu(menu, "Copy")
+	check("the Mac groups the copy entries under one Copy submenu",
+		copy ~= nil and table.concat(ids(copy), " ") == "copy-path=a7|/work/ledger copy-text=7 copy" and wellformed(menu) and tidy(menu))
+	local small = Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true }) or {}
+	check("a small pane keeps the copy entries in the menu", submenu(small, "Copy") == nil and has(small, "copy-text=7") and has(small, "copy"))
+	local lone = Menus.agent(agent(12, "needs", "idle", { cwd = "", project = "" }), "agents", NOW) or {}
+	check("one copy entry stays a row", submenu(lone, "Copy") == nil and entry(lone, "copy") ~= nil)
+	check("a labelled part names the copy row inside the submenu", (function(): boolean
+		local part = { p = { key = "main", actions = { menu = menu } } }
+		Menus.label_parts({ part }, menu)
+		local items = submenu(part.p.actions.menu, "Copy")
+		return items ~= nil and entry(items, "copy").label == "Copy header text" and entry(menu, "copy").label == "Copy card text"
+	end)())
+end
+
+-- The Effort submenu (user, 2026-12-16): omp's thinking levels, the one now
+-- a dim line on top; rows of their own on a small pane; none without a
+-- typeable thinking chord or a feed that says the level.
+do
+	local chords = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "shift+tab" } }
+	local function of(extra: { [string]: any }, place: Menus.Place?, keys: any?): { any }
+		local fields: { [string]: any } = { omp = current }
+		for k, v in extra do fields[k] = v end
+		return Menus.agent(agent(40, "idle", "idle", fields), "agents", NOW, nil, nil, place, keys or chords) or {}
+	end
+	local mac = of({ effort_configured = "high" })
+	local levels = submenu(mac, "Effort")
+	check("the Effort submenu offers every other level, the current one a dim line",
+		levels ~= nil and levels[1].header == "Now high"
+			and table.concat(ids(levels), " ") == "effort-set=40:auto effort-set=40:off effort-set=40:low effort-set=40:medium effort-set=40:xhigh effort-set=40:max"
+			and entry(levels, "effort-set=40:low").label == "low" and wellformed(mac) and tidy(mac))
+	local phone = of({ effort_configured = "high" }, { narrow = true })
+	check("a small pane gets the levels as rows with their verb",
+		submenu(phone, "Effort") == nil and entry(phone, "effort-set=40:max").label == "Set effort to max" and not has(phone, "effort-set=40:high"))
+	check("no Effort without the feed's level", submenu(of({}), "Effort") == nil and not has(of({}, { narrow = true }), "effort-set=40:low"))
+	check("no Effort when the thinking chord cannot be typed", submenu(of({ effort_configured = "high" }, nil, { thinking = { "cmd+t" } }), "Effort") == nil)
 end
 
 -- The views carry the menus ----------------------------------------------------------
@@ -533,8 +594,8 @@ check("every past session's line carries a menu that copies that session's resum
 		local file = string.match(line.p.actions.click, "^resume=(.+)$")
 		-- The entry names the line it came from (`s<box>|<file>`, lib/fx.luau).
 		local named = false
-		for _, entry in line.p.actions.menu do
-			if type(entry) == "table" and entry.id ~= nil and string.match(entry.id, "^copy%-resume=s%d+|" .. string.gsub(file or "", "%p", "%%%0") .. "$") ~= nil then
+		for _, id in ids(line.p.actions.menu) do
+			if string.match(id, "^copy%-resume=s%d+|" .. string.gsub(file or "", "%p", "%%%0") .. "$") ~= nil then
 				named = true
 			end
 		end

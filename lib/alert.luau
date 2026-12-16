@@ -2,14 +2,15 @@
 -- Tern's own alert for an agent: the "Finished" or "Needs you" entry in Tern's
 -- inbox and the mark on its tab. Tern keeps it through later turns until you
 -- look at the pane, so an agent you answered from the roster stays in Tern's
--- inbox. Tern has no call that clears one pane's alert (`clear_inbox` clears
--- every entry). `clear` passes the focus through the pane and back in one
+-- inbox. Tern 0.9.57 clears one pane's alert without moving the focus
+-- (`cx.session:clear_alert`, from Tern issue 23); `clear` uses it. Older Tern
+-- (the 0.9.50 iPhone app) has no such call (`clear_inbox` clears every
+-- entry), so there `clear` passes the focus through the pane and back in one
 -- callback, which Tern draws as no change. That cleared the alert on Tern
 -- 0.9.12 (sandbox with a real omp, 2026-11-05), but NOT on 0.9.44: there the
 -- pane must keep the focus about 60 ms, which shows its tab (probe plugin,
--- 2026-12-08: 0 to 50 ms left the alert, 60 ms cleared it). So on 0.9.44 this
--- is a no-op. Tern issue 23 requests a call that clears one pane's alert.
--- Use it here once it exists.
+-- 2026-12-08: 0 to 50 ms left the alert, 60 ms cleared it). So from 0.9.44 to
+-- 0.9.56 this is a no-op.
 --
 -- Window half only; `cx` is the callback's WindowCx.
 
@@ -54,13 +55,20 @@ function Alert.note_focus(cx: any)
 	end
 end
 
--- Tries to clear Tern's alert for `pane` when it has one (a no-op on Tern
--- 0.9.44, see above). The focus goes to the pane; then the agent's tab gets
--- back the pane it had focused, the agent's session the pane it showed (when
--- `note_focus` saw you there; else that session now shows the agent's tab),
--- and you the pane you were on. A pane in no tab (parked) is left alone.
--- Never raises; a failure is logged.
+-- Clears Tern's alert for `pane` when it has one. On Tern 0.9.57 and later
+-- `clear_alert` does it and the focus stays. Older Tern lacks that call (it
+-- raises), and the focus passes instead (a no-op from Tern 0.9.44, see above):
+-- the focus goes to the pane; then the agent's tab gets back the pane it had
+-- focused, the agent's session the pane it showed (when `note_focus` saw you
+-- there; else that session now shows the agent's tab), and you the pane you
+-- were on. A pane in no tab (parked) is left alone. Never raises; a failure
+-- is logged.
 function Alert.clear(cx: any, pane: number)
+	if pcall(function()
+		cx.session:clear_alert(pane)
+	end) then
+		return
+	end
 	local ok, err = pcall(function()
 		local info = cx.session:pane(pane)
 		if info == nil or info.alert ~= true or info.tab == nil then

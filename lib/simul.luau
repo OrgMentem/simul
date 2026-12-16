@@ -935,8 +935,8 @@ end
 -- user cannot see it, also in the focused pane of a window behind another
 -- app (proven in a 0.9.7 sandbox), and keeps it until the user sees the pane,
 -- so the focus alone is not enough. A read in Simul needs your taps or keys
--- there, so Tern's alert does not count against it (`Alert.clear` does not
--- clear one on Tern 0.9.44, lib/alert.luau). After a restart, Tern's alert for the
+-- there, so Tern's alert does not count against it (`Alert.clear` cleared none
+-- on Tern 0.9.44 to 0.9.56, lib/alert.luau). After a restart, Tern's alert for the
 -- old omp's exit is not one: the turn it carries counts.
 function simul.seen(agent: Agent): boolean
 	-- A mid-turn request is seen when you read its own card, or look at the

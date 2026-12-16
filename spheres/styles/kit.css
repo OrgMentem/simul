@@ -74,14 +74,14 @@ button.kit-pick:hover > .kit-pk-r { border-color: var(--t1); }
 button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--on-accent, white); }
 
 /* A quiet label on a row, and the controls of the headings row. */
-.kit-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--_f); background: var(--chip-bg); color: var(--t2); font: 11.5px/1 var(--sans); white-space: nowrap; }
+.kit-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); color: var(--t2); font: 11.5px/1 var(--sans); white-space: nowrap; }
 .kit-tag .sf-icon { width: 11px; height: 11px; }
 .kit-tag.is-new { color: var(--sf-c-accent); }
 .kit-tag.is-fault .sf-icon { color: var(--sf-c-error); }
 .kit-tag.is-bad { padding: 0 5px; background: none; color: var(--sf-c-error); }
 .kit-tag.kit-est .ar-wait-spinner { width: 11px; height: 11px; }
 /* A chip of the headings row: the words in the text colour, the icon in the list's tone. */
-.sf-region.sf-region button.kit-tag { height: 24px; padding: 0 9px; background: var(--chip-bg); color: var(--t1); font: 12.5px/1 var(--sans); }
+.sf-region.sf-region button.kit-tag { height: 24px; padding: 0 9px; background: var(--fill-2, var(--chip-bg)); color: var(--t1); font: 12.5px/1 var(--sans); }
 .sf-region.sf-region button.kit-tag .sf-icon { width: 12px; height: 12px; }
 .sf-region.sf-region button.kit-tag.is-new .sf-icon { color: var(--sf-c-accent); }
 .sf-region.sf-region .kit-tag.kit-est { height: 24px; padding: 0 9px; box-sizing: border-box; color: var(--t3); font-size: 12px; }
@@ -114,9 +114,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-dot.is-also { box-sizing: border-box; border: 1.5px solid var(--t1); background: none; }
 .kit-half { width: 9px; height: 9px; box-sizing: border-box; border: 1.4px solid var(--t2); border-radius: 50%; background: linear-gradient(90deg, var(--t2) 50%, transparent 50%); }
 .kit-c.is-gain, .kit-c.is-lose { color: var(--sf-c-accent); }
-.kit-c:is(.is-gain,.is-lose)::after { content: ''; position: absolute; top: 50%; left: 50%; width: 26px; height: 22px; transform: translate(-50%, -50%); border-radius: var(--_4); box-shadow: inset 0 0 0 1.5px rgb(from var(--accent) r g b / 60%); pointer-events: none; }
+.kit-c:is(.is-gain,.is-lose)::after { content: ''; position: absolute; top: 50%; left: 50%; width: 26px; height: 22px; transform: translate(-50%, -50%); border-radius: var(--_4); box-shadow: inset 0 0 0 1.5px var(--accent-ring, rgb(from var(--accent) r g b / 60%)); pointer-events: none; }
 .kit-unknown { max-width: 100%; overflow: hidden; color: var(--t3); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
-.kit-span { position: absolute; inset: 5px 8px; display: flex; align-items: center; justify-content: center; border-radius: var(--_f); background: var(--chip-bg); color: var(--t2); font: 11.5px/1 var(--sans); }
+.kit-span { position: absolute; inset: 5px 8px; display: flex; align-items: center; justify-content: center; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); color: var(--t2); font: 11.5px/1 var(--sans); }
 .kit-span.is-none { border: 1px dashed var(--l2); background: none; color: var(--t3); }
 
 /* Sphere columns show the item count or the absence of an own bundle. */
@@ -175,11 +175,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-field .sf-editor:not(.focused) .sf-caret, .kit-cond-l .sf-editor:not(.focused) .sf-caret { display: none; }
 .kit-seg, .kit-chips, .kit-acts { display: flex; flex-wrap: wrap; gap: 5px; }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-seg .ar-btn { min-height: 28px; font-size: 12.5px; }
-:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 26px; box-sizing: border-box; padding: 0 10px 0 8px; border-radius: var(--_f); background: var(--chip-bg); color: var(--t1); font: 12.5px/1 var(--sans); }
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 26px; box-sizing: border-box; padding: 0 10px 0 8px; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); color: var(--t1); font: 12.5px/1 var(--sans); }
 .kit-chip .sf-icon { width: 12px; height: 12px; color: var(--t3); }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip:is(.is-off,.is-locked,.is-lost,.is-ns,.is-file,.is-list,.is-unknown) { background: none; box-shadow: inset 0 0 0 1px var(--l2); color: var(--t2); }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip.is-none { padding: 0 9px; box-shadow: none; border: 1px dashed var(--l2); background: none; color: var(--t3); }
-:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip.is-flip { box-shadow: inset 0 0 0 1.5px rgb(from var(--accent) r g b / 60%); color: var(--sf-c-accent); }
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip.is-flip { box-shadow: inset 0 0 0 1.5px var(--accent-ring, rgb(from var(--accent) r g b / 60%)); color: var(--sf-c-accent); }
 /* What only opens the item somewhere: quieter than the verbs in the foot. */
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-links .kit-link { min-height: 28px; padding: 0 10px; background: none; box-shadow: inset 0 0 0 1px var(--l2); color: var(--t2); font-size: 12.5px; }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-links .kit-link:hover { background: var(--sf-shade); color: var(--t1); }
@@ -231,9 +231,6 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-layer .kit-sheet > * { flex: none; }
 .kit-layer .sf-ov-foot { flex: none; }
 .sf-layer .kit-layer .ar-sheet-f { display: flex; flex-wrap: wrap; gap: 8px; }
-/* A drawer is as tall as what it holds, up to its share of the block, so a short
-   sheet leaves the page in view above it. */
-.sf-layer .ar-sheet-layer.kit-layer > .sf-overlay.side-bottom > .sf-ov-card { flex: 0 1 auto; max-height: var(--ov-size); }
 [data-role='kit-sheet'] .sph-choice-row { margin-bottom: 4px; }
 [data-role='kit-sheet'] .sph-choice-row > .sf-icon { width: 13px; height: 13px; color: var(--t3); }
 [data-role='kit-sheet'] .sph-choice-row.is-current { opacity: .55; }
@@ -257,7 +254,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'],
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] {
 	width: 100%; min-height: 32px; box-sizing: border-box; padding: 6px 9px; border: 1px solid var(--l2);
-	border-radius: var(--_q); background: var(--chip-bg); color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none;
+	border-radius: var(--_q); background: var(--fill-2, var(--chip-bg)); color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none;
 }
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { font: 12px/1.5 var(--mono); overflow-wrap: break-word; word-break: normal; }
 :is(.ar-app.is-kit, [data-role='kit-sheet']) .sf-editor.focused:is([data-role='kit-in'], [data-role='kit-in-m']) { border-color: var(--_fo); }
@@ -308,7 +305,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-st > .kit-dot { flex: none; width: 6px; height: 6px; }
 .kit-st > .kit-half { flex: none; }
 .kit-st-t, .kit-st > .kit-unknown { min-width: 0; overflow: hidden; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
-.sf-region.sf-region .kit-st:is(.is-gain,.is-lose) { box-shadow: inset 0 0 0 1.5px rgb(from var(--accent) r g b / 60%); color: var(--sf-c-accent); }
+.sf-region.sf-region .kit-st:is(.is-gain,.is-lose) { box-shadow: inset 0 0 0 1.5px var(--accent-ring, rgb(from var(--accent) r g b / 60%)); color: var(--sf-c-accent); }
 
 @media (max-width: 900px) {
 	.kit-g-p:not(.is-keep) { display: none; }

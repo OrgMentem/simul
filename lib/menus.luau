@@ -114,6 +114,16 @@ end
 -- marks the end of its copy group with COPY, which `finish` fills.
 local COPY = table.freeze({})
 
+-- A submenu's own row: Tern sends its id if it is picked, and a layer act
+-- with no value does nothing (Run's row, add_run).
+local GROUP = "layer-act"
+
+-- A copy entry: Tern's own copy row or one of the plugin's `copy-` acts.
+local function is_copy(entry: Entry): boolean
+	return type(entry) == "table" and type(entry.id) == "string"
+		and (entry.id == "copy" or string.sub(entry.id, 1, 5) == "copy-")
+end
+
 -- The menu with its copy row in COPY's place. Nil when only the header would
 -- be left: the copy row alone makes no menu.
 local function finish(out: { Entry }, place: Place?): { Entry }?
@@ -128,12 +138,48 @@ local function finish(out: { Entry }, place: Place?): { Entry }?
 		return nil
 	end
 	local noun = if place ~= nil and place.noun ~= nil then place.noun else "card"
+	local copies: { Entry } = {}
+	local first: number? = nil
 	for i, entry in out do
 		if entry == COPY then
-			out[i] = { id = "copy", label = "Copy " .. noun .. " text" }
+			entry = { id = "copy", label = "Copy " .. noun .. " text" }
+			out[i] = entry
+		end
+		if is_copy(entry) then
+			first = first or i
+			table.insert(copies, entry)
 		end
 	end
-	return out
+	-- Two or more copy entries go under one Copy submenu, as Run's do (user,
+	-- 2026-12-16). A small pane keeps them in the menu itself: Tern draws a
+	-- submenu off the phone's screen (add_run).
+	if first == nil or #copies < 2 or (place ~= nil and place.narrow == true) then
+		return out
+	end
+	local grouped: { Entry } = {}
+	for i, entry in out do
+		if i == first then
+			table.insert(grouped, item(GROUP, "Copy", nil, { items = copies }))
+		elseif not is_copy(entry) then
+			table.insert(grouped, entry)
+		end
+	end
+	return tidy(grouped)
+end
+
+-- Renames the copy row in a menu, its submenus included, in a copy of it.
+local function relabel(menu: { Entry }, label: string): { Entry }
+	local own = table.clone(menu)
+	for i, entry in own do
+		if type(entry) == "table" and entry.id == "copy" then
+			own[i] = { id = "copy", label = label }
+		elseif type(entry) == "table" and entry.items ~= nil then
+			local sub = table.clone(entry)
+			sub.items = relabel(entry.items, label)
+			own[i] = sub
+		end
+	end
+	return own
 end
 
 -- The parts of an open card that hold no field, so carry its menu
@@ -163,12 +209,7 @@ function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string
 		local p = if type(child) == "table" then child.p else nil
 		local noun = if p ~= nil then (map[p.key] or other) else nil
 		if noun ~= nil and p.actions ~= nil and p.actions.menu == menu then
-			local own = table.clone(menu)
-			for i, entry in own do
-				if type(entry) == "table" and entry.id == "copy" then
-					own[i] = { id = "copy", label = "Copy " .. noun .. " text" }
-				end
-			end
+			local own = relabel(menu, "Copy " .. noun .. " text")
 			if map == PART and p.key == "quick" then
 				table.insert(own, 2, item("sheet-settings=replies.quick-actions", "Edit quick actions"))
 				if own[3] ~= nil and own[3] ~= "-" then table.insert(own, 3, "-") end
@@ -209,6 +250,41 @@ end
 -- menu's height (user, 2026-12-12).
 local function add_compact(out: { Entry }, pane: string)
 	table.insert(out, item("compact-open=" .. pane .. ":now", "Compact context…"))
+end
+
+-- The thinking levels the Effort entries offer, in omp's words (the new
+-- agent sheet's list, lib/new_agent.luau). A model without one of them
+-- ends the presses with a reason (RoleSwitch.start).
+Menus.EFFORTS = table.freeze({ "auto", "off", "low", "medium", "high", "xhigh", "max" })
+
+-- The session's thinking level (user, 2026-12-16): an Effort submenu on the
+-- Mac, its level now a dim line on top; a small pane gets the entries in the
+-- menu itself, each with its verb ("Set effort to high"), as Run's (add_run).
+-- Each types omp's thinking chord until the feed shows the level
+-- (`effort-set`, lib/role_switch.luau). Only while the feed says what the
+-- session is set to (`effort_configured`) and the chord can be typed.
+local function add_effort(out: { Entry }, pane: string, configured: string?, bindings: OmpKeys.Bindings, place: Place?)
+	if configured == nil or OmpKeys.typeable(bindings.thinking) == nil then
+		return
+	end
+	local narrow = place ~= nil and place.narrow == true
+	local levels: { Entry } = {}
+	if not narrow then
+		table.insert(levels, { header = "Now " .. configured })
+	end
+	for _, level in Menus.EFFORTS do
+		if level ~= configured then
+			local id = "effort-set=" .. pane .. ":" .. level
+			table.insert(levels, if narrow then item(id, "Set effort to " .. level) else { id = id, label = level })
+		end
+	end
+	if narrow then
+		for _, entry in levels do
+			table.insert(out, entry)
+		end
+	else
+		table.insert(out, item(GROUP, "Effort", nil, { items = levels }))
+	end
 end
 
 -- An agent's card or line. Only what no click or tap on the card reaches:
@@ -334,9 +410,10 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- back to the level with omp's thinking chord, and the dim line goes
 		-- above the entries, where it also stands for a pick with no role.
 		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
+		local bindings = OmpKeys.read(agent.omp_keys or keys)
+		add_effort(out, pane, agent.effort_configured, bindings, place)
 		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
-		local bindings = OmpKeys.read(agent.omp_keys or keys)
 		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil
 		local gap = if now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil
 			then RoleSwitch.level_gap(own, now_on, agent.effort_configured) else nil

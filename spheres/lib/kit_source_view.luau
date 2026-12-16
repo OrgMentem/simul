@@ -181,16 +181,16 @@ function V.index(st)
 	return rows
 end
 
-local function sheet(st, cx, title, icon, body, foot, compact, meta)
+local function sheet(st, title, icon, body, foot, compact, meta)
 	local form = st.sources.form
-	local bottom = cx.cols <= 80 or cx.rows <= 25
 	if form.error then table.insert(body, U.text("kit-write-error", form.error, "error")) end
 	if st.sources.busy then table.insert(foot, U.wait_spinner(title)) end
 	-- Tap outside, esc and the phone's pull close the sheet; with no verb it has no foot.
+	-- A centred card on every client: the phone draws it as a bottom sheet (kit_view `overlay`).
 	local verbs = #foot > 0
 	local panel = U.node("overlay", {
-		key = "kit-source", role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
-		size = if bottom then 0.85 elseif compact then "sm" else "md", head = title, icon = icon, meta = meta,
+		key = "kit-source", role = "kit-sheet", anchor = "center",
+		size = if compact then "sm" else "md", head = title, icon = icon, meta = meta,
 		modal = true, actions = { outside = act("close") }, foot = if verbs then "layer.scrim.kit-source.foot" else nil,
 	}, { U.div("ar-sheet-b kit-sheet ks-sheet ks-screen-" .. form.screen, body, "body"),
 		if verbs then U.div("ar-sheet-f kit-acts ks-foot", foot, "foot") else nil })
@@ -290,7 +290,7 @@ local function conflict_controls(form, file)
 	}, "conflict")
 end
 
-local function diff(st, cx, form, back)
+local function diff(st, form, back)
 	local source, draft = form.draft.source, form.draft
 	local rows, groups, aliases, old, included, offered = {}, {}, {}, {}, {}, {}
 	local previous = st.sources.by_id[source.id]
@@ -327,7 +327,7 @@ local function diff(st, cx, form, back)
 	local selected = form.choices and next(form.choices) ~= nil
 	local busy = st.sources.busy
 	local clash = draft.op == "source-clash"
-	return sheet(st, cx, if clash then "Skill order draft" else "Update draft", "pen", {
+	return sheet(st, if clash then "Skill order draft" else "Update draft", "pen", {
 		U.div("ks-meta-row", {
 			if clash and form.notice then field("Skill", form.notice.name, "skill")
 				else field("Commit", short(source.before) .. " → " .. short(source.commit), "revision", true),
@@ -345,7 +345,7 @@ local function diff(st, cx, form, back)
 			if not busy then act("apply") else nil, "is-primary ks-update-apply") }, false, source.name)
 end
 
-local function imports(st, cx, form)
+local function imports(st, form)
 	local s = st.sources
 	local rows, groups = {}, {}
 	for i, item in s.imports or {} do
@@ -367,7 +367,7 @@ local function imports(st, cx, form)
 	if s.list_error then table.insert(rows, U.text("kit-write-error", s.list_error, "list-error")) end
 	table.insert(rows, editor("Another project folder", form.input, "project", "/path/to/project",
 		button("read", "Read lock", act("project"))))
-	return sheet(st, cx, "Import from skills CLI", "terminal", rows,
+	return sheet(st, "Import from skills CLI", "terminal", rows,
 		{ if s.loading then U.wait_spinner("Read locks") else nil }, false)
 end
 
@@ -376,7 +376,7 @@ local function source_fallback(form)
 		then U.text("kit-ro", "Kit could not find the requested version. These skills come from the default branch.", "fallback") else nil
 end
 
-function V.sheet(st, cx, launch)
+function V.sheet(st, launch)
 	local s = st.sources
 	local form = s.form
 	if not form then return nil end
@@ -390,10 +390,10 @@ function V.sheet(st, cx, launch)
 		if st.wide and not launch then return nil end
 		if launch or not source then
 			local body = if not form.error and not busy then { U.text("kit-ro", "Source no longer in Kit", "note") } else {}
-			return sheet(st, cx, "Review update", "branch", body, {}, true)
+			return sheet(st, "Review update", "branch", body, {}, true)
 		end
 		local body, foot = detail(st, source)
-		return sheet(st, cx, source.name, "branch", body, foot, false)
+		return sheet(st, source.name, "branch", body, foot, false)
 	elseif screen == "paste" then
 		local rows = {}
 		for i, example in EXAMPLES do
@@ -402,7 +402,7 @@ function V.sheet(st, cx, launch)
 				U.text("kit-o", example[1], "label"), U.text("kit-meta-p", example[2], "value"), U.icon("chev-r"),
 			}))
 		end
-		return sheet(st, cx, "Add source", "branch", {
+		return sheet(st, "Add source", "branch", {
 			editor("Source", form.input, "remote", "owner/repo, Git URL or skills.sh"), section("examples", "Examples", rows),
 		}, { if form.error and not busy then button("login", "Use my Git login", act("resolve-login")) else nil,
 			local_review,
@@ -415,7 +415,7 @@ function V.sheet(st, cx, launch)
 			table.insert(rows, choice("skill-" .. i, skill.name, skill.path, act("pick", skill.path), form.skills[skill.path] == true,
 				if scripted then chip("script", "Script", "terminal", "ks-warn") else nil))
 		end
-		return sheet(st, cx, "Choose skills", "puzzle", { section("skills", U.plural(#rows, "skill", "skills"), rows), source_fallback(form) },
+		return sheet(st, "Choose skills", "puzzle", { section("skills", U.plural(#rows, "skill", "skills"), rows), source_fallback(form) },
 			{ back, button("next", "Choose spheres", if next(form.skills) then act("next") else nil, "is-primary ks-next") }, true,
 			form.resolved.name .. " · " .. short(form.resolved.commit))
 	elseif screen == "spheres" then
@@ -428,7 +428,7 @@ function V.sheet(st, cx, launch)
 		end
 		if #rows == 0 then table.insert(rows, U.text("kit-o", "Set up a sphere before you add a source", "empty")) end
 		local selected = form.resolved or form.install
-		return sheet(st, cx, "Choose spheres", "globe", { section("scope", "Also use", rows) },
+		return sheet(st, "Choose spheres", "globe", { section("scope", "Also use", rows) },
 			{ back, local_review, button("next", "Review draft", if not busy and any then act("next") else nil, "is-primary ks-next") }, false,
 			selected.name .. " · " .. short(selected.commit))
 	elseif screen == "attach" then
@@ -440,12 +440,12 @@ function V.sheet(st, cx, launch)
 			table.insert(body, section("load", "What agents get", skill_body(draft.source.skills)))
 			for i, warning in draft.warnings or {} do table.insert(body, U.text("kit-ro", warning, "warning-" .. i)) end
 		end
-		return sheet(st, cx, "Use in " .. notice.sphere, "branch", body,
+		return sheet(st, "Use in " .. notice.sphere, "branch", body,
 			{ local_review,
 			if draft then button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") else nil }, true)
 	elseif screen == "add" then
 		local draft = form.draft.source
-		return sheet(st, cx, if form.install then "Move to Kit" else "Add source draft", "pen", {
+		return sheet(st, if form.install then "Move to Kit" else "Add source draft", "pen", {
 			field("Also use", table.concat(draft.spheres, ", "), "scope"),
 			source_fallback(form),
 			if form.install then field("Original install", draft.original or form.install.path or form.install.lock, "original", true) else nil,
@@ -453,30 +453,30 @@ function V.sheet(st, cx, launch)
 			if form.install then U.text("kit-ro", "Kit moves the original install to Trash.", "trash") else nil,
 			section("load", "What agents get", skill_body(draft.skills)),
 		}, { back, button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") }, false, draft.name .. " · " .. short(draft.commit))
-	elseif screen == "import" then return imports(st, cx, form)
+	elseif screen == "import" then return imports(st, form)
 	elseif screen == "pin" and source then
-		return sheet(st, cx, "Track a ref", "pin", {
+		return sheet(st, "Track a ref", "pin", {
 			choice("head", "Follow default branch", nil, act("track", "head"), form.tracking == "head", nil, true),
 			choice("commit", "Pin commit", short(source.commit), act("track", "commit"), form.tracking == "commit", nil, true),
 			editor("Track a branch or tag", form.input, "tracking-ref", "refs/tags/v1.0.0"),
 		}, { back, button("save", "Save", if not busy and (form.tracking ~= "ref" or form.input.text ~= "") then act("pin-save") else nil, "is-primary") }, true, source.name)
 	elseif screen == "login" and source then
-		return sheet(st, cx, "Use my Git login?", "lock", {
+		return sheet(st, "Use my Git login?", "lock", {
 			field("Remote", source.remote, "remote", true),
 			U.text("kit-ro", "Kit will use your Git login for this host when it checks this source.", "scope"),
 		}, { back, button("confirm", "Use my Git login", if not busy then act("login-confirm") else nil, "is-primary") }, true, source.name)
 	elseif screen == "resolve-login" then
-		return sheet(st, cx, "Use my Git login?", "lock", {
+		return sheet(st, "Use my Git login?", "lock", {
 			field("Source", form.input.text, "remote", true),
 			U.text("kit-ro", "Kit will use your Git login to find skills on this host.", "scope"),
 		}, { back, button("confirm", "Use my Git login", if not busy then act("resolve-confirm") else nil, "is-primary") }, true)
 	elseif screen == "remove" then
 		local draft = form.draft.source
-		return sheet(st, cx, "Remove source", "trash", {
+		return sheet(st, "Remove source", "trash", {
 			field("Remove from Also use", table.concat(draft.spheres, ", "), "scope"),
 			field("Remove from Kit", U.plural(#draft.skills, "skill", "skills"), "items"),
 		}, { back, button("remove", "Remove", if not busy then act("apply") else nil, "is-danger ks-remove-apply") }, true, draft.name)
-	elseif screen == "diff" then return diff(st, cx, form, back)
+	elseif screen == "diff" then return diff(st, form, back)
 	elseif screen == "file" then
 		local file = form.files[form.file]
 		local preview = form.preview
@@ -491,7 +491,7 @@ function V.sheet(st, cx, launch)
 		elseif file.mine or file.theirs then
 			table.insert(body, button("both", if file.mine and file.theirs then "Open both" else "Open file", act("both", file.key), "kit-link"))
 		end
-		return sheet(st, cx, "File change", "file", body,
+		return sheet(st, "File change", "file", body,
 			{ button("back", "Back to draft", act("back"), "ks-file-back") }, false, form.draft.source.name)
 	end
 	return nil

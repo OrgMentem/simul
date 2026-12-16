@@ -62,11 +62,11 @@
 .ar-qa-chip {
 	display: inline-flex; align-items: center; gap: 3px; flex: none; height: 16px; padding: 0 6px;
 	box-sizing: border-box; border-radius: 999px; font: 600 10px/16px var(--mono); white-space: nowrap;
-	color: var(--t2); background: var(--chip-bg); border: 1px solid var(--l2);
+	color: var(--t2); background: var(--fill-2, var(--chip-bg)); border: 1px solid var(--l2);
 	position: absolute; top: -8px; right: -6px; z-index: 2;
 
 	& .sf-icon { width: 10px; height: 10px; }
-	&.is-btw { color: var(--sf-c-accent); border-color: rgb(from var(--accent) r g b / 45%); }
+	&.is-btw { color: var(--sf-c-accent); border-color: var(--accent-ring, rgb(from var(--accent) r g b / 45%)); }
 	&.is-cmd { color: var(--t1); }
 	&.is-steer, &.is-held { color: var(--t3); border-style: dashed; }
 	&.is-held { padding: 0 3px; }
@@ -164,7 +164,7 @@
 /* What a card shows in each state, over the list. */
 .ar-qa-prev {
 	display: flex; flex-direction: column; gap: 6px; margin: 0 12px 6px; padding: 10px 12px;
-	border: 1px solid var(--l2); border-radius: 12px; background: var(--well);
+	border: 1px solid var(--l2); border-radius: 12px; background: var(--bg-1, var(--well));
 }
 /* Its heading folds the states (lib/v_quick.luau `qa-prev`): the whole line is the tap. */
 .sf-region.sf-region .ar-qa-prev-h {
@@ -181,7 +181,7 @@
 .ar-qa-prev-b { flex: 1; min-width: 0; }
 .sf-region.sf-region .ar-qa-mini {
 	display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px;
-	background: var(--chip-bg); color: var(--t1); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
+	background: var(--fill-2, var(--chip-bg)); color: var(--t1); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
 
 	&:hover { background: var(--sf-shade); }
 }

@@ -86,6 +86,10 @@ The quick replies on an open card offer **Edit quick actions**, which opens
 Visible-text entries such as **Copy card text** and **Copy line text** include
 the symbols and counts you see. A check on the source row confirms the copy.
 
+When a menu has two or more copy entries, Simul puts them under one **Copy**
+submenu. A menu with one copy entry shows it directly. In small panes, the
+copy entries stay in the menu itself.
+
 ## Change omp's context or model
 
 The context and role entries need an omp agent whose pane Tern still draws.
@@ -101,6 +105,7 @@ change to another session.
 | Command | Does |
 | --- | --- |
 | **Compact context…** | Opens the compaction sheet. It says what the next send costs as is and gives one button for the recommended method. **Other choices** lists **Summary** (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact**, **Shake** and **Leave as is**, each with the context after it and its cost through the next send. A tap on a choice runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. |
+| **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. In small panes, the levels appear in the menu as **Set effort to** *level*. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
 When **Now on** appears, it names the current role, model and thinking level.
@@ -115,6 +120,10 @@ Switching to a different role needs at least two roles in the cycle. If the
 current role offers **Switch to**, that entry restores its usual thinking
 level. For example, **Switch to** `slow · claude-opus-5-5:max` can restore
 `max` after you change `slow` to `off`.
+
+**Effort** presses omp's thinking key until the session shows the level. It
+needs omp to report the level the session is set to, and a thinking key that
+Simul can type. If the model's cycle does not include the level, Simul stops.
 
 If omp's cycle cannot reach the role or its thinking level, Simul stops the
 switch. The reason stays above the reply field until the role, model or

@@ -11,7 +11,7 @@
 	   the tour runs; !important over the phone rule's longer selector. */
 	& > .ar-body { mask-image: none !important; }
 }
-.ar-tour-scrim { position: absolute; inset: 0; z-index: 50; background: rgb(from var(--page) r g b / 78%); pointer-events: none; }
+.ar-tour-scrim { position: absolute; inset: 0; z-index: 50; background: rgb(from var(--bg-2, var(--page)) r g b / 78%); pointer-events: none; }
 .ar-tour :is(.ar-tour-t, .ar-tour-at) { position: relative; z-index: 51; }
 .ar-tour-at:not(.ar-tour-t) > :not(.ar-tour-card, .ar-tour-p, .ar-tour-t) { opacity: 0.22; }
 /* An upright phone floats the foot row over the content (top.css, 0.282.0:
@@ -29,7 +29,7 @@
 .ar-lane.ar-tour-at { overflow: visible; }
 
 .ar-tour-card {
-	--f: var(--pop-face, var(--pop-bg)); position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--_m); background: var(--pop-fill, var(--f)); backdrop-filter: var(--pop-filter); color: var(--t2); font: 13px/1.5 var(--sans);
+	--f: var(--bg-6, var(--pop-face, var(--pop-bg))); position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--_m); background: var(--pop-fill, var(--f)); backdrop-filter: var(--pop-filter); color: var(--t2); font: 13px/1.5 var(--sans);
 	/* The arrow is glass like the card; its clip keeps only the half outside
 	   the card, so no solid tab or doubled glass shows. */
 	&::before { content: ''; position: absolute; width: 14px; height: 14px; background: var(--pop-fill, var(--f)); backdrop-filter: var(--pop-filter); transform: rotate(45deg); }
@@ -42,7 +42,7 @@
 .ar-tour-ic.is-tight { margin-right: -2px; }
 .ar-tour-dots {
 	display: flex; flex: 1; gap: 5px;
-	& > * { width: 5px; height: 5px; border-radius: 3px; background: var(--l3); }
+	& > * { width: 5px; height: 5px; border-radius: 3px; background: var(--fill-4, var(--l3)); }
 	& > .is-on { width: 16px; background: var(--accent); }
 }
 

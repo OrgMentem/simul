@@ -41,7 +41,7 @@
 	min-width: 0;
 	box-sizing: border-box;
 	border-radius: var(--_m);
-	background: var(--well);
+	background: var(--bg-1, var(--well));
 	/* clip, not hidden: hidden would make the box the header's scroller. */
 	overflow: clip;
 	order: 99;
@@ -135,7 +135,7 @@
 	box-sizing: border-box;
 	padding: 6px 12px;
 	background-color: var(--_a);
-	background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--well), var(--well));
+	background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--bg-1, var(--well)), var(--bg-1, var(--well)));
 	/* A stuck header keeps its round corners (user, 2026-11-06). */
 	&::before {
 		content: '';
@@ -155,7 +155,7 @@
 	border-radius: var(--_m);
 }
 .ar-phead:hover {
-	background-image: linear-gradient(color-mix(in srgb, var(--t1) 10%, transparent), color-mix(in srgb, var(--t1) 10%, transparent)), linear-gradient(var(--well), var(--well));
+	background-image: linear-gradient(color-mix(in srgb, var(--t1) 10%, transparent), color-mix(in srgb, var(--t1) 10%, transparent)), linear-gradient(var(--bg-1, var(--well)), var(--bg-1, var(--well)));
 }
 /* Initials and icons use the project's colour. Files keep their own pixels. */
 .ar-ptile {
@@ -196,7 +196,7 @@
 .ar-app .ar-ptile:is(.is-symbol,.is-missing) > :is(.sf-icon,.ar-mark-glyph) { width: 65%; height: 65%; }
 .ar-ptile.is-logo {
 	background: none;
-	&.is-missing { background: var(--l1); color: var(--t2); border: 1px dashed var(--t3); }
+	&.is-missing { background: var(--fill-2, var(--l1)); color: var(--t2); border: 1px dashed var(--t3); }
 }
 .ar-pbox:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8,.is-c9,.is-c10,.is-c11,.is-c12) .ar-ptile:not(.is-logo) {
 	background: color-mix(in srgb, var(--_g) 32%, transparent);
@@ -225,7 +225,7 @@
 }
 .ar-phead {
 	& .ar-ibtn.is-plus:hover {
-		background: var(--l2);
+		background: var(--fill-3, var(--l2));
 		color: var(--t1);
 	}
 	/* The name keeps its own width; the widgets take the rest, right-aligned,
@@ -340,7 +340,7 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 .ar-app .ar-pold.ar-pold {
 	gap: 3px;
 	padding: 0 6px 0 9px;
-	background: var(--l2);
+	background: var(--fill-3, var(--l2));
 	color: var(--t1);
 	&:hover { background: var(--_j); }
 }
@@ -529,7 +529,7 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	&.is-parked { background: none; border: 1px dashed var(--t3); }
 }
 .ar-pdots-more { flex: none; font-size: 9px; line-height: 6px; color: var(--t3); }
-.ar-app .ar-pfact-count.ar-pfact-count { flex: none; margin-left: auto; padding: 2px 5px; border: 0; border-radius: var(--_f); background: var(--chip-bg); white-space: nowrap; color: var(--t2); font-size: 11.5px; }
+.ar-app .ar-pfact-count.ar-pfact-count { flex: none; margin-left: auto; padding: 2px 5px; border: 0; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); white-space: nowrap; color: var(--t2); font-size: 11.5px; }
 .ar-pfact-preview {
 	display: flex;
 	flex: 1 1 0;
@@ -636,7 +636,7 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 /* A layer's line or row with no act of its own does nothing: no hover. */
 .ar-app .ar-prow.ar-prow.is-still:hover { background: none; }
 .ar-lquiet-names { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ar-phead.is-static:hover { background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--well), var(--well)); }
+.ar-phead.is-static:hover { background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--bg-1, var(--well)), var(--bg-1, var(--well))); }
 .ar-pbox.is-other { order: 9999; }
 .ar-ptile.is-repos, .ar-pbox.is-other .ar-ptile { color: var(--t2); }
 .sf-region.sf-region .ar-other-more {

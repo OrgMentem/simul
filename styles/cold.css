@@ -19,7 +19,7 @@
 	& .ar-cold-layer {
 		position: absolute; inset: 0; font-family: var(--sans); color: var(--t1);
 
-		& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
+		& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--bg-2, var(--page)) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
 		/* Tern caps the card's height; the sheet shrinks with it, so its own
 		   scroller (compact.css `.cpx-scroll`) ends inside the card. */
 		& .sf-ov-body { display: flex; flex-direction: column; overflow: hidden; }

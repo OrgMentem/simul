@@ -105,7 +105,7 @@ change to another session.
 | Command | Does |
 | --- | --- |
 | **Compact context…** | Opens the compaction sheet. It says what the next send costs as is and gives one button for the recommended method. **Other choices** lists **Summary** (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact**, **Shake** and **Leave as is**, each with the context after it and its cost through the next send. A tap on a choice runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. |
-| **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. In small panes, the levels appear in the menu as **Set effort to** *level*. |
+| **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. In small panes, one **Effort…** row opens a sheet with a row for each level, the current one ticked. A tap or Esc outside the sheet closes it. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
 When **Now on** appears, it names the current role, model and thinking level.

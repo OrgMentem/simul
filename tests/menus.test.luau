@@ -34,6 +34,7 @@ local ACTS: { [string]: boolean } = {
 	["role-switch"] = true,
 	["role-level"] = true,
 	["effort-set"] = true,
+	["effort-open"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
 	["sheet-new"] = true,
@@ -470,9 +471,10 @@ do
 			and table.concat(ids(levels), " ") == "effort-set=40:auto effort-set=40:off effort-set=40:low effort-set=40:medium effort-set=40:xhigh effort-set=40:max"
 			and entry(levels, "effort-set=40:low").label == "low" and wellformed(mac) and tidy(mac))
 	local phone = of({ effort_configured = "high" }, { narrow = true })
-	check("a small pane gets the levels as rows with their verb",
-		submenu(phone, "Effort") == nil and entry(phone, "effort-set=40:max").label == "Set effort to max" and not has(phone, "effort-set=40:high"))
-	check("no Effort without the feed's level", submenu(of({}), "Effort") == nil and not has(of({}, { narrow = true }), "effort-set=40:low"))
+	check("a small pane gets one Effort… row that opens the sheet, no level rows",
+		submenu(phone, "Effort") == nil and entry(phone, "effort-open=40") ~= nil and entry(phone, "effort-open=40").label == "Effort…"
+			and not has(phone, "effort-set=40:max") and wellformed(phone))
+	check("no Effort without the feed's level", submenu(of({}), "Effort") == nil and not has(of({}, { narrow = true }), "effort-open=40"))
 	check("no Effort when the thinking chord cannot be typed", submenu(of({ effort_configured = "high" }, nil, { thinking = { "cmd+t" } }), "Effort") == nil)
 end
 

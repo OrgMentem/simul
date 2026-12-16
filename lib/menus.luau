@@ -257,34 +257,38 @@ end
 -- ends the presses with a reason (RoleSwitch.start).
 Menus.EFFORTS = table.freeze({ "auto", "off", "low", "medium", "high", "xhigh", "max" })
 
+-- Whether the agent's menu offers Effort: omp's commands (takes_compact), a
+-- feed that says what the session is set to (`effort_configured`), and a
+-- thinking chord a terminal can type (`bindings`: the agent's own chords or
+-- omp's, OmpKeys.read).
+function Menus.takes_effort(agent: C.Agent, bindings: OmpKeys.Bindings): boolean
+	return agent.effort_configured ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil and Menus.takes_compact(agent)
+end
+
 -- The session's thinking level (user, 2026-12-16): an Effort submenu on the
--- Mac, its level now a dim line on top; a small pane gets the entries in the
--- menu itself, each with its verb ("Set effort to high"), as Run's (add_run).
--- Each types omp's thinking chord until the feed shows the level
--- (`effort-set`, lib/role_switch.luau). Only while the feed says what the
--- session is set to (`effort_configured`) and the chord can be typed.
-local function add_effort(out: { Entry }, pane: string, configured: string?, bindings: OmpKeys.Bindings, place: Place?)
-	if configured == nil or OmpKeys.typeable(bindings.thinking) == nil then
+-- Mac, its level now a dim line on top. Each entry types omp's thinking
+-- chord until the feed shows the level (`effort-set`, lib/role_switch.luau).
+-- A small pane gets one row that opens lib/effort_sheet.luau's sheet, as
+-- Compact context… does (user, 2026-12-16): Tern drew the submenu off the
+-- iPhone's screen (add_compact), and its seven levels as rows filled the
+-- menu.
+local function add_effort(out: { Entry }, agent: C.Agent, bindings: OmpKeys.Bindings, place: Place?)
+	if not Menus.takes_effort(agent, bindings) then
 		return
 	end
-	local narrow = place ~= nil and place.narrow == true
-	local levels: { Entry } = {}
-	if not narrow then
-		table.insert(levels, { header = "Now " .. configured })
+	local pane = tostring(agent.pane)
+	if place ~= nil and place.narrow == true then
+		table.insert(out, item("effort-open=" .. pane, "Effort…"))
+		return
 	end
+	local configured = agent.effort_configured :: string
+	local levels: { Entry } = { { header = "Now " .. configured } }
 	for _, level in Menus.EFFORTS do
 		if level ~= configured then
-			local id = "effort-set=" .. pane .. ":" .. level
-			table.insert(levels, if narrow then item(id, "Set effort to " .. level) else { id = id, label = level })
+			table.insert(levels, { id = "effort-set=" .. pane .. ":" .. level, label = level })
 		end
 	end
-	if narrow then
-		for _, entry in levels do
-			table.insert(out, entry)
-		end
-	else
-		table.insert(out, item(GROUP, "Effort", nil, { items = levels }))
-	end
+	table.insert(out, item(GROUP, "Effort", nil, { items = levels }))
 end
 
 -- An agent's card or line. Only what no click or tap on the card reaches:
@@ -411,7 +415,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- above the entries, where it also stands for a pick with no role.
 		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
 		local bindings = OmpKeys.read(agent.omp_keys or keys)
-		add_effort(out, pane, agent.effort_configured, bindings, place)
+		add_effort(out, agent, bindings, place)
 		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
 		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil

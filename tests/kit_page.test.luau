@@ -2311,7 +2311,8 @@ do
 	reply({ version = 1, commits = {
 		{ commit = "fff0000aaa", short = "fff0000", when = "2026-12-15T10:20:30Z", subject = "Kit: spheres file: outside edit", outside = true },
 		{ commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "Kit: spheres file: Deny skill:x", outside = false },
-		{ commit = "0123456abc", short = "0123456", when = "2026-12-13T09:00:00Z", subject = "Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)", outside = false } } })
+		{ commit = "0123456abc", short = "0123456", when = "2026-12-13T09:00:00Z", subject = "Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)", outside = false } },
+		more = true, next = "0123456abc" })
 	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
 	sheet = sheet_or_item(page, mac)
 	local full = "0123456 · Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)"
@@ -2321,6 +2322,17 @@ do
 	check("the history lists past commits newest first with when, subject and the Outside mark",
 		find(sheet, "2026-12-15 10:20 · Outside") ~= nil and find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil
 		and find(sheet, "2026-12-14 09:00") ~= nil and acts(sheet, "kit-g-restore=abc1234def"))
+	check("a list with more commits ends in Show older", acts(sheet, "kit-g-older"))
+	click("kit-g-older")
+	check("Show older reads the page before the last commit shown", #queue > 0
+		and queue[1].argv:find("git policy log --before 0123456abc --json", 1, true) ~= nil and not queue[1].argv:find("--yes", 1, true))
+	reply({ version = 1, commits = { { commit = "9999999fff", short = "9999999", when = "2026-12-01T08:00:00Z", subject = "Kit: keep spheres file history", outside = false } },
+		more = false })
+	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
+	sheet = sheet_or_item(page, mac)
+	check("the older page joins the list below the newer one, and the last page has no Show older",
+		find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil and find(sheet, "9999999 · Kit: keep spheres file history") ~= nil
+		and acts(sheet, "kit-g-restore=9999999fff") and not acts(sheet, "kit-g-older") and #page.git.form.log == 4)
 	click("kit-g-restore=0000000")
 	check("Restore takes only a commit from the list", page.git.form ~= nil and #queue == 0)
 	click("kit-g-restore=abc1234def")
@@ -2400,7 +2412,7 @@ do
 	refresh(with(policy({ gap = true }), { outside = 1 }))
 	click("kit-g-outside")
 	reply({ version = 1, head = "abc", token = "tok-p", files = { { path = "policy/spheres.json", change = "changed", policy = true,
-		intent = "Deny skill:x in alpha", diff = "--- a/spheres.json\n+++ b/spheres.json\n@@ -1 +1 @@\n-  \"a\": 1\n+  \"b\": 2\n",
+		intent = "Deny skill:x in alpha", diff = "@@ -1 +1 @@\n {\n-  \"a\": 1\n+  \"b\": 2\n",
 		discard = "2 interrupted writes will be discarded",
 		interrupted = { { seq = 4, after = "h4", intent = "Edit spheres (Lab)" }, { seq = 5, after = "h5", intent = "simul import" } } } } })
 	sheet = sheet_or_item(page, mac)
@@ -2409,8 +2421,19 @@ do
 		and find(sheet_or_item(page, phone), "Commit: 2 interrupted writes will be discarded (Edit spheres (Lab); simul import)") ~= nil)
 	check("the spheres file shows as one outside row with its diff",
 		find(sheet, "Spheres file: changed outside Kit (includes Deny skill:x in alpha)") ~= nil and find(sheet, "@@ -1 +1 @@") ~= nil)
-	check("the diff keeps one row per line and its indentation",
-		find(sheet, "-\u{a0}\u{a0}\"a\": 1") ~= nil and find(sheet, "+\u{a0}\u{a0}\"b\": 2") ~= nil and find(sheet, "--- a/spheres.json") ~= nil)
+	-- Each diff row is a mark column and a text column, so a wrapped line hangs after its mark.
+	local function diff_rows(root, out)
+		out = out or {}
+		if root and root.p and root.p.class == "kit-diff-l" then
+			table.insert(out, { root.c[1].p.text, root.c[2].p.text })
+		end
+		for _, child in (root and root.c) or {} do diff_rows(child, out) end
+		return out
+	end
+	local rows = diff_rows(sheet)
+	check("the diff keeps one row per line, its mark in its own column and its indentation", #rows == 4
+		and rows[1][1] == "\u{a0}" and rows[1][2] == "@@ -1 +1 @@" and rows[2][1] == "\u{a0}" and rows[2][2] == "{"
+		and rows[3][1] == "-" and rows[3][2] == "\u{a0}\u{a0}\"a\": 1" and rows[4][1] == "+" and rows[4][2] == "\u{a0}\u{a0}\"b\": 2")
 	check("the outside row opens the live spheres file", acts(sheet, "kit-g-live"))
 	while #queue > 0 do reply(with(policy({ gap = true }), { outside = 1 })) end
 	click("kit-g-commit")

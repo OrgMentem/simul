@@ -75,14 +75,19 @@ function G.clip(text, width)
 	return text:sub(1, utf8.offset(text, width) - 1) .. "…"
 end
 
--- A unified diff, one line per row. Leading spaces become no-break spaces, so the
--- indentation of the JSON stays.
+-- A unified diff, one row per line: the +, - or space mark in its own column, so a
+-- wrapped line hangs after it. Leading spaces become no-break spaces, so the
+-- indentation of the JSON stays. A hunk head (@@) has no mark.
 function G.diff_lines(diff)
 	local rows = {}
 	for i, text in string.split((diff:gsub("\n$", "")), "\n") do
-		local mark, spaces, rest = text:match("^([-+]?)( *)(.*)$")
-		text = mark .. string.rep("\u{a0}", #spaces) .. rest
-		table.insert(rows, U.text("kit-ro is-mono", if text == "" then "\u{a0}" else text, "l" .. i))
+		local mark, spaces, rest = "", "", text
+		if text:sub(1, 2) ~= "@@" then mark, spaces, rest = text:match("^([-+ ]?)( *)(.*)$") end
+		local body = string.rep("\u{a0}", #spaces) .. rest
+		table.insert(rows, U.div("kit-diff-l", {
+			U.text("kit-ro is-mono kit-diff-m", if mark == "" or mark == " " then "\u{a0}" else mark, "m"),
+			U.text("kit-ro is-mono kit-diff-t", if body == "" then "\u{a0}" else body, "t"),
+		}, "l" .. i))
 	end
 	return rows
 end
@@ -192,8 +197,17 @@ local function list_outside(st, form)
 	end)
 end
 
-local function policy_log(st, form)
-	request(st, form, { "policy", "log" }, false, function(raw) form.log = raw.commits or {} end)
+-- The first page of the history list, or with `older` the page after the one shown.
+local function policy_log(st, form, older)
+	local args = { "policy", "log" }
+	if older then table.insert(args, "--before"); table.insert(args, form.log_next) end
+	request(st, form, args, false, function(raw)
+		local commits = raw.commits or {}
+		if older then
+			for _, entry in commits do table.insert(form.log, entry) end
+		else form.log = commits end
+		form.log_next = if raw.more and type(raw.next) == "string" then raw.next else nil
+	end)
 end
 
 local function push(st, form)
@@ -290,6 +304,7 @@ function G.act(st, act, value)
 		end)
 	elseif verb == "stop" and form.screen == "policy" and s and s.policy and s.policy.enabled then
 		request(st, form, { "policy", "stop" }, true, function() form.started, form.stopped = nil, true end)
+	elseif verb == "older" and form.screen == "policy" and form.log and form.log_next then policy_log(st, form, true)
 	elseif verb == "restore" and form.screen == "policy" and value then
 		-- Only a commit from the list: Kit never restores a typed ID.
 		for _, entry in form.log or {} do
@@ -470,6 +485,9 @@ function G.sheet(st, button, overlay)
 				table.insert(body, U.div("kit-field", {
 					U.text("kit-fl", when .. (if entry.outside then " · Outside" else ""), "label"), pill,
 				}, "log-" .. i))
+			end
+			if form.log_next then
+				table.insert(body, U.div("kit-acts kit-links", { button("older", "Show older", if busy then nil else "kit-g-older", "kit-link") }, "older"))
 			end
 		elseif form.log then table.insert(body, line("No spheres file commits yet.", "log-none")) end
 	elseif form.screen == "retry" or form.screen == "retried" then

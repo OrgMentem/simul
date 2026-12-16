@@ -10,7 +10,7 @@ type Policy = { enabled: boolean; pending: number; gap: boolean; secret: boolean
 type Row = { path: string; change: string; policy?: true; intent?: string; secret?: true; diff?: string; kit?: string; discard?: string };
 type Reply = { id: string; effect: string; refused?: string; code?: string; actions?: string[]; git?: { state: string; commit?: string };
 	policy?: Policy & { policy?: Policy; reason?: string; commit?: string }; commits?: string[] | { commit: string; subject: string; outside: boolean }[];
-	token?: string; files?: Row[]; outside?: number; secrets?: { path: string }[]; manualEdit?: { target: string; text: string };
+	more?: boolean; next?: string; token?: string; files?: Row[]; outside?: number; secrets?: { path: string }[]; manualEdit?: { target: string; text: string };
 	restore?: { commit: string; spheres: { name: string; before?: { deny: string[] }; after?: { deny: string[] } }[] }; commit?: string; repo?: boolean };
 
 const TOKEN = `ghp_${"Fx7kQ2".repeat(6)}`;
@@ -505,6 +505,38 @@ test("Start and Stop: refusals, and a crash before the flag", () => {
 		const managed = f.kitGit("policy", "start", "--yes");
 		expect(managed.reply?.code).toBe("managed-elsewhere");
 		expect(f.gitOk("policy", "log").commits!.length).toBeGreaterThan(0);
+	} finally { f.close(); }
+}, 120_000);
+
+test("the history list pages with --before and --limit, newest first, with no commit twice or missed", () => {
+	const f = history();
+	try {
+		// Snapshot commits made straight in Git, with a commit that does not touch the snapshot between them.
+		const snapshot = path.join(f.kit, SNAPSHOT);
+		for (let i = 1; i <= 7; i++) {
+			fs.chmodSync(snapshot, 0o644);
+			fs.writeFileSync(snapshot, `{"n": ${i}}\n`);
+			f.sh(["commit", "-q", "-m", `Kit: spheres file: step ${i}`, "--", SNAPSHOT]);
+			if (i === 4) {
+				fs.writeFileSync(path.join(f.kit, "other.md"), "x\n");
+				f.sh(["add", "other.md"]);
+				f.sh(["commit", "-q", "-m", "Kit: other file"]);
+			}
+		}
+		type Page = { commits: { commit: string; subject: string }[]; more: boolean; next?: string };
+		const all = f.gitOk("policy", "log") as unknown as Page;
+		expect(all.more).toBe(false);
+		expect(all.next).toBeUndefined();
+		const pages: Page[] = [f.gitOk("policy", "log", "--limit", "3") as unknown as Page];
+		while (pages.at(-1)!.more) pages.push(f.gitOk("policy", "log", "--before", pages.at(-1)!.next!, "--limit", "3") as unknown as Page);
+		expect(pages.map(page => page.commits.length)).toEqual([3, 3, all.commits.length - 6]);
+		expect(pages.slice(0, 2).every(page => page.next === page.commits.at(-1)!.commit)).toBe(true);
+		expect(pages.flatMap(page => page.commits.map(c => c.commit))).toEqual(all.commits.map(c => c.commit));
+		expect(pages[0].commits.map(c => c.subject)).toEqual(["Kit: spheres file: step 7", "Kit: spheres file: step 6", "Kit: spheres file: step 5"]);
+		expect(all.commits.some(c => c.subject === "Kit: other file")).toBe(false);
+		f.refuse(["git", "policy", "log", "--before", "0123456789abcdef0123456789abcdef01234567"], /not in this branch/);
+		f.refuse(["git", "policy", "log", "--limit", "0"], /policy log \[--before COMMIT\]/);
+		f.refuse(["git", "policy", "log", "--limit", "201"], /policy log/);
 	} finally { f.close(); }
 }, 120_000);
 

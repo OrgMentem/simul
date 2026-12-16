@@ -134,3 +134,9 @@
 	.cpx-col.is-c { width: 84px; }
 	.cpx-plot .sf-chart { --ph: 128px; }
 }
+
+/* A small pane's Run… and Copy… sheets (lib/menu_sheet.luau): the rows of
+   the compaction sheet, an icon and a dim detail line (a run's command). */
+.cpx-pop button.msh-row.msh-row { min-height: 44px; & > .sf-icon { width: 16px; height: 16px; color: var(--t2); } }
+.msh-text { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.msh-d { font: 11px/15px var(--mono); color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

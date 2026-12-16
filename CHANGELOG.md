@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.423.0
+
+- **On the phone, Run and Copy each open a sheet**, as **Effort…** does.
+  A **Run…** row lists the project's commands and active runs. A **Copy…**
+  row lists Simul's copy entries, such as **Copy path** and **Copy last
+  message**. A menu with only one such entry still shows it directly.
+
 ## Changes in 0.422.2
 
 - **Settings switches work again on Tern 0.9.58.** A click or tap on a

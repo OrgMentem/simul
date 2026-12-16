@@ -846,11 +846,12 @@ end
 local CONSOLE_CLOSED_ROWS = 2
 
 -- omp's console (C.Live.screen): the command, then its last rows (the
--- prompt last; a closed card shows CONSOLE_CLOSED_ROWS), then the way to the
--- pane, where the answer goes (lib/ask.luau's header says why the card types
--- nothing). A minimized console (`live.job`) has no rows to show: Show opens
--- it in the pane, and the card then shows its rows.
-local function console_nodes(agent: C.Agent, dialog: C.Dialog, live: C.Live, open: boolean, head: { any }, rows: { any })
+-- prompt last; a closed card shows CONSOLE_CLOSED_ROWS), then a field whose
+-- text goes to the program with Return when omp takes it for that console
+-- (`live.input`; lib/ask.luau's header), and the way to the pane. A
+-- minimized console (`live.job`) has no rows to show: Show opens it in the
+-- pane, and the card then shows its rows.
+local function console_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, open: boolean, head: { any }, rows: { any })
 	table.insert(head, U.text("ar-card-text", dialog.question, "question"))
 	local screen = live.screen
 	if screen ~= nil and not open then
@@ -860,8 +861,12 @@ local function console_nodes(agent: C.Agent, dialog: C.Dialog, live: C.Live, ope
 	if screen ~= nil and screen ~= "" then
 		table.insert(head, U.text("ar-ask-screen", screen, "screen"))
 	end
-	local jump = U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { class = if live.job == nil then "is-primary" else nil, title = "Go to the agent's pane: the program takes its answer there" })
-	if live.job ~= nil then
+	local field = live.job == nil and live.input ~= nil
+	local jump = U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { class = if live.job == nil and not field then "is-primary" else nil, title = "Go to the agent's pane: the program takes its answer there" })
+	if field then
+		table.insert(rows, dialog_field(ctx, agent, Model.answer_input_key(ctx.ui, agent), "Type to the program…", true))
+		table.insert(rows, jump)
+	elseif live.job ~= nil then
 		table.insert(rows, U.text("ar-card-note", "Minimized in its pane", "minimized"))
 		local show = U.button("show", "Show", "console-show=" .. agent.pane .. ":" .. live.job, { class = "is-primary", title = "Open the console in the pane again" })
 		table.insert(rows, U.div("ar-ask-nav", { show, jump }, "nav"))
@@ -881,7 +886,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		step = if answer.pick == "note" then "note" else "custom"
 	end
 	if step == "console" then
-		console_nodes(agent, dialog, live, card_open, head, rows)
+		console_nodes(ctx, agent, dialog, live, card_open, head, rows)
 	elseif step == "review" then
 		-- omp's notice: "All set · …", or "1 answer needs a fix · Submit opens
 		-- the first" in the warning colour.

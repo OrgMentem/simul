@@ -2251,10 +2251,12 @@ do
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: no dialog in the pane refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question is gone" and count(world, "event") == 0)
 
-	-- omp's console: the card types nothing into it (no keys ever go), and
+	-- omp's console: no keys ever go to the pane. Text goes as one action on
+	-- the console the card named, only when omp takes it there (`ref`), and
 	-- Show goes only to the minimized console the card named.
 	local consoles = require("./samples/consoles")
 	local shown = Ask.read(json.decode(consoles.shown)) :: Ask.Read
+	local taking = Ask.read(json.decode((string.gsub(consoles.shown, '"id":"layer/0/0","k":"col","p":{', '"id":"layer/0/0","k":"col","p":{"ref":"console-3",')))) :: Ask.Read
 	local hidden = Ask.read_minimized(json.decode(consoles.minimized)) :: Ask.Read
 	local CONSOLE = Ask.dialog(shown).question
 	local HIDDEN = Ask.dialog(hidden).question
@@ -2264,7 +2266,36 @@ do
 	world.dialogs[5] = shown
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", text = "overwrite" }) }), nil, ctx)
-	check("console: text for it refuses, and no key goes to the pane", ack_of(acks, "900.b1.1").status == "refused" and count(world, "keys") == 0 and count(world, "event") == 0)
+	check("console: text for an omp that takes none refuses, and no key goes to the pane", ack_of(acks, "900.b1.1").status == "refused" and count(world, "keys") == 0 and count(world, "event") == 0)
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = taking
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", text = "over\nwrite", input = "console-3" }) }), nil, ctx)
+	local sent_ev = nil
+	for _, call in world.calls do
+		if call.verb == "event" then
+			sent_ev = call.ev
+		end
+	end
+	check("console: text goes as one input action on the console's node, each line ended by Return",
+		ack_of(acks, "900.b1.1").status == "done" and count(world, "keys") == 0 and count(world, "event") == 1 and sent_ev ~= nil
+			and sent_ev.id == "layer/0/0" and sent_ev.act == "input=console-3" and sent_ev.value == "over\rwrite\r", events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = taking
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", text = "overwrite", input = "console-2" }) }), nil, ctx)
+	check("console: text for another console refuses", ack_of(acks, "900.b1.1").status == "refused" and count(world, "event") == 0 and count(world, "keys") == 0)
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("card")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", text = "1", input = "console-3" }) }), nil, ctx)
+	check("console: text that meets another dialog refuses", ack_of(acks, "900.b1.1").status == "refused" and count(world, "event") == 0 and count(world, "keys") == 0)
 
 	Actions.reset()
 	world = new_world()

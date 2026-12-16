@@ -309,6 +309,7 @@ local function read_live(v: any): C.Live?
 		bare = if t.bare == true then true else nil,
 		screen = str(t.screen),
 		job = str(t.job),
+		input = str(t.input),
 	}
 end
 
@@ -1623,6 +1624,13 @@ function Model.form_field_open(ui: C.Ui, agent: C.Agent): boolean
 	return string.match(held.key, "^f%d+$") ~= nil or (held.group ~= nil and string.match(held.key, "^note%d+$") ~= nil)
 end
 
+-- The id of the shown omp console whose field the card offers (C.Live.input),
+-- or nil.
+function Model.console_input(agent: C.Agent): string?
+	local _, live = Model.live(agent)
+	return if live ~= nil and live.step == "console" and live.job == nil then live.input else nil
+end
+
 -- Whether the card's field takes an answer of your own or a note for the
 -- agent's dialog: omp's own field is open, or Other… or a note was just chosen
 -- and the list has not shown the field open yet; on a form, the card's own
@@ -1637,6 +1645,10 @@ function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 	end
 	if live.step == "custom" or live.step == "note" then
 		return true
+	end
+	-- omp's shown console, when omp takes its answer on the console's node.
+	if live.step == "console" then
+		return live.input ~= nil
 	end
 	local answer = Model.answering(ui, agent)
 	return live.step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") and answer.cancel ~= true

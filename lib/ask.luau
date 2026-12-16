@@ -84,11 +84,17 @@
 --       "console.show=<console id>", its menu also "console.kill=<id>";
 --       text role omp.hud.job.name the command, cut (`title` holds it
 --       whole). Keys then go to omp's composer, not the program.
--- The card shows the console and answers nothing in it: keys typed into the
--- pane go to whatever omp has in focus when they arrive, and the console
--- can close or minimize after a read, so an answer could reach omp's
--- composer as a prompt (review, 2026-12-16). Only Show goes, as an action on
--- the job row of the console the card showed (its `job` id).
+-- Keys typed into the pane go to whatever omp has in focus when they
+-- arrive, and the console can close or minimize after a read, so an answer
+-- typed as keys could reach omp's composer as a prompt (review,
+-- 2026-12-16). The card types nothing. An omp whose shown console names
+-- its id in its col's `ref` ("console-3") takes the answer as one action
+-- on that col, act "input=<id>" with the text and "\r" as its `value`
+-- (omp's PtyConsole): omp drops an event for a node that is gone, and only
+-- a running console of that id takes the act, so the text never reaches
+-- the composer or a dialog. Without `ref` the card shows the console only.
+-- Show goes as an action on the job row of the console the card showed
+-- (its `job` id).
 
 local C = require("./contracts")
 local simul = require("./simul")
@@ -184,6 +190,10 @@ export type Console = {
 	job: string?,
 	node: string?,
 	show: string?,
+	-- A shown console that takes `input=<id>` (see the header): its id and
+	-- the col that takes the act.
+	input: string?,
+	body: string?,
 }
 
 export type Event = { [string]: any }
@@ -859,12 +869,15 @@ local function read_console(root: any): Read?
 	local command: string? = nil
 	local screen: string? = nil
 	local kill: string? = nil
+	local input: string?, body: string? = nil, nil
 	each(root, { n = Ask.MAX_NODES }, function(node: any): boolean?
 		local p = node.p
 		if type(p) ~= "table" or type(node.id) ~= "string" then
 			return nil
 		end
-		if command == nil and node.k == "text" and string.match(node.id, "/head/0$") ~= nil then
+		if input == nil and node.k == "col" and type(p.ref) == "string" and string.match(p.ref, "^console%-%d+$") ~= nil then
+			input, body = p.ref, node.id
+		elseif command == nil and node.k == "text" and string.match(node.id, "/head/0$") ~= nil then
 			command = trim(spans_text(p.spans or p.text))
 		elseif screen == nil and node.k == "ansi" then
 			screen = Ask.screen_text(str(p.text) or "")
@@ -876,7 +889,7 @@ local function read_console(root: any): Read?
 	if command == nil or command == "" or kill == nil then
 		return nil
 	end
-	return console_read({ command = command, screen = if screen ~= nil and screen ~= "" then screen else nil })
+	return console_read({ command = command, screen = if screen ~= nil and screen ~= "" then screen else nil, input = input, body = body })
 end
 
 -- omp's minimized console in a read of the pane's dock (see the header): the
@@ -1085,6 +1098,7 @@ function Ask.dialog(read: Read): C.Dialog
 	if console ~= nil then
 		live.screen = console.screen
 		live.job = console.job
+		live.input = console.input
 	end
 	if read.step == "question" then
 		if #read.tabs > 1 and read.active ~= nil then
@@ -1161,6 +1175,16 @@ function Ask.dialog(read: Read): C.Dialog
 	-- roster's own rows.
 	local tree = if read.root ~= nil and read.selector == nil and console == nil then Ask.tree(read.root) else nil
 	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = tree }
+end
+
+-- The event that gives `text` to shown console `input` (see the header):
+-- nil unless the read is that console and it takes input.
+function Ask.console_input(read: Read, input: any, text: string): Event?
+	local console = read.console
+	if console == nil or console.input == nil or console.input ~= input or console.body == nil or text == "" then
+		return nil
+	end
+	return { ev = "action", id = console.body, act = "input=" .. console.input, value = text }
 end
 
 -- The event that shows minimized console `job` again: nil unless the read is

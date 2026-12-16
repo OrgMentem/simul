@@ -614,7 +614,7 @@ end
 -- `mode` is how a working agent takes it (C.Mode). A prediction sent from
 -- the field does not fill it again.
 -- `submitted` freezes a delayed field send and keeps its normal image handling.
-function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?, submitted: string?, session: string?): (C.Action?, string?)
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number?, input: string? }?, mode: C.Mode?, submitted: string?, session: string?): (C.Action?, string?)
 	-- `sent_text` is the field's own text (its image and paste tokens), which
 	-- `sent` clears; the payload names the images as omp's mentions
 	-- (Images.expand) and holds each long paste (Pastes.expand). A paste
@@ -669,7 +669,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 		resend = if stands ~= nil and draft.resending then true else nil }
 	draft.resending = nil
 	if answer ~= nil then
-		payload.question, payload.step, payload.field = answer.question, answer.step, answer.field
+		payload.question, payload.step, payload.field, payload.input = answer.question, answer.step, answer.field, answer.input
 	end
 	return {
 		id = id,

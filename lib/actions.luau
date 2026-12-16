@@ -1312,24 +1312,40 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	return nil
 end
 
--- omp's console (lib/ask.luau `read_console`): the card answers nothing in
--- it (see lib/ask.luau's header). Its one act is Show on a minimized
--- console, named by omp's console id (`payload.job`): a fresh read must show
--- that console, still minimized, or nothing goes. Showing answers nothing,
--- so Tern's alert stays; the pane is read again soon (`ctx.answered`'s
--- chase), so the card shows the console's rows within a moment.
+-- omp's console (lib/ask.luau `read_console`), named by omp's console id.
+-- Text (`payload.text`) goes to shown console `payload.input` as one action
+-- on its node, each line ended by Return (see lib/ask.luau's header for why
+-- never as keys): a fresh read must show that console, taking input, or
+-- nothing goes. Show goes to minimized console `payload.job` the same way.
+-- Showing answers nothing, so Tern's alert stays; either way the pane is
+-- read again soon (`ctx.answered`'s chase), so the card follows.
 local function act_console(cx: any, record: C.Action, ctx: Ctx, pane: number, read: Ask.Read): C.Ack
-	local payload = record.payload or {}
-	if payload.step ~= "console" or payload.show ~= true then
+	local payload: { [string]: any } = record.payload or {}
+	if payload.step ~= "console" then
 		return make_ack(ctx, "refused", "answer the console in its pane")
 	end
-	local ev = Ask.console_show(read, payload.job)
+	local ev: Ask.Event? = nil
+	local text = if type(payload.text) == "string" then payload.text else nil
+	if payload.show == true then
+		ev = Ask.console_show(read, payload.job)
+	elseif text ~= nil and type(payload.input) == "string" then
+		-- The command too: a new omp in the pane counts its consoles from 1.
+		if payload.question ~= simul.clip(read.question, C.LIMIT.question) then
+			return make_ack(ctx, "refused", "the console changed")
+		end
+		ev = Ask.console_input(read, payload.input, (string.gsub(text, "\r?\n", "\r")) .. "\r")
+	else
+		return make_ack(ctx, "refused", "answer the console in its pane")
+	end
 	if ev == nil then
 		return make_ack(ctx, "refused", "the console changed")
 	end
 	local sent, err = send_events(cx, ctx, pane, { ev }, read)
 	if not sent then
-		return make_ack(ctx, "failed", err or "omp did not show the console")
+		return make_ack(ctx, "failed", err or (if text ~= nil then "omp did not take the answer" else "omp did not show the console"))
+	end
+	if text ~= nil then
+		ctx.verbs.seen(cx, pane)
 	end
 	if ctx.answered ~= nil then
 		ctx.answered(cx, pane)
@@ -1352,6 +1368,9 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local read = ctx.verbs.dialog(cx, pane)
 	if read ~= nil and read.console ~= nil then
 		return act_console(cx, record, ctx, pane, read)
+	elseif record.payload ~= nil and record.payload.step == "console" then
+		-- Drawn for a console that is gone: never for another dialog's field.
+		return make_ack(ctx, "refused", "the console changed")
 	end
 	local events: { Ask.Event }?, why: string? = nil, "the question is gone"
 	if read ~= nil then

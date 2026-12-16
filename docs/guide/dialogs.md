@@ -34,9 +34,16 @@ command can wait for typed input, such as `Type 'overwrite' to proceed:`.
 The card then shows `Console:` and the command, and the console's last
 lines with the prompt last.
 
-- **Answer in its pane** goes to the agent's pane. Type the answer there.
-  The card types nothing into the program: omp can close or minimize the
-  console at any moment, and then the keys would go to omp's own field.
+- With an omp that takes the answer for one console
+  ([omp PR #23156](https://github.com/can1357/oh-my-pi/pull/23156)), the
+  card shows a field. Type the answer and press Return: the text and Return
+  go to that console only. If the console closed or changed first, nothing
+  goes, and the card says so.
+- **Answer in its pane** goes to the agent's pane. With an older omp, type
+  the answer there: the card does not type into the pane, because omp can
+  close or minimize the console at any moment, and then the keys would go
+  to omp's own field.
+- The field shows what you type. Type a password in the pane.
 - If omp minimized the console, the card shows **Show**. It opens that
   console in the pane again, and then the card shows its lines.
 

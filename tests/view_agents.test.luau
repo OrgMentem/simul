@@ -459,7 +459,8 @@ do
 	draft.state, draft.detail = "draft", nil
 
 	-- omp's console: the command and its last rows, then the way to the
-	-- pane; no field types into the program. Minimized: Show for that console.
+	-- pane; a field only when omp takes input for it. Minimized: Show for
+	-- that console.
 	local console = { step = "console", multi = false, picked = {}, other = false, bare = true, screen = "a\nb\nType 'overwrite' to proceed:" }
 	ctx, agent = live_ctx(console, { options = {}, question = "Console: make seed-force", open = 102 })
 	card = card_of(app_of(ctx), agent)
@@ -467,6 +468,12 @@ do
 	check("it takes no text and goes to the pane", Fake.by_key(card, "other") == nil and not Model.answer_field(ctx.ui, agent) and Fake.act(Fake.by_key(card, "pane")) == "jump=102")
 	ctx, agent = live_ctx(console, { options = {}, question = "Console: make seed-force" })
 	check("a closed console card shows only the last rows", text_of(Fake.by_key(card_of(app_of(ctx), agent), "screen")) == "b\nType 'overwrite' to proceed:")
+	local taking = table.clone(console)
+	taking.input = "console-3"
+	ctx, agent = live_ctx(taking, { options = {}, question = "Console: make seed-force", open = 102 })
+	card = card_of(app_of(ctx), agent)
+	check("a console omp takes input for has the field, and the pane is not the main button",
+		Fake.by_key(card, "other") ~= nil and Fake.act(Fake.by_key(card, "pane")) == "jump=102")
 	local minimized = table.clone(console)
 	minimized.screen, minimized.job = nil, "console-3"
 	ctx, agent = live_ctx(minimized, { options = {}, question = "Console: make seed-force", open = 102 })

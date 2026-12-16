@@ -934,9 +934,11 @@ export type Dialog = { question: string, options: { string }, live: Live?, tree:
 -- `console`: omp's console of a bash call it runs with a terminal (lib/ask.luau
 -- `read_console`), whose program waits for typed input: `question` is
 -- "Console: <command>", `screen` the console's last lines, the prompt last.
--- The card shows it and sends nothing to the program. `job`: omp minimized
--- the console into its jobs row (this is omp's console id), and the card
--- offers Show for that console.
+-- `job`: omp minimized the console into its jobs row (this is omp's console
+-- id), and the card offers Show for that console. `input`: the shown
+-- console's id when omp takes an answer for it as an action on its node;
+-- the card's field then sends text and Return there. Without it the card
+-- sends nothing to the program.
 export type AskStep = "question" | "custom" | "note" | "review" | "hidden" | "console"
 -- `card`: the id of omp's node of the card on top (lib/ask.luau `deck_plan`).
 export type Deck = { at: number, of: number, done: boolean, card: string? }
@@ -964,6 +966,7 @@ export type Live = {
 	bare: boolean?,
 	screen: string?,
 	job: string?,
+	input: string?,
 }
 
 -- One field of a form's shown tab: its label; `kind` "one" (radios or a
@@ -1658,6 +1661,10 @@ export type Draft = {
 	pane: number,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
 	buf: any, -- lib/textedit.luau buffer
+	-- The omp console (C.Live.input) the text was last edited for: its field
+	-- sends only to that console, and a reply or another dialog never takes
+	-- text typed for a console (roster.luau `do_send`).
+	console: string?,
 	id: string?, -- the send action's id once sent
 	state: DraftState,
 	detail: string?,

@@ -492,6 +492,18 @@ do
 		live.screen == "Line one of output\nType overwrite to proceed:", tostring(live.screen))
 	check("the card draws its own rows, and a shown console has no job to show", dialog.tree == nil and #dialog.options == 0 and live.job == nil)
 	check("a shown console offers no Show", Ask.console_show(shown, nil) == nil)
+	check("an omp without the console's ref takes no input from the card", live.input == nil and Ask.console_input(shown, nil, "y\r") == nil)
+	local taking_tree = sample("shown")
+	local body = taking_tree.main.c[1].c[1]
+	assert(body.id == "layer/0/0", "the console's col moved in the sample")
+	body.p.ref = "console-3"
+	local taking = Ask.read_layer(function(opts: { [string]: any }): any
+		return if opts.root == "layer" then taking_tree else nil
+	end) :: Ask.Read
+	local input_ev = Ask.console_input(taking, "console-3", "y\r")
+	check("a console with a ref takes input as an action on its col, for that console only",
+		(Ask.dialog(taking).live :: C.Live).input == "console-3" and input_ev ~= nil and input_ev.id == "layer/0/0" and input_ev.act == "input=console-3" and input_ev.value == "y\r"
+			and Ask.console_input(taking, "console-4", "y\r") == nil and Ask.console_input(taking, "console-3", "") == nil)
 
 	-- A finished program: no Force kill, so no question.
 	local done = sample("shown")

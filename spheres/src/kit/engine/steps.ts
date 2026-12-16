@@ -54,7 +54,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		estimate?: { skills: number; mcp: string[]; tokens: number };
 		gitEstimate?: { skills: number; mcp: string[]; tokens: number };
 		gitDifference?: { withGit: string[]; withoutGit: string[]; patterns: PatternChange[] } };
-	changes?: { project: string; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
+	changes?: { project: string; estimate?: true; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
 

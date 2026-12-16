@@ -1,10 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.426.2
+
+- **The rewind in the projects view keeps the agent line above the card in
+  sight**, as a tap on the card does, and the arrows no longer move the
+  list back. In a crew card, the arrows now scroll the picked row into
+  view.
+
 ## Changes in 0.426.1
 
 - **The rewind on a card lower in a lane keeps the card in place.** On the
-  phone, the card moved down and its Rewind here and Cancel bar went off
-  the screen.
+  phone, the card moved down and the bar with **Rewind here** and
+  **Cancel** went off the screen.
 
 ## Changes in 0.426.0
 

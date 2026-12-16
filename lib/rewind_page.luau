@@ -889,11 +889,14 @@ export type Hooks = {
 	roster_pane: number,
 	render_later: (ms: number) -> (),
 	now: () -> number,
-	-- The rewind on the card (lib/rewind_card.luau): the open card's path
-	-- (its rows' reveal), the card's field taking the message omp gave back
+	-- The rewind on the card (lib/rewind_card.luau): the path of the open
+	-- card's text box (`…inner`, its rows' reveal), the card put back in its
+	-- place on screen after that reveal (`opening`: the rows came in, not a
+	-- move), the card's field taking the message omp gave back
 	-- (Reply.fill_rewound; `linked`: omp's composer holds it too), and an
 	-- Undo taking that untouched copy out again (Reply.unfill_rewound).
-	card_path: (pane: number) -> string?,
+	box_path: (pane: number) -> string?,
+	place: (pane: number, opening: boolean) -> (),
 	fill: (agent: C.Agent, text: string, linked: boolean) -> boolean,
 	unfill: (pane: number, text: string) -> (),
 }

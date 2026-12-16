@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.423.2
+
+- **On the phone, the Copy… sheet also copies the part you held**, such as
+  **Copy header text** or **Copy card text**. The menu no longer shows that
+  row next to **Copy…**.
+
 ## Changes in 0.423.1
 
 - **Spheres: a Kit draft lists only the items that change.** When omp

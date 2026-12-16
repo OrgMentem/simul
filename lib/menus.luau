@@ -205,6 +205,42 @@ local function relabel(menu: { Entry }, label: string): { Entry }
 	return own
 end
 
+-- The text a node shows, its parts' in order, one space between them (an
+-- icon has none).
+local function shown(node: any, out: { string })
+	if type(node) ~= "table" then return end
+	local p = node.p
+	if type(p) == "table" and type(p.text) == "string" and p.text ~= "" then table.insert(out, p.text) end
+	for _, child in if type(node.c) == "table" then node.c else {} do shown(child, out) end
+end
+
+-- A small pane's Copy… sheet takes the held part's copy too (user,
+-- 2026-12-16: "the copy sheet should include the header text copy too"):
+-- a sheet runs only the plugin's acts, so Simul copies the text the part
+-- shows (`copy-raw`) under `label`, and Tern's row stays in the menu hidden,
+-- so Tern adds no bare Copy. `part` names the group for the part (one sheet
+-- each). The menu as is when it has no Copy… row.
+function Menus.held(menu: { Entry }, nodes: { any }, label: string, part: string): { Entry }
+	for i, entry in menu do
+		local id = if type(entry) == "table" and type(entry.id) == "string" then entry.id else ""
+		local key = string.match(id, "^menu%-sheet=(copy:.*)$")
+		local group = if key ~= nil then MenuSheet.group(key) else nil
+		if key ~= nil and group ~= nil then
+			local words: { string } = {}
+			for _, node in nodes do shown(node, words) end
+			local own = table.clone(menu)
+			local items = table.clone(group.items)
+			if #words > 0 then table.insert(items, { id = "copy-raw=" .. table.concat(words, " "), label = label }) end
+			own[i] = MenuSheet.row(key .. "|" .. part, (entry :: any).label, group.title, items)
+			for j, other in own do
+				if type(other) == "table" and other.id == "copy" then own[j] = { id = "copy", hidden = true } end
+			end
+			return own
+		end
+	end
+	return menu
+end
+
 -- The parts of an open card that hold no field, so carry its menu
 -- (U.menu_around_fields), by key: Tern's copy takes only the held part (Tern
 -- 0.9.26 sandbox, 2026-11-18). A closed card's menu sits on all of it.
@@ -232,7 +268,7 @@ function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string
 		local p = if type(child) == "table" then child.p else nil
 		local noun = if p ~= nil then (map[p.key] or other) else nil
 		if noun ~= nil and p.actions ~= nil and p.actions.menu == menu then
-			local own = relabel(menu, "Copy " .. noun .. " text")
+			local own = Menus.held(relabel(menu, "Copy " .. noun .. " text"), { child }, "Copy " .. noun .. " text", p.key)
 			if map == PART and p.key == "quick" then
 				table.insert(own, 2, item("sheet-settings=replies.quick-actions", "Edit quick actions"))
 				if own[3] ~= nil and own[3] ~= "-" then table.insert(own, 3, "-") end

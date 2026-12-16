@@ -36,6 +36,11 @@ function M.row(key: string, label: string, title: string, items: { any }): any
 	return { id = "menu-sheet=" .. key, label = label }
 end
 
+-- The group `key` names in this render, or nil.
+function M.group(key: string): Group?
+	return current[key]
+end
+
 -- The sheet in the roster's layer, or nil.
 function M.layer(ctx: any): any?
 	local ui = ctx.ui_root or ctx.ui

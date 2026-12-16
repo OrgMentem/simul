@@ -2287,6 +2287,20 @@ do
 	world = new_world()
 	world.dialogs[5] = taking
 	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.4", 5, { question = CONSOLE, step = "console", text = "y\n\r\n  \t", input = "console-3" }) }), nil, ctx)
+	sent_ev = nil
+	for _, call in world.calls do
+		if call.verb == "event" then
+			sent_ev = call.ev
+		end
+	end
+	check("console: a newline at the text's end does not send a second Return",
+		ack_of(acks, "900.b1.4").status == "done" and sent_ev ~= nil and sent_ev.value == "y\r", events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = taking
+	ctx = make_ctx(world, { row(5, "waiting_input") })
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", text = "overwrite", input = "console-2" }) }), nil, ctx)
 	check("console: text for another console refuses", ack_of(acks, "900.b1.1").status == "refused" and count(world, "event") == 0 and count(world, "keys") == 0)
 

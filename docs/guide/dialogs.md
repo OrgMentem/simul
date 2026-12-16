@@ -39,6 +39,10 @@ lines with the prompt last.
   card shows a field. Type the answer and press Return: the text and Return
   go to that console only. If the console closed or changed first, nothing
   goes, and the card says so.
+- Text that was in the field before the console came stays a reply: it
+  does not go to the console, also after you edit it. Text that you typed
+  for the console does not go as a reply. To change which one the text is
+  for, clear the field and type again.
 - **Answer in its pane** goes to the agent's pane. With an older omp, type
   the answer there: the card does not type into the pane, because omp can
   close or minimize the console at any moment, and then the keys would go

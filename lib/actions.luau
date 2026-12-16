@@ -1333,7 +1333,10 @@ local function act_console(cx: any, record: C.Action, ctx: Ctx, pane: number, re
 		if payload.question ~= simul.clip(read.question, C.LIMIT.question) then
 			return make_ack(ctx, "refused", "the console changed")
 		end
-		ev = Ask.console_input(read, payload.input, (string.gsub(text, "\r?\n", "\r")) .. "\r")
+		-- One Return at the end: a newline left at the text's end would answer
+		-- the program's next prompt too.
+		local lines = string.gsub(string.gsub(text, "[\r\n]%s*$", ""), "\r?\n", "\r")
+		ev = Ask.console_input(read, payload.input, lines .. "\r")
 	else
 		return make_ack(ctx, "refused", "answer the console in its pane")
 	end

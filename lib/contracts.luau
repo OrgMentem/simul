@@ -1661,10 +1661,12 @@ export type Draft = {
 	pane: number,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
 	buf: any, -- lib/textedit.luau buffer
-	-- The omp console (C.Live.input) the text was last edited for: its field
-	-- sends only to that console, and a reply or another dialog never takes
-	-- text typed for a console (roster.luau `do_send`).
-	console: string?,
+	-- The omp console (C.Live.input) the text was typed for, and that text
+	-- (lib/reply.luau `Reply.console`): its field sends only to that console,
+	-- and a reply or another dialog never takes text typed for a console
+	-- (roster.luau `do_send`). Text that the field gets in another way (a
+	-- guess, a send taken back) is not the bound text, so it has no console.
+	console: { id: string, text: string }?,
 	id: string?, -- the send action's id once sent
 	state: DraftState,
 	detail: string?,
@@ -1674,6 +1676,9 @@ export type Draft = {
 	-- An edit since that send reached into its text (Reply `touched`): a
 	-- queued steer or follow-up leaves the field whole, not only what follows.
 	sent_edited: boolean?,
+	-- The send in flight is a console's answer (lib/reply.luau `Reply.on_ack`
+	-- keeps no copy of it).
+	sent_console: boolean?,
 	-- A send with long pastes (lib/pastes.luau): its pastes as they went (a
 	-- queued send keeps them).
 	sent_pastes: { Paste }?,

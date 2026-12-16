@@ -90,8 +90,10 @@ the symbols and counts you see. A check on the source row confirms the copy.
 When a menu has two or more copy entries, Simul puts them under one **Copy**
 submenu. A menu with one copy entry shows it directly. In small panes, a
 **Copy…** row opens a sheet with Simul's own copy entries, such as **Copy
-path** and **Copy last message**, when there are two or more. The entry that
-copies the held text, such as **Copy card text**, stays in the menu.
+path** and **Copy last message**, when there are two or more. The sheet ends
+with the entry that copies the held text, such as **Copy card text** or
+**Copy header text**. In the sheet, Simul copies the words the part shows,
+without its icons.
 
 ## Change omp's context or model
 

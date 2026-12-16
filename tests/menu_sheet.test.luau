@@ -54,6 +54,38 @@ Sheet.act(ui, "menu-sheet", string.sub(copy_row.id, #"menu-sheet=" + 1), run)
 Sheet.act(ui, "menu-sheet-go", "2", run)
 check("the Copy sheet's second row copies the last message", ran[2] == "copy-text=7", ran[2])
 
+-- The held part's copy goes in the sheet too (user, 2026-12-16), as the
+-- text the part shows; Tern's own row stays, hidden, so Tern adds no bare Copy.
+do
+	Sheet.frame()
+	local m = Menus.agent(agent, "agents", 0, nil, nil, { narrow = true, noun = "card" }, nil, runs) or {}
+	local head = { p = { key = "main", actions = { menu = m } }, c = {
+		{ p = { text = "LEDGER: Close the books" } }, { k = "icon", p = { name = "x" } }, { p = { text = "3" } } } }
+	Menus.label_parts({ head }, m)
+	local own = head.p.actions.menu
+	local tern_row, sheet_row
+	for _, e in own do
+		if type(e) == "table" and e.id == "copy" then tern_row = e end
+		if type(e) == "table" and e.label == "Copy…" then sheet_row = e end
+	end
+	check("the header's menu keeps Tern's copy row hidden", tern_row ~= nil and tern_row.hidden == true)
+	check("the card's own menu is not changed", (function(): boolean
+		for _, e in m do if type(e) == "table" and e.id == "copy" then return e.hidden ~= true end end
+		return false
+	end)())
+	ran = {}
+	Sheet.act(ui, "menu-sheet", string.sub(sheet_row.id, #"menu-sheet=" + 1), run)
+	local labels: { string } = {}
+	for _, r in rows(Sheet.layer({ ui = ui })) do
+		for _, n in Fake.all(r, function(n: any) return n.p.class == "cpx-l" end) do table.insert(labels, n.p.text) end
+	end
+	check("the header's Copy… sheet ends with Copy header text", table.concat(labels, ", ") == "Copy path, Copy last message, Copy header text", table.concat(labels, ", "))
+	Sheet.act(ui, "menu-sheet-go", "3", run)
+	check("it copies the text the header shows", ran[1] == "copy-raw=LEDGER: Close the books 3", ran[1])
+	local mac = Menus.agent(agent, "agents", 0, nil, nil, nil, nil, runs) or {}
+	check("a Mac menu has no sheet, so nothing changes", Menus.held(mac, { head }, "Copy header text", "main") == mac)
+end
+
 Sheet.frame()
 Sheet.frame()
 Sheet.act(ui, "menu-sheet", key, run)

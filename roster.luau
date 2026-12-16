@@ -6791,6 +6791,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				Fx.copied(roster, origin)
 			end
 		end
+	elseif act == "copy-raw" then
+		-- The held part's text from a small pane's Copy… sheet (Menus.held).
+		copy_text(roster, value)
 	elseif act == "copy-text" then
 		-- A right-click entry: the agent's last message, whole when the roster
 		-- can read it (an idle agent's transcript, or the full text the open

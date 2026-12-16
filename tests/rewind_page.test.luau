@@ -586,7 +586,9 @@ do
 		and Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "rwbar" end) ~= nil)
 	check("card: rows, the earlier count and the pick on your newest message", string.find(text, "fix the bug", 1, true) ~= nil
 		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and string.find(text, "3/4", 1, true) ~= nil)
-	check("card: the pick opens in sight in the card's text box", log.reveals[#log.reveals].path == "main.app.body.card7.body.inner.r3")
+	check("card: the pick opens in sight in the card's text box, then the card goes back to its place in the lane",
+		log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3"
+		and log.reveals[#log.reveals].path == "main.app.body.card7" and log.reveals[#log.reveals].align == "start")
 
 	RewindPage.act(ui, "rwp-mode", nil, nil, log.hooks)
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)

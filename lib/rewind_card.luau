@@ -458,13 +458,14 @@ end
 
 -- A reveal scrolls every scroller the row sits in, the lane too: alone it
 -- would leave the pick at the lane's edge, the card pushed down and its bar
--- off the screen (the phone, 2026-12-16). The card's own reveal, the next
--- frame, puts the card back under the cards before it (Carousel.align).
+-- off the screen (the phone, 2026-12-16). The next frame puts the card back
+-- where a tap on it puts it (roster.luau `place`). A move (no `align`) keeps
+-- a projects list where you scrolled it.
 local function reveal(sheet: C.Sheet, x: X, h: any, align: string?)
-	local card = if x.pick ~= nil and sheet.pane ~= nil then h.card_path(sheet.pane) else nil
-	if card ~= nil then
-		h.reveal(card .. ".body.inner.r" .. x.pick, align)
-		h.reveal(card, "start")
+	local box = if x.pick ~= nil and sheet.pane ~= nil then h.box_path(sheet.pane) else nil
+	if box ~= nil then
+		h.reveal(box .. ".r" .. x.pick, align)
+		h.place(sheet.pane, align ~= nil)
 	end
 end
 

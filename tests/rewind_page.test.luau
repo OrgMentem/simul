@@ -288,7 +288,8 @@ local function harness(): (any, { any }, any)
 		roster_pane = 3,
 		render_later = function() end,
 		now = function() return 100 end,
-		card_path = function(pane) return "main.app.body.card" .. pane end,
+		box_path = function(pane) return "main.app.body.card" .. pane .. ".body.inner" end,
+		place = function(pane, opening) table.insert(log.reveals, { path = "main.app.body.card" .. pane, align = "start", opening = opening }) end,
 		fill = function(a, text, linked) log.fill = { pane = a.pane, text = text, linked = linked }; return true end,
 		unfill = function(pane, text) log.unfill = { pane = pane, text = text } end,
 	}
@@ -588,7 +589,7 @@ do
 		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and string.find(text, "3/4", 1, true) ~= nil)
 	check("card: the pick opens in sight in the card's text box, then the card goes back to its place in the lane",
 		log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3"
-		and log.reveals[#log.reveals].path == "main.app.body.card7" and log.reveals[#log.reveals].align == "start")
+		and log.reveals[#log.reveals].path == "main.app.body.card7" and log.reveals[#log.reveals].opening == true)
 
 	RewindPage.act(ui, "rwp-mode", nil, nil, log.hooks)
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)

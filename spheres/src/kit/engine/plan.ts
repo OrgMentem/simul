@@ -198,9 +198,16 @@ function targets(policy: SpheresFile, approved?: string[], previous?: SpheresFil
 	if (policy.present) {
 		for (const sphere of policy.spheres) for (const dir of sphereFolders(sphere)) result.add(dir);
 		for (const dir of Object.keys(policy.placements)) result.add(dir);
-		for (const dir of Object.keys(policy.projects)) result.add(dir);
 	}
-	if (previous?.present) for (const dir of Object.keys(previous.projects)) result.add(dir);
+	// A project entry adds its folder once: the policy before the write can spell it as its real path (/private/tmp
+	// for /tmp), and a check or a sphere can name it already. Sphere folders and approved paths keep every spelling,
+	// as the adoption and draft-marker checks compare them literally.
+	const real = new Set([...result].map(canonicalPath));
+	const entries = [...(policy.present ? Object.keys(policy.projects) : []), ...(previous?.present ? Object.keys(previous.projects) : [])];
+	for (const dir of entries) {
+		const key = canonicalPath(dir);
+		if (!real.has(key)) { real.add(key); result.add(dir); }
+	}
 	return [...result].sort();
 }
 
@@ -1385,8 +1392,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const changes = projectChanges(compared.before, compared.after, adoption, compared.estimates);
 	if (p.reach) {
 		projectListReach(p.reach, p.policy, compared.before, compared.after);
+		// One copy is the item itself; more copies are files the person may not expect the name to match.
 		const count = p.reach.copies.length;
-		p.warnings.add(`List ${p.reach.list} matches ${p.reach.item} in ${count} ${count === 1 ? "file" : "files"}`);
+		if (count > 1) p.warnings.add(`List ${p.reach.list} matches ${p.reach.item} in ${count} files`);
 		for (const { sphere, before: prior, after: next } of p.reach.spheres) {
 			if (!next || !prior) continue;
 			const name = sphere ?? "Outside spheres";
@@ -1395,11 +1403,14 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				else p.warnings.add(`${name}: ${p.reach.item} stays off ${next.reason === "file" ? "in its source file" : "in omp settings"}`);
 			} else if (prior.open !== next.open) p.warnings.add(`${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`);
 		}
-		for (const dir of p.reach.projectAttachments ?? []) p.warnings.add(`Project ${dir}: its entry denies list ${p.reach.list}`);
+		// A list with other members brings them into the entry. A list with only the item repeats the project's row
+		// in `changes`.
+		const reach = p.reach;
+		if (scan.policy.present && scan.policy.lists[reach.list]?.items.some(member => member !== reach.item))
+			for (const dir of p.reach.projectAttachments ?? []) p.warnings.add(`Project ${dir}: its entry denies list ${p.reach.list}`);
+		// Members that omp decides at startup (models, tools) have no project row; the others show in `changes`.
 		for (const change of p.reach.policyChanges) if (change.project)
 			p.warnings.add(`Project ${change.project}: ${change.after.open ? "allows" : "denies"} ${change.member}`);
-		for (const row of p.reach.projects ?? []) if (row.cells.length && p.reach.projectAttachments?.includes(row.path))
-			p.warnings.add(`Project ${row.path}: ${row.cells.some(cell => cell.after) ? "allows" : "denies"} ${p.reach.item}`);
 	}
 	const sphere = linked && p.policy.present && Array.isArray(p.policy.raw.spheres)
 		? p.policy.raw.spheres.find(row => isMap(row) && row.name === request.name) as Raw | undefined : undefined;

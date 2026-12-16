@@ -664,7 +664,17 @@ local function visible(node, text)
 	return false
 end
 
--- A project check offers Off where omp loads the item, and On where the project's own Off list denies it.
+local function by_key(node, key)
+	if not node then return nil end
+	if node.p and node.p.key == key then return node end
+	for _, child in node.c or {} do
+		local found = by_key(child, key)
+		if found then return found end
+	end
+	return nil
+end
+
+-- A project check offers Turn off where omp loads the item, and Turn on where the project's own Off list denies it.
 local phone = { cols = 48, rows = 45 }
 after_undo.wide = false
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
@@ -674,25 +684,75 @@ local function project_check(cell, own)
 	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
 end
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "open" })
-check("an open project check offers Off in this project", visible(sheet_or_item(after_undo, phone), "Off in this project"))
+check("an open project check offers Turn off, named for the folder", visible(sheet_or_item(after_undo, phone), "Turn off in nested")
+	and visible(sheet_or_item(after_undo, phone), "Turn off review in ~/alpha/nested"))
+after_undo.project.text = "/home/alpha/other"
 Kit.act(after_undo, "kit-w-project-off")
-check("Off in this project denies the item in the checked folder only",
+check("a folder field that no longer names the checked folder hides the change",
+	not visible(sheet_or_item(after_undo, phone), "Turn off in nested") and #requests == 0)
+after_undo.project.text = "/home/alpha/nested"
+Kit.act(after_undo, "kit-w-project-off")
+check("Turn off denies the item in the checked folder only",
 	inputs.request.op == "deny" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.spheres == nil
 		and inputs.request.list == nil and inputs.request.projects[1] == "/home/alpha/nested")
+check("while Kit plans it, the pressed control breathes and takes no tap",
+	string.find(by_key(by_key(sheet_or_item(after_undo, phone), "project-change"), "project").p.class or "", "is-flying", 1, true) ~= nil)
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested", reason = "Closed by list Off in ~/alpha/nested" },
 	{ "Off in ~/alpha/nested" })
-check("a project's own Off list offers On in this project", visible(sheet_or_item(after_undo, phone), "On in this project"))
+local own_sheet = sheet_or_item(after_undo, phone)
+check("a project's own Off list offers Turn on and says where the deny holds", visible(own_sheet, "Turn on in nested")
+	and visible(own_sheet, "Off in ~/alpha/nested and its subfolders. The project's entry in the spheres file sets this."))
 Kit.act(after_undo, "kit-w-project-on")
-check("On in this project lifts the project's own list",
+check("Turn on lifts the project's own list",
 	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha", reason = "Closed by list Off in ~/alpha" })
 local sheet = sheet_or_item(after_undo, phone)
 check("a deny from a list the project does not own alone offers no project change",
-	not visible(sheet, "On in this project") and not visible(sheet, "Off in this project"))
+	not visible(sheet, "Turn on in nested") and not visible(sheet, "Turn off in nested")
+	and visible(sheet, "~/alpha/nested: List Off in ~/alpha denies every attached item of this kind with the name review."))
+
+-- The scan names each project entry that denies the item (Who gets it) and the folders to check.
+local entries = pattern_scan()
+entries.projectEntries = { { project = "/home/alpha/nested", list = "Off in ~/alpha/nested" }, { project = "/home/alpha/shared", list = "Team" } }
+entries.items[2].projectDeny, entries.items[2].projectLift, entries.items[2].projectDenyMore = { 1, 2 }, { 1 }, 3
+local Write = require("../lib/kit_write")
+entries.columns[1].folders = { "/home/alpha/nested", "/home/alpha/other", "/home/alpha/web" }
+Kit.act(after_undo, "kit-refresh")
+finish(entries)
+local who = sheet_or_item(after_undo, phone)
+check("Who gets it lists each project entry, and offers Turn on only for the entry's own list",
+	visible(who, "Off in ~/alpha/nested") and visible(who, "Turn on review in ~/alpha/nested")
+	and visible(who, "Off in ~/alpha/shared · list Team") and not visible(who, "Turn on review in ~/alpha/shared"))
+check("a check at the folder of an entry the scan found offers Turn on once, in Who gets it", not visible(who, "Turn on in nested"))
+check("Who gets it counts the entries past those the scan names", visible(who, "Off in 3 more projects"))
+Kit.act(after_undo, "kit-w-project-lift", Write.project_lift_value(entries.projectEntries[1]))
+check("Turn on in Who gets it lifts that entry's list without a check",
+	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
+finish({ version = 1, refused = "stop" })
+Kit.act(after_undo, "kit-w-clear")
+Kit.act(after_undo, "kit-w-project-lift", Write.project_lift_value(entries.projectEntries[2]))
+check("an entry Kit cannot lift for one project gets no lift", #requests == 0)
+-- The same list at the checked folder: the check's Turn on stays, as Who gets it shows its own.
+project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested 2", reason = "Closed" },
+	{ "Off in ~/alpha/nested 2" })
+check("a check whose own list differs from the scan's keeps its Turn on", visible(sheet_or_item(after_undo, phone), "Turn on in nested"))
+check("the folder field offers the folders in the projects folder, the named one pressed",
+	visible(who, "Check ~/alpha/web") and by_key(who, "p1").p.attrs["aria-pressed"] == "true"
+		and by_key(who, "p2").p.attrs["aria-pressed"] == "false")
+after_undo.project.text = "~/alpha/WE"
+check("a name typed after the last / narrows the folders", visible(sheet_or_item(after_undo, phone), "Check ~/alpha/web")
+	and not visible(sheet_or_item(after_undo, phone), "Check ~/alpha/other"))
+Kit.act(after_undo, "kit-project-pick", "/home/alpha/missing")
+check("a folder the scan does not offer is not picked", after_undo.project_pending == nil and after_undo.project.text == "~/alpha/WE")
+Kit.act(after_undo, "kit-project-pick", "/home/alpha/web")
+check("picking a folder names it in the field and checks it with omp",
+	after_undo.project.text == "~/alpha/web" and after_undo.project_pending ~= nil)
+finish({ version = 1, status = "checked", project = "/home/alpha/web", cells = { { kind = review.kind, name = review.name, path = review.path, state = "open" } } })
+check("the picked folder's check offers Turn off there", visible(sheet_or_item(after_undo, phone), "Turn off in web"))
 Kit.act(after_undo, "kit-close")
 
 local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end })
@@ -2251,7 +2311,8 @@ do
 	reply({ version = 1, commits = {
 		{ commit = "fff0000aaa", short = "fff0000", when = "2026-12-15T10:20:30Z", subject = "Kit: spheres file: outside edit", outside = true },
 		{ commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "Kit: spheres file: Deny skill:x", outside = false },
-		{ commit = "0123456abc", short = "0123456", when = "2026-12-13T09:00:00Z", subject = "Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)", outside = false } } })
+		{ commit = "0123456abc", short = "0123456", when = "2026-12-13T09:00:00Z", subject = "Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)", outside = false } },
+		more = true, next = "0123456abc" })
 	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
 	sheet = sheet_or_item(page, mac)
 	local full = "0123456 · Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)"
@@ -2261,6 +2322,17 @@ do
 	check("the history lists past commits newest first with when, subject and the Outside mark",
 		find(sheet, "2026-12-15 10:20 · Outside") ~= nil and find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil
 		and find(sheet, "2026-12-14 09:00") ~= nil and acts(sheet, "kit-g-restore=abc1234def"))
+	check("a list with more commits ends in Show older", acts(sheet, "kit-g-older"))
+	click("kit-g-older")
+	check("Show older reads the page before the last commit shown", #queue > 0
+		and queue[1].argv:find("git policy log --before 0123456abc --json", 1, true) ~= nil and not queue[1].argv:find("--yes", 1, true))
+	reply({ version = 1, commits = { { commit = "9999999fff", short = "9999999", when = "2026-12-01T08:00:00Z", subject = "Kit: keep spheres file history", outside = false } },
+		more = false })
+	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
+	sheet = sheet_or_item(page, mac)
+	check("the older page joins the list below the newer one, and the last page has no Show older",
+		find(sheet, "fff0000 · Kit: spheres file: outside edit") ~= nil and find(sheet, "9999999 · Kit: keep spheres file history") ~= nil
+		and acts(sheet, "kit-g-restore=9999999fff") and not acts(sheet, "kit-g-older") and #page.git.form.log == 4)
 	click("kit-g-restore=0000000")
 	check("Restore takes only a commit from the list", page.git.form ~= nil and #queue == 0)
 	click("kit-g-restore=abc1234def")
@@ -2340,7 +2412,7 @@ do
 	refresh(with(policy({ gap = true }), { outside = 1 }))
 	click("kit-g-outside")
 	reply({ version = 1, head = "abc", token = "tok-p", files = { { path = "policy/spheres.json", change = "changed", policy = true,
-		intent = "Deny skill:x in alpha", diff = "--- a/spheres.json\n+++ b/spheres.json\n@@ -1 +1 @@\n-  \"a\": 1\n+  \"b\": 2\n",
+		intent = "Deny skill:x in alpha", diff = "@@ -1 +1 @@\n {\n-  \"a\": 1\n+  \"b\": 2\n",
 		discard = "2 interrupted writes will be discarded",
 		interrupted = { { seq = 4, after = "h4", intent = "Edit spheres (Lab)" }, { seq = 5, after = "h5", intent = "simul import" } } } } })
 	sheet = sheet_or_item(page, mac)
@@ -2349,8 +2421,19 @@ do
 		and find(sheet_or_item(page, phone), "Commit: 2 interrupted writes will be discarded (Edit spheres (Lab); simul import)") ~= nil)
 	check("the spheres file shows as one outside row with its diff",
 		find(sheet, "Spheres file: changed outside Kit (includes Deny skill:x in alpha)") ~= nil and find(sheet, "@@ -1 +1 @@") ~= nil)
-	check("the diff keeps one row per line and its indentation",
-		find(sheet, "-\u{a0}\u{a0}\"a\": 1") ~= nil and find(sheet, "+\u{a0}\u{a0}\"b\": 2") ~= nil and find(sheet, "--- a/spheres.json") ~= nil)
+	-- Each diff row is a mark column and a text column, so a wrapped line hangs after its mark.
+	local function diff_rows(root, out)
+		out = out or {}
+		if root and root.p and root.p.class == "kit-diff-l" then
+			table.insert(out, { root.c[1].p.text, root.c[2].p.text })
+		end
+		for _, child in (root and root.c) or {} do diff_rows(child, out) end
+		return out
+	end
+	local rows = diff_rows(sheet)
+	check("the diff keeps one row per line, its mark in its own column and its indentation", #rows == 4
+		and rows[1][1] == "\u{a0}" and rows[1][2] == "@@ -1 +1 @@" and rows[2][1] == "\u{a0}" and rows[2][2] == "{"
+		and rows[3][1] == "-" and rows[3][2] == "\u{a0}\u{a0}\"a\": 1" and rows[4][1] == "+" and rows[4][2] == "\u{a0}\u{a0}\"b\": 2")
 	check("the outside row opens the live spheres file", acts(sheet, "kit-g-live"))
 	while #queue > 0 do reply(with(policy({ gap = true }), { outside = 1 })) end
 	click("kit-g-commit")

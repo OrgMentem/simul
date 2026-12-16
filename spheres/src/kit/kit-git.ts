@@ -1336,18 +1336,43 @@ function policyDiff(ctx: LocalState, root: string, head: string | undefined, liv
 	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-/** Commits on the current branch that changed the snapshot, newest first. */
-function policyLog(ctx: LocalState) {
+const LOG_PAGE = 50, LOG_MAX = 200;
+
+/** `policy log` options: `--before C` (a commit from an earlier page) and `--limit N`. */
+function logOptions(args: (string | undefined)[]) {
+	let before: string | undefined, limit = LOG_PAGE;
+	for (let i = 0; i < args.length; i += 2) {
+		const [flag, value] = [args[i], args[i + 1]];
+		if (flag === "--before" && value && /^[0-9a-f]{4,64}$/i.test(value) && before === undefined) before = value;
+		else if (flag === "--limit" && value && /^[1-9][0-9]{0,2}$/.test(value) && Number(value) <= LOG_MAX) limit = Number(value);
+		else refuse(`Use kit git policy log [--before COMMIT] [--limit 1-${LOG_MAX}]`);
+	}
+	return { before, limit };
+}
+
+/** Commits on the current branch that changed the snapshot, newest first, one page at a time. `next` is the
+ *  `--before` value for the page after this one; it is present only when `more` is true. */
+function policyLog(ctx: LocalState, args: (string | undefined)[]) {
+	const { before, limit } = logOptions(args);
 	const root = kitRepo(ctx);
-	if (!root || !headOf(root)) return { commits: [] };
-	const out = git(root, ["log", "-n", "50", "--format=%H%x00%cI%x00%s%x00%b%x1e", "HEAD", "--", SNAPSHOT]);
-	const commits = out.split("\x1e").map(row => row.replace(/^\n/, "")).filter(Boolean).map(row => {
+	const head = root && headOf(root);
+	if (!root || !head) return { commits: [], more: false };
+	let start = "HEAD", skip: string | undefined;
+	if (before) {
+		const resolved = run(root, ["rev-parse", "--verify", "--quiet", `${before}^{commit}`]).out.trim();
+		if (!resolved || run(root, ["merge-base", "--is-ancestor", resolved, head]).code !== 0) refuse("That commit is not in this branch's history", "Show older");
+		start = skip = resolved;
+	}
+	const out = git(root, ["log", "-n", String(limit + 2), "--format=%H%x00%cI%x00%s%x00%b%x1e", start, "--", SNAPSHOT]);
+	const rows = out.split("\x1e").map(row => row.replace(/^\n/, "")).filter(Boolean).filter(row => row.slice(0, row.indexOf("\0")) !== skip);
+	const more = rows.length > limit;
+	const commits = rows.slice(0, limit).map(row => {
 		const [commit, when, subject, body] = row.split("\0");
 		const outside = /^Kit: spheres file: outside edit/.test(subject) || subject === "Kit: commit outside changes" && /\(outside edit/.test(body ?? "")
 			|| !subject.startsWith("Kit: ");
 		return { commit, short: commit.slice(0, 7), when, subject, outside };
 	});
-	return { commits };
+	return { commits, more, ...(more && { next: commits.at(-1)!.commit }) };
 }
 
 function policyCommand(ctx: LocalState, verb: string | undefined) {
@@ -1400,7 +1425,7 @@ export function gitCommand(ctx: LocalState, args: string[], yes: boolean, show: 
 			return diff === undefined ? { ...row, diffWithheld: true as const } : { ...row, diff };
 		}) };
 	}
-	if (verb === "policy" && first === "log" && !second) return policyLog(ctx);
+	if (verb === "policy" && first === "log") return policyLog(ctx, [second, ...extra].filter(arg => arg !== undefined));
 	if (verb === "policy" && (!first || first === "start" || first === "stop") && !second) {
 		confirm();
 		return policyCommand(ctx, first);

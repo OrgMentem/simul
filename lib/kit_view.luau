@@ -59,6 +59,43 @@ local function button(key, label, act, class, icon, pressed)
 	return node
 end
 
+-- A change to one project's deny: an ordinary button with its glyph, a verb and not a link, and not
+-- the primary fill, because it only opens a draft that Apply commits. The title names the item and
+-- the whole folder. While Kit plans the draft, the glyph breathes (C11).
+local function project_button(key, label, icon, act, title, flying)
+	local node = button(key, label, act, "kit-pc" .. (if flying then " is-flying" else ""))
+	table.insert(node.c, 1, U.icon(icon))
+	node.p.title, node.p.attrs["aria-label"] = title, title
+	return node
+end
+
+-- Folders to check in one tap: the folders in the sphere's projects folder (the scan's `folders`).
+-- A name typed after the last / narrows them; the projects folder, or a folder already picked, shows
+-- them all, the picked one pressed.
+local CHOICES = 8
+local function project_choices(st, col)
+	local folders = col.folders
+	if not folders or #folders == 0 then return nil end
+	local home, text = st.model.home, st.project.text
+	-- The field holds ~/… or an absolute path; compare both sides as the page shows them.
+	local typed = Model.short(((if text:sub(1, 2) == "~/" then home .. text:sub(2) else text):gsub("(.)/+$", "%1")), home)
+	local shorts = {}
+	for i, folder in folders do shorts[i] = Model.short(folder, home) end
+	local exact = typed == Model.short(col.project or "", home) or table.find(shorts, typed) ~= nil
+	local part = if exact then "" else string.lower(text:match("([^/]*)$") or "")
+	local chips = {}
+	for i, folder in folders do
+		local name = folder:match("([^/]+)$") or folder
+		if part ~= "" and not string.find(string.lower(name), part, 1, true) then continue end
+		local short = shorts[i]
+		local node = button("p" .. i, name, if st.project_pending then nil else "kit-project-pick=" .. folder, "kit-chip", nil, short == typed)
+		node.p.title = "Check " .. short
+		table.insert(chips, node)
+		if #chips == CHOICES then break end
+	end
+	return if #chips > 0 then U.div("kit-chips kit-picks", chips, "choices") else nil
+end
+
 local function textfield(buf, key, placeholder, mono)
 	return U.node("editor", { key = key, role = if mono then "kit-in-m" else "kit-in", text = buf.text,
 		cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf), placeholder = placeholder })
@@ -1011,7 +1048,26 @@ item_detail = function(st)
 			table.insert(details, field(sphere.name .. " · " .. reach.label, Model.reach(item, sphere) or "Kit could not check this item", "why-" .. sphere.index))
 		end
 	end
-	table.insert(children, U.div("kit-field", { U.text("kit-fl", "Who gets it", "l"), U.div("kit-chips", chips, "chips") }, "reach"))
+	local reach = { U.text("kit-fl", "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
+	-- Each sphere chip checks the sphere's projects folder. A project entry denies the item in its own
+	-- folder and the folders below it, so each one gets a line here. Kit can take the item out of a list
+	-- that only that entry uses and that names the item itself (`lift`).
+	local request = st.write.request
+	for i, entry in item.project_denies or {} do
+		local where = Model.short(entry.project, model.home)
+		local lift = entry.lift and Write.can_deny(item)
+		local flying = lift and st.write_busy and request and request.op == "lift" and request.path == item.path
+			and request.inProjects and request.inProjects[1] == entry.project
+		table.insert(reach, U.div("kit-pd", nodes(U.icon("slash-circle"),
+			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
+			if lift then project_button("on", "Turn on", "eye", if st.write_busy then nil else "kit-w-project-lift=" .. Write.project_lift_value(entry),
+				"Turn on " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
+	end
+	if item.projectDenyMore then
+		table.insert(reach, U.div("kit-pd", { U.icon("slash-circle"),
+			U.text("kit-pd-l", "Off in " .. item.projectDenyMore .. " more " .. (if item.projectDenyMore == 1 then "project" else "projects"), "l") }, "pd-more"))
+	end
+	table.insert(children, U.div("kit-field", reach, "reach"))
 	local edits
 	if editing then
 		local form
@@ -1038,22 +1094,39 @@ item_detail = function(st)
 	end
 	for _, detail in details do table.insert(children, detail) end
 	if col and model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
-		table.insert(children, U.div("kit-field", {
+		table.insert(children, U.div("kit-field", nodes(
 			U.text("kit-fl", "Project folder · " .. col.name, "l"), textfield(st.project, "project", "/path/to/project", true),
+			project_choices(st, col),
 			U.div("kit-seg", nodes(button("check", "Check with omp", if st.project_pending then nil else "kit-check"),
-				if st.project_pending then U.wait_spinner("Check with omp") else nil), "check"),
-		}, "project-field"))
+				if st.project_pending then U.wait_spinner("Check with omp") else nil), "check")
+		), "project-field"))
 	end
 	if st.project_error then table.insert(children, U.text("kit-ro", st.project_error, "check-error")) end
 	local checked = st.project_result
 	if checked then
-		table.insert(children, field("Project check · " .. checked.cell.label,
-			Model.short(checked.path, model.home) .. ": " .. (checked.cell.reason or "No reason from omp"), "check-result"))
+		local where = Model.short(checked.path, model.home)
+		local cell = checked.cell
+		-- A list that only this folder's entry uses: say where the deny holds, not how a list works.
+		local own = cell.tone == "deny" and cell.list and table.find(checked.own_lists or {}, cell.list)
+		table.insert(children, field("Project check · " .. cell.label,
+			if own then "Off in " .. where .. " and its subfolders. The project's entry in the spheres file sets this."
+				else where .. ": " .. (cell.reason or "No reason from omp"), "check-result"))
 		local change = Write.can_deny(item) and Write.project_action(st, item)
+		-- Who gets it already offers Turn on for the same list of an entry the scan found at this folder.
+		if change and change.act == "kit-w-project-on" then
+			for _, entry in item.project_denies or {} do
+				if entry.lift and entry.list == change.list and Model.short(entry.project, model.home) == where then change = nil; break end
+			end
+		end
 		if change then
 			local off = change.act == "kit-w-project-off"
-			table.insert(children, U.div("kit-seg", { button("project", if off then "Off in this project" else "On in this project",
-				if st.write_busy then nil else change.act) }, "project-change"))
+			local name = checked.path:match("([^/]+)/*$") or where
+			local flying = st.write_busy and request and request.path == item.path and request.inProjects
+				and request.inProjects[1] == change.path
+			table.insert(children, U.div("kit-seg", { project_button("project",
+				(if off then "Turn off in " else "Turn on in ") .. name, if off then "eye-off" else "eye",
+				if st.write_busy then nil else change.act, (if off then "Turn off " else "Turn on ") .. item.name .. " in " .. where, flying) },
+				"project-change"))
 		end
 	end
 	-- The foot changes the item; these only open it somewhere, so they sit in

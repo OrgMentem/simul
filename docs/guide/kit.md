@@ -44,14 +44,16 @@ Each cell has one mark. **Kit hint** shows the legend. On the phone, a row that 
 
 In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
-To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item's details. It does not change the sphere's column or start MCP servers.
+To check a different project, open the item. Under the project folder, select one of the folders in the sphere's projects folder, or enter a path on the host and select **Check with omp**. Type part of a name to show fewer folders. Kit shows the result in the item's details. It does not change the sphere's column or start MCP servers.
 
-After the check, the details can change the item for that project only:
+After the check, the details can change the item for that project only. The button names the folder:
 
-- **Off in this project** shows when omp loads the item there. The draft denies the item in that folder, its subfolders and its worktrees. The other projects of the sphere keep it.
-- **On in this project** shows when the project's own `Off in` list denies the item. The draft removes the item from that list.
+- **Turn off in** *folder* shows when omp loads the item there. The draft denies the item in that folder, its subfolders and its worktrees. The other projects of the sphere keep it.
+- **Turn on in** *folder* shows when the project's own `Off in` list denies the item. The draft removes the item from that list.
 
-The deny lives in a [project entry](../reference/spheres-file.md#project-entries) in the spheres file. Agents in the project cannot change it.
+If you change the folder field after a check, the button goes until you check again.
+
+The deny lives in a [project entry](../reference/spheres-file.md#project-entries) in the spheres file. Agents in the project cannot change it. **Who gets it** in the item's details lists each project entry that denies the item, under the sphere chips. The sphere's column does not change, because it shows the sphere's projects folder. **Turn on** beside an entry removes the item from that entry's own `Off in` list, with no check first. An entry whose list another entry or a sphere also uses shows the list's name and no button: change that list in **Other list** or in the spheres file.
 
 Kit checks what omp loads with the omp that is installed on the host, so a check uses omp's own rules at the version that your sessions run. A check starts no session, MCP server or extension, and it does not change your omp installation. After you upgrade omp, the next check uses the new version. **Estimated** means Kit could not check a sphere; hover or select it to see the cause. If omp is not installed, Kit shows **omp not found** and estimates what loads. Checks need the compiled omp executable; for an npm or bun install, Kit shows **omp cannot run**.
 

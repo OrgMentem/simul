@@ -1666,8 +1666,9 @@ local function fixture_turns(now: number): Contracts.Turns
 end
 
 -- Look for a timed selector in the dock first (reuse the caller's read),
--- then an ask card in the transcript or an untimed selector in the layer.
--- The fixture supplies the dialog surface directly.
+-- then an ask card in the transcript, an untimed selector or omp's console
+-- in the layer, and last a console omp minimized into the dock's jobs row
+-- (lib/ask.luau). The fixture supplies the dialog surface directly.
 local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	if fixture.enabled then
 		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
@@ -1685,7 +1686,7 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	local function surface(opts: { [string]: any }): any
 		return Perf.native(perf, function() return cx.session:surface(pane, opts) end)
 	end
-	return Ask.read_card(surface) or Ask.read_layer(surface)
+	return Ask.read_card(surface) or Ask.read_layer(surface) or Ask.read_minimized(tree)
 end
 
 -- Read each waiting agent's dialog at every poll. Reuse its dock read from

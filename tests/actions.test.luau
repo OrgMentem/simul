@@ -2251,6 +2251,76 @@ do
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: no dialog in the pane refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question is gone" and count(world, "event") == 0)
 
+	-- omp's console: typed text goes as keys with Return; kill and show are
+	-- the console's own acts; a minimized console or a password prompt takes
+	-- no text; another console refuses.
+	local consoles = require("./samples/consoles")
+	local shown = Ask.read(json.decode(consoles.shown)) :: Ask.Read
+	local hidden = Ask.read_minimized(json.decode(consoles.minimized)) :: Ask.Read
+	local CONSOLE = Ask.dialog(shown).question
+	local function keys_of(w): string
+		local out = {}
+		for _, call in w.calls do
+			if call.verb == "keys" then
+				table.insert(out, (string.gsub(call.text, "\r", "⏎")))
+			end
+		end
+		return table.concat(out, " | ")
+	end
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = shown
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", text = "overwrite" }) }), nil, ctx)
+	check("console: text goes as keys ended by Return, done at once", ack_of(acks, "900.b1.1").status == "done" and keys_of(world) == "overwrite⏎" and count(world, "event") == 0, keys_of(world))
+	check("console: Tern's alert is cleared after the keys", count(world, "seen") == 1)
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = shown
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", text = "one\ntwo" }) }), nil, ctx)
+	check("console: each line of the text ends with Return", keys_of(world) == "one⏎two⏎", keys_of(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = shown
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = CONSOLE, step = "console", cancel = true }) }), nil, ctx)
+	check("console: kill is an action on its own button", ack_of(acks, "900.b1.1").status == "done" and events(world) == "action kill" and count(world, "keys") == 0, events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = shown
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Console: another command", step = "console", text = "y" }) }), nil, ctx)
+	check("console: another console in the pane refuses, with no keys", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question changed" and count(world, "keys") == 0)
+
+	local hidden_q = Ask.dialog(hidden).question
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = hidden
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = hidden_q, step = "console", text = "y" }) }), nil, ctx)
+	check("console: a minimized console takes no text: omp's composer would get it", ack_of(acks, "900.b1.1").status == "refused" and count(world, "keys") == 0)
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = hidden
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = hidden_q, step = "console", show = true }) }), nil, ctx)
+	check("console: Show is the job row's own act", ack_of(acks, "900.b1.1").status == "done" and events(world) == "action console.show=console-3", events(world))
+
+	local secret = json.decode(consoles.shown)
+	secret.main.c[1].c[1].c[2].p.text = "Password: "
+	local secret_read = Ask.read(secret) :: Ask.Read
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = secret_read
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = Ask.dialog(secret_read).question, step = "console", text = "hunter2" }) }), nil, ctx)
+	check("console: a password prompt takes no text from the card", ack_of(acks, "900.b1.1").status == "refused" and count(world, "keys") == 0)
+
 	Actions.reset()
 	world = new_world()
 	world.dialogs[5] = read("card")

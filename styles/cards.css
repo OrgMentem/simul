@@ -1332,7 +1332,8 @@ html.tn-touch .ar-card.is-open {
 	font-size: 11.5px;
 	color: var(--t3);
 }
-.ar-s-hub-out {
+/* A call's output; omp's console rows on a card that waits on it (v_card.luau `console_nodes`). */
+.ar-s-hub-out, .ar-ask-screen {
 	display: block;
 	margin: 2px 0 6px 22px;
 	padding: 5px 8px;
@@ -1967,6 +1968,10 @@ html.tn-touch .ar-card.is-open {
 	gap: 4px;
 	min-width: 0;
 	padding: 4px var(--_c) 6px;
+}
+.ar-ask-screen {
+	margin: 0;
+	font-size: 11.5px;
 }
 
 .sf-region.sf-region {

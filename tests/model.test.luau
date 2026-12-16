@@ -284,6 +284,32 @@ do
 	check("read: an unknown step drops only the live part", d23 ~= nil and d23.live == nil and #d23.options == 1)
 	local d24 = if read ~= nil then read.agents[3].dialog else nil
 	check("read: a review keeps only whole answers", d24 ~= nil and d24.live ~= nil and d24.live.answers ~= nil and #d24.live.answers == 1)
+	-- omp's console keeps its screen and marks, and its field takes text unless
+	-- it asks for a secret or is minimized.
+	local consoles: any = clone(sample.list)
+	consoles.agents = {
+		{
+			pane = 26, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
+			dialog = { question = "Console: make seed", options = {}, live = { step = "console", multi = false, other = false, bare = true, screen = "Type 'overwrite' to proceed:" } },
+		},
+		{
+			pane = 27, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
+			dialog = { question = "Console: sudo x", options = {}, live = { step = "console", multi = false, other = false, bare = true, screen = "Password:", secret = true } },
+		},
+		{
+			pane = 28, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
+			dialog = { question = "Console: make seed", options = {}, live = { step = "console", multi = false, other = false, bare = true, minimized = true } },
+		},
+	}
+	local read_consoles = Model.read(consoles)
+	local c26 = if read_consoles ~= nil then read_consoles.agents[1] else nil
+	local c27 = if read_consoles ~= nil then read_consoles.agents[2] else nil
+	local c28 = if read_consoles ~= nil then read_consoles.agents[3] else nil
+	local l26 = if c26 ~= nil and c26.dialog ~= nil then c26.dialog.live else nil
+	local l27 = if c27 ~= nil and c27.dialog ~= nil then c27.dialog.live else nil
+	local l28 = if c28 ~= nil and c28.dialog ~= nil then c28.dialog.live else nil
+	check("read: a console keeps its step and screen", l26 ~= nil and l26.step == "console" and l26.screen == "Type 'overwrite' to proceed:")
+	check("read: a console keeps its password and minimized marks", l27 ~= nil and l27.secret == true and l28 ~= nil and l28.minimized == true and l28.screen == nil)
 	-- A form option's notes reach the card.
 	local noted: any = clone(sample.list)
 	noted.agents = {

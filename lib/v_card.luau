@@ -842,9 +842,38 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	return rows
 end
 
+-- How many of a console's last rows a closed card shows.
+local CONSOLE_CLOSED_ROWS = 2
+
+-- omp's console (C.Live.screen): the command, then its last rows (the
+-- prompt last; a closed card shows CONSOLE_CLOSED_ROWS), then a field whose
+-- text goes to the program with Return, and Force kill. A minimized console
+-- offers Show instead of the field; a password prompt is answered in the
+-- pane.
+local function console_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, open: boolean, head: { any }, rows: { any })
+	table.insert(head, U.text("ar-card-text", dialog.question, "question"))
+	local screen = live.screen
+	if screen ~= nil and not open then
+		local lines = string.split(screen, "\n")
+		screen = table.concat(lines, "\n", math.max(1, #lines - CONSOLE_CLOSED_ROWS + 1))
+	end
+	if screen ~= nil and screen ~= "" then
+		table.insert(head, U.text("ar-ask-screen", screen, "screen"))
+	end
+	if live.minimized then
+		table.insert(rows, U.text("ar-card-note", "Minimized in its pane", "minimized"))
+		table.insert(rows, go_button(ctx, agent, "Show", nil))
+	elseif live.secret then
+		table.insert(rows, U.text("ar-card-note", "It asks for a password: type it in its pane", "secret"))
+	else
+		table.insert(rows, dialog_field(ctx, agent, Model.answer_input_key(ctx.ui, agent), "Type to the program…", true))
+	end
+	table.insert(rows, U.button("kill", "Force kill", "answer-kill=" .. agent.pane, { class = "is-danger", title = "Stops the program, as omp's own Force kill does" }))
+end
+
 -- Dialog fields keep their keys through the asynchronous switch to omp's
 -- custom-answer or note step. Other fields disappear, not the tapped editor.
-local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): ({ any }, any)
+local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, card_open: boolean): ({ any }, any)
 	local answer = Model.answering(ctx.ui, agent)
 	local head: { any } = {}
 	local rows: { any } = {}
@@ -852,7 +881,9 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	if step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") and answer.cancel ~= true then
 		step = if answer.pick == "note" then "note" else "custom"
 	end
-	if step == "review" then
+	if step == "console" then
+		console_nodes(ctx, agent, dialog, live, card_open, head, rows)
+	elseif step == "review" then
 		-- omp's notice: "All set · …", or "1 answer needs a fix · Submit opens
 		-- the first" in the warning colour.
 		local fix = live.notice ~= nil and string.find(live.notice, "a fix", 1, true) ~= nil
@@ -1665,7 +1696,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 		if drawer ~= nil then
 			head, ask = {}, drawer
 		elseif now_dialog ~= nil and live ~= nil then
-			head, ask = live_nodes(ctx, agent, now_dialog, live)
+			head, ask = live_nodes(ctx, agent, now_dialog, live, open)
 		else
 			head = dialog_nodes(ctx, agent)
 		end

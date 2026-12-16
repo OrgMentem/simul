@@ -469,6 +469,9 @@ Contracts.LIMIT = {
 	answer_text = 600, -- one such field's answer; its question takes LIMIT.question
 	jobs = 12,
 	question = 600, -- a dialog's question; also an answer of your own (the card's field, omp's field)
+	-- omp's console (C.Live.screen): its last lines, and one line's characters.
+	console_lines = 12,
+	console_line = 160,
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
 	fields = 40, -- a form's fields on a card (the list drops the rest: Live.more)
 	option = 80,
@@ -928,7 +931,13 @@ export type Dialog = { question: string, options: { string }, live: Live?, tree:
 -- a question of three options (yes, no, Skip), done a review of the tally.
 -- `bare`: omp's selector (lib/ask.luau `read_selector`): a pick answers it,
 -- and it takes no note.
-export type AskStep = "question" | "custom" | "note" | "review" | "hidden"
+-- `console`: omp's console of a bash call it runs with a terminal (lib/ask.luau
+-- `read_console`), whose program waits for typed input: `question` is
+-- "Console: <command>", `screen` the console's last lines, the prompt last;
+-- the card's field types into the program (text, then Return). `secret`: the
+-- prompt asks for a password, which the card does not take; `minimized`:
+-- omp hid the console in its jobs row, and the card offers Show.
+export type AskStep = "question" | "custom" | "note" | "review" | "hidden" | "console"
 -- `card`: the id of omp's node of the card on top (lib/ask.luau `deck_plan`).
 export type Deck = { at: number, of: number, done: boolean, card: string? }
 export type Live = {
@@ -953,6 +962,9 @@ export type Live = {
 	all: boolean?,
 	deck: Deck?,
 	bare: boolean?,
+	screen: string?,
+	secret: boolean?,
+	minimized: boolean?,
 }
 
 -- One field of a form's shown tab: its label; `kind` "one" (radios or a

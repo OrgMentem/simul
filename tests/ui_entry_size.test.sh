@@ -2,10 +2,12 @@
 # Report how far the views are from Tern's limit for a client-side UI bundle:
 # "An entry, its modules and its messages together stay within 256 KiB"
 # (`tern docs reference/manifest`, `[ui.<name>]`), and a block mounts one
-# entry in its pane. dev/ui-bundles-plan.md plans the move to UI bundles;
-# Spike 0 row 10 finds out whether Tern counts comments. Until then this
-# prints both sizes and warns when a group is over the limit. It never fails:
-# it is there to show growth, not to block a change.
+# entry in its pane. dev/ui-bundles-plan.md plans the move to UI bundles.
+# Tern counts raw bytes, comments included (Spike 0 row 10, 2026-12-16), and
+# an entry from 262,142 bytes up links but breaks the host's plugin catalog.
+# This prints both sizes and warns when a group's raw size passes 90 % of
+# the limit. It never fails: it is there to show growth, not to block a
+# change.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -58,7 +60,7 @@ for name, files in GROUPS:
         data = open(path, "rb").read()
         raw += len(data)
         stripped += len(strip(data.decode()).encode())
-    verdict = "warn" if stripped > LIMIT else "info"
-    print(f"{verdict} {name}: {raw} bytes, {stripped} without comments; "
-          f"UI entry limit {LIMIT} ({stripped / LIMIT:.2f}x without comments)")
+    verdict = "warn" if raw > LIMIT * 0.9 else "info"
+    print(f"{verdict} {name}: {raw} bytes ({raw / LIMIT:.2f}x the UI entry limit {LIMIT}), "
+          f"{stripped} without comments ({stripped / LIMIT:.2f}x)")
 PY

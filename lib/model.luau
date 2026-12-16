@@ -199,7 +199,7 @@ local function read_reason(v: any): C.Reason?
 	}
 end
 
-local STEPS: { [string]: boolean } = { question = true, custom = true, note = true, review = true, hidden = true }
+local STEPS: { [string]: boolean } = { question = true, custom = true, note = true, review = true, hidden = true, console = true }
 
 -- A dialog's live part (C.Live): nil unless its step and flags are sound.
 local function read_live(v: any): C.Live?
@@ -307,6 +307,9 @@ local function read_live(v: any): C.Live?
 		all = if t.all == true then true else nil,
 		deck = deck,
 		bare = if t.bare == true then true else nil,
+		screen = str(t.screen),
+		secret = if t.secret == true then true else nil,
+		minimized = if t.minimized == true then true else nil,
 	}
 end
 
@@ -1635,6 +1638,10 @@ function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 	end
 	if live.step == "custom" or live.step == "note" then
 		return true
+	end
+	-- omp's shown console takes typed text, unless it asks for a secret.
+	if live.step == "console" then
+		return live.minimized ~= true and live.secret ~= true
 	end
 	local answer = Model.answering(ui, agent)
 	return live.step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") and answer.cancel ~= true

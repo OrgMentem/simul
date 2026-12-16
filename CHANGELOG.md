@@ -1,5 +1,20 @@
 # Simul and Spheres changelog
 
+## Changes in 0.425.1
+
+- Publishes the 0.425.0 changes: answer a command that waits for input
+  from its card.
+
+## Changes in 0.425.0
+
+- **Answer a command that waits for input from its card.** When omp runs a
+  command in its console and the command asks for input, such as
+  `Type 'overwrite' to proceed:`, the card no longer says **Answer in its
+  pane**. It shows the command, the console's last lines and a field: what
+  you send goes to the program, followed by Return. **Force kill** stops the
+  program. A minimized console offers **Show**. A password prompt still
+  needs the pane.
+
 ## Changes in 0.424.1
 
 - **Spheres: Move to Kit still shows a bundle of linked skills as links

@@ -1312,6 +1312,46 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	return nil
 end
 
+-- omp's console (lib/ask.luau `read_console`) as the card showed it: its
+-- question names the command. Text goes as keys typed into the pane, each
+-- line ended by Return, while the console shows (a minimized one would give
+-- them to omp's composer); a prompt for a secret takes none from the card.
+-- Keys reach the program with no receipt to wait for, so the ack is done.
+-- Kill and Show are the console's own actions.
+local function act_console(cx: any, record: C.Action, ctx: Ctx, pane: number, read: Ask.Read): C.Ack
+	local payload = record.payload or {}
+	if payload.step ~= "console" or payload.question ~= simul.clip(read.question, C.LIMIT.question) then
+		return make_ack(ctx, "refused", "the question changed")
+	end
+	local console = read.console :: Ask.Console
+	local sent: boolean, err: string? = false, nil
+	if payload.cancel == true or payload.show == true then
+		local ev = Ask.console_event(read, if payload.cancel == true then "kill" else "show")
+		if ev == nil then
+			return make_ack(ctx, "done", nil)
+		end
+		sent, err = send_events(cx, ctx, pane, { ev }, read)
+	elseif type(payload.text) == "string" then
+		if console.minimized then
+			return make_ack(ctx, "refused", "the console is minimized: show it first")
+		elseif console.secret then
+			return make_ack(ctx, "refused", "type a password in its pane")
+		end
+		local typed = string.gsub(payload.text, "\r?\n", "\r") .. "\r"
+		sent, err = ctx.verbs.keys(cx, pane, typed)
+	else
+		return make_ack(ctx, "refused", "nothing to answer")
+	end
+	if not sent then
+		return make_ack(ctx, "failed", err or "omp did not take the answer")
+	end
+	ctx.verbs.seen(cx, pane)
+	if ctx.answered ~= nil then
+		ctx.answered(cx, pane)
+	end
+	return make_ack(ctx, "done", nil)
+end
+
 local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	if record.payload ~= nil and type(record.payload.form) == "table" then
 		return act_form(cx, record, ctx)
@@ -1325,6 +1365,9 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return make_ack(ctx, "refused", "the agent asks nothing")
 	end
 	local read = ctx.verbs.dialog(cx, pane)
+	if read ~= nil and read.console ~= nil then
+		return act_console(cx, record, ctx, pane, read)
+	end
 	local events: { Ask.Event }?, why: string? = nil, "the question is gone"
 	if read ~= nil then
 		events, why = Ask.plan(read, record.payload)

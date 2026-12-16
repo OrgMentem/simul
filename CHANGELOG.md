@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.426.1
+
+- **The rewind on a card lower in a lane keeps the card in place.** On the
+  phone, the card moved down and its Rewind here and Cancel bar went off
+  the screen.
+
 ## Changes in 0.426.0
 
 - **A command that waits for input shows its prompt on the card, and you

@@ -143,6 +143,15 @@ tap_needs_pip() {
 	# shellcheck disable=SC2086 # two coordinates
 	t ctl click $point >/dev/null
 }
+# A tap 6 px inside the top-left corner of the scrim DIM: its centre lies under
+# the sheet's card, and the top centre under Tern's pane grip.
+tap_outside() {
+	local point
+	wait_for "$1" '.count > 0'
+	point=$(t ctl tree "$1" | jq -er '.nodes[0].rect | "\(.[0] + 6 | floor) \(.[1] + 6 | floor)"')
+	# shellcheck disable=SC2086 # two coordinates
+	t ctl click $point >/dev/null
+}
 leave_reply() {
 	# The header tap leaves the field and restores the phone's control row.
 	if t ctl tree '.ar-card.is-open .ar-reply.is-active' | jq -e '.count > 0' >/dev/null; then
@@ -266,8 +275,8 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	fi
 	wait_for ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys)' '.count == 1'
 	dump keys
-	# Close, the last footer button: the Mac's first one shows the tour.
-	t click ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys) .ar-sheet-f .ar-btn:last-child'
+	# Keys has no Close (its Mac foot holds only Show the tour): tap outside.
+	tap_outside ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys) .sf-ov-dim'
 	wait_for ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys)' '.count == 0'
 
 	if [ "$phone" = on ]; then
@@ -308,7 +317,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	t ctl appearance light >/dev/null
 	dump settings-light
 	t ctl appearance dark >/dev/null
-	t click '.ar-sheet-layer .sf-ov-dim'
+	tap_outside '.ar-sheet-layer .sf-ov-dim'
 	wait_for "[data-role='ar.settings']" '.count == 0'
 
 	if [ "$phone" = on ]; then t click '.ar-row-new'; else t key n >/dev/null; fi
@@ -320,7 +329,8 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	t ctl plugins run plugin.simul.fixture-baseline >/dev/null
 	sleep 2
 	needs_lane
-	wait_for '.ar-crew' 'any(.nodes[]; .text | contains("release · Ship the release"))'
+	# The head leads with the lead's project tile, then the lead's title (crew-head design, 2026-12-12).
+	wait_for '.ar-crew .ar-crew-title-t' 'any(.nodes[]; .text == "LEAD: Ship the release")'
 	if ! t ctl tree '.ar-crew.is-open' | jq -e '.count > 0' >/dev/null; then
 		t click '.ar-crew .ar-crew-head'
 	fi
@@ -353,3 +363,4 @@ done
 t stop >/dev/null
 sandbox_started=0
 printf 'Recorded %s screens in %ss: %s\n' "$screens" "$((SECONDS - started))" "$out"
+[ "$screens" -eq 70 ] || fail "recorded $screens of 70 screens"

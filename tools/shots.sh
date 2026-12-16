@@ -216,6 +216,14 @@ open_title() {
 	t ctl click "$x" "$y" >/dev/null
 	sleep 2.2
 }
+# A tap 8 px into the title of the first card that matches CARD. In the phone
+# client (Tern 0.9.58) a tap on a header's centre opens Tern's pane menu
+# (Paste, Split, Move, …); the card's tile, left of the title, is an image.
+tap_title() {
+	local x y
+	read -r x y < <(t ctl tree "$1 .ar-card-title" | jq -er '.nodes[0].rect | "\(.[0] + 8 | floor) \(.[1] + .[3] / 2 | floor)"')
+	t ctl click "$x" "$y" >/dev/null
+}
 # The one row's lane toggle (lib/v_row.luau) to needs or working: a tap goes
 # needs ⇄ working, and from idle to needs.
 lane() {
@@ -295,7 +303,8 @@ dialog_wide() {
 	t key 1
 	t key escape
 	open_title 'SHIP: Choose the release channel'
-	local checks='.ar-card.is-open [data-role="omp.ask.card"] [data-role="omp.ask.options"] > [data-role="omp.ask.check"]'
+	# Tern 0.9.58 wraps a list's items in one more node: no child combinator.
+	local checks='.ar-card.is-open [data-role="omp.ask.card"] [data-role="omp.ask.options"] [data-role="omp.ask.check"]'
 	t click "$checks:nth-child(1)"
 	t click "$checks:nth-child(3)"
 	shot dialog-checks
@@ -533,9 +542,9 @@ if [ "${1:-}" = active ]; then
 	t ctl home-indicator 34
 	scenario busy6
 	t key escape
-	t click '.ar-lane.is-needs .ar-card-head'
+	tap_title '.ar-lane.is-needs .ar-card'
 	sleep 1
-	t click '.ar-lane.is-needs .ar-card.is-open .ar-card-head'
+	tap_title '.ar-lane.is-needs .ar-card.is-open'
 	check_shot phone-overview
 	t log
 	exit
@@ -876,9 +885,13 @@ if [ "$MODE" = spheres ] || [ "$MODE" = moves ]; then
 	trap 'if [ "$?" -ne 0 ]; then t log >&2 || true; fi; t stop >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
 	source=$here
 	here=$scratch/plugin
+	# The board's projects come from the project scan (tools/project-inventory.ts),
+	# which reads omp's session store and writes its cache: give it a store of
+	# fixture sessions (below) under XDG_DATA_HOME, never the person's history.
 	export SIMUL_SPHERES_HOME=$scratch/home XDG_CONFIG_HOME=$scratch/config XDG_STATE_HOME=$scratch/state
+	export XDG_DATA_HOME=$scratch/data XDG_CACHE_HOME=$scratch/cache
 	export SIMUL_FIXTURE_ROOT=$SIMUL_SPHERES_HOME/work
-	mkdir -p "$OUT" "$here" "$SIMUL_FIXTURE_ROOT" "$XDG_CONFIG_HOME/simul"
+	mkdir -p "$OUT" "$here" "$SIMUL_FIXTURE_ROOT" "$XDG_CONFIG_HOME/simul" "$XDG_DATA_HOME/omp/sessions" "$XDG_CACHE_HOME"
 	rsync -a --exclude=.git --exclude=docs --exclude=dev --exclude=tests "$source/" "$here/"
 	# Session paths are literal; project paths also use SIMUL_FIXTURE_ROOT.
 	# The move review uses the same atlas project as the approved design.
@@ -898,9 +911,18 @@ if [ "$MODE" = spheres ] || [ "$MODE" = moves ]; then
 	done
 	repo=ledger-app
 	if [ "$MODE" = moves ]; then repo=atlas; fi
+	# Each fixture project is a real repository with one omp session header: the
+	# scan's only project source besides the spheres' own folders, as the
+	# fixture's agents are no Tern panes. Discovery (set after start) shows the
+	# repositories; Git answers for each (a bare .git/config leaves a "Partial
+	# inventory" gap on the board).
+	for dir in "$SIMUL_SPHERES_HOME"/work/*/; do
+		dir=${dir%/}
+		git init -q "$dir"
+		jq -nc --arg cwd "$dir" '{type: "session", cwd: $cwd}' >"$XDG_DATA_HOME/omp/sessions/${dir##*/}.jsonl"
+	done
 	for project in "$repo" mailroom atlas-docs; do
-		mkdir -p "$SIMUL_SPHERES_HOME/work/$project/.git"
-		printf '[remote \"origin\"]\n\turl = https://github.example/client/%s.git\n' "$project" >"$SIMUL_SPHERES_HOME/work/$project/.git/config"
+		git -C "$SIMUL_SPHERES_HOME/work/$project" config remote.origin.url "https://github.example/client/$project.git"
 	done
 	for project in kiln-tools orbit-maps; do
 		printf '[project]\nname = "tools"\n' >"$SIMUL_SPHERES_HOME/work/$project/.kata.toml"
@@ -1081,6 +1103,24 @@ JSON
 	}
 	start
 	scenario baseline
+	# Discovery is off by default; the board then shows only the spheres'
+	# folders. Settings › Spheres (page 4) shows its row unscrolled.
+	t key ,
+	sphere_wait "[data-role='ar.settings']"
+	t key 4
+	for ((i = 0; i < 20; i++)); do
+		point=$(t ctl tree '.ar-choice' | jq -er '[.nodes[] | select(.text == "30 d")][0].rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"') && break
+		sleep 0.2
+	done
+	# shellcheck disable=SC2086 # two coordinates
+	t ctl click $point
+	for ((i = 0; i < 20; i++)); do
+		if t ctl tree '.ar-choice.is-on' | jq -e 'any(.nodes[]; .text == "30 d")' >/dev/null; then break; fi
+		sleep 0.2
+	done
+	((i < 20)) || { echo "shots.sh: Discovery did not switch to 30 d" >&2; exit 1; }
+	t key escape
+	sphere_wait "[data-role='ar.settings']" == 0
 	t key 2
 	for size in "${sizes[@]}"; do
 		device "$size"
@@ -1276,7 +1316,7 @@ hold_shot '.ar-row-lt:not(.ar-row-pt)' phone-hold-lanes
 scenario lean
 t ctl phone on
 t key escape
-t click '.ar-lane.is-needs .ar-card-head'
+tap_title '.ar-lane.is-needs .ar-card'
 sleep 0.5
 t click '.ar-card.is-open .ar-reply .sf-editor'
 t size 390 464

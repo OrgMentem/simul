@@ -8825,25 +8825,11 @@ tern.block.define("roster", {
 					if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
 				end
 			end
-		elseif ev.ev == "change" and type(ev.id) == "string" then
-			-- The switch of a settings row (Tern 0.9.9) sends the state it drew:
-			-- the setting takes it, as ⏎ and a click on the row's text flip it.
-			if roster.ui.page ~= nil and string.match(ev.id, "%.look%.pin%.c%.sw$") ~= nil then
-				perform(roster, "page-pin", tostring(ev.value == true), nil, nil)
-				pcall(function()
-					cx:render()
-				end)
-				return
-			end
-			local row = Sheets.parse_switch(ev.id)
-			local field = if row ~= nil then Sheets.SETTINGS[row] else nil
-			local values: any = roster.settings
-			if field == nil or values[field.name] == nil or (type(ev.value) == "boolean" and values[field.name] == ev.value) then
-				return
-			end
-			if roster.ui.sheet ~= nil then roster.ui.sheet.sel = row :: number end
-			toggle_setting(roster, field.name)
 		else
+			-- No `change` here: a settings row's switch and the page's pin switch
+			-- take no pointer (sheets.css, page.css), so a click or tap reaches
+			-- the row, whose action flips the setting once. Tern 0.9.58 sent the
+			-- switch's change and then the row's click, which flipped it twice.
 			return
 		end
 		-- omp's tab follows the tab the open card's drawer shows.

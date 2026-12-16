@@ -264,18 +264,6 @@ function Sheets.parse_focus(id: string): (string?, number?, string?)
 	return nil, nil, nil
 end
 
--- A change event's node id: the settings row (an index into Sheets.SETTINGS)
--- whose switch it names, or nil for any other node. The switch's id is
--- `….row-<i>.r.t.sw`: Tern names an unkeyed node by its place among its
--- parent's children, so every level down to the switch is keyed.
-function Sheets.parse_switch(id: string): number?
-	local row = tonumber(string.match(id, "%.body%.inner%.row%-(%d+)%.r%.t%.sw$"))
-	if row ~= nil and Sheets.SETTINGS[row] ~= nil and type(Sheets.SETTINGS[row].default) == "boolean" then
-		return row
-	end
-	return nil
-end
-
 -- Parts ---------------------------------------------------------------------------------
 
 function Sheets.foot(buttons: { any }, note: string?): any
@@ -377,9 +365,8 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		-- empty, with its line's height (sheets.css `.is-toggle`): a marker
 		-- that came and went moved the switch 6 px about 70 ms into its
 		-- knob's slide, and the rows under it with it. The wrapper is keyed
-		-- (`t`): an unkeyed one put its place (`.r.0.sw`) into the switch's
-		-- change id, which Sheets.parse_switch did not read, so a tap on the
-		-- switch only flipped Tern's own drawing (0.129.0 to 0.168.0).
+		-- (`t`). The switch takes no pointer (sheets.css): a click or tap
+		-- reaches the row's `set=` action, so the setting flips once.
 		-- Backspace restores a row's default.
 		local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
 		table.insert(right, U.div("ar-set-sw is-toggle", {

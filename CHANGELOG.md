@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.429.1
+
+- **The rewind on a card now gets omp's whole answers.** Simul's omp
+  extension cut each answer to 1,500 characters and each message of yours to
+  4,000, so a long answer still ended in "…". Both now go whole, up to 32,000
+  characters. An omp session loads the new extension only when it starts, so
+  restart a session once.
+
 ## Changes in 0.429.0
 
 - **The rewind on a card shows messages and answers in full**, with no

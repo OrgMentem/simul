@@ -542,7 +542,9 @@ function G.sheet(st, button, overlay)
 			if form.files and #form.files == 0 then table.insert(body, line("Nothing changed outside Kit.", "none")) end
 			foot = {
 				if blocked or (form.error and not form.secrets) then button("review", "Review again", if busy then nil else "kit-g-review") else nil,
-				button("commit", "Commit", if busy or blocked or not form.token or #(form.files or {}) == 0 then nil else "kit-g-commit", "is-primary") }
+				-- An empty list has nothing to commit: no foot, as on the committed screen.
+				if form.files and #form.files == 0 then nil
+				else button("commit", "Commit", if busy or blocked or not form.token then nil else "kit-g-commit", "is-primary") }
 		end
 	elseif form.screen == "push" then
 		title = "Push"

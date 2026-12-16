@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.425.4
+
+- **Spheres: Kit's Git sheets hold only their actions.** Set up Git,
+  Commit outside changes and Spheres file history have no **Not now** or
+  **Close** button any more, like Kit's other sheets: press `esc` or click
+  outside on the Mac, or pull the sheet down or tap outside on the phone.
+  Closing Commit outside changes commits nothing.
+
 ## Changes in 0.425.3
 
 - **Spheres: the spheres file history shows all its commits.** The list in

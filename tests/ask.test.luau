@@ -505,9 +505,9 @@ do
 
 	-- A password prompt: the card takes no text for it.
 	local secret = sample("shown")
-	secret.main.c[1].c[1].c[2].p.text = "\27[0m[sudo] Password for user: \27[0m\n\n\n"
+	secret.main.c[1].c[1].c[2].p.text = "\27[0m[sudo] Password for dev: \27[0m\n\n\n"
 	local secret_live = Ask.dialog(Ask.read(secret) :: Ask.Read).live :: C.Live
-	check("a password prompt is marked secret", secret_live.secret == true and secret_live.screen == "[sudo] Password for user:", tostring(secret_live.screen))
+	check("a password prompt is marked secret", secret_live.secret == true and secret_live.screen == "[sudo] Password for dev:", tostring(secret_live.screen))
 	local yes = sample("shown")
 	yes.main.c[1].c[1].c[2].p.text = "Overwrite secrets.yaml? [y/N] "
 	check("a question about secrets is not a password prompt", (Ask.dialog(Ask.read(yes) :: Ask.Read).live :: C.Live).secret == nil)

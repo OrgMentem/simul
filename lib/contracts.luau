@@ -933,10 +933,10 @@ export type Dialog = { question: string, options: { string }, live: Live?, tree:
 -- and it takes no note.
 -- `console`: omp's console of a bash call it runs with a terminal (lib/ask.luau
 -- `read_console`), whose program waits for typed input: `question` is
--- "Console: <command>", `screen` the console's last lines, the prompt last;
--- the card's field types into the program (text, then Return). `secret`: the
--- prompt asks for a password, which the card does not take; `minimized`:
--- omp hid the console in its jobs row, and the card offers Show.
+-- "Console: <command>", `screen` the console's last lines, the prompt last.
+-- The card shows it and sends nothing to the program. `job`: omp minimized
+-- the console into its jobs row (this is omp's console id), and the card
+-- offers Show for that console.
 export type AskStep = "question" | "custom" | "note" | "review" | "hidden" | "console"
 -- `card`: the id of omp's node of the card on top (lib/ask.luau `deck_plan`).
 export type Deck = { at: number, of: number, done: boolean, card: string? }
@@ -963,8 +963,7 @@ export type Live = {
 	deck: Deck?,
 	bare: boolean?,
 	screen: string?,
-	secret: boolean?,
-	minimized: boolean?,
+	job: string?,
 }
 
 -- One field of a form's shown tab: its label; `kind` "one" (radios or a

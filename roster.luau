@@ -4981,11 +4981,9 @@ end
 
 -- The dialog's button (`answer-go=<pane>`, ⌥⏎): a multi-select question's
 -- checks with its Next or Submit, the review's Submit, a hidden question's
--- Show, a minimized console's Show; a form's Next or Submit changes the
--- card's own answers, and a Submit with no error sends them (`form_change`).
--- omp's console (lib/ask.luau `read_console`) marks no answer on its way:
--- the console's own change (shown, or gone) is the answer, and typed text
--- goes through the card's field (`do_send`).
+-- Show; a form's Next or Submit changes the card's own answers, and a Submit
+-- with no error sends them (`form_change`). A console's Show has its own act
+-- (`console-show`), so a dialog that replaced the console never takes it.
 local function answer_go(roster: Roster, value: string?)
 	local held = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil))
 	if held ~= nil then
@@ -4999,11 +4997,7 @@ local function answer_go(roster: Roster, value: string?)
 	if agent == nil or dialog == nil or live == nil then
 		return
 	end
-	if live.step == "console" then
-		if live.minimized then
-			make_action(roster, "answer", agent.pane, Route.identity(agent), { question = dialog.question, step = live.step, show = true })
-		end
-	elseif live.step == "question" and live.multi then
+	if live.step == "question" and live.multi then
 		local picked = checks_for(roster, agent, dialog, live)
 		local picks: { number } = {}
 		for n = 1, #dialog.options do
@@ -7388,12 +7382,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_option(roster, value, n)
 	elseif act == "answer-go" then
 		answer_go(roster, value)
-	elseif act == "answer-kill" then
-		-- omp's console's Force kill (`answer-kill=<pane>`), as `answer_go`
-		-- sends a minimized console's Show.
+	elseif act == "console-show" then
+		-- Show on a minimized omp console (`console-show=<pane>:<job>`): only
+		-- while the card still shows that console, and the window checks it
+		-- again (lib/actions.luau `act_console`). No answer is marked on its
+		-- way: the console showing in the pane is all it does.
+		local job = string.match(value or "", "^%d+:(.+)$")
 		local agent, dialog, live = dialog_target(roster, value)
-		if agent ~= nil and dialog ~= nil and live ~= nil and live.step == "console" then
-			make_action(roster, "answer", agent.pane, Route.identity(agent), { question = dialog.question, step = live.step, cancel = true })
+		if agent ~= nil and dialog ~= nil and live ~= nil and live.step == "console" and job ~= nil and live.job == job then
+			make_action(roster, "answer", agent.pane, Route.identity(agent), { question = dialog.question, step = live.step, show = true, job = job })
 		end
 	elseif act == "deck" then
 		-- ← ↑ → ⌫ ⇧⌫ on an open card's swipe deck: omp's drawer act for its

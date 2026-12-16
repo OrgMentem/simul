@@ -490,11 +490,8 @@ do
 	check("a shown console is a console step named by its command", live.step == "console" and dialog.question == "Console: " .. COMMAND, dialog.question)
 	check("its screen is plain text without the blank rows, the prompt last",
 		live.screen == "Line one of output\nType overwrite to proceed:", tostring(live.screen))
-	check("the card draws its own rows, and the field is open to typing",
-		dialog.tree == nil and #dialog.options == 0 and live.secret == nil and live.minimized == nil)
-	local kill = Ask.console_event(shown, "kill")
-	check("force kill is the console's own button", kill ~= nil and kill.id == "layer/0/0/footer/kill" and kill.act == "kill" and shown.sf == "s:1")
-	check("a shown console has nothing to show", Ask.console_event(shown, "show") == nil)
+	check("the card draws its own rows, and a shown console has no job to show", dialog.tree == nil and #dialog.options == 0 and live.job == nil)
+	check("a shown console offers no Show", Ask.console_show(shown, nil) == nil)
 
 	-- A finished program: no Force kill, so no question.
 	local done = sample("shown")
@@ -503,14 +500,16 @@ do
 	table.remove(done.main.c[1].c[1].c, 3)
 	check("a console whose program finished asks nothing", Ask.read(done) == nil)
 
-	-- A password prompt: the card takes no text for it.
-	local secret = sample("shown")
-	secret.main.c[1].c[1].c[2].p.text = "\27[0m[sudo] Password for dev: \27[0m\n\n\n"
-	local secret_live = Ask.dialog(Ask.read(secret) :: Ask.Read).live :: C.Live
-	check("a password prompt is marked secret", secret_live.secret == true and secret_live.screen == "[sudo] Password for dev:", tostring(secret_live.screen))
-	local yes = sample("shown")
-	yes.main.c[1].c[1].c[2].p.text = "Overwrite secrets.yaml? [y/N] "
-	check("a question about secrets is not a password prompt", (Ask.dialog(Ask.read(yes) :: Ask.Read).live :: C.Live).secret == nil)
+	-- A selector in the same layer comes first: a console never hides it,
+	-- running or finished.
+	local picker = json.decode(require("./samples/selectors").picker).main.c[1]
+	local mixed = sample("shown")
+	table.insert(mixed.main.c, picker)
+	local mixed_read = Ask.read(mixed)
+	check("a selector after a console in the layer is the question", mixed_read ~= nil and mixed_read.selector == "picker" and mixed_read.console == nil)
+	table.insert(done.main.c, picker)
+	local after_done = Ask.read(done)
+	check("a finished console does not hide a selector", after_done ~= nil and after_done.selector == "picker")
 
 	-- Minimized: a job row in the dock, found only when nothing else asks.
 	local dock = sample("minimized")
@@ -519,14 +518,25 @@ do
 	assert(hidden ~= nil, "no minimized console in the dock")
 	local hidden_dialog = Ask.dialog(hidden)
 	local hidden_live = hidden_dialog.live :: C.Live
-	check("a minimized console names its command and has no screen",
-		hidden_live.step == "console" and hidden_live.minimized == true and hidden_live.screen == nil
+	check("a minimized console names its command, its job and no screen",
+		hidden_live.step == "console" and hidden_live.job == "console-3" and hidden_live.screen == nil
 			and hidden_dialog.question == "Console: printf 'Step two\\nContinue? [y/N] '; read x; echo \"got:$x\"", hidden_dialog.question)
-	local show_ev = Ask.console_event(hidden, "show")
-	local kill_ev = Ask.console_event(hidden, "kill")
-	check("show and kill are the job row's own acts",
-		show_ev ~= nil and show_ev.id == "dock/3~2/console:console-3" and show_ev.act == "console.show=console-3"
-			and kill_ev ~= nil and kill_ev.act == "console.kill=console-3" and hidden.sf == "s:1")
+	local show_ev = Ask.console_show(hidden, "console-3")
+	check("Show is the job row's own act, on that console only",
+		show_ev ~= nil and show_ev.id == "dock/3~2/console:console-3" and show_ev.act == "console.show=console-3" and hidden.sf == "s:1"
+			and Ask.console_show(hidden, "console-4") == nil and Ask.console_show(hidden, nil) == nil)
+	-- omp cuts a long command in the row's text; its title holds it whole.
+	local long = sample("minimized")
+	local function rename(node: any)
+		if type(node) ~= "table" then return end
+		if type(node.p) == "table" and node.p.role == "omp.hud.job.name" then
+			node.p.text, node.p.title = "make seed-for…", "make seed-force HOST=nas STACK=home-assistant"
+		end
+		for _, kid in node.c or {} do rename(kid) end
+	end
+	rename(long.main)
+	local long_read = Ask.read_minimized(long)
+	check("a minimized console's command is its title, whole", long_read ~= nil and long_read.question == "Console: make seed-force HOST=nas STACK=home-assistant", if long_read ~= nil then long_read.question else "nil")
 	local other_job = sample("minimized")
 	local function retarget(node: any)
 		if type(node) ~= "table" then return end

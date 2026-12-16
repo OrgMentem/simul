@@ -31,17 +31,14 @@ no note and no answer of your own.
 
 When omp runs a command in its console (a bash call with a terminal), the
 command can wait for typed input, such as `Type 'overwrite' to proceed:`.
-The card then shows `Console:` and the command, the console's last lines,
-and a field.
+The card then shows `Console:` and the command, and the console's last
+lines with the prompt last.
 
-- Type your answer and send it. Simul types it into the program and
-  presses Return. Each line of a longer text ends with Return.
-- **Force kill** stops the program, as omp's own button does.
-- If omp minimized the console, the card shows **Show**. It opens the
-  console in the pane again, and then the card shows the field.
-- A prompt that asks for a password, a passphrase or a token shows no
-  field. Type the secret in the agent's pane: text that you send from a card
-  goes through Simul's stored records.
+- **Answer in its pane** goes to the agent's pane. Type the answer there.
+  The card types nothing into the program: omp can close or minimize the
+  console at any moment, and then the keys would go to omp's own field.
+- If omp minimized the console, the card shows **Show**. It opens that
+  console in the pane again, and then the card shows its lines.
 
 ## Write your own answer
 

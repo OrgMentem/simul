@@ -82,8 +82,13 @@
 --   minimized (Minimize)  in the dock, a row role omp.hud.job under col
 --       role omp.hud.jobs, id …/console:<console id>, `actions.click`
 --       "console.show=<console id>", its menu also "console.kill=<id>";
---       text role omp.hud.job.name the command. Keys then go to omp's
---       composer, not the program.
+--       text role omp.hud.job.name the command, cut (`title` holds it
+--       whole). Keys then go to omp's composer, not the program.
+-- The card shows the console and answers nothing in it: keys typed into the
+-- pane go to whatever omp has in focus when they arrive, and the console
+-- can close or minimize after a read, so an answer could reach omp's
+-- composer as a prompt (review, 2026-12-16). Only Show goes, as an action on
+-- the job row of the console the card showed (its `job` id).
 
 local C = require("./contracts")
 local simul = require("./simul")
@@ -171,16 +176,13 @@ export type Read = {
 }
 
 -- omp's console waiting for input (see the header). `screen`: its last
--- rows as plain text, the prompt last (nil while minimized); `node` and
--- `kill`: the node and the act that kill the program, `show` the act that
--- shows a minimized console on the same node.
+-- rows as plain text, the prompt last (nil while minimized). A minimized
+-- console's `job` (omp's console id), the job row `node` and its `show` act.
 export type Console = {
 	command: string,
 	screen: string?,
-	secret: boolean,
-	minimized: boolean,
-	node: string,
-	kill: string,
+	job: string?,
+	node: string?,
 	show: string?,
 }
 
@@ -243,7 +245,9 @@ local function each(root: any, budget: { n: number }, visit: (node: any) -> bool
 	end
 end
 
-local function find_root(tree: any, budget: { n: number }, dock: boolean?): any?
+-- With `console`, omp's console overlay instead (see the header): looked
+-- for only once no ask dialog is found, so it never hides one.
+local function find_root(tree: any, budget: { n: number }, dock: boolean?, console: boolean?): any?
 	if type(tree) ~= "table" then
 		return nil
 	end
@@ -261,7 +265,9 @@ local function find_root(tree: any, budget: { n: number }, dock: boolean?): any?
 	for _, region in regions do
 		each(region, budget, function(node: any): boolean?
 			local p = node.p
-			if type(p) == "table" and (p.role == "omp.overlay.hook-select" or (not dock and (p.role == "omp.ask.card" or p.role == "omp.overlay.console" or is_picker(node)))) then
+			local hit = if console then type(p) == "table" and p.role == "omp.overlay.console"
+				else type(p) == "table" and (p.role == "omp.overlay.hook-select" or (not dock and (p.role == "omp.ask.card" or is_picker(node))))
+			if hit then
 				found = node
 				return true
 			end
@@ -810,20 +816,6 @@ local function read_selector(root: any): Read?
 	return read
 end
 
--- A prompt that asks for a secret, which the card does not take: what goes
--- from the card passes through Simul's stored records.
-local SECRET = { "password", "passphrase", "passcode", "pin:", "pin code", "token:", "secret:", "api key:" }
-
-local function asks_secret(line: string): boolean
-	local lower = string.lower(line)
-	for _, word in SECRET do
-		if string.find(lower, word, 1, true) ~= nil then
-			return true
-		end
-	end
-	return false
-end
-
 -- A terminal's rows as plain text: ANSI codes and carriage returns go,
 -- trailing spaces and blank rows at the end go, and the last
 -- LIMIT.console_lines rows stay, each cut at LIMIT.console_line.
@@ -879,16 +871,7 @@ local function read_console(root: any): Read?
 	if command == nil or command == "" or kill == nil then
 		return nil
 	end
-	local text = screen or ""
-	local last = string.match(text, "([^\n]*)$") or ""
-	return console_read({
-		command = command,
-		screen = if text ~= "" then text else nil,
-		secret = asks_secret(last),
-		minimized = false,
-		node = kill,
-		kill = "kill",
-	})
+	return console_read({ command = command, screen = if screen ~= nil and screen ~= "" then screen else nil })
 end
 
 -- omp's minimized console in a read of the pane's dock (see the header): the
@@ -910,21 +893,15 @@ function Ask.read_minimized(tree: any): Read?
 		end
 		local command = ""
 		for _, kid in children(node) do
-			if type(kid) == "table" and type(kid.p) == "table" and kid.p.role == "omp.hud.job.name" then
-				command = trim(spans_text(kid.p.spans or kid.p.text))
+			local kp = if type(kid) == "table" then kid.p else nil
+			if type(kp) == "table" and kp.role == "omp.hud.job.name" then
+				command = trim(str(kp.title) or spans_text(kp.spans or kp.text))
 			end
 		end
 		if command == "" then
 			return nil
 		end
-		found = console_read({
-			command = command,
-			secret = false,
-			minimized = true,
-			node = node.id,
-			kill = "console.kill=" .. id,
-			show = show,
-		})
+		found = console_read({ command = command, job = id, node = node.id, show = show })
 		return true
 	end)
 	if found ~= nil then
@@ -938,13 +915,15 @@ end
 function Ask.read(tree: any): Read?
 	local budget = { n = Ask.MAX_NODES }
 	local root = find_root(tree, budget)
+	local console = false
+	if root == nil then
+		root, console = find_root(tree, { n = Ask.MAX_NODES }, false, true), true
+	end
 	if root == nil then
 		return nil
 	end
-	local role = root.p.role
-	local read = if role == "omp.ask.card"
-		then read_deck(root, { n = Ask.MAX_NODES }) or read_card(root, { n = Ask.MAX_NODES })
-		elseif role == "omp.overlay.console" then read_console(root)
+	local read = if console then read_console(root)
+		elseif root.p.role == "omp.ask.card" then read_deck(root, { n = Ask.MAX_NODES }) or read_card(root, { n = Ask.MAX_NODES })
 		else read_selector(root)
 	if read ~= nil then
 		read.root = root
@@ -1100,8 +1079,7 @@ function Ask.dialog(read: Read): C.Dialog
 	local console = read.console
 	if console ~= nil then
 		live.screen = console.screen
-		live.secret = if console.secret then true else nil
-		live.minimized = if console.minimized then true else nil
+		live.job = console.job
 	end
 	if read.step == "question" then
 		if #read.tabs > 1 and read.active ~= nil then
@@ -1180,18 +1158,14 @@ function Ask.dialog(read: Read): C.Dialog
 	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = tree }
 end
 
--- The event that kills a console's program, or shows a minimized console;
--- nil when the read is no console or has no such act.
-function Ask.console_event(read: Read, act: "kill" | "show"): Event?
+-- The event that shows minimized console `job` again: nil unless the read is
+-- that console, minimized.
+function Ask.console_show(read: Read, job: any): Event?
 	local console = read.console
-	if console == nil then
+	if console == nil or console.job == nil or console.job ~= job or console.node == nil or console.show == nil then
 		return nil
 	end
-	local name = if act == "kill" then console.kill else console.show
-	if name == nil then
-		return nil
-	end
-	return { ev = "action", id = console.node, act = name }
+	return { ev = "action", id = console.node, act = console.show }
 end
 
 -- A form can open its note editor while an answer is in flight.

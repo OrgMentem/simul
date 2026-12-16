@@ -458,28 +458,20 @@ do
 	check("a refused answer is a red line with the failed glyph above its field", refused_line ~= nil and Fake.has_class(refused_line, "is-bad") and #Fake.by_class(refused_line, "ar-fail") == 1 and other.c[1] == refused_line and other.c[2].p.key == "editor")
 	draft.state, draft.detail = "draft", nil
 
-	-- omp's console: the command, its last rows, a field that types into
-	-- the program, and Force kill; minimized, Show; a password prompt, no field.
+	-- omp's console: the command and its last rows, then the way to the
+	-- pane; no field types into the program. Minimized: Show for that console.
 	local console = { step = "console", multi = false, picked = {}, other = false, bare = true, screen = "a\nb\nType 'overwrite' to proceed:" }
 	ctx, agent = live_ctx(console, { options = {}, question = "Console: make seed-force", open = 102 })
-	root = app_of(ctx)
-	card = card_of(root, agent)
-	editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor")
+	card = card_of(app_of(ctx), agent)
 	check("an open console card shows every row, the prompt last", text_of(Fake.by_key(card, "screen")) == "a\nb\nType 'overwrite' to proceed:" and string.find(text_of(card), "Console: make seed-force", 1, true) ~= nil)
-	check("its field types into the program", editor ~= nil and editor.p.placeholder == "Type to the program…" and Model.answer_field(ctx.ui, agent))
-	check("its Force kill names the agent", Fake.act(Fake.by_key(card, "kill")) == "answer-kill=102")
+	check("it takes no text and goes to the pane", Fake.by_key(card, "other") == nil and not Model.answer_field(ctx.ui, agent) and Fake.act(Fake.by_key(card, "pane")) == "jump=102")
 	ctx, agent = live_ctx(console, { options = {}, question = "Console: make seed-force" })
 	check("a closed console card shows only the last rows", text_of(Fake.by_key(card_of(app_of(ctx), agent), "screen")) == "b\nType 'overwrite' to proceed:")
 	local minimized = table.clone(console)
-	minimized.screen, minimized.minimized = nil, true
+	minimized.screen, minimized.job = nil, "console-3"
 	ctx, agent = live_ctx(minimized, { options = {}, question = "Console: make seed-force", open = 102 })
 	card = card_of(app_of(ctx), agent)
-	check("a minimized console offers Show and no field", Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and Fake.by_key(card, "other") == nil and not Model.answer_field(ctx.ui, agent))
-	local secret = table.clone(console)
-	secret.screen, secret.secret = "Password:", true
-	ctx, agent = live_ctx(secret, { options = {}, question = "Console: sudo make", open = 102 })
-	card = card_of(app_of(ctx), agent)
-	check("a password prompt is answered in the pane", Fake.by_key(card, "other") == nil and Fake.by_key(card, "secret") ~= nil and not Model.answer_field(ctx.ui, agent) and Fake.act(Fake.by_key(card, "kill")) == "answer-kill=102")
+	check("a minimized console offers Show for that console, and the pane", Fake.act(Fake.by_key(card, "show")) == "console-show=102:console-3" and Fake.act(Fake.by_key(card, "pane")) == "jump=102")
 
 	-- Other… just chosen: the card shows the field's step at once, before the
 	-- list has omp's field open, so its height changes once.

@@ -6028,6 +6028,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	-- A small pane's thinking level sheet (lib/effort_sheet.luau).
 	if require("./lib/effort_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	-- A small pane's Run… and Copy… sheets (lib/menu_sheet.luau).
+	if require("./lib/menu_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "cold-skip" then
 		-- omp's own compaction before the next send stays out, by its
@@ -8260,6 +8262,8 @@ tern.block.define("roster", {
 		if not covered then require("./lib/v_prompt").begin() end
 		require("./lib/slow_render").mark("before")
 		require("./lib/new_kit_waiting").sync(roster)
+		-- The menus this render builds record their Run… and Copy… groups.
+		require("./lib/menu_sheet").frame()
 		local main = render_main(roster, ctx)
 		require("./lib/slow_render").mark("rest")
 		if not covered then
@@ -8328,6 +8332,10 @@ tern.block.define("roster", {
 		-- The thinking level sheet (lib/effort_sheet.luau), likewise.
 		if layer == nil and ui.sheet == nil then
 			layer = require("./lib/effort_sheet").layer(ctx)
+		end
+		-- The Run… and Copy… sheets (lib/menu_sheet.luau), likewise.
+		if layer == nil and ui.sheet == nil then
+			layer = require("./lib/menu_sheet").layer(ctx)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		local scroll = extra.composer_scroll
@@ -8475,6 +8483,11 @@ tern.block.define("roster", {
 		end
 		-- Esc closes the thinking level sheet (lib/effort_sheet.luau).
 		if require("./lib/effort_sheet").key(roster.ui, key) then
+			cx:render()
+			return true
+		end
+		-- Esc closes a Run… or Copy… sheet (lib/menu_sheet.luau).
+		if require("./lib/menu_sheet").key(roster.ui, key) then
 			cx:render()
 			return true
 		end

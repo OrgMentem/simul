@@ -13,6 +13,7 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
+local MenuSheet = require("./menu_sheet")
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
 local RoleSwitch = require("./role_switch")
@@ -151,10 +152,32 @@ local function finish(out: { Entry }, place: Place?): { Entry }?
 		end
 	end
 	-- Two or more copy entries go under one Copy submenu, as Run's do (user,
-	-- 2026-12-16). A small pane keeps them in the menu itself: Tern draws a
-	-- submenu off the phone's screen (add_run).
-	if first == nil or #copies < 2 or (place ~= nil and place.narrow == true) then
+	-- 2026-12-16). A small pane gets a Copy… row for two or more of Simul's
+	-- own copies, which opens lib/menu_sheet.luau's sheet (add_run). Tern's
+	-- copy row stays in the menu: Tern copies the held part itself, and a
+	-- sheet can run only the plugin's acts.
+	if first == nil or #copies < 2 then
 		return out
+	end
+	if place ~= nil and place.narrow == true then
+		local own: { Entry } = {}
+		for _, entry in copies do
+			if (entry :: any).id ~= "copy" then table.insert(own, entry) end
+		end
+		if #own < 2 then
+			return out
+		end
+		local sheet: { Entry } = {}
+		local placed = false
+		for _, entry in out do
+			if not is_copy(entry) or (entry :: any).id == "copy" then
+				table.insert(sheet, entry)
+			elseif not placed then
+				placed = true
+				table.insert(sheet, MenuSheet.row("copy:" .. (own[1] :: any).id, "Copy…", "Copy", own))
+			end
+		end
+		return sheet
 	end
 	local grouped: { Entry } = {}
 	for i, entry in out do
@@ -221,16 +244,21 @@ end
 
 -- A project's Run entries (RunLayer.menu): a submenu on the Mac, whose
 -- parent row's id does nothing if Tern sends it (an empty layer act). A
--- small pane gets them in the menu itself, each with its verb ("Run docs",
--- RunLayer.menu): Tern 0.9.42's phone shell opened the submenu to the right
--- of a 390 px screen, off it (x 378 to 598).
+-- small pane gets one Run… row that opens lib/menu_sheet.luau's sheet of
+-- them, each with its verb ("Run docs", RunLayer.menu), as Effort… does
+-- (user, 2026-12-16); a single entry stays in the menu. Tern 0.9.42's phone
+-- shell opened the submenu to the right of a 390 px screen, off it (x 378
+-- to 598), and 0.9.58's over the menu's own rows.
 local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
 	if run == nil or #run == 0 then
 		return
 	end
 	if place ~= nil and place.narrow == true then
-		for _, entry in run do
-			table.insert(out, entry)
+		local first = run[1]
+		if #run == 1 then
+			table.insert(out, first)
+		else
+			table.insert(out, MenuSheet.row("run:" .. tostring((first :: any).id), "Run…", "Run", run))
 		end
 	else
 		table.insert(out, item("layer-act", "Run", nil, { items = run }))

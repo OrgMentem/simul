@@ -50,8 +50,9 @@ Pane size controls which entries appear:
 - At 77 columns or fewer, or 26 rows or fewer, Simul omits **Open terminal
   here**, **Open in git block** and **Show in Files pane**. A pane of 80 × 26
   or 77 × 30 omits them; a pane of 78 × 27 does not omit them for its size.
-- In the same small panes, Simul puts the Run row's commands and active runs
-  directly in the menu and omits **Add command…**. The Run row's **⋯ N more**
+- In the same small panes, a **Run…** row opens a sheet with the Run row's
+  commands and active runs, and Simul omits **Add command…**. A single entry
+  shows directly in the menu. The Run row's **⋯ N more**
   lists the other commands when the row is visible. If the row is hidden,
   the project page's [**Commands**](../guide/run-commands.md) lists them.
 
@@ -87,8 +88,10 @@ Visible-text entries such as **Copy card text** and **Copy line text** include
 the symbols and counts you see. A check on the source row confirms the copy.
 
 When a menu has two or more copy entries, Simul puts them under one **Copy**
-submenu. A menu with one copy entry shows it directly. In small panes, the
-copy entries stay in the menu itself.
+submenu. A menu with one copy entry shows it directly. In small panes, a
+**Copy…** row opens a sheet with Simul's own copy entries, such as **Copy
+path** and **Copy last message**, when there are two or more. The entry that
+copies the held text, such as **Copy card text**, stays in the menu.
 
 ## Change omp's context or model
 

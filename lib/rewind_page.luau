@@ -1010,7 +1010,7 @@ end
 
 -- The page's acts (`rwp-…`). Returns whether it handled `act`.
 -- `rwp-open` opens the rewind on the card (lib/rewind_card.luau);
--- `rwp-full` there opens omp's own page instead.
+-- `rwp-full` there (or `p`, `rwp-mode`) opens omp's own page instead.
 function RewindPage.act(ui: any, act: string, value: string?, n: number?, h: Hooks): boolean
 	if string.sub(act, 1, 4) ~= "rwp-" then return false end
 	if act == "rwp-open" then
@@ -1027,7 +1027,7 @@ function RewindPage.act(ui: any, act: string, value: string?, n: number?, h: Hoo
 	local sheet, x = open_sheet(ui)
 	if sheet == nil or x == nil or sheet.pane == nil then return true end
 	if require("./rewind_card").is(sheet) then
-		if act == "rwp-full" then
+		if act == "rwp-full" or act == "rwp-mode" then
 			local agent = h.agent(sheet.pane)
 			if agent ~= nil and RewindPage.can(agent, h.draft(agent.pane)) then open_page(ui, agent, h) end
 		else

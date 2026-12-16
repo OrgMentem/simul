@@ -914,4 +914,51 @@ do
 	check("guesses: ⇥ leaves a guess in flight as sent", flying.buf.text == A and Reply.guess_count(flying) == 0 and not Reply.step_guess(flying, 1))
 end
 
+-- A rewind from the card fills the field at once; the linked copy waits for
+-- the window, then follows omp's composer; Undo takes an untouched copy out.
+do
+	local ui = new_ui()
+	local a = agent(80)
+	local draft = Reply.draft(ui, a, 1000)
+	Reply.fill_rewound(draft, "fix the bug", "s1", 1000, true)
+	check("fill_rewound: an empty field takes the message", draft.buf.text == "fix the bug" and draft.rewound == "fix the bug")
+	Reply.draft(ui, a, 1005)
+	check("fill_rewound: it stays while the window has not read omp's composer", draft.buf.text == "fix the bug")
+	a.rewound, a.rewound_in = "fix the bug", "s1"
+	Reply.draft(ui, a, 1006)
+	a.rewound = nil
+	Reply.draft(ui, a, 1007)
+	check("fill_rewound: once linked, it leaves with omp's composer", draft.buf.text == "")
+
+	local late = Reply.draft(ui, agent(81), 1000)
+	Reply.fill_rewound(late, "go on", "s1", 1000, true)
+	Reply.draft(ui, agent(81), 1000 + 11)
+	check("fill_rewound: a link the window never makes ends after ARM_S", late.buf.text == "")
+
+	local own = Reply.draft(ui, agent(82), 1000)
+	typed(own, "mine")
+	check("fill_rewound: a field with your text keeps it", not Reply.fill_rewound(own, "go on", "s1", 1000, false) and own.buf.text == "mine")
+
+	local again = Reply.draft(ui, agent(84), 1000)
+	Reply.fill_rewound(again, "second", "s1", 1000, true)
+	check("fill_rewound: a second rewind replaces the first one's untouched message",
+		Reply.fill_rewound(again, "first", "s1", 1001, true) and again.buf.text == "first" and again.rewound == "first")
+
+	local kept = Reply.draft(ui, agent(83), 1000)
+	Reply.fill_rewound(kept, "go on", "s1", 1000, false)
+	Reply.draft(ui, agent(83), 1020)
+	check("fill_rewound: a copy omp's composer does not hold stays", kept.buf.text == "go on" and kept.rewound == nil)
+	Reply.unfill_rewound(kept, "go on")
+	check("unfill_rewound: Undo takes the untouched copy out", kept.buf.text == "")
+	typed(kept, "go on!")
+	Reply.unfill_rewound(kept, "go on")
+	check("unfill_rewound: an edited copy stays", kept.buf.text == "go on!")
+	local back = Reply.draft(ui, agent(85), 1000)
+	Reply.fill_rewound(back, "go on", "s1", 1000, false)
+	typed(back, "!")
+	Reply.key(back, { name = "backspace" })
+	Reply.unfill_rewound(back, "go on")
+	check("unfill_rewound: a copy edited back to the same words is yours and stays", back.buf.text == "go on")
+end
+
 T.done()

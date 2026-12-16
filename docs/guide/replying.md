@@ -64,31 +64,36 @@ prompt out of its field, and the card's unedited copy goes with it.
 
 ## Rewind to an earlier message
 
-With omp, the rewind button beside the time under the prompt (or `w`) opens
-omp's own rewind page and shows it in Simul's place, so you stay on the
-card. The page holds the whole conversation, the messages from before a
-compaction too, as omp draws it: your messages, thinking, tool cards, diffs
-and replies. Your newest messages show first; **Earlier messages** at the top
-loads more.
+With omp, the rewind button beside the time under the prompt (or `w`) turns
+the card into a rewind. The card's text shows your messages and omp's final
+answer of each turn, with how many steps and file edits each turn took; no
+thinking and no tool cards, so it opens at once on a long session. It holds
+the newest 60 turns, the ones from before a compaction too. **Prompts** in the
+bar (or `p`) shows your messages only, one row each.
 
-omp keeps the pick. It starts on your newest message. Tap a message, or any
-step of a reply, to move it there. The arrows in the bar, or `j` and `k`,
-move it too: in **Prompts** from one message of yours to the next, in **Every
-step** through each step. The pick gets a dashed edge, and what the rewind
-takes out dims. The bar says how many messages and steps go, that a working
-turn stops, and how many file edits stay on disk.
+The pick starts on your newest message. Tap a message or an answer to move it
+there. The arrows in the bar, or `j` and `k`, move it too. The pick gets a
+dashed edge, and what the rewind takes out dims. The bar says how many
+messages and steps go, that a working turn stops, and how many file edits
+stay on disk.
 
-**Rewind here** (or `⏎`) runs omp's own rewind. For a message of yours, omp
-goes back to the point before it, keeps the first version as a branch, and
-puts the message in its composer; the page closes, and the message waits in
-the card's reply field, ready for an edit and a send. For a step, omp goes on
-from that step and gives nothing back. If omp does not rewind, the page stays
-open and says why at the bar. **Cancel** (or `esc`) closes the page and omp's
-own rewind page with it. To undo a rewind, use omp's own **Undo** in its pane.
+**Rewind here** (or `⏎`) asks Simul's omp extension to rewind. For a message
+of yours, omp goes back to the point before it, keeps the first version as a
+branch, and puts the message in its composer, unless you typed a draft
+there, which stays. The message waits in the card's reply field at once,
+ready for an edit and a send. For an answer, omp goes on from that answer.
+If omp does not rewind, the card says why at the bar. **Cancel** (or `esc`)
+or a tap on the card's header closes the rewind.
 
-![The rewind page with a step picked and what the rewind takes out dimmed](../assets/screenshots/reply-rewind-page.png)
+After a rewind, the card shows **Rewound from the card** with **Undo** over
+its field until the agent's next turn: Undo returns omp to where it was, once,
+and takes the message out of both fields. **Every step** at the top opens
+omp's own rewind page in Simul's place instead, with every step and fork,
+for a rewind to a step inside a turn.
 
-![The rewind page on the phone](../assets/screenshots/phone-rewind-page.png)
+![The rewind on the card, with a message picked and what the rewind takes out dimmed](../assets/screenshots/reply-rewind-page.png)
+
+![The rewind on the card on the phone](../assets/screenshots/phone-rewind-page.png)
 
 ## Send to a working agent
 

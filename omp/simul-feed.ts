@@ -223,6 +223,8 @@ interface FeedCtx {
 		getEntriesView?(): readonly unknown[];
 	};
 	isIdle?(): boolean;
+	abort?(): void;
+	waitForIdle?(): Promise<void>;
 	// omp 19: a side turn on the session's model and history that leaves the session unchanged.
 	runEphemeralTurn?(options: { promptText: string; purpose?: string; signal?: AbortSignal }): Promise<{ replyText: string }>;
 	hasPendingMessages?(): boolean;
@@ -232,6 +234,7 @@ interface FeedCtx {
 	ui?: {
 		notify(message: string, type?: "info" | "warning" | "error"): void;
 		getEditorText?(): string;
+		setEditorText?(text: string): void;
 	};
 	navigateTree?(targetId: string, options: { summarize: boolean }): Promise<{ cancelled: boolean }>;
 	compact?(options: { mode: "snapcompact" }): Promise<void>;
@@ -253,6 +256,7 @@ interface ParameterSchema {
 interface FeedApi {
 	on(event: string, handler: (event: unknown, ctx: FeedCtx) => unknown): void;
 	registerCommand?(name: string, options: { description: string; handler(args: string, ctx: FeedCtx): Promise<void> }): void;
+	registerShortcut?(shortcut: string, options: { description: string; handler(ctx: FeedCtx): Promise<void> | void }): void;
 	registerTool?<P>(tool: {
 		name: string; label: string; description: string; loadMode: "essential"; parameters: unknown;
 		execute: (id: string, params: P, signal?: AbortSignal, onUpdate?: unknown, ctx?: FeedCtx) => Promise<unknown>;
@@ -554,6 +558,178 @@ function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: 
 	}
 	return undefined;
 }
+// The outline file (`<session>.outline`): the branch as you see it on Simul's
+// rewind page, your messages and omp's final answers, oldest first. A turn
+// starts at each user message; entries before the first one form a turn with
+// no user row. Each turn gives its user row, the compaction rows inside it,
+// then one answer row: the last assistant message with text (or, when the
+// turn only ran tools, its last assistant message with no text).
+const OUTLINE_TURNS = 60;
+const OUTLINE_BYTES = 262144;
+const OUTLINE_USER = 4000;
+const OUTLINE_ANSWER = 1500;
+const OUTLINE_COMPACTION = 200;
+const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true };
+// An answer row's `tail` and `tail_edits`: the steps (and edits among them)
+// from that answer's own tool calls on, which a rewind to it takes out.
+export type OutlineRow =
+	| { id: string; k: "user"; text: string; at: number | null }
+	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; tail?: number; tail_edits?: number; at: number | null }
+	| { id: string; k: "compaction"; text: string };
+// The file's object less `at`, which the writer adds.
+export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
+
+function isUserEntry(entry: Obj | undefined): boolean {
+	return entry?.type === "message" && obj(entry.message)?.role === "user";
+}
+
+// The text parts of a message's content, joined; a string content is its text.
+function partsText(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	const parts: string[] = [];
+	for (const item of content) {
+		const part = obj(item);
+		if (part?.type === "text" && typeof part.text === "string") parts.push(part.text);
+	}
+	return parts.join("\n");
+}
+
+function hasText(content: unknown): boolean {
+	if (typeof content === "string") return NON_WS.test(content);
+	return Array.isArray(content) && content.some(item => {
+		const part = obj(item);
+		return part?.type === "text" && typeof part.text === "string" && NON_WS.test(part.text);
+	});
+}
+
+function entryAt(entry: Obj): number | null {
+	return round3(isoToS(entry.timestamp) ?? msToS(obj(entry.message)?.timestamp));
+}
+
+export function outlineOf(branch: readonly unknown[], sessionId: string): Outline {
+	let users = 0;
+	for (const item of branch) if (isUserEntry(obj(item))) users += 1;
+	const earlier = Math.max(0, users - OUTLINE_TURNS);
+	// Each turn's rows and their JSON bytes (a comma each), for the size cap.
+	const turns: Array<{ rows: OutlineRow[]; bytes: number }> = [];
+	let rows: OutlineRow[] = [];
+	let steps = 0;
+	let edits = 0;
+	let answer: Obj | undefined; // the last assistant entry with text
+	let lastAssistant: Obj | undefined;
+	// The turn's steps and edits before the answer's own tool calls, and
+	// before the last assistant entry's: a rewind to that row drops the rest.
+	let before = { steps: 0, edits: 0 };
+	let beforeLast = { steps: 0, edits: 0 };
+	const endTurn = () => {
+		const pick = answer ?? (steps > 0 ? lastAssistant : undefined);
+		const id = str(pick?.id);
+		if (pick !== undefined && id !== null) {
+			const full = answer === undefined ? "" : partsText(obj(answer.message)?.content).trim();
+			const text = clip(full, OUTLINE_ANSWER);
+			const kept = answer === undefined ? beforeLast : before;
+			const row: OutlineRow = { id, k: "answer", text, steps, edits, at: entryAt(pick) };
+			if (text !== full) row.more = true;
+			if (steps > kept.steps) row.tail = steps - kept.steps;
+			if (edits > kept.edits) row.tail_edits = edits - kept.edits;
+			rows.push(row);
+		}
+		if (rows.length > 0) turns.push({ rows, bytes: rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) });
+		rows = [];
+		steps = 0;
+		edits = 0;
+		answer = undefined;
+		lastAssistant = undefined;
+		before = beforeLast = { steps: 0, edits: 0 };
+	};
+	let seen = 0;
+	let kept = earlier === 0;
+	for (const item of branch) {
+		const entry = obj(item);
+		if (entry === undefined) continue;
+		if (isUserEntry(entry)) {
+			seen += 1;
+			if (seen > earlier) kept = true;
+			if (!kept) continue;
+			endTurn();
+			const id = str(entry.id);
+			if (id !== null) rows.push({ id, k: "user", text: clip(partsText(obj(entry.message)?.content), OUTLINE_USER), at: entryAt(entry) });
+			continue;
+		}
+		if (!kept) continue;
+		if (entry.type === "compaction") {
+			const id = str(entry.id);
+			const first = typeof entry.summary === "string" ? entry.summary.split("\n").find(l => NON_WS.test(l)) : undefined;
+			if (id !== null) rows.push({ id, k: "compaction", text: clip(first?.trim() ?? "", OUTLINE_COMPACTION) });
+			continue;
+		}
+		const message = entry.type === "message" ? obj(entry.message) : undefined;
+		if (message?.role !== "assistant") continue;
+		lastAssistant = entry;
+		beforeLast = { steps, edits };
+		if (hasText(message.content)) {
+			answer = entry;
+			before = beforeLast;
+		}
+		if (Array.isArray(message.content)) {
+			for (const item of message.content) {
+				const part = obj(item);
+				if (part?.type !== "toolCall") continue;
+				steps += 1;
+				if (typeof part.name === "string" && Object.hasOwn(EDIT_TOOLS, part.name)) edits += 1;
+			}
+		}
+	}
+	endTurn();
+	const leaf = str(obj(branch.at(-1))?.id);
+	const head: Omit<Outline, "rows"> = { schema: SCHEMA, session_id: sessionId, leaf, users, earlier };
+	// The rest of the file: the head, `"rows":[]`, `"at":` and its number.
+	let bytes = Buffer.byteLength(JSON.stringify(head)) + 32;
+	for (const turn of turns) bytes += turn.bytes;
+	let dropped = 0;
+	let skipped = earlier;
+	while (bytes > OUTLINE_BYTES && dropped < turns.length) {
+		const turn = turns[dropped++];
+		bytes -= turn.bytes;
+		if (turn.rows[0]?.k === "user") skipped += 1;
+	}
+	return { ...head, earlier: skipped, rows: turns.slice(dropped).flatMap(turn => turn.rows) };
+}
+
+// A session's outline file sits beside its feed file.
+function outlineFile(feedFile: string): string {
+	return feedFile.replace(/\.json$/, ".outline");
+}
+
+// Simul's rewind (lib/rewind_card.luau). The window writes a request beside
+// the feed file (`<session>.rewind`: { nonce, at (epoch s), target | undo })
+// and types REWIND_CHORD into omp's pane. A shortcut runs with a command's
+// context, whose tree move rebuilds omp's screen, and it types no slash
+// command, so nothing goes into omp's prompt history. omp 19.7 fills its
+// composer with the message only when the composer is empty, so a draft
+// typed in the pane stays. The answer goes to `<session>.rewound`: first
+// { nonce, busy } while a running turn stops, then { nonce, ok, … }.
+const REWIND_CHORD = "alt+z";
+// A request older than this is not run: Simul stops waiting at 6 s
+// (lib/rewind_card.luau NO_ANSWER_MS), and `at` is whole seconds.
+const REWIND_FRESH_S = 4;
+// Why a rewind did not run: the branch grew since the card read it.
+export const REWIND_MOVED = "the session moved on since the card read it";
+const SIDE_FILES = [".outline", ".rewind", ".rewound"] as const;
+
+// The files that go with a session's feed file.
+function sideFiles(feedFile: string): string[] {
+	return SIDE_FILES.map(ext => feedFile.replace(/\.json$/, ext));
+}
+
+export type RewindAnswer =
+	| { ok: true; leaf: string | null; gave?: string; kept?: true; undo?: true }
+	| { ok: false; why: string };
+// The last rewind of this omp, while nothing moved since: Undo returns to `from`.
+// `nonce`: the request of that rewind, which its Undo names.
+type RewindUndo = { session: string; nonce: string; from: string; to: string | null; gave: string | null };
+
 function summaryGoals(summary: string): string[] {
 	const section = /^##[ \t]+Goal[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/m.exec(summary)?.[1];
 	if (section === undefined) return [];
@@ -2227,6 +2403,12 @@ class Feed {
 	closed = false;
 	#startAbort: AbortController | undefined;
 	#timer: unknown = undefined;
+	// The outline file (`outlineOf`): its own FLUSH_MS timer, the body last
+	// written (less `at`), and whether a write waits for the feed file (the
+	// first one does: it follows the binding's first feed write).
+	#outlineTimer: unknown = undefined;
+	#outlineBody: string | undefined;
+	#outlinePending = true;
 	#heartbeat: unknown = undefined;
 	#jobTimer: unknown = undefined;
 	#watchTimer: unknown = undefined;
@@ -2826,6 +3008,42 @@ class Feed {
 			this.#timer = undefined;
 			this.flush(false);
 		}, FLUSH_MS);
+	}
+
+	outlineDirty(): void {
+		if (this.closed || this.#outlineTimer !== undefined) return;
+		this.#outlineTimer = this.ctx.setTimeout?.(() => {
+			this.#outlineTimer = undefined;
+			this.writeOutline();
+		}, FLUSH_MS);
+	}
+
+	// Writes the outline now when its content changed. Only beside this
+	// session's feed file: until that is written, the write waits for it.
+	writeOutline(): void {
+		if (this.closed) return;
+		if (this.#outlineTimer !== undefined) {
+			try { this.ctx.clearTimer?.(this.#outlineTimer); } catch {}
+			this.#outlineTimer = undefined;
+		}
+		const sm = this.ctx.sessionManager;
+		const sessionId = str(sm?.getSessionId?.());
+		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+		const feedFile = path.join(FEED_DIR, `${sessionId}.json`);
+		if (this.#writtenPath !== feedFile) {
+			this.#outlinePending = true;
+			return;
+		}
+		const branch = sm?.getBranch?.();
+		if (!Array.isArray(branch)) return;
+		const body = JSON.stringify(outlineOf(branch, sessionId));
+		if (body === this.#outlineBody) return;
+		try {
+			writeAtomic(outlineFile(feedFile), `${body.slice(0, -1)},"at":${round3(nowS())}}`);
+			this.#outlineBody = body;
+		} catch (err) {
+			report(this.pi, "outline write", err);
+		}
 	}
 
 	// A switch, branch or tree move: the facts belong to another history.
@@ -3891,11 +4109,18 @@ class Feed {
 			try {
 				writeAtomic(target, this.#finish(body));
 				this.#lastBody = body;
-				if (this.#writtenPath !== undefined && this.#writtenPath !== target) removeQuietly(this.#writtenPath);
+				if (this.#writtenPath !== undefined && this.#writtenPath !== target) {
+					removeQuietly(this.#writtenPath);
+					for (const file of sideFiles(this.#writtenPath)) removeQuietly(file);
+				}
 				this.#writtenPath = target;
 			} catch (err) {
 				report(this.pi, "write", err);
 			}
+		}
+		if (this.#outlinePending && this.#writtenPath === target) {
+			this.#outlinePending = false;
+			this.outlineDirty();
 		}
 		// An ended turn whose entry id is not readable yet: look again soon.
 		if (this.last !== null && this.last.id === null) this.dirty();
@@ -3912,18 +4137,22 @@ class Feed {
 	close(): void {
 		this.closed = true;
 		this.#cancelStart();
-		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer, this.#watchTimer, this.#inboxTimer]) {
+		for (const timer of [this.#timer, this.#outlineTimer, this.#heartbeat, this.#jobTimer, this.#watchTimer, this.#inboxTimer]) {
 			if (timer === undefined) continue;
 			try {
 				this.ctx.clearTimer?.(timer);
 			} catch {}
 		}
 		this.#timer = undefined;
+		this.#outlineTimer = undefined;
 		this.#heartbeat = undefined;
 		this.#jobTimer = undefined;
 		this.#watchTimer = undefined;
 		this.#inboxTimer = undefined;
-		if (this.#writtenPath !== undefined) removeQuietly(this.#writtenPath);
+		if (this.#writtenPath !== undefined) {
+			removeQuietly(this.#writtenPath);
+			for (const file of sideFiles(this.#writtenPath)) removeQuietly(file);
+		}
 		this.#writtenPath = undefined;
 		this.dropAsk();
 	}
@@ -4600,11 +4829,18 @@ async function sweep(): Promise<void> {
 		}
 	} catch {}
 	// An ask's form file (FEED.md §4.10) goes with its writer, and with its
+	// session's feed file; an outline and a rewind's files go with their
 	// session's feed file.
 	try {
 		for (const name of await fs.promises.readdir(FEED_DIR)) {
-			if (!name.endsWith(".ask") || name.startsWith(".")) continue;
+			if (name.startsWith(".")) continue;
 			const file = path.join(FEED_DIR, name);
+			const side = SIDE_FILES.find(ext => name.endsWith(ext));
+			if (side !== undefined) {
+				if (!fs.existsSync(path.join(FEED_DIR, `${name.slice(0, -side.length)}.json`))) await fs.promises.rm(file, { force: true }).catch(() => {});
+				continue;
+			}
+			if (!name.endsWith(".ask")) continue;
 			let pid: number | null = null;
 			try { pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid); } catch {}
 			const orphan = !fs.existsSync(path.join(FEED_DIR, `${name.slice(0, -4)}.json`));
@@ -5164,6 +5400,7 @@ export default function simulFeed(pi: FeedApi) {
 		f.resetSession();
 		f.agentActive = ctx?.isIdle?.() === false;
 		f.setState();
+		f.outlineDirty();
 	};
 	main("session_switch", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
@@ -5244,8 +5481,123 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	pi.registerCommand?.("simul-uncompact", uncompact);
 
+	// Simul's rewind (REWIND_CHORD): move the branch to an entry its card
+	// lists, or back to where the last rewind left (Undo).
+	let undo: RewindUndo | undefined;
+	// The newest message of yours on the branch (its id), "" for none.
+	const newestUser = (branch: readonly unknown[]): string => {
+		for (let i = branch.length - 1; i >= 0; i -= 1) {
+			const entry = obj(branch[i]);
+			if (isUserEntry(entry)) return str(entry?.id) ?? "";
+		}
+		return "";
+	};
+	async function rewind(ctx: FeedCtx, sessionId: string, nonce: string, request: Obj, busy: () => void): Promise<RewindAnswer> {
+		const sm = ctx.sessionManager;
+		const branch = sm?.getBranch?.();
+		if (!ctx.navigateTree || !Array.isArray(branch)) return { ok: false, why: "this omp cannot rewind" };
+		const leaf = str(obj(branch.at(-1))?.id);
+		const back = request.undo === true;
+		let target: string;
+		let entry: Obj | undefined;
+		// The card showed the branch up to its newest message of yours
+		// (`last`): a message since then (a turn it never showed, a prompt
+		// sent while a stopped turn winds down) would go too, unseen. omp
+		// drops its queue when it moves the branch, as its own page refuses.
+		const blocked = (now: readonly unknown[]): string | undefined => {
+			if (!back && typeof request.last === "string" && newestUser(now) !== request.last) return REWIND_MOVED;
+			if (ctx.hasPendingMessages?.() === true) return "omp holds queued messages: let them go first";
+			return undefined;
+		};
+		if (back) {
+			// Only the rewind the card's Undo row stands for (`of`, its
+			// request), while nothing moved since.
+			if (undo === undefined || undo.session !== sessionId || undo.to !== leaf || str(request.of) !== undo.nonce) {
+				return { ok: false, why: "the session moved on since the rewind" };
+			}
+			target = undo.from;
+		} else {
+			const id = str(request.target);
+			if (id === null || !branch.some(e => obj(e)?.id === id)) return { ok: false, why: "that point is not on this branch" };
+			target = id;
+			entry = obj(sm?.getEntry?.(id));
+		}
+		const first = blocked(branch);
+		if (first !== undefined) return { ok: false, why: first };
+		if (ctx.isIdle?.() === false) {
+			busy();
+			ctx.abort?.();
+			await ctx.waitForIdle?.();
+			const after = sm?.getBranch?.();
+			const late = blocked(Array.isArray(after) ? after : []);
+			if (late !== undefined) return { ok: false, why: late };
+			if (back && str(obj(Array.isArray(after) ? after.at(-1) : undefined)?.id) !== undo?.to) {
+				return { ok: false, why: "the session moved on since the rewind" };
+			}
+		}
+		// The message the last rewind put in omp's composer, still word for
+		// word, makes room for this rewind's: text equal to it holds nothing
+		// that the session's tree does not (the message itself, on the
+		// branch the last rewind left).
+		const typed = ctx.ui?.getEditorText?.() ?? "";
+		const cleared = undo?.gave ? typed === undo.gave : false;
+		if (cleared) ctx.ui?.setEditorText?.("");
+		const kept = NON_WS.test(ctx.ui?.getEditorText?.() ?? "");
+		let failed: string | undefined;
+		try {
+			const result = await ctx.navigateTree(target, { summarize: false });
+			if (result.cancelled) failed = "omp cancelled the rewind";
+		} catch (err) {
+			failed = `omp could not rewind: ${err instanceof Error ? err.message : String(err)}`;
+		}
+		if (failed !== undefined) {
+			if (cleared) ctx.ui?.setEditorText?.(typed);
+			return { ok: false, why: failed };
+		}
+		const moved = sm?.getBranch?.();
+		const now = Array.isArray(moved) ? str(obj(moved.at(-1))?.id) : null;
+		if (back) {
+			// The message the rewind gave back leaves omp's composer with it.
+			const gave = undo?.gave;
+			if (gave && ctx.ui?.getEditorText?.() === gave) ctx.ui?.setEditorText?.("");
+			undo = undefined;
+			return { ok: true, leaf: now, undo: true };
+		}
+		const gave = isUserEntry(entry) ? partsText(obj(entry?.message)?.content) : undefined;
+		// omp 19.7 fills an empty composer itself; an older omp may not.
+		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);
+		undo = leaf === null ? undefined : { session: sessionId, nonce, from: leaf, to: now, gave: kept ? null : gave ?? null };
+		return kept && gave !== undefined ? { ok: true, leaf: now, gave, kept: true } : gave !== undefined ? { ok: true, leaf: now, gave } : { ok: true, leaf: now };
+	}
+	pi.registerShortcut?.(REWIND_CHORD, {
+		description: "Simul: rewind to the point its card picked",
+		async handler(ctx) {
+			if (bind(ctx) !== "main" || feed === undefined) return;
+			const sessionId = str(ctx.sessionManager?.getSessionId?.());
+			if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+			const asked = path.join(FEED_DIR, `${sessionId}.rewind`);
+			let request: Obj | undefined;
+			try { request = obj(JSON.parse(fs.readFileSync(asked, "utf8"))); } catch { return; }
+			removeQuietly(asked);
+			const nonce = str(request?.nonce);
+			const at = num(request?.at);
+			if (request === undefined || nonce === null || at === null || Math.abs(nowS() - at) > REWIND_FRESH_S) return;
+			const answer = (fields: RewindAnswer | { busy: true }) => {
+				try {
+					writeAtomic(path.join(FEED_DIR, `${sessionId}.rewound`), JSON.stringify({ schema: SCHEMA, nonce, ...fields, at: round3(nowS()) }));
+				} catch (err) {
+					report(pi, "rewind answer", err);
+				}
+			};
+			const result = await rewind(ctx, sessionId, nonce, request, () => answer({ busy: true }));
+			if (result.ok) feed.writeOutline();
+			answer(result);
+		},
+	});
+
 	main("session.compacting", f => f.compactionStarted());
 	main("session_compact", (f, event) => {
+		f.outlineDirty();
 		f.compactionApplied(str(obj(event.compactionEntry)?.method));
 		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");
 		f.compacting = false;
@@ -5323,6 +5675,7 @@ export default function simulFeed(pi: FeedApi) {
 		const r = bind(ctx);
 		const willContinue = event.willContinue === true;
 		if (r === "main" && feed !== undefined && !feed.closed) {
+			feed.outlineDirty();
 			feed.firstRunMessage = false;
 			feed.run.ended_at = nowS();
 			feed.run.will_continue = willContinue;
@@ -5759,6 +6112,7 @@ export default function simulFeed(pi: FeedApi) {
 		const message = obj(event.message);
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			if (message) feed.liveMessage(message, nowS());
+			if (message?.role === "user" || (message?.role === "assistant" && hasText(message.content))) feed.outlineDirty();
 			// The crew note a prompt of yours took along is in the history now.
 			if (message?.role === "custom" && crew?.carried !== undefined && textOf(message.content) === crew.carried.content) {
 				crew.self = crew.carried.to;

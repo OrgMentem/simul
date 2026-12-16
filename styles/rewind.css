@@ -105,3 +105,73 @@
 		& .ar-rwt-takes { display: none; }
 	}
 }
+/* The rewind on the card (lib/rewind_card.luau): the rows in the card's text
+   box, the bar in its reply area's place, the Undo row after a rewind. The
+   bar's controls are the page's (.ar-rwt-*, above), a size smaller. */
+.sf-main[data-surface='plugin.simul.roster'] .ar-card {
+	& .ar-rwc {
+		gap: 10px;
+		&.is-prompts { gap: 2px; }
+		&.is-moving { opacity: 0.72; }
+		/* Your messages as omp draws them: a plain bubble, not the warm user
+		   tone a plugin surface gives a card; omp's marks say what a rewind
+		   keeps (`pick` a dashed accent edge, `drop` dimmed). */
+		& .sf-card[data-role='omp.user'] { cursor: pointer; background: none; box-shadow: none; }
+		& .sf-card[data-role='omp.user'] > .sf-card-body { background: rgb(from var(--t1) r g b / 7%); border-radius: 12px; }
+		& .sf-card[data-role='omp.user'] .sf-md { max-height: 12em; overflow: hidden; }
+		& [data-mark='pick'] {
+			background: none; box-shadow: none;
+			outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; border-radius: 12px;
+		}
+		& .sf-card[data-role='omp.user'][data-mark='pick'] { outline: none; }
+		& .sf-card[data-mark='pick'] > .sf-card-body { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
+		& [data-mark='drop'], & .is-drop { opacity: 0.5; }
+	}
+	& .ar-rwc-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+	& .ar-rwc-answer > .sf-md {
+		max-height: 16em; overflow: hidden; padding: 2px 4px; border-radius: 10px; cursor: pointer;
+		mask-image: linear-gradient(to bottom, black 75%, transparent);
+		/* The fade would clip the pick's edge too. */
+		&[data-mark='pick'] { mask-image: none; }
+	}
+	& .ar-rwc-steps { display: flex; align-items: center; gap: 6px; padding: 0 4px; font: 12.5px/1.4 var(--sans); color: var(--t3); }
+	& .ar-rwc-cut { flex-direction: row; align-items: center; justify-content: center; gap: 6px; font: 12.5px var(--sans); color: var(--t3); }
+	& :is(.ar-rwc-steps,.ar-rwc-cut) > .sf-icon { width: 13px; height: 13px; }
+	& .ar-rwc-bare {
+		align-self: flex-start; padding: 6px 10px; border-radius: 10px; font: 13px var(--sans); color: var(--t3);
+		&.is-pick { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 2px; }
+	}
+	& .ar-rwc-p.ar-rwc-p {
+		display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 100%; min-width: 0;
+		padding: 10px 14px; border-radius: 12px; text-align: left; background: none;
+		&:hover { background: rgb(from var(--t1) r g b / 5%); }
+		&.is-pick { background: rgb(from var(--t1) r g b / 7%); outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 1px; }
+	}
+	& .ar-rwc-pt { font: 14.5px/1.45 var(--sans); color: var(--t1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	& .ar-rwc-pm { font: 12.5px/1.4 var(--sans); color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	& .ar-rwc-again { display: flex; justify-content: center; gap: 8px; }
+	& .ar-rwc-head {
+		display: flex; align-items: center; gap: 6px; padding: 4px var(--_c) 0; font: 13px var(--sans); color: var(--t3);
+		& > .sf-icon { width: 14px; height: 14px; color: var(--accent); }
+	}
+	& .ar-rwc-title { font-weight: 600; color: var(--t1); }
+	& :is(.ar-rwc-hint,.ar-rwc-undo-t) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	& .ar-rwc-full { margin-left: auto; height: 26px; padding: 0 8px; border-radius: 8px; font: 12.5px var(--sans); color: var(--t2); }
+	& .ar-rwc-bar {
+		display: flex; flex-direction: column; gap: 6px; margin: 0 var(--_c) 10px; padding: 6px 8px;
+		border: 1px solid var(--l2); border-radius: 16px; background: var(--pop-bg, var(--bg2));
+	}
+	& .ar-rwc-ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+	& .ar-rwc-ctl .ar-rwt-step { width: 32px; height: 32px; }
+	& .ar-rwc-ctl .ar-rwt-at { flex: none; }
+	& .ar-rwc-ctl .ar-rwt-opt { height: 28px; padding: 0 10px; font-size: 13px; }
+	& .ar-rwc-ctl .ar-rwt-acts { margin-left: auto; }
+	& .ar-rwc-ctl .ar-rwt-go { min-height: 34px; padding: 0 12px; }
+	& .ar-rwc-undo {
+		display: flex; align-items: center; gap: 8px; margin: 0 var(--_c) 6px; padding: 3px 3px 3px 10px;
+		border-radius: 12px; font: 13px var(--sans); color: var(--t2); background: rgb(from var(--t1) r g b / 5%);
+		& > .sf-icon { width: 14px; height: 14px; color: var(--t3); }
+	}
+	& .ar-rwc-undo-t { flex: 1 1 auto; &.is-bad { color: var(--sf-c-error); } }
+	& .ar-rwc-undo-x { width: 28px; height: 28px; color: var(--t3); }
+}

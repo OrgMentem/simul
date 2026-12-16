@@ -288,9 +288,19 @@ local function harness(): (any, { any }, any)
 		roster_pane = 3,
 		render_later = function() end,
 		now = function() return 100 end,
+		card_path = function(pane) return "main.app.body.card" .. pane end,
+		fill = function(a, text, linked) log.fill = { pane = a.pane, text = text, linked = linked }; return true end,
+		unfill = function(pane, text) log.unfill = { pane = pane, text = text } end,
 	}
 	log.hooks = hooks
 	return ui, sent, log
+end
+-- omp's own page: the rewind on the card first (`rwp-open`), then its
+-- Every step (`rwp-full`); the card's outline read leaves the log.
+local function open_page(ui: any, sent: { any }, log: any)
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	table.remove(sent)
+	RewindPage.act(ui, "rwp-full", nil, nil, log.hooks)
 end
 local function stored(req: string, pick: string, want: number): any
 	local read = RewindPage.read(surface(rows(pick)), want)
@@ -300,7 +310,7 @@ end
 
 do
 	local ui, sent, log = harness()
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	check("opening asks the window to open omp's page", ui.sheet ~= nil and ui.sheet.kind == "rewind"
 		and sent[1].act == "rewind-read" and sent[1].payload.open == true and sent[1].payload.turns == RewindPage.FIRST)
 	local ctx = { ui = ui, now = 100, list = { agents = { agent() } } }
@@ -353,7 +363,7 @@ end
 
 do
 	local ui, sent, log = harness()
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	log.store = stored(sent[1].id, "main/5", 4)
 	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
@@ -363,13 +373,13 @@ end
 
 do
 	local ui, sent, log = harness()
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
 	check("Cancel closes omp's page with it, even while it opens", sent[2].act == "rewind-to" and sent[2].payload.cancel == true and ui.sheet == nil)
 	RewindPage.sync(ui, log.hooks)
 	check("and only once", #sent == 2)
 
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	ui.sheet = { kind = "settings" }
 	RewindPage.sync(ui, log.hooks)
 	check("another sheet in its place closes omp's page", sent[4].act == "rewind-to" and sent[4].payload.cancel == true)
@@ -379,7 +389,7 @@ end
 
 do
 	local ui, sent, log = harness()
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	RewindPage.absorb(ui, sent[1], { status = "failed", detail = "omp holds queued messages: let them go first" }, true, log.hooks)
 	local view = RewindPage.takeover({ ui = ui, now = 100, list = { agents = { agent() } } })
 	check("a refused open says why in the page, with Try again", string.find(Fake.text(view), "queued messages", 1, true) ~= nil
@@ -391,7 +401,7 @@ end
 do
 	local ui, sent, log = harness()
 	log.agent = agent("working")
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	log.store = stored(sent[1].id, "main/3", 4)
 	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
 	local text = Fake.text(RewindPage.takeover({ ui = ui, now = 100, list = { agents = { agent("working") } } }))
@@ -484,7 +494,7 @@ do
 	local strip = RewindPage.read(cut_main, 4)
 	check("a pick past a cut read of the page comes from its strip", strip.pick == "main/10/b1/r/t1" and strip.later == 0)
 	local ui, sent, log = harness()
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	read.schema, read.at, read.pane, read.req = C.SCHEMA, 1, 7, sent[1].id
 	log.store = read
 	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
@@ -493,7 +503,7 @@ end
 
 do
 	local ui, sent, log = harness()
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	open_page(ui, sent, log)
 	log.store = stored(sent[1].id, "main/6", 4)
 	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
@@ -545,6 +555,98 @@ do
 	local shut, shut_why = RewindPage.poll(surface(rows("main/8"), "omp.session"), seen, 1002, 1002000,
 		function() return nil, nil end, function() return false end)
 	check("an open whose page closed after it showed fails as closed at once", shut == "failed" and shut_why == RewindPage.CLOSED)
+end
+
+-- The rewind on the card (lib/rewind_card.luau) ------------------------------------
+
+do
+	local RC = require("../lib/rewind_card")
+	local ui, sent, log = harness()
+	ui.open = nil
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	check("card: opening reads the extension's outline on the open card", ui.open == 7 and RC.is(ui.sheet)
+		and sent[1].act == "rewind-read" and sent[1].payload.card == true)
+	local ctx: any = { ui = ui, now = 100, list = { agents = { agent() } } }
+	check("card: no page takes the body's place", RewindPage.takeover(ctx) == nil)
+	local main = { k = "div", p = { key = "main" }, c = {} }
+	local reply = { k = "div", p = { key = "reply" }, c = {} }
+	log.store = {
+		schema = C.SCHEMA, at = 1, pane = 7, req = sent[1].id, gen = "", card = true, last = "u2", users = 3, earlier = 1,
+		rows = {
+			{ id = "u1", k = "user", text = "fix the bug" },
+			{ id = "a1", k = "answer", text = "Fixed it.", steps = 4, edits = 2 },
+			{ id = "u2", k = "user", text = "run the tests" },
+			{ id = "a2", k = "answer", text = "All pass.", steps = 1, edits = 0 },
+		},
+	}
+	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
+	local kids = RC.card(ctx, agent(), { main, { k = "div", p = { key = "body" }, c = {} }, reply })
+	local text = Fake.text({ k = "div", p = {}, c = kids })
+	check("card: the header stays, the reply area gives way to the bar", kids[1] == main and table.find(kids, reply) == nil
+		and Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "rwbar" end) ~= nil)
+	check("card: rows, the earlier count and the pick on your newest message", string.find(text, "fix the bug", 1, true) ~= nil
+		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and string.find(text, "3/4", 1, true) ~= nil)
+	check("card: the pick opens in sight in the card's text box", log.reveals[#log.reveals].path == "main.app.body.card7.body.inner.r3")
+
+	RewindPage.act(ui, "rwp-mode", nil, nil, log.hooks)
+	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
+	check("card: p shows your messages only; the arrows step between them", string.find(text, "1/2", 1, true) ~= nil
+		and string.find(text, "Takes out 2 messages of yours and 5 steps", 1, true) ~= nil)
+
+	
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	local go = sent[#sent]
+	check("card: Rewind here asks for the picked entry, while your newest message is the one the card read",
+		go.act == "rewind-to" and go.payload.card == true and go.payload.target == "u1" and go.payload.last == "u2")
+	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
+	check("card: Cancel waits while a rewind is on its way", RC.is(ui.sheet))
+	local reads = #sent
+	RewindPage.absorb(ui, go, { status = "failed", detail = RC.MOVED }, true, log.hooks)
+	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
+	check("card: a branch that moved on is said at the bar, and read again", RC.is(ui.sheet)
+		and string.find(text, "Not rewound: the session moved on", 1, true) ~= nil and #sent == reads + 1 and sent[#sent].act == "rewind-read")
+	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	go = sent[#sent]
+	-- The card closes before omp answers: the answer still counts.
+	ui.open = nil
+	RewindPage.sync(ui, log.hooks)
+	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
+	check("card: a rewind whose card closed shows as on its way", ui.sheet == nil and string.find(text, "Rewinding", 1, true) ~= nil)
+	ui.open = 7
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	log.store.req = sent[#sent].id
+	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+	local twice = #sent
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
+	check("card: no second rewind while one is on its way", #sent == twice and string.find(text, "still on its way", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
+	RewindPage.absorb(ui, go, { status = "done", rewind = { card = true, gave = "fix the bug", nonce = "n9" } }, true, log.hooks)
+	check("card: its message fills the field, linked", log.field == 7
+		and log.fill ~= nil and log.fill.text == "fix the bug" and log.fill.linked == true)
+	kids = RC.card(ctx, agent(), { main, reply })
+	check("card: the Undo row goes over the reply area", kids[2] ~= nil and kids[2].p.key == "rwundo" and kids[3] == reply)
+	RewindPage.act(ui, "rwp-undo", "7", nil, log.hooks)
+	local undo = sent[#sent]
+	check("card: Undo asks the extension to undo that rewind", undo.act == "rewind-to" and undo.payload.card == true
+		and undo.payload.undo == true and undo.payload.of == "n9")
+	RewindPage.absorb(ui, undo, { status = "done" }, true, log.hooks)
+	check("card: a done Undo takes the untouched copy out and the row goes", log.unfill ~= nil and log.unfill.text == "fix the bug"
+		and RC.card(ctx, agent(), { main, reply })[2] == reply)
+	RC.undos[7] = { at = 100, nonce = "n10" }
+	local turned = agent()
+	turned.turn_started = 200
+	check("card: the agent's next turn retires the row for good", RC.card(ctx, turned, { main, reply })[2] == reply
+		and RC.card(ctx, agent(), { main, reply })[2] == reply)
+
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	ui.open = 9
+	RewindPage.sync(ui, log.hooks)
+	check("card: a rewind whose card closed closes with it", ui.sheet == nil)
+	RC.undos[7] = nil
 end
 
 T.done()

@@ -68,28 +68,29 @@ With omp, the rewind button beside the time under the prompt (or `w`) turns
 the card into a rewind. The card's text shows your messages and omp's final
 answer of each turn, with how many steps and file edits each turn took; no
 thinking and no tool cards, so it opens at once on a long session. It holds
-the newest 60 turns, the ones from before a compaction too. **Prompts** in the
-bar (or `p`) shows your messages only, one row each.
+the newest 60 turns, the ones from before a compaction too. One row of
+controls takes the place of the reply field.
 
 The pick starts on your newest message. Tap a message or an answer to move it
-there. The arrows in the bar, or `j` and `k`, move it too. The pick gets a
-dashed edge, and what the rewind takes out dims. The bar says how many
-messages and steps go, that a working turn stops, and how many file edits
-stay on disk.
+there. The arrows in the row, or `j` and `k`, move it too, and the row shows
+where the pick is, such as `31/48`. The pick gets a dashed edge, and what the
+rewind takes out dims. A dashed line at the pick says how many messages and
+steps go, that a working turn stops, and how many file edits stay on disk.
 
 **Rewind here** (or `⏎`) asks Simul's omp extension to rewind. For a message
 of yours, omp goes back to the point before it, keeps the first version as a
 branch, and puts the message in its composer, unless you typed a draft
 there, which stays. The message waits in the card's reply field at once,
 ready for an edit and a send. For an answer, omp goes on from that answer.
-If omp does not rewind, the card says why at the bar. **Cancel** (or `esc`)
-or a tap on the card's header closes the rewind.
+If omp does not rewind, the card says why on the line at the pick. **×** at
+the left of the row (or `esc`) or a tap on the card's header closes the
+rewind.
 
 After a rewind, the card shows **Rewound from the card** with **Undo** over
 its field until the agent's next turn: Undo returns omp to where it was, once,
-and takes the message out of both fields. **Every step** at the top opens
-omp's own rewind page in Simul's place instead, with every step and fork,
-for a rewind to a step inside a turn.
+and takes the message out of both fields. The list button in the row
+(**Every step**, or `p`) opens omp's own rewind page in Simul's place
+instead, with every step and fork, for a rewind to a step inside a turn.
 
 ![The rewind on the card, with a message picked and what the rewind takes out dimmed](../assets/screenshots/reply-rewind-page.png)
 

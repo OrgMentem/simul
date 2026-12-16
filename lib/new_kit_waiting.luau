@@ -108,10 +108,10 @@ local function label(n)
 	return n.name or (n.bundle and n.bundle:match("([^/]+)/?$") or "Source")
 end
 
-function Waiting.layer(ui, cx)
+function Waiting.layer(ui)
 	local state = states[ui]
 	if not state or not state.show then return nil end
-	if state.source_review then return SourceView.sheet(state.kit, cx, true) end
+	if state.source_review then return SourceView.sheet(state.kit, true) end
 	local rows = {}
 	for i, n in state.notices do
 		local action = n.action
@@ -125,7 +125,7 @@ function Waiting.layer(ui, cx)
 	if state.error then table.insert(rows, U.text("kit-write-error", state.error, "error")) end
 	if state.reading or state.candidate then table.insert(rows, U.wait_spinner("Check for updates"))
 	elseif #rows == 0 then table.insert(rows, U.text("kit-ro", "No updates waiting", "empty")) end
-	return View.overlay(cx, "kit-launch-updates", "Updates for " .. (state.cwd:match("[^/]+/?$") or state.cwd), "branch", "new-kit-close", rows,
+	return View.overlay("kit-launch-updates", "Updates for " .. (state.cwd:match("[^/]+/?$") or state.cwd), "branch", "new-kit-close", rows,
 		{ U.button("close", "Back to new agent", "new-kit-close", { title = "Back to new agent" }) })
 end
 

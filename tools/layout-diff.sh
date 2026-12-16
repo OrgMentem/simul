@@ -204,7 +204,7 @@ dump() {
 
 sandbox_started=1
 t start >/dev/null
-t ctl plugins run appearance:dark >/dev/null
+t ctl appearance dark >/dev/null
 # Let Tern's transient update notification expire before the first PNG.
 sleep 12
 # Dismiss startup sheets before any roster click.
@@ -243,9 +243,9 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	fi
 	wait_for '.ar-card.is-needs.is-open .ar-reply' '.count > 0'
 	dump needs-open
-	t ctl plugins run appearance:light >/dev/null
+	t ctl appearance light >/dev/null
 	dump needs-open-light
-	t ctl plugins run appearance:dark >/dev/null
+	t ctl appearance dark >/dev/null
 
 	t click '.ar-card.is-open .ar-reply .sf-editor'
 	t type 'layout proof' >/dev/null
@@ -305,9 +305,9 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	fi
 	settings
 	dump settings
-	t ctl plugins run appearance:light >/dev/null
+	t ctl appearance light >/dev/null
 	dump settings-light
-	t ctl plugins run appearance:dark >/dev/null
+	t ctl appearance dark >/dev/null
 	t click '.ar-sheet-layer .sf-ov-dim'
 	wait_for "[data-role='ar.settings']" '.count == 0'
 

@@ -878,7 +878,7 @@ function V.body(st, status_text, cx)
 	end
 	-- The pane beside the table: the open item or the sphere in view. A pane
 	-- too narrow for both hides the sphere's and lays the item over the list (kit.css).
-	local panel = if st.model then (if st.selected then item_detail(st, cx)
+	local panel = if st.model then (if st.selected then item_detail(st)
 		else SourceView.inspector(st) or sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
 	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
@@ -914,14 +914,15 @@ local function field(label, body, key, mono)
 end
 
 -- A sheet closes by its outside act: a tap outside, esc, or the phone's pull.
--- With no verb the sheet has no foot.
-local function overlay(cx, key, title, icon, close, children, foot, compact)
-	local bottom = cx.cols <= 80 or cx.rows <= 25
+-- With no verb the sheet has no foot. One layer serves every client, and the
+-- pane's size is the size of the client that used it last, so the sheet does
+-- not choose its side from it: it is a centred card, and Tern draws every
+-- overlay on the phone as a bottom sheet (`.sf-overlay.ph`, with the pull).
+local function overlay(key, title, icon, close, children, foot, compact)
 	local verbs = #foot > 0
 	local panel = U.node("overlay", {
-		key = key, role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
-		-- A drawer may take 0.85 of the block; kit.css lets a short one end at its content.
-		size = if bottom then 0.85 elseif compact then "sm" else "md", head = title, icon = icon, modal = true,
+		key = key, role = "kit-sheet", anchor = "center",
+		size = if compact then "sm" else "md", head = title, icon = icon, modal = true,
 		actions = { outside = close }, foot = if verbs then "layer.scrim." .. key .. ".foot" else nil,
 	}, { U.div("ar-sheet-b kit-sheet", children, "body"), if verbs then U.div("ar-sheet-f kit-acts", foot, "foot") else nil })
 	return U.node("col", nil, { U.div("ar-sheet-layer kit-layer", { panel }, "scrim") })
@@ -951,11 +952,11 @@ local function secret_actions(st, panel, foot)
 	return foot
 end
 
-local function kit_hint(st, cx)
+local function kit_hint(st)
 	local step = Kit.tour_step(st)
 	if step then
 		local copy = TOUR[step]
-		return overlay(cx, "kit-tour", copy[1], "table", "kit-tour-dismiss", {
+		return overlay("kit-tour", copy[1], "table", "kit-tour-dismiss", {
 			U.div("kit-ib", {
 				U.text("kit-fl", "Kit tour · " .. step .. " of " .. #TOUR, "step"),
 				U.text("kit-ro", copy[2], "copy"),
@@ -965,14 +966,14 @@ local function kit_hint(st, cx)
 			button("next", if step < #TOUR then "Next" else "Done", "kit-tour-next", "is-primary")), true)
 	end
 	if st.tip then
-		return overlay(cx, "kit-hint", "Kit hint", "info", "kit-info-close", {
+		return overlay("kit-hint", "Kit hint", "info", "kit-info-close", {
 			U.div("kit-ib", hint_body(st), "guide"),
 		}, { button("tour", "Show the tour", if Kit.can_start_tour(st) then "kit-tour-show" else nil, "is-primary") }, true)
 	end
 	return nil
 end
 
-item_detail = function(st, cx)
+item_detail = function(st)
 	local model = st.model
 	local item = model.items[model.by_key[st.selected]]
 	if not item then return nil end
@@ -1014,7 +1015,7 @@ item_detail = function(st, cx)
 	local edits
 	if editing then
 		local form
-		form, edits = Writes.sheet(st, cx, button, overlay, textfield, true)
+		form, edits = Writes.sheet(st, button, overlay, textfield, true)
 		table.insert(children, form)
 	elseif item.description then table.insert(children, field("Description", item.description, "description")) end
 	local owner = Model.owner(item.owner or item.group.owner)
@@ -1095,28 +1096,28 @@ item_detail = function(st, cx)
 	), "kit-item")
 end
 
-function V.sheet(st, cx)
+function V.sheet(st)
 	if not st then return nil end
-	if not st.active or not st.model then return kit_hint(st, cx) end
+	if not st.active or not st.model then return kit_hint(st) end
 	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
 		or (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
-		return Writes.sheet(st, cx, button, overlay, textfield)
+		return Writes.sheet(st, button, overlay, textfield)
 	end
 	local owner = st.model.managed_on
 	if owner and st.owner_claim then
 		local busy = st.owner_claim == "busy"
-		return overlay(cx, "kit-owner-claim", "Manage this Kit here?", "link", if busy then nil else "kit-owner-claim-no", nodes(
+		return overlay("kit-owner-claim", "Manage this Kit here?", "link", if busy then nil else "kit-owner-claim-no", nodes(
 			U.text("kit-ro", owner .. " stops managing this Kit once it reads this spheres file. Kit on this host can then change it.", "why"),
 			if busy then U.wait_spinner("Manage here") else nil
 		), {
 			button("claim", "Manage here", if busy then nil else "kit-owner-claim-yes", "is-primary") })
 	end
-	if st.sources.form then return SourceView.sheet(st, cx) end
-	if st.git.form then return Git.sheet(st, cx, button, overlay) end
+	if st.sources.form then return SourceView.sheet(st) end
+	if st.git.form then return Git.sheet(st, button, overlay) end
 	local panel = st.proactive_panel
 	if panel == "cost" then
-		return overlay(cx, "kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true), {})
+		return overlay("kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true), {})
 	elseif type(panel) == "table" and panel.kind == "stack-skills" then
 		local body = { field("Project", Model.short(panel.project, st.model.home), "project", true),
 			U.text("kit-ro", panel.message, "reason") }
@@ -1124,10 +1125,10 @@ function V.sheet(st, cx)
 			table.insert(body, notice_line("skill-" .. i, skill.name, Model.short(skill.path, st.model.home), "info",
 				"Open skill", "kit-proactive-skill=" .. i))
 		end
-		return overlay(cx, "kit-stack", "Review skills", "puzzle", "kit-proactive-close", body, {})
+		return overlay("kit-stack", "Review skills", "puzzle", "kit-proactive-close", body, {})
 	elseif panel then
 		local rule = panel.kind == "rule-secret"
-		return overlay(cx, "kit-proactive", if rule then "Possible secret" else "MCP server failed to start",
+		return overlay("kit-proactive", if rule then "Possible secret" else "MCP server failed to start",
 			if rule then "warn" else "x-circle", "kit-proactive-close", nodes(
 				field("File", Model.short(panel.path, st.model.home), "path", true),
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,
@@ -1135,7 +1136,7 @@ function V.sheet(st, cx)
 					elseif panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
 			), secret_actions(st, panel, nodes(if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)
 	end
-	local guide = kit_hint(st, cx)
+	local guide = kit_hint(st)
 	if guide then return guide end
 	return nil
 end

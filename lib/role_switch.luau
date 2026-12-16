@@ -92,6 +92,10 @@ export type Deps = {
 	-- (the card menu's entry for it); a cold choice's switch only needs the
 	-- role.
 	level: boolean?,
+	-- A thinking level to set (the card menu's Effort entries,
+	-- `effort-set`): only omp's thinking chord, until the feed's
+	-- `effort_configured` shows it; `target` is then the level, no role.
+	effort: string?,
 	-- The agent as the roster's list shows it now (nil: gone); its
 	-- `role_overrides` lay its omp's own selectors over `roles`.
 	agent: () -> any,
@@ -173,7 +177,8 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		end
 		local keys: OmpKeys.Bindings = agent.omp_keys or deps.keys
 		local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
-		local plan = RoleSwitch.plan(roles, keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
+		local plan: Plan = if deps.effort ~= nil then { presses = 0 }
+			else RoleSwitch.plan(roles, keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
 		local chord: string
 		if deps.level == true and plan.presses > 0 then
 			-- The menu's entry for the role the session was on: it moved since
@@ -201,7 +206,8 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			deps.refuse("Role not switched: " .. plan.why)
 			return
 		else
-			local want = if pressed == 0 and deps.level == true then RoleSwitch.level_gap(roles, target, agent.effort_configured) else nil
+			local want = if deps.effort ~= nil then (if agent.effort_configured ~= deps.effort then deps.effort else nil)
+				elseif pressed == 0 and deps.level == true then RoleSwitch.level_gap(roles, target, agent.effort_configured) else nil
 			if want == nil then
 				running[pane] = nil
 				return

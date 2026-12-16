@@ -344,7 +344,7 @@ local block = {
 			cx:frame(ops)
 		end
 		local layer = move_layer or setup_layer(ctx)
-			or (if ctx.page == "edit" then Editor.layer(st, ctx) elseif ctx.page == "kit" then KitView.sheet(Kit.get(ctx.ui), cx) else nil)
+			or (if ctx.page == "edit" then Editor.layer(st, ctx) elseif ctx.page == "kit" then KitView.sheet(Kit.get(ctx.ui)) else nil)
 		return { main = U.node("col", nil, { app }), layer = layer }
 	end,
 	event = function(ctx, ev, cx)

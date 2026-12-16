@@ -132,7 +132,7 @@ local function error_text(st, button, controls)
 		Model.short(owner.path, st.model.home)
 end
 
-local function review_learned(st, cx, draft, button, overlay)
+local function review_learned(st, draft, button, overlay)
 	local req, kids = st.write.request, {}
 	local function field(label, text, key)
 		table.insert(kids, U.div("kit-field", { U.text("kit-fl", label, "label"), U.text("kit-ro", text, "value") }, key))
@@ -159,7 +159,7 @@ local function review_learned(st, cx, draft, button, overlay)
 		table.insert(kids, U.text("kit-write-error", text, "error"))
 		if path then table.insert(kids, U.text("kit-ro is-mono", path, "owner-path")) end
 	end
-	return overlay(cx, "kit-learned-move", label["move-learned"], "pen", cancel, kids, foot)
+	return overlay("kit-learned-move", label["move-learned"], "pen", cancel, kids, foot)
 end
 
 -- Kit's check of what loads reads neither kind (kitFolder.unchecked).
@@ -170,7 +170,7 @@ local OTHER_UNCHECKED = "Other projects are unchecked"
 -- A folder draft answers three questions: what moves where, what stays, and
 -- whether agents keep their items. The attachment order, Also use and the
 -- steps wait under Details. No counts: a change shows as the items it changes.
-local function review_folder(st, cx, draft, button, overlay)
+local function review_folder(st, draft, button, overlay)
 	local kids, foot = {}, {}
 	local folder, adoption = draft.kitFolder, draft.op == "adopt-bundle"
 	local function short(path) return Model.short(path, st.model.home) end
@@ -275,7 +275,7 @@ local function review_folder(st, cx, draft, button, overlay)
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	table.insert(foot, apply_button(draft, button, not st.write_busy and not Write.owner_result(st), if adoption then "Move" else nil))
 	local name = adoption and draft.selection and draft.selection[1] and draft.selection[1].name
-	return overlay(cx, "kit-write", if name then "Move " .. name .. " to Kit" else label[draft.op], "pen",
+	return overlay("kit-write", if name then "Move " .. name .. " to Kit" else label[draft.op], "pen",
 		if not st.write_busy then "kit-w-clear" else nil, { U.div("kit-ib", kids, "kit-folder") }, foot, false)
 end
 
@@ -309,7 +309,7 @@ local function plaintext_controls(st, button, lines, controls)
 end
 
 -- A secret draft names the file, the line and the field; never a value.
-local function review_secret(st, cx, draft, button, overlay)
+local function review_secret(st, draft, button, overlay)
 	local kids = {}
 	local function field(label_text, text, key, mono)
 		table.insert(kids, U.div("kit-field", { U.text("kit-fl", label_text, "label"), U.text("kit-ro" .. (if mono then " is-mono" else ""), text, "value") }, key))
@@ -342,7 +342,7 @@ local function review_secret(st, cx, draft, button, overlay)
 		table.insert(kids, U.text("kit-write-error", text, "error"))
 		if path then table.insert(kids, U.text("kit-ro is-mono", path, "owner-path")) end
 	end
-	return overlay(cx, "kit-secret-draft", label[draft.op] or "Secret", "lock", cancel, kids, foot)
+	return overlay("kit-secret-draft", label[draft.op] or "Secret", "lock", cancel, kids, foot)
 end
 
 local secret_titles = { store = label["secret-store"], keychain = label["secret-keychain"], ["add-host"] = label["secret-add-recipient"] }
@@ -361,7 +361,7 @@ local function masked(buf)
 		placeholder = "Paste or type the value" })
 end
 
-local function secret_form(st, cx, form, button, overlay, editor)
+local function secret_form(st, form, button, overlay, editor)
 	local kids = { U.text("kit-note-text", secret_notes[form.kind], "note") }
 	local item = form.item
 	if item then
@@ -380,7 +380,7 @@ local function secret_form(st, cx, form, button, overlay, editor)
 	if st.write.error then table.insert(kids, U.text("kit-write-error", st.write.error, "error")) end
 	local close = if not busy then "kit-w-secret-close" else nil
 	local foot = { button("ok", "Review change", if not busy then "kit-w-secret-ok" else nil, "is-primary") }
-	return overlay(cx, "kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
+	return overlay("kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
 end
 
 function V.bar(st, button)
@@ -591,17 +591,17 @@ function V.bar(st, button)
 	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else ""), kids, "kbar"), slim
 end
 
-function V.sheet(st, cx, button, overlay, field, inline)
+function V.sheet(st, button, overlay, field, inline)
 	local secret = st.secrets and st.secrets.form
-	if secret and not inline then return secret_form(st, cx, secret, button, overlay, field) end
+	if secret and not inline then return secret_form(st, secret, button, overlay, field) end
 	local sheet = st.write.form
 	local secret_plan = not sheet and not inline and Write.secret_draft(st)
-	if secret_plan then return review_secret(st, cx, secret_plan, button, overlay) end
+	if secret_plan then return review_secret(st, secret_plan, button, overlay) end
 	if not sheet then
 		local learned = learned_draft(st)
-		if learned and not inline then return review_learned(st, cx, learned, button, overlay) end
+		if learned and not inline then return review_learned(st, learned, button, overlay) end
 		local draft = folder_draft(st)
-		if draft and not inline then return review_folder(st, cx, draft, button, overlay) end
+		if draft and not inline then return review_folder(st, draft, button, overlay) end
 		return nil
 	end
 	local kind = if sheet.kind == "file-in" then "move" else sheet.kind
@@ -719,7 +719,7 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	if inline then return form, foot end
-	return overlay(cx, "kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),
+	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),
 		if kind == "move" then "arrow-right" else "pen", close, { form }, foot, kind == "move" or kind == "cell")
 end
 

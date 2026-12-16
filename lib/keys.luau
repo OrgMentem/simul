@@ -201,7 +201,7 @@ local KEYS: { Key } = {
 	{ scope = "session explorer", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:sessions" },
 	{ scope = "rewind page", keys = { "j", "k" }, label = "Move the pick (also ↑ ↓)", when = "sheet:rewind" },
 	{ scope = "rewind page", keys = { "⏎" }, label = "Rewind here", act = "rwp-go", when = "sheet:rewind" },
-	{ scope = "rewind page", keys = { "p" }, label = "Prompts, or the full view", act = "rwp-mode", when = "sheet:rewind" },
+	{ scope = "rewind page", keys = { "p" }, label = "Every step", act = "rwp-mode", when = "sheet:rewind" },
 	{ scope = "rewind page", keys = { "esc" }, label = "Cancel", act = "rwp-cancel", when = "sheet:rewind" },
 }
 

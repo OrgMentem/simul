@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.428.0
+
+- **The rewind on a card has one row of controls.** **×** cancels, the
+  arrows and the count move the pick, the list button opens **Every step**,
+  and **Rewind here** goes. What the rewind takes out now shows on a dashed
+  line at the pick, in the list. The heading row and the **Prompts** view
+  are gone: the arrows step through your messages and omp's answers, and
+  `p` opens **Every step**.
+
 ## Changes in 0.427.0
 
 - **Answer a waiting command from its card.** When omp takes the answer for

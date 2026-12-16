@@ -6,11 +6,13 @@
 -- (prototype/rewind-light, 2026-12-16): "A with the fixes. but i want it
 -- prototyped on the card, not its own full page Ui".
 --
--- The rows: your messages and omp's final answer of each turn (or, in
--- Prompts, your messages only), from the outline file Simul's omp extension
--- writes beside the feed (`<session>.outline`, omp/simul-feed.ts
--- `outlineOf`). They take the card's text box, and the bar takes the reply
--- area's place. Simul keeps the pick. Rewind here and Undo ask the
+-- The rows: your messages and omp's final answer of each turn, from the
+-- outline file Simul's omp extension writes beside the feed
+-- (`<session>.outline`, omp/simul-feed.ts `outlineOf`). They take the card's
+-- text box, with what a rewind takes out on a line at the pick; one row of
+-- controls takes the reply area's place (the user, 2026-12-16: "most of this
+-- UI is redundant. redesign for a single row"; a Prompts-only view went
+-- then too). Simul keeps the pick. Rewind here and Undo ask the
 -- extension: a request file beside the feed, then its shortcut (RC.ask);
 -- omp's page never opens, and no slash command goes into omp's history. The
 -- answer (`<session>.rewound`) carries the message omp gave back, which the
@@ -163,20 +165,24 @@ end
 
 -- Block side ---------------------------------------------------------------------------
 
--- What the sheet holds (`card` marks it, RC.is): the view ("answers" your
--- messages and omp's answers, "prompts" your messages only), the local pick
--- (an index into the rows) and the read or rewind in flight.
+-- What the sheet holds (`card` marks it, RC.is): the local pick (an index
+-- into the rows; your messages and omp's answers take one) and the read or
+-- rewind in flight.
 type X = {
-	card: boolean, view: string, pick: number?, req: string?, req_at: number?, going: string?, going_at: number?,
+	card: boolean, pick: number?, req: string?, req_at: number?, going: string?, going_at: number?,
 	error: string?, error_at: number?, cause: string?, cause_at: number?, identity: C.Identity?, title: string?,
 }
 
 local datas: { [any]: Data } = setmetatable({}, { __mode = "k" }) :: any
 
-local function targets(data: Data, view: string): { number }
+local function pickable(row: Row): boolean
+	return row.k == "user" or row.k == "answer"
+end
+
+local function targets(data: Data): { number }
 	local out: { number } = {}
 	for i, row in data.rows do
-		if row.k == "user" or (view ~= "prompts" and row.k == "answer") then table.insert(out, i) end
+		if pickable(row) then table.insert(out, i) end
 	end
 	return out
 end
@@ -242,17 +248,21 @@ local function mark_of(i: number, pick: number?): string?
 	return nil
 end
 
--- One row with answers: your message in omp's own node kind and role, so
--- Tern's omp styles draw it as omp does; omp's answer as Markdown.
-local function outline_row(row: Row, i: number, pick: number?): any
+-- One row: your message in omp's own node kind and role, so Tern's omp
+-- styles draw it as omp does; omp's answer as Markdown. `cut`, on the
+-- picked row: the line where the rewind cuts, over a message of yours (it
+-- goes, and comes back to the field) and under an answer (it stays), so
+-- the pick's reveal shows it too.
+local function outline_row(row: Row, i: number, pick: number?, cut: any?): any
 	local mark = mark_of(i, pick)
 	local act = { click = "rwp-pick=" .. i }
 	if row.k == "user" then
-		return U.div("ar-rwc-item", {
-			U.node("card", { key = "c", role = "omp.user", tone = "user", mark = mark, actions = act }, {
-				U.node("md", { key = "m", text = row.text or "" }),
-			}),
-		}, "r" .. i)
+		local kids: { any } = {}
+		if cut ~= nil then table.insert(kids, cut) end
+		table.insert(kids, U.node("card", { key = "c", role = "omp.user", tone = "user", mark = mark, actions = act }, {
+			U.node("md", { key = "m", text = row.text or "" }),
+		}))
+		return U.div("ar-rwc-item", kids, "r" .. i)
 	elseif row.k == "answer" then
 		local kids: { any } = {}
 		local steps = steps_line(row)
@@ -264,31 +274,35 @@ local function outline_row(row: Row, i: number, pick: number?): any
 			table.insert(kids, U.el("button", { key = "m", class = "ar-rwc-bare" .. (if mark then " is-" .. mark else ""), actions = act },
 				{ U.text("", "No reply text: keep these steps", "t") }))
 		end
+		if cut ~= nil then table.insert(kids, cut) end
 		return U.div("ar-rwc-item ar-rwc-answer", kids, "r" .. i)
 	end
 	return U.div("ar-rwc-item ar-rwc-cut", { U.icon("history"), U.text("", "Compacted" .. (if row.text and row.text ~= "" then ": " .. U.clip(row.text, 120) else ""), "t") }, "r" .. i)
 end
 
--- Prompts: your messages only, one row each, what omp did after it under it.
-local function prompt_row(data: Data, row: Row, i: number, pick: number?): any
-	local mark = mark_of(i, pick)
-	local after: Row? = data.rows[i + 1]
-	local meta: { string } = {}
-	if after ~= nil and after.k == "answer" then
-		if (after.steps or 0) > 0 then table.insert(meta, U.plural(after.steps :: number, "step", "steps")) end
-		if (after.edits or 0) > 0 then table.insert(meta, U.plural(after.edits :: number, "edit", "edits")) end
-		if string.find(after.text or "", "%S") ~= nil then
-			table.insert(meta, U.clip((string.gsub(string.gsub(after.text :: string, "%s+", " "), "^ ", "")), 90))
-		end
+-- The line at the pick: what Rewind here takes out, that a working turn
+-- stops, and the file edits that stay; the last failure instead.
+local function cut_node(x: X, data: Data, agent: C.Agent): any
+	if x.cause ~= nil then
+		return U.div("ar-rwc-takes is-bad", { U.text("", U.sentence(x.cause), "t") }, "cut")
 	end
-	return U.el("button", { key = "r" .. i, class = "ar-rwc-p" .. (if mark then " is-" .. mark else ""), actions = { click = "rwp-pick=" .. i } }, {
-		U.text("ar-rwc-pt", U.clip((string.gsub(row.text or "", "%s+", " ")), 220), "t"),
-		U.text("ar-rwc-pm", table.concat(meta, " · "), "m"),
+	local t = takes_of(data, x.pick :: number)
+	local words = if t.messages == 0 then "Keeps every message of yours"
+		elseif t.messages == 1 then "Takes out 1 message of yours"
+		else "Takes out " .. t.messages .. " messages of yours"
+	if t.steps > 0 then words ..= " and " .. U.plural(t.steps, "step", "steps") end
+	if t.edits > 0 then words ..= " · " .. U.plural(t.edits, "file edit stays", "file edits stay") .. " on disk" end
+	local lines: { any } = {}
+	if agent.state == "working" then table.insert(lines, U.text("ar-rwc-stop", "Stops the current turn", "s")) end
+	table.insert(lines, U.text("", words, "t"))
+	return U.el("div", { key = "cut", class = "ar-rwc-takes", title = "omp keeps a copy; Undo after the rewind goes back" }, {
+		U.icon("rewind"), U.div("ar-rwc-lines", lines, "l"),
 	})
 end
 
--- The rows' nodes: the wait, the read's error, the earlier messages, the rows.
-local function list_nodes(x: X, data: Data?): { any }
+-- The rows' nodes: the wait, the read's error, the earlier messages, the
+-- rows with the cut at the pick.
+local function list_nodes(x: X, data: Data?, agent: C.Agent): { any }
 	local list: { any } = {}
 	if data == nil then
 		if x.error ~= nil then
@@ -306,71 +320,42 @@ local function list_nodes(x: X, data: Data?): { any }
 		table.insert(list, note(false, U.plural(data.earlier, "earlier message", "earlier messages") .. " not shown", "earlier"))
 	end
 	for i, row in data.rows do
-		if x.view == "prompts" then
-			if row.k == "user" then table.insert(list, prompt_row(data, row, i, x.pick)) end
-		else
-			table.insert(list, outline_row(row, i, x.pick))
-		end
+		table.insert(list, outline_row(row, i, x.pick, if i == x.pick then cut_node(x, data, agent) else nil))
 	end
+	if x.pick == nil and x.cause ~= nil then table.insert(list, note(true, x.cause, "error")) end
 	return list
 end
 
--- What Rewind here takes out, over the bar's buttons; the last failure instead.
-local function band_nodes(x: X, data: Data?, agent: C.Agent): { any }
-	if x.cause ~= nil then
-		return { note(true, x.cause, "error") }
-	end
-	if data == nil or x.pick == nil then return {} end
-	local t = takes_of(data, x.pick)
-	local words = if t.messages == 0 then "Keeps every message of yours"
-		elseif t.messages == 1 then "Takes out 1 message of yours"
-		else "Takes out " .. t.messages .. " messages of yours"
-	if t.steps > 0 then words ..= " and " .. U.plural(t.steps, "step", "steps") end
-	local parts = { U.div("ar-rw-take", { U.icon("history"), U.text("", words .. "; omp keeps a copy", "t") }, "takes") }
-	if agent.state == "working" then
-		table.insert(parts, U.div("ar-rw-take is-warn", { U.icon("stop"), U.text("", "Stops the current turn", "t") }, "stops"))
-	end
-	if t.edits > 0 then
-		table.insert(parts, U.div("ar-rw-take", { U.icon("file"), U.text("", U.plural(t.edits, "file edit stays", "file edits stay") .. " on disk", "t") }, "edits"))
-	end
-	return { U.div("ar-rwt-takes", parts, "band") }
-end
-
--- ↑ ↓, the pick's place among the points it can take, and the view switch.
-local function pad_node(x: X, data: Data?): any
+-- The one row in the reply area's place: Cancel, ↑ and ↓ around the pick's
+-- place among the points it can take, omp's own page, and Rewind here (its
+-- ⏎ in the key bar: a cap would crowd the row on a narrow lane).
+local function bar_node(x: X, data: Data?): any
 	local counter = ""
 	if data ~= nil and x.pick ~= nil then
-		local list = targets(data, x.view)
+		local list = targets(data)
 		for k, i in list do
 			if i == x.pick then counter = k .. "/" .. #list end
 		end
 	end
-	local prompts = x.view == "prompts"
-	return U.div("ar-rwt-pad", {
-		U.div("ar-rwt-steps", {
-			U.ibutton("up", "chev-up", "Earlier", if data ~= nil then "rwp-move=-1" else nil, "ar-rwt-step"),
-			U.ibutton("down", "chev", "Later", if data ~= nil then "rwp-move=1" else nil, "ar-rwt-step"),
-		}, "steps"),
-		U.el("span", { key = "at", class = "ar-rwt-at" }, { U.text("", counter, "t") }),
-		U.div("ar-rwt-seg", {
-			U.el("button", { key = "p", class = "ar-rwt-opt" .. (if prompts then " is-on" else ""), actions = { click = "rwp-mode=prompts" } }, { U.text("", "Prompts", "l") }),
-			U.el("button", { key = "a", class = "ar-rwt-opt" .. (if prompts then "" else " is-on"), actions = { click = "rwp-mode=answers" } }, { U.text("", "With answers", "l") }),
-		}, "seg"),
-	}, "pad")
-end
-
-local function acts_node(x: X, data: Data?): any
 	local going = x.going ~= nil
 	local ready = data ~= nil and x.pick ~= nil and x.req == nil and not going
-	return U.div("ar-rwt-acts", {
-		U.button("cancel", "Cancel", "rwp-cancel", { class = "ar-rwt-cancel" }),
+	return U.div("ar-rwc-bar", {
+		U.div("ar-rwc-tools", {
+			U.ibutton("cancel", "x", "Cancel the rewind", "rwp-cancel", "ar-rwc-round"),
+			U.div("ar-rwc-pad", {
+				U.ibutton("up", "chev-up", "Earlier", if data ~= nil then "rwp-move=-1" else nil, "ar-rwc-step"),
+				U.el("span", { key = "at", class = "ar-rwc-at" }, { U.text("", counter, "t") }),
+				U.ibutton("down", "chev", "Later", if data ~= nil then "rwp-move=1" else nil, "ar-rwc-step"),
+			}, "pad"),
+			U.ibutton("full", "list", "Every step: omp's own rewind page, with its forks", "rwp-full", "ar-rwc-round"),
+		}, "tools"),
 		U.el("button", {
 			key = "go",
-			class = "ar-btn is-primary ar-rwt-go" .. (if going then " is-flying" elseif not ready then " is-off" else ""),
+			class = "ar-btn is-primary ar-rwc-go" .. (if going then " is-flying" elseif not ready then " is-off" else ""),
 			title = if going then "Rewinding" elseif not ready then "Pick a point first" else "Rewind to here",
 			actions = if ready then { click = "rwp-go" } else nil,
-		}, { U.icon("rewind"), U.text("ar-btn-l", "Rewind here", "l"), U.keycap({ keys = { "⏎" } }) }),
-	}, "acts")
+		}, { U.icon("rewind"), U.text("ar-btn-l", "Rewind here", "l") }),
+	}, "rwbar")
 end
 
 local function undo_row(ctx: C.ViewCtx, agent: C.Agent, u: Undo): any
@@ -393,10 +378,10 @@ local function undo_row(ctx: C.ViewCtx, agent: C.Agent, u: Undo): any
 end
 
 -- The agent's open card (lib/v_card.luau `body_parts`). While its rewind is
--- open: its header, the rewind's head, the rows as the card's text (its
--- `body` part, which the card puts in its text box) and the bar in the reply
--- area's place. After a rewind from the card: the Undo row over the reply
--- area, until the agent's next turn.
+-- open: its header, the rows as the card's text (its `body` part, which the
+-- card puts in its text box) and the bar in the reply area's place. After a
+-- rewind from the card: the Undo row over the reply area, until the agent's
+-- next turn.
 function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 	local sheet: any = ctx.ui.sheet
 	if RC.is(sheet) and sheet.pane == agent.pane then
@@ -406,16 +391,8 @@ function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 		for _, child in kids do
 			if type(child) == "table" and child.p ~= nil and child.p.key == "main" then table.insert(out, child) end
 		end
-		table.insert(out, U.div("ar-rwc-head", {
-			U.icon("rewind"),
-			U.text("ar-rwc-title", "Rewind", "t"),
-			U.text("ar-rwc-hint", if x.view == "prompts" then "Pick a message: omp goes back to before it" else "Pick a message or an answer", "h"),
-			U.button("full", "Every step", "rwp-full", { class = "ar-rwc-full", title = "omp's own rewind page: every step and its forks" }),
-		}, "rwhead"))
-		table.insert(out, U.el("div", { key = "body", class = "ar-card-body ar-rwc is-" .. x.view .. (if x.req ~= nil and data ~= nil then " is-moving" else "") }, list_nodes(x, data)))
-		local bar = band_nodes(x, data, agent)
-		table.insert(bar, U.div("ar-rwc-ctl", { pad_node(x, data), acts_node(x, data) }, "ctl"))
-		table.insert(out, U.div("ar-rwc-bar", bar, "rwbar"))
+		table.insert(out, U.el("div", { key = "body", class = "ar-card-body ar-rwc" .. (if x.req ~= nil and data ~= nil then " is-moving" else "") }, list_nodes(x, data, agent)))
+		table.insert(out, bar_node(x, data))
 		return out
 	end
 	local row: any = nil
@@ -475,7 +452,7 @@ function RC.open(ui: any, agent: C.Agent, h: any)
 	require("./pop").close_all(ui, true)
 	local sheet: C.Sheet = { kind = "rewind", pane = agent.pane, sel = 1, cancel = false }
 	local x: X = sheet :: any
-	x.card, x.view, x.identity, x.title = true, "answers", h.identity(agent), agent.title
+	x.card, x.identity, x.title = true, h.identity(agent), agent.title
 	ui.sheet = sheet
 	if C.open_pane(ui) ~= agent.pane then ui.open = agent.pane end
 	read(sheet, x, h)
@@ -530,25 +507,14 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 	elseif act == "rwp-pick" then
 		local i = tonumber(value)
 		if data ~= nil and i ~= nil and data.rows[i] ~= nil and x.going == nil then
-			local row = data.rows[i]
-			if row.k == "user" or (x.view ~= "prompts" and row.k == "answer") then
+			if pickable(data.rows[i]) then
 				x.pick, x.cause = i, nil
 			end
 		end
-	elseif act == "rwp-mode" then
-		-- Prompts or With answers (`p` switches); a picked answer goes to its message.
-		local prompts = if value == nil then x.view ~= "prompts" else value == "prompts"
-		x.view = if prompts then "prompts" else "answers"
-		if prompts and data ~= nil and x.pick ~= nil and data.rows[x.pick :: number].k ~= "user" then
-			local at = x.pick :: number
-			while at > 1 and data.rows[at].k ~= "user" do at -= 1 end
-			x.pick = if data.rows[at].k == "user" then at else newest_user(data)
-		end
-		reveal(sheet, x, h, nil)
 	elseif act == "rwp-move" then
 		local step = n or tonumber(value) or 1
 		if data ~= nil and x.going == nil then
-			local list = targets(data, x.view)
+			local list = targets(data)
 			if #list == 0 then return end
 			local at = 0
 			for k, i in list do

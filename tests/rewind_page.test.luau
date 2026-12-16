@@ -591,13 +591,25 @@ do
 		log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3"
 		and log.reveals[#log.reveals].path == "main.app.body.card7" and log.reveals[#log.reveals].opening == true)
 
-	RewindPage.act(ui, "rwp-mode", nil, nil, log.hooks)
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
-	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
-	check("card: p shows your messages only; the arrows step between them", string.find(text, "1/2", 1, true) ~= nil
-		and string.find(text, "Takes out 2 messages of yours and 5 steps", 1, true) ~= nil)
+	kids = RC.card(ctx, agent(), { main, reply })
+	text = Fake.text({ k = "div", p = {}, c = kids })
+	local function cut_at(item: string): number?
+		local row = Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == item end)
+		if row == nil then return nil end
+		for k, child in row.c do
+			if child.p ~= nil and child.p.key == "cut" then return k end
+		end
+		return nil
+	end
+	check("card: the arrows step onto omp's answers too; the cut under one counts what comes after it", string.find(text, "2/4", 1, true) ~= nil
+		and string.find(text, "Takes out 1 message of yours and 1 step", 1, true) ~= nil and cut_at("r2") == 3) -- its steps, its text, the cut
+	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	kids = RC.card(ctx, agent(), { main, reply })
+	text = Fake.text({ k = "div", p = {}, c = kids })
+	check("card: the cut over a message of yours counts it, the steps after it and the edits that stay", string.find(text, "1/4", 1, true) ~= nil
+		and string.find(text, "Takes out 2 messages of yours and 5 steps · 2 file edits stay on disk", 1, true) ~= nil and cut_at("r1") == 1)
 
-	
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	local go = sent[#sent]
 	check("card: Rewind here asks for the picked entry, while your newest message is the one the card read",

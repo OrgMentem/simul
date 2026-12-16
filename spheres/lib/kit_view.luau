@@ -1098,7 +1098,7 @@ function V.sheet(st, cx)
 		return overlay(cx, "kit-owner-claim", "Manage this Kit here?", "link", if busy then nil else "kit-owner-claim-no", nodes(
 			U.text("kit-ro", owner .. " stops managing this Kit once it reads this spheres file. Kit on this host can then change it.", "why"),
 			if busy then U.wait_spinner("Manage here") else nil
-		), { button("cancel", "Cancel", if busy then nil else "kit-owner-claim-no"),
+		), {
 			button("claim", "Manage here", if busy then nil else "kit-owner-claim-yes", "is-primary") })
 	end
 	if st.sources.form then return SourceView.sheet(st, cx) end

@@ -606,7 +606,6 @@ function V.layer(st, ctx)
 	local sheet = st.sheet
 	if not sheet then return nil end
 	local body, title, icon, sub, controls = {}, "", "", "", {}
-	local cancel = U.button("cancel", if st.reason then "Close" else "Cancel", if st.busy then nil else "sph:cancel")
 	local function commit(key, label, danger)
 		local node = U.button(key, label, if st.reason or st.busy then nil else "sph:" .. key,
 			{ class = if danger then "is-danger" elseif st.busy then "is-off" else "is-primary" })
@@ -617,12 +616,12 @@ function V.layer(st, ctx)
 	if sheet.kind == "edit" then
 		title, icon = sheet.name, ""
 		edit_body(st, sheet, body)
-		controls = if st.reason then { cancel } elseif st.save_draft then { cancel, commit("save", "Save") }
-			else { commit("delete", "Delete", true), cancel, commit("save", "Save") }
+		controls = if st.reason then {} elseif st.save_draft then { commit("save", "Save") }
+			else { commit("delete", "Delete", true), commit("save", "Save") }
 	elseif sheet.kind == "new" then
 		title, icon = "New sphere", "plus"
 		table.insert(body, input("field", sheet.field, "Sphere name", "sph-name"))
-		controls = { cancel, commit("create", if sheet.aim then "Use name" else "Create") }
+		controls = { commit("create", if sheet.aim then "Use name" else "Create") }
 	elseif sheet.kind == "targets" then
 		title, icon = if st.draft then "Auto-add to…" else "Move to…", "arrow-right"
 		table.insert(body, input("field", sheet.field, "Find a sphere", "sph-name"))
@@ -637,7 +636,7 @@ function V.layer(st, ctx)
 			table.insert(body, with_error(st, "to:" .. t.key, choice))
 		end
 		if #choices == 0 then table.insert(body, U.text("ar-faint", "No matching spheres", "empty")) end
-		controls = { cancel }
+		controls = {}
 	else
 		title, icon = "Allow again?", "unlock"
 		for _, list in sheet.result.lists do
@@ -658,7 +657,7 @@ function V.layer(st, ctx)
 				end
 			end
 		end
-		controls = { cancel, commit("confirm", sheet.job.verb) }
+		controls = { commit("confirm", sheet.job.verb) }
 	end
 	local typing = sheet.focus ~= nil and not st.reason
 	if typing then
@@ -679,8 +678,8 @@ function V.layer(st, ctx)
 		modal = true, actions = { outside = "sph:cancel" },
 		anchor = if bottom then nil else "center", side = if bottom then "bottom" else nil,
 		size = if bottom then (if sheet.kind == "new" then "md" else 0.85) else "sm",
-		foot = "layer.scrim.sheet.foot",
-	}, { U.keep_scroll("ar-sheet-b sph-sheet", body, "body", typing), U.div("ar-sheet-f", controls, "foot") })
+		foot = if #controls > 0 then "layer.scrim.sheet.foot" else nil,
+	}, { U.keep_scroll("ar-sheet-b sph-sheet", body, "body", typing), if #controls > 0 then U.div("ar-sheet-f", controls, "foot") else nil })
 	return U.node("col", nil, { U.div("ar-sheet-layer is-sphere-edit sph-view" .. (if st.source.standalone then " sph-standalone" else ""), { panel }, "scrim") })
 end
 

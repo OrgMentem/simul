@@ -1778,18 +1778,18 @@ do
 	Kit.act(page, "kit-owner-claim")
 	local sheet = View.sheet(page, wide)
 	check("Manage here asks first, in a sheet", #requests == asked and count(sheet, "Manage this Kit here?") == 1
-		and count(sheet, "Manage here") == 1 and count(sheet, "Cancel") == 1)
+		and count(sheet, "Manage here") == 1 and count(sheet, "Cancel") == 0)
 	page.phone = true
 	local phone_body, phone_sheet = View.body(page, nil, phone), View.sheet(page, phone)
-	check("on the phone the confirm has one question and two different buttons",
+	check("on the phone the confirm has one question and one button",
 		count(phone_body, "Cancel") == 0 and count(phone_body, "Manage this Kit here? · Manage here") == 0
-		and count(phone_sheet, "Manage this Kit here?") == 1 and count(phone_sheet, "Manage here") == 1 and count(phone_sheet, "Cancel") == 1)
+		and count(phone_sheet, "Manage this Kit here?") == 1 and count(phone_sheet, "Manage here") == 1 and count(phone_sheet, "Cancel") == 0)
 	page.phone = nil
 	Kit.act(page, "kit-owner-claim-no")
-	check("Cancel keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked and count(View.sheet(page, wide), "Manage this Kit here?") == 0)
+	check("closing the confirm keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked and count(View.sheet(page, wide), "Manage this Kit here?") == 0)
 	Kit.act(page, "kit-owner-claim")
 	-- On the phone a pull on the sheet sends esc: it must close the confirm, not leave Kit.
-	check("esc closes the confirm like Cancel", Kit.key(page, { name = "escape" }) == true
+	check("esc closes the confirm", Kit.key(page, { name = "escape" }) == true
 		and page.owner_claim == nil and #requests == asked and page.active)
 	Kit.act(page, "kit-owner-claim")
 	Kit.act(page, "kit-owner-claim-yes")

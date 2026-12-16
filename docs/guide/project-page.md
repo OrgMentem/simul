@@ -68,7 +68,7 @@ Choose how to handle the agents:
 
 - **Wait and move** lets the working agents finish first.
 - **Stop N and move** stops the agents that can resume their sessions at the new path.
-- **Cancel** leaves the folder in place.
+- Close the sheet (`esc`, a tap outside, or a pull down on the phone) to leave the folder in place.
 - **Move folder with agent** opens a draft in **New agent**. The draft uses the sphere's
   projects folder, outside the folder you want to move. It asks the agent to review
   the move and wait for your approval.
@@ -122,7 +122,7 @@ Files elsewhere can still name the old path.
 ##### While Simul waits
 
 **Wait and move** shows the destination and the agents still working.
-**Cancel** ends the wait. Simul checks the approved plan again before it
+**Stop the move** ends the wait. Simul checks the approved plan again before it
 acts. It asks you to review the new plan if:
 
 - The plan changes, including a change in agent state. An agent that Simul

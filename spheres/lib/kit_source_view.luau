@@ -441,7 +441,7 @@ function V.sheet(st, cx, launch)
 			for i, warning in draft.warnings or {} do table.insert(body, U.text("kit-ro", warning, "warning-" .. i)) end
 		end
 		return sheet(st, cx, "Use in " .. notice.sphere, "branch", body,
-			{ button("cancel", "Cancel", if not busy then act("close") else nil), local_review,
+			{ local_review,
 			if draft then button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") else nil }, true)
 	elseif screen == "add" then
 		local draft = form.draft.source

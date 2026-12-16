@@ -76,6 +76,7 @@ Kit previews every change, writes it with a journal and can undo it. Use it for 
 | Move a learned skill to a sphere | `simul kit move-learned --skill NAME --sphere NAME --json` |
 | Put an item on the Shelf | `{"op": "remove", "path": FILE}` |
 | Turn an item off in one sphere | `{"op": "deny", "path": FILE, "spheres": [NAME]}` (`lift` reverses it) |
+| Turn an item off in one project | `{"op": "deny", "path": FILE, "inProjects": [DIR]}` (`lift` with the same field reverses it) |
 | Make a bundle | `{"op": "new-bundle", "destination": FOLDER, "spheres": [NAME]}`; with a Kit folder, `"name"` instead of `"destination"` |
 
 Paths are absolute. For `move`, `destination` is a bundle `path` from the scan, of kind `sphere` or `global`.

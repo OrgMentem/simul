@@ -27,6 +27,8 @@ export interface RemoteChange extends Operand<{ file: string; parent: Identity; 
 	id: string; kind: "remote"; repo: string; name: string; dir: "fetch" | "push"; old: string; new: string;
 }
 export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown; bundles?: unknown }>;
+	/** Project entries the move touches, keyed as the file spells them; absent when none. */
+	projects?: Record<string, unknown>;
 	/** Each adopted bundle's source, before and after, keyed by bundle name. */
 	adopted?: Record<string, { source?: unknown; attachment_base?: unknown }>; kit_folder?: string }
 export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {

@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import { array, folderPath, kitAttachmentPath, kitFolderOf, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SphereList, type SpheresFile } from "./spheres-file.ts";
-import { starPattern, tied, whichExplain, type Explained, type ProjectFacts } from "./which.ts";
+import { PROJECT_DENY, starPattern, tied, whichExplain, type Explained, type ProjectFacts } from "./which.ts";
 import { hasSkippedDeny, policyState, type PolicyState } from "./policy-state.ts";
 
 /** How the plan merges a setting's value: arrays unite, records merge by key, the rest replace. */
@@ -232,7 +232,7 @@ export function planStartup(input: PlanInput): Plan {
 	const deny = [...new Set([...start.deny, ...added.flatMap(n => byName.get(n)!.deny)])];
 	// A Map, so a deny named like an Object member (`constructor`) is a name like any other.
 	const byDeny = new Map<string, string[]>();
-	for (const [name, ls] of [...start.hits.map(h => [h.name, h.deny] as const), ...added.map(n => [n, byName.get(n)!.deny] as const)])
+	for (const [name, ls] of [...start.hits.map(h => [h.name, h.deny] as const), ...added.map(n => [n, byName.get(n)!.deny] as const), [PROJECT_DENY, start.projectDeny] as const])
 		for (const l of ls) {
 			const ds = byDeny.get(l) ?? [];
 			if (!ds.includes(name)) ds.push(name);
@@ -363,7 +363,7 @@ export function planStartup(input: PlanInput): Plan {
 	}
 	const removeDisabled: string[] = [], removeIgnored: string[] = [], removeAgents: string[] = [];
 	const closed = startOnlyItems(spheresFile, allow, deny);
-	let skipped = hasSkippedDeny(spheresFile, deny, [...start.spheres, ...added]);
+	let skipped = hasSkippedDeny(spheresFile, deny, [...start.spheres, ...added], start.projectEntries);
 	for (const [id, { list, at }] of closed) {
 		const [kind, name] = splitItem(id)!;
 		if (kind === "extension" && input.loadedExtensions?.has(name)) {

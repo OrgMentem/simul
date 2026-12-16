@@ -383,21 +383,13 @@ local function secret_form(st, cx, form, button, overlay, editor)
 	return overlay(cx, "kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
 end
 
--- A phone's one-line bar keeps the last two folders of a long path. `path`
--- is the short form, so a folder near home keeps its `~`.
-local function tail(path)
-	local parts = string.split(path, "/")
-	if #parts <= 3 then return path end
-	return "…/" .. parts[#parts - 1] .. "/" .. parts[#parts]
-end
-
-function V.bar(st, button, detail)
-	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) or (st.selected and not st.wide and not detail) then return nil end
+function V.bar(st, button)
+	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
 	if not (req or st.write.parked or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
-	-- On a phone a change that only waits for Undo or Keep is one line.
+	-- A change that only waits for Undo or Keep: a phone draws it as one line (kit.css).
 	local slim = false
 	-- Each line is its own block: a tone only adds its look.
 	local function line(text, tone)
@@ -435,12 +427,13 @@ function V.bar(st, button, detail)
 			if #added > 0 then table.insert(parts, gain .. " " .. table.concat(added, ", ")) end
 			if #removed > 0 then table.insert(parts, lose .. " " .. table.concat(removed, ", ")) end
 		end
-		-- A phone has no room for both full reaches: it names only what changes, one line for each sphere.
+		-- The Mac's line has both full reaches. A phone has no room for them: its
+		-- line names only what changes (kit.css shows one of the two).
 		for _, sphere in draft.restore.spheres or {} do
 			local before, after = sphere.before, sphere.after
-			if not st.phone then line(sphere.name .. ": " .. reach(before) .. " → " .. reach(after))
-			elseif not before then line(sphere.name .. ": New sphere · " .. reach(after))
-			elseif not after then line(sphere.name .. ": No sphere after the restore")
+			line(sphere.name .. ": " .. reach(before) .. " → " .. reach(after), "kit-only-dk")
+			if not before then line(sphere.name .. ": New sphere · " .. reach(after), "kit-only-ph")
+			elseif not after then line(sphere.name .. ": No sphere after the restore", "kit-only-ph")
 			else
 				local parts = {}
 				changes(parts, before.bundles, after.bundles, "Uses", "Stops using")
@@ -449,7 +442,7 @@ function V.bar(st, button, detail)
 				if before.projects_folder ~= after.projects_folder then
 					table.insert(parts, "Projects folder " .. (if after.projects_folder then Model.short(after.projects_folder, st.model.home) else "none"))
 				end
-				if #parts > 0 then line(sphere.name .. ": " .. table.concat(parts, " · ")) end
+				if #parts > 0 then line(sphere.name .. ": " .. table.concat(parts, " · "), "kit-only-ph") end
 			end
 		end
 		if #(draft.restore.spheres or {}) == 0 then line("No sphere changes its reach.") end
@@ -574,11 +567,9 @@ function V.bar(st, button, detail)
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
-		-- One line only in the page's foot, and only when the bar holds nothing else:
-		-- an item's sheet has the room, and a request's Cancel draft must stay in view.
-		slim = st.phone == true and not detail and #kids == 0 and #lines == 0 and #controls == 0 and not st.write.error
-		local folder = Model.short(st.undo.target or "", st.model.home)
-		if st.undo.target then line("Folder permission · " .. (if slim then tail(folder) else folder))
+		-- One line only when the bar holds nothing else: a request's Cancel draft must stay in view.
+		slim = #kids == 0 and #lines == 0 and #controls == 0 and not st.write.error
+		if st.undo.target then line("Folder permission · " .. Model.short(st.undo.target, st.model.home))
 		elseif st.undo_checking and st.write_busy then line("Checking what loads before Keep")
 		else
 			local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))

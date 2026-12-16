@@ -341,3 +341,44 @@ test("a timed-out direnv probe does not hide a stale reference", () => {
 	expect(checked.searched.timed_out).toContain(next);
 	expect(checked.manual.map(row => row.kind)).toEqual(["direnv"]);
 });
+
+test("a project entry follows its folder, and a start during the move still gets its deny", async () => {
+	const d = f = fixture(), ready = path.join(d.root, "ready"), release = path.join(d.root, "release");
+	put(d.spheres, { version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } }, projects: { [d.from]: { deny: ["Private"] } } });
+	const which = (dir: string) => JSON.parse(Bun.spawnSync([process.execPath, cli, "which", dir, "--json"], { env: d.env }).stdout.toString());
+	const p = d.plan();
+	// The fenced (Kit) path publishes the before and after policy for the move.
+	expect(JSON.parse(JSON.stringify(p)).changes.some((change: { kind: string; kit?: unknown }) => change.kind === "spheres_file" && change.kit)).toBe(true);
+	const running = Bun.spawn([process.execPath, cli, "move", "apply", "--plan", "-", "--exec-id", "fenced", "--json"], {
+		env: { ...d.env, MOVE_READY: ready, MOVE_RELEASE: release }, stdin: new Blob([JSON.stringify(p)]), stdout: "pipe", stderr: "pipe",
+	});
+	const deadline = performance.now() + 3500;
+	while (!fs.existsSync(ready) && running.exitCode === null && performance.now() < deadline) await Bun.sleep(10);
+	expect(fs.existsSync(ready)).toBe(true);
+	expect(which(d.from).project_deny).toEqual(["Private"]);
+	put(release);
+	await running.exited;
+	expect(JSON.parse(await new Response(running.stdout).text())).toMatchObject({ outcome: "success", failed: [] });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).projects).toEqual({ [d.to]: { deny: ["Private"] } });
+	expect(which(d.to).project_deny).toEqual(["Private"]);
+});
+
+test("a move that stops after the rename and before its repair still denies at the new folder", () => {
+	const d = f = fixture();
+	put(d.spheres, { version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } }, projects: { [d.from]: { deny: ["Private"] } } });
+	expect(d.apply(d.plan(), "interrupted", { MOVE_OUTCOME: "unknown" }).outcome).toBe("unknown");
+	expect(fs.existsSync(d.to)).toBe(true);
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).projects).toEqual({ [d.from]: { deny: ["Private"] } });
+	const which = JSON.parse(Bun.spawnSync([process.execPath, cli, "which", d.to, "--json"], { env: d.env }).stdout.toString());
+	expect(which.project_deny).toEqual(["Private"]);
+});
+
+test("a project entry that the destination already has refuses the move before the rename", () => {
+	const d = f = fixture();
+	const policy = { version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } },
+		projects: { [d.from]: { deny: ["Private"] }, [d.to]: { deny: [] } } };
+	put(d.spheres, policy);
+	expect(d.apply(d.plan(), "conflict")).toMatchObject({ outcome: "refused", refused: `A project entry already names ${d.to}` });
+	expect([fs.existsSync(d.from), d.callsCount()]).toEqual([true, 0]);
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy);
+});

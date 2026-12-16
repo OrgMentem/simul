@@ -154,7 +154,7 @@ function V.index(st)
 	local present = {}
 	for _, group in st.groups do present[group.source.path] = true end
 	local rows, ids = {}, {}
-	local col = (st.phone or st.only) and st.model.columns[st.column]
+	local col = st.only and st.model.columns[st.column]
 	for id, source in st.sources.by_id do
 		if not present[source.bundle] and (source.recovery or not col or table.find(source.spheres, col.name))
 			and (st.query.text == "" or source.name:lower():find(st.query.text:lower(), 1, true)) then

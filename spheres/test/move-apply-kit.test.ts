@@ -348,3 +348,19 @@ test.each([undefined, "receipt:1"])("A folder move waits for adoption Undo (%s)"
 	expect(f.apply(next, "after-Undo")).toMatchObject({ outcome: "success", failed: [] });
 	expect(fs.readFileSync(path.join(f.to, path.relative(f.from, file)))).toEqual(bytes);
 });
+
+test("Undo of a project deny still works after its folder moves", () => {
+	const d = f = fixture(), kit = kitCommand(d);
+	const bundle = path.join(d.root, "bundle"), file = skill(bundle, "x");
+	const extensions = path.join(d.env.PI_CODING_AGENT_DIR!, "extensions");
+	fs.mkdirSync(extensions, { recursive: true });
+	fs.symlinkSync(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"), path.join(extensions, "simul-spheres.ts"));
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(d.from), bundles: [bundle] }] });
+	const deny = kit(["plan", "-"], { op: "deny", path: file, inProjects: [d.from] });
+	kit(["apply", deny.id, deny.effect, "--yes"]);
+	expect(d.apply(d.plan(), "moved")).toMatchObject({ outcome: "success", failed: [] });
+	const list = `Off in ${d.from}`;
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).projects).toEqual({ [d.to]: { deny: [list] } });
+	expect(kit(["undo", deny.id, "--yes"]).phase).toBe("done");
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).projects).toBeUndefined();
+});

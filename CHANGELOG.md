@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.424.1
+
+- **Spheres: Move to Kit still shows a bundle of linked skills as links
+  when Finder left a .DS_Store file in its skills folder.**
+
 ## Changes in 0.424.0
 
 - **The rewind opens on the card, at once.** The rewind button (or `w`)

@@ -590,6 +590,9 @@ test("Move to Kit leaves a linked entry where it is, and names where a bundle of
 		fs.mkdirSync(path.join(f.own, "skills"));
 		for (const name of ["one", "two"]) fs.symlinkSync(path.join(elsewhere, "skills", name), path.join(f.own, "skills", name));
 		expect(scan()?.adoptBlock).toEqual({ why: "links", target: path.join(elsewhere, "skills") });
+		// Finder's .DS_Store beside them is not an item.
+		write(path.join(f.own, "skills", ".DS_Store"), "x");
+		expect(scan()?.adoptBlock).toEqual({ why: "links", target: path.join(elsewhere, "skills") });
 		// One plain skill among them: offered.
 		write(path.join(f.own, "skills", "own", "SKILL.md"), "Own\n");
 		expect(scan()?.adoptBlock).toBeUndefined();

@@ -119,11 +119,36 @@ try {
 			{ id: u2, k: "user", text: "run the tests", at: at(u2) },
 			{ id: a2, k: "answer", text: "", steps: 2, edits: 0, tail: 1, at: at(a2) },
 			{ id: u3, k: "user", text: "go on", at: at(u3) },
-			{ id: c1, k: "compaction", text: "## Goal" },
+			{ id: c1, k: "compaction", text: "more" },
 			{ id: a3, k: "answer", text: `${"x".repeat(31999)}…`, more: true, steps: 0, edits: 0, at: at(a3) },
 		],
 	});
 	console.log("ok   outline: user rows, final answers with steps and edits, a text-less turn, a compaction row, clipping");
+
+	// A compaction splits its turn: the answer row of the part before it,
+	// its own row (with the point just before it when that answer does not
+	// stand for it), then the rest. One right after an answer has no `before`.
+	{
+		const saved = branch;
+		branch = [];
+		const v1 = user("long task");
+		const h1 = assistant([text("Half done."), call("read")]);
+		const r1 = add({ type: "message", message: { role: "toolResult", content: "ok" } });
+		const k1 = add({ type: "compaction", summary: "## Goal\n1. Finish the long task\n2. Other", tokensBefore: 182400 });
+		assistant([call("edit")]);
+		const h2 = assistant([text("All done.")]);
+		const k2 = add({ type: "compaction", summary: "plain first line" });
+		const split = outlineOf(branch, "outline").rows;
+		assert.deepEqual(split, [
+			{ id: v1, k: "user", text: "long task", at: at(v1) },
+			{ id: h1, k: "answer", text: "Half done.", steps: 1, edits: 0, tail: 1, at: at(h1) },
+			{ id: k1, k: "compaction", text: "Finish the long task", before: r1, tokens: 182400 },
+			{ id: h2, k: "answer", text: "All done.", steps: 1, edits: 1, at: at(h2) },
+			{ id: k2, k: "compaction", text: "plain first line" },
+		]);
+		branch = saved;
+	}
+	console.log("ok   outline: a compaction splits its turn; the point before it unless an answer row stands for it");
 
 	// Entries before the first user message form a turn with no user row; a turn with neither text nor steps gives no answer.
 	const lead = [

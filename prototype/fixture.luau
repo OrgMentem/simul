@@ -4574,7 +4574,7 @@ function verbs.card_outline(pane: number): (any?, string?)
 	if find(pane, os.time()) == nil then
 		return nil, "no such agent"
 	end
-	local rows = require("./rewind_turns").outline(rewind_prompt(pane))
+	local rows = require("../lib/rewind_card").rows(require("./rewind_turns").outline(rewind_prompt(pane)))
 	local users = 0
 	for _, row in rows do
 		if row.k == "user" then users += 1 end
@@ -4593,6 +4593,10 @@ function verbs.card_rewind(pane: number, target: string?, undo: boolean): any
 		return { ok = true, undo = true }
 	end
 	for _, row in require("./rewind_turns").outline(rewind_prompt(pane)) do
+		if row.k == "compaction" and row.before == target then
+			fixture.card_undo[key] = true
+			return { ok = true, leaf = target }
+		end
 		if row.id == target then
 			fixture.card_undo[key] = true
 			if row.k ~= "user" then return { ok = true, leaf = row.id } end

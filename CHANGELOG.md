@@ -1,5 +1,28 @@
 # Simul and Spheres changelog
 
+## Changes in 0.418.3
+
+- **Project denies are withdrawn for now.** 0.418.2 also carried an
+  unfinished way to deny an item in one project (`inProjects`). Live tool
+  checks did not apply those denies, so this release takes it out. It
+  returns in a later version.
+
+## Changes in 0.418.2
+
+- **A note on an ask option goes through with omp 19.7.** omp 19.7 draws
+  its note field inside the option list and hides the form's buttons while
+  the field is open. Simul did not recognize that form, so **Submit** on a
+  card with a note stopped at omp's note field and the card said
+  **Answer in its pane**. The card now saves each note in omp's field and
+  submits. A typed **Other** answer also reaches omp 19.7's field.
+
+## Changes in 0.418.1
+
+- **Kit's sheets have no Cancel button.** Close a sheet with `esc`, by
+  pulling it down on the phone, or with a tap outside it. The foot keeps
+  only the action, such as **Move** or **Allow**. Closing a draft drops
+  it, and a form keeps the text you typed.
+
 ## Changes in 0.417.2
 
 - **Move to Kit says which bundles cannot move, before you pick.** A

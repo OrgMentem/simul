@@ -151,7 +151,7 @@ local function review_learned(st, cx, draft, button, overlay)
 	end
 	local busy = st.write_busy
 	local cancel = if not busy then "kit-w-clear" else nil
-	local foot = { button("cancel", "Cancel", cancel), apply_button(draft, button, not busy and not Write.owner_result(st)) }
+	local foot = { apply_button(draft, button, not busy and not Write.owner_result(st)) }
 	if busy then table.insert(foot, U.wait_spinner("Apply")) end
 	if st.write.stale then table.insert(kids, U.text("kit-ro", "The scan changed. Apply checks this draft again.", "stale")) end
 	if st.write.error then
@@ -171,7 +171,7 @@ local OTHER_UNCHECKED = "Other projects are unchecked"
 -- whether agents keep their items. The attachment order, Also use and the
 -- steps wait under Details. No counts: a change shows as the items it changes.
 local function review_folder(st, cx, draft, button, overlay)
-	local kids, foot = {}, { button("cancel", "Cancel", if not st.write_busy then "kit-w-clear" else nil) }
+	local kids, foot = {}, {}
 	local folder, adoption = draft.kitFolder, draft.op == "adopt-bundle"
 	local function short(path) return Model.short(path, st.model.home) end
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
@@ -334,7 +334,7 @@ local function review_secret(st, cx, draft, button, overlay)
 	for i, warning in draft.warnings or {} do table.insert(kids, U.text("kit-ro", warning, "warning-" .. i)) end
 	local busy = st.write_busy
 	local cancel = if not busy then "kit-w-clear" else nil
-	local foot = { button("cancel", "Cancel", cancel), apply_button(draft, button, not busy and not Write.owner_result(st)) }
+	local foot = { apply_button(draft, button, not busy and not Write.owner_result(st)) }
 	if busy then table.insert(foot, U.wait_spinner("Apply")) end
 	if st.write.stale then table.insert(kids, U.text("kit-ro", "The scan changed. Apply checks this draft again.", "stale")) end
 	if st.write.error then
@@ -379,7 +379,7 @@ local function secret_form(st, cx, form, button, overlay, editor)
 	if busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if st.write.error then table.insert(kids, U.text("kit-write-error", st.write.error, "error")) end
 	local close = if not busy then "kit-w-secret-close" else nil
-	local foot = { button("cancel", "Cancel", close), button("ok", "Review change", if not busy then "kit-w-secret-ok" else nil, "is-primary") }
+	local foot = { button("ok", "Review change", if not busy then "kit-w-secret-ok" else nil, "is-primary") }
 	return overlay(cx, "kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
 end
 
@@ -615,14 +615,12 @@ function V.sheet(st, cx, button, overlay, field, inline)
 	end
 	local kind = if sheet.kind == "file-in" then "move" else sheet.kind
 	local item = Write.item(st, sheet.item)
-	local close_text = if st.consent_pending then "Close" else "Cancel"
-	-- Kit takes no write action while a call runs, so Close waits with the rest.
+	-- Kit takes no write action while a call runs, so closing waits with the rest.
 	local close = if not st.write_busy then "kit-w-close" else nil
-	-- A form with typed text has no Cancel: esc, the phone's pull and a tap
-	-- outside close it and keep the draft (kit_write `reopen`). The wide
-	-- inspector is no overlay and has no outside, so its inline edit keeps it.
-	local typed = Write.draft_key(sheet) ~= nil and not (inline and st.wide)
-	local kids, foot = {}, if typed then {} else { button("cancel", close_text, close) }
+	-- A sheet has no Cancel: esc, the phone's pull and a tap outside close it (a form with
+	-- typed text keeps its draft, kit_write `reopen`). The foot holds only verbs. The wide
+	-- inspector is no overlay and has no outside, so its inline edit keeps Cancel.
+	local kids, foot = {}, if inline and st.wide then { button("cancel", "Cancel", close) } else {}
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choices()
 		local rows = Write.choices(st, sheet)

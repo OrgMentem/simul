@@ -67,6 +67,12 @@ const q = (x: unknown) => JSON.stringify(x);
 
 // lib/omp_words.luau on a batch of inputs, through eval.luau.
 type Call = { fn: string; args?: unknown[] };
+// What eval.luau gives for {"fn":"Ask.read"}: lib/ask.luau's read of a card.
+type Read = {
+	deck?: { at: number; of: number; done: boolean }; step?: string; note_for?: string; field?: string;
+	save?: string; keep?: string; notes?: Record<string, string>; editors?: Record<string, boolean>;
+} | null;
+const askRead = (s: Snap | null) => (words([{ fn: "Ask.read", args: [card(s)] }]) as Read[])[0];
 function words(calls: Call[]): unknown[] {
 	const out = Bun.spawnSync(["luau", path.join(HERE, "eval.luau"), "-a", JSON.stringify(calls)]);
 	if (out.exitCode !== 0) throw new Error(`eval.luau failed: ${out.stderr.toString().trim()}`);
@@ -108,20 +114,37 @@ function missing(entry: string, ...need: string[]): boolean {
 {
 	const option = String(values.NOTE_OPTION);
 	if (!missing("note_for", "note_open")) {
-		const notes = [...walk(card(snap("note_open")))].filter(n => role(n) === "omp.ask.note").map(textOf);
+		// omp 19.0 to 19.6: a heading text (omp.ask.note); omp 19.7: the note
+		// editor's title (omp.ask.note.editor).
+		const nodes = [...walk(card(snap("note_open")))];
+		const notes = [
+			...nodes.filter(n => role(n) === "omp.ask.note").map(textOf),
+			...nodes.filter(n => role(n) === "omp.ask.note.editor").map(n => String(n.p?.title ?? "")),
+		];
 		const got = words(notes.map(t => ({ fn: "note_for", args: [t] })));
 		report(got.includes(option) ? "PASS" : "FAIL", "note_for (\"Note for <label>\")",
-			`omp.ask.note texts ${q(notes)}; note_for gives ${q(got)}; the highlighted option is ${q(option)}`);
+			`omp.ask.note texts and omp.ask.note.editor titles ${q(notes)}; note_for gives ${q(got)}; the highlighted option is ${q(option)}`);
+		// Simul's reader on the drawn card: the note step, with the editor that
+		// takes the note and the ids that Save and Keep go to.
+		const read = askRead(snap("note_open"));
+		const ok = read?.step === "note" && read.note_for === option && !!read.field && !!read.save && !!read.keep;
+		report(ok ? "PASS" : "FAIL", "note step (lib/ask.luau Ask.read reads omp's open note)", `Ask.read gives ${q(read)}`);
 	}
-	if (!missing("note_mark (✎ span)", "note_saved")) {
+	if (!missing("note_mark (saved note)", "note_saved")) {
 		const item = [...walk(card(snap("note_saved")))].find(n => n.k === "item"
 			&& (n.p?.label ?? []).map(x => x?.t ?? "").join("").trim() === option);
 		const detail = item?.p?.detail ?? [];
 		const marks = words(detail.map(s => ({ fn: "note_mark", args: [String(s?.t ?? ""), String(s?.s ?? "")] })));
-		const at = marks.indexOf(true);
-		const note = at < 0 ? null : detail.slice(at + 1).map(s => s?.t ?? "").join("").trim();
-		report(note === values.NOTE_TEXT ? "PASS" : "FAIL", "note_mark (✎ span)",
-			`option ${q(option)} detail ${q(detail)}; note_mark per span ${q(marks)}; note after the mark ${q(note)}, typed ${q(values.NOTE_TEXT)}`);
+		// The first field's first option (lib/ask.luau option_note: after the
+		// mark, or the whole detail when omp draws no mark).
+		const note = askRead(snap("note_saved"))?.notes?.["1.1"] ?? null;
+		report(note === values.NOTE_TEXT ? "PASS" : "FAIL", "note_mark (saved note)",
+			`option ${q(option)} detail ${q(detail)}; note_mark per span ${q(marks)}; Ask.read gives the note ${q(note)}, typed ${q(values.NOTE_TEXT)}`);
+	}
+	if (!missing("Other's editor (lib/ask.luau Ask.read)", "other_input")) {
+		const read = askRead(snap("other_input"));
+		report(read?.editors?.["2"] ? "PASS" : "FAIL", "Other's editor (lib/ask.luau Ask.read)",
+			`the second field's Other is open; Ask.read gives editors ${q(read?.editors ?? null)}`);
 	}
 	if (!missing("OTHER / other_typed", "other_done", "answered")) {
 		const pills = [...walk(card(snap("other_done")))].filter(n => role(n) === "omp.ask.pill");
@@ -165,7 +188,7 @@ function missing(entry: string, ...need: string[]): boolean {
 		// must count every pip omp drew and put the card on top at the accent pip.
 		const pips = spans.filter(s => s?.t === pip);
 		const accent = pips.findIndex(s => String(s?.s ?? "").includes("accent")) + 1;
-		const [deck] = words([{ fn: "Ask.read", args: [card(snap("deck"))] }]) as ({ at: number; of: number; done: boolean } | null)[];
+		const deck = askRead(snap("deck"))?.deck ?? null;
 		const ok = deck !== null && deck.of === count && count === values.DECK_CARDS && !deck.done && accent > 0 && deck.at === accent;
 		report(ok ? "PASS" : "FAIL", "DECK_PIP layout (lib/ask.luau Ask.read reads the drawn deck)",
 			`omp drew ${count} pips in ${nodes.length} omp.swipe.pips node(s), accent pip ${accent || "none"} (styles ${q(pips.map(s => s?.s ?? null))}); Ask.read gives deck ${q(deck)}`);

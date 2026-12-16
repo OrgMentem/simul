@@ -178,7 +178,9 @@ if step form_start 120 'card != null and (nodes(card) | map(select(.p.role? == "
 	CARD=$(jqs 'card.id')
 	# omp's note key on the highlighted option (the first).
 	tsb key n >/dev/null
-	if step note_open 10 '(nodes(card) | map(select(.p.role? == "omp.ask.note")) | length) > 0
+	# omp 19.0 to 19.6: a heading (omp.ask.note) over the editor; omp 19.7: the
+	# editor alone, its heading in its title (omp.ask.note.editor).
+	if step note_open 10 '(nodes(card) | map(select(.p.role? == "omp.ask.note" or .p.role? == "omp.ask.note.editor")) | length) > 0
 		and (nodes(group(0)) | map(select(.k == "input" or .k == "editor")) | length) > 0'; then
 		tsb type "$NOTE_TEXT" >/dev/null; tsb key enter >/dev/null
 		step note_saved 10 '(nodes(card) | map(select(.k == "item" and .p.detail != null)) | length) > 0'
@@ -186,7 +188,8 @@ if step form_start 120 'card != null and (nodes(card) | map(select(.p.role? == "
 	click "$CARD/body/g1"
 	if step plan_open 10 'group(1).p.role == "omp.ask.open"'; then
 		click "$(jqs 'nodes(group(1)) | map(select(.k == "item" and (.id | endswith("/other")))) | first | .id')"
-		if step other_input 10 '(nodes(group(1)) | map(select(.k == "input")) | length) > 0'; then
+		# omp 19.7 draws Other's editor (an editor) in its row.
+		if step other_input 10 '(nodes(group(1)) | map(select(.k == "input" or .k == "editor")) | length) > 0'; then
 			tsb type "$OTHER_TEXT" >/dev/null; tsb key enter >/dev/null
 			step other_done 10 'nodes(group(1)) | map(select(.p.role? == "omp.ask.pill" and .p.on == true)) | length > 0'
 		fi

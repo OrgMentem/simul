@@ -58,7 +58,7 @@ Kit's sheets and panels have no **Close** button. On the Mac, press `esc` or cli
 
 The **Spheres** bundle holds the `spheres-kit` skill. Every session with a spheres file gets it, in every sphere and in Other. The skill tells agents how to read and change what sessions get through `simul kit`. Spheres ships the skill and a release updates it, so Kit cannot move or change it. You can deny it in a sphere.
 
-**Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or **Cancel** to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
+**Source owner** shows who controls a source. The first time Kit changes a plain folder, it asks you to allow that. It asks once for each folder on each host. Select **Allow** to continue with the change, or close the sheet to drop it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
 chezmoi can link a bundle folder to a folder in its source whose name starts with a dot, such as `.agent-bundles`. Kit changes the files there, and **Allow** names that folder. Kit does not change files behind any other link.
 
@@ -88,7 +88,7 @@ To deny an item for one sphere on the Mac, select its dot in that sphere's colum
 
 Read the draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows what changes in each. If Kit cannot check what omp loads, it shows **Estimated** or **Not checked**. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On an upright phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
 
-A form that holds text you type has no **Cancel** button: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Press `esc`, pull the sheet down on the phone or tap outside it to close the form. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. Forms with choices only, such as **Move to…** and **Who gets it**, keep **Cancel**.
+Kit's sheets have no **Cancel** button. Press `esc`, pull the sheet down on the phone or tap outside it to close the sheet. A sheet with a draft drops the draft. A form that holds text you type keeps it: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. An edit in the Mac's item panel keeps **Cancel**, because that panel is not a sheet.
 
 ## Set up a Kit folder
 

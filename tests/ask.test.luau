@@ -210,6 +210,65 @@ do
 	ev = step(other_b, wants, { submitted = false, settled = { [2] = true } })
 	check("a cut pill that starts otherwise still opens", ev == "action fb open:1", ev)
 end
+-- omp 19.7's card (tests/samples/cards_19_7.luau): a note's editor sits in the
+-- options list with no actions row, a saved note is the option's whole
+-- detail, and Other's editor sits in its row. Before this reader, a note
+-- the card sent at Submit opened omp's editor, the pane then read as no
+-- dialog ("Answer in its pane"), and the answer stopped there.
+do
+	local cards = require("./samples/cards_19_7")
+	local function card(name: string): Ask.Read
+		local found = Ask.read(json.decode((cards :: any)[name]))
+		assert(found ~= nil, "no card in " .. name)
+		return found
+	end
+	local function want(j: number, extra: any): any
+		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, own = "", text = "", notes = {}, labels = {} }
+		for k, v in extra do
+			f[k] = v
+		end
+		return f
+	end
+	local function step(read: Ask.Read, fields: { any }): string
+		local events = Ask.converge(read, { tabs = { "" }, fields = fields }, { submitted = false })
+		return show(events)
+	end
+	local editor = "main/9/body/g0/q0/f0/note0/input"
+	local start = card("start")
+	local question = Ask.dialog(start).question
+	local note = card("note")
+	check("omp 19.7's open note is the note step, its editor and the option it is for",
+		note.step == "note" and note.note_for == "Red" and note.field == editor and note.text == ""
+			and note.note_at ~= nil and note.note_at.f == 0 and note.note_at.n == 1)
+	check("its Save and Keep go to the editor", note.buttons["save-note"] == editor and note.buttons.cancel == editor)
+	check("the note step keeps the question", Ask.dialog(note).question == question, Ask.dialog(note).question)
+	local events = plan(note, { question = question, step = "note", text = "check this" })
+	check("the card's note types into omp's editor and saves from it",
+		events == "edit " .. editor .. " 0-0/0 10 check this | action " .. editor .. " save-note", events)
+	events = plan(note, { question = question, step = "note", back = true })
+	check("back keeps omp's old note", events == "action " .. editor .. " cancel", events)
+	local colour = { "Red", "Blue" }
+	local noted = { notes = { ["1"] = "check this" }, labels = colour }
+	check("Submit opens the note on its option", step(start, { want(1, noted) }) == "action main/9/body/g0/q0/f0/o0 note", step(start, { want(1, noted) }))
+	events = step(note, { want(1, noted) })
+	check("omp's open note editor takes the card's note, then Save",
+		events == "edit " .. editor .. " 0-0/0 10 check this | action " .. editor .. " save-note", events)
+	events = step(note, { want(1, { notes = { ["1"] = "check this" }, labels = { "Red, the label as the form wrote it", "Blue" } }) })
+	check("the editor's id names the option, whatever omp makes of its label",
+		events == "edit " .. editor .. " 0-0/0 10 check this | action " .. editor .. " save-note", events)
+	events = step(note, { want(1, { notes = { ["2"] = "only blue" }, labels = colour }) })
+	check("a note the card does not hold is kept", events == "action " .. editor .. " cancel", events)
+	local saved = card("noted")
+	local fields = (Ask.dialog(saved).live :: C.Live).fields or {}
+	check("a saved note is the option's whole detail", fields[1].notes ~= nil and fields[1].notes["1"] == "check this")
+	events = step(saved, { want(1, noted) })
+	check("with the note saved, the card submits", saved.buttons.submit ~= nil and events == "action " .. saved.buttons.submit .. " submit", events)
+	local other = card("other")
+	local plan_field = (other.fields :: { Ask.Field })[2]
+	check("Other's editor in its row is the open field's editor", plan_field.editor == "main/9/body/g1/q1/f1/other/input" and plan_field.text == "")
+	events = step(other, { want(2, { own = "green tea", labels = { "Keep every nightly build for thirty days", "Short" } }) })
+	check("Other's typed answer goes into that editor", events == "edit main/9/body/g1/q1/f1/other/input 0-0/0 9 green tea", events)
+end
 -- A form of 19 questions (2026-11-26, ARENA's): the card lists them all.
 do
 	local fields = {}

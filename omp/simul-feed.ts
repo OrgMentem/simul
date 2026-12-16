@@ -565,9 +565,11 @@ function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: 
 // then one answer row: the last assistant message with text (or, when the
 // turn only ran tools, its last assistant message with no text).
 const OUTLINE_TURNS = 60;
-const OUTLINE_BYTES = 262144;
-const OUTLINE_USER = 4000;
-const OUTLINE_ANSWER = 1500;
+// Messages and answers go whole (the user, 2026-12-17: "i also want full
+// responses; no truncation"); OUTLINE_TEXT only stops one pasted log from
+// filling the file on its own, so the byte cap always leaves the newest turn.
+const OUTLINE_BYTES = 524288;
+const OUTLINE_TEXT = 32000;
 const OUTLINE_COMPACTION = 200;
 const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true };
 // An answer row's `tail` and `tail_edits`: the steps (and edits among them)
@@ -627,7 +629,7 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		const id = str(pick?.id);
 		if (pick !== undefined && id !== null) {
 			const full = answer === undefined ? "" : partsText(obj(answer.message)?.content).trim();
-			const text = clip(full, OUTLINE_ANSWER);
+			const text = clip(full, OUTLINE_TEXT);
 			const kept = answer === undefined ? beforeLast : before;
 			const row: OutlineRow = { id, k: "answer", text, steps, edits, at: entryAt(pick) };
 			if (text !== full) row.more = true;
@@ -654,7 +656,7 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 			if (!kept) continue;
 			endTurn();
 			const id = str(entry.id);
-			if (id !== null) rows.push({ id, k: "user", text: clip(partsText(obj(entry.message)?.content), OUTLINE_USER), at: entryAt(entry) });
+			if (id !== null) rows.push({ id, k: "user", text: clip(partsText(obj(entry.message)?.content), OUTLINE_TEXT), at: entryAt(entry) });
 			continue;
 		}
 		if (!kept) continue;

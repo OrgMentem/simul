@@ -28,9 +28,14 @@ local U = require("./ui")
 local RC = {}
 
 -- An answer row's `tail`, `tail_edits`: the steps (and edits) from that
--- answer's own tool calls on, which a rewind to it takes out too.
+-- answer's own tool calls on, which a rewind to it takes out too. A
+-- compaction gives two rows, both rewind points: `before` (the entry just
+-- before it, when no answer row above stands for that) and `compaction`
+-- (the compaction itself: omp goes on from its summary); `tokens`: the
+-- context it compacted.
 export type Row = {
 	id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, tail: number?, tail_edits: number?, at: number?,
+	tokens: number?,
 }
 -- `last`: the newest message of yours the outline holds ("" for none); a
 -- rewind runs only while it is still omp's newest (RC.MOVED).
@@ -111,21 +116,33 @@ function RC.read_outline(api: any, session: string?): (Data?, string?)
 	if not decoded or type(value) ~= "table" or value.schema ~= 1 or value.session_id ~= session or type(value.rows) ~= "table" then
 		return nil, "omp's outline of this session does not read"
 	end
-	local rows: { Row } = {}
-	local last = ""
-	for _, r in value.rows do
-		if type(r) == "table" and r.k == "user" and type(r.id) == "string" then last = r.id end
-		if type(r) == "table" and type(r.id) == "string" and type(r.k) == "string" then
-			table.insert(rows, {
-				id = r.id, k = r.k, text = if type(r.text) == "string" then r.text else nil, more = r.more == true or nil,
-				steps = tonumber(r.steps), edits = tonumber(r.edits), tail = tonumber(r.tail), tail_edits = tonumber(r.tail_edits), at = tonumber(r.at),
-			})
-		end
-	end
+	local rows, last = RC.rows(value.rows)
 	return {
 		schema = C.SCHEMA, at = 0, pane = 0, req = "", gen = "", card = true,
 		rows = rows, users = tonumber(value.users) or 0, earlier = tonumber(value.earlier) or 0, last = last,
 	}, nil
+end
+
+-- The card's rows from an outline's (omp/simul-feed.ts OutlineRow): a
+-- compaction with a `before` gives its `before` row first. Also the newest
+-- message of yours among them ("" for none).
+function RC.rows(raw: { any }): ({ Row }, string)
+	local rows: { Row } = {}
+	local last = ""
+	for _, r in raw do
+		if type(r) ~= "table" or type(r.id) ~= "string" or type(r.k) ~= "string" then continue end
+		local text = if type(r.text) == "string" then r.text else nil
+		if r.k == "user" then last = r.id end
+		if r.k == "compaction" and type(r.before) == "string" then
+			table.insert(rows, { id = r.before, k = "before", text = text })
+		end
+		table.insert(rows, {
+			id = r.id, k = r.k, text = text, more = r.more == true or nil,
+			steps = tonumber(r.steps), edits = tonumber(r.edits), tail = tonumber(r.tail), tail_edits = tonumber(r.tail_edits), at = tonumber(r.at),
+			tokens = tonumber(r.tokens),
+		})
+	end
+	return rows, last
 end
 
 -- Why there is no outline: an omp started before Simul's extension wrote
@@ -167,8 +184,8 @@ end
 -- Block side ---------------------------------------------------------------------------
 
 -- What the sheet holds (`card` marks it, RC.is): the local pick (an index
--- into the rows; your messages and omp's answers take one) and the read or
--- rewind in flight.
+-- into the rows; every row but the read's own notes takes one) and the read
+-- or rewind in flight.
 type X = {
 	card: boolean, pick: number?, req: string?, req_at: number?, going: string?, going_at: number?,
 	error: string?, error_at: number?, cause: string?, cause_at: number?, identity: C.Identity?, title: string?,
@@ -176,8 +193,10 @@ type X = {
 
 local datas: { [any]: Data } = setmetatable({}, { __mode = "k" }) :: any
 
+local PICKS = { user = true, answer = true, before = true, compaction = true }
+
 local function pickable(row: Row): boolean
-	return row.k == "user" or row.k == "answer"
+	return PICKS[row.k] == true
 end
 
 local function targets(data: Data): { number }
@@ -277,8 +296,28 @@ local function outline_row(row: Row, i: number, pick: number?, cut: any?): any
 		end
 		if cut ~= nil then table.insert(kids, cut) end
 		return U.div("ar-rwc-item ar-rwc-answer", kids, "r" .. i)
+	elseif row.k == "before" then
+		-- The point just before a compaction: a quiet line over its band.
+		local kids: { any } = {
+			U.el("button", { key = "m", class = "ar-rwc-bare ar-rwc-pre" .. (if mark then " is-" .. mark else ""), actions = act },
+				{ U.text("", "Before the compaction", "t") }),
+		}
+		if cut ~= nil then table.insert(kids, cut) end
+		return U.div("ar-rwc-item", kids, "r" .. i)
 	end
-	return U.div("ar-rwc-item ar-rwc-cut", { U.icon("history"), U.text("", "Compacted" .. (if row.text and row.text ~= "" then ": " .. U.clip(row.text, 120) else ""), "t") }, "r" .. i)
+	-- The compaction: a band across the list, its first goal and what it compacted.
+	local title = "Compacted" .. (if row.tokens ~= nil and row.tokens >= 1000 then " " .. math.round(row.tokens / 1000) .. "k tokens" else "")
+	local kids: { any } = {
+		U.el("button", { key = "m", class = "ar-rwc-band" .. (if mark then " is-" .. mark else ""), actions = act }, {
+			U.icon("history"),
+			U.div("ar-rwc-band-l", {
+				U.text("ar-rwc-band-t", title, "t"),
+				if row.text ~= nil and row.text ~= "" then U.text("ar-rwc-band-g", row.text, "g") else nil,
+			}, "l"),
+		}),
+	}
+	if cut ~= nil then table.insert(kids, cut) end
+	return U.div("ar-rwc-item", kids, "r" .. i)
 end
 
 -- The line at the pick: what Rewind here takes out, that a working turn
@@ -295,6 +334,12 @@ local function cut_node(x: X, data: Data, agent: C.Agent): any
 	if t.edits > 0 then words ..= " · " .. U.plural(t.edits, "file edit stays", "file edits stay") .. " on disk" end
 	local lines: { any } = {}
 	if agent.state == "working" then table.insert(lines, U.text("ar-rwc-stop", "Stops the current turn", "s")) end
+	local kind = data.rows[x.pick :: number].k
+	if kind == "before" then
+		table.insert(lines, U.text("", "Takes out the compaction: omp gets the full context back", "c"))
+	elseif kind == "compaction" then
+		table.insert(lines, U.text("", "Keeps the compaction: omp goes on from its summary", "c"))
+	end
 	table.insert(lines, U.text("", words, "t"))
 	return U.el("div", { key = "cut", class = "ar-rwc-takes", title = "omp keeps a copy; Undo after the rewind goes back" }, {
 		U.icon("rewind"), U.div("ar-rwc-lines", lines, "l"),

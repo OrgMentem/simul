@@ -456,9 +456,16 @@ local function read(sheet: C.Sheet, x: X, h: any)
 	end
 end
 
+-- A reveal scrolls every scroller the row sits in, the lane too: alone it
+-- would leave the pick at the lane's edge, the card pushed down and its bar
+-- off the screen (the phone, 2026-12-16). The card's own reveal, the next
+-- frame, puts the card back under the cards before it (Carousel.align).
 local function reveal(sheet: C.Sheet, x: X, h: any, align: string?)
 	local card = if x.pick ~= nil and sheet.pane ~= nil then h.card_path(sheet.pane) else nil
-	if card ~= nil then h.reveal(card .. ".body.inner.r" .. x.pick, align) end
+	if card ~= nil then
+		h.reveal(card .. ".body.inner.r" .. x.pick, align)
+		h.reveal(card, "start")
+	end
 end
 
 -- Opens the rewind on the agent's card (rwp-open), and the card when it is

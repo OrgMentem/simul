@@ -16,10 +16,12 @@
 --         omp.ask.fold    one folded field (a fieldset of one, or a field)
 --       col role omp.ask.field  the open field, motionKey q<i> (`i` its place
 --           in the whole form, from 0): text role omp.ask.label (a required
---           field's " *" in an error span), list role omp.ask.options with
---           items <list>/o<i> and <list>/other, the live input or editor
---           (a text field's, or Other's typed answer), and text role
---           omp.ask.error after a refused Submit
+--           field's " *" in an error span), list role omp.ask.options (key
+--           f<i>) with items <list>/o<i> and <list>/other, the live input or
+--           editor (a text field's, or Other's typed answer), and text role
+--           omp.ask.error after a refused Submit. omp 19.7 draws Other's
+--           editor as a child of <list>/other, and a saved note as the
+--           option's whole detail (em spans, no "✎" mark).
 --       col role omp.ask.fold   a folded field, `actions.click` "open:<i>":
 --           text role omp.ask.fold.question, then a choice's row role
 --           omp.ask.pills (buttons role omp.ask.pill, `actions.click`
@@ -36,7 +38,13 @@
 -- `open:<i>` on a fold opens that field and folds the open one, keeping its
 -- value; select on an open field picks an option or opens Other's input.
 -- Edit on the live input sets its text. A note shows as omp.ask.note
--- "Note for <label>", its editor, and Keep and Save.
+-- "Note for <label>", its editor, and Keep and Save (omp 19.0 to 19.6).
+-- omp 19.7 draws the note's editor in the list instead, right after the
+-- option's row: col <list>/note<o> > editor <list>/note<o>/input, role
+-- omp.ask.note.editor, title "Note for <label>", `actions.outside`
+-- "save-note". The card then has no actions row: omp saves on action
+-- save-note from that editor (it checks the editor's id) and keeps the old
+-- note on action cancel.
 --
 -- omp's selector (omp 19.4.1, Tern 0.9.42; probed from a plugin with a real
 -- omp on 2026-12-03; tests/samples/selectors.luau) asks one question of one
@@ -119,6 +127,9 @@ export type Read = {
 	field: string?,
 	text: string?,
 	note_for: string?,
+	-- omp 19.7's note editor: the field (from 0, as `edit:<f>`) and the option
+	-- (from 1) it is for, from the editor's id.
+	note_at: { f: number, n: number }?,
 	form: boolean?,
 	fields: { Field }?,
 	-- omp 19's ask card: `fields` holds every field of the form, in order.
@@ -241,24 +252,24 @@ local function button(read: Read, node: any)
 	end
 end
 
--- A choice row's note follows the dim note mark in its detail
--- (OmpWords.note_mark).
+-- A choice row's note: its detail after the dim note mark (OmpWords.note_mark,
+-- omp 19.0 to 19.6), or its whole detail, which omp 19.7 draws for a note only.
 local function option_note(spans: any): string?
 	if type(spans) ~= "table" then
 		return nil
 	end
-	local parts: { string }? = nil
+	local parts: { string } = {}
 	for _, span in spans do
 		if type(span) ~= "table" or type(span.t) ~= "string" then
 			continue
 		end
-		if parts ~= nil then
+		if OmpWords.note_mark(span.t, span.s) then
+			table.clear(parts)
+		else
 			table.insert(parts, span.t)
-		elseif OmpWords.note_mark(span.t, span.s) then
-			parts = {}
 		end
 	end
-	local note = if parts ~= nil then trim(table.concat(parts)) else ""
+	local note = trim(table.concat(parts))
 	return if note ~= "" then note else nil
 end
 
@@ -350,8 +361,29 @@ local function read_card(root: any, budget: { n: number }): Read?
 						table.insert(made.items, item)
 						made.multi = made.multi or row.p.role == "omp.ask.check"
 					end
+					-- omp 19.7: Other's editor in its row, a note's after the
+					-- option's row (the header).
+					if type(row) == "table" then
+						for _, sub in children(row) do
+							walk(sub)
+						end
+					end
 				end
 				return
+			elseif role == "omp.ask.note.editor" then
+				local id = str(kid.id)
+				local label = OmpWords.note_for(str(p.title) or "")
+				if id ~= nil and label ~= nil then
+					noting, read.note_for = true, label
+					read.field, read.text = id, str(p.text) or ""
+					local f, o = string.match(id, "f(%d+)/note(%d+)/input$")
+					if f ~= nil and o ~= nil then
+						read.note_at = { f = tonumber(f) :: number, n = (tonumber(o) :: number) + 1 }
+					end
+					-- No buttons: Save and Keep are actions from the editor.
+					read.buttons["save-note"], read.labels["save-note"] = id, "Save"
+					read.buttons.cancel, read.labels.cancel = id, "Keep"
+				end
 			elseif role == "omp.ask.note" then
 				local label = OmpWords.note_for(str(p.text) or trim(spans_text(p.spans)))
 				if label ~= nil then
@@ -1202,9 +1234,11 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 	end
 	if read.step == "note" and not progress.submitted then
 		-- omp's note editor: the card's note on that option, then Save.
+		local at = read.note_at
 		for _, want in mine do
 			for n, label in want.labels or {} do
-				if label == read.note_for and read.field ~= nil then
+				local hit = if at ~= nil then want.f == at.f and n == at.n else label == read.note_for
+				if hit and read.field ~= nil then
 					local note = if type(want.notes) == "table" then want.notes[tostring(n)] or "" else ""
 					local save = action(read, "save-note")
 					if (read.text or "") ~= note and save ~= nil then

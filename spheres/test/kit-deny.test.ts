@@ -103,13 +103,24 @@ test("a project cell denies an item in one project only, and an old extension re
 		expect(p).toMatchObject({ reach: { list: "Off in ~/ap/one", item: "skill:publish-docs", projectAttachments: [one] } });
 		const cell = (j: typeof p, dir: string) => j.after.projects.find(row => row.path === dir)?.cells.find(c => c.path === file);
 		expect([cell(p, one)?.open, cell(p, two)?.open, cell(p, f.aProject)?.open]).toEqual([false, true, true]);
-		expect(p.warnings).toContain(`Project ${one}: denies skill:publish-docs`);
+		// The project's row in `changes` is the whole story: no line repeats it. Its worktrees elsewhere stay unchecked.
+		expect(p.warnings.filter(w => /Project |matches/.test(w))).toEqual([]);
+		expect(p.warnings).toContain("Other projects are unchecked");
+		const rows = JSON.parse(JSON.stringify(p.changes)) as { project: string; items: { path: string; before: string; after: string }[] }[];
+		expect(rows.map(row => [row.project, row.items.map(entry => [entry.path, entry.before, entry.after])]))
+			.toEqual([[one, [[file, "on", "deny"]]]]);
 		f.apply(p);
 		expect(readPolicy(f).projects).toEqual({ "~/ap/one": { deny: ["Off in ~/ap/one"] } });
 		const which = Bun.spawnSync([process.execPath, bin, "which", "--json", one], { env: f.env });
 		expect(JSON.parse(which.stdout.toString())).toMatchObject({ spheres: ["a"], deny: ["Off in ~/ap/one"], project_deny: ["Off in ~/ap/one"] });
 		f.undo(p);
 		expect(readPolicy(f).projects).toBeUndefined();
+		// A list with other members brings them into the entry: the draft names the list.
+		const raw = readPolicy(f);
+		raw.lists.Team = { items: ["skill:draft-notes"] };
+		json(f.policy, raw);
+		const team = f.plan({ op: "other-list", path: file, list: "Team", action: "add", inProjects: [one] });
+		expect(team.warnings).toContain(`Project ${one}: its entry denies list Team`);
 	} finally { f.close(); }
 });
 

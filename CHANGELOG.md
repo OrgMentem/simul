@@ -1,5 +1,34 @@
 # Simul and Spheres changelog
 
+## Changes in 0.425.3
+
+- **Spheres: the spheres file history shows all its commits.** The list in
+  **Spheres file history** ends in **Show older** while older commits
+  remain; each tap adds the next 50.
+- In **Commit outside changes**, a long line of the spheres file's changes
+  now wraps after its + or − mark, so the marks stay in their own column on
+  a phone.
+- On a phone, the Git row at the top of Kit shows its words again beside
+  its button.
+
+## Changes in 0.425.2
+
+- **Spheres: turn an item off in one project, more easily.** In an item's
+  details, the project folder field now shows the folders of the sphere's
+  projects folder: select one and Kit checks it with omp. The button after
+  the check names the folder, **Turn off in app-a** or **Turn on in app-a**,
+  and its icon breathes while Kit makes the draft. If you change the folder
+  field after the check, the button goes until you check again.
+- **Who gets it shows each project that turns the item off**, under the
+  sphere chips, with **Turn on** when the project's own list holds the deny.
+  The sphere's column still shows the sphere's projects folder.
+- **A project deny's draft is shorter.** It shows the project's change and
+  no lines that repeat it. A check of the project now says "Off in
+  ~/work/app-a and its subfolders" instead of how the list works. A deny's
+  draft names the files a list matches only when there are two or more.
+- A draft lists a project once when Kit reads its folder in two spellings,
+  such as `/tmp` and `/private/tmp`.
+
 ## Changes in 0.425.1
 
 - Publishes the 0.425.0 changes: answer a command that waits for input

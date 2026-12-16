@@ -196,6 +196,17 @@ function Model.load(raw)
 		item.group = by_path[item.bundle] or outside
 		-- A server only in the devbox record is not in any file Kit could change.
 		item.read_only = if model.managed_on or item.unavailable then true else nil
+		-- The project entries that deny the item (`projectDeny`, indexes into `projectEntries`), as rows.
+		item.project_denies = nil
+		if raw.projectEntries and item.projectDeny then
+			local lift = {}
+			for _, k in item.projectLift or {} do lift[k] = true end
+			item.project_denies = {}
+			for _, k in item.projectDeny do
+				local entry = raw.projectEntries[k]
+				if entry then table.insert(item.project_denies, { project = entry.project, list = entry.list, lift = lift[k] }) end
+			end
+		end
 		item.find = string.lower(item.name .. " " .. (item.description or "") .. " " .. item.group.label)
 		for _, index in proactive_by_path[item.path] or {} do
 			local notice = model.row_notices[index]

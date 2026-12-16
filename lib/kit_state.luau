@@ -203,6 +203,8 @@ local function merge_scan(st, data, light)
 		if #data.items >= 3000 then break end
 		if item.discovered and not index[item.key] then
 			local copy = table.clone(item)
+			-- Its deny indexes point into the old reply's `projectEntries`; the next full scan names them again.
+			copy.projectDeny, copy.projectLift, copy.projectDenyMore = nil, nil, nil
 			keep_owner(copy, item)
 			table.insert(data.items, copy)
 			index[item.key], keep[item.key] = #data.items, true
@@ -423,6 +425,12 @@ local function apply(st, data, mode)
 	end
 	if same then
 		Model.set_context(st.model, data)
+		-- The folders to pick follow the projects folder, which the reach leaves out.
+		for _, col in data.columns do
+			for _, mine in st.model.columns do
+				if mine.name == col.name then mine.folders = col.folders end
+			end
+		end
 		st.fingerprint = data.fingerprint
 		if data.sourceSupport then Sources.refresh(st, true) end
 		Git.refresh(st, true)
@@ -733,7 +741,8 @@ end
 
 local function project_check(st, item, col)
 	if st.project_pending then return end
-	local path = st.project.text
+	local path_text = st.project.text
+	local path = path_text
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 	if path:sub(1, 1) ~= "/" then st.project_error = "Enter an absolute project folder path"; return end
 	local ticket = {}
@@ -744,8 +753,10 @@ local function project_check(st, item, col)
 		st.project_pending = nil
 		local data, why = result(st, res)
 		if data and type(data.cells) == "table" then
-			st.project_result = { path = data.project or path, cell = Model.project_cell(st.model, item, data),
-				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked",
+			-- The folder as the field names it: the policy and a draft spell a folder below home that way, where
+			-- omp's reply can give its real path (/private/tmp for /tmp).
+			st.project_result = { path = path, cell = Model.project_cell(st.model, item, data),
+				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked", typed = path_text,
 				own_lists = if type(data.projectLists) == "table" then data.projectLists else {} }
 		else st.project_error = why end
 		st.callbacks.render()
@@ -891,7 +902,7 @@ function Kit.act(st, act, value)
 	end
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
-		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-refresh" then return true end
+		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-project-pick" and act ~= "kit-refresh" then return true end
 	if act == "kit-proactive-close" then st.proactive_panel = nil
 	elseif act == "kit-proactive-file" then
 		if type(panel) == "table" and panel.kind == "rule-secret" then st.callbacks.open(panel.path) end
@@ -1005,6 +1016,15 @@ function Kit.act(st, act, value)
 		local item = st.selected and st.model.items[st.model.by_key[st.selected]]
 		local col = st.model.columns[st.column]
 		if item and col and st.model.omp.status == "ready" then project_check(st, item, col) end
+	elseif act == "kit-project-pick" then
+		-- A folder from the projects folder (`folders` of the column): the field takes it and omp checks it.
+		local item = st.selected and st.model.items[st.model.by_key[st.selected]]
+		local col = st.model.columns[st.column]
+		local folder = col and col.folders and table.find(col.folders, value) and value
+		if item and folder and not st.project_pending and st.model.omp.status == "ready" then
+			Edit.set(st.project, Model.short(folder, st.model.home))
+			project_check(st, item, col)
+		end
 	elseif act == "kit-column" then
 		st.selected, st.project_focus, st.project_pending = nil, nil, nil
 		local i = tonumber(value)

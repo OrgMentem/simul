@@ -846,11 +846,11 @@ end
 local CONSOLE_CLOSED_ROWS = 2
 
 -- omp's console (C.Live.screen): the command, then its last rows (the
--- prompt last; a closed card shows CONSOLE_CLOSED_ROWS), then a field whose
--- text goes to the program with Return, and Force kill. A minimized console
--- offers Show instead of the field; a password prompt is answered in the
--- pane.
-local function console_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, open: boolean, head: { any }, rows: { any })
+-- prompt last; a closed card shows CONSOLE_CLOSED_ROWS), then the way to the
+-- pane, where the answer goes (lib/ask.luau's header says why the card types
+-- nothing). A minimized console (`live.job`) has no rows to show: Show opens
+-- it in the pane, and the card then shows its rows.
+local function console_nodes(agent: C.Agent, dialog: C.Dialog, live: C.Live, open: boolean, head: { any }, rows: { any })
 	table.insert(head, U.text("ar-card-text", dialog.question, "question"))
 	local screen = live.screen
 	if screen ~= nil and not open then
@@ -860,15 +860,14 @@ local function console_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, l
 	if screen ~= nil and screen ~= "" then
 		table.insert(head, U.text("ar-ask-screen", screen, "screen"))
 	end
-	if live.minimized then
+	local jump = U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { class = if live.job == nil then "is-primary" else nil, title = "Go to the agent's pane: the program takes its answer there" })
+	if live.job ~= nil then
 		table.insert(rows, U.text("ar-card-note", "Minimized in its pane", "minimized"))
-		table.insert(rows, go_button(ctx, agent, "Show", nil))
-	elseif live.secret then
-		table.insert(rows, U.text("ar-card-note", "It asks for a password: type it in its pane", "secret"))
+		local show = U.button("show", "Show", "console-show=" .. agent.pane .. ":" .. live.job, { class = "is-primary", title = "Open the console in the pane again" })
+		table.insert(rows, U.div("ar-ask-nav", { show, jump }, "nav"))
 	else
-		table.insert(rows, dialog_field(ctx, agent, Model.answer_input_key(ctx.ui, agent), "Type to the program…", true))
+		table.insert(rows, jump)
 	end
-	table.insert(rows, U.button("kill", "Force kill", "answer-kill=" .. agent.pane, { class = "is-danger", title = "Stops the program, as omp's own Force kill does" }))
 end
 
 -- Dialog fields keep their keys through the asynchronous switch to omp's
@@ -882,7 +881,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		step = if answer.pick == "note" then "note" else "custom"
 	end
 	if step == "console" then
-		console_nodes(ctx, agent, dialog, live, card_open, head, rows)
+		console_nodes(agent, dialog, live, card_open, head, rows)
 	elseif step == "review" then
 		-- omp's notice: "All set · …", or "1 answer needs a fix · Submit opens
 		-- the first" in the warning colour.

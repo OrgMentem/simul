@@ -638,7 +638,7 @@ function V.checks(reg, cwd, project, ui, records)
 			local active = if #asking > 0 then asking else working
 			table.insert(out, { id = "folder", text = "Its folder moves to " .. short(r.to) .. " when " .. (if #active == 1 then "its agent finishes" else "its agents finish"),
 				sub = if #asking > 0 then "Answer its question first: " .. names(asking) elseif #working > 0 then "Still working: " .. names(working) else nil,
-				fixes = { loss("cancel", "Cancel", bound_action("move-cancel", r)) } })
+				fixes = { loss("cancel", "Stop the move", bound_action("move-cancel", r)) } })
 			locked = true
 		elseif r.phase == "rollback-blocked" then
 			if bound then bound.preview = nil end
@@ -1063,15 +1063,13 @@ local function recovery_sheet(ctx, r, short)
 		end
 	end
 	local cancel = bound_action("move-cancel", r)
-	-- A confirmation's Cancel is a decision. With nothing to confirm the
-	-- sheet has no foot verb: no Close, as in every sheet.
+	-- No Cancel or Close: a tap outside, esc and the phone's pull run `cancel`.
 	local foot = nil
 	if e.confirmation then
 		foot = U.div("ar-sheet-f", {
 			U.text("ar-mv-sub ar-mv-recovery-note", if keep
 				then "Resume stopped agents at the old path without moving session files."
 				else "Continue the repairs without moving session files.", "consequence"),
-			U.button("cancel", "Cancel", cancel),
 			U.button("go", if keep then "Keep old folder" else "Confirm recovery",
 				bound_action("move-confirm", r, e.confirmation),
 				{ class = "is-primary" }),
@@ -1179,7 +1177,7 @@ function V.sheet(ctx, home, owner)
 	local cancel = bound_action("move-cancel", r)
 	local go = if plan and r.digest and not r.longer and not r.error and not refusal and #asking == 0 and stop_runs == 0
 		then bound_action(if wait then "move-wait" else "move-confirm", r, r.digest) else nil
-	local controls = { U.button("cancel", "Cancel", cancel) }
+	local controls = {}
 	local adoption = plan and plan.adoption
 	if adoption then
 		table.insert(controls, U.button("kit-done", if adoption.phase == "undoing" then "Finish Undo" elseif adoption.remaining then "Continue checks" else "Keep",

@@ -1,5 +1,21 @@
 # Simul and Spheres changelog
 
+## Changes in 0.430.2
+
+- **The console's field keeps a reply and an answer apart.** Text that was
+  in the field before a console came no longer becomes the console's answer
+  when you type one more key, and an answer whose console closed no longer
+  becomes a reply, also when you attach a file to it or remove one. A
+  console takes typed text only: the card does not send it an attachment
+  and says so. After an answer, the next guess in the field sends as a
+  reply again, also when it is the same text, and a reload keeps what the
+  text was typed for. An undo that brings a reply back is still a reply. A
+  newline or blank lines at the end of the answer no longer send a second
+  Return to the program. Once a console's answer goes, Simul keeps no copy
+  of it: not as the last send, and not in the field when you type on while
+  it goes. While you edit a sent message, the console's field asks you to
+  cancel that edit first.
+
 ## Changes in 0.430.1
 
 - **The rewind on a card shows "Before the compaction" only where it is a

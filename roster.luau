@@ -4552,17 +4552,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Not updating, try again later")
 		return
 	end
-	-- Text typed for a console goes to that console only, and a console's
-	-- field sends only text edited for it (C.Draft.console): a reply left in
-	-- the field, or text whose console closed, waits for an edit.
-	if prompt == nil then
-		local held = ui.drafts[tostring(pane)]
-		local bound = if held ~= nil then held.console else nil
-		local shown = Model.console_input(agent)
-		if (bound ~= nil or shown ~= nil) and bound ~= shown then
-			notice(roster, if shown == nil then "Not sent: the console closed or changed. Your text stays" else "Not sent: this text was not typed for this console")
-			return
-		end
+	-- Text typed for a console goes to that console only (Reply.console_refusal).
+	local refused = if prompt == nil then Reply.console_refusal(ui.drafts[tostring(pane)], Model.console_input(agent)) else nil
+	if refused ~= nil then
+		notice(roster, refused)
+		return
 	end
 	if prompt == nil and form_text(roster, agent) then
 		return
@@ -5392,10 +5386,10 @@ local function edit_key(roster: Roster, key: any)
 		return
 	end
 	local draft = Reply.draft(ui, agent, os.time())
-	local before = draft.buf.text
+	local before, was = draft.buf.text, Reply.console(draft)
 	local result, payload = Reply.key(draft, key, roster.settings.return_key, require("./lib/return_key").key_touch(ui))
 	if draft.buf.text ~= before then
-		draft.console = Model.console_input(agent)
+		Reply.bind_console(draft, Model.console_input(agent), before, was, key)
 	end
 	-- An edit of the text closes the choice after a send (lib/v_card.luau
 	-- `mode_row`): the arrow comes back for the new text.
@@ -5469,7 +5463,11 @@ local function attach_token(roster: Roster, buf: any, draft: C.Draft?, path: str
 	if token == nil then
 		return
 	elseif draft ~= nil then
+		-- An attachment is an edit: text typed for a console stays its answer.
+		local before, was = draft.buf.text, Reply.console(draft)
 		Reply.insert(draft, token)
+		local owner = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+		Reply.bind_console(draft, if owner ~= nil then Model.console_input(owner) else nil, before, was)
 	else
 		TextEdit.insert(buf, token)
 	end
@@ -5496,8 +5494,9 @@ local function paste_into(roster: Roster, key: any): boolean
 	local console = if owner ~= nil then Model.console_input(owner) else nil
 	if draft ~= nil and console ~= nil then
 		if text ~= "" then
+			local before, was = draft.buf.text, Reply.console(draft)
 			Reply.insert(draft, text)
-			draft.console = console
+			Reply.bind_console(draft, console, before, was)
 		end
 		return true
 	end
@@ -5605,7 +5604,12 @@ local function unattach(roster: Roster, value: string?)
 		return
 	end
 	if draft ~= nil then
+		-- A removed attachment is an edit: text typed for a console stays its
+		-- answer.
+		local before, was = draft.buf.text, Reply.console(draft)
 		Reply.replace(draft, text)
+		local owner = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+		Reply.bind_console(draft, if owner ~= nil then Model.console_input(owner) else nil, before, was)
 	else
 		TextEdit.set(buf, text)
 	end

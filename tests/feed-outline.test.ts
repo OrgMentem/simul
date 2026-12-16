@@ -137,7 +137,12 @@ try {
 		const k1 = add({ type: "compaction", summary: "## Goal\n1. Finish the long task\n2. Other", tokensBefore: 182400 });
 		assistant([call("edit")]);
 		const h2 = assistant([text("All done.")]);
+		add({ type: "model_change", provider: "x", modelId: "y" });
+		assistant([]); // an aborted turn's empty reply
 		const k2 = add({ type: "compaction", summary: "plain first line" });
+		// A second one with no message between: the band above stands for the point before it.
+		add({ type: "model_change", provider: "x", modelId: "z" });
+		const k3 = add({ type: "compaction", summary: "again" });
 		const split = outlineOf(branch, "outline").rows;
 		assert.deepEqual(split, [
 			{ id: v1, k: "user", text: "long task", at: at(v1) },
@@ -145,6 +150,7 @@ try {
 			{ id: k1, k: "compaction", text: "Finish the long task", before: r1, tokens: 182400 },
 			{ id: h2, k: "answer", text: "All done.", steps: 1, edits: 1, at: at(h2) },
 			{ id: k2, k: "compaction", text: "plain first line" },
+			{ id: k3, k: "compaction", text: "again" },
 		]);
 		branch = saved;
 	}

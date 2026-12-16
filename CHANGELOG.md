@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.430.1
+
+- **The rewind on a card shows "Before the compaction" only where it is a
+  point of its own.** It no longer shows after another compaction, or when
+  only a model change or an empty reply sits between the answer and the
+  compaction. A pick on a compaction stays on it when the card reads the
+  session again.
+
 ## Changes in 0.430.0
 
 - **The rewind on a card shows each compaction where it happened**, as a

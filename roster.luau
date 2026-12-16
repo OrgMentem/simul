@@ -4981,8 +4981,11 @@ end
 
 -- The dialog's button (`answer-go=<pane>`, ⌥⏎): a multi-select question's
 -- checks with its Next or Submit, the review's Submit, a hidden question's
--- Show; a form's Next or Submit changes the card's own answers, and a Submit
--- with no error sends them (`form_change`).
+-- Show, a minimized console's Show; a form's Next or Submit changes the
+-- card's own answers, and a Submit with no error sends them (`form_change`).
+-- omp's console (lib/ask.luau `read_console`) marks no answer on its way:
+-- the console's own change (shown, or gone) is the answer, and typed text
+-- goes through the card's field (`do_send`).
 local function answer_go(roster: Roster, value: string?)
 	local held = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil))
 	if held ~= nil then
@@ -4996,7 +4999,11 @@ local function answer_go(roster: Roster, value: string?)
 	if agent == nil or dialog == nil or live == nil then
 		return
 	end
-	if live.step == "question" and live.multi then
+	if live.step == "console" then
+		if live.minimized then
+			make_action(roster, "answer", agent.pane, Route.identity(agent), { question = dialog.question, step = live.step, show = true })
+		end
+	elseif live.step == "question" and live.multi then
 		local picked = checks_for(roster, agent, dialog, live)
 		local picks: { number } = {}
 		for n = 1, #dialog.options do
@@ -7381,6 +7388,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_option(roster, value, n)
 	elseif act == "answer-go" then
 		answer_go(roster, value)
+	elseif act == "answer-kill" then
+		-- omp's console's Force kill (`answer-kill=<pane>`), as `answer_go`
+		-- sends a minimized console's Show.
+		local agent, dialog, live = dialog_target(roster, value)
+		if agent ~= nil and dialog ~= nil and live ~= nil and live.step == "console" then
+			make_action(roster, "answer", agent.pane, Route.identity(agent), { question = dialog.question, step = live.step, cancel = true })
+		end
 	elseif act == "deck" then
 		-- ← ↑ → ⌫ ⇧⌫ on an open card's swipe deck: omp's drawer act for its
 		-- card on top (lib/drawer.luau), as a button or a swipe sends it.

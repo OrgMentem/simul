@@ -27,6 +27,22 @@ An omp extension can also ask you to pick an option or confirm a step. The
 choice goes straight to omp so the agent can continue. These questions take
 no note and no answer of your own.
 
+## Answer a command that waits for input
+
+When omp runs a command in its console (a bash call with a terminal), the
+command can wait for typed input, such as `Type 'overwrite' to proceed:`.
+The card then shows `Console:` and the command, the console's last lines,
+and a field.
+
+- Type your answer and send it. Simul types it into the program and
+  presses Return. Each line of a longer text ends with Return.
+- **Force kill** stops the program, as omp's own button does.
+- If omp minimized the console, the card shows **Show**. It opens the
+  console in the pane again, and then the card shows the field.
+- A prompt that asks for a password, a passphrase or a token shows no
+  field. Type the secret in the agent's pane: text that you send from a card
+  goes through Simul's stored records.
+
 ## Write your own answer
 
 **Other…** or **Your own answer…** lets you answer in your own words.
@@ -120,7 +136,7 @@ field to answer it in your own words.
 ## Answer in the pane
 
 `Answer in its pane` means you need to answer in the agent's pane. Press Enter
-to go there. If the
+to go there. Simul shows it for a question that it cannot read. If the
 question changes before you answer, Simul does not send the answer and
 shows the reason on the card or in the dock.
 

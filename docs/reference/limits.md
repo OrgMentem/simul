@@ -525,6 +525,13 @@ Use the dialog controls instead of the reply field.
   shows the picture.
 - A dialog from `eval` that does not appear in Simul needs the pane. So does
   omp's tool approval in approval mode, which shows no options on the card.
+- A command in omp's console shows its last 12 lines on the card. The card
+  sends text and Return only: arrow keys, `⌃C` and other keys need the pane.
+  Simul knows a password prompt by its words: password, passphrase or
+  passcode, or PIN, token, secret or API key before a colon. A prompt in
+  other words shows the field.
+- The answer to a console counts as sent when the keys go to the pane. A
+  program that ignores them still waits; the card then stays in Needs you.
 
 ## Classifier and progress
 

@@ -472,4 +472,80 @@ do
 	check("the two shapes are different questions", Ask.signature(card) ~= Ask.signature(picker))
 end
 
+-- omp's console (tests/samples/consoles.luau): a bash call's program that
+-- waits for typed input, shown in the layer or minimized into the dock.
+do
+	local consoles = require("./samples/consoles")
+	local function sample(name: string): any
+		return json.decode((consoles :: any)[name])
+	end
+	local COMMAND = "printf 'Line one of output\\nType overwrite to proceed: '; read x; echo \"got:$x\""
+
+	local shown = Ask.read_layer(function(opts: { [string]: any }): any
+		return if opts.root == "layer" then sample("shown") else nil
+	end)
+	assert(shown ~= nil, "no console in the layer")
+	local dialog = Ask.dialog(shown)
+	local live = dialog.live :: C.Live
+	check("a shown console is a console step named by its command", live.step == "console" and dialog.question == "Console: " .. COMMAND, dialog.question)
+	check("its screen is plain text without the blank rows, the prompt last",
+		live.screen == "Line one of output\nType overwrite to proceed:", tostring(live.screen))
+	check("the card draws its own rows, and the field is open to typing",
+		dialog.tree == nil and #dialog.options == 0 and live.secret == nil and live.minimized == nil)
+	local kill = Ask.console_event(shown, "kill")
+	check("force kill is the console's own button", kill ~= nil and kill.id == "layer/0/0/footer/kill" and kill.act == "kill" and shown.sf == "s:1")
+	check("a shown console has nothing to show", Ask.console_event(shown, "show") == nil)
+
+	-- A finished program: no Force kill, so no question.
+	local done = sample("shown")
+	local footer = done.main.c[1].c[1].c[3]
+	assert(footer.id == "layer/0/0/footer", "the footer moved in the sample")
+	table.remove(done.main.c[1].c[1].c, 3)
+	check("a console whose program finished asks nothing", Ask.read(done) == nil)
+
+	-- A password prompt: the card takes no text for it.
+	local secret = sample("shown")
+	secret.main.c[1].c[1].c[2].p.text = "\27[0m[sudo] Password for dev: \27[0m\n\n\n"
+	local secret_live = Ask.dialog(Ask.read(secret) :: Ask.Read).live :: C.Live
+	check("a password prompt is marked secret", secret_live.secret == true and secret_live.screen == "[sudo] Password for dev:", tostring(secret_live.screen))
+	local yes = sample("shown")
+	yes.main.c[1].c[1].c[2].p.text = "Overwrite secrets.yaml? [y/N] "
+	check("a question about secrets is not a password prompt", (Ask.dialog(Ask.read(yes) :: Ask.Read).live :: C.Live).secret == nil)
+
+	-- Minimized: a job row in the dock, found only when nothing else asks.
+	local dock = sample("minimized")
+	check("the dock's selector read does not take a minimized console", Ask.read_dock(dock) == nil)
+	local hidden = Ask.read_minimized(dock)
+	assert(hidden ~= nil, "no minimized console in the dock")
+	local hidden_dialog = Ask.dialog(hidden)
+	local hidden_live = hidden_dialog.live :: C.Live
+	check("a minimized console names its command and has no screen",
+		hidden_live.step == "console" and hidden_live.minimized == true and hidden_live.screen == nil
+			and hidden_dialog.question == "Console: printf 'Step two\\nContinue? [y/N] '; read x; echo \"got:$x\"", hidden_dialog.question)
+	local show_ev = Ask.console_event(hidden, "show")
+	local kill_ev = Ask.console_event(hidden, "kill")
+	check("show and kill are the job row's own acts",
+		show_ev ~= nil and show_ev.id == "dock/3~2/console:console-3" and show_ev.act == "console.show=console-3"
+			and kill_ev ~= nil and kill_ev.act == "console.kill=console-3" and hidden.sf == "s:1")
+	local other_job = sample("minimized")
+	local function retarget(node: any)
+		if type(node) ~= "table" then return end
+		if type(node.p) == "table" and node.p.role == "omp.hud.job" then
+			node.p.actions.click = "job.show=bg-1"
+		end
+		for _, kid in node.c or {} do retarget(kid) end
+	end
+	retarget(other_job.main)
+	check("another background job is no console", Ask.read_minimized(other_job) == nil)
+
+	-- The screen's text: escape codes, carriage returns and only the last rows.
+	local rows: { string } = {}
+	for i = 1, 20 do
+		table.insert(rows, "\27[32mrow " .. i .. "\27[0m\r")
+	end
+	local text = Ask.screen_text(table.concat(rows, "\n") .. "\n\27]0;title\7\n\n")
+	local kept = string.split(text, "\n")
+	check("a screen keeps its last rows, without escape codes", #kept == C.LIMIT.console_lines and kept[1] == "row 9" and kept[#kept] == "row 20", text)
+end
+
 T.done()

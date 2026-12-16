@@ -96,7 +96,9 @@ hides the bottom bar and quick replies. A quick reply sends at once, and its
 ![A reply field with the keyboard open](../assets/screenshots/phone-keyboard.png)
 
 An omp [dialog](dialogs.md#choose-an-answer) puts the question below the
-agent's message. If the card says **Answer in its pane**, use the agent's pane on the Mac.
+agent's message. A command that waits for typed input shows its last lines
+and a field ([Answer a command that waits for input](dialogs.md#answer-a-command-that-waits-for-input)).
+If the card says **Answer in its pane**, use the agent's pane on the Mac.
 
 ![A dialog with answer options](../assets/screenshots/phone-dialog-options.png)
 

@@ -227,9 +227,10 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 
 | Keys | Does |
 | --- | --- |
-| `j` `k` | Move omp's pick: a message, or a step in Every step (also ↑ ↓) |
+| `j` `k` | Move the pick (also ↑ ↓) |
 | `⏎` | Rewind here |
-| `esc` | Cancel: close omp's rewind page too |
+| `p` | Prompts, or the full view |
+| `esc` | Cancel |
 
 ## Kit
 

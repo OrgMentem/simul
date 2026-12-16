@@ -1,0 +1,249 @@
+// The outline file (Simul's rewind page) and its rewind shortcut, on
+// synthetic branches. All writes stay in a disposable temp folder.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-outline-"));
+const previous = process.env.SIMUL_FEED_DIR;
+process.env.SIMUL_FEED_DIR = dir;
+delete process.env.SIMUL_START_MODEL;
+delete process.env.SIMUL_START_THINKING;
+delete process.env.SIMUL_SPAWN;
+
+type Entry = { type: string; id: string; parentId?: string | null; timestamp?: string; [key: string]: unknown };
+let branch: Entry[] = [];
+// Every entry added, so a tree move can go back to a branch it left.
+const all: Entry[] = [];
+let clock = Date.parse("2026-12-15T00:00:00.000Z");
+const add = (entry: Omit<Entry, "id" | "parentId" | "timestamp"> & { id?: string }) => {
+	const id = entry.id ?? `e${all.length}`;
+	clock += 1000;
+	const made = { ...entry, id, parentId: branch.at(-1)?.id ?? null, timestamp: new Date(clock).toISOString() };
+	branch.push(made);
+	all.push(made);
+	return id;
+};
+const user = (content: unknown, id?: string) => add({ type: "message", id, message: { role: "user", content } });
+const assistant = (content: unknown[], id?: string) => add({ type: "message", id, message: { role: "assistant", content } });
+const text = (value: string) => ({ type: "text", text: value });
+const call = (name: string) => ({ type: "toolCall", id: `c${branch.length}`, name, arguments: {} });
+const at = (id: string) => Date.parse(branch.find(e => e.id === id)!.timestamp!) / 1000;
+
+const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+const shortcuts = new Map<string, { handler(ctx: unknown): Promise<void> }>();
+const timers = new Map<number, { fn: () => void; ms: number }>();
+let serial = 0;
+const notes: Array<[string, string | undefined]> = [];
+let editor = "";
+let idle = true;
+const calls: string[] = [];
+const ctx = {
+	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
+	isIdle: () => idle,
+	abort() { calls.push("abort"); },
+	async waitForIdle() { calls.push("waitForIdle"); idle = true; },
+	ui: {
+		notify(message: string, type?: string) { notes.push([message, type]); },
+		getEditorText: () => editor,
+		setEditorText(value: string) { editor = value; },
+	},
+	async navigateTree(id: string) {
+		calls.push(`navigate ${id}`);
+		const target = all.find(e => e.id === id)!;
+		// omp: a user message moves the leaf to its parent; another entry stays the leaf.
+		let leaf = (target.message as { role?: string } | undefined)?.role === "user" ? target.parentId : id;
+		const trail: Entry[] = [];
+		while (leaf) {
+			const entry = all.find(e => e.id === leaf)!;
+			trail.unshift(entry);
+			leaf = entry.parentId;
+		}
+		branch = trail;
+		return { cancelled: false };
+	},
+	setTimeout(fn: () => void, ms: number) { const id = ++serial; timers.set(id, { fn, ms }); return id; },
+	setInterval(_fn: () => void, _ms: number) { return ++serial; },
+	clearTimer(id: number) { timers.delete(id); },
+	sessionManager: {
+		getSessionId: () => "outline", getSessionFile: () => "/fixture/time_outline.jsonl",
+		getBranch: () => branch,
+		getLeafId: () => branch.at(-1)?.id ?? null,
+		getLeafEntry: () => branch.at(-1),
+		getEntry: (id: string) => branch.find(e => e.id === id),
+	},
+};
+const flush = () => {
+	for (let round = 0; round < 3; round += 1) {
+		for (const [id, timer] of [...timers]) {
+			if (timer.ms !== 250) continue;
+			timers.delete(id);
+			timer.fn();
+		}
+	}
+};
+const outlinePath = path.join(dir, "outline.outline");
+const readOutline = () => JSON.parse(fs.readFileSync(outlinePath, "utf8"));
+
+try {
+	// Import after setting the test folder: the module captures its path at load time.
+	const { default: install, outlineOf } = await import("../omp/simul-feed.ts");
+
+	// A turn with tool steps and a final answer; a user message as parts.
+	const u1 = user([text("fix the bug"), { type: "image", data: "x" }]);
+	assistant([{ type: "thinking", thinking: "hmm" }, text("Looking."), call("read")]);
+	assistant([call("edit"), call("write")]);
+	add({ type: "message", message: { role: "toolResult", content: "ok" } });
+	add({ type: "message", message: { role: "developer", content: "a note" } });
+	const a1 = assistant([text("  Fixed it.  "), call("ast_edit")]);
+	assistant([{ type: "thinking", thinking: "done" }]);
+	// A turn with steps but no text; a user message as a string.
+	const u2 = user("run the tests");
+	assistant([call("bash")]);
+	const a2 = assistant([call("bash"), { type: "text", text: "  \n " }]);
+	// A compaction inside a turn, before the rest of its rows.
+	const u3 = user("go on");
+	const c1 = add({ type: "compaction", summary: "\n\n  ## Goal  \nmore", firstKeptEntryId: u3 });
+	const a3 = assistant([text("x".repeat(1600))]);
+	let outline = outlineOf(branch, "outline");
+	assert.deepEqual(outline, {
+		schema: 1, session_id: "outline", leaf: a3, users: 3, earlier: 0,
+		rows: [
+			{ id: u1, k: "user", text: "fix the bug", at: at(u1) },
+			{ id: a1, k: "answer", text: "Fixed it.", steps: 4, edits: 3, at: at(a1) },
+			{ id: u2, k: "user", text: "run the tests", at: at(u2) },
+			{ id: a2, k: "answer", text: "", steps: 2, edits: 0, at: at(a2) },
+			{ id: u3, k: "user", text: "go on", at: at(u3) },
+			{ id: c1, k: "compaction", text: "## Goal" },
+			{ id: a3, k: "answer", text: `${"x".repeat(1499)}…`, more: true, steps: 0, edits: 0, at: at(a3) },
+		],
+	});
+	console.log("ok   outline: user rows, final answers with steps and edits, a text-less turn, a compaction row, clipping");
+
+	// Entries before the first user message form a turn with no user row; a turn with neither text nor steps gives no answer.
+	const lead = [
+		{ type: "compaction", id: "c0", summary: "old summary" },
+		{ type: "message", id: "a0", message: { role: "assistant", content: [text("hello")] } },
+		{ type: "message", id: "u9", message: { role: "user", content: "x".repeat(4100) } },
+		{ type: "message", id: "t9", message: { role: "assistant", content: [{ type: "thinking", thinking: "…" }] } },
+	];
+	outline = outlineOf(lead, "outline");
+	assert.deepEqual(outline.rows, [
+		{ id: "c0", k: "compaction", text: "old summary" },
+		{ id: "a0", k: "answer", text: "hello", steps: 0, edits: 0, at: null },
+		{ id: "u9", k: "user", text: `${"x".repeat(3999)}…`, at: null },
+	]);
+	console.log("ok   outline: a turn before the first user message; a user text clipped at 4000");
+
+	// The newest 60 turns with a user row; `earlier` counts the dropped user messages.
+	const long: Entry[] = [{ type: "message", id: "a-lead", message: { role: "assistant", content: [text("lead")] } }];
+	for (let i = 0; i < 70; i += 1) {
+		long.push({ type: "message", id: `u${i}`, message: { role: "user", content: `ask ${i}` } });
+		long.push({ type: "message", id: `a${i}`, message: { role: "assistant", content: [text(`answer ${i}`)] } });
+	}
+	outline = outlineOf(long, "outline");
+	assert.equal(outline.users, 70);
+	assert.equal(outline.earlier, 10);
+	assert.equal(outline.rows.length, 120);
+	assert.equal(outline.rows[0].id, "u10");
+	assert.equal(outline.leaf, "a69");
+	// Over 262144 bytes: the oldest kept turns go until the file fits.
+	const big: Entry[] = [];
+	for (let i = 0; i < 60; i += 1) {
+		big.push({ type: "message", id: `u${i}`, message: { role: "user", content: "é".repeat(4000) } });
+		big.push({ type: "message", id: `a${i}`, message: { role: "assistant", content: [text("a".repeat(1000))] } });
+	}
+	outline = outlineOf(big, "outline");
+	const bytes = Buffer.byteLength(JSON.stringify({ ...outline, at: 1765756800.123 }));
+	assert.ok(bytes <= 262144, `${bytes} bytes`);
+	assert.ok(outline.earlier > 0 && outline.rows.length === (60 - outline.earlier) * 2);
+	assert.equal(outline.rows[0].id, `u${outline.earlier}`);
+	console.log("ok   outline: the 60-turn cap and the byte cap move the first row on and count `earlier`");
+
+	// The writer: beside the feed file, debounced, skipped when unchanged.
+	branch = [];
+	user("first");
+	assistant([text("one")]);
+	install({
+		on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { handlers.set(name, handler); },
+		registerShortcut(name: string, options: { handler(ctx: unknown): Promise<void> }) { shortcuts.set(name, options); },
+	});
+	handlers.get("session_start")!({}, ctx);
+	flush();
+	assert.ok(fs.existsSync(path.join(dir, "outline.json")));
+	let file = readOutline();
+	assert.equal(file.leaf, branch.at(-1)!.id);
+	assert.equal(typeof file.at, "number");
+	assert.equal((fs.statSync(outlinePath).mode & 0o777), 0o600);
+	const written = fs.statSync(outlinePath).mtimeMs;
+	fs.utimesSync(outlinePath, 0, 0);
+	handlers.get("agent_end")!({}, ctx);
+	flush();
+	assert.equal(fs.statSync(outlinePath).mtimeMs, 0, "an unchanged outline is not written again");
+	assert.ok(written > 0);
+	const u = user("second");
+	handlers.get("message_end")!({ message: branch.at(-1)!.message }, ctx);
+	assert.equal(readOutline().leaf, file.leaf, "the write waits for the debounce");
+	flush();
+	file = readOutline();
+	assert.equal(file.leaf, u);
+	assert.equal(file.users, 2);
+	console.log("ok   writer: atomic 0600 file beside the feed file, debounced, skipped when unchanged");
+
+	// The shortcut: reads and removes the window's request, answers beside the feed file.
+	const shortcut = shortcuts.get("alt+z")!;
+	const requestPath = path.join(dir, "outline.rewind");
+	const answerPath = path.join(dir, "outline.rewound");
+	const ask = async (fields: Record<string, unknown>) => {
+		fs.writeFileSync(requestPath, JSON.stringify({ nonce: `n${++serial}`, at: Date.now() / 1000, ...fields }));
+		await shortcut.handler(ctx);
+		assert.ok(!fs.existsSync(requestPath), "the request is taken");
+		const answer = JSON.parse(fs.readFileSync(answerPath, "utf8"));
+		assert.equal(answer.nonce, `n${serial}`);
+		return answer;
+	};
+	let answer = await ask({ target: "nope" });
+	assert.deepEqual([answer.ok, answer.why], [false, "that point is not on this branch"]);
+	fs.writeFileSync(requestPath, JSON.stringify({ nonce: "old", at: Date.now() / 1000 - 60, target: u }));
+	fs.rmSync(answerPath);
+	await shortcut.handler(ctx);
+	assert.ok(!fs.existsSync(answerPath) && calls.length === 0, "a stale request does nothing");
+	const two = assistant([text("two")]);
+	idle = false;
+	editor = "";
+	answer = await ask({ target: u });
+	assert.deepEqual(calls, ["abort", "waitForIdle", `navigate ${u}`]);
+	assert.deepEqual([answer.ok, answer.gave, answer.kept, answer.leaf], [true, "second", undefined, branch.at(-1)!.id]);
+	assert.equal(editor, "second", "an empty composer gets the message");
+	file = readOutline();
+	assert.equal(file.leaf, branch.at(-1)!.id, "written at once, no debounce");
+	assert.equal(file.users, 1);
+	console.log("ok   shortcut: request taken, branch check, stale request ignored, abort before the move, composer text, outline at once");
+
+	// Undo returns to the leaf the rewind left, and takes the message out of the composer.
+	answer = await ask({ undo: true });
+	assert.deepEqual([answer.ok, answer.undo], [true, true]);
+	assert.equal(calls.at(-1), `navigate ${two}`);
+	assert.equal(branch.at(-1)!.id, two);
+	assert.equal(editor, "", "the given-back message leaves the composer");
+	answer = await ask({ undo: true });
+	assert.deepEqual([answer.ok, answer.why], [false, "the session moved on since the rewind"], "one undo per rewind");
+	console.log("ok   shortcut: Undo returns to the old leaf once and clears the given-back message");
+	// A draft typed in the pane stays; the message comes back in the answer for the card.
+	const u4 = user("third");
+	assistant([text("three")]);
+	editor = "my draft";
+	answer = await ask({ target: u4 });
+	assert.deepEqual([answer.ok, answer.gave, answer.kept], [true, "third", true]);
+	assert.equal(editor, "my draft", "the pane's draft stays");
+	console.log("ok   shortcut: a draft in omp's composer stays, the answer carries the message for the card");
+
+	handlers.get("session_shutdown")!({}, ctx);
+	assert.ok(!fs.existsSync(outlinePath), "the outline goes with the feed file");
+	console.log("ok   writer: shutdown removes the outline with the feed file");
+} finally {
+	fs.rmSync(dir, { recursive: true, force: true });
+	if (previous === undefined) delete process.env.SIMUL_FEED_DIR;
+	else process.env.SIMUL_FEED_DIR = previous;
+}

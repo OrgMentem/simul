@@ -5850,6 +5850,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				roster_pane = roster.pane,
 				render_later = function(ms: number) require("./lib/fx").render_later(roster, ms) end,
 				now = os.time,
+				card_path = function(pane: number): string?
+					local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+					return if agent ~= nil then card_path(roster, agent) else nil
+				end,
+				fill = function(agent: C.Agent, text: string, linked: boolean)
+					local now = os.time()
+					Reply.fill_rewound(Reply.draft(roster.ui, agent, now), text, agent.omp_session, now, linked)
+				end,
+				unfill = function(pane: number, text: string)
+					local draft = roster.ui.drafts[tostring(pane)]
+					if draft ~= nil then Reply.unfill_rewound(draft, text) end
+				end,
 			}
 			held.rewind_hooks = hooks
 		end

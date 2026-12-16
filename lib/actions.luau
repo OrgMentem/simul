@@ -75,6 +75,12 @@ export type Verbs = {
 	rewind_do: (cx: any, pane: number, op: any) -> (boolean, string?, string?),
 	rewind_to: (cx: any, pane: number, key: string, pick: string?, sf: string?, cancel: boolean?, going: boolean?) -> (boolean, string?, string?),
 	rewind_poll: (cx: any, check: any, now_s: number, now_ms: number) -> (string?, string?, any?),
+	-- The rewind on the card (lib/rewind_card.luau): its read (the
+	-- extension's outline of omp session `session`, stored under `key` for
+	-- record `req`), and its rewind to `target` or, with `undo`, back to
+	-- where the last one left; that one's third value is its request's nonce.
+	card_read: (cx: any, pane: number, key: string, req: string, gen: string, session: string?) -> (boolean, string?),
+	card_to: (cx: any, pane: number, target: string?, session: string?, undo: boolean) -> (boolean, string?, string?),
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -1449,18 +1455,64 @@ local function now_ms(ctx: Ctx): number
 end
 
 -- An ack that waits for omp (Actions.tick `check_rewinds`).
-local function rewind_wait(ctx: Ctx, record: C.Action, kind: string, want: number, before: string?, op: string?, sf: string?): C.Ack
+local function rewind_wait(ctx: Ctx, record: C.Action, kind: string, want: number, before: string?, op: string?, sf: string?, extra: { [string]: any }?): C.Ack
 	local ack = make_ack(ctx, "confirming", nil)
 	ack.rewind = {
 		kind = kind, pane = record.pane, at = ctx.now, ms = now_ms(ctx), key = C.rewind_key(ctx.roster_pane),
 		req = record.id, want = want, gen = record.gen, before = before, op = op, sf = sf,
 	}
+	if extra ~= nil then
+		for k, v in extra do ack.rewind[k] = v end
+	end
 	return ack
+end
+
+-- The rewind on the card's read (payload.card): the extension's outline.
+local function act_card_read(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	if record.pane == nil then
+		return make_ack(ctx, "failed", "nothing to read")
+	end
+	local agent, refused = rewind_agent(record, ctx)
+	if refused ~= nil then return refused end
+	local worked, err = ctx.verbs.card_read(cx, record.pane, C.rewind_key(ctx.roster_pane), record.id, record.gen, agent.omp_session)
+	return verb_ack(ctx, worked, err)
+end
+
+-- The rewind on the card's Rewind here (payload.target), or its Undo of the
+-- last one (payload.undo), with the guards of the card's own resend; the
+-- ack waits for the extension's answer (lib/rewind_card.luau `poll_go`).
+local function act_card_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload :: { [string]: any }
+	local target, identity = payload.target, record.identity
+	local undo = payload.undo == true
+	if record.pane == nil or identity == nil
+		or (not undo and (type(target) ~= "string" or string.match(target, "^[%w%-_]+$") == nil)) then
+		return make_ack(ctx, "failed", "no point named")
+	end
+	if type(record.at) == "number" and ctx.now - record.at > require("./rewind_page").WAIT_S then
+		return make_ack(ctx, "refused", "it waited too long: check omp's pane")
+	end
+	local agent, refused = rewind_agent(record, ctx)
+	if refused ~= nil then return refused end
+	local ok, reason = Actions.identity_ok(agent, identity)
+	if not ok then
+		return make_ack(ctx, "refused", reason)
+	end
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, true)
+	if not fresh then
+		return make_ack(ctx, "refused", why)
+	end
+	local worked, err, nonce = ctx.verbs.card_to(cx, record.pane, if undo then nil else target, agent.omp_session, undo)
+	if not worked then
+		return verb_ack(ctx, false, err)
+	end
+	return rewind_wait(ctx, record, "go", 1, nil, nil, nil, { card = true, session = agent.omp_session, nonce = nonce })
 end
 
 -- The rewind page's read: omp's own rewind page in the agent's pane,
 -- opened first (payload.open), from omp's newest payload.turns messages.
 local function act_rewind_read(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	if record.payload ~= nil and record.payload.card == true then return act_card_read(cx, record, ctx) end
 	local want = if record.payload ~= nil then tonumber(record.payload.turns) else nil
 	if record.pane == nil or want == nil or want < 1 then
 		return make_ack(ctx, "failed", "nothing to read")
@@ -1504,6 +1556,7 @@ local function act_rewind_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if record.pane == nil then
 		return make_ack(ctx, "failed", "no agent named")
 	end
+	if type(payload) == "table" and payload.card == true then return act_card_to(cx, record, ctx) end
 	if type(payload) == "table" and payload.cancel == true then
 		local worked, err = ctx.verbs.rewind_to(cx, record.pane, C.rewind_key(ctx.roster_pane), nil, nil, true, payload.going == true)
 		return verb_ack(ctx, worked, err)

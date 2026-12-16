@@ -785,8 +785,8 @@ if [ "${1:-}" = native ]; then
 	t log
 	exit
 fi
-# The rewind page (lib/rewind_page.luau) over the working card: its newest
-# message picked, wide and on the phone.
+# The rewind on the working card (lib/rewind_card.luau): an earlier message
+# picked, wide and on the phone.
 rewind_shots() {
 	t size 1280 860
 	t theme dark
@@ -796,8 +796,7 @@ rewind_shots() {
 	t key l
 	t click '.ar-card.is-open button[title="Rewind to an earlier message"]'
 	sleep 2
-	t click '.ar-rwt-opt:not(.is-on)'
-	for _ in 1 2 3; do t key k; sleep 1.2; done
+	for _ in 1 2 3; do t key k; sleep 0.3; done
 	shot reply-rewind-page
 	t key escape
 	t ctl phone on

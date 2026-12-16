@@ -492,6 +492,9 @@ local Cross: {
 	placed: number,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
+	-- Checks a roster's rewind on the card every 100 ms while it waits
+	-- (lib/rewind_card.luau).
+	rewind_fast: (cx: WindowCx, pane: number) -> (),
 	-- After an answer: reads that pane's dialog again until it changed, and
 	-- stores the rosters then (`chase_dialog`). By pane, the latest chase:
 	-- when (`tern.now()`) it stored a dialog, and `done` once it stopped.
@@ -3972,6 +3975,25 @@ local real_verbs = {
 		end)
 		return ok, err, before
 	end,
+	-- The rewind on the card's read (lib/rewind_card.luau): the extension's
+	-- outline of omp's session, stored for the roster at once.
+	card_read = function(cx: any, pane: number, key: string, req: string, gen: string, session: string?): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local data, why = require("./lib/rewind_card").read_outline(tern, session)
+		if data == nil then return false, why end
+		data.at, data.pane, data.req, data.gen = os.time(), pane, req, gen
+		local stored, err = pcall(require("./lib/store").set, tern, key, data)
+		if not stored then return false, "Simul could not keep the outline: " .. tostring(err) end
+		return true, nil
+	end,
+	-- The rewind on the card's Rewind here or Undo: a request file and the
+	-- extension's shortcut (lib/rewind_card.luau `RC.ask`). The third value
+	-- is the request's nonce, which the check waits for.
+	card_to = function(cx: any, pane: number, target: string?, session: string?, undo: boolean): (boolean, string?, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local nonce, why = require("./lib/rewind_card").ask(tern, session, target, undo, function(bytes: string) cx:run(pane, bytes) end)
+		return nonce ~= nil, why, nonce
+	end,
 	-- One look at a rewind page's pending ack (RewindPage.Check).
 	rewind_poll = function(cx: any, check: any, now_s: number, now_ms: number): (string?, string?, any?)
 		local RewindPage = require("./lib/rewind_page")
@@ -3980,6 +4002,22 @@ local real_verbs = {
 			return cx.session:surface(pane, opts)
 		end
 		local function set(k: string, v: any) require("./lib/store").set(tern, k, v) end
+		if check.card == true then
+			local status, detail, answer = require("./lib/rewind_card").poll_go(tern, check, now_s, now_ms)
+			if status == "done" and answer ~= nil then
+				-- The message omp gave back goes to the card's field in the
+				-- ack's detail, at once (Reply.fill_rewound). `back:` omp's
+				-- composer holds it too: the window links it at the poll this
+				-- asks for now (lib/rewound.luau, as for the card's Edit &
+				-- resend). `kept:` a draft typed in the pane stayed there.
+				if type(answer.gave) == "string" then
+					if answer.kept ~= true then require("./lib/rewound").arm(pane, answer.gave, os.time()) end
+					detail = (if answer.kept == true then "kept:" else "back:") .. answer.gave
+				end
+				Cross.poll_soon(0)
+			end
+			return status, detail
+		end
 		if check.kind ~= "go" and not RewindPage.current(check.key, pane) then
 			-- Its block closed the page meanwhile: omp's page goes too when it
 			-- opened late; a newer page of the roster stays as it is.
@@ -4623,8 +4661,27 @@ local fixture_verbs = {
 		end
 		return fixture.verbs.rewind_to(pane, pick)
 	end,
+	card_read = function(_cx: any, pane: number, key: string, req: string, gen: string, _session: string?): (boolean, string?)
+		local data, why = fixture.verbs.card_outline(pane)
+		if data == nil then return false, why end
+		data.schema, data.at, data.pane, data.req, data.gen = Contracts.SCHEMA, os.time(), pane, req, gen
+		require("./lib/store").set(tern, key, data)
+		return true, nil
+	end,
+	-- The fixture rewinds at once and answers at the check (by nonce).
+	card_to = function(_cx: any, pane: number, target: string?, _session: string?, undo: boolean): (boolean, string?, string?)
+		local nonce = "fx-" .. tostring(tern.now())
+		fixture.card_answers[nonce] = fixture.verbs.card_rewind(pane, target, undo)
+		return true, nil, nonce
+	end,
 	-- The fixture answers at once: a move reads again, a rewind is done.
 	rewind_poll = function(_cx: any, check: any, _now_s: number, _now_ms: number): (string?, string?)
+		if check.card == true then
+			local answer = fixture.card_answers[check.nonce] or {}
+			fixture.card_answers[check.nonce] = nil
+			if answer.ok ~= true then return "failed", answer.why or "no answer" end
+			return "done", if answer.gave ~= nil then "back:" .. answer.gave else nil
+		end
 		if check.kind == "go" then
 			require("./lib/store").set(tern, check.key, nil)
 			return "done", nil
@@ -5401,10 +5458,13 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if wrote and remote ~= true then
 		Cross.wake_roster(cx, pane)
 	end
-	require("./lib/handoffs").note(key, tick_receipts(cx, key, acks, ctx))
+	acks = tick_receipts(cx, key, acks, ctx)
+	require("./lib/handoffs").note(key, acks)
 	Actions.watch_starts(cx, ctx)
 	Cross.starting = Actions.watching()
 	Cross.save_fills(cx)
+	-- A rewind on the card waits: check it soon.
+	if remote ~= true and require("./lib/rewind_card").pending(acks) then Cross.rewind_fast(cx, pane) end
 end
 
 -- The statuses of a send that has no final answer yet.
@@ -5600,6 +5660,40 @@ function act_step(cx: WindowCx?)
 		action_warned = tostring(err)
 		tern.log.warn("simul: roster action failed", action_warned)
 	end
+end
+
+-- While a rewind on the card of roster `pane` waits (lib/rewind_card.luau),
+-- its acks are checked every 100 ms (the receipt timer's
+-- 500 ms gate lifted), not at the next one-second action step; for 25 s
+-- at most. (No new top-level local here: window.luau is at Luau's limit.)
+function Cross.rewind_fast(_cx: WindowCx, pane: number)
+	local RC = require("./lib/rewind_card")
+	local fast = RC.fast_until
+	local now = tern.now()
+	local chain = fast[pane]
+	-- A chain whose step ran lately is alive; one whose timer Tern dropped
+	-- (a paused hook takes due timers with it) is replaced.
+	if chain ~= nil and now - chain.step < 400 then
+		chain.ends = now + 25000
+		return
+	end
+	local mine = { ends = now + 25000, step = now }
+	fast[pane] = mine
+	local function step(tcx: WindowCx?)
+		if fast[pane] ~= mine then return end
+		mine.step = tern.now()
+		local key = Contracts.ack_key(pane)
+		local ok_r, acks = read_acks_at(key)
+		if tcx == nil or tern.now() > mine.ends or not ok_r or not RC.pending(acks) then
+			fast[pane] = nil
+			return
+		end
+		receipt_at[key] = nil
+		local ok, err = pcall(act_for, tcx, pane)
+		if not ok then tern.log.warn("simul: rewind fast check", tostring(err)) end
+		tern.timer(100, step)
+	end
+	tern.timer(100, step)
 end
 
 -- The block's action link (`Contracts.act_url`): the roster's new records are

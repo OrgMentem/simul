@@ -199,9 +199,10 @@ local KEYS: { Key } = {
 	{ scope = "session explorer", keys = { "j", "k" }, label = "Session (also ↑ ↓)", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "⏎" }, label = "Resume it", act = "sheet-change", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:sessions" },
-	{ scope = "rewind page", keys = { "j", "k" }, label = "Move omp's pick: a message, or a step in Every step (also ↑ ↓)", when = "sheet:rewind" },
+	{ scope = "rewind page", keys = { "j", "k" }, label = "Move the pick (also ↑ ↓)", when = "sheet:rewind" },
 	{ scope = "rewind page", keys = { "⏎" }, label = "Rewind here", act = "rwp-go", when = "sheet:rewind" },
-	{ scope = "rewind page", keys = { "esc" }, label = "Cancel: close omp's rewind page too", act = "rwp-cancel", when = "sheet:rewind" },
+	{ scope = "rewind page", keys = { "p" }, label = "Prompts, or the full view", act = "rwp-mode", when = "sheet:rewind" },
+	{ scope = "rewind page", keys = { "esc" }, label = "Cancel", act = "rwp-cancel", when = "sheet:rewind" },
 }
 
 for _, row in require("./kit_keys").rows do table.insert(KEYS, row) end

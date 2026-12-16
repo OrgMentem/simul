@@ -214,6 +214,12 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 		draft.rewound = nil
 	end
 	if draft.rewound ~= nil then
+		-- A rewind from the card filled the field before the window read
+		-- omp's composer (Reply.fill_rewound): it holds until then.
+		if back == nil and draft.rewound_hold ~= nil and now <= draft.rewound_hold then
+			return
+		end
+		draft.rewound_hold = nil
 		if back ~= draft.rewound then
 			TextEdit.set(draft.buf, back or "")
 			draft.rewound, draft.armed = back, nil
@@ -236,6 +242,42 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 	draft.armed, draft.from_rewind = nil, Rewound.key(back, session)
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
+	end
+end
+
+-- The message a rewind from the card (lib/rewind_card.luau) gave back, at
+-- once, in a field that is empty (or holds only omp's guess) and not
+-- sending. `linked`: omp's composer holds it too, so the field
+-- follows that composer as for a rewind in the pane (Reply.sync_rewound),
+-- and holds it until the window reads that composer, up to Rewound.ARM_S.
+function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean)
+	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
+		return
+	end
+	if not blank(if draft.predicted ~= nil then "" else draft.buf.text) then
+		return
+	end
+	TextEdit.set(draft.buf, text)
+	Reply.keep_guess(draft)
+	if linked then
+		draft.rewound, draft.rewound_hold, draft.from_rewind = text, now + Rewound.ARM_S, Rewound.key(text, session)
+	end
+	if draft.state ~= "draft" then
+		draft.state, draft.detail = "draft", nil
+	end
+end
+
+-- The card's Undo of its rewind put the message `text` back in the
+-- conversation (and out of omp's composer):
+-- the field's untouched copy (Reply.fill_rewound) leaves too, before the
+-- window reads that composer again.
+function Reply.unfill_rewound(draft: C.Draft, text: string)
+	if draft.buf.text ~= text or IN_FLIGHT[draft.state] then
+		return
+	end
+	TextEdit.set(draft.buf, "")
+	if draft.rewound ~= nil then
+		draft.rewound_off, draft.rewound, draft.rewound_hold, draft.from_rewind = draft.rewound, nil, nil, nil
 	end
 end
 

@@ -1,0 +1,588 @@
+--!strict
+-- The rewind on the agent's open card (0.424.0). The user, of the rewind
+-- page that copied omp's whole page (0.410.0): "it works, but it is very
+-- slow … a simul version that's lighter (ie without all the tool calls and
+-- thinking, etc) could work well"; then, of the light prototype that won
+-- (prototype/rewind-light, 2026-12-16): "A with the fixes. but i want it
+-- prototyped on the card, not its own full page Ui".
+--
+-- The rows: your messages and omp's final answer of each turn (or, in
+-- Prompts, your messages only), from the outline file Simul's omp extension
+-- writes beside the feed (`<session>.outline`, omp/simul-feed.ts
+-- `outlineOf`). They take the card's text box, and the bar takes the reply
+-- area's place. Simul keeps the pick. Rewind here and Undo ask the
+-- extension: a request file beside the feed, then its shortcut (RC.ask);
+-- omp's page never opens, and no slash command goes into omp's history. The
+-- answer (`<session>.rewound`) carries the message omp gave back, which the
+-- card's field takes at once (Reply.fill_rewound). omp's own rewind page,
+-- with every step and its forks, stays one tap away (`rwp-full`,
+-- lib/rewind_page.luau). While a rewind waits for the window, the window
+-- checks it every 100 ms (RC.pending, window.luau Cross.rewind_fast), not at
+-- its one-second action step.
+
+local C = require("./contracts")
+local U = require("./ui")
+
+local RC = {}
+
+export type Row = { id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, at: number? }
+export type Data = {
+	schema: number, at: number, pane: number, req: string, gen: string,
+	rows: { Row }, users: number, earlier: number,
+}
+
+RC.OUTLINE_BYTES = 300 * 1024
+
+-- Window side --------------------------------------------------------------------------
+
+-- The bytes of the extension's rewind shortcut (omp/simul-feed.ts
+-- REWIND_CHORD, alt+z), typed into omp's pane.
+RC.CHORD = "\27z"
+-- How long a rewind waits for the extension's first answer: none means it
+-- did not take the shortcut (a dialog open in omp's pane).
+RC.NO_ANSWER_MS = 4000
+
+-- The path of omp session `session`'s file `ext` beside its feed file
+-- (omp/simul-feed.ts SIDE_FILES); nil when the session is not known.
+function RC.side(api: any, session: string?, ext: string): string?
+	if type(session) ~= "string" or string.match(session, "^[A-Za-z0-9._%-]+$") == nil then return nil end
+	local dir = api.getenv("SIMUL_FEED_DIR") or ((api.getenv("HOME") or "") .. "/.omp/run/simul")
+	return dir .. "/" .. session .. "." .. ext
+end
+
+-- The extension's answer to the rewind `nonce` (`<session>.rewound`), or nil.
+function RC.answer(api: any, session: string?, nonce: string?): { [string]: any }?
+	local file = RC.side(api, session, "rewound")
+	if file == nil or nonce == nil then return nil end
+	local ok, raw = pcall(api.fs.read, file, 64 * 1024)
+	if not ok or type(raw) ~= "string" then return nil end
+	local decoded, value = pcall(api.json.decode, raw)
+	return if decoded and type(value) == "table" and value.nonce == nonce then value else nil
+end
+
+-- Asks the extension to rewind omp session `session` to entry `target`, or
+-- to undo its last rewind: the request file, then the shortcut (`run`
+-- types it). The request's nonce, or nil and why.
+function RC.ask(api: any, session: string?, target: string?, undo: boolean, run: (bytes: string) -> ()): (string?, string?)
+	local file = RC.side(api, session, "rewind")
+	if file == nil then return nil, "omp's session is not known yet" end
+	local nonce = string.format("%d-%d", os.time(), math.floor(api.now()))
+	local body = api.json.encode({ schema = 1, nonce = nonce, at = os.time(), target = target, undo = if undo then true else nil })
+	local wrote, err = pcall(api.fs.write, file, body)
+	if not wrote then return nil, "Simul could not ask omp: " .. tostring(err) end
+	local typed, terr = pcall(run, RC.CHORD)
+	if not typed then return nil, tostring(terr) end
+	return nonce, nil
+end
+
+-- The outline file of omp session `session` (omp/simul-feed.ts), decoded;
+-- nil and why when it is missing, too big or not for that session.
+function RC.read_outline(api: any, session: string?): (Data?, string?)
+	local file = RC.side(api, session, "outline")
+	if file == nil or session == nil then
+		return nil, "omp's session is not known yet"
+	end
+	local ok, raw = pcall(api.fs.read, file, RC.OUTLINE_BYTES)
+	if not ok or type(raw) ~= "string" then
+		return nil, RC.NO_OUTLINE
+	end
+	local decoded, value = pcall(api.json.decode, raw)
+	if not decoded or type(value) ~= "table" or value.schema ~= 1 or value.session_id ~= session or type(value.rows) ~= "table" then
+		return nil, "omp's outline of this session does not read"
+	end
+	local rows: { Row } = {}
+	for _, r in value.rows do
+		if type(r) == "table" and type(r.id) == "string" and type(r.k) == "string" then
+			table.insert(rows, {
+				id = r.id, k = r.k, text = if type(r.text) == "string" then r.text else nil, more = r.more == true or nil,
+				steps = tonumber(r.steps), edits = tonumber(r.edits), at = tonumber(r.at),
+			})
+		end
+	end
+	return {
+		schema = C.SCHEMA, at = 0, pane = 0, req = "", gen = "",
+		rows = rows, users = tonumber(value.users) or 0, earlier = tonumber(value.earlier) or 0,
+	}, nil
+end
+
+-- Why there is no outline: an omp started before Simul's extension wrote
+-- one (it loads at omp's start). The card offers omp's own page then.
+RC.NO_OUTLINE = "this omp started before Simul's rewind: open omp's page, or restart omp"
+
+-- Roster panes whose rewind the window checks fast: until when, and when
+-- its last step ran (`tern.now()`; window.luau Cross.rewind_fast).
+RC.fast_until = {} :: { [number]: { ends: number, step: number } }
+
+-- Whether a roster's acks hold a card rewind that waits: the window then
+-- checks them every 100 ms.
+function RC.pending(acks: any): boolean
+	if type(acks) ~= "table" or type(acks.acks) ~= "table" then return false end
+	for _, ack in acks.acks do
+		if type(ack) == "table" and ack.status == "confirming" and type(ack.rewind) == "table" and ack.rewind.card == true then
+			return true
+		end
+	end
+	return false
+end
+
+-- Whether a card rewind went: the extension's answer, which it returns too
+-- (its `gave` and `kept`).
+function RC.poll_go(api: any, check: any, now_s: number, now_ms: number): (string?, string?, { [string]: any }?)
+	local answer = RC.answer(api, check.session, check.nonce)
+	if answer ~= nil and answer.busy ~= true then
+		if answer.ok == true then return "done", nil, answer end
+		return "failed", if type(answer.why) == "string" then answer.why else "omp did not rewind", nil
+	elseif answer == nil and now_ms - (check.ms or now_ms) > RC.NO_ANSWER_MS then
+		return "failed", "omp did not answer: close the dialog in its pane, or restart omp", nil
+	end
+	if now_s - check.at > require("./rewind_page").WAIT_S then
+		return "failed", require("./rewind_page").UNKNOWN, nil
+	end
+	return nil, nil, nil
+end
+
+-- Block side ---------------------------------------------------------------------------
+
+-- What the sheet holds (`card` marks it, RC.is): the view ("answers" your
+-- messages and omp's answers, "prompts" your messages only), the local pick
+-- (an index into the rows) and the read or rewind in flight.
+type X = {
+	card: boolean, view: string, pick: number?, req: string?, req_at: number?, going: string?, going_at: number?,
+	error: string?, error_at: number?, cause: string?, cause_at: number?, identity: C.Identity?, title: string?,
+}
+
+local datas: { [any]: Data } = setmetatable({}, { __mode = "k" }) :: any
+
+local function targets(data: Data, view: string): { number }
+	local out: { number } = {}
+	for i, row in data.rows do
+		if row.k == "user" or (view ~= "prompts" and row.k == "answer") then table.insert(out, i) end
+	end
+	return out
+end
+
+-- Your newest message, the first pick.
+local function newest_user(data: Data): number?
+	for i = #data.rows, 1, -1 do
+		if data.rows[i].k == "user" then return i end
+	end
+	return nil
+end
+
+type Takes = { messages: number, steps: number, edits: number }
+
+local function takes_of(data: Data, pick: number): Takes
+	local t: Takes = { messages = 0, steps = 0, edits = 0 }
+	for i = pick, #data.rows do
+		local row = data.rows[i]
+		if row.k == "user" then
+			t.messages += 1
+		elseif row.k == "answer" and i > pick then
+			t.steps += row.steps or 0
+			t.edits += row.edits or 0
+		end
+	end
+	return t
+end
+
+-- The Undo of a rewind from the card, per pane, from when it went (`at`,
+-- epoch s) until the agent's next turn or UNDO_S; `fill`: the message it put
+-- in the card's field; `going`: the Undo's record; `cause`: why it failed.
+type Undo = { at: number, fill: string?, going: string?, cause: string?, cause_at: number? }
+RC.undos = {} :: { [number]: Undo }
+RC.UNDO_S = 600
+
+local function note(bad: boolean, text: string, key: string): any
+	return U.div("ar-rw-note" .. (if bad then " is-bad" else ""), { U.text("", U.sentence(text), "t") }, key)
+end
+
+local function steps_line(row: Row): any?
+	local steps = row.steps or 0
+	if steps == 0 then return nil end
+	local words = U.plural(steps, "step", "steps")
+	if (row.edits or 0) > 0 then words ..= " · " .. U.plural(row.edits :: number, "edit", "edits") end
+	return U.div("ar-rwc-steps", { U.icon("wrench"), U.text("", words, "t") }, "s")
+end
+
+local function mark_of(i: number, pick: number?): string?
+	if pick == nil then return nil end
+	if i == pick then return "pick" end
+	if i > pick then return "drop" end
+	return nil
+end
+
+-- One row with answers: your message in omp's own node kind and role, so
+-- Tern's omp styles draw it as omp does; omp's answer as Markdown.
+local function outline_row(row: Row, i: number, pick: number?): any
+	local mark = mark_of(i, pick)
+	local act = { click = "rwp-pick=" .. i }
+	if row.k == "user" then
+		return U.div("ar-rwc-item", {
+			U.node("card", { key = "c", role = "omp.user", tone = "user", mark = mark, actions = act }, {
+				U.node("md", { key = "m", text = row.text or "" }),
+			}),
+		}, "r" .. i)
+	elseif row.k == "answer" then
+		local kids: { any } = {}
+		local steps = steps_line(row)
+		if steps ~= nil then table.insert(kids, steps) end
+		local text = row.text or ""
+		if string.find(text, "%S") ~= nil then
+			table.insert(kids, U.node("md", { key = "m", text = text .. (if row.more then "\n\n…" else ""), mark = mark, actions = act }))
+		else
+			table.insert(kids, U.el("button", { key = "m", class = "ar-rwc-bare" .. (if mark then " is-" .. mark else ""), actions = act },
+				{ U.text("", "No reply text: keep these steps", "t") }))
+		end
+		return U.div("ar-rwc-item ar-rwc-answer", kids, "r" .. i)
+	end
+	return U.div("ar-rwc-item ar-rwc-cut", { U.icon("history"), U.text("", "Compacted" .. (if row.text and row.text ~= "" then ": " .. U.clip(row.text, 120) else ""), "t") }, "r" .. i)
+end
+
+-- Prompts: your messages only, one row each, what omp did after it under it.
+local function prompt_row(data: Data, row: Row, i: number, pick: number?): any
+	local mark = mark_of(i, pick)
+	local after: Row? = data.rows[i + 1]
+	local meta: { string } = {}
+	if after ~= nil and after.k == "answer" then
+		if (after.steps or 0) > 0 then table.insert(meta, U.plural(after.steps :: number, "step", "steps")) end
+		if (after.edits or 0) > 0 then table.insert(meta, U.plural(after.edits :: number, "edit", "edits")) end
+		if string.find(after.text or "", "%S") ~= nil then
+			table.insert(meta, U.clip((string.gsub(string.gsub(after.text :: string, "%s+", " "), "^ ", "")), 90))
+		end
+	end
+	return U.el("button", { key = "r" .. i, class = "ar-rwc-p" .. (if mark then " is-" .. mark else ""), actions = { click = "rwp-pick=" .. i } }, {
+		U.text("ar-rwc-pt", U.clip((string.gsub(row.text or "", "%s+", " ")), 220), "t"),
+		U.text("ar-rwc-pm", table.concat(meta, " · "), "m"),
+	})
+end
+
+-- The rows' nodes: the wait, the read's error, the earlier messages, the rows.
+local function list_nodes(x: X, data: Data?): { any }
+	local list: { any } = {}
+	if data == nil then
+		if x.error ~= nil then
+			table.insert(list, note(true, x.error, "error"))
+			table.insert(list, U.div("ar-rwc-again", {
+				U.button("retry", "Try again", "rwp-retry", { class = "ar-rw-more" }),
+				U.button("full", "omp's page", "rwp-full", { class = "ar-rw-more" }),
+			}, "again"))
+		else
+			table.insert(list, U.div("ar-rw-note", { U.wait_spinner("Reading the session"), U.text("", "Reading the session", "t") }, "wait"))
+		end
+		return list
+	end
+	if data.earlier > 0 then
+		table.insert(list, note(false, U.plural(data.earlier, "earlier message", "earlier messages") .. " not shown", "earlier"))
+	end
+	for i, row in data.rows do
+		if x.view == "prompts" then
+			if row.k == "user" then table.insert(list, prompt_row(data, row, i, x.pick)) end
+		else
+			table.insert(list, outline_row(row, i, x.pick))
+		end
+	end
+	return list
+end
+
+-- What Rewind here takes out, over the bar's buttons; the last failure instead.
+local function band_nodes(x: X, data: Data?, agent: C.Agent): { any }
+	if x.cause ~= nil then
+		return { note(true, x.cause, "error") }
+	end
+	if data == nil or x.pick == nil then return {} end
+	local t = takes_of(data, x.pick)
+	local words = if t.messages == 0 then "Keeps every message of yours"
+		elseif t.messages == 1 then "Takes out 1 message of yours"
+		else "Takes out " .. t.messages .. " messages of yours"
+	if t.steps > 0 then words ..= " and " .. U.plural(t.steps, "step", "steps") end
+	local parts = { U.div("ar-rw-take", { U.icon("history"), U.text("", words .. "; omp keeps a copy", "t") }, "takes") }
+	if agent.state == "working" then
+		table.insert(parts, U.div("ar-rw-take is-warn", { U.icon("stop"), U.text("", "Stops the current turn", "t") }, "stops"))
+	end
+	if t.edits > 0 then
+		table.insert(parts, U.div("ar-rw-take", { U.icon("file"), U.text("", U.plural(t.edits, "file edit stays", "file edits stay") .. " on disk", "t") }, "edits"))
+	end
+	return { U.div("ar-rwt-takes", parts, "band") }
+end
+
+-- ↑ ↓, the pick's place among the points it can take, and the view switch.
+local function pad_node(x: X, data: Data?): any
+	local counter = ""
+	if data ~= nil and x.pick ~= nil then
+		local list = targets(data, x.view)
+		for k, i in list do
+			if i == x.pick then counter = k .. "/" .. #list end
+		end
+	end
+	local prompts = x.view == "prompts"
+	return U.div("ar-rwt-pad", {
+		U.div("ar-rwt-steps", {
+			U.ibutton("up", "chev-up", "Earlier", if data ~= nil then "rwp-move=-1" else nil, "ar-rwt-step"),
+			U.ibutton("down", "chev", "Later", if data ~= nil then "rwp-move=1" else nil, "ar-rwt-step"),
+		}, "steps"),
+		U.el("span", { key = "at", class = "ar-rwt-at" }, { U.text("", counter, "t") }),
+		U.div("ar-rwt-seg", {
+			U.el("button", { key = "p", class = "ar-rwt-opt" .. (if prompts then " is-on" else ""), actions = { click = "rwp-mode=prompts" } }, { U.text("", "Prompts", "l") }),
+			U.el("button", { key = "a", class = "ar-rwt-opt" .. (if prompts then "" else " is-on"), actions = { click = "rwp-mode=answers" } }, { U.text("", "With answers", "l") }),
+		}, "seg"),
+	}, "pad")
+end
+
+local function acts_node(x: X, data: Data?): any
+	local going = x.going ~= nil
+	local ready = data ~= nil and x.pick ~= nil and x.req == nil and not going
+	return U.div("ar-rwt-acts", {
+		U.button("cancel", "Cancel", "rwp-cancel", { class = "ar-rwt-cancel" }),
+		U.el("button", {
+			key = "go",
+			class = "ar-btn is-primary ar-rwt-go" .. (if going then " is-flying" elseif not ready then " is-off" else ""),
+			title = if going then "Rewinding" elseif not ready then "Pick a point first" else "Rewind to here",
+			actions = if ready then { click = "rwp-go" } else nil,
+		}, { U.icon("rewind"), U.text("ar-btn-l", "Rewind here", "l"), U.keycap({ keys = { "⏎" } }) }),
+	}, "acts")
+end
+
+local function undo_row(ctx: C.ViewCtx, agent: C.Agent, u: Undo): any
+	local kids: { any } = {}
+	if u.going ~= nil then
+		table.insert(kids, U.wait_spinner("Undoing the rewind"))
+		table.insert(kids, U.text("ar-rwc-undo-t", "Undoing the rewind", "t"))
+	elseif u.cause ~= nil then
+		table.insert(kids, U.fail_glyph(ctx.now - (u.cause_at or 0) < 2, u.cause_at))
+		table.insert(kids, U.text("ar-rwc-undo-t is-bad", U.sentence(u.cause), "t"))
+	else
+		table.insert(kids, U.icon("history"))
+		table.insert(kids, U.text("ar-rwc-undo-t", "Rewound from the card", "t"))
+		table.insert(kids, U.button("undo", "Undo", "rwp-undo=" .. agent.pane, { class = "ar-rwc-undo-b" }))
+	end
+	table.insert(kids, U.ibutton("drop", "x", "Keep the rewind", "rwp-undo-drop=" .. agent.pane, "ar-rwc-undo-x"))
+	return U.div("ar-rwc-undo", kids, "rwundo")
+end
+
+-- The agent's open card (lib/v_card.luau `body_parts`). While its rewind is
+-- open: its header, the rewind's head, the rows as the card's text (its
+-- `body` part, which the card puts in its text box) and the bar in the reply
+-- area's place. After a rewind from the card: the Undo row over the reply
+-- area, until the agent's next turn.
+function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
+	local sheet: any = ctx.ui.sheet
+	if RC.is(sheet) and sheet.pane == agent.pane then
+		local x: X = sheet
+		local data = datas[sheet]
+		local out: { any } = {}
+		for _, child in kids do
+			if type(child) == "table" and child.p ~= nil and child.p.key == "main" then table.insert(out, child) end
+		end
+		table.insert(out, U.div("ar-rwc-head", {
+			U.icon("rewind"),
+			U.text("ar-rwc-title", "Rewind", "t"),
+			U.text("ar-rwc-hint", if x.view == "prompts" then "Pick a message: omp goes back to before it" else "Pick a message or an answer", "h"),
+			U.button("full", "Every step", "rwp-full", { class = "ar-rwc-full", title = "omp's own rewind page: every step and its forks" }),
+		}, "rwhead"))
+		table.insert(out, U.el("div", { key = "body", class = "ar-card-body ar-rwc is-" .. x.view .. (if x.req ~= nil and data ~= nil then " is-moving" else "") }, list_nodes(x, data)))
+		local bar = band_nodes(x, data, agent)
+		table.insert(bar, U.div("ar-rwc-ctl", { pad_node(x, data), acts_node(x, data) }, "ctl"))
+		table.insert(out, U.div("ar-rwc-bar", bar, "rwbar"))
+		return out
+	end
+	local u = RC.undos[agent.pane]
+	if u == nil or (u.going == nil and (ctx.now - u.at > RC.UNDO_S or (agent.state ~= "idle" and agent.since > u.at))) then
+		return kids
+	end
+	local row = undo_row(ctx, agent, u)
+	for i, child in kids do
+		if type(child) == "table" and child.p ~= nil and child.p.key == "reply" then
+			table.insert(kids, i, row)
+			return kids
+		end
+	end
+	table.insert(kids, row)
+	return kids
+end
+
+local STALE = "Simul is not updating; try again"
+
+local function read(sheet: C.Sheet, x: X, h: any)
+	local pane = sheet.pane
+	if pane == nil then return end
+	local record = h.action("rewind-read", pane, x.identity, { card = true })
+	if record ~= nil then
+		x.req, x.req_at, x.error, x.error_at = record.id, h.now(), nil, nil
+		h.render_later(require("./rewind_page").WAIT_S * 1000 + 200)
+	else
+		x.error, x.error_at = STALE, h.now()
+		h.render_later(2100)
+	end
+end
+
+local function reveal(sheet: C.Sheet, x: X, h: any, align: string?)
+	local card = if x.pick ~= nil and sheet.pane ~= nil then h.card_path(sheet.pane) else nil
+	if card ~= nil then h.reveal(card .. ".body.inner.r" .. x.pick, align) end
+end
+
+-- Opens the rewind on the agent's card (rwp-open), and the card.
+function RC.open(ui: any, agent: C.Agent, h: any)
+	require("./pop").close_all(ui, true)
+	local sheet: C.Sheet = { kind = "rewind", pane = agent.pane, sel = 1, cancel = false }
+	local x: X = sheet :: any
+	x.card, x.view, x.identity, x.title = true, "answers", h.identity(agent), agent.title
+	ui.sheet = sheet
+	ui.open = agent.pane
+	read(sheet, x, h)
+end
+
+-- The Undo row's acts (`rwp-undo=<pane>`, `rwp-undo-drop=<pane>`), with or
+-- without a rewind open.
+function RC.undo_act(act: string, value: string?, h: any)
+	local pane = tonumber(value)
+	local u = if pane ~= nil then RC.undos[pane] else nil
+	if pane == nil or u == nil then return end
+	if act == "rwp-undo-drop" then
+		RC.undos[pane] = nil
+		return
+	end
+	if u.going ~= nil then return end
+	local agent = h.agent(pane)
+	if agent == nil or not require("./rewind_page").can(agent, h.draft(pane)) then
+		u.cause, u.cause_at = "the agent cannot undo now", h.now()
+		return
+	end
+	local record = h.action("rewind-to", pane, h.identity(agent), { card = true, undo = true })
+	if record ~= nil then
+		u.going, u.cause = record.id, nil
+		h.render_later(require("./rewind_page").WAIT_S * 1000 + 200)
+	else
+		u.cause, u.cause_at = STALE, h.now()
+	end
+end
+
+-- The ack of an Undo (a `rewind-to` with payload.undo).
+function RC.absorb_undo(record: C.Action, ack: any, final: boolean, h: any)
+	local pane = record.pane
+	local u = if pane ~= nil then RC.undos[pane] else nil
+	if pane == nil or u == nil or u.going ~= record.id or not final then return end
+	if ack.status == "done" then
+		RC.undos[pane] = nil
+		if u.fill ~= nil then h.unfill(pane, u.fill) end
+	else
+		u.going, u.cause, u.cause_at = nil, "Not undone: " .. (if type(ack.detail) == "string" then ack.detail else ack.status), h.now()
+	end
+end
+
+-- The card rewind's acts (`rwp-…`) on its open sheet; `rwp-full` belongs
+-- to lib/rewind_page.luau, which opens omp's page in its place.
+function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
+	local x: X = sheet :: any
+	local data = datas[sheet]
+	if act == "rwp-cancel" then
+		h.close()
+	elseif act == "rwp-pick" then
+		local i = tonumber(value)
+		if data ~= nil and i ~= nil and data.rows[i] ~= nil and x.going == nil then
+			local row = data.rows[i]
+			if row.k == "user" or (x.view ~= "prompts" and row.k == "answer") then
+				x.pick, x.cause = i, nil
+			end
+		end
+	elseif act == "rwp-mode" then
+		-- Prompts or With answers (`p` switches); a picked answer goes to its message.
+		local prompts = if value == nil then x.view ~= "prompts" else value == "prompts"
+		x.view = if prompts then "prompts" else "answers"
+		if prompts and data ~= nil and x.pick ~= nil and data.rows[x.pick :: number].k ~= "user" then
+			local at = x.pick :: number
+			while at > 1 and data.rows[at].k ~= "user" do at -= 1 end
+			x.pick = if data.rows[at].k == "user" then at else newest_user(data)
+		end
+		reveal(sheet, x, h, nil)
+	elseif act == "rwp-move" then
+		local step = n or tonumber(value) or 1
+		if data ~= nil and x.going == nil then
+			local list = targets(data, x.view)
+			local at = 0
+			for k, i in list do
+				if i == x.pick then at = k end
+			end
+			local k = math.clamp(at + (if step < 0 then -1 else 1), 1, #list)
+			if list[k] ~= nil and list[k] ~= x.pick then
+				x.pick, x.cause = list[k], nil
+				reveal(sheet, x, h, nil)
+			end
+		end
+	elseif act == "rwp-retry" then
+		if x.req == nil then read(sheet, x, h) end
+	elseif act == "rwp-go" then
+		local agent = h.agent(sheet.pane)
+		if data == nil or x.pick == nil or x.going ~= nil or x.req ~= nil then return end
+		if agent == nil or not require("./rewind_page").can(agent, h.draft(agent.pane)) then
+			x.cause, x.cause_at = "the agent cannot rewind now", h.now()
+			return
+		end
+		local record = h.action("rewind-to", sheet.pane, h.identity(agent), { card = true, target = data.rows[x.pick :: number].id })
+		if record ~= nil then
+			x.going, x.going_at, x.cause = record.id, h.now(), nil
+			h.render_later(require("./rewind_page").WAIT_S * 1000 + 200)
+		else
+			x.cause, x.cause_at = STALE, h.now()
+		end
+	end
+end
+
+-- An ack of the card rewind's read or Rewind here.
+function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h: any)
+	local x: X = sheet :: any
+	local detail = if type(ack.detail) == "string" then ack.detail else nil
+	if record.act == "rewind-to" then
+		if x.going ~= record.id or not final then return end
+		x.going, x.going_at = nil, nil
+		if ack.status ~= "done" then
+			x.cause, x.cause_at = "Not rewound: " .. (detail or ack.status), h.now()
+			return
+		end
+		local data = datas[sheet]
+		local user = data ~= nil and x.pick ~= nil and data.rows[x.pick :: number].k == "user"
+		local agent = h.agent(sheet.pane)
+		-- The message omp gave back, for the card's field (window.luau
+		-- `rewind_poll`): `back:` omp's composer holds it too, `kept:` a
+		-- draft typed in the pane stayed there.
+		local how, text = string.match(detail or "", "^(%a+):(.*)$")
+		if sheet.pane ~= nil then RC.undos[sheet.pane] = { at = h.now(), fill = text } end
+		h.close()
+		if agent ~= nil and user then
+			if text ~= nil then h.fill(agent, text, how == "back") end
+			h.field(agent)
+		end
+		return
+	end
+	if x.req ~= record.id or not final then return end
+	x.req = nil
+	if ack.status ~= "done" then
+		x.error, x.error_at = detail or "nothing came back", h.now()
+		return
+	end
+	local stored = h.store(C.rewind_key(h.roster_pane))
+	if type(stored) ~= "table" or stored.req ~= record.id or type(stored.rows) ~= "table" then
+		x.error, x.error_at = "the session's outline did not come back", h.now()
+		return
+	end
+	local before = datas[sheet]
+	local data: Data = stored :: any
+	datas[sheet] = data
+	-- The pick: the same row when it is still there, else your newest message.
+	local keep: number? = nil
+	if before ~= nil and x.pick ~= nil then
+		local id = before.rows[x.pick :: number].id
+		for i, row in data.rows do
+			if row.id == id then keep = i end
+		end
+	end
+	x.pick = keep or newest_user(data)
+	x.error = nil
+	reveal(sheet, x, h, if before == nil then "end" else "start")
+end
+
+-- Whether `sheet` is a card rewind.
+function RC.is(sheet: any): boolean
+	return type(sheet) == "table" and sheet.kind == "rewind" and sheet.card == true
+end
+
+return RC

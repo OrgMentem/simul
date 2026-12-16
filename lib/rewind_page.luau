@@ -780,6 +780,8 @@ end
 function RewindPage.takeover(ctx: C.ViewCtx): any?
 	local sheet, x = open_sheet(ctx.ui)
 	if sheet == nil or x == nil then return nil end
+	-- The rewind on the card (lib/rewind_card.luau) draws on the card.
+	if require("./rewind_card").is(sheet) then return nil end
 	local page = RewindPage.page(sheet)
 	local agent = if sheet.pane ~= nil then require("./model").by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane) else nil
 	local title = if agent ~= nil then agent.title else (x.title or "Agent")
@@ -887,6 +889,13 @@ export type Hooks = {
 	roster_pane: number,
 	render_later: (ms: number) -> (),
 	now: () -> number,
+	-- The rewind on the card (lib/rewind_card.luau): the open card's path
+	-- (its rows' reveal), the card's field taking the message omp gave back
+	-- (Reply.fill_rewound; `linked`: omp's composer holds it too), and an
+	-- Undo taking that untouched copy out again (Reply.unfill_rewound).
+	card_path: (pane: number) -> string?,
+	fill: (agent: C.Agent, text: string, linked: boolean) -> (),
+	unfill: (pane: number, text: string) -> (),
 }
 
 local STALE = "Simul is not updating; try again"
@@ -971,6 +980,11 @@ end
 -- roster calls it at each render once the page has run (its hooks exist).
 function RewindPage.sync(ui: any, h: Hooks?)
 	if h == nil then return end
+	-- A rewind on a card that closed (its header, another card) closes too.
+	local open = ui.sheet
+	if require("./rewind_card").is(open) and C.open_pane(ui) ~= open.pane then
+		ui.sheet = nil
+	end
 	local pane = owned[h]
 	if pane == nil then return end
 	local sheet = ui.sheet
@@ -980,24 +994,44 @@ function RewindPage.sync(ui: any, h: Hooks?)
 	going_of[h] = nil
 end
 
+-- omp's own rewind page in the body's place, for `agent`.
+local function open_page(ui: any, agent: C.Agent, h: Hooks)
+	require("./pop").close_all(ui, true)
+	local sheet: C.Sheet = { kind = "rewind", pane = agent.pane, sel = 1, cancel = false }
+	local x = extra(sheet)
+	x.identity, x.title = h.identity(agent), agent.title
+	ui.sheet = sheet
+	owned[h] = agent.pane
+	request(sheet, x, "rewind-read", { open = true }, h)
+end
+
 -- The page's acts (`rwp-…`). Returns whether it handled `act`.
+-- `rwp-open` opens the rewind on the card (lib/rewind_card.luau);
+-- `rwp-full` there opens omp's own page instead.
 function RewindPage.act(ui: any, act: string, value: string?, n: number?, h: Hooks): boolean
 	if string.sub(act, 1, 4) ~= "rwp-" then return false end
 	if act == "rwp-open" then
 		local pane = tonumber(value) or C.open_pane(ui)
 		local agent = h.agent(pane)
 		if agent == nil or not RewindPage.can(agent, h.draft(agent.pane)) then return true end
-		require("./pop").close_all(ui, true)
-		local sheet: C.Sheet = { kind = "rewind", pane = agent.pane, sel = 1, cancel = false }
-		local x = extra(sheet)
-		x.identity, x.title = h.identity(agent), agent.title
-		ui.sheet = sheet
-		owned[h] = agent.pane
-		request(sheet, x, "rewind-read", { open = true }, h)
+		require("./rewind_card").open(ui, agent, h)
+		return true
+	end
+	if act == "rwp-undo" or act == "rwp-undo-drop" then
+		require("./rewind_card").undo_act(act, value, h)
 		return true
 	end
 	local sheet, x = open_sheet(ui)
 	if sheet == nil or x == nil or sheet.pane == nil then return true end
+	if require("./rewind_card").is(sheet) then
+		if act == "rwp-full" then
+			local agent = h.agent(sheet.pane)
+			if agent ~= nil and RewindPage.can(agent, h.draft(agent.pane)) then open_page(ui, agent, h) end
+		else
+			require("./rewind_card").act(sheet, act, value, n, h)
+		end
+		return true
+	end
 	local data = RewindPage.page(sheet).data
 	local busy = (x.going ~= nil and not stalled(x.going_at, h.now())) or x.req ~= nil
 	if act == "rwp-cancel" then
@@ -1006,7 +1040,8 @@ function RewindPage.act(ui: any, act: string, value: string?, n: number?, h: Hoo
 		going_of[h] = nil
 		h.close()
 	elseif act == "rwp-mode" then
-		x.steps = value == "steps"
+		-- `p` (no value) switches.
+		x.steps = if value == nil then not x.steps else value == "steps"
 	elseif act == "rwp-act" then
 		-- omp's own act on its node (`<omp id>|<act>`): its pick, a fork's note.
 		local id, omp_act = string.match(value or "", "^(.+)|([%w%-]+)$")
@@ -1110,8 +1145,16 @@ end
 -- then drops the record once it is final).
 function RewindPage.absorb(ui: any, record: C.Action, ack: any, final: boolean, h: Hooks): boolean
 	if record.act ~= "rewind-read" and record.act ~= "rewind-to" and record.act ~= "rewind-do" then return false end
+	if record.act == "rewind-to" and record.payload ~= nil and record.payload.undo == true then
+		require("./rewind_card").absorb_undo(record, ack, final, h)
+		return true
+	end
 	local sheet, x = open_sheet(ui)
 	if sheet == nil or x == nil or sheet.pane ~= record.pane then return true end
+	if require("./rewind_card").is(sheet) then
+		require("./rewind_card").absorb(sheet, record, ack, final, h)
+		return true
+	end
 	local detail = if type(ack.detail) == "string" then ack.detail else nil
 	if record.act == "rewind-to" then
 		if x.going ~= record.id or not final then return true end

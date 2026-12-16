@@ -831,6 +831,8 @@ function Route.sheet_key(state: State, key: any): Command?
 			return { act = "rwp-move", n = -1 }
 		elseif name == "enter" then
 			return { act = "rwp-go" }
+		elseif k == "p" then
+			return { act = "rwp-mode" }
 		end
 		return none()
 	else

@@ -426,7 +426,25 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
   10 seconds of the rewind. A Simul reload at that moment misses it.
-- The rewind page is omp's own rewind page, which opens in omp's pane while
+- The rewind on the card reads the outline that Simul's omp extension
+  writes beside its feed: your messages and omp's final answer of each turn,
+  the newest 60 turns, at most 4,000 characters of a message and 1,500 of an
+  answer. Older turns are counted, not shown. A rewind to a step inside a
+  turn, or to a fork, needs **Every step** (omp's own page, below).
+- An omp that started before Simul 0.424.0 writes no outline: the card says
+  so and offers omp's page. Restart that omp to load the new extension.
+- **Rewind here** and **Undo** go to omp as the keys `alt+z`, which Simul's
+  omp extension takes. A dialog open in omp's pane takes them instead: the
+  card then says after 4 seconds that omp did not answer. In omp, `alt+z`
+  does nothing else, and it does nothing without a rewind that Simul asked
+  for in the last 15 seconds.
+- A rewind from the card asks omp no question about a summary of the
+  branch, and omp shows no "Rewound … · Undo" notice: the card's **Undo**
+  stands for it. It works once, until the agent's next turn or for 10
+  minutes, and only while nothing moved omp's branch since. It does not
+  come back after Simul reloads. An Undo of a rewind made while omp's turn
+  had no answer yet goes back to before your message, not after it.
+- **Every step** opens omp's own rewind page, which opens in omp's pane while
   Simul shows it. On the Mac, omp's pane shows that page too until you
   rewind or cancel. omp's page holds no queued message: with messages in
   omp's queue the page does not open. When the page cannot read omp's page,
@@ -464,10 +482,10 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   for an older or longer prompt.
 - An edit for a resend is not kept when Simul reloads: the field keeps its
   text as a plain draft.
-- With omp 19.5, the card has no **Undo** for a rewind: omp stays in the
-  same session, and Simul cannot drive omp's branches safely from outside.
-  Use omp's own **Undo** (the "Rewound … · Undo" notice in its pane, shown
-  right after the rewind) or its rewind page (`esc` twice in omp).
+- With omp 19.5, the card has no **Undo** for a rewind made in omp's pane
+  or on omp's page: use omp's own **Undo** (the "Rewound … · Undo" notice in
+  its pane, shown right after the rewind) or its rewind page (`esc` twice in
+  omp). A rewind from the card has its own **Undo** (above).
 - With omp 19.4, which rewinds to a new session, **Undo** on a rewind's mark
   works while omp's field still holds the prompt as the rewind gave it back,
   and **Undo** beside _edited_ shows once the turn is over and works while

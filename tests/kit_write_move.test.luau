@@ -113,3 +113,43 @@ phone.write.request = { op = "move" }
 local busy_line, busy_slim = View.bar(phone, button)
 assert(not busy_slim and text(busy_line, "Folder permission · ~/a/b/c/skills"))
 print("ok an Undo line is slim only with nothing else in the bar")
+
+-- Projects that share an item change or a reason share one line. A project with one row
+-- from omp's check and one estimate shows no count line; omp's note on providers shows none.
+local function project(path, count, checked, unchecked)
+	return { path = path, count = count, tokens = count * 10, checked = checked, unchecked = unchecked }
+end
+local providers = "Executable providers are not checked"
+local reason = "A project source links to the changed files; its planned files are unchecked"
+local function draft_bar(paths, extra_after)
+	local st = fixture({})
+	local before, after, changes = {}, {}, {}
+	for _, path in paths do
+		table.insert(before, project(path, 5, true, providers))
+		table.insert(after, project(path, 4, true, providers))
+		table.insert(changes, { project = path, items = { { kind = "skill", name = "x", path = "/a/skills/x/SKILL.md", before = "on", after = "not present" } } })
+	end
+	table.insert(before, project("/home/d", 5, true, providers))
+	table.insert(after, extra_after)
+	table.insert(changes, { project = "/home/d", estimate = true, items = { { kind = "mcp", name = "x", path = "/a/mcp.json", before = "disabled in file", after = "not present" } } })
+	st.write.request = { op = "remove" }
+	st.write.plan = { id = "draft", effect = "hash", op = "remove", selection = { { name = "x" } }, destination = shelf.path,
+		warnings = {}, steps = {}, before = { projects = before }, after = { projects = after }, changes = changes }
+	return View.bar(st, button), st
+end
+local function has_text(node, pattern)
+	if node.p and type(node.p.text) == "string" and node.p.text:find(pattern, 1, true) then return true end
+	for _, child in node.c or {} do if has_text(child, pattern) then return true end end
+	return false
+end
+local grouped = draft_bar({ "/home/a", "/home/b", "/home/c" }, project("/home/d", 6, nil, reason))
+assert(text(grouped, "3 projects · x: on → not present"))
+assert(text(grouped, "~/d · Estimate · x: disabled in file → not present"))
+assert(text(grouped, "~/d · Not checked after the change: " .. reason))
+assert(text(grouped, "~/a: 5 → 4 items · ≈50 → ≈40 tokens"))
+assert(not has_text(grouped, "~/d: ") and not has_text(grouped, providers) and not text(grouped, "Details"))
+local many, many_st = draft_bar({ "/home/a", "/home/b", "/home/c", "/home/e" }, project("/home/d", 6, nil, reason))
+assert(text(many, "4 projects · x: on → not present") and text(many, "Details") and not has_text(many, "5 → 4 items"))
+many_st.write.details = true
+assert(text(View.bar(many_st, button), "~/e: 5 → 4 items · ≈50 → ≈40 tokens"))
+print("ok a draft shares lines across projects and compares counts of one kind of check")

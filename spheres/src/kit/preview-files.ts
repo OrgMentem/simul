@@ -6,9 +6,40 @@ import { document, patch } from "./engine/fields";
 import { real, under } from "./engine/disk";
 import { KIT_ITEMS, kitAttachmentPath, kitFolderOf } from "../spheres-file";
 
-export interface PreviewFiles { root: string; aliases: [original: string, preview: string][] }
+/** `sources`: the real folders and files whose planned content the mirror holds. omp reads
+ * anything else, such as a project's own link into one of them, at its live path. */
+export interface PreviewFiles { root: string; aliases: [original: string, preview: string][]; sources: string[] }
 
 export const discoveryEntries: readonly string[] = KIT_ITEMS;
+
+/** The folders omp reads as a project's own sources, in the project and each folder above it. */
+export const nativeSources: readonly string[] = [".agents", ".agent", ".omp", ".claude", ".cursor", ".codex"];
+
+/** Does a project's own source reach the mirrored files through a link? omp then reads the live
+ * files, not the planned ones. Checks each native folder from the project up to `home`, its
+ * inventory entries and their children, such as one linked skill. */
+export function linksIntoMirror(folder: string, home: string, sources: readonly string[]): boolean {
+	const into = (file: string) => {
+		if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+		try { const target = fs.realpathSync(file); return sources.some(source => under(target, source)); }
+		catch { return false; }
+	};
+	const children = (dir: string) => {
+		try { return fs.statSync(dir).isDirectory() ? fs.readdirSync(dir) : []; }
+		catch { return []; }
+	};
+	for (let dir = folder; ; dir = path.dirname(dir)) {
+		for (const name of nativeSources) {
+			const native = path.join(dir, name);
+			if (into(native)) return true;
+			for (const entry of discoveryEntries) {
+				const file = path.join(native, entry);
+				if (into(file) || children(file).some(child => into(path.join(file, child)))) return true;
+			}
+		}
+		if (dir === home || !under(dir, home) || path.dirname(dir) === dir) return false;
+	}
+}
 
 /** Materialize the planned files in a private mirror. Never run an owner adapter for a preview. */
 export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles | string | undefined {
@@ -35,6 +66,12 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kit-preview-")));
 	try {
 		const aliases: PreviewFiles["aliases"] = [];
+		// What a link in a bundle reaches, with its mirror path: each root's inventory, then
+		// each link target copied so far. A second link to the same files points at that copy.
+		const reached: [original: string, preview: string][] = [];
+		// The link targets the mirror copied. A planned write may name the target's own path.
+		const copies: [original: string, preview: string][] = [];
+		const longest = (pairs: [string, string][]) => pairs.sort((a, b) => b[0].length - a[0].length);
 		let files = 12000, bytes = 32 * 1024 * 1024;
 		function clone(source: string, dest: string) {
 			const info = fs.lstatSync(source, { throwIfNoEntry: false });
@@ -44,11 +81,25 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 				fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
 				for (const name of fs.readdirSync(source)) if (name !== ".git") clone(path.join(source, name), path.join(dest, name));
 			} else if (info.isSymbolicLink()) {
-				throw new Error("A bundle contains a symbolic link; its moved target is unchecked");
+				// omp follows the link, so the mirror holds what it reaches. A dangling link loads nothing.
+				let target: string;
+				try { target = fs.realpathSync(source); }
+				catch (error) {
+					if (["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) return;
+					throw error;
+				}
+				const hit = reached.find(([base]) => under(target, base));
+				if (hit) { fs.symlinkSync(path.join(hit[1], path.relative(hit[0], target)), dest); return; }
+				reached.push([target, dest]);
+				longest(reached);
+				copies.push([target, dest]);
+				longest(copies);
+				clone(target, dest);
 			} else if (info.isFile()) fs.copyFileSync(source, dest);
 			else throw new Error("A bundle contains a special file");
 		}
-		for (const original of [...roots].sort((a, b) => a.length - b.length)) {
+		const ordered = [...roots].sort((a, b) => a.length - b.length);
+		for (const original of ordered) {
 			const info = fs.lstatSync(original, { throwIfNoEntry: false });
 			if (info && fs.realpathSync(original) !== original) throw new Error("A bundle root crosses a symbolic link; its moved target is unchecked");
 			const parent = aliases.find(([base]) => under(original, base));
@@ -56,13 +107,18 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 				: path.join(root, String(aliases.length), path.basename(original));
 			if (["package.json", "plugin.json"].some(name => fs.existsSync(path.join(original, name))))
 				throw new Error("The bundle declares a package layout that Kit cannot mirror");
+			aliases.push([original, preview]);
+			for (const entry of discoveryEntries) reached.push([path.join(original, entry), path.join(preview, entry)]);
+		}
+		longest(reached);
+		for (const [original, preview] of aliases) {
 			fs.mkdirSync(preview, { recursive: true, mode: 0o700 });
 			for (const entry of discoveryEntries) {
 				const dest = path.join(preview, entry);
-				if (!fs.existsSync(dest)) clone(path.join(original, entry), dest);
+				if (!fs.lstatSync(dest, { throwIfNoEntry: false })) clone(path.join(original, entry), dest);
 			}
-			aliases.push([original, preview]);
 		}
+		const sources = [...ordered, ...copies.map(([original]) => original)];
 		aliases.sort((a, b) => b[0].length - a[0].length);
 		// After adoption a sphere still names the old source path, and omp loads
 		// the Kit copy through the attachment link. Point each of those links at
@@ -86,7 +142,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 		}
 		aliases.sort((a, b) => b[0].length - a[0].length);
 		const locate = (file: string) => {
-			const alias = aliases.find(([base]) => under(file, base));
+			const alias = aliases.find(([base]) => under(file, base)) ?? copies.find(([base]) => under(file, base));
 			if (!alias) return;
 			const dest = path.join(alias[1], path.relative(alias[0], file));
 			for (let p = dest; under(p, alias[1]); p = path.dirname(p))
@@ -129,7 +185,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 				}
 			}
 		}
-		return { root, aliases };
+		return { root, aliases, sources };
 	} catch (error) {
 		fs.rmSync(root, { recursive: true, force: true });
 		return error instanceof Error && !("code" in error) ? error.message : "Kit cannot mirror the planned files";

@@ -1,5 +1,21 @@
 # Simul and Spheres changelog
 
+## Changes in 0.423.1
+
+- **Spheres: a Kit draft lists only the items that change.** When omp
+  could check a project before the change but not after it, the draft
+  listed every item that only omp decides, such as built-in agents and
+  extensions, as a change. Kit now compares two estimates for that project,
+  marks its line **Estimate**, and gives the reason once.
+- **Spheres: Kit checks what loads after a change to a bundle with linked
+  folders or files**, such as a bundle that links into a dotfiles checkout.
+  Before, a link in the bundle left every project unchecked.
+- **Spheres: projects that share a change or a reason share one line** in
+  the draft. More than three count lines wait under **Details**. A count
+  shows only when both counts come from the same kind of check.
+- **Spheres: a project whose own folder links to the changed files shows
+  as not checked**. Before, Kit could say that a removed skill still loads.
+
 ## Changes in 0.423.0
 
 - **On the phone, Run and Copy each open a sheet**, as **Effort…** does.

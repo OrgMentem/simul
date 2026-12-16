@@ -739,6 +739,35 @@ test.if(hasOmp)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 });
 
+// A bundle whose inventory links to another folder (a dotfiles checkout, say) used to leave every
+// project unchecked after the change, and the draft listed each item omp alone decides as a change.
+test.if(hasOmp)("a Shelf draft in a bundle with linked inventory checks what loads and names only the moved server", () => {
+	const f = fixture("draft-linked-inventory");
+	const dest = f.p("cfg", "simul", "kit", "bundles", "linked");
+	const servers = put(path.join(dest, "mcp.json"), JSON.stringify({ mcpServers: {
+		kept: { command: "/bin/true" }, leaving: { command: "/bin/echo" } } }));
+	fs.symlinkSync(path.dirname(path.dirname(f.symlink)), path.join(dest, "skills"));
+	// A project's own source that links to the changed files: omp would read them live.
+	fs.mkdirSync(f.p("extra", ".claude", "skills"), { recursive: true });
+	fs.symlinkSync(path.dirname(f.symlink), f.p("extra", ".claude", "skills", "kit-linked"));
+	const spheres = f.raw.spheres.map(sphere => sphere.name === "alpha" ? { ...sphere, bundles: [...(sphere.bundles ?? []), dest] } : sphere);
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres }));
+	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "plan", "-", "--json"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH, ...nativesEnv,
+	}, stdin: Buffer.from(JSON.stringify({ op: "remove", path: servers, name: "leaving", kind: "mcp" })) });
+	expect(result.exitCode).toBe(0);
+	const draft = JSON.parse(result.stdout.toString());
+	const row = (side: "before" | "after", dir: string) => draft[side].projects.find((p: { path: string }) => p.path === dir);
+	expect(row("before", f.projects).checked).toBe(true);
+	expect(row("after", f.projects).checked).toBe(true);
+	expect(row("after", f.projects).count).toBe(row("before", f.projects).count - 1);
+	expect(row("after", f.extra).unchecked).toBe("A project source links to the changed files; its planned files are unchecked");
+	expect(draft.changes).toContainEqual({ project: f.projects, items: [expect.objectContaining({ name: "leaving", before: "on", after: "not present" })] });
+	expect(draft.changes.flatMap((change: { items: { name: string }[] }) => change.items.map(item => item.name))
+		.every((name: string) => name === "leaving")).toBe(true);
+	expect(JSON.parse(fs.readFileSync(servers, "utf8")).mcpServers.leaving).toBeDefined();
+});
+
 // One scenario in steps, one test each: about thirty CLI runs and six live omps outgrew one test under load.
 // Each step builds its own fixture and runs the steps before it, so steps pass alone and in any order.
 // The late steps rerun the whole scenario: about 8 s each at load 6, but 16-38 s under load, so they get a wider limit.
@@ -1429,13 +1458,13 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
 				rows.map(row => `${row.kind}:${row.name}:${adopting ? canonicalPath(row.path) : row.path}`).sort();
-			function compare(side: Summary, actual: (WorkerResult | null)[], projected: boolean, paths = folders) {
+			function compare(side: Summary, actual: (WorkerResult | null)[], paths = folders) {
 				for (const [i, dir] of paths.entries()) {
 					const row = side.projects.find(project => project.path === dir)!;
 					expect(row).toBeDefined();
-					if (!actual[i] || symlink && projected) {
+					if (!actual[i]) {
 						expect(row.checked).not.toBe(true);
-						expect(row.unchecked).toMatch(!actual[i] ? /not accessible/ : /symbolic link/);
+						expect(row.unchecked).toMatch(/not accessible/);
 						uncheckedHere++;
 						continue;
 					}
@@ -1568,7 +1597,7 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 				if (timedOut(draft)) throw new DiscoveryTimeout();
 				if (mode === 25 && adjusted) draft = await invoke(["plan", "-"], { ...operation, projects: folders, adjusted, adjustFrom: draft.id });
 				if (timedOut(draft)) throw new DiscoveryTimeout();
-				compare(draft.before, before, false);
+				compare(draft.before, before);
 				if (stowPolicy) expect(draft.warnings).toContain("Stow package: project-policy. Kit writes the package source.");
 				const replanning = mode === 25 && Boolean(adjusted) && (index === 14 || index % 4 === 0);
 				if (replanning) {
@@ -1582,7 +1611,7 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 					expect(stale.draft?.effect).not.toBe(draft.effect);
 					expect(JSON.parse(fs.readFileSync(policyFile, "utf8")).spheres.some(row => row.name === "clients")).toBe(false);
 					draft = stale.draft!;
-					compare(draft.before, before, false);
+					compare(draft.before, before);
 					expect(draft.proposal?.sphere.allow).toEqual(["Later"]);
 					expect(draft.proposal?.gains).toContain("tool:fixture-launch");
 					draft = await invoke(["plan", "-"], { ...operation, projects: folders, reviewFrom: draft.id, adjustFrom: draft.id,
@@ -1597,7 +1626,7 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 					const stale = await invoke(["apply", draft.id, draft.effect, "--yes"], undefined, 1);
 					expect(stale.refused).toBe("The draft changed: review it again");
 					draft = stale.draft!;
-					compare(draft.before, before, false);
+					compare(draft.before, before);
 					expect((await discover())[0]!.active.some(item => item.path === global)).toBe(false);
 				}
 				if (mode === 27) expect(draft.proposal?.seeded).toEqual(["seeded"]);
@@ -1718,7 +1747,7 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 						} finally { fs.rmSync(other, { recursive: true, force: true }); }
 					}
 				}
-				compare(draft.after, after, true);
+				compare(draft.after, after);
 				if (missing) {
 					const saved = JSON.parse(fs.readFileSync(policyFile, "utf8"));
 					const parentName = mode === 28 ? "beta" : template;
@@ -1822,10 +1851,10 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 							}
 							const first = await invoke(["plan", "-"], request);
 							await invoke(["apply", first.id, first.effect, "--yes"]);
-							compare(first.after, await discover(paths), true, paths);
+							compare(first.after, await discover(paths), paths);
 							const other = await invoke(["plan", "-"], { op: "new-list", list: "Other attachment", path: clicked, spheres: [target], projects: paths });
 							await invoke(["apply", other.id, other.effect, "--yes"]);
-							compare(other.after, await discover(paths), true, paths);
+							compare(other.after, await discover(paths), paths);
 							await invoke(["undo", first.id, "--yes"]);
 							const undone = (await discover(paths))[0]!;
 							expect(undone.active.some(row => row.path === global)).toBe(true);
@@ -1899,7 +1928,7 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 						if (timedOut(remove)) throw new DiscoveryTimeout();
 						await invoke(["apply", remove.id, remove.effect, "--yes"]);
 						const shelved = await discover();
-						compare(remove.after, shelved, true);
+						compare(remove.after, shelved);
 						const source = p("cfg/simul/kit"), target = p(index === 50 ? "cfg/simul/deeper/kit" : "relocated/deeper/kit"), original = fs.readFileSync(policyFile);
 						fs.mkdirSync(path.dirname(target), { recursive: true });
 						const moveEnv = { ...env, XDG_DATA_HOME: p("data"), SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([given]) };

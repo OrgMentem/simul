@@ -910,7 +910,7 @@ interface ProjectCell {
 	path: string; name: string; kind: Item["kind"]; open: boolean; reason: string; list: string | null;
 	tokens?: number | null; loadedAs?: string; shadowedBy?: string;
 }
-interface ProjectReach { path: string; cells: ProjectCell[]; unchecked?: string }
+interface ProjectReach { path: string; cells: ProjectCell[]; checked?: boolean; unchecked?: string }
 
 function comparable(row: { checked?: boolean; unchecked?: string }) {
 	return row.checked && (!row.unchecked || row.unchecked === "Executable providers are not checked");
@@ -942,23 +942,55 @@ function sameAttachmentOrder(before: SpheresFile, after: SpheresFile, home: stri
 	});
 }
 
-function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?: { source: string; dest: string }) {
+/** An estimate: Kit's own reading of what loads, without omp's check. */
+const estimated = (row: { checked?: boolean; unchecked?: string }) => !row.checked && row.unchecked !== undefined;
+
+/** The items whose state changes in each project. The rows of one project come from the same kind
+ * of check (`comparableRows`), so a missing cell is an item that is not there. A token count
+ * alone is no item change: the project's count line shows it. */
+function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?: { source: string; dest: string }, estimates?: ReadonlySet<string>) {
 	const priorPath = (file: string) => adoption && under(file, adoption.dest) ? adoption.source + file.slice(adoption.dest.length) : file;
-	const key = (cell: ProjectCell, file: string) => `${cell.kind}\0${file}\0${cell.name}`;
+	// One item can show at two spellings: through a project's link and at its bundle.
+	const physical = new Map<string, string>();
+	const canonical = (file: string) => {
+		let found = physical.get(file);
+		if (found === undefined) { found = canonicalPath(file); physical.set(file, found); }
+		return found;
+	};
+	const key = (cell: ProjectCell, file: string) => `${cell.kind}\0${canonical(file)}\0${cell.name}`;
 	return before.flatMap((prior, i) => {
 		const next = after[i];
+		if (!next) return [];
 		const old = new Map(prior.cells.map(cell => [key(cell, cell.path), cell]));
 		const current = new Map(next.cells.map(cell => [key(cell, priorPath(cell.path)), cell]));
 		const items = [...new Set([...old.keys(), ...current.keys()])].flatMap(id => {
 			const was = old.get(id), now = current.get(id);
 			if (was && now && was.open === now.open && was.reason === now.reason && was.list === now.list
-				&& was.shadowedBy === (now.shadowedBy && priorPath(now.shadowedBy)) && was.loadedAs === now.loadedAs && was.tokens === now.tokens) return [];
+				&& (was.shadowedBy && canonical(was.shadowedBy)) === (now.shadowedBy && canonical(priorPath(now.shadowedBy)))
+				&& was.loadedAs === now.loadedAs) return [];
 			const { kind, name, path } = (now ?? was)!;
-			return [{ kind, name, path, before: was?.open ? "on" : was?.reason ?? (prior.unchecked ? "unchecked" : "not present"),
-				after: now?.open ? "on" : now?.reason ?? (next.unchecked ? "unchecked" : "not present"), shadowedBy: now?.shadowedBy }];
+			return [{ kind, name, path, before: was?.open ? "on" : was?.reason ?? "not present",
+				after: now?.open ? "on" : now?.reason ?? "not present", shadowedBy: now?.shadowedBy }];
 		});
-		return items.length ? [{ project: prior.path, items }] : [];
+		const estimate = estimates?.has(prior.path) || estimated(prior) || estimated(next);
+		return items.length ? [{ project: prior.path, ...(estimate && { estimate: true as const }), items }] : [];
 	});
+}
+
+/** Rows to compare for each project. omp's check and Kit's estimate disagree on every item that
+ * only omp decides (built-in agents, what an extension loads, live token counts), so a project with
+ * one checked row and one estimate compares two estimates. A folder with no forecast (`skip`) has
+ * nothing to compare. Returns the rows and the projects that compare estimates. */
+function comparableRows(before: ProjectReach[], after: ProjectReach[],
+	estimateRows: (side: "before" | "after", dirs: string[]) => ProjectReach[], skip?: string) {
+	const mixed = before.flatMap((row, i) => row.path !== skip && after[i] && Boolean(row.checked) !== Boolean(after[i].checked) ? [i] : []);
+	const fresh = (side: "before" | "after", rows: ProjectReach[]) => {
+		const dirs = mixed.filter(i => rows[i].checked).map(i => rows[i].path);
+		const byPath = new Map((dirs.length ? estimateRows(side, dirs) : []).map(row => [row.path, row]));
+		// The folder with no forecast keeps no cells on either side: no item change.
+		return rows.map(row => row.path === skip ? { ...row, cells: [] } : byPath.get(row.path) ?? row);
+	};
+	return { before: fresh("before", before), after: fresh("after", after), estimates: new Set(mixed.map(i => before[i].path)) };
 }
 
 function projectListReach(reach: ListReach, policy: SpheresFile, before: ProjectReach[], after: ProjectReach[]) {
@@ -1346,9 +1378,13 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (adoption && p.policy.present) for (const sphere of p.policy.spheres) {
 		if (![...sphereFolders(sphere)].some(folder => paths.includes(folder))) p.warnings.add(`${sphere.name}: no projects folder to check what loads`);
 	}
-	const changes = projectChanges(before.projects, projected.projects, adoption);
+	// Kit's estimate of a folder: the same reading `project` falls back to when omp's check fails.
+	const estimateKit: ProjectKit<T> = (candidate, dir, planned) => project(candidate, dir, planned, undefined, "folder");
+	const compared = comparableRows(before.projects, projected.projects, (side, dirs) => side === "before"
+		? summarize(scan, dirs, estimateKit).projects : summarize(after, dirs, estimateKit, p.builder.made).projects, uncertain?.folder);
+	const changes = projectChanges(compared.before, compared.after, adoption, compared.estimates);
 	if (p.reach) {
-		projectListReach(p.reach, p.policy, before.projects, projected.projects);
+		projectListReach(p.reach, p.policy, compared.before, compared.after);
 		const count = p.reach.copies.length;
 		p.warnings.add(`List ${p.reach.list} matches ${p.reach.item} in ${count} ${count === 1 ? "file" : "files"}`);
 		for (const { sphere, before: prior, after: next } of p.reach.spheres) {

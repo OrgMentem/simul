@@ -213,7 +213,8 @@ function adoptBlock(root: string, home: string): KitBundle["adoptBlock"] {
 		if (link) { targets.push(link); continue; }
 		const folder = path.join(root, name);
 		if (!fs.lstatSync(folder).isDirectory() || !(KIT_ITEMS as readonly string[]).includes(name)) return undefined;
-		const inner = fs.readdirSync(folder);
+		// Dotfiles such as .DS_Store are not items; skill discovery skips them too.
+		const inner = fs.readdirSync(folder).filter(entry => !entry.startsWith("."));
 		const links = linkedEntries(folder, inner);
 		if (links.size < inner.length) return undefined;
 		targets.push(...links.values());

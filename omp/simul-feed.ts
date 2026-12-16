@@ -656,16 +656,29 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	};
 	let seen = 0;
 	let kept = earlier === 0;
-	// The entry before this one on the branch, and whether it is a message of yours.
+	// The last message or compaction before this entry on the branch: its id,
+	// whether it is a message of yours, whether it is a compaction.
 	let prev: string | null = null;
 	let prevUser = false;
+	let prevCompaction = false;
 	for (const item of branch) {
 		const entry = obj(item);
 		if (entry === undefined) continue;
 		const last = prev;
 		const lastUser = prevUser;
-		prev = str(entry.id);
-		prevUser = isUserEntry(entry);
+		const lastCompaction = prevCompaction;
+		// Only compactions and messages that carry something count: an entry
+		// that makes no row (a model change, a label, an aborted turn's empty
+		// reply) between an answer or a compaction and the next compaction is
+		// no new point before it.
+		const message = entry.type === "message" ? obj(entry.message) : undefined;
+		const empty = message?.role === "assistant" && !hasText(message.content)
+			&& !(Array.isArray(message.content) && message.content.some(part => obj(part)?.type === "toolCall"));
+		if (entry.type === "compaction" || (message !== undefined && !empty)) {
+			prevCompaction = entry.type === "compaction";
+			prev = str(entry.id);
+			prevUser = isUserEntry(entry);
+		}
 		if (isUserEntry(entry)) {
 			seen += 1;
 			if (seen > earlier) kept = true;
@@ -681,16 +694,15 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 			const answered = endPart();
 			if (id === null) continue;
 			const row: OutlineRow = { id, k: "compaction", text: compactionTitle(typeof entry.summary === "string" ? entry.summary : "") };
-			// The point just before it, unless the answer row above already
-			// stands for it, or it is a message of yours (a rewind to one
-			// goes before it and gives it back).
-			if (last !== null && last !== answered && !lastUser) row.before = last;
+			// The point just before it, unless a row above already stands for
+			// it (the answer row, or a compaction's band), or it is a message
+			// of yours (a rewind to one goes before it and gives it back).
+			if (last !== null && last !== answered && !lastUser && !lastCompaction) row.before = last;
 			const tokens = num(entry.tokensBefore);
 			if (tokens !== null && tokens > 0) row.tokens = tokens;
 			rows.push(row);
 			continue;
 		}
-		const message = entry.type === "message" ? obj(entry.message) : undefined;
 		if (message?.role !== "assistant") continue;
 		lastAssistant = entry;
 		beforeLast = { steps, edits };

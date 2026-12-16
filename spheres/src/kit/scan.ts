@@ -6,7 +6,7 @@ import { bundleModules, moduleName, SPHERES_BUNDLE, SPHERES_SKILLS } from "../bu
 import { ompProfile } from "../move/common.ts";
 import { files, isUnder, linkedEntries, linkFolder, policyAddress } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
-import { array, isMap, kitFolderOf, kitItemName, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
+import { array, isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { ownerIndex } from "./scan-owners.ts";
@@ -205,9 +205,21 @@ function adoptBlock(root: string, home: string): KitBundle["adoptBlock"] {
 		throw error;
 	}
 	if (!names.length) return { why: "empty" };
-	const links = linkedEntries(root, names);
-	if (links.size < names.length) return undefined;
-	const target = linkFolder([...links.values()], home);
+	// An item is a top-level entry, or one entry inside a plain kind folder such as skills/.
+	const targets: string[] = [];
+	const top = linkedEntries(root, names);
+	for (const name of names) {
+		const link = top.get(name);
+		if (link) { targets.push(link); continue; }
+		const folder = path.join(root, name);
+		if (!fs.lstatSync(folder).isDirectory() || !(KIT_ITEMS as readonly string[]).includes(name)) return undefined;
+		const inner = fs.readdirSync(folder);
+		const links = linkedEntries(folder, inner);
+		if (links.size < inner.length) return undefined;
+		targets.push(...links.values());
+	}
+	if (!targets.length) return { why: "empty" };
+	const target = linkFolder(targets, home);
 	return { why: "links", ...(target && { target }) };
 }
 

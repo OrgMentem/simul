@@ -585,6 +585,14 @@ test("Move to Kit leaves a linked entry where it is, and names where a bundle of
 		fs.rmSync(path.join(f.own, "rules"));
 		fs.rmSync(path.join(f.own, "mcp.json"));
 		expect(scan()?.adoptBlock).toEqual({ why: "empty" });
+		// A plain skills/ folder whose every skill is a link: links, too.
+		for (const name of ["one", "two"]) write(path.join(elsewhere, "skills", name, "SKILL.md"), "Skill\n");
+		fs.mkdirSync(path.join(f.own, "skills"));
+		for (const name of ["one", "two"]) fs.symlinkSync(path.join(elsewhere, "skills", name), path.join(f.own, "skills", name));
+		expect(scan()?.adoptBlock).toEqual({ why: "links", target: path.join(elsewhere, "skills") });
+		// One plain skill among them: offered.
+		write(path.join(f.own, "skills", "own", "SKILL.md"), "Own\n");
+		expect(scan()?.adoptBlock).toBeUndefined();
 	} finally { f.close(); }
 });
 

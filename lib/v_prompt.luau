@@ -32,6 +32,7 @@ local C = require("./contracts")
 local Code = require("./code")
 local U = require("./ui")
 local Model = require("./model")
+local Ask = require("./ask")
 local Transcript = require("./transcript")
 local Images = require("./images")
 local Resend = require("./resend")
@@ -84,18 +85,40 @@ function Prompt.text_lines(text: string, width: number?): number
 end
 local text_lines = Prompt.text_lines
 
+-- The words a node draws: Simul's own `text`, or the spans of omp's drawer
+-- (lib/v_drawer.luau): a text node's `spans`, a row's or a button's `label`
+-- and a row's `detail` after it.
+local function node_text(node: any): string?
+	local p = node.p
+	if type(p.text) == "string" then
+		return p.text
+	end
+	if p.spans ~= nil then
+		return Ask.spans_text(p.spans)
+	end
+	if p.label ~= nil then
+		local label = Ask.spans_text(p.label)
+		return if p.detail ~= nil then label .. " " .. Ask.spans_text(p.detail) else label
+	end
+	return nil
+end
+
 -- The lines a list of nodes takes at `width` characters a line: their
--- texts, and two lines for each button (a dialog's row, a quick reply) and
--- field. The fence's own lines stand for the native code head.
+-- texts, and two lines for each button (a dialog's row, a quick reply, a
+-- row of omp's drawer) and field. The fence's own lines stand for the
+-- native code head. omp's drawer counts too: its words are spans, and
+-- without them a long form counted as a short one, so its card opened at
+-- its end, past the response and the question.
 local function lines_of(nodes: { any }, width: number): number
 	local n = 0
 	for _, node in nodes do
 		if type(node) == "table" and type(node.p) == "table" then
-			local p = node.p
-			if type(p.text) == "string" and p.text ~= "" then
-				n += text_lines(p.text, width)
+			local text = node_text(node)
+			if text ~= nil and text ~= "" then
+				n += text_lines(text, width)
 			end
-			if p.tag == "button" or node.k == "button" or node.k == "editor" or node.k == "input" then
+			local p = node.p
+			if p.tag == "button" or node.k == "button" or node.k == "item" or node.k == "editor" or node.k == "input" then
 				n += 2
 			end
 			if node.c ~= nil then

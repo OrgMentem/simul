@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.426.3
+
+- **An ask card opens at its top, as other long cards do.** A card with a
+  short message over omp's form opened at the form's end, so the message
+  and the question were above the edge of the card.
+
 ## Changes in 0.426.2
 
 - **The rewind in the projects view keeps the agent line above the card in

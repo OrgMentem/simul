@@ -292,6 +292,10 @@ do
 	local tally_rows = labels(open_tally)
 	check("at the tally the dock names ⏎ as the send", tally_rows["Send the answer"] == true and tally_rows["No, skip or yes on the deck's card"] == nil)
 	check("without ⇥ the dock offers the keys, not the arrows", labels(open_only)["Answer with the keys"] == true and labels(open_only)["No, skip or yes on the deck's card"] == nil)
+	local on_card = labels(at(deck, { sheet = { kind = "rewind", pane = 102, card = true } }))
+	local on_page = labels(at(deck, { sheet = { kind = "rewind", pane = 102 } }))
+	check("p is Every step on the card's rewind, and the view switch on omp's page", on_card["Every step"] == true and on_card["Prompts, or every step"] == nil
+		and on_page["Prompts, or every step"] == true and on_page["Every step"] == nil)
 	-- The field for your own answer is an editor without quick replies.
 	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
 	local state = Route.state(typing)
@@ -795,6 +799,9 @@ do
 					full.resend = true
 					if Route.holds(full, row.when) then seen = true end
 					full.resend = false
+					full.rewind_card = true
+					if Route.holds(full, row.when) then seen = true end
+					full.rewind_card = nil
 				end
 			end
 		end

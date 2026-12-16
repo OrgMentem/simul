@@ -113,6 +113,7 @@ export type State = {
 	kit: boolean?,
 	return_sends: boolean?,
 	sheet: C.SheetKind?,
+	rewind_card: boolean?, -- the rewind sheet is the one on a card (lib/rewind_card.luau)
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
 	editing: boolean,
@@ -393,6 +394,7 @@ function Route.state(ctx: C.ViewCtx): State
 		view = ui.view,
 		return_sends = ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ui)),
 		sheet = if sheet ~= nil then sheet.kind else nil,
+		rewind_card = sheet ~= nil and sheet.kind == "rewind" and (sheet :: any).card == true,
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		editing = editing,
@@ -551,6 +553,10 @@ function Route.holds(state: State, when: string?): boolean
 	end
 	if kind == "confirm" then
 		return CONFIRM[state.sheet] == true
+	elseif kind == "rewind-card" then
+		return state.sheet == "rewind" and state.rewind_card == true
+	elseif kind == "rewind-page" then
+		return state.sheet == "rewind" and state.rewind_card ~= true
 	elseif kind == "new1" then
 		return state.sheet == "new" and (state.new_step or 1) == 1
 	elseif kind == "new-list" then

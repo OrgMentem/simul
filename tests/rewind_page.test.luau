@@ -637,7 +637,8 @@ do
 	local twice = #sent
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
-	check("card: no second rewind while one is on its way", #sent == twice and string.find(text, "still on its way", 1, true) ~= nil)
+	check("card: no second rewind while one is on its way, said at the pick, brought into sight", #sent == twice and string.find(text, "still on its way", 1, true) ~= nil
+		and log.reveals[#log.reveals].opening == false and log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3")
 	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
 	RewindPage.absorb(ui, go, { status = "done", rewind = { card = true, gave = "fix the bug", nonce = "n9" } }, true, log.hooks)
 	check("card: its message fills the field, linked", log.field == 7

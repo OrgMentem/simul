@@ -1486,7 +1486,7 @@ local function act_card_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local target, identity = payload.target, record.identity
 	local undo = payload.undo == true
 	if record.pane == nil or identity == nil
-		or (undo and type(payload.to) ~= "string")
+		or (undo and type(payload.of) ~= "string")
 		or (not undo and (type(target) ~= "string" or string.match(target, "^[%w%-_]+$") == nil)) then
 		return make_ack(ctx, "failed", "no point named")
 	end
@@ -1503,8 +1503,8 @@ local function act_card_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if not fresh then
 		return make_ack(ctx, "refused", why)
 	end
-	local ask = if undo then { undo = true, to = payload.to }
-		else { undo = false, target = target, leaf = if type(payload.leaf) == "string" then payload.leaf else nil }
+	local ask = if undo then { undo = true, of = payload.of }
+		else { undo = false, target = target, last = if type(payload.last) == "string" then payload.last else nil }
 	local worked, err, nonce = ctx.verbs.card_to(cx, record.pane, ask, agent.omp_session)
 	if not worked then
 		return verb_ack(ctx, false, err)

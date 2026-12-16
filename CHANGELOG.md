@@ -1,5 +1,23 @@
 # Simul and Spheres changelog
 
+## Changes in 0.424.0
+
+- **The rewind opens on the card, at once.** The rewind button (or `w`)
+  turns the card into a rewind: your messages and omp's final answer of each
+  turn, with the steps and file edits each turn took, and no thinking or tool
+  cards. On a long session it opened in seconds before; now it opens and
+  moves at once. **Prompts** (or `p`) shows your messages only. **Every
+  step** still opens omp's own rewind page, for a step inside a turn or a
+  fork.
+- **Undo after a rewind from the card.** The card shows **Rewound from the
+  card · Undo** until the agent's next turn. Undo returns omp to where it
+  was and takes the message out of both fields.
+- **A rewind from the card keeps a draft you typed in omp's pane**, and the
+  message omp gave back fills the card's field right away.
+- The rewind needs the omp extension of this release: restart an omp that
+  started before it. Simul sends it the keys `alt+z`; omp does nothing else
+  with them.
+
 ## Changes in 0.423.3
 
 - **Spheres: Move to Kit shows a bundle whose skills are all links as

@@ -126,6 +126,7 @@ end
 -- `sent_edited`: the queued send then leaves it whole (`release`).
 local function touched(draft: C.Draft, start: number?)
 	Reply.keep_guess(draft)
+	draft.rewound_fill = nil
 	if draft.rewound ~= nil then
 		draft.rewound_off = draft.rewound
 	end
@@ -256,11 +257,13 @@ function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now:
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
 		return false
 	end
-	local untouched = draft.rewound ~= nil and draft.buf.text == draft.rewound
+	local untouched = (draft.rewound ~= nil and draft.buf.text == draft.rewound)
+		or (draft.rewound_fill ~= nil and draft.buf.text == draft.rewound_fill)
 	if not untouched and not blank(if draft.predicted ~= nil then "" else draft.buf.text) then
 		return false
 	end
 	TextEdit.set(draft.buf, text)
+	draft.rewound_fill = text
 	if untouched and not linked then
 		draft.rewound, draft.rewound_hold, draft.from_rewind = nil, nil, nil
 	end
@@ -279,10 +282,11 @@ end
 -- the field's untouched copy (Reply.fill_rewound) leaves too, before the
 -- window reads that composer again.
 function Reply.unfill_rewound(draft: C.Draft, text: string)
-	if draft.buf.text ~= text or IN_FLIGHT[draft.state] then
+	if draft.rewound_fill ~= text or draft.buf.text ~= text or IN_FLIGHT[draft.state] then
 		return
 	end
 	TextEdit.set(draft.buf, "")
+	draft.rewound_fill = nil
 	if draft.rewound ~= nil then
 		draft.rewound_off, draft.rewound, draft.rewound_hold, draft.from_rewind = draft.rewound, nil, nil, nil
 	end

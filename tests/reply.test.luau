@@ -953,6 +953,12 @@ do
 	typed(kept, "go on!")
 	Reply.unfill_rewound(kept, "go on")
 	check("unfill_rewound: an edited copy stays", kept.buf.text == "go on!")
+	local back = Reply.draft(ui, agent(85), 1000)
+	Reply.fill_rewound(back, "go on", "s1", 1000, false)
+	typed(back, "!")
+	Reply.key(back, { name = "backspace" })
+	Reply.unfill_rewound(back, "go on")
+	check("unfill_rewound: a copy edited back to the same words is yours and stays", back.buf.text == "go on")
 end
 
 T.done()

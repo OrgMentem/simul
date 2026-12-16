@@ -30,15 +30,16 @@ local RC = {}
 export type Row = {
 	id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, tail: number?, tail_edits: number?, at: number?,
 }
--- `leaf`: the branch's last entry when the extension wrote the outline; a
--- rewind runs only while it still is (RC.MOVED).
+-- `last`: the newest message of yours the outline holds ("" for none); a
+-- rewind runs only while it is still omp's newest (RC.MOVED).
 export type Data = {
 	schema: number, at: number, pane: number, req: string, gen: string, card: boolean,
-	rows: { Row }, users: number, earlier: number, leaf: string?,
+	rows: { Row }, users: number, earlier: number, last: string,
 }
 -- What Rewind here or Undo asks the extension (omp/simul-feed.ts `rewind`):
--- the entry, or the rewind to undo (`to`, the leaf it made).
-export type Ask = { target: string?, leaf: string?, undo: boolean, to: string? }
+-- the entry and the card's newest message, or the rewind to undo (`of`, its
+-- request's nonce).
+export type Ask = { target: string?, last: string?, undo: boolean, of: string? }
 
 RC.OUTLINE_BYTES = 300 * 1024
 
@@ -68,7 +69,7 @@ end
 function RC.answer(api: any, session: string?, nonce: string?): { [string]: any }?
 	local file = RC.side(api, session, "rewound")
 	if file == nil or nonce == nil then return nil end
-	local ok, raw = pcall(api.fs.read, file, 128 * 1024)
+	local ok, raw = pcall(api.fs.read, file, 4 * 1024 * 1024)
 	if not ok or type(raw) ~= "string" then return nil end
 	local decoded, value = pcall(api.json.decode, raw)
 	return if decoded and type(value) == "table" and value.nonce == nonce then value else nil
@@ -82,8 +83,8 @@ function RC.ask(api: any, session: string?, ask: Ask, run: (bytes: string) -> ()
 	if file == nil then return nil, "omp's session is not known yet" end
 	local nonce = string.format("%d-%d", os.time(), math.floor(api.now()))
 	local body = api.json.encode({
-		schema = 1, nonce = nonce, at = os.time(), target = ask.target, leaf = ask.leaf,
-		undo = if ask.undo then true else nil, to = ask.to,
+		schema = 1, nonce = nonce, at = os.time(), target = ask.target, last = ask.last,
+		undo = if ask.undo then true else nil, of = ask.of,
 	})
 	local wrote, err = pcall(api.fs.write, file, body)
 	if not wrote then return nil, "Simul could not ask omp: " .. tostring(err) end
@@ -108,7 +109,9 @@ function RC.read_outline(api: any, session: string?): (Data?, string?)
 		return nil, "omp's outline of this session does not read"
 	end
 	local rows: { Row } = {}
+	local last = ""
 	for _, r in value.rows do
+		if type(r) == "table" and r.k == "user" and type(r.id) == "string" then last = r.id end
 		if type(r) == "table" and type(r.id) == "string" and type(r.k) == "string" then
 			table.insert(rows, {
 				id = r.id, k = r.k, text = if type(r.text) == "string" then r.text else nil, more = r.more == true or nil,
@@ -118,8 +121,7 @@ function RC.read_outline(api: any, session: string?): (Data?, string?)
 	end
 	return {
 		schema = C.SCHEMA, at = 0, pane = 0, req = "", gen = "", card = true,
-		rows = rows, users = tonumber(value.users) or 0, earlier = tonumber(value.earlier) or 0,
-		leaf = if type(value.leaf) == "string" then value.leaf else nil,
+		rows = rows, users = tonumber(value.users) or 0, earlier = tonumber(value.earlier) or 0, last = last,
 	}, nil
 end
 
@@ -208,11 +210,11 @@ local function takes_of(data: Data, pick: number): Takes
 end
 
 -- The Undo of a rewind from the card, per pane, from when it went (`at`,
--- epoch s) until the agent's next turn or UNDO_S; `to`: the leaf that
--- rewind made, which the extension undoes only while it is the branch's
--- last; `fill`: the message it put in the card's field; `going`: the Undo's
+-- epoch s) until the agent's next turn or UNDO_S; `nonce`: that rewind's
+-- request, which the extension undoes only while nothing moved since;
+-- `fill`: the message it put in the card's field; `going`: the Undo's
 -- record; `cause`: why it or the rewind failed.
-type Undo = { at: number, to: string?, fill: string?, going: string?, cause: string?, cause_at: number? }
+type Undo = { at: number, nonce: string?, fill: string?, going: string?, cause: string?, cause_at: number? }
 RC.undos = {} :: { [number]: Undo }
 RC.UNDO_S = 600
 
@@ -382,7 +384,7 @@ local function undo_row(ctx: C.ViewCtx, agent: C.Agent, u: Undo): any
 	else
 		table.insert(kids, U.icon("history"))
 		table.insert(kids, U.text("ar-rwc-undo-t", "Rewound from the card", "t"))
-		if u.to ~= nil then
+		if u.nonce ~= nil then
 			table.insert(kids, U.button("undo", "Undo", "rwp-undo=" .. agent.pane, { class = "ar-rwc-undo-b" }))
 		end
 	end
@@ -424,6 +426,9 @@ function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 	elseif u ~= nil and (u.going ~= nil or (ctx.now - u.at <= RC.UNDO_S and (agent.turn_started == nil or agent.turn_started < u.at))) then
 		row = undo_row(ctx, agent, u)
 	else
+		-- A later turn or the time retires the row for good: a later rewind
+		-- back to an older point would bring an older turn's start back.
+		if u ~= nil and u.going == nil then RC.undos[agent.pane] = nil end
 		return kids
 	end
 	for i, child in kids do
@@ -478,13 +483,13 @@ function RC.undo_act(act: string, value: string?, h: any)
 		RC.undos[pane] = nil
 		return
 	end
-	if u.going ~= nil or u.to == nil then return end
+	if u.going ~= nil or u.nonce == nil then return end
 	local agent = h.agent(pane)
 	if agent == nil or not require("./rewind_page").can(agent, h.draft(pane)) then
 		u.cause, u.cause_at = "the agent cannot undo now", h.now()
 		return
 	end
-	local record = h.action("rewind-to", pane, h.identity(agent), { card = true, undo = true, to = u.to })
+	local record = h.action("rewind-to", pane, h.identity(agent), { card = true, undo = true, of = u.nonce })
 	if record ~= nil then
 		u.going, u.cause = record.id, nil
 		h.render_later(require("./rewind_page").WAIT_S * 1000 + 200)
@@ -556,8 +561,12 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 			x.cause, x.cause_at = "the agent cannot rewind now", h.now()
 			return
 		end
+		if RC.goings[sheet.pane :: number] ~= nil then
+			x.cause, x.cause_at = "the last rewind is still on its way", h.now()
+			return
+		end
 		local row = data.rows[x.pick :: number]
-		local record = h.action("rewind-to", sheet.pane, h.identity(agent), { card = true, target = row.id, leaf = data.leaf })
+		local record = h.action("rewind-to", sheet.pane, h.identity(agent), { card = true, target = row.id, last = data.last })
 		if record ~= nil then
 			x.going, x.going_at, x.cause = record.id, h.now(), nil
 			RC.goings[sheet.pane :: number] = { id = record.id, user = row.k == "user" }
@@ -571,8 +580,10 @@ end
 -- The ack of a Rewind here (a `rewind-to` with payload.card), with or
 -- without its sheet still open (`sheet`, nil once it closed). Done: the
 -- sheet closes, the Undo row stands for the rewind (the extension's answer
--- in `ack.rewind`: the leaf it made, the message it gave back and whether a
--- draft in omp's composer stayed), and the message fills the card's field.
+-- in `ack.rewind`: its request's nonce, the message it gave back, or `long`
+-- when the window stored that message under the roster's rewind key, and
+-- whether a draft in omp's composer stayed), and the message fills the
+-- card's field.
 -- Refused: an open sheet says why at its bar (and reads the session again
 -- when it moved on), a closed one on the Undo row's place.
 function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolean, h: any)
@@ -595,7 +606,11 @@ function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolea
 	end
 	local told = if type(ack.rewind) == "table" then ack.rewind else {}
 	local gave = if type(told.gave) == "string" then told.gave else nil
-	local undo: Undo = { at = h.now(), to = if type(told.leaf) == "string" then told.leaf else nil }
+	if gave == nil and told.long == true then
+		local stored = h.store(C.rewind_key(h.roster_pane))
+		gave = if type(stored) == "table" and stored.req == record.id and type(stored.gave) == "string" then stored.gave else nil
+	end
+	local undo: Undo = { at = h.now(), nonce = if type(told.nonce) == "string" then told.nonce else nil }
 	RC.undos[pane] = undo
 	if x ~= nil then h.close() end
 	local agent = h.agent(pane)

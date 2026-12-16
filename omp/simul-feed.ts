@@ -714,9 +714,6 @@ const REWIND_CHORD = "alt+z";
 // A request older than this is not run: Simul stops waiting at 6 s
 // (lib/rewind_card.luau NO_ANSWER_MS), and `at` is whole seconds.
 const REWIND_FRESH_S = 4;
-// The longest message an answer carries back to the card (Simul's acks
-// hold 32 KiB in all); a longer one reaches it through omp's composer.
-const REWIND_GAVE_CHARS = 4000;
 // Why a rewind did not run: the branch grew since the card read it.
 export const REWIND_MOVED = "the session moved on since the card read it";
 const SIDE_FILES = [".outline", ".rewind", ".rewound"] as const;
@@ -730,7 +727,8 @@ export type RewindAnswer =
 	| { ok: true; leaf: string | null; gave?: string; kept?: true; undo?: true }
 	| { ok: false; why: string };
 // The last rewind of this omp, while nothing moved since: Undo returns to `from`.
-type RewindUndo = { session: string; from: string; to: string | null; gave: string | null };
+// `nonce`: the request of that rewind, which its Undo names.
+type RewindUndo = { session: string; nonce: string; from: string; to: string | null; gave: string | null };
 
 function summaryGoals(summary: string): string[] {
 	const section = /^##[ \t]+Goal[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/m.exec(summary)?.[1];
@@ -5486,7 +5484,15 @@ export default function simulFeed(pi: FeedApi) {
 	// Simul's rewind (REWIND_CHORD): move the branch to an entry its card
 	// lists, or back to where the last rewind left (Undo).
 	let undo: RewindUndo | undefined;
-	async function rewind(ctx: FeedCtx, sessionId: string, request: Obj, busy: () => void): Promise<RewindAnswer> {
+	// The newest message of yours on the branch (its id), "" for none.
+	const newestUser = (branch: readonly unknown[]): string => {
+		for (let i = branch.length - 1; i >= 0; i -= 1) {
+			const entry = obj(branch[i]);
+			if (isUserEntry(entry)) return str(entry?.id) ?? "";
+		}
+		return "";
+	};
+	async function rewind(ctx: FeedCtx, sessionId: string, nonce: string, request: Obj, busy: () => void): Promise<RewindAnswer> {
 		const sm = ctx.sessionManager;
 		const branch = sm?.getBranch?.();
 		if (!ctx.navigateTree || !Array.isArray(branch)) return { ok: false, why: "this omp cannot rewind" };
@@ -5494,31 +5500,45 @@ export default function simulFeed(pi: FeedApi) {
 		const back = request.undo === true;
 		let target: string;
 		let entry: Obj | undefined;
+		// The card showed the branch up to its newest message of yours
+		// (`last`): a message since then (a turn it never showed, a prompt
+		// sent while a stopped turn winds down) would go too, unseen. omp
+		// drops its queue when it moves the branch, as its own page refuses.
+		const blocked = (now: readonly unknown[]): string | undefined => {
+			if (!back && typeof request.last === "string" && newestUser(now) !== request.last) return REWIND_MOVED;
+			if (ctx.hasPendingMessages?.() === true) return "omp holds queued messages: let them go first";
+			return undefined;
+		};
 		if (back) {
-			// Only the rewind the card's Undo row stands for (`to`, the leaf
-			// that rewind made), while nothing moved since.
-			if (undo === undefined || undo.session !== sessionId || undo.to !== leaf || str(request.to) !== undo.to) {
+			// Only the rewind the card's Undo row stands for (`of`, its
+			// request), while nothing moved since.
+			if (undo === undefined || undo.session !== sessionId || undo.to !== leaf || str(request.of) !== undo.nonce) {
 				return { ok: false, why: "the session moved on since the rewind" };
 			}
 			target = undo.from;
 		} else {
 			const id = str(request.target);
 			if (id === null || !branch.some(e => obj(e)?.id === id)) return { ok: false, why: "that point is not on this branch" };
-			// The card showed the branch up to `leaf`: a turn since then would
-			// go too, unseen.
-			if (str(request.leaf) !== null && str(request.leaf) !== leaf) return { ok: false, why: REWIND_MOVED };
 			target = id;
 			entry = obj(sm?.getEntry?.(id));
 		}
-		// omp drops its queue when it moves the branch, as its own page refuses.
-		if (ctx.hasPendingMessages?.() === true) return { ok: false, why: "omp holds queued messages: let them go first" };
+		const first = blocked(branch);
+		if (first !== undefined) return { ok: false, why: first };
 		if (ctx.isIdle?.() === false) {
 			busy();
 			ctx.abort?.();
 			await ctx.waitForIdle?.();
+			const after = sm?.getBranch?.();
+			const late = blocked(Array.isArray(after) ? after : []);
+			if (late !== undefined) return { ok: false, why: late };
+			if (back && str(obj(Array.isArray(after) ? after.at(-1) : undefined)?.id) !== undo?.to) {
+				return { ok: false, why: "the session moved on since the rewind" };
+			}
 		}
-		// The message the last rewind put in omp's composer, still untouched,
-		// is no draft of yours: it makes room for this rewind's.
+		// The message the last rewind put in omp's composer, still word for
+		// word, makes room for this rewind's: text equal to it holds nothing
+		// that the session's tree does not (the message itself, on the
+		// branch the last rewind left).
 		const typed = ctx.ui?.getEditorText?.() ?? "";
 		const cleared = undo?.gave ? typed === undo.gave : false;
 		if (cleared) ctx.ui?.setEditorText?.("");
@@ -5546,11 +5566,8 @@ export default function simulFeed(pi: FeedApi) {
 		const gave = isUserEntry(entry) ? partsText(obj(entry?.message)?.content) : undefined;
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);
-		undo = leaf === null ? undefined : { session: sessionId, from: leaf, to: now, gave: kept ? null : gave ?? null };
-		// The answer stays small: a longer message reaches the card's field
-		// through omp's composer (Simul's link), or not at all.
-		const told = gave !== undefined && gave.length <= REWIND_GAVE_CHARS ? gave : undefined;
-		return kept && told !== undefined ? { ok: true, leaf: now, gave: told, kept: true } : told !== undefined ? { ok: true, leaf: now, gave: told } : { ok: true, leaf: now };
+		undo = leaf === null ? undefined : { session: sessionId, nonce, from: leaf, to: now, gave: kept ? null : gave ?? null };
+		return kept && gave !== undefined ? { ok: true, leaf: now, gave, kept: true } : gave !== undefined ? { ok: true, leaf: now, gave } : { ok: true, leaf: now };
 	}
 	pi.registerShortcut?.(REWIND_CHORD, {
 		description: "Simul: rewind to the point its card picked",
@@ -5572,7 +5589,7 @@ export default function simulFeed(pi: FeedApi) {
 					report(pi, "rewind answer", err);
 				}
 			};
-			const result = await rewind(ctx, sessionId, request, () => answer({ busy: true }));
+			const result = await rewind(ctx, sessionId, nonce, request, () => answer({ busy: true }));
 			if (result.ok) feed.writeOutline();
 			answer(result);
 		},

@@ -1684,6 +1684,9 @@ export type Draft = {
 	-- stays while the window has not read it in omp's composer yet
 	-- (Reply.fill_rewound). Not saved.
 	rewound_hold: number?,
+	-- The message a rewind from the card put in the field, until an edit
+	-- (Reply.fill_rewound): only that copy goes with its Undo. Not saved.
+	rewound_fill: string?,
 	-- Epoch s the card asked omp to rewind for a resend (not saved): its pen
 	-- flies, and no other send goes until omp gives the message back.
 	rewinding: number?,

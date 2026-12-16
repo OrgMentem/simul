@@ -439,17 +439,17 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   card then says after 6 seconds that omp did not answer. In omp, `alt+z`
   does nothing else, and it does nothing without a rewind that Simul asked
   for in the last 4 seconds.
-- **Rewind here** runs only while omp's branch still ends where the card
-  read it. After a turn the card did not show, it says so and reads the
-  session again. With messages in omp's queue it does not run.
+- **Rewind here** runs only while your newest message in omp is still the
+  one the card shows, also after omp stops a working turn for it. After a
+  message the card did not show, it says so and reads the session again.
+  With messages in omp's queue it does not run. While one rewind is on its
+  way, the card starts no other.
 - A rewind from the card asks omp no question about a summary of the
   branch, and omp shows no "Rewound … · Undo" notice: the card's **Undo**
   stands for it. It works once, until the agent's next turn or for 10
   minutes, and only while nothing moved omp's branch since. It does not
   come back after Simul reloads. An Undo of a rewind made while omp's turn
   had no answer yet goes back to before your message, not after it.
-- A message of more than 4,000 characters that a rewind gives back reaches
-  the card's field only later, when Simul next reads omp's composer.
 - Two Simul windows that rewind the same agent within the same second can
   get each other's answer: one of them then says that omp did not answer.
 - **Every step** opens omp's own rewind page, which opens in omp's pane while

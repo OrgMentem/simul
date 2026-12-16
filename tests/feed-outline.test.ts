@@ -39,13 +39,15 @@ const notes: Array<[string, string | undefined]> = [];
 let editor = "";
 let idle = true;
 let queued = false;
+// What happens in omp while a stopped turn winds down (`waitForIdle`).
+let meanwhile: (() => void) | undefined;
 const calls: string[] = [];
 const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	isIdle: () => idle,
 	hasPendingMessages: () => queued,
 	abort() { calls.push("abort"); },
-	async waitForIdle() { calls.push("waitForIdle"); idle = true; },
+	async waitForIdle() { calls.push("waitForIdle"); idle = true; meanwhile?.(); meanwhile = undefined; },
 	ui: {
 		notify(message: string, type?: string) { notes.push([message, type]); },
 		getEditorText: () => editor,
@@ -212,15 +214,21 @@ try {
 	await shortcut.handler(ctx);
 	assert.ok(!fs.existsSync(answerPath) && calls.length === 0, "a stale request does nothing");
 	const two = assistant([text("two")]);
-	answer = await ask({ target: u, leaf: u });
-	assert.deepEqual([answer.ok, answer.why, calls.length], [false, "the session moved on since the card read it", 0], "a turn the card did not show stops it");
+	answer = await ask({ target: u, last: "e0" });
+	assert.deepEqual([answer.ok, answer.why, calls.length], [false, "the session moved on since the card read it", 0], "a message the card did not show stops it");
 	queued = true;
-	answer = await ask({ target: u, leaf: two });
+	answer = await ask({ target: u, last: u });
 	assert.deepEqual([answer.ok, answer.why, calls.length], [false, "omp holds queued messages: let them go first", 0], "omp's queue stops it");
 	queued = false;
 	idle = false;
+	meanwhile = () => { queued = true; };
+	answer = await ask({ target: u, last: u });
+	assert.deepEqual([answer.ok, answer.why, calls], [false, "omp holds queued messages: let them go first", ["abort", "waitForIdle"]], "a prompt queued while the turn stops stops it");
+	queued = false;
+	calls.length = 0;
+	idle = false;
 	editor = "";
-	answer = await ask({ target: u, leaf: two });
+	answer = await ask({ target: u, last: u });
 	assert.deepEqual(calls, ["abort", "waitForIdle", `navigate ${u}`]);
 	assert.deepEqual([answer.ok, answer.gave, answer.kept, answer.leaf], [true, "second", undefined, branch.at(-1)!.id]);
 	assert.equal(editor, "second", "an empty composer gets the message");
@@ -230,15 +238,15 @@ try {
 	console.log("ok   shortcut: request taken, branch check, stale request ignored, abort before the move, composer text, outline at once");
 
 	// Undo returns to the leaf the rewind left, and takes the message out of the composer.
-	const made = answer.leaf;
-	answer = await ask({ undo: true, to: "another" });
+	const made = answer.nonce;
+	answer = await ask({ undo: true, of: "another" });
 	assert.deepEqual([answer.ok, answer.why], [false, "the session moved on since the rewind"], "only the rewind its row stands for");
-	answer = await ask({ undo: true, to: made });
+	answer = await ask({ undo: true, of: made });
 	assert.deepEqual([answer.ok, answer.undo], [true, true]);
 	assert.equal(calls.at(-1), `navigate ${two}`);
 	assert.equal(branch.at(-1)!.id, two);
 	assert.equal(editor, "", "the given-back message leaves the composer");
-	answer = await ask({ undo: true, to: made });
+	answer = await ask({ undo: true, of: made });
 	assert.deepEqual([answer.ok, answer.why], [false, "the session moved on since the rewind"], "one undo per rewind");
 	console.log("ok   shortcut: Undo returns to the old leaf once, for its own rewind, and clears the given-back message");
 

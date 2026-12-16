@@ -4006,18 +4006,27 @@ local real_verbs = {
 			local status, detail, answer = require("./lib/rewind_card").poll_go(tern, check, now_s, now_ms)
 			if status ~= "done" or answer == nil then return status, detail end
 			-- The extension's answer goes to the block with the ack
-			-- (RC.absorb_go): the leaf the rewind made (its Undo), and the
-			-- message omp gave back, which the card's field takes at once
-			-- (Reply.fill_rewound). Unless a draft typed in the pane kept
-			-- omp's composer (`kept`), omp's composer holds the message too:
-			-- the window links it at the poll this asks for now
-			-- (lib/rewound.luau, as for the card's Edit & resend).
+			-- (RC.absorb_go): the request's nonce (its Undo names it), and
+			-- the message omp gave back, which the card's field takes at once
+			-- (Reply.fill_rewound). A long one waits in the store under the
+			-- roster's rewind key (the acks hold 32 KiB in all). Unless a
+			-- draft typed in the pane kept omp's composer (`kept`), omp's
+			-- composer holds the message too: the window links it at the poll
+			-- this asks for now (lib/rewound.luau, as for the card's Edit &
+			-- resend).
 			local gave = if type(answer.gave) == "string" then answer.gave else nil
 			if gave ~= nil and answer.kept ~= true then require("./lib/rewound").arm(pane, gave, os.time()) end
+			local long = false
+			if gave ~= nil and #gave > 4000 then
+				long = pcall(set, check.key, {
+					schema = Contracts.SCHEMA, at = os.time(), pane = pane, req = check.req, card = true, rows = {}, earlier = 0, gave = gave,
+				})
+				gave = nil
+			end
 			Cross.poll_soon(0)
 			return status, detail, {
-				card = true, gave = gave, kept = if answer.kept == true then true else nil,
-				leaf = if type(answer.leaf) == "string" then answer.leaf else nil,
+				card = true, nonce = check.nonce, gave = gave, long = if long then true else nil,
+				kept = if answer.kept == true then true else nil,
 			}
 		end
 		if check.kind ~= "go" and not RewindPage.current(check.key, pane) then
@@ -4682,7 +4691,7 @@ local fixture_verbs = {
 			local answer = fixture.card_answers[check.nonce] or {}
 			fixture.card_answers[check.nonce] = nil
 			if answer.ok ~= true then return "failed", answer.why or "no answer" end
-			return "done", nil, { card = true, gave = answer.gave, leaf = answer.leaf }
+			return "done", nil, { card = true, gave = answer.gave, nonce = check.nonce }
 		end
 		if check.kind == "go" then
 			require("./lib/store").set(tern, check.key, nil)

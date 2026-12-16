@@ -5851,9 +5851,38 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				roster_pane = roster.pane,
 				render_later = function(ms: number) require("./lib/fx").render_later(roster, ms) end,
 				now = os.time,
-				card_path = function(pane: number): string?
-					local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-					return if agent ~= nil then card_path(roster, agent) else nil
+				-- A crew member's box is keyed by the member (Card.box_key),
+				-- as card_path finds its crew card.
+				box_path = function(pane: number): string?
+					local list = Search.current(roster, os.time())
+					local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
+					if agent == nil then return nil end
+					local crewed = roster.ui.view == "agents" and agent.crew ~= nil
+						and Route.Crew.find(list, agent.crew) ~= nil
+					return card_path(roster, agent) .. "." .. require("./lib/v_card").box_key(agent, crewed) .. ".inner"
+				end,
+				-- Where a tap puts the card: the agents view's card (a crew's
+				-- card for its member) at "start" (Carousel.align); in the
+				-- projects view the line before it, so the card above stays
+				-- one tap away (select_pane), only when the rows came in.
+				place = function(pane: number, opening: boolean)
+					local list = Search.current(roster, os.time())
+					local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
+					if agent == nil then return end
+					if roster.ui.view ~= "projects" then
+						queue_frame(roster, { card_path(roster, agent) }, nil, "start")
+						return
+					end
+					if not opening then return end
+					local before: Projects.Entry? = nil
+					for _, entry in Projects.order(ctx_of(roster)) do
+						if entry.pane == pane then
+							local lead = if before ~= nil and before.box == entry.box then before else entry
+							queue_frame(roster, { lead.path }, nil, "start")
+							return
+						end
+						before = entry
+					end
 				end,
 				fill = function(agent: C.Agent, text: string, linked: boolean): boolean
 					local now = os.time()

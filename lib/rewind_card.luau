@@ -659,9 +659,9 @@ function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h
 	-- The pick: the same row when it is still there, else your newest message.
 	local keep: number? = nil
 	if before ~= nil and x.pick ~= nil then
-		local id = before.rows[x.pick :: number].id
+		local was = before.rows[x.pick :: number]
 		for i, row in data.rows do
-			if row.id == id then keep = i end
+			if row.id == was.id and row.k == was.k then keep = i end
 		end
 	end
 	x.pick = keep or newest_user(data)

@@ -2167,6 +2167,23 @@ do
 		reply(raw)
 	end
 	local function click(act) Kit.event(page, { ev = "action", act = act }) end
+	-- Decision 30.2: a Git sheet's foot holds only verbs; esc, the phone's pull and a tap outside close it.
+	local function outside_closes(root)
+		if not root then return false end
+		if root.p and root.p.actions and root.p.actions.outside == "kit-g-close" then return true end
+		for _, child in root.c or {} do if outside_closes(child) then return true end end
+		return false
+	end
+	local function only_verbs(root)
+		if not root then return true end
+		local p = root.p
+		if p and p.actions and p.actions.click == "kit-g-close" then return false end
+		for _, word in { "Close", "Not now", "Cancel" } do
+			if p and (p.title == word or p.text == word) then return false end
+		end
+		for _, child in root.c or {} do if not only_verbs(child) then return false end end
+		return true
+	end
 	local raw = scan(1)
 	raw.kitFolder = "/home/kit"
 	raw.policyFile = "/home/.config/simul/spheres.json"
@@ -2182,6 +2199,12 @@ do
 	click("kit-g-setup")
 	local sheet = sheet_or_item(page, mac)
 	check("Set up Git opens with the suggested remote prefilled", find(sheet, "Set up Git") ~= nil and page.git.form.remote.text == "https://git.example.com/me/kit.git")
+	check("Set up Git has no Not now; a tap outside closes it", only_verbs(sheet) and outside_closes(sheet)
+		and only_verbs(sheet_or_item(page, phone)) and outside_closes(sheet_or_item(page, phone)))
+	click("kit-g-close")
+	check("a tap outside closes Set up Git and runs nothing", page.git.form == nil and #queue == 0)
+	click("kit-g-setup")
+	sheet = sheet_or_item(page, mac)
 	check("the phone shows Set up Git as a bottom sheet", find(sheet_or_item(page, phone), "Set up Git") ~= nil)
 	check("Git sheets show the Kit folder from home, like every Kit sheet", find(sheet, "~/kit") ~= nil and not find(sheet, "/home/kit"))
 	Edit.set(page.git.form.remote, "https://kit:hunter2@example.org/me/kit.git")
@@ -2289,6 +2312,8 @@ do
 	check("no past commits says so", find(sheet, "No spheres file commits yet.") ~= nil)
 	check("a chezmoi-owned file offers Keep spheres file history", find(sheet, "Keep spheres file history") ~= nil
 		and find(sheet, "chezmoi writes it") ~= nil and find(sheet, "~/.config/simul/spheres.json") ~= nil)
+	check("history off has no Not now; a tap outside closes it", only_verbs(sheet) and only_verbs(sheet_or_item(page, phone))
+		and outside_closes(sheet) and outside_closes(sheet_or_item(page, phone)))
 	click("kit-g-keep")
 	check("Keep runs policy start with --yes", queue[1].argv:find("git policy start --json --yes", 1, true) ~= nil)
 	reply({ version = 1, policy = policy({ owner = "chezmoi" }), commit = "abc1234def" })
@@ -2299,7 +2324,15 @@ do
 	sheet = sheet_or_item(page, mac)
 	check("a gap shows as changed outside Kit with its review", find(sheet, "History on · changed outside Kit") ~= nil
 		and acts(sheet, "kit-g-outside"))
-	check("history on offers Stop history and Close", find(sheet, "Stop history") ~= nil and acts(sheet, "kit-g-close"))
+	check("history on offers Stop history and no Close; a tap outside or a pull closes it",
+		find(sheet, "Stop history") ~= nil and only_verbs(sheet) and only_verbs(sheet_or_item(page, phone))
+		and outside_closes(sheet) and outside_closes(sheet_or_item(page, phone)))
+	Kit.key(page, { name = "escape" })
+	check("esc closes Spheres file history and stops nothing", page.git.form == nil and #queue == 0)
+	click("kit-g-history")
+	while #queue > 0 do reply(if queue[1].argv:find("policy log", 1, true) then { version = 1, commits = {} }
+		else with(policy({ owner = "hand", gap = true }), { outside = 1 })) end
+	sheet = sheet_or_item(page, mac)
 	click("kit-g-stop")
 	check("Stop runs policy stop with --yes", queue[1].argv:find("git policy stop --json --yes", 1, true) ~= nil)
 	reply({ version = 1, policy = policy({ enabled = false, owner = "hand" }) })
@@ -2435,9 +2468,18 @@ do
 		and rows[1][1] == "\u{a0}" and rows[1][2] == "@@ -1 +1 @@" and rows[2][1] == "\u{a0}" and rows[2][2] == "{"
 		and rows[3][1] == "-" and rows[3][2] == "\u{a0}\u{a0}\"a\": 1" and rows[4][1] == "+" and rows[4][2] == "\u{a0}\u{a0}\"b\": 2")
 	check("the outside row opens the live spheres file", acts(sheet, "kit-g-live"))
+	check("Commit outside changes has no Not now; a tap outside closes it", only_verbs(sheet) and only_verbs(sheet_or_item(page, phone))
+		and outside_closes(sheet) and outside_closes(sheet_or_item(page, phone)))
+	while #queue > 0 do reply(with(policy({ gap = true }), { outside = 1 })) end
+	Kit.key(page, { name = "escape" })
+	check("esc closes Commit outside changes and commits nothing", page.git.form == nil and #queue == 0)
+	check("the spheres file row stays an outside change after esc", chip("Outside changes: 1 file · Commit") ~= nil)
+	click("kit-g-outside")
+	reply({ version = 1, head = "abc", token = "tok-q", files = { { path = "policy/spheres.json", change = "changed", policy = true,
+		intent = "Deny skill:x in alpha", diff = "@@ -1 +1 @@\n {\n-  \"a\": 1\n+  \"b\": 2\n" } } })
 	while #queue > 0 do reply(with(policy({ gap = true }), { outside = 1 })) end
 	click("kit-g-commit")
-	check("Commit approves the spheres file row with the list token", queue[1].argv:find("git outside tok-p --json --yes", 1, true) ~= nil)
+	check("Commit approves the spheres file row with the list token", queue[1].argv:find("git outside tok-q --json --yes", 1, true) ~= nil)
 	reply({ version = 1, commit = "fed4321abc", files = {}, settled = {} })
 	while #queue > 0 do reply(with(policy({ secret = true }), { outside = 1 })) end
 	click("kit-g-close")
@@ -2446,6 +2488,14 @@ do
 	sheet = sheet_or_item(page, mac)
 	check("a secret in the spheres file blocks the commit and shows no diff",
 		not acts(sheet, "kit-g-commit") and acts(sheet, "kit-g-review") and find(sheet, "@@ -1 +1 @@") == nil)
+	while #queue > 0 do reply(with(policy({ secret = true }), { outside = 1 })) end
+	click("kit-g-close")
+
+	click("kit-g-outside")
+	reply({ version = 1, head = "abc", token = "tok-e", files = {} })
+	sheet = sheet_or_item(page, mac)
+	check("an empty outside list has no Commit button", find(sheet, "Nothing changed outside Kit.") ~= nil
+		and find(sheet, "Commit") == nil and only_verbs(sheet))
 	while #queue > 0 do reply(with(policy({ secret = true }), { outside = 1 })) end
 	click("kit-g-close")
 

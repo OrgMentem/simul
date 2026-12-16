@@ -429,7 +429,7 @@ function G.sheet(st, button, overlay)
 		table.insert(body, line("Kit commits only .gitignore now. Files already in the Kit folder show as outside changes, and you commit them after you read the list.", "outside"))
 		table.insert(body, editor("Remote (optional)", form.remote, "remote", "Any Git URL; leave empty for no remote"))
 		if form.suggested then table.insert(body, line("Suggested from your Git settings.", "hint", "kit-fl")) end
-		foot = { button("cancel", "Not now", close), button("init", "Set up Git", if busy then nil else "kit-g-init", "is-primary") }
+		foot = { button("init", "Set up Git", if busy then nil else "kit-g-init", "is-primary") }
 	elseif form.screen == "done" then
 		title = "Set up Git"
 		local init = form.init or {}
@@ -467,12 +467,12 @@ function G.sheet(st, button, overlay)
 		if policy.enabled then
 			table.insert(body, line("Kit commits a copy of the spheres file after each change. Git never writes the file itself.", "why"))
 			if policy.gap then table.insert(body, line("The file changed outside Kit. Review the changes, then commit them.", "gap")) end
-			foot = { button("close", "Close", close), button("stop", "Stop history", if busy then nil else "kit-g-stop"),
+			foot = { button("stop", "Stop history", if busy then nil else "kit-g-stop"),
 				if policy.gap or policy.secret then button("outside", "Review changes", "kit-g-outside") else nil,
 				if (policy.pending or 0) > 0 and not policy.secret then button("sweep", "Commit", if busy then nil else "kit-g-sweep", "is-primary") else nil }
 		elseif policy.owner ~= "none" then
 			table.insert(body, line("Kit can commit a copy of the spheres file after each change. The file stays where it is.", "why"))
-			foot = { button("close", "Not now", close), button("keep", "Keep spheres file history", if busy then nil else "kit-g-keep", "is-primary") }
+			foot = { button("keep", "Keep spheres file history", if busy then nil else "kit-g-keep", "is-primary") }
 		end
 		-- Past snapshots, newest first: a tap drafts a restore from that commit. Kept after Stop.
 		if form.log and #form.log > 0 then
@@ -540,9 +540,11 @@ function G.sheet(st, button, overlay)
 				end
 			end
 			if form.files and #form.files == 0 then table.insert(body, line("Nothing changed outside Kit.", "none")) end
-			foot = { button("close", "Not now", close),
+			foot = {
 				if blocked or (form.error and not form.secrets) then button("review", "Review again", if busy then nil else "kit-g-review") else nil,
-				button("commit", "Commit", if busy or blocked or not form.token or #(form.files or {}) == 0 then nil else "kit-g-commit", "is-primary") }
+				-- An empty list has nothing to commit: no foot, as on the committed screen.
+				if form.files and #form.files == 0 then nil
+				else button("commit", "Commit", if busy or blocked or not form.token then nil else "kit-g-commit", "is-primary") }
 		end
 	elseif form.screen == "push" then
 		title = "Push"

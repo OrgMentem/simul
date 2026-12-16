@@ -435,8 +435,8 @@ test("a scan names the project entries that deny each item and the folders to ch
 	expect(entries(far.projectDeny)[0]).toEqual({ project: one, list: "Off in ~/alpha/one" });
 	expect([far.projectDeny?.length, far.projectLift, far.projectDenyMore]).toEqual([8, undefined, 2]);
 	expect(row("kit-clash").projectDeny).toBeUndefined();
-	// Each entry's pair once, however many items it denies.
-	expect(first.projectEntries).toHaveLength(12);
+	// Each named pair once; the two entries no item names are left out.
+	expect(first.projectEntries).toHaveLength(10);
 	const alpha = first.columns.find((col: { name: string }) => col.name === "alpha");
 	// Not .agents: a hidden folder is no project.
 	expect(alpha.folders).toEqual([f.p("alpha", "linked"), one, f.overlap, two]);

@@ -129,6 +129,8 @@ interface ProjectEntry { project: string; list: string }
 type ProjectDenied = KitItem & { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
 /** Entries per item in a reply: every item can match lists that many entries deny. */
 const PROJECT_DENY_SHOWN = 8;
+/** Entries in a reply's table: only those an item names, and at most this many, so folder paths stay bounded. */
+const PROJECT_ENTRIES_SHOWN = 400;
 
 /**
  * Records on each item the project entries that deny it, and returns the entries; nothing when no entry denies.
@@ -137,9 +139,9 @@ const PROJECT_DENY_SHOWN = 8;
 function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): ProjectEntry[] | undefined {
 	if (!policy.present) return undefined;
 	const table: ProjectEntry[] = [];
-	const rows = Object.entries(policy.projects).flatMap(([project, entry]) => {
+	const rows: { project: string; list: string; own: boolean; index?: number }[] = Object.entries(policy.projects).flatMap(([project, entry]) => {
 		const own = projectOwnLists(policy, project);
-		return entry.deny.map(list => ({ project, list, own: own.includes(list), index: table.push({ project, list }) }));
+		return entry.deny.map(list => ({ project, list, own: own.includes(list) }));
 	});
 	if (!rows.length) return undefined;
 	for (const item of items) {
@@ -148,7 +150,9 @@ function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): Project
 		for (const row of rows) {
 			const members = policy.lists[row.list]?.items;
 			if (!members?.some(text => itemMatches(text, target))) continue;
-			if ((item.projectDeny?.length ?? 0) === PROJECT_DENY_SHOWN) { left.add(row.project); continue; }
+			if ((item.projectDeny?.length ?? 0) === PROJECT_DENY_SHOWN
+				|| row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) { left.add(row.project); continue; }
+			row.index ??= table.push({ project: row.project, list: row.list });
 			shown.add(row.project);
 			(item.projectDeny ??= []).push(row.index);
 			if (row.own && members.includes(label)) (item.projectLift ??= []).push(row.index);
@@ -156,7 +160,7 @@ function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): Project
 		for (const project of shown) left.delete(project);
 		if (left.size) item.projectDenyMore = left.size;
 	}
-	return table;
+	return table.length ? table : undefined;
 }
 
 /** The project folders Kit offers to check in a sphere: the folders directly inside its projects folder, by name. */

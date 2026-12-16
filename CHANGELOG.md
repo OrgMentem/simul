@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.428.1
+
+- **A rewind on a card that does not go scrolls its reason into view** at
+  the pick. The key bar names `p` as **Every step** on the card, and as
+  **Prompts**, or every step, on omp's page.
+
 ## Changes in 0.428.0
 
 - **The rewind on a card has one row of controls.** **×** cancels, the

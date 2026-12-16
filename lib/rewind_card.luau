@@ -531,12 +531,17 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 	elseif act == "rwp-go" then
 		local agent = h.agent(sheet.pane)
 		if data == nil or x.pick == nil or x.going ~= nil or x.req ~= nil then return end
+		-- Why not: on the line at the pick, brought into sight.
+		local function refuse(cause: string)
+			x.cause, x.cause_at = cause, h.now()
+			reveal(sheet, x, h, nil)
+		end
 		if agent == nil or not require("./rewind_page").can(agent, h.draft(agent.pane)) then
-			x.cause, x.cause_at = "the agent cannot rewind now", h.now()
+			refuse("the agent cannot rewind now")
 			return
 		end
 		if RC.goings[sheet.pane :: number] ~= nil then
-			x.cause, x.cause_at = "the last rewind is still on its way", h.now()
+			refuse("the last rewind is still on its way")
 			return
 		end
 		local row = data.rows[x.pick :: number]
@@ -546,7 +551,7 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 			RC.goings[sheet.pane :: number] = { id = record.id, user = row.k == "user" }
 			h.render_later(require("./rewind_page").WAIT_S * 1000 + 200)
 		else
-			x.cause, x.cause_at = STALE, h.now()
+			refuse(STALE)
 		end
 	end
 end
@@ -558,8 +563,9 @@ end
 -- when the window stored that message under the roster's rewind key, and
 -- whether a draft in omp's composer stayed), and the message fills the
 -- card's field.
--- Refused: an open sheet says why at its bar (and reads the session again
--- when it moved on), a closed one on the Undo row's place.
+-- Refused: an open sheet says why on the line at the pick, brought into
+-- sight (and reads the session again when it moved on: that read's reveal
+-- brings it), a closed one on the Undo row's place.
 function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolean, h: any)
 	local pane = record.pane
 	local going = if pane ~= nil then RC.goings[pane] else nil
@@ -572,7 +578,7 @@ function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolea
 		local cause = "Not rewound: " .. (detail or ack.status)
 		if x ~= nil and sheet ~= nil then
 			x.cause, x.cause_at = cause, h.now()
-			if detail == RC.MOVED then read(sheet, x, h) end
+			if detail == RC.MOVED then read(sheet, x, h) else reveal(sheet, x, h, nil) end
 		else
 			RC.undos[pane] = { at = h.now(), cause = cause, cause_at = h.now() }
 		end

@@ -72,8 +72,8 @@ the newest 60 turns, the ones from before a compaction too. One row of
 controls takes the place of the reply field.
 
 The pick starts on your newest message. Tap a message or an answer to move it
-there. The arrows in the row, or `j` and `k`, move it too, and the row shows
-where the pick is, such as `31/48`. The pick gets a dashed edge, and what the
+there. The arrows in the row, or `j` and `k`, move it too. Messages and
+answers show in full. The pick gets a dashed edge, and what the
 rewind takes out dims. A dashed line at the pick says how many messages and
 steps go, that a working turn stops, and how many file edits stay on disk.
 

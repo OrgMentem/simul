@@ -125,7 +125,6 @@
 		   keeps (`pick` a dashed accent edge, `drop` dimmed). */
 		& .sf-card[data-role='omp.user'] { cursor: pointer; background: none; box-shadow: none; }
 		& .sf-card[data-role='omp.user'] > .sf-card-body { background: rgb(from var(--t1) r g b / 7%); border-radius: 12px; }
-		& .sf-card[data-role='omp.user'] .sf-md { max-height: 12em; overflow: hidden; }
 		& [data-mark='pick'] {
 			background: none; box-shadow: none;
 			outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; border-radius: 12px;
@@ -135,12 +134,7 @@
 		& [data-mark='drop'], & .is-drop { opacity: 0.5; }
 	}
 	& .ar-rwc-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-	& .ar-rwc-answer > .sf-md {
-		max-height: 16em; overflow: hidden; padding: 2px 4px; border-radius: 10px; cursor: pointer;
-		mask-image: linear-gradient(to bottom, black 75%, transparent);
-		/* The fade would clip the pick's edge too. */
-		&[data-mark='pick'] { mask-image: none; }
-	}
+	& .ar-rwc-answer > .sf-md { padding: 2px 4px; border-radius: 10px; cursor: pointer; }
 	& .ar-rwc-steps { display: flex; align-items: center; gap: 6px; padding: 0 4px; font: 12.5px/1.4 var(--sans); color: var(--t3); }
 	& .ar-rwc-cut { flex-direction: row; align-items: center; justify-content: center; gap: 6px; font: 12.5px var(--sans); color: var(--t3); }
 	& :is(.ar-rwc-steps,.ar-rwc-cut) > .sf-icon { width: 13px; height: 13px; }
@@ -173,10 +167,6 @@
 		border: 1px solid var(--l2); border-radius: 16px;
 	}
 	& .ar-rwc-step { width: 26px; height: 30px; border-radius: 15px; flex: none; color: var(--t2); }
-	& .ar-rwc-at {
-		flex: none; white-space: nowrap; padding: 0 2px;
-		font: 13px var(--sans); color: var(--t2); font-variant-numeric: tabular-nums;
-	}
 	& .ar-rwc-go {
 		flex: 0 1 auto; min-width: 0; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 16px; font-weight: 600;
 		& > .sf-icon { flex: none; width: 15px; height: 15px; }

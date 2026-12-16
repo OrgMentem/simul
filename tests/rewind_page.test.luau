@@ -586,7 +586,7 @@ do
 	check("card: the header stays, the reply area gives way to the bar", kids[1] == main and table.find(kids, reply) == nil
 		and Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "rwbar" end) ~= nil)
 	check("card: rows, the earlier count and the pick on your newest message", string.find(text, "fix the bug", 1, true) ~= nil
-		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and string.find(text, "3/4", 1, true) ~= nil)
+		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and (ui.sheet :: any).pick == 3 and string.find(text, "3/4", 1, true) == nil)
 	check("card: the pick opens in sight in the card's text box, then the card goes back to its place in the lane",
 		log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3"
 		and log.reveals[#log.reveals].path == "main.app.body.card7" and log.reveals[#log.reveals].opening == true)
@@ -602,12 +602,12 @@ do
 		end
 		return nil
 	end
-	check("card: the arrows step onto omp's answers too; the cut under one counts what comes after it", string.find(text, "2/4", 1, true) ~= nil
+	check("card: the arrows step onto omp's answers too; the cut under one counts what comes after it", (ui.sheet :: any).pick == 2
 		and string.find(text, "Takes out 1 message of yours and 1 step", 1, true) ~= nil and cut_at("r2") == 3) -- its steps, its text, the cut
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
 	kids = RC.card(ctx, agent(), { main, reply })
 	text = Fake.text({ k = "div", p = {}, c = kids })
-	check("card: the cut over a message of yours counts it, the steps after it and the edits that stay", string.find(text, "1/4", 1, true) ~= nil
+	check("card: the cut over a message of yours counts it, the steps after it and the edits that stay", (ui.sheet :: any).pick == 1
 		and string.find(text, "Takes out 2 messages of yours and 5 steps · 2 file edits stay on disk", 1, true) ~= nil and cut_at("r1") == 1)
 
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)

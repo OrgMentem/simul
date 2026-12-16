@@ -4552,11 +4552,23 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Not updating, try again later")
 		return
 	end
+	-- Text typed for a console goes to that console only, and a console's
+	-- field sends only text edited for it (C.Draft.console): a reply left in
+	-- the field, or text whose console closed, waits for an edit.
+	if prompt == nil then
+		local held = ui.drafts[tostring(pane)]
+		local bound = if held ~= nil then held.console else nil
+		local shown = Model.console_input(agent)
+		if (bound ~= nil or shown ~= nil) and bound ~= shown then
+			notice(roster, if shown == nil then "Not sent: the console closed or changed. Your text stays" else "Not sent: this text was not typed for this console")
+			return
+		end
+	end
 	if prompt == nil and form_text(roster, agent) then
 		return
 	end
 	local dialog, live = Model.live(agent)
-	local answer: { question: string, step: string, field: number? }? = nil
+	local answer: { question: string, step: string, field: number?, input: string? }? = nil
 	-- A note or Other… still on its way to omp: the text is for the field it
 	-- opens, and waits in the window until omp shows it (lib/actions.luau).
 	local pending = Model.answering(ui, agent)
@@ -4564,7 +4576,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if prompt == nil and dialog ~= nil and live ~= nil and Model.answer_field(ui, agent) then
 		-- A form's field: the one the card opened (Model.answer_input_key f<n>).
 		local field = if live.form then tonumber(string.match(Model.answer_input_key(ui, agent), "^f(%d+)$")) else nil
-		answer = { question = dialog.question, step = if opening == "note" then "note" elseif opening == "other" then "custom" else live.step :: string, field = field }
+		-- A console's answer names the console it is for (lib/actions.luau
+		-- `act_console`), so it never goes to a later one.
+		answer = { question = dialog.question, step = if opening == "note" then "note" elseif opening == "other" then "custom" else live.step :: string, field = field, input = if live.step == "console" then live.input else nil }
 	elseif not Model.can_send(agent) then
 		notice(roster, "Cannot take a reply now")
 		return
@@ -5380,6 +5394,9 @@ local function edit_key(roster: Roster, key: any)
 	local draft = Reply.draft(ui, agent, os.time())
 	local before = draft.buf.text
 	local result, payload = Reply.key(draft, key, roster.settings.return_key, require("./lib/return_key").key_touch(ui))
+	if draft.buf.text ~= before then
+		draft.console = Model.console_input(agent)
+	end
 	-- An edit of the text closes the choice after a send (lib/v_card.luau
 	-- `mode_row`): the arrow comes back for the new text.
 	if draft.buf.text ~= before and ui.choosing == agent.pane then
@@ -5469,13 +5486,24 @@ local function paste_into(roster: Roster, key: any): boolean
 		return false
 	end
 	local text = if type(key.text) == "string" then key.text else ""
+	local buf, draft = paste_target(roster)
+	if buf == nil then
+		return false
+	end
+	-- A console's field takes a paste as typed text (lib/native.luau): a
+	-- path stays a path, and a clipboard image goes nowhere.
+	local owner = if draft ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane) else nil
+	local console = if owner ~= nil then Model.console_input(owner) else nil
+	if draft ~= nil and console ~= nil then
+		if text ~= "" then
+			Reply.insert(draft, text)
+			draft.console = console
+		end
+		return true
+	end
 	local path = Images.pasted_path(text)
 	local long = text ~= "" and path == nil and require("./lib/pastes").big(text)
 	if text ~= "" and path == nil and not long then
-		return false
-	end
-	local buf, draft = paste_target(roster)
-	if buf == nil then
 		return false
 	end
 	if long then

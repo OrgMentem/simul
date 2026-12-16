@@ -180,10 +180,19 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		return false
 	end
 	local draft = Reply.draft(ui, agent, os.time())
-	local edit, image = prepared(roster, hooks, draft.buf, ev)
+	-- A console's field takes text as typed: a pasted path stays a path, not
+	-- an image mention, and a long paste stays text.
+	local console = Model.console_input(agent)
+	local edit, image = ev, nil
+	if console == nil then
+		edit, image = prepared(roster, hooks, draft.buf, ev)
+	end
 	local result = Reply.native(draft, edit)
 	if result == nil then
 		return false
+	end
+	if result == "changed" then
+		draft.console = console
 	end
 	-- An edit of the text closes the choice after a send (lib/v_card.luau
 	-- `mode_row`): the arrow comes back for the new text.

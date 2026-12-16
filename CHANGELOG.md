@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.427.0
+
+- **Answer a waiting command from its card.** When omp takes the answer for
+  one console ([omp PR #23156](https://github.com/can1357/oh-my-pi/pull/23156)),
+  the card under the console's last lines has a field: type the answer and
+  press Return. The text goes to that console only, never to omp's own field
+  or to a dialog that replaced it. With an older omp, the card shows the
+  console and **Answer in its pane**, as before.
+
 ## Changes in 0.426.3
 
 - **An ask card opens at its top, as other long cards do.** A card with a

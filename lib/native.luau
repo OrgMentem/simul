@@ -187,12 +187,13 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 	if console == nil then
 		edit, image = prepared(roster, hooks, draft.buf, ev)
 	end
+	local before, was = draft.buf.text, Reply.console(draft)
 	local result = Reply.native(draft, edit)
 	if result == nil then
 		return false
 	end
 	if result == "changed" then
-		draft.console = console
+		Reply.bind_console(draft, console, before, was)
 	end
 	-- An edit of the text closes the choice after a send (lib/v_card.luau
 	-- `mode_row`): the arrow comes back for the new text.

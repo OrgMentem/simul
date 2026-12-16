@@ -443,7 +443,7 @@ end
 function Reply.clear(draft: C.Draft)
 	local passed = draft.predicted ~= nil and draft.guesses ~= nil and #draft.guesses > 1
 	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
-	draft.from_rewind = nil
+	draft.from_rewind, draft.console = nil, nil
 	local kept = split_tokens(draft.buf)
 	TextEdit.set(draft.buf, kept)
 	if kept == "" then
@@ -480,6 +480,8 @@ function Reply.replace(draft: C.Draft, text: string)
 	end
 	TextEdit.set(draft.buf, text)
 	touched(draft, start)
+	-- Text put in whole is not typed for a console (Reply.bind_console).
+	draft.console = nil
 end
 
 -- A native `edit` event for the draft's field (TextEdit.native): a change of
@@ -650,6 +652,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
 	draft.sent_edited = nil
+	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
 	draft.sent_pastes = pastes
 	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
@@ -768,6 +771,14 @@ local function restore(draft: C.Draft, released: boolean)
 	end
 end
 
+-- A console's answer that did not go keeps no copy beside the field: the
+-- field holds it for another try.
+local function forget_console(draft: C.Draft)
+	if draft.sent_console then
+		draft.sent_text, draft.sent_console = nil, nil
+	end
+end
+
 -- Applies an ack to its draft: sending, queued, confirming, sent (the draft
 -- clears), not_sent, not_delivered, unconfirmed (the text stays; no retry).
 -- A steer or follow-up that omp holds (queued, confirming) leaves the field
@@ -798,10 +809,23 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
 		draft.sent_pastes = nil
+		-- A console's answer (a password, maybe) is not kept as the last send.
+		local answered = draft.sent_console == true
+		draft.sent_console = nil
 		-- Text typed while the send was in flight stays.
 		if draft.buf.text == sent then
 			TextEdit.set(draft.buf, "")
 			draft.buf.images, draft.buf.pastes = nil, nil
+			-- A console's answer went: a guess with the same text later is a
+			-- reply.
+			draft.console = nil
+		elseif answered and not draft.sent_edited and string.sub(draft.buf.text, 1, #sent) == sent then
+			-- Typed on after a console's answer: only the new text stays, still
+			-- for that console, and the answer leaves the field.
+			local console = Reply.console(draft)
+			local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
+			TextEdit.set(draft.buf, rest)
+			draft.console = if console ~= nil and Reply.has_words(draft) then { id = console, text = rest } else nil
 		end
 		-- The arrow's or chip's flourish plays only while the send is new
 		-- (lib/v_card.luau), not each time the card's reply area is drawn again.
@@ -812,13 +836,21 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			draft.outcome_at = draft.sent_at
 		end
 		-- A slash command's outcome says what it did (lib/commands.luau).
-		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
+		draft.last_sent, draft.state, draft.detail = if answered then nil else sent, "sent", ack.detail
+		if answered then
+			-- With no copy of the answer to tell it by, the draft lets go of
+			-- the send: the ack again (as after a reload) finds no draft and
+			-- leaves the field's new text alone.
+			draft.sent_text, draft.id = nil, nil
+		end
 	elseif status == "not_delivered" then
 		restore(draft, released)
+		forget_console(draft)
 		draft.state, draft.failed_at = status, os.time()
 		draft.detail = Reply.failure(status, ack.detail)
 	elseif KEPT[status] then
 		restore(draft, released)
+		forget_console(draft)
 		draft.state = status
 		draft.detail = Reply.failure(status, ack.detail)
 		if status ~= "unconfirmed" then
@@ -940,6 +972,50 @@ function Reply.arm(draft: C.Draft, text: string, said: string): boolean
 	return true
 end
 
+-- The console (C.Live.input) the field's text was typed for, or nil. The
+-- bind holds only while the text is the text typed for it: a sent answer's
+-- clear, a guess or a send taken back makes the text the field's own.
+function Reply.console(draft: C.Draft): string?
+	local bound = draft.console
+	return if bound ~= nil and bound.text == draft.buf.text and draft.predicted == nil then bound.id else nil
+end
+
+-- After an edit of the text from `before`: text started in a blank field is
+-- for the console that shows (`shown`, nil for none), and an edit of other
+-- text keeps what it was for (`was`, Reply.console before the edit: a guess
+-- or text put in whole is for none). So one key never makes a reply a console's
+-- answer, nor a console's answer a reply. With the `key` that made the
+-- edit, only typed text in a blank field is for the console: a guess (⇥)
+-- or an undo brings back text typed for something else.
+function Reply.bind_console(draft: C.Draft, shown: string?, before: string, was: string?, key: any?)
+	local typed = key == nil or (type(key.text) == "string" and key.text ~= "" and key.ctrl ~= true and key.meta ~= true and draft.predicted == nil)
+	-- A field with only attachments has no words to be for anything.
+	local _, words = split_tokens({ text = before, images = draft.buf.images, pastes = draft.buf.pastes })
+	local id = if blank(words) then (if typed then shown else nil) else was
+	-- Attachments alone are for nothing: they go as a reply, or nowhere.
+	draft.console = if id ~= nil and Reply.has_words(draft) then { id = id, text = draft.buf.text } else nil
+end
+
+-- Why the field's text does not go now, or nil (roster.luau `do_send`):
+-- text typed for a console goes to that console only, and a console's
+-- field sends only text typed for it. So a reply left in the field, or text
+-- whose console closed, waits. A console takes typed text only (an
+-- attachment's token would go to the program as a path), and an edit of a
+-- sent message (C.Resend) would take the console's answer as its new text.
+function Reply.console_refusal(draft: C.Draft?, shown: string?): string?
+	local bound = if draft ~= nil then Reply.console(draft) else nil
+	if (bound ~= nil or shown ~= nil) and bound ~= shown then
+		return if shown == nil then "Not sent: the console closed or changed. Your text stays" else "Not sent: this text was not typed for this console"
+	elseif shown == nil or draft == nil then
+		return nil
+	elseif draft.resend ~= nil then
+		return "Not sent: cancel the message edit first"
+	elseif string.find(draft.buf.text, Images.ICON .. "#", 1, true) ~= nil or #Pastes.tokens(draft.buf.text) > 0 then
+		return "Not sent: a console takes text only. Remove the attachment"
+	end
+	return nil
+end
+
 -- A plain table for the block's `save`.
 function Reply.dump(draft: C.Draft): { [string]: any }
 	local id = draft.identity
@@ -956,8 +1032,10 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		last_sent = draft.last_sent,
 		sent_text = draft.sent_text,
 		sent_edited = draft.sent_edited,
+		sent_console = draft.sent_console,
 		sent_pastes = draft.sent_pastes,
 		predicted = draft.predicted,
+		console = draft.console,
 		dropped = draft.dropped,
 		rewound = draft.rewound,
 		rewound_off = draft.rewound_off,
@@ -1027,8 +1105,11 @@ function Reply.restore(raw: any): C.Draft?
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
 		sent_edited = if raw.sent_edited == true then true else nil,
+		sent_console = if raw.sent_console == true then true else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
+		console = if type(raw.console) == "table" and type(raw.console.id) == "string" and raw.console.text == raw.text
+			then { id = raw.console.id, text = raw.text } else nil,
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		rewound = if type(raw.rewound) == "string" and raw.rewound == raw.text then raw.rewound else nil,
 		rewound_off = if type(raw.rewound_off) == "string" then raw.rewound_off else nil,

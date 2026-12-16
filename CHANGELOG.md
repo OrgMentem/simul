@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.426.0
+
+- **A command that waits for input shows its prompt on the card, and you
+  answer it in the pane.** The card shows the command and the console's last
+  lines, and **Answer in its pane** goes there. The card no longer types
+  into the program: if omp closed or minimized the console first, the text
+  and Return went to omp's own field and reached the agent as a prompt.
+  **Force kill** left the card for the same reason.
+- **Show** on a minimized console opens only the console the card showed.
+  Before, a form that replaced the console could take the tap.
+- A console in the pane no longer hides an omp selector shown with it.
+
 ## Changes in 0.425.4
 
 - **Spheres: Kit's Git sheets hold only their actions.** Set up Git,

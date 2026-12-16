@@ -75,7 +75,7 @@
 .sf-region.sf-region .ar-app.has-new-form .ar-row-find,
 .sf-region.sf-region .ar-app.has-new-form .ar-row-field .sf-input {
 	border-radius: var(--_q);
-	background: var(--l1);
+	background: var(--fill-2, var(--l1));
 	font: 13px/1.5 var(--sans);
 }
 
@@ -375,7 +375,7 @@
 			padding: 11px 40px;
 			border: 1px solid var(--l2);
 			border-radius: var(--_q);
-			background: var(--l1);
+			background: var(--fill-2, var(--l1));
 			color: var(--t1);
 			font: 13px/1.5 var(--sans);
 		}
@@ -444,7 +444,7 @@
 	flex: none;
 	padding: 2px 7px;
 	border-radius: 6px;
-	background: color-mix(in srgb, var(--accent) 16%, transparent);
+	background: var(--accent-tint-strong, color-mix(in srgb, var(--accent) 16%, transparent));
 	color: var(--t1);
 	font: 500 11.5px/1.2 var(--sans);
 }
@@ -595,7 +595,7 @@
 	box-sizing: border-box;
 	border: 1px solid var(--l2);
 	border-radius: var(--_q);
-	background: var(--l1);
+	background: var(--fill-2, var(--l1));
 
 	& > .sf-editor {
 		flex: auto;

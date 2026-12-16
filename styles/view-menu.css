@@ -50,7 +50,7 @@
 @keyframes ar-bf {
 	0% { background: rgb(from var(--accent) r g b / 55%); transform: scale(1.08); }
 	30% { background: rgb(from var(--accent) r g b / 40%); transform: none; }
-	100% { background: var(--chip-bg); }
+	100% { background: var(--fill-2, var(--chip-bg)); }
 }
 .ar-vm-sortpop, .ar-vm-sortlist {
 	display: flex;
@@ -65,7 +65,7 @@
 /* A card by layer names its lines' order in a chip at the head's end; it
    opens the card's own sort, the same popover as the project sort. While
    it is open the card stops clipping and rises over the cards after it. */
-.ar-app .ar-vm-lorder.ar-vm-lorder { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 26px; margin-right: -6px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--chip-bg); color: var(--t2); font: 500 12px/1 var(--sans); white-space: nowrap; }
+.ar-app .ar-vm-lorder.ar-vm-lorder { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 26px; margin-right: -6px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--fill-2, var(--chip-bg)); color: var(--t2); font: 500 12px/1 var(--sans); white-space: nowrap; }
 .ar-vm-lorder .sf-icon { flex: none; width: 12px; height: 12px; }
 .ar-vm-lorder-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ar-app {
@@ -83,7 +83,7 @@
 .ar-phead:has(.ar-vm-sortpop) { z-index: 31; }
 .ar-vm-sortpop.is-card { top: calc(100% + 2px); right: 8px; width: 270px; max-width: calc(100% - 16px); }
 /* What a card stands for: two halves in a well, one button (a tap anywhere switches). */
-.ar-app .ar-vm-pivot.ar-vm-pivot { display: flex; flex: none; gap: 2px; height: 30px; padding: 2px; box-sizing: border-box; border: 0; border-radius: 15px; background: var(--well); }
+.ar-app .ar-vm-pivot.ar-vm-pivot { display: flex; flex: none; gap: 2px; height: 30px; padding: 2px; box-sizing: border-box; border: 0; border-radius: 15px; background: var(--bg-1, var(--well)); }
 .ar-vm-pv { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; height: 100%; padding: 0 10px; border-radius: 13px; color: var(--t2); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
 .ar-vm-pv.is-on { color: var(--t1); }
 .ar-vm-pv .sf-icon { flex: none; width: 13px; height: 13px; }

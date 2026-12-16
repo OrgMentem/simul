@@ -1,5 +1,41 @@
 # Simul and Spheres changelog
 
+## Changes in 0.421.0
+
+- **Simul and Spheres keep their colours on Tern 0.9.57 and later.** That
+  Tern removed some of its colour names, so chips, lanes, the scrim behind
+  a sheet, code, the drawer and the rewind bar could lose their fill on the
+  Mac. They now use Tern's new surface and fill colours.
+- **Tinted chips, selections and rings follow your Tern theme.** The
+  chosen tab or chip, a selected row, the error badge, the inbox chip and
+  the rings in Kit and Edit spheres now take Tern's own tint, border and
+  ring shades. Chip and button grounds that used a line colour now use
+  Tern's fill colours.
+- **A reply or an answer from Simul clears the agent's mark in Tern's
+  inbox and on its tab**, and your focus stays where it is. A dismissal
+  and a card you read in Simul clear it the same way. This needs Tern
+  0.9.57 or later.
+- The phone app keeps working on older Tern: the old colours and the old
+  behaviour stay there.
+
+## Changes in 0.420.1
+
+- **Kit's sheets take the right shape on each device.** The phone shows
+  them as bottom sheets and the Mac as cards in the middle, also while
+  you use both. Before, a sheet could open as a drawer on the Mac after
+  you used the phone, and as a card on the phone after you used the Mac.
+
+## Changes in 0.420.0
+
+- **The copy entries of a card menu sit under one Copy submenu** on the
+  Mac, as Run's commands do. A menu with one copy entry shows it
+  directly, and small panes keep the entries in the menu itself.
+- **An Effort submenu sets an omp agent's thinking level**: `auto`,
+  `off`, `low`, `medium`, `high`, `xhigh` or `max`. Simul presses omp's
+  thinking key until the session shows the level, and says why when the
+  model does not have that level. Small panes show **Set effort to**
+  *level* rows.
+
 ## Changes in 0.419.0
 
 - **Kit shows the right layout on the Mac and the phone at the same

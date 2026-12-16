@@ -23,7 +23,7 @@ local AfterDialog = {}
 export type Entry = { act: string, value: string, label: string, session: string?, at: number }
 
 -- The acts that wait: omp's commands (`cmd`) and its role switch.
-local ACTS: { [string]: boolean } = { cmd = true, ["role-switch"] = true, ["role-level"] = true }
+local ACTS: { [string]: boolean } = { cmd = true, ["role-switch"] = true, ["role-level"] = true, ["effort-set"] = true }
 
 local CMD_LABEL: { [string]: string } = { handoff = "Hand off context", compact = "Compact context" }
 
@@ -44,6 +44,9 @@ function AfterDialog.label(act: string, value: string): string
 	end
 	if act == "role-level" then
 		return "Put back " .. rest .. "'s level"
+	end
+	if act == "effort-set" then
+		return "Set effort to " .. rest
 	end
 	return "Switch to " .. rest
 end

@@ -135,12 +135,12 @@ do
 	-- `opts.level`: the menu's entry (deps.level); `opts.keys`: the agent's
 	-- own chords in its feed; `opts.user`: what you do after the press with
 	-- that number (a Ctrl+P, a /resume).
-	local function run(levels: { string }, from: string, target: string, configured: string?, opts: { level: boolean?, keys: any?, user: { [number]: any }? }?): ({ string }, { string }, any)
+	local function run(levels: { string }, from: string, target: string, configured: string?, opts: { level: boolean?, effort: string?, keys: any?, user: { [number]: any }? }?): ({ string }, { string }, any)
 		local o = opts or { level = true }
 		local agent: any = { current_model = OPUS, model_role = "slow", effort = from, effort_configured = configured, omp_keys = o.keys, session_file = "/s.jsonl" }
 		local sent, notes, queue = {}, {}, {}
 		RoleSwitch.start(40, target, {
-			roles = user, keys = keys, level = o.level,
+			roles = user, keys = keys, level = o.level, effort = o.effort,
 			agent = function() return agent end,
 			press = function(chord: string)
 				table.insert(sent, chord)
@@ -183,6 +183,15 @@ do
 		and string.find(notes[1], "no longer on smol", 1, true) ~= nil, table.concat(notes, "; "))
 	sent, notes = run(opus, "off", "slow", "off", { level = true, keys = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "ctrl+t" } } })
 	check("the agent's own thinking chord from its feed", #sent == 6 and sent[1] == "ctrl+t", table.concat(sent, " "))
+	-- The menu's Effort entries (`effort-set`): any level, whatever the role.
+	sent, notes, agent = run(opus, "off", "low", "off", { effort = "low" })
+	check("an Effort entry presses Shift+Tab until the level, no model-cycle press", table.concat(sent, " ") == "shift+tab shift+tab" and #notes == 0 and agent.effort_configured == "low",
+		table.concat(sent, " ") .. " | " .. table.concat(notes, "; "))
+	sent, notes = run(opus, "high", "high", "high", { effort = "high" })
+	check("an Effort entry for the level the session is set to presses nothing", #sent == 0 and #notes == 0)
+	sent, notes = run({ "off", "auto", "low", "high" }, "low", "xhigh", "low", { effort = "xhigh" })
+	check("a level the model lacks: the presses stop with a reason", #sent == 4 and #notes == 1 and string.find(notes[1], "did not reach xhigh", 1, true) ~= nil,
+		table.concat(sent, " ") .. " | " .. table.concat(notes, "; "))
 	check("the gap is the role's own level, only when the session runs another",
 		RoleSwitch.level_gap(user, "slow", "off") == "max" and RoleSwitch.level_gap(user, "slow", "max") == nil
 			and RoleSwitch.level_gap(user, "default", "high") == nil and RoleSwitch.level_gap(user, "smol", "high") == "auto")

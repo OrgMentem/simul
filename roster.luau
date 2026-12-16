@@ -5854,9 +5854,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 					return if agent ~= nil then card_path(roster, agent) else nil
 				end,
-				fill = function(agent: C.Agent, text: string, linked: boolean)
+				fill = function(agent: C.Agent, text: string, linked: boolean): boolean
 					local now = os.time()
-					Reply.fill_rewound(Reply.draft(roster.ui, agent, now), text, agent.omp_session, now, linked)
+					return Reply.fill_rewound(Reply.draft(roster.ui, agent, now), text, agent.omp_session, now, linked)
 				end,
 				unfill = function(pane: number, text: string)
 					local draft = roster.ui.drafts[tostring(pane)]

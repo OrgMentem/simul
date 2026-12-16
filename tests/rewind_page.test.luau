@@ -289,7 +289,7 @@ local function harness(): (any, { any }, any)
 		render_later = function() end,
 		now = function() return 100 end,
 		card_path = function(pane) return "main.app.body.card" .. pane end,
-		fill = function(a, text, linked) log.fill = { pane = a.pane, text = text, linked = linked } end,
+		fill = function(a, text, linked) log.fill = { pane = a.pane, text = text, linked = linked }; return true end,
 		unfill = function(pane, text) log.unfill = { pane = pane, text = text } end,
 	}
 	log.hooks = hooks
@@ -571,7 +571,7 @@ do
 	local main = { k = "div", p = { key = "main" }, c = {} }
 	local reply = { k = "div", p = { key = "reply" }, c = {} }
 	log.store = {
-		schema = C.SCHEMA, at = 1, pane = 7, req = sent[1].id, gen = "", users = 3, earlier = 1,
+		schema = C.SCHEMA, at = 1, pane = 7, req = sent[1].id, gen = "", card = true, users = 3, earlier = 1,
 		rows = {
 			{ id = "u1", k = "user", text = "fix the bug" },
 			{ id = "a1", k = "answer", text = "Fixed it.", steps = 4, edits = 2 },
@@ -594,24 +594,41 @@ do
 	check("card: p shows your messages only; the arrows step between them", string.find(text, "1/2", 1, true) ~= nil
 		and string.find(text, "Takes out 2 messages of yours and 5 steps", 1, true) ~= nil)
 
+	log.store.leaf = "a2"
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	local go = sent[#sent]
-	check("card: Rewind here asks for the picked entry", go.act == "rewind-to" and go.payload.card == true and go.payload.target == "u1")
-	RewindPage.absorb(ui, go, { status = "failed", detail = "that point is not on this branch" }, true, log.hooks)
+	check("card: Rewind here asks for the picked entry, while the branch ends where the card read it",
+		go.act == "rewind-to" and go.payload.card == true and go.payload.target == "u1" and go.payload.leaf == "a2")
+	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
+	check("card: Cancel waits while a rewind is on its way", RC.is(ui.sheet))
+	local reads = #sent
+	RewindPage.absorb(ui, go, { status = "failed", detail = RC.MOVED }, true, log.hooks)
 	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
-	check("card: a refused rewind stays open and says why at the bar", RC.is(ui.sheet) and string.find(text, "Not rewound: that point is not on this branch", 1, true) ~= nil)
+	check("card: a branch that moved on is said at the bar, and read again", RC.is(ui.sheet)
+		and string.find(text, "Not rewound: the session moved on", 1, true) ~= nil and #sent == reads + 1 and sent[#sent].act == "rewind-read")
+	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
 
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	go = sent[#sent]
-	RewindPage.absorb(ui, go, { status = "done", detail = "back:fix the bug" }, true, log.hooks)
-	check("card: a rewind closes, and the message fills the field, linked", ui.sheet == nil and log.field == 7
+	-- The card closes before omp answers: the answer still counts.
+	ui.open = nil
+	RewindPage.sync(ui, log.hooks)
+	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
+	check("card: a rewind whose card closed shows as on its way", ui.sheet == nil and string.find(text, "Rewinding", 1, true) ~= nil)
+	ui.open = 7
+	RewindPage.absorb(ui, go, { status = "done", rewind = { card = true, gave = "fix the bug", leaf = "z9" } }, true, log.hooks)
+	check("card: its message fills the field, linked", log.field == 7
 		and log.fill ~= nil and log.fill.text == "fix the bug" and log.fill.linked == true)
 	kids = RC.card(ctx, agent(), { main, reply })
 	check("card: the Undo row goes over the reply area", kids[2] ~= nil and kids[2].p.key == "rwundo" and kids[3] == reply)
+	local turned = agent()
+	turned.turn_started = 200
+	check("card: the agent's next turn takes the row away", RC.card(ctx, turned, { main, reply })[2] == reply)
 
 	RewindPage.act(ui, "rwp-undo", "7", nil, log.hooks)
 	local undo = sent[#sent]
-	check("card: Undo asks the extension to go back", undo.act == "rewind-to" and undo.payload.card == true and undo.payload.undo == true)
+	check("card: Undo asks the extension to undo that rewind", undo.act == "rewind-to" and undo.payload.card == true
+		and undo.payload.undo == true and undo.payload.to == "z9")
 	RewindPage.absorb(ui, undo, { status = "done" }, true, log.hooks)
 	check("card: a done Undo takes the untouched copy out and the row goes", log.unfill ~= nil and log.unfill.text == "fix the bug"
 		and RC.card(ctx, agent(), { main, reply })[2] == reply)

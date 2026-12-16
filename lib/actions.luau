@@ -77,10 +77,10 @@ export type Verbs = {
 	rewind_poll: (cx: any, check: any, now_s: number, now_ms: number) -> (string?, string?, any?),
 	-- The rewind on the card (lib/rewind_card.luau): its read (the
 	-- extension's outline of omp session `session`, stored under `key` for
-	-- record `req`), and its rewind to `target` or, with `undo`, back to
-	-- where the last one left; that one's third value is its request's nonce.
+	-- record `req`), and its rewind or Undo (RC.Ask); that one's third value
+	-- is its request's nonce.
 	card_read: (cx: any, pane: number, key: string, req: string, gen: string, session: string?) -> (boolean, string?),
-	card_to: (cx: any, pane: number, target: string?, session: string?, undo: boolean) -> (boolean, string?, string?),
+	card_to: (cx: any, pane: number, ask: any, session: string?) -> (boolean, string?, string?),
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -1486,6 +1486,7 @@ local function act_card_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local target, identity = payload.target, record.identity
 	local undo = payload.undo == true
 	if record.pane == nil or identity == nil
+		or (undo and type(payload.to) ~= "string")
 		or (not undo and (type(target) ~= "string" or string.match(target, "^[%w%-_]+$") == nil)) then
 		return make_ack(ctx, "failed", "no point named")
 	end
@@ -1502,7 +1503,9 @@ local function act_card_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if not fresh then
 		return make_ack(ctx, "refused", why)
 	end
-	local worked, err, nonce = ctx.verbs.card_to(cx, record.pane, if undo then nil else target, agent.omp_session, undo)
+	local ask = if undo then { undo = true, to = payload.to }
+		else { undo = false, target = target, leaf = if type(payload.leaf) == "string" then payload.leaf else nil }
+	local worked, err, nonce = ctx.verbs.card_to(cx, record.pane, ask, agent.omp_session)
 	if not worked then
 		return verb_ack(ctx, false, err)
 	end

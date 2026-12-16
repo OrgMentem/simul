@@ -103,8 +103,10 @@ fixture.rewound = {} :: { [string]: string }
 -- The panes whose rewind a card's resend asked for (`Agent.rewound_card`).
 fixture.rewound_card = {} :: { [string]: boolean }
 -- The rewind on the card's answers (`verbs.card_rewind`) until the
--- window's check takes them, by request nonce.
+-- window's check takes them, by request nonce; the panes whose last card
+-- rewind an Undo can still take back.
 fixture.card_answers = {} :: { [string]: any }
+fixture.card_undo = {} :: { [string]: boolean }
 -- omp's idle-compaction settings and its plan for a session's model, as a
 -- feed carries them (FEED.md `idle_compaction`): on, from 200K tokens, 300 s
 -- for a short cache, server compaction while warm, then Smolscan,
@@ -4577,24 +4579,25 @@ function verbs.card_outline(pane: number): (any?, string?)
 	for _, row in rows do
 		if row.k == "user" then users += 1 end
 	end
-	return { rows = rows, users = users, earlier = 0 }, nil
+	return { card = true, rows = rows, users = users, earlier = 0 }, nil
 end
 
 function verbs.card_rewind(pane: number, target: string?, undo: boolean): any
 	record("card_rewind", pane)
+	local key = tostring(pane)
 	if undo then
-		if fixture.rewound[tostring(pane)] == nil then
+		if not fixture.card_undo[key] then
 			return { ok = false, why = "the session moved on since the rewind" }
 		end
-		fixture.rewound[tostring(pane)] = nil
-		fixture.rewound_card[tostring(pane)] = nil
+		fixture.card_undo[key], fixture.rewound[key], fixture.rewound_card[key] = nil, nil, nil
 		return { ok = true, undo = true }
 	end
 	for _, row in require("./rewind_turns").outline(rewind_prompt(pane)) do
 		if row.id == target then
-			if row.k ~= "user" then return { ok = true } end
+			fixture.card_undo[key] = true
+			if row.k ~= "user" then return { ok = true, leaf = row.id } end
 			verbs.edit_turn(pane, row.text)
-			return { ok = true, gave = row.text }
+			return { ok = true, gave = row.text, leaf = "fx-before-" .. row.id }
 		end
 	end
 	return { ok = false, why = "that point is not on this branch" }

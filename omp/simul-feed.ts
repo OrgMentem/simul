@@ -570,9 +570,11 @@ const OUTLINE_USER = 4000;
 const OUTLINE_ANSWER = 1500;
 const OUTLINE_COMPACTION = 200;
 const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true };
+// An answer row's `tail` and `tail_edits`: the steps (and edits among them)
+// from that answer's own tool calls on, which a rewind to it takes out.
 export type OutlineRow =
 	| { id: string; k: "user"; text: string; at: number | null }
-	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; at: number | null }
+	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; tail?: number; tail_edits?: number; at: number | null }
 	| { id: string; k: "compaction"; text: string };
 // The file's object less `at`, which the writer adds.
 export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
@@ -616,15 +618,22 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	let edits = 0;
 	let answer: Obj | undefined; // the last assistant entry with text
 	let lastAssistant: Obj | undefined;
+	// The turn's steps and edits before the answer's own tool calls, and
+	// before the last assistant entry's: a rewind to that row drops the rest.
+	let before = { steps: 0, edits: 0 };
+	let beforeLast = { steps: 0, edits: 0 };
 	const endTurn = () => {
 		const pick = answer ?? (steps > 0 ? lastAssistant : undefined);
 		const id = str(pick?.id);
 		if (pick !== undefined && id !== null) {
 			const full = answer === undefined ? "" : partsText(obj(answer.message)?.content).trim();
 			const text = clip(full, OUTLINE_ANSWER);
-			rows.push(text === full
-				? { id, k: "answer", text, steps, edits, at: entryAt(pick) }
-				: { id, k: "answer", text, more: true, steps, edits, at: entryAt(pick) });
+			const kept = answer === undefined ? beforeLast : before;
+			const row: OutlineRow = { id, k: "answer", text, steps, edits, at: entryAt(pick) };
+			if (text !== full) row.more = true;
+			if (steps > kept.steps) row.tail = steps - kept.steps;
+			if (edits > kept.edits) row.tail_edits = edits - kept.edits;
+			rows.push(row);
 		}
 		if (rows.length > 0) turns.push({ rows, bytes: rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) });
 		rows = [];
@@ -632,6 +641,7 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		edits = 0;
 		answer = undefined;
 		lastAssistant = undefined;
+		before = beforeLast = { steps: 0, edits: 0 };
 	};
 	let seen = 0;
 	let kept = earlier === 0;
@@ -657,7 +667,11 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		const message = entry.type === "message" ? obj(entry.message) : undefined;
 		if (message?.role !== "assistant") continue;
 		lastAssistant = entry;
-		if (hasText(message.content)) answer = entry;
+		beforeLast = { steps, edits };
+		if (hasText(message.content)) {
+			answer = entry;
+			before = beforeLast;
+		}
 		if (Array.isArray(message.content)) {
 			for (const item of message.content) {
 				const part = obj(item);
@@ -697,7 +711,14 @@ function outlineFile(feedFile: string): string {
 // typed in the pane stays. The answer goes to `<session>.rewound`: first
 // { nonce, busy } while a running turn stops, then { nonce, ok, … }.
 const REWIND_CHORD = "alt+z";
-const REWIND_FRESH_S = 15;
+// A request older than this is not run: Simul stops waiting at 6 s
+// (lib/rewind_card.luau NO_ANSWER_MS), and `at` is whole seconds.
+const REWIND_FRESH_S = 4;
+// The longest message an answer carries back to the card (Simul's acks
+// hold 32 KiB in all); a longer one reaches it through omp's composer.
+const REWIND_GAVE_CHARS = 4000;
+// Why a rewind did not run: the branch grew since the card read it.
+export const REWIND_MOVED = "the session moved on since the card read it";
 const SIDE_FILES = [".outline", ".rewind", ".rewound"] as const;
 
 // The files that go with a session's feed file.
@@ -5474,25 +5495,44 @@ export default function simulFeed(pi: FeedApi) {
 		let target: string;
 		let entry: Obj | undefined;
 		if (back) {
-			if (undo === undefined || undo.session !== sessionId || undo.to !== leaf) return { ok: false, why: "the session moved on since the rewind" };
+			// Only the rewind the card's Undo row stands for (`to`, the leaf
+			// that rewind made), while nothing moved since.
+			if (undo === undefined || undo.session !== sessionId || undo.to !== leaf || str(request.to) !== undo.to) {
+				return { ok: false, why: "the session moved on since the rewind" };
+			}
 			target = undo.from;
 		} else {
 			const id = str(request.target);
 			if (id === null || !branch.some(e => obj(e)?.id === id)) return { ok: false, why: "that point is not on this branch" };
+			// The card showed the branch up to `leaf`: a turn since then would
+			// go too, unseen.
+			if (str(request.leaf) !== null && str(request.leaf) !== leaf) return { ok: false, why: REWIND_MOVED };
 			target = id;
 			entry = obj(sm?.getEntry?.(id));
 		}
+		// omp drops its queue when it moves the branch, as its own page refuses.
+		if (ctx.hasPendingMessages?.() === true) return { ok: false, why: "omp holds queued messages: let them go first" };
 		if (ctx.isIdle?.() === false) {
 			busy();
 			ctx.abort?.();
 			await ctx.waitForIdle?.();
 		}
+		// The message the last rewind put in omp's composer, still untouched,
+		// is no draft of yours: it makes room for this rewind's.
+		const typed = ctx.ui?.getEditorText?.() ?? "";
+		const cleared = undo?.gave ? typed === undo.gave : false;
+		if (cleared) ctx.ui?.setEditorText?.("");
 		const kept = NON_WS.test(ctx.ui?.getEditorText?.() ?? "");
+		let failed: string | undefined;
 		try {
 			const result = await ctx.navigateTree(target, { summarize: false });
-			if (result.cancelled) return { ok: false, why: "omp cancelled the rewind" };
+			if (result.cancelled) failed = "omp cancelled the rewind";
 		} catch (err) {
-			return { ok: false, why: `omp could not rewind: ${err instanceof Error ? err.message : String(err)}` };
+			failed = `omp could not rewind: ${err instanceof Error ? err.message : String(err)}`;
+		}
+		if (failed !== undefined) {
+			if (cleared) ctx.ui?.setEditorText?.(typed);
+			return { ok: false, why: failed };
 		}
 		const moved = sm?.getBranch?.();
 		const now = Array.isArray(moved) ? str(obj(moved.at(-1))?.id) : null;
@@ -5507,7 +5547,10 @@ export default function simulFeed(pi: FeedApi) {
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);
 		undo = leaf === null ? undefined : { session: sessionId, from: leaf, to: now, gave: kept ? null : gave ?? null };
-		return kept && gave !== undefined ? { ok: true, leaf: now, gave, kept: true } : gave !== undefined ? { ok: true, leaf: now, gave } : { ok: true, leaf: now };
+		// The answer stays small: a longer message reaches the card's field
+		// through omp's composer (Simul's link), or not at all.
+		const told = gave !== undefined && gave.length <= REWIND_GAVE_CHARS ? gave : undefined;
+		return kept && told !== undefined ? { ok: true, leaf: now, gave: told, kept: true } : told !== undefined ? { ok: true, leaf: now, gave: told } : { ok: true, leaf: now };
 	}
 	pi.registerShortcut?.(REWIND_CHORD, {
 		description: "Simul: rewind to the point its card picked",

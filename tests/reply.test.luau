@@ -937,8 +937,12 @@ do
 
 	local own = Reply.draft(ui, agent(82), 1000)
 	typed(own, "mine")
-	Reply.fill_rewound(own, "go on", "s1", 1000, false)
-	check("fill_rewound: a field with your text keeps it", own.buf.text == "mine")
+	check("fill_rewound: a field with your text keeps it", not Reply.fill_rewound(own, "go on", "s1", 1000, false) and own.buf.text == "mine")
+
+	local again = Reply.draft(ui, agent(84), 1000)
+	Reply.fill_rewound(again, "second", "s1", 1000, true)
+	check("fill_rewound: a second rewind replaces the first one's untouched message",
+		Reply.fill_rewound(again, "first", "s1", 1001, true) and again.buf.text == "first" and again.rewound == "first")
 
 	local kept = Reply.draft(ui, agent(83), 1000)
 	Reply.fill_rewound(kept, "go on", "s1", 1000, false)

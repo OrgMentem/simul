@@ -25,11 +25,20 @@ local U = require("./ui")
 
 local RC = {}
 
-export type Row = { id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, at: number? }
-export type Data = {
-	schema: number, at: number, pane: number, req: string, gen: string,
-	rows: { Row }, users: number, earlier: number,
+-- An answer row's `tail`, `tail_edits`: the steps (and edits) from that
+-- answer's own tool calls on, which a rewind to it takes out too.
+export type Row = {
+	id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, tail: number?, tail_edits: number?, at: number?,
 }
+-- `leaf`: the branch's last entry when the extension wrote the outline; a
+-- rewind runs only while it still is (RC.MOVED).
+export type Data = {
+	schema: number, at: number, pane: number, req: string, gen: string, card: boolean,
+	rows: { Row }, users: number, earlier: number, leaf: string?,
+}
+-- What Rewind here or Undo asks the extension (omp/simul-feed.ts `rewind`):
+-- the entry, or the rewind to undo (`to`, the leaf it made).
+export type Ask = { target: string?, leaf: string?, undo: boolean, to: string? }
 
 RC.OUTLINE_BYTES = 300 * 1024
 
@@ -39,8 +48,13 @@ RC.OUTLINE_BYTES = 300 * 1024
 -- REWIND_CHORD, alt+z), typed into omp's pane.
 RC.CHORD = "\27z"
 -- How long a rewind waits for the extension's first answer: none means it
--- did not take the shortcut (a dialog open in omp's pane).
-RC.NO_ANSWER_MS = 4000
+-- did not take the shortcut (a dialog open in omp's pane). The extension
+-- runs no request older than 4 s (REWIND_FRESH_S, whole seconds), so none
+-- runs after this says it did not.
+RC.NO_ANSWER_MS = 6000
+-- The extension's words for a branch that grew since the card read it
+-- (omp/simul-feed.ts REWIND_MOVED): the card reads it again.
+RC.MOVED = "the session moved on since the card read it"
 
 -- The path of omp session `session`'s file `ext` beside its feed file
 -- (omp/simul-feed.ts SIDE_FILES); nil when the session is not known.
@@ -54,20 +68,23 @@ end
 function RC.answer(api: any, session: string?, nonce: string?): { [string]: any }?
 	local file = RC.side(api, session, "rewound")
 	if file == nil or nonce == nil then return nil end
-	local ok, raw = pcall(api.fs.read, file, 64 * 1024)
+	local ok, raw = pcall(api.fs.read, file, 128 * 1024)
 	if not ok or type(raw) ~= "string" then return nil end
 	local decoded, value = pcall(api.json.decode, raw)
 	return if decoded and type(value) == "table" and value.nonce == nonce then value else nil
 end
 
--- Asks the extension to rewind omp session `session` to entry `target`, or
--- to undo its last rewind: the request file, then the shortcut (`run`
--- types it). The request's nonce, or nil and why.
-function RC.ask(api: any, session: string?, target: string?, undo: boolean, run: (bytes: string) -> ()): (string?, string?)
+-- Asks the extension to rewind omp session `session` (RC.Ask): the request
+-- file, then the shortcut (`run` types it). The request's nonce, or nil and
+-- why.
+function RC.ask(api: any, session: string?, ask: Ask, run: (bytes: string) -> ()): (string?, string?)
 	local file = RC.side(api, session, "rewind")
 	if file == nil then return nil, "omp's session is not known yet" end
 	local nonce = string.format("%d-%d", os.time(), math.floor(api.now()))
-	local body = api.json.encode({ schema = 1, nonce = nonce, at = os.time(), target = target, undo = if undo then true else nil })
+	local body = api.json.encode({
+		schema = 1, nonce = nonce, at = os.time(), target = ask.target, leaf = ask.leaf,
+		undo = if ask.undo then true else nil, to = ask.to,
+	})
 	local wrote, err = pcall(api.fs.write, file, body)
 	if not wrote then return nil, "Simul could not ask omp: " .. tostring(err) end
 	local typed, terr = pcall(run, RC.CHORD)
@@ -95,13 +112,14 @@ function RC.read_outline(api: any, session: string?): (Data?, string?)
 		if type(r) == "table" and type(r.id) == "string" and type(r.k) == "string" then
 			table.insert(rows, {
 				id = r.id, k = r.k, text = if type(r.text) == "string" then r.text else nil, more = r.more == true or nil,
-				steps = tonumber(r.steps), edits = tonumber(r.edits), at = tonumber(r.at),
+				steps = tonumber(r.steps), edits = tonumber(r.edits), tail = tonumber(r.tail), tail_edits = tonumber(r.tail_edits), at = tonumber(r.at),
 			})
 		end
 	end
 	return {
-		schema = C.SCHEMA, at = 0, pane = 0, req = "", gen = "",
+		schema = C.SCHEMA, at = 0, pane = 0, req = "", gen = "", card = true,
 		rows = rows, users = tonumber(value.users) or 0, earlier = tonumber(value.earlier) or 0,
+		leaf = if type(value.leaf) == "string" then value.leaf else nil,
 	}, nil
 end
 
@@ -173,6 +191,10 @@ type Takes = { messages: number, steps: number, edits: number }
 
 local function takes_of(data: Data, pick: number): Takes
 	local t: Takes = { messages = 0, steps = 0, edits = 0 }
+	local picked = data.rows[pick]
+	if picked.k == "answer" then
+		t.steps, t.edits = picked.tail or 0, picked.tail_edits or 0
+	end
 	for i = pick, #data.rows do
 		local row = data.rows[i]
 		if row.k == "user" then
@@ -186,11 +208,18 @@ local function takes_of(data: Data, pick: number): Takes
 end
 
 -- The Undo of a rewind from the card, per pane, from when it went (`at`,
--- epoch s) until the agent's next turn or UNDO_S; `fill`: the message it put
--- in the card's field; `going`: the Undo's record; `cause`: why it failed.
-type Undo = { at: number, fill: string?, going: string?, cause: string?, cause_at: number? }
+-- epoch s) until the agent's next turn or UNDO_S; `to`: the leaf that
+-- rewind made, which the extension undoes only while it is the branch's
+-- last; `fill`: the message it put in the card's field; `going`: the Undo's
+-- record; `cause`: why it or the rewind failed.
+type Undo = { at: number, to: string?, fill: string?, going: string?, cause: string?, cause_at: number? }
 RC.undos = {} :: { [number]: Undo }
 RC.UNDO_S = 600
+
+-- A Rewind here in flight per pane, kept apart from the sheet: closing the
+-- card meanwhile loses neither its Undo nor its message. `user`: it goes to
+-- a message of yours, which comes back.
+RC.goings = {} :: { [number]: { id: string, user: boolean } }
 
 local function note(bad: boolean, text: string, key: string): any
 	return U.div("ar-rw-note" .. (if bad then " is-bad" else ""), { U.text("", U.sentence(text), "t") }, key)
@@ -353,7 +382,9 @@ local function undo_row(ctx: C.ViewCtx, agent: C.Agent, u: Undo): any
 	else
 		table.insert(kids, U.icon("history"))
 		table.insert(kids, U.text("ar-rwc-undo-t", "Rewound from the card", "t"))
-		table.insert(kids, U.button("undo", "Undo", "rwp-undo=" .. agent.pane, { class = "ar-rwc-undo-b" }))
+		if u.to ~= nil then
+			table.insert(kids, U.button("undo", "Undo", "rwp-undo=" .. agent.pane, { class = "ar-rwc-undo-b" }))
+		end
 	end
 	table.insert(kids, U.ibutton("drop", "x", "Keep the rewind", "rwp-undo-drop=" .. agent.pane, "ar-rwc-undo-x"))
 	return U.div("ar-rwc-undo", kids, "rwundo")
@@ -385,11 +416,16 @@ function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 		table.insert(out, U.div("ar-rwc-bar", bar, "rwbar"))
 		return out
 	end
+	local row: any = nil
 	local u = RC.undos[agent.pane]
-	if u == nil or (u.going == nil and (ctx.now - u.at > RC.UNDO_S or (agent.state ~= "idle" and agent.since > u.at))) then
+	if RC.goings[agent.pane] ~= nil then
+		-- A Rewind here whose card closed before omp answered.
+		row = U.div("ar-rwc-undo", { U.wait_spinner("Rewinding"), U.text("ar-rwc-undo-t", "Rewinding", "t") }, "rwundo")
+	elseif u ~= nil and (u.going ~= nil or (ctx.now - u.at <= RC.UNDO_S and (agent.turn_started == nil or agent.turn_started < u.at))) then
+		row = undo_row(ctx, agent, u)
+	else
 		return kids
 	end
-	local row = undo_row(ctx, agent, u)
 	for i, child in kids do
 		if type(child) == "table" and child.p ~= nil and child.p.key == "reply" then
 			table.insert(kids, i, row)
@@ -420,14 +456,15 @@ local function reveal(sheet: C.Sheet, x: X, h: any, align: string?)
 	if card ~= nil then h.reveal(card .. ".body.inner.r" .. x.pick, align) end
 end
 
--- Opens the rewind on the agent's card (rwp-open), and the card.
+-- Opens the rewind on the agent's card (rwp-open), and the card when it is
+-- closed (a crew's picked member is open already: its crew stays open).
 function RC.open(ui: any, agent: C.Agent, h: any)
 	require("./pop").close_all(ui, true)
 	local sheet: C.Sheet = { kind = "rewind", pane = agent.pane, sel = 1, cancel = false }
 	local x: X = sheet :: any
 	x.card, x.view, x.identity, x.title = true, "answers", h.identity(agent), agent.title
 	ui.sheet = sheet
-	ui.open = agent.pane
+	if C.open_pane(ui) ~= agent.pane then ui.open = agent.pane end
 	read(sheet, x, h)
 end
 
@@ -441,13 +478,13 @@ function RC.undo_act(act: string, value: string?, h: any)
 		RC.undos[pane] = nil
 		return
 	end
-	if u.going ~= nil then return end
+	if u.going ~= nil or u.to == nil then return end
 	local agent = h.agent(pane)
 	if agent == nil or not require("./rewind_page").can(agent, h.draft(pane)) then
 		u.cause, u.cause_at = "the agent cannot undo now", h.now()
 		return
 	end
-	local record = h.action("rewind-to", pane, h.identity(agent), { card = true, undo = true })
+	local record = h.action("rewind-to", pane, h.identity(agent), { card = true, undo = true, to = u.to })
 	if record ~= nil then
 		u.going, u.cause = record.id, nil
 		h.render_later(require("./rewind_page").WAIT_S * 1000 + 200)
@@ -475,7 +512,8 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 	local x: X = sheet :: any
 	local data = datas[sheet]
 	if act == "rwp-cancel" then
-		h.close()
+		-- A rewind on its way finishes first: omp may already be moving.
+		if x.going == nil then h.close() end
 	elseif act == "rwp-pick" then
 		local i = tonumber(value)
 		if data ~= nil and i ~= nil and data.rows[i] ~= nil and x.going == nil then
@@ -498,6 +536,7 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 		local step = n or tonumber(value) or 1
 		if data ~= nil and x.going == nil then
 			local list = targets(data, x.view)
+			if #list == 0 then return end
 			local at = 0
 			for k, i in list do
 				if i == x.pick then at = k end
@@ -517,9 +556,11 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 			x.cause, x.cause_at = "the agent cannot rewind now", h.now()
 			return
 		end
-		local record = h.action("rewind-to", sheet.pane, h.identity(agent), { card = true, target = data.rows[x.pick :: number].id })
+		local row = data.rows[x.pick :: number]
+		local record = h.action("rewind-to", sheet.pane, h.identity(agent), { card = true, target = row.id, leaf = data.leaf })
 		if record ~= nil then
 			x.going, x.going_at, x.cause = record.id, h.now(), nil
+			RC.goings[sheet.pane :: number] = { id = record.id, user = row.k == "user" }
 			h.render_later(require("./rewind_page").WAIT_S * 1000 + 200)
 		else
 			x.cause, x.cause_at = STALE, h.now()
@@ -527,32 +568,47 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 	end
 end
 
--- An ack of the card rewind's read or Rewind here.
-function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h: any)
-	local x: X = sheet :: any
+-- The ack of a Rewind here (a `rewind-to` with payload.card), with or
+-- without its sheet still open (`sheet`, nil once it closed). Done: the
+-- sheet closes, the Undo row stands for the rewind (the extension's answer
+-- in `ack.rewind`: the leaf it made, the message it gave back and whether a
+-- draft in omp's composer stayed), and the message fills the card's field.
+-- Refused: an open sheet says why at its bar (and reads the session again
+-- when it moved on), a closed one on the Undo row's place.
+function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolean, h: any)
+	local pane = record.pane
+	local going = if pane ~= nil then RC.goings[pane] else nil
+	if pane == nil or going == nil or going.id ~= record.id or not final then return end
+	RC.goings[pane] = nil
+	local x: X? = if sheet ~= nil and (sheet :: any).going == record.id then sheet :: any else nil
+	if x ~= nil then x.going, x.going_at = nil, nil end
 	local detail = if type(ack.detail) == "string" then ack.detail else nil
-	if record.act == "rewind-to" then
-		if x.going ~= record.id or not final then return end
-		x.going, x.going_at = nil, nil
-		if ack.status ~= "done" then
-			x.cause, x.cause_at = "Not rewound: " .. (detail or ack.status), h.now()
-			return
-		end
-		local data = datas[sheet]
-		local user = data ~= nil and x.pick ~= nil and data.rows[x.pick :: number].k == "user"
-		local agent = h.agent(sheet.pane)
-		-- The message omp gave back, for the card's field (window.luau
-		-- `rewind_poll`): `back:` omp's composer holds it too, `kept:` a
-		-- draft typed in the pane stayed there.
-		local how, text = string.match(detail or "", "^(%a+):(.*)$")
-		if sheet.pane ~= nil then RC.undos[sheet.pane] = { at = h.now(), fill = text } end
-		h.close()
-		if agent ~= nil and user then
-			if text ~= nil then h.fill(agent, text, how == "back") end
-			h.field(agent)
+	if ack.status ~= "done" then
+		local cause = "Not rewound: " .. (detail or ack.status)
+		if x ~= nil and sheet ~= nil then
+			x.cause, x.cause_at = cause, h.now()
+			if detail == RC.MOVED then read(sheet, x, h) end
+		else
+			RC.undos[pane] = { at = h.now(), cause = cause, cause_at = h.now() }
 		end
 		return
 	end
+	local told = if type(ack.rewind) == "table" then ack.rewind else {}
+	local gave = if type(told.gave) == "string" then told.gave else nil
+	local undo: Undo = { at = h.now(), to = if type(told.leaf) == "string" then told.leaf else nil }
+	RC.undos[pane] = undo
+	if x ~= nil then h.close() end
+	local agent = h.agent(pane)
+	if agent ~= nil and going.user then
+		if gave ~= nil and h.fill(agent, gave, told.kept ~= true) then undo.fill = gave end
+		h.field(agent)
+	end
+end
+
+-- An ack of the card rewind's read.
+function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h: any)
+	local x: X = sheet :: any
+	local detail = if type(ack.detail) == "string" then ack.detail else nil
 	if x.req ~= record.id or not final then return end
 	x.req = nil
 	if ack.status ~= "done" then

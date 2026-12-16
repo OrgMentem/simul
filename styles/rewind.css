@@ -119,13 +119,20 @@
 		& .sf-card[data-role='omp.user'] { cursor: pointer; background: none; box-shadow: none; }
 		& .sf-card[data-role='omp.user'] > .sf-card-body { background: rgb(from var(--t1) r g b / 7%); border-radius: 12px; }
 		& .sf-card[data-role='omp.user'] .sf-md { max-height: 12em; overflow: hidden; }
-		& .sf-md[data-mark='pick'], & .sf-card[data-mark='pick'] > .sf-card-body { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
+		& [data-mark='pick'] {
+			background: none; box-shadow: none;
+			outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; border-radius: 12px;
+		}
+		& .sf-card[data-role='omp.user'][data-mark='pick'] { outline: none; }
+		& .sf-card[data-mark='pick'] > .sf-card-body { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
 		& [data-mark='drop'], & .is-drop { opacity: 0.5; }
 	}
 	& .ar-rwc-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 	& .ar-rwc-answer > .sf-md {
 		max-height: 16em; overflow: hidden; padding: 2px 4px; border-radius: 10px; cursor: pointer;
 		mask-image: linear-gradient(to bottom, black 75%, transparent);
+		/* The fade would clip the pick's edge too. */
+		&[data-mark='pick'] { mask-image: none; }
 	}
 	& .ar-rwc-steps { display: flex; align-items: center; gap: 6px; padding: 0 4px; font: 12.5px/1.4 var(--sans); color: var(--t3); }
 	& .ar-rwc-cut { flex-direction: row; align-items: center; justify-content: center; gap: 6px; font: 12.5px var(--sans); color: var(--t3); }
@@ -156,6 +163,7 @@
 	}
 	& .ar-rwc-ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 	& .ar-rwc-ctl .ar-rwt-step { width: 32px; height: 32px; }
+	& .ar-rwc-ctl .ar-rwt-at { flex: none; }
 	& .ar-rwc-ctl .ar-rwt-opt { height: 28px; padding: 0 10px; font-size: 13px; }
 	& .ar-rwc-ctl .ar-rwt-acts { margin-left: auto; }
 	& .ar-rwc-ctl .ar-rwt-go { min-height: 34px; padding: 0 12px; }

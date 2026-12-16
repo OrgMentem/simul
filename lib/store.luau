@@ -57,7 +57,7 @@ local function shape(key: string, value: any): boolean
 		end
 		return true
 	elseif string.match(key, "^rewind_v2:") then
-		return type(value.pane) == "number" and type(value.req) == "string" and type(value.sf) == "string"
+		return type(value.pane) == "number" and type(value.req) == "string" and (type(value.sf) == "string" or value.card == true)
 			and type(value.rows) == "table" and type(value.earlier) == "number"
 	elseif string.match(key, "^roster_v2:") or string.match(key, "^roster_winlist_v2:") then
 		if type(value.window) ~= "string" or type(value.gen) ~= "string"

@@ -3989,9 +3989,9 @@ local real_verbs = {
 	-- The rewind on the card's Rewind here or Undo: a request file and the
 	-- extension's shortcut (lib/rewind_card.luau `RC.ask`). The third value
 	-- is the request's nonce, which the check waits for.
-	card_to = function(cx: any, pane: number, target: string?, session: string?, undo: boolean): (boolean, string?, string?)
+	card_to = function(cx: any, pane: number, ask: any, session: string?): (boolean, string?, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		local nonce, why = require("./lib/rewind_card").ask(tern, session, target, undo, function(bytes: string) cx:run(pane, bytes) end)
+		local nonce, why = require("./lib/rewind_card").ask(tern, session, ask, function(bytes: string) cx:run(pane, bytes) end)
 		return nonce ~= nil, why, nonce
 	end,
 	-- One look at a rewind page's pending ack (RewindPage.Check).
@@ -4004,19 +4004,21 @@ local real_verbs = {
 		local function set(k: string, v: any) require("./lib/store").set(tern, k, v) end
 		if check.card == true then
 			local status, detail, answer = require("./lib/rewind_card").poll_go(tern, check, now_s, now_ms)
-			if status == "done" and answer ~= nil then
-				-- The message omp gave back goes to the card's field in the
-				-- ack's detail, at once (Reply.fill_rewound). `back:` omp's
-				-- composer holds it too: the window links it at the poll this
-				-- asks for now (lib/rewound.luau, as for the card's Edit &
-				-- resend). `kept:` a draft typed in the pane stayed there.
-				if type(answer.gave) == "string" then
-					if answer.kept ~= true then require("./lib/rewound").arm(pane, answer.gave, os.time()) end
-					detail = (if answer.kept == true then "kept:" else "back:") .. answer.gave
-				end
-				Cross.poll_soon(0)
-			end
-			return status, detail
+			if status ~= "done" or answer == nil then return status, detail end
+			-- The extension's answer goes to the block with the ack
+			-- (RC.absorb_go): the leaf the rewind made (its Undo), and the
+			-- message omp gave back, which the card's field takes at once
+			-- (Reply.fill_rewound). Unless a draft typed in the pane kept
+			-- omp's composer (`kept`), omp's composer holds the message too:
+			-- the window links it at the poll this asks for now
+			-- (lib/rewound.luau, as for the card's Edit & resend).
+			local gave = if type(answer.gave) == "string" then answer.gave else nil
+			if gave ~= nil and answer.kept ~= true then require("./lib/rewound").arm(pane, gave, os.time()) end
+			Cross.poll_soon(0)
+			return status, detail, {
+				card = true, gave = gave, kept = if answer.kept == true then true else nil,
+				leaf = if type(answer.leaf) == "string" then answer.leaf else nil,
+			}
 		end
 		if check.kind ~= "go" and not RewindPage.current(check.key, pane) then
 			-- Its block closed the page meanwhile: omp's page goes too when it
@@ -4669,18 +4671,18 @@ local fixture_verbs = {
 		return true, nil
 	end,
 	-- The fixture rewinds at once and answers at the check (by nonce).
-	card_to = function(_cx: any, pane: number, target: string?, _session: string?, undo: boolean): (boolean, string?, string?)
+	card_to = function(_cx: any, pane: number, ask: any, _session: string?): (boolean, string?, string?)
 		local nonce = "fx-" .. tostring(tern.now())
-		fixture.card_answers[nonce] = fixture.verbs.card_rewind(pane, target, undo)
+		fixture.card_answers[nonce] = fixture.verbs.card_rewind(pane, ask.target, ask.undo == true)
 		return true, nil, nonce
 	end,
 	-- The fixture answers at once: a move reads again, a rewind is done.
-	rewind_poll = function(_cx: any, check: any, _now_s: number, _now_ms: number): (string?, string?)
+	rewind_poll = function(_cx: any, check: any, _now_s: number, _now_ms: number): (string?, string?, any?)
 		if check.card == true then
 			local answer = fixture.card_answers[check.nonce] or {}
 			fixture.card_answers[check.nonce] = nil
 			if answer.ok ~= true then return "failed", answer.why or "no answer" end
-			return "done", if answer.gave ~= nil then "back:" .. answer.gave else nil
+			return "done", nil, { card = true, gave = answer.gave, leaf = answer.leaf }
 		end
 		if check.kind == "go" then
 			require("./lib/store").set(tern, check.key, nil)

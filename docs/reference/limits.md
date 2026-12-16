@@ -431,19 +431,27 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   the newest 60 turns, at most 4,000 characters of a message and 1,500 of an
   answer. Older turns are counted, not shown. A rewind to a step inside a
   turn, or to a fork, needs **Every step** (omp's own page, below).
-- An omp that started before Simul 0.424.0 writes no outline: the card says
-  so and offers omp's page. Restart that omp to load the new extension.
+- An omp that started before Simul's extension wrote outlines has none: the
+  card says so and offers omp's page. Restart that omp to load the new
+  extension.
 - **Rewind here** and **Undo** go to omp as the keys `alt+z`, which Simul's
   omp extension takes. A dialog open in omp's pane takes them instead: the
-  card then says after 4 seconds that omp did not answer. In omp, `alt+z`
+  card then says after 6 seconds that omp did not answer. In omp, `alt+z`
   does nothing else, and it does nothing without a rewind that Simul asked
-  for in the last 15 seconds.
+  for in the last 4 seconds.
+- **Rewind here** runs only while omp's branch still ends where the card
+  read it. After a turn the card did not show, it says so and reads the
+  session again. With messages in omp's queue it does not run.
 - A rewind from the card asks omp no question about a summary of the
   branch, and omp shows no "Rewound … · Undo" notice: the card's **Undo**
   stands for it. It works once, until the agent's next turn or for 10
   minutes, and only while nothing moved omp's branch since. It does not
   come back after Simul reloads. An Undo of a rewind made while omp's turn
   had no answer yet goes back to before your message, not after it.
+- A message of more than 4,000 characters that a rewind gives back reaches
+  the card's field only later, when Simul next reads omp's composer.
+- Two Simul windows that rewind the same agent within the same second can
+  get each other's answer: one of them then says that omp did not answer.
 - **Every step** opens omp's own rewind page, which opens in omp's pane while
   Simul shows it. On the Mac, omp's pane shows that page too until you
   rewind or cancel. omp's page holds no queued message: with messages in

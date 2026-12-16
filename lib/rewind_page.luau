@@ -894,7 +894,7 @@ export type Hooks = {
 	-- (Reply.fill_rewound; `linked`: omp's composer holds it too), and an
 	-- Undo taking that untouched copy out again (Reply.unfill_rewound).
 	card_path: (pane: number) -> string?,
-	fill: (agent: C.Agent, text: string, linked: boolean) -> (),
+	fill: (agent: C.Agent, text: string, linked: boolean) -> boolean,
 	unfill: (pane: number, text: string) -> (),
 }
 
@@ -1145,11 +1145,17 @@ end
 -- then drops the record once it is final).
 function RewindPage.absorb(ui: any, record: C.Action, ack: any, final: boolean, h: Hooks): boolean
 	if record.act ~= "rewind-read" and record.act ~= "rewind-to" and record.act ~= "rewind-do" then return false end
-	if record.act == "rewind-to" and record.payload ~= nil and record.payload.undo == true then
-		require("./rewind_card").absorb_undo(record, ack, final, h)
+	local sheet, x = open_sheet(ui)
+	-- The rewind on the card's Rewind here and Undo outlive its sheet.
+	if record.act == "rewind-to" and record.payload ~= nil and record.payload.card == true then
+		local RC = require("./rewind_card")
+		if record.payload.undo == true then
+			RC.absorb_undo(record, ack, final, h)
+		else
+			RC.absorb_go(if RC.is(sheet) and sheet ~= nil and sheet.pane == record.pane then sheet else nil, record, ack, final, h)
+		end
 		return true
 	end
-	local sheet, x = open_sheet(ui)
 	if sheet == nil or x == nil or sheet.pane ~= record.pane then return true end
 	if require("./rewind_card").is(sheet) then
 		require("./rewind_card").absorb(sheet, record, ack, final, h)

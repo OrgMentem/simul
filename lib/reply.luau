@@ -250,14 +250,20 @@ end
 -- sending. `linked`: omp's composer holds it too, so the field
 -- follows that composer as for a rewind in the pane (Reply.sync_rewound),
 -- and holds it until the window reads that composer, up to Rewound.ARM_S.
-function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean)
+-- An untouched linked copy of an earlier rewind's message counts as empty.
+-- Whether the field took it.
+function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean): boolean
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
-		return
+		return false
 	end
-	if not blank(if draft.predicted ~= nil then "" else draft.buf.text) then
-		return
+	local untouched = draft.rewound ~= nil and draft.buf.text == draft.rewound
+	if not untouched and not blank(if draft.predicted ~= nil then "" else draft.buf.text) then
+		return false
 	end
 	TextEdit.set(draft.buf, text)
+	if untouched and not linked then
+		draft.rewound, draft.rewound_hold, draft.from_rewind = nil, nil, nil
+	end
 	Reply.keep_guess(draft)
 	if linked then
 		draft.rewound, draft.rewound_hold, draft.from_rewind = text, now + Rewound.ARM_S, Rewound.key(text, session)
@@ -265,6 +271,7 @@ function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now:
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
+	return true
 end
 
 -- The card's Undo of its rewind put the message `text` back in the

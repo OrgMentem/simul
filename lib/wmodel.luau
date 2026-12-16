@@ -846,7 +846,7 @@ function WModel.key(list: C.List): string
 					field(live.at), field(live.of), field(live.tab), field(live.submit), field(live.notice), table.concat(answers, "\3"),
 					field(live.text), field(live.more), if note ~= nil then note.n .. "\2" .. note.text else "", field(live.note_for),
 					field(live.form), table.concat(fields, "\3"),
-					field(live.screen), field(live.job),
+					field(live.screen), field(live.job), field(live.input),
 				}, "\1"))
 			else
 				table.insert(parts, "")

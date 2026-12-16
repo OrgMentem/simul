@@ -526,9 +526,11 @@ Use the dialog controls instead of the reply field.
 - A dialog from `eval` that does not appear in Simul needs the pane. So does
   omp's tool approval in approval mode, which shows no options on the card.
 - A command in omp's console shows its last 12 lines on the card, each cut
-  at 160 characters. Its answer needs the pane: Simul has no way to send text
-  to one console, and keys typed into the pane go to what omp shows when
-  they arrive.
+  at 160 characters. The card's field needs an omp that takes text for one
+  console (omp PR #23156); with an older omp the answer needs the pane,
+  because keys typed into the pane go to what omp shows when they arrive.
+  The field sends text and Return; a prompt that takes only Return needs
+  the pane.
 
 ## Classifier and progress
 

@@ -289,7 +289,7 @@ do
 	consoles.agents = {
 		{
 			pane = 26, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
-			dialog = { question = "Console: make seed", options = {}, live = { step = "console", multi = false, other = false, bare = true, screen = "Type 'overwrite' to proceed:" } },
+			dialog = { question = "Console: make seed", options = {}, live = { step = "console", multi = false, other = false, bare = true, screen = "Type 'overwrite' to proceed:", input = "console-2" } },
 		},
 		{
 			pane = 28, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
@@ -301,7 +301,7 @@ do
 	local c28 = if read_consoles ~= nil then read_consoles.agents[2] else nil
 	local l26 = if c26 ~= nil and c26.dialog ~= nil then c26.dialog.live else nil
 	local l28 = if c28 ~= nil and c28.dialog ~= nil then c28.dialog.live else nil
-	check("read: a console keeps its step and screen", l26 ~= nil and l26.step == "console" and l26.screen == "Type 'overwrite' to proceed:")
+	check("read: a console keeps its step, screen and input id", l26 ~= nil and l26.step == "console" and l26.screen == "Type 'overwrite' to proceed:" and l26.input == "console-2")
 	check("read: a minimized console keeps its job", l28 ~= nil and l28.job == "console-3" and l28.screen == nil)
 	-- A form option's notes reach the card.
 	local noted: any = clone(sample.list)

@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.429.0
+
+- **The rewind on a card shows messages and answers in full**, with no
+  height limit or fade. The row of controls no longer shows the pick's
+  count; the pick's dashed edge shows where it is.
+
 ## Changes in 0.428.1
 
 - **A rewind on a card that does not go scrolls its reason into view** at

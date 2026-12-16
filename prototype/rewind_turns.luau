@@ -225,6 +225,17 @@ function RewindTurns.outline(newest: string?): { any }
 		end
 	end
 	close()
+	-- An auto-compaction after the third turn's last step (its answer row
+	-- stands for an earlier point, so the point just before it shows too).
+	for i, row in out do
+		if row.k == "user" and string.find(row.text, "^Add the oldest wait") ~= nil then
+			table.insert(out, i, {
+				id = "fx-compact", k = "compaction", before = "fx-compact-prev", tokens = 182400,
+				text = "Make the lane headers carry the control-room facts",
+			})
+			break
+		end
+	end
 	return out
 end
 

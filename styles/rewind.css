@@ -136,12 +136,24 @@
 	& .ar-rwc-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 	& .ar-rwc-answer > .sf-md { padding: 2px 4px; border-radius: 10px; cursor: pointer; }
 	& .ar-rwc-steps { display: flex; align-items: center; gap: 6px; padding: 0 4px; font: 12.5px/1.4 var(--sans); color: var(--t3); }
-	& .ar-rwc-cut { flex-direction: row; align-items: center; justify-content: center; gap: 6px; font: 12.5px var(--sans); color: var(--t3); }
-	& :is(.ar-rwc-steps,.ar-rwc-cut) > .sf-icon { width: 13px; height: 13px; }
+	& .ar-rwc-steps > .sf-icon { width: 13px; height: 13px; }
 	& .ar-rwc-bare {
 		align-self: flex-start; padding: 6px 10px; border-radius: 10px; font: 13px var(--sans); color: var(--t3);
 		&.is-pick { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 2px; }
+		/* The point just before a compaction: a quiet line over its band. */
+		&.ar-rwc-pre { padding: 3px 8px; font-size: 12px; }
 	}
+	/* A compaction: a band across the list, a rewind point of its own. */
+	& .ar-rwc-band {
+		display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; text-align: left;
+		border: 1px solid var(--l2); border-radius: 10px; background: rgb(from var(--t1) r g b / 4%);
+		font: 12.5px/1.4 var(--sans); color: var(--t2); cursor: pointer;
+		& > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
+		&.is-pick { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
+	}
+	& .ar-rwc-band-l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+	& .ar-rwc-band-t { font-weight: 600; }
+	& .ar-rwc-band-g { color: var(--t3); }
 	/* The cut: what Rewind here takes out, at the pick, over the dimmed rows. */
 	& .ar-rwc-takes {
 		display: flex; align-items: flex-start; gap: 6px; padding: 5px 4px 0;

@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.430.0
+
+- **The rewind on a card shows each compaction where it happened**, as a
+  band with how much context it compacted and the summary's first goal. Pick
+  the band to keep the compaction, or **Before the compaction** above it to
+  take it out and give omp the full context back. A compaction in the middle
+  of a turn now splits that turn, so the answer from before it is a point you
+  can pick too. Restart an omp session once to load the new extension.
+
 ## Changes in 0.429.1
 
 - **The rewind on a card now gets omp's whole answers.** Simul's omp

@@ -561,9 +561,12 @@ function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: 
 // The outline file (`<session>.outline`): the branch as you see it on Simul's
 // rewind page, your messages and omp's final answers, oldest first. A turn
 // starts at each user message; entries before the first one form a turn with
-// no user row. Each turn gives its user row, the compaction rows inside it,
-// then one answer row: the last assistant message with text (or, when the
-// turn only ran tools, its last assistant message with no text).
+// no user row. Each turn gives its user row, then one answer row: the last
+// assistant message with text (or, when the turn only ran tools, its last
+// assistant message with no text). A compaction splits its turn where it
+// sits: the answer row of the part before it, then its own row, so both
+// rewind points show in place (the user, 2026-12-17: "id also like to see
+// compaction events, so rewind can pick before or after").
 const OUTLINE_TURNS = 60;
 // Messages and answers go whole (the user, 2026-12-17: "i also want full
 // responses; no truncation"); OUTLINE_TEXT only stops one pasted log from
@@ -577,7 +580,7 @@ const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: tr
 export type OutlineRow =
 	| { id: string; k: "user"; text: string; at: number | null }
 	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; tail?: number; tail_edits?: number; at: number | null }
-	| { id: string; k: "compaction"; text: string };
+	| { id: string; k: "compaction"; text: string; before?: string; tokens?: number };
 // The file's object less `at`, which the writer adds.
 export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
 
@@ -624,7 +627,9 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	// before the last assistant entry's: a rewind to that row drops the rest.
 	let before = { steps: 0, edits: 0 };
 	let beforeLast = { steps: 0, edits: 0 };
-	const endTurn = () => {
+	// The answer row of the turn's part so far (its id, or null for none),
+	// and a fresh count for the next part.
+	const endPart = (): string | null => {
 		const pick = answer ?? (steps > 0 ? lastAssistant : undefined);
 		const id = str(pick?.id);
 		if (pick !== undefined && id !== null) {
@@ -637,19 +642,30 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 			if (edits > kept.edits) row.tail_edits = edits - kept.edits;
 			rows.push(row);
 		}
-		if (rows.length > 0) turns.push({ rows, bytes: rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) });
-		rows = [];
 		steps = 0;
 		edits = 0;
 		answer = undefined;
 		lastAssistant = undefined;
 		before = beforeLast = { steps: 0, edits: 0 };
+		return pick !== undefined ? id : null;
+	};
+	const endTurn = () => {
+		endPart();
+		if (rows.length > 0) turns.push({ rows, bytes: rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) });
+		rows = [];
 	};
 	let seen = 0;
 	let kept = earlier === 0;
+	// The entry before this one on the branch, and whether it is a message of yours.
+	let prev: string | null = null;
+	let prevUser = false;
 	for (const item of branch) {
 		const entry = obj(item);
 		if (entry === undefined) continue;
+		const last = prev;
+		const lastUser = prevUser;
+		prev = str(entry.id);
+		prevUser = isUserEntry(entry);
 		if (isUserEntry(entry)) {
 			seen += 1;
 			if (seen > earlier) kept = true;
@@ -662,8 +678,16 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		if (!kept) continue;
 		if (entry.type === "compaction") {
 			const id = str(entry.id);
-			const first = typeof entry.summary === "string" ? entry.summary.split("\n").find(l => NON_WS.test(l)) : undefined;
-			if (id !== null) rows.push({ id, k: "compaction", text: clip(first?.trim() ?? "", OUTLINE_COMPACTION) });
+			const answered = endPart();
+			if (id === null) continue;
+			const row: OutlineRow = { id, k: "compaction", text: compactionTitle(typeof entry.summary === "string" ? entry.summary : "") };
+			// The point just before it, unless the answer row above already
+			// stands for it, or it is a message of yours (a rewind to one
+			// goes before it and gives it back).
+			if (last !== null && last !== answered && !lastUser) row.before = last;
+			const tokens = num(entry.tokensBefore);
+			if (tokens !== null && tokens > 0) row.tokens = tokens;
+			rows.push(row);
 			continue;
 		}
 		const message = entry.type === "message" ? obj(entry.message) : undefined;
@@ -697,6 +721,15 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		if (turn.rows[0]?.k === "user") skipped += 1;
 	}
 	return { ...head, earlier: skipped, rows: turns.slice(dropped).flatMap(turn => turn.rows) };
+}
+
+// A compaction row's title: the summary's first goal, else its first line
+// that is not a heading.
+function compactionTitle(summary: string): string {
+	const goal = summaryGoals(summary)[0];
+	if (goal !== undefined) return clip(goal, OUTLINE_COMPACTION);
+	const first = summary.split("\n").find(l => NON_WS.test(l) && !/^\s*#{1,6}(?:\s|$)/.test(l));
+	return line(first ?? "", OUTLINE_COMPACTION);
 }
 
 // A session's outline file sits beside its feed file.

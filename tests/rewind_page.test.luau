@@ -665,4 +665,48 @@ do
 	RC.undos[7] = nil
 end
 
+-- A compaction on the card: two rewind points, before it and after it.
+do
+	local RC = require("../lib/rewind_card")
+	local rows, last = RC.rows({
+		{ id = "u1", k = "user", text = "long task" },
+		{ id = "a1", k = "answer", text = "Half done.", steps = 1, edits = 0, tail = 1 },
+		{ id = "k1", k = "compaction", text = "Finish the long task", before = "r1", tokens = 182400 },
+		{ id = "a2", k = "answer", text = "All done.", steps = 1, edits = 1 },
+		{ id = "u2", k = "user", text = "next" },
+		{ id = "a3", k = "answer", text = "ok", steps = 2, edits = 0 },
+		{ id = "k2", k = "compaction", text = "" },
+	})
+	local ids = {}
+	for _, row in rows do table.insert(ids, row.id .. ":" .. row.k) end
+	check("compaction: its `before` point comes first, as a row of its own", table.concat(ids, " ")
+		== "u1:user a1:answer r1:before k1:compaction a2:answer u2:user a3:answer k2:compaction" and last == "u2")
+
+	local ui, sent, log = harness()
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[#sent].id, gen = "", card = true, last = last, users = 2, earlier = 0, rows = rows }
+	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+	local ctx: any = { ui = ui, now = 100, list = { agents = { agent() } } }
+	local main = { k = "div", p = { key = "main" }, c = {} }
+	local function shown(): string
+		return Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, { k = "div", p = { key = "reply" }, c = {} } }) })
+	end
+	local text = shown()
+	check("compaction: the band shows what it compacted and its goal, the point before it too",
+		string.find(text, "Compacted 182k tokens", 1, true) ~= nil and string.find(text, "Finish the long task", 1, true) ~= nil
+		and string.find(text, "Before the compaction", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-pick", "3", nil, log.hooks)
+	text = shown()
+	check("compaction: before it, the full context comes back and what follows goes",
+		string.find(text, "Takes out the compaction: omp gets the full context back", 1, true) ~= nil
+		and string.find(text, "Takes out 1 message of yours and 3 steps · 1 file edit stays on disk", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-move", nil, 1, log.hooks)
+	text = shown()
+	check("compaction: the arrows step onto the compaction, which stays",
+		(ui.sheet :: any).pick == 4 and string.find(text, "Keeps the compaction: omp goes on from its summary", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	check("compaction: Rewind here asks for the compaction's own entry", sent[#sent].act == "rewind-to" and sent[#sent].payload.target == "k1")
+	RC.goings[7] = nil
+end
+
 T.done()

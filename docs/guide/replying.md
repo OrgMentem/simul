@@ -77,6 +77,15 @@ answers show in full. The pick gets a dashed edge, and what the
 rewind takes out dims. A dashed line at the pick says how many messages and
 steps go, that a working turn stops, and how many file edits stay on disk.
 
+A compaction shows where it happened, as a band with how much context it
+compacted and the summary's first goal. It is two points you can pick:
+
+- **The band:** the rewind keeps the compaction, and omp goes on from its
+  summary.
+- **Before the compaction**, the line over the band: the rewind takes the
+  compaction out, and omp gets the full context back. This line is not there
+  when the answer just above the band is the same point.
+
 **Rewind here** (or `⏎`) asks Simul's omp extension to rewind. For a message
 of yours, omp goes back to the point before it, keeps the first version as a
 branch, and puts the message in its composer, unless you typed a draft

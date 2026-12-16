@@ -102,19 +102,14 @@ assert(text(bar, "Folder permission · ~/target"))
 assert(text(bar, "Undo").p.actions.click == "kit-w-undo=permission-receipt")
 print("ok the permission receipt does not claim that Kit can change the folder")
 
--- A phone's foot: one line, a short path whole and a long path by its last two folders.
+-- A change that only waits for Undo is one line, which a phone draws slim
+-- (kit.css); it keeps the whole path, and a phone ends it with an ellipsis.
 local phone = fixture({})
-phone.phone = true
-phone.undo = { op = "consent", target = "/home/target", receipt = "permission-receipt" }
+phone.undo = { op = "consent", target = "/home/a/b/c/skills", receipt = "permission-receipt" }
 local line, slim = View.bar(phone, button)
-assert(slim == true and text(line, "Folder permission · ~/target") and text(line, "Keep"))
-phone.undo.target = "/home/a/b/c/skills"
-assert(text(View.bar(phone, button), "Folder permission · …/c/skills"))
--- An item's sheet has the room for the whole path.
-local sheet_line, sheet_slim = View.bar(phone, button, true)
-assert(not sheet_slim and text(sheet_line, "Folder permission · ~/a/b/c/skills"))
+assert(slim == true and text(line, "Folder permission · ~/a/b/c/skills") and text(line, "Keep"))
 -- A request with no plan yet holds Cancel draft: not the line that Find may hide.
 phone.write.request = { op = "move" }
 local busy_line, busy_slim = View.bar(phone, button)
 assert(not busy_slim and text(busy_line, "Folder permission · ~/a/b/c/skills"))
-print("ok a phone's Undo line is one line only in the foot, with nothing else in the bar")
+print("ok an Undo line is slim only with nothing else in the bar")

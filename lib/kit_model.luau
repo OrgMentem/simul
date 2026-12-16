@@ -339,7 +339,7 @@ function Model.groups(st)
 	end
 	local groups, rest = {}, {}
 	-- The review count covers the whole kit. A chosen sphere only changes the cells.
-	local col = not st.review and (st.only or st.phone) and model.columns[st.column]
+	local col = not st.review and st.only and model.columns[st.column]
 	local selected_sphere = col and col.name
 	local query = string.lower(st.query.text)
 	for _, source in sources do

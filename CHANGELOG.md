@@ -1,5 +1,34 @@
 # Simul and Spheres changelog
 
+## Changes in 0.419.0
+
+- **Kit shows the right layout on the Mac and the phone at the same
+  time.** After you used Kit on the Mac, the phone could show the Mac's
+  table until your first tap, for example after an unlock, and the Mac
+  could show the phone's list after you used the phone. Now each device
+  draws its own layout of the same Kit.
+- **On the phone, an item that the sphere does not get stays in its
+  bundle**, dimmed, with **Does not get**.
+- **An open item covers the list** in a narrow window and on the phone,
+  in place of a sheet. Select × to return to the list. In a wide window
+  it stays beside the table.
+- **Find's History sits in the right place on each device.** With a lane
+  other than Idle in view, the phone shows History under that lane and
+  the Mac shows it under Idle.
+- Simul now needs the Spheres from this release for Kit, and installs it.
+
+## Changes in 0.418.5
+
+- **Turn an item off in one project.** In Kit, check an item in a project
+  folder, then choose **Off in this project**. The other projects of the
+  sphere keep the item. The deny holds in the folder, its subfolders and
+  its worktrees, also when the folder is in no sphere. The spheres file
+  keeps it in a `projects` entry, where agents in the project cannot
+  change it. `simul which` shows it in `project_deny`. A Kit request
+  takes `inProjects` for the same change.
+- **A folder move takes the project's denies with it.** The deny holds at
+  both paths while the folder moves.
+
 ## Changes in 0.418.4
 
 - **No Cancel button in the other sheets either.** Edit spheres, the

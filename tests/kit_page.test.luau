@@ -2,6 +2,11 @@
 local Kit = require("../lib/kit_state")
 local Model = require("../lib/kit_model")
 local View = require("../lib/kit_view")
+-- What covers the list: a sheet, or the open item, which is the pane in the
+-- body on every width (lib/kit_view.luau V.body).
+local function sheet_or_item(st, cx)
+	return View.sheet(st, cx) or (st and st.selected and st.model and View.body(st, nil, cx)) or nil
+end
 local Keys = require("../lib/kit_keys")
 local Git = require("../lib/kit_git")
 local Edit = require("../lib/textedit")
@@ -139,7 +144,10 @@ Kit.leave(estimates)
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
 check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.g1.r1")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
-verify_children(View.sheet(state, { cols = 140, rows = 45 }))
+-- An open item is the pane beside the table on every width, never a sheet.
+check("an open item is the pane, not a sheet", View.sheet(state, { cols = 140, rows = 45 }) == nil
+	and any_node(View.body(state, nil, { cols = 140, rows = 45 }), function(p) return p.key == "kit-item" end))
+verify_children(View.body(state, nil, { cols = 140, rows = 45 }))
 Kit.act(state, "kit-close")
 Kit.act(state, "kit-fold-group", "1")
 Kit.progress(state)
@@ -153,11 +161,11 @@ Kit.act(state, "kit-find-close")
 Kit.act(state, "kit-fold-group", "1")
 Kit.act(state, "kit-review")
 local previous_column = state.column
-state.phone, state.column, model.columns[2].checked = true, 2, true
+state.only, state.column, model.columns[2].checked = true, 2, true
 local review_groups = Model.groups(state)
 check("Review shows learned items that the current sphere does not get",
 	review_groups[1] and review_groups[1].rows[1] == model.items[4] and review_groups[2] == nil)
-state.phone, state.column, model.columns[2].checked = false, previous_column, false
+state.only, state.column, model.columns[2].checked = false, previous_column, false
 Kit.act(state, "kit-row", state.stamp .. ":4")
 Kit.act(state, "kit-seen", state.stamp .. ":4")
 check("Dismiss hides the review entry without changing the learned skill", Model.review(model, state.seen) == 0 and Model.cell(model.items[4], first).tone == "open" and #requests == 0)
@@ -345,19 +353,23 @@ finish({ version = 1, unchanged = true })
 check("returning to Kit restores the edited item and its unsaved text",
 	reloaded.selected == edit.item and reloaded.write.form == edit and edit.buffers.description.text == "new text")
 do
-	local function outside(node)
-		if node.p and node.p.key == "kit-item" then return node.p.actions.outside end
+	-- The open item is a pane on every width: its × ends an idle inline edit, and a busy edit keeps it.
+	local function close_act(node, inside)
+		if not node then return nil end
+		local p = node.p or {}
+		inside = inside or p.key == "kit-item"
+		if inside and p.key == "close" then return p.actions and p.actions.click or false end
 		for _, child in node.c or {} do
-			local action = outside(child)
-			if action then return action end
+			local act = close_act(child, inside)
+			if act ~= nil then return act end
 		end
+		return nil
 	end
 	local phone = { cols = 40, rows = 60 }
-	reloaded.wide, reloaded.write_busy = false, true
-	check("a busy inline edit ignores taps outside the item sheet", outside(View.sheet(reloaded, phone)) == nil)
+	reloaded.write_busy = true
+	check("a busy inline edit has no ×", close_act(View.body(reloaded, nil, phone)) == nil)
 	reloaded.write_busy = false
-	check("an idle inline edit closes the edit on an outside tap", outside(View.sheet(reloaded, phone)) == "kit-w-close")
-	reloaded.wide = true
+	check("an idle inline edit's × ends the edit", close_act(View.body(reloaded, nil, phone)) == "kit-w-close")
 end
 Kit.act(reloaded, "kit-w-close")
 Kit.act(reloaded, "kit-w-discard")
@@ -575,11 +587,11 @@ local function live_close(sheet)
 	for _, act in close_actions(sheet) do if act then return true end end
 	return false
 end
-local busy_sheet = View.sheet(slow_grant, { cols = 40, rows = 60 })
+local busy_sheet = sheet_or_item(slow_grant, { cols = 40, rows = 60 })
 check("the consent sheet cannot close while the Grant runs",
 	slow_grant.write_busy and slow_grant.write.form.kind == "consent" and not live_close(busy_sheet))
 finish({ version = 1, refused = "Another Kit command is writing on this host; try again", retryable = true })
-check("Close is live again once the Grant call ends", live_close(View.sheet(slow_grant, { cols = 40, rows = 60 })))
+check("Close is live again once the Grant call ends", live_close(sheet_or_item(slow_grant, { cols = 40, rows = 60 })))
 Kit.leave(slow_grant)
 
 -- An older Undo entry keeps its buttons: Undo runs that entry's plan, Done
@@ -662,7 +674,7 @@ local function project_check(cell, own)
 	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
 end
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "open" })
-check("an open project check offers Off in this project", visible(View.sheet(after_undo, phone), "Off in this project"))
+check("an open project check offers Off in this project", visible(sheet_or_item(after_undo, phone), "Off in this project"))
 Kit.act(after_undo, "kit-w-project-off")
 check("Off in this project denies the item in the checked folder only",
 	inputs.request.op == "deny" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.spheres == nil
@@ -671,14 +683,14 @@ finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested", reason = "Closed by list Off in ~/alpha/nested" },
 	{ "Off in ~/alpha/nested" })
-check("a project's own Off list offers On in this project", visible(View.sheet(after_undo, phone), "On in this project"))
+check("a project's own Off list offers On in this project", visible(sheet_or_item(after_undo, phone), "On in this project"))
 Kit.act(after_undo, "kit-w-project-on")
 check("On in this project lifts the project's own list",
 	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha", reason = "Closed by list Off in ~/alpha" })
-local sheet = View.sheet(after_undo, phone)
+local sheet = sheet_or_item(after_undo, phone)
 check("a deny from a list the project does not own alone offers no project change",
 	not visible(sheet, "On in this project") and not visible(sheet, "Off in this project"))
 Kit.act(after_undo, "kit-close")
@@ -720,7 +732,7 @@ check("the timer sends the last checked source stamps to the light scan",
 local unrelated = owner_scan("unrelated", "original", unchecked, true)
 unrelated.items[4].mtime = 21
 finish(unrelated)
-local sheet = View.sheet(owner_page, cx)
+local sheet = sheet_or_item(owner_page, cx)
 Kit.act(owner_page, "kit-source", owner_page.stamp .. ":2")
 check("an unrelated edit keeps the template warning and Open source",
 	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and opened == template and owner_page.model.items[4].mtime == 21)
@@ -728,7 +740,7 @@ check("the timer's change starts the omp check", requests[1].argv[7] == "--reach
 finish(owner_scan("unrelated", "original", checked))
 tick()
 finish(owner_scan("unrelated", "new source", unchecked, true))
-sheet = View.sheet(owner_page, cx)
+sheet = sheet_or_item(owner_page, cx)
 opened = nil
 Kit.act(owner_page, "kit-source", owner_page.stamp .. ":2")
 check("a source-only change marks the old owner stale and closes its source action",
@@ -739,13 +751,13 @@ local failed = owner_scan("unrelated", "new source", unchecked)
 failed.ownerSources[template] = nil
 failed.notices = { { ownerCheckFailed = true, message = "Cannot check owners." } }
 finish(failed)
-sheet = View.sheet(owner_page, cx)
+sheet = sheet_or_item(owner_page, cx)
 check("a failed owner check keeps the warning and Check source action",
 	visible(sheet, "chezmoi template") and visible(sheet, "Check source") and not visible(sheet, "Open in editor"))
 Kit.act(owner_page, "kit-refresh")
 check("Check source runs a full scan from the compact item sheet", requests[1].argv[7] == "--reach")
 finish(owner_scan("unrelated", "new source", checked))
-sheet = View.sheet(owner_page, cx)
+sheet = sheet_or_item(owner_page, cx)
 check("a full check refreshes the owner and restores Open source", visible(sheet, "Open source") and not visible(sheet, "Source changed"))
 Kit.act(owner_page, "kit-close")
 Kit.act(owner_page, "kit-row", owner_page.stamp .. ":3")
@@ -767,7 +779,7 @@ Kit.act(owner_page, "kit-close")
 Kit.act(owner_page, "kit-row", owner_page.stamp .. ":2")
 Kit.act(owner_page, "kit-refresh")
 finish(failed)
-sheet = View.sheet(owner_page, cx)
+sheet = sheet_or_item(owner_page, cx)
 check("a failed full check marks an owner stale before the timer runs",
 	visible(sheet, "chezmoi template") and visible(sheet, "Check source") and not visible(sheet, "Open source"))
 Kit.act(owner_page, "kit-close")
@@ -776,13 +788,13 @@ local permissions = owner_scan("unmanaged", "new source", checked)
 permissions.items[1].owner = { kind = "unmanaged", writable = false }
 Kit.act(owner_page, "kit-refresh")
 finish(permissions)
-check("an unmanaged source says that the first change asks", visible(View.sheet(owner_page, cx), "Kit asks before its first change here"))
+check("an unmanaged source says that the first change asks", visible(sheet_or_item(owner_page, cx), "Kit asks before its first change here"))
 local granted = owner_scan("consented", "new source", unchecked, true)
 granted.items[1].owner = { kind = "consented", writable = true }
 tick()
 finish(granted)
 check("the timer uses current consent instead of the first-change note",
-	not visible(View.sheet(owner_page, cx), "Kit asks before its first change here"))
+	not visible(sheet_or_item(owner_page, cx), "Kit asks before its first change here"))
 local granted_check = owner_scan("consented", "new source", checked)
 granted_check.items[1].owner = { kind = "consented", writable = true }
 finish(granted_check)
@@ -791,7 +803,7 @@ Kit.act(owner_page, "kit-row", owner_page.stamp .. ":2")
 local managed_consent = owner_scan("managed-consent", "new source", { kind = "consented", writable = true }, true)
 tick()
 finish(managed_consent)
-sheet = View.sheet(owner_page, cx)
+sheet = sheet_or_item(owner_page, cx)
 check("a new grant hides the first-change note without hiding the checked template warning",
 	visible(sheet, "chezmoi template") and visible(sheet, "Open source") and not visible(sheet, "Kit asks before its first change here"))
 finish(owner_scan("managed-consent", "new source", checked))
@@ -904,7 +916,19 @@ do
 	verify_children(View.body(page, nil, wide))
 	verify_children(View.body(page, nil, phone))
 	for _, node in View.footer(page) do verify_children(node) end
-	page.phone = false
+	-- The pane's size comes from the client that used it last, so the tree
+	-- must not depend on it: the Mac's cells and the phone's nodes are both in it.
+	local function shape(node)
+		if not node then return "" end
+		local out = if node.p then (node.p.key or "") .. "/" .. (node.p.class or "") else ""
+		for _, child in node.c or {} do out ..= "(" .. shape(child) .. ")" end
+		return out
+	end
+	local narrow = { cols = 100, rows = 45 }
+	local phone_body = View.body(page, nil, phone)
+	check("Kit draws one tree at a phone's size and a Mac's", shape(phone_body) == shape(View.body(page, nil, narrow))
+		and any_node(phone_body, function(p) return string.find(p.class or "", "kit-only-ph", 1, true) ~= nil end)
+		and any_node(phone_body, function(p) return p.class == "kit-cells" end))
 
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
 	check("a click on an open cell plans the deny with no sheet between",
@@ -913,18 +937,16 @@ do
 	finish({ version = 1, id = "deny", op = "deny", effect = "hash", phase = "planned" })
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
 	check("a second click on that cell takes the draft back", page.write.request == nil and page.write.plan == nil and #requests == 0)
-	page.phone = true
-	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
-	check("a tap on the phone opens the choices instead", page.write.form.kind == "cell" and #requests == 0)
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":4:1")
+	check("a tap on the phone's cell opens the choices instead", page.write.form.kind == "cell" and #requests == 0)
 	Kit.act(page, "kit-w-close")
-	page.phone = false
 
 	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
 	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
 	check("a refused first change asks at once and keeps the draft for the answer",
 		page.write.form ~= nil and page.write.form.kind == "consent" and page.write.form.target == "/home/alpha/.agents"
 			and page.write.form.retry.op == "remove" and page.write.error == nil)
-	verify_children(View.sheet(page, wide))
+	verify_children(sheet_or_item(page, wide))
 	Kit.act(page, "kit-w-close")
 	check("Cancel on that question drops the draft", page.write.request == nil and page.write.form == nil)
 
@@ -934,7 +956,7 @@ do
 	Kit.key(page, { name = "enter" })
 	check("Return chooses nothing before a row has the cursor", #requests == 0 and page.write.form.kind == "move")
 	Kit.key(page, { name = "down" })
-	verify_children(View.sheet(page, wide))
+	verify_children(sheet_or_item(page, wide))
 	Kit.key(page, { name = "enter" })
 	check("the arrows skip the current bundle and Return moves the item to the next",
 		#requests == 1 and inputs.request.op == "move" and inputs.request.destination == "/home/beta/.agents")
@@ -961,7 +983,7 @@ do
 	finish({ version = 1, refused = "Off in alpha is a restricted list. Select Other list." })
 	check("a deny that its default list refuses opens the choices under the reason",
 		page.write.request == nil and page.write.form.kind == "cell" and page.write.form.column == "alpha"
-			and visible(View.sheet(page, wide), "Off in alpha is a restricted list. Select Other list."))
+			and visible(sheet_or_item(page, wide), "Off in alpha is a restricted list. Select Other list."))
 	Kit.act(page, "kit-w-close")
 
 	page.recover_id = "journal"
@@ -1072,7 +1094,7 @@ do
 		Kit.act(page, "kit-w-owner-retry")
 		finish({ version = 1, refused = "Off in alpha is a restricted list. Select Other list." })
 		check("rechecking a cell still offers the list choices if the default list refuses it",
-			page.write.form and page.write.form.kind == "cell" and visible(View.sheet(page, wide), "Off in alpha is a restricted list. Select Other list."))
+			page.write.form and page.write.form.kind == "cell" and visible(sheet_or_item(page, wide), "Off in alpha is a restricted list. Select Other list."))
 		Kit.act(page, "kit-w-close")
 
 		local extra_project = "/home/alpha/nested"
@@ -1091,8 +1113,8 @@ do
 		refusal("unknown", nil, { id = "edit", phase = "planned" }, "needs-program")
 		check("Apply restores the edited form when the owner check fails before any write, without a recheck for a lasting cause",
 			page.write.form and page.write.form.buffers.description.text == "First edit" and not page.recover_id and not page.project_result
-				and visible(View.sheet(page, phone), lasting) and visible(View.sheet(page, phone), "Review change")
-				and not visible(View.sheet(page, phone), "Check again"))
+				and visible(sheet_or_item(page, phone), lasting) and visible(sheet_or_item(page, phone), "Review change")
+				and not visible(sheet_or_item(page, phone), "Check again"))
 		refresh()
 		Kit.act(page, "kit-w-apply", "edit:old")
 		check("a delayed Apply cannot use the refused preview", #requests == 0)
@@ -1209,36 +1231,36 @@ do
 	local recovering = visit({ recover_id = "pending" })
 	local drafting = visit({ write = { request = { op = "move" } } })
 	check("the first visit leaves unfinished work in front of the tour",
-		not View.sheet(recovering, phone) and not View.sheet(drafting, wide))
+		not sheet_or_item(recovering, phone) and not sheet_or_item(drafting, wide))
 	drafting.model = { columns = {} }
 	drafting.write.form = { kind = "edit", item = "old" }
-	check("a stored model cannot open an old editor before Kit becomes active", not View.sheet(drafting, wide))
+	check("a stored model cannot open an old editor before Kit becomes active", not sheet_or_item(drafting, wide))
 
 	local page = visit()
-	check("the first visit shows the tour before the scan starts", visible(View.sheet(page, phone), "What Kit shows"))
+	check("the first visit shows the tour before the scan starts", visible(sheet_or_item(page, phone), "What Kit shows"))
 	check("Next explains the learned review",
-		click(page, "kit-tour-next") and visible(View.sheet(page, wide), "New learned skills"))
+		click(page, "kit-tour-next") and visible(sheet_or_item(page, wide), "New learned skills"))
 	Kit.key(page, { name = "right" })
-	check("Right explains moving skills", visible(View.sheet(page, phone), "Move to…"))
+	check("Right explains moving skills", visible(sheet_or_item(page, phone), "Move to…"))
 	Kit.key(page, { name = "left" })
-	check("Left returns to the preceding step", visible(View.sheet(page, phone), "New learned skills"))
+	check("Left returns to the preceding step", visible(sheet_or_item(page, phone), "New learned skills"))
 	Kit.key(page, { name = "escape" })
 	check("Escape returns to Kit and another visit does not show the tour",
-		not View.sheet(page, phone) and not View.sheet(visit(), wide))
+		not sheet_or_item(page, phone) and not sheet_or_item(visit(), wide))
 
 	click(page, "kit-display")
 	check("Kit display has the Kit hint during load", visible(View.floating(page), "Kit hint"))
 	click(page, "kit-info")
-	check("the Kit hint has the legend during load", visible(View.sheet(page, phone), "Gets the item"))
+	check("the Kit hint has the legend during load", visible(sheet_or_item(page, phone), "Gets the item"))
 	page.model = { columns = { { index = 1, name = "alpha", checked = true, count = 2, tokens = 100, mcp = 0 } } }
-	check("the Kit hint explains the marks and shows no sphere counts", visible(View.sheet(page, phone), "Gets the item")
-		and not visible(View.sheet(page, phone), "2 items") and not visible(View.sheet(page, phone), "Sphere counts"))
+	check("the Kit hint explains the marks and shows no sphere counts", visible(sheet_or_item(page, phone), "Gets the item")
+		and not visible(sheet_or_item(page, phone), "2 items") and not visible(sheet_or_item(page, phone), "Sphere counts"))
 	click(page, "kit-tour-show")
-	check("the Kit hint restarts the tour", visible(View.sheet(page, wide), "What Kit shows"))
+	check("the Kit hint restarts the tour", visible(sheet_or_item(page, wide), "What Kit shows"))
 	click(page, "kit-tour-next")
 	click(page, "kit-tour-next")
 	click(page, "kit-tour-next")
-	check("Done returns to Kit without reopening the hint", not View.sheet(page, wide))
+	check("Done returns to Kit without reopening the hint", not sheet_or_item(page, wide))
 end
 
 do
@@ -1286,13 +1308,13 @@ do
 	Kit.act(page, "kit-proactive", page.stamp .. ":1")
 	check("Open skill opens the manifest represented by the row", opened == raw.items[1].path)
 	Kit.act(page, "kit-proactive", page.stamp .. ":2")
-	local panel = View.sheet(page, cx)
+	local panel = sheet_or_item(page, cx)
 	check("rule review shows the line and category, not the match", has(panel, "17") and has(panel, "Credential token") and not has(panel, secret))
 	check("neither the live Kit state nor its saved page-state payload holds the match", not has(page, secret) and not has(Kit.save(page), secret))
 	Kit.key(page, { name = "escape" })
 	check("an MCP failure has a row action", has(body, "View error"))
 	Kit.act(page, "kit-proactive", page.stamp .. ":4")
-	local mcp = View.sheet(page, cx)
+	local mcp = sheet_or_item(page, cx)
 	check("MCP review shows the server and file, not the error payload",
 		has(mcp, "preview-tools") and has(mcp, "~/alpha/.agents/mcp.json") and not has(mcp, secret))
 	Kit.key(page, { name = "escape" })
@@ -1300,7 +1322,7 @@ do
 		has(body, "4 skills · ≈32.8k / 32k") and has(body, "4 skills · ≈896 description tokens · ≈32.8k / 32k budget")
 		and has(body, "Items only, no probe") and not has(body, "View in Kit"))
 	Kit.act(page, "kit-cost")
-	local sheet = View.sheet(page, cx)
+	local sheet = sheet_or_item(page, cx)
 	check("the Spheres sheet gives the costly sphere one row and no separate warning line",
 		has(sheet, "4 skills · ≈32.8k / 32k") and not has(sheet, "View in Kit"))
 	Kit.act(page, "kit-proactive-close")
@@ -1313,7 +1335,7 @@ do
 	check("Review move asks Kit for the suggested destination", table.find(argv, "move-learned") and argv[#argv] == "alpha")
 	finish({ version = 1, phase = "planned", id = "learned-draft", effect = "preview", op = "move", selection = { raw.items[4] },
 		destination = "/home/alpha/.agents", lostReach = { "beta", "Other" }, shadowing = { "/home/alpha/other/annotation/SKILL.md" } })
-	local move = View.sheet(page, cx)
+	local move = sheet_or_item(page, cx)
 	check("move review names the spheres that lose the skill and the paths that shadow it",
 		has(move, "No longer loads in") and has(move, "beta, Other") and has(move, "~/alpha/other/annotation/SKILL.md"))
 	Kit.act(page, "kit-w-apply", "learned-draft:preview")
@@ -1489,7 +1511,7 @@ do
 		text(body, "next 16.6.0") and node(body, function(p) return p.title == "Turn off in alpha" end))
 
 	notice(1)
-	local paste = View.sheet(page, cx)
+	local paste = sheet_or_item(page, cx)
 	check("Review skills fills Add source without fetching anything",
 		node(paste, function(p) return p.head == "Add source" end) and text(paste, next_url) and #requests == 0)
 	click("kit-s-resolve")
@@ -1497,7 +1519,7 @@ do
 		inputs.request.input == next_url and inputs.request.sourceHint.tag == hint.tag and inputs.request.sourceHint.prefix == hint.prefix)
 	finish({ version = 1, refused = "The source folder is not at this revision" })
 	click("kit-s-local-skills")
-	check("a refused source keeps the local skill files available", text(View.sheet(page, cx), "router") and #requests == 0)
+	check("a refused source keeps the local skill files available", text(sheet_or_item(page, cx), "router") and #requests == 0)
 	click("kit-proactive-close")
 	notice(1)
 	Kit.key(page, { name = "x", text = "x" })
@@ -1516,9 +1538,9 @@ do
 			{ sphere = "missing", projects = { "/home/old/past" }, stacks = { "nextjs" } },
 		} })
 	check("the skill list tells the reader when the source uses its default branch",
-		text(View.sheet(page, cx), "Kit could not find the requested version. These skills come from the default branch."))
+		text(sheet_or_item(page, cx), "Kit could not find the requested version. These skills come from the default branch."))
 	click("kit-s-next")
-	local scopes = View.sheet(page, cx)
+	local scopes = sheet_or_item(page, cx)
 	check("matched spheres start checked beside their matching projects",
 		node(scopes, function(p) return p.title == "alpha" and p.attrs["aria-checked"] == "true" end)
 			and text(scopes, "Next.js: site, blog"))
@@ -1534,7 +1556,7 @@ do
 
 	-- Add source keeps a typed Source closed without Find skills, for its own target.
 	local function source_text()
-		return node(View.sheet(page, cx), function(p) return p.role == "kit-in-m" end).text
+		return node(sheet_or_item(page, cx), function(p) return p.role == "kit-in-m" end).text
 	end
 	local typed = "acme/release-skills"
 	click("kit-s-new")
@@ -1567,7 +1589,7 @@ do
 		text(View.body(page, nil, cx), "Next.js skills for 3 spheres"))
 	click("kit-column=2")
 	notice(4)
-	local local_review = View.sheet(page, cx)
+	local local_review = sheet_or_item(page, cx)
 	check("the local package route opens a review without fetching or adopting anything",
 		text(local_review, "router") and text(local_review, "@tanstack/router 16.5.1") and #requests == 0)
 	click("kit-proactive-skill=1")
@@ -1597,7 +1619,7 @@ do
 	finish({ version = 1, draft = { id = "attach-draft", op = "source-attach", phase = "planned", effect = "reviewed-attach",
 		warnings = {}, source = { id = installed_id, name = "Router skills", bundle = installed_bundle, spheres = { "beta", "gamma" },
 			attachSpheres = { "gamma" }, skills = { { name = "router", path = "skills/router", files = {} } } } } })
-	local attach = View.sheet(page, cx)
+	local attach = sheet_or_item(page, cx)
 	check("the attach draft shows the existing source and what the sphere will get, without applying",
 		text(attach, "Add to Also use") and text(attach, "Router skills") and text(attach, "gamma") and text(attach, "router") and #requests == 0)
 	click("kit-s-apply")
@@ -1771,7 +1793,8 @@ do
 		visible(body, "This Kit is managed on studio · Manage here") and visible(View.body(page, nil, phone), "This Kit is managed on studio"))
 	View.body(page, nil, wide)
 	check("another host's Kit has no draft bar, no source toolbar and no Pick or Move hints",
-		#View.footer(page) == 0 and not visible(View.hints(page), "Add source") and not visible(View.hints(page), "Move"))
+		not any_node({ c = View.footer(page) }, function(p) return string.find(p.class or "", "kit-bar", 1, true) ~= nil end)
+			and not visible(View.hints(page), "Add source") and not visible(View.hints(page), "Move"))
 	local before = #requests
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	Kit.key(page, { name = "space" })
@@ -1808,17 +1831,15 @@ do
 		visible(View.body(page, nil, wide), "This Kit is managed on studio · Manage here"))
 	asked = #requests
 	Kit.act(page, "kit-owner-claim")
-	local sheet = View.sheet(page, wide)
+	local sheet = sheet_or_item(page, wide)
 	check("Manage here asks first, in a sheet", #requests == asked and count(sheet, "Manage this Kit here?") == 1
 		and count(sheet, "Manage here") == 1 and count(sheet, "Cancel") == 0)
-	page.phone = true
-	local phone_body, phone_sheet = View.body(page, nil, phone), View.sheet(page, phone)
+	local phone_body, phone_sheet = View.body(page, nil, phone), sheet_or_item(page, phone)
 	check("on the phone the confirm has one question and one button",
 		count(phone_body, "Cancel") == 0 and count(phone_body, "Manage this Kit here? · Manage here") == 0
 		and count(phone_sheet, "Manage this Kit here?") == 1 and count(phone_sheet, "Manage here") == 1 and count(phone_sheet, "Cancel") == 0)
-	page.phone = nil
 	Kit.act(page, "kit-owner-claim-no")
-	check("closing the confirm keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked and count(View.sheet(page, wide), "Manage this Kit here?") == 0)
+	check("closing the confirm keeps the Kit managed elsewhere", page.owner_claim == nil and #requests == asked and count(sheet_or_item(page, wide), "Manage this Kit here?") == 0)
 	Kit.act(page, "kit-owner-claim")
 	-- On the phone a pull on the sheet sends esc: it must close the confirm, not leave Kit.
 	check("esc closes the confirm", Kit.key(page, { name = "escape" }) == true
@@ -1931,7 +1952,7 @@ do
 	check("a plaintext value in an MCP file shows a Possible secret notice with its line", has(body, "Possible secret") and has(body, "Line 14"))
 
 	Kit.act(page, "kit-w-secret-review", mcp .. ":14")
-	local panel = View.sheet(page, wide)
+	local panel = sheet_or_item(page, wide)
 	check("without a Kit key the notice offers Set up secrets on this host first",
 		has(panel, "Set up secrets on this host") and not has(panel, "Move to secrets"))
 	Kit.act(page, "kit-w-secret-setup")
@@ -1939,7 +1960,7 @@ do
 	reply({ version = 1, key = { path = "/state/simul/kit-age.txt", present = true, recipient = "age1fixturehost" }, created = true })
 	check("a new key asks for the status again", verb() == "status")
 	reply(status(true))
-	panel = View.sheet(page, wide)
+	panel = sheet_or_item(page, wide)
 	check("with a key the notice offers Move to secrets and Use Keychain entry",
 		has(panel, "Move to secrets") and has(panel, "Use Keychain entry"))
 
@@ -1949,7 +1970,7 @@ do
 	local move_draft = { version = 1, draft = { version = 1, id = "secret-move-1", op = "secret-move", effect = "fx", phase = "planned", steps = {},
 		secret = { verb = "move", name = "plain_token", item = { path = mcp, server = "plain", ["in"] = "env", key = "PLAIN_TOKEN" } } } }
 	reply(move_draft)
-	local review = View.sheet(page, wide)
+	local review = sheet_or_item(page, wide)
 	check("the Move draft shows the file and line, the field and Apply",
 		has(review, "~/alpha/.agents/mcp.json · Line 14") and has(review, "PLAIN_TOKEN") and has(review, "Apply"))
 	Kit.act(page, "kit-w-apply", "secret-move-1:fx")
@@ -1965,7 +1986,7 @@ do
 		and has(View.footer(page), "kit-w-undo=secret-move-1") and refetched)
 
 	Kit.act(page, "kit-w-secret-keychain", mcp .. ":14")
-	check("Use Keychain entry opens a form with the file and line", has(View.sheet(page, wide), "Line 14") and has(View.sheet(page, wide), "Service"))
+	check("Use Keychain entry opens a form with the file and line", has(sheet_or_item(page, wide), "Line 14") and has(sheet_or_item(page, wide), "Service"))
 	local function type_in(name, text)
 		local id = "main.app.layer.scrim.body.kit-secret.field-" .. name .. ".editor"
 		Kit.event(page, { ev = "focus", id = id })
@@ -1978,18 +1999,18 @@ do
 		and decoded.sent.item.key == "PLAIN_TOKEN")
 	reply({ version = 1, draft = { version = 1, id = "secret-kc-1", op = "secret-keychain", effect = "fx", phase = "planned", steps = {},
 		secret = { verb = "keychain", item = decoded.sent.item, keychain = { service = "fixture-service", account = "fixture-account" } } } })
-	check("the Keychain draft names the entry", has(View.sheet(page, wide), "fixture-service · fixture-account"))
+	check("the Keychain draft names the entry", has(sheet_or_item(page, wide), "fixture-service · fixture-account"))
 	Kit.act(page, "kit-w-clear")
 
 	local value = "fixture-secret-value-kit-must-not-keep"
 	Kit.act(page, "kit-row", page.stamp .. ":" .. #raw.items)
 	check("an MCP item offers Store as secret and Add this host",
-		has(View.sheet(page, wide) or View.body(page, nil, wide), "Store as secret") and has(View.body(page, nil, wide), "Add this host"))
+		has(sheet_or_item(page, wide) or View.body(page, nil, wide), "Store as secret") and has(View.body(page, nil, wide), "Add this host"))
 	Kit.act(page, "kit-w-secret-store")
 	type_in("name", "plain_token")
 	type_in("key", "PLAIN_TOKEN")
 	type_in("value", value)
-	local form = View.sheet(page, wide)
+	local form = sheet_or_item(page, wide)
 	check("the value field shows dots, never the value", not has(form, value) and has(form, string.rep("•", #value)))
 	check("neither the live page state nor its saved payload holds the typed value",
 		not has(page.write, value) and not has(Kit.save(page), value) and not (saved_state and has(saved_state, value)))
@@ -2000,17 +2021,17 @@ do
 	reply({ version = 1, draft = { version = 1, id = "secret-store-1", op = "secret-store", effect = "fx", phase = "planned", steps = {},
 		secret = { verb = "store", name = "plain_token", item = { path = mcp, server = "plain", ["in"] = "env", key = "PLAIN_TOKEN" } } } })
 	check("after the draft no page state holds the value", not has(page, value) and not has(Kit.save(page), value)
-		and not has(View.sheet(page, wide), value))
+		and not has(sheet_or_item(page, wide), value))
 	Kit.act(page, "kit-w-clear")
 
 	Kit.act(page, "kit-w-secret-host")
-	check("Add this host asks for the other host's recipient", has(View.sheet(page, wide), "Recipient of the other host"))
+	check("Add this host asks for the other host's recipient", has(sheet_or_item(page, wide), "Recipient of the other host"))
 	type_in("recipient", "age1otherhost")
 	Kit.act(page, "kit-w-secret-ok")
 	check("Add this host plans add-recipient", verb() == "add-recipient" and decoded.sent.recipient == "age1otherhost")
 	reply({ version = 1, draft = { version = 1, id = "secret-host-1", op = "secret-add-recipient", effect = "fx", phase = "planned", steps = {},
 		secret = { verb = "add-recipient", recipient = "age1otherhost" } } })
-	check("the Add this host draft shows the recipient and Apply", has(View.sheet(page, wide), "age1otherhost") and has(View.sheet(page, wide), "Apply"))
+	check("the Add this host draft shows the recipient and Apply", has(sheet_or_item(page, wide), "age1otherhost") and has(sheet_or_item(page, wide), "Apply"))
 	Kit.act(page, "kit-w-clear")
 
 	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
@@ -2099,9 +2120,9 @@ do
 		find(rows, "Not a Git folder") ~= nil and find(rows, "Set up Git") ~= nil)
 
 	click("kit-g-setup")
-	local sheet = View.sheet(page, mac)
+	local sheet = sheet_or_item(page, mac)
 	check("Set up Git opens with the suggested remote prefilled", find(sheet, "Set up Git") ~= nil and page.git.form.remote.text == "https://git.example.com/me/kit.git")
-	check("the phone shows Set up Git as a bottom sheet", find(View.sheet(page, phone), "Set up Git") ~= nil)
+	check("the phone shows Set up Git as a bottom sheet", find(sheet_or_item(page, phone), "Set up Git") ~= nil)
 	check("Git sheets show the Kit folder from home, like every Kit sheet", find(sheet, "~/kit") ~= nil and not find(sheet, "/home/kit"))
 	Edit.set(page.git.form.remote, "https://kit:hunter2@example.org/me/kit.git")
 	click("kit-g-init")
@@ -2117,7 +2138,7 @@ do
 	check("any remote URL is accepted and sent as typed",
 		queue[1].argv:find("git remote set ssh://git@example.org/me/kit.git --json --yes", 1, true) ~= nil)
 	reply({ version = 1, remote = { name = "origin", url = "ssh://git@example.org/me/kit.git" } })
-	check("the result names the first commit", find(View.sheet(page, mac), "Git is set up. Kit committed .gitignore · abc1234") ~= nil)
+	check("the result names the first commit", find(sheet_or_item(page, mac), "Git is set up. Kit committed .gitignore · abc1234") ~= nil)
 	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main" })) end
 	click("kit-g-close")
 
@@ -2129,17 +2150,17 @@ do
 	click("kit-g-push")
 	check("Push runs with --yes", queue[1].argv:find("git push --json --yes", 1, true) ~= nil)
 	reply({ version = 1, pushed = true, remote = { name = "origin", url = "u" }, branch = "main", commit = "abc1234def" })
-	check("a push shows its success line", find(View.sheet(page, mac), "Pushed main to origin · abc1234") ~= nil)
+	check("a push shows its success line", find(sheet_or_item(page, mac), "Pushed main to origin · abc1234") ~= nil)
 	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 })) end
 	click("kit-g-push")
 	reply({ version = 1, refused = "Push rejected", push = { reason = "non-fast-forward", detail = "Updates were rejected" } })
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("a rejected push shows the reason and Git's words",
 		find(sheet, "Push rejected: non-fast-forward") ~= nil and find(sheet, "Updates were rejected") ~= nil)
 	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 })) end
 	click("kit-g-push")
 	reply({ version = 1, refused = "A plaintext secret blocks the push", secrets = { { path = "mcp/gh.json", line = 4, category = "github-token", commit = "abc1234" } } })
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("a secret that blocks a push shows its file and line", find(sheet, "mcp/gh.json · line 4 · abc1234") ~= nil)
 	check("a secret in a past commit offers no Move to secrets", find(sheet, "Move to secrets") == nil)
 	check("a secret in a past commit says editing the file cannot remove it",
@@ -2153,13 +2174,13 @@ do
 		pending = { { id = "plan-7", op = "move", reason = "A plaintext secret", secrets = { { path = "rules/a.md", line = 12, category = "api-key" } } } } }))
 	check("an uncommitted Apply offers Retry", chip("Applied, not committed · Retry") ~= nil)
 	click("kit-g-retry=plan-7")
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("Retry shows the blocking secret with file and line", find(sheet, "rules/a.md · line 12") ~= nil and find(sheet, "A plaintext secret") ~= nil)
 	check("a secret in a rule file offers no Move to secrets", find(sheet, "Move to secrets") == nil)
 	click("kit-g-do-retry")
 	check("Retry commits the recorded plan", queue[1].argv:find("git retry plan-7 --json --yes", 1, true) ~= nil)
 	reply({ version = 1, git = { state = "committed", commit = "fedcba987" } })
-	check("a retried commit shows its ID", find(View.sheet(page, mac), "Committed · fedcba9") ~= nil)
+	check("a retried commit shows its ID", find(sheet_or_item(page, mac), "Committed · fedcba9") ~= nil)
 	while #queue > 0 do reply(status({})) end
 	click("kit-g-close")
 
@@ -2187,7 +2208,7 @@ do
 	click("kit-g-sweep")
 	check("Commit runs the spheres file sweep with --yes", queue[1].argv:find("git policy --json --yes", 1, true) ~= nil)
 	reply({ version = 1, commits = { "c1", "c2" }, policy = policy({}) })
-	check("the sweep names its commits", find(View.sheet(page, mac), "Committed 2 changes") ~= nil)
+	check("the sweep names its commits", find(sheet_or_item(page, mac), "Committed 2 changes") ~= nil)
 	while #queue > 0 do reply(with(policy({}))) end
 	click("kit-g-close")
 	check("history on with nothing open shows the plain Git state", chip("main · abc1234 · Git") ~= nil)
@@ -2197,32 +2218,32 @@ do
 
 	refresh(with(policy({ enabled = false, owner = "chezmoi" })))
 	click("kit-g-open")
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("the Git sheet shows spheres file history off with its link", find(sheet, "History off") ~= nil and acts(sheet, "kit-g-history"))
 	click("kit-g-history")
 	check("the history sheet reads the past spheres file commits", queue[1].argv:find("git policy log --json", 1, true) ~= nil
 		and not queue[1].argv:find("--yes", 1, true))
 	reply({ version = 1, commits = {} })
 	while #queue > 0 do reply(with(policy({ enabled = false, owner = "chezmoi" }))) end
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("no past commits says so", find(sheet, "No spheres file commits yet.") ~= nil)
 	check("a chezmoi-owned file offers Keep spheres file history", find(sheet, "Keep spheres file history") ~= nil
 		and find(sheet, "chezmoi writes it") ~= nil and find(sheet, "~/.config/simul/spheres.json") ~= nil)
 	click("kit-g-keep")
 	check("Keep runs policy start with --yes", queue[1].argv:find("git policy start --json --yes", 1, true) ~= nil)
 	reply({ version = 1, policy = policy({ owner = "chezmoi" }), commit = "abc1234def" })
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("Keep names its first commit without repeating the state", find(sheet, "First snapshot committed · abc1234") ~= nil
 		and find(sheet, "History on · abc1234") == nil)
 	while #queue > 0 do reply(with(policy({ owner = "hand", gap = true }), { outside = 1 })) end
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("a gap shows as changed outside Kit with its review", find(sheet, "History on · changed outside Kit") ~= nil
 		and acts(sheet, "kit-g-outside"))
 	check("history on offers Stop history and Close", find(sheet, "Stop history") ~= nil and acts(sheet, "kit-g-close"))
 	click("kit-g-stop")
 	check("Stop runs policy stop with --yes", queue[1].argv:find("git policy stop --json --yes", 1, true) ~= nil)
 	reply({ version = 1, policy = policy({ enabled = false, owner = "hand" }) })
-	check("Stop says the past commits stay", find(View.sheet(page, mac), "History off. Past commits stay in Git.") ~= nil)
+	check("Stop says the past commits stay", find(sheet_or_item(page, mac), "History off. Past commits stay in Git.") ~= nil)
 	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
 	click("kit-g-close")
 
@@ -2232,7 +2253,7 @@ do
 		{ commit = "abc1234def", short = "abc1234", when = "2026-12-14T09:00:00Z", subject = "Kit: spheres file: Deny skill:x", outside = false },
 		{ commit = "0123456abc", short = "0123456", when = "2026-12-13T09:00:00Z", subject = "Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)", outside = false } } })
 	while #queue > 0 do reply(with(policy({ owner = "hand" }))) end
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	local full = "0123456 · Kit: spheres file: Edit spheres (Studio: allow, deny; Lab: bundles)"
 	local clipped = "0123456 · Kit: spheres file: Edit spheres (Studio: allow, deny;…"
 	check("a long commit subject ends in an ellipsis and keeps its whole text as the title",
@@ -2257,13 +2278,19 @@ do
 		find(bar, "alpha: Denies skill:x → Nothing") ~= nil and find(bar, "beta: No sphere → Uses ~/beta/.agents") ~= nil)
 	check("a project count takes the after count's noun and the short token form",
 		find(bar, "~/alpha/app: 3 → 1 item · ≈3.4k → ≈630 tokens") ~= nil)
-	page.phone = true
-	bar = View.footer(page)[1]
-	check("a phone names only what changes, one line for each sphere",
-		find(bar, "alpha: Stops denying skill:x") ~= nil and find(bar, "beta: New sphere · Uses ~/beta/.agents") ~= nil
-		and find(bar, "alpha: Denies skill:x → Nothing") == nil)
-	page.phone = false
-	bar = View.footer(page)[1]
+	local function line_class(root, text)
+		if not root then return nil end
+		if root.p and root.p.text == text then return root.p.class end
+		for _, child in root.c or {} do
+			local found = line_class(child, text)
+			if found then return found end
+		end
+		return nil
+	end
+	check("a phone's line names only what changes, one line for each sphere",
+		(line_class(bar, "alpha: Stops denying skill:x") or ""):find("kit-only-ph", 1, true) ~= nil
+		and (line_class(bar, "beta: New sphere · Uses ~/beta/.agents") or ""):find("kit-only-ph", 1, true) ~= nil
+		and (line_class(bar, "alpha: Denies skill:x → Nothing") or ""):find("kit-only-dk", 1, true) ~= nil)
 	check("the Restore draft offers Apply", acts(bar, "kit-w-apply=restore-1:hash"))
 	while #queue > 0 and not queue[1].argv:find("apply", 1, true) do reply(with(policy({}))) end
 	click("kit-w-apply=restore-1:hash")
@@ -2316,10 +2343,10 @@ do
 		intent = "Deny skill:x in alpha", diff = "--- a/spheres.json\n+++ b/spheres.json\n@@ -1 +1 @@\n-  \"a\": 1\n+  \"b\": 2\n",
 		discard = "2 interrupted writes will be discarded",
 		interrupted = { { seq = 4, after = "h4", intent = "Edit spheres (Lab)" }, { seq = 5, after = "h5", intent = "simul import" } } } } })
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("the outside row says which interrupted writes Commit discards, on wide and phone",
 		find(sheet, "Commit: 2 interrupted writes will be discarded (Edit spheres (Lab); simul import)") ~= nil
-		and find(View.sheet(page, phone), "Commit: 2 interrupted writes will be discarded (Edit spheres (Lab); simul import)") ~= nil)
+		and find(sheet_or_item(page, phone), "Commit: 2 interrupted writes will be discarded (Edit spheres (Lab); simul import)") ~= nil)
 	check("the spheres file shows as one outside row with its diff",
 		find(sheet, "Spheres file: changed outside Kit (includes Deny skill:x in alpha)") ~= nil and find(sheet, "@@ -1 +1 @@") ~= nil)
 	check("the diff keeps one row per line and its indentation",
@@ -2333,7 +2360,7 @@ do
 	click("kit-g-close")
 	click("kit-g-outside")
 	reply({ version = 1, head = "abc", token = "tok-s", files = { { path = "policy/spheres.json", change = "changed", policy = true, secret = true } } })
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("a secret in the spheres file blocks the commit and shows no diff",
 		not acts(sheet, "kit-g-commit") and acts(sheet, "kit-g-review") and find(sheet, "@@ -1 +1 @@") == nil)
 	while #queue > 0 do reply(with(policy({ secret = true }), { outside = 1 })) end
@@ -2344,14 +2371,14 @@ do
 	click("kit-g-outside")
 	check("Commit lists the outside changes first", queue[1].argv:find("git outside --json", 1, true) ~= nil)
 	reply({ version = 1, head = "abc", token = "tok-1", files = { { path = "a.md", change = "added" }, { path = "b.md", change = "changed" }, { path = "c.md", change = "removed" } } })
-	sheet = View.sheet(page, mac)
+	sheet = sheet_or_item(page, mac)
 	check("the list shows each file", find(sheet, "a.md") ~= nil and find(sheet, "c.md") ~= nil)
 	-- Status reads go to the read CLI, so the refresh after the list does not wait behind a write.
 	while #queue > 0 do reply(status({ outside = 3 })) end
 	click("kit-g-commit")
 	check("Commit sends the list's token", queue[1].argv:find("git outside tok-1 --json --yes", 1, true) ~= nil)
 	reply({ version = 1, refused = "The list changed" })
-	check("a changed list offers Review again", find(View.sheet(page, mac), "Review again") ~= nil)
+	check("a changed list offers Review again", find(sheet_or_item(page, mac), "Review again") ~= nil)
 	while #queue > 0 do reply(status({ outside = 3 })) end
 	click("kit-w-secret-move=/home/kit/rules/a.md:12")
 	check("the Git sheet is modal for another sheet's Move to secrets", page.git.form ~= nil and #queue == 0)
@@ -2362,13 +2389,13 @@ do
 		{ path = "/home/kit/mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GH_TOKEN" },
 	} }
 	page.git.form.secrets = { { path = "mcp/gh.json", line = 4, category = "github-token" } }
-	check("a hit without a field offers no Move to secrets", find(View.sheet(page, mac), "Move to secrets") == nil)
+	check("a hit without a field offers no Move to secrets", find(sheet_or_item(page, mac), "Move to secrets") == nil)
 	click("kit-g-move=1")
 	check("Move to secrets without a field keeps the Git sheet", page.git.form ~= nil and #queue == 0)
 	page.git.form.secrets = { { path = "mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GONE" } }
-	check("a field that is no longer in the secret status offers no Move to secrets", find(View.sheet(page, mac), "Move to secrets") == nil)
+	check("a field that is no longer in the secret status offers no Move to secrets", find(sheet_or_item(page, mac), "Move to secrets") == nil)
 	page.git.form.secrets = { { path = "mcp/gh.json", line = 4, category = "github-token", server = "gh", ["in"] = "env", key = "GH_TOKEN" } }
-	check("a current MCP field offers Move to secrets", find(View.sheet(page, mac), "Move to secrets") ~= nil)
+	check("a current MCP field offers Move to secrets", find(sheet_or_item(page, mac), "Move to secrets") ~= nil)
 	click("kit-g-move=1")
 	moved = page.git.form == nil
 	check("Move to secrets drafts a move of exactly that field", #queue == 1 and queue[1].argv:find("secret move", 1, true) ~= nil)
@@ -2683,7 +2710,7 @@ do
 	open_page(page, nil, queue)
 	while #queue > 0 do reply(raw) end
 	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
-	check("the bundle picker says what the move does", has(View.sheet(page, mac), "leaves links at the old paths"))
+	check("the bundle picker says what the move does", has(sheet_or_item(page, mac), "leaves links at the old paths"))
 	Kit.event(page, { ev = "action", act = "kit-w-folder-pick", value = "/home/work/shared" })
 	check("a folder name that works skips the name form and plans at once",
 		page.write.form == nil and #queue > 0 and queue[1].argv:find("plan", 1, true) ~= nil)
@@ -2698,7 +2725,7 @@ do
 			{ path = "/home/alpha/app", count = 3, tokens = 3400, checked = true, bundles = { "/home/kit/bundles/shared" } },
 			{ path = "/home/beta/app", count = 2, tokens = 900, unchecked = "omp timed out" } } },
 		changes = {}, warnings = { "Other projects are unchecked", "gamma: no projects folder to check what loads" }, steps = {} })
-	local sheet = View.sheet(page, mac)
+	local sheet = sheet_or_item(page, mac)
 	check("the draft names the move, the folders and what moves",
 		has(sheet, "Move shared to Kit") and has(sheet, "~/work/shared") and has(sheet, "~/kit/bundles/shared") and has(sheet, "rules · skills"))
 	check("the draft says what stays and why", has(sheet, "guard.ts: imports package zod"))
@@ -2711,7 +2738,7 @@ do
 		not counted and not has(sheet, "Other projects are unchecked"))
 	check("the attachment order waits under Details", has(sheet, "Details") and not has(sheet, "~/work/shared → ~/kit/bundles/shared"))
 	Kit.event(page, { ev = "action", act = "kit-w-details" })
-	check("Details shows the attachment order", has(View.sheet(page, mac), "~/alpha/app: ~/work/shared → ~/kit/bundles/shared"))
+	check("Details shows the attachment order", has(sheet_or_item(page, mac), "~/alpha/app: ~/work/shared → ~/kit/bundles/shared"))
 	local function button(root, act)
 		if not root then return nil end
 		local p = root.p
@@ -2722,18 +2749,18 @@ do
 		end
 		return nil
 	end
-	local apply = button(View.sheet(page, mac), "kit-w-apply=adopt-1:hash")
+	local apply = button(sheet_or_item(page, mac), "kit-w-apply=adopt-1:hash")
 	check("the primary button says Move", apply ~= nil and table.find(text(apply), "Move") ~= nil)
 	Kit.event(page, { ev = "action", act = "kit-w-clear" })
 	check("Cancel on a draft named after its folder closes it, with no name form behind it",
-		page.write.form == nil and page.write.plan == nil and View.sheet(page, mac) == nil)
+		page.write.form == nil and page.write.plan == nil and sheet_or_item(page, mac) == nil)
 	while #queue > 0 do reply(raw) end
 	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
 	Kit.event(page, { ev = "action", act = "kit-w-folder-pick", value = "/home/work/shared" })
 	reply({ version = 1, refused = "The bundle name or path is already in use: /home/kit/bundles/shared" })
 	check("a refused folder name opens the name form with the reason",
 		page.write.form ~= nil and page.write.form.kind == "adopt-bundle" and page.write.form.target == "/home/work/shared"
-		and has(View.sheet(page, mac), "already in use"))
+		and has(sheet_or_item(page, mac), "already in use"))
 	Kit.event(page, { ev = "action", act = "kit-w-close" })
 	while #queue > 0 do reply(raw) end
 	page.undo = { id = "adopt-1", op = "adopt-bundle" }
@@ -2778,9 +2805,9 @@ do
 	also.kitFolder.alsoUse = true
 	reply(also)
 	check("an Also use draft replaces the paths draft and says so under Details", page.write.plan.id == "also-2"
-		and not has(View.sheet(page, mac), "get it through Also use"))
+		and not has(sheet_or_item(page, mac), "get it through Also use"))
 	Kit.event(page, { ev = "action", act = "kit-w-details" })
-	check("Details names Also use", has(View.sheet(page, mac), "Spheres that list this folder get it through Also use."))
+	check("Details names Also use", has(sheet_or_item(page, mac), "Spheres that list this folder get it through Also use."))
 	Kit.event(page, { ev = "action", act = "kit-w-clear" })
 	while #queue > 0 do reply(raw) end
 	Kit.event(page, { ev = "action", act = "kit-w-adopt-folder" })
@@ -2809,7 +2836,7 @@ do
 	open_page(picker_page, nil, queue)
 	while #queue > 0 do reply(braw) end
 	Kit.event(picker_page, { ev = "action", act = "kit-w-adopt-folder" })
-	local picker = View.sheet(picker_page, mac)
+	local picker = sheet_or_item(picker_page, mac)
 	check("the picker says why a bundle of links cannot move, and offers no move for it",
 		has(picker, "Its items are links into ~/.local/share/chezmoi/life. Edit them there.") and has(picker, "It has no Kit items.")
 		and button(picker, "kit-w-folder-pick=/home/life/.agents") == nil and button(picker, "kit-w-folder-pick=/home/play/.agents") ~= nil)
@@ -2820,7 +2847,7 @@ do
 	Kit.event(picker_page, { ev = "action", act = "kit-w-folder-pick", value = "/home/play/.agents" })
 	reply({ version = 1, refused = "/home/play/.agents/skills/x is a link to /home/dots/x. Kit changes only plain files and folders.",
 		actions = { "Open source" }, target = "/home/dots/x" })
-	picker = View.sheet(picker_page, mac)
+	picker = sheet_or_item(picker_page, mac)
 	check("a refused pick stays in the picker with the refusal, its paths under ~", picker_page.write.form ~= nil
 		and picker_page.write.form.kind == "adopt-bundle" and picker_page.write.request == nil
 		and has(picker, "~/play/.agents/skills/x is a link to ~/dots/x."))

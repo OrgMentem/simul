@@ -2874,4 +2874,45 @@ do
 		origin ~= nil and Fake.text(origin) == "SHIP")
 end
 
+-- Find's History: the pane's size comes from the client that used it last,
+-- so the tree must not depend on it. With a lane other than Idle on view the
+-- section is drawn under Idle for a wide screen and under that lane for a
+-- narrow one (lanes.css shows one); a lane whose only rows are the narrow
+-- copy keeps its empty state for a wide screen.
+do
+	local function history_ctx(cols, rows)
+		local ctx = ctx_of({ lane = "working" })
+		local agents = {}
+		for _, agent in ctx.list.agents do
+			if agent.lane ~= "working" then table.insert(agents, agent) end
+		end
+		ctx.list.agents = agents
+		ctx.ui.settings_cols, ctx.ui.settings_rows = cols, rows
+		ctx.closed = { on = true, all = { { file = "/s/old.jsonl", at = NOW - 60, cwd = "/home/p/alpha", title = "Old work", hay = "old work" } } }
+		return ctx
+	end
+	local function lane_of(root, lane)
+		return Fake.find(root, function(n) return Fake.has_class(n, "ar-lane") and Fake.has_class(n, "is-" .. lane) end)
+	end
+	local function heads(node, class)
+		return #Fake.all(node, function(n) return Fake.has_class(n, "ar-hist-head") and Fake.has_class(n, class) end)
+	end
+	local mac, phone = app_of(history_ctx(160, 48)), app_of(history_ctx(46, 40))
+	check("History draws the same tree at a Mac's and a phone's size", Fake.text(mac) == Fake.text(phone)
+		and #Fake.by_class(mac, "is-hist-narrow") == #Fake.by_class(phone, "is-hist-narrow"))
+	local idle, working = lane_of(mac, "idle"), lane_of(mac, "working")
+	check("History sits under Idle for a wide screen and under the lane on view for a narrow one",
+		heads(idle, "is-hist-wide") == 1 and heads(working, "is-hist-narrow") == 1 and heads(idle, "is-hist-narrow") == 0)
+	local empty = Fake.find(working, function(n) return Fake.has_class(n, "ar-empty-wide") end)
+	check("a lane with only the narrow History keeps its empty state for a wide screen",
+		Fake.has_class(working, "is-empty-wide") and not Fake.has_class(working, "is-empty")
+			and empty ~= nil and Fake.has_class(empty, "is-hist-wide")
+			and Fake.find(empty, function(n) return n.p.role == "ar.native-empty" end) ~= nil)
+	local on_idle = history_ctx(160, 48)
+	on_idle.ui.lane = "idle"
+	local root = app_of(on_idle)
+	check("with Idle on view History is drawn once, for every width",
+		#Fake.by_class(root, "ar-hist-head") == 1 and #Fake.by_class(root, "is-hist-wide") == 0 and #Fake.by_class(root, "is-hist-narrow") == 0)
+end
+
 T.done()

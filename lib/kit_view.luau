@@ -67,7 +67,9 @@ end
 local function display(st, phone)
 	local model = st.model
 	local writable = model and not model.managed_on
-	local sources = st.phone and writable and not st.review and Sources.idle(st)
+	-- Kit draws one tree for every client (V.body), so the phone's own copy
+	-- of this menu (V.floating) holds the source verbs.
+	local sources = phone and writable and not st.review and Sources.idle(st)
 	local folder_here = not st.callbacks.folder_settings
 	local function option(key, label, icon, act, checked)
 		return U.div("ar-vm-line", { U.el("div", { key = "t", class = "ar-vm-row" .. (if checked then " is-on" else ""),
@@ -145,7 +147,8 @@ function V.hints(st, mode)
 	-- Pick and Move change Kit; another host's Kit keeps the moving keys only.
 	if st.model and not writable then keys = { keys[1], keys[2] } end
 	local hints = if not hide then U.div("ar-hints kit-hints", keys, "hints") else nil
-	local toolbar = if writable and not st.phone and not st.find and not st.write.form then SourceView.toolbar(st) else nil
+	-- A phone hides the toolbar (kit.css): its source verbs are in Kit display.
+	local toolbar = if writable and not st.find and not st.write.form then SourceView.toolbar(st) else nil
 	return if toolbar then U.div("ks-footer", nodes(if st.wide then hints else nil, toolbar), "kit-controls") else hints
 end
 
@@ -271,12 +274,12 @@ local function status_chips(st)
 	return out
 end
 
--- A row with words: a failed check anywhere, and every state on the phone,
--- where it leads the list and scrolls away with it.
-local function status_rows(st, phone)
+-- A row with words: a failed check on every width (`bad`), and the phone's
+-- other states (`good`), which lead its list and scroll away with it.
+local function status_rows(st, good)
 	local out = {}
 	for i, s in status(st) do
-		if not (s.bad or phone) then continue end
+		if (s.bad == true) == good then continue end
 		table.insert(out, U.div("kit-status" .. (if s.bad then " is-bad" else ""), nodes(
 			if s.bad then U.icon("x-circle") else nil,
 			U.el("span", { key = "t", class = "kit-status-t", title = s.title, text = if s.bad then s.text .. ": " .. s.title else s.text }),
@@ -345,9 +348,9 @@ local function sphere_row(st)
 	local col = st.model.columns[st.column]
 	if not col then return nil end
 	local label = col.name .. ": all spheres"
-	return U.div("kit-srow", nodes(
+	return U.div("kit-srow kit-only-ph", nodes(
 		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
-			actions = { click = "kit-cost" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
+			actions = { click = "kit-cost=pick" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }),
 		table.unpack(review_badges(st))), "srow")
 end
@@ -382,21 +385,23 @@ local function mark(cell)
 	return nil
 end
 
-local function cell_node(st, item, col)
+-- A Mac cell, or with `phone` the phone's one cell for the sphere in view,
+-- which the row draws beside the Mac's cells (kit.css shows one of them).
+local function cell_node(st, item, col, phone)
 	local cell = Model.cell(item, col)
 	local source = st.sources.by_bundle[item.group.path]
+	local class = if phone then "kit-st kit-only-ph" else "kit-c" .. (if st.only and col.index == st.column then " is-col" else "")
+	local key = if phone then "ph" else "c" .. col.index
 	if source then
 		local clash = SourceView.clashes(source, item.name, col.name, true)
-		if clash[1] then
-			local class = if st.phone then "kit-st" else "kit-c" .. (if st.only and col.index == st.column then " is-col" else "")
-			return U.div(class .. " ks-clash-cell", clash, "c" .. col.index)
-		end
+		if clash[1] then return U.div(class .. " ks-clash-cell", clash, key) end
 	end
 	-- An empty cell has nothing to turn off; the item's sheet keeps every sphere.
-	local action = if Write.can_deny(item) and cell.tone ~= "absent" then "kit-w-cell-row=" .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
+	-- A phone's tap opens the choices; a Mac's click drafts at once (kit_state).
+	local action = if Write.can_deny(item) and cell.tone ~= "absent"
+		then (if phone then "kit-w-cell-pick=" else "kit-w-cell-row=") .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
 	local staged = Writes.deny_mark(st, item, col)
 	local tone = " is-" .. (TONES[cell.tone] or cell.tone)
-	local class = if st.phone then "kit-st" else "kit-c" .. (if st.only and col.index == st.column then " is-col" else "")
 	local title = col.name .. ": " .. (cell.reason or cell.label)
 	local label = col.name .. ": " .. cell.label
 	local kids
@@ -404,13 +409,18 @@ local function cell_node(st, item, col)
 		class ..= if staged == "open" then " is-gain" else " is-lose"
 		label = col.name .. (if staged == "open" then " gets it after Apply" else " loses it after Apply")
 		title, kids = label, { U.icon(if staged == "open" then "plus" else "minus") }
-	elseif st.phone then
-		-- A row above "does not get" is one the sphere gets, so a plain "gets it" has no mark.
-		-- A fault can keep an item there that omp does not load: that row has its words.
+	elseif phone then
+		-- A plain "gets it" has no mark, and a row the sphere does not get stays
+		-- in its bundle, dim (kit.css), and says so. A fault can keep an item
+		-- in the sphere's list that omp does not load: that row has its words.
 		-- A review lists the whole kit: there the dot says that this sphere gets the item.
 		if cell.tone == "open" and not st.review then return nil end
 		if cell.tone == "absent" then
-			if st.review or not Model.attached_fault(st.model, item, col) then return nil end
+			if st.review then return nil end
+			if not Model.attached_fault(st.model, item, col) then
+				return U.el("span", { key = key, class = class .. tone, title = col.name .. " does not get it" },
+					{ U.text("kit-st-t", "Does not get", "state") })
+			end
 			label, title = col.name .. ": Not loaded", col.name .. ": " .. cell.reason
 		end
 		-- The Mac's marks, and words for the state.
@@ -421,7 +431,7 @@ local function cell_node(st, item, col)
 	else
 		kids = nodes(mark(cell))
 	end
-	return U.el(if action then "button" else "span", { key = "c" .. col.index, class = class .. tone,
+	return U.el(if action then "button" else "span", { key = key, class = class .. tone,
 		title = title, attrs = { ["aria-label"] = label }, actions = if action then { click = action } else nil,
 	}, kids)
 end
@@ -443,34 +453,28 @@ local function secret_state(st, item)
 		text = Write.SECRET_STATES[entry.state] })
 end
 
+-- A row: its name, the phone's cell for the sphere in view, then the Mac's
+-- cells. `is-out`: the sphere in view does not get it (a phone dims it);
+-- `is-dim`: the same while the Mac shows that one sphere.
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
-	-- On a phone the sphere's own bundle is the configured case: only another bundle has its label.
-	local own = st.phone and not st.review and st.model.columns[st.column]
 	local kids = nodes(Writes.pick(st, item, ICONS[item.kind] or "file"), U.text("kit-nm", item.name, "name"),
-		if (st.review == "fault" or (st.by_kind and not st.review)) and not (own and own.own == item.group)
-			then U.text("kit-o kit-bl", item.group.label, "bundle") else nil,
-		if st.review ~= "new" and Model.is_new(st, item) then
-			-- A phone's row keeps the mark alone, so the name has the width.
-			(if st.phone then U.el("span", { key = "new", class = "kit-new", title = "New learned skill",
-				attrs = { ["aria-label"] = "New learned skill" } }, { U.icon("flame") })
-			else U.div("kit-tag is-new", { U.icon("flame"), U.text("", "New", "t") }, "new")) else nil,
+		if st.review == "fault" or (st.by_kind and not st.review) then U.text("kit-o kit-bl", item.group.label, "bundle") else nil,
+		-- A phone's row keeps the mark alone, so the name has the width (kit.css).
+		if st.review ~= "new" and Model.is_new(st, item) then U.el("span", { key = "new", class = "kit-tag is-new",
+			title = "New learned skill", attrs = { ["aria-label"] = "New learned skill" } }, { U.icon("flame"), U.text("kit-new-t", "New", "t") }) else nil,
 		if item.notice and st.review ~= "fault" then U.el("span", { class = "kit-tag is-bad", key = "warning", title = item.notice }, { U.icon("warn") }) else nil,
 		secret_state(st, item),
 		Writes.mark(st, item))
 	local col = st.model.columns[st.column]
-	local right
-	if st.phone then
-		right = if col then cell_node(st, item, col) else nil
-	else
-		local entries = {}
-		for _, c in cols do table.insert(entries, cell_node(st, item, c)) end
-		right = U.div("kit-cells", entries, "cells")
-	end
+	local entries = {}
+	for _, c in cols do table.insert(entries, cell_node(st, item, c, false)) end
+	local out = not st.review and col and Model.cell(item, col).tone == "absent"
 	return U.div("kit-r" .. (if st.cursor_key == item.key then " is-cur" else "") .. (if st.selected == item.key then " is-sel" else "")
-		.. (if not st.review and (st.only or st.phone) and col and Model.cell(item, col).tone == "absent" then " is-dim" else ""), nodes(
+		.. (if out then " is-out" .. (if st.only then " is-dim" else "") else ""), nodes(
 		U.el("div", { class = "kit-n", key = "n", title = item.name, attrs = { role = "button" }, actions = { click = "kit-row=" .. value } }, kids),
-		right
+		if col then cell_node(st, item, col, true) else nil,
+		U.div("kit-cells", entries, "cells")
 	), "r" .. item.index)
 end
 
@@ -485,41 +489,33 @@ local function group_head(st, group, index, cols)
 	local git = st.sources.by_bundle[source.path]
 	local fold = "kit-fold-group=" .. index
 	local attrs = { role = "button", ["aria-expanded"] = tostring(not folded) }
-	if kind == "rest" and st.phone then
-		return U.el("button", { key = "head", class = "kit-r kit-g kit-rest", attrs = attrs, actions = { click = fold } }, {
-			U.icon(if folded then "chev-r" else "chev"), U.text("kit-g-t", source.label, "t"), U.text("kit-g-w", tostring(#group.rows), "n"),
-		})
-	end
-	local has_path = path and (not st.phone or kind == "learned")
 	local icon = if kind == "review" then (if st.review == "fault" then "warn" else "flame")
 		elseif kind ~= "rest" then GROUP_ICONS[kind] or KIND_ICONS[source.label] or "box" else nil
 	local source_nodes = if git then nodes(
 		button("fold", if folded then "Expand bundle" else "Fold bundle", fold, "ks-fold", if folded then "chev-r" else "chev"),
 		SourceView.head(git), SourceView.update(git)) else nil
-	local head = nodes(if not st.phone or folded then U.icon(if folded then "chev-r" else "chev") else nil,
+	-- The Mac shows a bundle's path and marks each sphere's own bundle in its
+	-- cells; a phone shows the reach of the sphere in view instead (kit.css).
+	local head = nodes(U.icon(if folded then "chev-r" else "chev"),
 		if icon then U.icon(icon) else nil,
-		-- is-al: on a phone an unfolded head's title stands over its items' names (kit.css).
-		U.text("kit-g-t" .. (if st.phone and not folded then " is-al" else ""), source.label, "t"),
-		if has_path then U.text(if st.phone then "kit-g-w is-mono" else "kit-g-p" .. (if kind == "learned" then " is-keep" else ""), path, "p") else nil,
-		if st.phone and label and not has_path then U.text("kit-g-w", label, "reach") else nil,
+		U.text("kit-g-t", source.label, "t"),
+		if path then U.text("kit-g-p" .. (if kind == "learned" then " is-keep" else ""), path, "p") else nil,
+		if label and not span then U.text("kit-g-w kit-only-ph", label, "reach") else nil,
 		if not kind or kind == "rest" or kind == "review" then U.text("kit-g-w", tostring(#group.rows), "n")
 			elseif #group.rows == 0 and not source.other then U.text("kit-g-w", "Empty", "empty") else nil)
-	local right
-	if not st.phone then
-		right = cells(st, cols, if span then nil else function(c)
-			if c.own == source then return U.el("span", { class = "kit-dot is-own", title = c.name .. ": own bundle" }) end
-			if path and c.bundles_by_path[path] then return U.el("span", { class = "kit-dot is-own is-also", title = c.name .. ": Also use" }) end
-			return nil
-		end)
-		if span then table.insert(right.c, U.text("kit-span" .. (if kind == "shelf" then " is-none" else ""), span, "span")) end
-	end
+	local right = cells(st, cols, if span then nil else function(c)
+		if c.own == source then return U.el("span", { class = "kit-dot is-own", title = c.name .. ": own bundle" }) end
+		if path and c.bundles_by_path[path] then return U.el("span", { class = "kit-dot is-own is-also", title = c.name .. ": Also use" }) end
+		return nil
+	end)
+	if span then table.insert(right.c, U.text("kit-span" .. (if kind == "shelf" then " is-none" else ""), span, "span")) end
 	local name = if source_nodes then U.div("kit-n ks-bundle", source_nodes, "n")
 		else U.el("div", { key = "n", class = "kit-n", attrs = attrs, actions = { click = fold } }, head)
 	return U.div("kit-r kit-g", nodes(name, right), "head")
 end
 
 local function auxiliary_row(st, cols, key, class, kids)
-	return U.div("kit-r " .. class, nodes(U.div("kit-n", kids, "n"), if not st.phone then cells(st, cols) else nil), key)
+	return U.div("kit-r " .. class, { U.div("kit-n", kids, "n"), cells(st, cols) }, key)
 end
 
 
@@ -532,7 +528,7 @@ local function notice_line(key, title, detail, icon, label, act, line)
 	if line then
 		-- The line is one button: its name holds the notice's words, then the verb.
 		local name = title .. (if detail then " · " .. detail else "") .. (if label then ": " .. label else "")
-		return U.el("div", { key = key, class = "kit-nt ks-notice kit-proactive is-line" .. (if icon == "x-circle" then " is-error" elseif icon == "info" then " is-info" else ""),
+		return U.el("div", { key = key, class = "kit-nt ks-notice kit-proactive is-line kit-only-ph" .. (if icon == "x-circle" then " is-error" elseif icon == "info" then " is-info" else ""),
 			attrs = if act then { role = "button", ["aria-label"] = name } else nil,
 			actions = if act then { click = act } else nil }, nodes(
 			U.el("span", { key = "mark", class = "kit-nt-i" }, if icon == "info" then {} else { U.icon(icon) }),
@@ -545,6 +541,14 @@ local function notice_line(key, title, detail, icon, label, act, line)
 		U.div("kit-proactive-copy", nodes(U.text("kit-nt-t", title, "title"),
 			if detail then U.text("kit-o", detail, "detail") else nil), "copy"),
 		if label then button("action", label, act, "kit-link") else nil), key)
+end
+
+-- A notice under an item or a bundle head: the Mac's line with its button,
+-- and the phone's one control (`kit-nt-pair` lays out as its two children).
+local function notice_pair(key, title, detail, icon, label, act)
+	local mac = notice_line("dk", title, detail, icon, label, act)
+	mac.p.class ..= " kit-only-dk"
+	return U.div("kit-nt-pair", { mac, notice_line("ph", title, detail, icon, label, act, true) }, key)
 end
 
 local function row_notice(st, index)
@@ -569,12 +573,12 @@ local function row_notice(st, index)
 	-- The control names its result (PRODUCT.md, What to show, 6).
 	local label = if kind == "unused-skill" then "Turn off in " .. n.sphere
 		elseif kind == "learned-skill" and n.sphere then "Move to " .. n.sphere else n.action.label
-	return notice_line("proactive-" .. index, title, detail, icon, label,
-		if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil, st.phone)
+	return notice_pair("proactive-" .. index, title, detail, icon, label,
+		if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil)
 end
 
 local function bundle_notices(st, path, shown)
-	local col = (st.phone or st.only) and st.model.columns[st.column]
+	local col = st.only and st.model.columns[st.column]
 	local rows
 	for _, index in st.model.stack_by_bundle[path] or {} do
 		local notice = st.model.row_notices[index]
@@ -589,8 +593,8 @@ local function bundle_notices(st, path, shown)
 		end
 		rows = rows or {}
 		local label = if notice.existing_source then "Use in " .. notice.sphere else notice.action.label
-		table.insert(rows, notice_line("stack-" .. index, title, notice.message, "info", label,
-			if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil, st.phone))
+		table.insert(rows, notice_pair("stack-" .. index, title, notice.message, "info", label,
+			if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil))
 	end
 	return rows
 end
@@ -628,7 +632,9 @@ end
 
 local function grid(st, cols)
 	local groups = { U.div("kit-grid-top", {}, "top") }
-	if st.phone then for _, node in status_rows(st, true) do table.insert(groups, node) end end
+	-- The phone's states lead its list; a failed check has its row above the headings.
+	local states = status_rows(st, true)
+	if #states > 0 then table.insert(groups, U.div("kit-only-ph kit-ph-status", states, "ph-status")) end
 	local base = #groups
 	if not st.review then
 		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
@@ -664,14 +670,14 @@ local function grid(st, cols)
 				if notice then table.insert(rows, notice) end
 			end
 			for i, finding in Write.secret_findings(st, item) do
-				table.insert(rows, notice_line("secret-" .. item.index .. "-" .. i, "Possible secret",
+				table.insert(rows, notice_pair("secret-" .. item.index .. "-" .. i, "Possible secret",
 					"Line " .. tostring(finding.line) .. (if finding.key then " · " .. finding.key else ""), "warn", "Review",
-					"kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line), st.phone))
+					"kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line)))
 			end
 			local source = st.sources.by_bundle[item.group.path]
 			if source and item.kind == "skill" then
 				local col = st.model.columns[st.column]
-				for _, line in SourceView.clashes(source, item.name, if (st.phone or st.only) and col then col.name else nil) do
+				for _, line in SourceView.clashes(source, item.name, if st.only and col then col.name else nil) do
 					table.insert(rows, U.div("ks-row-notice", { line }, "clashes-" .. item.index .. "-" .. line.p.key))
 				end
 			end
@@ -717,7 +723,7 @@ local function grid(st, cols)
 		table.insert(groups, U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
 			elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty"))
 	end
-	return U.div(if st.phone then "kit-ph" else "kit-mx-b", groups, "grid")
+	return U.div("kit-mx-b", groups, "grid")
 end
 
 local function pane_head(title, icon, close, label)
@@ -764,8 +770,8 @@ local function cost_rows(st, drawer)
 		local draft = not drawer and Writes.project(st, col)
 		local cost = st.model.cost_by_sphere[col.name]
 		local warning = st.model.cost_warnings[col.name]
-		-- A phone's sheet is its list of spheres: every sphere has a row, and a row shows that sphere.
-		local pick = drawer and st.phone
+		-- The phone's sheet is its list of spheres: every sphere has a row, and a row shows that sphere.
+		local pick = drawer and st.cost_pick
 		if cost or not drawer or pick then
 			local tip = table.concat(nodes(
 				if warning then "High context cost" else nil,
@@ -826,10 +832,14 @@ local function sphere_inspector(st)
 	return U.div("kit-insp", { U.div("kit-insp-b", { U.div("kit-ib", body, "ib") }, "body") }, "inspector")
 end
 
+-- One tree serves every client of the pane, and `cx` has the size of the
+-- client that used the pane last: Luau cannot tell which client looks. So
+-- the tree holds the Mac's table and the phone's own nodes (`kit-only-ph`),
+-- and each client's CSS shows its layout (kit.css: `@media` for the phone,
+-- whose window is its pane; `@container` for a narrow Mac pane). `st.wide`
+-- only tunes the Mac's keys and words.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
-	local phone = cx ~= nil and (cx.cols <= 80 or cx.rows <= 25)
-	if phone ~= st.phone then st.phone, st.dirty = phone, true end
 	local children, shown = {}, 0
 	if status_text and status_text ~= "ready" then
 		-- Simul's Arena: Spheres is absent, older or newer than this Simul, or
@@ -857,24 +867,24 @@ function V.body(st, status_text, cx)
 	else
 		Kit.progress(st)
 		local model, cols = st.model, {}
-		if not phone then for _, node in status_rows(st, false) do table.insert(children, node) end end
-		if not phone then
-			local start = math.floor((st.column - 1) / Kit.COLUMNS) * Kit.COLUMNS + 1
-			for i = start, math.min(#model.columns, start + Kit.COLUMNS - 1) do table.insert(cols, model.columns[i]) end
-			table.insert(children, headings(st, cols))
-		end
+		for _, node in status_rows(st, false) do table.insert(children, node) end
+		local start = math.floor((st.column - 1) / Kit.COLUMNS) * Kit.COLUMNS + 1
+		for i = start, math.min(#model.columns, start + Kit.COLUMNS - 1) do table.insert(cols, model.columns[i]) end
+		table.insert(children, headings(st, cols))
 		shown = #cols
 		table.insert(children, grid(st, cols))
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end
-	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true, cx)
+	-- The pane beside the table: the open item or the sphere in view. A pane
+	-- too narrow for both hides the sphere's and lays the item over the list (kit.css).
+	local panel = if st.model then (if st.selected then item_detail(st, cx)
 		else SourceView.inspector(st) or sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
 	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
 		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
 		actions = if st.display then { click = "kit-outside" } else nil },
-		nodes(U.div("kit-mx" .. (if phone then " is-phone" else "") .. (if st.only then " has-col" else "")
+		nodes(U.div("kit-mx" .. (if st.only then " has-col" else "")
 			.. (if shown > 0 then " is-c" .. shown else "") .. (if picking then " is-picking" else ""), children, "matrix"), panel))
 end
 
@@ -882,17 +892,16 @@ function V.footer(st)
 	if not st.model then return {} end
 	local writable = not st.model.managed_on
 	local bar, slim
-	if writable then bar, slim = Writes.bar(st, button, false) end
-	-- A phone has two rows in one box: the sphere's name opens the spheres, and
-	-- Kit display holds the source verbs. On its side a line that only waits
-	-- for Undo shares the sphere row's line (kit.css); a draft keeps its own.
-	if st.phone then
-		-- is-find: with the keyboard up, a line that only waits for Undo gives its room to the list.
-		return { U.div("kit-foot" .. (if slim then " is-row" else "") .. (if st.find then " is-find" else ""),
-			nodes(bar, sphere_row(st)), "kit-foot") }
-	end
+	if writable then bar, slim = Writes.bar(st, button) end
+	-- A phone has two rows in one box: the bar, then the sphere row, whose
+	-- name opens the spheres (Kit display holds the source verbs). On its side
+	-- a line that only waits for Undo shares the sphere row's line (kit.css);
+	-- a draft keeps its own. is-find: with the keyboard up, that line gives its
+	-- room to the list. The Mac shows the bar alone, then its Spheres button.
 	local costs = not st.wide and not st.write.form and next(st.model.cost_by_sphere)
-	return nodes(bar, if costs then U.div("ks-toolbar kit-cost-tools", {
+	return nodes(U.div("kit-foot" .. (if slim then " is-row" else "") .. (if st.find then " is-find" else ""),
+		nodes(bar, sphere_row(st)), "kit-foot"),
+		if costs then U.div("ks-toolbar kit-cost-tools", {
 		button("cost", "Spheres", "kit-cost", "kit-cost-trigger") }, "cost-tools") else nil)
 end
 
@@ -963,12 +972,15 @@ local function kit_hint(st, cx)
 	return nil
 end
 
-item_detail = function(st, wide, cx)
+item_detail = function(st, cx)
 	local model = st.model
 	local item = model.items[model.by_key[st.selected]]
 	if not item then return nil end
 	local value = st.stamp .. ":" .. item.index
-	local close = "kit-close"
+	-- While its fields are edited, × ends the edit; Kit takes no other act
+	-- then (kit_state). A busy edit keeps it.
+	local editing = st.write.form and st.write.form.kind == "edit" and st.write.form.item == item.key
+	local close = if not editing then "kit-close" elseif st.write_busy then nil else "kit-w-close"
 	local col = model.columns[st.column]
 	local cell = col and Model.cell(item, col)
 	local weight = (cell and cell.tokens) or item.tokens
@@ -976,7 +988,7 @@ item_detail = function(st, wide, cx)
 		elseif item.kind == "mcp" then "Context unknown: no cached tools" else "Context unknown"
 	-- What it is and where it lives, then its file on a line of its own.
 	local children = nodes(
-		if wide then pane_head(item.name, ICONS[item.kind] or "file", close, "Close") else nil,
+		pane_head(item.name, ICONS[item.kind] or "file", close, "Close"),
 		U.div("kit-meta", {
 			U.text("kit-meta-k", (KIND_NAMES[item.kind] or "Item") .. " in " .. item.group.label .. " · " .. context_text, "source"),
 			U.text("kit-meta-p", Model.short(item.path, model.home), "path"),
@@ -999,7 +1011,6 @@ item_detail = function(st, wide, cx)
 		end
 	end
 	table.insert(children, U.div("kit-field", { U.text("kit-fl", "Who gets it", "l"), U.div("kit-chips", chips, "chips") }, "reach"))
-	local editing = st.write.form and st.write.form.kind == "edit" and st.write.form.item == item.key
 	local edits
 	if editing then
 		local form
@@ -1073,17 +1084,11 @@ item_detail = function(st, wide, cx)
 		end
 	end
 	if #links > 0 then table.insert(children, U.div("kit-acts kit-links", links, "links")) end
-	local draft = if not wide then Writes.bar(st, button, true) else nil
-	if draft then table.insert(children, draft) end
 	local foot = edits or Writes.verbs(st, item, button, false)
 	if st.review and not editing and item.mtime and (if st.review == "fault" then not item.notice and not item.proactive_fault and Model.is_fault(st, item) else Model.is_new(st, item)) then
 		table.insert(foot, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value))
 	end
 	local content = U.div("kit-ib", children, "ib")
-	if not wide then
-		if editing then close = if not st.write_busy then "kit-w-close" else nil end
-		return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, { content }, foot)
-	end
 	return U.div("kit-insp kit-item-panel", nodes(
 		U.div("kit-insp-b", { content }, "body"),
 		if #foot > 0 then U.div("kit-acts kit-insp-f", foot, "foot") else nil
@@ -1132,7 +1137,6 @@ function V.sheet(st, cx)
 	end
 	local guide = kit_hint(st, cx)
 	if guide then return guide end
-	if st.selected and not st.wide then return item_detail(st, false, cx) end
 	return nil
 end
 

@@ -1,5 +1,29 @@
 # Simul and Spheres changelog
 
+## Changes in 0.430.3
+
+- **An update that stopped partway can finish.** When an update stopped
+  after Simul fetched the new version and before it installed it, for
+  example because the Mac shut down, **Settings › Alerts › Updates** could
+  give a shell command instead of **Update** from then on. Now the row
+  offers **Update** again, and the update finishes. If the new version then
+  does not start, Simul puts back the version you had.
+- **A folder move note no longer holds up later prompts.** After a folder
+  move, the next prompt from each resumed agent's card begins with a note
+  that the folder moved. When Simul reloaded or closed while that prompt
+  was on its way, each later prompt to that agent waited a second and went
+  without the note, for good. Now those prompts go at once, and after an
+  hour the note goes with the next prompt.
+- **A setting no longer changes back by itself.** Simul and Spheres write
+  some settings and records from several windows. When one of those writes
+  stopped halfway, the new value showed, and a few seconds later another
+  window put the earlier value back. Now a write that stops halfway leaves
+  the earlier value as it was.
+- **Spheres in omp lists two more folder move commands.**
+  `simul move seal` ends a pending folder move whose run stopped, without
+  touching the folders. `simul move recover` finishes a folder move whose
+  outcome is unknown, as **Recover** in Checks does.
+
 ## Changes in 0.430.2
 
 - **The console's field keeps a reply and an answer apart.** Text that was

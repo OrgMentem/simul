@@ -181,6 +181,8 @@ Simul stop and resume agents as part of the move.
 | `simul move apply --plan FILE --exec-id ID --json` | Apply a saved plan and record the outcome. Use `--only ID` with the same execution ID to retry a named change after a successful folder move. |
 | `simul move check --plan FILE --json` | Check what still needs attention after the folder move. |
 | `simul move status --exec-id ID --json` | Read the recorded outcome for a folder move. |
+| `simul move seal --exec-id ID --json` | End a pending folder move whose run has stopped, without touching the folders. Simul records that the move did not happen, or that its outcome is unknown when the move may have started. |
+| `simul move recover --exec-id ID --json` | Finish a folder move whose outcome is unknown, as [**Recover** in Checks](project-page.md#move-a-project-folder) does. When the reply holds a confirmation digest, check the paths and session counts, then pass it with `--confirm DIGEST`. |
 
 ### Edit the spheres file
 

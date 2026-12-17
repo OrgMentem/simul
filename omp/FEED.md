@@ -238,7 +238,7 @@ part of the work, not a kind.
 | `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found. A reader must not classify a turn whose id is `null`. | `TurnFacts.turn` |
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
 | `turn.last.stop` | S | omp `stopReason`: `"stop"`, `"length"`, `"error"` or `"aborted"`. | `Transcript.stop(pane)` |
-| `turn.last.by_user` | B? | Present on every `"aborted"` turn: `true` when the user stopped it (omp's errorMessage `Interrupted by user`), else `false` (omp's own aborts: its resume notice after a process exit, a failed streaming edit preview). Absent for other stops, and from writers before Simul 0.369.5. | `TurnFacts.stop`: `"aborted"` only for `true` (the card's interruption note) |
+| `turn.last.by_user` | B? | Present on every `"aborted"` turn unless the size guard dropped it (§6): `true` when the user stopped it (omp's errorMessage `Interrupted by user`), else `false` (omp's own aborts: its resume notice after a process exit, a failed streaming edit preview). Absent for other stops, and from writers before Simul 0.369.5. A reader shows no interruption note when it is absent. | `TurnFacts.stop`: `"aborted"` only for `true` (the card's interruption note) |
 | `turn.last.error` | S? | Present on an `"error"` turn when omp gave an errorMessage: that text cut at 2 000 code points (a provider's error, a quota or sign-in failure, a refusal such as `Refusal (cyber): …`; omp keeps no assistant message for a refusal, only a `provider_refusal` entry, but the writer sees the message at `message_end`, and a replay of the session reads that entry). Absent for other stops, and from writers before Simul 0.375.0. A reader treats a value over the cap as absent. | `TurnFacts.stop` `"error"` and `TurnFacts.error` (the card's failure note, `lib/failure.luau`) |
 | `turn.last.text` | S? | Its text (text blocks joined by `\n`) cut at 600; `null` when it wrote none. | `TurnFacts.text` |
 | `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.reply_tail)`. | the last reply of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) |
@@ -880,25 +880,26 @@ ghost: the ghost says omp still offers them. Writers before 0.405.0 omit it.
 The writer keeps the file at or under 61 440 bytes. When the encoded document
 is larger, it sheds these fields in order and stops when the document fits:
 
-1. Every `turn.items[].out`.
-2. Every thought item's `text`.
-3. Every `turn.items[].full`.
-4. Oldest stream items, one at a time, increasing `turn.items_omitted`.
-5. Every job's `caption`.
-6. Every `tools[].full` (`null`, with `tools_full_omitted = true`).
-7. Every later reply's `turn.replies[].tail` (all but the first) cut to its last 1 500 code points.
-8. Every `turn.replies[].tail` (`null`) and `turn.replies[].at` (removed).
-9. `turn.last.final_tail` (`null`).
-10. `todo.phases` (`null`, with `phases_omitted = true`).
-11. `subagents` beyond the first eight.
-12. `tools` (`[]`) and the dialog's options (question cut to 120).
-13. `turn.hands` (removed; the reader then takes the fan-out from transcript facts, never a truncated array).
-14. Every job's `command` (removed).
-15. `turn.prompt` cut to 400 code points (a cut ends in `…`; a message prompt's envelope line, §4.3, stays whole and only the text after it is cut).
-16. `turn.answers`, `turn.answers_at`, `turn.answers_timed_out` and `turn.answers_cancelled` (removed; the reader takes the answers from the transcript).
-17. `commands` (`null`: the catalog is unknown, as when omp has no catalog API).
-18. `models` (`null`: no prices; a reader takes the catalog from another feed or reads it itself).
-19. `turn.prompt` cut to 80 code points (ending in `…`; a message prompt's envelope line stays whole, and nothing else follows it when it is longer than that).
+1. `turn.last.by_user` (removed; the reader then shows no interruption note for an aborted turn).
+2. Every `turn.items[].out`.
+3. Every thought item's `text`.
+4. Every `turn.items[].full`.
+5. Oldest stream items, one at a time, increasing `turn.items_omitted`.
+6. Every job's `caption`.
+7. Every `tools[].full` (`null`, with `tools_full_omitted = true`).
+8. Every later reply's `turn.replies[].tail` (all but the first) cut to its last 1 500 code points.
+9. Every `turn.replies[].tail` (`null`) and `turn.replies[].at` (removed).
+10. `turn.last.final_tail` (`null`).
+11. `todo.phases` (`null`, with `phases_omitted = true`).
+12. `subagents` beyond the first eight.
+13. `tools` (`[]`) and the dialog's options (question cut to 120).
+14. `turn.hands` (removed; the reader then takes the fan-out from transcript facts, never a truncated array).
+15. Every job's `command` (removed).
+16. `turn.prompt` cut to 400 code points (a cut ends in `…`; a message prompt's envelope line, §4.3, stays whole and only the text after it is cut).
+17. `turn.answers`, `turn.answers_at`, `turn.answers_timed_out` and `turn.answers_cancelled` (removed; the reader takes the answers from the transcript).
+18. `commands` (`null`: the catalog is unknown, as when omp has no catalog API).
+19. `models` (`null`: no prices; a reader takes the catalog from another feed or reads it itself).
+20. `turn.prompt` cut to 80 code points (ending in `…`; a message prompt's envelope line stays whole, and nothing else follows it when it is longer than that).
 
 A reader treats each dropped value as unknown. The size guard never drops
 `turn.work`, even when it removes all stream items, and never removes

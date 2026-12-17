@@ -45,7 +45,8 @@ printf 'feed 1\n' >"$src/omp/simul-feed.ts"
 publish 1.2.3
 q -C "$src" checkout -b main && q -C "$src" push -q "$remote" main && q -C "$src" checkout release
 
-# The stub tern: `plugin dir`, `plugin install DIR --force` (recorded),
+# The stub tern: `plugin dir`, `plugin install DIR --force` (recorded; a
+# Simul's plugin.toml and omp/ go into the installed copy),
 # `plugin reload` (loads STUB_LINK's version) and `plugin list`, which shows
 # the loaded version, failed when it is STUB_BROKEN.
 plugins=$tmp/plugins
@@ -55,7 +56,7 @@ cat >"$cli" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
 	"plugin dir") [ "\${STUB_NO_DIR:-}" != 1 ] || exit 1; [ -z "\${STUB_BUSY_DIR:-}" ] || : >"\$STUB_BUSY_DIR"; echo "$plugins" ;;
-	"plugin install") printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"; [ "\${STUB_FAIL:-}" = 1 ] && { echo "refused: styles too large" >&2; exit 1; }; sed -n 's/^version = "\(.*\)"/\1/p' "\$3/plugin.toml" >"$tmp/loaded"; exit 0 ;;
+	"plugin install") printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"; [ "\${STUB_FAIL:-}" = 1 ] && { echo "refused: styles too large" >&2; exit 1; }; sed -n 's/^version = "\(.*\)"/\1/p' "\$3/plugin.toml" >"$tmp/loaded"; ! grep -qx 'id = "simul"' "\$3/plugin.toml" || { cp "\$3/plugin.toml" "$plugins/simul/"; rm -rf "$plugins/simul/omp"; [ ! -d "\$3/omp" ] || cp -R "\$3/omp" "$plugins/simul/"; }; exit 0 ;;
 	"plugin reload") printf '%s\n' "\$3" >>"$tmp/reloads"; [ -z "\${STUB_LINK:-}" ] || sed -n 's/^version = "\(.*\)"/\1/p' "\$STUB_LINK/plugin.toml" >"$tmp/loaded"; exit 0 ;;
 	"plugin list") v=\$(cat "$tmp/loaded" 2>/dev/null); case " \${STUB_BROKEN:-} " in *" \$v "*) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  failed: boom" ;; *) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  ready" ;; esac ;;
 	*) exit 2 ;;
@@ -123,13 +124,16 @@ check "the lock is gone after the run" test ! -e "$data/update.lock"
 done_id=$(field "$run" id)
 check "a second run of the same version has a different ID" test "$done_id" != "$failed_id"
 check "the manual retry does not report an automatic update" test "$(field "$run" auto)" = 0
-# The stub installed nothing: the copy holds 1.2.3, the clone 1.3.0. Simul
-# updated it from that clone before, so it stays an install; without that
-# record it is a copy pinned or installed from another folder.
+# A copy that holds 1.2.3 while the clone holds 1.3.0: Simul updated it from
+# that clone before, so it stays an install; without that record it is a
+# copy pinned or installed from another folder.
+cp "$copy/plugin.toml" "$tmp/copy-plugin.toml"
+git -C "$src" show v1.2.3:plugin.toml >"$copy/plugin.toml"
 out=$(sh "$script" check "$copy" "$cli" "$data")
 check "a copy Simul updated from the clone stays an install" has "$out" "kind=install"
 out=$(sh "$script" check "$copy" "$cli" "$tmp/fresh-data")
 check "a copy whose version differs from the clone's updates by hand" has "$out" "kind=manual"
+mv "$tmp/copy-plugin.toml" "$copy/plugin.toml"
 
 # Clear must not remove the new run even when its version matches the old run.
 sh "$script" clear "$data" "$failed_id"
@@ -363,6 +367,7 @@ check "a manual copy never runs" test "$(field "$run" state)" = failed
 
 # A copy of a tern-release folder from another Mac: its source folder is not
 # here, and neither is a release clone.
+git -C "$src" show v1.2.3:plugin.toml >"$copy/plugin.toml"
 printf '{\n  "id": "simul",\n  "source": "%s",\n  "branch": "main"\n}\n' "$tmp/other-mac/simul" >"$copy/.tern-release.json"
 fresh_rel=$tmp/fresh/simul-release
 out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$data")
@@ -387,6 +392,42 @@ check "the release folder is recorded" test "$(cat "$fdata/update-source")" = "$
 rm "$copy/.tern-release.json"
 out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$fdata")
 check "after it, the copy updates from its new clone" has "$out" "kind=install"
+
+# A run stopped after the clone moved, before the install, must leave a copy
+# that still checks as an install, so a second run finishes the update. The
+# retry's clone is already ahead: when the new version does not start, the
+# installed copy goes back, not the clone's commit. omp runs the installed
+# copy's feed, so the retry asks for omp restarts only when the new
+# release's feed differs from that copy's.
+for pass in KILL TERM KILL-feed; do
+	sig=${pass%-feed}
+	crel=$tmp/crash-$pass
+	cdata=$tmp/crash-data-$pass
+	q clone --branch release "$remote" "$crel"
+	ln -sf "$crel/omp/simul-feed.ts" "$PI_CODING_AGENT_DIR/extensions/simul-feed.ts"
+	cp "$crel/plugin.toml" "$copy/" && rm -rf "$copy/omp" && cp -R "$crel/omp" "$copy/"
+	was=$(sed -n 's/^version = "\(.*\)"/\1/p' "$copy/plugin.toml")
+	case $pass in
+		KILL) v=1.7.0 feed=0; publish "$v" ;;
+		TERM) v=1.7.1 feed=0; publish "$v" ;;
+		*) v=1.7.2 feed=1; publish "$v" "" "feed $v" ;;
+	esac
+	SIMUL_UPDATE_TEST_CRASH=$sig sh "$script" run install "$crel" "$cdata" "$cli" "$v" >/dev/null 2>&1
+	check "SIG$sig after the pull leaves the clone ahead" grep -q "^version = \"$v\"" "$crel/plugin.toml"
+	out=$(SIMUL_RELEASE_DIR=$crel sh "$script" check "$copy" "$cli" "$cdata")
+	check "SIG$sig after the pull still checks as an install" has "$out" "kind=install"
+	STUB_BROKEN=$v sh "$script" run install "$crel" "$cdata" "$cli" "$v" >/dev/null
+	check "a retry after SIG$sig that does not start fails at the verify" test "$(field "$cdata/update-run.txt" state):$(field "$cdata/update-run.txt" step)" = failed:verify
+	check "and puts back Simul $was, the installed copy" grep -q "^message=Simul $v did not start (.*), so Simul $was is back\$" "$cdata/update-run.txt"
+	check "Simul $was is installed again after SIG$sig" grep -qx "version = \"$was\"" "$copy/plugin.toml"
+	check "the retry after $pass asks for omp restarts only for a changed feed" test "$(field "$cdata/update-run.txt" feed)" = "$feed"
+	out=$(SIMUL_RELEASE_DIR=$crel sh "$script" check "$copy" "$cli" "$cdata")
+	check "after that rollback, SIG$sig's copy still checks as an install" has "$out" "kind=install"
+	sh "$script" run install "$crel" "$cdata" "$cli" "$v" >/dev/null
+	check "a second run after SIG$sig finishes" test "$(field "$cdata/update-run.txt" state)" = done
+	check "the second run after SIG$sig installs $v" test "$(tail -n 1 "$tmp/installs")" = "--force \"$v\" clean nogit"
+	rm -f "$cdata/update-feed"
+done
 
 notes_file=$tmp/CHANGELOG.md
 printf '## Changes in 1.6.1\n\n- **A change.** More detail.\n' >"$notes_file"

@@ -18,7 +18,8 @@ local REG = "/tmp/xdg/simul/spheres.json"
 -- An in-memory disk and a script that acts as tools/spheres-write.sh does.
 local function world(env: { [string]: string })
 	local files: { [string]: string } = {}
-	local w: any = { files = files, runs = 0, before_compare = nil, lock_pid = nil, clock = 0 }
+	-- `answers`: results the script gives first, one per run, before it acts.
+	local w: any = { files = files, runs = 0, before_compare = nil, lock_pid = nil, clock = 0, answers = nil }
 	w.io = {
 		getenv = function(name: string): string?
 			return env[name]
@@ -47,6 +48,14 @@ local function world(env: { [string]: string })
 			if argv[3] == "--resolve" then cb({ status = 0, stdout = (string.gsub(argv[4], "^/tmp/", "/private/tmp/")) .. "\nfile\n" }); return end
 			w.runs += 1
 			local reg, tmp, mode = argv[3], argv[5], argv[6]
+			local answer = if w.answers ~= nil then table.remove(w.answers, 1) else nil
+			if answer ~= nil then
+				if answer.status == 4 then
+					files[tmp] = nil
+				end
+				cb(answer)
+				return
+			end
 			if w.lock_pid ~= nil then
 				files[tmp] = nil
 				cb({ status = 3, stdout = tostring(w.lock_pid) .. "\n", stderr = "" })
@@ -122,6 +131,29 @@ do
 	w.files[dir .. "/.policy-origin"] = J.encode("/tmp/other/simul/spheres.json")
 	view = Store.view(w.io, {}, HOME)
 	check("a stable entry cannot redirect a different configured file", view.path == REG and not view.exists)
+end
+
+-- A sandbox reads the kit journal only in a temp state folder, never the real one.
+do
+	local reads: { string } = {}
+	local fs = {
+		read = function(path: string, _max: number?): string
+			table.insert(reads, path)
+			return J.encode("/tmp/ar-x/config/simul/spheres.json")
+		end,
+	}
+	local function paths(state: string?)
+		table.clear(reads)
+		local env = { HOME = HOME, SIMUL_FIXTURE = "1", XDG_CONFIG_HOME = "/tmp/ar-x/config", XDG_STATE_HOME = state }
+		return Store.paths(function(n: string): string? return env[n] end, fs)
+	end
+	local p = paths(nil)
+	check("a sandbox with no XDG_STATE_HOME reads nothing under ~/.local/state", #reads == 0 and p ~= nil and p.spheres_file == "/tmp/ar-x/config/simul/spheres.json", table.concat(reads, ","))
+	p = paths(HOME .. "/.local/state")
+	check("a sandbox whose XDG_STATE_HOME is the real folder reads nothing there", #reads == 0 and p ~= nil and p.spheres_file == "/tmp/ar-x/config/simul/spheres.json", table.concat(reads, ","))
+	p = paths("/private/var/folders/ab/T/state")
+	check("a sandbox with a temp XDG_STATE_HOME follows the journal", #reads == 1 and p ~= nil
+		and p.spheres_file == "/private/var/folders/ab/T/state/simul/kit-journal/.policy-file", table.concat(reads, ","))
 end
 
 -- Seed entries from the older store.
@@ -275,6 +307,86 @@ do
 		end
 	end
 	check("a held lock leaves no temp file", temps == 0)
+end
+
+local function temps(w: any): number
+	local n = 0
+	for path in w.files do
+		if string.find(path, ".tmp", 1, true) then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function add(name: string): (any) -> string?
+	return function(t)
+		return (select(2, Spheres.add(t, "~/" .. name, HOME)))
+	end
+end
+
+-- The file changes before every compare: Simul tries Store.TRIES times, then
+-- refuses, and the queue is free so the next write lands. The script answers
+-- 4 a few times more than that, then writes, so a loop that never counts
+-- fails here instead of hanging.
+do
+	Store.reset()
+	local w = world(ENV)
+	w.answers = {}
+	for _ = 1, Store.TRIES + 3 do
+		table.insert(w.answers, { status = 4, stdout = "", stderr = "" })
+	end
+	local ok, why = write(w, {}, add("a"))
+	check("a file that keeps changing: Store.TRIES attempts, then refused", ok == false and w.runs == Store.TRIES
+		and why == "another program keeps changing the spheres file; try again", tostring(w.runs) .. " " .. tostring(why))
+	check("a file that keeps changing: no temp file and the queue is free", temps(w) == 0 and not Store.busy())
+	w.answers = nil
+	local ok2 = write(w, {}, add("b"))
+	check("a file that keeps changing: the next write lands", ok2 == true and Spheres.find(J.decode(w.files[REG] or "null"), "b") ~= nil)
+end
+
+-- An unexpected status: the refusal gives the script's words, or its exit code
+-- when it says nothing; the temp file goes and the queue is free.
+do
+	Store.reset()
+	local w = world(ENV)
+	w.answers = { { status = 2, stdout = "  not valid JSON\n", stderr = "" } }
+	local ok, why = write(w, {}, add("a"))
+	check("an unexpected status: refused with the script's words", ok == false and why == "the write failed: not valid JSON", why)
+	check("an unexpected status: no temp file and the queue is free", temps(w) == 0 and not Store.busy() and w.files[REG] == nil)
+	w.answers = { { status = 7, stdout = "", stderr = "" } }
+	ok, why = write(w, {}, add("a"))
+	check("an unexpected status with no words: refused with the exit code", ok == false and why == "the write failed (exit 7)" and temps(w) == 0, why)
+	local ok2 = write(w, {}, add("b"))
+	check("an unexpected status: the next write lands", ok2 == true and Spheres.find(J.decode(w.files[REG] or "null"), "b") ~= nil)
+end
+
+-- The temp file cannot be written: refused, the partial temp file goes.
+do
+	Store.reset()
+	local w = world(ENV)
+	local real_write = w.io.fs.write
+	w.io.fs.write = function(path: string, text: string)
+		real_write(path, text)
+		error("disk full")
+	end
+	local ok, why = write(w, {}, add("a"))
+	check("a temp file that cannot be written: refused with the folder", ok == false and why ~= nil
+		and string.find(why, "Simul cannot write in /tmp/xdg/simul: ", 1, true) == 1 and string.find(why, "disk full", 1, true) ~= nil, why)
+	check("a temp file that cannot be written: removed, no script, the queue is free", temps(w) == 0 and w.runs == 0 and not Store.busy())
+end
+
+-- The script cannot start: refused, the temp file goes, the queue is free.
+do
+	Store.reset()
+	local w = world(ENV)
+	w.io.run = function(_argv, _opts, _cb)
+		error("no such program")
+	end
+	local ok, why = write(w, {}, add("a"))
+	check("a script that cannot start: refused", ok == false and why ~= nil
+		and string.find(why, "the write did not start: ", 1, true) == 1 and string.find(why, "no such program", 1, true) ~= nil, why)
+	check("a script that cannot start: no temp file and the queue is free", temps(w) == 0 and not Store.busy() and w.files[REG] == nil)
 end
 
 -- A change that refuses writes nothing; one that changes nothing runs no script.

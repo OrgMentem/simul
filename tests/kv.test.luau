@@ -280,6 +280,81 @@ do
 	check("and at most TRIES times", n == 1 + Kv.TRIES and store.lease.w == "b", tostring(n))
 end
 
+-- A writer that dies between a shared key's two writes must not make another
+-- VM's guard put its own older value back.
+do
+	local a, store = fake()
+	local b = { kv = { get = a.kv.get, set = a.kv.set } }
+	Kv.shared(a, "settings", { quiet = true })
+	local writes = 0
+	b.kv.set = function(key: string, value: any)
+		writes += 1
+		if writes == 2 then
+			error("killed")
+		end
+		a.kv.set(key, value)
+	end
+	pcall(function()
+		Kv.shared(b, "settings", { quiet = false })
+	end)
+	local after_one = { value = store.settings, stamp = store["settings~w"] }
+	local wrote = Kv.check(a, NOW)
+	check("a half-written shared pair is not reverted by another guard",
+		#wrote == 0 and Kv.equal(store.settings, after_one.value) and store["settings~w"] == after_one.stamp)
+end
+
+-- The last repair try writes the stamp but its value write fails: the next
+-- check still finishes the value instead of leaving the old value under this
+-- VM's stamp.
+do
+	local api, store = fake()
+	local other = { kv = api.kv }
+	local set = api.kv.set
+	Kv.shared(other, "since", { a = 1 })
+	local old_value, old_stamp = store.since, store["since~w"]
+	Kv.shared(api, "since", { a = 2 })
+	for _ = 1, Kv.TRIES - 1 do
+		store.since, store["since~w"] = old_value, old_stamp
+		Kv.check(api, NOW)
+	end
+	store.since, store["since~w"] = old_value, old_stamp
+	local fail = true
+	api.kv.set = function(key: string, value: any)
+		if key == "since" and fail then
+			fail = false
+			error("disk full")
+		end
+		set(key, value)
+	end
+	Kv.check(api, NOW)
+	local half = store["since~w"] ~= old_stamp and store.since.a == 1
+	Kv.check(api, NOW)
+	check("a failed last repair's value write is finished on the next check", half and store.since.a == 2)
+end
+
+-- Half repairs still spend the budget: when every value write fails and
+-- another writer keeps putting the old pair back, the guard writes the stamp
+-- at most TRIES times.
+do
+	local api, store = fake()
+	local other = { kv = api.kv }
+	local set = api.kv.set
+	Kv.shared(other, "since", { a = 1 })
+	local old_value, old_stamp = store.since, store["since~w"]
+	Kv.shared(api, "since", { a = 2 })
+	local stamps = 0
+	api.kv.set = function(key: string, value: any)
+		if key == "since" then error("disk full") end
+		stamps += 1
+		set(key, value)
+	end
+	for _ = 1, Kv.TRIES * 3 do
+		store.since, store["since~w"] = old_value, old_stamp
+		Kv.check(api, NOW)
+	end
+	check("half repairs stay within the repair budget", stamps == Kv.TRIES, tostring(stamps))
+end
+
 -- Protected metatables cannot prevent a caller from taking a plain copy.
 do
 	local child = { at = 3 }

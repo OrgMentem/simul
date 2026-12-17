@@ -364,18 +364,43 @@ run() {
 	fi
 	status running pull ""
 	pause_if_busy pull
+	# Record the release folder before the clone moves past the installed
+	# copy: a run killed after the move must still check as an install, so a
+	# re-run can finish it. The record names only the folder, so it is right
+	# even when the install later fails or goes back.
+	if [ "$kind" = install ]; then
+		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
+			fail pull "Cannot record the release folder"
+	fi
 	git -C "$src" merge --ff-only --quiet "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
+	# Tests stop the run here, with the clone ahead of the installed copy.
+	[ -z "${SIMUL_UPDATE_TEST_CRASH:-}" ] || kill -s "$SIMUL_UPDATE_TEST_CRASH" $$
 	[ "$(git -C "$src" rev-parse HEAD)" = "$new" ] || fail pull "The release folder did not move to $want"
+	# A run stopped after an earlier pull leaves the clone ahead of the
+	# installed copy: $old is then not what is installed, so it is no release
+	# to go back to, and the feed omp runs is the installed copy's.
+	behind=0
+	if [ "$kind" = install ] && [ "$fresh" = 0 ]; then
+		installed=$(version_of "$("$cli" plugin dir 2>/dev/null)/simul/plugin.toml" 2>/dev/null) || installed=
+		[ "$installed" = "$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)" ] || behind=1
+	fi
 	# A new feed that omp loads from this folder waits for omp restarts; the
 	# mark stays through a failed install until a finished update's OK.
-	new_feed=0
-	if ! git -C "$src" diff --quiet "$old" "$new" -- omp/ 2>/dev/null; then
+	feed_linked() {
 		link=
 		if . "$here/omp-agent-dir.sh" 2>/dev/null; then
 			link=$(omp_agent_dir 2>/dev/null)/extensions/simul-feed.ts
 		fi
 		target=$(readlink "$link" 2>/dev/null) || target=
-		case $target in "$src"/*) new_feed=1 ;; esac
+		case $target in "$src"/*) return 0 ;; esac
+		return 1
+	}
+	# The clone's own feed changed: an omp started since the earlier pull
+	# loaded the clone's. A retry also compares the installed copy's feed
+	# below, as an omp started before that pull loaded that one.
+	new_feed=0
+	if ! git -C "$src" diff --quiet "$old" "$new" -- omp/ 2>/dev/null && feed_linked; then
+		new_feed=1
 	fi
 	if [ "$kind" = install ]; then
 		status running install ""
@@ -385,15 +410,16 @@ run() {
 		# beside it.
 		export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") || fail_install "Cannot make a temporary folder"
 		git -C "$src" archive "$new" | tar -x -C "$export_dir" 2>"$err" || fail_install "Cannot export the release: $(last "$err")"
-		if [ "$fresh" = 1 ]; then
-			# The new clone holds no earlier version: keep the installed copy
-			# to put back if the new version does not start.
+		if [ "$new_feed" = 0 ] && [ "$behind" = 1 ] && ! diff -rq "$plugins/simul/omp" "$export_dir/omp" >/dev/null 2>&1 && feed_linked; then
+			new_feed=1
+		fi
+		if [ "$fresh" = 1 ] || [ "$behind" = 1 ]; then
+			# The clone holds no commit of the installed version: keep the
+			# installed copy to put back if the new version does not start.
 			backup=$(mktemp -d "${TMPDIR:-/tmp}/simul-backup.XXXXXX") && cp -R "$plugins/simul/." "$backup/" ||
 				fail_install "Cannot keep a copy of the installed Simul"
 		fi
 		pause_if_busy install
-		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
-			fail_install "Cannot record the release folder"
 	fi
 	[ "$new_feed" = 0 ] || : >"$feedmark"
 	if [ "$kind" = install ]; then

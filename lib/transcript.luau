@@ -5,8 +5,9 @@
 -- (lib/contracts.luau): progress (lib/progress.luau), the last tool call, a
 -- message (`tern run|send <pane>` in a bash tool call), the "[NAME session]"
 -- prompt prefix, an open omp `ask` dialog, and the turn id a reason keys on.
--- Pure: no `tern` call at load time or anywhere else, so the plain `luau` CLI
--- runs its tests.
+-- Pure except `Transcript.read_file`, which reads an ask file with
+-- `tern.fs.read`: no other `tern` call at load time or anywhere else, so the
+-- plain `luau` CLI runs its tests once they replace `read_file`.
 --
 -- omp's session file (packages/coding-agent/src/session): one JSON object per
 -- line. A message line is

@@ -176,7 +176,9 @@ Commands.COMPACT_METHODS = table.freeze({
 -- by the feed writer's rule (omp/simul-feed.ts `compactionAsked`, FEED.md
 -- §4.12 `asked`): "handoff" for /handoff, the first word after /compact when
 -- it names one of COMPACT_METHODS (in any case), else nil. A run's `asked`
--- must equal it for the send to claim the run.
+-- must equal it for the send to claim the run. One exception: omp's
+-- `/handoff --local` compacts nothing, so it claims no run and this returns
+-- nil, while the feed writer still records `asked` "handoff" for it.
 function Commands.asked(wire: string): string?
 	local name, args = Commands.parse(wire)
 	if Commands.is_local_handoff(wire) then return nil end

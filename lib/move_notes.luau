@@ -6,6 +6,16 @@ local Notes = {}
 local KEY = "folder_move_notes_v1"
 local MAX = 16384
 local GRANT_S = 5
+-- An inclusion that no ack settles (its roster closed or reloaded first, or
+-- delivery stayed unconfirmed) keeps the slot, so the note does not go
+-- twice. This long past its grant, the window refuses the send's record if it
+-- never ran (Contracts.TIME.action_expiry_s), and omp rarely still holds it
+-- queued: the slot comes back, as a note sent twice costs less than a note
+-- that never goes again. The included marker stays, so a recall of a send
+-- omp still holds puts the same text together (Reply.move_wire). Nothing
+-- sweeps it: one small file stays for each send reclaimed this way, and it
+-- blocks nothing, as the daemon walks only the requests.
+Notes.RECLAIM_S = 3600
 local daemon = false
 
 function Notes.identify(text)
@@ -85,6 +95,21 @@ function Notes.settle(api, id, delivered)
 	end
 end
 
+-- A holder whose grant ran out with its note included: its outcome waits
+-- for an ack or the reclaim, so a send meanwhile goes without the note now
+-- rather than after the roster's whole wait. A holder this tick can resolve
+-- (it has a receipt, or its reclaim is due) is not unsure: the new request
+-- waits one tick and may get the note.
+local function unsure(api, holder, now)
+	local fs = api.fs
+	local raw = get(fs, file(api, "requests", holder))
+	local request = if raw then api.json.decode(raw) else nil
+	if type(request) ~= "table" or type(request.expires) ~= "number" then return false end
+	if now < request.expires or now >= request.expires + Notes.RECLAIM_S then return false end
+	local receipt = get(fs, file(api, "receipts", holder))
+	return receipt ~= "delivered" and receipt ~= "not delivered" and fs.exists(file(api, "included", holder))
+end
+
 local function process(api, id, now)
 	local fs = api.fs
 	local request_file = file(api, "requests", id)
@@ -95,11 +120,15 @@ local function process(api, id, now)
 	local receipt = file(api, "receipts", id)
 	local included = file(api, "included", id)
 	local status = get(fs, receipt)
+	local reclaimed = false
 	if status ~= "delivered" and status ~= "not delivered" and type(request.expires) == "number" and now >= request.expires then
 		-- Revoke first. An inclusion that passed its recheck has a marker
 		-- now; an inclusion that starts later cannot pass its recheck.
 		if fs.exists(decision) then fs.remove(decision) end
-		if fs.exists(included) then return false end
+		if fs.exists(included) then
+			if now < request.expires + Notes.RECLAIM_S then return false end
+			reclaimed = true
+		end
 		status = "not delivered"
 	end
 	if status == "delivered" or status == "not delivered" then
@@ -107,7 +136,7 @@ local function process(api, id, now)
 			if status == "delivered" then fs.write(slot, "done") else fs.remove(slot) end
 		end
 		if fs.exists(decision) then fs.remove(decision) end
-		if fs.exists(included) then fs.remove(included) end
+		if not reclaimed and fs.exists(included) then fs.remove(included) end
 		fs.remove(request_file)
 		if fs.exists(receipt) then fs.remove(receipt) end
 		return true
@@ -118,7 +147,7 @@ local function process(api, id, now)
 	if move and move.id == request.move then
 		local held = get(fs, slot)
 		if held == nil then fs.write(slot, id); held = id end
-		if held ~= id and held ~= "done" then return false end
+		if held ~= id and held ~= "done" and not unsure(api, held, now) then return false end
 		if held == id then text = "Note: this project's folder moved from " .. move.from .. " to " .. move.to .. "." end
 	end
 	fs.write(decision, frame(text))

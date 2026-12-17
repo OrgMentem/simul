@@ -75,8 +75,14 @@ local files: { [string]: string } = { ["/home/.omp/agent/config.yml"] = "modelRo
 local vars = { HOME = "/home", PATH = "/usr/bin:/bin" }
 local encoded: { any } = {}
 local fake_write_fails = 0
+local fake_spawn_fails = 0
+local fake_encode_fails = 0
 
 local function new_child(argv: { string }, opts: any)
+	if fake_spawn_fails > 0 then
+		fake_spawn_fails -= 1
+		error("exec format error")
+	end
 	local child = { argv = argv, opts = opts, lines = {}, killed = false, pid = #spawned + 100 }
 	function child:write(line: string)
 		if fake_write_fails > 0 then
@@ -112,6 +118,10 @@ env.tern = {
 		decode = decode,
 		-- The request as a table; the line is its id, so a test can read it back.
 		encode = function(value: any): string
+			if fake_encode_fails > 0 then
+				fake_encode_fails -= 1
+				error("cannot encode")
+			end
 			table.insert(encoded, value)
 			return "REQ" .. tostring(value.id)
 		end,
@@ -418,6 +428,50 @@ do
 	check("before unload: one child gave way with a request in it, one serves", new ~= old and not old.killed and not new.killed)
 	Gateway.unload()
 	check("unload ends both", old.killed and new.killed)
+end
+
+do
+	-- A request that cannot be encoded fails as output, starts no rest, and
+	-- the next request goes through.
+	local count = #spawned
+	fake_encode_fails = 1
+	ask("enc", nil, "19.4.0")
+	run_timers(0)
+	check("a request that cannot be encoded is `output`, with no rest", result("enc") ~= nil and result("enc").error == "the request could not be encoded"
+		and result("enc").kind == "output" and result("enc").pause_until == nil and not Gateway.resting() and #spawned == count)
+	ask("after-enc", nil, "19.4.0")
+	check("the request after one that could not be encoded is sent", #spawned == count + 1 and #newest().lines == 1)
+	answer(newest())
+	run_timers(0)
+	check("the request after one that could not be encoded is answered", result("after-enc") ~= nil and result("after-enc").error == nil)
+	Gateway.unload()
+
+	-- omp is on disk but cannot start: a transport failure with a rest, and no child kept.
+	count = #spawned
+	fake_spawn_fails = 1
+	ask("nostart", nil, "19.4.0")
+	run_timers(0)
+	local r = result("nostart")
+	check("an omp that cannot start is a transport failure, with a rest", r ~= nil and r.kind == "transport"
+		and string.sub(r.error, 1, #"omp could not start:") == "omp could not start:" and r.pause_until == now + Gateway.PAUSE_S and Gateway.resting())
+	advance(Gateway.PAUSE_S)
+	ask("after-nostart", nil, "19.4.0")
+	check("after the rest, a new child starts: none was kept from the failed start", #spawned == count + 1 and #newest().lines == 1 and result("after-nostart") == nil)
+	answer(newest())
+	Gateway.unload()
+end
+
+do
+	-- The daemon-PATH fallback reads the fake Tern's PATH and fs.exists.
+	local path, exists = vars.PATH, env.tern.fs.exists
+	vars.PATH = "/nowhere:/opt/omp/bin"
+	files["/opt/omp/bin/omp"] = "bin"
+	check("on_path: the omp on the daemon's PATH", Gateway.on_path() == "/opt/omp/bin/omp")
+	files["/opt/omp/bin/omp"] = nil
+	check("on_path: none on the daemon's PATH", Gateway.on_path() == nil)
+	env.tern.fs.exists = function(): boolean error("denied") end
+	check("on_path: a folder that cannot be read counts as none", Gateway.on_path() == nil)
+	vars.PATH, env.tern.fs.exists = path, exists
 end
 
 T.done()

@@ -93,6 +93,8 @@ check("canonical: a text that is no command has none", Commands.wire("hello") ==
 
 -- The method a sent compaction asks for, by the feed writer's rule
 -- (omp/simul-feed.ts `compactionAsked`): a run must have asked the same.
+-- Except `/handoff --local`: it compacts nothing and claims no run (nil),
+-- though the writer records `asked` "handoff" for it.
 for _, case in {
 	{ "/handoff", "handoff" }, { "/handoff keep the plan", "handoff" }, { "/compact soft", "soft" },
 	{ "/compact SOFT keep it", "soft" }, { "/compact remote", "remote" }, { "/compact soft\u{A0}keep", "soft" },

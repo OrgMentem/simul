@@ -17,8 +17,12 @@
 -- `Kv.shared`, which also writes a stamp key `<key>~w` = `{ w, n }`: a value
 -- check could not tell a lost update from another window setting the old
 -- value back on purpose, but a lost update also puts back the old STAMP, and
--- any deliberate write brings a new one. Every writer of a shared key must use
--- `Kv.shared`. Readers read `<key>` as before.
+-- any deliberate write brings a new one. The stamp is written BEFORE the value
+-- (two separate file writes): a writer killed between them leaves the old
+-- value under its new stamp, which other guards read as someone else's write
+-- and leave alone. Value first would leave the new value under the old stamp,
+-- and the old stamp's writer would "repair" it back. Every writer of a shared
+-- key must use `Kv.shared`. Readers read `<key>` as before.
 local Kv = {}
 
 Kv.GUARD_S = 10 -- how long a write is watched
@@ -26,7 +30,8 @@ Kv.TRIES = 3 -- repairs per value (one writer), or per stamped shared write
 Kv.BEFORES = 8 -- earlier values a guard keeps
 
 -- `stamp`: set for a shared key's guard (`befores` then holds stamps).
-type Guard = { value: any, befores: { any }, at: number, tries: number, stamp: any? }
+-- `half`: a repair wrote this VM's stamp but not its value (Kv.check).
+type Guard = { value: any, befores: { any }, at: number, tries: number, stamp: any?, half: boolean? }
 
 local function equal(a: any, b: any): boolean
 	if a == b then
@@ -142,8 +147,10 @@ function Kv.shared(api: any, key: string, value: any)
 	local ok, before = pcall(api.kv.get, skey)
 	count += 1
 	local stamp = { w = WRITER, n = count }
-	api.kv.set(key, value)
+	-- Stamp first: see the header. If the value write then raises, this VM
+	-- has no guard and the file keeps the old value under a stamp nobody holds.
 	api.kv.set(skey, stamp)
+	api.kv.set(key, value)
 	local held = guards_of(api)
 	local now = os.time()
 	local last = held[key]
@@ -195,8 +202,9 @@ function Kv.check(api: any, now: number?): { string }
 			continue
 		end
 		-- Keep an exhausted guard until it expires, so repeated sets of the
-		-- same one-writer value cannot reset its repair budget.
-		if guard.tries >= Kv.TRIES then continue end
+		-- same one-writer value cannot reset its repair budget. A half repair
+		-- (below) still gets its one completion.
+		if guard.tries >= Kv.TRIES and not guard.half then continue end
 		if guard.stamp ~= nil then
 			-- A shared key: its stamp says whose write the file holds.
 			local ok_s, stamp = pcall(api.kv.get, Kv.stamp_key(key))
@@ -205,8 +213,10 @@ function Kv.check(api: any, now: number?): { string }
 				continue
 			end
 			if equal(stamp, guard.stamp) then
-				if not equal(current, guard.value) and guard.tries < Kv.TRIES then
-					guard.tries += 1
+				if not equal(current, guard.value) and (guard.tries < Kv.TRIES or guard.half) then
+					-- Completing a half repair is free once; any other repair
+					-- spends a try.
+					if guard.half then guard.half = false else guard.tries += 1 end
 					if pcall(api.kv.set, key, guard.value) then
 						note(key)
 					end
@@ -217,9 +227,19 @@ function Kv.check(api: any, now: number?): { string }
 				held[key] = nil
 				continue
 			end
+			-- Past the budget only the completion above may run.
+			if guard.tries >= Kv.TRIES then continue end
 			guard.tries += 1
-			if pcall(api.kv.set, key, guard.value) and pcall(api.kv.set, Kv.stamp_key(key), guard.stamp) then
-				note(key)
+			-- Stamp first, as in Kv.shared: a half repair leaves this VM's stamp,
+			-- which the branch above completes on the next check, even after the
+			-- last try. Every repair here spends a try, so the budget holds.
+			if pcall(api.kv.set, Kv.stamp_key(key), guard.stamp) then
+				if pcall(api.kv.set, key, guard.value) then
+					guard.half = false
+					note(key)
+				else
+					guard.half = true
+				end
 			end
 			continue
 		end

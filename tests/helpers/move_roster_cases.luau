@@ -965,7 +965,61 @@ function Cases.run(R)
 	local unsure, unsure_session = action("Do not claim twice")
 	assert(Notes.request(H.tern, unsure.id, unsure_session))
 	Notes.tick(H.tern)
-	assert(Notes.decision(H.tern, unsure.id) == nil, "uncertain delivery retains the slot past its expiry")
+	assert(Notes.decision(H.tern, unsure.id) ~= note, "uncertain delivery retains the slot past its expiry")
+
+	-- A roster that dies between include and its ack strands the inclusion:
+	-- the slot holds the note for a while, then comes back.
+	H.values.folder_move_notes_v1.session.id = "stranded"
+	local lost, lost_session = action("Lost with its roster")
+	assert(Notes.request(H.tern, lost.id, lost_session))
+	Notes.tick(H.tern)
+	assert(Notes.include(H.tern, lost.id, note))
+	local lost_request = root .. "/requests/" .. lost.id
+	local lost_slot = root .. "/slots/" .. H.tern.sha256("stranded\0" .. lost_session)
+	fs.write(lost_request, json.encode({ session = lost_session, move = "stranded", expires = os.time() - 1 }))
+	Notes.tick(H.tern)
+	assert(Notes.decision(H.tern, lost.id) == nil and Notes.included(H.tern, lost.id) == note
+		and H.files[lost_slot] == lost.id, "an expired grant revokes but keeps the stranded inclusion's slot")
+	local meanwhile, meanwhile_session = action("Meanwhile")
+	assert(Notes.request(H.tern, meanwhile.id, meanwhile_session))
+	Notes.tick(H.tern)
+	assert(Notes.decision(H.tern, meanwhile.id) == "", "a send behind a stranded inclusion goes without the note at once")
+	Notes.settle(H.tern, meanwhile.id, false)
+	Notes.tick(H.tern, os.time() + Notes.RECLAIM_S - 10)
+	assert(H.files[lost_slot] == lost.id and H.files[lost_request] ~= nil, "the inclusion holds the slot until the reclaim")
+	Notes.tick(H.tern, os.time() + Notes.RECLAIM_S)
+	assert(H.files[lost_request] == nil and H.files[lost_slot] == nil, "the reclaim removes the stranded request and slot")
+	assert(Reply.move_wire(lost.id, "Lost with its roster") == note .. "\n\nLost with its roster",
+		"a recall after the reclaim still puts the note in front")
+	local again, again_session = action("After the reclaim")
+	assert(Notes.request(H.tern, again.id, again_session))
+	Notes.tick(H.tern)
+	assert(Notes.decision(H.tern, again.id) == note, "the note goes with the next send after the reclaim")
+	Notes.settle(H.tern, again.id, false)
+	Notes.tick(H.tern)
+
+	-- A request the daemon reaches before its holder waits while the same
+	-- tick can resolve the holder: it gets the note at the next tick.
+	local function holder(move, id, expires, settled)
+		H.values.folder_move_notes_v1.session.id = move
+		assert(Notes.request(H.tern, id, "session"))
+		Notes.tick(H.tern)
+		assert(Notes.include(H.tern, id, note))
+		fs.write(root .. "/requests/" .. id, json.encode({ session = "session", move = move, expires = expires }))
+		if settled then Notes.settle(H.tern, id, false) end
+	end
+	for _, case in { { "settled-holder", os.time() - 1, true }, { "reclaimed-holder", os.time() - Notes.RECLAIM_S - 1, false } } do
+		local move, expires, settled = case[1], case[2], case[3]
+		holder(move, "z-" .. move, expires, settled)
+		assert(Notes.request(H.tern, "a-" .. move, "session"))
+		Notes.tick(H.tern)
+		assert(Notes.decision(H.tern, "a-" .. move) == nil and H.files[root .. "/requests/z-" .. move] == nil,
+			"a holder the tick resolves does not deny the note: " .. move)
+		Notes.tick(H.tern)
+		assert(Notes.decision(H.tern, "a-" .. move) == note, "the note goes once its holder is resolved: " .. move)
+		Notes.settle(H.tern, "a-" .. move, false)
+		Notes.tick(H.tern)
+	end
 
 	-- A delayed field send still dispatches after focus or new input, but it
 	-- does not close the editor, move focus, or fold the card.
@@ -1001,6 +1055,48 @@ function Cases.run(R)
 			assert(send_ui.editing == pending_editor and send_ui.open == pending_open and send_roster.frame.focus == focus,
 				"a deferred send cannot change a newer editor or its keyboard focus: " .. change)
 		end
+	end
+	-- A send a reload leaves unanswered may still have run: it keeps the note
+	-- until the reclaim, and later sends go at once without it.
+	do
+		local phone = table.clone(H.cx)
+		phone.cols, phone.rows = 45, 26
+		local old = R.init(phone, nil)
+		local scene = table.clone(sample.list)
+		scene.at = os.time()
+		scene.agents = table.clone(scene.agents)
+		local agent = table.clone(scene.agents[1])
+		agent.state, agent.dialog, agent.cache, agent.omp_session = "idle", nil, nil, "session"
+		scene.agents[1] = agent
+		R.adopt(old, scene, os.time())
+		local typed = Reply.draft(old.ui, agent, os.time())
+		typed.buf.text, typed.buf.cursor = "Lost in the reload", #"Lost in the reload"
+		H.values.folder_move_notes_v1.session.id = "reload"
+		R.send(old, agent.pane, nil, nil)
+		Notes.tick(H.tern)
+		assert(Reply.poll_moves(old) and #old.outbox == 1 and Notes.included(H.tern, old.outbox[1].id) == note)
+		local reloaded = R.init(phone, nil)
+		reloaded.ui.drafts[tostring(agent.pane)] = typed
+		R.adopt_outbox(reloaded)
+		assert(#reloaded.outbox == 1, "the reload keeps the record in flight")
+		reloaded.outbox[1].at = os.time() - 30
+		local lost_id = reloaded.outbox[1].id
+		R.look(reloaded)
+		assert(#reloaded.outbox == 0 and typed.state == "failed", "the unanswered record comes back")
+		fs.write(root .. "/requests/" .. lost_id, json.encode({ session = "session", move = "reload", expires = os.time() - 1 }))
+		Notes.tick(H.tern)
+		local retry, retry_session = action("After the reload")
+		assert(Notes.request(H.tern, retry.id, retry_session))
+		Notes.tick(H.tern)
+		assert(Notes.decision(H.tern, retry.id) == "", "a send after an unanswered record goes at once without the note")
+		Notes.settle(H.tern, retry.id, false)
+		Notes.tick(H.tern, os.time() + Notes.RECLAIM_S)
+		local reclaimed, reclaimed_session = action("After the reclaim")
+		assert(Notes.request(H.tern, reclaimed.id, reclaimed_session))
+		Notes.tick(H.tern)
+		assert(Notes.decision(H.tern, reclaimed.id) == note, "the reclaim gives the note back")
+		Notes.settle(H.tern, reclaimed.id, false)
+		Notes.tick(H.tern)
 	end
 	H.tern.process.run = process
 	print("ok move roster: offer, owned preview, wait, recovery, follow-up, folder identity, Undo and note reservations")

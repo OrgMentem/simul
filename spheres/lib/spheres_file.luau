@@ -24,13 +24,19 @@ export type Io = {
 
 export type Paths = { spheres_file: string, lock: string, dir: string }
 
+-- Whether a sandbox folder is a temp folder (the rule lib/focus.luau F.path uses).
+local function temp_folder(path: string?): boolean
+	return path ~= nil and (string.match(path, "^/tmp/.") ~= nil or string.match(path, "^/private/tmp/.") ~= nil
+		or string.match(path, "^/private/var/folders/.") ~= nil or string.match(path, "^/var/folders/.") ~= nil)
+end
+
 -- The spheres file's path from the environment (§1), or nil and why it is off.
 function Store.paths(getenv: (string) -> string?, fs: any?): (Paths?, string?)
 	local home = getenv("HOME") or ""
 	local config = getenv("XDG_CONFIG_HOME")
-	if getenv("SIMUL_FIXTURE") ~= nil then
-		local safe = config ~= nil and (string.match(config, "^/tmp/.") ~= nil or string.match(config, "^/private/tmp/.") ~= nil or string.match(config, "^/private/var/folders/.") ~= nil or string.match(config, "^/var/folders/.") ~= nil)
-		if not safe then
+	local fixture = getenv("SIMUL_FIXTURE") ~= nil
+	if fixture then
+		if not temp_folder(config) then
 			return nil, "a sandbox uses the spheres file only when XDG_CONFIG_HOME is a temp folder"
 		end
 	end
@@ -44,6 +50,8 @@ function Store.paths(getenv: (string) -> string?, fs: any?): (Paths?, string?)
 	local file = dir .. "/spheres.json"
 	local state = getenv("XDG_STATE_HOME")
 	if state == nil or state == "" then state = if home ~= "" then home .. "/.local/state" else nil end
+	-- A sandbox never reads the real state tree: it probes the journal only in a temp state folder.
+	if fixture and not temp_folder(state) then state = nil end
 	if fs ~= nil and state ~= nil then
 		local journal = state .. "/simul/kit-journal"
 		local ok, origin = pcall(function() return J.decode(fs.read(journal .. "/.policy-origin", 16384)) end)

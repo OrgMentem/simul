@@ -71,8 +71,10 @@ thinking and no tool cards, so it opens at once on a long session. It holds
 the newest 60 turns, the ones from before a compaction too. One row of
 controls takes the place of the reply field.
 
-The pick starts on your newest message. Tap a message or an answer to move it
-there. The arrows in the row, or `j` and `k`, move it too. Messages and
+The pick starts on the most recent message, at the end of the card's text:
+omp's last answer, or your message of the turn that works. **Rewind here** is
+off there when omp is at that point already. Tap a message or an answer to
+move the pick there. The arrows in the row, or `j` and `k`, move it too. Messages and
 answers show in full. The pick gets a dashed edge, and what the
 rewind takes out dims. A dashed line at the pick says how many messages and
 steps go, that a working turn stops, and how many file edits stay on disk.

@@ -1,5 +1,21 @@
 # Simul and Spheres changelog
 
+## Changes in 0.436.2
+
+- **The rewind on a card scrolls freely on the iPhone.** Its text kept to
+  its end for good, so a drag on the phone moved the rows and then jumped
+  back to the end. Now it keeps to its end only while it opens.
+- **A working agent's rewind can go to omp's last answer.** It stops the
+  turn there; 0.436.1 turned **Rewind here** off on that point.
+
+## Changes in 0.436.1
+
+- **The rewind on a card opens at the most recent message.** The pick
+  starts on the newest row, omp's last answer or your message of the turn
+  that works, at the end of the card's text. On the phone the rewind
+  opened at the oldest row before. Where omp is now, **Rewind here** is
+  off and the line at the pick says to pick an earlier point.
+
 ## Changes in 0.436.0
 
 - **On the phone, Kit shows what the sphere gets.** **Needs you** comes

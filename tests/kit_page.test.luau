@@ -1792,6 +1792,20 @@ do
 	Kit.key(page, { name = "escape" })
 	check("while a quiet Use in plans, a tap and a key still reach Kit", find_open and page.find == nil
 		and page.sources.form and page.sources.form.quiet and #requests == 1)
+	-- A pick made while it plans would be lost to the apply, so the draft opens instead.
+	click("kit-w-pick=" .. page.stamp .. ":1")
+	local held = page.write.picked and table.clone(page.write.picked)
+	finish(attach_draft("attach-held", {}))
+	click("kit-s-apply")
+	local held_sheet = View.sheet(page)
+	check("a pick made while Use in plans holds the apply: the draft opens, Apply says why it waits, and the pick stays",
+		held and #requests == 0 and held_sheet and text(held_sheet, "Kit has picks or a change open. Close this, finish them, then tap Use in again")
+			and page.write.picked and table.concat(page.write.picked, ",") == table.concat(held, ","))
+	click("kit-s-close")
+	check("that draft still closes", #requests == 1 and table.find(requests[1].argv, "close"))
+	finish({ version = 1, closed = true })
+	click("kit-w-pick=" .. page.stamp .. ":1")
+	click(use.actions.click)
 	finish(attach_draft("attach-draft", {}))
 	check("Use in with no surprise applies at once, with the drafted effect and no sheet",
 		#requests == 1 and table.find(requests[1].argv, "apply") and table.find(requests[1].argv, "attach-draft")

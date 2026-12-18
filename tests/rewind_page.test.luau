@@ -585,12 +585,17 @@ do
 	local text = Fake.text({ k = "div", p = {}, c = kids })
 	check("card: the header stays, the reply area gives way to the bar", kids[1] == main and table.find(kids, reply) == nil
 		and Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "rwbar" end) ~= nil)
-	check("card: rows, the earlier count and the pick on your newest message", string.find(text, "fix the bug", 1, true) ~= nil
-		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and (ui.sheet :: any).pick == 3 and string.find(text, "3/4", 1, true) == nil)
-	check("card: the pick opens in sight in the card's text box, then the card goes back to its place in the lane",
-		log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3"
-		and log.reveals[#log.reveals].path == "main.app.body.card7" and log.reveals[#log.reveals].opening == true)
+	check("card: rows, the earlier count and the pick on the newest row, where omp is now", string.find(text, "fix the bug", 1, true) ~= nil
+		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and (ui.sheet :: any).pick == 4
+		and string.find(text, "omp is here now", 1, true) ~= nil)
+	check("card: the text box keeps to its end, with no row reveal; the card goes back to its place in the lane",
+		#log.reveals == 1 and log.reveals[1].path == "main.app.body.card7" and log.reveals[1].opening == true)
+	local before_go = #sent
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	local go_node = Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "go" end)
+	check("card: no Rewind here where omp is now", #sent == before_go and go_node ~= nil and go_node.p.actions == nil)
 
+	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
 	kids = RC.card(ctx, agent(), { main, reply })
 	text = Fake.text({ k = "div", p = {}, c = kids })
@@ -638,7 +643,7 @@ do
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
 	check("card: no second rewind while one is on its way, said at the pick, brought into sight", #sent == twice and string.find(text, "still on its way", 1, true) ~= nil
-		and log.reveals[#log.reveals].opening == false and log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3")
+		and log.reveals[#log.reveals].opening == false and log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r4")
 	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
 	RewindPage.absorb(ui, go, { status = "done", rewind = { card = true, gave = "fix the bug", nonce = "n9" } }, true, log.hooks)
 	check("card: its message fills the field, linked", log.field == 7

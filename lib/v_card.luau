@@ -2117,12 +2117,15 @@ local function text_box(child: any, typing: boolean, bar: string?, leave: string
 		back.p.actions = { click = leave }
 	end
 	wrapped.p.actions = child.p.actions
-	local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
+	-- The rewind's rows (lib/rewind_card.luau) open at their end, where the
+	-- newest row is the pick, until you scroll or move the pick.
+	local class = child.p.class or ""
+	local stream = string.find(class, "ar-s-body", 1, true) ~= nil
 	local inner = wrapped.c[1]
 	wrapped.c[1] = U.node("scroll", {
 		key = "inner",
 		role = "ar-card-text",
-		stick = if stream then "end" else nil,
+		stick = if stream or string.find(class, "ar-rwc", 1, true) ~= nil then "end" else nil,
 		bar = bar,
 	}, inner.c)
 	return wrapped

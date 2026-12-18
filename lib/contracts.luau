@@ -1428,7 +1428,7 @@ export type ActKind =
 	| "close" -- with payload.window: a background agent's pane, closed in that window
 	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
-	| "restart"
+	| "restart" -- payload { targets, reason? = "feed", idle? }: with `idle` (one tap, no review) or "feed", a target that started working is left out
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
@@ -1439,7 +1439,7 @@ export type ActKind =
 	| "files" -- Tern's Files pane (the file tree) for agent payload.pane's folder: its tab comes forward, it takes the focus and the pane shows
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or the session explorer)
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
-	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
+	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here; payload.idle: only while a fresh look shows it not working
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
 	| "rewind-read" -- the rewind page: omp's own rewind page (payload.open opens it first), from omp's payload.turns newest messages, stored under Contracts.rewind_key (lib/rewind_page.luau); payload { card = true }: the rewind on the card, the extension's outline (lib/rewind_card.luau)
@@ -2480,7 +2480,10 @@ function Contracts.read_primary(raw: any): { [string]: string }
 end
 
 -- Only fields the person changed travel with the project key.
-export type Appearance = { project: string, label: string?, kind: string?, icon: string?, path: string?, color: number? }
+-- `keep_path` (with kind "file" and no path): the File mark comes back on the
+-- PNG path stored now, which the patch never replaces (the appearance menu's
+-- Undo of a kind it changed, lib/page_appearance.luau); there must be one.
+export type Appearance = { project: string, label: string?, kind: string?, icon: string?, path: string?, color: number?, keep_path: boolean? }
 
 local function mark_kind(value: any): string?
 	return if value == "initial" or value == "icon" or value == "file" then value else nil
@@ -2504,7 +2507,8 @@ function Contracts.read_appearance_maps(into: any, raw: any, patch: any?)
 	for _, f in APPEARANCE_FIELDS do
 		-- Clearing the path also depends on the latest explicit kind. No
 		-- unrelated legacy map needs validation or a write.
-		if patch == nil or (type(patch) == "table" and (patch[f.field] ~= nil or (f.field == "kind" and patch.path == ""))) then
+		if patch == nil or (type(patch) == "table" and (patch[f.field] ~= nil or (f.field == "kind" and patch.path == "")
+			or (f.field == "path" and patch.keep_path == true))) then
 			into[f.map] = f.read(if type(raw) == "table" then raw[f.map] else nil)
 		end
 	end
@@ -2541,7 +2545,12 @@ function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
 		end
 		change.path = path or ""
 	end
-	if change.kind == "file" and (not change.path or change.path == "") then
+	if change.kind == "file" and change.path == nil and value.keep_path == true then
+		-- The stored path, whichever window wrote it, stays as it is.
+		local stored = if settings.logos then settings.logos[change.project] else nil
+		if type(stored) ~= "string" or stored == "" then return nil, "Choose a PNG file" end
+		change.keep_path = true
+	elseif change.kind == "file" and (not change.path or change.path == "") then
 		-- The path must be the one the editor actually opened. Using a later
 		-- stored path here could select a different file than the preview.
 		return nil, "Choose a PNG file"

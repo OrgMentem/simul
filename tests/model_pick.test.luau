@@ -151,9 +151,9 @@ Pick.focus(sheet, "layer.scrim.sheet.content.body.inner.row-3.r", api)
 check("a tap on another row ends the typing and says why nothing was saved", sheet.field == nil and noticed ~= nil and string.find(noticed, Pick.BAD, 1, true) ~= nil, noticed)
 api.notice = nil
 Pick.begin(sheet, 11, api)
-sheet.pick.rows = {}
 sheet.pick.buf = { text = "@task", cursor = 5 }
-check("leave: a role that was typed saves as ⏎ would", Pick.leave(sheet, api) == nil and saved[#saved] == "@task" and sheet.field == nil)
+draw()
+check("leave: a role typed in full saves as ⏎ would", Pick.leave(sheet, api) == nil and saved[#saved] == "@task" and sheet.field == nil)
 Pick.begin(sheet, 11, api)
 check("after a save the row opens empty", sheet.pick.buf.text == "" and sheet.pick.bad == nil)
 draw()
@@ -164,6 +164,34 @@ draw()
 key("down")
 local want = sheet.pick.rows[sheet.pick.cur].value
 check("leave: a row the arrows chose saves as ⏎ would", sheet.pick.cur == 2 and Pick.leave(sheet, api) == nil and #saved == count + 1 and saved[#saved] == want, saved[#saved])
+
+-- A part of a name that matches several rows: the typing ends with no row
+-- chosen, so nothing is saved, and the filter stays for the next tap.
+Pick.begin(sheet, 11, api)
+type_text("sonnet")
+draw()
+count = #saved
+check("leave: a part of a name saves none of the rows it matches", #sheet.pick.rows > 1 and Pick.leave(sheet, api) == Pick.UNCHOSEN and #saved == count)
+Pick.begin(sheet, 11, api)
+check("reopen: that filter comes back, not red", sheet.pick.buf.text == "sonnet" and sheet.pick.bad == nil, sheet.pick.buf.text)
+draw()
+key("down")
+type_text("-5")
+draw()
+check("leave: a row the arrows chose for an earlier filter is no choice", Pick.leave(sheet, api) == Pick.UNCHOSEN and #saved == count)
+Pick.begin(sheet, 11, api)
+Pick.stop(sheet, api)
+
+-- A full outbox takes nothing: the text stays, at the field or as its draft.
+local full: Pick.Api = { set = function() return false end, focus = api.focus, reveal = api.reveal, rerender = api.rerender, fixture = api.fixture }
+Pick.begin(sheet, 11, full)
+sheet.pick.buf = { text = "@task", cursor = 5 }
+draw()
+check("⏎ that the outbox does not take keeps the typing", Pick.commit(sheet, full) == false and sheet.field == "model" and sheet.pick.buf.text == "@task")
+check("leave: a value the outbox does not take says why", Pick.leave(sheet, full) == Pick.BUSY and sheet.field == nil)
+Pick.begin(sheet, 11, full)
+check("reopen: that value comes back, not red", sheet.pick.buf.text == "@task" and sheet.pick.bad == nil, sheet.pick.buf.text)
+Pick.stop(sheet, full)
 
 Pick.begin(sheet, 11, api)
 type_text("@review")

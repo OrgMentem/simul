@@ -179,8 +179,8 @@ function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: ()
 	local missed: { string } = {}
 	if extra.field == "quick" and extra.edit ~= nil and not commit_quick() then
 		local n = sheet.sel - #Sheets.SETTINGS
-		local a = (ctx.settings.actions or {})[n]
 		local edit = extra.edit
+		local a = edit.was
 		local why = extra.qa_error or "try again"
 		FormDrafts.put(ctx.ui, FormDrafts.quick_key(n, a ~= nil), {
 			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,

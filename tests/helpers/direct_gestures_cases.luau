@@ -60,6 +60,22 @@ function Cases.run(R)
 	R.absorb(roster, record.id, { status = "done", gen = "window", at = os.time() })
 	check("the window's answer ends the breath", roster.stop_sent[105] == nil)
 
+	-- The stop on its way holds back stops for its own turn only: the pane's
+	-- next turn takes a stop of its own at once.
+	roster = fresh()
+	R.perform(roster, "interrupt", "105", nil, nil)
+	local first = last(roster, "interrupt")
+	local next_turn = copy(roster.list)
+	next_turn.at = os.time()
+	for _, agent in next_turn.agents do
+		if agent.pane == 105 then agent.since += 5 end
+	end
+	R.adopt(roster, next_turn, os.time())
+	R.perform(roster, "interrupt", "105", nil, nil)
+	record = last(roster, "interrupt")
+	check("a stop on the pane's next turn goes while the first is on its way", count(roster, "interrupt") == 2 and record.id ~= first.id
+		and record.identity.since == first.identity.since + 5 and roster.stop_sent[105].id == record.id)
+
 	-- A double tap on send: the second tap lands on the stop that took the
 	-- send's place. It does nothing within the guard, and stops after it.
 	roster = fresh()
@@ -85,6 +101,7 @@ function Cases.run(R)
 	record = last(roster, "restart")
 	check("one idle agent's restart goes at once, with no sheet", roster.ui.sheet == nil and record ~= nil and record.act == "restart"
 		and #record.payload.targets == 1 and record.payload.targets[1].pane == 108)
+	check("it asks the window to stop omp only while the agent is still idle", record.payload.idle == true)
 	R.absorb(roster, record.id, { status = "done", gen = "window", at = os.time() })
 	check("its card lights once it is done", roster.arrived_at[108] ~= nil)
 	roster = fresh()
@@ -128,8 +145,12 @@ function Cases.run(R)
 	record = last(roster, "bring")
 	check("an idle background agent comes here at once", roster.ui.sheet == nil and record ~= nil and record.act == "bring" and record.pane == 301
 		and record.payload.window == "2" and record.payload.file == "/s/a.jsonl")
+	check("it asks the window to close its pane only while it is still idle", record.payload.idle == true)
 	R.perform(roster, "bg-here", "302", nil, nil)
 	check("a working one gets the sheet", roster.ui.sheet ~= nil and roster.ui.sheet.kind == "bring" and count(roster, "bring") == 1)
+	R.perform(roster, "sheet-confirm", nil, nil, nil)
+	record = last(roster, "bring")
+	check("its confirmed review stops the turn: no idle condition", count(roster, "bring") == 2 and record.pane == 302 and record.payload.idle == nil)
 end
 
 return Cases

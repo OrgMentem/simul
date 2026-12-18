@@ -4,7 +4,11 @@
 -- A tap on a kind, colour, icon or file writes that one setting at once; the
 -- name and the PNG path write on ⏎ or when the field is left. Undo puts back
 -- what the menu changed since it opened. Nothing here blocks another page act.
+-- A typed name or path that did not save (a full outbox, a refusal, a value
+-- that names nothing) stays by project (lib/form_drafts.luau, owned by the
+-- roster's page hooks) and fills the fields when the menu opens again.
 local C = require("./contracts")
+local FormDrafts = require("./form_drafts")
 local Mark = require("./project_mark")
 local TextEdit = require("./textedit")
 local U = require("./ui")
@@ -34,10 +38,16 @@ local function saved_icon(settings: C.Settings, name: string): string
 	return if settings.mark_icons then settings.mark_icons[name] or "folder" else "folder"
 end
 
-local function begin(page: C.PageUi, settings: C.Settings): any
+local function draft_key(name: string): string
+	return "page:" .. name
+end
+
+local function begin(page: C.PageUi, settings: C.Settings, hooks: any): any
 	if not page.edit then
 		local name = page.name
 		local label, path, kind = saved_label(settings, name), saved_path(settings, name), Mark.kind(settings, name)
+		-- Text that did not save comes back unsaved: the next ⏎ or leave sends it.
+		local kept = FormDrafts.take(hooks, draft_key(name))
 		page.edit = {
 			-- What Undo puts back; only the fields this menu wrote, so another
 			-- window's change to an untouched field stays.
@@ -46,7 +56,9 @@ local function begin(page: C.PageUi, settings: C.Settings): any
 			-- The name and path as this menu last saw them saved: a field the
 			-- user did not type in never overwrites another window's value.
 			label = label, path_seen = path,
-			title = buffer(label), path = buffer(path), tab = kind,
+			title = buffer(if kept ~= nil and kept.title ~= nil then kept.title else label),
+			path = buffer(if kept ~= nil and kept.path ~= nil then kept.path else path),
+			tab = if kept ~= nil and kept.path ~= nil then "file" else kind,
 		}
 	end
 	return page.edit
@@ -70,7 +82,7 @@ local function write(page: C.PageUi, settings: C.Settings, hooks: any, patch: an
 	edit.issue, edit.issue_field = nil, nil
 	if hooks.commit("appearance", change) == false then return false end
 	for key in change :: any do
-		if key ~= "project" then edit.touched[key] = true end
+		if key ~= "project" and key ~= "keep_path" then edit.touched[key] = true end
 	end
 	return true
 end
@@ -107,22 +119,37 @@ local function commit_path(page: C.PageUi, settings: C.Settings, hooks: any, for
 	end
 end
 
--- A patch that did not land: the menu forgets that it saved the name or path
--- (roster.luau), so the next ⏎ or leave sends the typed text again.
-function A.refused(page: C.PageUi?, change: C.Appearance)
+-- A patch that did not land (roster.luau): the open menu forgets that it saved
+-- the name or path, so the next ⏎ or leave sends the typed text again; with
+-- the menu closed, that name or path waits for its next opening (`hooks`,
+-- the roster's page hooks, owns it).
+function A.refused(page: C.PageUi?, change: C.Appearance, hooks: any?)
 	local edit = if page and page.name == change.project then page.edit else nil
-	if not edit then return end
-	if change.label ~= nil then edit.label = nil end
-	if change.path ~= nil then edit.path_seen = nil end
+	if edit then
+		if change.label ~= nil then edit.label = nil end
+		if change.path ~= nil then edit.path_seen = nil end
+		return
+	end
+	if hooks == nil or (change.label == nil and (change.path == nil or change.path == "")) then return end
+	local key = draft_key(change.project)
+	local kept = FormDrafts.take(hooks, key) or {}
+	if change.label ~= nil then kept.title = change.label end
+	if change.path ~= nil and change.path ~= "" then kept.path = change.path end
+	FormDrafts.put(hooks, key, kept)
 end
 
 -- Commits the name and path the user typed. Every way out of the field calls
--- it (a tap elsewhere, esc, a page change), so a typed name is never lost.
+-- it (a tap elsewhere, esc, a page change), so a typed name is never lost:
+-- what does not save stays as the project's draft (`begin`).
 function A.flush(page: C.PageUi?, settings: C.Settings, hooks: any)
 	local edit = if page then page.edit else nil
 	if not edit or not page then return end
 	commit_title(page, settings, hooks)
-	if edit.tab == "file" and trim(edit.path.text) ~= edit.path_seen then commit_path(page, settings, hooks) end
+	local path = trim(edit.path.text)
+	if edit.tab == "file" and path ~= edit.path_seen then commit_path(page, settings, hooks) end
+	local title = if typed(page) ~= edit.label then edit.title.text else nil
+	local kept_path = if edit.tab == "file" and path ~= "" and path ~= edit.path_seen then edit.path.text else nil
+	FormDrafts.put(hooks, draft_key(page.name), if title ~= nil or kept_path ~= nil then { title = title, path = kept_path } else nil)
 end
 
 local function editor(buf: any?, text: string, placeholder: string, label: string, lines: number): any
@@ -270,9 +297,16 @@ local function undo(page: C.PageUi, settings: C.Settings, hooks: any)
 	local orig, touched = edit.orig, edit.touched
 	local patch: any = {}
 	for key in touched do patch[key] = orig[key] end
-	-- A File mark needs its path in the same patch, and a cleared path needs another kind.
-	if patch.kind == "file" or patch.path ~= nil then patch.kind, patch.path = orig.kind, orig.path end
-	if patch.kind == "file" and orig.path == "" then patch.kind, patch.path = nil, nil end
+	-- A path this menu wrote goes back with the kind it had: a File mark needs
+	-- its path, and a cleared path needs another kind.
+	if patch.path ~= nil then patch.kind = orig.kind end
+	if patch.kind == "file" and patch.path == nil then
+		-- Only the kind was this menu's: File comes back on the path stored
+		-- now, which another window may have chosen; the writer keeps it.
+		patch.keep_path = true
+	elseif patch.kind == "file" and patch.path == "" then
+		patch.kind, patch.path = nil, nil
+	end
 	if next(patch) ~= nil and not write(page, settings, hooks, patch) then return end
 	edit.touched = {}
 	edit.label, edit.path_seen = saved_label(settings, page.name), saved_path(settings, page.name)
@@ -286,9 +320,9 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 	local edit = page.edit
 	local settings = ctx.settings
 	if act == "page-appearance" then
-		if edit then close(page, ctx, hooks) else begin(page, settings) end
+		if edit then close(page, ctx, hooks) else begin(page, settings, hooks) end
 	elseif act == "page-title" or act == "page-logo" then
-		edit = begin(page, settings)
+		edit = begin(page, settings, hooks)
 		if act == "page-logo" then edit.tab = "file" end
 		edit.field = if act == "page-title" then "title" else "path"
 		hooks.focus(if edit.field == "title" then A.TITLE else A.PATH)

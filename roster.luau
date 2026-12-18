@@ -200,9 +200,11 @@ type Roster = {
 	-- The last send from a card's field (tern.now() ms): a stop on that card
 	-- right after it does nothing (Route.stop_ignored).
 	sent_tap: Route.Tap?,
-	-- Stops on their way, by pane: the record and when (tern.now() ms), for
-	-- ctx.stopping until the window answers or STOP_MS passes.
-	stop_sent: { [number]: { id: string, at: number } },
+	-- Stops on their way, by pane: the record, when (tern.now() ms) and the
+	-- turn it stops (its working state's `since` and session), for
+	-- ctx.stopping until the window answers, TIME.stop_wait_s passes or the
+	-- pane is in another turn.
+	stop_sent: { [number]: { id: string, at: number, since: number, session: number? } },
 }
 
 local rosters: { [number]: Roster } = {}
@@ -480,7 +482,7 @@ local function sync_settings(roster: Roster, now: number, rollback: boolean?): b
 			expired = true
 			if not pending.done then
 				remove_record(roster, pending.id)
-				require("./lib/page_appearance").refused(roster.ui.page, pending.value)
+				require("./lib/page_appearance").refused(roster.ui.page, pending.value, roster.page_hooks)
 				notice(roster, "The project appearance did not save in time.")
 			end
 		end
@@ -1507,10 +1509,12 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 		return out
 	end
 	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
-	-- A stop breathes until the window answers it, or for TIME.stop_wait_s.
+	-- A stop breathes until the window answers it, for TIME.stop_wait_s, or
+	-- until its pane is in another turn (or none).
 	local stopping: { [number]: boolean }? = nil
 	for pane, stop in roster.stop_sent do
-		if now - stop.at > C.TIME.stop_wait_s * 1000 then
+		if now - stop.at > C.TIME.stop_wait_s * 1000
+			or not Route.stop_holds(stop, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)) then
 			roster.stop_sent[pane] = nil
 		else
 			local found = stopping or {}
@@ -1992,7 +1996,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					else
 						table.remove(queue, i)
 						sync_settings(roster, os.time(), true)
-						require("./lib/page_appearance").refused(ui.page, value)
+						require("./lib/page_appearance").refused(ui.page, value, roster.page_hooks)
 					end
 					break
 				end
@@ -3833,6 +3837,9 @@ local function begin_quick(roster: Roster, n: number, part: string?, inactive: b
 			when = when,
 			mode = if a ~= nil and a.mode == "after" then "after" else "now",
 		}
+	-- The action it opened on (nil: a new one): a save writes only what
+	-- changed, and only while its place still holds this action (commit_quick).
+	extra.edit.was = if a ~= nil then C.copy_actions({ a })[1] else nil
 	extra.part = if inactive then nil else part or "label"
 	focus_field(roster, sheet, "quick")
 	-- The states under the button text come into view too.
@@ -3860,7 +3867,7 @@ function commit_quick(roster: Roster): boolean
 		extra.qa_error = why or "Not saved: try again"
 		return false
 	end
-	if edit == nil or n < 1 or n > #list + 1 then
+	if edit == nil or n < 1 then
 		close()
 		return true
 	end
@@ -3869,24 +3876,37 @@ function commit_quick(roster: Roster): boolean
 		if on then table.insert(when, key) end
 	end
 	local a = C.action(edit.label.text, edit.prompt.text, when, edit.mode)
+	-- The action the edit opened on (nil: a new one). Nothing changed since:
+	-- nothing to save, whatever the list holds now.
+	local was: C.QuickAction? = edit.was
+	local function same(x: C.QuickAction?, y: C.QuickAction?): boolean
+		if x == nil or y == nil then return x == y end
+		return x.label == y.label and x.prompt == y.prompt and table.concat(x.when, ",") == table.concat(y.when, ",") and x.mode == y.mode
+	end
+	if same(a, was) then
+		close()
+		return true
+	end
+	-- Its place holds another action now (a move or a save in another
+	-- window): the edit never lands on it.
+	if was ~= nil and not same(list[n], was) then
+		return failed("Not saved: this action changed in another window")
+	end
 	if a == nil then
-		if list[n] ~= nil then
-			local removed = list[n]
-			table.remove(list, n)
-			local saved, why = save_actions(roster, list, true)
-			if not saved then return failed(why) end
-			extra.removed, extra.reset = { a = removed, n = n }, nil
-		end
+		local removed = list[n]
+		table.remove(list, n)
+		local saved, why = save_actions(roster, list, true)
+		if not saved then return failed(why) end
+		extra.removed, extra.reset = { a = removed, n = n }, nil
 		close()
 		return true
 	end
-	local old = list[n]
-	if (old ~= nil and old.label == a.label and old.prompt == a.prompt and table.concat(old.when, ",") == table.concat(a.when, ",") and old.mode == a.mode)
-		or (old == nil and #list >= C.LIMIT.actions) then
+	if was == nil and #list >= C.LIMIT.actions then
 		close()
 		return true
 	end
-	if old ~= nil then list[n] = a else table.insert(list, a) end
+	-- A new action goes at the end, after any that another window added.
+	if was ~= nil then list[n] = a else table.insert(list, a) end
 	-- A save that fails (too long, or a full outbox) keeps the edit open.
 	local saved, why = save_actions(roster, list, true)
 	if not saved then
@@ -4045,14 +4065,14 @@ local function commit_map(roster: Roster, name: string, value: any): boolean
 end
 
 -- A choice (C.CHOICES) takes `chosen`, or steps `step` places from its value
--- (wrapping; one when nil); a switch flips.
-local function toggle_setting(roster: Roster, name: string, chosen: string?, step: number?)
+-- (wrapping; one when nil); a switch flips. False when nothing was queued.
+local function toggle_setting(roster: Roster, name: string, chosen: string?, step: number?): boolean
 	local values: any = roster.settings
 	local value: any
 	local options = C.CHOICES[name]
 	if options ~= nil then
 		if chosen ~= nil then
-			if C.read_choice(name, chosen) ~= chosen then return end
+			if C.read_choice(name, chosen) ~= chosen then return false end
 			value = chosen
 		else
 			local current = C.read_choice(name, values[name])
@@ -4066,21 +4086,23 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 		end
 	elseif name == "classify_model" then
 		-- An omp role or model (lib/model_pick.luau); never stepped.
-		if chosen == nil or C.read_model(chosen) ~= chosen then return end
+		if chosen == nil or C.read_model(chosen) ~= chosen then return false end
 		value = chosen
 	else
-		if type(values[name]) ~= "boolean" then return end
+		if type(values[name]) ~= "boolean" then return false end
 		value = not values[name]
 	end
-	if make_action(roster, "settings", nil, nil, { name = name, value = value }) ~= nil then
-		roster.pending[name] = { value = value, expires = os.time() + PENDING_S }
-		values[name] = value
-		roster.settings_sig = settings_sig(roster.settings)
-		if name == "discovery" and sync_repo_projects(roster, os.time()) then
-			refilter(roster)
-			want_layers(roster)
-		end
+	if make_action(roster, "settings", nil, nil, { name = name, value = value }) == nil then
+		return false
 	end
+	roster.pending[name] = { value = value, expires = os.time() + PENDING_S }
+	values[name] = value
+	roster.settings_sig = settings_sig(roster.settings)
+	if name == "discovery" and sync_repo_projects(roster, os.time()) then
+		refilter(roster)
+		want_layers(roster)
+	end
+	return true
 end
 
 local function reset_setting(roster: Roster, row: number?)
@@ -6517,12 +6539,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- of a card Tern no longer draws): an idle one restarts at once, and
 		-- its card lights when the window has done it (`absorb`); one that
 		-- works or waits, or cannot restart now, gets the review, which says
-		-- what stops or why not (Route.restart_at_once).
+		-- what stops or why not (Route.restart_at_once). `idle`: the window
+		-- reads it once more just before omp stops, and a turn that started
+		-- meanwhile is left alone (window.luau `restart_agents`).
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
 			local targets = Route.targets(Search.current(roster, os.time()), pane)
 			if Route.restart_at_once(targets) then
-				make_action(roster, "restart", nil, nil, { targets = { { pane = targets[1].pane, identity = targets[1].identity } } })
+				make_action(roster, "restart", nil, nil, { targets = { { pane = targets[1].pane, identity = targets[1].identity } }, idle = true })
 			else
 				open_sheet(roster, "restart", tostring(pane))
 			end
@@ -6549,10 +6573,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				notice(roster, "That agent is gone")
 			elseif agent.state ~= "working" then
 				notice(roster, "Nothing to interrupt: it is not working")
-			elseif roster.stop_sent[pane] == nil then
+			elseif roster.stop_sent[pane] == nil or not Route.stop_holds(roster.stop_sent[pane], agent)
+				or (tern.now() :: number) - roster.stop_sent[pane].at > C.TIME.stop_wait_s * 1000 then
+				-- One stop for each turn: a stop on its way for an earlier
+				-- turn holds back none for this one.
 				local record = make_action(roster, "interrupt", pane, identity_of(agent), nil)
 				if record ~= nil then
-					roster.stop_sent[pane] = { id = record.id, at = tern.now() :: number }
+					roster.stop_sent[pane] = { id = record.id, at = tern.now() :: number, since = agent.since, session = agent.session }
 					require("./lib/fx").render_later(roster, C.TIME.stop_wait_s * 1000 + 100)
 				end
 			end
@@ -8228,7 +8255,7 @@ tern.block.define("roster", {
 		end
 		-- What lib/model_pick.luau needs of this file (the classifier model row).
 		;(roster :: any).mp_api = {
-			set = function(v: string) toggle_setting(roster, "classify_model", v) end,
+			set = function(v: string): boolean return toggle_setting(roster, "classify_model", v) end,
 			notice = function(text: string) notice(roster, text) end,
 			focus = function(path: string?) queue_frame(roster, if path ~= nil then { path } else nil, path or "main.app") end,
 			reveal = function(paths: { string }) queue_frame(roster, paths, nil, "nearest") end,

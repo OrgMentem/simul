@@ -1212,6 +1212,13 @@ function Route.stop_ignored(sent: Tap?, pane: number, now: number): boolean
 	return sent ~= nil and sent.pane == pane and now - sent.at < Route.STOP_GUARD_MS
 end
 
+-- A stop on its way (roster.luau `stop_sent`: the `since` and session of the
+-- turn it stops) holds back another stop only for that turn: once the agent
+-- is in another turn, or not working, a stop is the new turn's own.
+function Route.stop_holds(stop: { since: number, session: number? }, agent: C.Agent?): boolean
+	return agent ~= nil and agent.state == "working" and agent.since == stop.since and agent.session == stop.session
+end
+
 
 -- What a tap on the card or row of `pane` does, in the view on screen. `head`:
 -- the tap landed on the header of a card that has an open form (act `head`);
@@ -1346,7 +1353,9 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		if row == nil then
 			return nil
 		end
-		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file } }
+		-- A row seen idle came without a review (roster.luau `bg-here`): it
+		-- comes only while the window still finds it idle (`idle`).
+		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file, idle = if row.working then nil else true } }
 	elseif sheet.kind == "restart" then
 		-- The targets frozen when the sheet opened, not the list as it is now.
 		local targets: { { pane: number, identity: C.Identity } } = {}

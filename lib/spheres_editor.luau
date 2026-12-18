@@ -666,7 +666,8 @@ function B.field_begin(ctx: C.ViewCtx)
 	local S = cur(ctx)
 	if S.field ~= nil then return end
 	local text = S.draft or B.view(ctx).pattern
-	S.field = { buf = { text = text, cursor = utf8.len(text) or #text } }
+	-- `opened`: the text it opened on, and `kept` the draft then (B.leave).
+	S.field = { buf = { text = text, cursor = utf8.len(text) or #text }, opened = text, kept = S.draft }
 end
 
 -- A key or an edit changed the field: the pattern's check follows each key.
@@ -726,10 +727,15 @@ end
 -- The pattern field's typing ends without ⏎ (the sheet closes or changes
 -- tab, a tap lands elsewhere): the pattern saves as ⏎ saves it. One that
 -- cannot be used stays as the row's draft, which the row shows under its
--- error. Returns why it was not saved, else nil.
+-- error. Text the field opened on, untouched, saves nothing: another
+-- window's newer pattern stays. Returns why it was not saved, else nil.
 function B.leave(ctx: C.ViewCtx): string?
 	local S = cur(ctx)
 	local f = S.field
+	if f ~= nil and f.opened ~= nil and trim(f.buf.text) == trim(f.opened) then
+		S.field, S.draft = nil, f.kept
+		return nil
+	end
 	if f == nil or B.field_commit(ctx) then
 		return nil
 	end

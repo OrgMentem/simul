@@ -278,6 +278,21 @@ B.field_begin(ctx)
 check("the field opens again on the kept pattern", B.S.field.buf.text == "~/@nowhere")
 TextEdit.set(B.S.field.buf, "~/@[^/]+")
 check("⏎ on the saved pattern closes the field", B.field_commit(ctx) and B.S.draft == nil)
+-- Another roster saves a newer pattern while this field is open and
+-- untouched: leaving it writes nothing back over the newer one.
+do
+	B.field_begin(ctx)
+	local other = ctx_of("~/@dev")
+	B.field_begin(other)
+	TextEdit.set(B.S.field.buf, "~/@(dev|research)")
+	check("another roster saves a newer pattern", B.field_commit(other) and Spheres.editor_value(tree(), "pattern") == "~/@(dev|research)")
+	check("leaving an untouched field keeps the newer pattern", B.leave(ctx) == nil and B.state(ctx.ui).field == nil
+		and Spheres.editor_value(tree(), "pattern") == "~/@(dev|research)")
+	B.field_begin(other)
+	TextEdit.set(B.S.field.buf, "~/@[^/]+")
+	B.field_commit(other)
+	B.state(ctx.ui)
+end
 local pbody = page(ctx)
 check("pattern mode: the pattern field's path names its editor", has_pattern_path(pbody))
 check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "Matches 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)

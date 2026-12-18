@@ -387,6 +387,56 @@ do
 		and not writes[3].value.label and ctx.settings.display_names[name] == "Sky" and ctx.settings.mark_icons[name] == "globe")
 end
 
+-- A File mark switched to Icon here while another window chose another PNG:
+-- Undo brings File back on that PNG, never on the path this menu opened on.
+do
+	local name = "raven-kit"
+	local ctx = ctx_of(name, { mark_kinds = { [name] = "file" }, logos = { [name] = "/logos/old" } })
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	act("page-appearance")
+	act("page-kind", "icon")
+	check("cross-window: File to Icon writes the kind alone", #writes == 1 and writes[1].value.kind == "icon" and writes[1].value.path == nil)
+	ctx.settings.logos[name], ctx.settings.mark_kinds[name] = "/logos/other", "file"
+	act("page-undo")
+	local undone = writes[2] and writes[2].value
+	check("cross-window: Undo of a kind brings File back and leaves the other window's PNG", undone ~= nil and undone.kind == "file"
+		and undone.path == nil and undone.keep_path == true and ctx.settings.logos[name] == "/logos/other")
+	-- The writer checks that a path is stored, and never replaces it.
+	local maps = { logos = {} }
+	check("keep_path: the writer refuses File when no path is stored", C.appearance(maps, { project = name, kind = "file", keep_path = true }) == nil)
+	maps.logos[name] = "/logos/other"
+	local change = C.appearance(maps, { project = name, kind = "file", keep_path = true })
+	check("keep_path: the change carries no path", change ~= nil and change.path == nil and change.kind == "file")
+end
+
+-- A typed name that does not save (a full outbox, or a refusal after the
+-- menu closed) comes back when the menu opens again.
+do
+	local name = "raven-kit"
+	local ctx = ctx_of(name, { display_names = { [name] = "Bird" } })
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	local commit = hooks.commit
+	hooks.commit = function() return false end
+	act("page-title")
+	ctx.ui.page.edit.title.text = "Typed"
+	act("page-appearance")
+	check("full outbox: closing the menu writes nothing", ctx.ui.page.edit == nil and #writes == 0)
+	act("page-appearance")
+	check("full outbox: the menu opens again on the typed name, unsaved", ctx.ui.page.edit.title.text == "Typed"
+		and Fake.by_key(tree(ctx), "undo") ~= nil)
+	hooks.commit = commit
+	act("page-appearance")
+	check("full outbox: the next close sends it", #writes == 1 and writes[1].value.label == "Typed" and ctx.ui.page.edit == nil)
+	require("../lib/page_appearance").refused(ctx.ui.page, { project = name, label = "Typed" }, hooks)
+	ctx.settings.display_names[name] = "Bird"
+	act("page-appearance")
+	check("refused after the close: the menu opens again on the typed name", ctx.ui.page.edit.title.text == "Typed")
+	act("page-appearance")
+	check("refused after the close: the next close sends it again", #writes == 2 and writes[2].value.label == "Typed")
+end
+
 -- A layer's row opens the page of its folder's project, at the section
 -- that layer sums up (`page-at`, lib/health_layers.luau).
 do

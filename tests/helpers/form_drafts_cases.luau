@@ -97,6 +97,39 @@ function Cases.run(R)
 		and Route.extra(ui.sheet).qa_error == nil)
 	key("escape")
 
+	-- Another window moves the quick actions while this one has the first
+	-- open: an untouched edit writes nothing, and a changed one never lands
+	-- on the action that moved into its place.
+	local function writes()
+		local n = 0
+		for _, record in r.outbox do
+			if record.act == "settings" and record.payload ~= nil and record.payload.name == "actions" then n += 1 end
+		end
+		return n
+	end
+	local function swapped()
+		local moved = C.copy_actions(r.settings.actions)
+		moved[1], moved[2] = moved[2], moved[1]
+		r.settings.actions = moved
+		return moved
+	end
+	r.outbox = {}
+	replies()
+	tap("qa-edit", "1")
+	local moved = swapped()
+	key("escape")
+	check("an untouched quick action writes nothing when the sheet closes", writes() == 0 and r.settings.actions[1].label == moved[1].label
+		and r.settings.actions[2].label == moved[2].label)
+	replies()
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "Mine")
+	moved = swapped()
+	ui.notice = nil
+	key("escape")
+	check("a changed quick action never replaces the action another window moved into its place", writes() == 0
+		and r.settings.actions[1].label == moved[1].label and r.settings.actions[2].label == moved[2].label
+		and ui.notice ~= nil and string.find(ui.notice.text, "another window", 1, true) ~= nil, ui.notice and ui.notice.text)
+
 	-- The classifier model row: what was typed saves on esc and a tap outside.
 	local row
 	for i, field in Sheets.SETTINGS do
@@ -108,12 +141,13 @@ function Cases.run(R)
 		tap("sheet-change")
 		return ui.sheet.pick
 	end
+	-- (The rows the row draws: a role typed in full is one of them.)
 	TextEdit.set(model().buf, "@task")
-	ui.sheet.pick.rows = {}
+	ui.sheet.pick.rows = { { value = "@task", label = "@task", sub = "", section = "roles" } }
 	check("esc in the model row is the sheet's", key("escape") and ui.sheet == nil)
 	check("esc saves the model that was typed", r.settings.classify_model == "@task", tostring(r.settings.classify_model))
 	TextEdit.set(model().buf, "@review")
-	ui.sheet.pick.rows = {}
+	ui.sheet.pick.rows = { { value = "@review", label = "@review", sub = "", section = "roles" } }
 	outside()
 	check("a tap outside saves it too", r.settings.classify_model == "@review", tostring(r.settings.classify_model))
 	-- Text that names no role or model: nothing saves, the notice says why,

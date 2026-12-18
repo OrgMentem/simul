@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.434.3
+
+- **Kit's chips, fixed.** A narrow Mac pane shows Kit's rows again, so the
+  keyboard's cursor stays in view; only the phone shows chips. The foot
+  says **Change…** when a tap opens the choices, and it names picks that
+  Find hides. After a change, Undo shows in the foot again. Grouped by
+  kind, a chip names its bundle when another bundle has an item of the
+  same name. In a Kit that another Mac manages, a tap on a chip opens the
+  item. A chip is at least 44 points wide.
+
 ## Changes in 0.434.2
 
 - **Typing goes where you type, also while a change saves.** After a Kit

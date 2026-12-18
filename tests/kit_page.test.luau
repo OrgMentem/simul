@@ -1337,6 +1337,20 @@ do
 	spaced.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
 	local named = page_with(spaced)
 	check("a skill that loads under a namespace is not a fault", named.new == 1 and named.faults == 0)
+	-- A namespaced cell opens the choices, so the chip's foot must not promise Turn off.
+	Kit.act(named, "kit-chip", named.stamp .. ":4")
+	local function foot_has(page, text)
+		for _, node in View.footer(page) do if visible(node, text) then return true end end
+		return false
+	end
+	check("the foot of a namespaced chip offers Change…, not Turn off", foot_has(named, "Change…") and not foot_has(named, "Turn off"))
+	Kit.act(named, "kit-chip-cell", named.stamp .. ":4:1")
+	check("its Change… opens the choices", named.write.form ~= nil and named.write.form.kind == "cell" and #requests == 0)
+	Kit.act(named, "kit-w-close")
+	named.model.managed_on = "other-host"
+	check("in a Kit another host manages, a chip opens its item", any_node(View.body(named, nil, { cols = 46, rows = 40 }), function(p)
+		return p.actions and p.actions.click == "kit-row=" .. named.stamp .. ":4" and (p.class or ""):find("kit-chip-i", 1, true) ~= nil end))
+	named.model.managed_on = nil
 	Kit.leave(named)
 	local both = scan(4245)
 	both.columns[1].cells["4"] = { state = "closed", reason = "Shadowed by ~/.omp/agent/skills/annotation" }

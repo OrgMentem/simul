@@ -590,6 +590,13 @@ do
 		and string.find(text, "omp is here now", 1, true) ~= nil)
 	check("card: the text box keeps to its end, with no row reveal; the card goes back to its place in the lane",
 		#log.reveals == 1 and log.reveals[1].path == "main.app.body.card7" and log.reveals[1].opening == true)
+	local function holds_end(at: number): boolean
+		local later = table.clone(ctx)
+		later.now = at
+		local body = Fake.find({ k = "div", p = {}, c = RC.card(later, agent(), { main, reply }) }, function(nd) return nd.p ~= nil and nd.p.key == "body" end)
+		return body ~= nil and string.find(body.p.class, "ar-rwc-end", 1, true) ~= nil
+	end
+	check("card: it keeps to its end only while it opens, so a drag is not pulled back", holds_end(100) and not holds_end(103))
 	local before_go = #sent
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	local go_node = Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "go" end)

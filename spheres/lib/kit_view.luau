@@ -122,6 +122,21 @@ local function display(st, phone)
 			nodes(if selected then U.pill("kit-by") else nil, U.text("", label, "l")), label))
 	end
 	local title = if st.by_kind then "Group by bundle" else "Group by kind"
+	-- The phone's own choice: by kind (the loadout) or by bundle. The phone's
+	-- copy of this menu shows it; a narrow Mac pane keeps the Mac's.
+	local phone_pivot
+	if phone then
+		local bundles = st.phone_bundles == true and not st.by_kind
+		local ph = {}
+		for i, label in { "Kind", "Bundle" } do
+			local selected = bundles == (i == 2)
+			table.insert(ph, U.div("ar-vm-pv" .. (if selected then " is-on" else ""),
+				nodes(if selected then U.pill("kit-by-ph") else nil, U.text("", label, "l")), label))
+		end
+		local ph_title = if bundles then "Group by kind" else "Group by bundle"
+		phone_pivot = U.el("button", U.slide({ key = "by-ph", class = "ar-vm-pivot kit-ch-ph", title = ph_title,
+			attrs = { ["aria-label"] = ph_title }, actions = { click = "kit-group-phone" } }), ph)
+	end
 	local budget_row
 	if st.callbacks.set_budget then
 		local selected = st.callbacks.budget()
@@ -137,10 +152,11 @@ local function display(st, phone)
 	return U.el("div", { key = if phone then "display-phone" else "vm", class = "ar-vm kit-vm" .. (if phone then " is-phone" else ""),
 		attrs = { role = "dialog", ["aria-label"] = "What you see in Kit" }, actions = { click = "kit-display-stay" } }, {
 		U.div("ar-vm-sec", {
-			U.div("ar-vm-head", { U.text("ar-vm-gl", "Group by:", "gl"),
-				U.el("button", U.slide({ key = "by", class = "ar-vm-pivot", title = title,
+			U.div("ar-vm-head", nodes(U.text("ar-vm-gl", "Group by:", "gl"),
+				U.el("button", U.slide({ key = "by", class = "ar-vm-pivot" .. (if phone then " kit-ch-dk" else ""), title = title,
 					attrs = { ["aria-label"] = title }, actions = { click = "kit-group" } }), halves),
-				U.div("kit-vm-help", { U.ibutton("hint", "info", "Kit hint", "kit-info", "ar-info-b") }, "help") }, "head"),
+				phone_pivot,
+				U.div("kit-vm-help", { U.ibutton("hint", "info", "Kit hint", "kit-info", "ar-info-b") }, "help")), "head"),
 			U.div("ar-vm-list", nodes(
 				budget_row,
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
@@ -228,13 +244,13 @@ end
 
 -- On a phone each review is a control in the sphere row, its mark and its
 -- count side by side, so it never takes a row of its own.
-local function review_badges(st)
+local function review_badges(st, mac_only)
 	local out = {}
 	for _, r in REVIEWS do
 		local n, on = st[r.count] or 0, st.review == r.id
 		if n > 0 or on then
 			local title = review_title(st, r)
-			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-rc is-" .. r.id .. (if on then " is-on" else ""),
+			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-rc is-" .. r.id .. (if on then " is-on" else "") .. (if mac_only then " kit-ch-dk" else ""),
 				title = title, attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(on) },
 				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon),
 				U.text("kit-rc-n", if n > 99 then "99+" else tostring(n), "n") }))
@@ -376,7 +392,9 @@ local function sphere_row(st)
 		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
 			actions = { click = "kit-cost=pick" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }),
-		table.unpack(review_badges(st))), "srow")
+		-- On the phone the loadout's "Needs you" holds the reviews; an open review keeps its badge to leave it.
+		-- A narrow Mac pane keeps its badges (`kit-ch-dk`).
+		table.unpack(review_badges(st, Kit.loadout(st)))), "srow")
 end
 
 local function headings(st, cols)
@@ -650,7 +668,7 @@ local function where_state(st, item, col, cell)
 	return cell.label .. " in " .. col.name .. (if cell.reason then " · " .. cell.reason else "")
 end
 
-local function chip(st, item, col)
+local function chip(st, item, col, mixed)
 	local cell = if col then Model.cell(item, col) else nil
 	local on = picked(st, item)
 	-- An error takes the foot (chip_bar), so no chip claims it then.
@@ -672,8 +690,9 @@ local function chip(st, item, col)
 	if state and twin then state ..= " · another item has this name" end
 	-- Grouped by kind, a kind's paragraph mixes bundles: the label names the
 	-- bundle, and the chip does too when another bundle has the same name.
-	local bundle = if st.by_kind and #item.same_name > 1 then item.group.label else nil
-	local label = item.name .. (if st.by_kind then " · " .. item.group.label else "") .. (if state then " · " .. state else "")
+	local by_kind = st.by_kind or mixed
+	local bundle = if by_kind and #item.same_name > 1 then item.group.label else nil
+	local label = item.name .. (if by_kind then " · " .. item.group.label else "") .. (if state then " · " .. state else "")
 	-- A Kit that another host manages picks nothing: a tap opens the item.
 	local value = st.stamp .. ":" .. item.index
 	local act = if st.model.managed_on then "kit-row=" .. value else "kit-chip=" .. value
@@ -760,14 +779,14 @@ end
 
 -- The phone's last group: what the sphere in view does not get, by bundle,
 -- folded to one line. The Mac keeps these rows in their bundles.
-local function not_loaded(st, col)
+local function not_loaded(st, col, shelf)
 	-- By the item's bundle, also when Kit groups by kind or the Mac's
 	-- "does not get" group (`rest`) holds them.
 	local bundles, by_bundle, total = {}, {}, 0
 	st.not_loaded_shown = nil
 	for _, group in st.groups do
 		for _, item in group.rows do
-			if Model.out(st.model, item, col) then
+			if Model.out(st.model, item, col) or (shelf and item.group.kind == "shelf") then
 				local entry = by_bundle[item.group]
 				if not entry then
 					entry = { label = item.group.label, items = {} }
@@ -814,6 +833,152 @@ local function not_loaded(st, col)
 	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
 end
 
+-- The phone's loadout (Kit.loadout): what a session in the sphere gets, by
+-- kind, across bundles. What needs the reader leads ("Needs you" takes the
+-- place of the review badges); one line names the bundles; what the sphere
+-- does not get waits in "Not loaded" at the end. The Mac keeps its table.
+local LOADOUT_SHOW = 12
+-- A fault of the item in the sphere in view: its file (a scan notice, a
+-- fault omp reports, off in its file), or its state there (a loss).
+local function sphere_fault(st, item, col)
+	return Model.is_fault(st, item) and (item.notice ~= nil or item.proactive_fault == true or item.disabled == true
+		or Model.cell(item, col).fault == true)
+end
+
+local function loadout(st, col)
+	local model = st.model
+	local finding = st.query.text ~= ""
+	local kinds, from, seen, lines, faults = {}, {}, {}, {}, 0
+	-- The bundles' own lines: a stack suggestion (Use in), a source's update or notice.
+	local sources = {}
+	local shown_stack = if not finding and next(model.stack_by_bundle) then {} else nil
+	-- A source whose bundle has no group of its own is in the source index already (grid).
+	local present = {}
+	for _, group in st.groups do present[group.source.path] = true end
+	for _, bundle in model.bundles do
+		if shown_stack then
+			for _, line in bundle_notices(st, bundle.path, shown_stack) or {} do table.insert(lines, line) end
+		end
+		local source = st.sources.by_bundle[bundle.path]
+		if source and not finding and present[bundle.path] then
+			local extra = SourceView.lines(source)
+			local update = SourceView.update(source)
+			if update or #extra > 0 then
+				local children = { U.div("kit-r kit-g", { U.div("kit-n", nodes(SourceView.head(source), update), "n") }, "head") }
+				for _, line in extra do table.insert(children, line) end
+				table.insert(sources, U.div("kit-grp ks-index kit-ch-ph", children, "src-" .. source.id))
+			end
+		end
+	end
+	for _, group in st.groups do
+		if group.source.kind == "rest" then continue end
+		for _, item in group.rows do
+			if item.group.kind == "shelf" or Model.out(model, item, col) then continue end
+			local list = kinds[item.kind]
+			if not list then list = {}; kinds[item.kind] = list end
+			table.insert(list, item)
+			if not seen[item.group] then seen[item.group] = true; table.insert(from, item.group.label) end
+			-- Each notice of the item, named (with its bundle when another bundle has the name).
+			local name = item.name .. (if #item.same_name > 1 then " · " .. item.group.label else "")
+			local noted = false
+			for _, index in item.proactive or {} do
+				local key, title, detail, icon, label, act = row_notice_parts(st, index)
+				if key then
+					noted = true
+					table.insert(lines, notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true))
+				end
+			end
+			-- A source's clash for this skill in the sphere in view.
+			local source = st.sources.by_bundle[item.group.path]
+			if source and item.kind == "skill" then
+				for _, line in SourceView.clashes(source, item.name, col.name) do
+					table.insert(lines, U.div("ks-row-notice", { line }, "ny-clash-" .. item.index .. "-" .. line.p.key))
+				end
+			end
+			for n, secret in Write.secret_findings(st, item) do
+				noted = true
+				table.insert(lines, notice_line("ny-secret-" .. item.index .. "-" .. n, name, "Possible secret · Line " .. tostring(secret.line)
+					.. (if secret.key then " · " .. secret.key else ""), "warn", "Review", "kit-w-secret-review=" .. secret.path .. ":" .. tostring(secret.line), true))
+			end
+			if sphere_fault(st, item, col) then
+				faults += 1
+				if not noted then
+					local cell = Model.cell(item, col)
+					local title = item.notice or (if cell.fault then cell.label else "Fault")
+					local detail = if item.notice then nil else cell.reason
+					table.insert(lines, notice_line("ny-" .. item.index, name, title .. (if detail then " · " .. detail else ""), "warn", "Open",
+						"kit-row=" .. st.stamp .. ":" .. item.index, true))
+				end
+			end
+		end
+	end
+	-- The reviews, also when every fault is this sphere's: a fault is dismissed there.
+	-- During Find they stay (a review opens with the query and also reads scan
+	-- notices that name no item), and "No matches" names an empty list.
+	if (st.faults or 0) > 0 then
+		local others = st.faults - faults
+		table.insert(lines, notice_line("ny-faults", "Faults · " .. tostring(st.faults),
+			if finding then "Open the review with this search"
+				elseif others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
+			"warn", "Review", "kit-review=fault", true))
+	end
+	if (st.new or 0) > 0 then
+		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned or move", "flame", "Review", "kit-review=new", true))
+	end
+	local out = {}
+	if #lines > 0 then
+		table.insert(lines, 1, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", "Needs you", "t"), U.text("kit-kh-n", tostring(#lines), "n") }, "kh"))
+		table.insert(out, U.div("kit-grp kit-ny kit-ch-ph", lines, "needs-you"))
+	end
+	for _, node in sources do table.insert(out, node) end
+	local kids = {}
+	if #from > 0 then
+		-- The line of bundles opens the bundle view, which holds each bundle's own verbs.
+		local label = "From " .. table.concat(from, " · ")
+		-- kit-nt: a phone's 44 px line, also with an older Spheres style sheet.
+		table.insert(kids, U.el("div", { key = "from", class = "kit-ch-ph kit-nt is-tap kit-from", title = "Group by bundle",
+			attrs = { role = "button", ["aria-label"] = label .. ". Group by bundle" }, actions = { click = "kit-bundles" } },
+			{ U.text("kit-from-t", label, "t"), U.icon("chev-r") }))
+	end
+	local open = st.loadout_open or {}
+	st.loadout_shown = {}
+	for _, kind in CHIP_KINDS do
+		local list = kinds[kind]
+		if not list then continue end
+		-- Faults first, then what loads, then what a list or a file closes.
+		local rank = {}
+		for _, item in list do
+			local cell = Model.cell(item, col)
+			rank[item] = if sphere_fault(st, item, col) then 0 elseif Model.marked(st, item, col) and cell.tone ~= "open" and cell.tone ~= "namespace" then 2 else 1
+		end
+		table.sort(list, function(a, b)
+			if rank[a] ~= rank[b] then return rank[a] < rank[b] end
+			return string.lower(a.name) < string.lower(b.name)
+		end)
+		local chips, plain, hidden = {}, 0, 0
+		for _, item in list do
+			local fold = not open[kind] and st.query.text == "" and not Model.marked(st, item, col)
+			if fold then plain += 1 end
+			if fold and plain > LOADOUT_SHOW then hidden += 1
+			else
+				st.loadout_shown[item.key] = true
+				table.insert(chips, chip(st, item, col, true))
+			end
+		end
+		if hidden > 0 then
+			table.insert(chips, button("more", "+ " .. tostring(hidden) .. " more", "kit-loadout-more=" .. kind, "kit-chip-i is-more"))
+		elseif open[kind] and not finding then
+			table.insert(chips, button("more", "Show fewer", "kit-loadout-more=" .. kind, "kit-chip-i is-more"))
+		end
+		table.insert(kids, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", Model.KINDS[kind] or kind, "t"), U.text("kit-kh-n", tostring(#list), "n") }, "kh-" .. kind))
+		table.insert(kids, U.div("kit-ch-ph kit-chp", chips, "chp-" .. kind))
+	end
+	if #kids > 0 then table.insert(out, U.div("kit-grp kit-lo kit-ch-ph", kids, "loadout")) end
+	local rest = not_loaded(st, col, true)
+	if rest then table.insert(out, rest) end
+	return out
+end
+
 -- The headings lead the body, so they scroll sideways with the cells; kit.css
 -- keeps them at the top and each row's name at the left.
 local function grid(st, cols, head)
@@ -826,12 +991,16 @@ local function grid(st, cols, head)
 		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
 	end
 	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
-	-- Set again below while "Not loaded" draws open.
-	st.not_loaded_shown = nil
+	-- Set again below while "Not loaded" or the loadout draws its chips.
+	st.not_loaded_shown, st.loadout_shown = nil, nil
 	local prev, rows
 	-- The phone's kinds of the group being drawn, put in at `at` when it ends. A review keeps its rows.
 	local chips = not st.review
 	local col = st.model.columns[st.column]
+	-- The phone's loadout: the bundles hide there, and the loadout takes their place.
+	local lo = chips and col and Kit.loadout(st)
+	local lo_at = #groups + 1
+	if lo then chips = false end
 	local pending
 	local function chip_kind(kind)
 		local entry = pending.kinds[kind]
@@ -882,7 +1051,7 @@ local function grid(st, cols, head)
 				for _, line in bundle_notices(st, group.source.path, shown_stack) or {} do table.insert(rows, line) end
 			end
 			if source then for _, line in SourceView.lines(source) do table.insert(rows, line) end end
-			local node = U.div("kit-grp", rows, "g" .. prev)
+			local node = U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), rows, "g" .. prev)
 			table.insert(groups, node)
 			if chips then pending = { at = #rows + 1, kinds = {}, node = node, lines = #rows > 1 or nil } end
 		end
@@ -947,10 +1116,17 @@ local function grid(st, cols, head)
 		local section = not_loaded(st, col)
 		if section then table.insert(groups, section) end
 	end
+	if lo then
+		for i, node in loadout(st, col) do
+			table.insert(groups, lo_at + i - 1, node)
+			base += 1
+		end
+	end
 	if st.hidden_rows > 0 then
 		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
 			else "… Show " .. Kit.ROW_STEP .. " of " .. st.hidden_rows .. " more rows"
-		table.insert(groups, U.div("kit-grp", { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more"))
+		-- The loadout draws every match itself: the Mac's next rows are not the phone's.
+		table.insert(groups, U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more"))
 	end
 	-- A scan notice that names no item (a file Kit cannot read, a check that
 	-- did not run) has no row above: the faults list shows each one, or the
@@ -978,6 +1154,7 @@ local function grid(st, cols, head)
 		end
 		table.insert(groups, U.div("kit-grp", lines, "notices"))
 	end
+	-- `base` counts the loadout's nodes too: "No matches" shows on the phone under its review lines.
 	if #groups == base then
 		table.insert(groups, U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
 			elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty"))
@@ -1153,9 +1330,12 @@ end
 -- A chip in the phone's list: one the matrix drew in a bundle's paragraph,
 -- or, for an item the sphere does not get, one under an open "Not loaded".
 local function in_view(st, item)
+	if st.not_loaded_shown and st.not_loaded_shown[item.key] then return true end
+	-- The loadout draws its own chips.
+	if Kit.loadout(st) then return st.loadout_shown ~= nil and st.loadout_shown[item.key] == true end
 	local col = st.model.columns[st.column]
 	-- A review draws its rows, also of items the sphere does not get.
-	if not st.review and col and Model.out(st.model, item, col) then return st.not_loaded_shown ~= nil and st.not_loaded_shown[item.key] == true end
+	if not st.review and col and Model.out(st.model, item, col) then return false end
 	return item.shown_at == st.layout_generation
 end
 
@@ -1188,7 +1368,10 @@ local function chip_bar(st)
 		-- The state says why when the sphere does not get the item.
 		local state = if col then where_state(st, item, col, cell) else nil
 		-- Grouped by kind, the heading names the kind: the line names the bundle.
-		local what = if st.by_kind then item.group.label else KIND_NAMES[item.kind] or item.kind
+		-- In the loadout the kind heads the paragraph, so the line names the
+		-- bundle; under "Not loaded" the bundle heads it, so the line names the kind.
+		local grouped = (st.by_kind or Kit.loadout(st)) and not (col and Model.out(st.model, item, col))
+		local what = if grouped then item.group.label else KIND_NAMES[item.kind] or item.kind
 		table.insert(lines, U.text("kit-chipbar-n", item.name, "name"))
 		table.insert(lines, U.text("kit-chipbar-s is-state", what .. (if state then " · " .. state else ""), "state"))
 		if not in_view(st, item) then table.insert(lines, U.text("kit-chipbar-s is-extra", "Outside this view", "outside")) end

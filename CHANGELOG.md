@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.436.0
+
+- **On the phone, Kit shows what the sphere gets.** **Needs you** comes
+  first: the sphere's faults with their verbs, the faults of other
+  spheres, and new learned skills. It takes the place of the flame and
+  warning marks in the sphere row. One line names the bundles that the
+  sphere uses. Then each kind lists the items of every bundle as chips:
+  faults first, items that a list or a file turns off last. **Not loaded
+  in** *sphere* comes last, with the Shelf.
+- **Kit display** on the phone keeps **Group by: Bundle** for the
+  bundle view. The Mac keeps its table.
+
 ## Changes in 0.435.0
 
 - **A tap on a chip shows the item; Pick picks several.** On the phone, a

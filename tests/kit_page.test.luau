@@ -1652,21 +1652,31 @@ do
 			{ sphere = "gamma", projects = { "/home/gamma/docs" }, stacks = { "nextjs" } },
 			{ sphere = "missing", projects = { "/home/old/past" }, stacks = { "nextjs" } },
 		} })
-	check("the skill list tells the reader when the source uses its default branch",
-		text(sheet_or_item(page, cx), "Kit could not find the requested version. These skills come from the default branch."))
-	click("kit-s-next")
 	local scopes = sheet_or_item(page, cx)
-	check("matched spheres start checked beside their matching projects",
-		node(scopes, function(p) return p.title == "alpha" and p.attrs["aria-checked"] == "true" end)
-			and text(scopes, "Next.js: site, blog"))
+	check("the skill list tells the reader when the source uses its default branch",
+		text(scopes, "Kit could not find the requested version. These skills come from the default branch."))
+	check("one screen holds the named skill and the matched spheres, ticked beside their matching projects",
+		node(scopes, function(p) return p.title == "next" and p.attrs["aria-checked"] == "true" end)
+			and node(scopes, function(p) return p.title == "alpha" and p.attrs["aria-checked"] == "true" end)
+			and text(scopes, "Next.js: site, blog") and node(scopes, function(p) return p.title == "Add" end))
 	click("kit-s-sphere=beta")
-	click("kit-s-back")
 	click("kit-s-next")
-	click("kit-s-next")
-	check("the source draft uses only the current choices and does not apply anything",
+	check("Add sends only the current choices",
 		#requests == 1 and table.find(requests[1].argv, "add")
 			and table.concat(inputs.request.spheres, ",") == "alpha,gamma")
-	finish({ version = 1 })
+	local function add_draft(id, surprises)
+		return { version = 1, draft = { id = id, op = "source-add", phase = "planned", effect = id .. "-effect", warnings = {},
+			surprises = surprises, source = { id = "next-source", name = "Next.js", commit = "d98b4c1", bundle = "/home/kit/bundles/next",
+				spheres = { "alpha", "gamma" }, skills = { { name = "next", path = "skills/next", files = {} } } } } }
+	end
+	finish(add_draft("add-surprise", { "next has a script: run.sh" }))
+	local review = sheet_or_item(page, cx)
+	check("a surprise keeps the draft: it names the surprise first and waits for Apply",
+		node(review, function(p) return p.head == "Add source draft" end) and text(review, "next has a script: run.sh")
+			and node(review, function(p) return p.title == "Apply" end) and #requests == 0)
+	click("kit-s-back")
+	check("Back closes the draft", #requests == 1 and table.find(requests[1].argv, "close"))
+	finish({ version = 1, closed = true })
 	click("kit-s-close")
 
 	-- Add source keeps a typed Source closed without Find skills, for its own target.
@@ -1728,29 +1738,116 @@ do
 	click("kit-column=3")
 	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" end)
 	check("an installed source offers Use in the suggested sphere", use and use.actions.click)
+	local function attach_draft(id, surprises)
+		return { version = 1, draft = { id = id, op = "source-attach", phase = "planned", effect = id .. "-effect", warnings = {},
+			surprises = surprises, source = { id = installed_id, name = "Router skills", bundle = installed_bundle, spheres = { "beta", "gamma" },
+				attachSpheres = { "gamma" }, skills = { { name = "router", path = "skills/router", files = {} } } } } }
+	end
 	click(use.actions.click)
-	check("Use in requests an attach draft for the existing source and one sphere",
+	check("Use in requests an attach draft for the existing source and one sphere, with no sheet",
 		#requests == 1 and table.find(requests[1].argv, "attach") and inputs.request.id == installed_id
-			and table.concat(inputs.request.spheres, ",") == "gamma")
-	finish({ version = 1, draft = { id = "attach-draft", op = "source-attach", phase = "planned", effect = "reviewed-attach",
-		warnings = {}, source = { id = installed_id, name = "Router skills", bundle = installed_bundle, spheres = { "beta", "gamma" },
-			attachSpheres = { "gamma" }, skills = { { name = "router", path = "skills/router", files = {} } } } } })
+			and table.concat(inputs.request.spheres, ",") == "gamma" and View.sheet(page) == nil)
+	finish(attach_draft("attach-surprise", { "gamma: router also loads from store" }))
 	local attach = sheet_or_item(page, cx)
-	check("the attach draft shows the existing source and what the sphere will get, without applying",
-		text(attach, "Add to Also use") and text(attach, "Router skills") and text(attach, "gamma") and text(attach, "router") and #requests == 0)
-	click("kit-s-apply")
-	check("Apply submits the reviewed attachment effect", #requests == 1 and table.find(requests[1].argv, "apply")
-		and table.find(requests[1].argv, "attach-draft") and table.find(requests[1].argv, "reviewed-attach"))
+	check("a surprise opens the attach draft: the surprise, what the sphere will get, and Apply, without applying",
+		text(attach, "gamma: router also loads from store") and text(attach, "Add to Also use") and text(attach, "Router skills")
+			and text(attach, "router") and node(attach, function(p) return p.title == "Apply" end) and #requests == 0)
+	click("kit-s-close")
+	finish({ version = 1, closed = true })
+	click(use.actions.click)
+	finish(attach_draft("attach-draft", {}))
+	check("Use in with no surprise applies at once, with the drafted effect and no sheet",
+		#requests == 1 and table.find(requests[1].argv, "apply") and table.find(requests[1].argv, "attach-draft")
+			and table.find(requests[1].argv, "attach-draft-effect") and View.sheet(page) == nil)
 	finish({ version = 1, id = "attach-draft", op = "source-attach", phase = "done" })
 	finish({ version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" } })
 	finish(scan(1))
 	local undo = node({ c = View.footer(page) }, function(p) return p.title == "Undo" end)
-	check("the attached source has an Undo control", undo and undo.actions.click)
+	check("the attached source has an Undo control, and its line names what agents get",
+		undo and undo.actions.click and text({ c = View.footer(page) }, "Last change · Router skills in gamma · router"))
 	click(undo.actions.click)
 	check("Undo targets the attachment journal", #requests == 1 and table.find(requests[1].argv, "undo")
 		and table.find(requests[1].argv, "attach-draft"))
 	finish({ version = 1, id = "undo-attach", parent = "attach-draft", op = "undo-source-attach", phase = "done" })
 	finish(scan(1))
+
+	-- Add source with one skill and one suggested sphere: both start ticked, so Add is the only tap.
+	click("kit-s-new")
+	Kit.key(page, { name = "a", text = "vercel/next.js" })
+	click("kit-s-resolve")
+	finish({ version = 1, candidate = "candidate", name = "Next.js", commit = "d98b4c1",
+		skills = { { name = "next", path = "skills/next", files = {} } },
+		suggestedSpheres = { { sphere = "alpha", projects = { "/home/alpha/site" }, stacks = { "nextjs" } } } })
+	check("one skill and one suggested sphere start ticked",
+		page.sources.form.skills["skills/next"] and page.sources.form.spheres.alpha and not page.sources.form.spheres.gamma)
+	click("kit-s-next")
+	check("Add asks for the ticked skill and sphere", table.concat(inputs.request.spheres, ",") == "alpha"
+		and table.concat(inputs.request.skills, ",") == "skills/next")
+	finish(add_draft("add-direct", {}))
+	check("an Add with no surprise applies at once, with the effect Kit drafted",
+		#requests == 1 and table.find(requests[1].argv, "apply") and table.find(requests[1].argv, "add-direct")
+			and table.find(requests[1].argv, "add-direct-effect"))
+	finish({ version = 1, id = "add-direct", op = "source-add", phase = "done" })
+	finish({ version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" } })
+	finish(scan(1))
+	check("the sheet closes and the Undo line names the source, its spheres and its skill",
+		page.sources.form == nil and text({ c = View.footer(page) }, "Last change · Next.js in alpha, gamma · next")
+			and node({ c = View.footer(page) }, function(p) return p.title == "Undo" end))
+	click("kit-w-undo=add-direct")
+	check("Undo takes the added source back", #requests == 1 and table.find(requests[1].argv, "undo")
+		and table.find(requests[1].argv, "add-direct"))
+	finish({ version = 1, id = "undo-add", parent = "add-direct", op = "undo-source-add", phase = "done" })
+	finish(scan(1))
+
+	-- Track a ref: a choice applies on its tap; the ref field applies on ⏎ or when the sheet closes.
+	local pinned_id = "22222222-2222-4222-8222-222222222222"
+	local function listing(ref)
+		return { version = 1, notices = {}, imports = {}, spheres = { "alpha" }, sources = { { id = pinned_id, bundle = "/home/kit/bundles/docs",
+			name = "Docs skills", remote = "https://example.org/docs.git", ref = ref, commit = "abcdef1234", skills = {}, spheres = { "alpha" },
+			setting = "text" } } }
+	end
+	click("kit-s-import")
+	finish(listing({ kind = "branch", name = "main" }))
+	click("kit-s-close")
+	local function import_field()
+		return node(sheet_or_item(page, cx), function(p) return p.text == "Enter an absolute project folder path" end)
+	end
+	click("kit-s-import")
+	finish(listing({ kind = "branch", name = "main" }))
+	Kit.key(page, { name = "a", text = "projects/site" })
+	check("a relative project folder says so at the field as it is typed, and Read lock waits", import_field() ~= nil
+		and node(sheet_or_item(page, cx), function(p) return p.title == "Read lock" and (p.actions == nil or p.actions.click == nil) end) ~= nil)
+	Kit.key(page, { name = "enter" })
+	check("⏎ on a relative folder reads nothing", #requests == 0)
+	click("kit-s-close")
+	click("kit-s-detail=" .. pinned_id)
+	click("kit-s-pin")
+	local track = View.sheet(page)
+	check("Track a ref opens on what the source tracks, with no Save", page.sources.form.tracking == "ref"
+		and page.sources.form.input.text == "main" and node(track, function(p) return p.title == "Save" end) == nil)
+	click("kit-s-track=commit")
+	check("Pin commit applies on its tap", #requests == 1 and table.find(requests[1].argv, "pin") and inputs.request.ref == nil
+		and inputs.request.id == pinned_id)
+	finish({ version = 1, source = {} })
+	finish(listing({ kind = "commit", name = "abcdef1234" }))
+	check("the sheet returns to the source", page.sources.form.screen == "detail")
+	click("kit-s-pin")
+	Kit.event(page, { ev = "focus", id = "main.layer.scrim.kit-source.body.tracking-ref.editor" })
+	Kit.key(page, { name = "v", text = "v9" })
+	Kit.key(page, { name = "enter" })
+	check("⏎ in the ref field applies the typed ref", #requests == 1 and inputs.request.ref == "v9")
+	finish({ version = 1, refused = "No such ref: v9" })
+	check("a refused ref shows its cause at the field and keeps the sheet",
+		page.sources.form.screen == "pin" and page.sources.form.error_at == "ref"
+			and node(View.sheet(page), function(p) return p.text == "No such ref: v9" end) ~= nil)
+	Kit.key(page, { name = "backspace" })
+	Kit.key(page, { name = "2", text = "2" })
+	click("kit-s-close")
+	check("closing the sheet applies a ref typed since", #requests == 1 and inputs.request.ref == "v2")
+	finish({ version = 1, source = {} })
+	finish(listing({ kind = "tag", name = "v2" }))
+	check("the applied ref closes the sheet", page.sources.form == nil)
+
 	Kit.leave(page)
 end
 do
@@ -2263,14 +2360,20 @@ do
 	sheet = sheet_or_item(page, mac)
 	check("the phone shows Set up Git as a bottom sheet", find(sheet_or_item(page, phone), "Set up Git") ~= nil)
 	check("Git sheets show the Kit folder from home, like every Kit sheet", find(sheet, "~/kit") ~= nil and not find(sheet, "/home/kit"))
-	Edit.set(page.git.form.remote, "https://kit:hunter2@example.org/me/kit.git")
+	local function type_remote(url)
+		Edit.set(page.git.form.remote, "")
+		Kit.key(page, { name = "a", text = url })
+	end
+	type_remote("https://kit:hunter2@example.org/me/kit.git")
+	sheet = sheet_or_item(page, mac)
+	check("a remote URL with a password shows its cause at the field as it is typed, and Set up Git waits",
+		page.git.form.problem ~= nil and not page.git.form.problem:find("hunter2", 1, true) and find(sheet, page.git.form.problem) ~= nil)
 	click("kit-g-init")
-	check("a remote URL with a password is refused before Git runs", #queue == 0 and page.git.form.error ~= nil
-		and not page.git.form.error:find("hunter2", 1, true))
+	check("a remote URL with a password is refused before Git runs", #queue == 0)
 	check("SSH and plain HTTPS URLs pass the credential check", not Git.credential_url("ssh://git@example.org/me/kit.git")
 		and not Git.credential_url("https://example.org/me/kit.git") and not Git.credential_url("git@example.org:me/kit.git")
 		and Git.credential_url("https://tok@example.org/me/kit.git"))
-	Edit.set(page.git.form.remote, "ssh://git@example.org/me/kit.git")
+	type_remote("ssh://git@example.org/me/kit.git")
 	click("kit-g-init")
 	check("Set up Git runs init with --yes", queue[1].argv:find("git init --json --yes", 1, true) ~= nil)
 	reply({ version = 1, repo = true, root = "/home/kit", ignored = {}, committed = true, commit = "abc1234def", warnings = {} })
@@ -2283,6 +2386,31 @@ do
 
 	refresh(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 0 }))
 	check("a clean Kit folder shows branch and commit", chip("main · abc1234 · Git") ~= nil)
+
+	-- The Git sheet's remote field has no Save: ⏎ saves it, and so does leaving the sheet.
+	click("kit-g-open")
+	check("the Git sheet has no Save remote button", find(sheet_or_item(page, mac), "Save remote") == nil)
+	type_remote("ssh://git@example.org/me/other.git")
+	Kit.key(page, { name = "enter" })
+	check("⏎ in the remote field saves it", queue[1].argv:find("git remote set ssh://git@example.org/me/other.git --json --yes", 1, true) ~= nil)
+	reply({ version = 1, remote = { name = "origin", url = "ssh://git@example.org/me/other.git" } })
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "ssh://git@example.org/me/other.git" }, ahead = 0 })) end
+	check("a saved remote pops a check at its label, with no saved words", page.git.form.saved_n == 1
+		and find(sheet_or_item(page, mac), "Remote saved: ssh://git@example.org/me/other.git") == nil)
+	type_remote("https://example.org/me/kit.git")
+	click("kit-g-close")
+	check("closing the sheet saves a remote typed since", page.git.form ~= nil
+		and queue[1].argv:find("git remote set https://example.org/me/kit.git --json --yes", 1, true) ~= nil)
+	reply({ version = 1, refused = "Git refused the URL" })
+	check("a refused remote keeps the sheet open with the cause at the field", page.git.form ~= nil
+		and find(sheet_or_item(page, mac), "Git refused the URL") ~= nil)
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "ssh://git@example.org/me/other.git" }, ahead = 0 })) end
+	click("kit-g-close")
+	check("a second close after a refusal closes without trying again", page.git.form == nil and #queue == 0)
+	click("kit-g-open")
+	type_remote("https://tok@example.org/me/kit.git")
+	click("kit-g-close")
+	check("a remote with a user part is never sent: the close closes", page.git.form == nil and #queue == 0)
 
 	refresh(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 }))
 	check("unpushed commits offer Push", chip("2 commits not pushed · Push") ~= nil)

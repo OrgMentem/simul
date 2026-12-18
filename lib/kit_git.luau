@@ -191,6 +191,28 @@ local function set_remote(st, form, url, done)
 	request(st, form, { "remote", "set", url }, true, done)
 end
 
+-- The remote field has no Save: it saves on ⏎, and when a tap leaves it for Push or the
+-- history, or closes the sheet, with a URL typed since it opened that differs from the
+-- remote. A refused URL keeps its cause at the field; the next close then closes.
+local function remote_changed(form, s)
+	local url = remote_url(form)
+	return url ~= "" and not G.credential_url(url) and url ~= (if s and s.remote then s.remote.url else nil)
+end
+
+local function save_remote(st, form, after)
+	form.remote_dirty = nil
+	set_remote(st, form, remote_url(form), function(r)
+		form.saved, form.saved_n = r.remote, (form.saved_n or 0) + 1
+		if after then after() end
+	end)
+end
+
+-- Typing ends the last refusal and checks the URL as it changes.
+local function remote_edited(form)
+	form.error, form.saved, form.remote_dirty = nil, nil, true
+	form.problem = if G.credential_url(remote_url(form)) then CREDENTIAL else nil
+end
+
 local function list_outside(st, form)
 	request(st, form, { "outside" }, false, function(raw)
 		form.files, form.token, form.stale = raw.files or {}, raw.token, nil
@@ -227,12 +249,19 @@ function G.act(st, act, value)
 		return form ~= nil
 	end
 	local verb = act:sub(7)
+	local s = g.status
 	if verb == "close" then
-		if not g.busy then show(st, nil) end
+		if g.busy then return true end
+		if form and form.screen == "repo" and form.remote_dirty and remote_changed(form, s) then
+			save_remote(st, form, function() show(st, nil) end)
+		else show(st, nil) end
 		return true
 	end
 	if g.busy then return true end
-	local s = g.status
+	if form and form.screen == "repo" and (verb == "push" or verb == "history") and form.remote_dirty and remote_changed(form, s) then
+		save_remote(st, form, function() G.act(st, act, value) end)
+		return true
+	end
 	if not form and not available(st) then return true end
 	if verb == "setup" and s and not s.repo and not s.inside then
 		show(st, { screen = "setup", remote = buffer(s.suggested or ""), suggested = s.suggested ~= nil })
@@ -264,9 +293,8 @@ function G.act(st, act, value)
 		show(st, f)
 		push(st, f)
 	elseif not form then return true
-	elseif verb == "init" and form.screen == "setup" then
+	elseif verb == "init" and form.screen == "setup" and not form.problem then
 		local url = remote_url(form)
-		if G.credential_url(url) then form.error = CREDENTIAL; return true end
 		request(st, form, { "init" }, true, function(raw)
 			form.screen, form.init = "done", raw
 			if url ~= "" then
@@ -274,13 +302,10 @@ function G.act(st, act, value)
 			end
 		end)
 	elseif verb == "remote" and form.screen == "repo" then
-		local url = remote_url(form)
-		if url == "" then form.error = "Enter a Git remote URL"; return true end
-		if G.credential_url(url) then form.error = CREDENTIAL; return true end
-		set_remote(st, form, url, function(r) form.saved = r.remote end)
+		if remote_changed(form, s) then save_remote(st, form) end
 	elseif verb == "unremote" and form.screen == "repo" and s and s.remote then
 		request(st, form, { "remote", "remove" }, true, function()
-			form.saved = nil
+			form.saved, form.remote_dirty, form.problem = nil, nil, nil
 			Edit.set(form.remote, s.suggested or "")
 		end)
 	elseif verb == "do-retry" and form.screen == "retry" then
@@ -331,7 +356,7 @@ function G.event(st, ev)
 	if not form or not form.remote or not ev.id:match("%.kit%-git%..-%.remote%.editor$") then return false end
 	if ev.ev == "focus" then st.callbacks.focus(ev.id); return true end
 	if ev.ev == "edit" then
-		if Edit.native(form.remote, ev, true) == "changed" then form.error = nil end
+		if Edit.native(form.remote, ev, true) == "changed" then remote_edited(form) end
 		return true
 	end
 	return false
@@ -345,7 +370,7 @@ function G.key(st, key)
 	if plain and key.name == "tab" then return false end
 	if form.remote and (form.screen == "setup" or form.screen == "repo") and not st.git.busy then
 		if plain and key.name == "enter" then G.act(st, if form.screen == "setup" then "kit-g-init" else "kit-g-remote")
-		elseif key.name ~= "enter" and #(key.text or "") <= 2048 and Edit.key(form.remote, key) == "changed" then form.error = nil end
+		elseif key.name ~= "enter" and #(key.text or "") <= 2048 and Edit.key(form.remote, key) == "changed" then remote_edited(form) end
 	end
 	return plain
 end
@@ -364,11 +389,18 @@ local function field(label, value, key, mono)
 	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.text("kit-ro" .. (if mono then " is-mono" else ""), value, "value") }, key)
 end
 
-local function editor(label, buf, key, placeholder)
-	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.node("editor", {
-		key = "editor", role = "kit-in-m", text = buf.text, cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf),
-		placeholder = placeholder,
-	}) }, key)
+-- `problem`: what is wrong with the text, at the field (C17). `saved`: a count that
+-- pops a check beside the label once for each save (keyed by it, so a reload plays none).
+local function editor(label, buf, key, placeholder, problem, saved)
+	return U.div("kit-field", {
+		if saved then U.div("kit-fl kit-fl-ok", { U.text("", label, "t"), U.icon("check") }, "label-" .. saved)
+			else U.text("kit-fl", label, "label"),
+		U.node("editor", {
+			key = "editor", role = "kit-in-m", text = buf.text, cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf),
+			placeholder = placeholder,
+		}),
+		if problem then U.text("kit-write-error", problem, "error") else nil,
+	}, key)
 end
 
 -- The current MCP field a Git secret hit names, checked again against the
@@ -427,9 +459,9 @@ function G.sheet(st, button, overlay)
 		title = "Set up Git"
 		table.insert(body, line("Kit starts a Git history in the Kit folder and writes .gitignore. Each Apply then becomes one commit.", "why"))
 		table.insert(body, line("Kit commits only .gitignore now. Files already in the Kit folder show as outside changes, and you commit them after you read the list.", "outside"))
-		table.insert(body, editor("Remote (optional)", form.remote, "remote", "Any Git URL; leave empty for no remote"))
+		table.insert(body, editor("Remote (optional)", form.remote, "remote", "Any Git URL; leave empty for no remote", form.problem))
 		if form.suggested then table.insert(body, line("Suggested from your Git settings.", "hint", "kit-fl")) end
-		foot = { button("init", "Set up Git", if busy then nil else "kit-g-init", "is-primary") }
+		foot = { button("init", "Set up Git", if busy or form.problem then nil else "kit-g-init", "is-primary") }
 	elseif form.screen == "done" then
 		title = "Set up Git"
 		local init = form.init or {}
@@ -446,13 +478,13 @@ function G.sheet(st, button, overlay)
 		if s.remote and s.ahead then
 			table.insert(body, field("Not pushed", if s.ahead == 0 then "Nothing to push" else plural(s.ahead, "commit", "commits"), "ahead"))
 		end
-		table.insert(body, editor("Remote", form.remote, "remote", "Any Git remote URL"))
-		if form.saved then table.insert(body, line("Remote saved: " .. form.saved.url, "saved")) end
+		-- The field's own refusal shows under it, not at the foot of the sheet.
+		table.insert(body, editor("Remote", form.remote, "remote", "Any Git remote URL", form.problem or form.error,
+			if form.saved then form.saved_n else nil))
 		-- The history link sits with its state, so the foot keeps one row.
 		table.insert(body, U.div("kit-field", { U.text("kit-fl", "Spheres file", "label"), U.text("kit-ro", G.policy_text(s.policy), "value"),
 			U.div("kit-acts kit-links", { button("history", "Spheres file history", "kit-g-history", "kit-link") }, "acts") }, "policy"))
 		foot = { if s.remote then button("unremote", "Remove remote", if busy then nil else "kit-g-unremote") else nil,
-			button("remote", "Save remote", if busy then nil else "kit-g-remote"),
 			if s.remote then button("push", "Push", if busy then nil else "kit-g-push", "is-primary") else nil }
 	elseif form.screen == "policy" then
 		title = "Spheres file history"
@@ -564,7 +596,7 @@ function G.sheet(st, button, overlay)
 		table.insert(body, line("A plaintext secret blocks this. Move it to secrets, or remove it, then try again.", "secret-why"))
 		for _, row in G.secret_rows(st, form.secrets, button) do table.insert(body, row) end
 	end
-	if form.error and not form.push then table.insert(body, U.text("kit-write-error", form.error, "error")) end
+	if form.error and not form.push and form.screen ~= "repo" then table.insert(body, U.text("kit-write-error", form.error, "error")) end
 	if folder then table.insert(body, 1, U.text("kit-meta-p", folder, "folder")) end
 	local clean = {}
 	for i = 1, table.maxn(foot) do if foot[i] then table.insert(clean, foot[i]) end end

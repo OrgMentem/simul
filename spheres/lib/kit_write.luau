@@ -425,6 +425,8 @@ local function applied(st, raw)
 		end
 	end
 	st.write = { source_only = st.write.source_only }
+	-- A phone's picks of items that cannot move go with the others: Undo takes the foot.
+	st.chip_extra = nil
 	-- Consent lets this host write the Kit; a host that does not manage it writes nothing there.
 	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent and not (st.model and st.model.managed_on) then
 		st.write.form = fields_sheet("consent")

@@ -482,8 +482,8 @@ end
 -- `is-dim`: the same while the Mac shows that one sphere.
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
-	-- PROTOTYPE (kit chips): design A draws a phone's items as chips, so the row is the Mac's.
-	local chips = st.chips and not st.review
+	-- A phone draws its items as chips (outside a review), so the row is the Mac's.
+	local chips = not st.review
 	local kids = nodes(Writes.pick(st, item, ICONS[item.kind] or "file"), U.text("kit-nm", item.name, "name"),
 		if st.review == "fault" or (st.by_kind and not st.review) then U.text("kit-o kit-bl", item.group.label, "bundle") else nil,
 		-- A phone's row keeps the mark alone, so the name has the width (kit.css).
@@ -612,7 +612,7 @@ local function row_notice(st, index)
 	return notice_pair(key, title, detail, icon, label, act)
 end
 
--- PROTOTYPE (kit chips). A phone's item is a chip in a paragraph under its
+-- A phone's item is a chip in a paragraph under its
 -- kind's heading. A chip has one tone and at most one mark: picked, a staged
 -- change, a move, a fault, a new skill, or how the sphere in view closes it.
 -- Words stay out of the list: the foot names the one picked item.
@@ -643,7 +643,7 @@ local function chip(st, item, col)
 	local out = cell and cell.tone == "absent" and not Model.attached_fault(st.model, item, col)
 	local closed = cell and not out and cell.tone ~= "open" and cell.tone ~= "namespace"
 	-- A namespace is not a fault: the item loads, under another name (the foot names it).
-	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true and cell.tone ~= "namespace")
+	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
 	local glyph = if on then "check" elseif staged == "open" then "plus" elseif staged then "minus"
@@ -743,8 +743,8 @@ local function grid(st, cols, head)
 	end
 	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
 	local prev, rows
-	-- PROTOTYPE (kit chips): the phone's kinds of the group being drawn, put in at `at` when it ends.
-	local chips = st.chips and not st.review
+	-- The phone's kinds of the group being drawn, put in at `at` when it ends. A review keeps its rows.
+	local chips = not st.review
 	local col = st.model.columns[st.column]
 	local pending
 	local function chip_kind(kind)
@@ -1036,7 +1036,7 @@ function V.body(st, status_text, cx)
 			.. (if shown > 0 then " is-c" .. math.min(shown, 40) else "") .. (if picking then " is-picking" else ""), children, "matrix"), panel))
 end
 
--- PROTOTYPE (kit chips): the phone's foot while chips are picked. One item:
+-- The phone's foot while chips are picked. One item:
 -- its name, its kind and what the sphere in view does with it, then Open,
 -- Move to… and the verb that turns it. Several: the count and the verbs for
 -- picks. A draft, a busy write or an error keeps the bar of today.
@@ -1099,7 +1099,7 @@ function V.footer(st)
 	local writable = not st.model.managed_on
 	local bar, slim
 	if writable then bar, slim = Writes.bar(st, button) end
-	local chipbar = if writable and st.chips then chip_bar(st) else nil
+	local chipbar = if writable then chip_bar(st) else nil
 	if chipbar then
 		-- The phone shows the chips' foot; the Mac keeps today's bar.
 		if bar then bar.p.class ..= " kit-only-dk" end
@@ -1213,8 +1213,8 @@ item_detail = function(st)
 	local chips, details, reasons, by_reason, gets, checked = {}, {}, {}, {}, false, true
 	for _, sphere in model.columns do
 		local reach = Model.cell(item, sphere)
-		-- PROTOTYPE (kit chips): design A shows a namespace as "gets it", and its line names the loaded name.
-		local quiet_ns = st.chips and reach.loaded_as ~= nil
+		-- A namespace gets it: its line names the name that it loads under.
+		local quiet_ns = reach.loaded_as ~= nil
 		local simple = reach.tone == "open" or reach.tone == "absent" or quiet_ns
 		gets = gets or reach.tone == "open" or reach.tone == "namespace"
 		checked = checked and reach.tone ~= "unknown"
@@ -1244,14 +1244,6 @@ item_detail = function(st)
 			end
 			table.insert(group.spheres, sphere)
 		end
-		-- The sphere in view only: the same pair in every sphere would repeat one line.
-		local same = if st.chips and sphere == col then twins(item, sphere) else {}
-		if #same > 0 then
-			local paths = {}
-			for _, twin in same do table.insert(paths, Model.short(twin.path, model.home)) end
-			table.insert(details, field(sphere.name .. " · " .. tostring(#same + 1) .. " items named " .. item.name,
-				"Also loads: " .. table.concat(paths, ", "), "twin-" .. sphere.index))
-		end
 	end
 	for _, group in reasons do
 		local names, folders = {}, {}
@@ -1269,6 +1261,14 @@ item_detail = function(st)
 		end
 		table.insert(details, field((if every then "Every sphere" else table.concat(names, ", ")) .. " · " .. group.label, text,
 			"why-" .. group.spheres[1].index))
+	end
+	-- Items of the same name: for the sphere in view only, as one line in every sphere would repeat.
+	local same = if col then twins(item, col) else {}
+	if #same > 0 then
+		local paths = {}
+		for _, twin in same do table.insert(paths, Model.short(twin.path, model.home)) end
+		table.insert(details, field(col.name .. " · " .. tostring(#same + 1) .. " items named " .. item.name,
+			"Also loads: " .. table.concat(paths, ", "), "twin"))
 	end
 	local nobody = #model.columns > 0 and checked and not gets
 	local reach = { U.text("kit-fl", if nobody then "Who gets it · No sphere" else "Who gets it", "l"), U.div("kit-chips", chips, "chips") }

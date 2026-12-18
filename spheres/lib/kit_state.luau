@@ -656,11 +656,9 @@ function Kit.folded(st, source)
 end
 
 function Kit.progress(st)
-	-- PROTOTYPE (kit chips): design A does not count a namespace as a fault; a switch counts again.
-	if st.model and st.ns_quiet ~= (st.chips == true) then st.ns_quiet, st.dirty = st.chips == true, true end
 	if not st.model or not st.dirty then return end
 	st.dirty = false
-	st.new, st.faults = Model.review(st.model, st.seen, st.left, st.ns_quiet)
+	st.new, st.faults = Model.review(st.model, st.seen, st.left)
 	st.review_count = st.new + st.faults
 	if st.review == true then st.review = if st.new > 0 or st.faults == 0 then "new" else "fault" end
 	st.groups = Model.groups(st)
@@ -946,7 +944,7 @@ function Kit.act(st, act, value)
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-project-pick" and act ~= "kit-refresh" then return true end
-	-- PROTOTYPE (kit chips): a chip's tap picks its item. An item that cannot
+	-- A phone's chip tap picks its item. An item that cannot
 	-- move is picked for the foot alone (`chip_extra`), which names it and its
 	-- verbs. The foot's verb for the sphere in view clears the picks first.
 	if st.model and (act == "kit-chip" or act == "kit-chip-clear" or act == "kit-chip-cell") then

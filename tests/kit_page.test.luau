@@ -1333,10 +1333,15 @@ do
 	Kit.leave(page)
 
 	-- A learned skill that also has a fault: one list never answers for the other.
+	local spaced = scan(4246)
+	spaced.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
+	local named = page_with(spaced)
+	check("a skill that loads under a namespace is not a fault", named.new == 1 and named.faults == 0)
+	Kit.leave(named)
 	local both = scan(4245)
-	both.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
+	both.columns[1].cells["4"] = { state = "closed", reason = "Shadowed by ~/.omp/agent/skills/annotation" }
 	local twin = page_with(both)
-	check("a learned skill under a namespace is in both lists", twin.new == 1 and twin.faults == 1)
+	check("a lost learned skill is in both lists", twin.new == 1 and twin.faults == 1)
 	Kit.act(twin, "kit-review", "new")
 	Kit.act(twin, "kit-seen", twin.stamp .. ":4")
 	Kit.progress(twin)

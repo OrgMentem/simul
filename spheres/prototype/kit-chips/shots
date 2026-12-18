@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""PROTOTYPE (kit chips): capture both designs in the running `kit-chips`
+sandbox (start it with ./run). Case 1 is the @dev bundle (nine skills), case 2
+the @user bundle (46 items of five kinds, mixed states), folded and open, then
+one pick and three picks. Phone, the phone on its side, then a Mac
+(where design A keeps today's table).
+  shots [OUT]   default /tmp/kit-chips/shots"""
+import json, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUN = str(HERE / 'run')
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/kit-chips/shots')
+DEVICES = {'phone': 'phone ·', 'side': 'phone on its side', 'mac': 'mac ·'}
+
+
+def run(*args):
+    r = subprocess.run([RUN, *map(str, args)], capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise RuntimeError(f'{args}: {r.stdout}{r.stderr}')
+    return r.stdout
+
+
+def tree(sel):
+    return json.loads(run('ctl', 'tree', sel)).get('nodes') or []
+
+
+def tap(node):
+    x, y, w, h = node['rect']
+    x, y = int(x + w / 2), int(y + h / 2)
+    if json.loads(run('ctl', 'state')).get('phone', {}).get('client'):
+        run('ctl', 'touch', 'down', 1, x, y); time.sleep(.08); run('ctl', 'touch', 'up', 1, x, y)
+    else:
+        run('ctl', 'click', x, y)
+    time.sleep(.5)
+
+
+def design(letter):
+    for _ in range(3):
+        name = tree('.tpb-name')[0]
+        if name['text'].startswith(letter):
+            return
+        tap(name)
+    raise RuntimeError(f'design never reached {letter}')
+
+
+def device(name):
+    tap([n for n in tree('.tpb-dev') if n['title'].startswith(DEVICES[name])][0])
+    time.sleep(1.2)
+
+
+def visible(sel, text):
+    return [n for n in tree(sel) if n.get('rect') and n['rect'][2] > 0 and (n.get('text') or '').startswith(text)]
+
+
+def scroll_to(sel, text, room=60):
+    """Wheel the list until the node's top is within `room` of the body's top."""
+    body = tree('.kit-mx-b')[0]['rect']
+    for _ in range(40):
+        nodes = visible(sel, text)
+        if nodes:
+            y = nodes[0]['rect'][1]
+            if body[1] <= y <= body[1] + room:
+                return nodes[0]
+            delta = max(-400, min(400, int(y - body[1] - 20)))
+        else:
+            delta = 300
+        run('ctl', 'move', int(body[0] + body[2] / 2), int(body[1] + body[3] / 2))
+        run('ctl', 'wheel', 0, delta)
+        time.sleep(.25)
+    raise RuntimeError(f'never reached {text}')
+
+
+def shot(name):
+    OUT.mkdir(parents=True, exist_ok=True)
+    time.sleep(.5)
+    run('shot', OUT / f'{name}.png')
+    print(name, flush=True)
+
+
+def head(label):
+    return scroll_to('.kit-g-t', label)
+
+
+def fold_control():
+    """The @user fold: the phone's chip (design A) or today's row button."""
+    for sel in ('.kit-chip-i.is-more', '.kit-more'):
+        nodes = [n for n in tree(sel) if n.get('rect') and n['rect'][2] > 0]
+        if nodes:
+            return nodes[0]
+    return None
+
+
+def fold_user(open_):
+    node = fold_control()
+    if node and (('Show fewer' in (node.get('text') or '')) != open_):
+        body = tree('.kit-mx-b')[0]['rect']
+        scroll_to('.kit-chip-i.is-more' if 'is-more' in node.get('class', '') else '.kit-more', node.get('text') or '', body[3] - 80)
+        tap(fold_control())
+        time.sleep(.6)
+
+
+def chip(name):
+    return [n for n in tree('.kit-chip-i') if (n.get('text') or '') == name][0]
+
+
+for dev in DEVICES:
+    device(dev)
+    for letter in ('0', 'A'):
+        design(letter)
+        if not tree('.kit-mx-b'):
+            tap(tree('.ar-row button[title="Kit"]')[0])
+            time.sleep(2)
+        for close in tree('.kit-ib-x'):
+            tap(close)
+        head('@dev')
+        shot(f'{dev}-{letter}-1-dev')
+        head('@user')
+        fold_user(False)
+        head('@user')
+        shot(f'{dev}-{letter}-2-user')
+        if dev != 'phone':
+            continue
+        fold_user(True)
+        head('@user')
+        shot(f'{dev}-{letter}-3-user-open')
+        if letter == '0':
+            fold_user(False)
+            continue
+        # One pick, then three: the foot names the item, then counts.
+        tap(chip('herdr'))
+        shot(f'{dev}-{letter}-4-one-pick')
+        tap(chip('anarlog'))
+        tap(chip('k8s-debug'))
+        shot(f'{dev}-{letter}-5-three-picks')
+        tap(tree('.kit-chipbar .kit-bar-x')[0])
+        # The foot's verb applies at once; the chip takes the list's mark, and Undo takes it back.
+        tap(chip('rumen'))
+        tap([n for n in tree('.kit-chipbar button') if (n.get('text') or '') == 'Turn off'][0])
+        time.sleep(3)
+        shot(f'{dev}-{letter}-6-turned-off')
+        tap([n for n in tree('.kit-bar button') if (n.get('text') or '') == 'Undo'][0])
+        time.sleep(3)
+        fold_user(False)

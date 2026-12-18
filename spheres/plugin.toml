@@ -6,7 +6,7 @@ description = "Edit spheres, their projects and what new agents can use."
 icon = "globe"
 host = "host.luau"
 window = "window.luau"
-styles = ["styles/standalone.css", "styles/top.css", "styles/spheres-edit.css", "styles/move.css", "styles/info.css", "styles/view-menu.css", "styles/kit.css", "styles/project-setup.css"]
+styles = ["styles/standalone.css", "styles/top.css", "styles/spheres-edit.css", "styles/move.css", "styles/info.css", "styles/view-menu.css", "styles/kit.css", "styles/project-setup.css", "prototype/kit-chips/chips.css", "prototype/kit-chips/protobar.css"]
 
 [[blocks]]
 id = "page"

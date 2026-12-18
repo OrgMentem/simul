@@ -944,6 +944,29 @@ function Kit.act(st, act, value)
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-project-pick" and act ~= "kit-refresh" then return true end
+	-- PROTOTYPE (kit chips): a chip's tap picks its item. An item that cannot
+	-- move is picked for the foot alone (`chip_extra`), which names it and its
+	-- verbs. The foot's verb for the sphere in view clears the picks first.
+	if st.model and (act == "kit-chip" or act == "kit-chip-clear" or act == "kit-chip-cell") then
+		if st.write.request then return true end
+		if act == "kit-chip-clear" then
+			st.chip_extra = nil
+			return if st.write.picked then Write.act(st, "kit-w-clear") else true
+		end
+		local id, column = (value or ""):match("^(%d+:%d+):?(%d*)$")
+		local item = id and item_value(st, id)
+		if not item then return true end
+		if act == "kit-chip-cell" then
+			st.chip_extra, st.write.picked = nil, nil
+			return Write.act(st, "kit-w-cell-quick", column, item)
+		end
+		if Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
+		local extra = st.chip_extra or {}
+		local at = table.find(extra, item.key)
+		if at then table.remove(extra, at) else table.insert(extra, item.key) end
+		st.chip_extra = if #extra > 0 then extra else nil
+		return true
+	end
 	if act == "kit-proactive-close" then st.proactive_panel = nil
 	elseif act == "kit-proactive-file" then
 		if type(panel) == "table" and panel.kind == "rule-secret" then st.callbacks.open(panel.path) end

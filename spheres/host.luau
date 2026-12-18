@@ -302,6 +302,8 @@ local block = {
 		else
 			local kit = Kit.get(ctx.ui)
 			local is_kit = ctx.page == "kit"
+			-- PROTOTYPE (prototype/kit-chips): design A draws a phone's items as chips.
+			kit.chips = require("./prototype/kit-chips/proto").chips()
 			content = if is_kit then KitView.body(kit, nil, cx) elseif ctx.page == "history" then Projects.history(st) else Projects.board(st, ctx)
 			local open = is_kit and kit.find == true
 			local current = if is_kit then "kit" else "projects"
@@ -345,10 +347,18 @@ local block = {
 		end
 		local layer = move_layer or setup_layer(ctx)
 			or (if ctx.page == "edit" then Editor.layer(st, ctx) elseif ctx.page == "kit" then KitView.sheet(Kit.get(ctx.ui)) else nil)
-		return { main = U.node("col", nil, { app }), layer = layer }
+		local main = { app }
+		local bar = require("./prototype/kit-chips/proto").render(ctx.rerender)
+		if bar then table.insert(main, bar) end
+		return { main = U.node("col", nil, main), layer = layer }
+	end,
+	resize = function(ctx, _cols, _rows, cx)
+		ctx.cx = cx
+		require("./prototype/kit-chips/proto").resized(ctx.rerender)
 	end,
 	event = function(ctx, ev, cx)
 		ctx.cx = cx
+		if require("./prototype/kit-chips/proto").event(ev, ctx.rerender) then cx:render(); return end
 		local st = Mode.get(ctx.ui)
 		if Setup.editor_event(ctx.setup, ev) then cx:render(); return end
 		if ctx.setup then
@@ -447,6 +457,11 @@ local block = {
 		if sheet then
 			if type(key) == "table" and key.name == "escape" then MoveView.run.cancel(sheet.generation); cx:render() end
 			return true
+		end
+		-- PROTOTYPE (prototype/kit-chips): [ ] designs, { } devices, while Find has no keys.
+		local kit_st = Kit.get(ctx.ui)
+		if not (kit_st and kit_st.find) and require("./prototype/kit-chips/proto").key(key, ctx.rerender) then
+			cx:render(); return true
 		end
 		if ctx.page == "kit" and Kit.key(Kit.get(ctx.ui), key, KitKeys.command(key)) then
 			cx:render(); cx:save(); return true

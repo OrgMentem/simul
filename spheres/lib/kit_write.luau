@@ -409,7 +409,13 @@ end
 -- Choice sheets that start a plan and show its plain refusal, instead of the bar.
 local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true }
 
-local function plan(st, draft, quick_cell)
+-- `change` runs a journal command; a direct plan with no surprise applies through it.
+local change
+
+-- `direct`: the gesture named its result (a cell, Remove, Move to a bundle). A plan whose
+-- `surprises` list is empty applies at once, and Undo takes it back; one with surprises
+-- waits in the bar with those lines and Apply.
+local function plan(st, draft, quick_cell, direct)
 	local write = st.write
 	local form = write.form
 	-- Keep requested project scope with the form, not the old check result.
@@ -456,6 +462,13 @@ local function plan(st, draft, quick_cell)
 		end
 		if raw and not why and raw.phase == "planned" then
 			write.plan, write.quick_cell = raw, nil
+			if direct and type(raw.surprises) == "table" and #raw.surprises == 0 and type(raw.effect) == "string"
+				and not st.recover_id and not st.recovery then
+				-- The item's sheet stays open: its chip shows the result, and the foot shows Undo.
+				write.auto = true
+				change(st, "apply", raw.id, raw.effect)
+				return
+			end
 			-- Kit proved that Also use loads the same items in the same order: it drafts that
 			-- instead, with a command of its own, and keeps this draft if that one refuses.
 			local folder = raw.kitFolder
@@ -512,7 +525,7 @@ function Write.restore_policy(st, commit)
 end
 
 function Write.propose_learned(st, notice)
-	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere })
+	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere }, nil, true)
 end
 
 function Write.resume_consent_draft(st)
@@ -562,7 +575,7 @@ local function consent_change(st, pending)
 	end
 end
 
-local function change(st, cmd, id, choice, open_undo, complete)
+function change(st, cmd, id, choice, open_undo, complete)
 	local args = { id }
 	if choice then table.insert(args, choice) end
 	table.insert(args, "--yes")
@@ -879,7 +892,7 @@ function Write.act(st, act, value, row_item)
 			end
 			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else "move")
 			draft.destination = bundle.path
-			plan(st, draft)
+			plan(st, draft, nil, #sources == 1)
 		end
 	elseif act == "kit-w-replace" and Write.can_replace(st) then
 		local draft = table.clone(write.request)
@@ -889,7 +902,7 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-delete" and row_item and row_item.group.kind == "shelf" then
 		plan(st, item_request(row_item, "delete"))
 	elseif act == "kit-w-remove" and item and Write.can_move(item) and (item.group.kind == "sphere" or item.group.kind == "global") then
-		plan(st, item_request(item, "remove"))
+		plan(st, item_request(item, "remove"), nil, true)
 	elseif act == "kit-w-edit" and item and Write.can_move(item) then
 		st.selected, st.cursor_key = item.key, item.key
 		if reopen(st, fields_sheet("edit", item)) then
@@ -993,7 +1006,7 @@ function Write.act(st, act, value, row_item)
 			local draft = item_request(item, if lift then "lift" else "deny")
 			draft.spheres = { col.name }
 			if lift then draft.list = cell.list end
-			plan(st, draft, { item = item.key, column = col.name })
+			plan(st, draft, { item = item.key, column = col.name }, true)
 		else
 			-- Another draft waits, or the cell needs a choice: a click replaces nothing.
 			cell_choices(st, item, col, cell)
@@ -1005,7 +1018,7 @@ function Write.act(st, act, value, row_item)
 		local draft = item_request(source, if act == "kit-w-lift" then "lift" else "deny")
 		draft.spheres = { sheet.column }
 		if act == "kit-w-lift" then draft.list = sheet.list end
-		plan(st, draft)
+		plan(st, draft, nil, true)
 	elseif (act == "kit-w-project-off" or act == "kit-w-project-on") and item and Write.can_deny(item) then
 		-- The project check names the folder; its project entry holds the deny (`inProjects`).
 		local result = Write.project_action(st, item)
@@ -1013,7 +1026,7 @@ function Write.act(st, act, value, row_item)
 		local draft = item_request(item, if act == "kit-w-project-on" then "lift" else "deny")
 		draft.inProjects = { result.path }
 		if act == "kit-w-project-on" then draft.list = result.list end
-		plan(st, draft)
+		plan(st, draft, nil, true)
 	elseif act == "kit-w-project-lift" and item and Write.can_deny(item) then
 		-- A project entry that the scan found (`project_denies`), named by `Write.project_lift_value`, whose
 		-- list only that entry uses and names the item: no check needed.
@@ -1024,7 +1037,7 @@ function Write.act(st, act, value, row_item)
 		if not entry then return true end
 		local draft = item_request(item, "lift")
 		draft.inProjects, draft.list = { entry.project }, entry.list
-		plan(st, draft)
+		plan(st, draft, nil, true)
 	elseif act == "kit-w-edit-limits" and sheet and sheet.limits and st.model.policy_path then
 		st.callbacks.open(st.model.policy_path)
 	elseif act == "kit-w-other-list" and sheet then

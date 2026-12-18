@@ -43,7 +43,7 @@ function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		source: journal.plan.source, secret: journal.plan.secret, git: gitView(journal.git),
-		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, restore: journal.plan.restore,
+		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, surprises: journal.plan.surprises, restore: journal.plan.restore,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",

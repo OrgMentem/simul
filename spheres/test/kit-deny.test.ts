@@ -43,6 +43,8 @@ test("a cell denies by stem; other-list and lift report the remaining deny", () 
 		const p = f.plan({ op: "deny", path: a, spheres: ["a"] });
 		expect(p).toMatchObject({ reach: { list: "Off in a", item: "rule:same", copies: [a, b],
 			spheres: [{ sphere: "a", before: { open: true }, after: { open: false, list: "Off in a" } }] } });
+		// The name matches a second file: Kit cannot apply this tap without a draft.
+		expect(p.surprises).toContain("List Off in a matches rule:same in 2 files");
 		expect(p.after.projects).toEqual(expect.arrayContaining([expect.objectContaining({ path: f.aProject,
 			cells: expect.arrayContaining([a, b].map(file => expect.objectContaining({ path: file, open: false, list: "Off in a" }))) })]));
 		f.apply(p);
@@ -53,6 +55,7 @@ test("a cell denies by stem; other-list and lift report the remaining deny", () 
 		f.apply(other);
 		const lift = f.plan({ op: "lift", path: a, spheres: ["a"] });
 		expect(lift.warnings).toContain("a: another list still denies rule:same (Shared)");
+		expect(lift.surprises).toContain("a: another list still denies rule:same (Shared)");
 		f.apply(lift);
 		const concurrent = readPolicy(f);
 		concurrent.spheres[0].settings = { untouched: 1 };
@@ -106,6 +109,7 @@ test("a project cell denies an item in one project only, and an old extension re
 		// The project's row in `changes` is the whole story: no line repeats it. Its worktrees elsewhere stay unchecked.
 		expect(p.warnings.filter(w => /Project |matches/.test(w))).toEqual([]);
 		expect(p.warnings).toContain("Other projects are unchecked");
+		expect(p.surprises).toEqual([]);
 		const rows = JSON.parse(JSON.stringify(p.changes)) as { project: string; items: { path: string; before: string; after: string }[] }[];
 		expect(rows.map(row => [row.project, row.items.map(entry => [entry.path, entry.before, entry.after])]))
 			.toEqual([[one, [[file, "on", "deny"]]]]);
@@ -121,6 +125,26 @@ test("a project cell denies an item in one project only, and an old extension re
 		json(f.policy, raw);
 		const team = f.plan({ op: "other-list", path: file, list: "Team", action: "add", inProjects: [one] });
 		expect(team.warnings).toContain(`Project ${one}: its entry denies list Team`);
+	} finally { f.close(); }
+});
+
+test("a sphere deny and lift of one skill have no surprise; a lift that another list blocks has one", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const p = f.plan({ op: "deny", path: file, spheres: ["a"] });
+		expect(p.warnings).toContain("a: denies skill:publish-docs");
+		expect(p.surprises).toEqual([]);
+		f.apply(p);
+		const lift = f.plan({ op: "lift", path: file, spheres: ["a"], list: "Off in a" });
+		expect(lift.surprises).toEqual([]);
+		// Another list that also denies the item: the lift does not turn it on, so it waits for the reader.
+		const raw = readPolicy(f);
+		raw.lists.Shared = { items: ["skill:publish-docs"] };
+		raw.spheres[0].deny = [...raw.spheres[0].deny, "Shared"];
+		json(f.policy, raw);
+		const blocked = f.plan({ op: "lift", path: file, spheres: ["a"], list: "Off in a" });
+		expect(blocked.surprises).toContain("a: another list still denies skill:publish-docs (Shared)");
 	} finally { f.close(); }
 });
 

@@ -407,8 +407,17 @@ function V.bar(st, button)
 	local kids, lines, controls = {}, {}, {}
 	-- A change that only waits for Undo or Keep: a phone draws it as one line (kit.css).
 	local slim = false
+	-- A one-item draft (`surprises` from the plan) shows its headline and its surprises; the
+	-- rest (lists, project rows, counts, paths) waits under Details.
+	local compact = draft and type(draft.surprises) == "table"
+	local open = st.write.details == true
+	local holding, held = false, 0
 	-- Each line is its own block: a tone only adds its look.
 	local function line(text, tone)
+		if holding then
+			held += 1
+			if not open then return end
+		end
 		table.insert(lines, U.text("kit-draft-t" .. (if tone then " " .. tone else ""), text, "line" .. #lines))
 	end
 	local action = if st.write_busy then nil else true
@@ -420,6 +429,10 @@ function V.bar(st, button)
 	end
 	if draft then
 		line(Write.summary(st, draft), "kit-strong")
+		if compact then
+			for _, text in draft.surprises do line(home_short(text, st.model.home), "kit-strong") end
+			holding = true
+		end
 	end
 	if draft and draft.op == "break-link" then line("Keep the current policy without its template.") end
 	-- Restore: the reach of each sphere the restored file changes.
@@ -521,11 +534,12 @@ function V.bar(st, button)
 		end
 		for _, text in shared_order do line(projects_text(shared[text]) .. " · " .. text) end
 		-- Many count lines wait under Details.
-		local open = st.write.details == true
-		if #counts <= 3 or open then for _, text in counts do line(text) end end
-		if #counts > 3 then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
+		if #counts <= 3 or open or compact then for _, text in counts do line(text) end end
+		if #counts > 3 and not compact then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
 		if #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
 		for _, warning in draft.warnings do
+			-- A surprise already shows above Details.
+			if compact and table.find(draft.surprises, warning) then continue end
 			line(if warning == "This leaves Learned. Every sphere that did not deny it had it."
 				then "New sessions that do not use this bundle may lose the moved Learned skills." else home_short(warning, st.model.home))
 		end
@@ -535,8 +549,11 @@ function V.bar(st, button)
 		for _, step in draft.steps do
 			if step.command then line(table.concat(step.command, " ")) end
 		end
+		holding = false
+		if held > 0 then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
 		if st.write.stale and not owner and not st.recover_id then line("The scan changed. Apply checks this draft again.") end
-		if not st.recover_id then table.insert(controls, apply_button(draft, button, action and not owner)) end
+		-- A direct change with no surprise applies at once: no Apply while that runs.
+		if not st.recover_id and not (st.write.auto and st.write_busy) then table.insert(controls, apply_button(draft, button, action and not owner)) end
 	elseif st.write.parked then
 		table.insert(controls, button("resume", "Resume draft", "kit-w-resume", "is-primary"))
 		table.insert(controls, button("discard", "Discard draft", "kit-w-discard"))

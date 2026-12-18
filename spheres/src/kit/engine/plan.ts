@@ -217,6 +217,8 @@ class Planner {
 	readonly reserve = () => `${this.id}-${++this.allocation}`;
 	readonly access: Access[] = [];
 	readonly warnings = new Set<string>();
+	/** Warnings that only restate what the request asked for: they are no surprise (`Plan.surprises`). */
+	readonly routine = new Set<string>();
 	readonly ownerWarnings = new Set<string>();
 	readonly preview: Item[];
 	reach?: ListReach;
@@ -253,6 +255,7 @@ class Planner {
 		if (warning) {
 			this.ownerWarnings.add(warning);
 			this.warnings.add(warning);
+			this.routine.add(warning);
 		}
 		return owner;
 	}
@@ -1254,8 +1257,13 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
 					const dst = p.owner(to);
 					if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
-					if (learned) p.warnings.add(op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
-						: "New sessions that do not use this bundle may lose the moved Learned skills.");
+					if (learned) {
+						const warning = op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
+							: "New sessions that do not use this bundle may lose the moved Learned skills.";
+						p.warnings.add(warning);
+						// The Learned review's Move to names the sphere it was learned in: that sphere keeps it.
+						if (learnedMove) p.routine.add(warning);
+					}
 					if (conflict) {
 						const fromShelf = from.kind === "shelf";
 						const onShelf = !fromShelf && p.preview.find(other => other.bundle === ctx.shelf && other.kind === item.kind && other.name === item.name);
@@ -1325,7 +1333,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const paths = op === "init-existing" || op === "setup-folder" || op === "claim-owner" ? [] : !linked || op === "relink" || p.seeded ? targets(p.policy, request.projects, scan.policy)
 		: request.projects ? [...request.projects] : (sampleFolder ? [sampleFolder] : []);
 	if (op === "new-sphere" && sampleFolder && !paths.includes(sampleFolder)) paths.push(sampleFolder);
-	if (paths.length) p.warnings.add("Other projects are unchecked");
+	if (paths.length) {
+		p.warnings.add("Other projects are unchecked");
+		p.routine.add("Other projects are unchecked");
+	}
 	const scopes = linked ? new Map<string, { scope: RuntimeScope; checked: boolean }>() : undefined;
 	const projectSources: SourceChange[] = [];
 	const projectOrders: SourceOrder[] = [];
@@ -1401,7 +1412,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			if (p.listLift && !next.open) {
 				if (next.list) p.warnings.add(`${name}: another list still denies ${p.reach.item} (${next.list})`);
 				else p.warnings.add(`${name}: ${p.reach.item} stays off ${next.reason === "file" ? "in its source file" : "in omp settings"}`);
-			} else if (prior.open !== next.open) p.warnings.add(`${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`);
+			} else if (prior.open !== next.open) {
+				const warning = `${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`;
+				p.warnings.add(warning);
+				// The sphere the request named, turned the way it asked: the draft's headline already says it.
+				if (sphere !== null && request.spheres?.includes(sphere) && next.open === (op === "lift")) p.routine.add(warning);
+			}
 		}
 		// A list with other members brings them into the entry. A list with only the item repeats the project's row
 		// in `changes`.
@@ -1409,8 +1425,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (scan.policy.present && scan.policy.lists[reach.list]?.items.some(member => member !== reach.item))
 			for (const dir of p.reach.projectAttachments ?? []) p.warnings.add(`Project ${dir}: its entry denies list ${p.reach.list}`);
 		// Members that omp decides at startup (models, tools) have no project row; the others show in `changes`.
-		for (const change of p.reach.policyChanges) if (change.project)
-			p.warnings.add(`Project ${change.project}: ${change.after.open ? "allows" : "denies"} ${change.member}`);
+		for (const change of p.reach.policyChanges) if (change.project) {
+			const warning = `Project ${change.project}: ${change.after.open ? "allows" : "denies"} ${change.member}`;
+			p.warnings.add(warning);
+			if (request.inProjects?.length && change.member === p.reach.item && !change.pattern && change.after.open === (op === "lift"))
+				p.routine.add(warning);
+		}
 	}
 	const sphere = linked && p.policy.present && Array.isArray(p.policy.raw.spheres)
 		? p.policy.raw.spheres.find(row => isMap(row) && row.name === request.name) as Raw | undefined : undefined;
@@ -1517,6 +1537,31 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");
 		compareSetup(plan, previous.plan);
 	}
+	if (DIRECT_OPS[op] && !restore && !kitFolder) plan.surprises = surprises(plan, p.routine, request);
 	refusePlaintextWrites(plan.steps);
 	return plan;
+}
+
+/** The ops whose gesture names their result: Kit applies them at once when their plan has no surprise. */
+const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, remove: true, move: true, "file-in": true };
+
+/**
+ * What a one-item change does beyond what its gesture said: warnings that do not restate the request, other items
+ * that change, and list effects on other members or patterns. An empty list lets Kit apply without a draft.
+ */
+function surprises(plan: Plan, routine: Set<string>, request: Request): string[] {
+	const out = plan.warnings.filter(warning => !routine.has(warning));
+	// The asked item by its path, and by kind and name once a move gives it a new path.
+	const asked = new Set((request.items ?? [request]).flatMap(item => [item.path, `${item.kind}:${item.name}`]));
+	for (const change of plan.changes ?? []) for (const item of change.items) {
+		if (asked.has(item.path) || asked.has(`${item.kind}:${item.name}`)) continue;
+		out.push(`${change.project}: ${item.name} ${item.before} → ${item.after}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
+	}
+	for (const change of plan.reach?.policyChanges ?? []) {
+		if (change.member === plan.reach!.item && !change.pattern) continue;
+		const scope = change.project ?? change.sphere ?? "Outside spheres";
+		out.push(`${scope}: ${change.pattern ? "adds deny pattern" : change.after.open ? "allows" : "denies"} ${change.member}`);
+	}
+	if (plan.shadowing?.length) for (const file of plan.shadowing) out.push(`Shadowing: ${file}`);
+	return [...new Set(out)];
 }

@@ -1001,6 +1001,50 @@ do
 	check("a tap on the phone's cell opens the choices instead", page.write.form.kind == "cell" and #requests == 0)
 	Kit.act(page, "kit-w-close")
 
+	-- A chip in the item's sheet names its result: a plan with no surprise applies at once,
+	-- the sheet stays open, and the foot offers Undo. A plan with a surprise waits for Apply.
+	local cursor_before = page.cursor_key
+	Kit.act(page, "kit-row", page.stamp .. ":4")
+	local open_item = page.selected
+	check("Who gets it offers Other list… as a link", visible(View.body(page, nil, phone), "Other list…"))
+	Kit.act(page, "kit-w-cell", "1")
+	check("Other list… opens the choices for the sphere in view", page.write.form.kind == "cell" and page.write.form.column == "alpha")
+	Kit.act(page, "kit-w-close")
+	Kit.act(page, "kit-w-cell-quick", "1")
+	check("a chip tap plans the deny with no drawer", page.write.form == nil and #requests == 1
+		and requests[1].argv[6] == "plan" and inputs.request.op == "deny" and inputs.request.spheres[1] == "alpha")
+	local clean = { version = 1, id = "chip", op = "deny", effect = "chip-hash", phase = "planned", surprises = {},
+		reach = { list = "Off in alpha", item = "skill:annotation", attachments = { "alpha" }, copies = { "/learned/annotation/SKILL.md" },
+			spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } }, policyChanges = {} },
+		before = { projects = {} }, after = { projects = {} }, warnings = { "Other projects are unchecked", "alpha: denies skill:annotation" }, steps = {} }
+	finish(clean)
+	check("a plan with no surprise applies without Apply", #requests == 1 and requests[1].argv[6] == "apply"
+		and table.find(requests[1].argv, "chip") and table.find(requests[1].argv, "chip-hash")
+		and page.selected == open_item and not visible(View.footer(page)[1], "Apply"))
+	finish({ version = 1, id = "chip", op = "deny", phase = "done" })
+	local done_bar = View.footer(page)[1]
+	check("the applied chip leaves Undo with its one line", page.undo.id == "chip" and page.selected == open_item
+		and visible(done_bar, "Undo") and visible(done_bar, "Last change · Deny · annotation in alpha"))
+	finish({ version = 1, unchanged = true })
+	Kit.act(page, "kit-w-cell-quick", "1")
+	local surprised = table.clone(clean)
+	surprised.id, surprised.surprises = "chip2", { "List Off in alpha matches skill:annotation in 2 files" }
+	surprised.warnings = { "Other projects are unchecked", "List Off in alpha matches skill:annotation in 2 files" }
+	finish(surprised)
+	local bar = View.footer(page)[1]
+	check("a plan with a surprise shows its headline and the surprise, the rest under Details",
+		#requests == 0 and visible(bar, "Deny · annotation in alpha") and visible(bar, "List Off in alpha matches skill:annotation in 2 files")
+			and visible(bar, "Apply") and visible(bar, "Details") and not visible(bar, "Attach list Off in alpha to alpha")
+			and not visible(bar, "Other projects are unchecked") and not visible(bar, "/learned/annotation/SKILL.md"))
+	Kit.act(page, "kit-w-details")
+	check("Details shows the held lines", visible(View.footer(page)[1], "Attach list Off in alpha to alpha"))
+	Kit.act(page, "kit-w-clear")
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-w-done")
+	finish({ version = 1, id = "chip", phase = "kept" })
+	check("Keep ends the chip's Undo", page.undo == nil and #requests == 0)
+	page.cursor_key = cursor_before
+
 	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
 	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
 	check("a refused first change asks at once and keeps the draft for the answer",

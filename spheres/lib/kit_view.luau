@@ -1026,7 +1026,9 @@ item_detail = function(st)
 	for _, sphere in model.columns do
 		local reach = Model.cell(item, sphere)
 		local simple = reach.tone == "open" or reach.tone == "absent"
-		local action = if Write.can_deny(item) then "kit-w-cell=" .. sphere.index else nil
+		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
+		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
+		local action = if Write.can_deny(item) then "kit-w-cell-quick=" .. sphere.index else nil
 		local staged = Writes.deny_mark(st, item, sphere)
 		local tone = if reach.tone == "absent" then "none" else TONES[reach.tone] or reach.tone
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
@@ -1040,6 +1042,10 @@ item_detail = function(st)
 		end
 	end
 	local reach = { U.text("kit-fl", "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
+	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
+	if col and Write.can_deny(item) then
+		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell=" .. col.index, "kit-link") }, "other-list"))
+	end
 	-- Each sphere chip checks the sphere's projects folder. A project entry denies the item in its own
 	-- folder and the folders below it, so each one gets a line here. Kit can take the item out of a list
 	-- that only that entry uses and that names the item itself (`lift`).
@@ -1164,7 +1170,8 @@ function V.sheet(st)
 	if not st then return nil end
 	if not st.active or not st.model then return kit_hint(st) end
 	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
-		or (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
+		or (st.write.plan and not st.recover_id and not (st.write.auto and st.write_busy)
+			and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, button, overlay, textfield)
 	end

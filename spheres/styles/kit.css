@@ -32,7 +32,7 @@
    beside it keeps 380 px and takes the room left over. Short of room the
    names give way down to 240 px, then the body scrolls sideways: the
    headings stay at the top and each row's name at the left. */
-.kit-mx { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; padding: 0 14px; }
+.kit-mx { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; padding: 0 14px; timeline-scope: --_kx; }
 .kit-mx.is-c1 { flex: 0 1 546px; } .kit-mx.is-c1 > .kit-mx-b > * { min-width: 318px; }
 .kit-mx.is-c2 { flex: 0 1 624px; } .kit-mx.is-c2 > .kit-mx-b > * { min-width: 396px; }
 .kit-mx.is-c3 { flex: 0 1 702px; } .kit-mx.is-c3 > .kit-mx-b > * { min-width: 474px; }
@@ -58,6 +58,14 @@
 .kit-mx-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding-bottom: 28px; overflow: auto; mask-image: var(--_o); }
 .kit-mx-b { scroll-padding: 52px 0 28px; }
 .kit-mx-b > * { flex: none; }
+/* A fade at the right edge says more columns lie past it. It follows the
+   body's sideways scroll and is gone at the end; with nothing to scroll the
+   timeline is inactive and the fade stays at its rest, unseen. */
+.kit-mx-b { scroll-timeline-name: --_kx; scroll-timeline-axis: x; }
+.kit-mx::after { content: ""; position: absolute; top: 0; right: 14px; bottom: 0; z-index: 7; width: 48px; opacity: 0; pointer-events: none;
+	background: linear-gradient(90deg, transparent, var(--bg-3)), linear-gradient(90deg, transparent, var(--bg-3)), linear-gradient(90deg, transparent, var(--bg-3));
+	animation: kit-kx linear both; animation-timeline: --_kx; }
+@keyframes kit-kx { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 .kit-mx-b .kit-r > .kit-n { position: sticky; left: 0; z-index: 3; background: var(--_kf); }
 .kit-grp > .kit-r:not(.kit-g,.is-other,.is-more):hover > .kit-n { background: linear-gradient(var(--sf-shade), var(--sf-shade)), var(--_kf); }
 .kit-grp > .kit-r.is-sel > .kit-n { background: linear-gradient(var(--_j), var(--_j)), var(--_kf); }
@@ -706,24 +714,28 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
    nothing fixed at the left (the table's rules at the top of this file). */
 @media (max-width: 640px) {
 	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx::after { display: none; }
 	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
 	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
 	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 }
 @media (max-height: 500px) {
 	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx::after { display: none; }
 	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
 	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
 	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 }
 @container kitpane (width <= 640px) {
 	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx::after { display: none; }
 	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
 	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
 	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 }
 @container kitpane (height <= 440px) {
 	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx::after { display: none; }
 	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
 	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
 	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }

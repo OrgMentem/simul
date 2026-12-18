@@ -22,6 +22,8 @@ export interface KitItem {
 	hidden?: boolean;
 	/** Explicitly disabled in the source file. */
 	disabled?: boolean;
+	/** Front matter that omp can reject: discovery names it when omp does not load the item. */
+	skip?: "no-description" | "name-separator";
 	/** Only in the devbox record (devbox-unavailable.ts): the file omp loads has no such server. Read-only. */
 	unavailable?: string;
 	owner?: KitOwner;
@@ -46,6 +48,8 @@ export type KitCell = KitItem & {
 	state: "open" | "closed" | "unknown";
 	loadedAs?: string;
 	reason?: string;
+	/** omp skipped the file for a cause in the file or its folder (`discover.ts` SKIPPED), not for a list or a setting. */
+	cause?: "no-description" | "name-separator" | "git-ignored";
 	list?: string;
 	policyClose?: { reason: "deny" | "restricted"; member: string };
 	/** The path at which omp saw a symlinked item. */

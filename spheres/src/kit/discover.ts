@@ -13,6 +13,11 @@ import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 const MAX_OUTPUT = 2 * 1024 * 1024;
 /** omp checked the folder and did not load the item, for no reason that Kit can name. The view names the folder. */
 const NOT_LOADED = "omp does not load it";
+const SKIPPED = {
+	"no-description": "omp skips this skill because it has no description",
+	"name-separator": "omp skips this skill because its name contains / or \\",
+	"git-ignored": "omp skips this file because Git ignores it",
+} as const;
 const BATCH_OVERHEAD = 64 * 1024;
 const packageProvider = /^(?:agent-plugins|claude-plugins|skillshare)$/;
 const key = (item: Pick<KitItem, "kind" | "path" | "name">) => `${item.kind}\0${canonicalPath(item.path)}\0${["mcp", "command"].includes(item.kind) ? item.name : ""}`;
@@ -69,6 +74,13 @@ function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerRe
 	if (result.disabled.includes(`${item.kind}:${item.name}`) || item.kind === "agent" && result.disabledAgents.includes(item.name)
 		|| item.kind === "skill" && result.ignoredSkills.some(glob => skillMatches(glob, item.name))) {
 		return { ...item, state: "closed", reason: "Disabled in omp settings" };
+	}
+	if (item.skip) return { ...item, state: "closed", reason: SKIPPED[item.skip], cause: item.skip };
+	// omp reads rule and command files with the same pattern as the scan, but leaves out the files that Git ignores:
+	// a file that omp did not even find is one of those.
+	if ((item.kind === "rule" || item.kind === "command") && !result.candidates.some(candidate =>
+		candidate.kind === item.kind && canonicalPath(candidate.path) === canonicalPath(item.path))) {
+		return { ...item, state: "closed", reason: SKIPPED["git-ignored"], cause: "git-ignored" };
 	}
 	const other = result.active.find(candidate => candidate.kind === item.kind && candidate.name === item.name);
 	return { ...item, state: "closed", reason: other ? `Shadowed by ${other.path}` : NOT_LOADED };

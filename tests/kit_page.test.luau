@@ -3568,6 +3568,7 @@ do
 		{ name = "alpha", project = "/home/alpha", checked = true, cells = {
 			["1"] = { state = "closed", reason = "omp does not load it" },
 			["2"] = { state = "closed", reason = "omp does not load it" },
+			["3"] = { state = "closed", reason = "omp skips this file because Git ignores it", cause = "git-ignored" },
 		} },
 		{ name = "beta", project = "/home/beta", checked = true, cells = {
 			["1"] = { state = "closed", reason = "omp does not load it" },
@@ -3593,6 +3594,9 @@ do
 	local some = sheet_or_item(page, phone)
 	check("spheres with the same reason share one line that names their folders", visible(some, "Who gets it")
 		and visible(some, "alpha, gamma · Not loaded") and visible(some, "omp does not load it in ~/alpha or ~/gamma."))
+	local skipped = Model.cell(page.model.items[3], page.model.columns[1])
+	check("a file that omp skips for its own cause is a fault that keeps the cause", skipped.label == "Not loaded" and skipped.fault
+		and skipped.reason == "omp skips this file because Git ignores it" and page.model.items[3].fault == skipped.reason)
 	Kit.leave(page)
 end
 

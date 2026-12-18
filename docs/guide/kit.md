@@ -44,7 +44,14 @@ Each cell has one mark. **Kit hint** shows the legend. On the phone, a chip that
 
 In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
-Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere. Under the chips, spheres with the same state and the same reason share one line. When omp gives no cause, the line names the projects folders where omp checked. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill from the bundle's skills folder and from each folder directly in it, not from the folders inside a skill.
+Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere. Under the chips, spheres with the same state and the same reason share one line. When omp gives no cause, the line names the projects folders where omp checked. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill only from a folder directly in the bundle's skills folder: not from a `SKILL.md` in the skills folder itself, and not from the folders inside a skill.
+
+When the file itself is the cause, the line says so and the item shows with the faults:
+
+- A skill with `enabled: false` in its front matter shows **Off in file**.
+- omp skips a skill whose name contains `/` or `\`.
+- omp skips a skill with no description in Global and Learned. In a bundle, omp loads it.
+- omp skips a rule or command file that Git ignores.
 
 To check a different project, open the item. Under the project folder, select one of the folders in the sphere's projects folder, or enter a path on the host. Type part of a name to show fewer folders. Select **Check with omp** to see what omp loads there. Kit shows the result in the item's details. It does not change the sphere's column or start MCP servers.
 

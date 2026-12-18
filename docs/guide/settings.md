@@ -311,9 +311,10 @@ In the **Classifier model** field, leaving saves only one of these:
 
 Other text does not save, even when the first row is highlighted. It stays
 in the field as a draft with **choose a row**. Text that cannot be a role
-or model name shows that reason instead. To save the text, choose a row or
-press `⏎`. Leaving an empty search that you did not move through changes
-nothing.
+or model name shows that reason instead. To save the text as you typed it,
+choose its **omp resolves it** row, below the model rows. `⏎` saves the
+highlighted row.
+Leaving an empty search that you did not move through changes nothing.
 
 A value that Simul cannot save stays in its field with the reason, and a
 notice names it if the sheet closed. Open the field again to correct it. A

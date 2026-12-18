@@ -912,17 +912,17 @@ local function loadout(st, col)
 			end
 		end
 	end
-	-- The reviews, also when every fault is this sphere's: a fault is dismissed
-	-- there. During Find they stay while something matches, so a review opens
-	-- with the query; with no match, "No matches" shows alone.
-	local reviews = not finding or #st.groups > 0
-	if reviews and (st.faults or 0) > 0 then
+	-- The reviews, also when every fault is this sphere's: a fault is dismissed there.
+	-- During Find they stay (a review opens with the query and also reads scan
+	-- notices that name no item), and "No matches" names an empty list.
+	if (st.faults or 0) > 0 then
 		local others = st.faults - faults
 		table.insert(lines, notice_line("ny-faults", "Faults · " .. tostring(st.faults),
-			if others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
+			if finding then "Open the review with this search"
+				elseif others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
 			"warn", "Review", "kit-review=fault", true))
 	end
-	if reviews and (st.new or 0) > 0 then
+	if (st.new or 0) > 0 then
 		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned or move", "flame", "Review", "kit-review=new", true))
 	end
 	local out = {}
@@ -935,7 +935,8 @@ local function loadout(st, col)
 	if #from > 0 then
 		-- The line of bundles opens the bundle view, which holds each bundle's own verbs.
 		local label = "From " .. table.concat(from, " · ")
-		table.insert(kids, U.el("div", { key = "from", class = "kit-ch-ph kit-from", title = "Group by bundle",
+		-- kit-nt: a phone's 44 px line, also with an older Spheres style sheet.
+		table.insert(kids, U.el("div", { key = "from", class = "kit-ch-ph kit-nt is-tap kit-from", title = "Group by bundle",
 			attrs = { role = "button", ["aria-label"] = label .. ". Group by bundle" }, actions = { click = "kit-bundles" } },
 			{ U.text("kit-from-t", label, "t"), U.icon("chev-r") }))
 	end
@@ -1116,7 +1117,10 @@ local function grid(st, cols, head)
 		if section then table.insert(groups, section) end
 	end
 	if lo then
-		for i, node in loadout(st, col) do table.insert(groups, lo_at + i - 1, node) end
+		for i, node in loadout(st, col) do
+			table.insert(groups, lo_at + i - 1, node)
+			base += 1
+		end
 	end
 	if st.hidden_rows > 0 then
 		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
@@ -1150,6 +1154,7 @@ local function grid(st, cols, head)
 		end
 		table.insert(groups, U.div("kit-grp", lines, "notices"))
 	end
+	-- `base` counts the loadout's nodes too: "No matches" shows on the phone under its review lines.
 	if #groups == base then
 		table.insert(groups, U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
 			elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty"))

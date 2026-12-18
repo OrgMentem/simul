@@ -163,15 +163,11 @@ function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number
 		return;
 	}
 	const includes = (name: string) => !selected || selected.includes(name);
+	// omp reads skills/SKILL.md and skills/<name>/SKILL.md, never deeper: the folders inside
+	// a skill (scripts, node_modules) hold its own files, not skills that omp loads.
 	const skills = path.join(dir, "skills");
-	const walk = (folder: string, depth: number) => {
-		for (const name of directory(folder, notices, budget)) {
-			const leaf = path.join(folder, name);
-			if (name === "SKILL.md") manifest(root, leaf, "skill", notices, add);
-			else if (depth < 8 && !name.endsWith(".md")) walk(leaf, depth + 1);
-		}
-	};
-	if (includes("skills")) walk(skills, 0);
+	if (includes("skills")) for (const name of directory(skills, notices, budget))
+		manifest(root, path.join(skills, name, ...(name === "SKILL.md" ? [] : ["SKILL.md"])), "skill", notices, add);
 	for (const [sub, kind] of [["agents", "agent"], ["rules", "rule"], ["commands", "command"]] as const) {
 		if (!includes(sub)) continue;
 		const folder = path.join(dir, sub);

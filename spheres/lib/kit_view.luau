@@ -941,6 +941,12 @@ local function field(label, body, key, mono)
 	return U.div("kit-field", { U.text("kit-fl", label, "l"), U.text("kit-ro" .. (if mono then " is-mono" else ""), body, "v") }, key)
 end
 
+-- "a", "a or b", "a, b or c".
+local function either(names)
+	if #names < 2 then return names[1] or "" end
+	return table.concat(names, ", ", 1, #names - 1) .. " or " .. names[#names]
+end
+
 -- A sheet closes by its outside act: a tap outside, esc, or the phone's pull.
 -- With no verb the sheet has no foot. One layer serves every client, and the
 -- pane's size is the size of the client that used it last, so the sheet does
@@ -1022,11 +1028,16 @@ item_detail = function(st)
 			U.text("kit-meta-k", (KIND_NAMES[item.kind] or "Item") .. " in " .. item.group.label .. " · " .. context_text, "source"),
 			U.text("kit-meta-p", Model.short(item.path, model.home), "path"),
 		}, "source"))
-	local chips, details = {}, {}
+	local chips, details, reasons, by_reason, gets, checked = {}, {}, {}, {}, false, true
 	for _, sphere in model.columns do
 		local reach = Model.cell(item, sphere)
 		local simple = reach.tone == "open" or reach.tone == "absent"
-		local action = if Write.can_deny(item) then "kit-w-cell=" .. sphere.index else nil
+		gets = gets or reach.tone == "open" or reach.tone == "namespace"
+		checked = checked and reach.tone ~= "unknown"
+		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
+		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
+		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
+		local action = if Write.can_deny(item) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
 		local staged = Writes.deny_mark(st, item, sphere)
 		local tone = if reach.tone == "absent" then "none" else TONES[reach.tone] or reach.tone
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
@@ -1036,10 +1047,41 @@ item_detail = function(st)
 			U.text("", sphere.name .. (if not simple then " · " .. reach.label else ""), "name")
 		)))
 		if not simple then
-			table.insert(details, field(sphere.name .. " · " .. reach.label, Model.reach(item, sphere) or "Kit could not check this item", "why-" .. sphere.index))
+			-- Spheres with the same state and the same reason share one line.
+			local text = if reach.plain then "" else Model.reach(item, sphere) or "Kit could not check this item"
+			local id = reach.label .. "\0" .. text
+			local group = by_reason[id]
+			if not group then
+				group = { label = reach.label, text = text, plain = reach.plain, spheres = {} }
+				by_reason[id] = group
+				table.insert(reasons, group)
+			end
+			table.insert(group.spheres, sphere)
 		end
 	end
-	local reach = { U.text("kit-fl", "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
+	for _, group in reasons do
+		local names, folders = {}, {}
+		for _, sphere in group.spheres do
+			table.insert(names, sphere.name)
+			if sphere.project then table.insert(folders, Model.short(sphere.project, model.home)) end
+		end
+		local every = #model.columns > 1 and #group.spheres == #model.columns
+		local text = group.text
+		-- omp gave no cause: name the projects folders that it checked.
+		if group.plain then
+			text = if every then "omp does not load it in the projects folder of any sphere."
+				elseif #folders == #group.spheres then "omp does not load it in " .. either(folders) .. "."
+				else "omp does not load it."
+		end
+		table.insert(details, field((if every then "Every sphere" else table.concat(names, ", ")) .. " · " .. group.label, text,
+			"why-" .. group.spheres[1].index))
+	end
+	local nobody = #model.columns > 0 and checked and not gets
+	local reach = { U.text("kit-fl", if nobody then "Who gets it · No sphere" else "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
+	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
+	if col and Write.can_deny(item) then
+		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link") }, "other-list"))
+	end
 	-- Each sphere chip checks the sphere's projects folder. A project entry denies the item in its own
 	-- folder and the folders below it, so each one gets a line here. Kit can take the item out of a list
 	-- that only that entry uses and that names the item itself (`lift`).
@@ -1051,7 +1093,8 @@ item_detail = function(st)
 			and request.inProjects and request.inProjects[1] == entry.project
 		table.insert(reach, U.div("kit-pd", nodes(U.icon("slash-circle"),
 			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
-			if lift then project_button("on", "Turn on", "eye", if st.write_busy then nil else "kit-w-project-lift=" .. Write.project_lift_value(entry),
+			if lift then project_button("on", "Turn on", "eye", if st.write_busy then nil
+				else "kit-w-project-lift=" .. Write.project_value(st, item, Write.project_lift_value(entry)),
 				"Turn on " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
 	end
 	if item.projectDenyMore then
@@ -1116,7 +1159,8 @@ item_detail = function(st)
 				and request.inProjects[1] == change.path
 			table.insert(children, U.div("kit-seg", { project_button("project",
 				(if off then "Turn off in " else "Turn on in ") .. name, if off then "eye-off" else "eye",
-				if st.write_busy then nil else change.act, (if off then "Turn off " else "Turn on ") .. item.name .. " in " .. where, flying) },
+				if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
+				(if off then "Turn off " else "Turn on ") .. item.name .. " in " .. where, flying) },
 				"project-change"))
 		end
 	end
@@ -1164,7 +1208,8 @@ function V.sheet(st)
 	if not st then return nil end
 	if not st.active or not st.model then return kit_hint(st) end
 	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
-		or (st.write.plan and not st.recover_id and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
+		or (st.write.plan and not st.recover_id and not (st.write.auto and st.write_busy)
+			and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
 		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
 		return Writes.sheet(st, button, overlay, textfield)
 	end

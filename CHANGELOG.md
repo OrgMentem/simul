@@ -1,5 +1,31 @@
 # Simul and Spheres changelog
 
+## Changes in 0.432.1
+
+- **Kit lists only the skills that omp loads.** Kit read a skill's own
+  folders too, so a package inside a skill, such as a `SKILL.md` under
+  `node_modules`, showed as a skill that no sphere loads. Like omp, Kit now
+  reads a bundle's skills folder and each folder directly in it.
+- **Who gets it says each reason once.** In an item's details, spheres with
+  the same state and reason share one line, and a line with no cause names
+  the projects folders where omp checked. **No sphere** shows when omp loads
+  the item in none of them.
+
+## Changes in 0.432.0
+
+- **Kit does what you tap.** To turn a skill off in a sphere, you selected
+  the sphere under **Who gets it**, then **Deny**, then read a long draft
+  and selected **Apply**. Now a tap on the sphere turns the item off there,
+  or on again, at once, and **Undo** takes it back. The item's details stay
+  open. **Other list…** under **Who gets it** opens the other choices.
+  Remove, **Move to** a bundle for one item, and **Turn off in** or
+  **Turn on in** a project also act at once.
+- **A draft only when a change does more than you asked.** Kit still shows
+  a draft with **Apply** when, for example, the name matches a second file,
+  another sphere or project uses the same list, omp did not check the
+  project, the moved item would not load, or other items change too. The draft
+  names those effects first; the rest waits under **Details**.
+
 ## Changes in 0.431.1
 
 - **Kit shows when more spheres lie to the right.** When the window is too

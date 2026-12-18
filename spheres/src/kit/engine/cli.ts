@@ -22,7 +22,7 @@ import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
-import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand } from "../source-cli";
+import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { checkSecretUndo, clearSecretScratch, PlaintextSecret, rewindSecretStep, SecretRefusal, type SecretStep } from "../secret-steps";
@@ -1198,7 +1198,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			manualEdit: error instanceof CopyListEdit || error instanceof CopyPolicyEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
-			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined,
+			draft: (error instanceof ChangedDraft || error instanceof SourceReview) && error.replacement
+				? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined,
 			managedOn: error instanceof KitManagedElsewhere ? error.host : undefined });
 		return 1;
 	}

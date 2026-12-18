@@ -3,12 +3,12 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
 import { normalize, portablePath } from "../paths";
-import { itemDecision, planStartup, startupRemovalApplies } from "../plan";
+import { itemDecision, planStartup, skillMatches, startupRemovalApplies } from "../plan";
 import { array, isMap, kitFolderOf, type Raw } from "../spheres-file";
 import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MARKER, SOURCE_RECORD, sourceDenies } from "../source-generation";
 import { membership } from "./deny";
 import { entries, journalPath, load, save, type Journal } from "./journal";
-import { combine, discover, diskSkills, fingerprint, materialize, skillFiles, type Skill } from "./source-files";
+import { combine, discover, diskSkills, fingerprint, materialize, script, skillFiles, type Files, type Skill } from "./source-files";
 import { descends, fetchSource, FetchFailure, gitFiles, parseSource, type Ref, type SourceTrack } from "./source-git";
 import { importInventory, installAt, type Install } from "./source-import";
 import type { Health, SourceDraft, SourceRename } from "./source-plan";
@@ -56,6 +56,11 @@ function names(input: unknown, label: string) {
 function token(input: unknown) {
 	if (typeof input !== "string" || !ID.test(input)) refuse("Choose a Kit source or draft from this host");
 	return input;
+}
+
+/** A direct Add or Use in that something changed since Kit checked it: its draft now names a surprise. */
+export class SourceReview extends KitRefusal {
+	constructor(readonly replacement: Journal) { super("Something changed since Kit checked this source: review it, then Apply"); }
 }
 
 const local = (ctx: LocalState) => path.join(path.dirname(ctx.dir), "kit-sources");
@@ -314,11 +319,15 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 	for (const sphere of reach) {
 		if (!before.has(sphere) && !ticked.includes(sphere)) out.push(`${sphere} gets this source too`);
 		const plan = spherePlan(after, sphere), order = new Set(plan.bundles), denied = sourceDenies(policy, id, [sphere]);
+		// The effective startup settings, from the sphere's `settings` block and its lists alike.
+		const setting = (key: string) => array(plan.writes.find(write => write.id === key)?.value);
+		const ignored = setting("skills.ignoredSkills"), disabled = setting("disabledExtensions");
 		for (const skill of skills) {
 			if (before.has(sphere) && !fresh.has(skill.path)) continue;
 			const name = skill.name;
 			if (denied.has(name)) out.push(`${sphere}: ${name} stays off for this source`);
-			if (plan.sources.remove.some(remove => startupRemovalApplies(remove, "skill", name))) out.push(`${sphere}: omp settings turn ${name} off`);
+			if (ignored.some(pattern => typeof pattern === "string" && skillMatches(pattern, name)) || disabled.includes(`skill:${name}`) ||
+				plan.sources.remove.some(remove => startupRemovalApplies(remove, "skill", name))) out.push(`${sphere}: omp settings turn ${name} off`);
 			else if (!itemDecision(policy, plan.allow, plan.deny, { kind: "skill", id: name }).open) out.push(`${sphere}: a list turns ${name} off`);
 			const others = new Set<string>();
 			for (const item of scan.items) {
@@ -331,6 +340,21 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 		}
 	}
 	return out;
+}
+
+/** The skills as their files on disk hold them: a local generation can differ from the upstream metadata (a file
+ * added or made executable by hand, a skill folder added beside the chosen ones). */
+function liveSkills(skills: Skill[], files: Files): Skill[] {
+	const byName = new Map(skills.map(skill => [skill.name, { ...skill, files: [] as Skill["files"] }]));
+	for (const [key, file] of files) {
+		const cut = key.indexOf("/");
+		if (cut < 0) continue;
+		const name = key.slice(0, cut), rel = key.slice(cut + 1);
+		let skill = byName.get(name);
+		if (!skill) byName.set(name, skill = { name, path: name, files: [] });
+		skill.files.push({ path: rel, mode: file.mode, script: script(rel, file.mode) });
+	}
+	return [...byName.values()];
 }
 
 function store(ctx: LocalState, op: string, id: string, source: SourceDraft, steps: Step[], access: Plan["access"] = [], warnings: string[] = [],
@@ -423,9 +447,11 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 	source.candidate = resolved.candidate;
 	if (!previous && (resolved.login || resolved.archived)) putStatus(ctx, id, { login: resolved.login || undefined,
 		...(resolved.archived && { health: { kind: "archived", message: "GitHub archived this repository" } }) });
-	// Move to Kit always drafts: it moves the original install to the Trash.
-	const surprises = from ? undefined : sourceSurprises(scan, policy.policy, id, bundle, source.skills,
-		new Set(paths.filter(file => !oldPaths.includes(file))), spheres, policy);
+	// Move to Kit always drafts: it moves the original install to the Trash. The check reads the files this
+	// generation holds, the local ones of an installed source included.
+	const fresh = paths.filter(file => !oldPaths.includes(file));
+	const surprises = from ? undefined : sourceSurprises(scan, policy.policy, id, bundle, liveSkills(source.skills, files), new Set(fresh), spheres, policy);
+	if (surprises && !surprises.length) source.direct = { spheres, fresh };
 	return store(ctx, from ? "adopt" : "add", receipt, source, [...proofs, proof, ...steps.steps, publish, ...policy.steps], [...storeAccess, ...policy.access],
 		policy.warnings, surprises);
 }
@@ -563,6 +589,23 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 			refuse("The installed skill changed; make a new adoption draft");
 		if (journal.plan.op === "source-adopt" && step.type === "link" && (stat(step.path)?.isSymbolicLink() !== true || fs.readlinkSync(step.path) !== step.target))
 			refuse("An installed skill link changed; make a new adoption draft");
+	}
+	// A draft with no surprise applies at once. Under the lock, check it again against the spheres file as it is now:
+	// a sphere linked since (Also use) or a setting that now keeps a skill off makes it a draft to review.
+	const direct = draft.direct;
+	if (direct && journal.plan.surprises?.length === 0) {
+		const generation = draft.generation ?? draft.applyGeneration;
+		if (!generation) refuse("The source changed; make a new draft");
+		const files = diskSkills(plainPath(path.join(generationRoot(draft.bundle, generation), "skills")));
+		const policy = attachments(ctx, scan, journal.plan.id, draft.bundle, direct.spheres, true);
+		const surprises = sourceSurprises(scan, policy.policy, draft.id, draft.bundle, liveSkills(draft.skills, files), new Set(direct.fresh),
+			direct.spheres, policy);
+		if (surprises.length) {
+			journal.plan.surprises = surprises;
+			journal.effect = hash(JSON.stringify(journal.plan));
+			save(journalPath(ctx, journal.plan.id), journal);
+			throw new SourceReview(journal);
+		}
 	}
 }
 
@@ -779,8 +822,12 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		view.spheres.push(...spheres);
 		view.attachSpheres = spheres;
 		view.applyGeneration = record.generation;
-		const surprises = sourceSurprises(scan, policy.policy, record.id, bundle, view.skills, new Set(), spheres, policy);
-		return { draft: bridge.draft(store(ctx, "attach", receipt, view, policy.steps, policy.access, policy.warnings, surprises)) };
+		// The installed generation as it is on disk, local edits included; its proof makes Apply refuse a later change.
+		const live = path.join(generationRoot(bundle, record.generation), "skills"), files = diskSkills(plainPath(live));
+		const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
+		const surprises = sourceSurprises(scan, policy.policy, record.id, bundle, liveSkills(view.skills, files), new Set(), spheres, policy);
+		if (!surprises.length) view.direct = { spheres, fresh: [] };
+		return { draft: bridge.draft(store(ctx, "attach", receipt, view, [proof, ...policy.steps], policy.access, policy.warnings, surprises)) };
 	}
 	if (verb === "remove") {
 		const policy = attachments(ctx, scan, receipt, bundle, directSpheres(scan, bundle), false);

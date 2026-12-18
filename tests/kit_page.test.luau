@@ -3397,3 +3397,72 @@ do
 		and visible(some, "alpha, gamma · Not loaded") and visible(some, "omp does not load it in ~/alpha or ~/gamma."))
 	Kit.leave(page)
 end
+
+do
+	-- The Git sheet never saves an incomplete remote or an explicit transport form: the text and its cause
+	-- stay at the field, and the next close drops it. A credential behind a transport prefix is caught as typed.
+	local queue, replies = {}, {}
+	local git_api = {
+		plugin = { id = "spheres", dir = "/spheres" }, getenv = function() return nil end,
+		kv = { get = function() return 1 end, set = function() end },
+		json = { decode = function(k) return replies[k] end, encode = function() return "{}" end },
+		process = { run = function(argv, _, done) table.insert(queue, { argv = table.concat(argv, " "), done = done }) end },
+		timer = function() end,
+	}
+	local function reply(raw)
+		replies.reply = raw
+		table.remove(queue, 1).done({ status = 0, stdout = "reply" })
+	end
+	local page = Kit.init({}, git_api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function() end })
+	local function status(fields)
+		local raw = { version = 1, repo = true, root = "/home/kit", pending = {}, outside = 0, head = "abc1234def", branch = "main" }
+		for k, v in fields do raw[k] = v end
+		return raw
+	end
+	local function click(act) Kit.event(page, { ev = "action", act = act }) end
+	local function type_remote(url)
+		Edit.set(page.git.form.remote, "")
+		Kit.key(page, { name = "a", text = url })
+	end
+	local function shows(root, text)
+		if not root then return false end
+		if root.p and root.p.text == text then return true end
+		for _, child in root.c or {} do if shows(child, text) then return true end end
+		return false
+	end
+	local raw = scan(1)
+	raw.kitFolder = "/home/kit"
+	open_page(page, nil, queue)
+	reply(raw)
+	local origin = { name = "origin", url = "ssh://git@example.org/me/kit.git" }
+	reply(status({ remote = origin, ahead = 0 }))
+	while #queue > 0 do reply(status({ remote = origin, ahead = 0 })) end
+
+	click("kit-g-open")
+	type_remote("https://")
+	click("kit-g-close")
+	check("closing with an incomplete remote sends nothing and keeps the text and its cause at the field",
+		#queue == 0 and page.git.form ~= nil and page.git.form.remote.text == "https://" and page.git.form.problem ~= nil
+		and shows(sheet_or_item(page, { cols = 145, rows = 45 }), page.git.form.problem))
+	click("kit-g-close")
+	check("a second close drops the incomplete remote", page.git.form == nil and #queue == 0)
+
+	click("kit-g-open")
+	type_remote("ext::sh -c touch% /tmp/x")
+	click("kit-g-push")
+	Kit.key(page, { name = "enter" })
+	check("Push and ⏎ never send an explicit transport form", #queue == 0 and page.git.form.problem ~= nil
+		and page.git.form.screen == "repo")
+	type_remote("https::https://kit:hunter2@example.org/me/kit.git")
+	check("a credential behind a transport prefix shows its cause as it is typed",
+		page.git.form.problem ~= nil and not page.git.form.problem:find("hunter2", 1, true))
+	click("kit-g-close")
+	check("and closing never sends it", page.git.form == nil and #queue == 0)
+	check("complete remotes pass; incomplete ones and transport forms do not",
+		Git.complete_remote("git@example.org:me/kit.git") and Git.complete_remote("file:///srv/kit.git")
+		and Git.complete_remote("/srv/kit.git") and Git.complete_remote("../kit.git") and Git.complete_remote("https://example.org:8443/me/kit.git")
+		and not Git.complete_remote("https://") and not Git.complete_remote("https://example.org") and not Git.complete_remote("https://example.org/")
+		and not Git.complete_remote("file://") and not Git.complete_remote("example.org:") and not Git.complete_remote("kit")
+		and not Git.complete_remote("https::https://example.org/me/kit.git"))
+	Kit.leave(page)
+end

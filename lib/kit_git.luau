@@ -177,15 +177,42 @@ local function remote_url(form)
 end
 
 -- Kit stores no credentials: a user part in an HTTP(S) or FTP URL, or a
--- user:password part in any other, is refused before Git sees it.
+-- user:password part in any other, is refused before Git sees it. A
+-- `transport::` prefix (Git's explicit helper form) is checked through.
 function G.credential_url(url)
-	local scheme, user = url:match("^(%a[%w+.-]*)://([^/?#]*)@")
+	local scheme, user = (url:match("^%a[%w+.-]*::(.*)$") or url):match("^(%a[%w+.-]*)://([^/?#]*)@")
 	if not scheme then return false end
 	scheme = scheme:lower()
 	return scheme == "http" or scheme == "https" or scheme == "ftp" or scheme == "ftps" or user:find(":", 1, true) ~= nil
 end
 
 local CREDENTIAL = "Take the name and password out of the URL. Git signs in through its credential store or an SSH agent."
+local INCOMPLETE = "Give a whole Git remote: scheme://host/path, host:path, or a folder path that starts with /, ./ or ../"
+
+-- A remote names a host and a path, or a folder: `scheme://host/path` (`file:///path`),
+-- `[user@]host:path`, or a path that starts with /, ./ or ../. Kit takes no
+-- `transport::` form: Git hands it to a helper program, not to a host.
+function G.complete_remote(url)
+	if url == "" or url:sub(1, 1) == "-" or url:find("%c") or url:match("^%a[%w+.-]*::") then return false end
+	local scheme, rest = url:match("^(%a[%w+.-]*)://(.*)$")
+	if scheme then
+		local authority, path = rest:match("^([^/?#]*)(.*)$")
+		if path:sub(1, 1) ~= "/" or not path:find("[^/]") then return false end
+		return scheme:lower() == "file" or (authority:gsub("^.*@", ""):gsub(":%d*$", "")) ~= ""
+	end
+	local colon, slash = url:find(":", 1, true), url:find("/", 1, true)
+	if colon and (not slash or colon < slash) then
+		return (url:sub(1, colon - 1):gsub("^.*@", "")) ~= "" and url:sub(colon + 1):find("[^/]") ~= nil
+	end
+	return (url:match("^%.?%.?/") ~= nil) and url:find("[^./]") ~= nil
+end
+
+-- What keeps a typed remote from being saved, or nil.
+local function remote_problem(url)
+	if G.credential_url(url) then return CREDENTIAL end
+	if url ~= "" and not G.complete_remote(url) then return INCOMPLETE end
+	return nil
+end
 
 local function set_remote(st, form, url, done)
 	request(st, form, { "remote", "set", url }, true, done)
@@ -193,10 +220,20 @@ end
 
 -- The remote field has no Save: it saves on ⏎, and when a tap leaves it for Push or the
 -- history, or closes the sheet, with a URL typed since it opened that differs from the
--- remote. A refused URL keeps its cause at the field; the next close then closes.
+-- remote. A refused URL keeps its cause at the field; the next close then closes. So
+-- does an incomplete one, which Kit refuses itself and never sends.
 local function remote_changed(form, s)
 	local url = remote_url(form)
 	return url ~= "" and not G.credential_url(url) and url ~= (if s and s.remote then s.remote.url else nil)
+end
+
+-- An incomplete URL stops the save that leaving would make: its cause shows at the
+-- field and the text stays; the next close or tap goes on without it. True when stopped.
+local function remote_refused(form)
+	local problem = remote_problem(remote_url(form))
+	if not problem then return false end
+	form.problem, form.remote_dirty = problem, nil
+	return true
 end
 
 local function save_remote(st, form, after)
@@ -207,7 +244,8 @@ local function save_remote(st, form, after)
 	end)
 end
 
--- Typing ends the last refusal and checks the URL as it changes.
+-- Typing ends the last refusal and checks the URL for credentials as it changes; an
+-- incomplete URL shows its cause only when Kit would save it.
 local function remote_edited(form)
 	form.error, form.saved, form.remote_dirty = nil, nil, true
 	form.problem = if G.credential_url(remote_url(form)) then CREDENTIAL else nil
@@ -253,13 +291,13 @@ function G.act(st, act, value)
 	if verb == "close" then
 		if g.busy then return true end
 		if form and form.screen == "repo" and form.remote_dirty and remote_changed(form, s) then
-			save_remote(st, form, function() show(st, nil) end)
+			if not remote_refused(form) then save_remote(st, form, function() show(st, nil) end) end
 		else show(st, nil) end
 		return true
 	end
 	if g.busy then return true end
 	if form and form.screen == "repo" and (verb == "push" or verb == "history") and form.remote_dirty and remote_changed(form, s) then
-		save_remote(st, form, function() G.act(st, act, value) end)
+		if not remote_refused(form) then save_remote(st, form, function() G.act(st, act, value) end) end
 		return true
 	end
 	if not form and not available(st) then return true end
@@ -295,6 +333,7 @@ function G.act(st, act, value)
 	elseif not form then return true
 	elseif verb == "init" and form.screen == "setup" and not form.problem then
 		local url = remote_url(form)
+		if remote_refused(form) then return true end
 		request(st, form, { "init" }, true, function(raw)
 			form.screen, form.init = "done", raw
 			if url ~= "" then
@@ -302,7 +341,7 @@ function G.act(st, act, value)
 			end
 		end)
 	elseif verb == "remote" and form.screen == "repo" then
-		if remote_changed(form, s) then save_remote(st, form) end
+		if remote_changed(form, s) and not remote_refused(form) then save_remote(st, form) end
 	elseif verb == "unremote" and form.screen == "repo" and s and s.remote then
 		request(st, form, { "remote", "remove" }, true, function()
 			form.saved, form.remote_dirty, form.problem = nil, nil, nil

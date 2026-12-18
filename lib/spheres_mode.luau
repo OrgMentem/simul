@@ -1053,6 +1053,9 @@ local function same_access(a, b)
 	end)
 end
 
+-- Runs the commits that leaves queued while a write ran (set below).
+local flush_leaves
+
 -- Recompute access for every CAS attempt, including after an approval.
 local function apply(st, job, confirmed)
 	if st.reason then err(st, job.control, st.reason); return end
@@ -1180,7 +1183,10 @@ local function apply(st, job, confirmed)
 				end
 			end
 		end
-		if states[st.ui] == st then st.render() end
+		if states[st.ui] == st then
+			flush_leaves(st)
+			st.render()
+		end
 	end
 	function attempt()
 		if states[st.ui] == st then Store.change(st.io, st.entries, st.home, change, complete, job.rename) end
@@ -1199,6 +1205,7 @@ local function write(st, job, confirmed)
 			apply(st, job, confirmed)
 		else
 			err(st, job.control, if status == "ready" then st.reason else status)
+			flush_leaves(st)
 			st.render()
 		end
 	end)
@@ -1566,13 +1573,27 @@ local function auto_add(st, sheet)
 	sheet_auto(st, sheet, { add = add, target = sheet.name }, "Auto-add " .. Mode.signal_text(add, st.home), { typed = sheet.auto })
 end
 
--- Moving out of the name or folder field applies what it holds.
+-- Moving out of the name or folder field applies what it holds. During a
+-- write the commit queues on the sheet and runs once the write ends, so
+-- the typing goes on and no text is skipped.
 local function leave(st, sheet, to)
 	local from = sheet.focus or "field"
 	sheet.focus = to
 	if from ~= to and (from == "field" or from == "folder") and not st.save_draft and not st.reason then
-		commit_typed(st, sheet, from)
+		if not st.busy then commit_typed(st, sheet, from); return end
+		sheet.leaves = sheet.leaves or {}
+		if not table.find(sheet.leaves, from) then table.insert(sheet.leaves, from) end
 	end
+end
+
+function flush_leaves(st)
+	local sheet = st.sheet
+	if not sheet or sheet.kind ~= "edit" or not sheet.leaves then return end
+	while not st.busy and sheet.leaves[1] do
+		local from = table.remove(sheet.leaves, 1)
+		if not st.save_draft and not st.reason then commit_typed(st, sheet, from) end
+	end
+	if not sheet.leaves[1] then sheet.leaves = nil end
 end
 
 -- The new-project step's sheet: the sphere is not in the file yet, so its
@@ -1949,7 +1970,9 @@ function Mode.event(st, ev)
 	end
 	local buf, name = field(st, id)
 	if buf == nil then return false end
-	if st.busy then return true end
+	-- The sheet's fields keep taking text and focus while a write runs;
+	-- only their commits wait for it.
+	if st.busy and not (st.sheet and st.sheet.kind == "edit") then return true end
 	if ev.ev == "focus" then
 		if name == "find" then st.find = true
 		elseif st.sheet and st.sheet.kind == "edit" then leave(st, st.sheet, name)
@@ -2000,7 +2023,6 @@ function Mode.key(st, key)
 		return true
 	end
 	if plain and name == "tab" and sheet and sheet.kind == "edit" then
-		if st.busy then return true end
 		local order = if st.save_draft or st.reason then { "field", "folder" } else { "field", "folder", "auto" }
 		local to = order[(table.find(order, sheet.focus or "field") or 0) % #order + 1]
 		st.error = nil
@@ -2011,7 +2033,7 @@ function Mode.key(st, key)
 	local buf = if sheet and sheet.kind == "edit" then sheet_buf(sheet, sheet.focus or "field")
 		elseif sheet then sheet[sheet.focus or "field"] elseif st.find then st.query else nil
 	if buf then
-		if not st.busy and Text.key(buf, key, false) then st.error = nil end
+		if (not st.busy or sheet and sheet.kind == "edit") and Text.key(buf, key, false) then st.error = nil end
 		return true
 	end
 	if not sheet and (act == "sph:undo" or act == "sph:find") then Mode.act(st, act) end

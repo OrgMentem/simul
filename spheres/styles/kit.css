@@ -828,6 +828,13 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-mx-b .kit-nl { margin-top: 8px; }
 .kit-nl > .kit-kh { padding-top: 10px; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
 
+/* The phone's loadout: Needs you, the line of bundles, then the kinds. */
+.kit-mx-b .kit-ny { margin: 4px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--l1); }
+.kit-ny > .kit-kh { padding-top: 8px; }
+.kit-from { align-items: center; gap: 4px; min-height: 44px; padding: 0 10px 0 14px; cursor: pointer; }
+.kit-from > .sf-icon { flex: none; width: 12px; height: 12px; color: var(--t3); }
+.kit-from-t { overflow: hidden; color: var(--t3); font: 12.5px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
+
 /* Chips are the phone's only (`html.tn-touch`, at a phone's size): a Mac pane
    or window of any size keeps its rows, which hold the keyboard's cursor.
    Last in the sheet, so these beat the `kit-only-ph`/`kit-only-dk` rules of

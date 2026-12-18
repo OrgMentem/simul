@@ -1,0 +1,104 @@
+{
+  "note": "PROTOTYPE (kit chips). Sphere in view: orgmentem. Cell codes per sphere: absent, deny:<list>, lost, off, ns:<loadedAs>. Notices: broken, secret, mcp-fail, learned. gh-review is in @dev and @user: orgmentem loads both, @user's as user:gh-review.",
+  "spheres": ["orgmentem", "dev", "acme", "life"],
+  "bundles": [
+    {
+      "key": "orgmentem", "root": "@oss/.agents", "kind": "sphere", "spheres": ["orgmentem"],
+      "items": [
+        { "name": "kit-fixtures", "kind": "skill", "tokens": 410 },
+        { "name": "simul-release", "kind": "skill", "tokens": 620 },
+        { "name": "tern-plugins", "kind": "skill", "tokens": 980 },
+        { "name": "commit-style", "kind": "rule", "tokens": 120 },
+        { "name": "zotero", "kind": "mcp", "tokens": 0, "notice": "mcp-fail" }
+      ]
+    },
+    {
+      "key": "dev", "root": "@dev/.agents", "kind": "sphere", "spheres": ["dev", "orgmentem"],
+      "items": [
+        { "name": "design-an-interface", "kind": "skill", "tokens": 300 },
+        { "name": "domain-modeling", "kind": "skill", "tokens": 280 },
+        { "name": "grill-with-docs", "kind": "skill", "tokens": 260 },
+        { "name": "grilling", "kind": "skill", "tokens": 140 },
+        { "name": "impeccable", "kind": "skill", "tokens": 520 },
+        { "name": "improve-codebase-architecture", "kind": "skill", "tokens": 330 },
+        { "name": "managing-infra", "kind": "skill", "tokens": 190 },
+        { "name": "gh-review", "kind": "skill", "tokens": 240 },
+        { "name": "playwright-cli", "kind": "skill", "tokens": 210 },
+        { "name": "prototype", "kind": "skill", "tokens": 240 }
+      ]
+    },
+    {
+      "key": "acme", "root": "acme/.agents", "kind": "sphere", "spheres": ["acme"],
+      "items": [
+        { "name": "acme-deploy", "kind": "skill", "tokens": 200 },
+        { "name": "field-notes", "kind": "skill", "tokens": 150 }
+      ]
+    },
+    {
+      "key": "user", "root": "@user/.agents", "kind": "sphere", "spheres": ["orgmentem", "dev", "acme", "life"],
+      "items": [
+        { "name": "adr-check", "kind": "skill", "tokens": 210 },
+        { "name": "anarlog", "kind": "skill", "tokens": 340 },
+        { "name": "bench-notes", "kind": "skill", "tokens": 120 },
+        { "name": "changelog-draft", "kind": "skill", "tokens": 180 },
+        { "name": "ci-triage", "kind": "skill", "tokens": 260 },
+        { "name": "claude-cloud-waves", "kind": "skill", "tokens": 610, "at": { "orgmentem": "deny:quiet" } },
+        { "name": "cloud-costs", "kind": "skill", "tokens": 150, "at": { "orgmentem": "absent" } },
+        { "name": "deps-audit", "kind": "skill", "tokens": 170 },
+        { "name": "discrawl-history", "kind": "skill", "tokens": 290 },
+        { "name": "docs-sync", "kind": "skill", "tokens": 0, "notice": "broken" },
+        { "name": "find-skills", "kind": "skill", "tokens": 140 },
+        { "name": "flaky-tests", "kind": "skill", "tokens": 200 },
+        { "name": "gh-review", "kind": "skill", "tokens": 230, "at": { "orgmentem": "ns:user:gh-review" } },
+        { "name": "herdr", "kind": "skill", "tokens": 380 },
+        { "name": "incident-notes", "kind": "skill", "tokens": 160, "at": { "orgmentem": "absent" } },
+        { "name": "k8s-debug", "kind": "skill", "tokens": 270, "at": { "orgmentem": "deny:quiet" } },
+        { "name": "last30days", "kind": "skill", "tokens": 450 },
+        { "name": "license-scan", "kind": "skill", "tokens": 130 },
+        { "name": "markdownpoint", "kind": "skill", "tokens": 520 },
+        { "name": "model-rollover", "kind": "skill", "tokens": 430 },
+        { "name": "omp-session-replay", "kind": "skill", "tokens": 310 },
+        { "name": "papio", "kind": "skill", "tokens": 400 },
+        { "name": "release-train", "kind": "skill", "tokens": 190, "at": { "orgmentem": "lost" } },
+        { "name": "repo-marketing", "kind": "skill", "tokens": 470, "at": { "orgmentem": "deny:quiet" } },
+        { "name": "research", "kind": "skill", "tokens": 260 },
+        { "name": "rumen", "kind": "skill", "tokens": 540 },
+        { "name": "shared-checkout-pull", "kind": "skill", "tokens": 280 },
+        { "name": "pixel-forge", "kind": "skill", "tokens": 350 },
+        { "name": "spheres-kit", "kind": "skill", "tokens": 300 },
+        { "name": "tern-feedback-send", "kind": "skill", "tokens": 170, "at": { "orgmentem": "off" } },
+        { "name": "typesafe-ai", "kind": "skill", "tokens": 330 },
+        { "name": "wave-orchestration", "kind": "skill", "tokens": 420 },
+        { "name": "zotio", "kind": "skill", "tokens": 390 },
+        { "name": "no-ai-slop", "kind": "rule", "tokens": 90 },
+        { "name": "commit-messages", "kind": "rule", "tokens": 80 },
+        { "name": "secrets-hygiene", "kind": "rule", "tokens": 110, "notice": "secret" },
+        { "name": "shared-checkout", "kind": "rule", "tokens": 140 },
+        { "name": "tern-sandbox-only", "kind": "rule", "tokens": 100, "at": { "orgmentem": "absent" } },
+        { "name": "ste100", "kind": "rule", "tokens": 160 },
+        { "name": "github", "kind": "mcp", "tokens": 0 },
+        { "name": "linear", "kind": "mcp", "tokens": 0, "at": { "orgmentem": "deny:quiet" } },
+        { "name": "playwright", "kind": "mcp", "tokens": 0 },
+        { "name": "postgres-ro", "kind": "mcp", "tokens": 0, "at": { "orgmentem": "absent" } },
+        { "name": "sentry", "kind": "mcp", "tokens": 0 },
+        { "name": "reviewer", "kind": "agent", "tokens": 0 },
+        { "name": "scout", "kind": "agent", "tokens": 0 }
+      ]
+    },
+    {
+      "key": "global", "root": ".omp/agent", "kind": "global", "spheres": ["orgmentem", "dev", "acme", "life"],
+      "items": [
+        { "name": "orwell-writing", "kind": "skill", "tokens": 380 },
+        { "name": "plain-english", "kind": "rule", "tokens": 210 },
+        { "name": "context7", "kind": "mcp", "tokens": 0 }
+      ]
+    },
+    {
+      "key": "learned", "root": ".omp/agent/managed-skills", "kind": "learned", "spheres": ["orgmentem", "dev", "acme", "life"],
+      "items": [
+        { "name": "kit-shot-recipes", "kind": "skill", "tokens": 220, "notice": "learned" },
+        { "name": "sandbox-pump", "kind": "skill", "tokens": 160 }
+      ]
+    }
+  ]
+}

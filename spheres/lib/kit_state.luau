@@ -1113,6 +1113,10 @@ function Kit.act(st, act, value)
 	elseif act == "kit-column-all" then st.only = false; mark(st)
 	elseif act == "kit-rows-more" then st.limit += Kit.ROW_STEP; mark(st)
 	elseif act == "kit-not-loaded" then st.not_loaded_open = not st.not_loaded_open
+	-- PROTOTYPE (prototype/kit-loadout): a kind's fold in design A.
+	elseif act == "kit-loadout-more" and value then
+		st.loadout_open = st.loadout_open or {}
+		st.loadout_open[value] = not st.loadout_open[value] or nil
 	elseif act == "kit-fold" then
 		Kit.progress(st)
 		local g = st.groups[tonumber(value) or 0]

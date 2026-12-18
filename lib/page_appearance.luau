@@ -320,6 +320,12 @@ local function undo(page: C.PageUi, settings: C.Settings, hooks: any)
 			table.insert(held, NAMES[key])
 		end
 	end
+	-- A PNG another window chose since went with kind File too: the kind
+	-- stays with it, or that PNG would no longer show.
+	if touched.kind == "file" and patch.kind ~= nil and table.find(held, NAMES.path) then
+		patch.kind = nil
+		table.insert(held, NAMES.kind)
+	end
 	-- A path this menu wrote went with kind File, so both come back together
 	-- unless another window changed one of them.
 	if patch.kind == "file" and patch.path == nil then

@@ -410,6 +410,25 @@ do
 	check("keep_path: the change carries no path", change ~= nil and change.path == nil and change.kind == "file")
 end
 
+-- The Mac picks a PNG over an Icon, the phone then picks another PNG, the Mac
+-- taps Undo: the phone's PNG keeps its File mark, and the title row names both.
+do
+	local name = "raven-kit"
+	local ctx = ctx_of(name, { mark_kinds = { [name] = "icon" }, mark_icons = { [name] = "book" }, logos = { other = "/logos/new" } })
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	act("page-appearance")
+	act("page-kind", "file")
+	act("page-file-pick", "other")
+	check("cross-window: a PNG pick writes the path with kind File", #writes == 1 and writes[1].value.kind == "file")
+	ctx.settings.logos[name] = "/logos/phone"
+	act("page-undo")
+	local held = Fake.by_key(tree(ctx), "held")
+	check("cross-window: Undo of a PNG pick keeps the kind of another window's PNG and names the Mark as kept",
+		#writes == 1 and ctx.settings.mark_kinds[name] == "file" and ctx.settings.logos[name] == "/logos/phone"
+			and held ~= nil and string.find(Fake.text(held), "Mark, PNG changed elsewhere; Undo kept them", 1, true) ~= nil)
+end
+
 -- The Mac taps a colour, the phone then sets another, the Mac taps Undo: the
 -- phone's colour stays, the rest goes back, and the title row says why.
 do

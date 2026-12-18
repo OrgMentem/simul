@@ -26,20 +26,47 @@
 
 /* ------------------------------------------------------------ the table */
 
-/* The names stop at 440 px and the cells follow them, so a mark sits beside
-   its item at any width. The table is as wide as its columns need and gives
-   way first; the pane beside it keeps 380 px and takes the room left over. */
+/* Every sphere has a column (dev/kit-decisions.md, 34). The names stop at
+   440 px and the cells follow them, so a mark sits beside its item at any
+   width. The table asks for all its columns and gives way first; the pane
+   beside it keeps 380 px and takes the room left over. Short of room the
+   names give way down to 240 px, then the body scrolls sideways: the
+   headings stay at the top and each row's name at the left. */
 .kit-mx { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; padding: 0 14px; }
-.kit-mx.is-c1 { flex: 0 1 546px; }
-.kit-mx.is-c2 { flex: 0 1 624px; }
-.kit-mx.is-c3 { flex: 0 1 702px; }
-.kit-mx.is-c4 { flex: 0 1 780px; }
-.kit-mx.is-c5 { flex: 0 1 858px; }
-.kit-mx.is-c6 { flex: 0 1 936px; }
-.kit-mx-h { position: relative; z-index: 3; flex: none; align-items: stretch; padding: 6px 0 0; }
-.kit-mx-h > .kit-n { gap: 6px; padding: 0 8px; }
-.kit-mx-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding-bottom: 28px; overflow-y: auto; mask-image: var(--_o); }
-.kit-mx-b { scroll-padding: 40px 0 28px; }
+.kit-mx.is-c1 { flex: 0 1 546px; } .kit-mx.is-c1 > .kit-mx-b > * { min-width: 318px; }
+.kit-mx.is-c2 { flex: 0 1 624px; } .kit-mx.is-c2 > .kit-mx-b > * { min-width: 396px; }
+.kit-mx.is-c3 { flex: 0 1 702px; } .kit-mx.is-c3 > .kit-mx-b > * { min-width: 474px; }
+.kit-mx.is-c4 { flex: 0 1 780px; } .kit-mx.is-c4 > .kit-mx-b > * { min-width: 552px; }
+.kit-mx.is-c5 { flex: 0 1 858px; } .kit-mx.is-c5 > .kit-mx-b > * { min-width: 630px; }
+.kit-mx.is-c6 { flex: 0 1 936px; } .kit-mx.is-c6 > .kit-mx-b > * { min-width: 708px; }
+.kit-mx.is-c7 { flex: 0 1 1014px; } .kit-mx.is-c7 > .kit-mx-b > * { min-width: 786px; }
+.kit-mx.is-c8 { flex: 0 1 1092px; } .kit-mx.is-c8 > .kit-mx-b > * { min-width: 864px; }
+.kit-mx.is-c9 { flex: 0 1 1170px; } .kit-mx.is-c9 > .kit-mx-b > * { min-width: 942px; }
+.kit-mx.is-c10 { flex: 0 1 1248px; } .kit-mx.is-c10 > .kit-mx-b > * { min-width: 1020px; }
+.kit-mx.is-c11 { flex: 0 1 1326px; } .kit-mx.is-c11 > .kit-mx-b > * { min-width: 1098px; }
+.kit-mx.is-c12 { flex: 0 1 1404px; } .kit-mx.is-c12 > .kit-mx-b > * { min-width: 1176px; }
+.kit-mx.is-c13 { flex: 0 1 1482px; } .kit-mx.is-c13 > .kit-mx-b > * { min-width: 1254px; }
+.kit-mx.is-c14 { flex: 0 1 1560px; } .kit-mx.is-c14 > .kit-mx-b > * { min-width: 1332px; }
+.kit-mx.is-c15 { flex: 0 1 1638px; } .kit-mx.is-c15 > .kit-mx-b > * { min-width: 1410px; }
+.kit-mx.is-c16 { flex: 0 1 1716px; } .kit-mx.is-c16 > .kit-mx-b > * { min-width: 1488px; }
+/* The fixed parts cover the cells that pass under them. `--bg-3` is
+   translucent in a glass window, so three layers of it leave under 1 % of a
+   cell showing through. */
+.kit-mx { --_kf: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--bg-3); }
+.kit-mx-h { position: sticky; top: 0; z-index: 5; flex: none; align-items: stretch; padding: 6px 0 0; background: var(--_kf); }
+.kit-mx-h > .kit-n { z-index: 6; gap: 6px; padding: 0 8px; }
+.kit-mx-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding-bottom: 28px; overflow: auto; mask-image: var(--_o); }
+.kit-mx-b { scroll-padding: 52px 0 28px; }
+.kit-mx-b > * { flex: none; }
+.kit-mx-b .kit-r > .kit-n { position: sticky; left: 0; z-index: 3; background: var(--_kf); }
+.kit-grp > .kit-r:not(.kit-g,.is-other,.is-more):hover > .kit-n { background: linear-gradient(var(--sf-shade), var(--sf-shade)), var(--_kf); }
+.kit-grp > .kit-r.is-sel > .kit-n { background: linear-gradient(var(--_j), var(--_j)), var(--_kf); }
+.kit-r.kit-g > .kit-n { background: linear-gradient(var(--_h), var(--_h)), var(--_kf); }
+.kit-r.is-cur > .kit-n { box-shadow: inset 1px 1px 0 var(--l3), inset 0 -1px 0 var(--l3); }
+/* A notice line is 600 px wide and stays at the left with the names, so a
+   sideways scroll never cuts it. A Mac table that scrolls shows at least
+   about 610 px. */
+.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: sticky; left: 0; z-index: 3; align-self: flex-start; width: 600px; max-width: 100%; }
 .kit-grid-top { flex: none; height: 0; }
 .kit-grp { display: flex; flex: none; flex-direction: column; }
 
@@ -126,8 +153,6 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-sh-t { max-width: 100%; overflow: hidden; font: 600 12.5px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-sh-n { white-space: nowrap; color: var(--t3); font-size: 10.5px; }
 .kit-mx.has-col .kit-sh:not(.is-on) { opacity: 0.5; }
-.kit-pages { display: flex; flex: none; align-items: center; gap: 8px; }
-.kit-prev .sf-icon { transform: rotate(180deg); }
 
 /* The tip's legend: each mark as the table draws it, and what it means. */
 .kit-lgs { display: flex; flex-direction: column; gap: 5px; padding-top: 2px; }
@@ -675,4 +700,31 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.sf-region.sf-region :is(.ks-toolbar .ar-btn,button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash),
 	.sf-layer.sf-layer :is(.ks-choice,.ks-example,.ks-file.is-link) { min-height: 44px; }
 	:is(.sf-region.sf-region,.sf-layer.sf-layer) .kit-proactive .ar-btn { min-height: 44px; }
+}
+
+/* The phone's layouts keep their one-sphere list: no sideways scroll and
+   nothing fixed at the left (the table's rules at the top of this file). */
+@media (max-width: 640px) {
+	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
+	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
+	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
+}
+@media (max-height: 500px) {
+	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
+	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
+	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
+}
+@container kitpane (width <= 640px) {
+	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
+	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
+	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
+}
+@container kitpane (height <= 440px) {
+	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
+	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: static; background: none; box-shadow: none; }
+	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 }

@@ -14,7 +14,7 @@ Kit offers a short tour on your first visit. To take it again, open **Kit displa
 
 ## Read what a sphere gets
 
-The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time. There, an item that the sphere does not get stays in its bundle, dimmed, with **Does not get**.
+The columns show spheres, all of them at once. The rows group items by bundle. When the window is too narrow for every column, scroll the table sideways: the item names and the sphere headings stay in place. `h` and `l` bring the sphere's column into view. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time. There, an item that the sphere does not get stays in its bundle, dimmed, with **Does not get**.
 
 In a wide window, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session. Hover a row to see its description tokens. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 

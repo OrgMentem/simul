@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.431.0
+
+- **Kit shows every sphere at once.** Kit showed six sphere columns at a
+  time, with arrows to the next six, even when the pane beside the table
+  had room for more. Now Kit shows a column for every sphere, and the table
+  takes the room that the pane beside it does not need. When the window is
+  too narrow for every column, the table scrolls sideways, and the item
+  names and the sphere headings stay in place. `h` and `l` bring the
+  sphere's column into view. The phone still shows one sphere at a time.
+
 ## Changes in 0.430.3
 
 - **An update that stopped partway can finish.** When an update stopped

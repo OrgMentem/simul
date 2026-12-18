@@ -189,7 +189,14 @@ end
 type X = {
 	card: boolean, pick: number?, req: string?, req_at: number?, going: string?, going_at: number?,
 	error: string?, error_at: number?, cause: string?, cause_at: number?, identity: C.Identity?, title: string?,
+	end_until: number?,
 }
+
+-- How long the text box keeps to its end after the first read (epoch s):
+-- long enough for the rows' layout. A box that keeps to its end for good
+-- pulled the rows back to the end under a drag on the iPhone (the user,
+-- 2026-12-18, of 0.436.1: "it moves, then jumps back to the end").
+local END_S = 2
 
 local datas: { [any]: Data } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -207,10 +214,12 @@ local function targets(data: Data): { number }
 	return out
 end
 
--- Your newest message, the first pick.
-local function newest_user(data: Data): number?
+-- The newest row, the first pick (the user, 2026-12-18: "rewind should
+-- start at the most recent message"): omp's last answer, or your message
+-- of the turn that works.
+local function newest(data: Data): number?
 	for i = #data.rows, 1, -1 do
-		if data.rows[i].k == "user" then return i end
+		if pickable(data.rows[i]) then return i end
 	end
 	return nil
 end
@@ -233,6 +242,16 @@ local function takes_of(data: Data, pick: number): Takes
 		end
 	end
 	return t
+end
+
+-- Whether a rewind to the pick takes nothing out: omp is there now (the
+-- newest answer or compaction, with no step after it) and no turn works,
+-- which the rewind would stop. A point before a compaction always takes
+-- the compaction out.
+local function idle_pick(data: Data, pick: number, agent: C.Agent?): boolean
+	if agent ~= nil and agent.state == "working" then return false end
+	local t = takes_of(data, pick)
+	return t.messages == 0 and t.steps == 0 and data.rows[pick].k ~= "before"
 end
 
 -- The Undo of a rewind from the card, per pane, from when it went (`at`,
@@ -327,7 +346,8 @@ local function cut_node(x: X, data: Data, agent: C.Agent): any
 		return U.div("ar-rwc-takes is-bad", { U.text("", U.sentence(x.cause), "t") }, "cut")
 	end
 	local t = takes_of(data, x.pick :: number)
-	local words = if t.messages == 0 then "Keeps every message of yours"
+	local words = if idle_pick(data, x.pick :: number, agent) then "omp is here now: pick an earlier point"
+		elseif t.messages == 0 then "Keeps every message of yours"
 		elseif t.messages == 1 then "Takes out 1 message of yours"
 		else "Takes out " .. t.messages .. " messages of yours"
 	if t.steps > 0 then words ..= " and " .. U.plural(t.steps, "step", "steps") end
@@ -375,9 +395,10 @@ end
 -- The one row in the reply area's place: Cancel, ↑ and ↓ to move the pick
 -- (no count: the pick's own edge says where it is), omp's own page, and Rewind here (its
 -- ⏎ in the key bar: a cap would crowd the row on a narrow lane).
-local function bar_node(x: X, data: Data?): any
+local function bar_node(x: X, data: Data?, agent: C.Agent): any
 	local going = x.going ~= nil
-	local ready = data ~= nil and x.pick ~= nil and x.req == nil and not going
+	local here = data ~= nil and x.pick ~= nil and idle_pick(data, x.pick :: number, agent)
+	local ready = data ~= nil and x.pick ~= nil and x.req == nil and not going and not here
 	return U.div("ar-rwc-bar", {
 		U.div("ar-rwc-tools", {
 			U.ibutton("cancel", "x", "Cancel the rewind", "rwp-cancel", "ar-rwc-round"),
@@ -390,7 +411,8 @@ local function bar_node(x: X, data: Data?): any
 		U.el("button", {
 			key = "go",
 			class = "ar-btn is-primary ar-rwc-go" .. (if going then " is-flying" elseif not ready then " is-off" else ""),
-			title = if going then "Rewinding" elseif not ready then "Pick a point first" else "Rewind to here",
+			title = if going then "Rewinding" elseif here then "omp is here now: pick an earlier point"
+				elseif not ready then "Pick a point first" else "Rewind to here",
 			actions = if ready then { click = "rwp-go" } else nil,
 		}, { U.icon("rewind"), U.text("ar-btn-l", "Rewind here", "l") }),
 	}, "rwbar")
@@ -429,8 +451,13 @@ function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 		for _, child in kids do
 			if type(child) == "table" and child.p ~= nil and child.p.key == "main" then table.insert(out, child) end
 		end
-		table.insert(out, U.el("div", { key = "body", class = "ar-card-body ar-rwc" .. (if x.req ~= nil and data ~= nil then " is-moving" else "") }, list_nodes(x, data, agent)))
-		table.insert(out, bar_node(x, data))
+		-- `ar-rwc-end`: the text box keeps to its end (lib/v_card.luau `text_box`).
+		local at_end = data ~= nil and x.end_until ~= nil and ctx.now < x.end_until
+		table.insert(out, U.el("div", {
+			key = "body",
+			class = "ar-card-body ar-rwc" .. (if at_end then " ar-rwc-end" else "") .. (if x.req ~= nil and data ~= nil then " is-moving" else ""),
+		}, list_nodes(x, data, agent)))
+		table.insert(out, bar_node(x, data, agent))
 		return out
 	end
 	local row: any = nil
@@ -476,12 +503,23 @@ end
 -- off the screen (the phone, 2026-12-16). The next frame puts the card back
 -- where a tap on it puts it (roster.luau `place`). A move (no `align`) keeps
 -- a projects list where you scrolled it.
+-- The first read (`align` "end") picks the newest row, at the end of the
+-- text box, which keeps to its end for END_S (`end_until`, lib/v_card.luau
+-- `text_box`): only the card goes to its place. A row reveal there lost to
+-- the card's on the phone, whose frames coalesce, and the rewind opened at
+-- the oldest row; a `scroll` to the end went out before the rows' layout
+-- and stopped short (2026-12-18). Any other reveal ends the hold.
 local function reveal(sheet: C.Sheet, x: X, h: any, align: string?)
 	local box = if x.pick ~= nil and sheet.pane ~= nil then h.box_path(sheet.pane) else nil
-	if box ~= nil then
+	if box == nil then return end
+	if align == "end" then
+		x.end_until = h.now() + END_S
+		h.render_later(END_S * 1000 + 100)
+	else
+		x.end_until = nil
 		h.reveal(box .. ".r" .. x.pick, align)
-		h.place(sheet.pane, align ~= nil)
 	end
+	h.place(sheet.pane, align ~= nil)
 end
 
 -- Opens the rewind on the agent's card (rwp-open), and the card when it is
@@ -546,7 +584,7 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 		local i = tonumber(value)
 		if data ~= nil and i ~= nil and data.rows[i] ~= nil and x.going == nil then
 			if pickable(data.rows[i]) then
-				x.pick, x.cause = i, nil
+				x.pick, x.cause, x.end_until = i, nil, nil
 			end
 		end
 	elseif act == "rwp-move" then
@@ -582,6 +620,7 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 			refuse("the last rewind is still on its way")
 			return
 		end
+		if idle_pick(data, x.pick :: number, agent) then return end
 		local row = data.rows[x.pick :: number]
 		local record = h.action("rewind-to", sheet.pane, h.identity(agent), { card = true, target = row.id, last = data.last })
 		if record ~= nil then
@@ -656,7 +695,7 @@ function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h
 	local before = datas[sheet]
 	local data: Data = stored :: any
 	datas[sheet] = data
-	-- The pick: the same row when it is still there, else your newest message.
+	-- The pick: the same row when it is still there, else the newest row.
 	local keep: number? = nil
 	if before ~= nil and x.pick ~= nil then
 		local was = before.rows[x.pick :: number]
@@ -664,7 +703,7 @@ function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h
 			if row.id == was.id and row.k == was.k then keep = i end
 		end
 	end
-	x.pick = keep or newest_user(data)
+	x.pick = keep or newest(data)
 	x.error = nil
 	reveal(sheet, x, h, if before == nil then "end" else "start")
 end

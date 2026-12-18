@@ -73,12 +73,17 @@ function Write.can_edit(item)
 	return Write.can_move(item) and kind ~= "shelf" and kind ~= "learned" and item.kind ~= "command"
 end
 
--- The folder the project field names, absolute, when it is a folder on this host.
+-- The folder the project field names, absolute and spelled as the planner spells it (no empty or `.`
+-- parts, `..` takes the part before it), when it is a folder on this host.
 local function project_folder(st)
 	local path = st.project.text
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
-	path = path:gsub("(.)/+$", "%1")
 	if path:sub(1, 1) ~= "/" then return nil end
+	local parts = {}
+	for part in path:gmatch("[^/]+") do
+		if part == ".." then table.remove(parts) elseif part ~= "." then table.insert(parts, part) end
+	end
+	path = "/" .. table.concat(parts, "/")
 	local fs = st.api.fs
 	if fs then
 		local ok, found = pcall(fs.exists, path .. "/.")
@@ -412,6 +417,12 @@ local function applied(st, raw)
 		local key = Model.key({ kind = from.kind, path = renamed.path, name = renamed.name })
 		if st.undo and st.undo.id == raw.id then st.undo.reselect = Model.key(from) end
 		if st.selected == Model.key(from) then st.selected, st.cursor_key = key, key end
+		-- Text typed in its other fields goes with it; the name field shows the new name.
+		local drafts = st.field_drafts and st.field_drafts[Model.key(from)]
+		if drafts then
+			st.field_drafts[Model.key(from)], drafts.name = nil, nil
+			if next(drafts) then st.field_drafts[key] = drafts end
+		end
 	end
 	st.write = { source_only = st.write.source_only }
 	-- Consent lets this host write the Kit; a host that does not manage it writes nothing there.
@@ -482,14 +493,30 @@ local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true }
 -- `change` runs a journal command; a direct plan with no surprise applies through it.
 local change
 
+-- A field's edit as it went to the planner, by its draft (`commit_field`): which field, the text
+-- the reader had then, and the value it saves. A consent retry plans the same draft again.
+local field_commits = setmetatable({}, { __mode = "k" })
+
+-- Applies a planned change. The last direct change keeps first (`keep_auto`): its Undo ends only
+-- once the journal closed it, and when it cannot close, the plan waits in the bar with its Apply.
+local function apply_plan(st, id, effect, complete, auto)
+	local write, undo = st.write, st.undo
+	local function run()
+		if auto then write.auto = true end
+		change(st, "apply", id, effect, nil, complete)
+	end
+	if not (undo and undo.auto and undo.id and undo.id ~= id) then run(); return end
+	Write.keep_auto(st, function(kept)
+		if kept and st.write == write and write.plan and write.plan.id == id then run()
+		elseif complete then complete(nil, nil) end
+	end)
+end
+
 -- `direct`: the gesture named its result (a cell, Remove, Move to a bundle, a field left). A plan
 -- whose `surprises` list is empty applies at once, and Undo takes it back; one with surprises
--- waits in the bar with those lines and Apply. A new change first keeps the last direct one.
+-- waits in the bar with those lines and Apply. The last direct change keeps as the new one
+-- applies (`apply_plan`); a plan that an open Undo entry blocks offers Review journal.
 local function plan(st, draft, quick_cell, direct)
-	if st.undo and st.undo.auto and not st.write_busy then
-		Write.keep_auto(st, function() plan(st, draft, quick_cell, direct) end)
-		return
-	end
 	local write = st.write
 	local form = write.form
 	-- Keep requested project scope with the form, not the old check result.
@@ -510,9 +537,10 @@ local function plan(st, draft, quick_cell, direct)
 	write.openUndo = nil
 	write.consentTarget = nil
 	write.quick_cell = quick_cell
-	-- An edit of the open item's fields: its refusal goes back to the field it names.
+	-- An edit of an item's fields: its refusal goes back to the field it names.
+	local commit = field_commits[draft]
 	local fields = st.fields
-	if draft.op == "edit" and draft.fields and fields and fields.item == Model.key(draft) then fields.saving = next(draft.fields) end
+	if commit and fields and fields.item == commit.item then fields.saving = commit.key end
 	if Write.has_input(form) then
 		form.projects, write.pending = draft.projects, form
 	end
@@ -525,29 +553,28 @@ local function plan(st, draft, quick_cell, direct)
 	end
 	request(st, cmd, args, input, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry, write.consent_direct = nil, nil end
-		-- A field left in the item's details: its own refusal shows at that field (C17).
-		local saving = fields and st.fields == fields and draft.fields and fields.saving
-		if saving then
-			fields.saving = nil
+		-- A field left in the item's details: its own refusal shows at that field (C17), now or when
+		-- the item opens again.
+		if commit then
+			if st.fields and st.fields.item == commit.item then st.fields.saving = nil end
 			if why and raw and type(raw.field) == "string" and not (raw.consentTarget or raw.openUndo or raw.chezmoiOwner) then
 				write.request, write.error = nil, nil
-				local at = if raw.field == "condition" then fields.conditions[1] or saving else raw.field
-				if raw.fieldChanged then
-					local item = Write.item(st, fields.item)
-					if item then Write.load_fields(st, item, { key = at, text = fields.buffers[at] and fields.buffers[at].text }) end
-				else fields.errors[at] = why end
+				Write.field_refused(st, commit, raw.field, why, raw.fieldChanged == true)
 				return
 			end
 		end
-		-- A project verb: omp's check of the folder, part of the plan, shows no change there.
+		-- A project verb: omp's check of the folder, part of the plan, shows no change there. The
+		-- folder is the normalized one the plan names; the item must turn the way the verb asked.
 		local project = draft.inProjects and draft.inProjects[1]
 		local verb = project and st.project_verb == project
 		if verb then st.project_verb = nil end
 		if verb and raw and not why and raw.phase == "planned" then
-			local turned = false
+			local turned, on = false, draft.op == "lift"
 			for _, change in raw.changes or {} do
 				if change.project == project then
-					for _, row in change.items or {} do if row.name == draft.name and row.kind == draft.kind then turned = true end end
+					for _, row in change.items or {} do
+						if row.name == draft.name and row.kind == draft.kind and row.path == draft.path and (row.after == "on") == on then turned = true end
+					end
 				end
 			end
 			if not turned then
@@ -573,11 +600,9 @@ local function plan(st, draft, quick_cell, direct)
 			if direct and type(raw.surprises) == "table" and #raw.surprises == 0 and type(raw.effect) == "string"
 				and not st.recover_id and not st.recovery then
 				-- The item's sheet stays open: its chip shows the result, and the foot shows Undo.
-				write.auto = true
-				change(st, "apply", raw.id, raw.effect, nil, if saving then function(done)
-					-- The field holds what the file now holds, until the scan reads the fields again.
-					if done and done.phase == "done" and fields.buffers[saving] then fields.original[saving] = fields.buffers[saving].text end
-				end else nil)
+				apply_plan(st, raw.id, raw.effect, if commit then function(done)
+					if done and done.phase == "done" then Write.field_saved(st, commit) end
+				end else nil, true)
 				return
 			end
 			-- Kit proved that Also use loads the same items in the same order: it drafts that
@@ -879,22 +904,30 @@ function Write.choices(st, sheet)
 	return out
 end
 
--- Ends the Undo of the last direct change: Kit keeps it, as Keep did (`AUTO_KEEP`). It runs before the
--- next change, when the item closes and when Kit closes; `after` runs once the journal closed it, or at
--- once when nothing waits.
+-- Ends the Undo of the last direct change: Kit keeps it, as Keep did (`AUTO_KEEP`). It runs as the next
+-- change applies (`apply_plan`), when the item closes and when Kit closes. The Undo goes only once the
+-- journal closed its entry; a refusal keeps it and shows why. `after(kept)`: true once nothing waits.
 function Write.keep_auto(st, after)
 	local undo = st.undo
-	if not (undo and undo.auto and undo.id) or st.write_busy or st.recover_id then
-		if after then after() end
+	if not (undo and undo.auto and undo.id) then
+		if after then after(true) end
 		return
 	end
-	st.undo = nil
-	persist(st)
+	if st.write_busy or st.recover_id then
+		if after then after(false) end
+		return
+	end
 	st.write_busy = true
-	st.write_cli("done", { undo.id, "--yes" }, nil, function(raw)
+	st.write_cli("done", { undo.id, "--yes" }, nil, function(raw, why)
 		st.write_busy = nil
-		if raw and raw.kept and #raw.kept > 0 then kept_notice(st, raw) end
-		if after then after() elseif st.active then st.callbacks.render() end
+		local kept = raw ~= nil and not why
+		if kept then
+			if st.undo and st.undo.id == undo.id then st.undo = nil end
+			kept_notice(st, raw)
+		else st.write.error = why or "Kit could not keep the last change" end
+		persist(st)
+		if after then after(kept) end
+		if st.active then st.callbacks.render() end
 	end)
 end
 
@@ -937,10 +970,130 @@ function Write.field_problem(sheet, name)
 	return nil
 end
 
--- (Re)reads the item's fields. `conflict`: the field whose file changed on disk before it saved; it
--- shows the new value, says so, and keeps the reader's text one tap away (`kit-w-field-mine`). Text
--- typed in other fields that did not save yet stays.
-function Write.load_fields(st, item, conflict)
+-- Field drafts: text typed in an item's fields that did not save yet, by item key and field
+-- (`condition` for a rule's regular expressions), with the value the field held when the text began
+-- (`value`, `present`), which its save expects on disk. They outlive the item's details, Kit and a
+-- reload (Kit.save keeps `st.field_drafts`) and come back in the field, never saved by themselves.
+-- `conflict`: the file changed before the text saved, so the field shows the file and offers the text
+-- (`kit-w-field-mine`); `error`: the planner's refusal at that field.
+local CHANGED = "This changed on disk. Kit shows the new value."
+
+local function item_drafts(st, key, make)
+	st.field_drafts = st.field_drafts or {}
+	local drafts = st.field_drafts[key]
+	if not drafts and make then
+		drafts = {}
+		st.field_drafts[key] = drafts
+	end
+	return drafts
+end
+
+local function drop_draft(st, item_key, key)
+	local drafts = item_drafts(st, item_key)
+	if not drafts then return end
+	drafts[key] = nil
+	if next(drafts) == nil then st.field_drafts[item_key] = nil end
+end
+
+local function condition_texts(sheet)
+	local out = {}
+	for i, key in sheet.conditions do out[i] = sheet.buffers[key].text end
+	return out
+end
+
+-- The rule's rows hold `texts`, one each: rows from the file keep their place, so a changed or
+-- missing one counts as a change (`conditions_changed`).
+local function set_conditions(sheet, texts)
+	for i, text in texts do
+		local key = sheet.conditions[i]
+		if key then Edit.set(sheet.buffers[key], text) else add_condition(sheet, text) end
+	end
+	for i = #sheet.conditions, #texts + 1, -1 do
+		sheet.buffers[sheet.conditions[i]] = nil
+		table.remove(sheet.conditions, i)
+	end
+end
+
+-- Whether a rule's rows `texts` differ from the file's rows `file`, as `conditions_changed` counts it.
+local function texts_changed(file, texts)
+	for i, text in file do if texts[i] ~= text then return true end end
+	for i = #file + 1, #texts do if texts[i] ~= "" then return true end end
+	return false
+end
+
+-- Records the field's text as a draft while it differs from the file, else drops its draft.
+local function note_draft(st, sheet, name)
+	if name == "try" then return end
+	local key = if name == "condition" or name:match("^regex%-") then "condition" else name
+	local dirty = if key == "condition" then Write.conditions_changed(sheet)
+		else sheet.buffers[key] ~= nil and sheet.buffers[key].text ~= sheet.original[key]
+	if dirty then
+		item_drafts(st, sheet.item, true)[key] = { text = if key ~= "condition" then sheet.buffers[key].text else nil,
+			texts = if key == "condition" then condition_texts(sheet) else nil, value = sheet.values[key], present = sheet.presence[key] }
+	else drop_draft(st, sheet.item, key) end
+	persist(st)
+end
+
+-- An edit saved: a draft with more text since then now expects what the save wrote.
+function Write.field_saved(st, commit)
+	local value = commit.value
+	local present = value ~= nil and value ~= st.api.json.null
+	if not present then value = nil end
+	local drafts = item_drafts(st, commit.item)
+	local draft = drafts and drafts[commit.key]
+	if draft then draft.value, draft.present, draft.error, draft.conflict = value, present, nil, nil end
+	local sheet = st.fields
+	if not sheet or sheet.item ~= commit.item then return end
+	sheet.values[commit.key], sheet.presence[commit.key] = value, present
+	if commit.key ~= "condition" then sheet.original[commit.key] = commit.text
+	else
+		table.clear(sheet.original_conditions)
+		for i, text in commit.texts do sheet.original_conditions[sheet.conditions[i] or "saved-" .. i] = text end
+	end
+	if draft and not (if commit.key == "condition" then Write.conditions_changed(sheet) else sheet.buffers[commit.key].text ~= commit.text) then
+		drop_draft(st, commit.item, commit.key)
+	end
+	persist(st)
+end
+
+-- The planner refused an edit at a field: the refusal shows there now, or when the item opens again.
+function Write.field_refused(st, commit, field, why, changed)
+	local sheet = st.fields
+	local open = sheet and sheet.item == commit.item and not sheet.loading
+	-- The text in the field now, which may have grown since the save started, is the draft to keep.
+	if open then note_draft(st, sheet, commit.key) end
+	local drafts = item_drafts(st, commit.item)
+	local key = if field == "condition" then "condition" else field
+	local draft = drafts and drafts[key]
+	if changed then
+		if draft then draft.conflict, draft.error = true, nil end
+		local item = open and Write.item(st, commit.item)
+		if item then Write.load_fields(st, item) end
+	else
+		if draft then draft.error = why end
+		if open then sheet.errors[if key == "condition" then sheet.conditions[1] or "try" else key] = why end
+	end
+	persist(st)
+end
+
+-- How a list shows in its field: one entry a line, or the JSON list when a line cannot hold an entry
+-- as it is (empty, a space at either end, a line break, or a first entry that reads as JSON).
+local function list_text(value)
+	local quoted, plain = {}, true
+	for i, entry in value do
+		if type(entry) ~= "string" then return nil end
+		if entry == "" or entry:find("^%s") or entry:find("%s$") or entry:find("[\r\n]") or (i == 1 and entry:find("^%[")) then plain = false end
+		quoted[i] = '"' .. entry:gsub('[%c"\\]', function(c)
+			return if c == '"' then '\\"' elseif c == "\\" then "\\\\" elseif c == "\n" then "\\n" elseif c == "\t" then "\\t"
+				elseif c == "\r" then "\\r" else string.format("\\u%04x", string.byte(c))
+		end) .. '"'
+	end
+	return if plain then table.concat(value, "\n") else "[" .. table.concat(quoted, ", ") .. "]"
+end
+
+-- (Re)reads the item's fields. A draft of a field comes back in it with the value it expects; one
+-- whose file changed first shows the file, says so, and keeps the text one tap away.
+function Write.load_fields(st, item)
 	local previous = Write.fields(st, item)
 	local sheet = fields_sheet("fields", item)
 	sheet.loading, sheet.writes = true, st.writes
@@ -966,18 +1119,35 @@ function Write.load_fields(st, item, conflict)
 					local value = field.value
 					local list = LIST_FIELDS[key] or type(value) == "table"
 					if list then sheet.lists[key] = true end
-					add_field(sheet, key, if type(value) == "table" then table.concat(value, "\n")
+					add_field(sheet, key, if type(value) == "table" then list_text(value) or field.display
 						elseif type(value) == "number" or type(value) == "string" then tostring(value) else field.display)
-					local kept = previous and previous.buffers[key]
-					if conflict and conflict.key == key then
-						sheet.errors[key] = "This changed on disk. Kit shows the new value."
-						if type(conflict.text) == "string" and conflict.text ~= sheet.original[key] then sheet.mine = { key = key, text = conflict.text } end
-					elseif kept and kept.text ~= previous.original[key] then sheet.buffers[key] = kept end
 				end
 			end
-			if conflict and condition_part(conflict.key) then
-				sheet.errors[sheet.conditions[1] or "try"] = "This changed on disk. Kit shows the new value."
+			local drafts = item_drafts(st, item.key)
+			for key, draft in drafts or {} do
+				local buf = sheet.buffers[key]
+				if key == "condition" and sheet.rule and type(draft.texts) == "table" then
+					if not texts_changed(condition_texts(sheet), draft.texts) then drafts[key] = nil
+					elseif draft.conflict then
+						sheet.errors[sheet.conditions[1] or "try"], sheet.mine = CHANGED, { key = key, texts = draft.texts }
+					else
+						set_conditions(sheet, draft.texts)
+						sheet.values[key], sheet.presence[key] = draft.value, draft.present == true
+						if draft.error then sheet.errors[sheet.conditions[1] or "try"] = draft.error end
+					end
+				elseif buf and type(draft.text) == "string" and key ~= "try" then
+					if draft.text == sheet.original[key] then drafts[key] = nil
+					elseif draft.conflict then sheet.errors[key], sheet.mine = CHANGED, { key = key, text = draft.text }
+					else
+						-- The field in use keeps its own buffer, caret and all.
+						local kept = previous and previous.buffers[key]
+						sheet.buffers[key] = if kept and kept.text == draft.text then kept else buffer(draft.text)
+						sheet.values[key], sheet.presence[key] = draft.value, draft.present == true
+						if draft.error then sheet.errors[key] = draft.error end
+					end
+				else drafts[key] = nil end
 			end
+			if drafts and next(drafts) == nil then st.field_drafts[item.key] = nil end
 			if sheet.rule then validate_regex(st, sheet) end
 		end
 		if sheet.want then Write.focus_wanted(st) end
@@ -1022,9 +1192,19 @@ function Write.focus_wanted(st)
 end
 local focus_wanted = Write.focus_wanted
 
--- The value a field saves: a list from its lines, a number for a timeout, nothing for an empty field.
+-- The value a field saves: a list from its lines (or the JSON list the field shows when a line cannot
+-- hold an entry, `list_text`), a number for a timeout, nothing for an empty field. Nil and the problem
+-- when a JSON list does not read.
 local function field_value(st, sheet, name, text)
 	if sheet.lists[name] then
+		if text:find("^%s*%[") then
+			local ok, parsed = pcall(st.api.json.decode, text)
+			if not ok or type(parsed) ~= "table" then return nil, "Enter one entry a line, or a JSON list of text" end
+			for i, entry in parsed do
+				if type(i) ~= "number" or type(entry) ~= "string" then return nil, "Enter one entry a line, or a JSON list of text" end
+			end
+			return if #parsed > 0 then parsed else st.api.json.null
+		end
 		local out = {}
 		for line in (text .. "\n"):gmatch("(.-)\n") do
 			local entry = line:match("^%s*(.-)%s*$")
@@ -1045,18 +1225,24 @@ function Write.commit_field(st, name)
 	local key = if condition_part(name) then "condition" else name
 	local draft = item_request(item, "edit")
 	draft.fields, draft.expected, draft.expectedPresent = {}, {}, {}
+	-- What goes to the planner, kept apart from the field, where the reader can type on.
+	local commit = { item = item.key, key = key }
 	if key == "condition" then
 		if not sheet.rule or not Write.conditions_changed(sheet) or (sheet.bad_regex and next(sheet.bad_regex)) then return false end
 		local next_patterns, before = patterns(sheet, true), sheet.values.condition
 		draft.fields.condition = if #next_patterns == 0 then st.api.json.null
 			elseif #next_patterns == 1 and type(before) == "string" then next_patterns[1] else next_patterns
+		commit.texts = condition_texts(sheet)
 	else
 		local buf = sheet.buffers[key]
 		if not buf or buf.text == sheet.original[key] then return false end
 		local problem = Write.field_problem(sheet, key)
+		local value
+		if not problem then value, problem = field_value(st, sheet, key, buf.text) end
 		if problem then sheet.errors[key] = problem; return false end
-		draft.fields[key] = field_value(st, sheet, key, buf.text)
+		draft.fields[key], commit.text = value, buf.text
 	end
+	commit.value = draft.fields[key]
 	draft.expected[key], draft.expectedPresent[key] = sheet.values[key], sheet.presence[key]
 	-- A draft in the foot waits for Apply or Cancel; a field's earlier draft gives way to this one.
 	local waiting = st.write.request
@@ -1064,6 +1250,7 @@ function Write.commit_field(st, name)
 		sheet.errors[if key == "condition" then sheet.conditions[1] or name else key] = "Apply or cancel the draft in the foot first"
 		return false
 	end
+	field_commits[draft] = commit
 	plan(st, draft, nil, true)
 	return true
 end
@@ -1083,11 +1270,24 @@ local function field_act(st, act, value)
 	if not sheet or sheet.loading then return true end
 	if act == "kit-w-field-leave" then
 		if sheet.focus then Write.leave_field(st); st.callbacks.focus("main.app") end
+	elseif act == "kit-w-field-mine" and sheet.mine and sheet.mine.key == "condition" and sheet.rule and sheet.mine.texts then
+		-- The rule's rows the reader had before the file changed: back in place, saved when they leave them.
+		set_conditions(sheet, sheet.mine.texts)
+		for _, key in sheet.conditions do sheet.errors[key] = nil end
+		sheet.mine, sheet.errors.try, sheet.test = nil, nil, nil
+		validate_regex(st, sheet)
+		note_draft(st, sheet, "condition")
+		local key = sheet.conditions[1]
+		if key then
+			sheet.focus = key
+			st.callbacks.focus(string.format(FIELD_PATH, key))
+		end
 	elseif act == "kit-w-field-mine" and sheet.mine and sheet.buffers[sheet.mine.key] then
 		-- The text the reader typed before the file changed: back in the field, saved when they leave it.
 		local key = sheet.mine.key
 		Edit.set(sheet.buffers[key], sheet.mine.text)
 		sheet.mine, sheet.errors[key], sheet.focus = nil, nil, key
+		note_draft(st, sheet, key)
 		st.callbacks.focus(string.format(FIELD_PATH, key))
 	elseif act == "kit-w-add-regex" and sheet.rule then
 		add_condition(sheet, "")
@@ -1103,6 +1303,7 @@ local function field_act(st, act, value)
 		if sheet.focus == value then sheet.focus = nil end
 		st.callbacks.focus("main.app")
 		validate_regex(st, sheet)
+		note_draft(st, sheet, "condition")
 		Write.commit_field(st, "try")
 	elseif act == "kit-w-try" and sheet.rule then
 		local condition = patterns(sheet)
@@ -1146,6 +1347,7 @@ local function field_key(st, key)
 	if result == "changed" then
 		sheet.errors[name], sheet.test = nil, nil
 		if name:match("^regex%-") then validate_regex(st, sheet) end
+		note_draft(st, sheet, name)
 	end
 	return plain or result ~= nil
 end
@@ -1463,7 +1665,11 @@ function Write.act(st, act, value, row_item)
 		local draft = Write.owner_draft(st)
 		if draft and Write.owner_recheck(Write.owner_result(st)) then plan(st, draft, write.quick_cell) end
 	elseif act == "kit-w-apply" and not Write.owner_result(st) and write.plan and type(write.plan.effect) == "string"
-		and value == write.plan.id .. ":" .. write.plan.effect then change(st, "apply", write.plan.id, write.plan.effect)
+		and value == write.plan.id .. ":" .. write.plan.effect then
+		local commit = write.request and field_commits[write.request]
+		apply_plan(st, write.plan.id, write.plan.effect, if commit then function(done)
+			if done and done.phase == "done" then Write.field_saved(st, commit) end
+		end else nil)
 	elseif act == "kit-w-review-journal" and write.openUndo then
 		write.form = fields_sheet("journal")
 		write.form.entry = write.openUndo
@@ -1778,6 +1984,7 @@ function Write.event(st, ev)
 		elseif ev.ev == "edit" and Edit.native(buf, ev, not Write.multiline(fields, in_place)) == "changed" then
 			fields.errors[in_place], fields.test = nil, nil
 			if in_place:match("^regex%-") then validate_regex(st, fields) end
+			note_draft(st, fields, in_place)
 		end
 		return true
 	end

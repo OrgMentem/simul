@@ -97,12 +97,19 @@ function V.fields(st, item, button, editor, read_only)
 				or field_labels[name] or name, mono[name] == true)
 			table.insert(kids, U.div("kit-field" .. (if why then " is-bad" else "") .. (if sheet.focus == name then " is-on" else ""), {
 				U.text("kit-fl", field_labels[name] or name, "label"), node }, "field-" .. name))
-			if why then under("error-" .. name, why) end
+			if why then under("error-" .. name, why)
+			elseif sheet.focus ~= name and sheet.saving ~= name and sheet.buffers[name].text ~= sheet.original[name] then
+				-- Text kept from before (another item, a visit, a reload): it saves when the reader leaves the field.
+				under("unsaved-" .. name, "Not saved yet", "kit-note-text")
+			end
 			if sheet.mine and sheet.mine.key == name then
 				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-" .. name))
 			end
 		else
 			table.insert(kids, U.text("kit-fl", "Condition", "condition"))
+			if sheet.mine and sheet.mine.key == "condition" then
+				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-condition"))
+			end
 			for _, key in sheet.conditions do
 				local bad = sheet.bad_regex and sheet.bad_regex[key]
 				local path_filter = sheet.path_filters and sheet.path_filters[key]

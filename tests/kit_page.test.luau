@@ -356,8 +356,9 @@ open_page(reloaded)
 finish(before)
 Kit.leave(reloaded)
 check("leaving Kit keeps the last direct change without a Keep",
-	reloaded.undo == nil and requests[1] and table.find(requests[1].argv, "done") ~= nil and table.find(requests[1].argv, "saved-plan") ~= nil)
+	reloaded.undo ~= nil and requests[1] and table.find(requests[1].argv, "done") ~= nil and table.find(requests[1].argv, "saved-plan") ~= nil)
 finish({ version = 1, id = "saved-plan", op = "move", phase = "done", closed = true })
+check("its Undo ends once the journal closed it", reloaded.undo == nil)
 open_page(reloaded)
 check("returning to Kit keeps a fresh check and asks the light scan only",
 	#requests == 1 and requests[1].argv[7] == "--refresh" and requests[1].argv[9] == "new")
@@ -690,6 +691,25 @@ finish({ version = 1, id = "nothing", op = "deny", effect = "n", phase = "planne
 check("when omp shows no change there, Kit says so at the control and applies nothing",
 	#requests == 0 and after_undo.write.request == nil
 		and visible(sheet_or_item(after_undo, phone), "omp shows no change for review in ~/alpha/other"))
+after_undo.project.text = "/home/alpha/./x/../other/"
+-- Beside the matrix a draft keeps the item open.
+after_undo.wide = true
+Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/other"))
+check("a folder typed with . and .. plans the folder the planner names", #requests == 1 and inputs.request.inProjects[1] == "/home/alpha/other")
+local turned_row = { kind = review.kind, name = review.name, path = review.path, before = "on", after = "Closed by list Off in ~/alpha/other" }
+finish({ version = 1, id = "dotted", op = "deny", effect = "d", phase = "planned", surprises = { "Other projects: review" },
+	changes = { { project = "/home/alpha/other", items = { turned_row } } },
+	before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+check("omp's change at that folder keeps the plan", after_undo.project_error == nil and after_undo.write.plan and after_undo.write.plan.id == "dotted")
+Kit.act(after_undo, "kit-w-clear")
+Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/other"))
+turned_row.before, turned_row.after = "Closed by list Off in ~/alpha/other", "on"
+finish({ version = 1, id = "wrong-way", op = "deny", effect = "w", phase = "planned", surprises = {},
+	changes = { { project = "/home/alpha/other", items = { turned_row } } },
+	before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+check("an item that turned the other way is no change for Turn off", #requests == 0 and after_undo.write.plan == nil
+	and after_undo.project_error ~= nil)
+after_undo.project_error, after_undo.wide = nil, false
 after_undo.project.text = "/home/alpha/nested"
 Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/other"))
 check("a Turn off for another folder than the check does nothing", #requests == 0)
@@ -1033,10 +1053,8 @@ do
 		and visible(done_bar, "Undo") and visible(done_bar, "Last change · Deny · annotation in alpha") and not visible(done_bar, "Keep"))
 	finish({ version = 1, unchanged = true })
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
-	check("the next change keeps the last one first, then plans",
-		page.undo == nil and #requests == 1 and table.find(requests[1].argv, "done") and table.find(requests[1].argv, "chip"))
-	finish({ version = 1, id = "chip", op = "deny", phase = "done", closed = true })
-	check("the kept change lets the new plan start", #requests == 1 and requests[1].argv[6] == "plan")
+	check("the next change plans first, with the last one's Undo still open",
+		page.undo.id == "chip" and #requests == 1 and requests[1].argv[6] == "plan")
 	local surprised = table.clone(clean)
 	surprised.id, surprised.surprises = "chip2", { "List Off in alpha matches skill:annotation in 2 files" }
 	surprised.warnings = { "Other projects are unchecked", "List Off in alpha matches skill:annotation in 2 files" }
@@ -1049,8 +1067,13 @@ do
 	Kit.act(page, "kit-w-details")
 	check("Details shows the held lines", visible(View.footer(page)[1], "Attach list Off in alpha to alpha"))
 	Kit.act(page, "kit-w-clear")
+	check("a draft that waits leaves the last change's Undo open", page.undo.id == "chip" and #requests == 0)
+	Kit.act(page, "kit-row", page.stamp .. ":4")
 	Kit.act(page, "kit-close")
-	check("closing the item leaves nothing to keep", page.undo == nil and #requests == 0)
+	check("closing the item keeps the change", page.undo.id == "chip" and #requests == 1
+		and table.find(requests[1].argv, "done") and table.find(requests[1].argv, "chip"))
+	finish({ version = 1, id = "chip", op = "deny", phase = "done", closed = true })
+	check("its Undo ends once the journal closed it", page.undo == nil and #requests == 0)
 	page.cursor_key = cursor_before
 
 	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
@@ -1288,10 +1311,10 @@ do
 		local ready
 		page.callbacks.check_write = function(done) ready = done end
 		Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
-		check("a new change keeps the recovered change first", table.find(requests[1].argv, "done") and table.find(requests[1].argv, "partial"))
-		finish({ version = 1, id = "partial", op = "remove", phase = "done", closed = true })
 		finish({ version = 1, id = "left", effect = "hash", phase = "planned" })
 		Kit.act(page, "kit-w-apply", "left:hash")
+		check("Apply keeps the recovered change first", table.find(requests[1].argv, "done") and table.find(requests[1].argv, "partial"))
+		finish({ version = 1, id = "partial", op = "remove", phase = "done", closed = true })
 		Kit.leave(page)
 		open_page(page)
 		ready("ready")
@@ -2825,9 +2848,9 @@ do
 	finish({ version = 1, id = "mine", op = "edit", phase = "done" })
 	finish(pattern_scan())
 	Kit.act(page, "kit-close")
-	check("closing the item keeps the change: Undo ends with it", page.undo == nil
-		and table.find(requests[1].argv, "done") and table.find(requests[1].argv, "mine"))
+	check("closing the item keeps the change", table.find(requests[1].argv, "done") and table.find(requests[1].argv, "mine"))
 	finish({ version = 1, id = "mine", op = "edit", phase = "done", closed = true })
+	check("Undo ends once the journal closed the change", page.undo == nil)
 
 	-- The first change to a plain folder asks; Allow retries the edit, and its refusal still sits at the field.
 	Kit.act(page, "kit-row", page.stamp .. ":1")
@@ -2874,6 +2897,174 @@ do
 			and focused == "main.app.body.kit.kit-item.body.ib.kit-fields.field-description.editor")
 	Kit.leave(page)
 end
+local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.kit-fields.field-%s.editor"
+local function type_field(st, name, text)
+	local id = string.format(FIELD_PATH, name)
+	Kit.event(st, { ev = "focus", id = id })
+	local old = st.fields.buffers[name].text
+	Kit.event(st, { ev = "edit", id = id, from = 0, to = utf8.len(old), text = text, cursor = utf8.len(text), len = utf8.len(old) })
+end
+local function skill_fields(description, args)
+	answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = description, present = true },
+		{ key = "args", value = args or { "--one" }, present = true } })
+end
+local function field_edit_reply(id, surprises)
+	return { version = 1, id = id, op = "edit", effect = id .. "-hash", phase = "planned", surprises = surprises,
+		selection = { { kind = "skill", name = "publish-manual", path = "/home/alpha/.agents/skills/publish-manual/SKILL.md" } },
+		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} }
+end
+local function refuse_with(raw)
+	inputs.reply = raw
+	table.remove(requests, 1).done({ status = 1, stdout = "reply" })
+end
+do
+	-- Text in a field that did not save outlives Kit and a reload, with the value it began from: it comes
+	-- back in its field, is not saved on the way, and its save expects that value.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	open_page(page)
+	finish(pattern_scan())
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("Before")
+	type_field(page, "description", "Typed before leaving")
+	Kit.leave(page)
+	check("leaving Kit with text in a field plans nothing", #requests == 0)
+	open_page(page)
+	finish({ version = 1, unchanged = true })
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("Before")
+	check("back in Kit the field holds the text, marked as not saved",
+		page.fields.buffers.description.text == "Typed before leaving" and #requests == 0
+			and visible(View.body(page, nil, { cols = 140, rows = 45 }), "Not saved yet"))
+	local key = page.fields.item
+	local record = Kit.save(page)
+	Kit.leave(page)
+	check("Kit.save keeps the text with the value it began from",
+		record.field_drafts[key].description.text == "Typed before leaving" and record.field_drafts[key].description.value == "Before")
+	local again = Kit.init({}, api, record, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	open_page(again)
+	finish(pattern_scan())
+	Kit.act(again, "kit-row", again.stamp .. ":1")
+	skill_fields("Changed in another window")
+	check("after a reload the field holds the text and still expects the value it began from",
+		again.fields.buffers.description.text == "Typed before leaving" and again.fields.values.description == "Before" and #requests == 0)
+	Kit.event(again, { ev = "focus", id = string.format(FIELD_PATH, "description") })
+	Kit.act(again, "kit-w-field-leave")
+	check("its save expects that value, so another window's change cannot be overwritten",
+		#requests == 1 and inputs.request.fields.description == "Typed before leaving" and inputs.request.expected.description == "Before")
+	refuse_with({ version = 1, refused = "The field description changed in /x", field = "description", fieldChanged = true })
+	skill_fields("Changed in another window")
+	check("the conflict shows the file's value and keeps the text one tap away",
+		again.fields.buffers.description.text == "Changed in another window" and again.fields.mine.text == "Typed before leaving")
+	Kit.leave(again)
+end
+do
+	-- A save and the reader's next keys, an item switch while a write runs, a rule's conflict, a list
+	-- whose entries a line cannot hold, and the last change's Undo through the next plan.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	page.wide = true
+	open_page(page)
+	finish(pattern_scan())
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("Before")
+	type_field(page, "description", "First")
+	Kit.act(page, "kit-w-field-leave")
+	type_field(page, "description", "First and more")
+	finish(field_edit_reply("first", {}))
+	finish({ version = 1, id = "first", op = "edit", phase = "done" })
+	check("a save marks only the text it sent as saved",
+		page.fields.original.description == "First" and page.fields.buffers.description.text == "First and more")
+	finish(pattern_scan())
+	skill_fields("First")
+	check("the fields read again keep the newer text, expecting what the save wrote",
+		page.fields.buffers.description.text == "First and more" and page.fields.values.description == "First")
+
+	-- The next change plans with the last change's Undo open: a refusal leaves it, overlap offers the journal.
+	Kit.act(page, "kit-w-field-leave")
+	check("the next change plans before it keeps the last one", #requests == 1 and requests[1].argv[6] == "plan"
+		and inputs.request.expected.description == "First" and page.undo.id == "first")
+	refuse_with({ version = 1, refused = "stop" })
+	check("a refused plan keeps the last change's Undo", page.undo.id == "first" and #requests == 0)
+	Kit.act(page, "kit-w-clear")
+	Kit.event(page, { ev = "focus", id = string.format(FIELD_PATH, "description") })
+	Kit.act(page, "kit-w-field-leave")
+	refuse_with({ version = 1, refused = "Open Undo entry first touches /home/alpha/.agents", openUndo = { id = "first", op = "edit" },
+		actions = { "Review journal" } })
+	check("a plan that the open entry blocks offers Review journal", page.undo.id == "first" and page.write.openUndo.id == "first"
+		and visible(View.footer(page)[1], "Review journal"))
+	Kit.act(page, "kit-w-clear")
+	Kit.event(page, { ev = "focus", id = string.format(FIELD_PATH, "description") })
+	Kit.act(page, "kit-w-field-leave")
+	finish(field_edit_reply("second", {}))
+	check("a plan that can apply keeps the last change first", #requests == 1 and table.find(requests[1].argv, "done")
+		and table.find(requests[1].argv, "first"))
+	refuse_with({ version = 1, refused = "Operation first is not ready to close" })
+	check("when the journal does not close it, its Undo stays and the plan waits with Apply",
+		page.undo.id == "first" and #requests == 0 and page.write.plan.id == "second" and visible(View.footer(page)[1], "Apply"))
+	Kit.act(page, "kit-w-clear")
+
+	-- Leave a field to start a write, type in another while it runs, then open another item.
+	type_field(page, "name", "publish-later")
+	Kit.act(page, "kit-w-field-leave")
+	type_field(page, "description", "Typed during the write")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	refuse_with({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-clear")
+	answer_fields({ { key = "condition", value = { "foo", "bar" }, present = true } })
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("First")
+	check("text typed in a field while a write ran is back after the item switch, not saved",
+		page.fields.buffers.description.text == "Typed during the write" and #requests == 1 and table.find(requests[1].argv, "done"))
+	finish({ version = 1, id = "first", op = "edit", phase = "done", closed = true })
+
+	-- A rule whose condition changed in another window keeps the reader's rows one tap away.
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	answer_fields({ { key = "condition", value = { "foo", "bar" }, present = true } })
+	type_field(page, page.fields.conditions[1], "mine")
+	Kit.act(page, "kit-w-field-leave")
+	check("leaving the rule plans its rows against the ones Kit read",
+		inputs.request.fields.condition[1] == "mine" and inputs.request.fields.condition[2] == "bar" and inputs.request.expected.condition[1] == "foo")
+	refuse_with({ version = 1, refused = "The field condition changed in /x", field = "condition", fieldChanged = true })
+	answer_fields({ { key = "condition", value = { "theirs" }, present = true } })
+	local rows = page.fields.conditions
+	check("the rule shows the file's rows, says so, and offers Use my text",
+		#rows == 1 and page.fields.buffers[rows[1]].text == "theirs" and page.fields.errors[rows[1]] ~= nil
+			and visible(View.body(page, nil, { cols = 140, rows = 45 }), "Use my text"))
+	Kit.act(page, "kit-w-field-mine")
+	rows = page.fields.conditions
+	check("Use my text puts the reader's rows back", #rows == 2 and page.fields.buffers[rows[1]].text == "mine"
+		and page.fields.buffers[rows[2]].text == "bar" and page.fields.mine == nil)
+	Kit.act(page, "kit-w-field-leave")
+	check("and they save against the rows the file holds now",
+		inputs.request.fields.condition[2] == "bar" and inputs.request.expected.condition[1] == "theirs")
+	refuse_with({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-clear")
+
+	-- A list with an empty entry or one with an edge space shows as its JSON list, and saves as it is.
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("First", { "--a", "", " b " })
+	check("a list that a line per entry cannot hold shows as its JSON list", page.fields.buffers.args.text == '["--a", "", " b "]')
+	local typed = '["--c", "", " b "]'
+	inputs[typed] = { "--c", "", " b " }
+	type_field(page, "args", typed)
+	Kit.key(page, { name = "enter", meta = true })
+	local sent = inputs.request.fields.args
+	check("editing one entry keeps the empty entry and the spaces", #sent == 3 and sent[1] == "--c" and sent[2] == "" and sent[3] == " b ")
+	refuse_with({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-clear")
+	type_field(page, "args", "[oops")
+	Kit.key(page, { name = "enter", meta = true })
+	check("a JSON list that does not read is an error at the field", #requests == 0
+		and page.fields.errors.args == "Enter one entry a line, or a JSON list of text")
+	Kit.leave(page)
+	while requests[1] do finish({ version = 1, id = "first", op = "edit", phase = "done", closed = true }) end
+end
 do
 	-- New bundle and New list name their result: ⏎ in the name makes it, with no Review round.
 	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
@@ -2904,21 +3095,22 @@ do
 	-- Other list… names its list: a choice with no surprise applies.
 	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":1:1")
 	Kit.act(page, "kit-w-other-list", "Review")
-	check("Other list… keeps the last change first", table.find(requests[1].argv, "done") and table.find(requests[1].argv, "bundle"))
-	finish({ version = 1, id = "bundle", op = "new-bundle", phase = "done", closed = true })
-	check("Other list… plans the list for the sphere in view", inputs.request.op == "other-list" and inputs.request.list == "Review")
+	check("Other list… plans the list for the sphere in view", #requests == 1 and requests[1].argv[6] == "plan"
+		and inputs.request.op == "other-list" and inputs.request.list == "Review" and page.undo.id == "bundle")
 	finish({ version = 1, id = "list", op = "other-list", effect = "l", phase = "planned", surprises = {},
 		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+	check("Other list… keeps the last change once its plan can apply", #requests == 1
+		and table.find(requests[1].argv, "done") and table.find(requests[1].argv, "bundle"))
+	finish({ version = 1, id = "bundle", op = "new-bundle", phase = "done", closed = true })
 	check("Other list… with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
 	finish({ version = 1, id = "list", op = "other-list", phase = "done" })
 	finish(pattern_scan())
 	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":1:1")
 	Kit.act(page, "kit-w-other-list", "Review")
-	finish({ version = 1, id = "list", op = "other-list", phase = "done", closed = true })
 	finish({ version = 1, id = "list2", op = "other-list", effect = "l2", phase = "planned", surprises = { "beta: also uses list Review" },
 		before = { projects = {} }, after = { projects = {} }, warnings = { "beta: also uses list Review" }, steps = {} })
 	check("a list that another sphere uses keeps its draft", #requests == 0 and visible(View.footer(page)[1], "Apply")
-		and visible(View.footer(page)[1], "beta: also uses list Review"))
+		and visible(View.footer(page)[1], "beta: also uses list Review") and page.undo.id == "list")
 	Kit.act(page, "kit-w-clear")
 
 	-- Set up Kit folder: a folder path or nothing, and the verb says what it does.
@@ -2935,6 +3127,7 @@ do
 	check("⏎ sets up the folder through the direct path", inputs.request.op == "setup-folder" and inputs.request.destination == "/home/kit")
 	finish({ version = 1, id = "setup", op = "setup-folder", effect = "s", phase = "planned", surprises = {}, kitFolder = { path = "/home/kit" },
 		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+	finish({ version = 1, id = "list", op = "other-list", phase = "done", closed = true })
 	check("a Kit folder with no Shelf to move applies at once", #requests == 1 and requests[1].argv[6] == "apply")
 	finish({ version = 1, id = "setup", op = "setup-folder", phase = "done" })
 	check("a folder set up at once ends its Undo by itself", page.undo.id == "setup" and page.undo.auto)

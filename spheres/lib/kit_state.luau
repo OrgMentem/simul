@@ -117,7 +117,10 @@ function Kit.init(ui, api, saved, callbacks)
 		-- Typed text of sheets closed without a send, by sheet kind and target
 		-- (kit_sources, kit_write). Memory only: Kit.save leaves it out, so a
 		-- reload drops these drafts.
-		drafts = {} }
+		drafts = {},
+		-- Text typed in an item's fields that did not save, with the value each field held then
+		-- (kit_write `note_draft`). Kit.save keeps it, so a reload brings it back in the field.
+		field_drafts = if type(saved.field_drafts) == "table" then saved.field_drafts else {} }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
@@ -156,6 +159,7 @@ function Kit.save(st)
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
 		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
+		field_drafts = if next(st.field_drafts) then st.field_drafts else nil,
 		write = if not st.write.source_only then st.write else nil,
 		source_recovery = if st.write.source_only and st.recover_id then true else nil, source_draft = st.sources.lease }
 end
@@ -261,6 +265,12 @@ local function receive(st, data, mode)
 	if not shown and st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
 		st.undo = nil
 		if st.callbacks.save then st.callbacks.save() end
+	end
+	-- Drafts of items that a full scan no longer finds go with them.
+	if mode == "full" then
+		for key in st.field_drafts do
+			if not st.model.by_key[key] then st.field_drafts[key] = nil end
+		end
 	end
 	st.fingerprint, st.reach, st.lists = data.fingerprint, data.reach, data.lists or {}
 	st.owner_sources = {}
@@ -624,8 +634,8 @@ end
 
 function Kit.leave(st)
 	if not st then return end
-	-- Leaving Kit leaves the field in use (it saves) and keeps the last direct change.
-	if st.active then Write.leave_field(st) end
+	-- Leaving Kit keeps the last direct change. Text in a field that did not save waits in its draft
+	-- (kit_write `note_draft`) and is back in the field on the next visit, not saved on the way out.
 	Write.keep_auto(st)
 	Sources.leave(st)
 	Git.leave(st)

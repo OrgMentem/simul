@@ -359,10 +359,38 @@ test("Kit lists only the skills that omp reads: a SKILL.md in a skill's own fold
 	const f = fixture("nested-skill");
 	const outer = skill(f.agentDir, "writing", "Outer skill.");
 	const inner = skill(path.join(f.agentDir, "skills", "writing", "scripts", "node_modules", "slopless"), "slopless", "Package skill.");
+	const loose = put(path.join(f.alpha, "skills", "SKILL.md"), "---\nname: loose\ndescription: A skill file directly in skills.\n---\n");
 	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
 	expect(kit.items.some(i => i.path === outer)).toBe(true);
-	expect(kit.items.some(i => i.path === inner)).toBe(false);
+	expect(kit.items.some(i => i.path === inner || i.path === loose)).toBe(false);
 });
+
+test.if(hasOmp)("a check names the file's own cause when omp skips it, and a skill that omp loads anyway stays open", async () => {
+	const f = fixture("skipped");
+	const front = (name: string, extra = "") => `---\nname: ${name}\n${extra}---\nBody.\n`;
+	const off = put(path.join(f.alpha, "skills", "off", "SKILL.md"), front("off-skill", "description: Off.\nenabled: false\n"));
+	const slash = put(path.join(f.alpha, "skills", "slash", "SKILL.md"), front("a/b", "description: Slash.\n"));
+	const bundleBare = put(path.join(f.alpha, "skills", "bare", "SKILL.md"), front("bundle-bare"));
+	const globalBare = put(path.join(f.agentDir, "skills", "bare", "SKILL.md"), front("global-bare"));
+	const ignoredRule = rule(f.alpha, "ignored-rule", "Ignored rule.");
+	const keptRule = rule(f.alpha, "kept-rule", "Kept rule.");
+	const badRule = put(path.join(f.alpha, "rules", "bad-regex.md"), "---\ncondition: \"([\"\n---\nBad.\n");
+	const ignoredCommand = put(path.join(f.alpha, "commands", "ignored-cmd.md"), "---\ndescription: Ignored.\n---\nx\n");
+	put(path.join(f.projects, ".gitignore"), ".agents/rules/ignored-rule.md\n.agents/commands/ignored-cmd.md\n");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	const { cells } = await discoverKit("alpha", {}, kit);
+	const cell = (file: string) => cells.find(c => c.path === file);
+	expect(cell(off)).toMatchObject({ state: "closed", reason: "Off in its source file" });
+	expect(cell(slash)).toMatchObject({ state: "closed", cause: "name-separator" });
+	expect(cell(globalBare)).toMatchObject({ state: "closed", cause: "no-description" });
+	expect(cell(bundleBare)).toMatchObject({ state: "open" });
+	expect(cell(ignoredRule)).toMatchObject({ state: "closed", cause: "git-ignored" });
+	expect(cell(ignoredCommand)).toMatchObject({ state: "closed", cause: "git-ignored" });
+	expect(cell(keptRule)).toMatchObject({ state: "open" });
+	// omp finds a rule with a bad pattern and does not load it: that is not a file that Git ignores.
+	expect(cell(badRule)).toMatchObject({ state: "closed" });
+	expect(cell(badRule)?.cause).toBeUndefined();
+}, 60_000);
 
 test("the lightweight estimate carries the member that restricts a skill", () => {
 	const f = fixture("estimate-restriction");

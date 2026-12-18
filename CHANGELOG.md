@@ -1,5 +1,18 @@
 # Simul and Spheres changelog
 
+## Changes in 0.434.2
+
+- **Typing goes where you type, also while a change saves.** After a Kit
+  field saved, keys typed into the next field while Kit read the fields
+  again could act as Kit's keys, for example Undo or Remove. In Edit
+  spheres, keys typed while a rename saved were lost. Both now go into the
+  field, and a field you leave meanwhile saves when the first change ends.
+- **Use in no longer blocks Kit while it prepares.** If you pick rows or
+  open another change meanwhile, its draft opens instead of applying.
+- **Undo in the project's appearance menu keeps another window's change.**
+  A field that another window changed since stays, and the menu says so
+  where Undo was.
+
 ## Changes in 0.434.1
 
 - **Kit says why omp skips a file.** When omp does not load an item because

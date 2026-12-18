@@ -218,9 +218,13 @@ local function undo_line(draft)
 end
 
 local apply
+local USE_IN_WAITS = "Kit has picks or a change open. Close this, finish them, then tap Use in again"
 
 -- Use in: the existing source joins one more sphere's Also use. With no surprise it
 -- applies at once and shows no sheet; a surprise or a refusal opens the attach draft.
+-- Kit stays in use while the attach plan runs, so a pick, form or plan made since
+-- also opens the draft: the apply would replace them. That sheet closes as usual,
+-- and its Apply says what it waits for (S.act).
 function S.review_stack(st, notice)
 	local s = st.sources
 	if not available(st) or s.busy or s.form then return end
@@ -229,7 +233,7 @@ function S.review_stack(st, notice)
 		s.form = form
 		request(st, "attach", { id = notice.existing_source, spheres = { notice.sphere } }, function(raw, why)
 			if not why then stage(st, form, raw, "attach") end
-			if not why and form.draft and direct(form.draft) then apply(st, form)
+			if not why and form.draft and direct(form.draft) and available(st) then apply(st, form)
 			else
 				form.quiet = nil
 				show(st, form)
@@ -381,12 +385,19 @@ end
 function S.act(st, act, value)
 	local s = st.sources
 	local form = s.form
+	-- A quiet Use in draws nothing, so it takes no act that is not its own.
 	if act:sub(1, 6) ~= "kit-s-" then
-		return form ~= nil and not (form.screen == "detail" and st.wide and not s.busy and (
+		return form ~= nil and not form.quiet and not (form.screen == "detail" and st.wide and not s.busy and (
 			act == "kit-column" or act == "kit-column-all" or act == "kit-column-step"))
 	end
-	if not available(st) or s.busy then return true end
 	local verb = act:sub(7)
+	if s.busy then return true end
+	if not available(st) then
+		-- A Use in that met a pick, form or plan made while it planned shows its draft:
+		-- it closes, and its Apply says why it waits.
+		if form and form.screen == "attach" and verb == "apply" then form.error = USE_IN_WAITS end
+		if not (form and form.screen == "attach" and verb == "close") then return true end
+	end
 	if form and form.draft and (verb == "detail" or verb == "update" or verb == "follow" or verb == "notice" or verb == "new" or verb == "import") then return true end
 	if verb == "new" then show(st, { screen = "paste", input = buffer(st.drafts[paste_key()]), spheres = {} })
 	elseif verb == "import" then
@@ -535,7 +546,7 @@ end
 
 function S.key(st, key)
 	local form = st.sources.form
-	if not form then return false end
+	if not form or form.quiet then return false end
 	local plain = not key.ctrl and not key.meta and not key.alt
 	if plain and key.name == "escape" then S.act(st, "kit-s-close"); return true end
 	if plain and key.name == "tab" then return false end

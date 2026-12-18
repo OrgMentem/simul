@@ -1422,7 +1422,8 @@ function V.sheet(st)
 		), {
 			button("claim", "Manage here", if busy then nil else "kit-owner-claim-yes", "is-primary") })
 	end
-	if st.sources.form then return SourceView.sheet(st) end
+	-- A quiet Use in draws no sheet and hides none: Kit stays in use while it runs.
+	if st.sources.form and not st.sources.form.quiet then return SourceView.sheet(st) end
 	if st.git.form then return Git.sheet(st, button, overlay) end
 	local panel = st.proactive_panel
 	if panel == "cost" then

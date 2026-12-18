@@ -775,6 +775,8 @@ test.if(hasOmp)("a Move preview counts the loaded profile rule and names the sha
 	expect(after.checked).toBe(true);
 	expect(after.count).toBe(prior.count);
 	expect(after.cells).toContainEqual(expect.objectContaining({ path: path.join(dest, "rules", "already-loaded.md"), open: false, shadowedBy: active }));
+	// The moved rule will not load: Kit keeps the draft open for that, not a silent move.
+	expect(draft.surprises.some((text: string) => text.includes(active))).toBe(true);
 	expect(fs.existsSync(incoming)).toBe(true);
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 });

@@ -89,6 +89,12 @@ function Write.project_lift_value(entry)
 	return #entry.list .. ":" .. entry.list .. entry.project
 end
 
+-- A project control's value: the scan's stamp and the item, then what the control names (the
+-- checked folder, or a lift value). A late tap after another scan, item or check does nothing.
+function Write.project_value(st, item, target)
+	return st.stamp .. ":" .. item.index .. ":" .. target
+end
+
 local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf", delete = "Move to the Trash",
 	edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list", ["other-list"] = "Other list" }
 
@@ -525,7 +531,7 @@ function Write.restore_policy(st, commit)
 end
 
 function Write.propose_learned(st, notice)
-	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere }, nil, true)
+	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere })
 end
 
 function Write.resume_consent_draft(st)
@@ -892,7 +898,8 @@ function Write.act(st, act, value, row_item)
 			end
 			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else "move")
 			draft.destination = bundle.path
-			plan(st, draft, nil, #sources == 1)
+			-- Picks keep their draft; one item's own Move to applies when nothing surprises.
+			plan(st, draft, nil, sheet.items == nil)
 		end
 	elseif act == "kit-w-replace" and Write.can_replace(st) then
 		local draft = table.clone(write.request)
@@ -991,22 +998,25 @@ function Write.act(st, act, value, row_item)
 		add_field(form, "name", "")
 		add_field(form, "path", "")
 		reopen(st, form)
-	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick") and item and Write.can_deny(item) then
+	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick" or act == "kit-w-cell-propose") and item and Write.can_deny(item) then
+		-- A cell or chip names its result and applies when nothing surprises; Kit's own suggestion
+		-- (`kit-w-cell-propose`, an unused skill) drafts the same deny for review.
+		local quick = act ~= "kit-w-cell"
 		local col = st.model.columns[tonumber(value) or 0]
 		if not col then return true end
 		local cell = Model.cell(item, col)
 		local lift = cell.tone == "deny" and cell.list ~= nil
 		local waiting = write.request
-		if act == "kit-w-cell-quick" and waiting and (waiting.op == "deny" or waiting.op == "lift") and waiting.path == item.path
+		if quick and waiting and (waiting.op == "deny" or waiting.op == "lift") and waiting.path == item.path
 			and waiting.name == item.name and waiting.kind == item.kind and waiting.spheres and waiting.spheres[1] == col.name then
 			-- A second click on the cell takes its draft back. The picks stay.
 			st.write = { picked = write.picked }
 			st.write_focus = nil
-		elseif act == "kit-w-cell-quick" and not waiting and not cell.manual and (cell.tone == "open" or lift) then
+		elseif quick and not waiting and not cell.manual and (cell.tone == "open" or lift) then
 			local draft = item_request(item, if lift then "lift" else "deny")
 			draft.spheres = { col.name }
 			if lift then draft.list = cell.list end
-			plan(st, draft, { item = item.key, column = col.name }, true)
+			plan(st, draft, { item = item.key, column = col.name }, act == "kit-w-cell-quick")
 		else
 			-- Another draft waits, or the cell needs a choice: a click replaces nothing.
 			cell_choices(st, item, col, cell)
@@ -1022,9 +1032,10 @@ function Write.act(st, act, value, row_item)
 	elseif (act == "kit-w-project-off" or act == "kit-w-project-on") and item and Write.can_deny(item) then
 		-- The project check names the folder; its project entry holds the deny (`inProjects`).
 		local result = Write.project_action(st, item)
-		if not result or result.act ~= act then return true end
+		if not result or result.act ~= act or value ~= Write.project_value(st, item, result.path) then return true end
 		local draft = item_request(item, if act == "kit-w-project-on" then "lift" else "deny")
-		draft.inProjects = { result.path }
+		-- Kit checks that folder, so the result shows whether the item turned.
+		draft.inProjects, draft.projects = { result.path }, { result.path }
 		if act == "kit-w-project-on" then draft.list = result.list end
 		plan(st, draft, nil, true)
 	elseif act == "kit-w-project-lift" and item and Write.can_deny(item) then
@@ -1032,11 +1043,11 @@ function Write.act(st, act, value, row_item)
 		-- list only that entry uses and names the item: no check needed.
 		local entry
 		for _, row in item.project_denies or {} do
-			if row.lift and Write.project_lift_value(row) == value then entry = row; break end
+			if row.lift and Write.project_value(st, item, Write.project_lift_value(row)) == value then entry = row; break end
 		end
 		if not entry then return true end
 		local draft = item_request(item, "lift")
-		draft.inProjects, draft.list = { entry.project }, entry.list
+		draft.inProjects, draft.projects, draft.list = { entry.project }, { entry.project }, entry.list
 		plan(st, draft, nil, true)
 	elseif act == "kit-w-edit-limits" and sheet and sheet.limits and st.model.policy_path then
 		st.callbacks.open(st.model.policy_path)

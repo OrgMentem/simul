@@ -11,7 +11,7 @@ import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
-import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
+import { RULE_ITEMS, ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
@@ -1257,13 +1257,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
 					const dst = p.owner(to);
 					if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
-					if (learned) {
-						const warning = op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
-							: "New sessions that do not use this bundle may lose the moved Learned skills.";
-						p.warnings.add(warning);
-						// The Learned review's Move to names the sphere it was learned in: that sphere keeps it.
-						if (learnedMove) p.routine.add(warning);
-					}
+					if (learned) p.warnings.add(op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
+						: "New sessions that do not use this bundle may lose the moved Learned skills.");
 					if (conflict) {
 						const fromShelf = from.kind === "shelf";
 						const onShelf = !fromShelf && p.preview.find(other => other.bundle === ctx.shelf && other.kind === item.kind && other.name === item.name);
@@ -1537,7 +1532,24 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");
 		compareSetup(plan, previous.plan);
 	}
-	if (DIRECT_OPS[op] && !restore && !kitFolder) plan.surprises = surprises(plan, p.routine, request);
+	if (DIRECT_OPS[op] && !restore && !kitFolder) {
+		const list = p.reach?.list;
+		const listProjects = new Set<string>();
+		if (list) for (const policy of [scan.policy, p.policy]) if (policy.present)
+			for (const [dir, entry] of Object.entries(policy.projects)) if (entry.deny.includes(list)) listProjects.add(normalize(dir, scan.home) ?? dir);
+		// Members the file declared for the list before this write, rule overlay included (a host without rule
+		// support reads none, but a capable host does): attaching the list turns them off too.
+		const declared: unknown[] = [];
+		if (list && scan.policy.present) {
+			const lists = scan.policy.raw.lists, editors = scan.policy.raw.editors;
+			const entry = isMap(lists) ? lists[list] : undefined;
+			if (isMap(entry) && Array.isArray(entry.items)) declared.push(...entry.items);
+			const overlay = isMap(editors) && isMap(editors.simul) ? editors.simul[RULE_ITEMS] : undefined;
+			if (isMap(overlay) && Array.isArray(overlay[list])) declared.push(...overlay[list]);
+		}
+		const others = [...new Set(declared.filter((member): member is string => typeof member === "string" && member !== p.reach!.item))];
+		plan.surprises = surprises(plan, p.routine, request, scan.home, [...listProjects], others);
+	}
 	refusePlaintextWrites(plan.steps);
 	return plan;
 }
@@ -1547,21 +1559,58 @@ const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, remove: true,
 
 /**
  * What a one-item change does beyond what its gesture said: warnings that do not restate the request, other items
- * that change, and list effects on other members or patterns. An empty list lets Kit apply without a draft.
+ * (another server in the same file, another copy) that change, a moved item that does not load at its destination,
+ * a shadowed result, list effects on other spheres, project entries, members or patterns, a project deny or lift
+ * that omp's check does not show turned the way it asked, and a move that no checked project shows loading.
+ * An empty list lets Kit apply without a draft. `listProjects`: the folders whose entry denies the edited list;
+ * `listOthers`: the other members the list held before.
  */
-function surprises(plan: Plan, routine: Set<string>, request: Request): string[] {
+function surprises(plan: Plan, routine: Set<string>, request: Request, home: string, listProjects: string[], listOthers: string[]): string[] {
 	const out = plan.warnings.filter(warning => !routine.has(warning));
-	// The asked item by its path, and by kind and name once a move gives it a new path.
-	const asked = new Set((request.items ?? [request]).flatMap(item => [item.path, `${item.kind}:${item.name}`]));
+	const reach = plan.reach;
+	// The asked items by kind, name and path: an MCP server shares its file with others. A list request names
+	// only the path, so its kind and name come from the list member.
+	const colon = reach ? reach.item.indexOf(":") : -1;
+	const refs = (request.items ?? [request]).map(ref => ({ path: ref.path, kind: ref.kind ?? reach?.item.slice(0, colon), name: ref.name ?? reach?.item.slice(colon + 1) }));
+	const destination = typeof request.destination === "string" ? request.destination : undefined;
+	const moving = request.op === "move" || request.op === "file-in";
+	// A move needs omp's check of a project that loads the item from its destination.
+	let loads = false;
 	for (const change of plan.changes ?? []) for (const item of change.items) {
-		if (asked.has(item.path) || asked.has(`${item.kind}:${item.name}`)) continue;
-		out.push(`${change.project}: ${item.name} ${item.before} → ${item.after}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
+		const arrived = destination !== undefined && under(item.path, destination);
+		const asked = refs.some(ref => ref.kind === item.kind && ref.name === item.name && (ref.path === item.path || arrived));
+		if (asked && arrived && item.after === "on" && !item.shadowedBy && !change.estimate) loads = true;
+		if (asked && !item.shadowedBy && !(moving && arrived && item.after !== "on")) continue;
+		out.push(`${change.project}: ${change.estimate ? "Estimate · " : ""}${item.name} ${item.before} → ${item.after}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
 	}
-	for (const change of plan.reach?.policyChanges ?? []) {
-		if (change.member === plan.reach!.item && !change.pattern) continue;
-		const scope = change.project ?? change.sphere ?? "Outside spheres";
-		out.push(`${scope}: ${change.pattern ? "adds deny pattern" : change.after.open ? "allows" : "denies"} ${change.member}`);
+	if (moving && !loads) out.push(`No project that omp checked loads ${refs.map(ref => ref.name).join(", ")} from ${destination ?? "its new bundle"}`);
+	const projects = (request.inProjects ?? []).map(dir => canonicalPath(normalize(dir, home) ?? dir));
+	if (reach) {
+		for (const change of reach.policyChanges) {
+			if (change.member === reach.item && !change.pattern) continue;
+			const scope = change.project ?? change.sphere ?? "Outside spheres";
+			out.push(`${scope}: ${change.pattern ? "adds deny pattern" : change.after.open ? "allows" : "denies"} ${change.member}`);
+		}
+		// The list holds for every sphere and project entry that uses it, checked or not.
+		for (const { sphere } of reach.spheres) {
+			if (sphere === null) out.push(`List ${reach.list} is restricted: it also decides access outside the spheres you chose`);
+			else if (!request.spheres?.includes(sphere)) out.push(`${sphere}: also uses list ${reach.list}`);
+		}
+		for (const folder of listProjects) if (!projects.includes(canonicalPath(folder))) out.push(`Project ${folder}: its entry also denies list ${reach.list}`);
+		// A list this write attaches brings its other members along, whether or not a checked project has them.
+		if (listOthers.length && (reach.attachments?.length || reach.projectAttachments?.length))
+			out.push(`List ${reach.list} also holds ${listOthers.join(", ")}`);
 	}
-	if (plan.shadowing?.length) for (const file of plan.shadowing) out.push(`Shadowing: ${file}`);
+	// A project deny or lift: omp's check of that folder shows the item turned the way the request asked. Kit's
+	// estimate can miss what only omp sees, so it shows a mismatch but proves nothing.
+	const rows = (plan.after as { projects?: ProjectReach[] } | undefined)?.projects ?? [];
+	const want = request.op === "lift", ref = refs[0];
+	for (const dir of request.inProjects ?? []) {
+		const folder = normalize(dir, home) ?? dir;
+		const row = rows.find(entry => canonicalPath(entry.path) === canonicalPath(folder));
+		const cells = row?.cells.filter(cell => cell.path === ref.path && cell.kind === ref.kind && cell.name === ref.name) ?? [];
+		if (cells.some(cell => cell.open !== want)) out.push(`${folder}: ${comparable(row!) ? "" : "Estimate · "}${ref.name} stays ${want ? "off" : "on"}`);
+		else if (!row || !cells.length || !comparable(row)) out.push(`${folder}: omp did not check ${ref.name} after this change`);
+	}
 	return [...new Set(out)];
 }

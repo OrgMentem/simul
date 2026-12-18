@@ -109,7 +109,8 @@ test("a project cell denies an item in one project only, and an old extension re
 		// The project's row in `changes` is the whole story: no line repeats it. Its worktrees elsewhere stay unchecked.
 		expect(p.warnings.filter(w => /Project |matches/.test(w))).toEqual([]);
 		expect(p.warnings).toContain("Other projects are unchecked");
-		expect(p.surprises).toEqual([]);
+		// Kit's estimate shows the item off there, but only omp's check proves it: the draft waits.
+		expect(p.surprises).toEqual([`${one}: omp did not check publish-docs after this change`]);
 		const rows = JSON.parse(JSON.stringify(p.changes)) as { project: string; items: { path: string; before: string; after: string }[] }[];
 		expect(rows.map(row => [row.project, row.items.map(entry => [entry.path, entry.before, entry.after])]))
 			.toEqual([[one, [[file, "on", "deny"]]]]);
@@ -145,6 +146,82 @@ test("a sphere deny and lift of one skill have no surprise; a lift that another 
 		json(f.policy, raw);
 		const blocked = f.plan({ op: "lift", path: file, spheres: ["a"], list: "Off in a" });
 		expect(blocked.surprises).toContain("a: another list still denies skill:publish-docs (Shared)");
+	} finally { f.close(); }
+});
+
+test("a deny in a list that another sphere also uses waits for review, checked or not", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const raw = readPolicy(f);
+		raw.lists["Off in a"] = { items: [] };
+		raw.spheres[0].deny = ["Off in a"];
+		// A sphere with no projects folder: Kit cannot check it, and the list still holds there.
+		raw.spheres.push({ name: "remote", bundles: [f.a], deny: ["Off in a"] });
+		json(f.policy, raw);
+		expect(f.plan({ op: "deny", path: file, spheres: ["a"] }).surprises).toContain("remote: also uses list Off in a");
+	} finally { f.close(); }
+});
+
+test("a project lift that a second list in the entry still blocks waits for review", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const one = f.rel("ap/one");
+		fs.mkdirSync(one, { recursive: true });
+		link(f.env.PI_CODING_AGENT_DIR);
+		const raw = readPolicy(f);
+		raw.lists = { "Off in ~/ap/one": { items: ["skill:publish-docs"] }, Team: { items: ["skill:publish-docs"] } };
+		raw.projects = { "~/ap/one": { deny: ["Off in ~/ap/one", "Team"] } };
+		json(f.policy, raw);
+		const lift = f.plan({ op: "lift", path: file, inProjects: [one], projects: [one], list: "Off in ~/ap/one" });
+		expect(lift.surprises).toContain(`${one}: Estimate · publish-docs stays off`);
+	} finally { f.close(); }
+});
+
+test("a move into a bundle whose sphere denies the item waits for review", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const raw = readPolicy(f);
+		raw.lists.Quiet = { items: ["skill:publish-docs"] };
+		raw.spheres[1].deny = ["Quiet"];
+		json(f.policy, raw);
+		f.grant(f.a);
+		f.grant(f.b);
+		const p = f.plan({ op: "move", kind: "skill", name: "publish-docs", path: file, destination: f.b });
+		expect(p.surprises?.some(text => text.startsWith(`${f.bProject}: `) && text.includes("publish-docs"))).toBe(true);
+	} finally { f.close(); }
+});
+
+test("a deny that attaches a list names the rules its overlay declares, with or without rule support", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		const raw = readPolicy(f);
+		raw.lists["Off in a"] = { items: [] };
+		raw.editors = { simul: { rule_items: { "Off in a": ["rule:same"] } } };
+		json(f.policy, raw);
+		expect(f.plan({ op: "deny", path: file, spheres: ["a"] }).surprises).toContain("List Off in a also holds rule:same");
+	} finally { f.close(); }
+});
+
+test("a deny names another server in the same file and a project entry that shares the list", () => {
+	const f = fixture();
+	try {
+		const servers = json(path.join(f.a, "mcp.json"), { mcpServers: { item: { command: "true" }, keep: { command: "false" } } });
+		const one = f.rel("bp/one");
+		fs.mkdirSync(one, { recursive: true });
+		link(f.env.PI_CODING_AGENT_DIR);
+		const raw = readPolicy(f);
+		// An Off list that no sphere uses yet, which already holds the other server; a project of b denies it.
+		raw.lists["Off in a"] = { items: ["mcp:keep"] };
+		raw.projects = { "~/bp/one": { deny: ["Off in a"] } };
+		json(f.policy, raw);
+		const p = f.plan({ op: "deny", kind: "mcp", name: "item", path: servers, spheres: ["a"] });
+		expect(p.surprises).toContain(`Project ${one}: its entry also denies list Off in a`);
+		// The list's other member goes off with the attachment, even where no checked project has it.
+		expect(p.surprises).toContain("List Off in a also holds mcp:keep");
 	} finally { f.close(); }
 });
 

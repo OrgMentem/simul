@@ -679,6 +679,11 @@ local phone = { cols = 48, rows = 45 }
 after_undo.wide = false
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
 local review = { kind = "rule", name = "review", path = "/home/alpha/.agents/rules/review.md" }
+-- A project control carries the scan stamp, the open item and the folder or list it names.
+local function project_value(target)
+	local W = require("../lib/kit_write")
+	return W.project_value(after_undo, W.item(after_undo, after_undo.selected), target)
+end
 local function project_check(cell, own)
 	Kit.act(after_undo, "kit-check")
 	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
@@ -687,11 +692,13 @@ project_check({ kind = review.kind, name = review.name, path = review.path, stat
 check("an open project check offers Turn off, named for the folder", visible(sheet_or_item(after_undo, phone), "Turn off in nested")
 	and visible(sheet_or_item(after_undo, phone), "Turn off review in ~/alpha/nested"))
 after_undo.project.text = "/home/alpha/other"
-Kit.act(after_undo, "kit-w-project-off")
+Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/nested"))
 check("a folder field that no longer names the checked folder hides the change",
 	not visible(sheet_or_item(after_undo, phone), "Turn off in nested") and #requests == 0)
 after_undo.project.text = "/home/alpha/nested"
-Kit.act(after_undo, "kit-w-project-off")
+Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/other"))
+check("a Turn off for another folder than the check does nothing", #requests == 0)
+Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/nested"))
 check("Turn off denies the item in the checked folder only",
 	inputs.request.op == "deny" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.spheres == nil
 		and inputs.request.list == nil and inputs.request.projects[1] == "/home/alpha/nested")
@@ -704,7 +711,7 @@ project_check({ kind = review.kind, name = review.name, path = review.path, stat
 local own_sheet = sheet_or_item(after_undo, phone)
 check("a project's own Off list offers Turn on and says where the deny holds", visible(own_sheet, "Turn on in nested")
 	and visible(own_sheet, "Off in ~/alpha/nested and its subfolders. The project's entry in the spheres file sets this."))
-Kit.act(after_undo, "kit-w-project-on")
+Kit.act(after_undo, "kit-w-project-on", project_value("/home/alpha/nested"))
 check("Turn on lifts the project's own list",
 	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
 finish({ version = 1, refused = "stop" })
@@ -729,12 +736,12 @@ check("Who gets it lists each project entry, and offers Turn on only for the ent
 	and visible(who, "Off in ~/alpha/shared · list Team") and not visible(who, "Turn on review in ~/alpha/shared"))
 check("a check at the folder of an entry the scan found offers Turn on once, in Who gets it", not visible(who, "Turn on in nested"))
 check("Who gets it counts the entries past those the scan names", visible(who, "Off in 3 more projects"))
-Kit.act(after_undo, "kit-w-project-lift", Write.project_lift_value(entries.projectEntries[1]))
+Kit.act(after_undo, "kit-w-project-lift", project_value(Write.project_lift_value(entries.projectEntries[1])))
 check("Turn on in Who gets it lifts that entry's list without a check",
 	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
-Kit.act(after_undo, "kit-w-project-lift", Write.project_lift_value(entries.projectEntries[2]))
+Kit.act(after_undo, "kit-w-project-lift", project_value(Write.project_lift_value(entries.projectEntries[2])))
 check("an entry Kit cannot lift for one project gets no lift", #requests == 0)
 -- The same list at the checked folder: the check's Turn on stays, as Who gets it shows its own.
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested 2", reason = "Closed" },
@@ -1007,10 +1014,14 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":4")
 	local open_item = page.selected
 	check("Who gets it offers Other list… as a link", visible(View.body(page, nil, phone), "Other list…"))
-	Kit.act(page, "kit-w-cell", "1")
+	check("a sphere chip carries the scan's stamp, the item and the column", any_node(View.body(page, nil, phone), function(p)
+		return p.actions and p.actions.click == "kit-w-cell-row=" .. page.stamp .. ":4:1" and p.class and p.class:find("kit-chip", 1, true) ~= nil end))
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":4:1")
 	check("Other list… opens the choices for the sphere in view", page.write.form.kind == "cell" and page.write.form.column == "alpha")
 	Kit.act(page, "kit-w-close")
-	Kit.act(page, "kit-w-cell-quick", "1")
+	Kit.act(page, "kit-w-cell-row", (page.stamp - 1) .. ":4:1")
+	check("a chip tap from an older scan does nothing", #requests == 0 and page.write.form == nil)
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
 	check("a chip tap plans the deny with no drawer", page.write.form == nil and #requests == 1
 		and requests[1].argv[6] == "plan" and inputs.request.op == "deny" and inputs.request.spheres[1] == "alpha")
 	local clean = { version = 1, id = "chip", op = "deny", effect = "chip-hash", phase = "planned", surprises = {},
@@ -1026,7 +1037,7 @@ do
 	check("the applied chip leaves Undo with its one line", page.undo.id == "chip" and page.selected == open_item
 		and visible(done_bar, "Undo") and visible(done_bar, "Last change · Deny · annotation in alpha"))
 	finish({ version = 1, unchanged = true })
-	Kit.act(page, "kit-w-cell-quick", "1")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
 	local surprised = table.clone(clean)
 	surprised.id, surprised.surprises = "chip2", { "List Off in alpha matches skill:annotation in 2 files" }
 	surprised.warnings = { "Other projects are unchecked", "List Off in alpha matches skill:annotation in 2 files" }
@@ -1707,11 +1718,12 @@ do
 	check("Turn off starts a deny draft for the exact skill and sphere, not an apply",
 		#requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "deny"
 			and inputs.request.path == raw.items[1].path and table.concat(inputs.request.spheres, ",") == "alpha")
-	finish({ version = 1, id = "deny", op = "deny", phase = "planned", effect = "checked",
+	-- No surprise in the plan, but Kit suggested this deny: it still waits for Apply.
+	finish({ version = 1, id = "deny", op = "deny", phase = "planned", effect = "checked", surprises = {},
 		before = { projects = {} }, after = { projects = {} }, selection = { raw.items[1] }, steps = {}, warnings = {},
 		reach = { item = "skill:publish-manual", spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } }, copies = {} } })
 	check("the reviewed deny names the skill and sphere before Apply",
-		text({ c = View.footer(page) }, "Deny · publish-manual in alpha") and #requests == 0)
+		text({ c = View.footer(page) }, "Deny · publish-manual in alpha") and text({ c = View.footer(page) }, "Apply") and #requests == 0)
 	click("kit-w-clear")
 	click("kit-column=3")
 	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" end)

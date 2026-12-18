@@ -1028,7 +1028,8 @@ item_detail = function(st)
 		local simple = reach.tone == "open" or reach.tone == "absent"
 		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
 		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
-		local action = if Write.can_deny(item) then "kit-w-cell-quick=" .. sphere.index else nil
+		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
+		local action = if Write.can_deny(item) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
 		local staged = Writes.deny_mark(st, item, sphere)
 		local tone = if reach.tone == "absent" then "none" else TONES[reach.tone] or reach.tone
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
@@ -1044,7 +1045,7 @@ item_detail = function(st)
 	local reach = { U.text("kit-fl", "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
 	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
 	if col and Write.can_deny(item) then
-		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell=" .. col.index, "kit-link") }, "other-list"))
+		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link") }, "other-list"))
 	end
 	-- Each sphere chip checks the sphere's projects folder. A project entry denies the item in its own
 	-- folder and the folders below it, so each one gets a line here. Kit can take the item out of a list
@@ -1057,7 +1058,8 @@ item_detail = function(st)
 			and request.inProjects and request.inProjects[1] == entry.project
 		table.insert(reach, U.div("kit-pd", nodes(U.icon("slash-circle"),
 			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
-			if lift then project_button("on", "Turn on", "eye", if st.write_busy then nil else "kit-w-project-lift=" .. Write.project_lift_value(entry),
+			if lift then project_button("on", "Turn on", "eye", if st.write_busy then nil
+				else "kit-w-project-lift=" .. Write.project_value(st, item, Write.project_lift_value(entry)),
 				"Turn on " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
 	end
 	if item.projectDenyMore then
@@ -1122,7 +1124,8 @@ item_detail = function(st)
 				and request.inProjects[1] == change.path
 			table.insert(children, U.div("kit-seg", { project_button("project",
 				(if off then "Turn off in " else "Turn on in ") .. name, if off then "eye-off" else "eye",
-				if st.write_busy then nil else change.act, (if off then "Turn off " else "Turn on ") .. item.name .. " in " .. where, flying) },
+				if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
+				(if off then "Turn off " else "Turn on ") .. item.name .. " in " .. where, flying) },
 				"project-change"))
 		end
 	end

@@ -345,6 +345,58 @@ function Cases.run(R)
 	persist()
 	check("Undo on the board reverses the rename, then the auto-add", read().spheres[6].name == "notes" and #read().spheres[6].auto_adds == 0)
 
+	-- Tab out of the name starts its write; the folder keeps taking keys
+	-- meanwhile, and a tap on a third field queues the folder's commit.
+	act("sph:edit", "notes")
+	type_in("field", "journal")
+	key("tab")
+	check("Tab out of the typed name starts its write", pending ~= nil and st.busy == "name")
+	for _, ch in { "~", "/", "w", "x" } do key(ch, ch) end
+	check("keys typed into the folder during the write reach it", st.sheet.folder.text == "~/wx" and st.sheet.focus == "folder")
+	local busy_layer = View.layer(st, R.ctx(roster))
+	H.block.event(roster, { ev = "focus", id = Fake.event_id(busy_layer, Fake.by_key(busy_layer, "auto"), "layer") }, H.cx)
+	check("a tap on another field during the write moves the focus", st.sheet.focus == "auto")
+	persist()
+	flush_probes()
+	check("the folder's queued commit writes once the rename ends", pending ~= nil and st.busy == "folder"
+		and read().spheres[6].name == "journal")
+	persist()
+	check("the queued commit saves the folder typed during the write",
+		read().spheres[6].projects_folder == "~/wx" and st.busy == nil and st.sheet.kind == "edit")
+	act("sph:cancel")
+	key("u", "u")
+	persist()
+	key("u", "u")
+	persist()
+	check("Undo reverses the folder, then the rename", read().spheres[6].name == "notes" and read().spheres[6].projects_folder == nil)
+
+	-- A field the user returns to during the write leaves the queue: the
+	-- write's end neither saves nor trims the text still being typed.
+	act("sph:edit", "notes")
+	type_in("field", "journal")
+	key("tab")
+	for _, ch in { "~", "/", "w" } do key(ch, ch) end
+	for _, field in { "auto", "folder" } do
+		local layer = View.layer(st, R.ctx(roster))
+		H.block.event(roster, { ev = "focus", id = Fake.event_id(layer, Fake.by_key(layer, field), "layer") }, H.cx)
+	end
+	key("x", "x")
+	key("/", "/")
+	persist()
+	flush_probes()
+	check("a field the user returns to during the write keeps its text, and the write's end saves nothing from it",
+		pending == nil and st.busy == nil and st.sheet.focus == "folder" and st.sheet.folder.text == "~/wx/"
+			and read().spheres[6].name == "journal" and read().spheres[6].projects_folder == nil)
+	key("p", "p")
+	act("sph:cancel")
+	persist()
+	check("its next leave saves the whole text", read().spheres[6].projects_folder == "~/wx/p" and st.sheet == nil)
+	key("u", "u")
+	persist()
+	key("u", "u")
+	persist()
+	check("Undo reverses that folder, then the rename", read().spheres[6].name == "notes" and read().spheres[6].projects_folder == nil)
+
 	act("sph:edit", "client")
 	type_in("auto", "~/two")
 	key("enter")

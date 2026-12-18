@@ -304,9 +304,17 @@ button. A field saves when you leave it: with `⏎`, a tap on another field or
 tab, and when the sheet closes. On the Mac, `esc`, `,` or a click outside
 the sheet closes it. On the phone, pull the sheet down or tap outside it.
 
-In the **Classifier model** field, leaving saves the role or model that `⏎`
-would pick: the highlighted row, or the text you typed. Leaving an empty
-search that you did not move through changes nothing.
+In the **Classifier model** field, leaving saves only one of these:
+
+- a row that you chose with the arrow keys;
+- text that is exactly a listed role or model.
+
+Other text does not save, even when the first row is highlighted. It stays
+in the field as a draft with **choose a row**. Text that cannot be a role
+or model name shows that reason instead. To save the text as you typed it,
+choose its **omp resolves it** row, below the model rows. `⏎` saves the
+highlighted row.
+Leaving an empty search that you did not move through changes nothing.
 
 A value that Simul cannot save stays in its field with the reason, and a
 notice names it if the sheet closed. Open the field again to correct it. A

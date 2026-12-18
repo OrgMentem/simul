@@ -1786,6 +1786,26 @@ do
 	click("kit-s-close")
 	finish({ version = 1, closed = true })
 	click(use.actions.click)
+	-- The quiet Use in draws nothing, so it takes no tap or key that is not its own.
+	click("kit-find")
+	local find_open = page.find == true
+	Kit.key(page, { name = "escape" })
+	check("while a quiet Use in plans, a tap and a key still reach Kit", find_open and page.find == nil
+		and page.sources.form and page.sources.form.quiet and #requests == 1)
+	-- A pick made while it plans would be lost to the apply, so the draft opens instead.
+	click("kit-w-pick=" .. page.stamp .. ":1")
+	local held = page.write.picked and table.clone(page.write.picked)
+	finish(attach_draft("attach-held", {}))
+	click("kit-s-apply")
+	local held_sheet = View.sheet(page)
+	check("a pick made while Use in plans holds the apply: the draft opens, Apply says why it waits, and the pick stays",
+		held and #requests == 0 and held_sheet and text(held_sheet, "Kit has picks or a change open. Close this, finish them, then tap Use in again")
+			and page.write.picked and table.concat(page.write.picked, ",") == table.concat(held, ","))
+	click("kit-s-close")
+	check("that draft still closes", #requests == 1 and table.find(requests[1].argv, "close"))
+	finish({ version = 1, closed = true })
+	click("kit-w-pick=" .. page.stamp .. ":1")
+	click(use.actions.click)
 	finish(attach_draft("attach-draft", {}))
 	check("Use in with no surprise applies at once, with the drafted effect and no sheet",
 		#requests == 1 and table.find(requests[1].argv, "apply") and table.find(requests[1].argv, "attach-draft")
@@ -2965,6 +2985,55 @@ do
 	check("the conflict shows the file's value and keeps the text one tap away",
 		again.fields.buffers.description.text == "Changed in another window" and again.fields.mine.text == "Typed before leaving")
 	Kit.leave(again)
+end
+do
+	-- The fields read again after a save stay shown and in use: keys typed in the next field go there,
+	-- never to Kit's shortcuts, and the field keeps its text and caret when the new values come.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	open_page(page)
+	finish(pattern_scan())
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("Before")
+	type_field(page, "description", "Saved on the way")
+	local args = string.format(FIELD_PATH, "args")
+	Kit.event(page, { ev = "focus", id = args })
+	check("moving to the next field saves the one left", #requests == 1 and inputs.request.fields.description == "Saved on the way")
+	finish(field_edit_reply("next-field", {}))
+	finish({ version = 1, id = "next-field", op = "edit", phase = "done" })
+	finish(pattern_scan())
+	check("after the save Kit reads the fields again", #field_reads == 1 and page.undo and page.undo.id == "next-field")
+	local details = View.body(page, nil, { cols = 140, rows = 45 })
+	check("while Kit reads them, the fields stay shown", by_key(by_key(details, "field-args"), "editor") ~= nil)
+	Kit.key(page, { name = "u", text = "u" })
+	Kit.key(page, { name = "x", text = "x" })
+	Kit.event(page, { ev = "edit", id = args, from = 7, to = 7, text = "!", cursor = 8, len = 7 })
+	check("keys and edits typed meanwhile go into the field, not to Undo or Remove",
+		#requests == 0 and page.undo.id == "next-field" and page.fields.buffers.args.text == "--oneux!")
+	skill_fields("Saved on the way")
+	check("the new values keep the field in use, its typed text and its caret",
+		page.fields.focus == "args" and page.fields.buffers.args.text == "--oneux!" and page.fields.buffers.args.cursor == 8
+			and page.fields.original.description == "Saved on the way" and #requests == 0)
+	Kit.act(page, "kit-w-field-leave")
+	check("leaving it saves against the values read", #requests == 1 and requests[1].argv[6] == "plan"
+		and inputs.request.fields.args[1] == "--oneux!" and inputs.request.expected.args[1] == "--one")
+	finish(field_edit_reply("args-saved", {}))
+	while requests[1] and not (requests[1].argv[6] == "apply") do finish({ version = 1, id = "next-field", op = "edit", phase = "done", closed = true }) end
+	finish({ version = 1, id = "args-saved", op = "edit", phase = "done" })
+	finish(pattern_scan())
+	check("that save reads the fields again too", #field_reads == 1)
+	type_field(page, "description", "Left while Kit reads")
+	Kit.act(page, "kit-w-field-leave")
+	check("a field left while Kit reads waits for the new values", #requests == 0)
+	skill_fields("Saved on the way", { "--oneux!" })
+	check("then it saves against them", #requests == 1 and requests[1].argv[6] == "plan"
+		and inputs.request.fields.description == "Left while Kit reads" and inputs.request.expected.description == "Saved on the way")
+	refuse_with({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-clear")
+	while requests[1] do finish(pattern_scan()) end
+	Kit.leave(page)
 end
 do
 	-- A save and the reader's next keys, an item switch while a write runs, a rule's conflict, a list

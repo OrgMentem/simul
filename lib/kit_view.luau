@@ -790,12 +790,24 @@ local function not_loaded(st, col)
 		st.not_loaded_shown = {}
 		for i, entry in bundles do
 			table.insert(kids, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", entry.label, "t"), U.text("kit-kh-n", tostring(#entry.items), "n") }, "kh" .. i))
-			local chips = {}
+			local chips, lines = {}, {}
 			for _, item in entry.items do
 				st.not_loaded_shown[item.key] = true
 				table.insert(chips, chip(st, item, col))
+				-- Its notices, each named, under the paragraph: the matrix can fold them away.
+				for _, index in item.proactive or {} do
+					local key, title, detail, icon, label, act = row_notice_parts(st, index)
+					if key then
+						table.insert(lines, notice_line(key .. "-nl", item.name, title .. (if detail then " · " .. detail else ""), icon, label, act, true))
+					end
+				end
+				for n, finding in Write.secret_findings(st, item) do
+					table.insert(lines, notice_line("secret-" .. item.index .. "-" .. n .. "-nl", item.name, "Possible secret · Line " .. tostring(finding.line)
+						.. (if finding.key then " · " .. finding.key else ""), "warn", "Review", "kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line), true))
+				end
 			end
 			table.insert(kids, U.div("kit-ch-ph kit-chp", chips, "chp" .. i))
+			for _, line in lines do table.insert(kids, line) end
 		end
 	end
 	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
@@ -813,6 +825,8 @@ local function grid(st, cols, head)
 		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
 	end
 	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
+	-- Set again below while "Not loaded" draws open.
+	st.not_loaded_shown = nil
 	local prev, rows
 	-- The phone's kinds of the group being drawn, put in at `at` when it ends. A review keeps its rows.
 	local chips = not st.review
@@ -883,17 +897,14 @@ local function grid(st, cols, head)
 				table.insert(rows, pair)
 				if not pending then return end
 				-- The row's own lines stay with the rows of a narrow Mac pane. The
-				-- phone's line names its item: under its kind's paragraph, or, for
-				-- an item under "Not loaded", in its bundle, which then stays.
+				-- phone's line names its item, under its kind's paragraph.
 				pair.p.class ..= " kit-ch-dk"
+				-- An item under "Not loaded" has its line there.
+				if not kind then return end
 				local line = notice_line(key .. "-ph", item.name, title .. (if detail then " · " .. detail else ""),
 					icon, label, act, true)
 				line.p.class ..= " kit-ch-ph"
-				if kind then table.insert(kind.notices, line)
-				else
-					table.insert(rows, line)
-					pending.lines = true
-				end
+				table.insert(kind.notices, line)
 			end
 			for _, index in item.proactive or {} do
 				local key, title, detail, icon, label, act = row_notice_parts(st, index)
@@ -1138,15 +1149,18 @@ end
 -- its name, its kind and what the sphere in view does with it, then Open,
 -- Move to… and the verb that turns it. Several: the count and the verbs for
 -- picks. A draft, a busy write or an error keeps the bar of today.
--- A chip in view: a row the matrix drew, or a chip under an open "Not loaded".
+-- A chip in the phone's list: one the matrix drew in a bundle's paragraph,
+-- or, for an item the sphere does not get, one under an open "Not loaded".
 local function in_view(st, item)
-	return item.shown_at == st.layout_generation or (st.not_loaded_shown ~= nil and st.not_loaded_shown[item.key] == true)
+	local col = st.model.columns[st.column]
+	if col and Model.out(st.model, item, col) then return st.not_loaded_shown ~= nil and st.not_loaded_shown[item.key] == true end
+	return item.shown_at == st.layout_generation
 end
 
 local function chip_bar(st)
 	local write = st.write
-	-- An error keeps the bar of today above this foot (V.footer).
-	if write.form or write.request or write.parked or st.write_busy or st.recover_id or st.recovery then return nil end
+	-- An error keeps the bar of today (and a tap picks, as there).
+	if write.form or write.request or write.parked or st.write_busy or write.error or st.recover_id or st.recovery then return nil end
 	local items, extra = Write.picks(st), {}
 	for _, key in st.chip_extra or {} do
 		local item = Write.item(st, key)
@@ -1185,11 +1199,11 @@ local function chip_bar(st)
 		end
 		-- The last change keeps its Undo while the foot shows an item; a line
 		-- names that change, since it can be another item's.
-		local undo = not write.error and st.undo and not st.consent_pending and (st.undo.receipt or st.undo.id)
+		local undo = st.undo and not st.consent_pending and (st.undo.receipt or st.undo.id)
 		if undo then
-			local what = st.undo.what
-			if what then table.insert(lines, U.text("kit-chipbar-s is-extra", "Last change · " .. what, "last")) end
-			local title = if what then "Undo: " .. what else "Undo the last change"
+			local what = Writes.undo_line(st)
+			table.insert(lines, U.text("kit-chipbar-s is-last", what, "last"))
+			local title = "Undo · " .. what
 			local node = button("undo", "Undo", if Write.source_end_blocked(st) then nil else "kit-w-undo=" .. undo, "kit-undo")
 			node.p.title, node.p.attrs["aria-label"] = title, title
 			table.insert(acts, node)
@@ -1231,9 +1245,8 @@ function V.footer(st)
 	-- On a phone the open item covers the list with its own verbs: the chips' foot waits under it.
 	local chipbar = if writable and not st.selected then chip_bar(st) else nil
 	if chipbar then
-		-- The phone shows the chips' foot; the Mac keeps today's bar. An error
-		-- keeps that bar on the phone too, above the foot.
-		if bar and not st.write.error then bar.p.class ..= " kit-ch-dk" end
+		-- The phone shows the chips' foot; the Mac keeps today's bar.
+		if bar then bar.p.class ..= " kit-ch-dk" end
 		slim = false
 	end
 	-- A phone has two rows in one box: the bar, then the sphere row, whose

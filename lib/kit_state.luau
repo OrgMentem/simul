@@ -968,7 +968,8 @@ function Kit.act(st, act, value)
 			return Write.act(st, "kit-w-cell-quick", column, item)
 		end
 		local picking = (st.write.picked and #st.write.picked > 0) or st.chip_extra ~= nil
-		if act == "kit-chip" and not picking then
+		-- While an error stands, the bar of today is the foot: a tap picks, as there.
+		if act == "kit-chip" and not picking and not st.write.error then
 			st.chip_focus = if st.chip_focus == item.key then nil else item.key
 			return true
 		end
@@ -1204,8 +1205,8 @@ function Kit.key(st, key, bound)
 	if plain and name == "escape" then
 		if st.selected then Kit.act(st, "kit-close")
 		elseif st.display then st.display = nil
-		elseif st.chip_focus or st.chip_extra then st.chip_focus, st.chip_extra = nil, nil
 		elseif st.find then Kit.act(st, "kit-find-close")
+		elseif st.chip_focus or st.chip_extra then st.chip_focus, st.chip_extra = nil, nil
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)
 		elseif st.only then Kit.act(st, "kit-column-all")

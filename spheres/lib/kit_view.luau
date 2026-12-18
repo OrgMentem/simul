@@ -653,7 +653,8 @@ end
 local function chip(st, item, col)
 	local cell = if col then Model.cell(item, col) else nil
 	local on = picked(st, item)
-	local focus = st.chip_focus == item.key
+	-- An error takes the foot (chip_bar), so no chip claims it then.
+	local focus = st.chip_focus == item.key and not st.write.error
 	local staged = col and Writes.deny_mark(st, item, col)
 	local out = cell and Model.out(st.model, item, col)
 	local closed = cell and not out and cell.tone ~= "open" and cell.tone ~= "namespace"
@@ -1153,7 +1154,8 @@ end
 -- or, for an item the sphere does not get, one under an open "Not loaded".
 local function in_view(st, item)
 	local col = st.model.columns[st.column]
-	if col and Model.out(st.model, item, col) then return st.not_loaded_shown ~= nil and st.not_loaded_shown[item.key] == true end
+	-- A review draws its rows, also of items the sphere does not get.
+	if not st.review and col and Model.out(st.model, item, col) then return st.not_loaded_shown ~= nil and st.not_loaded_shown[item.key] == true end
 	return item.shown_at == st.layout_generation
 end
 

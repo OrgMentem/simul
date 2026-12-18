@@ -44,6 +44,8 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	/** The write adds a project deny (`forward`), or its Undo does (`inverse`): the host needs project-deny-v1 for it. */
 	projectDeny?: { forward: boolean; inverse: boolean };
 	lostReach?: string[]; shadowing?: string[];
+	/** A one-item change (deny, lift, remove, move): what it does beyond its gesture. Empty: Kit applies at once. */
+	surprises?: string[];
 	restore?: { commit: string; spheres: { name: string; before?: SphereReach; after?: SphereReach }[] };
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];
 		scope?: RuntimeScope; gains?: string[]; reviewPatterns?: PatternChange[]; patternChanges?: PatternChange[];

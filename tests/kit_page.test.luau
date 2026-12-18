@@ -2827,6 +2827,30 @@ do
 	Kit.act(page, "kit-close")
 	check("closing the item keeps the change: Undo ends with it", page.undo == nil
 		and table.find(requests[1].argv, "done") and table.find(requests[1].argv, "mine"))
+	finish({ version = 1, id = "mine", op = "edit", phase = "done", closed = true })
+
+	-- The first change to a plain folder asks; Allow retries the edit, and its refusal still sits at the field.
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	fields("Before")
+	type_in("name", "review")
+	Kit.key(page, { name = "enter" })
+	inputs.reply = { version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" }
+	table.remove(requests, 1).done({ status = 1, stdout = "reply" })
+	check("a first change asks for consent and keeps the edit for the answer",
+		page.write.form and page.write.form.kind == "consent" and page.write.form.retry.fields.name == "review")
+	Kit.act(page, "kit-w-grant", "/home/alpha/.agents")
+	finish({ version = 1, operation = "grant-edit" })
+	finish({ version = 1, receipt = "edit-permission" })
+	local plan_at
+	for i, entry in requests do if entry.argv[6] == "plan" then plan_at = i end end
+	check("Allow plans the same edit again", plan_at ~= nil and inputs.request.op == "edit" and inputs.request.fields.name == "review")
+	while requests[1] and requests[1].argv[6] ~= "plan" do finish(pattern_scan()) end
+	inputs.reply = { version = 1, refused = "An item with the new name is already in /home/alpha/.agents", field = "name" }
+	table.remove(requests, 1).done({ status = 1, stdout = "reply" })
+	check("the retried edit's refusal sits at its field, not in the foot",
+		page.fields.errors.name == "An item with the new name is already in /home/alpha/.agents" and page.write.error == nil
+			and page.write.request == nil and not visible(View.footer(page)[1], "An item with the new name is already in /home/alpha/.agents"))
+	while requests[1] do finish(pattern_scan()) end
 	Kit.leave(page)
 end
 do

@@ -1,5 +1,31 @@
 # Simul and Spheres changelog
 
+## Changes in 0.434.1
+
+- **Kit says why omp skips a file.** When omp does not load an item because
+  of the file itself, the item's details give that cause, and the item shows
+  with the faults: a skill with `enabled: false` shows **Off in file**, and a
+  skill whose name contains `/` or `\`, a skill with no description in Global
+  or Learned, and a rule or command file that Git ignores each say why omp
+  skips it.
+- **No more skill file directly in a skills folder.** omp does not load a
+  `SKILL.md` that sits in a bundle's skills folder itself, so Kit no longer
+  lists one. 0.432.1 still did.
+
+## Changes in 0.434.0
+
+- **Kit on the phone shows chips.** Each bundle has a heading for each
+  kind, such as **Skills 9**, with its items as chips under it, so one
+  screen holds about twice as many items. Tap a chip to pick it. The foot
+  names the item and its state, and offers **Open**, **Move to…** and
+  **Turn off** or **Turn on**. Tap more chips to pick several. The Mac
+  keeps its table.
+- **A namespace is not a fault.** An item that omp loads under another
+  name no longer counts in **Faults**. Its details and the foot name the
+  name that prompts and rules use.
+- **Same name, one mark.** When the sphere loads two items of one kind and
+  name, their chips get an info mark, and the details name the other file.
+
 ## Changes in 0.433.0
 
 - **Kit edits an item's fields in place.** An item's details show its name,

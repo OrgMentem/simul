@@ -14,7 +14,7 @@ Kit offers a short tour on your first visit. To take it again, open **Kit displa
 
 ## Read what a sphere gets
 
-The columns show spheres, all of them at once. The rows group items by bundle. When the window is too narrow for every column, scroll the table sideways: the item names and the sphere headings stay in place. `h` and `l` bring the sphere's column into view. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time. There, an item that the sphere does not get stays in its bundle, dimmed, with **Does not get**.
+The columns show spheres, all of them at once. The rows group items by bundle. When the window is too narrow for every column, scroll the table sideways: the item names and the sphere headings stay in place. `h` and `l` bring the sphere's column into view. Select a sphere to see its items first. Expand the last group to see items it does not get. On the phone, Kit shows one sphere at a time. There, each bundle has a heading for each kind, such as **Skills 9**, with the items as chips under it. An item that the sphere does not get stays in its bundle as a dashed chip.
 
 In a wide window, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session. Hover a row to see its description tokens. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 
@@ -29,7 +29,7 @@ Use **Find** to look for an item by name, description or bundle. Use the display
 
 ![Kit shows one sphere at a time on the phone](../assets/screenshots/kit-phone-dark.webp)
 
-Each cell has one mark. **Kit hint** shows the legend. On the phone, a row that the sphere in view gets has no dot. A row shows a mark only for another state. An item with a fault that omp does not load shows **Not loaded**. A review lists items of every sphere, so there a dot marks an item that the sphere in view gets. A flame marks a new learned skill. Outside a review, a label names the bundle when Kit groups by kind.
+Each cell has one mark. **Kit hint** shows the legend. On the phone, a chip that the sphere in view gets has no mark. A chip shows a mark only for another state: how the sphere closes it, a fault, a new learned skill, a change, or an info mark when the sphere also loads another item of the same name. The foot names the state of a tapped chip. An item with a fault that omp does not load shows **Not loaded**. A review lists items of every sphere, so there a dot marks an item that the sphere in view gets. A flame marks a new learned skill. Outside a review, a label names the bundle when Kit groups by kind.
 
 | Mark | State | What it means |
 | --- | --- | --- |
@@ -37,14 +37,21 @@ Each cell has one mark. **Kit hint** shows the legend. On the phone, a row that 
 | Slashed circle | **Denied** | A list closes every attached item of the same kind and name. The item's details name the list and any other copies it closes. |
 | Lock | **Not allowed** | A restricted list closes the item. Only an allow of the same glob opens a restricted glob. |
 | Power mark | **Off in file** | The source file turns this item off. |
-| Half dot | **Namespace** | omp gives the skill a different name. The item's details show the name. |
+| Half dot | **Namespace** | omp loads the skill under a different name. It is not a fault. The item's details show the name that prompts and rules use. |
 | | **Lost** | Another item with the same name wins. The item's details show its path. |
 | | **Unknown** | Kit cannot check the item. The item's details give the reason. Kit does not run executable providers in the background. |
 | | **Varies** | Kit needs a project folder to check what omp loads. |
 
 In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
-Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere. Under the chips, spheres with the same state and the same reason share one line. When omp gives no cause, the line names the projects folders where omp checked. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill from the bundle's skills folder and from each folder directly in it, not from the folders inside a skill.
+Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere. Under the chips, spheres with the same state and the same reason share one line. When omp gives no cause, the line names the projects folders where omp checked. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill only from a folder directly in the bundle's skills folder: not from a `SKILL.md` in the skills folder itself, and not from the folders inside a skill.
+
+When the file itself is the cause, the line says so and the item shows with the faults:
+
+- A skill with `enabled: false` in its front matter shows **Off in file**.
+- omp skips a skill whose name contains `/` or `\`.
+- omp skips a skill with no description in Global and Learned. In a bundle, omp loads it.
+- omp skips a rule or command file that Git ignores.
 
 To check a different project, open the item. Under the project folder, select one of the folders in the sphere's projects folder, or enter a path on the host. Type part of a name to show fewer folders. Select **Check with omp** to see what omp loads there. Kit shows the result in the item's details. It does not change the sphere's column or start MCP servers.
 
@@ -95,7 +102,7 @@ In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow d
 
 **New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. Otherwise, select **Keep in Learned**. This clears the review entry and leaves the skill where it is. When Kit knows the sphere where omp learned the skill, the first button moves the skill to that sphere's bundle.
 
-**Faults** shows items that need attention. You can dismiss a notice about a disabled item, a namespace or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.
+**Faults** shows items that need attention. You can dismiss a notice about a disabled item or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.
 
 On the Mac, select a review control above the table. On the phone, use the flame or the warning mark at the end of the sphere row: the flame shows new learned skills and the warning mark shows faults. A control shows while its list has entries or is open. Select the same control again to return to all items.
 
@@ -103,7 +110,7 @@ On the Mac, select a review control above the table. On the phone, use the flame
 
 Select **Move to…** to choose a bundle for any movable item, including a learned skill. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash. **Undo** after **Delete** puts the item back on the Shelf.
 
-To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. A ring then takes the place of each icon that you can pick. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
+To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap a chip. The foot names the item and offers **Open**, **Move to…** and the verb for the sphere in view, such as **Turn off**. Tap more chips to pick several. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
 
 To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. On the phone, open the item, then select the sphere under **Who gets it**. A selected sphere turns the item off there, or on again if it was off. Kit makes the change at once, and **Undo** takes it back. A sphere that shows **Not allowed**, or a deny that a pattern sets, opens the choices instead. To use another list, select **Other list…** under **Who gets it**.
 

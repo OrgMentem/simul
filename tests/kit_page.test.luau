@@ -1333,10 +1333,15 @@ do
 	Kit.leave(page)
 
 	-- A learned skill that also has a fault: one list never answers for the other.
+	local spaced = scan(4246)
+	spaced.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
+	local named = page_with(spaced)
+	check("a skill that loads under a namespace is not a fault", named.new == 1 and named.faults == 0)
+	Kit.leave(named)
 	local both = scan(4245)
-	both.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
+	both.columns[1].cells["4"] = { state = "closed", reason = "Shadowed by ~/.omp/agent/skills/annotation" }
 	local twin = page_with(both)
-	check("a learned skill under a namespace is in both lists", twin.new == 1 and twin.faults == 1)
+	check("a lost learned skill is in both lists", twin.new == 1 and twin.faults == 1)
 	Kit.act(twin, "kit-review", "new")
 	Kit.act(twin, "kit-seen", twin.stamp .. ":4")
 	Kit.progress(twin)
@@ -3563,6 +3568,7 @@ do
 		{ name = "alpha", project = "/home/alpha", checked = true, cells = {
 			["1"] = { state = "closed", reason = "omp does not load it" },
 			["2"] = { state = "closed", reason = "omp does not load it" },
+			["3"] = { state = "closed", reason = "omp skips this file because Git ignores it", cause = "git-ignored" },
 		} },
 		{ name = "beta", project = "/home/beta", checked = true, cells = {
 			["1"] = { state = "closed", reason = "omp does not load it" },
@@ -3588,6 +3594,9 @@ do
 	local some = sheet_or_item(page, phone)
 	check("spheres with the same reason share one line that names their folders", visible(some, "Who gets it")
 		and visible(some, "alpha, gamma · Not loaded") and visible(some, "omp does not load it in ~/alpha or ~/gamma."))
+	local skipped = Model.cell(page.model.items[3], page.model.columns[1])
+	check("a file that omp skips for its own cause is a fault that keeps the cause", skipped.label == "Not loaded" and skipped.fault
+		and skipped.reason == "omp skips this file because Git ignores it" and page.model.items[3].fault == skipped.reason)
 	Kit.leave(page)
 end
 

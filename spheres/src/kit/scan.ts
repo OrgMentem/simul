@@ -125,13 +125,16 @@ function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNoti
 	}
 	const name = (kind === "agent" || kind === "skill") && typeof shape.name === "string" && shape.name.trim()
 		? shape.name.trim() : kind === "skill" ? path.basename(path.dirname(file)) : path.basename(file).replace(/\.(md|mdc)$/, "");
+	// What omp rejects in a skill's front matter. A description is optional in a bundle, so the check says why only when omp did not load it.
+	const skip: KitItem["skip"] = kind !== "skill" ? undefined : /[\\/]/.test(name) ? "name-separator" : !shape.description ? "no-description" : undefined;
 	const fullDescription = typeof shape.description === "string" && !matches.length ? shape.description : undefined;
 	const description = fullDescription?.slice(0, 1024);
 	const descriptionTokens = kind === "skill" ? Math.ceil((fullDescription?.replace(/\s+/g, " ").trim().length ?? 0) / 4) : undefined;
 	const chars = kind === "rule" && shape.alwaysApply === true ? text.length - (head?.[0].length ?? 0)
 		: kind === "skill" || kind === "agent" ? name.length + (description?.length ?? 0) : 0;
 	add({ kind, name, path: file, bundle: root.path, ...(description && { description }), ...(chars && { tokens: Math.ceil(chars / 4) }),
-		...(kind === "rule" && shape.enabled === false && { disabled: true }),
+		...((kind === "rule" || kind === "skill") && shape.enabled === false && { disabled: true }),
+		...(skip && { skip }),
 		...(descriptionTokens !== undefined && { descriptionTokens }),
 		...(kind === "skill" && (shape.hide === true || shape.disableModelInvocation === true) && { hidden: true }) });
 }
@@ -163,11 +166,11 @@ function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number
 		return;
 	}
 	const includes = (name: string) => !selected || selected.includes(name);
-	// omp reads skills/SKILL.md and skills/<name>/SKILL.md, never deeper: the folders inside
-	// a skill (scripts, node_modules) hold its own files, not skills that omp loads.
+	// omp reads only skills/<name>/SKILL.md: not a SKILL.md in skills/ itself, and not the
+	// folders inside a skill (scripts, node_modules), which hold its own files.
 	const skills = path.join(dir, "skills");
 	if (includes("skills")) for (const name of directory(skills, notices, budget))
-		manifest(root, path.join(skills, name, ...(name === "SKILL.md" ? [] : ["SKILL.md"])), "skill", notices, add);
+		if (name !== "SKILL.md") manifest(root, path.join(skills, name, "SKILL.md"), "skill", notices, add);
 	for (const [sub, kind] of [["agents", "agent"], ["rules", "rule"], ["commands", "command"]] as const) {
 		if (!includes(sub)) continue;
 		const folder = path.join(dir, sub);

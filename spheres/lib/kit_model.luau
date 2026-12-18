@@ -81,7 +81,8 @@ local function display(item, raw)
 	if raw.state == "open" then
 		local namespaced = raw.loadedAs and raw.loadedAs ~= item.name
 		return { label = if namespaced then "Namespace" else "Available", reason = if namespaced then "omp loads this item as " .. raw.loadedAs else "omp loads this item",
-			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true, fault = namespaced }
+			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true,
+			loaded_as = if namespaced then raw.loadedAs else nil }
 	end
 	if raw.list then
 		local close = raw.policyClose
@@ -98,6 +99,8 @@ local function display(item, raw)
 	if item.disabled or reason == "Off in its source file" then
 		return { label = "Off in file", reason = "The source file turns this item off", tone = "off", fault = true, file = true }
 	end
+	-- omp skipped the file for a cause that the file or its folder sets: a fault to fix there.
+	if raw.cause then return { label = "Not loaded", reason = reason, tone = "off", fault = true } end
 	if reason and reason:sub(1, 12) == "Shadowed by " then
 		return { label = "Lost", reason = reason, tone = "lost", fault = true }
 	end

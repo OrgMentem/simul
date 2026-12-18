@@ -1,5 +1,0 @@
-/* PROTOTYPE (prototype/kit-loadout): design A, the phone's loadout. Delete with the prototype. */
-.kit-mx-b .kit-ny { margin: 4px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--l1); }
-.kit-ny > .kit-kh { padding-top: 8px; }
-.kit-from { padding: 10px 4px 0 14px; }
-.kit-from-t { overflow: hidden; color: var(--t3); font: 12.5px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }

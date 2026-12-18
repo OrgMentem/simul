@@ -107,6 +107,7 @@ function Kit.init(ui, api, saved, callbacks)
 	saved = if type(saved) == "table" then saved else {}
 	local st = { api = api, callbacks = callbacks, query = { text = "", cursor = 0 }, project = { text = "", cursor = 0 },
 		folds = {}, column = 1, column_name = saved.sphere, only = saved.only == true, by_kind = saved.by_kind == true,
+		phone_bundles = saved.phone_bundles == true or nil,
 		hide_shelf = saved.hide_shelf == true, restoring = saved.item, cursor_key = saved.cursor, selected = nil, limit = Kit.ROW_STEP,
 		-- The review shows one list: "new" (learned skills to file) or "fault".
 		-- A record from before the split holds `true`; `progress` resolves it.
@@ -156,7 +157,7 @@ function Kit.save(st)
 	local col = st.model and st.model.columns[st.column]
 	local undo = st.undo
 	if undo and type(undo.op) == "string" and undo.op:match("^source%-") then undo = { id = undo.id, op = undo.op } end
-	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
+	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind, phone_bundles = st.phone_bundles,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
 		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
 		field_drafts = if next(st.field_drafts) then st.field_drafts else nil,
@@ -649,6 +650,17 @@ function Kit.leave(st)
 	st.queued = nil
 end
 
+-- The phone groups by kind (its loadout) unless its own choice is Bundle and
+-- the Mac's grouping is not Kind. `Kit.loadout`: the loadout draws now (a
+-- review keeps its rows).
+function Kit.loadout_view(st)
+	return not st.phone_bundles or st.by_kind == true
+end
+
+function Kit.loadout(st)
+	return not st.review and Kit.loadout_view(st)
+end
+
 function Kit.folded(st, source)
 	if st.query.text ~= "" then return false end
 	local fold = st.folds[source.path]
@@ -912,7 +924,7 @@ function Kit.act(st, act, value)
 		and not act:match("^kit%-w%-secret") then return true end
 	local learned = st.write.request and st.write.request.op == "move-learned"
 	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
-	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-shelf" and act ~= "kit-find"
+	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-group-phone" and act ~= "kit-shelf" and act ~= "kit-find"
 		and act ~= "kit-info" and act ~= "kit-start-budget" then
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
@@ -1047,6 +1059,11 @@ function Kit.act(st, act, value)
 		st.display = not st.display or nil
 	elseif act == "kit-info" and st.display then st.tip, st.display = true, nil
 	elseif not st.model then return true
+	elseif act == "kit-group-phone" then
+		-- The phone groups by kind (its loadout) or by bundle, which also takes the Mac's grouping off kind.
+		if Kit.loadout_view(st) then st.phone_bundles, st.by_kind = true, false else st.phone_bundles = nil end
+		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+		mark(st)
 	elseif act == "kit-group" or act == "kit-shelf" then
 		if act == "kit-group" then st.by_kind = not st.by_kind else st.hide_shelf = not st.hide_shelf end
 		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
@@ -1113,7 +1130,7 @@ function Kit.act(st, act, value)
 	elseif act == "kit-column-all" then st.only = false; mark(st)
 	elseif act == "kit-rows-more" then st.limit += Kit.ROW_STEP; mark(st)
 	elseif act == "kit-not-loaded" then st.not_loaded_open = not st.not_loaded_open
-	-- PROTOTYPE (prototype/kit-loadout): a kind's fold in design A.
+	-- A kind's fold in the phone's loadout.
 	elseif act == "kit-loadout-more" and value then
 		st.loadout_open = st.loadout_open or {}
 		st.loadout_open[value] = not st.loadout_open[value] or nil

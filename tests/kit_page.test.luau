@@ -1376,6 +1376,17 @@ do
 			row_of("s24") ~= nil and row_of("s12") ~= nil and row_of("s13") == nil and more and more.more == 12)
 		local phone = { cols = 46, rows = 40 }
 		local body = View.body(long, nil, phone)
+		-- The phone groups by kind by default: its loadout, with the plain chips folded and the closed one last.
+		local lo = by_key(body, "loadout")
+		local skills = by_key(lo, "chp-skill")
+		local last = skills and skills.c[#skills.c - 1]
+		check("the phone's loadout lists a kind's chips across bundles, closed last, plain ones folded",
+			lo ~= nil and visible(lo, "From alpha") and visible(skills, "+ 12 more") and last ~= nil and visible(last, "s24"))
+		Kit.act(long, "kit-group-phone")
+		check("the phone can group by bundle again", long.phone_bundles == true and not long.by_kind
+			and by_key(View.body(long, nil, phone), "loadout") == nil)
+		Kit.act(long, "kit-group-phone")
+		check("and back to its loadout", long.phone_bundles == nil and by_key(View.body(long, nil, phone), "loadout") ~= nil)
 		local beta = any_node(body, function(p) return p.key == "g2" and (p.class or ""):find("kit-ch-dk", 1, true) ~= nil end)
 		local section = by_key(body, "not-loaded")
 		check("a bundle the sphere does not use leaves the phone's list for Not loaded",

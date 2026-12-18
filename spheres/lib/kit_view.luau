@@ -122,6 +122,21 @@ local function display(st, phone)
 			nodes(if selected then U.pill("kit-by") else nil, U.text("", label, "l")), label))
 	end
 	local title = if st.by_kind then "Group by bundle" else "Group by kind"
+	-- The phone's own choice: by kind (the loadout) or by bundle. The phone's
+	-- copy of this menu shows it; a narrow Mac pane keeps the Mac's.
+	local phone_pivot
+	if phone then
+		local bundles = st.phone_bundles == true and not st.by_kind
+		local ph = {}
+		for i, label in { "Kind", "Bundle" } do
+			local selected = bundles == (i == 2)
+			table.insert(ph, U.div("ar-vm-pv" .. (if selected then " is-on" else ""),
+				nodes(if selected then U.pill("kit-by-ph") else nil, U.text("", label, "l")), label))
+		end
+		local ph_title = if bundles then "Group by kind" else "Group by bundle"
+		phone_pivot = U.el("button", U.slide({ key = "by-ph", class = "ar-vm-pivot kit-ch-ph", title = ph_title,
+			attrs = { ["aria-label"] = ph_title }, actions = { click = "kit-group-phone" } }), ph)
+	end
 	local budget_row
 	if st.callbacks.set_budget then
 		local selected = st.callbacks.budget()
@@ -137,10 +152,11 @@ local function display(st, phone)
 	return U.el("div", { key = if phone then "display-phone" else "vm", class = "ar-vm kit-vm" .. (if phone then " is-phone" else ""),
 		attrs = { role = "dialog", ["aria-label"] = "What you see in Kit" }, actions = { click = "kit-display-stay" } }, {
 		U.div("ar-vm-sec", {
-			U.div("ar-vm-head", { U.text("ar-vm-gl", "Group by:", "gl"),
-				U.el("button", U.slide({ key = "by", class = "ar-vm-pivot", title = title,
+			U.div("ar-vm-head", nodes(U.text("ar-vm-gl", "Group by:", "gl"),
+				U.el("button", U.slide({ key = "by", class = "ar-vm-pivot" .. (if phone then " kit-ch-dk" else ""), title = title,
 					attrs = { ["aria-label"] = title }, actions = { click = "kit-group" } }), halves),
-				U.div("kit-vm-help", { U.ibutton("hint", "info", "Kit hint", "kit-info", "ar-info-b") }, "help") }, "head"),
+				phone_pivot,
+				U.div("kit-vm-help", { U.ibutton("hint", "info", "Kit hint", "kit-info", "ar-info-b") }, "help")), "head"),
 			U.div("ar-vm-list", nodes(
 				budget_row,
 				option("shelf", "Show the Shelf", "box", "kit-shelf", not st.hide_shelf),
@@ -228,13 +244,13 @@ end
 
 -- On a phone each review is a control in the sphere row, its mark and its
 -- count side by side, so it never takes a row of its own.
-local function review_badges(st)
+local function review_badges(st, mac_only)
 	local out = {}
 	for _, r in REVIEWS do
 		local n, on = st[r.count] or 0, st.review == r.id
 		if n > 0 or on then
 			local title = review_title(st, r)
-			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-rc is-" .. r.id .. (if on then " is-on" else ""),
+			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-rc is-" .. r.id .. (if on then " is-on" else "") .. (if mac_only then " kit-ch-dk" else ""),
 				title = title, attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(on) },
 				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon),
 				U.text("kit-rc-n", if n > 99 then "99+" else tostring(n), "n") }))
@@ -376,8 +392,9 @@ local function sphere_row(st)
 		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
 			actions = { click = "kit-cost=pick" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }),
-		-- PROTOTYPE (prototype/kit-loadout): in design A "Needs you" holds the reviews; an open one keeps its badge to leave it.
-		table.unpack(if st.proto_loadout and not st.review then {} else review_badges(st))), "srow")
+		-- On the phone the loadout's "Needs you" holds the reviews; an open review keeps its badge to leave it.
+		-- A narrow Mac pane keeps its badges (`kit-ch-dk`).
+		table.unpack(review_badges(st, Kit.loadout(st)))), "srow")
 end
 
 local function headings(st, cols)
@@ -816,10 +833,10 @@ local function not_loaded(st, col, shelf)
 	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
 end
 
--- PROTOTYPE (prototype/kit-loadout, design A "Loadout"): the phone shows what
--- a session in the sphere gets, by kind, across bundles. What needs the reader
--- leads ("Needs you" takes the place of the review badges); one line names the
--- bundles; what the sphere does not get waits in "Not loaded" at the end.
+-- The phone's loadout (Kit.loadout): what a session in the sphere gets, by
+-- kind, across bundles. What needs the reader leads ("Needs you" takes the
+-- place of the review badges); one line names the bundles; what the sphere
+-- does not get waits in "Not loaded" at the end. The Mac keeps its table.
 local LOADOUT_SHOW = 12
 local function loadout(st, col)
 	local model = st.model
@@ -918,14 +935,14 @@ local function grid(st, cols, head)
 		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
 	end
 	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
-	-- Set again below while "Not loaded" (or design A's loadout) draws open.
+	-- Set again below while "Not loaded" or the loadout draws its chips.
 	st.not_loaded_shown, st.loadout_shown = nil, nil
 	local prev, rows
 	-- The phone's kinds of the group being drawn, put in at `at` when it ends. A review keeps its rows.
 	local chips = not st.review
 	local col = st.model.columns[st.column]
-	-- PROTOTYPE (prototype/kit-loadout): the phone hides the bundles and draws its loadout in their place.
-	local lo = chips and col and st.proto_loadout
+	-- The phone's loadout: the bundles hide there, and the loadout takes their place.
+	local lo = chips and col and Kit.loadout(st)
 	local lo_at = #groups + 1
 	if lo then chips = false end
 	local pending
@@ -1253,8 +1270,8 @@ end
 -- or, for an item the sphere does not get, one under an open "Not loaded".
 local function in_view(st, item)
 	if st.not_loaded_shown and st.not_loaded_shown[item.key] then return true end
-	-- PROTOTYPE (prototype/kit-loadout): design A draws its own chips.
-	if st.proto_loadout and not st.review then return st.loadout_shown ~= nil and st.loadout_shown[item.key] == true end
+	-- The loadout draws its own chips.
+	if Kit.loadout(st) then return st.loadout_shown ~= nil and st.loadout_shown[item.key] == true end
 	local col = st.model.columns[st.column]
 	-- A review draws its rows, also of items the sphere does not get.
 	if not st.review and col and Model.out(st.model, item, col) then return false end
@@ -1290,7 +1307,10 @@ local function chip_bar(st)
 		-- The state says why when the sphere does not get the item.
 		local state = if col then where_state(st, item, col, cell) else nil
 		-- Grouped by kind, the heading names the kind: the line names the bundle.
-		local what = if st.by_kind then item.group.label else KIND_NAMES[item.kind] or item.kind
+		-- In the loadout the kind heads the paragraph, so the line names the
+		-- bundle; under "Not loaded" the bundle heads it, so the line names the kind.
+		local grouped = (st.by_kind or Kit.loadout(st)) and not (col and Model.out(st.model, item, col))
+		local what = if grouped then item.group.label else KIND_NAMES[item.kind] or item.kind
 		table.insert(lines, U.text("kit-chipbar-n", item.name, "name"))
 		table.insert(lines, U.text("kit-chipbar-s is-state", what .. (if state then " · " .. state else ""), "state"))
 		if not in_view(st, item) then table.insert(lines, U.text("kit-chipbar-s is-extra", "Outside this view", "outside")) end

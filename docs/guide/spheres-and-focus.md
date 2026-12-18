@@ -48,8 +48,10 @@ display sphere.
 
 - An unused signal drafts an auto-add; an existing auto-add drafts its
   removal. A new auto-add can use a new sphere as its destination.
-- A draft previews which cards would move. An auto-add also takes matching
-  projects in the future.
+- When you choose the destination and the auto-add moves no card except the
+  one you took the signal from, it applies at once and **Undo** takes it back.
+- Otherwise the draft previews which cards would move, and **Auto-add · N**
+  applies it. An auto-add also takes matching projects in the future.
 - The projects folder match belongs to the sphere's settings. You cannot
   remove it as an auto-add.
 
@@ -59,14 +61,27 @@ suggestion; **Undo** brings it back.
 
 ### Change a sphere's settings
 
-The sphere's sheet holds its name, projects folder, cards without agents,
-bundles and list choices. The projects folder takes matching projects and
+The pen on a sphere's header opens its sheet: name, projects folder,
+auto-adds, cards without agents, bundles and lists. Each control applies
+when you use it, and **Undo** in the sheet's foot takes back the last edit.
+The sheet has no **Save**. The projects folder takes matching projects and
 holds new projects. It also supplies the sphere's own bundle if it contains
 `.agents`. **Also use** adds or removes bundles from other spheres.
 
+- The name and the projects folder apply on ⏎, when you move to another
+  field, or when you close the sheet. A value that is not valid shows why
+  under its field and stays there; close the sheet again to drop it. ⏎ in
+  a field you did not change closes the sheet. A rename also changes the
+  spheres based on this one, which the sheet lists under the name.
+- Type a folder (`~/clients`), a Git remote (`github.com/acme/*`, or
+  `github.com/acme`) or a marker (`.obsidian`, `kata:NAME`) under
+  **Auto-adds** and press ⏎. If no card moves, the auto-add applies at once.
+  If cards would move, the sheet closes and the board previews them with the
+  count. The × on an auto-add removes it the same way. If you close the
+  sheet before ⏎, the typed auto-add waits on the board as a draft.
 - **Cards without agents** chooses which folders in this sphere get a card
   with no agent in them. The line under the choice says what it means with
-  your current settings, and the choice applies on **Save**.
+  your current settings.
   - **Default** follows [**Settings › Projects › Discovery**](settings.md#spheres):
     Git repositories up to two levels down with a recent commit or omp session.
   - **None** gives no such cards in this sphere, also for repositories that
@@ -80,10 +95,16 @@ holds new projects. It also supplies the sphere's own bundle if it contains
   brings a hidden card back.
 - **Off** makes no choice for that list in this sphere. **Deny** closes its
   items. **Allow** opens a restricted list. A deny still wins.
+- A list's items show under its name. Type an item such as
+  `skill:publish-*` or `mcp:notion` and press ⏎ to add it; the × removes
+  one. The items belong to the list, so every sphere that uses the list gets
+  the change. Kit adds `rule:` items.
 - If an edit might lift a deny, **Allow again?** lists the affected lists
   and projects. Simul [checks what it knows and asks when it is not sure](../reference/limits.md#edit-spheres).
   Close the sheet to keep the deny in place.
 - After **Delete**, **Undo** restores the sphere with its references.
+- The Undo steps outlive a reload of Simul. Undo refuses a step when the
+  spheres file has changed the same values since.
 
 On the [phone](phone.md#projects-on-the-phone), the Edit spheres bar
 replaces the usual bottom bar.

@@ -15,8 +15,12 @@ local Kv = require("./kv")
 
 local Mode = {}
 local states = setmetatable({}, { __mode = "k" })
-local histories = setmetatable({}, { __mode = "k" })
 local TOUR_SEEN = "spheres_tour_seen_v1"
+-- The Undo steps outlive a reload: kv keeps each one as data (Edits.diff),
+-- and Undo after a reload checks every change against the latest file.
+-- One list for every Edit spheres of this VM: they all edit one file.
+local UNDO_KEY = "spheres_undo_v1"
+local history = nil
 local BAR = "main.app.row."
 local FIELD = "layer.scrim.sheet.body.inner."
 Mode.OTHER, Mode.NEW, Mode.AUTO, Mode.TARGETS = "-", "+", "~", "*"
@@ -87,6 +91,59 @@ local function buffer(value)
 	local buf = {}
 	Text.set(buf, value or "")
 	return buf
+end
+
+local function load_history()
+	local list = {}
+	local ok, text = pcall(function() return tern.kv.get(UNDO_KEY) end)
+	local saved = if ok and type(text) == "string" then J.decode(text) else nil
+	for _, row in (if J.is_arr(saved) then saved.items else {}) do
+		local label, dismiss = J.get(row, "label"), J.get(row, "dismiss")
+		if type(label) ~= "string" then continue end
+		if type(dismiss) == "string" then
+			table.insert(list, { dismiss = dismiss, previous = J.get(row, "previous") == true, label = label })
+			continue
+		end
+		local changes = Edits.decode_changes(J.get(row, "changes"))
+		if not changes then continue end
+		local rename = J.get(row, "rename")
+		table.insert(list, { op = Edits.revert(changes), changes = changes, label = label,
+			rename = if J.is_arr(rename) and #rename.items == 2 then { rename.items[1], rename.items[2] } else nil })
+	end
+	return list
+end
+
+-- Every process rewrites the whole kv file, so the kept steps stay small:
+-- the newest ones up to UNDO_BYTES. Older steps keep Undo until a reload.
+local UNDO_BYTES = 32768
+
+local function save_history()
+	if not tern then return end
+	local rows, bytes = J.arr(), 0
+	local list = history or {}
+	for i = #list, 1, -1 do
+		local item, row = list[i], J.obj()
+		J.set(row, "label", item.label)
+		if item.dismiss then
+			J.set(row, "dismiss", item.dismiss)
+			if item.previous then J.set(row, "previous", true) end
+		elseif item.changes then
+			J.set(row, "changes", Edits.encode_changes(item.changes))
+			if item.rename then J.set(row, "rename", J.arr({ item.rename[1], item.rename[2] })) end
+		else
+			break
+		end
+		bytes += #J.encode(row)
+		if bytes > UNDO_BYTES then break end
+		table.insert(rows.items, 1, row)
+	end
+	pcall(Kv.shared, tern, UNDO_KEY, J.encode(rows))
+end
+
+-- Drops this VM's Edit spheres as a reload does; kv keeps the Undo steps.
+function Mode.forget()
+	table.clear(states)
+	history = nil
 end
 
 local function pick(st, id, on)
@@ -374,9 +431,11 @@ local function want(st)
 	end
 	tern.timer(0, batch)
 end
-function Mode.after_folder_move(ui)
-	local undo = histories[ui]
-	if undo then table.clear(undo) end
+function Mode.after_folder_move(_ui)
+	if history and #history > 0 then
+		table.clear(history)
+		save_history()
+	end
 end
 
 function Mode.sync(st, ctx)
@@ -421,6 +480,7 @@ function Mode.sync(st, ctx)
 		st.next_probe = ctx.now_ms + Store.PATH_MS
 		want(st)
 	end
+	if st.sheet and st.sheet.kind == "edit" then Mode.rebase(st, st.sheet) end
 end
 
 function Mode.open(ctx, source, render, focus, cwd, name, current)
@@ -428,13 +488,13 @@ function Mode.open(ctx, source, render, focus, cwd, name, current)
 	local st = states[ui]
 	if st == nil then
 		local seen = tern and tern.kv.get(TOUR_SEEN) == 1
+		if history == nil then history = load_history() end
 		st = {
-			ui = ui, source = source, home = source.home(), picked = {}, picks = {}, checkouts = {}, undo = histories[ui] or {}, folds = {}, more = {}, hidden_open = {}, query = buffer(),
+			ui = ui, source = source, home = source.home(), picked = {}, picks = {}, checkouts = {}, undo = history, folds = {}, more = {}, hidden_open = {}, query = buffer(),
 			dismissed = Suggest.dismissed(), io = Store.io(), real = Store.path_cache(), marker_paths = Store.path_cache(),
 			records = {}, signal_revision = 0, tour = if seen then nil else 1,
 		}
 		states[ui] = st
-		histories[ui] = st.undo
 	end
 	st.render, st.focus, st.current = render, focus, current
 	local path = checkout(cwd, st.home)
@@ -468,12 +528,9 @@ local function group_for(facts, reg, home)
 	return Spheres.which(facts, reg, home).display or Mode.OTHER
 end
 
-function Mode.preview(st)
-	local draft, snap = st.draft, st.snap
-	local last = st.preview
-	if last and last.draft == draft and last.snap == snap then return last end
+local function preview_of(st, draft)
+	local snap = st.snap
 	local out = { draft = draft, snap = snap, count = 0, moves = {}, groups = {}, matches = {}, keys = {} }
-	st.preview = out
 	if not draft then return out end
 	local function resolve(path)
 		local known = snap.paths and snap.paths[path]
@@ -511,6 +568,24 @@ function Mode.preview(st)
 		end
 	end
 	return out
+end
+
+function Mode.preview(st)
+	local last = st.preview
+	if last and last.draft == st.draft and last.snap == st.snap then return last end
+	st.preview = preview_of(st, st.draft)
+	return st.preview
+end
+
+-- Whether a previewed auto-add moves only what the person named: no
+-- project, or only `origin` (the card the signal came from) and the picks.
+-- Anything else is a surprise that keeps the draft and its count.
+local function only_named(st, preview, origin)
+	if preview.error then return false end
+	for id in preview.moves do
+		if id ~= origin and not st.picked[id] then return false end
+	end
+	return true
 end
 
 function Mode.targets(st)
@@ -634,6 +709,7 @@ end
 local function push(st, item)
 	if #st.undo == 10 then table.remove(st.undo, 1) end
 	table.insert(st.undo, item)
+	save_history()
 end
 
 local function unknown_project(p)
@@ -816,11 +892,11 @@ local function apply(st, job, confirmed)
 	if held then err(st, job.control, held); return end
 	st.busy, st.error = job.control, nil
 	local prepared, inverse, ask, request
-	local link_input, link_result
+	local link_input, link_result, edited
 	local deadline = st.io.now() + PREFLIGHT_MS
 	local attempt
 	local function change(tree)
-		inverse, ask, request, link_input = nil, nil, nil, nil
+		inverse, ask, request, link_input, edited = nil, nil, nil, nil, nil
 		local held_now = guard and guard()
 		if held_now then return held_now end
 		if st.current then Mode.sync(st, st.current()) end
@@ -849,6 +925,7 @@ local function apply(st, job, confirmed)
 			before, after = Spheres.read(link_result.result.before, st.home), Spheres.read(link_result.result.after, st.home)
 			inverse = Edits.published_undo(J.decode(next_bytes), after.tree, inverse, link_result.result.linked)
 		end
+		if inverse then edited = { before.tree, after.tree } end
 		local risky = inverse ~= nil and can_lift(st, before, after)
 		if (not sample and (risky or next(extra) ~= nil))
 			or (risky and sample and not sample.timed_out and sample.after_bytes ~= J.encode(after.tree)) then
@@ -898,11 +975,16 @@ local function apply(st, job, confirmed)
 		else
 			if job.control == "undo" then
 				table.remove(st.undo)
+				save_history()
 			elseif inverse then
-				push(st, { op = inverse, label = job.label, rename = if job.rename then { job.rename[2], job.rename[1] } else nil })
+				push(st, { op = inverse, label = job.label, rename = if job.rename then { job.rename[2], job.rename[1] } else nil,
+					changes = if edited then Edits.diff(edited[1], edited[2]) else nil })
 			end
-			st.sheet = nil
-			if job.back and job.back.field then st.focus("main.app") end
+			-- A control of the sphere's sheet keeps the sheet open: it shows
+			-- the file, and Undo sits in its foot.
+			st.sheet = if job.keep then job.back else nil
+			if job.typed then Text.set(job.typed, "") end
+			if job.back and job.back.field and not job.keep then st.focus("main.app") end
 			if job.clear then clear(st) end
 			if job.rename then
 				local from, to = job.rename[1], job.rename[2]
@@ -912,6 +994,11 @@ local function apply(st, job, confirmed)
 				if d then
 					if d.target == from then d.target = to end
 					if d.remove == from then d.remove = to end
+				end
+				local sheet = job.back
+				if sheet and sheet.kind == "edit" and sheet.name == from then
+					sheet.name = to
+					if sheet.field.text == from then Text.set(sheet.field, to) end
 				end
 			end
 		end
@@ -976,6 +1063,20 @@ local function set_suggestion(st, sug)
 	draft(st, { add = sug.add, suggestion = sug.id, target = sug.sphere or sug.name, new = sug.sphere == nil and sug.name ~= nil })
 end
 
+local function apply_draft(st, control)
+	local op = draft_op(st.draft)
+	if not op then return end
+	local verb = if st.draft.remove then "Remove" else "Auto-add"
+	write(st, { op = op, verb = verb, label = verb .. " " .. Mode.signal_text(st.draft.add, st.home), control = control, clear = true })
+end
+
+-- A sphere chosen for a card's signal names the whole change when the
+-- auto-add moves no project but that card: it applies at once, with Undo.
+local function apply_named(st, control)
+	local d = st.draft
+	if d and d.origin and d.target and not d.remove and only_named(st, Mode.preview(st), d.origin) then apply_draft(st, control) end
+end
+
 local function select_target(st, value)
 	if value == Mode.TARGETS then
 		form(st, { kind = "targets", field = buffer() }, "field")
@@ -999,8 +1100,35 @@ local function select_target(st, value)
 			local next_draft = table.clone(d)
 			next_draft.target, next_draft.new = value, nil
 			st.draft = next_draft
+			apply_named(st, "to:" .. value)
 		else move(st, value) end
 	end
+end
+
+local function trim(text)
+	return string.match(text, "^%s*(.-)%s*$")
+end
+
+-- What a person typed for an auto-add: a folder (~/… or /…), a Git remote
+-- (host/owner/*; host/owner gets its /*) or a marker (.obsidian, kata:NAME).
+function Mode.typed_add(text, home)
+	local typed = trim(text)
+	if typed == "" then return nil, nil end
+	local first = string.sub(typed, 1, 1)
+	if first == "/" or first == "~" then
+		local path, why = Store.valid_folder(typed, home)
+		if why then return nil, string.upper(string.sub(why, 1, 1)) .. string.sub(why, 2) .. "." end
+		return { kind = "folder", value = path }, nil
+	end
+	if string.find(typed, "/", 1, true) and string.sub(typed, 1, 5) ~= "kata:" then
+		if string.match(typed, "^[^/]+/[^/]+$") then typed ..= "/*" end
+		if not Edits.valid_remote_pattern(typed) then return nil, "A Git remote is host/owner/*, such as github.com/acme/*." end
+		return { kind = "remote", value = typed }, nil
+	end
+	if Spheres.auto_add_value("marker", typed, home) == nil then
+		return nil, "A marker is a file or folder in the project, such as .obsidian, or kata:NAME."
+	end
+	return { kind = "marker", value = typed }, nil
 end
 
 local function list_modes(sphere)
@@ -1012,8 +1140,45 @@ end
 
 local function edit_sheet(base)
 	return { kind = "edit", name = base.name, base = base, field = buffer(base.name), folder = buffer(base.projects_folder),
-		also = table.clone(base.also_use), bundles = table.clone(base.bundles),
+		auto = buffer(), items = {}, also = table.clone(base.also_use), bundles = table.clone(base.bundles),
 		modes = list_modes(base), discover = base.discover or "default" }
+end
+
+local function link_sheet(st, sheet)
+	local link = J.get(Spheres.based_on(st.snap.reg.tree), sheet.name)
+	sheet.link = if J.get(link, "detached") ~= true and type(J.get(link, "child_id")) == "string" then J.copy(link) else nil
+	sheet.template = if J.get(link, "detached") ~= true then J.get(link, "sphere") else nil
+end
+
+-- The open sheet shows the file: each control writes on its own gesture,
+-- and the next read of the file gives the sheet its values.
+function Mode.rebase(st, sheet)
+	if st.save_draft then return end
+	local fresh = st.snap.names[sheet.name]
+	if fresh == nil or fresh == sheet.base then return end
+	local old = sheet.base
+	sheet.base = fresh
+	if sheet.folder.text == (old.projects_folder or "") then Text.set(sheet.folder, fresh.projects_folder or "") end
+	sheet.also, sheet.bundles = table.clone(fresh.also_use), table.clone(fresh.bundles)
+	sheet.modes, sheet.discover = list_modes(fresh), fresh.discover or "default"
+	link_sheet(st, sheet)
+end
+
+-- The typing buffer of a sheet field: `field`, `folder`, `auto` or `item:LIST`.
+local function sheet_buf(sheet, focus)
+	local list = string.match(focus, "^item:(.+)$")
+	if list == nil then return sheet[focus] end
+	local buf = sheet.items[list]
+	if buf == nil then
+		buf = buffer()
+		sheet.items[list] = buf
+	end
+	return buf
+end
+
+local function field_path(focus)
+	local list = string.match(focus, "^item:(.+)$")
+	return FIELD .. (if list then "list-" .. Mode.segment(list) .. ".add" else focus)
 end
 
 -- The new-project step uses this same sheet, but Save returns an in-memory sphere.
@@ -1059,67 +1224,180 @@ function Mode.kit_link(st)
 	local sheet = st.sheet
 	if st.save_draft then return nil end
 	if not sheet or sheet.kind ~= "edit" or st.busy or st.draft or #st.picks > 0 then return nil end
-	local base = sheet.base
-	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (base.projects_folder or "")
-		or sheet.discover ~= (base.discover or "default") or #sheet.also ~= #base.also_use or #sheet.bundles ~= #base.bundles then return nil end
-	for i, name in base.also_use do if sheet.also[i] ~= name then return nil end end
-	local modes = list_modes(base)
-	for name, mode in sheet.modes do if mode ~= (modes[name] or "off") then return nil end end
+	-- A typed name or folder that has not applied yet keeps the sheet.
+	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (sheet.base.projects_folder or "") then return nil end
 	return sheet.name
 end
 
-local function save(st, sheet)
-	local old, name = sheet.name, sheet.field.text
-	local sphere = st.snap.names[old]
-	if sphere == nil then err(st, "save", "This sphere no longer exists"); return end
-	if name ~= old then
+local function link_ids(sheet)
+	return sheet.link and { child = J.get(sheet.link, "child_id"), parent = J.get(sheet.link, "template_id") }
+end
+
+local function list_op(sheet, sphere, list, mode)
+	local ids, base = link_ids(sheet), sheet.base
+	return { kind = "list", sphere = sphere, list = list, mode = mode,
+		reviewed = if ids then { child = ids.child, parent = ids.parent, allow = table.find(base.allow, list) ~= nil,
+			deny = table.find(base.deny, list) ~= nil } else nil }
+end
+
+local function bundle_op(sheet, sphere, bundle)
+	local ids = link_ids(sheet)
+	return { kind = "drop_bundle", sphere = sphere, path = bundle,
+		reviewed = if ids then { child = ids.child, parent = ids.parent, bundles = sheet.base.bundles } else nil }
+end
+
+local function also_op(sheet, sphere, other, on)
+	return { kind = "also_use", sphere = sphere, other = other, on = on, reviewed = link_ids(sheet) }
+end
+
+local function discover_op(sheet, sphere, value)
+	return { kind = "discover", sphere = sphere, value = if value == "default" then nil else value, reviewed = link_ids(sheet) }
+end
+
+-- The typed name and projects folder that differ from the file, as ops;
+-- `only` ("field" or "folder") limits them to one field. A value that is
+-- not valid gives nil, its control and why.
+local function typed_ops(st, sheet, only)
+	local ops, old, name = {}, sheet.name, sheet.field.text
+	if only ~= "folder" and name ~= old then
 		local why = Edits.name_error(name, st.snap.reg)
-		if why then err(st, "name", why); return end
+		if why then return nil, "name", why end
+		table.insert(ops, { kind = "rename", from = old, to = name })
+	else
+		name = old
 	end
-	local path, why
-	if string.find(sheet.folder.text, "%S") then path, why = Store.valid_folder(sheet.folder.text, st.home) end
-	if why then err(st, "folder", why); return end
-	local ops = {}
-	local base = sheet.base
-	local ids = sheet.link and { child = J.get(sheet.link, "child_id"), parent = J.get(sheet.link, "template_id") }
-	-- Save only what the person changed in the form. Other editors may have
-	-- changed the file while the form was open.
-	if name ~= old then table.insert(ops, { kind = "rename", from = old, to = name }) end
-	local before_folder = if base.projects_folder then Spheres.short(Spheres.projects_folder(base, st.home), st.home) else nil
-	if path ~= before_folder then table.insert(ops, { kind = "folder", sphere = name, path = path }) end
+	local path = nil
+	if only ~= "field" then
+		local why
+		if string.find(sheet.folder.text, "%S") then path, why = Store.valid_folder(sheet.folder.text, st.home) end
+		if why then return nil, "folder", why end
+		local base = sheet.base
+		local before = if base.projects_folder then Spheres.short(Spheres.projects_folder(base, st.home), st.home) else nil
+		if path ~= before then table.insert(ops, { kind = "folder", sphere = name, path = path }) end
+	end
+	return { ops = ops, name = name, path = path }
+end
+
+-- One control of the sheet writes; the sheet stays, and Undo reverses it.
+local function edit_write(st, sheet, op, control, label, extra)
+	local job = { op = op, verb = "Allow again", label = label, control = control, back = sheet, keep = true }
+	for key, value in extra or {} do job[key] = value end
+	write(st, job)
+end
+
+local function typed_job(sheet, typed)
+	local ops, rename = typed.ops, if typed.name ~= sheet.name then { sheet.name, typed.name } else nil
+	local label = if #ops > 1 then "Edit " .. sheet.name
+		elseif rename then "Rename " .. sheet.name .. " to " .. typed.name else "Projects folder of " .. typed.name
+	return if #ops == 1 then ops[1] else { kind = "batch", ops = ops }, label, rename,
+		if ops[1].kind == "rename" then "name" else "folder"
+end
+
+-- ⏎ in the name or folder field, or a move out of it: the typed value
+-- applies. Returns the number of changes, or nil when one is not valid.
+local function commit_typed(st, sheet, only)
+	local typed, control, why = typed_ops(st, sheet, only)
+	if not typed then err(st, control, why); return nil end
+	if #typed.ops == 0 then return 0 end
+	if typed.path then Text.set(sheet.folder, typed.path) end
+	local op, label, rename, at = typed_job(sheet, typed)
+	edit_write(st, sheet, op, at, label, { rename = rename })
+	return #typed.ops
+end
+
+-- Leaving the sheet applies what its fields hold; nothing waits for a Save.
+-- A value that is not valid keeps the sheet and says why at its field; a
+-- second close with the same text drops it. A typed auto-add goes to the
+-- board's draft, with its count.
+local function close_edit(st, sheet)
+	local typed, control, why = typed_ops(st, sheet, nil)
+	local add, add_why = Mode.typed_add(sheet.auto.text, st.home)
+	local refused = if typed then nil else { control, why }
+	if not refused and add_why then refused = { "auto", add_why } end
+	local ops, texts = {}, { sheet.field.text, sheet.folder.text, sheet.auto.text }
+	for _, op in (if typed then typed.ops else {}) do table.insert(ops, op) end
+	for list, buf in sheet.items do
+		local item = trim(buf.text)
+		if item == "" then continue end
+		table.insert(texts, item)
+		local item_why = Edits.item_error(item)
+		if item_why and not refused then refused = { "item:" .. list, item_why } end
+		table.insert(ops, { kind = "list_item", list = list, item = item, on = true })
+	end
+	if refused then
+		local text = table.concat(texts, "\0")
+		if sheet.refused ~= text then
+			sheet.refused = text
+			err(st, refused[1], refused[2])
+			return
+		end
+		st.sheet = nil
+		st.focus("main.app")
+		return
+	end
+	st.focus("main.app")
+	if add then draft(st, { add = add, target = sheet.name }) end
+	if #ops == 0 then st.sheet = nil; return end
+	local first = ops[1]
+	local label = if #ops == #typed.ops then select(2, typed_job(sheet, typed)) else "Edit " .. sheet.name
+	write(st, { op = if #ops == 1 then first else { kind = "batch", ops = ops }, verb = "Allow again", label = label,
+		control = if first.kind == "rename" then "name" elseif first.kind == "folder" then "folder" else "item:" .. first.list,
+		back = sheet, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
+end
+
+-- ⏎ in the auto-add field. An auto-add that moves no project applies at
+-- once; one that moves projects goes to the board's draft with its count.
+local function auto_add(st, sheet)
+	local add, why = Mode.typed_add(sheet.auto.text, st.home)
+	if why then err(st, "auto", why); return end
+	if not add then return end
+	local d = { add = add, target = sheet.name }
+	local preview = preview_of(st, d)
+	if preview.error then err(st, "auto", preview.error); return end
+	if only_named(st, preview, nil) then
+		edit_write(st, sheet, draft_op(d), "auto", "Auto-add " .. Mode.signal_text(add, st.home), { typed = sheet.auto })
+		return
+	end
+	Text.set(sheet.auto, "")
+	st.sheet = nil
+	st.focus("main.app")
+	draft(st, d)
+end
+
+-- Moving out of the name or folder field applies what it holds.
+local function leave(st, sheet, to)
+	local from = sheet.focus or "field"
+	sheet.focus = to
+	if from ~= to and (from == "field" or from == "folder") and not st.save_draft and not st.reason then
+		commit_typed(st, sheet, from)
+	end
+end
+
+-- The new-project step's sheet: the sphere is not in the file yet, so its
+-- Save returns the edited sphere.
+local function save(st, sheet)
+	if st.snap.names[sheet.name] == nil then err(st, "save", "This sphere no longer exists"); return end
+	local typed, control, why = typed_ops(st, sheet, nil)
+	if not typed then err(st, control, why); return end
+	local ops, name, base = typed.ops, typed.name, sheet.base
 	for _, other in base.also_use do
-		if not table.find(sheet.also, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = false, reviewed = ids }) end
+		if not table.find(sheet.also, other) then table.insert(ops, also_op(sheet, name, other, false)) end
 	end
 	for _, other in sheet.also do
-		if not table.find(base.also_use, other) then table.insert(ops, { kind = "also_use", sphere = name, other = other, on = true, reviewed = ids }) end
+		if not table.find(base.also_use, other) then table.insert(ops, also_op(sheet, name, other, true)) end
 	end
 	for _, bundle in base.bundles do
-		if not table.find(sheet.bundles, bundle) then table.insert(ops, { kind = "drop_bundle", sphere = name, path = bundle,
-			reviewed = if ids then { child = ids.child, parent = ids.parent, bundles = base.bundles } else nil }) end
+		if not table.find(sheet.bundles, bundle) then table.insert(ops, bundle_op(sheet, name, bundle)) end
 	end
 	local modes = list_modes(base)
 	for list, mode in sheet.modes do
-		if (modes[list] or "off") ~= mode then
-			table.insert(ops, { kind = "list", sphere = name, list = list, mode = mode,
-				reviewed = if ids then { child = ids.child, parent = ids.parent, allow = table.find(base.allow, list) ~= nil,
-					deny = table.find(base.deny, list) ~= nil } else nil })
-		end
+		if (modes[list] or "off") ~= mode then table.insert(ops, list_op(sheet, name, list, mode)) end
 	end
-	if sheet.discover ~= (base.discover or "default") then
-		table.insert(ops, { kind = "discover", sphere = name, value = if sheet.discover == "default" then nil else sheet.discover, reviewed = ids })
-	end
-	if st.save_draft then
-		local tree = J.copy(st.snap.reg.tree)
-		local _, err_text = Edits.apply(tree, { kind = "batch", ops = ops }, st.home)
-		if not err_text then err_text = st.save_draft(Spheres.find(tree, name), name, path) end
-		if err_text then err(st, "save", err_text) end
-		return
-	end
-	if #ops == 0 then st.sheet = nil; return end
-	write(st, {
-		op = { kind = "batch", ops = ops }, verb = "Save", label = "Edit " .. old, control = "save", back = sheet,
-		rename = if name ~= old then { old, name } else nil,
-	})
+	if sheet.discover ~= (base.discover or "default") then table.insert(ops, discover_op(sheet, name, sheet.discover)) end
+	local tree = J.copy(st.snap.reg.tree)
+	local _, err_text = Edits.apply(tree, { kind = "batch", ops = ops }, st.home)
+	if not err_text then err_text = st.save_draft(Spheres.find(tree, name), name, typed.path) end
+	if err_text then err(st, "save", err_text) end
 end
 
 -- The `repo-out:` folders by the group they would show in (a sphere's name
@@ -1225,7 +1503,8 @@ end
 
 local SHEET_ACTS = {
 	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:bundle"] = true,
-		["sph:list"] = true, ["sph:discover"] = true },
+		["sph:list"] = true, ["sph:discover"] = true, ["sph:commit"] = true, ["sph:undo"] = true, ["sph:item"] = true,
+		["sph:auto-remove"] = true },
 	targets = { ["sph:to"] = true },
 	new = { ["sph:create"] = true },
 	confirm = { ["sph:confirm"] = true },
@@ -1249,6 +1528,10 @@ function Mode.act(st, act, value, ev)
 		if st.tour_next then st.tour = st.tour_next else tour_end(st) end
 	elseif act == "sph:cancel" then
 		if st.cancel_draft then st.cancel_draft() end
+		if sheet and sheet.kind == "edit" and not st.save_draft and not st.reason then
+			close_edit(st, sheet)
+			return
+		end
 		st.sheet = if sheet and sheet.kind == "confirm" then sheet.job.back else nil
 		if st.sheet then st.sheet.focus = nil end
 		st.focus("main.app")
@@ -1284,9 +1567,7 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:rescan" and st.source.rescan then st.source.rescan(st.ui)
 	elseif act == "sph:edit" and st.snap.names[v] then
 		local edited = edit_sheet(st.snap.names[v])
-		local link = J.get(Spheres.based_on(st.snap.reg.tree), v)
-		if J.get(link, "detached") ~= true and type(J.get(link, "child_id")) == "string" then edited.link = J.copy(link) end
-		edited.template = if J.get(link, "detached") ~= true then J.get(link, "sphere") else nil
+		link_sheet(st, edited)
 		form(st, edited, nil)
 	elseif st.reason then return
 	elseif (act == "sph:hide" or act == "sph:show") and v ~= "" then
@@ -1296,24 +1577,71 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:new" and not sheet and st.source.standalone then
 		form(st, { kind = "new", field = buffer() }, "field")
 	elseif act == "sph:discover" and sheet and sheet.kind == "edit" then
-		if v == "default" or v == "none" or v == "git" or v == "folders" then sheet.discover = v end
+		if not (v == "default" or v == "none" or v == "git" or v == "folders") or v == sheet.discover then return end
+		if st.save_draft then sheet.discover = v
+		else edit_write(st, sheet, discover_op(sheet, sheet.name, v), "discover", "Discovery of " .. sheet.name) end
 	elseif act == "sph:confirm" and sheet and sheet.kind == "confirm" then write(st, sheet.job, sheet)
-	elseif act == "sph:save" and sheet and sheet.kind == "edit" then save(st, sheet)
+	elseif act == "sph:save" and sheet and sheet.kind == "edit" and st.save_draft then save(st, sheet)
+	elseif act == "sph:commit" and sheet and sheet.kind == "edit" and not st.save_draft then
+		local focus = sheet.focus or "field"
+		local list = string.match(focus, "^item:(.+)$")
+		if focus == "auto" then auto_add(st, sheet)
+		elseif list then
+			local item = trim(sheet_buf(sheet, focus).text)
+			if item ~= "" then
+				edit_write(st, sheet, { kind = "list_item", list = list, item = item, on = true }, focus, "Add " .. item .. " to " .. list,
+					{ typed = sheet_buf(sheet, focus) })
+			end
+		elseif commit_typed(st, sheet, focus) == 0 then
+			-- ⏎ in a field that holds the file's value closes the sheet.
+			st.sheet = nil
+			st.focus("main.app")
+		end
+	elseif act == "sph:item" and sheet and sheet.kind == "edit" and not st.save_draft then
+		local i, list = string.match(v, "^(%d+)|(.+)$")
+		local def = if list then st.snap.reg.lists[list] else nil
+		local item = def and def.items[tonumber(i)]
+		if item then
+			edit_write(st, sheet, { kind = "list_item", list = list, item = item, on = false }, "item:" .. list, "Remove " .. item .. " from " .. list)
+		end
+	elseif act == "sph:auto-remove" and sheet and sheet.kind == "edit" and not st.save_draft then
+		local add = sheet.base.auto_adds[tonumber(v) or 0]
+		if not add then return end
+		local d = { add = add, remove = sheet.name }
+		if only_named(st, preview_of(st, d), nil) then
+			edit_write(st, sheet, draft_op(d), "auto", "Remove " .. Mode.signal_text(add, st.home))
+		else
+			-- Removing it moves projects: the board shows them with the count.
+			st.sheet = nil
+			st.focus("main.app")
+			draft(st, d)
+		end
 	elseif act == "sph:delete" and sheet and sheet.kind == "edit" then
 		if st.save_draft then return end
 		write(st, { op = { kind = "delete", name = sheet.name }, verb = "Delete", label = "Delete " .. sheet.name, control = "delete", back = sheet, clear = true })
 	elseif act == "sph:also-add" and sheet and sheet.kind == "edit" then sheet.adding = not sheet.adding
 	elseif act == "sph:also" and sheet and sheet.kind == "edit" then
 		local at = table.find(sheet.also, v)
-		if at then table.remove(sheet.also, at) elseif st.snap.names[v] and v ~= sheet.name then table.insert(sheet.also, v) end
 		sheet.adding = false
+		if not at and not (st.snap.names[v] and v ~= sheet.name) then return end
+		if not st.save_draft then
+			edit_write(st, sheet, also_op(sheet, sheet.name, v, at == nil), "also",
+				(if at then "Stop using the bundle of " else "Use the bundle of ") .. v .. " in " .. sheet.name)
+		elseif at then table.remove(sheet.also, at) else table.insert(sheet.also, v) end
 	elseif act == "sph:bundle" and sheet and sheet.kind == "edit" then
 		local i = tonumber(v)
-		if i and i % 1 == 0 and i >= 1 and i <= #sheet.bundles then table.remove(sheet.bundles, i) end
+		if not (i and i % 1 == 0 and i >= 1 and i <= #sheet.bundles) then return end
+		if st.save_draft then table.remove(sheet.bundles, i)
+		else edit_write(st, sheet, bundle_op(sheet, sheet.name, sheet.bundles[i]), "bundle", "Bundle of " .. sheet.name) end
 	elseif act == "sph:list" and sheet and sheet.kind == "edit" then
 		local mode, list = string.match(v, "^(%a+)|(.+)$")
 		local def = if list then st.snap.reg.lists[list] else nil
-		if def and (mode == "off" or mode == "deny" or (mode == "allow" and def.restricted)) then sheet.modes[list] = mode end
+		if not (def and (mode == "off" or mode == "deny" or (mode == "allow" and def.restricted))) then return end
+		if st.save_draft then sheet.modes[list] = mode
+		elseif (sheet.modes[list] or "off") ~= mode then
+			local verb = if mode == "off" then "Turn off " elseif mode == "deny" then "Deny " else "Allow "
+			edit_write(st, sheet, list_op(sheet, sheet.name, list, mode), "list:" .. list, verb .. list .. " in " .. sheet.name)
+		end
 	elseif act == "sph:create" and sheet and sheet.kind == "new" then
 		local name = sheet.field.text
 		local why = Edits.name_error(name, st.snap.reg)
@@ -1323,13 +1651,10 @@ function Mode.act(st, act, value, ev)
 			next_draft.target, next_draft.new = name, true
 			st.draft, st.sheet = next_draft, nil
 			st.focus("main.app")
+			apply_named(st, "apply")
 		else move(st, name, name) end
 	elseif act == "sph:to" then select_target(st, v)
-	elseif act == "sph:apply" then
-		local op = draft_op(st.draft)
-		if not op then return end
-		local verb = if st.draft.remove then "Remove" else "Auto-add"
-		write(st, { op = op, verb = verb, label = verb .. " " .. Mode.signal_text(st.draft.add, st.home), control = "apply", clear = true })
+	elseif act == "sph:apply" then apply_draft(st, "apply")
 	elseif act == "sph:rule" then
 		local sphere, kind, value2 = string.match(v, "^([^|]+)|([^|]+)|(.+)$")
 		local s = st.snap.names[sphere]
@@ -1380,17 +1705,30 @@ function Mode.act(st, act, value, ev)
 			st.dismissed = Suggest.dismissed()
 			suggestions(st)
 			table.remove(st.undo)
+			save_history()
 			clear(st)
-		else write(st, { op = latest.op, verb = "Undo", label = latest.label, control = "undo", clear = true, rename = latest.rename }) end
+		else
+			-- From the sphere's sheet, Undo keeps the sheet open.
+			local back = if sheet and sheet.kind == "edit" then sheet else nil
+			write(st, { op = latest.op, verb = "Undo", label = latest.label, control = "undo", clear = true, rename = latest.rename,
+				back = back, keep = back ~= nil })
+		end
 	elseif act == "sph:drop" then drop(st, ev)
 	elseif act == "sph:order" then order(st, ev)
 	end
 end
 
 local function field(st, id)
-	if st.sheet then
-		local key = string.match(id, "^layer%.scrim%.sheet%.body%.inner%.([^%.]+)$")
-		if key == "field" or key == "folder" then return st.sheet[key], key end
+	local sheet = st.sheet
+	if sheet then
+		local key = string.match(id, "^layer%.scrim%.sheet%.body%.inner%.(.+)$")
+		if key == "field" or key == "folder" or (key == "auto" and sheet.auto) then return sheet[key], key end
+		local seg = key and sheet.items and string.match(key, "^list%-(.+)%.add$")
+		if seg then
+			for list in st.snap.reg.lists do
+				if Mode.segment(list) == seg then return sheet_buf(sheet, "item:" .. list), "item:" .. list end
+			end
+		end
 		return nil
 	end
 	if id == Mode.FIND_PATH then return st.query, "find" end
@@ -1401,7 +1739,7 @@ function Mode.event(st, ev)
 	if ev.ev ~= "focus" and ev.ev ~= "edit" then return false end
 	local id = ev.id or ""
 	if st.sheet and string.match(id, "^layer%.scrim%.sheet%.body%.inner%..+%.editor$") then
-		if ev.ev == "focus" and st.sheet.focus and not st.reason then st.focus(FIELD .. st.sheet.focus) end
+		if ev.ev == "focus" and st.sheet.focus and not st.reason then st.focus(field_path(st.sheet.focus)) end
 		return true
 	end
 	local target = st.draw and st.draw.typing and st.draw.typing[id]
@@ -1417,7 +1755,9 @@ function Mode.event(st, ev)
 	if buf == nil then return false end
 	if st.busy then return true end
 	if ev.ev == "focus" then
-		if name == "find" then st.find = true elseif st.sheet then st.sheet.focus = name end
+		if name == "find" then st.find = true
+		elseif st.sheet and st.sheet.kind == "edit" then leave(st, st.sheet, name)
+		elseif st.sheet then st.sheet.focus = name end
 	elseif Text.native(buf, ev, true) then st.error = nil end
 	return true
 end
@@ -1459,15 +1799,21 @@ function Mode.key(st, key)
 				local first = Mode.choices(st)[1]
 				if first and not first.current then Mode.act(st, "sph:to", first.key) end
 			elseif sheet.kind == "new" then Mode.act(st, "sph:create")
-			elseif sheet.kind == "edit" then Mode.act(st, "sph:save") end
+			elseif sheet.kind == "edit" then Mode.act(st, if st.save_draft then "sph:save" else "sph:commit") end
 		elseif st.draft then Mode.act(st, "sph:apply") end
 		return true
 	end
 	if plain and name == "tab" and sheet and sheet.kind == "edit" then
-		st.focus(FIELD .. (if sheet.focus == "field" then "folder" else "field"))
+		if st.busy then return true end
+		local order = if st.save_draft or st.reason then { "field", "folder" } else { "field", "folder", "auto" }
+		local to = order[(table.find(order, sheet.focus or "field") or 0) % #order + 1]
+		st.error = nil
+		leave(st, sheet, to)
+		st.focus(field_path(to))
 		return true
 	end
-	local buf = if sheet then sheet[sheet.focus or "field"] elseif st.find then st.query else nil
+	local buf = if sheet and sheet.kind == "edit" then sheet_buf(sheet, sheet.focus or "field")
+		elseif sheet then sheet[sheet.focus or "field"] elseif st.find then st.query else nil
 	if buf then
 		if not st.busy and Text.key(buf, key, false) then st.error = nil end
 		return true

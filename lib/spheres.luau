@@ -203,6 +203,18 @@ end
 local item_kinds = { model = true, provider = true, tool = true, mcp = true, skill = true, rule = true, agent = true, extension = true }
 local exact_kinds = { mcp = true, rule = true, agent = true, extension = true }
 
+-- Why a list item would not read back, in words; nil when it is valid.
+function Spheres.list_item_error(item: string): string?
+	local kind, pattern = string.match(item, "^([^:]+):(.+)$")
+	if kind == nil or not item_kinds[kind] or string.find(item, "%c") then
+		return "Write kind:pattern, such as skill:publish-* or mcp:notion."
+	end
+	if exact_kinds[kind] and string.find(pattern :: string, "*", 1, true) then
+		return kind .. ": names one item; it takes no *."
+	end
+	return nil
+end
+
 local function absent(home: string, why: string?, code: string?, at: string?): SpheresFile
 	return {
 		present = false, state = if why then "unavailable" else "missing", why = why,

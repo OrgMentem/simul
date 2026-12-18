@@ -470,4 +470,37 @@ do
 	check(member(published, "dev", "deny").items ~= nil, "List Undo can redo its own membership")
 end
 
+do
+	-- Undo kept as data across a reload: delete, rename and a null placement,
+	-- then the same steps from their JSON text.
+	local before = tree()
+	local t = tree()
+	run(t, { kind = "batch", ops = { { kind = "delete", name = "notes" }, { kind = "rename", from = "dev", to = "work" } } })
+	J.set(J.get(t, "placements"), "~/manual", "papers")
+	local saved = J.encode(Edits.encode_changes(Edits.diff(before, t)))
+	local changes = assert(Edits.decode_changes(J.decode(saved)))
+	local edited = J.encode(t)
+	local redo = run(t, Edits.revert(changes))
+	check(J.encode(t) == J.encode(before), "Undo from saved data restores key order, nulls and the deleted sphere")
+	run(t, redo)
+	check(J.encode(t) == edited, "The saved Undo can redo its change")
+	J.set(J.get(t, "placements"), "~/manual", "dev")
+	local _, why = Edits.apply(t, Edits.revert(changes), HOME)
+	check(why ~= nil and J.get(J.get(t, "placements"), "~/manual") == "dev", "Saved Undo refuses a value another writer changed")
+end
+
+do
+	local t = tree()
+	refused(t, { kind = "list_item", list = "open", item = "bogus", on = true }, "A list item needs kind:pattern")
+	refused(t, { kind = "list_item", list = "open", item = "mcp:*", on = true }, "An exact kind takes no wildcard")
+	refused(t, { kind = "list_item", list = "open", item = "rule:style", on = true }, "Rule items go through Kit")
+	local undo = run(t, { kind = "list_item", list = "open", item = "skill:publish-*", on = true })
+	check(J.get(J.get(J.get(t, "lists"), "open"), "items").items[2] == "skill:publish-*", "A list item joins its list")
+	run(t, undo)
+	local last = run(t, { kind = "list_item", list = "open", item = "tool:b", on = false })
+	check(J.get(J.get(J.get(t, "lists"), "open"), "items") == nil, "Removing the last item removes the items key")
+	run(t, last)
+	check(J.get(J.get(J.get(t, "lists"), "open"), "items").items[1] == "tool:b", "Undo puts the last item back")
+end
+
 print("ok " .. count .. " sphere edit checks")

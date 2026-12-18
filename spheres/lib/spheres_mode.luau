@@ -1575,10 +1575,13 @@ end
 
 -- Moving out of the name or folder field applies what it holds. During a
 -- write the commit queues on the sheet and runs once the write ends, so
--- the typing goes on and no text is skipped.
+-- the typing goes on and no text is skipped. A field the user returns to
+-- leaves the queue: its next leave commits it.
 local function leave(st, sheet, to)
 	local from = sheet.focus or "field"
 	sheet.focus = to
+	local queued = sheet.leaves and table.find(sheet.leaves, to)
+	if queued then table.remove(sheet.leaves, queued) end
 	if from ~= to and (from == "field" or from == "folder") and not st.save_draft and not st.reason then
 		if not st.busy then commit_typed(st, sheet, from); return end
 		sheet.leaves = sheet.leaves or {}

@@ -370,6 +370,33 @@ function Cases.run(R)
 	persist()
 	check("Undo reverses the folder, then the rename", read().spheres[6].name == "notes" and read().spheres[6].projects_folder == nil)
 
+	-- A field the user returns to during the write leaves the queue: the
+	-- write's end neither saves nor trims the text still being typed.
+	act("sph:edit", "notes")
+	type_in("field", "journal")
+	key("tab")
+	for _, ch in { "~", "/", "w" } do key(ch, ch) end
+	for _, field in { "auto", "folder" } do
+		local layer = View.layer(st, R.ctx(roster))
+		H.block.event(roster, { ev = "focus", id = Fake.event_id(layer, Fake.by_key(layer, field), "layer") }, H.cx)
+	end
+	key("x", "x")
+	key("/", "/")
+	persist()
+	flush_probes()
+	check("a field the user returns to during the write keeps its text, and the write's end saves nothing from it",
+		pending == nil and st.busy == nil and st.sheet.focus == "folder" and st.sheet.folder.text == "~/wx/"
+			and read().spheres[6].name == "journal" and read().spheres[6].projects_folder == nil)
+	key("p", "p")
+	act("sph:cancel")
+	persist()
+	check("its next leave saves the whole text", read().spheres[6].projects_folder == "~/wx/p" and st.sheet == nil)
+	key("u", "u")
+	persist()
+	key("u", "u")
+	persist()
+	check("Undo reverses that folder, then the rename", read().spheres[6].name == "notes" and read().spheres[6].projects_folder == nil)
+
 	act("sph:edit", "client")
 	type_in("auto", "~/two")
 	key("enter")

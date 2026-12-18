@@ -1,5 +1,24 @@
 # Simul and Spheres changelog
 
+## Changes in 0.431.1
+
+- **Kit shows when more spheres lie to the right.** When the window is too
+  narrow for every sphere column, the right edge of Kit's table fades. The
+  fade goes when you scroll to the last column, and it does not show when
+  every column fits.
+- **Kit's sideways table, fixed.** After 0.431.0:
+  - `h` and `l` bring the whole sphere column into view; it no longer stops
+    under the item names.
+  - `k` brings the row above into view below the sphere headings, not under
+    them.
+  - Picking a sphere on the phone starts its list at the top again.
+  - Opening Kit, or **View in Kit** for a sphere, brings the sphere's
+    column into view.
+  - Item names keep their room with more than 16 spheres.
+  - "No matches", "No faults" and "No new learned skills" stay in view.
+  - The fade stays under an open item's details in a narrow window.
+  - A dimmed row no longer shows other spheres' marks through its name.
+
 ## Changes in 0.431.0
 
 - **Kit shows every sphere at once.** Kit showed six sphere columns at a

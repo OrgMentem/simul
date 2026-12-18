@@ -31,6 +31,8 @@ local RANK = { light = 1, probe = 2, full = 3 }
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
+-- A sphere heading's reveal target (kit_view `headings`), past the fixed names.
+local REACH = "main.app.body.kit.matrix.grid.headings.cells.c%d.reach"
 -- A group folds only when it is long: past FOLD_OVER skills (or rows, for a
 -- group without a bundle) it shows FOLD_SHOW and folds the rest.
 local FOLD_OVER, FOLD_SHOW = 20, 12
@@ -297,19 +299,22 @@ function settle(st)
 	-- Rows from disk or estimates can lack an item that only omp finds: the
 	-- full scan opens it again.
 	st.restoring = if st.provisional and key and not found then key else nil
+	-- An open, or a sphere asked for before the rows came: its column into view once.
+	if st.reveal_column then
+		st.reveal_column = nil
+		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
+	end
 	local current = st.model.columns[st.column]
 	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
 	mark(st)
 end
-
-local REACH = "main.app.body.kit.matrix.grid.headings.cells.c%d.reach"
 
 local function select_sphere(st, sphere)
 	st.column_name, st.only = sphere, true
 	if st.model then
 		for i, col in st.model.columns do if col.name == sphere then st.column = i; break end end
 		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
-	end
+	else st.reveal_column = true end
 	mark(st)
 end
 
@@ -584,6 +589,7 @@ function Kit.open(st, sphere)
 	if sphere then select_sphere(st, sphere) end
 	if st.active then return end
 	st.active = true
+	st.reveal_column = true
 	local ok, records = pcall(st.api.kv.get, SEEN)
 	st.seen = if ok and type(records) == "table" then records else {}
 	ok, records = pcall(st.api.kv.get, LEFT)

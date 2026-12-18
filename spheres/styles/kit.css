@@ -398,11 +398,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 
 @media (max-width: 900px) {
 	.kit-g-p:not(.is-keep) { display: none; }
-	.kit-c, .sf-region.sf-region .kit-sh { width: 70px; }
 }
 /* pane copy (tools/pane_css.py) */
 :where(.pw-900) .kit-g-p:not(.is-keep) { display: none; }
-:where(.pw-900) .kit-c, .sf-region.sf-region :where(.pw-900) .kit-sh { width: 70px; }
 /* end pane copy */
 
 @media (max-width: 640px) {

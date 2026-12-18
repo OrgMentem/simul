@@ -131,7 +131,7 @@ verify_children(View.body(state))
 local unchecked = scan(0)
 local deadline = "Estimate · Not checked with omp 9.9.9: The isolated omp discovery check timed out"
 unchecked.columns[1].checked, unchecked.columns[1].estimated, unchecked.columns[1].reason = false, true, deadline
-local estimates = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+local estimates = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end })
 open_page(estimates)
 finish(unchecked)
 local function deadline_visible(node)
@@ -200,7 +200,7 @@ api.json.encode = function(value)
 	return "request"
 end
 do
-	local pick = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+	local pick = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end })
 	open_page(pick)
 	local shelves = scan(7)
 	table.insert(shelves.bundles, { kind = "shelf", path = "/home/clone/shelf" })
@@ -215,7 +215,7 @@ do
 end
 
 local saved
-local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end,
+local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end, reveal = function() end,
 	save = function() saved = Kit.save(Kit.get(pane)); return true end })
 local firstScan = scan(7)
 firstScan.fingerprint = "before"
@@ -298,13 +298,13 @@ finish({ version = 1, id = "inverse", op = "move", phase = "done" })
 table.remove(timers, 1).callback()
 check("leaving Kit stops ten-second scans", #requests == 0 and #timers == 0)
 
-local clone = Kit.init({}, api, { recover_id = "cloned", recover_op = "apply" }, { render = function() end, focus = function() end })
+local clone = Kit.init({}, api, { recover_id = "cloned", recover_op = "apply" }, { render = function() end, focus = function() end, reveal = function() end })
 open_page(clone)
 Kit.leave(clone)
 finish({ version = 1, id = "cloned", op = "init-existing", phase = "done",
 	kitFolder = { path = "/home/cloned", consent = true, missing = { "/home/extra/.agents" } } })
 local linked_clone = Kit.save(clone)
-clone = Kit.init({}, api, linked_clone, { render = function() end, focus = function() end })
+clone = Kit.init({}, api, linked_clone, { render = function() end, focus = function() end, reveal = function() end })
 open_page(clone)
 finish(scan(7))
 check("reopening after linking a clone offers consent and names missing bundles",
@@ -315,7 +315,7 @@ table.remove(timers, 1).callback()
 
 local reloadedPane = {}
 local reloaded = Kit.init(reloadedPane, api, { recover_id = "saved-plan", recover_op = "apply" },
-	{ render = function() end, focus = function() end })
+	{ render = function() end, focus = function() end, reveal = function() end })
 open_page(reloaded)
 reloaded.wide = true
 check("reopening asks the journal about an in-flight Apply", requests[1].argv[6] == "recover")
@@ -323,7 +323,7 @@ Kit.leave(reloaded)
 finish({ version = 1, id = "saved-plan", op = "move", phase = "done" })
 check("reopening after a completed Apply restores its Undo", reloaded.undo.id == "saved-plan" and not reloaded.recover_id)
 do
-	local gone = Kit.init({}, api, { recover_id = "gone", recover_op = "apply" }, { render = function() end, focus = function() end })
+	local gone = Kit.init({}, api, { recover_id = "gone", recover_op = "apply" }, { render = function() end, focus = function() end, reveal = function() end })
 	open_page(gone)
 	check("reopening asks the journal about the saved change", requests[1].argv[6] == "recover")
 	Kit.leave(gone)
@@ -486,7 +486,7 @@ finish({ version = 1, refused = "No local consent to change rule", consentTarget
 Kit.act(reloaded, "kit-w-consent", "/home/alpha/.agents")
 local record = Kit.save(reloaded)
 Kit.leave(reloaded)
-local returned = Kit.init({}, api, record, { render = function() end, focus = function() end })
+local returned = Kit.init({}, api, record, { render = function() end, focus = function() end, reveal = function() end })
 open_page(returned)
 local prior = pattern_scan()
 prior.fingerprint = "remote-old"
@@ -524,7 +524,7 @@ Kit.act(returned, "kit-w-apply", "old:old-hash")
 check("Apply shows but does not approve the CLI replacement draft",
 	returned.write.plan.id == "new" and #requests == 0 and not returned.recover_id)
 
-local callbacks = { render = function() end, focus = function() end }
+local callbacks = { render = function() end, focus = function() end, reveal = function() end }
 local consent = Kit.init({}, api, { write = { form = { kind = "consent", target = "/home/alpha/.agents" } } }, callbacks)
 open_page(consent)
 finish(pattern_scan())
@@ -755,7 +755,7 @@ finish({ version = 1, status = "checked", project = "/home/alpha/web", cells = {
 check("the picked folder's check offers Turn off there", visible(sheet_or_item(after_undo, phone), "Turn off in web"))
 Kit.act(after_undo, "kit-close")
 
-local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end })
+local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end, reveal = function() end })
 open_page(adopted)
 local adoption_scan = scan(10)
 adoption_scan.closedAdoptions = { "adopted" }
@@ -767,7 +767,7 @@ local tick, opened
 local owner_api, owner_pane = table.clone(api), {}
 owner_api.timer = function(_, callback) tick = callback end
 local owner_page = Kit.init(owner_pane, owner_api, nil, {
-	render = function() end, focus = function() end, open = function(file) opened = file end,
+	render = function() end, focus = function() end, open = function(file) opened = file end, reveal = function() end,
 })
 local template = "/home/dotfiles/alpha/dot_agents/rules/review.md.tmpl"
 local package_a, package_b = "/home/stow/A/review.md", "/home/stow/B/review.md"
@@ -908,7 +908,7 @@ do
 	table.clear(timers)
 	local opened
 	local function page_with(data, saved_state)
-		local st = Kit.init({}, api, saved_state, { render = function() end, focus = function() end,
+		local st = Kit.init({}, api, saved_state, { render = function() end, focus = function() end, reveal = function() end,
 			reveal = function() end, open = function(path) opened = path end })
 		open_page(st)
 		finish(data)
@@ -1281,7 +1281,7 @@ do
 	} }
 	local wide, phone = { cols = 150, rows = 45 }, { cols = 45, rows = 45 }
 	local function visit(saved)
-		local page = Kit.init({}, tour_api, saved, {})
+		local page = Kit.init({}, tour_api, saved, { reveal = function() end })
 		Kit.enter(page)
 		return page
 	end
@@ -1491,7 +1491,7 @@ do
 	check("the new-agent form shows waiting updates from the engine reply",
 		text(form, "1 update waiting") and text(form, "Review") and text(form, "Start anyway"))
 
-	local st = Kit.init(ui, api, nil, { focus = function() end, render = function() end })
+	local st = Kit.init(ui, api, nil, { focus = function() end, reveal = function() end, render = function() end })
 	st.active, st.model, st.sources.by_id[source_id] = true, {}, {}
 	local cx, frame = { cols = 140, rows = 45 }, function() end
 	local renamed = reply:gsub('"kind":"update"', '"kind":"renamed"'):gsub('"verb":"review"', '"verb":"follow"')
@@ -1842,7 +1842,7 @@ do
 	local data = scan(30)
 	data.managedOn = "studio"
 	data.kitFolder = "/home/.config/simul/kit"
-	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end })
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function() end })
 	open_page(page)
 	finish(data)
 	Kit.progress(page)
@@ -1924,7 +1924,7 @@ do
 	table.insert(data.items, { name = "vault", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents",
 		unavailable = "secret-not-readable-on-devbox" })
 	data.columns[1].cells[tostring(#data.items)] = { state = "closed", reason = "Not in the file omp loads" }
-	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end })
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function() end })
 	open_page(page)
 	finish(data)
 	Kit.progress(page)
@@ -2141,7 +2141,7 @@ do
 		table.remove(queue, 1).done({ status = 0, stdout = "reply" })
 	end
 	local opened, moved, copied
-	local page = Kit.init({}, git_api, nil, { render = function() end, focus = function() end, open = function(p) opened = p end,
+	local page = Kit.init({}, git_api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function(p) opened = p end,
 		copy = function(t) copied = t end })
 	local mac, phone = { cols = 145, rows = 45 }, { cols = 48, rows = 45 }
 	local function find(root, value)
@@ -2576,7 +2576,7 @@ end
 do
 	while requests[1] do table.remove(requests, 1) end
 	kv.kit_tour_seen_v1 = nil
-	local queued = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
+	local queued = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, folder_settings = true })
 	Kit.enter(queued)
 	open_page(queued)
 	Kit.queue(queued, "kit-w-setup-folder")
@@ -2585,7 +2585,7 @@ do
 	local saved = Kit.save(queued)
 	Kit.leave(queued)
 	while requests[1] do table.remove(requests, 1) end
-	queued = Kit.init({}, api, saved, { render = function() end, focus = function() end, folder_settings = true })
+	queued = Kit.init({}, api, saved, { render = function() end, focus = function() end, reveal = function() end, folder_settings = true })
 	Kit.enter(queued)
 	open_page(queued)
 	local raw = scan(2)
@@ -2610,7 +2610,7 @@ end
 do
 	while requests[1] do table.remove(requests, 1) end
 	kv.kit_tour_seen_v1 = true
-	local busy = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
+	local busy = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, folder_settings = true })
 	open_page(busy)
 	local raw = scan(2)
 	raw.defaultKitFolder = "/home/.config/simul/kit"
@@ -2633,7 +2633,7 @@ end
 -- the scan drops it, so a later visit opens no form.
 do
 	while requests[1] do table.remove(requests, 1) end
-	local left = Kit.init({}, api, nil, { render = function() end, focus = function() end, folder_settings = true })
+	local left = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, folder_settings = true })
 	open_page(left)
 	Kit.queue(left, "kit-w-init-existing")
 	Kit.leave(left)
@@ -2835,7 +2835,7 @@ do
 		for _, line in text(root) do if line:find(value, 1, true) then return true end end
 		return false
 	end
-	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end })
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end })
 	local mac = { cols = 145, rows = 45 }
 	local raw = scan(1)
 	raw.kitFolder = "/home/kit"
@@ -2952,13 +2952,13 @@ do
 	Kit.leave(page)
 	local reloaded = Kit.init({}, api, { write = { request = { op = "adopt-bundle", path = "/home/work/shared", alsoUse = true },
 		paths_plan = { plan = paths_plan("paths-4"), request = { op = "adopt-bundle", path = "/home/work/shared" } } } },
-		{ render = function() end, focus = function() end })
+		{ render = function() end, focus = function() end, reveal = function() end })
 	check("a reload during the Also use draft keeps the paths draft", reloaded.write.plan ~= nil and reloaded.write.plan.id == "paths-4"
 		and reloaded.write.request.alsoUse == nil and reloaded.write.paths_plan == nil)
 
 	-- A bundle with nothing to move says why in the picker; a refusal stays in the picker, with its button.
 	local opened
-	local picker_page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function(path) opened = path end })
+	local picker_page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function(path) opened = path end })
 	local braw = scan(1)
 	braw.kitFolder = "/home/kit"
 	table.insert(braw.bundles, { kind = "sphere", path = "/home/play/.agents", owner = { kind = "plain" }, adoptable = true, exists = true, ownSphere = "play" })

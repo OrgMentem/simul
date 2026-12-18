@@ -62,7 +62,7 @@ do
 end
 
 do
-	for _, kind in { "settings", "keys", "restart", "close", "interrupt", "bring", "sessions", "new" } do
+	for _, kind in { "settings", "keys", "restart", "close", "bring", "sessions", "new" } do
 		local source = ui()
 		source.sheet = { kind = kind, sel = 3, cancel = true, page = 2, field = "prompt", cwd = "/a", detail = true,
 			filter = { text = "a", cursor = 1 }, form = { cwd = "/a", prompt = { text = "unsent", cursor = 2 } },

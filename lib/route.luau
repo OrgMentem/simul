@@ -72,6 +72,8 @@ export type Extra = {
 	-- line's note is open.
 	removed: { a: C.QuickAction, n: number }?,
 	reset: { C.QuickAction }?,
+	-- Why the edited quick action was not saved (roster.luau `commit_quick`).
+	qa_error: string?,
 	info: boolean?,
 	form: Form?,
 	root: string?,
@@ -142,6 +144,7 @@ export type State = {
 	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
 	parked: boolean,
 	outdated: boolean, -- some agent runs an older omp
+	restartable: boolean?, -- the selected agent is idle on an older omp: `r` restarts it at once
 	undrawn: boolean, -- Tern no longer draws the selected agent (its card restarts it)
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
 	guess: boolean?, -- the reply field being typed in is empty and offers omp's guess for ⇥ (Reply.ghost)
@@ -179,7 +182,7 @@ export type State = {
 	deck_done: boolean?,
 }
 
-local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true, bring = true }
+local CONFIRM: { [string]: boolean } = { close = true, restart = true, bring = true }
 
 -- Draft states in which a send is on its way (lib/reply.luau).
 local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
@@ -311,6 +314,15 @@ function Route.targets(list: C.List?, pane: number?): { Target }
 	return out
 end
 
+-- A restart that one gesture names (`r` on a card, the card menu's entry,
+-- the Restart of a card Tern no longer draws) applies at once when that one
+-- target is idle: no turn stops, no question closes, and its session resumes
+-- in its pane (dev/kit-decisions.md decision 35). Several targets, none, or
+-- one that works or waits (an undrawn agent) keep the review.
+function Route.restart_at_once(targets: { Target }): boolean
+	return #targets == 1 and targets[1].identity.state == "idle"
+end
+
 -- Count idle restart targets from other windows in a merged roster, but
 -- only send targets from this window.
 function Route.feed_targets(list: C.List?): ({ Target }, number)
@@ -423,6 +435,7 @@ function Route.state(ctx: C.ViewCtx): State
 		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
+		restartable = verbs ~= nil and verbs.undrawn ~= true and verbs.state == "idle" and verbs.omp ~= nil and verbs.omp.outdated == true,
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
 		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping and not draft.after_turn,
 		guess = replying and not answer_line and not ui.search_open and draft ~= nil and Reply.ghost(draft) ~= nil,
@@ -513,8 +526,11 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "parked" then
 		return state.parked
 	elseif when == "outdated" then
-		-- On the card of an agent Tern no longer draws, `r` restarts that agent.
-		return state.outdated and not state.undrawn
+		-- On the card of an idle agent on an older omp, or of one Tern no
+		-- longer draws, `r` restarts that agent; elsewhere it reviews them all.
+		return state.outdated and not state.undrawn and state.restartable ~= true
+	elseif when == "restartable" then
+		return state.restartable == true and not state.undrawn
 	elseif when == "undrawn" then
 		return state.undrawn
 	elseif when == "past" then
@@ -1057,13 +1073,13 @@ local function view_key(state: State, key: any): Command?
 	elseif k == "b" then
 		act = "unpark"
 	elseif k == "i" then
-		act = "sheet-interrupt"
+		act = "interrupt"
 	elseif k == "g" then
 		act = "git-agent"
 	elseif k == "w" then
 		act = "rwp-open"
 	elseif k == "r" then
-		act = "sheet-restart"
+		act = if state.restartable or state.undrawn then "restart" else "sheet-restart"
 	elseif name == "escape" or name == "esc" then
 		act = "close-card"
 	end
@@ -1183,6 +1199,18 @@ end
 Route.DOUBLE_MS = 450
 
 export type Tap = { pane: number, at: number, closed: boolean? }
+
+-- A send from a working agent's field empties it, and the empty field holds
+-- stop in the slot where send just was (lib/v_card.luau `reply_area`): a
+-- second tap of a double tap on send lands on stop. So a stop on `pane`
+-- within STOP_GUARD_MS after a send from that pane's field (`sent`: the
+-- pane and tern.now() ms of the send) does nothing; any later stop, or a
+-- stop on another agent, interrupts at once.
+Route.STOP_GUARD_MS = 700
+
+function Route.stop_ignored(sent: Tap?, pane: number, now: number): boolean
+	return sent ~= nil and sent.pane == pane and now - sent.at < Route.STOP_GUARD_MS
+end
 
 
 -- What a tap on the card or row of `pane` does, in the view on screen. `head`:
@@ -1319,11 +1347,6 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 			return nil
 		end
 		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file } }
-	elseif sheet.kind == "interrupt" then
-		if sheet.pane == nil or extra.identity == nil then
-			return nil
-		end
-		return { act = "interrupt", pane = sheet.pane, identity = extra.identity }
 	elseif sheet.kind == "restart" then
 		-- The targets frozen when the sheet opened, not the list as it is now.
 		local targets: { { pane: number, identity: C.Identity } } = {}

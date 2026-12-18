@@ -120,6 +120,11 @@ of when the message lands. **steer** and **after the turn** need omp.
 send. If the turn does not stop, the draft stays and the card says
 `The turn did not stop`.
 
+With the field empty, its send button is a stop: a tap interrupts the turn
+at once, as `i` does. A stop within 0.7 seconds of a send from the same
+field does nothing, because the stop takes the send button's place as the
+field empties.
+
 ![The three ways to send to a working agent](../assets/screenshots/reply-modes.png)
 
 ### Queued messages

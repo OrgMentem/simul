@@ -88,7 +88,7 @@ for _, field in { "quick", "model", "folder" } do
 	Route.extra(ctx.ui.sheet).field = field
 	add("settings/field/" .. field, ctx, "settings-" .. field)
 end
-for _, kind in { "keys", "sessions", "close", "interrupt", "restart", "bring" } do
+for _, kind in { "keys", "sessions", "close", "restart", "bring" } do
 	for _, cancel in { false, true } do
 		local ctx = context({ sheet = Route.sheet(kind, 105), open = 101, search_open = true })
 		ctx.ui.sheet.cancel = cancel

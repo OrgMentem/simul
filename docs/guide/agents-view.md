@@ -63,7 +63,7 @@ See [Known limits](../reference/limits.md#display-and-alerts).
 | **Dismiss** `d` | Leaves the pane open and keeps the card out of **Needs you** until the agent changes. A check in **Idle** marks a dismissed card. |
 | **Bring back** `b` | Restores the parked pane, usually in a new tab of the current session. If the move fails, the pane can stay beside the focused pane. While parked, the agent keeps running without a tab. |
 | **Close** `x` | Closes the pane, as does **×**. |
-| **Stop** `i` | Asks you to interrupt a working agent. **Interrupt** stops only the turn and leaves the pane open. |
+| **Stop** `i` | Interrupts a working agent at once. Only the turn stops: the agent keeps its partial output, waits for your next prompt, and its pane stays open. The stop pulses until omp answers. A stop within 0.7 seconds of a send from the same card does nothing, so the second tap of a double tap on send does not stop the turn. |
 
 Simul asks you to confirm before you close a working agent, a crew's lead
 or a [whole crew](crews.md). Other closes, from a

@@ -401,17 +401,19 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	if #Snooze.snoozed_in(list, agent) > 0 then
 		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
 	end
-	-- The restart review lists idle agents on an older omp (Route.restartable).
+	-- An idle agent on an older omp restarts at once; one Tern no longer
+	-- draws restarts at once while idle, and reviews first while it works
+	-- or waits (Route.restart_at_once).
 	local omp = agent.omp
 	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
-		table.insert(out, item("sheet-restart=" .. pane, "Restart it (Tern stopped drawing it)"))
+		table.insert(out, item("restart=" .. pane, "Restart it (Tern stopped drawing it)"))
 	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
 		-- Names the action and its target (user, 2026-11-20: "Review the
-		-- restart" meant nothing to most users); the sheet still confirms.
+		-- restart" meant nothing to most users).
 		if omp.latest ~= nil then
-			table.insert(out, item("sheet-restart=" .. pane, "Restart on omp " .. omp.latest .. "…"))
+			table.insert(out, item("restart=" .. pane, "Restart on omp " .. omp.latest))
 		else
-			table.insert(out, item("sheet-restart=" .. pane, "Restart on newer omp…"))
+			table.insert(out, item("restart=" .. pane, "Restart on newer omp"))
 		end
 	end
 	-- Leave crew and join crew (CONTEXT.md): only for an agent that something

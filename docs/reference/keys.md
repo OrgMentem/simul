@@ -118,9 +118,10 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `b` | Bring back |
 | `J` | Next tier of the idle lane |
 | `K` | This tier's first card, or the tier before |
-| `i` | Interrupt |
+| `i` | Interrupt (stops the turn) |
 | `g` | Its folder in the git block |
 | `w` | Rewind to an earlier message |
+| `r` | Restart it on the newest omp |
 | `r` | Restart older omp |
 | `r` | Restart it (Tern stopped drawing it) |
 | `esc` | Close the card |

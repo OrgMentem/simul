@@ -5,11 +5,16 @@ running agent, and a missing confirmation can hide a delivered reply.
 
 ## An agent still uses an older omp
 
-**Restart older omp** `r` in **Agents** reviews idle agents on an older omp.
-On the phone, the command and count are in the lane toggle's long-press
-menu. On both, a selected `not drawn` card limits the restart to that agent.
-For one agent, use **Restart on omp** *version*… in its
-[card menu](menus.md#change-an-agents-state).
+`r` on the card of an idle agent on an older omp restarts that agent at
+once, as does **Restart on omp** *version* in its
+[card menu](menus.md#change-an-agents-state). Its card lights when the
+restart is done. `r` on a `not drawn` card restarts that agent at once when
+it is idle; when it works or waits, the restart sheet says that its turn
+stops or its question closes, and asks first.
+
+Elsewhere, **Restart older omp** `r` in **Agents** reviews all idle agents
+on an older omp. On the phone, the command and count are in the lane
+toggle's long-press menu.
 
 The restart sheet lists idle agents on an older omp. It shows the target
 version once and each agent's current version when known, or **Older omp**.
@@ -86,10 +91,10 @@ menu on the phone, opens Find for that window. It appears only when
 | Row action | What happens |
 | --- | --- |
 | **Dismiss until its next turn** | Moves the agent to idle until another turn ends. |
-| **Bring here (closes it there, resumes it in a new tab here)** | On confirmation, closes the old pane and resumes its omp session here. This stops any working turn. |
+| **Bring here (closes it there, resumes it in a new tab here)** | Closes the old pane and resumes its omp session in a new tab here. An idle agent comes at once. For a working agent, a sheet says that its turn stops and asks first. |
 | **Close (ends its program)** | Asks you to confirm with **Close agent**, which ends the agent. |
 
-A tap on the row also offers **Bring here**. The new tab goes to the Tern
+A tap on the row also brings the agent here. The new tab goes to the Tern
 session with the project's name, and Simul makes that session if it does
 not exist. If omp stays alive after its pane
 closes, Simul reports the closure and the row leaves. Resume from the

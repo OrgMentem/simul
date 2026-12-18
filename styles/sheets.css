@@ -593,8 +593,8 @@
 		& .ar-sheet-group { padding: 10px 0 0 8px; }
 		& .ar-set-h { font-size: 12px; }
 		/* Settings' tabs move to the foot row, as on a phone on its side
-		   (kit C12 R3): pinned low. While a field is edited the foot holds
-		   its Cancel and Save, and no tabs (lib/v_sheets.luau). */
+		   (kit C12 R3): pinned low, while a field is edited too (it saves
+		   when its typing ends; lib/v_sheets.luau). */
 		& .ar-pref-content > .ar-pref-tabs { display: none; }
 		& .sf-ov-foot:has(.ar-sheet-f.is-tabs) { display: flex; }
 		& .ar-pref-foot-tabs {

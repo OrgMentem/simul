@@ -1,15 +1,15 @@
 --!strict
--- What a form held when it closed without a save (esc, the phone's pull, a
--- tap outside, another sheet; 2026-12-14: "keep drafts on reopen, then
--- drop Cancel"). Opening the same form for the same target shows it again,
--- caret at the end; a save is the one way to drop it. One draft per key
+-- What a field held when its typing ended and Simul could not save it (a
+-- value that names nothing, a full outbox; a field saves when its typing
+-- ends: lib/v_sheets.luau `leave`). Opening the same field for the same
+-- target shows it again, caret at the end, with its error. One draft per key
 -- (`settings:model`, `settings:quick:2`, `page:<project>`) for each owner
 -- table (a roster's `ui`, or the model row's api), in memory only: a reload
 -- drops them and nothing goes to kv. Reply drafts are another thing
 -- (`ui.drafts`, by pane).
 --
--- Callers: lib/model_pick.luau, lib/page_appearance.luau, lib/v_sheets.luau
--- (`park`), roster.luau (`begin_quick`).
+-- Callers: lib/model_pick.luau, lib/v_sheets.luau (`leave`), roster.luau
+-- (`begin_quick`).
 local Drafts = {}
 
 local store: { [any]: { [string]: any } } = setmetatable({}, { __mode = "k" }) :: any

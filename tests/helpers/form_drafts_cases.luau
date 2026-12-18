@@ -1,10 +1,11 @@
 --!nonstrict
--- Settings fields keep what was typed when the sheet closes without a save
--- (esc, the phone's pull, which sends esc, and a tap outside), on the real
--- roster (lib/v_sheets.luau `park`, lib/form_drafts.luau; 2026-12-14:
--- "keep drafts on reopen, then drop Cancel"): reopening the same field shows
--- the draft, another field opens on its saved value, and Save ends the draft.
+-- Settings fields save when their typing ends, on the real roster
+-- (lib/v_sheets.luau `leave`; dev/kit-decisions.md decision 35): ⏎, esc and
+-- the phone's pull (which sends esc), a tap outside, another field. A value
+-- that cannot be saved stays as the field's draft (lib/form_drafts.luau),
+-- a notice says why, and the field opens again on it with its error.
 local H = require("./focus_runtime")
+local C = require("../../lib/contracts")
 local FormDrafts = require("../../lib/form_drafts")
 local Route = require("../../lib/route")
 local Sheets = require("../../lib/v_sheets")
@@ -38,58 +39,65 @@ function Cases.run(R)
 		tap("settings-page", "2")
 	end
 	local function edit() return Route.extra(ui.sheet).edit end
-	local saved = { label = r.settings.actions[1].label, prompt = r.settings.actions[1].prompt }
-	local second = r.settings.actions[2].prompt
 
-	-- A quick action: esc while typing closes the whole sheet and saves nothing.
+	-- A quick action: esc while typing closes the sheet and saves the text.
 	replies()
 	tap("qa-edit", "1")
 	TextEdit.set(edit().prompt, "Tag v2.4.1 and push.")
 	key("escape")
 	check("esc while typing closes the sheet", ui.sheet == nil)
-	check("esc saves nothing", r.settings.actions[1].prompt == saved.prompt)
-	local kept = FormDrafts.take(ui, FormDrafts.quick_key(1, true))
-	check("the draft is held in memory under its action", kept ~= nil and kept.prompt == "Tag v2.4.1 and push.")
-	FormDrafts.put(ui, FormDrafts.quick_key(1, true), kept)
-	replies()
-	tap("qa-edit", "1")
-	check("reopening the action shows the draft, caret at the end", edit().prompt.text == "Tag v2.4.1 and push."
-		and edit().prompt.cursor == #"Tag v2.4.1 and push." and edit().label.text == saved.label, edit().prompt.text)
+	check("esc saves the quick action", r.settings.actions[1].prompt == "Tag v2.4.1 and push.", r.settings.actions[1].prompt)
+	check("a saved field leaves no draft", FormDrafts.take(ui, FormDrafts.quick_key(1, true)) == nil)
 
-	-- A tap outside keeps it too; another action opens on its own text.
+	-- A tap outside saves too.
+	replies()
+	tap("qa-edit", "2")
+	TextEdit.set(edit().label, "Ship it")
 	outside()
-	check("a tap outside closes the sheet", ui.sheet == nil)
+	check("a tap outside closes the sheet and saves the field", ui.sheet == nil and r.settings.actions[2].label == "Ship it", r.settings.actions[2].label)
+
+	-- A tap on another action's field saves the open one first.
 	replies()
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "Release")
 	tap("qa-edit", "2")
-	check("another action opens on its saved text", edit().prompt.text == second, edit().prompt.text)
+	check("another action's field saves the open edit", r.settings.actions[1].label == "Release" and ui.sheet.sel == #Sheets.SETTINGS + 2
+		and edit().label.text == "Ship it", r.settings.actions[1].label)
 	key("escape")
+
+	-- A value that cannot be saved (a full outbox: Simul is busy). It stays
+	-- as the field's draft, the notice says why, and the field opens on it
+	-- with its error.
+	local function fill()
+		r.outbox = {}
+		for i = 1, C.LIMIT.out_records do
+			table.insert(r.outbox, { id = "fill." .. i, gen = ui.gen, act = "read", at = os.time() })
+		end
+	end
 	replies()
 	tap("qa-edit", "1")
-	check("the first action's draft outlived the tap outside and the other edit", edit().prompt.text == "Tag v2.4.1 and push.")
-
-	-- A tap on another action's field keeps the open edit's draft.
-	tap("qa-edit", "2")
+	TextEdit.set(edit().prompt, "Held back.")
+	fill()
+	key("escape")
+	check("a value that cannot be saved closes the sheet and saves nothing", ui.sheet == nil and r.settings.actions[1].prompt == "Tag v2.4.1 and push.")
+	local draft = FormDrafts.take(ui, FormDrafts.quick_key(1, true))
+	check("what was typed is kept as the field's draft", draft ~= nil and draft.prompt == "Held back." and draft.error ~= nil)
+	FormDrafts.put(ui, FormDrafts.quick_key(1, true), draft)
+	replies()
 	tap("qa-edit", "1")
-	check("moving to another action and back keeps the draft", edit().prompt.text == "Tag v2.4.1 and push.")
-
-	-- Save ends the draft: the next edit opens on the saved action.
+	check("the field opens on what was typed, with its error", edit().prompt.text == "Held back."
+		and string.find(Route.extra(ui.sheet).qa_error or "", "busy", 1, true) ~= nil, Route.extra(ui.sheet).qa_error)
+	-- ⏎ while it still cannot be saved keeps the edit open, with its error.
 	tap("sheet-change")
-	check("Save keeps the text as the action", r.settings.actions[1].prompt == "Tag v2.4.1 and push." and Route.extra(ui.sheet).field == nil)
-	check("Save leaves no draft behind", FormDrafts.take(ui, FormDrafts.quick_key(1, true)) == nil)
+	check("⏎ on a value that cannot be saved keeps the edit open", Route.extra(ui.sheet).field == "quick" and edit().prompt.text == "Held back.")
+	-- The window took the outbox.
+	r.outbox = {}
+	tap("sheet-change")
+	check("⏎ saves once it can, and the error goes", r.settings.actions[1].prompt == "Held back." and Route.extra(ui.sheet).field == nil
+		and Route.extra(ui.sheet).qa_error == nil)
 	key("escape")
 
-	-- A draft whose place now holds another action is dropped.
-	replies()
-	tap("qa-edit", "2")
-	TextEdit.set(edit().label, "Draft label")
-	key("escape")
-	r.settings.actions[2] = { label = "moved", prompt = "Moved here.", when = { "turn" }, mode = "now" }
-	replies()
-	tap("qa-edit", "2")
-	check("a draft for a place that changed is dropped", edit().label.text == "moved" and edit().prompt.text == "Moved here.")
-	key("escape")
-
-	-- The classifier model row: the typed filter survives esc and a tap outside.
+	-- The classifier model row: what was typed saves on esc and a tap outside.
 	local row
 	for i, field in Sheets.SETTINGS do
 		if field.name == "classify_model" then row = i end
@@ -100,12 +108,30 @@ function Cases.run(R)
 		tap("sheet-change")
 		return ui.sheet.pick
 	end
-	TextEdit.set(model().buf, "sonnet")
-	check("esc in the model row is not the field's", key("escape") and ui.sheet == nil)
-	check("reopening the model row shows its filter", model().buf.text == "sonnet")
+	TextEdit.set(model().buf, "@task")
+	ui.sheet.pick.rows = {}
+	check("esc in the model row is the sheet's", key("escape") and ui.sheet == nil)
+	check("esc saves the model that was typed", r.settings.classify_model == "@task", tostring(r.settings.classify_model))
+	TextEdit.set(model().buf, "@review")
+	ui.sheet.pick.rows = {}
 	outside()
-	check("a tap outside keeps the filter", model().buf.text == "sonnet")
+	check("a tap outside saves it too", r.settings.classify_model == "@review", tostring(r.settings.classify_model))
+	-- Text that names no role or model: nothing saves, the notice says why,
+	-- and the row opens again on it, red.
+	TextEdit.set(model().buf, "x y")
+	ui.sheet.pick.rows = {}
+	ui.notice = nil
 	key("escape")
+	check("text that names no model saves nothing", r.settings.classify_model == "@review")
+	check("the notice names the model row", ui.notice ~= nil and string.find(ui.notice.text, "Classifier model not saved", 1, true) ~= nil, ui.notice and ui.notice.text)
+	local kept = model()
+	check("the row opens again on the text, red", kept.buf.text == "x y" and kept.bad == true)
+	TextEdit.set(kept.buf, "")
+	key("escape")
+	-- An untouched row changes nothing.
+	model()
+	key("escape")
+	check("opening the row and leaving it changes nothing", r.settings.classify_model == "@review")
 end
 
 return Cases

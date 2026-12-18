@@ -227,7 +227,7 @@ end
 -- What the edited line's ⓘ opens (lib/info.luau).
 local INFO = {
 	"A badge shows how the action sends. btw asks beside the turn. A command badge names the command. steer reaches a working agent at its next step. A clock means after the turn.",
-	"Use the trash button or save with both fields empty to remove an action.",
+	"Use the trash button or clear both fields to remove an action.",
 }
 
 -- The overlay restores focus. Only a click can change a chip.
@@ -398,6 +398,11 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 	end
 	if Commands.parse(edit.prompt.text) == nil then
 		table.insert(fields, mode_choices(n, edit.mode or "now", keep))
+	end
+	-- A save that failed (roster.luau `commit_quick`): why, at the line, with
+	-- the text kept (C17).
+	if extra.qa_error ~= nil then
+		table.insert(fields, U.el("div", { class = "ar-set-h", key = "err" }, { U.text("ar-fail", extra.qa_error, "t") }))
 	end
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-editing" .. cur }, {
 		U.div("ar-set-r is-wide is-fields ar-qa-fields ar-qa-edit", fields, "r"),

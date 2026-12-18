@@ -1637,7 +1637,7 @@ export type ClassifyStats = { model: string, calls: { ClassifyCall } }
 
 -- Block-side UI state, one per roster block (the Mac and the phone share it).
 export type View = "agents" | "projects"
-export type SheetKind = "settings" | "keys" | "restart" | "close" | "interrupt" | "new" | "bring" | "sessions" | "rewind"
+export type SheetKind = "settings" | "keys" | "restart" | "close" | "new" | "bring" | "sessions" | "rewind"
 export type Sheet = { kind: SheetKind, pane: number?, sel: number, cancel: boolean }
 export type DraftState = "draft" | Status
 -- An edit of the card's own message before omp rewinds (lib/resend.luau; not
@@ -2855,6 +2855,9 @@ export type ViewCtx = {
 	arrived: { [number]: boolean }?,
 	bumped: { [string]: boolean }?,
 	leaving: { [number]: boolean }?,
+	-- Stops on their way (a stop's tap or `i`, until the window's answer):
+	-- the stop control breathes and takes no tap (lib/v_card.luau).
+	stopping: { [number]: boolean }?,
 	-- Closes waiting for their undo time (lib/close_undo.luau), by pane: the
 	-- lanes leave these cards out. `undo`: the newest, for the row's Undo
 	-- (lib/v_row.luau); `gen` keys its draining parts, `count` the closes.

@@ -2,13 +2,15 @@
 -- The layer (CSS in sheets.css): one sheet at a time, each Tern's own
 -- overlay over a scrim (`Sheets.panel`; Settings builds its own). Kinds
 -- (Contracts SheetKind): settings, keys (rows from lib/keys.luau), restart,
--- close, interrupt, bring, new agent, the session explorer
--- (lib/v_sessions.luau).
+-- close, bring, new agent, the session explorer (lib/v_sessions.luau).
 --
 -- Sheets use `layer.scrim.sheet.<child>`; settings inserts `content`
 -- before `body` for its page tabs (Contracts.path_sheet_row). Close,
--- interrupt and restart name what they act on and start on their confirm
--- button (lib/route.luau `Route.sheet`). Clicks reach the sheet without
+-- restart and bring name what they act on and start on their confirm
+-- button (lib/route.luau `Route.sheet`); each opens only for a surprise
+-- (dev/kit-decisions.md decision 35): a turn that stops, a crew, several
+-- agents. A stop interrupts at once, and one idle agent restarts or comes
+-- here at once (roster.luau). Clicks reach the sheet without
 -- pointer-events overrides (Tern 0.9.6 and later).
 --
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
@@ -163,46 +165,37 @@ function Sheets.select_page(ctx: C.ViewCtx, page: number)
 	sheet.sel = Sheets.page_bounds(ctx)
 end
 
--- True when a quick action's edit differs from the action it opened on (a
--- new one: when it holds any text).
-local function quick_changed(edit: any, a: C.QuickAction?): boolean
-	if a == nil then
-		return string.find(edit.label.text, "%S") ~= nil or string.find(edit.prompt.text, "%S") ~= nil
-	end
-	if edit.label.text ~= a.label or edit.prompt.text ~= a.prompt or edit.mode ~= (if a.mode == "after" then "after" else "now") then
-		return true
-	end
-	local on = 0
-	for _, yes in edit.when do
-		if yes then on += 1 end
-	end
-	for _, w in a.when do
-		if not edit.when[w] then return true end
-	end
-	return on ~= #a.when
-end
-
--- The settings sheet closes (esc, `,`, the phone's pull, a tap outside,
--- another sheet) with a field open: what the field held stays as that
--- field's draft, and opening the field again shows it (lib/form_drafts.luau:
--- a quick action by its place, the classifier model row, the spheres
--- pattern in its own `draft`). Only Save keeps a value.
-function Sheets.park(ui: any, sheet: C.Sheet, actions: { C.QuickAction }, api: any)
+-- The settings sheet's open field saves when its typing ends (decision 35:
+-- a gesture that names its result applies): ⏎ (roster.luau `sheet_change`),
+-- and here a tap on another tab and the sheet's close (esc, `,`, the
+-- phone's pull, a tap outside, another sheet). The roster passes
+-- `commit_quick`, which saves the quick action being edited. A value that
+-- cannot be saved stays as that field's draft (lib/form_drafts.luau: a
+-- quick action by its place, the classifier model row; the spheres pattern
+-- in its own `draft`) and opens again with its error. Returns why something
+-- was not saved, for the notice, else nil.
+function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: () -> boolean): string?
 	local extra = Route.extra(sheet)
-	if extra.field == "quick" and extra.edit ~= nil then
+	local missed: { string } = {}
+	if extra.field == "quick" and extra.edit ~= nil and not commit_quick() then
 		local n = sheet.sel - #Sheets.SETTINGS
-		local a = actions[n]
+		local a = (ctx.settings.actions or {})[n]
 		local edit = extra.edit
-		FormDrafts.put(ui, FormDrafts.quick_key(n, a ~= nil), if quick_changed(edit, a) then {
-			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode,
+		local why = extra.qa_error or "try again"
+		FormDrafts.put(ctx.ui, FormDrafts.quick_key(n, a ~= nil), {
+			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,
 			-- The action it was opened on: a draft for a place that now holds
 			-- another action (a move, a save in another window) is dropped.
 			was = if a ~= nil then { label = a.label, prompt = a.prompt } else nil,
-		} else nil)
-		extra.edit, extra.part, extra.field = nil, nil, nil
+		})
+		extra.edit, extra.part, extra.field, extra.qa_error = nil, nil, nil, nil
+		table.insert(missed, "Quick action not saved: " .. why)
 	end
-	if ModelPick.editing(sheet) then ModelPick.park(sheet, api) end
-	SpheresEditor.state(ui).field = nil
+	local model = ModelPick.leave(sheet, api)
+	if model ~= nil then table.insert(missed, "Classifier model not saved: " .. model) end
+	local pattern = SpheresEditor.leave(ctx)
+	if pattern ~= nil then table.insert(missed, "Regex not saved: " .. pattern) end
+	return if #missed > 0 then table.concat(missed, "; ") else nil
 end
 
 local function row_for(act: string, when: string): Keys.Key?
@@ -439,30 +432,22 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, group("Focus"))
 		for _, node in require("./focus_ui").settings_page(ctx) do table.insert(body, node) end
 	end
-	-- While a field is edited the footer saves it, so a touch screen needs no
-	-- ⏎. No Close and no Cancel: a tap outside, esc, `,` and the phone's pull
-	-- close the sheet, and the field keeps what was typed as its draft
-	-- (Sheets.park).
+	-- No Save, no Close and no Cancel: a field saves when its typing ends
+	-- (⏎, a tap elsewhere, another tab, and the sheet's close: a tap outside,
+	-- esc, `,` and the phone's pull; Sheets.leave).
 	local spheres_field = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).field ~= nil
-	local spheres_saving = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).saving.field ~= nil
 	local model_field = ModelPick.editing(sheet)
 	local editing_field = extra.field == "quick" or spheres_field or model_field
-	local buttons: { any } = if editing_field
-		then { U.button("save", "Save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }) }
-		else {}
-	if spheres_saving then
-		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving spheres" })
-		table.insert(save.c, 1, U.wait_spinner("Saving spheres"))
-		buttons = { save }
-	end
-	-- Only an open field says its keys (that esc closes the sheet and keeps
-	-- the text is not visible). Browsing needs no words: the rows and tabs say it.
+	local buttons: { any } = {}
+	-- Only an open field says its keys (that esc saves is not visible), on
+	-- the Mac: the phone hides the note (sheets.css). Browsing needs no
+	-- words: the rows and tabs say it.
 	local note = if extra.field == "quick"
-		then "⏎ save · ⇥ next field · esc close"
-		elseif spheres_field then "⏎ save · esc close"
-		elseif model_field then "↑↓ choose · ⏎ select · esc close"
+		then "⏎ save · ⇥ next field · esc save and close"
+		elseif spheres_field then "⏎ save · esc save and close"
+		elseif model_field then "↑↓ choose · ⏎ select · esc select and close"
 		else nil
-	if note ~= nil then table.insert(buttons, 1, U.text("ar-sheet-note", note, "note")) end
+	if note ~= nil then table.insert(buttons, U.text("ar-sheet-note", note, "note")) end
 	local tabs = {}
 	for i, title in Sheets.PAGES do
 		local children = {}
@@ -476,13 +461,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}, children))
 	end
 	-- A second copy of the tabs in the foot row: shown only on a phone,
-	-- upright or on its side (sheets.css, kit C12 R3). A field's Save takes
-	-- that row while it is edited, so the copy goes. A foot that
-	-- holds only the copy (`is-tabs`) goes where the copy is hidden.
-	local tabs_only = not editing_field and not spheres_saving
-	if tabs_only then
-		table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
-	end
+	-- upright or on its side (sheets.css, kit C12 R3), where the keys note
+	-- beside it is hidden. A foot that holds only the copy (`is-tabs`) goes
+	-- where the copy is hidden; with the note it stays, for the Mac's note.
+	local tabs_only = note == nil
+	table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
 	local side = if touch(ctx) then "bottom" else "right"
 	return U.node("overlay", {
 		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == Sheets.PROJECTS then 1 else 0.85) else "lg",
@@ -568,9 +551,10 @@ local function stops_with(target: Route.Target): string?
 	return nil
 end
 
--- The restart review: every idle agent on an older omp (`r`, the view
--- switch's hold on a phone), the one agent a card's menu named, or the one
--- Tern no longer draws (its card's restart).
+-- The restart review: every idle agent on an older omp (`r` off such a
+-- card, the view switch's hold on a phone), or the one agent a gesture named
+-- when it cannot restart at once (Route.restart_at_once): one Tern no longer
+-- draws that works or waits, or one that cannot restart now (`not_now`).
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local feed = extra.restart_reason == "feed"
@@ -647,9 +631,10 @@ local function background_line(ctx: C.ViewCtx, row: C.Background): any
 	}, "agent")
 end
 
--- Brings a background agent here (`bring`, its row's arrow or a tap on it):
--- its pane in the closed window closes, and omp resumes its session in a new
--- tab here. A restart of Tern keeps it as it is instead.
+-- Brings a working background agent here (its row's arrow or a tap on it;
+-- an idle one comes at once, roster.luau `bg-here`): its turn stops, its
+-- pane in the closed window closes, and omp resumes its session in a new tab
+-- here. A restart of Tern keeps it as it is instead.
 local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local row = Route.extra(sheet).background
 	local body: { any } = {}
@@ -718,16 +703,6 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		confirm_foot(sheet, "Close agent", true, true))
 end
 
-local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
-	local title = title_of(ctx.list, sheet)
-	return Sheets.panel(ctx, "interrupt", "warning", "Interrupt " .. title .. "?", "This stops the turn. The agent stays open.",
-		U.div("ar-sheet-b", {
-			agent_line(ctx, Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane), title),
-			U.text("ar-sheet-p", "The agent keeps its partial output and waits for your next prompt", "keeps"),
-		}, "body"),
-		confirm_foot(sheet, "Interrupt", true, true))
-end
-
 -- The layer ---------------------------------------------------------------------------------
 
 -- The layer node; nil when no sheet is open.
@@ -747,8 +722,6 @@ function Sheets.render(ctx: C.ViewCtx): any?
 		content = close_sheet(ctx, sheet)
 	elseif sheet.kind == "bring" then
 		content = bring_sheet(ctx, sheet)
-	elseif sheet.kind == "interrupt" then
-		content = interrupt_sheet(ctx, sheet)
 	elseif sheet.kind == "sessions" then
 		content = Sessions.render(ctx, sheet)
 	elseif sheet.kind == "rewind" then

@@ -196,6 +196,12 @@ type Roster = {
 	view_state: ViewState.State,
 	-- The cards' own answers to the forms they show, by pane (lib/form_answers.luau).
 	forms: { [number]: any },
+	-- The last send from a card's field (tern.now() ms): a stop on that card
+	-- right after it does nothing (Route.stop_ignored).
+	sent_tap: Route.Tap?,
+	-- Stops on their way, by pane: the record and when (tern.now() ms), for
+	-- ctx.stopping until the window answers or STOP_MS passes.
+	stop_sent: { [number]: { id: string, at: number } },
 }
 
 local rosters: { [number]: Roster } = {}
@@ -1503,6 +1509,18 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 		return out
 	end
 	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
+	-- A stop breathes until the window answers it, or for TIME.stop_wait_s.
+	local stopping: { [number]: boolean }? = nil
+	for pane, stop in roster.stop_sent do
+		if now - stop.at > C.TIME.stop_wait_s * 1000 then
+			roster.stop_sent[pane] = nil
+		else
+			local found = stopping or {}
+			found[pane] = true
+			stopping = found
+		end
+	end
+	ctx.stopping = stopping
 	require("./lib/fx").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
 	-- A card folded at its send stays folded while the record waits for the
@@ -2060,6 +2078,19 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if draft ~= nil and draft.stopping then
 				draft.stopping = nil
 			end
+		end
+		-- A stop's answer ends its breath (ctx.stopping).
+		if record.act == "interrupt" and record.pane ~= nil then
+			local stop = roster.stop_sent[record.pane]
+			if stop ~= nil and stop.id == id then roster.stop_sent[record.pane] = nil end
+		end
+		-- A restart that went lights its agents' cards once (C11): the result
+		-- of an act that named them, with no sheet or notice to say so.
+		if record.act == "restart" and status == "done" and record.payload ~= nil then
+			for _, target in record.payload.targets or {} do
+				roster.arrived_at[target.pane] = tern.now() :: number
+			end
+			require("./lib/fx").render_later(roster, ARRIVED_MS + 100)
 		end
 		-- A card folded at its send (`fold_sent`: a final answer or a reply):
 		-- `done` or `sent` keeps it folded until the list moves the agent on
@@ -3421,10 +3452,6 @@ local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
 		notice(roster, "That agent is gone")
 		return
 	end
-	if kind == "interrupt" and agent.state ~= "working" then
-		notice(roster, "Nothing to interrupt: it is not working")
-		return
-	end
 	local sheet = Route.sheet(kind, agent.pane)
 	local extra = Route.extra(sheet)
 	extra.identity, extra.title = identity_of(agent), agent.title
@@ -3607,6 +3634,9 @@ local function open_explorer(roster: Roster, value: string?)
 	queue_frame(roster, { require("./lib/v_sessions").row_path(roster.ui.sheet.sel) }, nil)
 end
 
+-- Saves the quick action being edited (defined with the quick actions below).
+local commit_quick: (Roster) -> boolean
+
 -- `brief` (a new agent): the message the form starts with; nothing is sent.
 local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, brief: string?)
 	local ui = roster.ui
@@ -3622,9 +3652,11 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		notice(roster, "Save or cancel the project appearance first.")
 		return
 	end
-	-- A settings sheet that another sheet replaces keeps its open field's draft.
+	-- A settings sheet that another sheet replaces saves its open field
+	-- (lib/v_sheets.luau `leave`).
 	if ui.sheet ~= nil and ui.sheet.kind == "settings" then
-		Sheets.park(ui, ui.sheet, roster.settings.actions, (roster :: any).mp_api)
+		local missed = Sheets.leave(ctx_of(roster), ui.sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
+		if missed ~= nil then notice(roster, missed) end
 	end
 	leave_editor(roster)
 	if kind == "new" then
@@ -3730,9 +3762,11 @@ local function close_sheet(roster: Roster)
 		leave_new(roster)
 		return
 	end
-	-- An open field keeps what was typed as its draft (lib/v_sheets.luau `park`).
+	-- An open field saves what was typed (lib/v_sheets.luau `leave`); what
+	-- cannot be saved stays as its draft, and the notice says why.
 	if sheet ~= nil and sheet.kind == "settings" then
-		Sheets.park(roster.ui, sheet, roster.settings.actions, (roster :: any).mp_api)
+		local missed = Sheets.leave(ctx_of(roster), sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
+		if missed ~= nil then notice(roster, missed) end
 	end
 	queue_frame(roster, nil, "main.app")
 	roster.ui.sheet = nil
@@ -3752,16 +3786,19 @@ end
 
 -- Saves the quick actions for every window; they show at once and stay until
 -- the window's value agrees.
-local function save_actions(roster: Roster, list: { C.QuickAction }): boolean
+-- `quiet`: the caller shows why at the field (commit_quick), so no notice;
+-- the second value says why it failed.
+local function save_actions(roster: Roster, list: { C.QuickAction }, quiet: boolean?): (boolean, string?)
 	-- The whole list goes through the outbox (LIMIT.out_bytes), so it keeps
 	-- to LIMIT.actions_bytes encoded.
 	local bytes = #tern.json.encode(list)
 	if bytes > C.LIMIT.actions_bytes then
-		notice(roster, string.format("The quick actions are too long to save (%d of %d bytes): shorten a prompt or remove an action", bytes, C.LIMIT.actions_bytes))
-		return false
+		local why = string.format("The quick actions are too long to save (%d of %d bytes): shorten a prompt or remove an action", bytes, C.LIMIT.actions_bytes)
+		if not quiet then notice(roster, why) end
+		return false, why
 	end
-	if make_action(roster, "settings", nil, nil, { name = "actions", value = list }) == nil then
-		return false
+	if make_action(roster, "settings", nil, nil, { name = "actions", value = list }, quiet) == nil then
+		return false, if stale_now(roster) then "Not saved: Simul is not updating, try again later" else "Not saved: busy, try again"
 	end
 	roster.pending.actions = { value = list, expires = os.time() + PENDING_S }
 	roster.settings.actions = list
@@ -3777,19 +3814,31 @@ local function begin_quick(roster: Roster, n: number, part: string?, inactive: b
 	if sheet == nil or sheet.kind ~= "settings" or n < 1 or n > #roster.settings.actions + 1 then
 		return
 	end
-	local a = roster.settings.actions[n]
 	local extra = Route.extra(sheet)
-	-- A tap on another action's field: the open edit keeps its draft too.
+	-- A tap on another action's field saves the open edit first; one that
+	-- cannot be saved stays open with its error (C17).
 	if extra.field == "quick" and extra.edit ~= nil then
-		Sheets.park(roster.ui, sheet, roster.settings.actions, (roster :: any).mp_api)
+		if sheet.sel == #Sheets.SETTINGS + n then
+			-- The open edit itself: its typing stays.
+			extra.part = if inactive then nil else part or extra.part or "label"
+			focus_field(roster, sheet, "quick")
+			return
+		end
+		local count = #roster.settings.actions
+		if not commit_quick(roster) then return end
+		-- A save that removed an earlier action (both fields empty) moved this one up.
+		local removed = extra.removed
+		if #roster.settings.actions < count and removed ~= nil and removed.n < n then n -= 1 end
 	end
+	local a = roster.settings.actions[n]
 	sheet.sel = #Sheets.SETTINGS + n
-	-- What a close kept (lib/v_sheets.luau `park`), while its place still
-	-- holds the action it was opened on.
+	-- What a close could not save (lib/v_sheets.luau `leave`), while its
+	-- place still holds the action it was opened on; it opens with its error.
 	local draft = require("./lib/form_drafts").take(roster.ui, require("./lib/form_drafts").quick_key(n, a ~= nil))
 	if draft ~= nil and a ~= nil and (draft.was == nil or draft.was.label ~= a.label or draft.was.prompt ~= a.prompt) then
 		draft = nil
 	end
+	extra.qa_error = if draft ~= nil then draft.error else nil
 	local when: { [string]: boolean } = {}
 	for _, w in if a ~= nil then a.when else { "turn" } do
 		when[w] = true
@@ -3811,7 +3860,7 @@ end
 -- Saves the edited quick action through Contracts.action: a label alone sends
 -- itself, a prompt alone is its own label, two empty fields remove it.
 -- False when the save failed: the edit stays open.
-local function commit_quick(roster: Roster): boolean
+function commit_quick(roster: Roster): boolean
 	local sheet = roster.ui.sheet
 	if sheet == nil then
 		return true
@@ -3821,8 +3870,13 @@ local function commit_quick(roster: Roster): boolean
 	local edit = extra.edit
 	local list = C.copy_actions(roster.settings.actions)
 	local function close()
-		extra.edit, extra.part = nil, nil
+		extra.edit, extra.part, extra.qa_error = nil, nil, nil
 		focus_field(roster, sheet, nil)
+	end
+	-- A save that fails keeps the edit open and says why at the field (C17).
+	local function failed(why: string?): boolean
+		extra.qa_error = why or "Not saved: try again"
+		return false
 	end
 	if edit == nil or n < 1 or n > #list + 1 then
 		close()
@@ -3837,7 +3891,8 @@ local function commit_quick(roster: Roster): boolean
 		if list[n] ~= nil then
 			local removed = list[n]
 			table.remove(list, n)
-			if not save_actions(roster, list) then return false end
+			local saved, why = save_actions(roster, list, true)
+			if not saved then return failed(why) end
 			extra.removed, extra.reset = { a = removed, n = n }, nil
 		end
 		close()
@@ -3851,8 +3906,9 @@ local function commit_quick(roster: Roster): boolean
 	end
 	if old ~= nil then list[n] = a else table.insert(list, a) end
 	-- A save that fails (too long, or a full outbox) keeps the edit open.
-	if not save_actions(roster, list) then
-		return false
+	local saved, why = save_actions(roster, list, true)
+	if not saved then
+		return failed(why)
 	end
 	close()
 	return true
@@ -6116,6 +6172,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if string.sub(act, 1, 7) == "update-" then
 		-- The update row in Settings › Alerts (lib/update.luau).
 		if act == "update-restart" then
+			if ui.sheet ~= nil and ui.sheet.kind == "settings" then
+				local missed = Sheets.leave(ctx_of(roster), ui.sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
+				if missed ~= nil then notice(roster, missed) end
+			end
 			local sheet = Route.sheet("restart")
 			local extra = Route.extra(sheet)
 			extra.restart_reason = "feed"
@@ -6464,16 +6524,24 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "sheet-keys" then
 		open_sheet(roster, "keys", nil)
 	elseif act == "sheet-restart" then
-		-- `r` on the card of an agent Tern no longer draws restarts that agent;
-		-- elsewhere it reviews every idle agent on an older omp.
-		local pick = value
-		if pick == nil then
-			local agent = selected(roster)
-			if agent ~= nil and agent.undrawn == true then
-				pick = tostring(agent.pane)
+		-- The review of every idle agent on an older omp (`r` off such a card,
+		-- the lane toggle's hold).
+		open_sheet(roster, "restart", nil)
+	elseif act == "restart" then
+		-- One agent's restart (`r` on its card, its menu's entry, the Restart
+		-- of a card Tern no longer draws): an idle one restarts at once, and
+		-- its card lights when the window has done it (`absorb`); one that
+		-- works or waits, or cannot restart now, gets the review, which says
+		-- what stops or why not (Route.restart_at_once).
+		local pane = target_pane(roster, value)
+		if pane ~= nil then
+			local targets = Route.targets(Search.current(roster, os.time()), pane)
+			if Route.restart_at_once(targets) then
+				make_action(roster, "restart", nil, nil, { targets = { { pane = targets[1].pane, identity = targets[1].identity } } })
+			else
+				open_sheet(roster, "restart", tostring(pane))
 			end
 		end
-		open_sheet(roster, "restart", pick)
 	elseif act == "sheet-new" then
 		open_sheet(roster, "new", value)
 	elseif act == "crew-close" and value ~= nil then
@@ -6482,13 +6550,35 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			ui.sheet = Route.close_crew(ui, Search.current(roster, os.time()), root)
 			if ui.sheet == nil then notice(roster, "That crew is gone") end
 		end
-	elseif act == "sheet-interrupt" or act == "sheet-close" then
+	elseif act == "interrupt" then
+		-- The stop of a working card, or `i`: Ctrl-C at once, as "interrupt
+		-- and send" does; the agent keeps its partial output and waits for the
+		-- next prompt. A stop right after a send from the same card's field is
+		-- the second tap of a double tap on send, and does nothing
+		-- (Route.stop_ignored). The stop breathes until the window answers
+		-- (ctx.stopping); the turn's end is the result.
+		local pane = target_pane(roster, value)
+		if pane ~= nil and not Route.stop_ignored(roster.sent_tap, pane, tern.now() :: number) then
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+			if agent == nil then
+				notice(roster, "That agent is gone")
+			elseif agent.state ~= "working" then
+				notice(roster, "Nothing to interrupt: it is not working")
+			elseif roster.stop_sent[pane] == nil then
+				local record = make_action(roster, "interrupt", pane, identity_of(agent), nil)
+				if record ~= nil then
+					roster.stop_sent[pane] = { id = record.id, at = tern.now() :: number }
+					require("./lib/fx").render_later(roster, C.TIME.stop_wait_s * 1000 + 100)
+				end
+			end
+		end
+	elseif act == "sheet-close" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
-			open_confirm(roster, if act == "sheet-interrupt" then "interrupt" else "close", pane)
+			open_confirm(roster, "close", pane)
 			-- Outside the working lane a close asks nothing: it waits for its
 			-- undo time instead (lib/close_undo.luau).
-			if act == "sheet-close" and ui.sheet ~= nil and ui.sheet.kind == "close" then
+			if ui.sheet ~= nil and ui.sheet.kind == "close" then
 				require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter })
 			end
 		end
@@ -6521,6 +6611,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A closed window's row closes with an undo too, unless it works.
 		if act == "bg-close" and pane ~= nil and ui.sheet ~= nil and ui.sheet.kind == "close" then
 			require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter })
+		end
+		-- An idle agent comes here at once: its new tab here is the result.
+		-- The sheet stays only for a working one, whose turn stops.
+		if act == "bg-here" and ui.sheet ~= nil and ui.sheet.kind == "bring" then
+			local row = Route.extra(ui.sheet).background
+			if row ~= nil and not row.working then sheet_confirm(roster) end
 		end
 	elseif act == "bg-done" then
 		-- A closed window's agent marked done (lib/background.luau): the host
@@ -6583,10 +6679,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local name, group = string.match(value or "", "^(%a+)%.?([%a%-]*)$")
 			local requested = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (if name ~= nil then Sheets.page_named(name) else nil)
 			local extra = Route.extra(sheet)
-			-- A save that fails keeps its page, so the keys still reach the field.
+			-- The open field saves (lib/v_sheets.luau `leave`). A quick action
+			-- that cannot be saved keeps its page, so the keys still reach it.
 			if extra.field == "quick" and not commit_quick(roster) then return end
-			if extra.field == "model" then require("./lib/model_pick").park(sheet, (roster :: any).mp_api) end
-			require("./lib/spheres_editor").state(ui).field = nil
+			local missed = Sheets.leave(ctx_of(roster), sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
+			if missed ~= nil then notice(roster, missed) end
 			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.PAGES + 1)
 			Sheets.select_page(ctx_of(roster), page)
 			-- A tab opens at its first row, or at the heading of the group named
@@ -7245,6 +7342,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local mode: C.Mode? = if mode_text ~= nil and MODE_SET[mode_text] then mode_text :: C.Mode else nil
 		if pane ~= nil then
 			do_send(roster, pane, nil, mode, nil, nil, nil, "field")
+			-- The emptied field puts stop where send was (Route.stop_ignored).
+			roster.sent_tap = { pane = pane, at = tern.now() :: number }
 		end
 	elseif act == "send-mode" then
 		-- ⌃1..⌃3 (or ⌘⏎ again) in the field of a working agent whose send waits.
@@ -7252,6 +7351,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local mode = MODE_BY_N[n or 1]
 		if pane ~= nil and mode ~= nil then
 			do_send(roster, pane, nil, mode, nil, nil, nil, "field")
+			roster.sent_tap = { pane = pane, at = tern.now() :: number }
 		end
 	elseif act == "unchoose" then
 		-- Back to the text: the modes give way to the send button.
@@ -7891,6 +7991,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		focus_symbol_blobs = {},
 		image_blobs = {},
 		arrived_at = {},
+		stop_sent = {},
 		arrival = require("./lib/arrival").new(),
 		read = require("./lib/read").new(),
 		bumped_at = {},
@@ -8143,6 +8244,7 @@ tern.block.define("roster", {
 		-- What lib/model_pick.luau needs of this file (the classifier model row).
 		;(roster :: any).mp_api = {
 			set = function(v: string) toggle_setting(roster, "classify_model", v) end,
+			notice = function(text: string) notice(roster, text) end,
 			focus = function(path: string?) queue_frame(roster, if path ~= nil then { path } else nil, path or "main.app") end,
 			reveal = function(paths: { string }) queue_frame(roster, paths, nil, "nearest") end,
 			rerender = function(interest: any)

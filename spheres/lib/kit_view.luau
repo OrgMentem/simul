@@ -838,9 +838,33 @@ end
 -- place of the review badges); one line names the bundles; what the sphere
 -- does not get waits in "Not loaded" at the end. The Mac keeps its table.
 local LOADOUT_SHOW = 12
+-- A fault of the item in the sphere in view: its file, its scan, or its state there.
+local function sphere_fault(st, item, col)
+	return Model.is_fault(st, item) and (item.notice ~= nil or item.proactive_fault == true or Model.cell(item, col).fault == true)
+end
+
 local function loadout(st, col)
 	local model = st.model
-	local kinds, faults, from, seen = {}, {}, {}, {}
+	local finding = st.query.text ~= ""
+	local kinds, from, seen, lines, faults = {}, {}, {}, {}, 0
+	-- The bundles' own lines: a stack suggestion (Use in), a source's update or notice.
+	local sources = {}
+	local shown_stack = if not finding and next(model.stack_by_bundle) then {} else nil
+	for _, bundle in model.bundles do
+		if shown_stack then
+			for _, line in bundle_notices(st, bundle.path, shown_stack) or {} do table.insert(lines, line) end
+		end
+		local source = st.sources.by_bundle[bundle.path]
+		if source and not finding then
+			local extra = SourceView.lines(source)
+			local update = SourceView.update(source)
+			if update or #extra > 0 then
+				local children = { U.div("kit-r kit-g", { U.div("kit-n", nodes(SourceView.head(source), update), "n") }, "head") }
+				for _, line in extra do table.insert(children, line) end
+				table.insert(sources, U.div("kit-grp ks-index kit-ch-ph", children, "src-" .. source.id))
+			end
+		end
+	end
 	for _, group in st.groups do
 		if group.source.kind == "rest" then continue end
 		for _, item in group.rows do
@@ -849,40 +873,56 @@ local function loadout(st, col)
 			if not list then list = {}; kinds[item.kind] = list end
 			table.insert(list, item)
 			if not seen[item.group] then seen[item.group] = true; table.insert(from, item.group.label) end
-			if Model.is_fault(st, item) then table.insert(faults, item) end
+			-- Each notice of the item, named (with its bundle when another bundle has the name).
+			local name = item.name .. (if #item.same_name > 1 then " · " .. item.group.label else "")
+			local noted = false
+			for _, index in item.proactive or {} do
+				local key, title, detail, icon, label, act = row_notice_parts(st, index)
+				if key then
+					noted = true
+					table.insert(lines, notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true))
+				end
+			end
+			for n, secret in Write.secret_findings(st, item) do
+				noted = true
+				table.insert(lines, notice_line("ny-secret-" .. item.index .. "-" .. n, name, "Possible secret · Line " .. tostring(secret.line)
+					.. (if secret.key then " · " .. secret.key else ""), "warn", "Review", "kit-w-secret-review=" .. secret.path .. ":" .. tostring(secret.line), true))
+			end
+			if sphere_fault(st, item, col) then
+				faults += 1
+				if not noted then
+					local cell = Model.cell(item, col)
+					local title = item.notice or (if cell.fault then cell.label else "Fault")
+					local detail = if item.notice then nil else cell.reason
+					table.insert(lines, notice_line("ny-" .. item.index, name, title .. (if detail then " · " .. detail else ""), "warn", "Open",
+						"kit-row=" .. st.stamp .. ":" .. item.index, true))
+				end
+			end
 		end
 	end
-	local out = {}
-	local lines = {}
-	for _, item in faults do
-		local key, title, detail, icon, label, act
-		for _, index in item.proactive or {} do
-			key, title, detail, icon, label, act = row_notice_parts(st, index)
-			if key and icon ~= "info" then break end
-			key = nil
-		end
-		if not key then
-			local cell = Model.cell(item, col)
-			title = item.notice or (if cell.fault then cell.label else "Fault")
-			detail = if item.notice then nil else cell.reason
-			icon, label, act = "warn", "Open", "kit-row=" .. st.stamp .. ":" .. item.index
-		end
-		table.insert(lines, notice_line("ny-" .. item.index, item.name, title .. (if detail then " · " .. detail else ""), icon, label, act, true))
+	-- The reviews, also when every fault is this sphere's: a fault is dismissed there.
+	if not finding and (st.faults or 0) > 0 then
+		local others = st.faults - faults
+		table.insert(lines, notice_line("ny-faults", "Faults · " .. tostring(st.faults),
+			if others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
+			"warn", "Review", "kit-review=fault", true))
 	end
-	local others = (st.faults or 0) - #faults
-	if others > 0 then
-		table.insert(lines, notice_line("ny-more", U.plural(others, "more fault", "more faults"), "In other spheres or in no item", "warn", "Review", "kit-review=fault", true))
-	end
-	if (st.new or 0) > 0 then
+	if not finding and (st.new or 0) > 0 then
 		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned or move", "flame", "Review", "kit-review=new", true))
 	end
+	local out = {}
 	if #lines > 0 then
 		table.insert(lines, 1, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", "Needs you", "t"), U.text("kit-kh-n", tostring(#lines), "n") }, "kh"))
 		table.insert(out, U.div("kit-grp kit-ny kit-ch-ph", lines, "needs-you"))
 	end
+	for _, node in sources do table.insert(out, node) end
 	local kids = {}
 	if #from > 0 then
-		table.insert(kids, U.div("kit-ch-ph kit-from", { U.text("kit-from-t", "From " .. table.concat(from, " · "), "t") }, "from"))
+		-- The line of bundles opens the bundle view, which holds each bundle's own verbs.
+		local label = "From " .. table.concat(from, " · ")
+		table.insert(kids, U.el("div", { key = "from", class = "kit-ch-ph kit-from", title = "Group by bundle",
+			attrs = { role = "button", ["aria-label"] = label .. ". Group by bundle" }, actions = { click = "kit-group-phone" } },
+			{ U.text("kit-from-t", label, "t"), U.icon("chev-r") }))
 	end
 	local open = st.loadout_open or {}
 	st.loadout_shown = {}
@@ -893,7 +933,7 @@ local function loadout(st, col)
 		local rank = {}
 		for _, item in list do
 			local cell = Model.cell(item, col)
-			rank[item] = if Model.is_fault(st, item) then 0 elseif Model.marked(st, item, col) and cell.tone ~= "open" and cell.tone ~= "namespace" then 2 else 1
+			rank[item] = if sphere_fault(st, item, col) then 0 elseif Model.marked(st, item, col) and cell.tone ~= "open" and cell.tone ~= "namespace" then 2 else 1
 		end
 		table.sort(list, function(a, b)
 			if rank[a] ~= rank[b] then return rank[a] < rank[b] end
@@ -911,7 +951,7 @@ local function loadout(st, col)
 		end
 		if hidden > 0 then
 			table.insert(chips, button("more", "+ " .. tostring(hidden) .. " more", "kit-loadout-more=" .. kind, "kit-chip-i is-more"))
-		elseif open[kind] then
+		elseif open[kind] and not finding then
 			table.insert(chips, button("more", "Show fewer", "kit-loadout-more=" .. kind, "kit-chip-i is-more"))
 		end
 		table.insert(kids, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", Model.KINDS[kind] or kind, "t"), U.text("kit-kh-n", tostring(#list), "n") }, "kh-" .. kind))
@@ -1066,7 +1106,8 @@ local function grid(st, cols, head)
 	if st.hidden_rows > 0 then
 		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
 			else "… Show " .. Kit.ROW_STEP .. " of " .. st.hidden_rows .. " more rows"
-		table.insert(groups, U.div("kit-grp", { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more"))
+		-- The loadout draws every match itself: the Mac's next rows are not the phone's.
+		table.insert(groups, U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more"))
 	end
 	-- A scan notice that names no item (a file Kit cannot read, a check that
 	-- did not run) has no row above: the faults list shows each one, or the

@@ -1446,6 +1446,9 @@ do
 	both.columns[1].cells["4"] = { state = "closed", reason = "Shadowed by ~/.omp/agent/skills/annotation" }
 	local twin = page_with(both)
 	check("a lost learned skill is in both lists", twin.new == 1 and twin.faults == 1)
+	local needs = by_key(View.body(twin, nil, { cols = 46, rows = 40 }), "needs-you")
+	check("the phone's Needs you names the fault and keeps both reviews within reach",
+		visible(needs, "annotation") and visible(needs, "Faults · 1") and visible(needs, "1 new learned skill"))
 	Kit.act(twin, "kit-review", "new")
 	Kit.act(twin, "kit-seen", twin.stamp .. ":4")
 	Kit.progress(twin)

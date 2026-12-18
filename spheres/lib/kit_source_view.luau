@@ -450,8 +450,7 @@ function V.sheet(st, launch)
 				if not busy and not form.draft and any and picked then act("next") else nil, "is-primary ks-next") }, false,
 			selected.name .. " · " .. short(selected.commit))
 	elseif screen == "attach" then
-		-- A Use in that applies at once draws no sheet; a surprise or a refusal does.
-		if form.quiet then return nil end
+		-- A Use in that applies at once draws no sheet (kit_view `sheet`); a surprise or a refusal does.
 		local draft, notice = form.draft, form.stack_notice
 		local name = if draft then draft.source.name elseif source then source.name else notice.stack
 		local body = {}

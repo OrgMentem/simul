@@ -1786,6 +1786,12 @@ do
 	click("kit-s-close")
 	finish({ version = 1, closed = true })
 	click(use.actions.click)
+	-- The quiet Use in draws nothing, so it takes no tap or key that is not its own.
+	click("kit-find")
+	local find_open = page.find == true
+	Kit.key(page, { name = "escape" })
+	check("while a quiet Use in plans, a tap and a key still reach Kit", find_open and page.find == nil
+		and page.sources.form and page.sources.form.quiet and #requests == 1)
 	finish(attach_draft("attach-draft", {}))
 	check("Use in with no surprise applies at once, with the drafted effect and no sheet",
 		#requests == 1 and table.find(requests[1].argv, "apply") and table.find(requests[1].argv, "attach-draft")

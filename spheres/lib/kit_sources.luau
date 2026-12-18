@@ -381,8 +381,9 @@ end
 function S.act(st, act, value)
 	local s = st.sources
 	local form = s.form
+	-- A quiet Use in draws nothing, so it takes no act that is not its own.
 	if act:sub(1, 6) ~= "kit-s-" then
-		return form ~= nil and not (form.screen == "detail" and st.wide and not s.busy and (
+		return form ~= nil and not form.quiet and not (form.screen == "detail" and st.wide and not s.busy and (
 			act == "kit-column" or act == "kit-column-all" or act == "kit-column-step"))
 	end
 	if not available(st) or s.busy then return true end
@@ -535,7 +536,7 @@ end
 
 function S.key(st, key)
 	local form = st.sources.form
-	if not form then return false end
+	if not form or form.quiet then return false end
 	local plain = not key.ctrl and not key.meta and not key.alt
 	if plain and key.name == "escape" then S.act(st, "kit-s-close"); return true end
 	if plain and key.name == "tab" then return false end

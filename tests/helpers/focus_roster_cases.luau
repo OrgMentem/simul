@@ -664,7 +664,7 @@ function Cases.appearance_confirmation(R)
 		act(roster,"page-title")
 		local draft=roster.ui.page.edit
 		TextEdit.set(draft.title,text)
-		act(roster,"page-edit-save")
+		act(roster,"page-field-done")
 		return draft,roster.outbox[#roster.outbox].id
 	end
 	H.values.settings={colors={[project]=2}}
@@ -677,49 +677,54 @@ function Cases.appearance_confirmation(R)
 	R.adopt(other,scene(nil),now); R.sync(other,now); other.ui.page={name=project}
 	act(other,"page-appearance")
 	local title,first=save_title(r,"First")
-	act(other,"page-kind","icon"); act(other,"page-icon","star"); act(other,"page-edit-save")
+	act(other,"page-kind","icon"); act(other,"page-icon","star")
 	local a=r.outbox[#r.outbox].payload.value
-	local b=other.outbox[#other.outbox].payload.value
-	check("independent pages send only their edited fields",a.project==b.project and a.label=="First" and a.kind==nil and a.color==nil
-		and b.label==nil and b.color==nil and b.kind=="icon" and b.icon=="star")
-	check("a queued save retains its draft",r.ui.page.edit==title and title.saving==first)
-	check("a pending draft cannot submit a second save",not R.commit_map(r,"appearance",{project=project,label="Repeated"}) and #r.outbox==1)
+	local b=other.outbox[#other.outbox-1].payload.value
+	local c=other.outbox[#other.outbox].payload.value
+	check("independent pages send only the field each tap names",a.project==b.project and a.label=="First" and a.kind==nil and a.color==nil
+		and b.label==nil and b.color==nil and b.kind=="icon" and b.icon==nil and c.icon=="star" and c.kind==nil and #other.outbox==2)
+	check("a queued save keeps the menu open and its field left",r.ui.page.edit==title and title.field==nil)
 
-	-- The user discards the editor, not the queued action. A second, disjoint
+	-- Closing the menu does not touch the queued action. A second, disjoint
 	-- patch from this roster must not hide the earlier title.
-	act(r,"page-edit-cancel")
+	act(r,"page-edit-close")
+	check("closing the menu writes nothing more",not r.ui.page.edit and #r.outbox==1)
 	act(r,"page-appearance")
 	local second=queue({kind="icon",icon="star"})
 	R.sync(r,now)
 	check("queued disjoint patches both stay visible on a stale read",r.settings.display_names[project]=="First" and r.settings.mark_icons[project]=="star")
 	R.absorb(r,second,{status="done"})
-	check("the matching done closes its draft and returns focus",not r.ui.page.edit and r.frame.focus=="main.app")
+	check("a done patch leaves the open menu alone",r.ui.page.edit~=nil)
+	act(r,"page-appearance")
 	no_read(function() R.sync(r,now) end)
 	check("a failed read cannot confirm either patch",#r.pending_appearance==2)
 	H.values.settings={colors={[project]=2},mark_icons={[project]="star"},mark_kinds={[project]="icon"}}
-	R.absorb(other,other.outbox[#other.outbox].id,{status="done"}); R.sync(other,now)
-	check("the other roster confirms its own mark",not other.ui.page.edit and #other.pending_appearance==0)
+	for _,rec in table.clone(other.outbox) do R.absorb(other,rec.id,{status="done"}) end
+	R.sync(other,now)
+	check("the other roster confirms its own mark and keeps its menu",other.ui.page.edit~=nil and #other.pending_appearance==0)
 	R.sync(r,now)
 	check("a matching sparse read confirms only its own patch",#r.pending_appearance==1 and r.pending_appearance[1].id==first
 		and r.settings.display_names[project]=="First")
 	R.absorb(r,first,{status="failed"})
 	check("the older failure rolls back only its fields",#r.pending_appearance==0 and r.settings.display_names[project]==nil
-		and r.settings.mark_kinds[project]=="icon" and not r.ui.page.edit)
+		and r.settings.mark_kinds[project]=="icon")
 
 	local denied,id=save_title(r,"Keep this draft")
 	local cursor=denied.title.cursor
 	no_read(function() R.absorb(r,id,{status="refused",detail="name limit reached"}) end)
-	check("a refusal rolls back immediately and preserves the exact draft",r.ui.page.edit==denied and not denied.saving
+	check("a refusal rolls back immediately and keeps the typed name",r.ui.page.edit==denied
 		and denied.title.text=="Keep this draft" and denied.title.cursor==cursor and r.settings.display_names[project]==nil)
-	act(r,"page-edit-save")
-	local retry=denied.saving
+	act(r,"page-field-done")
+	local retry=r.outbox[#r.outbox].id
 	R.absorb(r,id,{status="done"})
-	check("late success cannot close the retry",retry and retry~=id and r.ui.page.edit==denied and denied.saving==retry)
+	check("⏎ sends a refused name again and late success leaves the menu",retry~=id and r.ui.page.edit==denied
+		and r.outbox[#r.outbox].payload.value.label=="Keep this draft")
 	H.values.settings.display_names={[project]="Keep this draft"}
 	R.sync(r,now)
 	check("a matching read before done cannot confirm the retry",#r.pending_appearance==1)
 	R.absorb(r,retry,{status="done"}); R.sync(r,now)
-	check("the matching done and read finish the retry",not r.ui.page.edit and #r.pending_appearance==0)
+	check("the matching done and read finish the retry",#r.pending_appearance==0)
+	act(r,"page-appearance")
 
 	local older=queue({label="Old",color=3})
 	local newer=queue({label="New"})
@@ -734,11 +739,11 @@ function Cases.appearance_confirmation(R)
 	local timed,late=save_title(r,"Late")
 	local expiry=r.pending_appearance[1].expires
 	no_read(function() R.sync(r,expiry) end)
-	check("a timeout with no settings read unlocks the same draft",r.ui.page.edit==timed and not timed.saving and timed.title.text=="Late"
+	check("a timeout with no settings read keeps the typed name",r.ui.page.edit==timed and timed.title.text=="Late"
 		and #r.pending_appearance==0 and #r.outbox==0 and r.settings.display_names[project]=="New")
-	act(r,"page-edit-save")
-	local final=timed.saving
-	check("the timed-out draft can retry",final and final~=late)
+	act(r,"page-field-done")
+	local final=r.outbox[#r.outbox].id
+	check("the timed-out name can retry",final and final~=late)
 	local elsewhere={name="other",edit={title={text="untouched"}}}
 	r.ui.page=elsewhere; r.frame.focus="other-field"
 	R.absorb(r,final,{status="done"})

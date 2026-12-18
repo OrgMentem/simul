@@ -8,17 +8,20 @@ See [Project page keys](../reference/keys.md#project-page).
 
 ## Change the name or mark
 
-The name and mark save together with `⏎`. **Use folder name** or an empty
-name uses the folder name. The mark can use:
+The pencil opens the name field. The mark opens the same menu without the
+keyboard. A tap on a mark type, colour, symbol or image saves it at once.
+The name saves with `⏎` or when you leave the field. **Use folder name** or
+an empty name uses the folder name. The mark can use:
 
 - **Initial:** the first letter or digit of the name in your chosen colour.
 - **Icon:** your chosen symbol and colour.
-- **File:** a PNG of at most 256 KiB from the host computer. You can enter
-  its path or reuse an image. Simul does not accept symbolic links.
+- **File:** a PNG of at most 256 KiB from the host computer. Enter its path
+  and press `⏎`, or reuse an image. Simul does not accept symbolic links. A
+  path that does not load shows an error under the field and saves nothing.
 
-Switching mark types keeps your colour and PNG path. Simul keeps the draft
-if it cannot save. `esc` discards the draft. With no changes, the back arrow
-closes both the editor and the project page.
+**Undo** puts back the name and mark as they were when you opened the menu.
+`esc`, a tap on the mark or a tap outside the menu closes it. The other
+actions on the page work while the menu is open.
 
 [New agent](new-agent.md) and Projects use the saved name and mark.
 [Find](find-sessions.md) matches the display name and the folder name.

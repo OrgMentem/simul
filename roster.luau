@@ -136,6 +136,7 @@ type Roster = {
 	pending: { [string]: { value: any, expires: number } },
 	settings_source: any?, -- last successful shared read, before optimistic edits
 	pending_appearance: { { id: string, value: C.Appearance, done: boolean?, expires: number } },
+	page_hooks: any?, -- the project page's hooks, kept so a leave can save a typed name (lib/page_appearance.luau `flush`)
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
@@ -479,11 +480,8 @@ local function sync_settings(roster: Roster, now: number, rollback: boolean?): b
 			expired = true
 			if not pending.done then
 				remove_record(roster, pending.id)
-				local page = roster.ui.page
-				if page and page.name == pending.value.project and page.edit and page.edit.saving == pending.id then
-					page.edit.saving = nil
-					notice(roster, "Save timed out. Your changes are still here.")
-				end
+				require("./lib/page_appearance").refused(roster.ui.page, pending.value)
+				notice(roster, "The project appearance did not save in time.")
 			end
 		end
 	end
@@ -1994,17 +1992,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					else
 						table.remove(queue, i)
 						sync_settings(roster, os.time(), true)
+						require("./lib/page_appearance").refused(ui.page, value)
 					end
 					break
-				end
-				local page = ui.page
-				if page and page.name == value.project and page.edit and page.edit.saving == id then
-					if status == "done" then
-						page.edit = nil
-						if not ui.sheet then queue_frame(roster, nil, "main.app") end
-					else
-						page.edit.saving = nil
-					end
 				end
 			elseif status ~= "done" and type(name) == "string" then
 				roster.pending[name] = nil
@@ -3410,10 +3400,6 @@ local function set_view(roster: Roster, view: C.View)
 	if ui.view == view then
 		return
 	end
-	if ui.page and ui.page.edit then
-		notice(roster, "Save or cancel the project appearance first.")
-		return
-	end
 	if view == "agents" and (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, true) end
 	leave_editor(roster)
 	ui.page = nil
@@ -3646,12 +3632,8 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 	-- What the new-agent form closes, to put back when it leaves.
 	local origin = if kind == "new" then New.origin(ui) else nil
 	-- A sheet replaces any open popover (lib/pop.luau); a project page keeps
-	-- its unsaved appearance draft under it.
+	-- its appearance menu under it.
 	require("./lib/pop").close_all(ui, true)
-	if kind == "new" and ui.page and ui.page.edit then
-		notice(roster, "Save or cancel the project appearance first.")
-		return
-	end
 	-- A settings sheet that another sheet replaces saves its open field
 	-- (lib/v_sheets.luau `leave`).
 	if ui.sheet ~= nil and ui.sheet.kind == "settings" then
@@ -4027,8 +4009,6 @@ end
 local function commit_map(roster: Roster, name: string, value: any): boolean
 	local appearance: C.Appearance? = nil
 	if name == "appearance" then
-		local page = roster.ui.page
-		if page and page.edit and page.edit.saving and type(value) == "table" and value.project == page.name then return false end
 		local change, why = C.appearance(roster.settings, value)
 		if not change then
 			notice(roster, why or "Invalid project appearance")
@@ -4052,8 +4032,6 @@ local function commit_map(roster: Roster, name: string, value: any): boolean
 			~= (if appearance.label ~= "" then appearance.label else appearance.project)
 		-- Ack reconciliation may trim a shadowed field, never the queued wire payload.
 		table.insert(roster.pending_appearance, { id = record.id, value = table.clone(appearance), expires = expires })
-		local page = roster.ui.page
-		if page and page.name == appearance.project and page.edit then page.edit.saving = record.id end
 		C.apply_appearance(roster.settings, appearance)
 	else
 		roster.pending[name] = { value = value, expires = expires }
@@ -5907,6 +5885,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- `pop-stay` (a tap inside a popover) and `pop-close` (the app root
 	-- behind one) do nothing more: lib/pop.luau `outside` closed it already.
 	if act == "pop-stay" or act == "pop-close" then return end
+	-- Any act but the appearance menu's own field acts leaves its fields: a
+	-- typed name or path saves first (lib/page_appearance.luau).
+	if ui.page and ui.page.edit and roster.page_hooks and act ~= "page-key" and act ~= "page-title" and act ~= "page-logo"
+		and act ~= "page-undo" and act ~= "page-title-reset" then
+		require("./lib/page_appearance").flush(ui.page, roster.settings, roster.page_hooks)
+	end
 	require("./lib/pop").before(ui, act, value)
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
@@ -6311,11 +6295,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 		if act == "page-key" then
 			local page = ui.page
-			if page and page.edit and not page.edit.saving and page.edit.field then
+			if page and page.edit and page.edit.field then
 				-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
 				local result, payload = (TextEdit.key :: any)(page.edit[page.edit.field], key, false)
 				if result == "submit" then
-					perform(roster, "page-edit-save", nil, nil, nil)
+					perform(roster, "page-field-done", nil, nil, nil)
 				elseif result == "cut" then
 					copy_text(roster, payload)
 				end
@@ -6323,7 +6307,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			return
 		end
 		local before_page = ui.page
-		Page.act(roster, act, value, {
+		roster.page_hooks = roster.page_hooks or {
 			ctx = function(): C.ViewCtx
 				return ctx_of(roster)
 			end,
@@ -6354,7 +6338,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			reveal = function(path: string)
 				queue_frame(roster, { path }, nil, "start")
 			end,
-		})
+		}
+		Page.act(roster, act, value, roster.page_hooks)
 		if act == "page-move-at" and ui.page ~= before_page then
 			local spheres = SphereView.mode.get(ui)
 			if spheres then SphereView.mode.act(spheres, "sph:done", nil, nil) end
@@ -8653,7 +8638,10 @@ tern.block.define("roster", {
 		if type(key) == "table" and key.name == "escape"
 			and not key.meta and not key.ctrl and not key.alt and require("./lib/pop").open_kind(roster.ui) then
 			local page = roster.ui.page
-			if page and page.edit then queue_frame(roster, nil, "main.app") end
+			if page and page.edit then
+				if roster.page_hooks then require("./lib/page_appearance").flush(page, roster.settings, roster.page_hooks) end
+				queue_frame(roster, nil, "main.app")
+			end
 			require("./lib/pop").close_all(roster.ui)
 			cx:render()
 			return true
@@ -8904,14 +8892,23 @@ tern.block.define("roster", {
 		if ev.ev == "action" then require("./lib/cursor_mark").hide(roster.ui) end
 		-- A tap outside the open popover only closes it (lib/pop.luau).
 		local was = require("./lib/pop").open_kind(roster.ui)
+		local open_page = roster.ui.page
+		if was == "palette" and open_page and roster.page_hooks and (ev.ev == "action" or ev.ev == "focus") and ev.act ~= "page-undo"
+			and ev.id ~= require("./lib/page_appearance").TITLE and ev.id ~= require("./lib/page_appearance").PATH then
+			-- A tap outside closes the menu; it saves a typed name first.
+			require("./lib/page_appearance").flush(open_page, roster.settings, roster.page_hooks)
+		end
 		if require("./lib/pop").outside(roster.ui, ev) then
 			roster.tap = nil
 			-- A cancelled palette lets go of its title field too, so the next
 			-- tap on the title focuses it again.
-			if ev.ev == "focus" or was == "palette" then queue_frame(roster, nil, "main.app") end
+			if ev.ev == "focus" then queue_frame(roster, nil, "main.app") end
 			cx:render()
 			return
 		end
+		-- A tap past the appearance menu closed it and goes on: the title
+		-- field lets go, so the next tap on the title focuses it again.
+		if was == "palette" and not require("./lib/pop").open_kind(roster.ui) then queue_frame(roster, nil, "main.app") end
 		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end, (roster :: any).mp_api) then
 			cx:render()
 			return

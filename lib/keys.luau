@@ -106,8 +106,8 @@ local KEYS: { Key } = {
 	-- keep their meaning there and the header has their buttons.
 	{ scope = "page", keys = { "esc" }, label = "Back to the projects", act = "page-close", when = "page" },
 	{ scope = "page", keys = { "e" }, label = "Edit project appearance", act = "page-title", when = "page" },
-	{ scope = "page", keys = { "⏎" }, label = "Save appearance", act = "page-edit-save", when = "page-edit" },
-	{ scope = "page", keys = { "esc" }, label = "Cancel changes", act = "page-edit-cancel", when = "page-edit" },
+	{ scope = "page", keys = { "⏎" }, label = "Save the name or PNG path", act = "page-field-done", when = "page-edit" },
+	{ scope = "page", keys = { "esc" }, label = "Close the appearance menu", act = "page-edit-close", when = "page-edit" },
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⌥", "↑", "↓" }, label = "Scroll card (⌃y/e line · ⌃u/d six lines · ⌃b/f page)", when = "open" },

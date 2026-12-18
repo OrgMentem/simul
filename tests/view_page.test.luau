@@ -190,6 +190,14 @@ local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { a
 			for k, v in value do table.insert(parts, k .. "=" .. tostring(v)) end
 			table.sort(parts)
 			table.insert(log, "commit " .. name .. " " .. table.concat(parts, ","))
+			-- As the roster does: an appearance patch shows at once.
+			local change = if name == "appearance" then C.appearance(ctx.settings, value) else nil
+			if change then
+				for _, map in { "display_names", "mark_kinds", "mark_icons", "logos", "colors" } do
+					if not (ctx.settings :: any)[map] then (ctx.settings :: any)[map] = {} end
+				end
+				C.apply_appearance(ctx.settings, change)
+			end
 		end,
 		png = function(path: string): string? return if path == "/logos/new" then "new-blob" else nil end,
 		action = function(kind: string, payload: any)
@@ -237,117 +245,103 @@ do
 	local initial = tree(ctx)
 	check("mark: opening it leaves the keyboard down", edit.field == nil and #log == 0)
 	local outside = { page = { edit = {} } }
-	check("mark: the palette has three sources, defaults to Initial and closes on an outside tap",
+	check("mark: the menu has three sources, defaults to Initial; an outside tap closes it and still acts",
 		#Fake.by_class(initial, "ar-pg-kind") == 3 and Fake.has_class(Fake.by_key(initial, "initial"), "is-on")
 		and Fake.act(Fake.by_key(initial, "appearance")) == "pop-stay"
-		and require("../lib/pop").outside(outside, { ev = "action", act = "page-open", id = "main.app.pg.scroll.cols" }) and outside.page.edit == nil)
+		and not require("../lib/pop").outside(outside, { ev = "action", act = "page-pin", id = "main.app.pg.scroll.cols" }) and outside.page.edit == nil)
+	check("mark: no Save, Cancel or Undo before a change", not Fake.by_key(initial, "save") and not Fake.by_key(initial, "cancel")
+		and not Fake.by_key(initial, "undo"))
 	local swatches = Fake.by_class(initial, "ar-pg-sw")
 	check("mark: twelve swatches show the project's saved colour", #swatches == 12
 		and Fake.has_class(Fake.by_key(Fake.by_key(initial, "colours"), "c5"), "is-on"))
+	act("page-colour", "6")
+	local coloured = tree(ctx)
+	check("colour: a tap saves the colour at once and keeps the menu open", #writes == 1 and writes[1].value.color == 6
+		and writes[1].value.label == nil and ctx.settings.colors["raven-kit"] == 6 and ctx.ui.page.edit == edit
+		and Fake.has_class(Fake.by_key(coloured, "mark"), "is-c6") and Fake.act(Fake.by_key(coloured, "undo")) == "page-undo")
+	act("page-colour", "13")
+	act("page-icon", "flask")
+	check("colour: an invalid colour, or a glyph outside Icon, writes nothing", #writes == 1)
 	act("page-title")
 	local title = Fake.path(initial, Page.TITLE)
 	local wrapper_id = string.gsub(Page.TITLE, "%.editor$", "")
 	local title_act = Fake.act(Fake.path(initial, wrapper_id))
-	check("title: the same native field gains a caret and its tap stays inside the palette", log[#log] == "focus " .. Page.TITLE
+	check("title: the same native field gains a caret and its tap stays inside the menu", log[#log] == "focus " .. Page.TITLE
 		and Fake.event_id(initial, title, "main") == Page.TITLE and Fake.path(tree(ctx), Page.TITLE).p.cursor == 8
 		and title_act == "pop-stay"
 		and not require("../lib/pop").outside(ctx.ui, { ev = "action", act = title_act, id = wrapper_id }) and ctx.ui.page.edit == edit)
 	edit.title.text, edit.title.cursor = "  New name  ", 3
 	act("page-kind", "icon")
+	check("title: a tap on a choice saves the typed name first, then the choice", #writes == 3 and writes[2].value.label == "New name"
+		and writes[3].value.kind == "icon" and ctx.settings.display_names["raven-kit"] == "New name" and edit.field == nil)
 	act("page-icon", "flask")
-	act("page-colour", "6")
 	local icon = tree(ctx)
 	local function last_key(t: any): string? local c = Fake.by_key(t, "appearance").c; return c[#c].p.key end
-	check("icon: the colours lead the twenty-four glyphs; the kind tabs stay at the foot", Fake.by_key(initial, "appearance").c[1].p.key == "colours"
-		and Fake.by_key(icon, "appearance").c[1].p.key == "colours" and #Fake.by_class(icon, "ar-pg-symbol") == 24
-		and last_key(initial) == "kinds" and last_key(icon) == "kinds")
-	check("icon: the header previews the glyph and colour, without saving", Fake.has_class(Fake.by_key(icon, "mark"), "is-c6")
-		and #Fake.by_class(Fake.by_key(icon, "mark"), "ar-mark-flask") == 1 and not ctx.settings.mark_icons and #writes == 0)
-	act("page-colour", "13")
-	act("page-icon", "unknown")
-	check("icon: invalid colour and glyph acts do not change the draft", edit.color == 6 and edit.icon == "flask")
+	check("icon: the colours lead the twenty-four glyphs; the kind tabs stay at the foot", Fake.by_key(icon, "appearance").c[1].p.key == "colours"
+		and #Fake.by_class(icon, "ar-pg-symbol") == 24 and last_key(initial) == "kinds" and last_key(icon) == "kinds")
+	check("icon: a glyph tap saves only the glyph", #writes == 4 and writes[4].value.icon == "flask" and writes[4].value.kind == nil
+		and #Fake.by_class(Fake.by_key(icon, "mark"), "ar-mark-flask") == 1)
+	act("page-undo")
+	local undone = writes[5].value
+	check("undo: one write puts back what the menu changed since it opened", #writes == 5 and undone.label == "🐦 Raven"
+		and undone.color == 5 and undone.kind == "initial" and undone.icon == "folder"
+		and ctx.settings.display_names["raven-kit"] == "🐦 Raven" and ctx.settings.colors["raven-kit"] == 5
+		and edit.title.text == "🐦 Raven" and edit.tab == "initial" and not Fake.by_key(tree(ctx), "undo"))
 	act("page-kind", "file")
 	local empty = tree(ctx)
-	check("file: the palette replaces colours and icons with a native path field",
-		#Fake.by_class(empty, "ar-pg-sw") == 0 and #Fake.by_class(empty, "ar-pg-symbol") == 0 and Fake.path(empty, Page.PATH).k == "editor"
-		and Fake.path(empty, Page.PATH).p.maxLines == 4 and Fake.event_id(empty, Fake.path(empty, Page.PATH), "main") == Page.PATH)
-	check("file: no sample path or thumbnail; an empty file blocks Save",
-		not Fake.by_key(empty, "logos") and Fake.by_key(empty, "save").p.attrs["aria-disabled"] == "true"
-		and not Fake.act(Fake.by_key(empty, "save")) and string.find(Fake.text(empty), "Enter the path to a PNG", 1, true) ~= nil)
+	check("file: with no saved PNG the tab shows a native path field and writes nothing",
+		#writes == 5 and #Fake.by_class(empty, "ar-pg-sw") == 0 and Fake.path(empty, Page.PATH).k == "editor"
+		and Fake.path(empty, Page.PATH).p.maxLines == 4 and Fake.event_id(empty, Fake.path(empty, Page.PATH), "main") == Page.PATH
+		and not Fake.by_key(empty, "logos"))
 	act("page-logo")
-	edit.path.text, edit.path.cursor = "  /logos/new  ", 4
-	check("file: focusing the path keeps the title, selection, colour and icon",
-		edit.field == "path" and log[#log] == "focus " .. Page.PATH and edit.title.text == "  New name  " and edit.title.cursor == 3
-		and edit.color == 6 and edit.icon == "flask")
-	edit.checkedPath, edit.blob = "/logos/new", "new-blob"
-	local loaded = tree(ctx)
-	check("file: an extensionless PNG previews its blob and enables Save",
-		Fake.find(Fake.by_key(loaded, "mark"), function(n) return n.k == "image" and n.p.blob == "new-blob" end) ~= nil
-		and Fake.act(Fake.by_key(loaded, "save")) == "page-edit-save")
 	edit.path.text = "/not/a/png"
-	check("file: a changed path never previews the earlier blob", not Fake.find(Fake.by_key(tree(ctx), "mark"), function(n) return n.k == "image" end))
-	edit.checkedPath = "/not/a/png" -- The preview succeeded, but the file is gone before Save.
-	act("page-edit-save")
-	check("file: an unreadable PNG prevents the whole save", #writes == 0 and ctx.ui.page.edit == edit
-		and string.find(Fake.text(tree(ctx)), "Cannot load this PNG", 1, true) ~= nil)
-	edit.path.text = "/logos/new"
-	act("page-title")
-	check("title: switching back preserves both buffers", edit.field == "title" and edit.path.text == "/logos/new" and edit.path.cursor == 4)
-	act("page-kind", "initial")
-	check("initial: the header previews the draft title's first letter", Fake.text(Fake.by_key(tree(ctx), "tile")) == "N")
-	act("page-edit-save")
-	local value = writes[1].value
-	check("save: remembering the first path also pins Initial instead of implicitly selecting File", #writes == 1 and writes[1].name == "appearance"
-		and value.project == "raven-kit" and value.label == "New name" and value.kind == "initial" and value.icon == "flask"
-		and value.color == 6 and value.path == "/logos/new" and not ctx.ui.page.edit and log[#log] == "focus nil")
+	act("page-field-done")
+	check("file: a PNG that does not load shows its error at the field and writes nothing", #writes == 5 and edit.field == "path"
+		and string.find(Fake.text(tree(ctx)), "Cannot load this PNG", 1, true) ~= nil
+		and Fake.has_class(Fake.by_key(Fake.by_key(tree(ctx), "appearance"), "path"), "is-error"))
+	edit.path.text = "  /logos/new  "
+	act("page-field-done")
+	check("file: ⏎ saves a PNG that loads and makes the mark a File", #writes == 6 and writes[6].value.path == "/logos/new"
+		and writes[6].value.kind == "file" and edit.field == nil and not edit.issue
+		and Fake.find(Fake.by_key(tree(ctx), "mark"), function(n) return n.k == "image" and n.p.blob == "new-blob" end) ~= nil)
+	act("page-appearance")
+	check("close: a tap on the mark only closes the menu", ctx.ui.page.edit == nil and #writes == 6)
+	act("page-appearance")
+	check("reopen: the menu shows the saved File mark", ctx.ui.page.edit.tab == "file" and ctx.ui.page.edit.path.text == "/logos/new")
 end
 
 do
 	local ctx = ctx_of("raven-kit", { logos = { ["raven-kit"] = "/logos/old", other = "/logos/new", missing = "/bad" },
 		display_names = { ["raven-kit"] = "Bird" }, mark_icons = { ["raven-kit"] = "server" } })
 	ctx.logos = { other = "new-blob" }
-	local roster, hooks, _, writes = harness(ctx)
+	local roster, hooks, log, writes = harness(ctx)
 	local function act(action, value) Page.act(roster, action, value, hooks) end
 	act("page-title")
 	local edit = ctx.ui.page.edit
 	local options = Fake.by_class(tree(ctx), "ar-pg-logo")
-	check("legacy: a saved logo opens in File even if it cannot load", edit.kind == "file" and edit.path.text == "/logos/old")
+	check("legacy: a saved logo opens in File even if it cannot load", edit.tab == "file" and edit.path.text == "/logos/old")
 	check("file: only real loaded logos have quick picks", #options == 1 and Fake.act(options[1]) == "page-file-pick=other")
 	ctx.logos = nil -- Only render has blob IDs. The act reads the path from settings.
 	act("page-file-pick", "other")
+	check("file: a pick saves that PNG at once", #writes == 1 and writes[1].value.path == "/logos/new" and writes[1].value.kind == "file"
+		and writes[1].value.label == nil)
 	act("page-title-reset")
-	check("reset: restoring the folder name leaves the other draft changes intact", edit.title.text == "" and edit.path.text == "/logos/new"
-		and edit.icon == "server" and edit.kind == "file" and #writes == 0)
-	act("page-edit-save")
-	check("file: Save verifies the current path without waiting for a preview render", #writes == 1 and writes[1].value.path == "/logos/new"
-		and writes[1].value.label == "" and writes[1].value.kind == nil and writes[1].value.icon == nil and writes[1].value.color == nil)
-	act("page-title")
-	ctx.ui.page.edit.title.text = "discard"
-	act("page-close")
+	check("reset: the folder name saves at once", #writes == 2 and writes[2].value.label == "" and ctx.settings.display_names["raven-kit"] == nil)
+	edit.title.text = "Typed"
+	act("page-pass")
+	check("page acts: nothing is blocked; another act saves a typed name and keeps the menu", ctx.ui.page.passing == true
+		and ctx.ui.page.edit == edit and #writes == 3 and writes[3].value.label == "Typed"
+		and not string.find(table.concat(log, "\n"), "notice", 1, true))
+	edit.title.text = "Again"
 	act("page-open", "other")
-	check("navigation: a page change cannot overwrite an open draft", ctx.ui.page.name == "raven-kit" and ctx.ui.page.edit.title.text == "discard")
-	act("page-edit-cancel")
-	check("cancel: the whole draft goes away without another write", not ctx.ui.page.edit and #writes == 1)
-	act("page-open", "other")
+	check("navigation: opening another page saves the typed name first", ctx.ui.page.name == "other" and not ctx.ui.page.edit
+		and #writes == 4 and writes[4].value.project == "raven-kit" and writes[4].value.label == "Again")
 	act("page-appearance")
-	check("open: a different project has its own fresh draft", ctx.ui.page.edit.title.text == "" and ctx.ui.page.edit.path.text == "/logos/new"
-		and ctx.ui.page.edit.icon == "folder" and not ctx.ui.page.edit.field)
-end
-
-do
-	-- A File mark whose PNG never loaded: the draft cannot save, but nothing changed.
-	local ctx = ctx_of("raven-kit", { logos = { ["raven-kit"] = "/logos/old" }, display_names = { ["raven-kit"] = "Bird" } })
-	local roster, hooks, log, writes = harness(ctx)
-	local function act(action, value) Page.act(roster, action, value, hooks) end
+	check("open: a different project has its own menu", ctx.ui.page.edit.title.text == "" and ctx.ui.page.edit.path.text == "/logos/new"
+		and not ctx.ui.page.edit.field)
 	act("page-title")
-	ctx.ui.page.edit.title.text = "  Bird "
 	act("page-close")
-	check("navigation: back closes an unchanged draft and the page, with no notice or write",
-		ctx.ui.page == nil and #writes == 0 and log[#log] == "focus nil" and not string.find(table.concat(log, "\n"), "notice", 1, true))
-	act("page-open", "raven-kit")
-	act("page-title")
-	act("page-open", "other")
-	check("navigation: another project opens over an unchanged draft", ctx.ui.page.name == "other" and not ctx.ui.page.edit)
+	check("navigation: back closes the menu and the page with no write", ctx.ui.page == nil and #writes == 4 and log[#log] == "focus nil")
 end
 
 do
@@ -356,19 +350,20 @@ do
 	Page.act(roster, "page-title", nil, hooks)
 	local edit = ctx.ui.page.edit
 	edit.title.text = string.rep("é", C.LIMIT.display_name + 1)
-	Page.act(roster, "page-edit-save", nil, hooks)
-	check("title: an overlong title blocks all saves and keeps the editor", not Fake.act(Fake.by_key(tree(ctx), "save"))
-		and Fake.by_key(tree(ctx), "error") ~= nil and #writes == 0 and ctx.ui.page.edit == edit and edit.field == "title")
+	Page.act(roster, "page-field-done", nil, hooks)
+	local t = tree(ctx)
+	check("title: an overlong name shows its error at the field, writes nothing and keeps the caret",
+		Fake.by_key(t, "error") ~= nil and Fake.has_class(Fake.by_key(t, "field"), "is-error") and #writes == 0
+		and ctx.ui.page.edit == edit and edit.field == "title")
 	ctx.settings.display_names = {}
 	for i = 1, C.LIMIT.marks do ctx.settings.display_names["other" .. i] = "Alias " .. i end
 	edit.title.text = "One too many"
-	Page.act(roster, "page-edit-save", nil, hooks)
-	check("title: the limit on names cannot evict a different project", #writes == 0 and ctx.ui.page.edit == edit and not Fake.act(Fake.by_key(tree(ctx), "save")))
+	Page.act(roster, "page-field-done", nil, hooks)
+	check("title: the limit on names cannot evict a different project", #writes == 0 and ctx.ui.page.edit == edit)
 	edit.title.text = ctx.ui.page.name
-	Page.act(roster, "page-kind", "icon", hooks)
 	hooks.commit = function() return false end
-	Page.act(roster, "page-edit-save", nil, hooks)
-	check("save: a rejected write keeps the draft open", ctx.ui.page.edit == edit and Fake.act(Fake.by_key(tree(ctx), "save")) == "page-edit-save")
+	Page.act(roster, "page-kind", "icon", hooks)
+	check("write: a refused write marks nothing for Undo", next(edit.touched) == nil and not Fake.by_key(tree(ctx), "undo"))
 end
 
 do
@@ -377,69 +372,19 @@ do
 		colors = { [name] = 1 }, logos = { [name] = "/logos/new" } })
 	local roster, hooks, _, writes = harness(ctx)
 	local function act(action, value) Page.act(roster, action, value, hooks) end
-	act("page-title")
+	act("page-appearance")
 	-- A second roster changes four fields on this project while the first edits its colour.
-	ctx.settings.display_names[name], ctx.settings.mark_kinds[name], ctx.settings.mark_icons[name], ctx.settings.logos[name] = "Sky", "initial", "globe", "/elsewhere"
+	ctx.settings.display_names[name], ctx.settings.mark_icons[name], ctx.settings.logos[name] = "Sky", "globe", "/elsewhere"
 	act("page-colour", "7")
-	act("page-edit-save")
-	local change = writes[1].value
-	C.apply_appearance(ctx.settings, change)
-	check("save: the colour changes without overwriting new values from another roster", change.project == name and change.color == 7
-		and not change.label and not change.kind and not change.icon and not change.path and ctx.settings.display_names[name] == "Sky"
-		and ctx.settings.mark_kinds[name] == "initial" and ctx.settings.mark_icons[name] == "globe" and ctx.settings.logos[name] == "/elsewhere")
-	act("page-title")
-	ctx.ui.page.edit.title.text = "  Sky  "
-	act("page-kind", "icon")
-	act("page-kind", "initial")
-	act("page-edit-save")
-	check("save: reverting all fields closes without queueing a write", #writes == 1 and not ctx.ui.page.edit)
-	act("page-logo")
-	local checked
-	hooks.png = function(path) checked = path; return nil end
-	act("page-edit-save")
-	check("file: selecting a remembered path validates it even if the path did not change", checked == "/elsewhere" and ctx.ui.page.edit ~= nil and #writes == 1)
-	ctx.settings.logos[name] = "/newer"
-	hooks.png = function(path) checked = path; return "loaded" end
-	act("page-edit-save")
-	check("file: switching to File writes the validated preview path, not the concurrent replacement",
-		checked == "/elsewhere" and writes[2].value.kind == "file" and writes[2].value.path == "/elsewhere")
-	C.apply_appearance(ctx.settings, writes[2].value)
-	act("page-title")
-	ctx.ui.page.edit.title.text = "Cloud"
-	ctx.settings.logos[name] = "/newer"
-	act("page-edit-save")
-	C.apply_appearance(ctx.settings, writes[3].value)
-	check("file: renaming an already active File leaves its concurrent replacement intact",
-		ctx.settings.display_names[name] == "Cloud" and ctx.settings.logos[name] == "/newer" and not writes[3].value.path and not writes[3].value.kind)
-end
-
-do
-	local ctx = ctx_of("raven-kit")
-	local roster, hooks = harness(ctx)
-	local function act(action, value) Page.act(roster, action, value, hooks) end
-	act("page-title")
-	local edit = ctx.ui.page.edit
-	edit.title.text = "Pending alias"
-	local submissions = 0
-	hooks.commit = function()
-		submissions += 1
-		edit.saving = "request-1"
-		return true
-	end
-	act("page-edit-save")
-	local pending = tree(ctx)
-	check("save: a pending write keeps the draft and replaces Save with a wait glyph",
-		ctx.ui.page.edit == edit and edit.title.text == "Pending alias" and not edit.field and Fake.by_key(pending, "save").p.attrs["aria-busy"] == "true"
-		and not Fake.act(Fake.by_key(pending, "save")) and #Fake.by_class(Fake.by_key(pending, "save"), "ar-wait") == 1)
-	act("page-edit-save")
-	act("page-kind", "file")
-	act("page-title-reset")
-	act("page-title")
-	act("page-close")
-	check("save: repeated submits, editing, and navigation cannot disturb a pending draft",
-		submissions == 1 and ctx.ui.page.edit == edit and edit.title.text == "Pending alias" and edit.kind == "initial" and not edit.field)
-	act("page-edit-cancel")
-	check("save: Cancel closes the pending editor without another submit", not ctx.ui.page.edit and submissions == 1)
+	act("page-appearance")
+	check("cross-window: a colour and a close write only the colour", #writes == 1 and writes[1].value.color == 7
+		and not writes[1].value.label and not writes[1].value.kind and not writes[1].value.icon and not writes[1].value.path
+		and ctx.settings.display_names[name] == "Sky" and ctx.settings.mark_icons[name] == "globe" and ctx.settings.logos[name] == "/elsewhere")
+	act("page-appearance")
+	act("page-colour", "3")
+	act("page-undo")
+	check("cross-window: Undo puts back only the fields this menu wrote", #writes == 3 and writes[3].value.color == 7
+		and not writes[3].value.label and ctx.settings.display_names[name] == "Sky" and ctx.settings.mark_icons[name] == "globe")
 end
 
 -- A layer's row opens the page of its folder's project, at the section
@@ -678,7 +623,7 @@ do
 	check("keys: the views' keys are not the page's", act_of(true, false, { name = "2", text = "2" }) == "none" and act_of(true, false, { name = "j", text = "j" }) == "none")
 	check("keys: a chord goes back to Tern", act_of(true, false, { name = "p", ctrl = true }) == nil)
 	check("keys: while the logo path is edited typing goes to the field", act_of(true, true, { name = "a", text = "a" }) == "page-key")
-	check("keys: ⏎ saves it and esc stops", act_of(true, true, { name = "enter" }) == "page-edit-save" and act_of(true, true, { name = "escape" }) == "page-edit-cancel")
+	check("keys: ⏎ saves the field and esc closes the menu", act_of(true, true, { name = "enter" }) == "page-field-done" and act_of(true, true, { name = "escape" }) == "page-edit-close")
 	check("keys: e edits the title", act_of(true, false, { name = "e", text = "e" }) == "page-title")
 	check("keys: with no page the view's keys stand", act_of(false, false, { name = "2", text = "2" }) == "view-projects")
 	local rows = Route.rows(state(true, false))
@@ -688,7 +633,7 @@ do
 	local editing = Route.rows(state(true, true))
 	local edit_acts: { string } = {}
 	for _, row in editing do table.insert(edit_acts, row.act or row.label) end
-	check("dock: the field shows save and stop", table.concat(edit_acts, ",") == "page-edit-save,page-edit-cancel", table.concat(edit_acts, ","))
+	check("dock: the field shows save and close", table.concat(edit_acts, ",") == "page-field-done,page-edit-close", table.concat(edit_acts, ","))
 	local hasPage = false
 	for _, row in Keys do
 		if row.scope == "page" then hasPage = true end

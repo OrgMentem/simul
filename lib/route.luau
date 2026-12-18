@@ -928,13 +928,13 @@ end
 
 -- An open project page: esc goes back, `n` starts an agent in its primary
 -- folder, `?` and `,` open their sheets; while a page field owns the keys,
--- ⏎ saves and esc stops.
+-- ⏎ saves the field and esc closes the menu.
 local function page_key(state: State, key: any): Command?
 	if state.page_edit then
 		if is_escape(key) then
-			return { act = "page-edit-cancel" }
+			return { act = "page-edit-close" }
 		elseif key.name == "enter" and plain(key) then
-			return { act = "page-edit-save" }
+			return { act = "page-field-done" }
 		end
 		return if editor_owns(key) then { act = "page-key", key = key } else nil
 	end

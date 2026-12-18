@@ -677,10 +677,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			name, section = Page.name_of(hooks.ctx(), cwd :: string) or "", at
 			if name == "" then return true end
 		end
-		if ui.page and ui.page.edit and not Appearance.drop_clean(ui.page, hooks.ctx().settings, hooks) then
-			hooks.notice("Save or cancel the project changes first.")
-			return true
-		end
+		Appearance.flush(ui.page, hooks.ctx().settings, hooks)
 		Page.open(roster, name, hooks, target)
 		if target and ui.page then require("./v_move").bind(ui.page, target, true) end
 		if section ~= nil and section ~= "top" and ui.page ~= nil then
@@ -699,10 +696,9 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 	end
 	local ctx = hooks.ctx()
 	if Appearance.act(page, act, value, ctx, hooks) then return true end
-	if page.edit and not Appearance.drop_clean(page, ctx.settings, hooks) then
-		hooks.notice("Save or cancel the project changes first.")
-		return true
-	end
+	-- The appearance menu blocks nothing: another act keeps it open and
+	-- first saves a name or path typed in it.
+	Appearance.flush(page, ctx.settings, hooks)
 	local Move = require("./v_move")
 	local project = open_project(ctx, page, Move)
 	local cwd = Move.target(page) or (if project ~= nil then Page.primary(ctx, project) else nil)
@@ -722,6 +718,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			require("./fx").copied(roster, origin)
 		end
 	elseif act == "page-close" then
+		if page.edit then hooks.focus(nil) end
 		ui.page = nil
 	elseif act == "page-pass" then
 		page.passing = not page.passing

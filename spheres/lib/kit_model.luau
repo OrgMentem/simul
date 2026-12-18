@@ -308,6 +308,17 @@ function Model.is_new(st, item)
 	return item.group.kind == "learned" and item.mtime ~= nil and st.seen[item.path] ~= item.mtime
 end
 
+-- An item with a mark: a fault, a new learned skill, or a state that closes
+-- it in the sphere in view (a list, a file, a loss). A long bundle's fold
+-- never hides one. Not checked and not attached are plain.
+function Model.marked(st, item, col)
+	if item.notice or item.proactive_fault or Model.is_new(st, item) then return true end
+	-- Every Shelf item is off in every sphere: that is no mark of its own.
+	if not col or item.group.kind == "shelf" then return false end
+	local cell = Model.cell(item, col)
+	return cell.fault == true or (cell.tone ~= "open" and cell.tone ~= "namespace" and cell.tone ~= "absent" and cell.tone ~= "unknown")
+end
+
 -- A file that Kit cannot read stays a fault until it is fixed. A state that
 -- a file sets on purpose (off in file, a namespace, a loss) can be left as it
 -- is, and returns when the file changes.
@@ -338,9 +349,20 @@ end
 -- A fault can prevent omp from loading an item in a bundle that the sphere
 -- gets: such an item stays in the sphere's list, not under "does not get".
 function Model.attached_fault(model, item, col)
+	return item.proactive_fault == true and Model.attached(model, item, col)
+end
+
+-- The sphere uses the item's bundle: its own, an "Also use", Global or Learned.
+function Model.attached(model, item, col)
 	local bundle = item.group
-	return item.proactive_fault == true and (bundle == col.own or bundle.kind == "global"
-		or bundle.kind == "learned" or col.bundles_by_path[Model.short(bundle.path, model.home)] == true)
+	return bundle == col.own or bundle.kind == "global"
+		or bundle.kind == "learned" or col.bundles_by_path[Model.short(bundle.path, model.home)] == true
+end
+
+-- The sphere in view does not get the item, and no fault of its own keeps it
+-- in the sphere's list: the phone puts it under "Not loaded".
+function Model.out(model, item, col)
+	return col ~= nil and Model.cell(item, col).tone == "absent" and not Model.attached_fault(model, item, col)
 end
 
 function Model.groups(st)

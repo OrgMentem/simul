@@ -3,7 +3,9 @@
 -- the pencil is the title editor itself, so a phone tap can open the keyboard.
 -- A tap on a kind, colour, icon or file writes that one setting at once; the
 -- name and the PNG path write on ⏎ or when the field is left. Undo puts back
--- what the menu changed since it opened. Nothing here blocks another page act.
+-- what the menu changed since it opened, but only in fields that still hold
+-- what it wrote: a newer value from another window stays, and the title row
+-- names it. Nothing here blocks another page act.
 -- A typed name or path that did not save (a full outbox, a refusal, a value
 -- that names nothing) stays by project (lib/form_drafts.luau, owned by the
 -- roster's page hooks) and fills the fields when the menu opens again.
@@ -42,6 +44,11 @@ local function draft_key(name: string): string
 	return "page:" .. name
 end
 
+-- Each patch field's settings map (Contracts.apply_appearance) and its name in
+-- the note Undo leaves when another window changed it since.
+local MAPS = { label = "display_names", kind = "mark_kinds", icon = "mark_icons", path = "logos", color = "colors" }
+local NAMES = { label = "Name", kind = "Mark", icon = "Icon", path = "PNG", color = "Colour" }
+
 local function begin(page: C.PageUi, settings: C.Settings, hooks: any): any
 	if not page.edit then
 		local name = page.name
@@ -52,6 +59,7 @@ local function begin(page: C.PageUi, settings: C.Settings, hooks: any): any
 			-- What Undo puts back; only the fields this menu wrote, so another
 			-- window's change to an untouched field stays.
 			orig = { label = label, path = path, kind = kind, icon = saved_icon(settings, name), color = U.tile_color(name, settings) },
+			-- Field → the value this menu last wrote there ("" removed it).
 			touched = {},
 			-- The name and path as this menu last saw them saved: a field the
 			-- user did not type in never overwrites another window's value.
@@ -81,8 +89,9 @@ local function write(page: C.PageUi, settings: C.Settings, hooks: any, patch: an
 	end
 	edit.issue, edit.issue_field = nil, nil
 	if hooks.commit("appearance", change) == false then return false end
-	for key in change :: any do
-		if key ~= "project" and key ~= "keep_path" then edit.touched[key] = true end
+	edit.held = nil
+	for key, value in change :: any do
+		if MAPS[key] then edit.touched[key] = value end
 	end
 	return true
 end
@@ -257,7 +266,11 @@ function A.head(ctx: C.ViewCtx, page: C.PageUi, cwd: string?): any
 	local controls = { title }
 	if edit then
 		if text ~= "" then table.insert(controls, U.ibutton("reset", "revert", "Use folder name", "page-title-reset")) end
-		if undoable(page) then table.insert(controls, U.ibutton("undo", "undo", "Undo appearance changes", "page-undo")) end
+		if undoable(page) then
+			table.insert(controls, U.ibutton("undo", "undo", "Undo appearance changes", "page-undo"))
+		elseif edit.held then
+			table.insert(controls, U.text("ar-pg-error", edit.held, "held"))
+		end
 	end
 	local tile = if edit then U.mark(name, trim(text), Mark.kind(ctx.settings, name), saved_icon(ctx.settings, name), blob(ctx, edit, name))
 		else U.tile(name, ctx.logos, label, ctx.settings)
@@ -291,15 +304,24 @@ local function close(page: C.PageUi, ctx: C.ViewCtx, hooks: any)
 end
 
 -- Puts back every field this menu wrote, as it was when the menu opened, and
--- drops a name typed but not saved.
+-- drops a name typed but not saved. A field that no longer holds what this
+-- menu wrote changed in another window since: it stays, and the title row
+-- says so where Undo was.
 local function undo(page: C.PageUi, settings: C.Settings, hooks: any)
 	local edit = page.edit
 	local orig, touched = edit.orig, edit.touched
 	local patch: any = {}
-	for key in touched do patch[key] = orig[key] end
-	-- A path this menu wrote goes back with the kind it had: a File mark needs
-	-- its path, and a cleared path needs another kind.
-	if patch.path ~= nil then patch.kind = orig.kind end
+	local held: { string } = {}
+	for key, value in touched do
+		local map = (settings :: any)[MAPS[key]]
+		if (if map then map[page.name] else nil) == (if value == "" then nil else value) then
+			patch[key] = orig[key]
+		else
+			table.insert(held, NAMES[key])
+		end
+	end
+	-- A path this menu wrote went with kind File, so both come back together
+	-- unless another window changed one of them.
 	if patch.kind == "file" and patch.path == nil then
 		-- Only the kind was this menu's: File comes back on the path stored
 		-- now, which another window may have chosen; the writer keeps it.
@@ -308,6 +330,8 @@ local function undo(page: C.PageUi, settings: C.Settings, hooks: any)
 		patch.kind, patch.path = nil, nil
 	end
 	if next(patch) ~= nil and not write(page, settings, hooks, patch) then return end
+	table.sort(held)
+	edit.held = if #held > 0 then table.concat(held, ", ") .. " changed elsewhere; Undo kept " .. (if #held == 1 then "it" else "them") else nil
 	edit.touched = {}
 	edit.label, edit.path_seen = saved_label(settings, page.name), saved_path(settings, page.name)
 	TextEdit.set(edit.title, edit.label)

@@ -397,7 +397,7 @@ do
 	act("page-appearance")
 	act("page-kind", "icon")
 	check("cross-window: File to Icon writes the kind alone", #writes == 1 and writes[1].value.kind == "icon" and writes[1].value.path == nil)
-	ctx.settings.logos[name], ctx.settings.mark_kinds[name] = "/logos/other", "file"
+	ctx.settings.logos[name] = "/logos/other"
 	act("page-undo")
 	local undone = writes[2] and writes[2].value
 	check("cross-window: Undo of a kind brings File back and leaves the other window's PNG", undone ~= nil and undone.kind == "file"
@@ -408,6 +408,33 @@ do
 	maps.logos[name] = "/logos/other"
 	local change = C.appearance(maps, { project = name, kind = "file", keep_path = true })
 	check("keep_path: the change carries no path", change ~= nil and change.path == nil and change.kind == "file")
+end
+
+-- The Mac taps a colour, the phone then sets another, the Mac taps Undo: the
+-- phone's colour stays, the rest goes back, and the title row says why.
+do
+	local name = "raven-kit"
+	local ctx = ctx_of(name, { colors = { [name] = 1 }, mark_kinds = { [name] = "icon" }, mark_icons = { [name] = "book" } })
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	act("page-appearance")
+	act("page-colour", "4")
+	act("page-icon", "flask")
+	ctx.settings.colors[name] = 6
+	act("page-undo")
+	local undone = writes[3] and writes[3].value
+	check("cross-window: Undo leaves a colour another window changed since and puts back the rest", undone ~= nil
+		and undone.color == nil and undone.icon == "book" and ctx.settings.colors[name] == 6 and ctx.settings.mark_icons[name] == "book")
+	local held = Fake.by_key(tree(ctx), "held")
+	check("cross-window: where Undo was, the title row says the colour changed elsewhere", not Fake.by_key(tree(ctx), "undo")
+		and held ~= nil and string.find(Fake.text(held), "Colour changed elsewhere", 1, true) ~= nil)
+	act("page-colour", "2")
+	ctx.settings.colors[name] = 3
+	act("page-undo")
+	check("cross-window: Undo writes nothing when every field changed elsewhere", #writes == 4 and ctx.settings.colors[name] == 3
+		and Fake.by_key(tree(ctx), "held") ~= nil)
+	act("page-colour", "5")
+	check("cross-window: the next tap clears the note", not Fake.by_key(tree(ctx), "held"))
 end
 
 -- A typed name that does not save (a full outbox, or a refusal after the

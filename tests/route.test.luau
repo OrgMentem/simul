@@ -334,7 +334,7 @@ do
 	check("b brings a parked agent back", act_of(route(parked, b)) == "unpark")
 	check("b does nothing on an idle agent", route(idle, b) == nil)
 	local i = { name = "i", text = "i" }
-	check("i interrupts a working agent", act_of(route(working, i)) == "sheet-interrupt")
+	check("i interrupts a working agent at once", act_of(route(working, i)) == "interrupt")
 	check("i does nothing on an idle agent", route(idle, i) == nil)
 	local upper = { name = "x", text = "X", shift = true }
 	check("x closes the selected agent in every lane (0.97.0)", act_of(route(working, x)) == "sheet-close" and act_of(route(parked, x)) == "sheet-close" and act_of(route(idle, x)) == "sheet-close")
@@ -347,6 +347,8 @@ do
 	check("u is not the block's with no held close", route(make({ cursor = {} }), u) == nil)
 	local r = { name = "r", text = "r" }
 	check("r reviews the restart while an agent runs an older omp", act_of(route(needs, r)) == "sheet-restart")
+	local older = make({ lane = "idle", cursor = { idle = 108 } })
+	check("r on the card of an idle agent on an older omp restarts it at once", act_of(route(older, r)) == "restart")
 	local current = table.clone(sample.list)
 	current.facts = table.clone(sample.list.facts)
 	current.facts.outdated = 0
@@ -371,7 +373,7 @@ do
 	check("on a card open in place ⏎ jumps and j and k still step", act_of(route(strip, { name = "enter" })) == "jump" and act_of(route(strip, { name = "j", text = "j" })) == "step-card")
 	check("the lane keys stay the agents view's", route(strip, { name = "h", text = "h" }) == nil and route(strip, { name = "right" }) == nil)
 	local working = make({ view = "projects", cursor = { projects = 105 }, open = 105, open_in_projects = true })
-	check("on a working card open in place i interrupts and x closes the agent", act_of(route(working, { name = "i", text = "i" })) == "sheet-interrupt" and act_of(route(working, { name = "x", text = "x" })) == "sheet-close")
+	check("on a working card open in place i interrupts and x closes the agent", act_of(route(working, { name = "i", text = "i" })) == "interrupt" and act_of(route(working, { name = "x", text = "x" })) == "sheet-close")
 	check("g opens the selected agent's folder in the git block", act_of(route(working, { name = "g", text = "g" })) == "git-agent" and act_of(route(make({ cursor = { needs = 101 } }), { name = "g", text = "g" })) == "git-agent")
 	check("g needs a selected card", route(make({ view = "projects", cursor = {} }), { name = "g", text = "g" }) == nil)
 	local from_agents = make({ view = "projects", cursor = { projects = 101 }, open = 101 })
@@ -538,7 +540,7 @@ end
 
 -- Confirmations start on Cancel; ⇥ ← → switch ---------------------------------------------------
 do
-	for _, kind in { "close", "interrupt", "restart" } do
+	for _, kind in { "close", "restart" } do
 		local sheet = Route.sheet(kind, 105)
 		sheet.identity = { pane = 105, cwd = "/work/raven-kit", session = 5, state = "working", since = 1 }
 		if kind == "restart" then
@@ -738,7 +740,7 @@ do
 		return false
 	end
 	local working = Route.rows(Route.state(make({ lane = "working", cursor = { working = 105 } })))
-	check("a working card offers interrupt, not dismiss", has(working, "sheet-interrupt") and not has(working, "dismiss"))
+	check("a working card offers interrupt, not dismiss", has(working, "interrupt") and not has(working, "dismiss"))
 	check("the views' keys are always valid", has(working, "view-agents") and has(working, "sheet-keys") and has(working, "sheet-settings"))
 	local idle = Route.rows(Route.state(make()))
 	check("a needs-you idle card offers reply and dismiss", has(idle, "reply") and has(idle, "dismiss") and not has(idle, "send"))
@@ -763,7 +765,7 @@ do
 	local unknown = {}
 	for _, row in Keys do
 		local seen = false
-		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new", "sessions", "rewind" } do
+		for _, kind in { "settings", "keys", "restart", "close", "new", "sessions", "rewind" } do
 			-- A working agent's rows and an idle one's exclude each other; only
 			-- a working agent's send waits for a mode (`choosing`). The restart
 			-- of an agent Tern no longer draws takes `r` from the restart review.
@@ -802,6 +804,9 @@ do
 					full.rewind_card = true
 					if Route.holds(full, row.when) then seen = true end
 					full.rewind_card = nil
+					full.restartable = true
+					if Route.holds(full, row.when) then seen = true end
+					full.restartable = nil
 				end
 			end
 		end
@@ -825,6 +830,10 @@ do
 	check("the opened card's own header or text soon after is ignored", Route.second_tap(tap, "head", "7", 1200) == 7 and Route.second_tap(tap, "card", "7", 1200) == 7)
 	check("another card's header or text soon after an open is a step, not a jump", Route.second_tap(tap, "head", "9", 1200) == nil and Route.second_tap(tap, "card", "9", 1200) == nil and Route.second_tap(tap, "head", "70", 1200) == nil)
 	check("copy works immediately after opening", Route.second_tap(tap, "copy-text", "7", 1200) == nil)
+	local sent = { pane = 7, at = 1000 }
+	check("a stop 300 ms after the send that put it in the send slot does nothing", Route.stop_ignored(sent, 7, 1300))
+	check("a stop once the guard is over interrupts", not Route.stop_ignored(sent, 7, 1000 + Route.STOP_GUARD_MS))
+	check("a stop on another agent right after a send interrupts", not Route.stop_ignored(sent, 9, 1300) and not Route.stop_ignored(nil, 7, 1300))
 	check("a button of the opened card soon after does not act", Route.second_tap(tap, "quick", "7:2", 1200) == 7 and Route.second_tap(tap, "dismiss", "7", 1200) == 7 and Route.second_tap(tap, "sheet-close", "7", 1200) == 7)
 	check("a button of another card is no second tap", Route.second_tap(tap, "quick", "8:2", 1200) == nil and Route.second_tap(tap, "dismiss", "70", 1200) == nil)
 	check("a tab or a bar button is no second tap", Route.second_tap(tap, "lane", "working", 1200) == nil and Route.second_tap(tap, "sheet-settings", nil, 1200) == nil)
@@ -975,7 +984,7 @@ do
 	check("the whole review still lists only idle agents on an older omp", #Route.targets(list) == 1 and Route.targets(list)[1].pane == 108)
 	local r = { name = "r", text = "r" }
 	local lost = make({ list = list, lane = "working", cursor = { working = 105 } })
-	check("r on the card of an agent Tern no longer draws opens its restart", act_of(route(lost, r)) == "sheet-restart")
+	check("r on the card of an agent Tern no longer draws restarts it", act_of(route(lost, r)) == "restart")
 	local labels: { [string]: boolean } = {}
 	for _, row in Route.rows(Route.state(lost)) do
 		labels[row.label] = true

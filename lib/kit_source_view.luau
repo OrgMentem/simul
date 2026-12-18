@@ -1,6 +1,7 @@
 --!nonstrict
 local U = require("./view_ui")
 local Edit = require("./textedit")
+local Sources = require("./kit_sources")
 local V = {}
 local SETTINGS = { { "off", "Off" }, { "tell", "Tell me" }, { "text", "Text only" }, { "everything", "Everything" } }
 local TITLE = { added = "Added", removed = "Removed", changed = "Changed" }
@@ -27,11 +28,19 @@ local function field(label, value, key, mono)
 	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.text("kit-ro" .. (if mono then " is-mono" else ""), value, "value") }, key)
 end
 
-local function editor(label, buf, key, placeholder, enter)
+-- `problem`: what is wrong with the text, at the field (C17).
+local function editor(label, buf, key, placeholder, enter, problem)
 	return U.div("kit-field", { U.text("kit-fl", label, "label"), U.node("editor", {
 		key = "editor", role = "kit-in-m", text = buf.text, cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf),
 		placeholder = placeholder,
-	}), enter }, key)
+	}), enter, if problem then U.text("kit-write-error", problem, "error") else nil }, key)
+end
+
+-- What a draft does beyond its gesture: the reason it did not apply at once.
+local function surprise_lines(draft, body)
+	for i, line in draft.surprises or {} do
+		table.insert(body, U.div("kit-nt ks-notice", { U.icon("warn"), U.text("kit-nt-t", line, "message") }, "surprise-" .. i))
+	end
 end
 
 local function section(key, label, rows)
@@ -183,7 +192,7 @@ end
 
 local function sheet(st, title, icon, body, foot, compact, meta)
 	local form = st.sources.form
-	if form.error then table.insert(body, U.text("kit-write-error", form.error, "error")) end
+	if form.error and not form.error_at then table.insert(body, U.text("kit-write-error", form.error, "error")) end
 	if st.sources.busy then table.insert(foot, U.wait_spinner(title)) end
 	-- Tap outside, esc and the phone's pull close the sheet; with no verb it has no foot.
 	-- A centred card on every client: the phone draws it as a bottom sheet (kit_view `overlay`).
@@ -365,8 +374,10 @@ local function imports(st, form)
 	end
 	if #rows == 0 and not s.loading and not s.list_error then table.insert(rows, U.text("kit-o", "No installs in skills CLI locks", "empty")) end
 	if s.list_error then table.insert(rows, U.text("kit-write-error", s.list_error, "list-error")) end
+	local valid = Sources.project_path(st, form.input.text) ~= nil
 	table.insert(rows, editor("Another project folder", form.input, "project", "/path/to/project",
-		button("read", "Read lock", act("project"))))
+		button("read", "Read lock", if valid then act("project") else nil),
+		if valid then nil else "Enter an absolute project folder path"))
 	return sheet(st, "Import from skills CLI", "terminal", rows,
 		{ if s.loading then U.wait_spinner("Read locks") else nil }, false)
 end
@@ -407,59 +418,73 @@ function V.sheet(st, launch)
 		}, { if form.error and not busy then button("login", "Use my Git login", act("resolve-login")) else nil,
 			local_review,
 			button("next", "Find skills", if not busy and form.input.text ~= "" then act("resolve") else nil, "is-primary ks-next") }, true)
-	elseif screen == "skills" then
-		local rows = {}
-		for i, skill in form.resolved.skills do
-			local scripted = false
-			for _, file in skill.files do if file.script or file.mode == "100755" then scripted = true; break end end
-			table.insert(rows, choice("skill-" .. i, skill.name, skill.path, act("pick", skill.path), form.skills[skill.path] == true,
-				if scripted then chip("script", "Script", "terminal", "ks-warn") else nil))
-		end
-		return sheet(st, "Choose skills", "puzzle", { section("skills", U.plural(#rows, "skill", "skills"), rows), source_fallback(form) },
-			{ back, button("next", "Choose spheres", if next(form.skills) then act("next") else nil, "is-primary ks-next") }, true,
-			form.resolved.name .. " · " .. short(form.resolved.commit))
-	elseif screen == "spheres" then
+	elseif screen == "skills" or screen == "spheres" then
+		-- Add source: the skills and the spheres on one screen, and Add. Move to Kit has one
+		-- skill already, so it shows only the spheres and drafts.
 		local rows, any = {}, false
 		for i, name in s.spheres or {} do
 			local checked = form.spheres[name] == true
 			local reason = form.suggestions and form.suggestions[name]
-			table.insert(rows, choice("sphere-" .. i, name, nil, act("sphere", name), checked, nil, nil, reason))
+			table.insert(rows, choice("sphere-" .. i, name, nil, if form.draft then nil else act("sphere", name), checked, nil, nil, reason))
 			any = any or checked
 		end
 		if #rows == 0 then table.insert(rows, U.text("kit-o", "Set up a sphere before you add a source", "empty")) end
 		local selected = form.resolved or form.install
-		return sheet(st, "Choose spheres", "globe", { section("scope", "Also use", rows) },
-			{ back, local_review, button("next", "Review draft", if not busy and any then act("next") else nil, "is-primary ks-next") }, false,
+		local body = { section("scope", "Also use", rows) }
+		local picked = true
+		if screen == "skills" then
+			local skills = {}
+			for i, skill in form.resolved.skills do
+				local scripted = false
+				for _, file in skill.files do if file.script or file.mode == "100755" then scripted = true; break end end
+				table.insert(skills, choice("skill-" .. i, skill.name, skill.path, if form.draft then nil else act("pick", skill.path),
+					form.skills[skill.path] == true, if scripted then chip("script", "Script", "terminal", "ks-warn") else nil))
+			end
+			table.insert(body, 1, section("skills", U.plural(#skills, "skill", "skills"), skills))
+			local fallback = source_fallback(form)
+			if fallback then table.insert(body, fallback) end
+			picked = next(form.skills) ~= nil
+		end
+		return sheet(st, if form.install then "Move to Kit" else "Add source", if form.install then "globe" else "branch", body,
+			{ back, local_review, button("next", if form.install then "Review draft" else "Add",
+				if not busy and not form.draft and any and picked then act("next") else nil, "is-primary ks-next") }, false,
 			selected.name .. " · " .. short(selected.commit))
 	elseif screen == "attach" then
+		-- A Use in that applies at once draws no sheet; a surprise or a refusal does.
+		if form.quiet then return nil end
 		local draft, notice = form.draft, form.stack_notice
 		local name = if draft then draft.source.name elseif source then source.name else notice.stack
-		local body = { field("Source", name, "source"),
-			field("Add to Also use", if draft then table.concat(draft.source.attachSpheres, ", ") else notice.sphere, "sphere") }
-		if draft then
-			table.insert(body, section("load", "What agents get", skill_body(draft.source.skills)))
-			for i, warning in draft.warnings or {} do table.insert(body, U.text("kit-ro", warning, "warning-" .. i)) end
-		end
+		local body = {}
+		if draft then surprise_lines(draft, body) end
+		table.insert(body, field("Source", name, "source"))
+		table.insert(body, field("Add to Also use", if draft then table.concat(draft.source.attachSpheres, ", ") else notice.sphere, "sphere"))
+		if draft then table.insert(body, section("load", "What agents get", skill_body(draft.source.skills))) end
 		return sheet(st, "Use in " .. notice.sphere, "branch", body,
 			{ local_review,
 			if draft then button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") else nil }, true)
 	elseif screen == "add" then
 		local draft = form.draft.source
-		return sheet(st, if form.install then "Move to Kit" else "Add source draft", "pen", {
+		local body = {}
+		surprise_lines(form.draft, body)
+		for _, row in {
 			field("Also use", table.concat(draft.spheres, ", "), "scope"),
-			source_fallback(form),
-			if form.install then field("Original install", draft.original or form.install.path or form.install.lock, "original", true) else nil,
-			if form.install then field("Remove from lock", form.install.lock, "lock", true) else nil,
-			if form.install then U.text("kit-ro", "Kit moves the original install to Trash.", "trash") else nil,
+			source_fallback(form) or false,
+			if form.install then field("Original install", draft.original or form.install.path or form.install.lock, "original", true) else false,
+			if form.install then field("Remove from lock", form.install.lock, "lock", true) else false,
+			if form.install then U.text("kit-ro", "Kit moves the original install to Trash.", "trash") else false,
 			section("load", "What agents get", skill_body(draft.skills)),
-		}, { back, button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") }, false, draft.name .. " · " .. short(draft.commit))
+		} do if row then table.insert(body, row) end end
+		return sheet(st, if form.install then "Move to Kit" else "Add source draft", "pen", body,
+			{ back, button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") }, false, draft.name .. " · " .. short(draft.commit))
 	elseif screen == "import" then return imports(st, form)
 	elseif screen == "pin" and source then
+		-- A choice applies on its tap; the field applies on ⏎ or when Back or a close leaves it.
 		return sheet(st, "Track a ref", "pin", {
-			choice("head", "Follow default branch", nil, act("track", "head"), form.tracking == "head", nil, true),
-			choice("commit", "Pin commit", short(source.commit), act("track", "commit"), form.tracking == "commit", nil, true),
-			editor("Track a branch or tag", form.input, "tracking-ref", "refs/tags/v1.0.0"),
-		}, { back, button("save", "Save", if not busy and (form.tracking ~= "ref" or form.input.text ~= "") then act("pin-save") else nil, "is-primary") }, true, source.name)
+			choice("head", "Follow default branch", nil, if not busy then act("track", "head") else nil, form.tracking == "head", nil, true),
+			choice("commit", "Pin commit", short(source.commit), if not busy then act("track", "commit") else nil, form.tracking == "commit", nil, true),
+			editor("Track a branch or tag", form.input, "tracking-ref", "refs/tags/v1.0.0", nil,
+				if form.error_at == "ref" then form.error else nil),
+		}, { back }, true, source.name)
 	elseif screen == "login" and source then
 		return sheet(st, "Use my Git login?", "lock", {
 			field("Remote", source.remote, "remote", true),

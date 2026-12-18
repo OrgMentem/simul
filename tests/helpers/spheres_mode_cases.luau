@@ -269,7 +269,7 @@ function Cases.run(R)
 	check("the edit board's sort works without changing Cards by layer",
 		roster.ui.pivot == "layer" and Fake.find(main, function(n) return n.p.title == "Sort projects by Name, A to Z" end))
 
-	-- Saving a deny change evaluates projects even when Focus or Find hides them.
+	-- A deny change evaluates projects even when Focus or Find hides them.
 	roster.list.focus = { view = { "public" }, mapped = { "public" }, mode = "Work" }
 	R.refilter(roster)
 	check("Focus hides the denied projects from the board", #Fake.by_class(draw(), "sph-card") == 1)
@@ -277,14 +277,13 @@ function Cases.run(R)
 	key("x", "x")
 	act("sph:edit", "client")
 	act("sph:list", "off|client data")
-	act("sph:save")
 	local result = st.sheet.result
 	local hit = result and result.lists[1]
-	check("a save shows projects hidden by Focus and Find",
+	check("a tap that lifts a deny asks, with projects hidden by Focus and Find",
 		st.sheet.kind == "confirm" and hit and #hit.items[1].keys == 2 and pending == nil)
 	act("sph:cancel")
-	check("Cancel returns to the exact sheet draft", st.sheet.kind == "edit" and st.sheet.modes["client data"] == "off")
-	act("sph:save")
+	check("Cancel returns to the sphere's sheet with the deny kept", st.sheet.kind == "edit" and st.sheet.modes["client data"] == "deny")
+	act("sph:list", "off|client data")
 	act("sph:confirm")
 	check("Undo waits until the accepted write completes", #st.undo == 0 and pending ~= nil)
 	patch(function(tree)
@@ -297,13 +296,276 @@ function Cases.run(R)
 		and #st.sheet.result.lists[1].items == 2 and #read().spheres[1].deny == 1)
 	act("sph:confirm")
 	persist()
-	check("the approved write keeps one undo", #st.undo == 1 and #read().spheres[1].deny == 0)
+	check("the approved write keeps one undo and the sheet, which shows the new mode",
+		#st.undo == 1 and #read().spheres[1].deny == 0 and st.sheet.kind == "edit" and st.sheet.modes["client data"] == nil)
+	key("escape")
 	key("escape")
 	key("u", "u")
 	persist()
 	check("Undo restores the deny", #read().spheres[1].deny == 1 and #st.undo == 0)
 	roster.list.focus = nil
 	R.refilter(roster)
+
+	-- The sphere's sheet applies each control on its own gesture, with Undo.
+	local function type_in(key_name, text)
+		local layer = View.layer(st, R.ctx(roster))
+		local node = Fake.by_key(layer, key_name)
+		local id = Fake.event_id(layer, node, "layer")
+		H.block.event(roster, { ev = "focus", id = id }, H.cx)
+		H.block.event(roster, { ev = "edit", id = id, from = 0, to = #node.p.text, text = text, cursor = #text }, H.cx)
+		flush_probes()
+	end
+	act("sph:edit", "notes")
+	type_in("field", "journal")
+	key("enter")
+	persist()
+	local layer = View.layer(st, R.ctx(roster))
+	check("⏎ in the name renames at once; the sheet stays, with Undo and no Save",
+		read().spheres[6].name == "journal" and st.sheet.kind == "edit" and st.sheet.name == "journal"
+			and Fake.by_key(layer, "undo") ~= nil and Fake.by_key(layer, "save") == nil)
+	act("sph:undo")
+	persist()
+	check("Undo in the sheet restores the name, and the sheet follows it", read().spheres[6].name == "notes" and st.sheet.name == "notes")
+	type_in("auto", "~")
+	key("enter")
+	check("a typed auto-add that is not valid says why at its field", pending == nil and st.error and st.error.control == "auto")
+	type_in("auto", "~/fresh")
+	key("enter")
+	persist()
+	local fresh = read().spheres[6].auto_adds[1]
+	check("a typed folder auto-add that moves no project applies at once",
+		fresh and fresh.kind == "folder" and st.sheet.kind == "edit" and st.sheet.auto.text == "")
+	type_in("field", "journal")
+	act("sph:cancel")
+	persist()
+	check("a tap outside applies the typed name; nothing waits for a Save", read().spheres[6].name == "journal" and st.sheet == nil)
+	key("u", "u")
+	persist()
+	key("u", "u")
+	persist()
+	check("Undo on the board reverses the rename, then the auto-add", read().spheres[6].name == "notes" and #read().spheres[6].auto_adds == 0)
+
+	act("sph:edit", "client")
+	type_in("auto", "~/two")
+	key("enter")
+	check("a typed auto-add that moves another project goes to the board's draft with its count",
+		pending == nil and st.sheet == nil and st.draft and st.draft.target == "client" and Mode.preview(st).count == 1)
+	key("escape")
+	act("sph:edit", "client")
+	type_in("add", "bogus")
+	key("enter")
+	check("an item that is not kind:pattern says why at its list", pending == nil and st.error and st.error.control == "item:client data")
+	type_in("add", "skill:publish-*")
+	key("enter")
+	persist()
+	local items = read().lists["client data"].items
+	check("⏎ adds a list item in place", items[#items] == "skill:publish-*" and st.sheet.kind == "edit")
+	act("sph:item", "1|client data")
+	check("removing an item from a deny list still asks before it lifts the deny", st.sheet.kind == "confirm" and pending == nil)
+	act("sph:confirm")
+	persist()
+	check("the approved removal applies and the sheet comes back",
+		table.find(read().lists["client data"].items, "mcp:notion") == nil and st.sheet.kind == "edit")
+	key("escape")
+
+	-- A reload drops the VM's state; kv keeps the Undo steps.
+	local steps = #st.undo
+	Mode.forget()
+	act("sph:open")
+	st = Mode.get(roster.ui)
+	check("after a reload Edit spheres still has its Undo steps",
+		steps > 0 and #st.undo == steps and st.undo[steps].label == "Remove mcp:notion from client data")
+	key("u", "u")
+	persist()
+	check("Undo after a reload restores the removed item", table.find(read().lists["client data"].items, "mcp:notion") ~= nil)
+	patch(function(tree) J.set(J.get(J.get(tree, "lists"), "client data"), "items", J.decode('["mcp:other"]')) end)
+	Mode.forget()
+	act("sph:open")
+	st = Mode.get(roster.ui)
+	key("u", "u")
+	check("Undo after a reload refuses when the file changed since", pending == nil and st.error and st.error.control == "undo")
+	patch(function(tree) J.set(J.get(J.get(tree, "lists"), "client data"), "items", J.decode('["mcp:notion","mcp:calendar"]')) end)
+
+	main = send_click(draw(), "Pick one")
+	local one_id = st.picks[1]
+	local own
+	for _, h in Mode.card_signals(st, st.snap.by_id[one_id]) do
+		if h.sphere == nil and h.add.kind == "folder" then own = h end
+	end
+	act("sph:signal", one_id .. "|" .. own.id)
+	act("sph:to", "desk")
+	persist()
+	check("a sphere chosen for a card's own folder applies at once when no other project moves",
+		read().spheres[4].auto_adds[1] ~= nil and st.draft == nil)
+	key("u", "u")
+	persist()
+	local function stored_steps()
+		return J.get(J.decode(H.values.spheres_undo_v1), "steps").items
+	end
+	local function sphere_named(name)
+		for _, sphere in read().spheres do if sphere.name == name then return sphere end end
+		return nil
+	end
+	local function node_named(tree, name)
+		for i, node in J.get(tree, "spheres").items do if J.get(node, "name") == name then return node, i end end
+		return nil, nil
+	end
+	local function finished_move(id)
+		H.values.folder_moves_v1 = { records = { { id = id, phase = "finished", from = "/test/moved-from", to = "/test/moved-to",
+			disk = { outcome = "success" } } } }
+		Mode.after_folder_move(roster.ui)
+		H.values.folder_moves_v1 = nil
+	end
+	finished_move("move-1")
+	check("a folder move clears the kept Undo steps", #st.undo == 0 and #stored_steps() == 0)
+	H.values.folder_moves_v1 = { records = { { id = "move-1", phase = "finished", disk = { outcome = "success" } } } }
+	act("sph:edit", "desk")
+	act("sph:discover", "git")
+	persist()
+	Mode.after_folder_move(roster.ui)
+	H.values.folder_moves_v1 = nil
+	check("a pane that first sees an old folder move keeps the steps made since", #st.undo == 1 and #stored_steps() == 1)
+	act("sph:cancel")
+
+	-- Undo after a reload finds its sphere by name: lab uses Git too, and
+	-- the file now lists lab where desk was.
+	patch(function(tree)
+		local desk, at = node_named(tree, "desk")
+		local lab, lab_at = node_named(tree, "lab")
+		J.set(lab, "discover", "git")
+		local items = J.get(tree, "spheres").items
+		items[at], items[lab_at] = lab, desk
+	end)
+	Mode.forget()
+	act("sph:open")
+	st = Mode.get(roster.ui)
+	key("u", "u")
+	persist()
+	check("Undo after a reload resets the sphere it changed, wherever the file moved it",
+		sphere_named("desk").discover == nil and sphere_named("lab").discover == "git" and #st.undo == 0)
+	patch(function(tree)
+		local desk, at = node_named(tree, "desk")
+		local lab, lab_at = node_named(tree, "lab")
+		J.del(lab, "discover")
+		local items = J.get(tree, "spheres").items
+		items[at], items[lab_at] = lab, desk
+	end)
+
+	-- Undo after a reload puts a projects folder back only while no other
+	-- sphere holds it.
+	act("sph:edit", "lab")
+	type_in("folder", "~/lab-one")
+	key("enter")
+	persist()
+	type_in("folder", "~/lab-two")
+	key("enter")
+	persist()
+	act("sph:cancel")
+	Mode.forget()
+	act("sph:open")
+	st = Mode.get(roster.ui)
+	patch(function(tree) J.set((node_named(tree, "ops")), "projects_folder", "~/lab-one") end)
+	key("u", "u")
+	check("Undo after a reload refuses a projects folder another sphere holds now",
+		pending == nil and st.error and st.error.control == "undo" and sphere_named("lab").projects_folder == "~/lab-two")
+	patch(function(tree) J.del((node_named(tree, "ops")), "projects_folder") end)
+	key("u", "u")
+	persist()
+	key("u", "u")
+	persist()
+	check("with the folder free again, Undo puts it back", sphere_named("lab").projects_folder == nil and #st.undo == 0)
+
+	-- Two panes share the steps. Undo removes the step it ran, even when
+	-- another pane added one while it waited.
+	local other = R.init(H.cx, nil)
+	R.adopt(other, list, now)
+	other.ui.view = "projects"
+	R.perform(other, "sph:open")
+	flush_probes()
+	local other_st = Mode.get(other.ui)
+	act("sph:edit", "desk")
+	act("sph:discover", "git")
+	persist()
+	act("sph:cancel")
+	act("sph:edit", "lab")
+	act("sph:discover", "git")
+	R.perform(other, "sph:undo")
+	flush_probes()
+	check("the other pane shows the same step", other_st.undo == st.undo and pending ~= nil)
+	persist()
+	persist()
+	check("Undo in one pane removes its own step and keeps the one the other pane added",
+		#st.undo == 1 and st.undo[1].label == "Discovery of lab" and sphere_named("desk").discover == nil
+			and sphere_named("lab").discover == "git")
+	R.perform(other, "sph:done")
+
+	-- Another VM's write of the list stays: each change reads the stored
+	-- list and applies one operation to it.
+	local stored = J.decode(H.values.spheres_undo_v1)
+	local foreign = J.obj()
+	J.set(foreign, "id", "other-vm-1")
+	J.set(foreign, "at", J.num(H.clock))
+	J.set(foreign, "label", "Dismiss suggestion")
+	J.set(foreign, "dismiss", "other-suggestion")
+	table.insert(J.get(stored, "steps").items, foreign)
+	H.values.spheres_undo_v1 = J.encode(stored)
+	local before_push = H.values.spheres_undo_v1
+	act("sph:discover", "none")
+	persist()
+	local ids = {}
+	for _, row in stored_steps() do table.insert(ids, J.get(row, "id")) end
+	check("a step keeps the one another VM wrote before it", #ids == 3 and ids[2] == "other-vm-1")
+	H.values.spheres_undo_v1 = before_push
+	draw()
+	check("a write from another process that had not read the new step does not drop it", #stored_steps() == 3 and #st.undo == 3)
+	act("sph:cancel")
+	patch(function(tree) J.del((node_named(tree, "lab")), "discover") end)
+	finished_move("move-2")
+	check("the next folder move clears those steps", #st.undo == 0)
+
+	-- An auto-add that moves no project writes at once, but each attempt
+	-- checks the file it changes: one that moves a project goes to the draft.
+	local was_pin = nil
+	patch(function(tree)
+		was_pin = J.get(J.get(tree, "placements"), "~/one")
+		J.set(J.get(tree, "placements"), "~/one", "client")
+	end)
+	act("sph:edit", "desk")
+	type_in("auto", "~/one")
+	key("enter")
+	check("an auto-add that a pin holds back writes at once", pending ~= nil and st.sheet and st.sheet.kind == "edit")
+	patch(function(tree) J.del(J.get(tree, "placements"), "~/one") end)
+	pending(true)
+	flush_probes()
+	check("a retry against a file without the pin goes to the draft with its count",
+		pending == nil and st.sheet == nil and st.draft and st.draft.target == "desk" and Mode.preview(st).count == 1
+			and #sphere_named("desk").auto_adds == 0 and #st.undo == 0)
+	st.draft = nil
+	if was_pin ~= nil then patch(function(tree) J.set(J.get(tree, "placements"), "~/one", was_pin) end) end
+
+	-- ⏎ in a field that holds the file's value closes the sheet the way a
+	-- tap outside does, so the other typed fields apply.
+	act("sph:edit", "client")
+	type_in("add", "skill:review-*")
+	type_in("field", "client")
+	key("enter")
+	persist()
+	check("⏎ in an unchanged name keeps a typed list item: it applies as the sheet closes",
+		table.find(read().lists["client data"].items, "skill:review-*") ~= nil and st.sheet == nil)
+	key("u", "u")
+	if st.sheet and st.sheet.kind == "confirm" then act("sph:confirm") end
+	persist()
+
+	-- A folder that the write refuses keeps the sheet once; a second close
+	-- drops it.
+	act("sph:edit", "client")
+	type_in("folder", "~/work")
+	act("sph:cancel")
+	check("a close that the write refuses keeps the sheet and says why at the folder",
+		pending == nil and st.sheet and st.sheet.kind == "edit" and st.error and st.error.control == "folder")
+	act("sph:cancel")
+	check("a second close drops the folder the write refused",
+		pending == nil and st.sheet == nil and sphere_named("client").projects_folder == nil and #st.undo == 0)
 
 	-- In a draft, a card can only be dropped on a board group, not a bar target.
 	main = send_click(draw(), "Pick two")
@@ -340,7 +602,6 @@ function Cases.run(R)
 	flush_probes()
 	act("sph:edit", "client")
 	act("sph:list", "off|client data")
-	act("sph:save")
 	local uncertain = st.sheet.result.unknown[1]
 	check("a failed config read does not hide the patterns on an unknown checkout",
 		st.sheet.kind == "confirm" and uncertain and uncertain.root == "~/two"
@@ -431,10 +692,9 @@ function Cases.run(R)
 	check("Auto clears the active worktree's existing placement", read().placements[active] == nil)
 
 	act("sph:edit", "client")
-	act("sph:list", "off|client data")
 	H.block.key(roster, { name = "z", meta = true }, H.cx)
 	check("a sphere sheet does not undo an agent close", Close.held(roster, 201))
-	act("sph:save")
+	act("sph:list", "off|client data")
 	local again = st.sheet and st.sheet.result
 	check("turning Off a deny on a symlinked projects folder asks", again and again.status == "opened" and pending == nil)
 	act("sph:cancel")
@@ -453,7 +713,6 @@ function Cases.run(R)
 		flush_probes()
 		act("sph:edit", "client")
 		act("sph:list", "off|client data")
-		act("sph:save")
 		local opened = st.sheet and st.sheet.result
 		check("turning Off a deny matched by a symlinked " .. source .. " asks", opened and opened.status == "opened" and pending == nil)
 		act("sph:cancel")
@@ -470,7 +729,6 @@ function Cases.run(R)
 	flush_probes()
 	act("sph:edit", "client")
 	act("sph:list", "off|client data")
-	act("sph:save")
 	check("an unresolved policy path is uncertain instead of safe",
 		st.sheet and st.sheet.result and st.sheet.result.status == "uncertain" and pending == nil)
 	act("sph:cancel")
@@ -493,7 +751,6 @@ function Cases.run(R)
 	local function turn_off()
 		act("sph:edit", "client")
 		act("sph:list", "off|client data")
-		act("sph:save")
 		return st.sheet and st.sheet.result
 	end
 	local function leave()
@@ -508,7 +765,7 @@ function Cases.run(R)
 	st.real.until_at[policy] = H.clock
 	delay["--folders"] = true
 	local stale = turn_off()
-	check("the expired path waits before it can write", stale == nil and pending == nil and st.busy == "save")
+	check("the expired path waits before it can write", stale == nil and pending == nil and st.busy == "list:client data")
 	preflight_deadline()
 	stale = st.sheet.result
 	check("an expired policy path does not prove that a deny will stay closed", stale and stale.status == "uncertain" and pending == nil)
@@ -548,8 +805,8 @@ function Cases.run(R)
 		delay.signals = true
 		local waiting = turn_off()
 		local layer = View.layer(st, R.ctx(roster))
-		check("Save shows its spinner and waits for fresh " .. kind .. " facts",
-			waiting == nil and pending == nil and Fake.by_key(Fake.by_key(layer, "save"), "wait") ~= nil)
+		check("the tapped list shows its spinner and waits for fresh " .. kind .. " facts",
+			waiting == nil and pending == nil and Fake.by_key(Fake.by_key(layer, "list-" .. Mode.segment("client data")), "wait") ~= nil)
 		finish_paths()
 		local refreshed = st.sheet.result
 		check("preflight detects a new " .. kind .. " before the cached result expires",
@@ -653,7 +910,11 @@ function Cases.run(R)
 	local off = Fake.by_key(layer, "off")
 	check("an unfocused edit sheet leaves the list mode buttons under the finger", Fake.by_key(off, "editor") == nil)
 	H.block.event(roster, { ev = "action", id = Fake.event_id(layer, off, "layer"), act = "sph:list", value = "off|client data" }, H.cx)
-	check("tapping Off changes the list without focusing a name field", st.sheet.modes["client data"] == "off" and st.sheet.focus == nil)
+	flush_probes()
+	check("tapping Off asks before it lifts the deny, without focusing a name field",
+		st.sheet.kind == "confirm" and st.sheet.job.back.focus == nil and pending == nil)
+	act("sph:cancel")
+	layer = View.layer(st, R.ctx(roster))
 	focus_node(layer, Fake.by_key(layer, "field"), "layer")
 	layer = View.layer(st, R.ctx(roster))
 	check("after a name tap the list buttons preserve that typing field", Fake.by_key(Fake.by_key(layer, "off"), "editor") ~= nil)
@@ -709,8 +970,9 @@ function Cases.run(R)
 	local edit = View.layer(mode, R.ctx(roster))
 	local field = Fake.by_key(edit, "field")
 	H.block.event(roster, { ev = "edit", id = Fake.event_id(edit, field, "layer"), from = 0, to = 3, text = "renamed", cursor = 7 }, H.cx)
-	act("sph:save")
+	key("enter")
 	persist()
+	key("escape")
 	act("sph:done")
 	R.look(roster)
 	local ctx = R.ctx(roster)
@@ -718,7 +980,7 @@ function Cases.run(R)
 	local Model = require("../../lib/model")
 	local groups = {}
 	for _, project in Model.projects(ctx.list, now) do groups[project.name] = Projects.sphere_for(ctx, project) end
-	check("with no window poll, Save regroups a local worktree and a project without agents",
+	check("with no window poll, a rename regroups a local worktree and a project without agents",
 		groups.linked == "renamed" and groups.orphan == "renamed")
 	check("the host never applies its policy to a remote pane with the same path", groups.remote == nil)
 	check("regrouping does not rewrite the last window snapshot", roster.list == snapshot and local_agent.spheres[1] == "old")

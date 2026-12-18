@@ -238,6 +238,13 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-meta-p { color: var(--t3); overflow-wrap: anywhere; }
 .kit-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .kit-fl { color: var(--t3); font-size: 11.5px; }
+/* A field that saves without a button: its label pops a check once per save (C11). */
+.kit-fl-ok { display: flex; align-items: center; gap: 4px; }
+.kit-fl-ok > .sf-icon { width: 12px; height: 12px; color: var(--sf-c-success); animation: kit-ok 420ms cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+@keyframes kit-ok { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+	.kit-fl-ok > .sf-icon { animation: none; }
+}
 .kit-ro { color: var(--t1); font: 13px/1.4 var(--sans); overflow-wrap: anywhere; }
 /* A diff row: the +/- mark has its own column, so a wrapped line hangs after it. */
 .kit-diff-l { display: flex; min-width: 0; }
@@ -348,7 +355,13 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { font: 12px/1.5 var(--mono); overflow-wrap: break-word; word-break: normal; }
 :is(.ar-app.is-kit, [data-role='kit-sheet']) .sf-editor.focused:is([data-role='kit-in'], [data-role='kit-in-m']) { border-color: var(--_fo); }
 :is(.ar-app.is-kit, [data-role='kit-sheet']) .kit-cond-l.is-bad > [data-role] { border-color: var(--bad); }
+/* An item's fields in its details save in place; a field that cannot save takes the error edge, and its cause sits under it. */
+:is(.ar-app.is-kit, [data-role='kit-sheet']) .kit-field.is-bad > [data-role] { border-color: var(--bad); }
+.kit-fields { gap: 9px; }
 .kit-cond-l { display: flex; align-items: center; gap: 4px; }
+/* The regular expression takes the row's room beside its ×, which stays in view on a phone. */
+:is(.ar-app.is-kit, [data-role='kit-sheet']) .kit-cond-l > [data-role] { flex: 1 1 0; min-width: 0; }
+.kit-cond-x { flex: none; }
 .sf-region.sf-region .kit-cond-x, .sf-layer.sf-layer .kit-cond-x { width: 28px; height: 28px; }
 .kit-cond-x .sf-icon { width: 12px; height: 12px; }
 

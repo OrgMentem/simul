@@ -20,7 +20,7 @@ local FIELDS: { [string]: string } = {
 	-- the lane toggle's hold lists.
 	recent = "table",
 }
-local SHEETS = { settings = true, keys = true, restart = true, close = true, interrupt = true, new = true, bring = true, sessions = true }
+local SHEETS = { settings = true, keys = true, restart = true, close = true, new = true, bring = true, sessions = true }
 
 export type State = { restored: boolean, pending: boolean, generation: number, scheduled: boolean, layout: string?, cursor_file: string?, cursor_cwd: string?, prompt_shown: string? }
 

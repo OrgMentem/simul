@@ -2785,6 +2785,11 @@ html.tn-touch .ar-card.is-open {
 	pointer-events: none;
 	animation: ar-h 1600ms ease-in-out infinite;
 }
+/* A stop on its way to the window (lib/v_card.luau `stop_icon`). */
+& :is(.ar-reply-stop,.ar-card-x.is-stop,.ar-ct-x.is-stop).is-flying {
+	pointer-events: none;
+	animation: ar-h 1600ms ease-in-out infinite;
+}
 & .ar-reply-send.is-flying {
 	pointer-events: none;
 }

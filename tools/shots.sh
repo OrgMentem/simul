@@ -1168,7 +1168,8 @@ JSON
 			in_view '.is-sphere-edit .sf-ov-body' "$new" y
 			point_click "$new"
 		else
-			t click '.is-sphere-edit .ar-sheet-f button'
+			# Sheets have no Close: esc closes them.
+			t key escape
 			sphere_wait '.sph-sheet' == 0
 			new='.sph-target[title="Name a new sphere"]'
 			in_view .sph-strip "$new" x
@@ -1176,7 +1177,7 @@ JSON
 		fi
 		sphere_wait '.is-sphere-edit [title="Sphere name"]'
 		sheet_frame "$size-new"
-		t click '.is-sphere-edit .ar-sheet-f button'
+		t key escape
 		sphere_wait '.sph-sheet' == 0
 		in_view .sph-board '.sph-card-head[title="Picked: mailroom"]' y
 		t click '.sph-card-head[title="Picked: mailroom"]'
@@ -1200,15 +1201,30 @@ JSON
 			in_view '.is-sphere-edit .sf-ov-body' '.sph-list:not(.sph-discover) .sph-choices:has(> .ar-btn:nth-child(3))' y
 		fi
 		sheet_frame "$size-sheet"
+		# Each control applies on its own: Off on acme's deny asks at once.
 		off='.sph-list:not(.sph-discover) .sph-choices .ar-btn:first-child'
 		in_view '.is-sphere-edit .sf-ov-body' "$off" y
 		point_click "$off"
-		t click '.is-sphere-edit .ar-sheet-f .is-primary'
 		sphere_wait '.sph-access'
 		sheet_frame "$size-allow-again"
-		t click '.is-sphere-edit .ar-sheet-f button'
-		sphere_wait '.sph-list:not(.sph-discover)' == 2
-		t click '.is-sphere-edit .ar-sheet-f button:not(.is-danger,.is-primary)'
+		t click '.is-sphere-edit .ar-sheet-f .is-primary'
+		sphere_wait '.is-sphere-edit .sph-undo'
+		# The list editor: type an item and press Return; it applies in place.
+		item='.sph-list:not(.sph-discover) [data-role="sph-path"]'
+		in_view '.is-sphere-edit .sf-ov-body' "$item" y
+		point_click "$item"
+		t type 'skill:review-*'
+		t key enter
+		# Two folder auto-adds and five list items, then the new item.
+		sphere_wait '.is-sphere-edit .sph-item-t' == 8
+		in_view '.is-sphere-edit .sf-ov-body' "$item" y
+		sheet_frame "$size-list-editor"
+		# Undo the item, then the Off: the deny is back for the drag below.
+		t click '.is-sphere-edit .ar-sheet-f .sph-undo'
+		sphere_wait '.is-sphere-edit .sph-item-t' == 7
+		t click '.is-sphere-edit .ar-sheet-f .sph-undo'
+		sphere_wait '.is-sphere-edit .sph-undo' == 0
+		t key escape
 		sphere_wait '.sph-sheet' == 0
 		drag "$size"
 		leave_spheres

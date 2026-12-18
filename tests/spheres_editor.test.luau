@@ -249,11 +249,50 @@ check("the mode is written to editors.simul", Spheres.editor_value(tree(), "mode
 B.field_begin(ctx)
 TextEdit.set(B.S.field.buf, "~/@[^/]+")
 check("⏎ on a pattern that passes writes it", B.field_commit(ctx))
+local t2 = tree()
+check("⏎ saves the pattern alone: it adds no sphere", Spheres.editor_value(t2, "pattern") == "~/@[^/]+"
+	and Spheres.find(t2, "pim") == nil, files[REG])
+local sync = Fake.by_key(page(ctx), "sync")
+check("the saved pattern offers Sync spheres with its new matches", sync ~= nil and Fake.act(sync) == "bx-sync"
+	and string.find(Fake.text(sync), "new · Sync spheres", 1, true) ~= nil)
+B.act(ctx, nil, "bx-sync", nil, function() return true end)
 local t3 = tree()
-check("the regex adds a sphere for a new match and keeps existing sphere ownership",
+check("Sync spheres adds a sphere for a new match and keeps existing sphere ownership",
 	J.get(Spheres.find(t3, "pim"), "from") == "pattern"
 	and J.get(Spheres.find(t3, "dev"), "from") == "seed"
 	and Spheres.editor_value(t3, "pattern") == "~/@[^/]+", files[REG])
+-- The field saves as its typing ends, without ⏎ (the sheet's close, a tap
+-- elsewhere); a pattern that cannot be used stays in the row, red.
+B.field_begin(ctx)
+TextEdit.set(B.S.field.buf, "~/@(dev|pim)")
+check("leaving the field saves the pattern", B.leave(ctx) == nil and B.S.field == nil
+	and Spheres.editor_value(tree(), "pattern") == "~/@(dev|pim)")
+B.field_begin(ctx)
+TextEdit.set(B.S.field.buf, "~/@nowhere")
+local why = B.leave(ctx)
+check("leaving with a pattern that matches nothing saves nothing and says why", why == "matches no folder"
+	and Spheres.editor_value(tree(), "pattern") == "~/@(dev|pim)")
+check("the row keeps the pattern that was typed, under its error", B.S.draft == "~/@nowhere"
+	and string.find(Fake.text(page(ctx)), "Matches no folder", 1, true) ~= nil)
+B.field_begin(ctx)
+check("the field opens again on the kept pattern", B.S.field.buf.text == "~/@nowhere")
+TextEdit.set(B.S.field.buf, "~/@[^/]+")
+check("⏎ on the saved pattern closes the field", B.field_commit(ctx) and B.S.draft == nil)
+-- Another roster saves a newer pattern while this field is open and
+-- untouched: leaving it writes nothing back over the newer one.
+do
+	B.field_begin(ctx)
+	local other = ctx_of("~/@dev")
+	B.field_begin(other)
+	TextEdit.set(B.S.field.buf, "~/@(dev|research)")
+	check("another roster saves a newer pattern", B.field_commit(other) and Spheres.editor_value(tree(), "pattern") == "~/@(dev|research)")
+	check("leaving an untouched field keeps the newer pattern", B.leave(ctx) == nil and B.state(ctx.ui).field == nil
+		and Spheres.editor_value(tree(), "pattern") == "~/@(dev|research)")
+	B.field_begin(other)
+	TextEdit.set(B.S.field.buf, "~/@[^/]+")
+	B.field_commit(other)
+	B.state(ctx.ui)
+end
 local pbody = page(ctx)
 check("pattern mode: the pattern field's path names its editor", has_pattern_path(pbody))
 check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "Matches 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
@@ -402,10 +441,10 @@ do
 	B.field_begin(left)
 	TextEdit.set(B.state(left.ui).field.buf, "~/@[^/]+")
 	check("a regex save is pending only on its own roster", B.field_commit(left)
-		and B.state(left.ui).saving.field ~= nil and B.state(right.ui).saving.field == nil)
+		and next(B.state(left.ui).saving) ~= nil and next(B.state(right.ui).saving) == nil)
 	local settle = finish :: any
 	settle()
-	check("the pending save settles with the edited pattern", B.state(left.ui).saving.field == nil
+	check("the pending save settles with the edited pattern", next(B.state(left.ui).saving) == nil
 		and Spheres.editor_value(tree(), "pattern") == "~/@[^/]+")
 	io.run = run
 end

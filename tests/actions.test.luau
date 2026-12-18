@@ -272,8 +272,8 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
-		bring = function(_cx, pane, window, cwd, file)
-			log("bring", pane, { window = window, cwd = cwd, file = file })
+		bring = function(_cx, pane, window, cwd, file, idle)
+			log("bring", pane, { window = window, cwd = cwd, file = file, idle = idle })
 			if world.bring_error ~= nil then
 				return false, world.bring_error
 			end
@@ -537,8 +537,8 @@ local function make_ctx(world, agents, gen: string?)
 		log("read", pane, { at = at, state = state, request = request })
 		return pane ~= 7
 	end
-	ctx.restart = function(_cx, targets)
-		log("restart", nil, { targets = targets })
+	ctx.restart = function(_cx, targets, reason, idle)
+		log("restart", nil, { targets = targets, reason = reason, idle = idle })
 	end
 	ctx.unpark = function(_cx, pane)
 		log("unpark", pane)
@@ -2202,6 +2202,25 @@ do
 	ctx.background = behind()
 	acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = payload }) }), nil, ctx)
 	check("bring: one that cannot start gives failed with why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == world.bring_error)
+
+	-- One tap's bring (`idle`): a row this window reads as working is refused
+	-- before any close; an idle one goes with the condition to its verb.
+	local idle_payload = { window = "2", file = "/s1.jsonl", idle = true }
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	ctx.background = behind()
+	acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = idle_payload }) }), nil, ctx)
+	check("bring idle: a row that works is refused and nothing closes", ack_of(acks, "900.b1.1").status == "refused"
+		and ack_of(acks, "900.b1.1").detail == "it started working" and #world.calls == 0, show(world.calls))
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	ctx.background = behind()
+	ctx.background[1].working = false
+	acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = idle_payload }) }), nil, ctx)
+	call = last_call(world, "bring")
+	check("bring idle: an idle row goes to the verb with the condition", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.idle == true, show(world.calls))
 end
 
 -- Answer: the dialog open in the agent's pane, as the card showed it. The
@@ -3612,6 +3631,18 @@ do
 
 	acks = cycle(box({ rec("900.b1.3", "restart", { payload = { targets = {} } }), rec("900.b1.4", "restart", { payload = { panes = { 5 } } }) }), acks, ctx)
 	check("restart: no targets is failed", ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.4").status == "failed" and count(world, "restart") == 1)
+end
+
+-- One tap's restart (`idle`): the window gets the condition, so it reads the
+-- agent once more before omp stops.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5) })
+	local acks = cycle(box({ rec("900.b1.1", "restart", { payload = { targets = { { pane = 5, identity = identity(5) } }, idle = true } }) }), nil, ctx)
+	local call = last_call(world, "restart")
+	check("restart idle: the window gets the idle condition", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.idle == true
+		and call.reason == nil, show(call))
 end
 
 -- Never a second dispatch for a draft, whatever the key reads gave.

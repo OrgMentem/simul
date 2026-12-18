@@ -8,6 +8,8 @@ local U = require("./view_ui")
 
 local V = { mode = Mode }
 local ICON = { folder = "folder", projects_folder = "folder-plus", remote = "link", marker = "tag" }
+local EMPTY = {}
+Text.set(EMPTY, "")
 -- A phone's bar shows at most this many spheres inline (V.bar).
 local PHONE_STRIP = 3
 
@@ -495,9 +497,30 @@ local function discover_note(st, sheet)
 		.. (if pick == "default" and not st.source.standalone then " (Settings › Projects)." else ".")
 end
 
+-- A list's items, each with its ×, and the field that adds one (⏎).
+local function list_items(st, sheet, name, list, live, kids)
+	local chips = {}
+	for i, item in list.items do
+		local mark = if live then U.ibutton("remove", "x", "Remove " .. item .. " from " .. name, if st.busy then nil else "sph:item=" .. i .. "|" .. name) else nil
+		table.insert(chips, U.div("sph-item", { U.text("sph-item-t", item, "t"), mark }, "item-" .. i))
+	end
+	if #chips > 0 then table.insert(kids, U.div("sph-items", chips, "items")) end
+	if live then
+		local buf = sheet.items[name] or EMPTY
+		local field = input("add", buf, "Add an item, such as mcp:notion", "sph-path", "Add an item to " .. name .. " (⏎)")
+		table.insert(kids, field)
+	end
+	local e = error_node(st, "item:" .. name)
+	if e then table.insert(kids, e) end
+end
+
 local function edit_body(st, sheet, body)
 	local s, ro = sheet.base, st.reason ~= nil
-	local rendered_name = if ro then row("name", s.name, "pen") else input("field", sheet.field, "Sphere name", "sph-name")
+	-- The sphere in the file applies each control at once; the new-project
+	-- step's sheet (save_draft) keeps its choices until Save.
+	local live = not ro and not st.save_draft
+	local rendered_name = if ro then row("name", s.name, "pen") else input("field", sheet.field, "Sphere name", "sph-name",
+		if live then "Sphere name (⏎ renames)" else nil)
 	table.insert(body, rendered_name)
 	if not st.save_draft then
 		local children = Mode.dependants(st, s.name)
@@ -505,16 +528,48 @@ local function edit_body(st, sheet, body)
 	end
 	local e = error_node(st, "name")
 	if e then table.insert(body, e) end
+	for _, control in { "name", "folder" } do
+		local wait = checking(st, control)
+		if wait then table.insert(body, U.div("sph-wait", { wait }, "wait-" .. control)) end
+	end
 	table.insert(body, heading("folder-label", "Projects folder", "folder-plus", Info.mark(st.ui, "spheres-folder", "Projects folder", {
 		"New projects go here.", "Projects in it join the sphere.", "Its .agents folder supplies the sphere’s own bundle.",
 	}, { below = true, align = "start" })))
 	local folder = Spheres.projects_folder(s, st.home)
 	table.insert(body, if ro then row("folder", if folder then Spheres.short(folder, st.home) else "No projects folder", "folder")
-		else input("folder", sheet.folder, "No projects folder", "sph-path", "Projects folder"))
+		else input("folder", sheet.folder, "No projects folder", "sph-path", if live then "Projects folder (⏎ applies)" else "Projects folder"))
 	e = error_node(st, "folder")
 	if e then table.insert(body, e) end
-	-- Cards without an agent (`discover`, lib/repo_projects.luau): saved
-	-- with the sheet; Settings › Discovery Off stops them all.
+	if not st.save_draft then
+		-- Auto-adds: each × and a typed one apply when they move no project;
+		-- one that moves projects goes to the board's draft with its count.
+		table.insert(body, heading("auto-label", "Auto-adds", "wand", Info.mark(st.ui, "spheres-auto", "Auto-adds", {
+			"An auto-add takes projects that match a folder, Git remote, or marker file, now and later.",
+			"Type ~/folder, github.com/owner/*, or a marker such as .obsidian, then press ⏎.",
+			"If the change moves projects, the board shows them with the count first.",
+		}, { below = true, align = "start" })))
+		local adds, seen = {}, {}
+		for i, add in s.auto_adds do
+			local id = add.kind .. "|" .. add.value
+			if seen[id] then continue end
+			seen[id] = true
+			local text = Mode.signal_text(add, st.home)
+			local mark = if live then U.ibutton("remove", "x", "Remove the auto-add " .. text, if st.busy then nil else "sph:auto-remove=" .. i) else nil
+			table.insert(adds, U.div("sph-item", { U.icon(ICON[add.kind] or "wand"), U.text("sph-item-t", text, "t"), mark }, "add-" .. i))
+		end
+		if #adds > 0 then table.insert(body, U.div("sph-items is-adds", adds, "adds")) end
+		if live then
+			table.insert(body, input("auto", sheet.auto, "Folder, Git remote or marker", "sph-path", "Add an auto-add (⏎)"))
+		elseif #adds == 0 then
+			table.insert(body, U.text("ar-faint", "No auto-adds", "no-adds"))
+		end
+		local wait = checking(st, "auto")
+		if wait then table.insert(body, U.div("sph-wait", { wait }, "auto-wait")) end
+		e = error_node(st, "auto")
+		if e then table.insert(body, e) end
+	end
+	-- Cards without an agent (`discover`, lib/repo_projects.luau): each
+	-- choice applies on its tap; Settings › Discovery Off stops them all.
 	local discovery_label = "Discovery"
 	table.insert(body, heading("discover-label", discovery_label, "search", Info.mark(st.ui, "spheres-discover", discovery_label, {
 		"Discovery shows folders even when they have no open panes.",
@@ -527,12 +582,13 @@ local function edit_body(st, sheet, body)
 			table.insert(picks, U.button(o[1], o[2], if ro or st.busy then nil else "sph:discover=" .. o[1], { class = if on then "is-on" else nil }))
 		end
 	end
-	local note = discover_note(st, sheet)
-	if sheet.discover ~= (s.discover or "default") then note ..= " Applies on Save." end
-	table.insert(body, U.div("sph-list sph-discover", {
-		row("name", "", nil, U.div("sph-choices", picks, "choices")),
-		U.text("sph-item-text is-prose", note, "note"),
-	}, "discover"))
+	local discover = { row("name", "", nil, U.div("sph-choices", picks, "choices")),
+		U.text("sph-item-text is-prose", discover_note(st, sheet), "note") }
+	local wait = checking(st, "discover")
+	if wait then table.insert(discover[1].c, wait) end
+	e = error_node(st, "discover")
+	if e then table.insert(discover, e) end
+	table.insert(body, U.div("sph-list sph-discover", discover, "discover"))
 	local kit = Mode.kit_link(st)
 	table.insert(body, heading("bundles", "Bundle", "box", if kit then U.button("kit", "View in Kit", "sph:kit", { class = "sph-kit-link" }) else nil))
 	local proposed = Spheres.norm(sheet.folder.text, st.home)
@@ -556,7 +612,13 @@ local function edit_body(st, sheet, body)
 		table.insert(also, row("also-" .. name, name, "box", mark, " sph-bundle-chip"))
 	end
 	if not ro then table.insert(also, U.ibutton("plus", "plus", "Use another sphere’s bundle", "sph:also-add", "sph-also")) end
+	wait = checking(st, "also") or checking(st, "bundle")
+	if wait then table.insert(also, wait) end
 	table.insert(body, U.div("sph-also-row", { heading("heading", "Also use"), U.div("sph-also-list", also, "bundles") }, "also-use"))
+	for _, control in { "also", "bundle" } do
+		e = error_node(st, control)
+		if e then table.insert(body, e) end
+	end
 	if sheet.adding then
 		local candidates = {}
 		for _, other in st.snap.reg.spheres do
@@ -570,6 +632,7 @@ local function edit_body(st, sheet, body)
 	table.insert(body, heading("lists", "Lists", "list", Info.mark(st.ui, "spheres-lists", "About lists", {
 		"A deny closes matching items wherever this sphere holds a project.",
 		"Restricted items need an allow from a sphere with the strongest match.",
+		"A list’s items belong to the list: every sphere that uses it gets the change.",
 	}, { align = "start" })))
 	local names = {}
 	for name in st.snap.reg.lists do table.insert(names, name) end
@@ -584,10 +647,17 @@ local function edit_body(st, sheet, body)
 				table.insert(modes, U.button(mode, U.sentence(mode), if ro or st.busy then nil else "sph:list=" .. mode .. "|" .. name, { class = if on then "is-on" else nil }))
 			end
 		end
-		table.insert(body, U.div("sph-list", {
-			row("name", name, if list.restricted then "lock" else nil, U.div("sph-choices", modes, "choices")),
-			if #list.items > 0 then U.text("sph-item-text", table.concat(list.items, " · "), "items") else nil,
-		}, "list-" .. Mode.segment(name)))
+		local busy = checking(st, "list:" .. name) or checking(st, "item:" .. name)
+		if busy then table.insert(modes, 1, busy) end
+		local kids = { row("name", name, if list.restricted then "lock" else nil, U.div("sph-choices", modes, "choices")) }
+		e = error_node(st, "list:" .. name)
+		if e then table.insert(kids, e) end
+		if live then
+			list_items(st, sheet, name, list, true, kids)
+		elseif #list.items > 0 then
+			table.insert(kids, U.text("sph-item-text", table.concat(list.items, " · "), "items"))
+		end
+		table.insert(body, U.div("sph-list", kids, "list-" .. Mode.segment(name)))
 	end
 	if #names == 0 then table.insert(body, U.text("ar-faint", "No lists", "no-lists")) end
 end
@@ -616,8 +686,18 @@ function V.layer(st, ctx)
 	if sheet.kind == "edit" then
 		title, icon = sheet.name, ""
 		edit_body(st, sheet, body)
-		controls = if st.reason then {} elseif st.save_draft then { commit("save", "Save") }
-			else { commit("delete", "Delete", true), commit("save", "Save") }
+		if st.reason then controls = {}
+		elseif st.save_draft then controls = { commit("save", "Save") }
+		else
+			-- Each control applies on its own; the foot holds Undo and Delete.
+			local undo = st.undo[#st.undo]
+			if undo then
+				local node = action("button", "undo", "ar-btn sph-undo", "Undo: " .. undo.label, if st.busy then nil else "sph:undo",
+					{ checking(st, "undo") or U.icon("undo"), U.text("ar-btn-l", "Undo", "l") })
+				table.insert(controls, with_error(st, "undo", node))
+			end
+			table.insert(controls, commit("delete", "Delete", true))
+		end
 	elseif sheet.kind == "new" then
 		title, icon = "New sphere", "plus"
 		table.insert(body, input("field", sheet.field, "Sphere name", "sph-name"))

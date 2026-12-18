@@ -25,9 +25,9 @@ function Pop.open_kind(ui: any): string?
 	return raw_kind(ui)
 end
 
--- `keep_draft`: a sheet over a project page keeps its unsaved appearance
--- draft (the palette comes back when the sheet closes); every other close
--- discards it, never saves it.
+-- `keep_draft`: a sheet over a project page keeps its appearance menu open
+-- (it comes back when the sheet closes); every other close shuts it. The
+-- roster saves a typed name or path before (lib/page_appearance.luau `flush`).
 function Pop.close_all(ui: any, keep_draft: boolean?)
 	ui.layers_open, ui.layer_edit, ui.focus_panel, ui.focus_cursor = nil, nil, nil, nil
 	ui.vm_sort_open, ui.vm_lines_open, ui.picks, ui.info = nil, nil, nil, nil
@@ -104,7 +104,7 @@ function Pop.outside(ui: any, ev: any): boolean
 	local id = ev.id or ""
 	if ev.ev == "focus" and id == "main.app" then return false end
 	if trigger(ev.act, ev.value) then return false end
-	-- The palette's head bar (mark, title field, Save, Cancel) is its own.
+	-- The palette's head bar (mark, title field, reset, Undo) is its own.
 	if kind == "palette" and (string.find(id, ".pg.head.", 1, true) or string.sub(id, -8) == ".pg.head") then return false end
 	if kind == "view" then
 		if string.match(id, "%.vm%.") or string.match(id, "%.vm$") then return false end
@@ -122,7 +122,8 @@ function Pop.outside(ui: any, ev: any): boolean
 	if (kind == "lines" or kind == "projects") and (string.match(id, "%.sortpop%.") or string.match(id, "%.sortpop$")) then return false end
 	if kind == "hud" and string.find(id, ".pillbox.hc", 1, true) then return false end
 	Pop.close_all(ui)
-	return true
+	-- The appearance menu blocks nothing: the tap that closes it still does its job.
+	return kind ~= "palette"
 end
 
 return Pop

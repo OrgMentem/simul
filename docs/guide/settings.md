@@ -136,7 +136,7 @@ The list starts with the built-in [quick replies](reply-actions.md#quick-replies
 starts folded on the phone and in small panes.
 
 - If either **Button text** or **Message or /command** is empty, Simul uses
-  the other for both. Saving with both empty removes the action, as does
+  the other for both. Clearing both fields removes the action, as does
   the trash button. **Undo** restores it. **Restore defaults** replaces the
   list with the built-in actions, and **Undo** puts your list back. The
   button is off while the list is the built-in one.
@@ -244,7 +244,11 @@ omp sessions. Each sphere chooses in its sheet ([Change a sphere's settings](sph
 See [cards for projects with no agents](projects-view.md#see-projects-with-no-agents).
 
 With **Sphere source** set to **Regex**, the **Regex** field previews the
-folders that match the pattern. **Save** or `⏎` saves the matches as spheres.
+folders that match the pattern. The pattern saves when you leave the field
+or press `⏎`. It changes no sphere: **Sync spheres** adds a sphere for each
+new match and removes the spheres the pattern made that it no longer
+matches. Its label counts both. A pattern that matches no folder, or more
+than eight, stays in the field with the reason and is not saved.
 
 #### Sphere setup
 
@@ -295,11 +299,15 @@ only **Start budget** takes the row cursor. The **Spheres**, **Kit** and
 **Focus** controls need direct selection.
 
 While you edit a quick action, digit keys enter text and the field-switch
-key moves between fields. `⏎`, **Save** and a tab change save the edit. The
-sheet has no **Close** or **Cancel** button. On the Mac, `esc`, `,` or a
-click outside the sheet returns you to Simul. On the phone, pull the sheet
-down or tap outside it.
+key moves between fields. The sheet has no **Save**, **Close** or **Cancel**
+button. A field saves when you leave it: with `⏎`, a tap on another field or
+tab, and when the sheet closes. On the Mac, `esc`, `,` or a click outside
+the sheet closes it. On the phone, pull the sheet down or tap outside it.
 
-A field that you close without a save keeps what you typed: a quick action,
-the **Classifier model** search and the **Spheres** pattern. Open the same
-field again to continue. A save ends the draft. A reload of Simul drops it.
+In the **Classifier model** field, leaving saves the role or model that `⏎`
+would pick: the highlighted row, or the text you typed. Leaving an empty
+search that you did not move through changes nothing.
+
+A value that Simul cannot save stays in its field with the reason, and a
+notice names it if the sheet closed. Open the field again to correct it. A
+reload of Simul drops a value that was not saved.

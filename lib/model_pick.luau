@@ -5,9 +5,11 @@
 -- which the window reads from `omp config get modelRoles`) and omp's model
 -- catalogue; ↑ ↓ choose, ⏎ or a tap picks. What was typed is a row of its
 -- own, for a model the catalogue does not list. The user chose this design
--- (B) of the classifier-model prototype on 2026-11-15. Esc closes the whole
--- sheet (lib/route.luau): the typed filter stays as the row's draft and comes
--- back with the next tap or ⏎ on it (lib/form_drafts.luau).
+-- (B) of the classifier-model prototype on 2026-11-15. The typing also ends
+-- with esc, which closes the whole sheet (lib/route.luau), a tap elsewhere
+-- or another tab (`Pick.leave`): what ⏎ would pick applies then too. Text
+-- that names no role or model stays as the row's draft and comes back, red,
+-- with the next tap or ⏎ on it (lib/form_drafts.luau).
 --
 -- The catalogue is what `omp models --json` lists: the chat models omp can
 -- reach with the credentials it holds (2315 on the user's Mac, 2026-11-15).
@@ -48,9 +50,14 @@ local DEFAULT = C.CLASSIFY.model
 
 export type Model = { selector: string, name: string, hay: string }
 export type Row = { value: string, label: string, sub: string, section: "roles" | "models" | "typed" }
-export type Edit = { buf: any, bad: boolean?, cur: number, rows: { Row }, more: number }
+-- `chose`: the arrows moved the cursor since the filter last changed, so the
+-- row at it is a choice.
+export type Edit = { buf: any, bad: boolean?, cur: number, rows: { Row }, more: number, chose: boolean? }
 export type Api = {
-	set: (value: string) -> (),
+	-- Queues the setting; false when nothing was queued (a full outbox).
+	set: (value: string) -> boolean?,
+	-- Says why a value the row lost its typing with was not saved.
+	notice: ((text: string) -> ())?,
 	focus: (path: string?) -> (),
 	reveal: (paths: { string }) -> (),
 	rerender: (interest: any) -> (),
@@ -282,13 +289,17 @@ function Pick.field_path(sheet: any): string?
 	return if edit_of(sheet) ~= nil then Pick.editor_path(sheet.sel) else nil
 end
 
--- Starts the typing on row `row` with the filter a close kept, else an empty
--- one (the field shows the choice until then).
+-- Starts the typing on row `row` with the text a `leave` could not save
+-- (red, as ⏎ left it), else an empty filter (the field shows the choice
+-- until then).
 function Pick.begin(sheet: any, row: number, api: Api)
 	sheet.sel = row
 	sheet.field = Pick.FIELD
-	local text = FormDrafts.take(api, Pick.DRAFT) or ""
-	sheet.pick = { buf = { text = text, cursor = utf8.len(text) or #text }, cur = 1, rows = {}, more = 0 }
+	local kept = FormDrafts.take(api, Pick.DRAFT)
+	local text = kept or ""
+	local trimmed = string.match(text, "^%s*(.-)%s*$") or ""
+	sheet.pick = { buf = { text = text, cursor = utf8.len(text) or #text }, bad = if kept ~= nil and C.read_model(trimmed) ~= trimmed then true else nil,
+		cur = 1, rows = {}, more = 0 }
 	Pick.prefetch(api, os.time(), sheet)
 	api.focus(Pick.editor_path(row))
 	api.reveal({ Pick.row_path(row) .. ".list" })
@@ -299,42 +310,73 @@ function Pick.stop(sheet: any, api: Api)
 	api.focus(nil)
 end
 
--- The typing ends without a pick (the sheet closes or changes page, a tap
--- lands elsewhere): a filter with text stays as the row's draft.
-local function keep(sheet: any, api: Api)
-	local e = edit_of(sheet)
-	if e == nil then return end
-	if string.find(e.buf.text, "%S") ~= nil then
-		FormDrafts.put(api, Pick.DRAFT, e.buf.text)
+-- Why typed text is not saved: it names no role or model.
+Pick.BAD = "Use @name or a model name or ID without spaces"
+
+-- What ⏎ picks: the row at the cursor, else what was typed when it is a
+-- selector ("" for nothing typed); nil for text that is neither.
+local function picked(e: Edit): string?
+	local row = e.rows[e.cur]
+	local value = if row ~= nil then row.value else (string.match(e.buf.text, "^%s*(.-)%s*$") or "")
+	if value ~= "" and C.read_model(value) ~= value then
+		return nil
 	end
+	return value
+end
+
+-- Why a filter that names no row exactly is not saved when the typing ends.
+Pick.UNCHOSEN = "choose a row"
+-- Why a value is not saved when the outbox takes nothing.
+Pick.BUSY = "busy, try again"
+
+-- The typing ends without ⏎ (the sheet closes or changes tab, a tap lands
+-- elsewhere): a row the arrows chose for this filter, or text that is exactly
+-- a listed role or model, applies as ⏎ would; an untouched empty filter
+-- changes nothing. Any other text (a part of a name, one that names nothing)
+-- stays as the row's draft, as does a value the outbox did not take.
+-- Returns why nothing was saved, else nil. It moves no focus: a tap
+-- elsewhere keeps the field it landed on.
+function Pick.leave(sheet: any, api: Api): string?
+	local e = edit_of(sheet)
+	if e == nil then return nil end
 	sheet.field, sheet.pick = nil, nil
+	local text = string.match(e.buf.text, "^%s*(.-)%s*$") or ""
+	if text == "" and not e.chose then
+		return nil
+	end
+	local value: string? = nil
+	if e.chose and e.rows[e.cur] ~= nil then
+		value = e.rows[e.cur].value
+	else
+		for _, row in e.rows do
+			if row.section ~= "typed" and row.value == text then value = text end
+		end
+	end
+	if value == nil then
+		FormDrafts.put(api, Pick.DRAFT, e.buf.text)
+		return if C.read_model(text) ~= text then Pick.BAD else Pick.UNCHOSEN
+	end
+	if api.set(value) == false then
+		FormDrafts.put(api, Pick.DRAFT, if text ~= "" then e.buf.text else value)
+		return Pick.BUSY
+	end
+	return nil
 end
 
-function Pick.park(sheet: any, api: Api)
-	keep(sheet, api)
-	api.focus(nil)
-end
-
--- ⏎, save or a tap on a row: the row at the cursor, else what was typed when
--- it is a selector; a value that is neither turns the field red. True when
--- the typing ended.
+-- ⏎ or a tap on a row: what `picked` names; a value that is neither a row
+-- nor a selector turns the field red. True when the typing ended.
 function Pick.commit(sheet: any, api: Api): boolean
 	local e = edit_of(sheet)
 	if e == nil then
 		return true
 	end
-	local row = e.rows[e.cur]
-	local trimmed = string.match(e.buf.text, "^%s*(.-)%s*$") or ""
-	local value = if row ~= nil then row.value else trimmed
-	if value == "" then
-		Pick.stop(sheet, api)
-		return true
-	end
-	if C.read_model(value) ~= value then
+	local value = picked(e)
+	if value == nil then
 		e.bad = true
 		return false
 	end
-	api.set(value)
+	-- A value the outbox did not take keeps the typing (its notice says why).
+	if value ~= "" and api.set(value) == false then return false end
 	Pick.stop(sheet, api)
 	return true
 end
@@ -342,7 +384,7 @@ end
 -- A key while the row has the typing (the roster asks first). True when used.
 function Pick.key(sheet: any, key: any, api: Api, copy: (text: string) -> ()): boolean
 	local e = edit_of(sheet)
-	-- Esc is the sheet's: it closes it and keeps the draft (Pick.park).
+	-- Esc is the sheet's: it closes it, and the row's value applies (Pick.leave).
 	if e == nil or type(key) ~= "table" or key.name == "escape" or key.name == "esc" then
 		return false
 	end
@@ -352,6 +394,7 @@ function Pick.key(sheet: any, key: any, api: Api, copy: (text: string) -> ()): b
 	local plain = not key.alt and not key.ctrl and not key.meta
 	if plain and (key.name == "up" or key.name == "down") then
 		e.cur = math.clamp(e.cur + (if key.name == "up" then -1 else 1), 1, math.max(1, #e.rows))
+		e.chose = true
 		api.reveal({ Pick.row_path(sheet.sel) .. ".list.o" .. e.cur })
 		return true
 	elseif plain and key.name == "tab" then
@@ -361,7 +404,7 @@ function Pick.key(sheet: any, key: any, api: Api, copy: (text: string) -> ()): b
 	if result == "submit" then
 		Pick.commit(sheet, api)
 	elseif result == "changed" or result == "cut" then
-		e.bad, e.cur = nil, 1
+		e.bad, e.cur, e.chose = nil, 1, nil
 		api.reveal({ Pick.row_path(sheet.sel) .. ".list" })
 		if result == "cut" then copy(payload) end
 	end
@@ -378,7 +421,7 @@ function Pick.edit(sheet: any, ev: any): boolean
 	if (TextEdit.native :: any)(e.buf, ev, true) == nil then
 		return false
 	end
-	e.bad, e.cur = nil, 1
+	e.bad, e.cur, e.chose = nil, 1, nil
 	return true
 end
 
@@ -391,12 +434,13 @@ function Pick.focus(sheet: any, id: string, api: Api): string?
 	local row = tonumber(string.match(id, "%.row%-(%d+)%.r%.combo%.mpf%.editor$"))
 	if row == nil then
 		if string.match(id, "%.keep%-") == nil then
-			keep(sheet, api)
+			local why = Pick.leave(sheet, api)
+			if why ~= nil and api.notice ~= nil then api.notice("Classifier model not saved: " .. why) end
 		end
 		return nil
 	end
 	if edit_of(sheet) == nil or sheet.sel ~= row then
-		keep(sheet, api)
+		Pick.leave(sheet, api)
 		Pick.begin(sheet, row, api)
 	end
 	return id
@@ -406,8 +450,7 @@ end
 -- back to the model it had). True when it was the row's.
 function Pick.act(sheet: any, act: string, value: string?, current: string, api: Api): boolean
 	if act == "mp-pick" and value ~= nil and C.read_model(value) == value then
-		api.set(value)
-		if sheet ~= nil then Pick.stop(sheet, api) end
+		if api.set(value) ~= false and sheet ~= nil then Pick.stop(sheet, api) end
 	elseif act == "mp-off" then
 		Pick.toggle_off(current, api)
 		if sheet ~= nil and edit_of(sheet) ~= nil then Pick.stop(sheet, api) end
@@ -548,7 +591,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	}
 	table.insert(right, stats_note(ctx, current))
 	if e ~= nil and e.bad then
-		table.insert(right, U.text("ar-mp-bad", "Use @name or a model name or ID without spaces", "bad"))
+		table.insert(right, U.text("ar-mp-bad", Pick.BAD, "bad"))
 	end
 	if current == DEFAULT then
 		table.insert(right, U.text("ar-set-d", "(default)", "d"))

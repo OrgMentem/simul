@@ -8,7 +8,7 @@ import { blobs, gitFiles, TREE_BYTES, type GitFile } from "./source-git";
 export interface SkillFile { path: string; mode: string; script: boolean }
 export interface Skill { name: string; path: string; files: SkillFile[]; stacks?: string[] }
 interface File { mode: string; bytes: Buffer }
-type Files = Map<string, File>;
+export type Files = Map<string, File>;
 const MAX_PATHS = 12_000;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const STACK_TAGS: Record<string, true> = { nextjs: true, tanstack: true, typescript: true, javascript: true, rust: true, go: true, python: true };

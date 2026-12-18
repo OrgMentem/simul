@@ -106,8 +106,8 @@ local KEYS: { Key } = {
 	-- keep their meaning there and the header has their buttons.
 	{ scope = "page", keys = { "esc" }, label = "Back to the projects", act = "page-close", when = "page" },
 	{ scope = "page", keys = { "e" }, label = "Edit project appearance", act = "page-title", when = "page" },
-	{ scope = "page", keys = { "⏎" }, label = "Save appearance", act = "page-edit-save", when = "page-edit" },
-	{ scope = "page", keys = { "esc" }, label = "Cancel changes", act = "page-edit-cancel", when = "page-edit" },
+	{ scope = "page", keys = { "⏎" }, label = "Save the name or PNG path", act = "page-field-done", when = "page-edit" },
+	{ scope = "page", keys = { "esc" }, label = "Close the appearance menu", act = "page-edit-close", when = "page-edit" },
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⌥", "↑", "↓" }, label = "Scroll card (⌃y/e line · ⌃u/d six lines · ⌃b/f page)", when = "open" },
@@ -121,11 +121,12 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "b" }, label = "Bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "J" }, label = "Next tier of the idle lane", act = "tier-next", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "K" }, label = "This tier's first card, or the tier before", act = "tier-prev", when = "idle-lane", upper = true },
-	{ scope = "cards", keys = { "i" }, label = "Interrupt", act = "sheet-interrupt", when = "working" },
+	{ scope = "cards", keys = { "i" }, label = "Interrupt (stops the turn)", act = "interrupt", when = "working" },
 	{ scope = "cards", keys = { "g" }, label = "Its folder in the git block", act = "git-agent", when = "card" },
 	{ scope = "cards", keys = { "w" }, label = "Rewind to an earlier message", act = "rwp-open", when = "rewindable" },
+	{ scope = "cards", keys = { "r" }, label = "Restart it on the newest omp", act = "restart", when = "restartable" },
 	{ scope = "cards", keys = { "r" }, label = "Restart older omp", act = "sheet-restart", when = "outdated" },
-	{ scope = "cards", keys = { "r" }, label = "Restart it (Tern stopped drawing it)", act = "sheet-restart", when = "undrawn" },
+	{ scope = "cards", keys = { "r" }, label = "Restart it (Tern stopped drawing it)", act = "restart", when = "undrawn" },
 	{ scope = "cards", keys = { "esc" }, label = "Close the card", act = "close-card", when = "open" },
 	-- A dialog read from the agent's pane: the card answers it (lib/ask.luau).
 	{ scope = "cards", keys = { "⌃", "1–8" }, label = "Answer with that option", when = "dialog" },

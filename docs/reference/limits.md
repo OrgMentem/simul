@@ -98,14 +98,17 @@ for which parts of a conversation Find searches and how many results it shows.
 
 ## Edit spheres
 
-See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) for card edits
-and [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file) for lists.
+See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres).
 
-- You can draft an auto-add from card signals or a suggestion, but cannot
-  type one in Edit spheres.
 - A destination does not preview the bundles that a project would get.
+- An auto-add's preview counts only the projects on the board. A project
+  Simul has not seen can still move when the auto-add applies.
 - **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
-- A reload of Simul ends Edit spheres. It drops a draft, the picks and the Undo steps; the changes you made stay in the file.
+- A reload of Simul ends Edit spheres. It drops a draft and the picks. The
+  newest Undo steps stay, up to 32 KB of changed values; the reload drops
+  older steps.
+- A list cannot be created, renamed or restricted in Edit spheres. Use
+  [Kit](../guide/kit.md) or [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file).
 
 ## Closed sessions in Idle
 

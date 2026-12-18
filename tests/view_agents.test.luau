@@ -1388,7 +1388,7 @@ do
 	end) ~= nil and not has_act(open_card, "jump=105"))
 	local open_reply = Fake.by_key(open_card, "reply")
 	local stop = Fake.by_key(open_reply, "interrupt")
-	check("its empty reply field holds stop in the send slot, and the text keeps clear of it", stop ~= nil and Fake.act(stop) == "sheet-interrupt=105" and Fake.has_class(stop, "ar-reply-stop") and Fake.by_key(open_reply, "send") == nil and Fake.has_class(open_reply, "has-stop") and not Fake.has_class(open_reply, "has-clear"))
+	check("its empty reply field holds stop in the send slot, and the text keeps clear of it", stop ~= nil and Fake.act(stop) == "interrupt=105" and Fake.has_class(stop, "ar-reply-stop") and Fake.by_key(open_reply, "send") == nil and Fake.has_class(open_reply, "has-stop") and not Fake.has_class(open_reply, "has-clear"))
 	local typed_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
 	fill(Reply.draft(typed_ctx.ui, by_pane(typed_ctx.list, 105), NOW), "check the export too")
 	local typed_reply = Fake.by_key(card_of(app_of(typed_ctx), by_pane(typed_ctx.list, 105)), "reply")
@@ -1643,7 +1643,7 @@ do
 	local sphere = Fake.by_key(card, "undrawn")
 	local restart = if sphere ~= nil then Fake.by_key(sphere, "restart") else nil
 	check("the open undrawn card says why its pane looks blank", sphere ~= nil and string.find(text_of(sphere), "Tern stopped drawing this agent", 1, true) ~= nil)
-	check("its restart opens the restart sheet for that agent", restart ~= nil and Fake.act(restart) == "sheet-restart=101")
+	check("its restart names that agent", restart ~= nil and Fake.act(restart) == "restart=101")
 	check("it has no reply field and no quick replies", Fake.path(root, C.path_editor("needs", 101)) == nil and Fake.by_key(card, "reply") == nil and Fake.by_key(card, "quick") == nil)
 	local waiting = lost({ open = 102 })
 	local waiting_card = card_of(app_of(waiting), by_pane(waiting.list, 102))
@@ -2246,7 +2246,7 @@ end
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
 	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["view-kit"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true, none = true }
-	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true, ["rwp-open"] = true }
+	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, interrupt = true, restart = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true, ["rwp-open"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
 		local name, value = string.match(act, "^([%w%-]+)=(.*)$")
@@ -2260,8 +2260,8 @@ do
 		elseif PANE[name] and not (name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil) then
 			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
 		elseif name == "sheet-restart" then
-			-- The restart review has no value; a card's menu names its pane.
-			ok = value == nil or string.match(value, "^%d+$") ~= nil
+			-- The restart review has no value; one agent's restart is `restart=<pane>`.
+			ok = value == nil
 		elseif name == "lane" then
 			ok = value == "needs" or value == "working" or value == "idle"
 		elseif name == "quick" then
@@ -2315,7 +2315,7 @@ do
 		end
 	end
 	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
-	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-interrupt", "sheet-close", "unpark", "quick", "send", "stream-toggle", "stream-pick" }
+	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "interrupt", "sheet-close", "unpark", "quick", "send", "stream-toggle", "stream-pick" }
 	local missing = {}
 	for _, name in wanted do
 		if not seen[name] then

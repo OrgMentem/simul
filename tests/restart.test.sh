@@ -61,6 +61,7 @@ file="$T/session.jsonl"
 # `close` ends omp with STUB_KILL (as closing a pane does); with STUB_INSIDE,
 # `keep-open` to `close` is a critical section that logs OVERLAP when another
 # one is in it. STUB_CLOSE_GATE holds that section open until the test probes it.
+# `inspect` lists pane 5 working with STUB_WORKING, else idle.
 cat > "$T/tern" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$STUB_LOG"
@@ -79,6 +80,9 @@ case $1 in
       until [ -e "$STUB_CLOSE_GATE.go" ] || [ ! -e "$STUB_CLOSE_GATE" ]; do sleep 0.05; done
     fi
     [ -z "${STUB_INSIDE:-}" ] || rmdir "$STUB_INSIDE" ;;
+  inspect) [ "${STUB_FAIL:-}" != inspect ] || exit 1
+    if [ -n "${STUB_WORKING:-}" ]; then w=true; else w=false; fi
+    printf '{"panes": [{"pane": 4, "working": true}, {"pane": 5, "working": %s, "quiet_ms": 10}]}\n' "$w" ;;
   *) [ "${STUB_FAIL:-}" != "$1" ] || exit 1 ;;
 esac
 exit 0
@@ -239,6 +243,23 @@ check "bring: a clean run prints closed and exits 0" "$([ "$rc" = 0 ] && [ "$out
 start_omp normal
 out=$(STUB_FAIL=close /bin/sh -c "$bring" sh "$T/tern" key 5 2>/dev/null); rc=$?
 check "bring: a pane that cannot close prints no closed and exits 3" "$([ "$rc" = 3 ] && [ -z "$out" ] && echo ok || echo bad)" "$rc $out"
+
+# One tap's bring (`idle`): a fresh look must show the pane idle just before
+# the close; one that started working, or a look that fails, closes nothing.
+start_omp normal
+: > "$STUB_LOG"
+err=$(STUB_WORKING=1 STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 idle 2>&1 >/dev/null); rc=$?
+check "bring idle: a pane that started working exits 5, says so, and nothing closes" \
+	"$([ "$rc" = 5 ] && [ "$err" = "it started working" ] && ! grep -q '^close' "$STUB_LOG" && alive "$STUB_PID" && echo ok || echo bad)" "$rc $err"
+: > "$STUB_LOG"
+err=$(STUB_FAIL=inspect STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 idle 2>&1 >/dev/null); rc=$?
+check "bring idle: a look that fails exits 5 and nothing closes" \
+	"$([ "$rc" = 5 ] && [[ $err == *"cannot check"* ]] && ! grep -q '^close' "$STUB_LOG" && alive "$STUB_PID" && echo ok || echo bad)" "$rc $err"
+: > "$STUB_LOG"
+out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 6 idle 2>/dev/null); rc=$?
+check "bring idle: a pane the look does not list closes nothing" "$([ "$rc" = 5 ] && [ -z "$out" ] && ! grep -q '^close' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 idle 2>/dev/null); rc=$?
+check "bring idle: an idle pane closes as before" "$([ "$rc" = 0 ] && [ "$out" = closed ] && grep -q '^inspect --window key' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
 
 cleanup
 if [ "$failures" -gt 0 ]; then

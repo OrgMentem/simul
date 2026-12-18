@@ -54,7 +54,7 @@ local HIGH: { [string]: boolean } = {
 	["sheet-keys"] = true, -- the header has no keys icon: `?` stays until it is learned
 	["search-keep"] = true, ["search-clear"] = true,
 	["new-next"] = true, ["new-back"] = true,
-	["page-close"] = true, ["page-title"] = true, ["page-edit-save"] = true, ["page-edit-cancel"] = true,
+	["page-close"] = true, ["page-title"] = true, ["page-field-done"] = true, ["page-edit-close"] = true,
 }
 
 -- Whether CSS hides the row's hint at 1100 px or less (`is-low`).

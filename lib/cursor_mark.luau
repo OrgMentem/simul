@@ -29,9 +29,10 @@ local ACTS: { [string]: boolean } = {
 	snooze = true,
 	wake = true,
 	unpark = true,
-	["sheet-interrupt"] = true,
+	interrupt = true,
 	["git-agent"] = true,
 	["sheet-restart"] = true,
+	restart = true,
 }
 
 -- Before a key's act: true when the key only shows the cursor line (the

@@ -181,8 +181,9 @@ export type Verbs = {
 	-- waits for its omp to exit (one omp writes a session file), then opens
 	-- `omp --resume <file>` in `cwd` as a new tab here, as `open` does;
 	-- `close_background` only closes the pane. Both start and return at once;
-	-- a failure later says so in a toast.
-	bring: (cx: any, pane: number, window: string, cwd: string, file: string) -> (boolean, string?),
+	-- a failure later says so in a toast. `idle`: the pane closes only while
+	-- a fresh look shows it not working.
+	bring: (cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?) -> (boolean, string?),
 	close_background: (cx: any, pane: number, window: string) -> (boolean, string?),
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
 	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
@@ -221,7 +222,8 @@ export type Ctx = {
 	-- (`simul.mark_read`). False when the window has no such spell.
 	mark_read: (cx: any, pane: number, at: number, state: string?, request: number?) -> boolean,
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
-	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
+	-- `idle`: one tap's restart, which stops no turn (as a feed update).
+	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?, idle: boolean?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
 	-- One error toast (text, then the cause as the sub line); optional.
@@ -1130,13 +1132,18 @@ local function background_of(record: C.Action, ctx: Ctx): (C.Background?, string
 end
 
 -- Brings a background agent here: its pane in the closed window closes and omp
--- resumes its session in a new tab of the session you are in.
+-- resumes its session in a new tab of the session you are in. `payload.idle`
+-- (one tap, no review): only an agent that is not working comes.
 local function act_bring(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local row, why = background_of(record, ctx)
 	if row == nil then
 		return make_ack(ctx, "refused", why)
 	end
-	local worked, err = ctx.verbs.bring(cx, row.pane, row.window, row.cwd, row.file)
+	local idle = record.payload ~= nil and record.payload.idle == true
+	if idle and row.working then
+		return make_ack(ctx, "refused", "it started working")
+	end
+	local worked, err = ctx.verbs.bring(cx, row.pane, row.window, row.cwd, row.file, idle)
 	return verb_ack(ctx, worked, err)
 end
 
@@ -1437,7 +1444,8 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "refused", "the agents changed")
 	end
 	local ack = call(ctx, function()
-		ctx.restart(cx, ready, if record.payload ~= nil and record.payload.reason == "feed" then "feed" else nil)
+		ctx.restart(cx, ready, if record.payload ~= nil and record.payload.reason == "feed" then "feed" else nil,
+			record.payload ~= nil and record.payload.idle == true)
 	end)
 	if ack.status == "done" and #ready < #targets then
 		ack.detail = string.format("skipped %d", #targets - #ready)

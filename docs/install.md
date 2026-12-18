@@ -97,7 +97,10 @@ A newer version brings the dot back.
 - A packaged install or a linked clone of the release branch can offer
   **Update**.
 - A copy installed from a Git address, pinned to a version or missing its
-  release clone gets a shell command instead.
+  release clone also offers **Update**. It installs from the release clone at
+  `~/.local/share/simul-release` and makes it when it is missing. **Copy**
+  gives the shell command to run the same steps in a terminal. These copies
+  never install updates automatically.
 - A copy that a release tool made on this Mac, or a folder linked from
   outside the release branch, cannot check. The row gives the reason
   instead of offering **Check now**.

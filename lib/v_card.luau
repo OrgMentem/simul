@@ -191,14 +191,20 @@ end
 -- undo time, its Undo in the one row (lib/close_undo.luau, 0.97.0). A
 -- parked agent's row ends with bring back (as `b` does): an arrow into a tab,
 -- Tern's `log-in` icon.
--- A working agent's stop opens the interrupt sheet (as `i` does): Ctrl-C ends
--- the turn and the pane stays. It sits in the empty reply field's send slot,
--- as a chat composer's stop does (user, 2026-11-07: "chat ui typically puts
--- the stop button in the composer"), so the header keeps only the ×. An open
--- working card with no reply field keeps it at the top right; a folded card
--- has none (open it, or `i`).
-local function stop_icon(agent: C.Agent, class: string): any
-	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", "sheet-interrupt=" .. agent.pane, class)
+-- A working agent's stop interrupts at once (as `i` does, and as "interrupt
+-- and send" always did): Ctrl-C ends the turn, the agent keeps its partial
+-- output and the pane stays. A stop right after a send from the same field
+-- does nothing (Route.stop_ignored). While the stop is on its way the icon
+-- breathes and takes no tap (`ctx.stopping`); the turn's end is the result.
+-- It sits in the empty reply field's send slot, as a chat composer's stop
+-- does (user, 2026-11-07: "chat ui typically puts the stop button in the
+-- composer"), so the header keeps only the ×. An open working card with no
+-- reply field keeps it at the top right; a folded card has none (open it,
+-- or `i`).
+local function stop_icon(ctx: C.ViewCtx, agent: C.Agent, class: string): any
+	local stopping = ctx.stopping ~= nil and ctx.stopping[agent.pane] == true
+	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", if stopping then nil else "interrupt=" .. agent.pane,
+		class .. (if stopping then " is-flying" else ""))
 end
 
 local function close_icon(agent: C.Agent): any
@@ -1412,7 +1418,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		-- The empty field's slot holds stop while the agent works. It comes
 		-- before a sent arrow, so the arrow flies off over it.
 		if Model.steers(agent) then
-			table.insert(kids, stop_icon(agent, "ar-reply-stop"))
+			table.insert(kids, stop_icon(ctx, agent, "ar-reply-stop"))
 		end
 		if draft.state == "sent" and typed_send and quiet_send(draft) and U.fresh(ctx.now, draft.sent_at) then
 			-- The emptied field's arrow flies off once (same key, so the node
@@ -1454,11 +1460,12 @@ end
 -- The open card of an agent Tern no longer draws (user, 2026-11-04: "can you
 -- differentiate between agents that stopped drawing … from user closed
 -- sessions?"): why its pane looks blank, and the restart that draws it again.
--- The restart sheet says what stops with it.
+-- An idle one restarts at once; for one that works or waits the restart
+-- sheet says what stops with it.
 local function undrawn_area(agent: C.Agent): any
 	return U.div("ar-undrawn", {
 		U.text("ar-card-note", "Tern stopped drawing this agent, so its pane looks blank. A restart resumes its session in its pane.", "why"),
-		U.button("restart", "Restart", "sheet-restart=" .. agent.pane, { class = "is-primary", caps = Card.key("sheet-restart", "cards") }),
+		U.button("restart", "Restart", "restart=" .. agent.pane, { class = "is-primary", caps = Card.key("restart", "cards") }),
 	}, "undrawn")
 end
 
@@ -1875,13 +1882,13 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	local stop = open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent))
 	local parts = if tab == nil then Card.head_parts(ctx, agent) else nil
 	if tab ~= nil then
-		if stop then table.insert(tab, stop_icon(agent, "ar-ct-x is-stop")) end
+		if stop then table.insert(tab, stop_icon(ctx, agent, "ar-ct-x is-stop")) end
 	else
 		local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" or agent.handing_off then "working" else "idle") }
 		local trail = if parts ~= nil then parts.trail else {}
 		local mark = draft_mark(ctx, agent)
 		if mark ~= nil then table.insert(trail, 1, mark) end
-		if stop then table.insert(trail, stop_icon(agent, "ar-card-x is-stop")) end
+		if stop then table.insert(trail, stop_icon(ctx, agent, "ar-card-x is-stop")) end
 		table.insert(trail, close_icon(agent))
 		table.insert(main_kids, Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, lead, trail))
 		if parts == nil then

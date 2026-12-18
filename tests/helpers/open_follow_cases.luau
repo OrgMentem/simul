@@ -156,8 +156,7 @@ function Cases.run(R)
 	-- You interrupt the working card: the next working card opens.
 	roster, list = fresh(R)
 	R.perform(roster, "head", "105", nil, nil)
-	R.perform(roster, "sheet-interrupt", "105", nil, nil)
-	R.perform(roster, "sheet-do", nil, nil, nil)
+	R.perform(roster, "interrupt", "105", nil, nil)
 	record = roster.outbox[#roster.outbox]
 	check("the interrupt is in the outbox", record ~= nil and record.act == "interrupt" and record.pane == 105, if record then record.act else "none")
 	take(R, roster, moved(list, 105, "needs", "idle"), 2000)

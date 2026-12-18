@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
 import { normalize, portablePath } from "../paths";
-import { planStartup, startupRemovalApplies } from "../plan";
+import { itemDecision, planStartup, startupRemovalApplies } from "../plan";
 import { array, isMap, kitFolderOf, type Raw } from "../spheres-file";
 import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MARKER, SOURCE_RECORD, sourceDenies } from "../source-generation";
 import { membership } from "./deny";
@@ -288,11 +288,55 @@ function attachments(ctx: LocalState, scan: Scan, id: string, bundle: string, sp
 			if (edit) edits.push(edit);
 		}
 	}
-	return edits.length ? sourcePolicySteps(ctx, scan, id, edits, { kind: "bundle", key: bundle }) : { steps: [], access: [], warnings: [] };
+	return edits.length ? sourcePolicySteps(ctx, scan, id, edits, { kind: "bundle", key: bundle })
+		: { steps: [], access: [], warnings: [], routine: [], policy: scan.policy };
 }
 
-function store(ctx: LocalState, op: string, id: string, source: SourceDraft, steps: Step[], access: Plan["access"] = [], warnings: string[] = []) {
-	const plan: Plan = { version: 1, id, op: `source-${op}`, access, warnings, steps, before: source.before, after: source.commit, source };
+/**
+ * What an Add source or a Use in does beyond the skills and spheres it named: a script or an executable file reaching
+ * new agents, a sphere that gets the source without being ticked (a linked sphere), and, in each sphere that gets a
+ * skill, another bundle that loads the same skill name or a list, an omp setting or a source deny that keeps it off.
+ * Policy warnings that only restate the write are none. An empty list lets Kit apply at once; Undo takes it back.
+ * `fresh`: the skill paths this write adds to a bundle that spheres already use (all of them for a new bundle).
+ */
+function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder: string, skills: Skill[], fresh: Set<string>,
+	ticked: string[], policySteps: { warnings: string[]; routine: string[] }) {
+	const out = policySteps.warnings.filter(warning => !policySteps.routine.includes(warning));
+	const bundle = canonicalPath(folder);
+	const after = { ...scan, policy }, before = new Set(reachSpheres(scan, bundle)), reach = reachSpheres(after, bundle);
+	const widened = reach.some(sphere => !before.has(sphere));
+	for (const skill of skills) if (widened || fresh.has(skill.path)) for (const file of skill.files) {
+		if (file.script) out.push(`${skill.name} has a script: ${file.path}`);
+		else if (file.mode === "100755") out.push(`${skill.name} has an executable file: ${file.path}`);
+	}
+	if (!policy.present) return out;
+	const kinds = new Map(scan.bundles.map(row => [row.path, row.kind]));
+	for (const sphere of reach) {
+		if (!before.has(sphere) && !ticked.includes(sphere)) out.push(`${sphere} gets this source too`);
+		const plan = spherePlan(after, sphere), order = new Set(plan.bundles), denied = sourceDenies(policy, id, [sphere]);
+		for (const skill of skills) {
+			if (before.has(sphere) && !fresh.has(skill.path)) continue;
+			const name = skill.name;
+			if (denied.has(name)) out.push(`${sphere}: ${name} stays off for this source`);
+			if (plan.sources.remove.some(remove => startupRemovalApplies(remove, "skill", name))) out.push(`${sphere}: omp settings turn ${name} off`);
+			else if (!itemDecision(policy, plan.allow, plan.deny, { kind: "skill", id: name }).open) out.push(`${sphere}: a list turns ${name} off`);
+			const others = new Set<string>();
+			for (const item of scan.items) {
+				if (item.kind !== "skill" || item.name !== name || !item.bundle) continue;
+				const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
+				if (other === bundle || (kind === "sphere" ? !order.has(other) : kind !== "global" && kind !== "external" && kind !== "learned")) continue;
+				others.add(other);
+			}
+			for (const other of others) out.push(`${sphere}: ${name} also loads from ${path.basename(other)}`);
+		}
+	}
+	return out;
+}
+
+function store(ctx: LocalState, op: string, id: string, source: SourceDraft, steps: Step[], access: Plan["access"] = [], warnings: string[] = [],
+	surprises?: string[]) {
+	const plan: Plan = { version: 1, id, op: `source-${op}`, access, warnings, steps, before: source.before, after: source.commit, source,
+		...(surprises && { surprises }) };
 	const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [], effect: hash(JSON.stringify(plan)), createdAt: Date.now() };
 	save(journalPath(ctx, id), journal);
 	return journal;
@@ -379,7 +423,11 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 	source.candidate = resolved.candidate;
 	if (!previous && (resolved.login || resolved.archived)) putStatus(ctx, id, { login: resolved.login || undefined,
 		...(resolved.archived && { health: { kind: "archived", message: "GitHub archived this repository" } }) });
-	return store(ctx, from ? "adopt" : "add", receipt, source, [...proofs, proof, ...steps.steps, publish, ...policy.steps], [...storeAccess, ...policy.access], policy.warnings);
+	// Move to Kit always drafts: it moves the original install to the Trash.
+	const surprises = from ? undefined : sourceSurprises(scan, policy.policy, id, bundle, source.skills,
+		new Set(paths.filter(file => !oldPaths.includes(file))), spheres, policy);
+	return store(ctx, from ? "adopt" : "add", receipt, source, [...proofs, proof, ...steps.steps, publish, ...policy.steps], [...storeAccess, ...policy.access],
+		policy.warnings, surprises);
 }
 
 function verifyInstall(folder: string, skill: string, files: Parameters<typeof materialize>[1]) {
@@ -731,7 +779,8 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		view.spheres.push(...spheres);
 		view.attachSpheres = spheres;
 		view.applyGeneration = record.generation;
-		return { draft: bridge.draft(store(ctx, "attach", receipt, view, policy.steps, policy.access, policy.warnings)) };
+		const surprises = sourceSurprises(scan, policy.policy, record.id, bundle, view.skills, new Set(), spheres, policy);
+		return { draft: bridge.draft(store(ctx, "attach", receipt, view, policy.steps, policy.access, policy.warnings, surprises)) };
 	}
 	if (verb === "remove") {
 		const policy = attachments(ctx, scan, receipt, bundle, directSpheres(scan, bundle), false);

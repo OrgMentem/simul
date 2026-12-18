@@ -577,7 +577,7 @@ function restorePolicy(p: Planner, request: Request): NonNullable<Plan["restore"
 export function sourcePolicySteps(ctx: LocalState, scan: Scan, id: string, edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
 	const plan = new Planner(ctx, scan, id);
 	plan.policyEdit(edits, guard);
-	return { steps: plan.builder.steps, access: plan.access, warnings: [...plan.warnings] };
+	return { steps: plan.builder.steps, access: plan.access, warnings: [...plan.warnings], routine: [...plan.routine], policy: plan.policy };
 }
 
 /** Include the pending roots the projects page shows in its first write. */

@@ -490,6 +490,21 @@ do
 end
 
 do
+	-- Saved Undo of a rename leaves no reference to the name it takes away.
+	local before = tree()
+	local t = tree()
+	run(t, { kind = "rename", from = "notes", to = "journal" })
+	local changes = Edits.diff(before, t)
+	J.set(J.get(t, "placements"), "~/new", "journal")
+	local text = J.encode(t)
+	local _, why = Edits.apply(t, Edits.revert(changes), HOME)
+	check(why ~= nil and J.encode(t) == text, "Saved Undo refuses a rename back while a newer placement names the new name")
+	J.del(J.get(t, "placements"), "~/new")
+	run(t, Edits.revert(changes))
+	check(J.encode(t) == J.encode(before), "Saved Undo renames back once nothing else names the new name")
+end
+
+do
 	local t = tree()
 	refused(t, { kind = "list_item", list = "open", item = "bogus", on = true }, "A list item needs kind:pattern")
 	refused(t, { kind = "list_item", list = "open", item = "mcp:*", on = true }, "An exact kind takes no wildcard")

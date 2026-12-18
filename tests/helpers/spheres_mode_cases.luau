@@ -399,8 +399,173 @@ function Cases.run(R)
 		read().spheres[4].auto_adds[1] ~= nil and st.draft == nil)
 	key("u", "u")
 	persist()
+	local function stored_steps()
+		return J.get(J.decode(H.values.spheres_undo_v1), "steps").items
+	end
+	local function sphere_named(name)
+		for _, sphere in read().spheres do if sphere.name == name then return sphere end end
+		return nil
+	end
+	local function node_named(tree, name)
+		for i, node in J.get(tree, "spheres").items do if J.get(node, "name") == name then return node, i end end
+		return nil, nil
+	end
+	local function finished_move(id)
+		H.values.folder_moves_v1 = { records = { { id = id, phase = "finished", from = "/test/moved-from", to = "/test/moved-to",
+			disk = { outcome = "success" } } } }
+		Mode.after_folder_move(roster.ui)
+		H.values.folder_moves_v1 = nil
+	end
+	finished_move("move-1")
+	check("a folder move clears the kept Undo steps", #st.undo == 0 and #stored_steps() == 0)
+	H.values.folder_moves_v1 = { records = { { id = "move-1", phase = "finished", disk = { outcome = "success" } } } }
+	act("sph:edit", "desk")
+	act("sph:discover", "git")
+	persist()
 	Mode.after_folder_move(roster.ui)
-	check("a folder move clears the kept Undo steps", #st.undo == 0 and #J.decode(H.values.spheres_undo_v1).items == 0)
+	H.values.folder_moves_v1 = nil
+	check("a pane that first sees an old folder move keeps the steps made since", #st.undo == 1 and #stored_steps() == 1)
+	act("sph:cancel")
+
+	-- Undo after a reload finds its sphere by name: lab uses Git too, and
+	-- the file now lists lab where desk was.
+	patch(function(tree)
+		local desk, at = node_named(tree, "desk")
+		local lab, lab_at = node_named(tree, "lab")
+		J.set(lab, "discover", "git")
+		local items = J.get(tree, "spheres").items
+		items[at], items[lab_at] = lab, desk
+	end)
+	Mode.forget()
+	act("sph:open")
+	st = Mode.get(roster.ui)
+	key("u", "u")
+	persist()
+	check("Undo after a reload resets the sphere it changed, wherever the file moved it",
+		sphere_named("desk").discover == nil and sphere_named("lab").discover == "git" and #st.undo == 0)
+	patch(function(tree)
+		local desk, at = node_named(tree, "desk")
+		local lab, lab_at = node_named(tree, "lab")
+		J.del(lab, "discover")
+		local items = J.get(tree, "spheres").items
+		items[at], items[lab_at] = lab, desk
+	end)
+
+	-- Undo after a reload puts a projects folder back only while no other
+	-- sphere holds it.
+	act("sph:edit", "lab")
+	type_in("folder", "~/lab-one")
+	key("enter")
+	persist()
+	type_in("folder", "~/lab-two")
+	key("enter")
+	persist()
+	act("sph:cancel")
+	Mode.forget()
+	act("sph:open")
+	st = Mode.get(roster.ui)
+	patch(function(tree) J.set((node_named(tree, "ops")), "projects_folder", "~/lab-one") end)
+	key("u", "u")
+	check("Undo after a reload refuses a projects folder another sphere holds now",
+		pending == nil and st.error and st.error.control == "undo" and sphere_named("lab").projects_folder == "~/lab-two")
+	patch(function(tree) J.del((node_named(tree, "ops")), "projects_folder") end)
+	key("u", "u")
+	persist()
+	key("u", "u")
+	persist()
+	check("with the folder free again, Undo puts it back", sphere_named("lab").projects_folder == nil and #st.undo == 0)
+
+	-- Two panes share the steps. Undo removes the step it ran, even when
+	-- another pane added one while it waited.
+	local other = R.init(H.cx, nil)
+	R.adopt(other, list, now)
+	other.ui.view = "projects"
+	R.perform(other, "sph:open")
+	flush_probes()
+	local other_st = Mode.get(other.ui)
+	act("sph:edit", "desk")
+	act("sph:discover", "git")
+	persist()
+	act("sph:cancel")
+	act("sph:edit", "lab")
+	act("sph:discover", "git")
+	R.perform(other, "sph:undo")
+	flush_probes()
+	check("the other pane shows the same step", other_st.undo == st.undo and pending ~= nil)
+	persist()
+	persist()
+	check("Undo in one pane removes its own step and keeps the one the other pane added",
+		#st.undo == 1 and st.undo[1].label == "Discovery of lab" and sphere_named("desk").discover == nil
+			and sphere_named("lab").discover == "git")
+	R.perform(other, "sph:done")
+
+	-- Another VM's write of the list stays: each change reads the stored
+	-- list and applies one operation to it.
+	local stored = J.decode(H.values.spheres_undo_v1)
+	local foreign = J.obj()
+	J.set(foreign, "id", "other-vm-1")
+	J.set(foreign, "at", J.num(H.clock))
+	J.set(foreign, "label", "Dismiss suggestion")
+	J.set(foreign, "dismiss", "other-suggestion")
+	table.insert(J.get(stored, "steps").items, foreign)
+	H.values.spheres_undo_v1 = J.encode(stored)
+	local before_push = H.values.spheres_undo_v1
+	act("sph:discover", "none")
+	persist()
+	local ids = {}
+	for _, row in stored_steps() do table.insert(ids, J.get(row, "id")) end
+	check("a step keeps the one another VM wrote before it", #ids == 3 and ids[2] == "other-vm-1")
+	H.values.spheres_undo_v1 = before_push
+	draw()
+	check("a write from another process that had not read the new step does not drop it", #stored_steps() == 3 and #st.undo == 3)
+	act("sph:cancel")
+	patch(function(tree) J.del((node_named(tree, "lab")), "discover") end)
+	finished_move("move-2")
+	check("the next folder move clears those steps", #st.undo == 0)
+
+	-- An auto-add that moves no project writes at once, but each attempt
+	-- checks the file it changes: one that moves a project goes to the draft.
+	local was_pin = nil
+	patch(function(tree)
+		was_pin = J.get(J.get(tree, "placements"), "~/one")
+		J.set(J.get(tree, "placements"), "~/one", "client")
+	end)
+	act("sph:edit", "desk")
+	type_in("auto", "~/one")
+	key("enter")
+	check("an auto-add that a pin holds back writes at once", pending ~= nil and st.sheet and st.sheet.kind == "edit")
+	patch(function(tree) J.del(J.get(tree, "placements"), "~/one") end)
+	pending(true)
+	flush_probes()
+	check("a retry against a file without the pin goes to the draft with its count",
+		pending == nil and st.sheet == nil and st.draft and st.draft.target == "desk" and Mode.preview(st).count == 1
+			and #sphere_named("desk").auto_adds == 0 and #st.undo == 0)
+	st.draft = nil
+	if was_pin ~= nil then patch(function(tree) J.set(J.get(tree, "placements"), "~/one", was_pin) end) end
+
+	-- ⏎ in a field that holds the file's value closes the sheet the way a
+	-- tap outside does, so the other typed fields apply.
+	act("sph:edit", "client")
+	type_in("add", "skill:review-*")
+	type_in("field", "client")
+	key("enter")
+	persist()
+	check("⏎ in an unchanged name keeps a typed list item: it applies as the sheet closes",
+		table.find(read().lists["client data"].items, "skill:review-*") ~= nil and st.sheet == nil)
+	key("u", "u")
+	if st.sheet and st.sheet.kind == "confirm" then act("sph:confirm") end
+	persist()
+
+	-- A folder that the write refuses keeps the sheet once; a second close
+	-- drops it.
+	act("sph:edit", "client")
+	type_in("folder", "~/work")
+	act("sph:cancel")
+	check("a close that the write refuses keeps the sheet and says why at the folder",
+		pending == nil and st.sheet and st.sheet.kind == "edit" and st.error and st.error.control == "folder")
+	act("sph:cancel")
+	check("a second close drops the folder the write refused",
+		pending == nil and st.sheet == nil and sphere_named("client").projects_folder == nil and #st.undo == 0)
 
 	-- In a draft, a card can only be dropped on a board group, not a bar target.
 	main = send_click(draw(), "Pick two")

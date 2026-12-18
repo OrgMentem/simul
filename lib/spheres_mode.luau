@@ -16,11 +16,22 @@ local Kv = require("./kv")
 local Mode = {}
 local states = setmetatable({}, { __mode = "k" })
 local TOUR_SEEN = "spheres_tour_seen_v1"
--- The Undo steps outlive a reload: kv keeps each one as data (Edits.diff),
--- and Undo after a reload checks every change against the latest file.
--- One list for every Edit spheres of this VM: they all edit one file.
+-- The Undo steps: one list in kv for every Edit spheres of this plugin,
+-- because they all edit one file and the list outlives a reload. Each step
+-- keeps the JSON values it changed (Edits.diff) under its own id, and Undo
+-- after a reload checks every value against the latest file. Each change
+-- to the list reads the stored list and applies one operation to it: add a
+-- step, remove one step by its id, or end the steps that a finished folder
+-- move made stale. A write from another process that had not read the list
+-- yet can still drop an operation, so for RECENT_MS this VM applies its own
+-- operations again; `gone` keeps the ids that left the list, so a removed
+-- step does not come back.
 local UNDO_KEY = "spheres_undo_v1"
-local history = nil
+local UNDO_STEPS, UNDO_BYTES, UNDO_GONE, RECENT_MS = 10, 32768, 64, 30000
+-- `list`: the steps every Edit spheres of this VM shows (st.undo), refreshed
+-- in place. `ops`: this VM's own inverses by step id, more exact than the
+-- stored data. `recent`: this VM's operations of the last RECENT_MS.
+local Undo = { text = nil, list = {}, ops = {}, recent = {}, n = 0 }
 local BAR = "main.app.row."
 local FIELD = "layer.scrim.sheet.body.inner."
 Mode.OTHER, Mode.NEW, Mode.AUTO, Mode.TARGETS = "-", "+", "~", "*"
@@ -93,57 +104,173 @@ local function buffer(value)
 	return buf
 end
 
-local function load_history()
-	local list = {}
-	local ok, text = pcall(function() return tern.kv.get(UNDO_KEY) end)
-	local saved = if ok and type(text) == "string" then J.decode(text) else nil
-	for _, row in (if J.is_arr(saved) then saved.items else {}) do
-		local label, dismiss = J.get(row, "label"), J.get(row, "dismiss")
-		if type(label) ~= "string" then continue end
-		if type(dismiss) == "string" then
-			table.insert(list, { dismiss = dismiss, previous = J.get(row, "previous") == true, label = label })
-			continue
-		end
-		local changes = Edits.decode_changes(J.get(row, "changes"))
-		if not changes then continue end
-		local rename = J.get(row, "rename")
-		table.insert(list, { op = Edits.revert(changes), changes = changes, label = label,
-			rename = if J.is_arr(rename) and #rename.items == 2 then { rename.items[1], rename.items[2] } else nil })
-	end
-	return list
+local function now_ms()
+	return if tern then tern.now() else 0
 end
 
--- Every process rewrites the whole kv file, so the kept steps stay small:
--- the newest ones up to UNDO_BYTES. Older steps keep Undo until a reload.
-local UNDO_BYTES = 32768
+local function stored_undo()
+	local ok, text = pcall(function() return tern.kv.get(UNDO_KEY) end)
+	return if ok and type(text) == "string" then text else nil
+end
 
-local function save_history()
-	if not tern then return end
-	local rows, bytes = J.arr(), 0
-	local list = history or {}
-	for i = #list, 1, -1 do
-		local item, row = list[i], J.obj()
-		J.set(row, "label", item.label)
-		if item.dismiss then
-			J.set(row, "dismiss", item.dismiss)
-			if item.previous then J.set(row, "previous", true) end
-		elseif item.changes then
-			J.set(row, "changes", Edits.encode_changes(item.changes))
-			if item.rename then J.set(row, "rename", J.arr({ item.rename[1], item.rename[2] })) end
+local function strings(value)
+	local out = {}
+	for _, item in (if J.is_arr(value) then value.items else {}) do
+		if type(item) == "string" then table.insert(out, item) end
+	end
+	return out
+end
+
+-- The ids of the finished folder moves in this plugin's records, as the
+-- move views read them (lib/folder_move.luau).
+local function finished_moves()
+	local ids = {}
+	local FolderMove = require("./folder_move")
+	local ok, view, parked = pcall(function() return tern.kv.get(FolderMove.KEY), tern.kv.get(FolderMove.PARKED) end)
+	if not ok then return ids end
+	local function add(r)
+		if type(r) == "table" and type(r.id) == "string" and r.phase == "finished" and type(r.disk) == "table"
+			and r.disk.outcome == "success" and not table.find(ids, r.id) then table.insert(ids, r.id) end
+	end
+	if type(view) == "table" then
+		add(view.active)
+		for _, r in (if type(view.records) == "table" then view.records else {}) do add(r) end
+	end
+	add(parked)
+	return ids
+end
+
+-- The stored list: rows { id, at, json } oldest first, and the ids of the
+-- steps that left it and of the moves it has seen.
+local function read_undo()
+	local text = stored_undo()
+	local saved = if text then J.decode(text) else nil
+	local steps = J.get(saved, "steps")
+	local stack = { text = text, rows = {}, gone = strings(J.get(saved, "gone")), moves = strings(J.get(saved, "moves")) }
+	for _, row in (if J.is_arr(steps) then steps.items else {}) do
+		local id = J.get(row, "id")
+		if type(id) == "string" and type(J.get(row, "label")) == "string" then
+			table.insert(stack.rows, { id = id, at = J.number(J.get(row, "at")) or 0, json = row })
+		end
+	end
+	return stack
+end
+
+-- The steps of `stack` that this VM can undo, into Undo.list in place.
+local function show_undo(stack)
+	Undo.text = stack.text
+	table.clear(Undo.list)
+	local live = {}
+	for _, r in stack.rows do
+		live[r.id] = true
+		local row = r.json
+		local item, dismiss = { id = r.id, label = J.get(row, "label") }, J.get(row, "dismiss")
+		if type(dismiss) == "string" then
+			item.dismiss, item.previous = dismiss, J.get(row, "previous") == true
 		else
+			local changes = Edits.decode_changes(J.get(row, "changes"))
+			item.op = Undo.ops[r.id] or (if changes then Edits.revert(changes) else nil)
+			local rename = J.get(row, "rename")
+			item.rename = if J.is_arr(rename) and #rename.items == 2 then { rename.items[1], rename.items[2] } else nil
+		end
+		if item.dismiss or item.op then table.insert(Undo.list, item) end
+	end
+	for id in Undo.ops do
+		if not live[id] then Undo.ops[id] = nil end
+	end
+end
+
+local function drop_step(stack, i)
+	table.insert(stack.gone, table.remove(stack.rows, i).id)
+	if #stack.gone > UNDO_GONE then table.remove(stack.gone, 1) end
+end
+
+-- One of this VM's operations on a stored list. A step comes back only
+-- while it has not left the list and no move it did not see has finished.
+local function replay(stack, op)
+	local at = nil
+	for i, r in stack.rows do
+		if r.id == op.id then at = i; break end
+	end
+	if op.kind == "remove" then
+		if at then drop_step(stack, at) end
+		return
+	end
+	if at or table.find(stack.gone, op.id) then return end
+	for _, id in stack.moves do
+		if not op.moves[id] then return end
+	end
+	local pos = #stack.rows + 1
+	while pos > 1 and stack.rows[pos - 1].at > op.row.at do pos -= 1 end
+	table.insert(stack.rows, pos, op.row)
+end
+
+-- Reads the stored list, applies `change` to it and writes it back when it
+-- differs. Each write first ends the steps older than a finished folder
+-- move the list has not seen, and applies this VM's recent operations
+-- again where another write dropped them.
+local function update_undo(change)
+	local stack = read_undo()
+	local moves = finished_moves()
+	for _, id in moves do
+		if not table.find(stack.moves, id) then
+			for i = #stack.rows, 1, -1 do drop_step(stack, i) end
 			break
 		end
-		bytes += #J.encode(row)
-		if bytes > UNDO_BYTES then break end
-		table.insert(rows.items, 1, row)
 	end
-	pcall(Kv.shared, tern, UNDO_KEY, J.encode(rows))
+	stack.moves = moves
+	local now = now_ms()
+	for i = #Undo.recent, 1, -1 do
+		if now > Undo.recent[i].until_ms then table.remove(Undo.recent, i) end
+	end
+	for _, op in Undo.recent do replay(stack, op) end
+	if change then change(stack) end
+	local bytes, cut = 0, 0
+	for i = #stack.rows, 1, -1 do
+		bytes += #J.encode(stack.rows[i].json)
+		if #stack.rows - i >= UNDO_STEPS or bytes > UNDO_BYTES then cut = i; break end
+	end
+	for i = cut, 1, -1 do drop_step(stack, i) end
+	local rows = J.arr()
+	for _, r in stack.rows do table.insert(rows.items, r.json) end
+	local out = J.obj()
+	J.set(out, "steps", rows)
+	J.set(out, "gone", J.arr(table.clone(stack.gone)))
+	J.set(out, "moves", J.arr(table.clone(stack.moves)))
+	local text = J.encode(out)
+	if text ~= stack.text and (stack.text ~= nil or #stack.rows > 0) then
+		pcall(Kv.shared, tern, UNDO_KEY, text)
+		stack.text = text
+	end
+	show_undo(stack)
+end
+
+local function undo_op(op)
+	op.until_ms = now_ms() + RECENT_MS
+	update_undo(function(stack)
+		if op.kind == "push" then
+			op.moves = {}
+			for _, id in stack.moves do op.moves[id] = true end
+		end
+		replay(stack, op)
+	end)
+	table.insert(Undo.recent, op)
+end
+
+-- The list as stored, once it changed: this VM's recent operations go in
+-- again where a write from another process dropped them.
+local function refresh_undo()
+	if stored_undo() == Undo.text then return end
+	if #Undo.recent > 0 then update_undo(nil) else show_undo(read_undo()) end
 end
 
 -- Drops this VM's Edit spheres as a reload does; kv keeps the Undo steps.
 function Mode.forget()
 	table.clear(states)
-	history = nil
+	Undo.text = nil
+	table.clear(Undo.list)
+	table.clear(Undo.ops)
+	table.clear(Undo.recent)
 end
 
 local function pick(st, id, on)
@@ -431,14 +558,15 @@ local function want(st)
 	end
 	tern.timer(0, batch)
 end
+-- A finished folder move ends the Undo steps that predate it, once: the
+-- list keeps the moves it has seen, so a pane that sees an old move for the
+-- first time leaves the newer steps.
 function Mode.after_folder_move(_ui)
-	if history and #history > 0 then
-		table.clear(history)
-		save_history()
-	end
+	update_undo(nil)
 end
 
 function Mode.sync(st, ctx)
+	refresh_undo()
 	local view = st.source.view(ctx, st.io, st.home)
 	st.view, st.reason = view, Mode.reason(view)
 	st.discovery = ctx.settings.discovery or "off"
@@ -488,9 +616,11 @@ function Mode.open(ctx, source, render, focus, cwd, name, current)
 	local st = states[ui]
 	if st == nil then
 		local seen = tern and tern.kv.get(TOUR_SEEN) == 1
-		if history == nil then history = load_history() end
+		-- A move that finished while no pane looked (a reload) ends the
+		-- steps it made stale before a new pane shows them.
+		update_undo(nil)
 		st = {
-			ui = ui, source = source, home = source.home(), picked = {}, picks = {}, checkouts = {}, undo = history, folds = {}, more = {}, hidden_open = {}, query = buffer(),
+			ui = ui, source = source, home = source.home(), picked = {}, picks = {}, checkouts = {}, undo = Undo.list, folds = {}, more = {}, hidden_open = {}, query = buffer(),
 			dismissed = Suggest.dismissed(), io = Store.io(), real = Store.path_cache(), marker_paths = Store.path_cache(),
 			records = {}, signal_revision = 0, tour = if seen then nil else 1,
 		}
@@ -528,15 +658,32 @@ local function group_for(facts, reg, home)
 	return Spheres.which(facts, reg, home).display or Mode.OTHER
 end
 
-local function preview_of(st, draft)
+-- The board's path answers, as its cards were grouped with them.
+local function snap_resolver(st)
 	local snap = st.snap
-	local out = { draft = draft, snap = snap, count = 0, moves = {}, groups = {}, matches = {}, keys = {} }
-	if not draft then return out end
-	local function resolve(path)
+	return function(path)
 		local known = snap.paths and snap.paths[path]
 		if known ~= nil then return known or nil end
 		return st.real and st.real.values[path] or nil
 	end
+end
+
+-- Whether an edit from the file `before` to `after` (both read) moves a
+-- card of the board that is not in `named`.
+local function moves_unnamed(st, before, after, named)
+	local resolve = snap_resolver(st)
+	local from, to = Spheres.canonical(before, resolve), Spheres.canonical(after, resolve)
+	for _, card in st.snap.cards do
+		if not named[card.id] and group_for(card.facts, from, st.home) ~= group_for(card.facts, to, st.home) then return true end
+	end
+	return false
+end
+
+local function preview_of(st, draft)
+	local snap = st.snap
+	local out = { draft = draft, snap = snap, count = 0, moves = {}, groups = {}, matches = {}, keys = {} }
+	if not draft then return out end
+	local resolve = snap_resolver(st)
 	local op = draft_op(draft)
 	local after
 	if op then
@@ -706,10 +853,32 @@ local function err(st, control, text)
 	st.error_seq = (st.error_seq or 0) + 1
 end
 
-local function push(st, item)
-	if #st.undo == 10 then table.remove(st.undo, 1) end
-	table.insert(st.undo, item)
-	save_history()
+-- A new Undo step: `op` is this VM's inverse; kv keeps `changes` (or the
+-- dismissed suggestion) for a reload and the other panes.
+local function push(item)
+	Undo.n += 1
+	local now = now_ms()
+	local id = string.format("%x-%x-%06x", math.floor(now), Undo.n, math.random(0, 0xffffff))
+	local row = J.obj()
+	J.set(row, "id", id)
+	J.set(row, "at", J.num(now))
+	J.set(row, "label", item.label)
+	if item.dismiss then
+		J.set(row, "dismiss", item.dismiss)
+		if item.previous then J.set(row, "previous", true) end
+	else
+		if item.changes then J.set(row, "changes", Edits.encode_changes(item.changes)) end
+		if item.rename then J.set(row, "rename", J.arr({ item.rename[1], item.rename[2] })) end
+		-- A step too large to keep stays this VM's own until a reload.
+		if #J.encode(row) > UNDO_BYTES then J.del(row, "changes") end
+		Undo.ops[id] = item.op
+	end
+	undo_op({ kind = "push", id = id, row = { id = id, at = now, json = row } })
+end
+
+local function pop(id)
+	Undo.ops[id] = nil
+	undo_op({ kind = "remove", id = id })
 end
 
 local function unknown_project(p)
@@ -892,11 +1061,11 @@ local function apply(st, job, confirmed)
 	if held then err(st, job.control, held); return end
 	st.busy, st.error = job.control, nil
 	local prepared, inverse, ask, request
-	local link_input, link_result, edited
+	local link_input, link_result, edited, diverted
 	local deadline = st.io.now() + PREFLIGHT_MS
 	local attempt
 	local function change(tree)
-		inverse, ask, request, link_input, edited = nil, nil, nil, nil, nil
+		inverse, ask, request, link_input, edited, diverted = nil, nil, nil, nil, nil, nil
 		local held_now = guard and guard()
 		if held_now then return held_now end
 		if st.current then Mode.sync(st, st.current()) end
@@ -926,6 +1095,12 @@ local function apply(st, job, confirmed)
 			inverse = Edits.published_undo(J.decode(next_bytes), after.tree, inverse, link_result.result.linked)
 		end
 		if inverse then edited = { before.tree, after.tree } end
+		-- An auto-add that applies without its draft rechecks, on every
+		-- attempt, that the file it changes moves only what was named.
+		if inverse and job.named and moves_unnamed(st, before, after, job.named) then
+			diverted = true
+			return "This auto-add moves other projects"
+		end
 		local risky = inverse ~= nil and can_lift(st, before, after)
 		if (not sample and (risky or next(extra) ~= nil))
 			or (risky and sample and not sample.timed_out and sample.after_bytes ~= J.encode(after.tree)) then
@@ -966,18 +1141,21 @@ local function apply(st, job, confirmed)
 			return
 		end
 		st.busy = nil
-		if ask then
+		if diverted then
+			job.divert()
+		elseif ask then
 			st.sheet = ask
 			if job.back then job.back.focus = nil end
 		elseif not ok then
 			st.sheet = job.back
+			-- A second close with the same text drops what this write refused.
+			if job.refuse then job.back.refused = job.refuse end
 			err(st, job.control, why or "Cannot write the spheres file")
 		else
 			if job.control == "undo" then
-				table.remove(st.undo)
-				save_history()
+				pop(job.step)
 			elseif inverse then
-				push(st, { op = inverse, label = job.label, rename = if job.rename then { job.rename[2], job.rename[1] } else nil,
+				push({ op = inverse, label = job.label, rename = if job.rename then { job.rename[2], job.rename[1] } else nil,
 					changes = if edited then Edits.diff(edited[1], edited[2]) else nil })
 			end
 			-- A control of the sphere's sheet keeps the sheet open: it shows
@@ -1063,18 +1241,31 @@ local function set_suggestion(st, sug)
 	draft(st, { add = sug.add, suggestion = sug.id, target = sug.sphere or sug.name, new = sug.sphere == nil and sug.name ~= nil })
 end
 
-local function apply_draft(st, control)
+-- `named`: with no draft shown, the cards the auto-add may move; a write
+-- that would move another keeps the draft for its count instead.
+local function apply_draft(st, control, named)
 	local op = draft_op(st.draft)
 	if not op then return end
 	local verb = if st.draft.remove then "Remove" else "Auto-add"
-	write(st, { op = op, verb = verb, label = verb .. " " .. Mode.signal_text(st.draft.add, st.home), control = control, clear = true })
+	-- A diverted write leaves the draft on the board, with its count.
+	write(st, { op = op, verb = verb, label = verb .. " " .. Mode.signal_text(st.draft.add, st.home), control = control, clear = true,
+		named = named, divert = function() end })
+end
+
+-- The cards a gesture names: the picks, and the card a signal came from.
+local function named_cards(st, origin)
+	local named = table.clone(st.picked)
+	if origin then named[origin] = true end
+	return named
 end
 
 -- A sphere chosen for a card's signal names the whole change when the
 -- auto-add moves no project but that card: it applies at once, with Undo.
 local function apply_named(st, control)
 	local d = st.draft
-	if d and d.origin and d.target and not d.remove and only_named(st, Mode.preview(st), d.origin) then apply_draft(st, control) end
+	if d and d.origin and d.target and not d.remove and only_named(st, Mode.preview(st), d.origin) then
+		apply_draft(st, control, named_cards(st, d.origin))
+	end
 end
 
 local function select_target(st, value)
@@ -1324,15 +1515,17 @@ local function close_edit(st, sheet)
 		if item_why and not refused then refused = { "item:" .. list, item_why } end
 		table.insert(ops, { kind = "list_item", list = list, item = item, on = true })
 	end
-	if refused then
-		local text = table.concat(texts, "\0")
-		if sheet.refused ~= text then
-			sheet.refused = text
-			err(st, refused[1], refused[2])
-			return
-		end
+	-- The same text again after its error, from this check or from the
+	-- write: the close drops it.
+	local text = table.concat(texts, "\0")
+	if sheet.refused == text then
 		st.sheet = nil
 		st.focus("main.app")
+		return
+	end
+	if refused then
+		sheet.refused = text
+		err(st, refused[1], refused[2])
 		return
 	end
 	st.focus("main.app")
@@ -1342,26 +1535,35 @@ local function close_edit(st, sheet)
 	local label = if #ops == #typed.ops then select(2, typed_job(sheet, typed)) else "Edit " .. sheet.name
 	write(st, { op = if #ops == 1 then first else { kind = "batch", ops = ops }, verb = "Allow again", label = label,
 		control = if first.kind == "rename" then "name" elseif first.kind == "folder" then "folder" else "item:" .. first.list,
-		back = sheet, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
+		back = sheet, refuse = text, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
 end
 
--- ⏎ in the auto-add field. An auto-add that moves no project applies at
--- once; one that moves projects goes to the board's draft with its count.
-local function auto_add(st, sheet)
-	local add, why = Mode.typed_add(sheet.auto.text, st.home)
-	if why then err(st, "auto", why); return end
-	if not add then return end
-	local d = { add = add, target = sheet.name }
-	local preview = preview_of(st, d)
-	if preview.error then err(st, "auto", preview.error); return end
-	if only_named(st, preview, nil) then
-		edit_write(st, sheet, draft_op(d), "auto", "Auto-add " .. Mode.signal_text(add, st.home), { typed = sheet.auto })
-		return
-	end
+-- An auto-add of the sheet that moves projects: the board's draft shows
+-- them with the count.
+local function sheet_draft(st, sheet, d)
 	Text.set(sheet.auto, "")
 	st.sheet = nil
 	st.focus("main.app")
 	draft(st, d)
+end
+
+-- An auto-add (or its removal) of the sheet that moves no project applies
+-- at once. The write checks that again against the file it changes, and
+-- goes to the draft when that file moves a project.
+local function sheet_auto(st, sheet, d, label, extra)
+	local preview = preview_of(st, d)
+	if preview.error then err(st, "auto", preview.error); return end
+	if not only_named(st, preview, nil) then sheet_draft(st, sheet, d); return end
+	extra.named, extra.divert = named_cards(st, nil), function() sheet_draft(st, sheet, d) end
+	edit_write(st, sheet, draft_op(d), "auto", label, extra)
+end
+
+-- ⏎ in the auto-add field.
+local function auto_add(st, sheet)
+	local add, why = Mode.typed_add(sheet.auto.text, st.home)
+	if why then err(st, "auto", why); return end
+	if not add then return end
+	sheet_auto(st, sheet, { add = add, target = sheet.name }, "Auto-add " .. Mode.signal_text(add, st.home), { typed = sheet.auto })
 end
 
 -- Moving out of the name or folder field applies what it holds.
@@ -1593,9 +1795,9 @@ function Mode.act(st, act, value, ev)
 					{ typed = sheet_buf(sheet, focus) })
 			end
 		elseif commit_typed(st, sheet, focus) == 0 then
-			-- ⏎ in a field that holds the file's value closes the sheet.
-			st.sheet = nil
-			st.focus("main.app")
+			-- ⏎ in a field that holds the file's value closes the sheet as a
+			-- tap outside does: what the other fields hold applies.
+			close_edit(st, sheet)
 		end
 	elseif act == "sph:item" and sheet and sheet.kind == "edit" and not st.save_draft then
 		local i, list = string.match(v, "^(%d+)|(.+)$")
@@ -1607,15 +1809,7 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:auto-remove" and sheet and sheet.kind == "edit" and not st.save_draft then
 		local add = sheet.base.auto_adds[tonumber(v) or 0]
 		if not add then return end
-		local d = { add = add, remove = sheet.name }
-		if only_named(st, preview_of(st, d), nil) then
-			edit_write(st, sheet, draft_op(d), "auto", "Remove " .. Mode.signal_text(add, st.home))
-		else
-			-- Removing it moves projects: the board shows them with the count.
-			st.sheet = nil
-			st.focus("main.app")
-			draft(st, d)
-		end
+		sheet_auto(st, sheet, { add = add, remove = sheet.name }, "Remove " .. Mode.signal_text(add, st.home), {})
 	elseif act == "sph:delete" and sheet and sheet.kind == "edit" then
 		if st.save_draft then return end
 		write(st, { op = { kind = "delete", name = sheet.name }, verb = "Delete", label = "Delete " .. sheet.name, control = "delete", back = sheet, clear = true })
@@ -1694,9 +1888,11 @@ function Mode.act(st, act, value, ev)
 		if why then err(st, "dismiss", why); return end
 		st.dismissed = Suggest.dismissed()
 		suggestions(st)
-		if prior ~= true then push(st, { dismiss = id, previous = prior == true, label = "Dismiss suggestion" }) end
+		if prior ~= true then push({ dismiss = id, previous = prior == true, label = "Dismiss suggestion" }) end
 		clear(st)
 	elseif act == "sph:undo" then
+		-- First end the steps that a move no pane has reported made stale.
+		update_undo(nil)
 		local latest = st.undo[#st.undo]
 		if latest == nil then return end
 		if latest.dismiss then
@@ -1704,14 +1900,14 @@ function Mode.act(st, act, value, ev)
 			if why then err(st, "undo", why); return end
 			st.dismissed = Suggest.dismissed()
 			suggestions(st)
-			table.remove(st.undo)
-			save_history()
+			pop(latest.id)
 			clear(st)
 		else
-			-- From the sphere's sheet, Undo keeps the sheet open.
+			-- From the sphere's sheet, Undo keeps the sheet open. Success
+			-- removes this step, whatever other panes added meanwhile.
 			local back = if sheet and sheet.kind == "edit" then sheet else nil
 			write(st, { op = latest.op, verb = "Undo", label = latest.label, control = "undo", clear = true, rename = latest.rename,
-				back = back, keep = back ~= nil })
+				back = back, keep = back ~= nil, step = latest.id })
 		end
 	elseif act == "sph:drop" then drop(st, ev)
 	elseif act == "sph:order" then order(st, ev)

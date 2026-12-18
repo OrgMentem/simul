@@ -365,19 +365,6 @@ local function based_on(st, col)
 	), "based-on")
 end
 
--- Six sphere columns fit at a time; the step sits at the right end of the
--- headings row, so it never takes a row of its own.
-local function column_pager(st, cols)
-	local total = #st.model.columns
-	if total <= Kit.COLUMNS or #cols == 0 then return nil end
-	local start, stop = cols[1].index, cols[#cols].index
-	return U.div("kit-pages", {
-		button("back", "Previous spheres", if start > 1 then "kit-column-step=" .. (start - st.column - 1) else nil, "kit-prev", "chev-r"),
-		U.text("kit-o", start .. "–" .. stop, "count"),
-		button("next", "Next spheres", if stop < total then "kit-column-step=" .. (stop + 1 - st.column) else nil, nil, "chev-r"),
-	}, "columns")
-end
-
 -- The phone's sphere row: the sphere in view, whose name opens the list of
 -- spheres (with their numbers), then the reviews. The space between says
 -- only "Unknown" when Kit could not check the sphere.
@@ -408,8 +395,6 @@ local function headings(st, cols)
 	end
 	local left = reviews(st, not st.wide)
 	for _, chip in status_chips(st) do table.insert(left, chip) end
-	local pager = column_pager(st, cols)
-	if pager then table.insert(left, pager) end
 	return U.div("kit-r kit-mx-h", { U.div("kit-n", left, "n"), U.div("kit-cells", heads, "cells") }, "headings")
 end
 
@@ -667,8 +652,10 @@ local function review_line(st, item)
 	return U.div("kit-rvw" .. (if item.notice then " is-warn" else ""), nodes(why, if #acts > 0 then U.div("kit-acts", acts, "acts") else nil), "review-" .. item.index)
 end
 
-local function grid(st, cols)
-	local groups = { U.div("kit-grid-top", {}, "top") }
+-- The headings lead the body, so they scroll sideways with the cells; kit.css
+-- keeps them at the top and each row's name at the left.
+local function grid(st, cols, head)
+	local groups = { head, U.div("kit-grid-top", {}, "top") }
 	-- The phone's states lead its list; a failed check has its row above the headings.
 	local states = status_rows(st, true)
 	if #states > 0 then table.insert(groups, U.div("kit-only-ph kit-ph-status", states, "ph-status")) end
@@ -903,13 +890,12 @@ function V.body(st, status_text, cx)
 		), "empty"))
 	else
 		Kit.progress(st)
-		local model, cols = st.model, {}
+		local model = st.model
 		for _, node in status_rows(st, false) do table.insert(children, node) end
-		local start = math.floor((st.column - 1) / Kit.COLUMNS) * Kit.COLUMNS + 1
-		for i = start, math.min(#model.columns, start + Kit.COLUMNS - 1) do table.insert(cols, model.columns[i]) end
-		table.insert(children, headings(st, cols))
+		-- Every sphere has its column; past the room the table gets, the body scrolls sideways.
+		local cols = model.columns
 		shown = #cols
-		table.insert(children, grid(st, cols))
+		table.insert(children, grid(st, cols, headings(st, cols)))
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end

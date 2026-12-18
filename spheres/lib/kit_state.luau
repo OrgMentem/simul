@@ -31,7 +31,6 @@ local RANK = { light = 1, probe = 2, full = 3 }
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
-Kit.COLUMNS = 6
 -- A group folds only when it is long: past FOLD_OVER skills (or rows, for a
 -- group without a bundle) it shows FOLD_SHOW and folds the rest.
 local FOLD_OVER, FOLD_SHOW = 20, 12
@@ -767,7 +766,8 @@ local function change_column(st, i, only)
 	local col = st.model.columns[i]
 	if not col then return end
 	st.column, st.column_name, st.only = i, col.name, only
-	st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+	-- Every column is drawn and the body scrolls sideways: bring the sphere's into view.
+	st.callbacks.reveal("main.app.body.kit.matrix.grid.headings.cells.c" .. i, "nearest")
 	mark(st)
 end
 

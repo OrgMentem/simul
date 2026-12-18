@@ -142,7 +142,7 @@ end
 check("the Kit page shows the worker deadline with its reach estimate", deadline_visible(View.body(estimates)))
 Kit.leave(estimates)
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
-check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.g1.r1")
+check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.g1.r1.n.reach")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
 -- An open item is the pane beside the table on every width, never a sheet.
 check("an open item is the pane, not a sheet", View.sheet(state) == nil

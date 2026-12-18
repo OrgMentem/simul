@@ -302,10 +302,13 @@ function settle(st)
 	mark(st)
 end
 
+local REACH = "main.app.body.kit.matrix.grid.headings.cells.c%d.reach"
+
 local function select_sphere(st, sphere)
 	st.column_name, st.only = sphere, true
 	if st.model then
 		for i, col in st.model.columns do if col.name == sphere then st.column = i; break end end
+		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
 	end
 	mark(st)
 end
@@ -762,12 +765,15 @@ local function project_check(st, item, col)
 	end)
 end
 
-local function change_column(st, i, only)
+-- `top`: the phone's list of spheres, whose list starts again at its top. The
+-- Mac's table instead brings the sphere's column into view, as its body
+-- scrolls sideways.
+local function change_column(st, i, only, top)
 	local col = st.model.columns[i]
 	if not col then return end
 	st.column, st.column_name, st.only = i, col.name, only
-	-- Every column is drawn and the body scrolls sideways: bring the sphere's into view.
-	st.callbacks.reveal("main.app.body.kit.matrix.grid.headings.cells.c" .. i, "nearest")
+	if top then st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+	else st.callbacks.reveal(string.format(REACH, i), "nearest") end
 	mark(st)
 end
 
@@ -791,7 +797,7 @@ local function cursor(st, dir)
 	end
 	for _, row in st.rows do
 		if row.item == item then
-			st.callbacks.reveal("main.app.body.kit.matrix.grid.g" .. row.group .. ".r" .. item.index)
+			st.callbacks.reveal("main.app.body.kit.matrix.grid.g" .. row.group .. ".r" .. item.index .. ".n.reach")
 			break
 		end
 	end
@@ -918,7 +924,7 @@ function Kit.act(st, act, value)
 		st.proactive_panel = nil
 		for _, col in st.model.columns do
 			-- The Mac, which draws the same tree, keeps all its columns.
-			if col.name == value then change_column(st, col.index, false); break end
+			if col.name == value then change_column(st, col.index, false, true); break end
 		end
 	elseif act == "kit-cost-view" and st.model then
 		for _, col in st.model.columns do

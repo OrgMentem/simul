@@ -390,7 +390,9 @@ local function headings(st, cols)
 			title = c.reason or label, attrs = { ["aria-pressed"] = tostring(on), ["aria-label"] = label }, actions = { click = "kit-column=" .. c.index },
 		}, nodes(
 			U.text("kit-sh-t", c.name, "name"),
-			if state then U.text("kit-sh-n", state, "state") else nil
+			if state then U.text("kit-sh-n", state, "state") else nil,
+			-- The target of `change_column`'s reveal: it reaches past the fixed names (kit.css).
+			if c.index == st.column then U.el("span", { key = "reach", class = "kit-reach" }) else nil
 		)))
 	end
 	local left = reviews(st, not st.wide)
@@ -492,7 +494,10 @@ local function row(st, item, cols)
 	local entries = {}
 	for _, c in cols do table.insert(entries, cell_node(st, item, c, false)) end
 	local out = not st.review and col and Model.cell(item, col).tone == "absent"
-	return U.div("kit-r" .. (if st.cursor_key == item.key then " is-cur" else "") .. (if st.selected == item.key then " is-sel" else "")
+	local cur = st.cursor_key == item.key
+	-- The keyboard's row holds the target of the cursor's reveal: it reaches past the fixed headings (kit.css).
+	if cur then table.insert(kids, U.el("span", { key = "reach", class = "kit-reach" })) end
+	return U.div("kit-r" .. (if cur then " is-cur" else "") .. (if st.selected == item.key then " is-sel" else "")
 		.. (if out then " is-out" .. (if st.only then " is-dim" else "") else ""), nodes(
 		U.el("div", { class = "kit-n", key = "n", title = item.name, attrs = { role = "button" }, actions = { click = "kit-row=" .. value } }, kids),
 		if col then cell_node(st, item, col, true) else nil,
@@ -908,7 +913,7 @@ function V.body(st, status_text, cx)
 		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
 		actions = if st.display then { click = "kit-outside" } else nil },
 		nodes(U.div("kit-mx" .. (if st.only then " has-col" else "")
-			.. (if shown > 0 then " is-c" .. shown else "") .. (if picking then " is-picking" else ""), children, "matrix"), panel))
+			.. (if shown > 0 then " is-c" .. math.min(shown, 40) else "") .. (if picking then " is-picking" else ""), children, "matrix"), panel))
 end
 
 function V.footer(st)

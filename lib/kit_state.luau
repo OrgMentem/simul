@@ -31,6 +31,8 @@ local RANK = { light = 1, probe = 2, full = 3 }
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
+-- A sphere heading's reveal target (kit_view `headings`), past the fixed names.
+local REACH = "main.app.body.kit.matrix.grid.headings.cells.c%d.reach"
 -- A group folds only when it is long: past FOLD_OVER skills (or rows, for a
 -- group without a bundle) it shows FOLD_SHOW and folds the rest.
 local FOLD_OVER, FOLD_SHOW = 20, 12
@@ -297,6 +299,11 @@ function settle(st)
 	-- Rows from disk or estimates can lack an item that only omp finds: the
 	-- full scan opens it again.
 	st.restoring = if st.provisional and key and not found then key else nil
+	-- An open, or a sphere asked for before the rows came: its column into view once.
+	if st.reveal_column then
+		st.reveal_column = nil
+		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
+	end
 	local current = st.model.columns[st.column]
 	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
 	mark(st)
@@ -306,7 +313,8 @@ local function select_sphere(st, sphere)
 	st.column_name, st.only = sphere, true
 	if st.model then
 		for i, col in st.model.columns do if col.name == sphere then st.column = i; break end end
-	end
+		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
+	else st.reveal_column = true end
 	mark(st)
 end
 
@@ -581,6 +589,7 @@ function Kit.open(st, sphere)
 	if sphere then select_sphere(st, sphere) end
 	if st.active then return end
 	st.active = true
+	st.reveal_column = true
 	local ok, records = pcall(st.api.kv.get, SEEN)
 	st.seen = if ok and type(records) == "table" then records else {}
 	ok, records = pcall(st.api.kv.get, LEFT)
@@ -762,12 +771,15 @@ local function project_check(st, item, col)
 	end)
 end
 
-local function change_column(st, i, only)
+-- `top`: the phone's list of spheres, whose list starts again at its top. The
+-- Mac's table instead brings the sphere's column into view, as its body
+-- scrolls sideways.
+local function change_column(st, i, only, top)
 	local col = st.model.columns[i]
 	if not col then return end
 	st.column, st.column_name, st.only = i, col.name, only
-	-- Every column is drawn and the body scrolls sideways: bring the sphere's into view.
-	st.callbacks.reveal("main.app.body.kit.matrix.grid.headings.cells.c" .. i, "nearest")
+	if top then st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+	else st.callbacks.reveal(string.format(REACH, i), "nearest") end
 	mark(st)
 end
 
@@ -791,7 +803,7 @@ local function cursor(st, dir)
 	end
 	for _, row in st.rows do
 		if row.item == item then
-			st.callbacks.reveal("main.app.body.kit.matrix.grid.g" .. row.group .. ".r" .. item.index)
+			st.callbacks.reveal("main.app.body.kit.matrix.grid.g" .. row.group .. ".r" .. item.index .. ".n.reach")
 			break
 		end
 	end
@@ -918,7 +930,7 @@ function Kit.act(st, act, value)
 		st.proactive_panel = nil
 		for _, col in st.model.columns do
 			-- The Mac, which draws the same tree, keeps all its columns.
-			if col.name == value then change_column(st, col.index, false); break end
+			if col.name == value then change_column(st, col.index, false, true); break end
 		end
 	elseif act == "kit-cost-view" and st.model then
 		for _, col in st.model.columns do

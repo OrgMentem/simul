@@ -678,22 +678,29 @@ local function field_changed()
 	end
 end
 
--- Writes the pattern's folders, the pattern and the mode.
-local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string }, control: string?)
+-- Writes the pattern and the mode; with `matches`, also the spheres the
+-- pattern makes (Sync spheres: the one step that changes the spheres list).
+local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string }?)
 	local S = B.S
 	B.write(ctx, ROW.pattern, function(tree: any): string?
-		Spheres.sync_pattern(tree, matches, B.home())
+		if matches ~= nil then
+			Spheres.sync_pattern(tree, matches, B.home())
+		end
 		Spheres.set_editor(tree, "pattern", pattern)
 		Spheres.set_editor(tree, "mode", "pattern")
 		return nil
 	end, function(ok: boolean)
-		if ok then
+		if ok and S.draft ~= nil and trim(S.draft) == pattern then
 			S.draft = nil
 		end
-	end, control)
+	end)
 end
 
--- ⏎ in a field. True when the field closes.
+-- ⏎ in the pattern field saves the pattern, as any setting saves, and syncs
+-- no sphere: Sync spheres does that (decision 35: the pattern names only
+-- itself; the spheres it makes are a change of their own). A pattern that
+-- cannot be used stays in the field, red, with its error. True when the
+-- field closes.
 function B.field_commit(ctx: C.ViewCtx): boolean
 	local S = cur(ctx)
 	local f = S.field
@@ -701,14 +708,33 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 		return false
 	end
 	S.draft = f.buf.text
+	local pattern = trim(f.buf.text)
+	if pattern == B.view(ctx).pattern then
+		S.draft, S.field = nil, nil
+		return true
+	end
 	local c = B.check(ctx, f.buf.text, B.walk())
 	if not c.ok then
 		f.bad = c.error
 		return false
 	end
-	write_pattern(ctx, trim(f.buf.text), c.matches, "field")
+	write_pattern(ctx, pattern, nil)
 	S.field = nil
 	return true
+end
+
+-- The pattern field's typing ends without ⏎ (the sheet closes or changes
+-- tab, a tap lands elsewhere): the pattern saves as ⏎ saves it. One that
+-- cannot be used stays as the row's draft, which the row shows under its
+-- error. Returns why it was not saved, else nil.
+function B.leave(ctx: C.ViewCtx): string?
+	local S = cur(ctx)
+	local f = S.field
+	if f == nil or B.field_commit(ctx) then
+		return nil
+	end
+	S.field = nil
+	return f.bad
 end
 
 -- A key while one of the page's fields has the typing (the roster asks
@@ -716,7 +742,7 @@ end
 function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
 	local S = cur(ctx)
 	local f = S.field
-	-- Esc is the sheet's: it closes it, and `draft` keeps the typing.
+	-- Esc is the sheet's: it closes it, and the pattern saves (B.leave).
 	if f == nil or key.name == "escape" or key.name == "esc" then
 		return false
 	end
@@ -781,12 +807,12 @@ function B.focus(ctx: C.ViewCtx, id: string): string?
 	local S = cur(ctx)
 	if not string.match(id, "%.bxf%-pattern%.editor$") then
 		if string.match(id, "%.keep%-") == nil then
-			S.field = nil
+			B.leave(ctx)
 		end
 		return nil
 	end
 	local view = B.view(ctx)
-	if not view.writable or view.mode ~= "pattern" or S.saving.field ~= nil then
+	if not view.writable or view.mode ~= "pattern" or S.saving[ROW.pattern] ~= nil then
 		return nil
 	end
 	B.field_begin(ctx)
@@ -796,8 +822,8 @@ end
 
 function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new: (cwd: string, brief: string) -> ()): boolean
 	local S = cur(ctx)
+	B.leave(ctx)
 	local view = B.view(ctx)
-	S.field = nil
 	if act == "bx-pick" then
 		S.sel, S.focus_names = value, nil
 		if sheet then sheet.bx_folder = nil end
@@ -889,7 +915,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	elseif c.error ~= nil then
 		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(c.error), "err"))
 	else
-		table.insert(left, U.text("ar-set-h", "Matches " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders") .. (if trim(draft) ~= view.pattern then " · Save to sync spheres" else ""), "ok"))
+		table.insert(left, U.text("ar-set-h", "Matches " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders"), "ok"))
 		for i, w in c.warns do
 			table.insert(left, U.text("ar-set-h", w, "w" .. i))
 		end
@@ -913,9 +939,25 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 		table.insert(left, U.text("ar-set-h", "Folder · projects · omp sessions · colour marks existing spheres", "legend"))
 		table.insert(left, U.div("ar-bx-chips", chips, "m"))
-		if trim(draft) == view.pattern and have < #c.matches and view.writable then
+		-- The saved pattern's spheres differ from the list: new matches, or
+		-- spheres it made that it no longer matches. Sync spheres is the one
+		-- step that changes the list.
+		local gone = 0
+		local matched: { [string]: boolean } = {}
+		for _, m in c.matches do
+			local n = norm(m)
+			if n ~= nil then matched[n] = true end
+		end
+		for _, d in view.reg.spheres do
+			local folder = Spheres.projects_folder(d, B.home())
+			if d.from == "pattern" and (folder == nil or not matched[folder]) then gone += 1 end
+		end
+		if trim(draft) == view.pattern and (have < #c.matches or gone > 0) and view.writable then
+			local parts: { string } = {}
+			if have < #c.matches then table.insert(parts, (#c.matches - have) .. " new") end
+			if gone > 0 then table.insert(parts, gone .. " unmatched") end
 			table.insert(left, U.el("button", { key = "sync", class = "ar-qa-link", actions = if S.saving[ROW.pattern] == nil then { click = "bx-sync" } else nil }, {
-				U.text("ar-qa-link-t", (#c.matches - have) .. " new · Sync spheres", "t"),
+				U.text("ar-qa-link-t", table.concat(parts, ", ") .. " · Sync spheres", "t"),
 			}))
 		end
 		if #c.outside > 0 then

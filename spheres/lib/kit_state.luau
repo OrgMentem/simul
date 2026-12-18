@@ -642,7 +642,7 @@ function Kit.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
-	st.proactive_panel = nil
+	st.proactive_panel, st.chip_focus, st.chip_extra = nil, nil, nil
 	st.write_focus, st.fields = nil, nil
 	st.secrets = nil
 	-- A form asked for from Settings belongs to that visit.
@@ -665,36 +665,42 @@ function Kit.progress(st)
 	st.visible = {}
 	st.layout_generation = (st.layout_generation or 0) + 1
 	local flattened = {}
+	-- The fold hides only plain items: a fault, a new skill or a closed state
+	-- for the sphere in view always shows, in its place.
+	local col = st.model.columns[st.column]
 	for gi, group in st.groups do
 		local fold = st.folds[group.source.path]
 		local collapse = Kit.folded(st, group.source)
 		local split_skills = group.source.kind ~= nil and group.source.kind ~= "rest" and group.source.kind ~= "review" and st.query.text == ""
-		local long
-		if split_skills then
-			local total = 0
-			for _, item in group.rows do if item.kind == "skill" then total += 1 end end
-			long = total > FOLD_OVER
-		else
-			long = st.query.text == "" and #group.rows > FOLD_OVER
+		local marks = {}
+		local total = 0
+		for i, item in group.rows do
+			marks[i] = Model.marked(st, item, col)
+			if not marks[i] and (not split_skills or item.kind == "skill") then total += 1 end
 		end
-		local shown, skills, hidden, more_at = 0, 0, 0, nil
-		for _, item in group.rows do
-			if item.kind == "skill" then skills += 1 end
+		local long = st.query.text == "" and total > FOLD_OVER
+		-- The fold's row ends the items it folds (a bundle's skills), after the marked ones.
+		local shown, plain, hidden, absent, more_at = 0, 0, 0, 0, nil
+		for i, item in group.rows do
+			local counted = not marks[i] and (not split_skills or item.kind == "skill")
 			if collapse then
 				hidden = #group.rows
 				break
-			elseif not fold and long and (if split_skills then item.kind == "skill" and skills > FOLD_SHOW else shown >= FOLD_SHOW) then
+			elseif not fold and long and counted and plain >= FOLD_SHOW then
 				hidden += 1
-				more_at = more_at or #flattened + 1
+				if Model.out(st.model, item, col) then absent += 1 end
 			else
 				table.insert(flattened, { group = gi, item = item })
 				shown += 1
+				if counted then plain += 1 end
+				if not split_skills or item.kind == "skill" then more_at = #flattened + 1 end
 			end
 		end
 		if shown == 0 and hidden == 0 then table.insert(flattened, { group = gi }) end
 		-- A whole-group fold uses its heading; a partial fold sits between kinds.
+		-- `absent`: the hidden items the phone lists under "Not loaded" instead.
 		if hidden > 0 and not collapse then
-			table.insert(flattened, more_at, { group = gi, more = hidden })
+			table.insert(flattened, more_at, { group = gi, more = hidden, absent = absent })
 		elseif fold == true and long and group.source.kind ~= "rest" then
 			table.insert(flattened, { group = gi, more = 0, full = true })
 		elseif collapse then
@@ -944,13 +950,14 @@ function Kit.act(st, act, value)
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-project-pick" and act ~= "kit-refresh" then return true end
-	-- A phone's chip tap picks its item. An item that cannot
-	-- move is picked for the foot alone (`chip_extra`), which names it and its
-	-- verbs. The foot's verb for the sphere in view clears the picks first.
-	if st.model and (act == "kit-chip" or act == "kit-chip-clear" or act == "kit-chip-cell") then
+	-- A phone's chip tap shows its item in the foot (`chip_focus`); the next
+	-- tap shows another. The foot's Pick starts picking: then each tap adds or
+	-- takes out a chip. An item that cannot move is picked for the foot alone
+	-- (`chip_extra`). The foot's verb for the sphere in view clears the picks first.
+	if st.model and (act == "kit-chip" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-pick") then
 		if st.write.request then return true end
 		if act == "kit-chip-clear" then
-			st.chip_extra = nil
+			st.chip_extra, st.chip_focus = nil, nil
 			return if st.write.picked then Write.act(st, "kit-w-clear") else true
 		end
 		local id, column = (value or ""):match("^(%d+:%d+):?(%d*)$")
@@ -960,6 +967,12 @@ function Kit.act(st, act, value)
 			st.chip_extra, st.write.picked = nil, nil
 			return Write.act(st, "kit-w-cell-quick", column, item)
 		end
+		local picking = (st.write.picked and #st.write.picked > 0) or st.chip_extra ~= nil
+		if act == "kit-chip" and not picking then
+			st.chip_focus = if st.chip_focus == item.key then nil else item.key
+			return true
+		end
+		st.chip_focus = nil
 		if Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
 		local extra = st.chip_extra or {}
 		local at = table.find(extra, item.key)
@@ -1098,6 +1111,7 @@ function Kit.act(st, act, value)
 		change_column(st, math.clamp(i, 1, math.max(1, #st.model.columns)), true)
 	elseif act == "kit-column-all" then st.only = false; mark(st)
 	elseif act == "kit-rows-more" then st.limit += Kit.ROW_STEP; mark(st)
+	elseif act == "kit-not-loaded" then st.not_loaded_open = not st.not_loaded_open
 	elseif act == "kit-fold" then
 		Kit.progress(st)
 		local g = st.groups[tonumber(value) or 0]

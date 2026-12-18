@@ -638,11 +638,24 @@ local function picked(st, item)
 		or (st.chip_extra and table.find(st.chip_extra, item.key) ~= nil) or false
 end
 
+-- What the sphere in view does with the item, and why when it does not get it.
+local function where_state(st, item, col, cell)
+	if cell.tone == "absent" then
+		if Model.attached(st.model, item, col) then return col.name .. " does not get it" end
+		return col.name .. " does not use " .. item.group.label
+	elseif cell.loaded_as then return col.name .. " gets it as " .. cell.loaded_as
+	elseif cell.tone == "open" then return col.name .. " gets it"
+	elseif cell.tone == "deny" and cell.list then return "Denied in " .. col.name .. " · list " .. cell.list
+	end
+	return cell.label .. " in " .. col.name .. (if cell.reason then " · " .. cell.reason else "")
+end
+
 local function chip(st, item, col)
 	local cell = if col then Model.cell(item, col) else nil
 	local on = picked(st, item)
+	local focus = st.chip_focus == item.key
 	local staged = col and Writes.deny_mark(st, item, col)
-	local out = cell and cell.tone == "absent" and not Model.attached_fault(st.model, item, col)
+	local out = cell and Model.out(st.model, item, col)
 	local closed = cell and not out and cell.tone ~= "open" and cell.tone ~= "namespace"
 	-- A namespace is not a fault: the item loads, under another name (the foot names it).
 	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)
@@ -651,12 +664,11 @@ local function chip(st, item, col)
 	local glyph = if on then "check" elseif staged == "open" then "plus" elseif staged then "minus"
 		elseif Writes.mark(st, item) then "arrow-right" elseif fault then "warn" elseif twin then "info"
 		elseif new then "flame" elseif closed then state_icon(cell) else nil
-	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if staged then " is-staged" else "")
+	local class = "kit-chip-i" .. (if on then " is-on" elseif focus then " is-focus" else "") .. (if staged then " is-staged" else "")
 		.. (if fault then " is-fault" elseif twin then " is-twin" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
-	local state = if not col then nil elseif out then col.name .. " does not get it"
-		elseif cell.loaded_as then col.name .. " gets it as " .. cell.loaded_as else col.name .. ": " .. cell.label
-	if twin then state ..= " · another item has this name" end
+	local state = if col then where_state(st, item, col, cell) else nil
+	if state and twin then state ..= " · another item has this name" end
 	-- Grouped by kind, a kind's paragraph mixes bundles: the label names the
 	-- bundle, and the chip does too when another bundle has the same name.
 	local bundle = if st.by_kind and #item.same_name > 1 then item.group.label else nil
@@ -672,16 +684,19 @@ local function chip(st, item, col)
 			if bundle then U.text("kit-chip-b", "· " .. bundle, "b") else nil)) })
 end
 
--- A kind's heading and its paragraph of chips, then the notices of its items, each named.
-local function chip_section(st, group, pending, kind)
+-- A kind's heading and its paragraph of chips, then the notices of its items,
+-- each named. The count leaves out the items under "Not loaded"; the fold's
+-- chip ends the paragraph of the kind it cuts.
+local function chip_section(st, group, pending, kind, col)
 	local entry = pending.kinds[kind]
 	local count = 0
-	for _, item in group.rows do if item.kind == kind then count += 1 end end
+	for _, item in group.rows do if item.kind == kind and not Model.out(st.model, item, col) then count += 1 end end
 	local out = {}
 	if not st.by_kind then
 		table.insert(out, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", Model.KINDS[kind] or kind, "t"),
 			U.text("kit-kh-n", tostring(count), "n") }, "kh-" .. kind))
 	end
+	if pending.more and pending.more.kind == kind then table.insert(entry.chips, pending.more.node) end
 	table.insert(out, U.div("kit-ch-ph kit-chp", entry.chips, "chp-" .. kind))
 	for _, line in entry.notices do table.insert(out, line) end
 	return out
@@ -740,6 +755,41 @@ local function review_line(st, item)
 	return U.div("kit-rvw" .. (if item.notice then " is-warn" else ""), nodes(why, if #acts > 0 then U.div("kit-acts", acts, "acts") else nil), "review-" .. item.index)
 end
 
+-- The phone's last group: what the sphere in view does not get, by bundle,
+-- folded to one line. The Mac keeps these rows in their bundles.
+local function not_loaded(st, col)
+	local bundles, total = {}, 0
+	for _, group in st.groups do
+		if group.source.kind == "rest" then continue end
+		local items
+		for _, item in group.rows do
+			if Model.out(st.model, item, col) then
+				items = items or {}
+				table.insert(items, item)
+			end
+		end
+		if items then
+			total += #items
+			table.insert(bundles, { group = group, items = items })
+		end
+	end
+	if total == 0 then return nil end
+	local open = st.not_loaded_open == true
+	local title = "Not loaded in " .. col.name
+	local kids = { U.el("div", { key = "head", class = "kit-r kit-g kit-nl-h", attrs = { role = "button", ["aria-expanded"] = tostring(open) },
+		actions = { click = "kit-not-loaded" } }, { U.div("kit-n", { U.icon(if open then "chev" else "chev-r"), U.text("kit-g-t", title, "t"),
+			U.text("kit-g-w", tostring(total), "n") }, "n") }) }
+	if open then
+		for i, entry in bundles do
+			table.insert(kids, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", entry.group.source.label, "t"), U.text("kit-kh-n", tostring(#entry.items), "n") }, "kh" .. i))
+			local chips = {}
+			for _, item in entry.items do table.insert(chips, chip(st, item, col)) end
+			table.insert(kids, U.div("kit-ch-ph kit-chp", chips, "chp" .. i))
+		end
+	end
+	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
+end
+
 -- The headings lead the body, so they scroll sideways with the cells; kit.css
 -- keeps them at the top and each row's name at the left.
 local function grid(st, cols, head)
@@ -771,10 +821,20 @@ local function grid(st, cols, head)
 			local at = pending.at
 			for _, kind in CHIP_KINDS do
 				if not pending.kinds[kind] then continue end
-				for _, node in chip_section(st, st.groups[prev], pending, kind) do
+				for _, node in chip_section(st, st.groups[prev], pending, kind, col) do
 					table.insert(rows, at, node)
 					at += 1
 				end
+			end
+			-- A bundle the sphere in view does not get at all leaves the phone's
+			-- list for "Not loaded", unless it has a line of its own to show.
+			local group = st.groups[prev]
+			if col and not pending.lines and #group.rows > 0 and group.source.kind ~= "rest" then
+				local all_out = true
+				for _, item in group.rows do
+					if not Model.out(st.model, item, col) then all_out = false; break end
+				end
+				if all_out then pending.node.p.class ..= " kit-ch-dk" end
 			end
 			pending = nil
 		end
@@ -796,13 +856,15 @@ local function grid(st, cols, head)
 				for _, line in bundle_notices(st, group.source.path, shown_stack) or {} do table.insert(rows, line) end
 			end
 			if source then for _, line in SourceView.lines(source) do table.insert(rows, line) end end
-			table.insert(groups, U.div("kit-grp", rows, "g" .. prev))
-			if chips then pending = { at = #rows + 1, kinds = {} } end
+			local node = U.div("kit-grp", rows, "g" .. prev)
+			table.insert(groups, node)
+			if chips then pending = { at = #rows + 1, kinds = {}, node = node, lines = #rows > 1 or nil } end
 		end
 		local item = entry.item
 		if item then
 			table.insert(rows, row(st, item, cols))
-			local kind = if pending then chip_kind(item.kind) else nil
+			-- An item the sphere in view does not get goes under "Not loaded" on the phone.
+			local kind = if pending and not Model.out(st.model, item, col) then chip_kind(item.kind) else nil
 			if kind then table.insert(kind.chips, chip(st, item, col)) end
 			-- A notice: the Mac's line under the row; a chip's line names its item under the paragraph.
 			local function notice(key, title, detail, icon, label, act)
@@ -838,15 +900,23 @@ local function grid(st, cols, head)
 			local more = auxiliary_row(st, cols, "more", "is-more", { button("fold", label, "kit-fold=" .. prev, "kit-more") })
 			if pending and pending.last then
 				-- The phone's fold is the last chip of the kind it cuts: a bundle folds its skills.
+				-- It counts only what the phone's paragraphs would show.
 				more.p.class ..= " kit-ch-dk"
 				local kind = if pending.kinds.skill then "skill" else pending.last
-				table.insert(pending.kinds[kind].chips, button("more", if entry.full then "Show fewer" else "+ " .. tostring(entry.more) .. " more",
-					"kit-fold=" .. prev, "kit-chip-i is-more"))
+				local count = entry.more - (entry.absent or 0)
+				if entry.full or count > 0 then
+					pending.more = { kind = kind, node = button("more", if entry.full then "Show fewer" else "+ " .. tostring(count) .. " more",
+						"kit-fold=" .. prev, "kit-chip-i is-more") }
+				end
 			end
 			table.insert(rows, more)
 		end
 	end
 	finish_group()
+	if chips and col then
+		local section = not_loaded(st, col)
+		if section then table.insert(groups, section) end
+	end
 	if st.hidden_rows > 0 then
 		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
 			else "… Show " .. Kit.ROW_STEP .. " of " .. st.hidden_rows .. " more rows"
@@ -1059,7 +1129,9 @@ local function chip_bar(st)
 		if item then table.insert(extra, item) end
 	end
 	local count = #items + #extra
-	if count == 0 then return nil end
+	-- With no picks, the foot shows the chip the last tap chose.
+	local focus = if count == 0 and st.chip_focus then Write.item(st, st.chip_focus) else nil
+	if count == 0 and not focus then return nil end
 	local col = st.model.columns[st.column]
 	local lines, acts = {}, {}
 	-- Find can hide a pick; a verb for the picks still takes it.
@@ -1069,39 +1141,44 @@ local function chip_bar(st)
 	end
 	local outside = if hidden == 0 then nil elseif count == 1 then "Outside this view"
 		else tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")
-	if count == 1 then
-		local item = items[1] or extra[1]
+	if focus then
+		local item = focus
 		local value = st.stamp .. ":" .. item.index
 		local cell = col and Model.cell(item, col)
-		local state = if not col then nil
-			elseif cell.tone == "absent" then col.name .. " does not get it"
-			elseif cell.loaded_as then col.name .. " gets it as " .. cell.loaded_as
-			elseif cell.tone == "open" then col.name .. " gets it"
-			elseif cell.tone == "deny" and cell.list then "Denied in " .. col.name .. " · list " .. cell.list
-			else cell.label .. " in " .. col.name
+		-- The state says why when the sphere does not get the item.
+		local state = if col then where_state(st, item, col, cell) else nil
 		-- Grouped by kind, the heading names the kind: the line names the bundle.
 		local what = if st.by_kind then item.group.label else KIND_NAMES[item.kind] or item.kind
 		table.insert(lines, U.text("kit-chipbar-n", item.name, "name"))
-		table.insert(lines, U.text("kit-chipbar-s", what .. (if state then " · " .. state else ""), "state"))
-		if outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside")) end
+		table.insert(lines, U.text("kit-chipbar-s is-state", what .. (if state then " · " .. state else ""), "state"))
+		if item.shown_at ~= st.layout_generation then table.insert(lines, U.text("kit-chipbar-s is-extra", "Outside this view", "outside")) end
 		local same = if col then twins(item, col) else {}
 		if #same > 0 then
 			local where = {}
 			for _, twin in same do table.insert(where, twin.group.label) end
-			table.insert(lines, U.el("span", { key = "twin", class = "kit-chipbar-s is-twin" }, {
+			table.insert(lines, U.el("span", { key = "twin", class = "kit-chipbar-s is-twin is-extra" }, {
 				U.icon("info"), U.text("", "Same name in " .. table.concat(where, ", "), "t") }))
 		end
+		-- The last change keeps its Undo while the foot shows an item.
+		local undo = st.undo and not st.consent_pending and (st.undo.receipt or st.undo.id)
+		if undo then
+			table.insert(acts, button("undo", "Undo", if Write.source_end_blocked(st) then nil else "kit-w-undo=" .. undo, "kit-undo"))
+			if not st.undo.auto then table.insert(acts, button("done", if st.undo.remaining then "Continue checks" else "Keep", "kit-w-done")) end
+		end
 		table.insert(acts, button("open", "Open", "kit-row=" .. value))
-		if #items == 1 then table.insert(acts, button("move", "Move to…", "kit-w-picks-move")) end
 		if col and Write.can_deny(item) and cell.tone ~= "absent" then
 			-- The same test as kit_write's `kit-w-cell-quick`: only these apply at once; the rest open the choices.
 			local label = if cell.manual then "Change…" elseif cell.tone == "open" then "Turn off"
 				elseif cell.tone == "deny" and cell.list then "Turn on" else "Change…"
 			table.insert(acts, button("cell", label, "kit-chip-cell=" .. value .. ":" .. col.index))
 		end
+		if Write.can_move(item) then table.insert(acts, button("move", "Move to…", "kit-w-row-move=" .. value)) end
+		-- Pick starts picking several: then a tap on a chip adds it.
+		table.insert(acts, button("pick", "Pick", "kit-chip-pick=" .. value))
 	else
 		table.insert(lines, U.text("kit-chipbar-n", tostring(count) .. " picked", "name"))
 		if outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside")) end
+		if count == 1 and not outside then table.insert(lines, U.text("kit-chipbar-s", "Tap more chips to pick them", "hint")) end
 		if #extra > 0 then
 			table.insert(lines, U.text("kit-chipbar-s", tostring(#extra) .. " cannot move", "state"))
 		else
@@ -1112,7 +1189,7 @@ local function chip_bar(st)
 		end
 	end
 	return U.div("kit-bar kit-chipbar kit-ch-ph", nodes(U.div("kit-chipbar-t", lines, "t"),
-		button("clear", "Clear picks", "kit-chip-clear", "kit-bar-x", "x"),
+		button("clear", if focus then "Close" else "Clear picks", "kit-chip-clear", "kit-bar-x", "x"),
 		if #acts > 0 then U.div("kit-chipbar-a", acts, "acts") else nil), "chipbar")
 end
 
@@ -1121,13 +1198,12 @@ function V.footer(st)
 	local writable = not st.model.managed_on
 	local bar, slim
 	if writable then bar, slim = Writes.bar(st, button) end
-	local chipbar = if writable then chip_bar(st) else nil
+	-- On a phone the open item covers the list with its own verbs: the chips' foot waits under it.
+	local chipbar = if writable and not st.selected then chip_bar(st) else nil
 	if chipbar then
 		-- The phone shows the chips' foot; the Mac keeps today's bar.
 		if bar then bar.p.class ..= " kit-ch-dk" end
 		slim = false
-		-- On a phone the open item covers the list with its own verbs: the foot waits under it.
-		if st.selected then chipbar = nil end
 	end
 	-- A phone has two rows in one box: the bar, then the sphere row, whose
 	-- name opens the spheres (Kit display holds the source verbs). On its side
@@ -1135,7 +1211,8 @@ function V.footer(st)
 	-- a draft keeps its own. is-find: with the keyboard up, that line gives its
 	-- room to the list. The Mac shows the bar alone, then its Spheres button.
 	local costs = not st.wide and not st.write.form and next(st.model.cost_by_sphere)
-	return nodes(U.div("kit-foot" .. (if slim then " is-row" else "") .. (if st.find then " is-find" else ""),
+	-- is-chip: on its side the chips' foot shares the sphere row's line too.
+	return nodes(U.div("kit-foot" .. (if slim then " is-row" else "") .. (if chipbar then " is-chip" else "") .. (if st.find then " is-find" else ""),
 		nodes(bar, chipbar, sphere_row(st)), "kit-foot"),
 		if costs then U.div("ks-toolbar kit-cost-tools", {
 		button("cost", "Spheres", "kit-cost", "kit-cost-trigger") }, "cost-tools") else nil)

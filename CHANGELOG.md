@@ -1,5 +1,23 @@
 # Simul and Spheres changelog
 
+## Changes in 0.435.0
+
+- **A tap on a chip shows the item; Pick picks several.** On the phone, a
+  tap shows the chip in the foot, and the next tap shows another chip in
+  its place. The foot says why the sphere does not get the item, keeps
+  **Undo** for the last change, and offers **Open**, **Turn off** or
+  **Turn on**, **Move to…** and **Pick**. After **Pick**, each tap picks a
+  chip or takes it out.
+- **Not loaded goes last.** On the phone, items that the sphere in view
+  does not get leave their bundles for one folded group at the end, **Not
+  loaded in** *sphere*. A bundle that the sphere does not use moves there
+  whole.
+- **The fold never hides a mark.** A long bundle folds only its plain
+  items. A fault, a deny or a new learned skill always shows, on the phone
+  and on the Mac.
+- **On its side, the foot takes one line.** The phone shows the chip's
+  foot on the sphere row's line.
+
 ## Changes in 0.434.3
 
 - **Kit's chips, fixed.** A narrow Mac pane shows Kit's rows again, so the

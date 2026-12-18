@@ -1352,6 +1352,85 @@ do
 		return p.actions and p.actions.click == "kit-row=" .. named.stamp .. ":4" and (p.class or ""):find("kit-chip-i", 1, true) ~= nil end))
 	named.model.managed_on = nil
 	Kit.leave(named)
+
+	-- A long bundle folds only its plain items; the phone lists what the sphere does not get
+	-- under "Not loaded"; a chip tap shows one item, and Pick starts picking several.
+	do
+		local raw = scan(4247)
+		raw.items, raw.columns[1].cells = {}, {}
+		for i = 1, 25 do
+			table.insert(raw.items, { name = string.format("s%02d", i), kind = "skill", bundle = "/home/alpha/.agents",
+				path = "/home/alpha/.agents/skills/s" .. i .. "/SKILL.md" })
+			raw.columns[1].cells[tostring(i)] = { state = "open" }
+		end
+		raw.columns[1].cells["24"] = { state = "closed", list = "Work", reason = "Closed by list Work" }
+		table.insert(raw.items, { name = "far", kind = "rule", path = "/home/beta/.agents/rules/far.md", bundle = "/home/beta/.agents" })
+		local long = page_with(raw)
+		local function row_of(name)
+			for _, row in long.rows do if row.item and row.item.name == name then return row end end
+			return nil
+		end
+		local more
+		for _, row in long.rows do if row.more then more = row end end
+		check("the fold keeps a denied item in view and hides only plain ones",
+			row_of("s24") ~= nil and row_of("s12") ~= nil and row_of("s13") == nil and more and more.more == 12)
+		local phone = { cols = 46, rows = 40 }
+		local body = View.body(long, nil, phone)
+		local beta = any_node(body, function(p) return p.key == "g2" and (p.class or ""):find("kit-ch-dk", 1, true) ~= nil end)
+		local section = by_key(body, "not-loaded")
+		check("a bundle the sphere does not use leaves the phone's list for Not loaded",
+			beta and section ~= nil and visible(section, "Not loaded in alpha") and not visible(section, "far"))
+		Kit.act(long, "kit-not-loaded")
+		check("Not loaded opens to its chips", visible(by_key(View.body(long, nil, phone), "not-loaded"), "far"))
+		local function foot_has(text)
+			for _, node in View.footer(long) do if visible(node, text) then return true end end
+			return false
+		end
+		Kit.act(long, "kit-chip", long.stamp .. ":26")
+		check("the foot says why the sphere does not get an item", foot_has("Rule · alpha does not use beta"))
+		Kit.act(long, "kit-chip", long.stamp .. ":1")
+		check("a second tap shows another item and picks nothing",
+			long.chip_focus == long.model.items[1].key and long.write.picked == nil and foot_has("Pick") and foot_has("Turn off"))
+		Kit.act(long, "kit-chip-pick", long.stamp .. ":1")
+		Kit.act(long, "kit-chip", long.stamp .. ":2")
+		check("after Pick, a tap adds a chip to the picks",
+			long.chip_focus == nil and long.write.picked and #long.write.picked == 2 and foot_has("2 picked"))
+		Kit.act(long, "kit-chip-clear")
+		check("× clears the picks", long.write.picked == nil and long.chip_focus == nil and #View.footer(long) > 0)
+		Kit.act(long, "kit-chip", long.stamp .. ":3")
+		Kit.act(long, "kit-find")
+		Kit.key(long, { name = "escape" })
+		check("Escape closes Find before the chips' foot", not long.find and long.chip_focus == long.model.items[3].key)
+		Kit.key(long, { name = "escape" })
+		check("Escape closes the chips' foot and stays in Kit", long.chip_focus == nil)
+		Kit.act(long, "kit-not-loaded")
+		Kit.act(long, "kit-find")
+		Kit.key(long, { name = "f", text = "far" })
+		Kit.progress(long)
+		check("Find opens Not loaded to show its match", visible(by_key(View.body(long, nil, phone), "not-loaded"), "far"))
+		Kit.act(long, "kit-find-clear")
+		Kit.act(long, "kit-find-close")
+		Kit.act(long, "kit-column", "1")
+		Kit.act(long, "kit-not-loaded")
+		Kit.progress(long)
+		local only = View.body(long, nil, phone)
+		check("with one sphere chosen, its 'does not get' group feeds Not loaded", long.only == true
+			and visible(by_key(only, "not-loaded"), "far") and visible(by_key(only, "not-loaded"), "beta"))
+		Kit.leave(long)
+
+		-- The Shelf's items are off everywhere: that alone keeps no item out of its fold.
+		local shelf = scan(4248)
+		shelf.items, shelf.columns[1].cells = {}, {}
+		table.insert(shelf.bundles, { kind = "shelf", path = "/shelf", owner = { kind = "unmanaged" } })
+		for i = 1, 21 do
+			table.insert(shelf.items, { name = string.format("x%02d", i), kind = "skill", bundle = "/shelf", path = "/shelf/skills/x" .. i .. "/SKILL.md" })
+		end
+		local shelved = page_with(shelf)
+		local folded
+		for _, row in shelved.rows do if row.more then folded = row.more end end
+		check("a long Shelf keeps its fold", folded == 9)
+		Kit.leave(shelved)
+	end
 	local both = scan(4245)
 	both.columns[1].cells["4"] = { state = "closed", reason = "Shadowed by ~/.omp/agent/skills/annotation" }
 	local twin = page_with(both)

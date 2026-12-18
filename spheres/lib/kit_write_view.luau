@@ -666,13 +666,7 @@ function V.bar(st, button)
 		-- While items are picked the bar is theirs; Undo returns when they clear.
 		-- One line only when the bar holds nothing else: a request's Cancel draft must stay in view.
 		slim = #kids == 0 and #lines == 0 and #controls == 0 and not st.write.error
-		if st.undo.target then line("Folder permission · " .. Model.short(st.undo.target, st.model.home))
-		elseif st.undo_checking and st.write_busy then line("Checking what loads before Keep")
-		else
-			local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
-			if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
-			line("Last change · " .. last)
-		end
+		line(V.undo_line(st))
 		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
 		-- The line names what Undo takes back. Keep says what the other button does: the change stays, and Undo ends.
@@ -689,6 +683,15 @@ function V.bar(st, button)
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
 	for _, control in controls do table.insert(kids, control) end
 	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else ""), kids, "kbar"), slim
+end
+
+-- The line beside Undo: what Undo takes back. The phone's chip foot names it too.
+function V.undo_line(st)
+	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
+	if st.undo_checking and st.write_busy then return "Checking what loads before Keep" end
+	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
+	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
+	return "Last change · " .. last
 end
 
 function V.sheet(st, button, overlay, field)

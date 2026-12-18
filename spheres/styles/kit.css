@@ -807,6 +807,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-chip-i.is-staged > .kit-chip-v { border-color: var(--accent-ring, rgb(from var(--accent) r g b / 60%)); color: var(--sf-c-accent); }
 .kit-chip-i.is-on > .kit-chip-v { border-color: var(--accent-ring, rgb(from var(--accent) r g b / 60%)); background: rgb(from var(--accent) r g b / 22%); color: var(--t1); }
 .kit-chip-i.is-on > .kit-chip-v > .sf-icon { color: var(--sf-c-accent); }
+/* The chip the foot shows: an accent edge, no fill (a fill means picked); its own mark stays. */
+.kit-chip-i.is-focus > .kit-chip-v { border-color: var(--accent-ring, rgb(from var(--accent) r g b / 60%)); box-shadow: inset 0 0 0 1px var(--accent-ring, rgb(from var(--accent) r g b / 60%)); }
 .sf-region.sf-region .kit-chip-i.is-more { padding: 0 12px; color: var(--sf-c-accent); font: 14px/1 var(--sans); }
 
 /* The foot for picked chips: the item and its state, ×, then its verbs. */
@@ -817,7 +819,14 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-chipbar-s.is-twin { display: flex; align-items: center; gap: 5px; }
 .kit-chipbar-s.is-twin > .sf-icon { flex: none; width: 12px; height: 12px; }
 .kit-chipbar-s.is-twin > span { overflow: hidden; text-overflow: ellipsis; }
-.kit-chipbar-a { display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; }
+.kit-chipbar-a { display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; overflow-x: auto; }
+.kit-chipbar-a > .ar-btn { flex: none; }
+/* Why the sphere does not get it can take a second line. */
+.kit-chipbar-s.is-state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+
+/* The phone's last group: what the sphere in view does not get, folded to its heading. */
+.kit-mx-b .kit-nl { margin-top: 8px; }
+.kit-nl > .kit-kh { padding-top: 10px; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
 
 /* Chips are the phone's only (`html.tn-touch`, at a phone's size): a Mac pane
    or window of any size keeps its rows, which hold the keyboard's cursor.
@@ -833,7 +842,24 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
 }
 /* A phone on its side lays a group's rows in two columns: a heading and its
-   paragraph take the whole width. */
+   paragraph take the whole width. The chips' foot shares the sphere row's
+   line: the item's name and state, its verbs, then ×. */
 @media (max-height: 500px) {
 	.kit-mx-b .kit-grp > :is(.kit-kh, .kit-chp) { flex: 1 1 100%; max-width: none; }
+	html.tn-touch .kit-foot.is-chip { flex-direction: row-reverse; align-items: center; }
+	html.tn-touch .kit-foot.is-chip > .kit-srow { flex: 0 1 auto; }
+	html.tn-touch .kit-foot.is-chip > .kit-chipbar { flex: 1 1 0; flex-wrap: nowrap; padding: 2px 6px 0 10px; border-top: 0; }
+	html.tn-touch .kit-foot.is-chip .kit-chipbar-t { flex: 1 1 0; min-width: 80px; }
+	html.tn-touch .kit-foot.is-chip .kit-chipbar-a { flex: 0 1 auto; order: 1; }
+	html.tn-touch .kit-foot.is-chip .kit-chipbar > .kit-bar-x { order: 2; }
+	html.tn-touch .kit-foot.is-chip .kit-chipbar-s.is-state { display: block; white-space: nowrap; }
+	html.tn-touch .kit-foot.is-chip .kit-chipbar-s.is-extra { display: none; }
+}
+/* Upright with the keyboard up: the foot's own rows again. */
+@media (max-width: 640px) and (max-height: 500px) {
+	html.tn-touch .kit-foot.is-chip { flex-direction: column; align-items: stretch; }
+	html.tn-touch .kit-foot.is-chip > .kit-srow, html.tn-touch .kit-foot.is-chip > .kit-chipbar { flex: none; }
+	html.tn-touch .kit-foot.is-chip > .kit-chipbar { flex-wrap: wrap; padding: 8px 10px 2px; border-top: 1px solid var(--l1); }
+	html.tn-touch .kit-foot.is-chip .kit-chipbar-a { flex: 1 1 100%; order: 0; }
+	html.tn-touch .kit-foot.is-chip .kit-chipbar > .kit-bar-x { order: 0; }
 }

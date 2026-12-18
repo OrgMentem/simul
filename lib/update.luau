@@ -351,15 +351,42 @@ function Update.view(api: any, enabled: boolean, include_notes: boolean?): View
 	return out
 end
 
--- Whether the kind can update from Simul.
+-- A copy that updates by hand: one installed from a Git URL, or one whose
+-- release folder is missing or holds another version (tools/update.sh
+-- `check`). Its Update installs from the release folder as an install does,
+-- and Copy still gives the shell command (HAND_UPDATE) to run it yourself.
+local function by_hand(kind: string?): boolean
+	return kind == "manual" or kind == "url"
+end
+
+-- Whether the kind can update from Simul (automatic updates: pull and
+-- install only, lib/update_auto.luau).
 function Update.can_run(kind: string?): boolean
-	return kind == "pull" or kind == "install"
+	return kind == "pull" or kind == "install" or by_hand(kind)
+end
+
+-- The release folder a copy by hand installs from: the one tools/update.sh
+-- checks (SIMUL_RELEASE_DIR, default ~/.local/share/simul-release), which
+-- the run makes at the new tag when it is missing.
+local function release_dir(api: any): string?
+	local ok, dir = pcall(api.getenv, "SIMUL_RELEASE_DIR")
+	if ok and type(dir) == "string" and dir ~= "" then return dir end
+	local found, home = pcall(api.getenv, "HOME")
+	return if found and type(home) == "string" and home ~= "" then home .. "/.local/share/simul-release" else nil
 end
 
 -- Starts Update for the version the last check found.
 local function start_run(api: any, now: number, record: Record?, automatic: boolean, expected: string?): boolean
-	if record == nil or record.dir ~= api.plugin.dir or not Update.can_run(record.kind) or record.source == nil
+	if record == nil or record.dir ~= api.plugin.dir or not Update.can_run(record.kind)
 		or S.checking or S.clearing or api.runtime.os == "ios" or release_managed(api) then return false end
+	-- A copy by hand runs as an install from the release folder, and never
+	-- by itself.
+	local kind, source = record.kind, record.source
+	if by_hand(kind) then
+		if automatic then return false end
+		kind, source = "install", release_dir(api)
+	end
+	if source == nil then return false end
 	if S.run ~= nil and S.run.state == "running" then return false end
 	local version, current = record.latest, Update.current(api)
 	if version == nil or not Update.newer(version, current) then return false end
@@ -372,7 +399,7 @@ local function start_run(api: any, now: number, record: Record?, automatic: bool
 	end
 	local dir = api.plugin.dir
 	S.run = { state = "running", step = "fetch", version = version, feed = false, message = "", at = now }
-	local argv = { "/bin/sh", dir .. "/tools/update.sh", "run", record.kind, record.source :: string, api.plugin.data, cli, version }
+	local argv = { "/bin/sh", dir .. "/tools/update.sh", "run", kind, source, api.plugin.data, cli, version }
 	local started, err = pcall(api.process.run, argv, { timeout_ms = Update.RUN_MS, env = env(api, automatic) }, function(result: any)
 		S.dirty = true
 		local run = read_run(api)
@@ -583,13 +610,12 @@ function Update.settings_row(view: View, sessions: { string }, now: number): any
 		if not view.skipped then table.insert(buttons, U.button("skip", "Skip", "update-skip")) end
 		if Update.can_run(view.kind) then
 			line("Takes about 10 seconds. Simul reloads; your agents keep running.", "h")
+			-- A copy by hand also offers the shell command, to run it yourself.
+			if manual_command(view.kind) ~= nil then
+				table.insert(buttons, U.button("copy", "Copy", "update-copy", { title = "Copy the update command to run it in a terminal" }))
+			end
 			table.insert(buttons, U.button("run", "Update", "update-run", { class = "is-primary" }))
 		else
-			local command = manual_command(view.kind)
-			if command ~= nil then
-				line(command, "cmd")
-				table.insert(buttons, U.button("copy", "Copy", "update-copy", { title = "Copy update command" }))
-			end
 			table.insert(buttons, U.button("guide", "Install guide", "update-guide"))
 		end
 	elseif phase == "running" then

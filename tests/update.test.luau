@@ -424,10 +424,13 @@ do
 	check("a new minor version installs by itself", auto == "1.3.0")
 end
 
--- A copy from a Git URL, or one whose release folder is missing.
+-- A copy from a Git URL, or one whose release folder is missing or holds
+-- another version: Update installs from the release folder as an install
+-- does, with the same run file; Copy still gives the shell command.
 for _, kind in { "url", "manual" } do
 	Update.reset()
 	local api = fake("1.2.3")
+	api.getenv = function(name: string): string? return if name == "HOME" then "/Users/me" else nil end
 	Update.tick(api, 1000, true)
 	answer(api, "current=1.2.3\nkind=" .. kind .. "\ntag=v1.3.0\nanswer=yes\n")
 	local view = Update.view(api, true)
@@ -446,14 +449,24 @@ for _, kind in { "url", "manual" } do
     grep -q '^id = "simul"' "$dir/plugin.toml" &&
     tern plugin install "$dir" --force
 )]=]
-	check(kind .. ": the row offers Copy and a guide instead of Update", acts(row) == "update-notes,update-skip,update-copy,update-guide")
-	check(kind .. ": the row shows the exact command", string.find(texts(row), command, 1, true) ~= nil)
+	check(kind .. ": the row offers Update, with Copy beside it", acts(row) == "update-notes,update-skip,update-copy,update-run")
 	local handled, link, clipboard = Update.act(api, "update-copy", 1001)
 	check(kind .. ": Copy returns the exact command to the clipboard route", handled and link == nil and clipboard == command)
+	Update.act(api, "update-auto", 1001, "1.3.0")
+	check(kind .. ": it never updates by itself", #api.runs == 1)
 	Update.act(api, "update-run", 1001)
-	check(kind .. ": Update never runs", #api.runs == 1)
-	local _, url = Update.act(api, "update-guide", 1001)
-	check(kind .. ": the guide link", url == Update.GUIDE)
+	local run = api.runs[2]
+	check(kind .. ": Update runs the script as an install from the release folder", run ~= nil and run.argv[2] == DIR .. "/tools/update.sh"
+		and run.argv[3] == "run" and run.argv[4] == "install" and run.argv[5] == "/Users/me/.local/share/simul-release"
+		and run.argv[6] == DATA and run.argv[7] == "/bin/tern" and run.argv[8] == "1.3.0" and run.opts.env.SIMUL_UPDATE_AUTO == "0")
+	check(kind .. ": the row shows the run's progress", Update.view(api, true).phase == "running")
+	api.files[DATA .. "/update-run.txt"] = "id=9-1\nstate=failed\nstep=start\nversion=1.3.0\nmessage=/Users/me/.local/share/simul-release is not a clone of Simul's release branch\nat=1001\n"
+	run.cb({ status = 1, stdout = "id=9-1\n", stderr = "" })
+	local failed = Update.view(api, true)
+	local failed_row = Update.settings_row(failed, {}, 1002)
+	check(kind .. ": a failure shows its cause and the guide in the row", failed.phase == "failed"
+		and string.find(texts(failed_row), "is not a clone of Simul's release branch", 1, true) ~= nil
+		and acts(failed_row) == "update-guide,update-ok")
 end
 
 -- The setting off.

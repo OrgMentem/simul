@@ -70,9 +70,12 @@ holds new projects. It also supplies the sphere's own bundle if it contains
 
 - The name and the projects folder apply on ⏎, when you move to another
   field, or when you close the sheet. A value that is not valid shows why
-  under its field and stays there; close the sheet again to drop it. ⏎ in
-  a field you did not change closes the sheet. A rename also changes the
-  spheres based on this one, which the sheet lists under the name.
+  under its field and stays there; close the sheet again to drop it. This
+  also holds for a value the spheres file refuses, such as a projects folder
+  that another sphere holds. ⏎ in a field you did not change closes the
+  sheet as a tap outside does, and what the other fields hold applies. A
+  rename also changes the spheres based on this one, which the sheet lists
+  under the name.
 - Type a folder (`~/clients`), a Git remote (`github.com/acme/*`, or
   `github.com/acme`) or a marker (`.obsidian`, `kata:NAME`) under
   **Auto-adds** and press ⏎. If no card moves, the auto-add applies at once.
@@ -103,8 +106,10 @@ holds new projects. It also supplies the sphere's own bundle if it contains
   and projects. Simul [checks what it knows and asks when it is not sure](../reference/limits.md#edit-spheres).
   Close the sheet to keep the deny in place.
 - After **Delete**, **Undo** restores the sphere with its references.
-- The Undo steps outlive a reload of Simul. Undo refuses a step when the
-  spheres file has changed the same values since.
+- The Undo steps outlive a reload of Simul, and every Edit spheres shares
+  them. A finished folder move ends the steps made before it. Undo refuses a
+  step when the spheres file has changed the same values since, or when it
+  would put back a projects folder that another sphere holds now.
 
 On the [phone](phone.md#projects-on-the-phone), the Edit spheres bar
 replaces the usual bottom bar.

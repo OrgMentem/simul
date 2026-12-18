@@ -838,9 +838,11 @@ end
 -- place of the review badges); one line names the bundles; what the sphere
 -- does not get waits in "Not loaded" at the end. The Mac keeps its table.
 local LOADOUT_SHOW = 12
--- A fault of the item in the sphere in view: its file, its scan, or its state there.
+-- A fault of the item in the sphere in view: its file (a scan notice, a
+-- fault omp reports, off in its file), or its state there (a loss).
 local function sphere_fault(st, item, col)
-	return Model.is_fault(st, item) and (item.notice ~= nil or item.proactive_fault == true or Model.cell(item, col).fault == true)
+	return Model.is_fault(st, item) and (item.notice ~= nil or item.proactive_fault == true or item.disabled == true
+		or Model.cell(item, col).fault == true)
 end
 
 local function loadout(st, col)
@@ -850,12 +852,15 @@ local function loadout(st, col)
 	-- The bundles' own lines: a stack suggestion (Use in), a source's update or notice.
 	local sources = {}
 	local shown_stack = if not finding and next(model.stack_by_bundle) then {} else nil
+	-- A source whose bundle has no group of its own is in the source index already (grid).
+	local present = {}
+	for _, group in st.groups do present[group.source.path] = true end
 	for _, bundle in model.bundles do
 		if shown_stack then
 			for _, line in bundle_notices(st, bundle.path, shown_stack) or {} do table.insert(lines, line) end
 		end
 		local source = st.sources.by_bundle[bundle.path]
-		if source and not finding then
+		if source and not finding and present[bundle.path] then
 			local extra = SourceView.lines(source)
 			local update = SourceView.update(source)
 			if update or #extra > 0 then
@@ -883,6 +888,13 @@ local function loadout(st, col)
 					table.insert(lines, notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true))
 				end
 			end
+			-- A source's clash for this skill in the sphere in view.
+			local source = st.sources.by_bundle[item.group.path]
+			if source and item.kind == "skill" then
+				for _, line in SourceView.clashes(source, item.name, col.name) do
+					table.insert(lines, U.div("ks-row-notice", { line }, "ny-clash-" .. item.index .. "-" .. line.p.key))
+				end
+			end
 			for n, secret in Write.secret_findings(st, item) do
 				noted = true
 				table.insert(lines, notice_line("ny-secret-" .. item.index .. "-" .. n, name, "Possible secret · Line " .. tostring(secret.line)
@@ -900,14 +912,17 @@ local function loadout(st, col)
 			end
 		end
 	end
-	-- The reviews, also when every fault is this sphere's: a fault is dismissed there.
-	if not finding and (st.faults or 0) > 0 then
+	-- The reviews, also when every fault is this sphere's: a fault is dismissed
+	-- there. During Find they stay while something matches, so a review opens
+	-- with the query; with no match, "No matches" shows alone.
+	local reviews = not finding or #st.groups > 0
+	if reviews and (st.faults or 0) > 0 then
 		local others = st.faults - faults
 		table.insert(lines, notice_line("ny-faults", "Faults · " .. tostring(st.faults),
 			if others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
 			"warn", "Review", "kit-review=fault", true))
 	end
-	if not finding and (st.new or 0) > 0 then
+	if reviews and (st.new or 0) > 0 then
 		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned or move", "flame", "Review", "kit-review=new", true))
 	end
 	local out = {}
@@ -921,7 +936,7 @@ local function loadout(st, col)
 		-- The line of bundles opens the bundle view, which holds each bundle's own verbs.
 		local label = "From " .. table.concat(from, " · ")
 		table.insert(kids, U.el("div", { key = "from", class = "kit-ch-ph kit-from", title = "Group by bundle",
-			attrs = { role = "button", ["aria-label"] = label .. ". Group by bundle" }, actions = { click = "kit-group-phone" } },
+			attrs = { role = "button", ["aria-label"] = label .. ". Group by bundle" }, actions = { click = "kit-bundles" } },
 			{ U.text("kit-from-t", label, "t"), U.icon("chev-r") }))
 	end
 	local open = st.loadout_open or {}

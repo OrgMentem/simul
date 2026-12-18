@@ -8,13 +8,13 @@ import { normalize, portablePath } from "../../paths";
 import { starPattern, which } from "../../which";
 import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
-import { itemDecision, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
+import { itemDecision, itemMatches, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { RULE_ITEMS, ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
-import { absolute, equal, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
+import { absolute, equal, evidence, exists, FieldRefusal, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SphereReach, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
@@ -108,8 +108,42 @@ function newName(item: Item, request: Request) {
 	const raw = request.fields?.name;
 	if (raw === undefined) return item.name;
 	if (typeof raw !== "string" || !/^[\p{L}\p{N}][\p{L}\p{N}_.-]*$/u.test(raw) || raw.length > 128 || raw.includes(".."))
-		refuse("Use a name with letters, numbers, dots, underscores or dashes");
+		throw new FieldRefusal(raw === null || raw === "" ? "Enter a name" : "Use a name with letters, numbers, dots, underscores or dashes", "name");
 	return raw;
+}
+/** A field's own refusal (a bad regex, a list that is not text): Kit shows it at the field. */
+function fieldCheck(key: string, check: () => void) {
+	try { check(); }
+	catch (error) {
+		if (error instanceof KitRefusal && !(error instanceof FieldRefusal)) throw new FieldRefusal(error.message, key, false, error.actions);
+		throw error;
+	}
+}
+/** What a rename does beyond the new name: every used list (a sphere's allow or deny, a project entry, a
+ * restriction) that matches one name and not the other, and every other item of the kind that has the old or the
+ * new name, which then loads in place of the other or stops doing so. */
+function renameSurprises(scan: Scan, item: Item, name: string): string[] {
+	const out: string[] = [];
+	const policy = scan.policy;
+	if (policy.present) {
+		const used = new Set<string>();
+		for (const sphere of policy.spheres) for (const list of [...sphere.allow, ...sphere.deny]) used.add(list);
+		for (const entry of Object.values(policy.projects)) for (const list of entry.deny) used.add(list);
+		const kind = item.kind as Parameters<typeof itemMatches>[1]["kind"];
+		for (const [list, entry] of Object.entries(policy.lists)) {
+			if (!used.has(list) && !entry.restricted) continue;
+			const was = entry.items.some(text => itemMatches(text, { kind, id: item.name }));
+			const is = entry.items.some(text => itemMatches(text, { kind, id: name }));
+			if (was && !is) out.push(`List ${list} matches ${item.kind}:${item.name} but not ${item.kind}:${name}`);
+			else if (is && !was) out.push(`List ${list} matches ${item.kind}:${name} but not ${item.kind}:${item.name}`);
+		}
+	}
+	for (const other of scan.items) {
+		if (other === item || other.kind !== item.kind || (other.name !== name && other.name !== item.name)) continue;
+		if (scan.bundles.find(bundle => bundle.path === other.bundle)?.kind === "shelf") continue;
+		out.push(other.name === name ? `Another ${item.kind} named ${name}: ${other.path}` : `Another ${item.kind} keeps the name ${item.name}: ${other.path}`);
+	}
+	return out;
 }
 function renameTarget(item: Item, name: string) {
 	const root = itemRoot(item);
@@ -1109,7 +1143,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const op = request.op, p = new Planner(ctx, scan, id, folderOwnerChecks(op));
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
-	let refreshRename: Plan["refreshRename"];
+	let refreshRename: Plan["refreshRename"], renamed: Plan["renamed"];
+	const editSurprises: string[] = [];
 	let learnedMove: { name: string; path: string; destination: string } | undefined;
 	if (request.learnedSphere !== undefined) {
 		if (op !== "file-in" || request.items || request.replace || typeof request.learnedSphere !== "string")
@@ -1157,7 +1192,11 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				p.builder.made.add(dir);
 			}
 		}
-		if (!request.spheres?.length) p.warnings.add("This bundle has no sphere attachments");
+		// A bundle with no sphere, or attached to the spheres the request names, is what was asked.
+		if (!request.spheres?.length) {
+			p.warnings.add("This bundle has no sphere attachments");
+			p.routine.add("This bundle has no sphere attachments");
+		}
 		if (request.spheres?.length) {
 			if (!scan.policy.present) refuse("Configure spheres before attaching a bundle");
 			const edits: Edit[] = [];
@@ -1168,6 +1207,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				const edit = membership(scan.policy.raw, keys, dir, true);
 				if (edit) edits.push(edit);
 				p.warnings.add(`Attach ${dir} to ${name}`);
+				p.routine.add(`Attach ${dir} to ${name}`);
 			}
 			if (edits.length) p.policyEdit(edits, { kind: "bundle", key: dir });
 		}
@@ -1194,19 +1234,21 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					const edits: Edit[] = [];
 					for (const [key, field] of Object.entries(request.fields ?? {})) {
 						if (item.kind === "mcp" && key === "name") continue;
-						validField(item.kind, key, field);
+						fieldCheck(key, () => validField(item.kind, key, field));
 						const keys = item.kind === "mcp" ? ["mcpServers", item.name, key] : [key];
 						const before = get(doc.data, keys), after = field === null ? absent : value(field);
 						if ((request.expected && Object.hasOwn(request.expected, key)) || (request.expectedPresent && Object.hasOwn(request.expectedPresent, key))) {
 							const expected = request.expected?.[key];
 							const present = request.expectedPresent?.[key] ?? (expected !== null);
 							if (!compare(before, present ? value(expected ?? null) : absent))
-								refuse(`The field ${key} changed in ${item.path}. Open Edit fields again.`);
+								throw new FieldRefusal(`The field ${key} changed in ${item.path}`, key, true);
 						}
 						if (!compare(before, after)) edits.push({ keys, before, after });
 					}
 					let next = { ...item, name };
-					if (name !== item.name && scan.items.some(other => other.bundle === item.bundle && other.kind === item.kind && other.name === name)) refuse(`An item with the new name is already in ${from.path}`);
+					if (name !== item.name && scan.items.some(other => other.bundle === item.bundle && other.kind === item.kind && other.name === name))
+						throw new FieldRefusal(`An item with the new name is already in ${from.path}`, "name");
+					if (name !== item.name) editSurprises.push(...renameSurprises(scan, item, name));
 					if (name !== item.name && item.kind === "mcp") {
 						patch(doc.data, edits, item.path);
 						const old = get(document(readText(editOwner.physical), format).data, ["mcpServers", item.name]);
@@ -1226,11 +1268,14 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 						next.description = typeof request.fields!.description === "string" && request.fields!.description ? request.fields!.description.slice(0, 1024) : undefined;
 					if (item.kind === "skill" || item.kind === "agent") next.tokens = Math.ceil((next.name.length + (next.description?.length ?? 0)) / 4);
 					p.preview.splice(p.preview.indexOf(item), 1, next);
-					if (from.kind === "global") p.warnings.add("Every agent on this host gets this");
+					if (name !== item.name) renamed = { path: next.path, name };
+					// The item already reaches every agent: an edit does not change who gets it.
+					if (from.kind === "global") { p.warnings.add("Every agent on this host gets this"); p.routine.add("Every agent on this host gets this"); }
 				} else if (op === "delete") {
 					destinationLabel = "Trash";
 					const t = trash(itemRoot(item), p.reserve(), new Date(createdAt));
 					p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
+					p.routine.add(`Move ${item.name} to the Trash at ${t.target}`);
 					if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }
 					if (item.kind === "mcp") {
 						const keys = ["mcpServers", item.name], field = get(document(readText(src.physical), "mcp").data, keys);
@@ -1499,7 +1544,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 		Object.assign(proposal, { seeded: p.seeded?.map(row => row.name), ...reach, sourceChanges, sourceOrders, estimate, gitScope, gitEstimate, gitDifference });
 	}
-	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
+	const plan: Plan = { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, renamed, reach: p.reach,
 		selection, destination: destinationLabel, before, after: projected, changes, proposal, kitFolder, shelfRelocation: p.shelfRelocation, restore };
 	// Any write that adds a project deny needs an extension that reads it, also an item added to a list an entry denies.
 	const forward = projectDenyGrows(scan.policy, p.policy), inverse = projectDenyGrows(p.policy, scan.policy);
@@ -1532,7 +1577,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");
 		compareSetup(plan, previous.plan);
 	}
-	if (DIRECT_OPS[op] && !restore && !kitFolder) {
+	// A new Kit folder applies at once; a Shelf that moves with it, and a link to an existing folder, keep a draft.
+	const direct = DIRECT_OPS[op] && !restore && (!kitFolder || op === "setup-folder" && !p.shelfRelocation);
+	if (direct && (op === "edit" || op === "rename")) {
+		// An edit changes one file: its surprises are the warnings and what a new name matches or shadows.
+		plan.surprises = [...new Set([...plan.warnings.filter(warning => !p.routine.has(warning)), ...editSurprises])];
+	} else if (direct) {
 		const list = p.reach?.list;
 		const listProjects = new Set<string>();
 		if (list) for (const policy of [scan.policy, p.policy]) if (policy.present)
@@ -1555,7 +1605,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 }
 
 /** The ops whose gesture names their result: Kit applies them at once when their plan has no surprise. */
-const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, remove: true, move: true, "file-in": true };
+const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, remove: true, move: true, "file-in": true, edit: true, rename: true,
+	"other-list": true, "new-list": true, "new-bundle": true, delete: true, "setup-folder": true };
 
 /**
  * What a one-item change does beyond what its gesture said: warnings that do not restate the request, other items

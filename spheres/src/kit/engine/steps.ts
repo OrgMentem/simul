@@ -35,7 +35,10 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	source?: SourceDraft;
 	secret?: SecretDraft;
 	folderRefs?: Record<string, string[]>;
-	refreshRename?: { after: number; through: number }; kitFolder?: { path: string; source?: string; portable?: string; convert?: boolean; missing?: string[]; consent?: boolean;
+	refreshRename?: { after: number; through: number };
+	/** An edit that renames the item: where it is and what it is called after the change. */
+	renamed?: { path: string; name: string };
+	kitFolder?: { path: string; source?: string; portable?: string; convert?: boolean; missing?: string[]; consent?: boolean;
 		/** An adoption: the entries that move, the files that stay and why, the kinds Kit's check cannot read. */
 		moves?: string[]; stays?: { path: string; why: string }[]; unchecked?: string[]; alsoUse?: boolean;
 		identity?: Pick<NodeEvidence, "dev" | "ino" | "birth"> };
@@ -44,7 +47,7 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	/** The write adds a project deny (`forward`), or its Undo does (`inverse`): the host needs project-deny-v1 for it. */
 	projectDeny?: { forward: boolean; inverse: boolean };
 	lostReach?: string[]; shadowing?: string[];
-	/** A one-item change (deny, lift, remove, move): what it does beyond its gesture. Empty: Kit applies at once. */
+	/** A change whose gesture names its result (`DIRECT_OPS`): what it does beyond that. Empty: Kit applies at once. */
 	surprises?: string[];
 	restore?: { commit: string; spheres: { name: string; before?: SphereReach; after?: SphereReach }[] };
 	proposal?: { sphere: Raw; link?: BasedOnState; adjustment?: Adjustment; own: boolean; ownerWarnings: string[]; seeded?: string[]; policyChanges?: ListReach["policyChanges"];

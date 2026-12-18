@@ -17,7 +17,7 @@ BASE = Path('/tmp/tern-sandbox/spheres') / NAME
 SIZES = {'wide': (1280, 894), 'narrow': (760, 934), 'phone': (402, 908)}
 THEMES = ('dark', 'light')
 SCREENS = ('kit', 'source-detail', 'tracking', 'remove', 'update-draft', 'file-change', 'add-source',
-           'choose-skills', 'choose-spheres', 'add-draft', 'import', 'adopt-draft', 'source-login', 'skill-order')
+           'choose-skills', 'add-draft', 'import', 'adopt-draft', 'source-login', 'skill-order')
 
 
 class Capture:
@@ -172,15 +172,13 @@ class Capture:
         self.click('.ks-next')
         self.node('.ks-screen-skills [title="link-check"] .ks-check.is-on')
         self.click('.ks-screen-skills [title="docs-review"]')
+        # The skills and the spheres share one screen; Add drafts here because the fixture's draft has no surprise list.
+        self.click('.ks-screen-skills [title="acme"]')
+        self.click('.ks-screen-skills [title="docs"]')
         self.shot('choose-skills', '.ks-screen-skills')
-        self.click('.ks-next')
-        self.click('.ks-screen-spheres [title="acme"]')
-        self.click('.ks-screen-spheres [title="docs"]')
-        self.shot('choose-spheres', '.ks-screen-spheres')
         self.click('.ks-next')
         self.node('.ks-screen-add .ks-path', 'scripts/check-links.py')
         self.shot('add-draft', '.ks-screen-add')
-        self.click('.ks-foot [title="Back"]')
         self.click('.ks-foot [title="Back"]')
         self.click('.ks-foot [title="Back"]')
         self.close()

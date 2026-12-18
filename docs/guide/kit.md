@@ -79,9 +79,13 @@ When you change a file in a plain folder, Kit checks whether chezmoi manages it.
 
 Kit suggests skills when it finds a matching package in a project's manifest. Select **Review skills** beneath the bundle name. Kit fills in **Add source** for a known public source. Otherwise, it shows the local skill files. Kit does not run the package.
 
-If you already have the source, select **Use in** the named sphere. Review the **Also use** draft, then select **Apply** to share the existing bundle. Select **Undo** to reverse the change.
+If you already have the source, select **Use in** the named sphere. Kit adds the existing bundle to that sphere's **Also use** at once. The **Last change** line beside **Undo** names the source, the sphere and the skills that agents get there. Select **Undo** to reverse the change.
 
-When you add a matching source, Kit selects the suggested spheres and names the projects that match. Change the selection before you select **Review draft**. Kit attaches the source only when you select **Apply**.
+**Find skills** shows the source's skills and your spheres on one screen. Kit ticks the skill that the source names, or its only skill, and the suggested spheres, with the projects that match. Change the ticks, then select **Add**. Kit adds the source at once, and **Undo** takes it back out. For a source with one skill and one suggested sphere, **Add** is the only tap after **Find skills**.
+
+**Add** and **Use in** show a draft with **Apply** only when the change does more than you asked: a skill has a script or an executable file, a sphere that you did not tick gets the source through a linked sphere, another bundle in a sphere already loads a skill of the same name, or a list, an omp setting or an earlier deny keeps a skill off there. The draft names those effects first. **Move to Kit** from the skills CLI always shows its draft, because it moves the original install to the Trash.
+
+In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow default branch** and **Pin commit** apply when you select them. A branch or tag that you type applies when you press Return, select **Back** or close the sheet. If Git cannot find the ref, the cause shows under the field.
 
 **Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Turn off in** the named sphere to review a deny. The skill file stays in its bundle.
 
@@ -114,6 +118,8 @@ Kit's sheets have no **Cancel** button, and neither do Edit spheres and the fold
 
 Kit creates `bundles/` and `shelf/`. If you have a Shelf, Kit moves it with its dates and Undo history.
 The spheres file stays at its current path.
+
+When the Kit folder has Git, select **Git** in the Kit headings to open the Git sheet. Type the remote URL in **Remote**. Kit saves it when you press Return, select **Push** or the spheres file history, or close the sheet, and a check shows beside the label. A URL with a user name or a password shows its cause under the field as you type, and Kit does not send it to Git. Git signs in through its credential store or an SSH agent.
 
 ## Move a bundle to Kit
 

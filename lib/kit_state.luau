@@ -1204,6 +1204,7 @@ function Kit.key(st, key, bound)
 	if plain and name == "escape" then
 		if st.selected then Kit.act(st, "kit-close")
 		elseif st.display then st.display = nil
+		elseif st.chip_focus or st.chip_extra then st.chip_focus, st.chip_extra = nil, nil
 		elseif st.find then Kit.act(st, "kit-find-close")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)

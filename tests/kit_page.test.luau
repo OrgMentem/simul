@@ -1397,7 +1397,36 @@ do
 			long.chip_focus == nil and long.write.picked and #long.write.picked == 2 and foot_has("2 picked"))
 		Kit.act(long, "kit-chip-clear")
 		check("× clears the picks", long.write.picked == nil and long.chip_focus == nil and #View.footer(long) > 0)
+		Kit.act(long, "kit-chip", long.stamp .. ":3")
+		Kit.key(long, { name = "escape" })
+		check("Escape closes the chips' foot and stays in Kit", long.chip_focus == nil)
+		Kit.act(long, "kit-not-loaded")
+		Kit.act(long, "kit-find")
+		Kit.key(long, { name = "f", text = "far" })
+		Kit.progress(long)
+		check("Find opens Not loaded to show its match", visible(by_key(View.body(long, nil, phone), "not-loaded"), "far"))
+		Kit.act(long, "kit-find-clear")
+		Kit.act(long, "kit-find-close")
+		Kit.act(long, "kit-column", "1")
+		Kit.act(long, "kit-not-loaded")
+		Kit.progress(long)
+		local only = View.body(long, nil, phone)
+		check("with one sphere chosen, its 'does not get' group feeds Not loaded", long.only == true
+			and visible(by_key(only, "not-loaded"), "far") and visible(by_key(only, "not-loaded"), "beta"))
 		Kit.leave(long)
+
+		-- The Shelf's items are off everywhere: that alone keeps no item out of its fold.
+		local shelf = scan(4248)
+		shelf.items, shelf.columns[1].cells = {}, {}
+		table.insert(shelf.bundles, { kind = "shelf", path = "/shelf", owner = { kind = "unmanaged" } })
+		for i = 1, 21 do
+			table.insert(shelf.items, { name = string.format("x%02d", i), kind = "skill", bundle = "/shelf", path = "/shelf/skills/x" .. i .. "/SKILL.md" })
+		end
+		local shelved = page_with(shelf)
+		local folded
+		for _, row in shelved.rows do if row.more then folded = row.more end end
+		check("a long Shelf keeps its fold", folded == 9)
+		Kit.leave(shelved)
 	end
 	local both = scan(4245)
 	both.columns[1].cells["4"] = { state = "closed", reason = "Shadowed by ~/.omp/agent/skills/annotation" }

@@ -313,7 +313,8 @@ end
 -- never hides one. Not checked and not attached are plain.
 function Model.marked(st, item, col)
 	if item.notice or item.proactive_fault or Model.is_new(st, item) then return true end
-	if not col then return false end
+	-- Every Shelf item is off in every sphere: that is no mark of its own.
+	if not col or item.group.kind == "shelf" then return false end
 	local cell = Model.cell(item, col)
 	return cell.fault == true or (cell.tone ~= "open" and cell.tone ~= "namespace" and cell.tone ~= "absent" and cell.tone ~= "unknown")
 end

@@ -291,8 +291,7 @@ end
 function settle(st)
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
-	local edit = st.write.form
-	local key = if edit and edit.kind == "edit" then edit.item else st.selected or st.restoring
+	local key = st.selected or st.restoring
 	local found = key and st.model.by_key[key] ~= nil
 	st.selected = if found then key else nil
 	local restoring = st.restoring
@@ -306,6 +305,8 @@ function settle(st)
 	end
 	local current = st.model.columns[st.column]
 	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
+	-- The open item's fields: read once it opens, and again after a write.
+	Write.sync_fields(st)
 	mark(st)
 end
 
@@ -623,13 +624,16 @@ end
 
 function Kit.leave(st)
 	if not st then return end
+	-- Leaving Kit leaves the field in use (it saves) and keeps the last direct change.
+	if st.active then Write.leave_field(st) end
+	Write.keep_auto(st)
 	Sources.leave(st)
 	Git.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
 	st.proactive_panel = nil
-	st.write_focus = nil
+	st.write_focus, st.fields = nil, nil
 	st.secrets = nil
 	-- A form asked for from Settings belongs to that visit.
 	st.queued = nil
@@ -739,12 +743,20 @@ local function item_value(st, value)
 	return if tonumber(stamp) == st.stamp then st.model.items[tonumber(index)] else nil
 end
 
+-- The open item closes, or another opens: the last direct change keeps (its Undo ends with the item).
+local function close_item(st)
+	if st.selected then Write.keep_auto(st) end
+	st.selected, st.fields = nil, nil
+end
+
 local function select_item(st, item)
+	if st.selected ~= item.key then close_item(st) end
 	st.selected, st.cursor_key, st.project_result, st.project_error, st.project_pending = item.key, item.key, nil, nil, nil
 	st.project_focus, st.tip, st.display, st.find = nil, nil, nil, nil
 	local col = st.model.columns[st.column]
 	Edit.set(st.project, col and Model.short(col.project or "", st.model.home) or "")
 	st.callbacks.focus("main.app")
+	Write.sync_fields(st)
 end
 
 local function project_check(st, item, col)
@@ -797,9 +809,12 @@ local function cursor(st, dir)
 	st.cursor_key = item.key
 	-- Beside the matrix, the open item follows the cursor: one highlight, one item.
 	if st.wide and st.selected and st.selected ~= item.key and not st.write.form then
+		Write.leave_field(st)
+		close_item(st)
 		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
 		local col = st.model.columns[st.column]
 		Edit.set(st.project, col and Model.short(col.project or "", st.model.home) or "")
+		Write.sync_fields(st)
 	end
 	for _, row in st.rows do
 		if row.item == item then
@@ -847,6 +862,8 @@ function Kit.act(st, act, value)
 		return false
 	end
 	if act == "kit-display-stay" then return true end
+	-- Any other tap leaves the item's field in use, and leaving saves it (kit_write `leave_field`).
+	if not Write.FIELD_ACTS[act] then Write.leave_field(st) end
 	-- Manage this Kit on this host: a confirm, then `kit owner claim`, then a new scan.
 	if act == "kit-owner-claim" then
 		if st.model and st.model.managed_on and not st.model.delivered and not st.owner_claim then st.owner_claim, st.owner_claim_error = true, nil end
@@ -908,6 +925,8 @@ function Kit.act(st, act, value)
 		if directed then
 			local item = item_value(st, value)
 			if not item then return true end
+			-- A review row's Fix opens the item with the caret in the field at fault.
+			if act == "kit-w-row-fix" then select_item(st, item) end
 			return Write.act(st, act:gsub("%-row%-", "-"), nil, item)
 		end
 		return Write.act(st, act, value)
@@ -1000,7 +1019,7 @@ function Kit.act(st, act, value)
 		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
 		mark(st)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
-	elseif act == "kit-close" then st.selected, st.project_focus, st.project_pending = nil, nil, nil; st.callbacks.focus("main.app")
+	elseif act == "kit-close" then close_item(st); st.project_focus, st.project_pending = nil, nil; st.callbacks.focus("main.app")
 	elseif act == "kit-seen" then
 		local item = item_value(st, value)
 		if item and item.mtime then
@@ -1087,10 +1106,17 @@ function Kit.event(st, ev)
 	if Sources.event(st, ev) then return true end
 	if Write.event(st, ev) then return true end
 	local project = ev.id:match("%.project%-field%.project$") ~= nil
-	if project and ev.ev == "focus" then st.project_focus = true; return true end
+	if project and ev.ev == "focus" then
+		Write.leave_field(st)
+		st.project_focus = true
+		return true
+	end
 	if ev.ev ~= "edit" or (not project and ev.id ~= FIND) then return false end
 	local buf = if project then st.project else st.query
-	if Edit.native(buf, ev, true) == "changed" and not project then st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
+	if Edit.native(buf, ev, true) == "changed" then
+		-- A new folder: the verb follows it, and an earlier answer for another folder goes.
+		if project then st.project_error = nil else st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
+	end
 	return true
 end
 
@@ -1144,7 +1170,9 @@ function Kit.key(st, key, bound)
 		-- The check always needs the button, not Return from its path field.
 		if name ~= "enter" and #(key.text or "") <= 2048 then
 			local buf = if st.project_focus then st.project else st.query
-			if Edit.key(buf, key) == "changed" and not st.project_focus then st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
+			if Edit.key(buf, key) == "changed" then
+				if st.project_focus then st.project_error = nil else st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
+			end
 		end
 		return true
 	end

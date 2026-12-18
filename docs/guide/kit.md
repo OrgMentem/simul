@@ -46,14 +46,14 @@ In a bundle's heading row, a large dot marks the sphere's own bundle and a ring 
 
 Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere. Under the chips, spheres with the same state and the same reason share one line. When omp gives no cause, the line names the projects folders where omp checked. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill from the bundle's skills folder and from each folder directly in it, not from the folders inside a skill.
 
-To check a different project, open the item. Under the project folder, select one of the folders in the sphere's projects folder, or enter a path on the host and select **Check with omp**. Type part of a name to show fewer folders. Kit shows the result in the item's details. It does not change the sphere's column or start MCP servers.
+To check a different project, open the item. Under the project folder, select one of the folders in the sphere's projects folder, or enter a path on the host. Type part of a name to show fewer folders. Select **Check with omp** to see what omp loads there. Kit shows the result in the item's details. It does not change the sphere's column or start MCP servers.
 
-After the check, the details can change the item for that project only. The button names the folder:
+The details can change the item for that project only. The button shows as soon as the field names a folder on the host, and it follows the field when you change it. The button names the folder:
 
-- **Turn off in** *folder* shows when omp loads the item there. The draft denies the item in that folder, its subfolders and its worktrees. The other projects of the sphere keep it.
-- **Turn on in** *folder* shows when the project's own `Off in` list denies the item. The draft removes the item from that list.
+- **Turn off in** *folder* denies the item in that folder, its subfolders and its worktrees. The other projects of the sphere keep it.
+- **Turn on in** *folder* shows after a check, when the project's own `Off in` list denies the item. It removes the item from that list.
 
-If you change the folder field after a check, the button goes until you check again.
+You do not need to check first: Kit checks the folder with omp as it plans the change. If omp shows no change for the item there, Kit says so under the button and changes nothing.
 
 The deny lives in a [project entry](../reference/spheres-file.md#project-entries) in the spheres file. Agents in the project cannot change it. **Who gets it** in the item's details lists each project entry that denies the item, under the sphere chips. The sphere's column does not change, because it shows the sphere's projects folder. **Turn on** beside an entry removes the item from that entry's own `Off in` list, with no check first. An entry whose list another entry or a sphere also uses shows the list's name and no button: change that list in **Other list** or in the spheres file.
 
@@ -64,6 +64,10 @@ Kit shows rows as soon as it opens. After Simul or Spheres reloads, Kit shows th
 ## Inspect an item
 
 Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. In a narrow window and on the phone, the details cover the list. Select × at the top of the details to return to the list. Kit has no context estimate for an MCP server without cached tools.
+
+The details show the item's fields as fields: the name and the description, and for a rule its condition, scope, globs and question, or for an MCP server its command, arguments, URL and timeout. Edit a field where it is. Kit saves the field when you press Return or leave it: tap or click elsewhere, or press `esc`. In a description or a question, Shift-Return adds a line. A list, such as the arguments or the globs, takes one entry on each line: Return starts the next entry, and ⌘-Return saves. A rule's condition has one regular expression on each row: **Add a regex** adds a row, × removes one, and **Try on text** checks a sample. Kit saves the condition when you leave it.
+
+A field that Kit cannot save shows why under the field: an empty name, a name that another item in the bundle has, a regular expression that does not compile, or a timeout that is not a number. If the file changed on disk after Kit read it, Kit shows the new value and says so. Select **Use my text** to put your text back, then leave the field to save it. A command, an item on the Shelf and a learned skill show their description as text.
 
 The Mac and the phone each show their own layout of the same Kit at the same time. The Mac's layout follows the width of its pane. The phone's layout follows the phone's screen.
 
@@ -97,26 +101,28 @@ On the Mac, select a review control above the table. On the phone, use the flame
 
 ## Change a bundle
 
-Select **Move to…** to choose a bundle for any movable item, including a learned skill. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash.
+Select **Move to…** to choose a bundle for any movable item, including a learned skill. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash. **Undo** after **Delete** puts the item back on the Shelf.
 
 To move several items, pick them first. On the Mac, point at a row and select the ring that takes the place of its icon, or press Space on the item under the cursor. On the phone, tap the item's icon. A ring then takes the place of each icon that you can pick. Then select **Move to…**. In the sheet, the arrow keys choose a bundle and Return selects it.
 
 To deny an item for one sphere on the Mac, select its dot in that sphere's column. Select a denied cell to lift the deny. On the phone, open the item, then select the sphere under **Who gets it**. A selected sphere turns the item off there, or on again if it was off. Kit makes the change at once, and **Undo** takes it back. A sphere that shows **Not allowed**, or a deny that a pattern sets, opens the choices instead. To use another list, select **Other list…** under **Who gets it**.
 
-Remove, **Move to** a bundle for one item, and **Turn off in** or **Turn on in** a project work the same way. Kit shows a draft with **Apply** only when the change does more than you asked: for example, when the name matches a second file, when another sphere or project uses the same list, when omp did not check the project, when the moved item would not load, or when other items change too. The draft names those effects first. The rest waits under **Details**.
+Remove, **Move to** a bundle for one item, **Delete**, a saved field, **Other list…**, **New list**, **New bundle** and **Turn off in** or **Turn on in** a project work the same way. Kit shows a draft with **Apply** only when the change does more than you asked: for example, when the name matches a second file, when another sphere or project uses the same list, when the list is restricted, when omp did not check the project, when the moved item would not load, when a new name changes which lists match the item or another item has that name, or when other items change too. The draft names those effects first. The rest waits under **Details**.
 
-Read a draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows the items that change in each. Projects with the same change or the same reason share one line. If Kit cannot check what omp loads for a project, the draft says **Not checked** and gives the reason once. When Kit could check a project before the change but not after it, Kit compares two estimates and marks the project's line **Estimate**. A count of items and tokens shows only when both counts come from the same kind of check. If more than three projects have a count, select **Details** to see them. After the change, select **Undo** to reverse it, or **Keep** to keep the change and end Undo. On an upright phone, this choice is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
+Read a draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows the items that change in each. Projects with the same change or the same reason share one line. If Kit cannot check what omp loads for a project, the draft says **Not checked** and gives the reason once. When Kit could check a project before the change but not after it, Kit compares two estimates and marks the project's line **Estimate**. A count of items and tokens shows only when both counts come from the same kind of check. If more than three projects have a count, select **Details** to see them. After the change, select **Undo** to reverse it. **Undo** stays until your next change, until you close the item or until you leave Kit; then Kit keeps the change. You do not need to select **Keep**. Changes that always start as a draft, such as **Move to Kit**, a Kit folder set up with a Shelf or a restore of the spheres file, still show **Keep**, which ends Undo at once. If an older change still has Undo and touches the same files, Kit says **An earlier change still has Undo**: select **Review journal** to undo or keep it. On an upright phone, **Undo** is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
 
-Kit's sheets have no **Cancel** button, and neither do Edit spheres and the folder move. Press `esc`, pull the sheet down on the phone or tap outside it to close the sheet. A sheet with a draft drops the draft. A form that holds text you type keeps it: **Add source**, **Edit fields**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Kit keeps the text for that form and its item. Open the same form again to continue. **Find skills** or **Review change** ends the draft. A reload drops it. An edit in an item's details keeps **Cancel**, because the details are not a sheet.
+Kit's sheets have no **Cancel** button, and neither do Edit spheres and the folder move. Press `esc`, pull the sheet down on the phone or tap outside it to close the sheet. A sheet with a draft drops the draft. A form that holds text you type keeps it: **Add source**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Kit keeps the text for that form and its item. Open the same form again to continue. The form's button ends the draft. A reload drops it.
+
+**New list**, **New bundle** and **Set up Kit folder** make what they name: press Return in the name or the path, or select **Create** or **Set up**. Kit applies the change at once, and **Undo** takes it back. While the form needs something, such as a name or an absolute folder path, the button is off and says why, and the field says so when it holds text.
 
 ## Set up a Kit folder
 
 1. In Simul, open **Settings › Projects**. Under **Kit**, select **Set up…**.
    In Spheres, open **Kit display** and select **Set up Kit folder**.
 2. Review the path. The default is `~/.config/simul/kit`.
-3. Select **Review change**, then **Apply**.
+3. Select **Set up**, or press Return.
 
-Kit creates `bundles/` and `shelf/`. If you have a Shelf, Kit moves it with its dates and Undo history.
+Kit creates `bundles/` and `shelf/` at once, and **Undo** takes them back. If you have a Shelf, Kit shows a draft first: it moves the Shelf with its dates and Undo history when you select **Apply**.
 The spheres file stays at its current path.
 
 When the Kit folder has Git, select **Git** in the Kit headings to open the Git sheet. Type the remote URL in **Remote**. Kit saves it when you press Return, select **Push** or the spheres file history, or close the sheet, and a check shows beside the label. A URL with a user name or a password shows its cause under the field as you type, and Kit does not send it to Git. Git signs in through its credential store or an SSH agent.

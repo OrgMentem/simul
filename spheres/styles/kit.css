@@ -355,7 +355,13 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { font: 12px/1.5 var(--mono); overflow-wrap: break-word; word-break: normal; }
 :is(.ar-app.is-kit, [data-role='kit-sheet']) .sf-editor.focused:is([data-role='kit-in'], [data-role='kit-in-m']) { border-color: var(--_fo); }
 :is(.ar-app.is-kit, [data-role='kit-sheet']) .kit-cond-l.is-bad > [data-role] { border-color: var(--bad); }
+/* An item's fields in its details save in place; a field that cannot save takes the error edge, and its cause sits under it. */
+:is(.ar-app.is-kit, [data-role='kit-sheet']) .kit-field.is-bad > [data-role] { border-color: var(--bad); }
+.kit-fields { gap: 9px; }
 .kit-cond-l { display: flex; align-items: center; gap: 4px; }
+/* The regular expression takes the row's room beside its ×, which stays in view on a phone. */
+:is(.ar-app.is-kit, [data-role='kit-sheet']) .kit-cond-l > [data-role] { flex: 1 1 0; min-width: 0; }
+.kit-cond-x { flex: none; }
 .sf-region.sf-region .kit-cond-x, .sf-layer.sf-layer .kit-cond-x { width: 28px; height: 28px; }
 .kit-cond-x .sf-icon { width: 12px; height: 12px; }
 

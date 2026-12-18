@@ -125,7 +125,7 @@ Kit's sheets have no **Cancel** button, and neither do Edit spheres and the fold
 Kit creates `bundles/` and `shelf/` at once, and **Undo** takes them back. If you have a Shelf, Kit shows a draft first: it moves the Shelf with its dates and Undo history when you select **Apply**.
 The spheres file stays at its current path.
 
-When the Kit folder has Git, select **Git** in the Kit headings to open the Git sheet. Type the remote URL in **Remote**. Kit saves it when you press Return, select **Push** or the spheres file history, or close the sheet, and a check shows beside the label. A URL with a user name or a password shows its cause under the field as you type, and Kit does not send it to Git. Git signs in through its credential store or an SSH agent.
+When the Kit folder has Git, select **Git** in the Kit headings to open the Git sheet. Type the remote URL in **Remote**. Kit saves it when you press Return, select **Push** or the spheres file history, or close the sheet, and a check shows beside the label. A URL that holds a sign-in name or a password shows its cause under the field as you type, and Kit does not send it to Git. Git signs in through its credential store or an SSH agent.
 
 ## Move a bundle to Kit
 

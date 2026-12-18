@@ -100,8 +100,9 @@ def fold_user(open_):
         time.sleep(.6)
 
 
-def chip(name):
-    return [n for n in tree('.kit-chip-i') if (n.get('text') or '') == name][0]
+def chip(name, title=''):
+    """The chip of that name; `title` picks one of two (gh-review is in @dev and @user)."""
+    return [n for n in tree('.kit-chip-i') if (n.get('text') or '') == name and title in (n.get('title') or '')][0]
 
 
 for dev in DEVICES:
@@ -141,4 +142,18 @@ for dev in DEVICES:
         shot(f'{dev}-{letter}-6-turned-off')
         tap([n for n in tree('.kit-bar button') if (n.get('text') or '') == 'Undo'][0])
         time.sleep(3)
+        # A namespace: no fault mark; the foot names the loaded name and the other gh-review.
+        # A tap during Undo's scan carries the old stamp and is dropped: tap until the foot shows.
+        for _ in range(4):
+            head('@user')
+            tap(chip('gh-review', 'gets it as'))
+            if tree('.kit-chipbar'):
+                break
+            time.sleep(1)
+        shot(f'{dev}-{letter}-7-namespace-pick')
+        tap([n for n in tree('.kit-chipbar button') if (n.get('text') or '') == 'Open'][0])
+        time.sleep(1)
+        shot(f'{dev}-{letter}-8-namespace-sheet')
+        tap(tree('.kit-ib-x')[0])
+        tap(tree('.kit-chipbar .kit-bar-x')[0])
         fold_user(False)

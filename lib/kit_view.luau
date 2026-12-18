@@ -618,6 +618,19 @@ end
 -- Words stay out of the list: the foot names the one picked item.
 local CHIP_KINDS = { "skill", "rule", "mcp", "agent", "command", "extension" }
 
+-- The other items of the same kind and name that the sphere also loads: the
+-- agent sees two items that read the same.
+local function twins(item, col)
+	local out = {}
+	local tone = Model.cell(item, col).tone
+	if tone ~= "open" and tone ~= "namespace" then return out end
+	for _, twin in item.same_name do
+		local other = if twin ~= item then Model.cell(twin, col).tone else nil
+		if other == "open" or other == "namespace" then table.insert(out, twin) end
+	end
+	return out
+end
+
 local function picked(st, item)
 	return (st.write.picked and table.find(st.write.picked, item.key) ~= nil)
 		or (st.chip_extra and table.find(st.chip_extra, item.key) ~= nil) or false
@@ -629,15 +642,19 @@ local function chip(st, item, col)
 	local staged = col and Writes.deny_mark(st, item, col)
 	local out = cell and cell.tone == "absent" and not Model.attached_fault(st.model, item, col)
 	local closed = cell and not out and cell.tone ~= "open" and cell.tone ~= "namespace"
-	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)
+	-- A namespace is not a fault: the item loads, under another name (the foot names it).
+	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true and cell.tone ~= "namespace")
+	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
 	local glyph = if on then "check" elseif staged == "open" then "plus" elseif staged then "minus"
-		elseif Writes.mark(st, item) then "arrow-right" elseif fault then "warn" elseif new then "flame"
-		elseif closed then state_icon(cell) else nil
+		elseif Writes.mark(st, item) then "arrow-right" elseif fault then "warn" elseif twin then "info"
+		elseif new then "flame" elseif closed then state_icon(cell) else nil
 	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if staged then " is-staged" else "")
-		.. (if fault then " is-fault" else "") .. (if new then " is-new" else "")
+		.. (if fault then " is-fault" elseif twin then " is-twin" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
-	local state = if not col then nil elseif out then col.name .. " does not get it" else col.name .. ": " .. cell.label
+	local state = if not col then nil elseif out then col.name .. " does not get it"
+		elseif cell.loaded_as then col.name .. " gets it as " .. cell.loaded_as else col.name .. ": " .. cell.label
+	if twin then state ..= " · another item has this name" end
 	local label = item.name .. (if state then " · " .. state else "")
 	return U.el("button", { key = "c" .. item.index, class = class, title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on) },
@@ -1041,11 +1058,19 @@ local function chip_bar(st)
 		local cell = col and Model.cell(item, col)
 		local state = if not col then nil
 			elseif cell.tone == "absent" then col.name .. " does not get it"
-			elseif cell.tone == "open" or cell.tone == "namespace" then col.name .. " gets it"
+			elseif cell.loaded_as then col.name .. " gets it as " .. cell.loaded_as
+			elseif cell.tone == "open" then col.name .. " gets it"
 			elseif cell.tone == "deny" and cell.list then "Denied in " .. col.name .. " · list " .. cell.list
 			else cell.label .. " in " .. col.name
 		table.insert(lines, U.text("kit-chipbar-n", item.name, "name"))
 		table.insert(lines, U.text("kit-chipbar-s", (KIND_NAMES[item.kind] or item.kind) .. (if state then " · " .. state else ""), "state"))
+		local same = if col then twins(item, col) else {}
+		if #same > 0 then
+			local where = {}
+			for _, twin in same do table.insert(where, twin.group.label) end
+			table.insert(lines, U.el("span", { key = "twin", class = "kit-chipbar-s is-twin" }, {
+				U.icon("info"), U.text("", "Same name in " .. table.concat(where, ", "), "t") }))
+		end
 		table.insert(acts, button("open", "Open", "kit-row=" .. value))
 		if #items == 1 then table.insert(acts, button("move", "Move to…", "kit-w-picks-move")) end
 		if col and Write.can_deny(item) and cell.tone ~= "absent" then
@@ -1188,7 +1213,9 @@ item_detail = function(st)
 	local chips, details, reasons, by_reason, gets, checked = {}, {}, {}, {}, false, true
 	for _, sphere in model.columns do
 		local reach = Model.cell(item, sphere)
-		local simple = reach.tone == "open" or reach.tone == "absent"
+		-- PROTOTYPE (kit chips): design A shows a namespace as "gets it", and its line names the loaded name.
+		local quiet_ns = st.chips and reach.loaded_as ~= nil
+		local simple = reach.tone == "open" or reach.tone == "absent" or quiet_ns
 		gets = gets or reach.tone == "open" or reach.tone == "namespace"
 		checked = checked and reach.tone ~= "unknown"
 		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
@@ -1196,24 +1223,34 @@ item_detail = function(st)
 		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
 		local action = if Write.can_deny(item) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
 		local staged = Writes.deny_mark(st, item, sphere)
-		local tone = if reach.tone == "absent" then "none" else TONES[reach.tone] or reach.tone
+		local tone = if reach.tone == "absent" then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
 			class = "kit-chip is-" .. tone .. (if staged then " is-flip" else ""),
 			title = sphere.name .. ": " .. (reach.reason or reach.label), actions = if action then { click = action } else nil }, nodes(
-			if reach.tone == "open" then U.icon("check") else state_icon(reach) and U.icon(state_icon(reach)),
+			if reach.tone == "open" or quiet_ns then U.icon("check") else state_icon(reach) and U.icon(state_icon(reach)),
 			U.text("", sphere.name .. (if not simple then " · " .. reach.label else ""), "name")
 		)))
-		if not simple then
+		if quiet_ns or not simple then
 			-- Spheres with the same state and the same reason share one line.
-			local text = if reach.plain then "" else Model.reach(item, sphere) or "Kit could not check this item"
-			local id = reach.label .. "\0" .. text
+			local label = if quiet_ns then "Loads as " .. reach.loaded_as else reach.label
+			local text = if quiet_ns then "Prompts and rules call it by this name."
+				elseif reach.plain then "" else Model.reach(item, sphere) or "Kit could not check this item"
+			local id = label .. "\0" .. text
 			local group = by_reason[id]
 			if not group then
-				group = { label = reach.label, text = text, plain = reach.plain, spheres = {} }
+				group = { label = label, text = text, plain = reach.plain and not quiet_ns, spheres = {} }
 				by_reason[id] = group
 				table.insert(reasons, group)
 			end
 			table.insert(group.spheres, sphere)
+		end
+		-- The sphere in view only: the same pair in every sphere would repeat one line.
+		local same = if st.chips and sphere == col then twins(item, sphere) else {}
+		if #same > 0 then
+			local paths = {}
+			for _, twin in same do table.insert(paths, Model.short(twin.path, model.home)) end
+			table.insert(details, field(sphere.name .. " · " .. tostring(#same + 1) .. " items named " .. item.name,
+				"Also loads: " .. table.concat(paths, ", "), "twin-" .. sphere.index))
 		end
 	end
 	for _, group in reasons do

@@ -1,5 +1,5 @@
 {
-  "note": "PROTOTYPE (kit chips). Sphere in view: orgmentem. Cell codes per sphere: absent, deny:<list>, lost, off, ns:<loadedAs>. Notices: broken, secret, mcp-fail, learned.",
+  "note": "PROTOTYPE (kit chips). Sphere in view: orgmentem. Cell codes per sphere: absent, deny:<list>, lost, off, ns:<loadedAs>. Notices: broken, secret, mcp-fail, learned. gh-review is in @dev and @user: orgmentem loads both, @user's as user:gh-review.",
   "spheres": ["orgmentem", "dev", "acme", "life"],
   "bundles": [
     {
@@ -22,6 +22,7 @@
         { "name": "impeccable", "kind": "skill", "tokens": 520 },
         { "name": "improve-codebase-architecture", "kind": "skill", "tokens": 330 },
         { "name": "managing-infra", "kind": "skill", "tokens": 190 },
+        { "name": "gh-review", "kind": "skill", "tokens": 240 },
         { "name": "playwright-cli", "kind": "skill", "tokens": 210 },
         { "name": "prototype", "kind": "skill", "tokens": 240 }
       ]

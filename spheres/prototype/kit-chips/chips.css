@@ -18,6 +18,8 @@
 .kit-chip-i.is-fault > .kit-chip-v { border-color: rgb(from var(--sf-c-error) r g b / 55%); }
 .kit-chip-i.is-fault > .kit-chip-v > .sf-icon { color: var(--sf-c-error); }
 .kit-chip-i.is-new > .kit-chip-v > .sf-icon { color: var(--sf-c-accent); }
+/* Another item has the same name in the sphere: a quiet info mark, no edge. */
+.kit-chip-i.is-twin > .kit-chip-v > .sf-icon { color: var(--t2); }
 .kit-chip-i.is-staged > .kit-chip-v { border-color: var(--accent-ring, rgb(from var(--accent) r g b / 60%)); color: var(--sf-c-accent); }
 .kit-chip-i.is-on > .kit-chip-v { border-color: var(--accent-ring, rgb(from var(--accent) r g b / 60%)); background: rgb(from var(--accent) r g b / 22%); color: var(--t1); }
 .kit-chip-i.is-on > .kit-chip-v > .sf-icon { color: var(--sf-c-accent); }
@@ -28,6 +30,9 @@
 .kit-chipbar-t { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; padding-left: 4px; }
 .kit-chipbar-n { overflow: hidden; color: var(--t1); font: 600 14.5px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-chipbar-s { overflow: hidden; color: var(--t2); font: 13px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
+.kit-chipbar-s.is-twin { display: flex; align-items: center; gap: 5px; }
+.kit-chipbar-s.is-twin > .sf-icon { flex: none; width: 12px; height: 12px; }
+.kit-chipbar-s.is-twin > span { overflow: hidden; text-overflow: ellipsis; }
 .kit-chipbar-a { display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; }
 
 /* A phone on its side lays a group's rows in two columns: a heading and its

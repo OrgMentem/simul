@@ -38,12 +38,25 @@ What A changes (gates: `st.chips`, set by `proto.chips()` in `host.luau`):
   foot alone (`st.chip_extra`). The foot's verb (`kit-chip-cell`) runs the
   Mac's direct cell change for the sphere in view.
 - A chip's button is the 44 px target; its inner box is 36 px high.
+- A namespace is not a fault in A (`st.ns_quiet`, `Model.is_fault`): the
+  chip has the plain "gets it" look, the ⚠ count drops on the phone and the
+  Mac, and the item sheet shows the sphere as a plain check. The foot says
+  "orgmentem gets it as user:gh-review"; the sheet adds "orgmentem · Loads
+  as user:gh-review · Prompts and rules call it by this name." Design 0
+  keeps today's fault.
+- Two items of one kind and name that the sphere in view both loads get a
+  quiet info mark (grey, no edge). The foot adds "Same name in @dev"; the
+  sheet adds "orgmentem · 2 items named gh-review · Also loads: <path>".
+  The Mac table does not mark them.
 - No change in a review (the rows keep their verbs) or on the Mac.
 
 Proven in the sandbox (Mac renderer in the phone shell, Tern 0.9.60):
 
-- Case 1: nine 44 px rows (396 px) became a heading and four 44 px lines of
-  chips (about 210 px).
+- Case 1 (before the second gh-review): nine 44 px rows (396 px) became a
+  heading and four 44 px lines of chips (about 210 px).
+- gh-review: in @dev and in @user; orgmentem loads @user's as
+  user:gh-review. Both chips carry the info mark and no red edge. Faults:
+  6 in design 0, 5 in A (phone badge and Mac "5 faults").
 - Case 2 folded: today one screen holds 12 skill rows and the fold; A holds
   the same 12 skills, the fold, the broken skill's notice, all six rules and
   the first MCP servers. Open: 33 skills take 14 lines (616 px) instead of
@@ -67,6 +80,9 @@ Not proven:
   state for one pick only.
 - Notices of source bundles (clash lines) stay unnamed under the paragraph.
 - The light theme; Simul's own Kit page (roster.luau) is not wired.
+- That omp prefixes a name only when two bundles hold the same name (read
+  from the scan's `loadedAs`, not omp's source). A namespace with no twin
+  shows no mark; the fixture has no such item.
 - Kind grouping (Bundle | Sphere | Kind) draws one paragraph per kind without
   sub-headings and was not captured.
 

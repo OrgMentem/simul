@@ -32,13 +32,16 @@ function cell(code: string | undefined, tokens: number) {
 }
 
 // Every item where it is now: its own bundle, or the one a move put it in.
+// State keys an item by its first bundle and its name (`id`): two bundles can
+// hold items of the same name.
 function placed() {
 	const s = state();
-	const rows: { bundle: Bundle; item: Item; path: string }[] = [];
+	const rows: { id: string; bundle: Bundle; item: Item; path: string }[] = [];
 	for (const seed of input.bundles) for (const item of seed.items) {
-		if (s.gone.includes(item.name)) continue;
-		const bundle = input.bundles.find(b => b.key === (s.bundle[item.name] ?? seed.key))!;
-		rows.push({ bundle, item, path: itemPath(bundle, item) });
+		const id = `${seed.key}/${item.name}`;
+		if (s.gone.includes(id)) continue;
+		const bundle = input.bundles.find(b => b.key === (s.bundle[id] ?? seed.key))!;
+		rows.push({ id, bundle, item, path: itemPath(bundle, item) });
 	}
 	return { s, rows };
 }
@@ -52,11 +55,11 @@ function scan() {
 	for (const bundle of input.bundles) for (const col of columns) if (bundle.spheres.includes(col.name)) col.bundles.push(root(bundle));
 	const items = [], notices = [];
 	for (const bundle of input.bundles) for (const row of rows.filter(r => r.bundle === bundle)) {
-		const { item, path } = row;
+		const { id, item, path } = row;
 		items.push({ name: item.name, kind: item.kind, tokens: item.tokens, path, bundle: root(bundle),
 			mtime: bundle.kind === "learned" ? 1 : undefined });
 		for (const col of columns) if (bundle.spheres.includes(col.name)) {
-			const value = cell(s.at[`${col.name}\0${item.name}`] ?? item.at?.[col.name], item.tokens);
+			const value = cell(s.at[`${col.name}\0${id}`] ?? item.at?.[col.name], item.tokens);
 			if (value) col.cells[String(items.length)] = value;
 		}
 		const common = { path, bundle: root(bundle), sphere: "orgmentem", urgency: "warning" };
@@ -93,12 +96,15 @@ function apply(id: string) {
 	const plans: Record<string, Plan> = load(plansPath, {});
 	const p = plans[id];
 	if (!p) throw new Error(`No draft ${id}`);
-	const before = state(), after: State = JSON.parse(JSON.stringify(before));
+	const { s: before, rows } = placed();
+	const after: State = JSON.parse(JSON.stringify(before));
 	for (const ref of p.refs) {
-		if (p.op === "deny") for (const sphere of p.spheres ?? []) after.at[`${sphere}\0${ref.name}`] = "deny:kit";
-		else if (p.op === "lift") for (const sphere of p.spheres ?? []) after.at[`${sphere}\0${ref.name}`] = "open";
-		else if (p.op === "move") after.bundle[ref.name] = input.bundles.find(b => root(b) === p.destination)?.key ?? after.bundle[ref.name];
-		else if (p.op === "remove" || p.op === "delete") after.gone.push(ref.name);
+		const id = rows.find(row => row.path === ref.path && row.item.name === ref.name)?.id;
+		if (!id) throw new Error(`No item ${ref.name} at ${ref.path}`);
+		if (p.op === "deny") for (const sphere of p.spheres ?? []) after.at[`${sphere}\0${id}`] = "deny:kit";
+		else if (p.op === "lift") for (const sphere of p.spheres ?? []) after.at[`${sphere}\0${id}`] = "open";
+		else if (p.op === "move") after.bundle[id] = input.bundles.find(b => root(b) === p.destination)?.key ?? after.bundle[id];
+		else if (p.op === "remove" || p.op === "delete") after.gone.push(id);
 		else throw new Error(`The fixture cannot apply ${p.op}`);
 	}
 	fs.writeFileSync(`${home}/kit-chips-undo-${id}.json`, JSON.stringify(before));

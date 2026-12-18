@@ -81,7 +81,8 @@ local function display(item, raw)
 	if raw.state == "open" then
 		local namespaced = raw.loadedAs and raw.loadedAs ~= item.name
 		return { label = if namespaced then "Namespace" else "Available", reason = if namespaced then "omp loads this item as " .. raw.loadedAs else "omp loads this item",
-			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true, fault = namespaced }
+			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true, fault = namespaced,
+			loaded_as = if namespaced then raw.loadedAs else nil }
 	end
 	if raw.list then
 		local close = raw.policyClose
@@ -194,7 +195,7 @@ function Model.load(raw)
 	for i, item in model.items do
 		item.index, item.key = i, Model.key(item)
 		-- A light refresh carries discovered rows forward from the last model; drop what that load derived.
-		item.proactive, item.proactive_fault, item.fault, item.fault_label = nil, nil, nil, nil
+		item.proactive, item.proactive_fault, item.fault, item.fault_label, item.fault_real = nil, nil, nil, nil, nil
 		item.group = by_path[item.bundle] or outside
 		-- A server only in the devbox record is not in any file Kit could change.
 		item.read_only = if model.managed_on or item.unavailable then true else nil
@@ -258,6 +259,8 @@ function Model.load(raw)
 			local cell = display(item, raw_cell)
 			col.cells[index] = cell
 			if cell.fault and not item.fault then item.fault, item.fault_label = cell.reason, cell.label end
+			-- PROTOTYPE (kit chips): a fault other than a namespace, which design A does not count.
+			if cell.fault and cell.tone ~= "namespace" then item.fault_real = true end
 			if cell.tone == "deny" then col.deny_lists[cell.list] = true end
 			if cell.received and cell.tone ~= "unknown" then
 				col.count += 1
@@ -313,12 +316,14 @@ function Model.is_fault(st, item)
 	if item.unavailable then return false end
 	if item.notice or item.proactive_fault then return true end
 	if not (item.fault or item.disabled) then return false end
+	-- PROTOTYPE (kit chips): in design A an item that loads under a namespace is not a fault.
+	if st.ns_quiet and not item.fault_real and not item.disabled then return false end
 	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)
 end
 
 -- Each fault has one row: an item or a scan notice with no item.
-function Model.review(model, seen, left)
-	local st = { seen = seen, left = left }
+function Model.review(model, seen, left, ns_quiet)
+	local st = { seen = seen, left = left, ns_quiet = ns_quiet }
 	local new, faults, paths = 0, 0, {}
 	for _, item in model.items do
 		paths[item.path] = true

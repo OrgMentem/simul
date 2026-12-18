@@ -1091,19 +1091,48 @@ local function list_text(value)
 	return if plain then table.concat(value, "\n") else "[" .. table.concat(quoted, ", ") .. "]"
 end
 
+-- The texts a rule's condition value holds, in order.
+local function value_texts(value)
+	if type(value) == "string" then return { value } end
+	local out = {}
+	if type(value) == "table" then for _, text in value do if type(text) == "string" then table.insert(out, text) end end end
+	return out
+end
+
+local function same_texts(a, b)
+	if #a ~= #b then return false end
+	for i, text in a do if b[i] ~= text then return false end end
+	return true
+end
+
 -- (Re)reads the item's fields. A draft of a field comes back in it with the value it expects; one
--- whose file changed first shows the file, says so, and keeps the text one tap away.
+-- whose file changed first shows the file, says so, and keeps the text one tap away. A read sheet
+-- stays shown and in use while Kit reads the file again (`shown.reload`): the reader types on, and a
+-- field left meanwhile saves once the new values are in. At the swap a field whose file value did not
+-- change keeps its buffer, caret and unsaved text.
 function Write.load_fields(st, item)
 	local previous = Write.fields(st, item)
+	local shown = if previous and not previous.loading and not previous.load_error then previous else nil
 	local sheet = fields_sheet("fields", item)
-	sheet.loading, sheet.writes = true, st.writes
-	if previous then sheet.focus, sheet.want, sheet.unsaved = previous.focus, previous.want, previous.unsaved end
-	st.fields = sheet
+	sheet.writes = st.writes
+	if shown then shown.reload = sheet
+	else
+		sheet.loading = true
+		if previous then sheet.focus, sheet.want, sheet.unsaved = previous.focus, previous.want, previous.unsaved end
+		st.fields = sheet
+	end
 	st.write_cli("fields", { "-" }, item_request(item, "edit"), function(raw, why)
-		if st.fields ~= sheet then return end
+		if shown then
+			if st.fields ~= shown or shown.reload ~= sheet then return end
+			-- What the reader did while Kit read: the field in use, a caret asked for, a field left.
+			shown.reload = nil
+			sheet.focus, sheet.want, sheet.unsaved = shown.focus, shown.want, shown.unsaved
+			st.fields = sheet
+		elseif st.fields ~= sheet then return end
 		sheet.loading = nil
 		if why or not raw or type(raw.fields) ~= "table" then
 			sheet.load_error = why or "Kit cannot read the fields of this item"
+			sheet.focus, sheet.unsaved = nil, nil
 		else
 			for _, field in raw.fields do
 				local key = field.key
@@ -1123,6 +1152,8 @@ function Write.load_fields(st, item)
 						elseif type(value) == "number" or type(value) == "string" then tostring(value) else field.display)
 				end
 			end
+			local same_rule = shown and shown.rule and sheet.rule
+				and same_texts(value_texts(shown.values.condition), value_texts(sheet.values.condition))
 			local drafts = item_drafts(st, item.key)
 			for key, draft in drafts or {} do
 				local buf = sheet.buffers[key]
@@ -1140,7 +1171,7 @@ function Write.load_fields(st, item)
 					elseif draft.conflict then sheet.errors[key], sheet.mine = CHANGED, { key = key, text = draft.text }
 					else
 						-- The field in use keeps its own buffer, caret and all.
-						local kept = previous and previous.buffers[key]
+						local kept = shown and shown.buffers[key]
 						sheet.buffers[key] = if kept and kept.text == draft.text then kept else buffer(draft.text)
 						sheet.values[key], sheet.presence[key] = draft.value, draft.present == true
 						if draft.error then sheet.errors[key] = draft.error end
@@ -1148,9 +1179,36 @@ function Write.load_fields(st, item)
 				else drafts[key] = nil end
 			end
 			if drafts and next(drafts) == nil then st.field_drafts[item.key] = nil end
+			if shown then
+				-- A field whose file value is the one it showed keeps the reader's buffer as it is, unless
+				-- its save found the file changed (`mine`): then it shows the file.
+				local mine = sheet.mine and sheet.mine.key
+				for _, key in sheet.order do
+					local kept = shown.buffers[key]
+					if kept and key ~= mine and sheet.original[key] == shown.original[key] then
+						sheet.buffers[key] = kept
+						sheet.errors[key] = sheet.errors[key] or shown.errors[key]
+					end
+				end
+				if sheet.buffers.try == shown.buffers.try then sheet.test = shown.test end
+				if same_rule and mine ~= "condition" then
+					-- The rule's rows as the reader has them: added rows, the row in use and its caret.
+					for _, key in sheet.conditions do sheet.buffers[key] = nil end
+					sheet.conditions, sheet.original_conditions, sheet.condition_id =
+						shown.conditions, shown.original_conditions, shown.condition_id
+					for _, key in sheet.conditions do
+						sheet.buffers[key] = shown.buffers[key]
+						sheet.errors[key] = sheet.errors[key] or shown.errors[key]
+					end
+					sheet.bad_regex, sheet.path_filters = shown.bad_regex, shown.path_filters
+				end
+			end
+			if sheet.focus and not sheet.buffers[sheet.focus] then sheet.focus = nil end
 			if sheet.rule then validate_regex(st, sheet) end
 		end
 		if sheet.want then Write.focus_wanted(st) end
+		-- A field left while Kit read saves now; a write since the read starts another.
+		if shown then Write.sync_fields(st) end
 		if st.active then st.callbacks.render() end
 	end)
 end
@@ -1161,7 +1219,7 @@ function Write.sync_fields(st)
 	if not item or not Write.can_edit(item) then st.fields = nil; return end
 	local sheet = st.fields
 	if not sheet or sheet.item ~= item.key then Write.load_fields(st, item)
-	elseif sheet.loading or sheet.saving or st.write_busy then return
+	elseif sheet.loading or sheet.reload or sheet.saving or st.write_busy then return
 	elseif sheet.unsaved then
 		-- A field left while another write ran saves now.
 		local name = sheet.unsaved
@@ -1222,6 +1280,8 @@ function Write.commit_field(st, name)
 	local sheet = st.fields
 	local item = sheet and Write.item(st, sheet.item)
 	if not item or sheet.loading or sheet.load_error or st.write_busy or st.recover_id or st.write.form then return false end
+	-- While Kit reads the fields again, the save waits for the values it must expect.
+	if sheet.reload then sheet.unsaved = name; return false end
 	local key = if condition_part(name) then "condition" else name
 	local draft = item_request(item, "edit")
 	draft.fields, draft.expected, draft.expectedPresent = {}, {}, {}
@@ -1325,8 +1385,9 @@ local function field_key(st, key)
 	local sheet = st.fields
 	local name = sheet.focus
 	local buf = name and sheet.buffers[name]
-	if not buf then return false end
 	local plain = not key.alt and not key.meta and not key.ctrl
+	-- A field in use takes every plain key: none falls through to Kit's shortcuts.
+	if not buf then return plain end
 	if plain and key.name == "escape" then
 		Write.leave_field(st)
 		st.callbacks.focus("main.app")

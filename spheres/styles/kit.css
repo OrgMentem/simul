@@ -792,6 +792,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .sf-region.sf-region .kit-chip-i { display: flex; flex: none; align-items: center; justify-content: center; max-width: 100%; min-width: 44px; height: 44px; padding: 4px; box-sizing: border-box; background: none; }
 .kit-chip-v { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; height: 36px; padding: 0 12px; box-sizing: border-box; border: 1px solid transparent; border-radius: 8px; background: var(--fill-2, var(--chip-bg)); color: var(--t1); font: 14px/1 var(--sans); }
 .kit-chip-t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kit-chip-b { flex: none; max-width: 60%; overflow: hidden; color: var(--t2); white-space: nowrap; text-overflow: ellipsis; }
 .kit-chip-v > .sf-icon { flex: none; width: 13px; height: 13px; }
 /* The sphere in view does not get it: no fill, a dashed edge, faint words. */
 .kit-chip-i.is-out > .kit-chip-v { border-style: dashed; border-color: var(--l2); background: none; color: var(--t3); }
@@ -818,17 +819,18 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-chipbar-s.is-twin > span { overflow: hidden; text-overflow: ellipsis; }
 .kit-chipbar-a { display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; }
 
-/* Chips are the phone's window only: a narrow Mac pane keeps its rows, which
-   hold the keyboard's cursor. Last in the sheet, so these beat the
-   `kit-only-ph`/`kit-only-dk` rules of the narrow pane. */
+/* Chips are the phone's only (`html.tn-touch`, at a phone's size): a Mac pane
+   or window of any size keeps its rows, which hold the keyboard's cursor.
+   Last in the sheet, so these beat the `kit-only-ph`/`kit-only-dk` rules of
+   the narrow pane. */
 .sf-region .ar-app.is-kit .kit-ch-ph { display: none; }
 @media (max-width: 640px) {
-	.sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
-	.sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
+	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
 }
 @media (max-height: 500px) {
-	.sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
-	.sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
+	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
 }
 /* A phone on its side lays a group's rows in two columns: a heading and its
    paragraph take the whole width. */

@@ -659,15 +659,17 @@ local function chip(st, item, col)
 	if twin then state ..= " · another item has this name" end
 	-- Grouped by kind, a kind's paragraph mixes bundles: the label names the
 	-- bundle, and the chip does too when another bundle has the same name.
-	local text = if st.by_kind and #item.same_name > 1 then item.name .. " · " .. item.group.label else item.name
-	local label = text .. (if st.by_kind and text == item.name then " · " .. item.group.label else "") .. (if state then " · " .. state else "")
+	local bundle = if st.by_kind and #item.same_name > 1 then item.group.label else nil
+	local label = item.name .. (if st.by_kind then " · " .. item.group.label else "") .. (if state then " · " .. state else "")
 	-- A Kit that another host manages picks nothing: a tap opens the item.
 	local value = st.stamp .. ":" .. item.index
 	local act = if st.model.managed_on then "kit-row=" .. value else "kit-chip=" .. value
 	return U.el("button", { key = "c" .. item.index, class = class, title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = if st.model.managed_on then nil else tostring(on) },
 		actions = { click = act } },
-		{ U.el("span", { key = "v", class = "kit-chip-v" }, nodes(if glyph then U.icon(glyph) else nil, U.text("kit-chip-t", text, "t"))) })
+		{ U.el("span", { key = "v", class = "kit-chip-v" }, nodes(if glyph then U.icon(glyph) else nil, U.text("kit-chip-t", item.name, "t"),
+			-- Its own box: a long name gives way first, so the bundle stays readable.
+			if bundle then U.text("kit-chip-b", "· " .. bundle, "b") else nil)) })
 end
 
 -- A kind's heading and its paragraph of chips, then the notices of its items, each named.

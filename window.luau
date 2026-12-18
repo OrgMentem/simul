@@ -3249,15 +3249,29 @@ local CLOSE_TIMEOUT_MS = 10000
 -- Brings a background agent here, first step: its pane in the closed window
 -- (which no window call reaches) closes through the Tern CLI, and omp, which
 -- that ends, has exited before omp resumes the session here (one omp writes a
--- session file). Arguments: the Tern CLI, the window's key and the pane's id.
+-- session file). Arguments: the Tern CLI, the window's key, the pane's id and
+-- `idle` for a bring that must not stop a turn (one tap on an agent the roster
+-- saw idle): a fresh `tern inspect` of that window, just before the close,
+-- must show the pane not working, else nothing closes (exit 5; "it started
+-- working", or that it cannot tell). That leaves the time of one `tern
+-- inspect` for a turn to start; only Tern could close on a condition.
 -- A failure prints why on stderr; once the pane has closed the script prints
 -- `closed` on stdout, so a failure after that (omp still exiting, or the
 -- timeout) is told from one before it (`simul.bring_failure`).
 local BRING_SCRIPT = [==[
 PATH=/usr/bin:/bin
-cli=$1; key=$2; pane=$3
+cli=$1; key=$2; pane=$3; idle=${4:-}
 info=$("$cli" process "$pane" --window "$key" --json 2>&1) || { printf 'it is gone: %s\n' "$info" >&2; exit 2; }
 pid=$(printf '%s' "$info" | tr -d ' \n' | sed -n 's/.*"foreground":{"pid":\([0-9][0-9]*\).*/\1/p')
+if [ -n "$idle" ]; then
+  look=$("$cli" inspect --window "$key" --json 2>/dev/null) || look=
+  printf '%s' "$look" | perl -MJSON::PP -e 'local $/; my $d = eval { JSON::PP->new->decode(<STDIN>) }; exit 2 unless ref $d eq "HASH" && ref $d->{panes} eq "ARRAY"; for my $p (@{$d->{panes}}) { next unless ref $p eq "HASH" && defined $p->{pane} && "$p->{pane}" eq $ARGV[0]; exit($p->{working} ? 1 : 0) } exit 2' "$pane"
+  case $? in
+    0) ;;
+    1) echo "it started working" >&2; exit 5 ;;
+    *) echo "Simul cannot check whether it is still idle" >&2; exit 5 ;;
+  esac
+fi
 out=$("$cli" close "$pane" --window "$key" --json 2>&1) || { printf 'cannot close its pane: %s\n' "$out" >&2; exit 3; }
 echo closed
 [ -n "$pid" ] || exit 0
@@ -4225,7 +4239,10 @@ local real_verbs = {
 	-- the closed window has closed and its omp exited, omp resumes the session
 	-- in a new tab here, moved into its project's session
 	-- (lib/project_session.luau), as a resumed past session is. Each failure is a toast.
-	bring = function(_cx: any, pane: number, window: string, cwd: string, file: string): (boolean, string?)
+	-- `idle`: the pane closes only while it is not working (BRING_SCRIPT);
+	-- one that started working, or that Tern cannot show idle, keeps
+	-- working there, and its row says it works, so the next Bring reviews it.
+	bring = function(_cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?): (boolean, string?)
 		if Cross.FolderMove.fenced(cwd, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
 		if cli == nil then
@@ -4240,9 +4257,18 @@ local real_verbs = {
 		if blocked ~= nil then
 			return false, blocked
 		end
-		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane) }
+		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
 		local started, err = pcall(tern.process.run, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
+				if idle and result.status == 5 and not result.timed_out then
+					-- Not shown idle: its row works until the host half's next
+					-- look, asked for now, says otherwise.
+					for _, row in background do
+						if row.pane == pane then row.working = true end
+					end
+					dirty = true
+					pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
+				end
 				local label = window_label(window)
 				local limit_s = BRING_TIMEOUT_MS // 1000
 				local function report(closed: boolean, title: string, reason: string, at: WindowCx?)
@@ -4726,7 +4752,7 @@ local fixture_verbs = {
 	end,
 	-- The fixture's background agents leave its scenario; one brought here
 	-- comes back as an idle agent with that title.
-	bring = function(_cx: any, pane: number, _window: string, cwd: string, file: string): (boolean, string?)
+	bring = function(_cx: any, pane: number, _window: string, cwd: string, file: string, _idle: boolean?): (boolean, string?)
 		local ok, err = fixture.verbs.bring(pane, cwd, file)
 		if ok then
 			background_done(pane)
@@ -4988,8 +5014,12 @@ end
 -- first; then each target is read fresh and left out when its state, directory
 -- or session changed, or when it can no longer restart. A feed update and an
 -- agent Tern no longer draws can restart even on the newest omp. A feed
--- update requires an idle agent, even when Tern no longer draws it.
-local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } }, restart_reason: "feed"?)
+-- update requires an idle agent, even when Tern no longer draws it. So does
+-- `idle` (one tap's restart of an agent the roster saw idle): both read the
+-- agent once more just before omp stops (lib/restart.luau `run_feed`), so a
+-- turn that started meanwhile is never stopped.
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } }, restart_reason: "feed"?, idle: boolean?)
+	local idle_only = restart_reason == "feed" or idle == true
 	safe_poll(cx)
 	if last_error ~= nil then
 		error("cannot restart from a stale roster: " .. last_error, 0)
@@ -5005,7 +5035,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 			reason = failure or "the agent is gone"
 		elseif fresh.state ~= target.identity.state then
 			reason = "its state changed"
-		elseif restart_reason == "feed" and fresh.state ~= "idle" then
+		elseif idle_only and fresh.state ~= "idle" then
 			reason = "it is busy"
 		elseif fresh.cwd ~= target.identity.cwd then
 			reason = "its directory changed"
@@ -5029,7 +5059,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	if left_out > 0 then
 		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason) -- c11-ok: partial result.
 	end
-	restart(cx, ready, nil, if restart_reason == "feed" then active_verbs.agent else nil)
+	restart(cx, ready, nil, if idle_only then active_verbs.agent else nil)
 	dirty = true
 end
 

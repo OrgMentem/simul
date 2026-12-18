@@ -361,6 +361,24 @@ test("remote set refuses a URL with a password or token and never stores or echo
 	} finally { f.close(); }
 });
 
+test("remote set refuses an incomplete remote, an explicit transport and a credential behind one, and keeps the old remote", () => {
+	const f = repo();
+	try {
+		f.gitOk("remote", "set", "ssh://git@example.org/me/kit.git", "--yes");
+		for (const url of ["https://", "https://example.org", "https://example.org/", "file://", "example.org:", "kit", "./",
+			"ext::sh -c touch% /tmp/x", "https::https://example.org/me/kit.git", "https::https://kit:hunter2pass@example.org/kit.git"]) {
+			const refused = f.kitGit("remote", "set", url, "--yes");
+			expect(refused.status).toBe(1);
+			expect(JSON.stringify(refused.reply)).not.toContain("hunter2pass");
+		}
+		expect(f.kitGit("remote", "set", "https::https://kit:hunter2pass@example.org/kit.git", "--yes").reply?.refused).toMatch(/credential helper/);
+		expect(f.sh(["remote", "get-url", "origin"]).trim()).toBe("ssh://git@example.org/me/kit.git");
+		for (const url of ["git@example.org:me/kit.git", "file:///srv/kit.git", "/srv/kit.git", "../kit.git", "https://example.org:8443/me/kit.git"]) {
+			expect(f.gitOk("remote", "set", url, "--yes")).toMatchObject({ remote: { name: "origin", url } });
+		}
+	} finally { f.close(); }
+});
+
 test("a crash after the last effect leaves the Apply applied, not committed, and never commits a later edit", () => {
 	const f = repo();
 	try {

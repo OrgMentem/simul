@@ -922,10 +922,24 @@ function remoteUrl(root: string) {
 	return r.code === 0 ? r.out.trim() : undefined;
 }
 
-/** A URL that carries a password or token: any user part in an HTTP(S) or FTP URL, a `user:password` part in any other. */
+const TRANSPORT = /^[a-z][a-z0-9+.-]*::/i;
+
+/** A URL that carries a password or token: any user part in an HTTP(S) or FTP URL, a `user:password` part in any
+ * other. A `transport::` prefix, Git's explicit helper form, is checked through. */
 export function credentialUrl(url: string) {
-	const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)@/i.exec(url);
+	const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)@/i.exec(url.replace(TRANSPORT, ""));
 	return !!m && (/^(?:https?|ftps?)$/i.test(m[1]) || m[2].includes(":"));
+}
+
+/** A remote that names a host and a path, or a folder: `scheme://host/path` (`file:///path`), `[user@]host:path`,
+ * or a path that starts with /, ./ or ../. Kit takes no `transport::` form: Git hands it to a helper program. */
+export function completeRemote(url: string) {
+	if (TRANSPORT.test(url)) return false;
+	const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)(.*)$/is.exec(url);
+	if (m) return m[2].startsWith("/") && /[^/]/.test(m[2]) && (/^file:/i.test(url) || m[1].replace(/^.*@/s, "").replace(/:\d*$/, "") !== "");
+	const colon = url.indexOf(":"), slash = url.indexOf("/");
+	if (colon >= 0 && (slash < 0 || colon < slash)) return url.slice(0, colon).replace(/^.*@/s, "") !== "" && /[^/]/.test(url.slice(colon + 1));
+	return /^\.{0,2}\//.test(url) && /[^./]/.test(url);
 }
 
 const CREDENTIAL_URL = "The remote URL holds a user name or password; remove it and sign in with a Git credential helper or SSH agent";
@@ -938,6 +952,7 @@ function setRemote(ctx: LocalState, url: string | undefined) {
 	}
 	if (!url || url.startsWith("-") || url.trim() !== url || /[\0-\x1f\x7f]/.test(url)) refuse("Give a Git remote URL");
 	if (credentialUrl(url)) refuse(CREDENTIAL_URL);
+	if (!completeRemote(url)) refuse("Give a whole Git remote: scheme://host/path, host:path, or a folder path that starts with /, ./ or ../");
 	git(root, remoteUrl(root) === undefined ? ["remote", "add", REMOTE, url] : ["remote", "set-url", REMOTE, url]);
 	return { remote: { name: REMOTE, url: scrub(url) } };
 }

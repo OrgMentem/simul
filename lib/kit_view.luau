@@ -1012,10 +1012,6 @@ item_detail = function(st)
 	local item = model.items[model.by_key[st.selected]]
 	if not item then return nil end
 	local value = st.stamp .. ":" .. item.index
-	-- While its fields are edited, × ends the edit; Kit takes no other act
-	-- then (kit_state). A busy edit keeps it.
-	local editing = st.write.form and st.write.form.kind == "edit" and st.write.form.item == item.key
-	local close = if not editing then "kit-close" elseif st.write_busy then nil else "kit-w-close"
 	local col = model.columns[st.column]
 	local cell = col and Model.cell(item, col)
 	local weight = (cell and cell.tokens) or item.tokens
@@ -1023,7 +1019,7 @@ item_detail = function(st)
 		elseif item.kind == "mcp" then "Context unknown: no cached tools" else "Context unknown"
 	-- What it is and where it lives, then its file on a line of its own.
 	local children = nodes(
-		pane_head(item.name, ICONS[item.kind] or "file", close, "Close"),
+		pane_head(item.name, ICONS[item.kind] or "file", "kit-close", "Close"),
 		U.div("kit-meta", {
 			U.text("kit-meta-k", (KIND_NAMES[item.kind] or "Item") .. " in " .. item.group.label .. " · " .. context_text, "source"),
 			U.text("kit-meta-p", Model.short(item.path, model.home), "path"),
@@ -1102,11 +1098,10 @@ item_detail = function(st)
 			U.text("kit-pd-l", "Off in " .. item.projectDenyMore .. " more " .. (if item.projectDenyMore == 1 then "project" else "projects"), "l") }, "pd-more"))
 	end
 	table.insert(children, U.div("kit-field", reach, "reach"))
-	local edits
-	if editing then
-		local form
-		form, edits = Writes.sheet(st, button, overlay, textfield, true)
-		table.insert(children, form)
+	-- An item Kit can change shows its fields as fields: each saves when the reader leaves it.
+	if Write.can_edit(item) and not model.managed_on then
+		local fields = Writes.fields(st, item, button, textfield, field)
+		if fields then table.insert(children, fields) end
 	elseif item.description then table.insert(children, field("Description", item.description, "description")) end
 	local owner = Model.owner(item.owner or item.group.owner)
 	if owner then table.insert(children, field("Source owner", owner, "owner")) end
@@ -1135,7 +1130,6 @@ item_detail = function(st)
 				if st.project_pending then U.wait_spinner("Check with omp") else nil), "check")
 		), "project-field"))
 	end
-	if st.project_error then table.insert(children, U.text("kit-ro", st.project_error, "check-error")) end
 	local checked = st.project_result
 	if checked then
 		local where = Model.short(checked.path, model.home)
@@ -1145,29 +1139,35 @@ item_detail = function(st)
 		table.insert(children, field("Project check · " .. cell.label,
 			if own then "Off in " .. where .. " and its subfolders. The project's entry in the spheres file sets this."
 				else where .. ": " .. (cell.reason or "No reason from omp"), "check-result"))
-		local change = Write.can_deny(item) and Write.project_action(st, item)
-		-- Who gets it already offers Turn on for the same list of an entry the scan found at this folder.
-		if change and change.act == "kit-w-project-on" then
-			for _, entry in item.project_denies or {} do
-				if entry.lift and entry.list == change.list and Model.short(entry.project, model.home) == where then change = nil; break end
-			end
-		end
-		if change then
-			local off = change.act == "kit-w-project-off"
-			local name = checked.path:match("([^/]+)/*$") or where
-			local flying = st.write_busy and request and request.path == item.path and request.inProjects
-				and request.inProjects[1] == change.path
-			table.insert(children, U.div("kit-seg", { project_button("project",
-				(if off then "Turn off in " else "Turn on in ") .. name, if off then "eye-off" else "eye",
-				if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
-				(if off then "Turn off " else "Turn on ") .. item.name .. " in " .. where, flying) },
-				"project-change"))
+	end
+	-- The verb follows the folder field: it shows once the field names a folder, and its apply checks
+	-- that folder with omp as Kit plans it (kit_write `project_action`).
+	local change = col and model.omp.status == "ready" and item.group.kind ~= "shelf" and Write.can_deny(item)
+		and Write.project_action(st, item)
+	-- Who gets it already offers Turn on for the same list of an entry the scan found at this folder.
+	if change and change.act == "kit-w-project-on" then
+		for _, entry in item.project_denies or {} do
+			if entry.lift and entry.list == change.list and entry.project == change.path then change = nil; break end
 		end
 	end
+	if change then
+		local off = change.act == "kit-w-project-off"
+		local where = Model.short(change.path, model.home)
+		local name = change.path:match("([^/]+)/*$") or where
+		local flying = st.write_busy and request and request.path == item.path and request.inProjects
+			and request.inProjects[1] == change.path
+		table.insert(children, U.div("kit-seg", { project_button("project",
+			(if off then "Turn off in " else "Turn on in ") .. name, if off then "eye-off" else "eye",
+			if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
+			(if off then "Turn off " else "Turn on ") .. item.name .. " in " .. where, flying) },
+			"project-change"))
+	end
+	-- A check that failed, or a project verb whose check shows no change there: at the control.
+	if st.project_error then table.insert(children, U.text("kit-write-error", st.project_error, "check-error")) end
 	-- The foot changes the item; these only open it somewhere, so they sit in
 	-- the body, quiet, on every width.
 	local links = {}
-	if not editing and item.path:sub(1, 1) == "/" then
+	if item.path:sub(1, 1) == "/" then
 		if item.owner_stale then
 			-- A full scan that runs already checks the owner again.
 			table.insert(links, button("check-source", "Check source", if st.pending == "full" then nil else "kit-refresh", "kit-link"))
@@ -1183,7 +1183,7 @@ item_detail = function(st)
 			table.insert(links, ask)
 		end
 	end
-	if key and not editing then
+	if key then
 		local busy = st.write_busy
 		if not key.present then
 			table.insert(links, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil, "kit-link"))
@@ -1193,13 +1193,15 @@ item_detail = function(st)
 		end
 	end
 	if #links > 0 then table.insert(children, U.div("kit-acts kit-links", links, "links")) end
-	local foot = edits or Writes.verbs(st, item, button, false)
-	if st.review and not editing and item.mtime and (if st.review == "fault" then not item.notice and not item.proactive_fault and Model.is_fault(st, item) else Model.is_new(st, item)) then
+	local foot = Writes.verbs(st, item, button, false)
+	if st.review and item.mtime and (if st.review == "fault" then not item.notice and not item.proactive_fault and Model.is_fault(st, item) else Model.is_new(st, item)) then
 		table.insert(foot, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value))
 	end
 	local content = U.div("kit-ib", children, "ib")
+	-- A tap on the details' text or room leaves the field in use, and leaving saves it.
+	local typing = st.fields and st.fields.item == item.key and st.fields.focus
 	return U.div("kit-insp kit-item-panel", nodes(
-		U.div("kit-insp-b", { content }, "body"),
+		U.el("div", { key = "body", class = "kit-insp-b", actions = if typing then { click = "kit-w-field-leave" } else nil }, { content }),
 		if #foot > 0 then U.div("kit-acts kit-insp-f", foot, "foot") else nil
 	), "kit-item")
 end
@@ -1210,7 +1212,7 @@ function V.sheet(st)
 	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
 		or (st.write.plan and not st.recover_id and not (st.write.auto and st.write_busy)
 			and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
-		or (st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item)) then
+		or st.write.form then
 		return Writes.sheet(st, button, overlay, textfield)
 	end
 	local owner = st.model.managed_on

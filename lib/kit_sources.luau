@@ -202,14 +202,38 @@ local function stage(st, form, raw, screen)
 	remember(st, draft.id)
 end
 
+-- An Add or a Use in names its result: a draft whose `surprises` list is empty applies at once.
+local function direct(draft)
+	return type(draft.surprises) == "table" and #draft.surprises == 0 and type(draft.effect) == "string"
+end
+
+-- The Undo line names what Undo takes back: the source, its spheres and what agents get.
+local function undo_line(draft)
+	local source = draft.source
+	local names = {}
+	for _, skill in source.skills or {} do table.insert(names, skill.name) end
+	local skills = if #names > 3 then #names .. " skills" else table.concat(names, ", ")
+	return source.name .. " in " .. table.concat(source.attachSpheres or source.spheres or {}, ", ")
+		.. (if skills ~= "" then " · " .. skills else "")
+end
+
+local apply
+
+-- Use in: the existing source joins one more sphere's Also use. With no surprise it
+-- applies at once and shows no sheet; a surprise or a refusal opens the attach draft.
 function S.review_stack(st, notice)
 	local s = st.sources
 	if not available(st) or s.busy or s.form then return end
 	if notice.existing_source then
-		local form = { screen = "attach", id = notice.existing_source, stack_notice = notice }
-		show(st, form)
+		local form = { screen = "attach", id = notice.existing_source, stack_notice = notice, quiet = true }
+		s.form = form
 		request(st, "attach", { id = notice.existing_source, spheres = { notice.sphere } }, function(raw, why)
 			if not why then stage(st, form, raw, "attach") end
+			if not why and form.draft and direct(form.draft) then apply(st, form)
+			else
+				form.quiet = nil
+				show(st, form)
+			end
 		end)
 	else
 		show(st, { screen = "paste", input = buffer(st.drafts[paste_key(notice)] or notice.input), spheres = {}, stack_notice = notice })
@@ -217,7 +241,7 @@ function S.review_stack(st, notice)
 end
 
 local function resolve(st, form, login)
-	if form.input.text:match("^%s*$") then form.error = "Enter a source"; return end
+	if form.input.text:match("^%s*$") then return end
 	local notice = form.stack_notice
 	local hint = if notice and notice.input == form.input.text then notice.source_hint else nil
 	request(st, "resolve", { input = form.input.text, login = login, sourceHint = hint }, function(raw, why)
@@ -225,7 +249,9 @@ local function resolve(st, form, login)
 		if why or not (raw and raw.candidate and raw.skills) then return end
 		st.drafts[paste_key(notice)] = nil
 		form.resolved, form.screen, form.focus = raw, "skills", nil
-		form.skills = if raw.selected then { [raw.selected] = true } else {}
+		-- The skill the source names, or its only skill, starts ticked; so do the suggested spheres.
+		form.skills = if raw.selected then { [raw.selected] = true }
+			elseif #raw.skills == 1 then { [raw.skills[1].path] = true } else {}
 		form.spheres, form.suggestions = {}, {}
 		for _, suggestion in raw.suggestedSpheres or {} do
 			local projects = {}
@@ -250,12 +276,15 @@ local function stage_add(st, form)
 		local skills = selected(form.skills, form.resolved.skills, "path")
 		if #skills == 0 then return end
 		request(st, "add", { candidate = form.resolved.candidate, skills = skills, spheres = spheres }, function(raw, why)
-			if not why then stage(st, form, raw, "add") end
+			if why then return end
+			-- No surprise: Add applies from this screen. A surprise shows the draft with Apply.
+			stage(st, form, raw, if raw and raw.draft and direct(raw.draft) then "skills" else "add")
+			if form.screen == "skills" and form.draft then apply(st, form) end
 		end)
 	end
 end
 
-local function apply(st, form)
+function apply(st, form)
 	local s, draft = st.sources, form.draft
 	if not draft or form.additions_dirty or (draft.source.unresolved or 0) > 0 or type(draft.effect) ~= "string" then return end
 	s.busy, form.error = "apply", nil
@@ -263,17 +292,19 @@ local function apply(st, form)
 		s.busy = nil
 		if s.form == form then
 			if not why and raw and raw.phase == "done" then
-				show(st, nil)
+				if st.undo and st.undo.id == draft.id then st.undo.what = undo_line(draft) end
+				if form.quiet then s.form = nil else show(st, nil) end
 				remember(st, nil)
 			elseif st.recover_id then
 				-- The ordinary Kit journal now owns this operation and its recovery.
-				show(st, nil)
+				if form.quiet then s.form = nil else show(st, nil) end
 				remember(st, nil)
-			elseif raw and raw.draft and raw.draft.source then
-				stage(st, form, raw, form.screen)
-				form.error = why
 			else
+				-- An Add or a Use in that applied at once and failed shows its draft, the cause and Apply.
+				local screen = if form.screen == "skills" then "add" else form.screen
+				if raw and raw.draft and raw.draft.source then stage(st, form, raw, screen) else form.screen = screen end
 				form.error = why or "Kit could not apply the draft"
+				if form.quiet then form.quiet = nil; show(st, form) end
 			end
 		end
 		if s.form ~= form and s.lease == draft.id and not st.recover_id then S.restore(st) end
@@ -311,6 +342,42 @@ local function run_notice(st, key)
 	end
 end
 
+-- An absolute project folder path (`~/` expands), "" for none, or nil when the text is not one.
+function S.project_path(st, text)
+	local path = text:match("^%s*(.-)%s*$")
+	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
+	return if path == "" or path:sub(1, 1) == "/" then path else nil
+end
+
+-- Follow default branch and Pin commit apply on their tap; the ref field applies on ⏎, or
+-- when Back or a close leaves it with a ref typed since then. `after`: the screen to
+-- show once it applied (nil closes the sheet). A refusal stays at the field it came from.
+-- `prev`: the choice a tapped one replaced, shown again if Kit refuses it.
+local function pin(st, form, ref, after, prev)
+	form.error_at = if ref and ref ~= "HEAD" then "ref" else nil
+	request(st, "pin", { id = form.id, ref = ref }, function(_, why)
+		if why then
+			form.ref_dirty = nil
+			if prev then form.tracking = prev end
+			return
+		end
+		form.ref_dirty, form.error_at = nil, nil
+		if after then form.screen = after else show(st, nil) end
+		refresh_after(st)
+	end)
+end
+
+local function typed_ref(form)
+	return form.input.text:match("^%s*(.-)%s*$")
+end
+
+local function leave_pin(st, form, after)
+	local ref = typed_ref(form)
+	if form.ref_dirty and ref ~= "" then pin(st, form, ref, after)
+	elseif after then form.screen, form.error_at = after, nil
+	else show(st, nil) end
+end
+
 function S.act(st, act, value)
 	local s = st.sources
 	local form = s.form
@@ -332,6 +399,7 @@ function S.act(st, act, value)
 		show(st, form)
 		review(st, form, if verb == "follow" then "follow" else "review", { id = value })
 	elseif not form then return true
+	elseif verb == "close" and form.screen == "pin" then leave_pin(st, form, nil)
 	elseif verb == "close" then
 		keep_paste(st, form)
 		release(st, form)
@@ -340,24 +408,23 @@ function S.act(st, act, value)
 		show(st, nil)
 	elseif verb == "back" then
 		form.error, form.focus = nil, nil
-		local back = ({ skills = "paste", spheres = if form.install then "import" else "skills", add = "spheres",
+		local back = ({ skills = "paste", spheres = "import", add = if form.install then "spheres" else "skills",
 			pin = "detail", remove = "detail", diff = "detail", file = "diff", login = "detail", ["resolve-login"] = "paste" })[form.screen]
 		if back == "import" then show(st, { screen = "import", input = buffer(s.project) }); refresh_after(st)
 		elseif form.screen == "file" then form.screen = "diff"
+		elseif form.screen == "pin" then leave_pin(st, form, "detail")
 		elseif back then release(st, form, if form.launch and form.screen == "diff" then nil else back) end
 	elseif verb == "resolve" and form.screen == "paste" then resolve(st, form)
 	elseif verb == "resolve-login" and form.screen == "paste" and form.error then form.screen = "resolve-login"; form.error = nil
 	elseif verb == "resolve-confirm" and form.screen == "resolve-login" then resolve(st, form, true)
 	elseif verb == "example" and form.screen == "paste" then Edit.set(form.input, value); resolve(st, form)
-	elseif verb == "pick" and form.screen == "skills" then form.skills[value] = not form.skills[value] or nil
-	elseif verb == "sphere" and form.screen == "spheres" then form.spheres[value] = not form.spheres[value] or nil
-	elseif verb == "next" and form.screen == "skills" and next(form.skills) then form.screen = "spheres"
-	elseif verb == "next" and form.screen == "spheres" then stage_add(st, form)
+	elseif verb == "pick" and form.screen == "skills" and not form.draft then form.skills[value] = not form.skills[value] or nil
+	elseif verb == "sphere" and (form.screen == "skills" or form.screen == "spheres") and not form.draft then
+		form.spheres[value] = not form.spheres[value] or nil
+	elseif verb == "next" and (form.screen == "skills" or form.screen == "spheres") and not form.draft then stage_add(st, form)
 	elseif verb == "project" and form.screen == "import" then
-		local path = form.input.text:match("^%s*(.-)%s*$")
-		if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
-		if path ~= "" and path:sub(1, 1) ~= "/" then form.error = "Enter an absolute project folder path"
-		else s.project, form.error = if path ~= "" then path else nil, nil; refresh_after(st) end
+		local path = S.project_path(st, form.input.text)
+		if path then s.project, form.error = if path ~= "" then path else nil, nil; refresh_after(st) end
 	elseif verb == "move-to-kit" and form.screen == "import" then
 		local serial, index = (value or ""):match("^(%d+):(%d+)$")
 		local item = tonumber(serial) == s.serial and s.imports[tonumber(index)]
@@ -432,14 +499,14 @@ function S.act(st, act, value)
 				refresh_after(st)
 			end)
 		elseif verb == "pin" and form.screen == "detail" then
-			form.screen, form.input, form.tracking = "pin", buffer(), if source.ref.kind == "branch" then "commit" else "head"
-		elseif verb == "track" and form.screen == "pin" then form.tracking = value
-		elseif verb == "pin-save" and form.screen == "pin" then
-			local ref = if form.tracking == "head" then "HEAD" elseif form.tracking == "ref" then form.input.text:match("^%s*(.-)%s*$") else nil
-			if ref == "" then form.error = "Enter a branch or tag"; return true end
-			request(st, "pin", { id = source.id, ref = ref }, function(_, why)
-				if not why then form.screen = "detail"; refresh_after(st) end
-			end)
+			-- The sheet opens on what the source tracks now: its commit, or its branch or tag in the field.
+			local pinned = source.ref.kind == "commit"
+			form.screen, form.input, form.tracking = "pin", buffer(if pinned then nil else source.ref.name), if pinned then "commit" else "ref"
+			form.ref_dirty, form.error_at = nil, nil
+		elseif verb == "track" and form.screen == "pin" and (value == "head" or value == "commit") and value ~= form.tracking then
+			local prev = form.tracking
+			form.tracking = value
+			pin(st, form, if value == "head" then "HEAD" else nil, "detail", prev)
 		elseif verb == "remove" and form.screen == "detail" then
 			request(st, "remove", { id = source.id }, function(raw, why)
 				if not why then stage(st, form, raw, "remove") end
@@ -449,15 +516,18 @@ function S.act(st, act, value)
 	return true
 end
 
+-- Typing ends the last refusal; in the pin sheet it chooses the ref field.
+local function edited(form)
+	form.error, form.error_at = nil, nil
+	if form.screen == "pin" then form.tracking, form.ref_dirty = "ref", true end
+end
+
 function S.event(st, ev)
 	local form = st.sources.form
 	if not form or not form.input or not ev.id:match("%.kit%-source%.body%.[^.]+%.editor$") then return false end
 	if ev.ev == "focus" then form.focus = true; st.callbacks.focus(ev.id); return true end
 	if ev.ev == "edit" then
-		if Edit.native(form.input, ev, true) == "changed" then
-			form.error = nil
-			if form.screen == "pin" then form.tracking = "ref" end
-		end
+		if Edit.native(form.input, ev, true) == "changed" then edited(form) end
 		return true
 	end
 	return false
@@ -470,11 +540,11 @@ function S.key(st, key)
 	if plain and key.name == "escape" then S.act(st, "kit-s-close"); return true end
 	if plain and key.name == "tab" then return false end
 	if form.screen == "paste" or form.screen == "import" or (form.screen == "pin" and form.focus) then
-		if plain and key.name == "enter" and form.screen ~= "pin" then
-			S.act(st, if form.screen == "paste" then "kit-s-resolve" else "kit-s-project")
+		if plain and key.name == "enter" then
+			if form.screen ~= "pin" then S.act(st, if form.screen == "paste" then "kit-s-resolve" else "kit-s-project")
+			elseif not st.sources.busy and form.ref_dirty and typed_ref(form) ~= "" then pin(st, form, typed_ref(form), "detail") end
 		elseif key.name ~= "enter" and not st.sources.busy and #(key.text or "") <= 2048 and Edit.key(form.input, key) == "changed" then
-			form.error = nil
-			if form.screen == "pin" then form.tracking = "ref" end
+			edited(form)
 		end
 	end
 	return plain

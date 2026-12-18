@@ -4,10 +4,14 @@ local Model = require("./kit_model")
 local Write = require("./kit_write")
 local V = {}
 local label = Write.labels
-local field_labels = { description = "Description", name = "Name", path = "Path (optional)", globs = "Globs (JSON list)",
+local field_labels = { description = "Description", name = "Name", path = "Path (optional)", globs = "Globs",
 	scope = "Scope", question = "Question", interruptMode = "Interrupt mode",
-	command = "Command", args = "Arguments (JSON list)", url = "URL", type = "Type", timeout = "Timeout", try = "Try on text" }
+	command = "Command", args = "Arguments", url = "URL", type = "Type", timeout = "Timeout (ms)", try = "Try on text" }
 field_labels.folder = "Kit folder"
+-- The placeholder of an empty list field: one entry per line.
+local list_hint = { args = "One argument per line", globs = "One glob per line", scope = "One scope per line" }
+-- Fields that hold paths, commands or patterns draw in mono.
+local mono = { folder = true, path = true, scope = true, globs = true, command = true, args = true, url = true }
 
 -- Pick controls keep their ring beside the item's kind icon; on a phone the
 -- icon is the control and kit.css shows the ring only while a pick is on. A
@@ -62,12 +66,70 @@ function V.verbs(st, item, button, row, review)
 		if not row then table.insert(out, button("delete", label.delete, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index)) end
 	elseif source ~= "learned" then
 		table.insert(out, button("remove", label.remove, prefix .. "remove" .. suffix))
-		if item.kind ~= "command" and (not row or review and item.notice) then
-			table.insert(out, button("fields", if row then "Fix" else label.edit, prefix .. "edit" .. suffix))
+		-- The details edit fields in place; a review row's Fix opens them at the field at fault.
+		if row and review and item.notice and Write.can_edit(item) then
+			table.insert(out, button("fields", "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index))
 		end
 		-- No consent verb here: the first change to a plain folder asks (kit_write `plan`).
 	end
 	return out
+end
+
+-- The item's fields in its details, each one a field that saves when the reader leaves it (kit_write
+-- `commit_field`). While Kit reads them, the description shows as text. Errors sit under their field.
+function V.fields(st, item, button, editor, read_only)
+	local sheet = Write.fields(st, item)
+	if not sheet or sheet.loading then
+		return if item.description then read_only("Description", item.description, "description") else nil
+	end
+	if sheet.load_error then return U.text("kit-write-error", sheet.load_error, "fields-error") end
+	local kids = {}
+	local function under(key, text, class)
+		table.insert(kids, U.text(class or "kit-write-error", text, key))
+	end
+	local function problem(name)
+		return sheet.errors[name] or Write.field_problem(sheet, name)
+	end
+	for _, name in sheet.order do
+		if name ~= "try" then
+			local why = problem(name)
+			local node = editor(sheet.buffers[name], "editor", list_hint[name] and sheet.lists[name] and list_hint[name]
+				or field_labels[name] or name, mono[name] == true)
+			table.insert(kids, U.div("kit-field" .. (if why then " is-bad" else "") .. (if sheet.focus == name then " is-on" else ""), {
+				U.text("kit-fl", field_labels[name] or name, "label"), node }, "field-" .. name))
+			if why then under("error-" .. name, why)
+			elseif sheet.focus ~= name and sheet.saving ~= name and sheet.buffers[name].text ~= sheet.original[name] then
+				-- Text kept from before (another item, a visit, a reload): it saves when the reader leaves the field.
+				under("unsaved-" .. name, "Not saved yet", "kit-note-text")
+			end
+			if sheet.mine and sheet.mine.key == name then
+				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-" .. name))
+			end
+		else
+			table.insert(kids, U.text("kit-fl", "Condition", "condition"))
+			if sheet.mine and sheet.mine.key == "condition" then
+				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-condition"))
+			end
+			for _, key in sheet.conditions do
+				local bad = sheet.bad_regex and sheet.bad_regex[key]
+				local path_filter = sheet.path_filters and sheet.path_filters[key]
+				table.insert(kids, U.div("kit-cond-l" .. (if bad or sheet.errors[key] then " is-bad" else ""), {
+					editor(sheet.buffers[key], "editor", if path_filter then "Path filter" else "Regular expression", true),
+					button("drop", "Remove regular expression", "kit-w-drop-regex=" .. key, "kit-cond-x", "x"),
+				}, "field-" .. key))
+				if bad then under("bad-" .. key, "This regular expression does not compile.") end
+				if sheet.errors[key] then under("error-" .. key, sheet.errors[key]) end
+				if path_filter then under("path-filter-" .. key, "Path filter for edits and writes", "kit-note-text") end
+			end
+			table.insert(kids, U.div("kit-seg", {
+				U.keep_tap(button("add-regex", "Add a regex", "kit-w-add-regex", "kit-quiet"), "kit-w-add-regex"),
+				button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil),
+			}, "regex-actions"))
+			table.insert(kids, U.div("kit-field", { editor(sheet.buffers.try, "editor", "Text to check") }, "field-try"))
+			if sheet.test then under("match", sheet.test, "kit-note-text") end
+		end
+	end
+	return U.div("kit-ib kit-fields", kids, "kit-fields")
 end
 
 -- omp's check never runs executable providers, so a checked row always says so. As a draft line it would show in every draft.
@@ -614,8 +676,11 @@ function V.bar(st, button)
 		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
 		-- The line names what Undo takes back. Keep says what the other button does: the change stays, and Undo ends.
+		-- A direct change needs no Keep: the next change, or closing its item or Kit, keeps it (kit_write `keep_auto`).
 		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
-		if not req then table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Keep", if action then "kit-w-done" else nil)) end
+		if not req and not st.undo.auto then
+			table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Keep", if action then "kit-w-done" else nil))
+		end
 	end
 	if #lines > 0 then
 		table.insert(kids, U.div("kit-draft", if draft then { U.icon("pen"), U.div("kit-draft-lines", lines, "lines") }
@@ -626,17 +691,17 @@ function V.bar(st, button)
 	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else ""), kids, "kbar"), slim
 end
 
-function V.sheet(st, button, overlay, field, inline)
+function V.sheet(st, button, overlay, field)
 	local secret = st.secrets and st.secrets.form
-	if secret and not inline then return secret_form(st, secret, button, overlay, field) end
+	if secret then return secret_form(st, secret, button, overlay, field) end
 	local sheet = st.write.form
-	local secret_plan = not sheet and not inline and Write.secret_draft(st)
+	local secret_plan = not sheet and Write.secret_draft(st)
 	if secret_plan then return review_secret(st, secret_plan, button, overlay) end
 	if not sheet then
 		local learned = learned_draft(st)
-		if learned and not inline then return review_learned(st, learned, button, overlay) end
+		if learned then return review_learned(st, learned, button, overlay) end
 		local draft = folder_draft(st)
-		if draft and not inline then return review_folder(st, draft, button, overlay) end
+		if draft then return review_folder(st, draft, button, overlay) end
 		return nil
 	end
 	local kind = if sheet.kind == "file-in" then "move" else sheet.kind
@@ -644,9 +709,8 @@ function V.sheet(st, button, overlay, field, inline)
 	-- Kit takes no write action while a call runs, so closing waits with the rest.
 	local close = if not st.write_busy then "kit-w-close" else nil
 	-- A sheet has no Cancel: esc, the phone's pull and a tap outside close it (a form with
-	-- typed text keeps its draft, kit_write `reopen`). The foot holds only verbs. The wide
-	-- inspector is no overlay and has no outside, so its inline edit keeps Cancel.
-	local kids, foot = {}, if inline and st.wide then { button("cancel", "Cancel", close) } else {}
+	-- typed text keeps its draft, kit_write `reopen`). The foot holds only verbs.
+	local kids, foot = {}, {}
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choices()
 		local rows = Write.choices(st, sheet)
@@ -697,38 +761,21 @@ function V.sheet(st, button, overlay, field, inline)
 			table.insert(foot, button("recover-consent", "Recover consent", if not st.write_busy then "kit-w-recover-consent" else nil, "is-primary"))
 		else table.insert(foot, button("grant", "Allow", if not st.write_busy then "kit-w-grant=" .. sheet.target else nil, "is-primary")) end
 	else
-		local missing = (kind == "edit" or kind == "new-list") and not item
+		local missing = kind == "new-list" and not item
 		if missing then add("Kit cannot find this item. Copy your text to keep it.", "missing", "kit-write-error") end
 		if kind == "adopt-bundle" and sheet.target then
 			add("Name the bundle in the Kit folder.", "lede")
 			add(Model.short(sheet.target, st.model.home), "source", "kit-folder-path")
 		end
+		-- What the verb still needs, live: under its field once that holds text, and as the verb's title.
+		local problem, at = Write.form_problem(st, sheet)
 		for _, name in sheet.order do
-			if name ~= "try" then
-				table.insert(kids, U.div("kit-field", {
-					U.text("kit-fl", field_labels[name], "label"),
-					field(sheet.buffers[name], "editor", field_labels[name], name == "folder" or name == "path" or name == "scope"),
-				}, "field-" .. name))
-			end
-			if name == "try" then
-				add("Condition", "condition", "kit-fl")
-				for _, key in sheet.conditions do
-					local bad = sheet.bad_regex and sheet.bad_regex[key]
-					local path_filter = sheet.path_filters and sheet.path_filters[key]
-					table.insert(kids, U.div("kit-cond-l" .. (if bad then " is-bad" else ""), {
-						field(sheet.buffers[key], "editor", if path_filter then "Path filter" else "Regular expression", true),
-						button("drop", "Remove regular expression", "kit-w-drop-regex=" .. key, "kit-cond-x", "x"),
-					}, "field-" .. key))
-					if bad then add("This regular expression does not compile.", "bad-" .. key, "kit-write-error") end
-					if path_filter then add("Path filter for edits and writes", "path-filter-" .. key) end
-				end
-				table.insert(kids, U.div("kit-seg", {
-					button("add-regex", "Add a regex", "kit-w-add-regex", "kit-quiet"),
-					button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil),
-				}, "regex-actions"))
-				table.insert(kids, U.div("kit-field", { field(sheet.buffers.try, "editor", "Text to check") }, "field-try"))
-				if sheet.test then add(sheet.test, "match") end
-			end
+			local bad = problem and at == name and sheet.buffers[name].text ~= ""
+			table.insert(kids, U.div("kit-field" .. (if bad then " is-bad" else ""), {
+				U.text("kit-fl", field_labels[name], "label"),
+				field(sheet.buffers[name], "editor", field_labels[name], mono[name] == true),
+			}, "field-" .. name))
+			if bad then add(problem, "problem-" .. name, "kit-write-error") end
 		end
 		if kind == "new-bundle" then
 			add("Who gets it", "reach", "kit-fl")
@@ -740,9 +787,13 @@ function V.sheet(st, button, overlay, field, inline)
 		elseif kind == "new-list" then
 			table.insert(kids, U.div("kit-seg", { button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true) }, "restriction"))
 		end
-		table.insert(foot, button("review", if Write.owner_recheck(Write.owner_result(st)) then "Check again" else "Review change",
-			if not st.write_busy and #sheet.order > 0 and not missing
-			and not (sheet.bad_regex and next(sheet.bad_regex) and Write.conditions_changed(sheet)) then "kit-w-review" else nil, "is-primary"))
+		-- A new list, bundle or Kit folder names its result: its verb makes it, and Undo takes it back.
+		-- Move to Kit and Use existing Kit folder show their draft first.
+		local verb = if Write.owner_recheck(Write.owner_result(st)) then "Check again"
+			elseif kind == "new-list" or kind == "new-bundle" then "Create" elseif kind == "setup-folder" then "Set up" else "Review change"
+		local review = button("review", verb, if not st.write_busy and #sheet.order > 0 and not missing and not problem then "kit-w-review" else nil, "is-primary")
+		if problem then review.p.title = problem end
+		table.insert(foot, review)
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if st.write.error then
@@ -753,7 +804,6 @@ function V.sheet(st, button, overlay, field, inline)
 		plaintext_controls(st, button, kids, foot)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
-	if inline then return form, foot end
 	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),
 		if kind == "move" then "arrow-right" else "pen", close, { form }, foot, kind == "move" or kind == "cell")
 end

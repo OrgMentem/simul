@@ -1,5 +1,40 @@
 # Simul and Spheres changelog
 
+## Changes in 0.433.0
+
+- **Kit edits an item's fields in place.** An item's details show its name,
+  description and other fields as fields. A field saves when you leave it
+  or press Return, and **Undo** takes the change back. **Edit fields**, its
+  form and its draft are gone. A list such as `globs` takes one entry per
+  line. If the file changed on disk, Kit shows the new value and offers
+  **Use my text**.
+- **More of Kit acts at once.** **Other list…**, **New list**, **New
+  bundle**, **Delete** on the Shelf, **Set up Kit folder**, **Add source**
+  and **Use in** apply when the change does only what you asked; otherwise
+  Kit shows the draft. Add source holds the skills and the spheres on one
+  screen with one **Add**. **Turn off in** shows as soon as the folder
+  field names a folder. A direct change needs no **Keep**: the next change
+  or closing the item keeps it. The Git remote and a tracked ref save
+  without a button.
+- **Spheres: Edit spheres has no Save.** The name, the projects folder,
+  Discovery, list modes and Also use apply on their own, with **Undo**.
+  You can type an auto-add (a folder, a Git remote or a marker) and add or
+  remove a list's items in place. Undo survives a reload. A change that
+  lifts a deny still asks first.
+- **The project's name and mark save as you choose them.** A colour, an
+  icon or a logo applies on its tap, the name on Return or when you leave
+  the field, and **Undo** in the menu puts back what the project had when
+  you opened it. The menu no longer blocks the rest of the page.
+- **Fewer confirmations for agents.** The stop button and `i` interrupt at
+  once; a stop that lands just after a send from the same field does
+  nothing. Restarting one idle agent on an older omp, or bringing an idle
+  background agent here, happens without a sheet. A working agent, or
+  several agents, still get the review.
+- **Settings save when you leave a field.** The classifier model and the
+  quick-action fields have no Save button. The Regex pattern saves without
+  changing the spheres; **Sync spheres** does that. A copy that updates by
+  hand gets an **Update** button.
+
 ## Changes in 0.432.1
 
 - **Kit lists only the skills that omp loads.** Kit read a skill's own

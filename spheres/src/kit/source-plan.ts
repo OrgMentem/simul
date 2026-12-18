@@ -25,5 +25,8 @@ export interface SourceDraft {
 	generation?: string;
 	previousGeneration?: string;
 	applyGeneration?: string;
+	/** A draft with no surprise, which applies at once: the spheres it ticked and the skill paths it adds to a bundle in
+	 * use. Apply checks its surprises again under the lock from these. */
+	direct?: { spheres: string[]; fresh: string[] };
 	candidate?: string;
 }

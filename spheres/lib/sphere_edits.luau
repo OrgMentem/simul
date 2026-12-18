@@ -23,6 +23,7 @@ export type Op =
 	| { kind: "drop_bundle", sphere: string, path: string, reviewed: (LinkIds & { bundles: { string } })? }
 	| { kind: "list", sphere: string, list: string, mode: ListMode, reviewed: ReviewedList? }
 	| { kind: "list_restore", sphere: string, list: string, expected: ListEntry, wanted: ListEntry }
+	| { kind: "list_item", list: string, item: string, on: boolean }
 	| { kind: "order", name: string, target: string, seen: { string } }
 	| { kind: "discover", sphere: string, value: string?, reviewed: LinkIds? }
 	| { kind: "hide", path: string, on: boolean }
@@ -626,6 +627,13 @@ local function folder_holders(tree: any, folder: string, home: string): { [strin
 	return holders
 end
 
+-- Why an item cannot join a list here. Kit keeps rule items apart
+-- (editors.simul.rule_items), so a root list takes none.
+function Edits.item_error(item: string): string?
+	if string.sub(item, 1, 5) == "rule:" then return "Add rule items in Kit." end
+	return Spheres.list_item_error(item)
+end
+
 function Edits.valid_remote_pattern(pattern: string): boolean
 	return string.match(pattern, "^[^/@:%s%z\\*]+/[^/%s%z\\*]+/%*$") ~= nil
 end
@@ -900,6 +908,22 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 		return field_undo({ fields(mine, editor, entries) }), nil
 	end
 
+	if op.kind == "list_item" then
+		-- A list's items belong to the list: every sphere that names it sees
+		-- the change. Kit keeps rule items apart (editors.simul.rule_items).
+		local list_name = op.list
+		local node = J.get(J.get(tree, "lists"), list_name)
+		if not J.is_obj(node) then return nil, "No list is called " .. list_name .. "." end
+		if op.on then
+			local why = Edits.item_error(op.item)
+			if why then return nil, why end
+		end
+		local entry = array_edit(node, "items", op.item, op.on)
+		if not entry then return nil, nil end
+		local locate = function(latest: any): any return J.get(J.get(latest, "lists"), list_name) end
+		return field_undo({ fields(node, locate, { entry }) }), nil
+	end
+
 	if op.kind == "list_restore" then
 		local node = Spheres.find(tree, op.sphere)
 		if node == nil then return nil, missing(op.sphere) end
@@ -1058,6 +1082,196 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 	if allow then put(node, allow) end
 	if deny then put(node, deny) end
 	return { kind = "list_restore", sphere = name, list = op.list, expected = list_entry(node, op.list), wanted = wanted }, nil
+end
+
+-- Undo as data, for a reload: the JSON paths an edit changed, each with
+-- its value before and after (nil: absent) and its key's place in both
+-- objects. Undo checks every `after` against the latest file, as the field
+-- checks above do, and puts back every `before`. A path key is an object
+-- key, an array index, or `{ name = N }`: the one sphere called N, which a
+-- later reorder of the file does not change.
+export type Change = { path: { any }, before: any, after: any, at_before: number?, at_after: number? }
+
+local function common_order(a: any, b: any): boolean
+	local left, right = {}, {}
+	for _, key in a.keys do if J.get(b, key) ~= nil then table.insert(left, key) end end
+	for _, key in b.keys do if J.get(a, key) ~= nil then table.insert(right, key) end end
+	return table.concat(left, "\0") == table.concat(right, "\0")
+end
+
+local function diff(a: any, b: any, path: { any }, out: { Change }, at_before: number?, at_after: number?)
+	if same(a, b) then return end
+	local n = #out
+	local function child(key: any): { any }
+		local next_path = table.clone(path)
+		table.insert(next_path, key)
+		return next_path
+	end
+	if J.is_obj(a) and J.is_obj(b) and common_order(a, b) then
+		for i, key in a.keys do diff(J.get(a, key), J.get(b, key), child(key), out, i, table.find(b.keys, key)) end
+		for i, key in b.keys do
+			if J.get(a, key) == nil then diff(nil, J.get(b, key), child(key), out, nil, i) end
+		end
+	elseif J.is_arr(a) and J.is_arr(b) and #a.items == #b.items then
+		-- A sphere with one name on both sides goes by that name. Where the
+		-- names differ, the index stays, and the name's own change pins it.
+		local spheres = #path == 1 and path[1] == "spheres"
+		for i, item in a.items do
+			local name = if spheres then J.get(item, "name") else nil
+			local key = if type(name) == "string" and J.get(b.items[i], "name") == name then { name = name } else i
+			diff(item, b.items[i], child(key), out, nil, nil)
+		end
+	end
+	if #out == n then
+		table.insert(out, { path = path, before = a, after = b, at_before = at_before, at_after = at_after })
+	end
+end
+
+function Edits.diff(before: any, after: any): { Change }
+	local out: { Change } = {}
+	diff(before, after, {}, out, nil, nil)
+	return out
+end
+
+-- The index an array key names: an index that exists, or the place of the
+-- one item called `key.name` (nil when none or several have that name).
+local function index_of(arr: any, key: any): number?
+	if not J.is_arr(arr) then return nil end
+	if type(key) == "number" then return if arr.items[key] ~= nil then key else nil end
+	local found = nil
+	for i, item in arr.items do
+		if J.get(item, "name") == key.name then
+			if found then return nil end
+			found = i
+		end
+	end
+	return found
+end
+
+local function child_of(parent: any, key: any): any
+	if type(key) == "string" then return J.get(parent, key) end
+	local at = index_of(parent, key)
+	return if at then parent.items[at] else nil
+end
+
+local function parent_of(tree: any, path: { any }): any
+	local node = tree
+	for i = 1, #path - 1 do
+		node = child_of(node, path[i])
+		if node == nil then return nil end
+	end
+	return node
+end
+
+local function problems(tree: any, home: string): number
+	return #Spheres.read(J.encode(tree), home).problems
+end
+
+function Edits.revert(changes: { Change }): Op
+	return restore(function(tree, home)
+		for _, c in changes do
+			local key = c.path[#c.path]
+			if key == nil then
+				if not same(tree, c.after) then return nil, changed end
+				continue
+			end
+			local parent = parent_of(tree, c.path)
+			if parent == nil or (if type(key) == "string" then not J.is_obj(parent) else not J.is_arr(parent))
+				or not same(child_of(parent, key), c.after) then return nil, changed end
+		end
+		-- The spheres whose projects folder the revert may set, by index,
+		-- with the folder they hold now.
+		local spheres, folders = J.get(tree, "spheres"), {}
+		for _, c in changes do
+			if c.path[1] == "spheres" and c.path[2] ~= nil and (c.path[3] == nil or c.path[3] == "projects_folder") then
+				local at = index_of(spheres, c.path[2]) :: number
+				folders[at] = J.get(spheres.items[at], "projects_folder") or false
+			end
+		end
+		-- A refusal leaves the file as it was: work on a copy.
+		local work = J.copy(tree)
+		-- Removals first; then the old indices place the keys that return.
+		local order = table.clone(changes)
+		table.sort(order, function(x: Change, y: Change)
+			if (x.before == nil) ~= (y.before == nil) then return x.before == nil end
+			return (x.at_before or 0) < (y.at_before or 0)
+		end)
+		for _, c in order do
+			local key = c.path[#c.path]
+			if key == nil then
+				local copy = J.copy(c.before)
+				work.keys, work.map = copy.keys, copy.map
+			elseif type(key) == "string" then
+				put(parent_of(work, c.path), { key = key, value = J.copy(c.before), at = c.at_before })
+			else
+				local parent = parent_of(work, c.path)
+				parent.items[index_of(parent, key) :: number] = J.copy(c.before)
+			end
+		end
+		-- As the folder edit's own Undo: a folder that comes back must not
+		-- belong to another sphere now.
+		for at, was in folders do
+			local node = J.get(work, "spheres").items[at]
+			local folder = J.get(node, "projects_folder")
+			if type(folder) == "string" and not same(folder, was or nil) then
+				for holder in folder_holders(work, folder, home) do
+					if holder ~= J.get(node, "name") then return nil, changed end
+				end
+			end
+		end
+		-- Nor may it leave a reference to a sphere it renames or removes, or
+		-- any other value the file did not have wrong already.
+		if problems(work, home) > problems(tree, home) then return nil, changed end
+		tree.keys, tree.map = work.keys, work.map
+		local back: { Change } = {}
+		for i, c in changes do
+			back[i] = { path = c.path, before = c.after, after = c.before, at_before = c.at_after, at_after = c.at_before }
+		end
+		return Edits.revert(back), nil
+	end)
+end
+
+function Edits.encode_changes(changes: { Change }): any
+	local rows = J.arr()
+	for _, c in changes do
+		local row, path = J.obj(), J.arr()
+		for _, key in c.path do
+			local value = key
+			if type(key) == "number" then value = J.num(key)
+			elseif type(key) == "table" then
+				value = J.obj()
+				J.set(value, "name", key.name)
+			end
+			table.insert(path.items, value)
+		end
+		J.set(row, "path", path)
+		if c.before ~= nil then J.set(row, "before", c.before) end
+		if c.after ~= nil then J.set(row, "after", c.after) end
+		if c.at_before then J.set(row, "ab", J.num(c.at_before)) end
+		if c.at_after then J.set(row, "aa", J.num(c.at_after)) end
+		table.insert(rows.items, row)
+	end
+	return rows
+end
+
+function Edits.decode_changes(rows: any): { Change }?
+	if not J.is_arr(rows) or #rows.items == 0 then return nil end
+	local out: { Change } = {}
+	for _, row in rows.items do
+		local path = J.get(row, "path")
+		if not J.is_arr(path) then return nil end
+		local keys = {}
+		for _, key in path.items do
+			local name = J.get(key, "name")
+			local value = if J.is_num(key) then J.number(key) elseif type(key) == "string" then key
+				elseif type(name) == "string" then { name = name } else nil
+			if value == nil then return nil end
+			table.insert(keys, value)
+		end
+		table.insert(out, { path = keys, before = J.get(row, "before"), after = J.get(row, "after"),
+			at_before = J.number(J.get(row, "ab")), at_after = J.number(J.get(row, "aa")) })
+	end
+	return out
 end
 
 -- Use a working tree for a batch. A late refusal cannot leave its earlier

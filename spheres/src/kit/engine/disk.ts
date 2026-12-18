@@ -10,6 +10,12 @@ export class KitRefusal extends Error {
 	constructor(message: string, readonly actions: string[] = []) { super(message); }
 }
 
+/** A refusal that one edited field caused: Kit shows it at that field. `changed`: the file on disk no longer holds
+ * the value the field showed, so the view loads the values again. */
+export class FieldRefusal extends KitRefusal {
+	constructor(message: string, readonly field: string, readonly changed = false, actions: string[] = []) { super(message, actions); }
+}
+
 export function refuse(message: string, ...actions: string[]): never { throw new KitRefusal(message, actions); }
 export function refuseAt(target: string, message: string, ...actions: string[]): never {
 	const error = new KitRefusal(message, actions);

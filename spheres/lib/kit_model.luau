@@ -5,6 +5,8 @@ local ORDER = { "skill", "rule", "mcp", "agent", "command", "extension" }
 local OUTSIDE = "Project and package sources"
 local CLOSED = { label = "Not attached", reason = "omp did not load this item for the sphere's projects folder", tone = "absent" }
 local SHELF = { label = "On the Shelf", reason = "omp does not load items from the Shelf", tone = "off" }
+-- spheres/src/kit/discover.ts: omp checked the folder and loaded no item of that name. The view names the folder.
+local NOT_LOADED = "omp does not load it"
 local ROW_NOTICES = { ["broken-skill"] = "skill", ["rule-secret"] = "rule", ["mcp-start-failure"] = "mcp",
 	["learned-skill"] = "skill", ["unused-skill"] = "skill" }
 
@@ -99,7 +101,7 @@ local function display(item, raw)
 	if reason and reason:sub(1, 12) == "Shadowed by " then
 		return { label = "Lost", reason = reason, tone = "lost", fault = true }
 	end
-	return { label = "Not loaded", reason = reason, tone = "off" }
+	return { label = "Not loaded", reason = reason, tone = "off", plain = reason == NOT_LOADED }
 end
 
 local function name(bundle, home)

@@ -44,6 +44,8 @@ Each cell has one mark. **Kit hint** shows the legend. On the phone, a row that 
 
 In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
+Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere. Under the chips, spheres with the same state and the same reason share one line. When omp gives no cause, the line names the projects folders where omp checked. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill from the bundle's skills folder and from each folder directly in it, not from the folders inside a skill.
+
 To check a different project, open the item. Under the project folder, select one of the folders in the sphere's projects folder, or enter a path on the host and select **Check with omp**. Type part of a name to show fewer folders. Kit shows the result in the item's details. It does not change the sphere's column or start MCP servers.
 
 After the check, the details can change the item for that project only. The button names the folder:

@@ -3047,3 +3047,38 @@ do
 	check("Cancel closes the picker and its refusal", picker_page.write.form == nil and picker_page.write.error == nil)
 	Kit.leave(picker_page)
 end
+
+-- Who gets it: spheres with the same state and reason share one line, and a line with no cause names the folders omp checked.
+do
+	local raw = scan(1)
+	raw.columns = {
+		{ name = "alpha", project = "/home/alpha", checked = true, cells = {
+			["1"] = { state = "closed", reason = "omp does not load it" },
+			["2"] = { state = "closed", reason = "omp does not load it" },
+		} },
+		{ name = "beta", project = "/home/beta", checked = true, cells = {
+			["1"] = { state = "closed", reason = "omp does not load it" },
+			["2"] = { state = "open" },
+		} },
+		{ name = "gamma", project = "/home/gamma", checked = true, cells = {
+			["1"] = { state = "closed", reason = "omp does not load it" },
+			["2"] = { state = "closed", reason = "omp does not load it" },
+		} },
+	}
+	table.clear(requests)
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end })
+	open_page(page)
+	while #requests > 0 do finish(raw) end
+	page.wide = false
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	local nowhere = sheet_or_item(page, phone)
+	check("an item that no sphere gets says so once, for every sphere", visible(nowhere, "Who gets it · No sphere")
+		and visible(nowhere, "Every sphere · Not loaded") and visible(nowhere, "omp does not load it in the projects folder of any sphere.")
+		and by_key(nowhere, "why-2") == nil)
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	local some = sheet_or_item(page, phone)
+	check("spheres with the same reason share one line that names their folders", visible(some, "Who gets it")
+		and visible(some, "alpha, gamma · Not loaded") and visible(some, "omp does not load it in ~/alpha or ~/gamma."))
+	Kit.leave(page)
+end

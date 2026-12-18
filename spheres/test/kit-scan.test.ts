@@ -355,6 +355,15 @@ test("Kit shows Spheres' own skill as a read-only bundle that every project reac
 	expect(none.bundles.some(b => b.kind === "spheres")).toBe(false);
 });
 
+test("Kit lists only the skills that omp reads: a SKILL.md in a skill's own folders is not a skill", () => {
+	const f = fixture("nested-skill");
+	const outer = skill(f.agentDir, "writing", "Outer skill.");
+	const inner = skill(path.join(f.agentDir, "skills", "writing", "scripts", "node_modules", "slopless"), "slopless", "Package skill.");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	expect(kit.items.some(i => i.path === outer)).toBe(true);
+	expect(kit.items.some(i => i.path === inner)).toBe(false);
+});
+
 test("the lightweight estimate carries the member that restricts a skill", () => {
 	const f = fixture("estimate-restriction");
 	const cli = path.join(repo, "bin", "simul");

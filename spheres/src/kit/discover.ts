@@ -11,6 +11,8 @@ import { projectOwnLists } from "../spheres-file.ts";
 import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
+/** omp checked the folder and did not load the item, for no reason that Kit can name. The view names the folder. */
+const NOT_LOADED = "omp does not load it";
 const BATCH_OVERHEAD = 64 * 1024;
 const packageProvider = /^(?:agent-plugins|claude-plugins|skillshare)$/;
 const key = (item: Pick<KitItem, "kind" | "path" | "name">) => `${item.kind}\0${canonicalPath(item.path)}\0${["mcp", "command"].includes(item.kind) ? item.name : ""}`;
@@ -69,7 +71,7 @@ function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerRe
 		return { ...item, state: "closed", reason: "Disabled in omp settings" };
 	}
 	const other = result.active.find(candidate => candidate.kind === item.kind && candidate.name === item.name);
-	return { ...item, state: "closed", reason: other ? `Shadowed by ${other.path}` : "Not loaded by omp for this project" };
+	return { ...item, state: "closed", reason: other ? `Shadowed by ${other.path}` : NOT_LOADED };
 }
 
 /** Keep the child's own reason (a missing signal or a failed command) for the Kit page. Never retry here. */

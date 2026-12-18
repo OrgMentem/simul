@@ -941,6 +941,12 @@ local function field(label, body, key, mono)
 	return U.div("kit-field", { U.text("kit-fl", label, "l"), U.text("kit-ro" .. (if mono then " is-mono" else ""), body, "v") }, key)
 end
 
+-- "a", "a or b", "a, b or c".
+local function either(names)
+	if #names < 2 then return names[1] or "" end
+	return table.concat(names, ", ", 1, #names - 1) .. " or " .. names[#names]
+end
+
 -- A sheet closes by its outside act: a tap outside, esc, or the phone's pull.
 -- With no verb the sheet has no foot. One layer serves every client, and the
 -- pane's size is the size of the client that used it last, so the sheet does
@@ -1022,10 +1028,12 @@ item_detail = function(st)
 			U.text("kit-meta-k", (KIND_NAMES[item.kind] or "Item") .. " in " .. item.group.label .. " · " .. context_text, "source"),
 			U.text("kit-meta-p", Model.short(item.path, model.home), "path"),
 		}, "source"))
-	local chips, details = {}, {}
+	local chips, details, reasons, by_reason, gets, checked = {}, {}, {}, {}, false, true
 	for _, sphere in model.columns do
 		local reach = Model.cell(item, sphere)
 		local simple = reach.tone == "open" or reach.tone == "absent"
+		gets = gets or reach.tone == "open" or reach.tone == "namespace"
+		checked = checked and reach.tone ~= "unknown"
 		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
 		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
 		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
@@ -1039,10 +1047,37 @@ item_detail = function(st)
 			U.text("", sphere.name .. (if not simple then " · " .. reach.label else ""), "name")
 		)))
 		if not simple then
-			table.insert(details, field(sphere.name .. " · " .. reach.label, Model.reach(item, sphere) or "Kit could not check this item", "why-" .. sphere.index))
+			-- Spheres with the same state and the same reason share one line.
+			local text = if reach.plain then "" else Model.reach(item, sphere) or "Kit could not check this item"
+			local id = reach.label .. "\0" .. text
+			local group = by_reason[id]
+			if not group then
+				group = { label = reach.label, text = text, plain = reach.plain, spheres = {} }
+				by_reason[id] = group
+				table.insert(reasons, group)
+			end
+			table.insert(group.spheres, sphere)
 		end
 	end
-	local reach = { U.text("kit-fl", "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
+	for _, group in reasons do
+		local names, folders = {}, {}
+		for _, sphere in group.spheres do
+			table.insert(names, sphere.name)
+			if sphere.project then table.insert(folders, Model.short(sphere.project, model.home)) end
+		end
+		local every = #model.columns > 1 and #group.spheres == #model.columns
+		local text = group.text
+		-- omp gave no cause: name the projects folders that it checked.
+		if group.plain then
+			text = if every then "omp does not load it in the projects folder of any sphere."
+				elseif #folders == #group.spheres then "omp does not load it in " .. either(folders) .. "."
+				else "omp does not load it."
+		end
+		table.insert(details, field((if every then "Every sphere" else table.concat(names, ", ")) .. " · " .. group.label, text,
+			"why-" .. group.spheres[1].index))
+	end
+	local nobody = #model.columns > 0 and checked and not gets
+	local reach = { U.text("kit-fl", if nobody then "Who gets it · No sphere" else "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
 	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
 	if col and Write.can_deny(item) then
 		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link") }, "other-list"))

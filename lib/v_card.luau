@@ -2117,8 +2117,8 @@ local function text_box(child: any, typing: boolean, bar: string?, leave: string
 		back.p.actions = { click = leave }
 	end
 	wrapped.p.actions = child.p.actions
-	-- The rewind's rows (lib/rewind_card.luau) keep to their end while they
-	-- open (`ar-rwc-end`), where the newest row is the pick.
+	-- The rewind's rows (lib/rewind_card.luau) keep to their end while the
+	-- pick stays on the newest row (`ar-rwc-end`).
 	local class = child.p.class or ""
 	local stream = string.find(class, "ar-s-body", 1, true) ~= nil
 	local inner = wrapped.c[1]

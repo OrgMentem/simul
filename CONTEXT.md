@@ -298,38 +298,38 @@ _Avoid_: pack, profile, plugin
 The other spheres' bundles that a sphere's agents get as well as its own.
 _Avoid_: inherit, import, include
 
-**Kit** (planned):
+**Kit**:
 A page of Projects that shows every bundle's items and which spheres'
 agents can use each one. There you move items between bundles, turn an
 item off in a sphere and edit its fields.
 _Avoid_: bundle editor, kit out, reach
 
-**Kit folder** (planned):
+**Kit folder**:
 An optional folder where Simul keeps the bundles you give it and the
 Shelf, so you can keep them in Git; the spheres file can live there too.
 Kit shows more than it holds: global and Learned items, and bundles
 managed elsewhere.
 _Avoid_: store, repo, registry
 
-**Managed elsewhere** (planned):
+**Managed elsewhere**:
 A bundle that Simul does not write, because you keep it with another tool
 or by hand. Kit shows where omp loads its items. You can deny them per
 sphere. Use your tool to change its files.
 _Avoid_: external, read-only, locked (a lock marks a restricted list)
 
-**Shelf** (planned):
+**Shelf**:
 A bundle that no sphere gets. Remove puts an item there; you can move it
 back or delete it.
 _Avoid_: trash (the macOS Trash), archive, disabled
 
-**Learned** (planned):
+**Learned**:
 The skills that agents wrote for themselves while they worked. Every agent
 gets them until you move one into a bundle or remove it.
 _Avoid_: managed (omp's word and its folder's name)
 
 **List**:
 A named set of items that you define, each with its kind (`model:`,
-`provider:`, `tool:`, `mcp:`, `skill:`, `agent:`, `extension:`) and a pattern;
+`provider:`, `tool:`, `mcp:`, `skill:`, `rule:`, `agent:`, `extension:`) and a pattern;
 one list can mix kinds. A sphere denies or allows a list; a bundle never does.
 _Avoid_: limit, grant, group, policy
 

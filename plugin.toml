@@ -15,11 +15,12 @@ window = "window.luau"
 # to set each flow step's layout over the shared panel animation. page.css (a
 # project's page) shares the reply field style from cards.css. widget.css
 # fills the queue widget's ring in Tern's widget bar (lib/widget.luau).
-# arrival.css (lib/arrival.luau) comes last: it overrides carousel.css's fade.
+# arrival.css (lib/arrival.luau) comes after carousel.css: it overrides its fade.
 # drawer.css keeps the ask card inset and adjusts its buttons on the phone.
 # info.css is Simul's one ⓘ (lib/info.luau); view-menu.css (find's view
-# menu, the sorts, the row's phone count badges) comes last, over layers.css,
-# focus.css and top.css; tour.css (the first-run tour, lib/tour.luau) after it.
+# menu, the sorts, the row's phone count badges) comes after layers.css,
+# focus.css and top.css to override them; tour.css (the first-run tour,
+# lib/tour.luau) follows it, then move.css, inbox.css and rewind.css.
 styles = ["styles/base.css", "styles/top.css", "styles/lanes.css", "styles/cards.css", "styles/carousel.css", "styles/rail.css", "styles/projects.css", "styles/layers.css", "styles/sheets.css", "styles/new-agent.css", "styles/project-setup.css", "styles/page.css", "styles/quick.css", "styles/widget.css", "styles/arrival.css", "styles/focus.css", "styles/cold.css", "styles/compact.css", "styles/drawer.css", "styles/info.css", "styles/view-menu.css", "styles/tour.css", "styles/move.css", "styles/inbox.css", "styles/rewind.css"]
 
 # The roster. "Show Simul" opens it or goes to the open one; a palette

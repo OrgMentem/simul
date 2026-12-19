@@ -2607,10 +2607,10 @@ local function look(roster: Roster): boolean
 	end
 	-- A card kept in its lane for its rewind (lib/rewind_card.luau
 	-- `keep_lane`) goes back to the list's lane once the rewind closes:
-	-- the list is read again then, once.
+	-- the list is read again then, until a list is taken in.
 	local kept_for = (roster :: any).lane_kept
 	if kept_for ~= nil and not require("./lib/rewind_card").keeps(roster.ui, kept_for) then
-		(roster :: any).lane_kept, roster.list_key, current = nil, nil, false
+		roster.list_key, current = nil, false
 	end
 	if not current then
 		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
@@ -2630,10 +2630,8 @@ local function look(roster: Roster): boolean
 				-- (lib/rewind_card.luau `keep_lane`).
 				if take ~= nil then
 					local kept = require("./lib/rewind_card").keep_lane(roster.ui, roster.list, take)
-					if kept ~= nil then
-						take = kept;
-						(roster :: any).lane_kept = roster.ui.sheet.pane
-					end
+					if kept ~= nil then take = kept end
+					(roster :: any).lane_kept = if kept ~= nil then roster.ui.sheet.pane else nil
 				end
 				if again then
 					roster.list_key = nil

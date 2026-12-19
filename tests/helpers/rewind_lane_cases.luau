@@ -115,12 +115,28 @@ local function scenario(R, focus)
 	check("no new list: the roster does not read the list again" .. tag, reads == before, tostring(reads - before))
 
 	r.ui.sheet = nil
+	table.clear(r.frame.reveals)
+	-- The first read after the close fails: the next look reads again.
+	local held = stored
+	stored = nil
 	H.clock += 250
 	R.look(r)
-	check("the close lets the card go to its lane, with one read" .. tag, lane_of_card() == "working" and reads == before + 1)
+	-- The focus's view is derived again from the list's members at the
+	-- close, so there the card goes to its lane at once.
+	check("a failed read at the close leaves the list in hand" .. tag,
+		lane_of_card() == (if focus then "working" else "needs") and reads == before + 1)
+	stored = held
 	H.clock += 250
 	R.look(r)
-	check("and no read after it" .. tag, reads == before + 1)
+	check("the next read lets the card go to its lane" .. tag, lane_of_card() == "working" and reads == before + 2)
+	local shown = false
+	for _, reveal in r.frame.reveals do
+		if reveal.path == C.path_card("working", 101) then shown = true end
+	end
+	check("and brings the open card into sight there" .. tag, shown and r.ui.lane == "working", "lane=" .. tostring(r.ui.lane))
+	H.clock += 250
+	R.look(r)
+	check("and no read after it" .. tag, reads == before + 2)
 	Store.get = get
 end
 

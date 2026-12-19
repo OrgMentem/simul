@@ -120,6 +120,11 @@ for _,bad in {"unmapped","spheres"} do
 	if bad=="unmapped" then check("unmapped Focus is by design: no note",note==0)
 	else check(bad.." list says why",note==1 and string.find(Fake.text(VM.panel(ctx)),"showing all spheres",1,true)~=nil) end
 	for _,row in r.focus_counts.spheres do check(bad.." row in view",row.in_view) end
+	if bad=="spheres" then
+		local segs=Fake.by_class(VM.panel(ctx),"ar-fc-seg")
+		check("direct Focus keeps Follow Focus lit, not dimmed",not Fake.has_class(segs[1],"is-dim") and Fake.has_class(segs[1],"is-on"))
+		check("direct Focus shows sphere rows, not the no-Focus hint",#Fake.by_class(VM.panel(ctx),"ar-fc-hint")==0 and #Fake.by_class(VM.panel(ctx),"ar-fc-row")>0)
+	end
 end
 list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_spheres_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true
 check("no spheres file has no sphere rows",#r.focus_counts.spheres==0)

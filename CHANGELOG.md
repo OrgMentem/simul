@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.436.3
+
+- **The rewind on a crew's card stays where you scroll it.** A crew card
+  moves to another lane each time a worker starts or stops, and the move
+  put the rewind's text back at one place. Now the card stays in its lane
+  while its rewind is open.
+- **The rewind opens at the most recent message on a phone that comes
+  back too.** After a force quit, the phone showed the rewind at its oldest
+  row. The text keeps to its end until you move the pick.
+
 ## Changes in 0.436.2
 
 - **The rewind on a card scrolls freely on the iPhone.** Its text kept to

@@ -590,19 +590,21 @@ do
 		and string.find(text, "omp is here now", 1, true) ~= nil)
 	check("card: the text box keeps to its end, with no row reveal; the card goes back to its place in the lane",
 		#log.reveals == 1 and log.reveals[1].path == "main.app.body.card7" and log.reveals[1].opening == true)
-	local function holds_end(at: number): boolean
+	local function holds_end(): boolean
 		local later = table.clone(ctx)
-		later.now = at
+		later.now = 400
 		local body = Fake.find({ k = "div", p = {}, c = RC.card(later, agent(), { main, reply }) }, function(nd) return nd.p ~= nil and nd.p.key == "body" end)
 		return body ~= nil and string.find(body.p.class, "ar-rwc-end", 1, true) ~= nil
 	end
-	check("card: it keeps to its end only while it opens, so a drag is not pulled back", holds_end(100) and not holds_end(103))
+	check("card: it keeps to its end while the pick stays on the newest row, so a client that comes back opens there too", holds_end())
 	local before_go = #sent
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	local go_node = Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "go" end)
 	check("card: no Rewind here where omp is now", #sent == before_go and go_node ~= nil and go_node.p.actions == nil)
 
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	check("card: a move lets the end go and brings the pick into sight", not holds_end()
+		and log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3" and log.reveals[#log.reveals - 1].align == nil)
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
 	kids = RC.card(ctx, agent(), { main, reply })
 	text = Fake.text({ k = "div", p = {}, c = kids })
@@ -719,6 +721,48 @@ do
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	check("compaction: Rewind here asks for the compaction's own entry", sent[#sent].act == "rewind-to" and sent[#sent].payload.target == "k1")
 	RC.goings[7] = nil
+end
+
+-- The card keeps its lane while its rewind is open (RC.keep_lane) ---------------------
+
+do
+	local RC = require("../lib/rewind_card")
+	-- A crew of the lead (7) and a worker (8): the crew's card stands in the
+	-- crew's lane, the lead's own lane in `own_lane`.
+	local function crew_list(lane: string, worker: string): any
+		return {
+			rev = 4, facts = { counts = { needs = 0, working = 0, idle = 0 } },
+			agents = {
+				{ pane = 7, lane = lane, own_lane = "idle", crew = 7, state = "idle" },
+				{ pane = 8, lane = worker, crew = 7, hidden_in_crew = true, state = if worker == "working" then "working" else "idle" },
+			},
+			crews = { { root = 7, members = { 7, 8 }, edges = {}, lane = lane, needs = {} } },
+		}
+	end
+	local function solo_list(lane: string, state: string): any
+		return { rev = 2, facts = { counts = { needs = 0, working = 0, idle = 0 } }, agents = { { pane = 7, lane = lane, state = state } } }
+	end
+	local ui: any = { sheet = { kind = "rewind", card = true, pane = 7 } }
+	local before, after = crew_list("needs", "needs"), crew_list("working", "working")
+	local kept = RC.keep_lane(ui, before, after)
+	check("lane: a crew card stays in its lane while its lead's rewind is open, as a worker moves the crew",
+		kept ~= nil and kept.crews[1].lane == "needs" and kept.agents[1].lane == "needs" and kept.agents[1].own_lane == "idle"
+		and kept.agents[2].lane == "working" and after.crews[1].lane == "working" and after.agents[1].lane == "working")
+	check("lane: the lanes count the card where it stays, and the roster reads the list again",
+		kept ~= nil and kept.facts.counts.needs == 1 and kept.facts.counts.working == 1 and kept.rev ~= after.rev)
+	check("lane: a list that moves the card again keeps it there too", kept ~= nil and RC.keep_lane(ui, kept, crew_list("idle", "idle")) ~= nil
+		and (RC.keep_lane(ui, kept, crew_list("idle", "idle")) :: any).crews[1].lane == "needs")
+	check("lane: a card that did not move is taken as it is", RC.keep_lane(ui, before, crew_list("needs", "working")) == nil)
+	ui.sheet.pane = 8
+	check("lane: a worker's rewind keeps its crew's card", RC.keep_lane(ui, before, after) ~= nil)
+	local broke = solo_list("working", "working")
+	table.insert(broke.agents, { pane = 8, lane = "working", state = "working" })
+	check("lane: a worker whose crew broke up has a card of its own: that card is not held", RC.keep_lane(ui, before, broke) == nil)
+	ui.sheet.pane = 7
+	local solo = RC.keep_lane(ui, solo_list("working", "working"), solo_list("needs", "idle"))
+	check("lane: a card of its own keeps its lane and takes the agent's news", solo ~= nil and solo.agents[1].lane == "working" and solo.agents[1].state == "idle")
+	check("lane: with no rewind open the card moves", RC.keep_lane({ sheet = nil }, before, after) == nil
+		and RC.keep_lane({ sheet = { kind = "rewind", pane = 7 } }, before, after) == nil)
 end
 
 T.done()

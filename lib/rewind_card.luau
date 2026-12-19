@@ -189,14 +189,8 @@ end
 type X = {
 	card: boolean, pick: number?, req: string?, req_at: number?, going: string?, going_at: number?,
 	error: string?, error_at: number?, cause: string?, cause_at: number?, identity: C.Identity?, title: string?,
-	end_until: number?,
+	at_end: boolean?,
 }
-
--- How long the text box keeps to its end after the first read (epoch s):
--- long enough for the rows' layout. A box that keeps to its end for good
--- pulled the rows back to the end under a drag on the iPhone (the user,
--- 2026-12-18, of 0.436.1: "it moves, then jumps back to the end").
-local END_S = 2
 
 local datas: { [any]: Data } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -452,7 +446,7 @@ function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 			if type(child) == "table" and child.p ~= nil and child.p.key == "main" then table.insert(out, child) end
 		end
 		-- `ar-rwc-end`: the text box keeps to its end (lib/v_card.luau `text_box`).
-		local at_end = data ~= nil and x.end_until ~= nil and ctx.now < x.end_until
+		local at_end = data ~= nil and x.at_end == true
 		table.insert(out, U.el("div", {
 			key = "body",
 			class = "ar-card-body ar-rwc" .. (if at_end then " ar-rwc-end" else "") .. (if x.req ~= nil and data ~= nil then " is-moving" else ""),
@@ -504,19 +498,22 @@ end
 -- where a tap on it puts it (roster.luau `place`). A move (no `align`) keeps
 -- a projects list where you scrolled it.
 -- The first read (`align` "end") picks the newest row, at the end of the
--- text box, which keeps to its end for END_S (`end_until`, lib/v_card.luau
--- `text_box`): only the card goes to its place. A row reveal there lost to
--- the card's on the phone, whose frames coalesce, and the rewind opened at
--- the oldest row; a `scroll` to the end went out before the rows' layout
--- and stopped short (2026-12-18). Any other reveal ends the hold.
+-- text box, which keeps to its end until the pick moves (`at_end`,
+-- lib/v_card.luau `text_box`): only the card goes to its place. A row
+-- reveal there lost to the card's on the phone, whose frames coalesce, and
+-- the rewind opened at the oldest row; a `scroll` to the end went out
+-- before the rows' layout and stopped short (2026-12-18). Kept to its end,
+-- the box opens there on a client that comes back too (the phone app
+-- after a force quit draws each box at its top). A drag lets it go (Tern's
+-- `scroll` `stick`); what pulled the rows back under a drag was the card
+-- moving lanes (RC.keep_lane). Any other reveal ends the hold.
 local function reveal(sheet: C.Sheet, x: X, h: any, align: string?)
 	local box = if x.pick ~= nil and sheet.pane ~= nil then h.box_path(sheet.pane) else nil
 	if box == nil then return end
 	if align == "end" then
-		x.end_until = h.now() + END_S
-		h.render_later(END_S * 1000 + 100)
+		x.at_end = true
 	else
-		x.end_until = nil
+		x.at_end = nil
 		h.reveal(box .. ".r" .. x.pick, align)
 	end
 	h.place(sheet.pane, align ~= nil)
@@ -584,7 +581,7 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 		local i = tonumber(value)
 		if data ~= nil and i ~= nil and data.rows[i] ~= nil and x.going == nil then
 			if pickable(data.rows[i]) then
-				x.pick, x.cause, x.end_until = i, nil, nil
+				x.pick, x.cause, x.at_end = i, nil, nil
 			end
 		end
 	elseif act == "rwp-move" then
@@ -711,6 +708,64 @@ end
 -- Whether `sheet` is a card rewind.
 function RC.is(sheet: any): boolean
 	return type(sheet) == "table" and sheet.kind == "rewind" and sheet.card == true
+end
+
+-- The card that draws `pane` in `list` (its crew's root for a crew member,
+-- lib/links.luau `project`) and the lane it stands in.
+local function card_of(list: C.List, pane: number): (number?, C.Lane?)
+	for _, agent in list.agents do
+		if agent.pane == pane then
+			for _, crew in list.crews or {} do
+				if agent.crew ~= nil and crew.root == agent.crew then return crew.root, crew.lane end
+			end
+			return pane, agent.lane
+		end
+	end
+	return nil, nil
+end
+
+-- While a card's rewind is open, its card keeps the lane it stands in in
+-- `before` (the list in hand). A card in another lane is another node, and
+-- Tern draws its text box anew at its top: a crew card, whose lane follows
+-- every member, threw the rows back each time a worker started or stopped
+-- (the user, 2026-12-19, of a crew's lead: "scroll attempts bounce back to
+-- the anchor"; disbanding the crew ended it). A copy of `list` with the card
+-- in its lane from `before` (a crew's root and the crew: the root's own
+-- lane stays in `own_lane`), or nil when the card did not move. The roster
+-- takes it for each new list (roster.luau `look`) and for the focus's view
+-- of it (lib/search.luau `refresh`); the rewind's close lets the card go.
+-- The copy's rev is not the list's, so the roster reads the list again at
+-- each look (Model.beat) and takes the list as it is once the rewind closes.
+function RC.keep_lane(ui: any, before: C.List?, list: C.List?): C.List?
+	local sheet = ui.sheet
+	if not RC.is(sheet) or before == nil or list == nil or sheet.pane == nil then return nil end
+	local was_card, was_lane = card_of(before, sheet.pane)
+	local card, lane = card_of(list, sheet.pane)
+	if was_card == nil or was_card ~= card or was_lane == nil or was_lane == lane then return nil end
+	local copy = table.clone(list)
+	copy.agents = table.clone(list.agents)
+	for i, agent in copy.agents do
+		if agent.pane == card then
+			local kept = table.clone(agent)
+			kept.lane = was_lane
+			copy.agents[i] = kept
+		end
+	end
+	if list.crews ~= nil then
+		local crews = table.clone(list.crews)
+		for i, crew in crews do
+			if crew.root == card then
+				local kept = table.clone(crew)
+				kept.lane = was_lane
+				crews[i] = kept
+			end
+		end
+		copy.crews = crews
+	end
+	copy.facts = table.clone(list.facts)
+	copy.facts.counts = C.lane_counts(copy.agents)
+	copy.rev = list.rev + 0.25
+	return copy
 end
 
 return RC

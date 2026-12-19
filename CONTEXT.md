@@ -324,7 +324,8 @@ _Avoid_: trash (the macOS Trash), archive, disabled
 
 **Learned**:
 The skills that agents wrote for themselves while they worked. Every agent
-gets them until you move one into a bundle or remove it.
+gets them until you move one into a bundle or remove it; a sphere can
+deny one.
 _Avoid_: managed (omp's word and its folder's name)
 
 **List**:

@@ -111,8 +111,8 @@ check("other key returns to search only",not F.open(ctx) and calls[#calls][1]=="
 act("fc-open"); act("fc-open"); check("tab again ends the cursor",not F.open(ctx))
 act("fc-open"); act("fc-map")
 check("Edit mapping opens the Focus table in Settings › Projects",calls[#calls][1]=="sheet-settings" and calls[#calls][2]=="projects.focus" and not F.open(ctx))
-for _,bad in {"unmapped","domains"} do
-	r.focus_override=nil; list.focus={mode=if bad=="unmapped" then "Work" else nil,view=nil,how=bad,direct=if bad=="domains" then {"missing"} else nil,unknown=if bad=="domains" then {"missing"} else nil}
+for _,bad in {"unmapped","spheres"} do
+	r.focus_override=nil; list.focus={mode=if bad=="unmapped" then "Work" else nil,view=nil,how=bad,direct=if bad=="spheres" then {"missing"} else nil,unknown=if bad=="spheres" then {"missing"} else nil}
 	ctx=refresh(); r.ui.search_open=true; r.ui.focus_panel=true
 	check(bad.." eye has no warning",#Fake.by_class(VM.eye(ctx,true),"ar-fc-warning")==0)
 	check(bad.." lens has no warning",#Fake.by_class(VM.panel(ctx),"ar-fc-warning")==0 and #Fake.by_class(VM.panel(ctx),"ar-fc-seg")==3)

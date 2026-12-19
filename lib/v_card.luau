@@ -446,10 +446,8 @@ end
 --   hidden    the question, `hidden in its pane`, and Show (`answer-go`).
 -- An answer on its way (Model.answering) marks the option or button it chose
 -- and leaves the others inert until the list shows the next question or step.
--- The options sit under the header, out of the card's tap area. A dialog known
--- only from the transcript stays text: the question, its options and `answer in
--- its pane` (not for an agent Tern no longer draws: its pane looks blank, and
--- its card offers the restart instead).
+-- The options sit under the header, out of the card's tap area. Without a
+-- live dialog the card shows the question and options as text only.
 
 -- How long after an agent starts to wait the card takes a dialog it has not
 -- read yet as loading: the window reads the pane's dialog within a look or
@@ -464,18 +462,54 @@ local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
 		else U.text("ar-card-note", "Answer in its pane", "answer")
 end
 
-local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent): { any }
+-- An HTML ask can reach the host before the window can read its controls.
+-- Use only the form's prose and labels, never input values or saved answers.
+local function form_prompt(pane: number, open: boolean): string?
+	local form = require("./form_answers").source(pane)
+	if form == nil then return nil end
+	local first = form.fields[1]
+	if not open and first ~= nil and has_text(first.question) then
+		return U.clip(first.question, C.LIMIT.question)
+	end
+	local lines: { string } = {}
+	for _, tab in form.tabs do
+		if tab.fields[1] ~= nil and tab.fields[1] > C.LIMIT.fields then break end
+		for _, text in tab.texts do
+			table.insert(lines, text)
+		end
+		for _, index in tab.fields do
+			if index > C.LIMIT.fields then break end
+			local field = form.fields[index]
+			if field.question ~= "" and field.question ~= lines[#lines] then
+				table.insert(lines, field.question)
+			end
+			if #field.options > 0 then
+				local labels: { string } = {}
+				for i, option in field.options do
+					if i > C.LIMIT.options then break end
+					table.insert(labels, U.clip(option.label, C.LIMIT.option))
+				end
+				table.insert(lines, "Options: " .. table.concat(labels, " · "))
+			end
+		end
+	end
+	return if #lines > 0 then U.clip(table.concat(lines, "\n"), C.LIMIT.full_text) else nil
+end
+
+local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	local out: { any } = {}
 	local dialog = agent.dialog
-	local question = if dialog ~= nil then dialog.question else agent.text
-	if question ~= nil and question ~= "" then
+	local question = if dialog ~= nil then dialog.question else nil
+	if question == nil or not has_text(question) then
+		question = form_prompt(agent.pane, open) or agent.text
+	end
+	if question ~= nil and has_text(question) then
 		table.insert(out, U.text("ar-card-text", question, "question"))
+	elseif agent.undrawn ~= true then
+		table.insert(out, pane_line(ctx, agent))
 	end
 	if dialog ~= nil and #dialog.options > 0 then
 		table.insert(out, U.text("ar-card-opts", "Options: " .. table.concat(dialog.options, " · "), "options"))
-	end
-	if agent.undrawn ~= true then
-		table.insert(out, pane_line(ctx, agent))
 	end
 	return out
 end
@@ -1608,6 +1642,11 @@ end
 -- The text box of an open needs-you card without a dialog; a card you left
 -- keeps it, hidden (Card.member).
 local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+	-- Without a dialog the roster does not request a full message. Its
+	-- empty detail must not hide the question the closed card already has.
+	if agent.state == "waiting_input" and agent.undrawn ~= true then
+		return dialog_nodes(ctx, agent, true)
+	end
 	local said = if agent.text ~= "" then agent.text else nil
 	local body = open_text(ctx, agent)
 	-- An agent Tern no longer draws may be mid-turn, with no final
@@ -1640,9 +1679,6 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 				U.text("ar-card-fail-t", agent.failure or "The reason is not available here. The pane shows the whole turn.", "t"),
 			}, "b"),
 		}))
-	end
-	if agent.state == "waiting_input" and agent.undrawn ~= true then
-		table.insert(body, pane_line(ctx, agent))
 	end
 	-- A reminder ("the decisions in my last message still need your
 	-- answer") lists what it points to after the message, in the
@@ -1709,7 +1745,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 		elseif now_dialog ~= nil and live ~= nil then
 			head, ask = live_nodes(ctx, agent, now_dialog, live, open)
 		else
-			head = dialog_nodes(ctx, agent)
+			head = dialog_nodes(ctx, agent, open)
 		end
 		if open then
 			body = said_text(ctx, agent)
@@ -1740,6 +1776,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 		end
 		if open then
 			body = needs_text(ctx, agent)
+		elseif agent.state == "waiting_input" and agent.undrawn ~= true then
+			for _, node in dialog_nodes(ctx, agent, false) do
+				table.insert(main_kids, node)
+			end
 		elseif need == nil and said ~= nil then
 			table.insert(main_kids, U.text("ar-card-text", agent.preview or said, "text"))
 		end

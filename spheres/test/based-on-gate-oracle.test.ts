@@ -340,9 +340,11 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 			let after = JSON.stringify({ ...initial, spheres: outsideEdit === "delete" ? [f.spheres[1]] :
 				[...initial.spheres, { name: "rival", projects_folder: folder }] });
 			write(f.policy, before);
-			for (const dir of ["tests/helpers", "tests/samples"]) {
-				fs.cpSync(path.join(repository, dir), path.join(scratch, dir), { recursive: true });
-			}
+			// Bun's recursive cpSync fails on nested directories on NFS.
+			const tests = path.join(scratch, "tests");
+			fs.mkdirSync(tests);
+			const copy = child("Copy host fixtures", deadline, ["cp", "-R", "tests/helpers", "tests/samples", tests], { cwd: repository });
+			assert(copy.success, `Cannot copy host fixtures: ${copy.stderr}`);
 			// Inject the same isolated Tern API as roster_harness.sh and host_harness.sh.
 			const sources = flavor === "simul" ? ["lib", "roster.luau"] : ["lib", "spheres/lib", "spheres/host.luau"];
 			for (const locus of sources) {

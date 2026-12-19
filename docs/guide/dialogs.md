@@ -143,10 +143,12 @@ field to answer it in your own words.
 
 ## Answer in the pane
 
-`Answer in its pane` means you need to answer in the agent's pane. Press Enter
-to go there. Simul shows it for a question that it cannot read. If the
-question changes before you answer, Simul does not send the answer and
-shows the reason on the card or in the dock.
+If Simul can read the question but not its controls, the card shows the
+question as text. Press Enter to open the agent's pane and answer there.
+If Simul cannot read the question either, the card says **Answer in its pane**.
+
+If the question changes before you answer, Simul does not send the answer
+and shows the reason on the card or in the dock.
 
 See [Known limits](../reference/limits.md#replies-and-dialogs) for large
 dialogs and pictures in forms, and

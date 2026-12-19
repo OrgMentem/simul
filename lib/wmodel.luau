@@ -662,6 +662,20 @@ function WModel.build(input: Input): C.List?
 		end
 		if agent.state == "waiting_input" then
 			row.dialog = live or d.dialog
+			-- A prompt without a readable dialog can still have a question in
+			-- omp's feed. Never put the previous turn's preview ahead of it.
+			if row.dialog == nil and Feed.fresh(feed, now) and feed.state == "waiting-for-input" then
+				local wait = feed.wait
+				local label = if type(wait) == "table" then wait.label else nil
+				-- HTML asks carry their actual questions in the form file.
+				-- Until it arrives, prefer this turn's words to the last reply.
+				if label == nil or label == "waiting for user input" then
+					label = if type(feed.turn) == "table" then feed.turn.say else nil
+				end
+				if type(label) == "string" and string.find(label, "%S") then
+					row.text, row.preview = simul.clip(label, LIMIT.question), nil
+				end
+			end
 		end
 		local context = agent.context
 		if context ~= nil then

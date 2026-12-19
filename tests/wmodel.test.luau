@@ -294,6 +294,21 @@ do
 	check("a new command changes the key", WModel.key(more) ~= WModel.key(with_commands))
 end
 
+do
+	local function prompt(state: string, updated: number, label: string, say: string?): C.Agent
+		local agent = mk(1, "waiting_input", NOW - 10, { last_message = "Previous message" })
+		return find(build({ agent }, { [1] = tf({ feed = {
+			state = state, updated_at = updated, turn = { say = say }, wait = { kind = "approval", label = label, since = NOW - 10 },
+		} }) }), 1)
+	end
+	local row = prompt("waiting-for-input", NOW, "Allow the preview build?")
+	check("a current approval prompt replaces the previous message", row.text == "Allow the preview build?" and row.dialog == nil)
+	check("a stale approval is not a current prompt", prompt("waiting-for-input", NOW - 1000, "Old?").text == "Previous message")
+	check("an ended wait cannot supply a prompt", prompt("working", NOW, "Old?").text == "Previous message")
+	check("a generic wait label never replaces a message", prompt("waiting-for-input", NOW, "waiting for user input").text == "Previous message")
+	check("the current question beats a previous reply", prompt("waiting-for-input", NOW, "waiting for user input", "Which build?").text == "Which build?")
+end
+
 -- A dialog read from the pane beats the transcript's, and makes a dialog on its own.
 do
 	local live: C.Dialog = {

@@ -1565,10 +1565,15 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local prev = roster.order
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
 	local previous, previous_view = roster.list, Search.Focus.view(roster)
+	-- The focus's view as it was drawn: derived again from `previous`, a card
+	-- kept in its lane for its rewind (lib/rewind_card.luau `keep_lane`)
+	-- would read as one that moved.
+	local previous_scope = roster.focus_scope
 	roster.list = list
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
-	local before_visible = Search.Focus.list(previous, view, ui)
+	local before_visible = if previous_scope ~= nil and view ~= nil and Search.Focus.same(previous_view, view)
+		then previous_scope else Search.Focus.list(previous, view, ui)
 	local after_visible = Search.current(roster, now)
 	if not Search.Focus.same(previous_view, view) then
 		Lanes.release(ui)
@@ -2600,6 +2605,13 @@ local function look(roster: Roster): boolean
 			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
 		end
 	end
+	-- A card kept in its lane for its rewind (lib/rewind_card.luau
+	-- `keep_lane`) goes back to the list's lane once the rewind closes:
+	-- the list is read again then, once.
+	local kept_for = (roster :: any).lane_kept
+	if kept_for ~= nil and not require("./lib/rewind_card").keeps(roster.ui, kept_for) then
+		(roster :: any).lane_kept, roster.list_key, current = nil, nil, false
+	end
 	if not current then
 		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
 		if ok and type(raw) == "table" then
@@ -2615,15 +2627,13 @@ local function look(roster: Roster): boolean
 					take, again = require("./lib/arrival").hold(roster, list, key)
 				end
 				-- While a card's rewind is open, the card keeps its lane
-				-- (lib/rewind_card.luau `keep_lane`): the list is read again at
-				-- each look and taken in once for each list.
+				-- (lib/rewind_card.luau `keep_lane`).
 				if take ~= nil then
 					local kept = require("./lib/rewind_card").keep_lane(roster.ui, roster.list, take)
 					if kept ~= nil then
-						again = true
-						take = if (roster :: any).lane_kept == key then nil else kept
+						take = kept;
+						(roster :: any).lane_kept = roster.ui.sheet.pane
 					end
-					(roster :: any).lane_kept = if kept ~= nil then key else nil
 				end
 				if again then
 					roster.list_key = nil

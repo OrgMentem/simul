@@ -734,8 +734,8 @@ end
 -- lane stays in `own_lane`), or nil when the card did not move. The roster
 -- takes it for each new list (roster.luau `look`) and for the focus's view
 -- of it (lib/search.luau `refresh`); the rewind's close lets the card go.
--- The copy's rev is not the list's, so the roster reads the list again at
--- each look (Model.beat) and takes the list as it is once the rewind closes.
+-- The copy keeps the list's rev, so the roster does not read the list again
+-- until it changes; it reads it once when the rewind closes (RC.keeps).
 function RC.keep_lane(ui: any, before: C.List?, list: C.List?): C.List?
 	local sheet = ui.sheet
 	if not RC.is(sheet) or before == nil or list == nil or sheet.pane == nil then return nil end
@@ -764,8 +764,28 @@ function RC.keep_lane(ui: any, before: C.List?, list: C.List?): C.List?
 	end
 	copy.facts = table.clone(list.facts)
 	copy.facts.counts = C.lane_counts(copy.agents)
-	copy.rev = list.rev + 0.25
+	-- The members out of their crew's lane, as lib/links.luau `project`
+	-- counts them, against the lane the crew keeps.
+	if copy.crews ~= nil and list.facts.in_crews ~= nil then
+		local by: { [number]: C.Agent } = {}
+		for _, agent in copy.agents do by[agent.pane] = agent end
+		local in_crews = { needs = 0, working = 0, idle = 0 }
+		for _, crew in copy.crews do
+			for _, member in crew.members do
+				local agent = by[member]
+				local own = if agent ~= nil then agent.own_lane or agent.lane else nil
+				if own ~= nil and own ~= crew.lane then (in_crews :: any)[own] += 1 end
+			end
+		end
+		copy.facts.in_crews = in_crews
+	end
 	return copy
+end
+
+-- Whether the card rewind on `pane` is still open, so its card still keeps
+-- its lane (RC.keep_lane).
+function RC.keeps(ui: any, pane: number): boolean
+	return RC.is(ui.sheet) and ui.sheet.pane == pane
 end
 
 return RC

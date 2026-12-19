@@ -748,8 +748,13 @@ do
 	check("lane: a crew card stays in its lane while its lead's rewind is open, as a worker moves the crew",
 		kept ~= nil and kept.crews[1].lane == "needs" and kept.agents[1].lane == "needs" and kept.agents[1].own_lane == "idle"
 		and kept.agents[2].lane == "working" and after.crews[1].lane == "working" and after.agents[1].lane == "working")
-	check("lane: the lanes count the card where it stays, and the roster reads the list again",
-		kept ~= nil and kept.facts.counts.needs == 1 and kept.facts.counts.working == 1 and kept.rev ~= after.rev)
+	check("lane: the lanes count the card where it stays; the rev stays the list's",
+		kept ~= nil and kept.facts.counts.needs == 1 and kept.facts.counts.working == 1 and kept.rev == after.rev)
+	local counted = crew_list("working", "working")
+	counted.facts.in_crews = { needs = 0, working = 0, idle = 1 }
+	local recount = RC.keep_lane(ui, before, counted)
+	check("lane: the members out of the kept crew's lane count as in crews, the working worker too",
+		recount ~= nil and recount.facts.in_crews.working == 1 and recount.facts.in_crews.idle == 1 and recount.facts.in_crews.needs == 0)
 	check("lane: a list that moves the card again keeps it there too", kept ~= nil and RC.keep_lane(ui, kept, crew_list("idle", "idle")) ~= nil
 		and (RC.keep_lane(ui, kept, crew_list("idle", "idle")) :: any).crews[1].lane == "needs")
 	check("lane: a card that did not move is taken as it is", RC.keep_lane(ui, before, crew_list("needs", "working")) == nil)

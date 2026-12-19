@@ -1996,7 +1996,7 @@ local function palette(): { Spec }
 	end
 	table.insert(specs, {
 		pane = 9231, state = "waiting_input", title = "Approve the preview build", project = "courier-kit", age = 240,
-		model = "Opus 5.5", alert = true, session = 5, text = "Waiting for your preview approval.", context = 0.28, version = LATEST,
+		model = "Opus 5.5", alert = true, session = 5, text = "Allow the preview build to run on the shared runner?", context = 0.28, version = LATEST,
 		cache = { age = 240, ttl = 3600 },
 	})
 	local decide = "Do you want the old pages removed now or after the release?"

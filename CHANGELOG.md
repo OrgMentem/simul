@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.436.5
+
+- **Waiting cards keep the question in view.** When Simul can read the
+  question but not its controls, opening the card shows the question
+  instead of **Answer in its pane**.
+
 ## Changes in 0.436.4
 
 - **A crew's card that stays in its lane for its rewind is quiet with a

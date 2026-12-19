@@ -308,7 +308,42 @@ do
 		and string.find(text, "Message unavailable", 1, true) == nil, text)
 end
 
--- A dialog card: plain question and options, no editor; a tap on it is the way to its pane.
+-- The window cannot read the controls. The host still has the open HTML
+-- ask, or just the text Tern supplied. Opening the card must keep it.
+do
+	local Forms = require("../lib/form_answers")
+	local source = Forms.source
+	local form = require("../lib/form").parse([[<form><fieldset><legend>Which build?</legend>
+		<label><input type="radio" name="build" value="a">Stable</label>
+		<label><input type="radio" name="build" value="b">Preview</label></fieldset>
+		<label>Key<input type="password" name="key" value="private-value"></label></form>]])
+	for _, open in { false, true } do
+		local ctx = ctx_of({ open = if open then 102 else nil, detail = { pane = 102, pending = false, unavailable = false, cut = false } })
+		local agent = by_pane(ctx.list, 102)
+		agent.dialog, agent.reason.kind = nil, "waiting"
+		agent.text = "Allow this command?"
+		Forms.source = source
+		local text = text_of(card_of(app_of(ctx), agent))
+		check("a waiting card keeps the session prompt, open=" .. tostring(open),
+			text:find("Allow this command?", 1, true) and not text:find("Answer in its pane", 1, true), text)
+		Forms.source = function(pane) return if pane == 102 then form else nil end
+		local card = card_of(app_of(ctx), agent)
+		text = text_of(card)
+		check("the open form beats the last message, open=" .. tostring(open),
+			text:find("Which build?", 1, true) and not text:find("Allow this command?", 1, true)
+			and not text:find("Answer in its pane", 1, true) and not text:find("private-value", 1, true), text)
+		if open then
+			check("the fallback lists options and the next question without sending controls",
+				text:find("Stable · Preview", 1, true) and text:find("Key", 1, true)
+				and not has_act(card, "answer=102:1"), text)
+		end
+		Forms.source = source
+		agent.text = nil
+		check("only an unreadable prompt needs the pane", text_of(card_of(app_of(ctx), agent)):find("Answer in its pane", 1, true) ~= nil)
+	end
+end
+
+-- A dialog card: plain question and options, no editor.
 do
 	for _, open in { false, true } do
 		local ctx = ctx_of({ open = if open then 102 else nil, cursor = { needs = 102 } })
@@ -319,7 +354,7 @@ do
 		end) == 0)
 		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
 		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "Options: yes · no", 1, true) ~= nil)
-		check(label .. " says to answer in its pane", string.find(text_of(card), "Answer in its pane", 1, true) ~= nil)
+		check(label .. " does not redirect a readable question", string.find(text_of(card), "Answer in its pane", 1, true) == nil)
 		check(label .. " has the close icon", Fake.act(Fake.by_key(card, "close")) == "sheet-close=102" and Fake.act(Fake.by_key(card, "main")) == "head=102")
 		check(label .. " has no md body", #Fake.all(card, function(n)
 			return n.k == "md"

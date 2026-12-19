@@ -27,7 +27,7 @@ end
 -- A Focus file that names only unknown spheres has an unresolved mapping.
 -- A Focus with no spheres mapped shows every agent without reporting a fault.
 function F.unresolved(view: any): boolean
-	return view.follow ~= false and view.how == "domains" and (view.file.mapped or view.file.view) == nil and #(view.unknown or {}) > 0
+	return view.follow ~= false and view.how == "spheres" and (view.file.mapped or view.file.view) == nil and #(view.unknown or {}) > 0
 end
 
 local function mode(view: any): any
@@ -38,7 +38,7 @@ local function mode(view: any): any
 end
 
 local function follow_present(view: any): boolean
-	return view.file.mode ~= nil or view.how == "domains"
+	return view.file.mode ~= nil or view.how == "spheres"
 end
 
 -- Follow Focus always shows; with no Focus on it is dimmed (user,

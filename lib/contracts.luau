@@ -900,8 +900,8 @@ export type Reason = {
 }
 
 -- An open omp question dialog. `question` and `options` come from the
--- transcript (the ask call's first question: the card shows them as text and
--- `answer in its pane`) or, with `live`, from the dialog in the agent's pane
+-- transcript (the ask call's first question and options as text) or, with
+-- `live`, from the dialog in the agent's pane
 -- (lib/ask.luau), which the card answers (act `answer`).
 -- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
 -- the open card draws again (lib/v_drawer.luau); nil without one.

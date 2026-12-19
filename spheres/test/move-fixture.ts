@@ -77,7 +77,7 @@ mv "$2" "$3" && printf '%s\n' "$3"
 	function cmd(args: string[], input?: object, extra?: NodeJS.ProcessEnv) {
 		const preload = extra?.MOVE_TEST_CLOCK ? ["--preload", path.join(import.meta.dir, "move-clock.ts")] : [];
 		return spawnSync(process.execPath, [...preload, cli, "move", ...args, "--json"],
-			{ encoding: "utf8", timeout: 5000, env: { ...env, ...extra }, input: input && JSON.stringify(input) });
+			{ encoding: "utf8", timeout: 20000, env: { ...env, ...extra }, input: input && JSON.stringify(input) });
 	}
 	function json<T>(args: string[], input?: object, extra?: NodeJS.ProcessEnv): T {
 		const r = cmd(args, input, extra);

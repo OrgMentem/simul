@@ -2614,6 +2614,17 @@ local function look(roster: Roster): boolean
 				if list ~= nil then
 					take, again = require("./lib/arrival").hold(roster, list, key)
 				end
+				-- While a card's rewind is open, the card keeps its lane
+				-- (lib/rewind_card.luau `keep_lane`): the list is read again at
+				-- each look and taken in once for each list.
+				if take ~= nil then
+					local kept = require("./lib/rewind_card").keep_lane(roster.ui, roster.list, take)
+					if kept ~= nil then
+						again = true
+						take = if (roster :: any).lane_kept == key then nil else kept
+					end
+					(roster :: any).lane_kept = if kept ~= nil then key else nil
+				end
 				if again then
 					roster.list_key = nil
 				end

@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.436.4
+
+- **A crew's card that stays in its lane for its rewind is quiet with a
+  focus on.** With a sphere focus, each new list showed the card as one
+  that had just come into **Needs you**: a landing and a jump of the lane.
+- **The lane counts of a crew kept in its lane are right.** A worker that
+  works while its crew's card stays in **Needs you** counts in **Working**.
+
 ## Changes in 0.436.3
 
 - **The rewind on a crew's card stays where you scroll it.** A crew card

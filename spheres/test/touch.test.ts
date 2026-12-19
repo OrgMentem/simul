@@ -380,8 +380,9 @@ describe("class of a path", () => {
 		expect(classify([{ path: `${W}/dev/pub/r/a.ts`, tree: false, field: "t" }], odd)[0].kind).toBe("unknown");
 	});
 
-	// Bun opens a path to resolve it, so these exist (stat) and do not resolve (realpath fails). Each is in a
-	// sphere with no allow (dev, or devs on /dev) and in no sphere (private, or /dev with no such sphere).
+	// Bun up to 1.4 opened a path to resolve it, so these existed (stat) and did not resolve (realpath
+	// failed); Bun 1.5 resolves a file with mode 0. Either way the class is the same. Each is in a sphere
+	// with no allow (dev, or devs on /dev) and in no sphere (private, or /dev with no such sphere).
 	const devs = (): ClassContext => ({ ...ctx, spheresFile: canonicalSpheresFile(spheresFileFrom({ version: 2, spheres: [{ name: "devs", projects_folder: "/dev" }] }, HOME)) });
 	const kinds = (out: PathClass[]) => out.map(c => [c.kind, c.unchanged, c.spheres]);
 
@@ -396,7 +397,6 @@ describe("class of a path", () => {
 			}
 			for (const [base, want] of [[`${W}/dev`, ["inSphere", null, ["dev"]]], [`${W}/private`, ["unchanged", "no sphere", []]]] as const)
 				for (const f of ["shut.txt", "s.sock"]) {
-					expect(() => fs.realpathSync(`${base}/${f}`)).toThrow(); // the premise: it does not resolve
 					expect([f, ...kinds(one(`${base}/${f}`))]).toEqual([f, want]);
 				}
 			expect(kinds(one("/dev/stderr"))).toEqual([["unchanged", "no sphere", []]]);

@@ -627,41 +627,40 @@ function Runs.widget_view(runs: { Run }): any?
 
 	local now = now_s()
 	local rows: { any } = {}
-	-- Reserve space for failures first, but keep Running first on the card.
-	-- Each section needs a heading and at least one row below it.
-	local limit = 32
-	local next_row = 1
-	local function section(title: string, count: number, last: number): (number, number)
-		if count == 0 or next_row >= last then return 0, 0 end
-		rows[next_row] = { heading = true, text = title, label = tostring(count) }
-		local first = next_row + 1
-		local visible = math.min(count, last - next_row)
-		next_row = first + visible
-		-- Keep at least two actionable rows before spending a slot on a count.
-		if visible >= 3 and visible < count and title ~= "Failed" then
-			visible -= 1
-			rows[first + visible] = { text = "+" .. tostring(count - visible) .. " more", tone = "muted" }
+	-- Never trade a run's buttons for a heading. If the grouped card would
+	-- overflow, keep the first 32 runs in their original order.
+	local finished = #runs - going - failed
+	local headings = (if going > 0 then 1 else 0) + (if failed > 0 then 1 else 0) + (if finished > 0 then 1 else 0)
+	local grouped = #runs + headings <= 32
+	local running, failures, ended = 0, 0, 0
+	if grouped then
+		if going > 0 then
+			running = 1
+			rows[running] = { heading = true, text = "Running", label = tostring(going) }
 		end
-		return first, first + visible
+		if failed > 0 then
+			failures = running + going + 1
+			rows[failures] = { heading = true, text = "Failed", label = tostring(failed) }
+		end
+		if finished > 0 then
+			ended = #runs + headings - finished
+			rows[ended] = { heading = true, text = "Ended", label = tostring(finished) }
+		end
 	end
-	local reserved = if failed > 0 then failed + 1 else 0
-	local running, running_end = section("Running", going, limit - reserved)
-	local failures, failures_end = section("Failed", failed, limit)
-	local ended, ended_end = section("Ended", #runs - going - failed, limit)
-	for _, r in runs do
-		local index: number
-		if live(r) then
-			if running == running_end then continue end
-			index = running
-			running += 1
-		elseif r.status == "failed" then
-			if failures == failures_end then continue end
-			index = failures
-			failures += 1
-		else
-			if ended == ended_end then continue end
-			index = ended
-			ended += 1
+	for i, r in runs do
+		if i > 32 then break end
+		local index = i
+		if grouped then
+			if live(r) then
+				running += 1
+				index = running
+			elseif r.status == "failed" then
+				failures += 1
+				index = failures
+			else
+				ended += 1
+				index = ended
+			end
 		end
 		local name = string.match(r.cwd, "([^/]+)/*$") or r.cwd
 		local text = if r.status == "running" then (r.url or "running")

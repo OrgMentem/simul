@@ -432,35 +432,29 @@ do
 	local many = table.create(30, long)
 	table.insert(many, r)
 	local full = Runs.widget_view(many).card
-	check("the last failure keeps its Log and Close buttons on a full card",
-		#full == 32 and full[31].heading and full[31].text == "Failed" and full[32].id == r.id
-		and full[32].actions[1].id == "log" and full[32].actions[2].id == "close")
-	check("the running section counts omitted runs without offering actions",
-		full[1].label == "30" and full[29].id == long.id and full[30].text == "+2 more"
-		and full[30].tone == "muted" and full[30].id == nil and full[30].actions == nil)
-	local history = table.create(30, done)
-	table.insert(history, r)
-	local past = Runs.widget_view(history).card
-	check("the ended section counts omitted runs", past[2].id == r.id and past[3].text == "Ended"
-		and past[32].text == "+2 more" and past[32].tone == "muted" and past[32].actions == nil)
+	check("30 running plus one failed keep all actions without headings",
+		#full == 31 and full[1].id == long.id and full[30].id == long.id and full[31].id == r.id
+		and full[31].actions[1].id == "log" and full[31].actions[2].id == "close")
 	local tight = table.create(29, r)
 	table.insert(tight, long)
 	table.insert(tight, boot)
 	local limited = Runs.widget_view(tight).card
-	check("a single running slot keeps Log and Stop instead of an overflow count",
-		limited[1].text == "Running" and limited[1].label == "2" and limited[2].id == long.id
-		and limited[2].actions[1].id == "log" and limited[2].actions[2].id == "stop"
-		and limited[3].text == "Failed" and limited[3].label == "29" and limited[32].id == r.id)
+	check("29 failed plus two running keep both Log and Stop buttons in the original order",
+		#limited == 31 and limited[1].id == r.id and limited[29].id == r.id
+		and limited[30].id == long.id and limited[31].id == boot.id
+		and limited[30].actions[1].id == "log" and limited[30].actions[2].id == "stop"
+		and limited[31].actions[1].id == "log" and limited[31].actions[2].id == "stop")
 	table.remove(tight, 1)
-	table.insert(tight, long)
-	local pair = Runs.widget_view(tight).card
-	check("two running slots keep both runs", pair[2].id == long.id and pair[3].id == boot.id and pair[4].text == "Failed")
-	local crowded = table.create(32, r)
-	table.insert(crowded, 1, long)
-	table.insert(crowded, 1, done)
-	local failures = Runs.widget_view(crowded).card
-	check("failures take every available slot before other runs", failures[1].text == "Failed"
-		and failures[1].label == "32" and failures[2].id == r.id and failures[32].id == r.id)
+	local exact = Runs.widget_view(tight).card
+	check("headings stay when every row fits exactly", #exact == 32 and exact[1].text == "Running"
+		and exact[2].id == long.id and exact[3].id == boot.id and exact[4].text == "Failed" and exact[32].id == r.id)
+	local history = table.create(30, done)
+	table.insert(history, r)
+	table.insert(history, long)
+	table.insert(history, boot)
+	local past = Runs.widget_view(history).card
+	check("overflow keeps the first 32 runs, including ended runs", #past == 32 and past[1].id == done.id
+		and past[30].id == done.id and past[31].id == r.id and past[32].id == long.id)
 	local mine: any = { id = "5", cwd = "/p", key = "k", label = "k", cmd = "zensical serve", pane = 5, started = 100, status = "running", seen = true, prev = "" }
 	Runs.step(mine, { running = { line = "vim notes.md", ms = 5 }, last = { line = "zensical serve", status = 0, took_ms = 9 } }, 130)
 	check("another program in the run's shell: the run ended", mine.status == "done")

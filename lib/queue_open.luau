@@ -32,8 +32,8 @@ Q.ACT = "simul-queue"
 Q.DISMISS_ACT = "simul-queue-dismiss"
 Q.STALE_S = 15
 
--- `at`: the window's `tern.now()`, which tells one request from the next;
--- `time`: `os.time()`, for staleness; `pane`: the card to open.
+-- `at` is a sequence, not a clock. Keep its wire name so a window can
+-- continue from old requests and marks. Only expiry uses wall time.
 export type Request = { at: number, time: number, pane: number }
 
 type Order = { time: number, at: number }
@@ -42,33 +42,36 @@ local function ordered(req: any): boolean
 	return type(req) == "table" and type(req.time) == "number" and type(req.at) == "number"
 end
 
-local function newer(a: Order, b: Order): boolean
-	return a.time > b.time or (a.time == b.time and a.at > b.at)
+local function valid(req: any): boolean
+	return ordered(req) and type(req.pane) == "number"
 end
 
-local function fresh(req: any, now: number): boolean
-	return ordered(req) and type(req.pane) == "number" and now - req.time <= Q.STALE_S
+-- Older hosts stored tostring(at) rather than a record.
+local function mark(value: any): number?
+	if type(value) == "string" then return tonumber(value) end
+	return if ordered(value) then value.at else nil
 end
 
--- What the window stores: `raw` (the key's value now) with roster pane
--- `roster`'s request replaced by `req`, and stale requests dropped.
-function Q.put(raw: any, roster: number, req: Request, now: number): { [string]: Request }
+-- A queued write may not have reached the daemon, and another writer can
+-- replace the snapshot. Never issue the same sequence twice in this VM.
+local issued = 0
+
+-- After a restart either record can be ahead: the window may have saved
+-- the request first, or the block may have acted on the event first.
+function Q.put(raw: any, seen: any, roster: number, pane: number, now: number): { [string]: Request }
+	local key = tostring(roster)
+	local prior = if type(raw) == "table" then raw[key] else nil
+	local saved = if type(seen) == "table" then seen[key] else nil
+	issued = math.max(issued, mark(prior) or 0, mark(saved) or 0) + 1
 	local out: { [string]: Request } = {}
 	if type(raw) == "table" then
-		for key, old in raw do
-			if type(key) == "string" and fresh(old, now) then
-				out[key] = old
+		for other, old in raw do
+			if other ~= key and type(other) == "string" and valid(old) and now - old.time <= Q.STALE_S then
+				out[other] = old
 			end
 		end
 	end
-	-- A restart resets tern.now(). Order two requests even in the same
-	-- second, and never reuse the id of a request still on disk.
-	local key = tostring(roster)
-	local prior = out[key]
-	if prior ~= nil and req.at <= prior.at then
-		req = { at = prior.at + 1, time = req.time, pane = req.pane }
-	end
-	out[key] = req
+	out[key] = { at = issued, time = now, pane = pane }
 	return out
 end
 
@@ -90,11 +93,9 @@ export type Wiring = {
 }
 
 local wired: Wiring? = nil
--- Older versions saved only tostring(at). A new request replaces that id
--- with both clocks: tern.now() alone starts over when the window restarts.
-local taken: { [string]: Order | string } = {}
+local taken: { [string]: Order } = {}
 -- Input since a request began waiting for its agent cancels the request.
-local waiting: { [string]: { order: Order, rev: number } } = {}
+local waiting: { [string]: { at: number, rev: number } } = {}
 local loaded = false
 
 function Q.wire(w: Wiring)
@@ -131,12 +132,11 @@ local function open(w: Wiring, roster: any, pane: number)
 	w.jump(roster, pane)
 end
 
--- Keep the newest fresh request on the roster. A late action or an old
--- kv snapshot must neither undo a choice nor start the input wait again.
-local function newest(a: any, b: any, now: number): any
-	if not fresh(b, now) then return a end
-	if not fresh(a, now) or newer(b, a) then return b end
-	return a
+-- Order before checking expiry: a clock change can make a newer request
+-- expire before an older one. Never act on that older request instead.
+local function newest(a: any, b: any): any
+	if not valid(a) then return if valid(b) then b else nil end
+	return if valid(b) and b.at > a.at then b else a
 end
 
 -- Act once, whether the request came by action or through the timer.
@@ -147,7 +147,7 @@ function Q.consume(target: any?, request: any?): boolean
 	end
 	local now = w.now()
 	if target ~= nil then
-		target.queue_latest = newest(target.queue_latest, request, now)
+		target.queue_latest = newest(target.queue_latest, request)
 	end
 	local ok, raw = pcall(w.get, Q.KEY)
 	if not loaded then
@@ -156,8 +156,9 @@ function Q.consume(target: any?, request: any?): boolean
 		loaded = true
 		if type(seen) == "table" then
 			for key, order in seen do
-				if type(key) == "string" and (ordered(order) or type(order) == "string") then
-					taken[key] = order
+				local at = mark(order)
+				if type(key) == "string" and at ~= nil then
+					taken[key] = if type(order) == "string" then { at = at, time = now } else order
 				end
 			end
 		end
@@ -166,19 +167,15 @@ function Q.consume(target: any?, request: any?): boolean
 	for pane, roster in w.rosters do
 		local key = tostring(pane)
 		local stored = if ok and type(raw) == "table" then raw[key] else nil
-		local req = newest(stored, roster.queue_latest, now)
-		roster.queue_latest = if fresh(req, now) then req else nil
-		if roster.excess or not ordered(req) or type(req.pane) ~= "number" then continue end
+		local req = newest(stored, roster.queue_latest)
+		roster.queue_latest = nil
+		if roster.excess or req == nil then continue end
 		local last = taken[key]
-		if type(last) == "string" then
-			if last == tostring(req.at) then continue end
-		elseif last ~= nil and not newer(req, last) then
-			continue
-		end
-		local live = fresh(req, now)
+		if last ~= nil and req.at <= last.at then continue end
+		local live = now - req.time <= Q.STALE_S
 		local rev = roster.input_rev or 0
 		local wait = waiting[key]
-		if wait ~= nil and (wait.order.time ~= req.time or wait.order.at ~= req.at) then
+		if wait ~= nil and wait.at ~= req.at then
 			wait = nil
 		end
 		-- Input since it began to wait: dropped.
@@ -187,7 +184,8 @@ function Q.consume(target: any?, request: any?): boolean
 		end
 		-- Not in this roster's list yet: wait for the next list, while fresh.
 		if live and Model.by_pane(agents(roster), req.pane) == nil then
-			waiting[key] = wait or { order = req, rev = rev }
+			roster.queue_latest = req
+			waiting[key] = wait or { at = req.at, rev = rev }
 			continue
 		end
 		waiting[key] = nil
@@ -203,7 +201,7 @@ function Q.consume(target: any?, request: any?): boolean
 		-- mark as long as the request could still open a card.
 		for key, order in taken do
 			local pane = tonumber(key)
-			if pane == nil or (w.rosters[pane] == nil and (type(order) == "string" or now - order.time > Q.STALE_S)) then
+			if pane == nil or (w.rosters[pane] == nil and now - order.time > Q.STALE_S) then
 				taken[key] = nil
 			end
 		end
@@ -231,7 +229,7 @@ end
 
 -- Tests only: forget what was taken, as a new roster half would.
 function Q.reset()
-	wired, taken, waiting, loaded = nil, {}, {}, false
+	wired, taken, waiting, loaded, issued = nil, {}, {}, false, 0
 end
 
 return Q

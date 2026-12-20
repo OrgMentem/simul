@@ -2983,8 +2983,7 @@ end
 -- the action can reach the block before kv reaches the daemon.
 function Cross.queue_ask(cx: WindowCx, roster: number, pane: number)
 	local Q = require("./lib/queue_open")
-	local now = os.time()
-	local requests = Q.put(tern.kv.get(Q.KEY), roster, { at = tern.now(), time = now, pane = pane }, now)
+	local requests = Q.put(tern.kv.get(Q.KEY), tern.kv.get(Q.SEEN_KEY), roster, pane, os.time())
 	require("./lib/kv").shared(tern, Q.KEY, requests)
 	pcall(function()
 		cx.session:event(roster, { ev = "action", id = "main.app", act = Q.ACT, value = requests[tostring(roster)] })

@@ -22,7 +22,7 @@ local function fixture(picked)
 	local calls = {}
 	local st = {
 		stamp = 3, visit = 0, writes = 0, active = true, model = {
-			bundles = { learned, source, target, shelf, global }, home = "/home", items = items, by_key = by_key,
+			columns = {}, bundles = { learned, source, target, shelf, global }, home = "/home", items = items, by_key = by_key,
 		},
 		callbacks = { focus = function() end, render = function() end },
 		write = { picked = keys }, write_scan = function() end,
@@ -80,19 +80,19 @@ Write.act(regular, "kit-w-target", shelf.path)
 assert(regular_calls[1].input.op == "remove" and regular_calls[1].input.destination == shelf.path)
 print("ok ordinary picks can still move to the Shelf")
 
-local deletes, delete_calls = fixture({ 4, 5 })
+local deletes, delete_calls = fixture({ 3, 4, 1 })
 local trash = text(View.bar(deletes, button), "Delete").p.actions.click
 local token = trash:match("=(.*)$")
 Write.act(deletes, "kit-w-pick", nil, deletes.model.items[1])
-assert(not text(View.bar(deletes, button), "Delete"))
-Write.act(deletes, "kit-w-picks-delete", Write.pick_token(deletes, Write.picks(deletes)))
+Write.act(deletes, "kit-w-picks-delete", token)
 assert(#delete_calls == 0)
 Write.act(deletes, "kit-w-pick", nil, deletes.model.items[1])
 Write.act(deletes, "kit-w-picks-delete", "old:" .. token)
 assert(#delete_calls == 0)
 Write.act(deletes, "kit-w-picks-delete", token)
-assert(delete_calls[1].input.op == "delete" and #delete_calls[1].input.items == 2)
-print("ok bulk Delete requires a current selection of only Shelf items")
+assert(delete_calls[1].input.op == "delete" and #delete_calls[1].input.items == 3 and #delete_calls == 1)
+assert(not deletes.write.picked)
+print("ok bulk Delete requires current picks and accepts a mix of Shelf, Learned and bundle items")
 
 local permission = fixture({})
 permission.undo = { op = "consent", target = "/home/target", receipt = "permission-receipt" }

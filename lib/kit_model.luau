@@ -394,7 +394,7 @@ function Model.groups(st)
 		end
 		-- A bundle with no items shows only when its folder exists: a new
 		-- bundle, or one that holds only other files. The Shelf always shows
-		-- while it is on: it is where Remove sends an item.
+		-- while it is on, even when it is empty.
 		local stack_notice = false
 		if not st.by_kind and not st.review and query == "" then
 			for _, index in model.stack_by_bundle[source.path] or {} do

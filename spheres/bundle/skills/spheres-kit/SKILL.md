@@ -14,8 +14,8 @@ Never keep a list of skills or their paths in a file. Such a list goes out of da
 - **Sphere:** a named group of project folders, for example `life` or `dev`. A folder can be in more than one sphere. A folder in no sphere is in **Other**.
 - **Bundle:** a folder with `skills/`, `rules/`, `agents/`, `commands/` and MCP files. A sphere gets the `.agents` folder of its projects folder, its extra `bundles`, and the bundles of the spheres in its **Also use**.
 - **Global:** the omp agent folder (`~/.omp/agent`). Every session gets it.
-- **Learned:** `~/.omp/agent/managed-skills`. `learn` and `manage_skill` write there. Every session gets it. omp owns this folder, so Kit only moves skills out of it.
-- **Shelf:** a bundle that no sphere gets. **Remove** puts an item there; **Delete** sends it from the Shelf to the Trash.
+- **Learned:** `~/.omp/agent/managed-skills`. `learn` and `manage_skill` write there. Every session gets it. Kit can move a learned skill out of this folder or delete it.
+- **Shelf:** a bundle that no sphere gets. **Move to… › Shelf** puts an item there. **Delete** sends an item directly to the Trash.
 - **Spheres:** this skill's own bundle. Spheres ships it and a release updates it. Do not edit it.
 - **Lists:** named groups of items such as `skill:NAME`, `rule:NAME`, `mcp:NAME`, `agent:NAME`, `tool:NAME` or `model:PROVIDER/ID`. A sphere's `deny` closes the items of a list; `allow` opens items of a restricted list.
 
@@ -75,8 +75,9 @@ Kit previews every change, writes it with a journal and can undo it. Use it for 
 | Move an item to a bundle | `{"op": "move", "path": FILE, "destination": BUNDLE}`; add `"name"` when the file holds more than one item |
 | Move a learned skill to a sphere | `simul kit move-learned --skill NAME --sphere NAME --json` |
 | Put an item on the Shelf | `{"op": "remove", "path": FILE}` |
-| Turn an item off in one sphere | `{"op": "deny", "path": FILE, "spheres": [NAME]}` (`lift` reverses it) |
-| Turn an item off in one project | `{"op": "deny", "path": FILE, "inProjects": [DIR]}` (`lift` with the same field reverses it) |
+| Send an item to the Trash | `{"op": "delete", "path": FILE, "name": NAME}` |
+| Deny an item in one sphere | `{"op": "deny", "path": FILE, "spheres": [NAME]}` (`lift` reverses it) |
+| Deny an item in one project | `{"op": "deny", "path": FILE, "inProjects": [DIR]}` (`lift` with the same field reverses it) |
 | Make a bundle | `{"op": "new-bundle", "destination": FOLDER, "spheres": [NAME]}`; with a Kit folder, `"name"` instead of `"destination"` |
 
 Paths are absolute. For `move`, `destination` is a bundle `path` from the scan, of kind `sphere` or `global`.

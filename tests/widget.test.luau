@@ -87,7 +87,7 @@ do
 	check("unknown: finished, no minutes", u.text == "1 needs you · W3 finished", u.text)
 	check("unknown: ring empty", u.value == 0, tostring(u.value))
 	local unknown = (u.card :: { any })[2]
-	check("unknown: no cold warning", unknown.meter == 0 and unknown.tone == "muted", unknown.text)
+	check("unknown: no meter or cold warning", unknown.meter == nil and unknown.tone == "muted" and has(unknown.text, "no cache yet"), unknown.text)
 	check("unknown: tooltip", has(u.title, "Cache: unknown") and not has(u.title, "Lifetime:"), u.title)
 end
 

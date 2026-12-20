@@ -190,7 +190,7 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 			)
 		table.insert(rows, {
 			text = card_text(head_text, 38),
-			meter = W.life(head_cache),
+			meter = if head_cache.state == "unknown" then nil else W.life(head_cache),
 			tone = if head_cache.state == "cold" then "error" elseif head_cache.state == "expiring" then "warn" else "muted",
 		})
 		if head_cache.state ~= "unknown" then

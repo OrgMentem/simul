@@ -77,14 +77,14 @@ scratch_dir() {
 }
 
 # Runs a command for at most OVNFS_SECONDS (then TERM, and KILL a second
-# later); a command it stops exits 124. Its output goes to files in the
-# scratch folder (out, err), not to a pipe: a child it leaves behind cannot
-# hold the probe open.
+# later), in a process group of its own: the signals reach its children too.
+# A command it stops exits 124. Its output goes to files in the scratch folder
+# (out, err), not to a pipe: no child can hold the probe open.
 limited() {
 	local began=$SECONDS
-	"$@" >"$scratch/out" 2>"$scratch/err" &
+	/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@" >"$scratch/out" 2>"$scratch/err" &
 	local pid=$!
-	(sleep "$OVNFS_SECONDS" && kill -TERM "$pid" && sleep 1 && kill -KILL "$pid") >/dev/null 2>&1 &
+	(sleep "$OVNFS_SECONDS" && kill -TERM -- "-$pid" && sleep 1 && kill -KILL -- "-$pid") >/dev/null 2>&1 &
 	local watcher=$!
 	wait "$pid"
 	local status=$?
@@ -144,6 +144,8 @@ worktrees)
 	if [ -n "$common" ]; then git worktree list --porcelain 2>/dev/null; fi
 	printf '@@ omp\n'
 	"$bin" worktree list --json 2>/dev/null
+	# omp's failure stays the look's: the host rejects the whole look.
+	omp_status=$?
 	if ! command -v ovnfs >/dev/null 2>&1; then
 		printf '@@ ovnfs-missing\n'
 	elif ! scratch_dir; then
@@ -154,6 +156,7 @@ worktrees)
 	else
 		printf '@@ ovnfs-failed %s\n' "$(ovnfs_why $? | one_line)"
 	fi
+	exit "$omp_status"
 	;;
 checkouts)
 	dirs=()
@@ -167,7 +170,17 @@ checkouts)
 	# A folder or file that cannot be read leaves every subagent unknown: the
 	# host then calls no checkout a leftover.
 	for dir in ${dirs[@]+"${dirs[@]}"}; do
-		[ -d "$dir" ] || continue
+		if [ ! -d "$dir" ]; then
+			# No folder: the session has no subagents, but only when its
+			# parent folder can be read and lacks it (a parent that denies
+			# a look hides the folder too).
+			parent=$(dirname -- "$dir")
+			if [ -d "$parent" ] && [ -r "$parent" ] && [ -x "$parent" ] && [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+				continue
+			fi
+			printf '@@ agents-failed cannot read %s\n' "$dir"
+			continue
+		fi
 		find "$dir" -type f -name '*.jsonl' ! -name changes.jsonl -print0 2>/dev/null \
 			| xargs -0 awk 'FNR > 3 { nextfile } /"type":"session"/ && match($0, /"id":"[A-Za-z0-9._-]+"/) { print "@@ agent " substr($0, RSTART + 6, RLENGTH - 7); nextfile }' 2>/dev/null
 		statuses=("${PIPESTATUS[@]}")

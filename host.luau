@@ -220,6 +220,10 @@ local channel = publish.channel()
 -- run knew of each pane that closed in the last Moves.PARTED_S: its facts and
 -- its reason (lib/moves.luau).
 local Proc = {
+	-- The session files of every running omp pane in every window, open or
+	-- closed (Proc.look_closed), when the last such look was complete; nil
+	-- while a window's panes are unknown. Probing.live_sessions reads it.
+	live = nil :: { files: { string }, at: number }?,
 	info = {} :: { [number]: any },
 	due = {} :: { [number]: number },
 	looked = {} :: { [number]: number },
@@ -2622,7 +2626,19 @@ function Proc.look_closed(info: any)
 		Proc.closed_windows, Proc.closed_layout_at = layout, tern.now()
 	end
 	local settled = Proc.background_ok >= Proc.closed_layout_at
+	-- The running sessions of all windows, or none known until every window
+	-- answered and the closed windows' look is newer than the layout.
+	local function note_live()
+		local files: { string } = {}
+		for _, p in panes do
+			if not p.exited and p.file ~= nil then
+				table.insert(files, p.file)
+			end
+		end
+		Proc.live = if settled then { files = files, at = tern.now() } else nil
+	end
 	if #others == 0 then
+		note_live()
 		Proc.note_closed(os.time(), panes, settled, inspected)
 		return
 	end
@@ -2640,6 +2656,7 @@ function Proc.look_closed(info: any)
 		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
 			if result.status ~= 0 then
+				Proc.live = nil
 				return
 			end
 			local got = 0
@@ -2654,7 +2671,10 @@ function Proc.look_closed(info: any)
 					got += 1
 				end
 			end
-			if got == #others then
+			if got ~= #others then
+				Proc.live = nil
+			else
+				note_live()
 				local ok_note, failure = pcall(Proc.note_closed, os.time(), panes, settled, inspected)
 				if not ok_note then
 					warn_once("recent-closed", "cannot keep the closed sessions", tostring(failure))
@@ -4194,11 +4214,14 @@ function Probing.refusal(result: ProcessResult?, why: string?, what: string): st
 	return nil
 end
 
--- The omp sessions that Tern's panes run, and their session folders (where
--- their subagents' session files are). Nil until a `tern inspect` answered:
--- before that a pane's transcript is only a guess from its folder.
-function Probing.live_sessions(): { ids: { [string]: boolean }, dirs: { string } }?
-	if not inspected then
+-- The omp sessions that Tern's panes run in every window (open, closed or
+-- background), and their session folders (where their subagents' session
+-- files are). Nil until a complete look of all windows answered recently
+-- (Proc.live): before that a live agent could be missing. `key` names the set.
+Probing.LIVE_MAX_AGE_MS = 6 * INSPECT_MS
+function Probing.live_sessions(): { ids: { [string]: boolean }, dirs: { string }, key: string }?
+	local live = Proc.live
+	if not inspected or live == nil or tern.now() - live.at > Probing.LIVE_MAX_AGE_MS then
 		return nil
 	end
 	local ids: { [string]: boolean } = {}
@@ -4210,20 +4233,25 @@ function Probing.live_sessions(): { ids: { [string]: boolean }, dirs: { string }
 			table.insert(dirs, (string.gsub(path, "%.jsonl$", "")))
 		end
 	end
+	for _, path in live.files do
+		add(path)
+	end
 	for _, path in exact do
 		add(path)
 	end
 	for _, link in links do
 		add(link.path)
 	end
-	return { ids = ids, dirs = dirs }
+	local sorted = table.clone(dirs)
+	table.sort(sorted)
+	return { ids = ids, dirs = dirs, key = table.concat(sorted, "\n") }
 end
 
 -- The ovnfs part of a worktree look: the checkouts ovnfs listed, and those
 -- of this project that no pane's session or subagent runs and whose folder
 -- lacks some of their work. `done` gets the part and why ovnfs could not be
 -- read (nil when it could, or when it is not installed).
-function Probing.checkouts(cwd: string, repo: Probe.Identity, porcelain: { { path: string, prunable: string? } }, answer: Probe.OvnfsAnswer, fail: (string) -> (), done: (ovnfs: Probe.Ovnfs, why: string?) -> ())
+function Probing.checkouts(cwd: string, repo: Probe.Identity, porcelain: { { path: string, prunable: string? } }, answer: Probe.OvnfsAnswer, fail: (string) -> (), done: (ovnfs: Probe.Ovnfs, why: string?, live_key: string?) -> ())
 	local listed: { Probe.OvnfsCheckout } = {}
 	if answer.text ~= nil then
 		local decoded = Probe.ovnfs_checkouts(answer.text, tern.json)
@@ -4252,7 +4280,7 @@ function Probing.checkouts(cwd: string, repo: Probe.Identity, porcelain: { { pat
 			-- A subagent may run any of them: none is a leftover yet.
 			return done({ listed = listed, rows = {} }, "could not read the agents' session folders: " .. unread)
 		end
-		done({ listed = listed, rows = Probe.ovnfs_leftovers(candidates, agents, files) }, answer.why)
+		done({ listed = listed, rows = Probe.ovnfs_leftovers(candidates, agents, files) }, answer.why, (live :: any).key)
 	end)
 end
 
@@ -4260,7 +4288,8 @@ end
 -- ovnfs mounts are no Git removal; a checkout ovnfs lists is judged by
 -- ovnfs's list (Probing.checkouts), not by omp's. `ovnfs_why`: why ovnfs
 -- could not be read.
-function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?, ovnfs_why: string?) -> ())
+-- `live_key`: the live session set the ovnfs leftovers were judged against.
+function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?, ovnfs_why: string?, live_key: string?) -> ())
 	Probing.run("worktrees", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
 		local refusal = Probing.refusal(result, why, "the worktree look")
 		if refusal ~= nil or result == nil then
@@ -4272,9 +4301,9 @@ function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (lef
 			return done(nil, "omp returned an invalid worktree list")
 		end
 		local porcelain = Probe.porcelain(porcelain_text)
-		Probing.checkouts(cwd, repo, porcelain, answer, fail, function(ovnfs, ovnfs_why)
+		Probing.checkouts(cwd, repo, porcelain, answer, fail, function(ovnfs, ovnfs_why, live_key)
 			Probing.owners(cwd, repo, from_omp, porcelain, ovnfs, fail, function(leftovers, owners_why)
-				done(leftovers, owners_why, ovnfs_why)
+				done(leftovers, owners_why, ovnfs_why, live_key)
 			end)
 		end)
 	end)
@@ -4433,17 +4462,18 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 		return done()
 	end
 	Probing.mark(cwd, true)
-	Probing.scan(cwd, bin, fail, function(leftovers, why, ovnfs_why)
+	Probing.scan(cwd, bin, fail, function(leftovers, why, ovnfs_why, live_key)
 		if leftovers == nil then
 			Probing.settle(cwd, nil, "could not list the worktrees: " .. (why or "no answer"))
 			return done()
 		end
 		local how, refusal, extra = Probe.removal(leftovers, path, action.stamp)
 		if how == "ovnfs" then
-			-- The look took a while: a pane may have resumed the session since.
+			-- The look took a while: a pane may have resumed the session, or
+			-- a session whose subagents the look did not read, since.
 			local live = Probing.live_sessions()
-			if Probe.claimed(leftovers, path, if live ~= nil then live.ids else nil) then
-				how, refusal = nil, name .. " has an agent in a pane again; Simul leaves it"
+			if live == nil or live.key ~= live_key or Probe.claimed(leftovers, path, live.ids) then
+				how, refusal = nil, name .. " may have an agent again; Simul leaves it"
 			end
 		end
 		if how == nil then

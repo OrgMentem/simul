@@ -12,6 +12,7 @@ export PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 cat >"$tmp/bin/omp" <<'SH'
 #!/bin/sh
 echo '[]'
+exit "${OMP_STATUS:-0}"
 SH
 # OVNFS_MODE: ok (default), fail or hang.
 cat >"$tmp/bin/ovnfs" <<'SH'
@@ -20,7 +21,7 @@ echo "$*" >>"$OVNFS_LOG"
 case ${OVNFS_MODE:-ok} in
 fail) echo "dial unix admin.sock: connect: connection refused" >&2; exit 1 ;;
 hang) exec sleep 30 ;;
-deaf) trap '' TERM; sleep 30 & wait ;;
+deaf) trap '' TERM; sleep 29.5 & wait ;;
 esac
 case $1 in
 ls) echo '{"checkouts":[{"name":"kit-trash","id":"I","path":"/c/kit-trash","source":"/r","touched":"T"}],"snapshots":[]}' ;;
@@ -56,6 +57,11 @@ out=$(OVNFS_MODE=deaf look)
 [[ $out == *'@@ ovnfs-failed ovnfs did not answer in 1 seconds' ]] || fail "a deaf daemon" "$out"
 [ $((SECONDS - began)) -le 4 ] || fail "a deaf daemon" "took $((SECONDS - began)) s"
 ok "a call that ignores TERM, with a child that keeps its output open: killed a second later"
+sleep 0.3
+! pgrep -f 'sleep 29.5' >/dev/null || fail "a deaf daemon" "its child still runs"
+ok "the timeout stops the call's children too"
+out=$(OMP_STATUS=1 look) && fail "omp failed" "the look succeeded: $out"
+ok "omp's failure is the look's, after the ovnfs part"
 /bin/mv "$tmp/bin/ovnfs" "$tmp/ovnfs"
 out=$(look)
 [[ $out == *'@@ ovnfs-missing' ]] || fail "no ovnfs" "$out"
@@ -87,6 +93,11 @@ out=$(bash tools/probe.sh checkouts "$live" -- kit-trash)
 chmod 755 "$live/Sub/Nested"
 [[ $out == *"@@ agents-failed cannot read $live"* ]] || fail "an unreadable folder" "$out"
 ok "a session folder that cannot be read is reported, not skipped"
+chmod 000 "$tmp/sessions"
+out=$(bash tools/probe.sh checkouts "$live" -- kit-trash)
+chmod 755 "$tmp/sessions"
+[[ $out == *"@@ agents-failed cannot read $live"* ]] || fail "a parent that denies a look" "$out"
+ok "a session folder hidden by its parent is reported, not taken as absent"
 
 remove() { bash tools/probe.sh remove ovnfs "$tmp/bin/omp" "$tmp/repo" /c/kit-trash "$@"; }
 : >"$OVNFS_LOG"

@@ -981,8 +981,10 @@ end
 -- project's sphere would add; `own`: the project's own .omp/AGENTS.md.
 -- `seed`: what the host has when it starts (Probing.poll): ok, none or
 -- failed. `age` in days.
-local PROBES: { [string]: { seed: string, age: number?, above: string?, own: number?, shadowed: boolean?, lost: boolean?, orphans: number?, error: string? } } = {
-	release = { seed = "ok", age = 0.1, above = "dev", own = 1190, shadowed = true, orphans = 1 },
+-- `checkout`: an ovnfs checkout of the project that no pane's session runs
+-- and whose folder lacks its work (Probe.ovnfs_leftovers).
+local PROBES: { [string]: { seed: string, age: number?, above: string?, own: number?, shadowed: boolean?, lost: boolean?, orphans: number?, checkout: boolean?, error: string? } } = {
+	release = { seed = "ok", age = 0.1, above = "dev", own = 1190, shadowed = true, orphans = 1, checkout = true },
 	["ledger-app"] = { seed = "ok", age = 1.2, above = "dev", own = 6240 },
 	papyrus = { seed = "ok", age = 0.4, above = "writing", own = 900 },
 	["atlas-docs"] = { seed = "none", above = "writing" },
@@ -1041,6 +1043,22 @@ function fixture.probe(cwd: string, now: number): any
 	local ids = { "t012345678", "t123456789", "t23456789a" }
 	for i = 1, spec.orphans or 0 do
 		table.insert(orphans, { path = "/Users/me/.omp/wt/" .. ids[i], reason = "task-isolation leftover (no live task owns it)" })
+	end
+	if spec.checkout then
+		table.insert(orphans, {
+			path = "/Users/me/checkouts/release-notes",
+			kind = "ovnfs-checkout",
+			parentRepo = cwd,
+			reason = "No pane runs the omp session that opened it, and its folder lacks some of its work",
+			checkout = {
+				name = "release-notes",
+				id = "7VTMLYQUN2LSWZ5LSDBCUCFLGY",
+				touched = "2026-12-18T15:06:35.177164847Z",
+				session = "01a287cd-9199-7267-87fa-2147aff6ca6b",
+				files = { "CHANGELOG.md", "lib/notes.luau", "lib/notes_view.luau", "tests/notes.test.luau" },
+				more = 3,
+			},
+		})
 	end
 	p.orphans = orphans
 	if spec.seed == "failed" then

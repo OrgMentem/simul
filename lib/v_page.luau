@@ -264,9 +264,11 @@ end
 -- another leftover into its place must not act on that one. The removal asks
 -- for a second tap first, on the same folder: the ask is bound to the
 -- project's folder and the leftover's path (`page.confirm`), not to the fix's
--- place in the list, and the button names the leftover.
+-- place in the list, and the button names the leftover. While it asks, an
+-- ovnfs checkout's row says what the removal deletes (`fix.warn`).
 local function check_row(page: C.PageUi, check: any, i: number, cwd: string?, copy_stamp: number?): any
 	local acts: { any } = {}
+	local warn: string? = nil
 	for j, fix in check.fixes do
 		if fix.kind == "copy-release" then
 			table.insert(acts, U.div("ar-mv-clipboard", {
@@ -277,6 +279,9 @@ local function check_row(page: C.PageUi, check: any, i: number, cwd: string?, co
 		end
 		local id = tostring(i) .. "." .. tostring(j)
 		local confirm = fix.kind == "remove-worktree" and page.confirm ~= nil and page.confirm.cwd == cwd and page.confirm.path == fix.path
+		if confirm and type(fix.warn) == "string" then
+			warn = fix.warn
+		end
 		table.insert(acts, button(
 			"f" .. j,
 			if confirm then fix.label .. "? tap again" else fix.label,
@@ -289,7 +294,7 @@ local function check_row(page: C.PageUi, check: any, i: number, cwd: string?, co
 		U.el("span", { class = "ar-pg-x", key = "x" }, { U.icon(check.icon or "x-circle") }),
 		U.div("ar-pg-sb", {
 			U.text("ar-pg-ft", check.text, "t"),
-			if check.sub ~= nil then U.text("ar-pg-sh", check.sub, "s") else nil,
+			if warn ~= nil then U.text("ar-pg-sh", warn, "s") elseif check.sub ~= nil then U.text("ar-pg-sh", check.sub, "s") else nil,
 			if check.command then U.text("ar-pg-sh ar-mv-command", check.command, "command") else nil,
 		}, "b"),
 		if #acts > 0 then U.div("ar-pg-fa", acts, "acts") else nil,
@@ -761,7 +766,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 					for _, entry in if type(current) == "table" then current else {} do
 						table.insert(out, entry)
 					end
-					table.insert(out, { cwd = cwd, op = "remove-worktree", path = fix.path, at = os.time() })
+					table.insert(out, { cwd = cwd, op = "remove-worktree", path = fix.path, stamp = fix.stamp, at = os.time() })
 					return out
 				end)
 				page.asked = os.time()

@@ -60,6 +60,24 @@ remove a task clone with uncommitted changes, a stash or a commit that no
 remote holds. A second tap confirms removal of that folder only. If the
 folder leaves the list, Simul clears its confirmation.
 
+When ovnfs is installed, **Checks** also reads `ovnfs ls`. It lists an
+ovnfs checkout of this folder as a leftover when both of these are true:
+
+- No omp pane in Tern runs the session that opened the checkout, and no
+  subagent of such a session runs it. A checkout with no recorded session
+  counts too. An omp session outside Tern counts as ended.
+- The folder does not have all of the checkout's work yet. ovnfs removes a
+  checkout itself about a day after its folder has everything. Simul leaves
+  those to ovnfs.
+
+Each leftover checkout has its own check and a **Remove** action. The first
+tap lists the changed files that the removal deletes. The second tap runs
+`ovnfs rm` without `--force`. ovnfs refuses when the checkout changed after
+the page showed it, or when it holds a commit that the folder's repository
+lacks. Use `ovnfs diff`, `ovnfs land` or `ovnfs apply` in a terminal to
+keep its work. If Simul cannot read the ovnfs list, **Checks** says why,
+and the Git checks still show.
+
 #### Move a project folder
 
 With omp, **Checks** offers a move when you place a project by hand in a

@@ -164,6 +164,40 @@ do
 	end
 	local git = find(mixed, "worktrees") :: Checks.Check
 	check("ovnfs: the Git leftover keeps its own Remove control", #git.fixes == 1 and git.fixes[1].path == "/w/t1" and git.text == "1 leftover worktree of this repo")
+
+	-- A checkout from a hand-run `ovnfs new` that ovnfs's own list names.
+	local function checkout(name: string, files: { string }, more: number, why: string?): Probe.Orphan
+		return {
+			path = "/Users/me/checkouts/" .. name,
+			kind = "ovnfs-checkout",
+			parentRepo = CWD,
+			reason = "No pane runs the omp session that opened it, and its folder lacks some of its work",
+			checkout = { name = name, id = "ID" .. name, touched = "2026-12-18T15:06:35Z", session = "S", files = files, more = more, files_why = why },
+		}
+	end
+	local hand = Checks.of(probe(function(value: Probe.ProbeValue)
+		value.orphans = {
+			{ path = "/w/t1", reason = "leftover" },
+			checkout("kit-trash", { "lib/kit_state.luau", "spheres/lib/kit_state.luau" }, 16),
+			checkout("empty", {}, 0),
+			checkout("unread", {}, 0, "ovnfs did not answer in 5 seconds"),
+		}
+	end), CWD)
+	local kit = find(hand, "ovnfs-checkout:/Users/me/checkouts/kit-trash") :: Checks.Check
+	check("ovnfs checkout: its own check, named, with why it is a leftover", not kit.ok and kit.text == "Leftover ovnfs checkout kit-trash" and (kit.sub or ""):find("No pane runs", 1, true) ~= nil)
+	local remove = kit.fixes[1]
+	check("ovnfs checkout: one Remove that carries the checkout the page shows", #kit.fixes == 1 and remove.kind == "remove-worktree" and remove.label == "Remove kit-trash" and remove.path == "/Users/me/checkouts/kit-trash" and remove.ovnfs == "kit-trash" and remove.stamp == "IDkit-trash@2026-12-18T15:06:35Z")
+	check("ovnfs checkout: the warning lists the paths it deletes", remove.warn == "Removing it deletes its changes to lib/kit_state.luau, spheres/lib/kit_state.luau and 16 more files", remove.warn)
+	check("ovnfs checkout: no listed path still warns", (find(hand, "ovnfs-checkout:/Users/me/checkouts/empty") :: Checks.Check).fixes[1].warn == "Removing it deletes the work its folder lacks")
+	check("ovnfs checkout: an unread list says why", ((find(hand, "ovnfs-checkout:/Users/me/checkouts/unread") :: Checks.Check).fixes[1].warn or ""):find("could not list: ovnfs did not answer", 1, true) ~= nil)
+	check("ovnfs checkout: the Git leftovers keep their own check", (find(hand, "worktrees") :: Checks.Check).text == "1 leftover worktree of this repo")
+
+	local unread = Checks.of(probe(function(value: Probe.ProbeValue)
+		value.ovnfs_error = "ovnfs did not answer in 5 seconds"
+	end), CWD)
+	local failed = find(unread, "ovnfs") :: Checks.Check
+	check("ovnfs unread: a failing check says why, and the Git part still passes", not failed.ok and failed.text == "Could not read ovnfs checkouts" and failed.sub == "ovnfs did not answer in 5 seconds" and #failed.fixes == 0
+		and (find(unread, "worktrees") :: Checks.Check).ok)
 end
 
 -- Big files -----------------------------------------------------------------------

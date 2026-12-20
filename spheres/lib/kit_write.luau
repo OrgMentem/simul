@@ -2,7 +2,7 @@
 local Edit = require("./textedit")
 local Model = require("./kit_model")
 local Write = {}
-local labels = { move = "Move to…", remove = "Move to the Shelf", delete = "Delete", replace = "Replace",
+local labels = { move = "Move to…", remove = "Move to the Shelf", delete = "Delete", ["remove-link"] = "Remove link", replace = "Replace",
 	edit = "Edit", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
 labels["file-in"] = labels.move -- Old journal entries can still be undone.
 labels["break-link"] = "Break link"
@@ -57,10 +57,31 @@ function Write.can_item(item)
 		or item.kind == "agent" or item.kind == "command")
 end
 
+-- The same answer feeds hold rows, the inspector, picks and the keyboard.
+-- Learned skills have their own journal route out of omp's folder.
+function Write.handoff_reason(item)
+	local group, owner = item.group, item.owner or item.group.owner
+	if group.managedSource then return "Installed by a Git source" end
+	if group.kind == "spheres" then return "Installed by Spheres" end
+	if group.kind == "package" or (owner and owner.kind == "package") then return "Installed by omp" end
+	if group.kind == "outside" then return "Project or package source" end
+	if not Write.can_item(item) then return item.unavailable or "Kit cannot change this source" end
+	if group.kind == "learned" and item.kind ~= "skill" then return "Installed by omp" end
+	if owner then
+		if owner.kind == "unmanaged" and (not owner.reason or owner.reason == "No consent on this host" or group.kind == "learned") then return nil end
+		if owner.kind == "chezmoi" or owner.kind == "skills-cli" or owner.kind == "unknown" or owner.writable == false then
+			return Model.owner(owner)
+		end
+	end
+	return nil
+end
+
 function Write.can_move(item)
-	local kind = item.group.kind
-	return not item.group.managedSource and Write.can_item(item)
-		and (kind == "shelf" or kind == "sphere" or kind == "global" or kind == "learned")
+	return Write.handoff_reason(item) == nil
+end
+
+function Write.delete_label(item)
+	return if item.owner and item.owner.link then labels["remove-link"] else labels.delete
 end
 
 function Write.can_deny(item)
@@ -70,7 +91,7 @@ end
 -- Its fields show in its details and save in place: not on the Shelf or in Learned, not a command.
 function Write.can_edit(item)
 	local kind = item.group.kind
-	return Write.can_move(item) and kind ~= "shelf" and kind ~= "learned" and item.kind ~= "command"
+	return not item.group.managedSource and Write.can_item(item) and (kind == "sphere" or kind == "global") and item.kind ~= "command"
 end
 
 -- The folder the project field names, absolute and spelled as the planner spells it (no empty or `.`
@@ -154,6 +175,9 @@ function Write.summary(st, draft, applied)
 	if draft.op == "remove" and target == "Shelf" then target = nil end
 	local selected = draft.selection or {}
 	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
+	if draft.op == "remove-link" then
+		return (if applied then "Removed link " else "Remove link ") .. names .. " · the repository stays"
+	end
 	if draft.op == "delete" then
 		local lost, unknown = {}, false
 		for _, col in st.model.columns do
@@ -336,9 +360,20 @@ function Write.owner_result(st)
 	return owner and st.write.error == owner.reason and owner or nil
 end
 
-function Write.owner_source(st)
-	local open = st.owner_open
-	return not st.write_busy and open and open.result == Write.owner_result(st) and open.path or nil
+-- Generate the command from the current item, never from the menu event.
+function Write.owner_command(item)
+	local owner = item.owner or item.group.owner
+	if not owner or item.owner_stale then return nil end
+	if owner.kind == "chezmoi" then return "chezmoi edit -- '" .. item.path:gsub("'", "'\\''") .. "'" end
+	if owner.kind == "skills-cli" then
+		local name = item.path:match("/([^/]+)/SKILL%.md$")
+		if not name or name:find("%c") then return nil end
+		if not name:match("^[%w_][%w_.-]*$") then
+			name = (if name:sub(1, 1) == "-" then "-- " else "") .. "'" .. name:gsub("'", "'\\''") .. "'"
+		end
+		return "npx skills remove --global " .. name
+	end
+	return nil
 end
 
 function Write.owner_draft(st)
@@ -357,6 +392,26 @@ end
 -- ordinary text paths, not a scheme, a file location suffix or a program.
 local text_suffixes = { conf = true, ini = true, json = true, jsonc = true, md = true, tmpl = true,
 	toml = true, txt = true, yaml = true, yml = true }
+
+local function text_source(source)
+	return type(source) == "string" and source:match("^/[^/]") and not source:find("[:#?%%\\%c]")
+		and text_suffixes[(source:match("%.([^./]+)$") or ""):lower()]
+end
+
+function Write.owner_source(st)
+	if st.write_busy then return nil end
+	local form = st.write.form
+	if form and form.kind == "handoff" then
+		local item = Write.item(st, form.item)
+		if not item or item.owner_stale or not Write.handoff_reason(item) then return nil end
+		local owner = item.owner or item.group.owner
+		if owner and owner.kind == "skills-cli" then return nil end
+		local source = (owner and owner.source) or item.path
+		return if text_source(source) then source else nil
+	end
+	local open = st.owner_open
+	return open and open.result == Write.owner_result(st) and open.path or nil
+end
 
 local function request(st, cmd, args, input, done)
 	if st.write_busy then return end
@@ -382,9 +437,7 @@ local function request(st, cmd, args, input, done)
 				cause = if type(evidence.cause) == "string" then evidence.cause else nil }
 			write.owner_result = owner
 			local source = evidence.source
-			if st.active and st.visit == visit and owner.status == "managed" and type(source) == "string"
-				and source:match("^/[^/]") and not source:find("[:#?%%\\%c]")
-				and text_suffixes[(source:match("%.([^./]+)$") or ""):lower()] then
+			if st.active and st.visit == visit and owner.status == "managed" and text_source(source) then
 				st.owner_open = { result = owner, path = source }
 			end
 		end
@@ -420,7 +473,7 @@ end
 -- closes or Kit closes, and then Kit keeps the change by itself (`Write.keep_auto`). A Kit folder set up
 -- at once is one; a Move to Kit keeps its Keep, which starts its checks.
 local AUTO_KEEP = { deny = true, lift = true, remove = true, move = true, ["file-in"] = true, edit = true, rename = true,
-	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true }
+	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true, ["remove-link"] = true }
 
 local function applied(st, raw)
 	local plan = st.write.plan
@@ -913,7 +966,7 @@ function Write.choices(st, sheet)
 	elseif kind == "cell" and Write.item(st, sheet.item) then
 		if sheet.limits then
 			choice("limits", "Edit restriction in spheres…", st.model.policy_path and "kit-w-edit-limits", "pen")
-		elseif sheet.list then choice("deny", labels.lift, "kit-w-lift", "undo")
+		elseif sheet.list then choice("deny", labels.lift, "kit-w-lift", "check")
 		else choice("deny", labels.deny, "kit-w-deny", "slash-circle") end
 		for i, list in st.lists do
 			if sheet.limits and list == sheet.list then continue end
@@ -1434,6 +1487,7 @@ local function field_key(st, key)
 end
 
 local form_actions = {
+	handoff = { ["kit-w-owner-copy"] = true },
 	move = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
 	cell = { ["kit-w-deny"] = true, ["kit-w-lift"] = true, ["kit-w-edit-limits"] = true, ["kit-w-new-list"] = true, ["kit-w-other-list"] = true },
 	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
@@ -1543,8 +1597,18 @@ function Write.act(st, act, value, row_item)
 			st.write.picked, st.selecting = nil, nil
 			plan(st, picks_request(items, "delete"))
 		end
-	elseif act == "kit-w-move" and item and Write.can_move(item) then
-		st.write.form = fields_sheet("move", item)
+	elseif (act == "kit-w-move" and item) or (act == "kit-w-delete" and row_item) then
+		if act == "kit-w-delete" and item.owner and item.owner.link then
+			plan(st, item_request(item, "remove-link"))
+		elseif Write.handoff_reason(item) then
+			write.form = fields_sheet("handoff", item)
+			write.form.moving = act == "kit-w-move"
+		elseif act == "kit-w-move" then write.form = fields_sheet("move", item)
+		else plan(st, item_request(item, "delete"), nil, true) end
+	elseif act == "kit-w-owner-copy" and sheet then
+		local source = Write.item(st, sheet.item)
+		local command = source and Write.owner_command(source)
+		if command and value == tostring(st.stamp) then st.callbacks.copy(command) end
 	elseif act == "kit-w-target" and sheet then
 		local sources = {}
 		if sheet.items then
@@ -1573,8 +1637,6 @@ function Write.act(st, act, value, row_item)
 		draft.op = "replace"
 		draft.replace = nil
 		plan(st, draft)
-	elseif act == "kit-w-delete" and row_item and Write.can_move(row_item) then
-		plan(st, item_request(row_item, "delete"), nil, true)
 	elseif act == "kit-w-fix" and item and Write.can_edit(item) then
 		-- A review row's Fix: the item's details, with the caret in the field at fault.
 		st.selected, st.cursor_key = item.key, item.key
@@ -2152,7 +2214,7 @@ function Write.key(st, key, item)
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
 	if key.name == "backspace" or key.name == "delete" then
 		if st.write.picked then return Write.act(st, "kit-w-picks-delete", Write.pick_token(st, Write.picks(st))) end
-		if item and Write.can_move(item) then return Write.act(st, "kit-w-delete", nil, item) end
+		if item then return Write.act(st, "kit-w-delete", nil, item) end
 	end
 	return false
 end

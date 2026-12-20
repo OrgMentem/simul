@@ -58,7 +58,8 @@ function Model.owner(owner)
 	if owner.kind == "unmanaged" and (owner.reason == nil or owner.reason == "No consent on this host") then
 		return "Kit asks before its first change here"
 	end
-	return owner.reason or ({ chezmoi = "chezmoi source", stow = "Stow package", git = "Another Git repository", package = "Installed omp package" })[owner.kind]
+	return owner.reason or ({ chezmoi = "chezmoi source", stow = "Stow package", git = "Another Git repository",
+		package = "Installed by omp", ["skills-cli"] = "Installed by npx skills" })[owner.kind]
 		or "Kit cannot verify the owner"
 end
 

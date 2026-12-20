@@ -57,10 +57,13 @@ end
 
 function V.verbs(st, item, button, row, review)
 	local out = {}
-	if st.model.managed_on or not Write.can_move(item) then return out end
+	if st.model.managed_on or item.read_only then return out end
 	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
 	local prefix = if row then "kit-w-row-" else "kit-w-"
-	table.insert(out, button("move", label.move, prefix .. "move" .. suffix))
+	local move = button("move", label.move, prefix .. "move" .. suffix)
+	local reason = Write.handoff_reason(item)
+	if reason then move.p.title = label.move .. " · " .. reason end
+	table.insert(out, move)
 	if row and review and item.notice and Write.can_edit(item) then
 		table.insert(out, button("fields", "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index))
 	end
@@ -68,9 +71,11 @@ function V.verbs(st, item, button, row, review)
 end
 
 function V.add_delete(st, item, button, acts)
-	if st.model.managed_on or not Write.can_move(item) then return end
-	local node = button("delete", label.delete, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index, "kit-del")
-	node.p.attrs["aria-label"], node.p.title = "Delete " .. item.name, "Delete " .. item.name .. " (⌫)"
+	if st.model.managed_on or item.read_only then return end
+	local verb, reason = Write.delete_label(item), Write.handoff_reason(item)
+	local node = button("delete", verb, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index, "kit-del")
+	node.p.attrs["aria-label"] = verb .. " " .. item.name
+	node.p.title = node.p.attrs["aria-label"] .. " (⌫)" .. (if reason then " · " .. reason else "")
 	table.insert(acts, node)
 end
 
@@ -185,7 +190,8 @@ local function learned_draft(st)
 end
 
 local function apply_button(draft, button, ready, text)
-	return button("apply", text or "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, if draft.op == "delete" then "is-danger kit-del" else "is-primary")
+	local danger = draft.op == "delete" or draft.op == "remove-link"
+	return button("apply", text or "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, if danger then "is-danger kit-del" else "is-primary")
 end
 
 local unknown_causes = {
@@ -606,7 +612,10 @@ function V.bar(st, button, place, ny)
 		-- Many count lines wait under Details.
 		if #counts <= 3 or open or compact then for _, text in counts do line(text) end end
 		if #counts > 3 and not compact then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
-		if #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
+		if draft.op == "remove-link" then
+			local link = draft.steps[1]
+			line(Model.short(link.paths[1], st.model.home) .. " → " .. Model.short(link.target, st.model.home))
+		elseif #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
 		for _, warning in draft.warnings do
 			-- A surprise already shows above Details.
 			if compact and table.find(draft.surprises, warning) then continue end
@@ -623,7 +632,8 @@ function V.bar(st, button, place, ny)
 		if held > 0 then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
 		if st.write.stale and not owner and not st.recover_id then line("The scan changed. Apply checks this draft again.") end
 		-- A direct change with no surprise applies at once: no Apply while that runs.
-		local verb = if draft.op == "delete" then "Delete " .. (if #(draft.selection or {}) > 1
+		local verb = if draft.op == "remove-link" then label[draft.op] .. " " .. draft.selection[1].name
+			elseif draft.op == "delete" then "Delete " .. (if #(draft.selection or {}) > 1
 			then tostring(#draft.selection) .. " items" else (draft.selection and draft.selection[1] and draft.selection[1].name or "")) else nil
 		if not st.recover_id and not (st.write.auto and st.write_busy) then table.insert(controls, apply_button(draft, button, action and not owner, verb)) end
 	elseif parked then
@@ -702,7 +712,7 @@ function V.undo_line(st)
 	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
 	if st.undo_checking and st.write_busy then return "Checking what loads before Keep" end
 	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
-	if st.undo.op == "delete" and st.undo.what then return last end
+	if (st.undo.op == "delete" or st.undo.op == "remove-link") and st.undo.what then return last end
 	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
 	return "Last change · " .. last
 end
@@ -738,7 +748,33 @@ function V.sheet(st, button, overlay, field)
 		end
 		return #rows
 	end
-	if kind == "move" then
+	if kind == "handoff" then
+		local reason = item and Write.handoff_reason(item)
+		if not reason or item.owner_stale then
+			add("The source changed. Close this sheet and check the item again.", "changed")
+		else
+			add(reason, "owner", "kit-ro")
+			local owner = item.owner or item.group.owner
+			local command = Write.owner_command(item)
+			local source = Write.owner_source(st)
+			if owner and owner.link then
+				add("Move only this link in the file manager. Leave the repository in place.", "how")
+				add(Model.short(owner.link, st.model.home), "link", "kit-folder-path")
+			elseif owner and owner.kind == "skills-cli" then
+				add(if sheet.moving then "Remove the skill with npx skills before installing it elsewhere."
+					else "Run this command in a terminal to remove the skill.", "how")
+			end
+			if command then
+				add(command, "command", "kit-ro is-mono")
+				table.insert(foot, button("copy", "Copy", "kit-w-owner-copy=" .. st.stamp, "is-primary"))
+			elseif not (owner and owner.link) then
+				add(Model.short(source or item.path, st.model.home), "path", "kit-folder-path")
+			end
+			if source then table.insert(foot, button("open", "Open source", "kit-owner-open=" .. source)) end
+		end
+		local verb = if sheet.moving then "Move" elseif item then Write.delete_label(item) else label.delete
+		return overlay("kit-write", verb .. (if item then " " .. item.name else ""), "box", close, { U.div("kit-ib", kids, "kit-write") }, foot)
+	elseif kind == "move" then
 		choices()
 	elseif kind == "adopt-bundle" and not sheet.target then
 		add("Kit moves the bundle's files into the Kit folder and leaves links at the old paths. Agents keep their items.", "lede")

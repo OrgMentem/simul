@@ -11,7 +11,7 @@ import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
-import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, type NodeEvidence } from "./disk";
+import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
@@ -19,7 +19,7 @@ import type { SourceDraft } from "../source-plan";
 import { runSecretStep, type SecretStep } from "../secret-steps";
 import type { SecretDraft } from "../secrets";
 
-export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
+export interface Access { path: string; use: "item" | "link" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
 export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
 export interface SourceScope { sphere?: string; project?: string; git?: "with" | "without"; unchecked?: true }
 export interface SourceChange extends StartupSource, SourceScope { added: boolean }
@@ -187,7 +187,7 @@ export type Step = FolderStep
 	| ({ type: "file" } & FileWrite)
 	| SourceMarker
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
-	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true }
+	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true; parent?: Scratch; original?: Scratch; localStage?: true; scratch?: Scratch; staged?: Scratch }
 	| { type: "source-proof"; path: string; digest: string }
 	| SecretStep;
 
@@ -432,8 +432,95 @@ export function checkSourceMarker(step: SourceMarker) {
 	if (step.create ? present : !present || !sameSourceRecord(readText(step.path), step.text)) changed(step.path);
 }
 
+// Record the private folder before creating or moving anything into it, and
+// the link itself before publication or disposal. Finish can resume either.
+function runItemLink(step: Extract<Step, { type: "link" }>, resumed: boolean, temp: string,
+	prepare: (next: Step) => void, staged: (point?: "scratch-written") => void): Step {
+	const { path: file, original, parent, target } = step;
+	const dir = path.dirname(file), slot = path.join(temp, "link");
+	if (!original || !parent || path.dirname(temp) === dir) changed(file);
+	const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+	try {
+		if (!sameNode(nodeId(fs.fstatSync(fd, { bigint: true })), parent)) changed(dir);
+		const inverse = { ...step, create: !step.create, staged: undefined, scratch: undefined };
+		return withLinkStage(fd, file, temp, target, step.scratch, resumed, (entries, scratch) => {
+			if (!step.scratch) prepare({ ...step, scratch });
+			if (step.create) {
+				let created = step.staged;
+				if (!created) {
+					if (exists(file)) changed(file);
+					if (!exists(slot)) {
+						entries.create();
+						staged("scratch-written");
+					}
+					created = entries.identity(true) ?? changed(slot);
+					prepare({ ...step, scratch, staged: created });
+					staged();
+				}
+				if (exists(slot)) {
+					if (!sameInode(dir, parent) || !sameInode(temp, scratch) || !sameNode(entries.identity(true), created)) changed(slot);
+					entries.move(false);
+				} else if (!resumed) changed(slot);
+				if (!sameNode(entries.identity(false), created)) changed(file);
+				inverse.original = created;
+				return inverse;
+			}
+			if (!exists(slot)) {
+				if (step.staged && resumed && !exists(file) && sameInode(temp, scratch)) return inverse;
+				if (step.staged || !sameNode(entries.identity(false), original)) changed(file);
+				entries.move(true);
+				staged();
+			}
+			const verifySlot = () => {
+				if (!sameInode(dir, parent) || !sameInode(temp, scratch) || !sameNode(entries.identity(true), original)) {
+					entries.move(false);
+					changed(file);
+				}
+				if (exists(file)) changed(file, slot);
+			};
+			if (!step.staged) {
+				verifySlot();
+				prepare({ ...step, scratch, staged: original });
+			}
+			verifySlot();
+			entries.remove();
+			return inverse;
+		});
+	} finally { fs.closeSync(fd); }
+}
+
+/** An interrupted move has already run only if its recorded inode and bytes
+ * arrived. A retirement also needs the published copy. Never open the old name. */
+export function completedMove(step: Step): Step | undefined {
+	if (step.type === "move") {
+		if (!sameInode(plainPath(step.to), step.item)) return;
+		if (!matches(evidence(step.to), step.item)) changed(step.to);
+		return inverseMove(step, step.item);
+	}
+	if (step.type !== "retire" || !exists(plainPath(step.tomb))) return;
+	if (!matches(evidence(step.tomb), step.item)) changed(step.tomb);
+	const copied = evidence(plainPath(step.to));
+	if (!copied || !step.published || !matches(copied, step.published)) changed(step.to);
+	return inverseMove(step, copied);
+}
+
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
-	staged: (point?: "scratch-allocated" | "scratch-written") => void): Step | null {
+	staged: (point?: "scratch-allocated" | "scratch-written") => void, beforeMove?: (source: string) => void): Step | null {
+	if (resumed) {
+		const receipt = completedMove(step);
+		if (receipt) return receipt;
+	}
+	if (step.type === "retire") {
+		const { from, to, tomb, item } = step;
+		const copied = evidence(plainPath(to));
+		if (!copied || !step.published || !matches(copied, step.published)) changed(from, to);
+		if (exists(plainPath(tomb))) changed(from, tomb);
+		const at = located(plainPath(from), to, item);
+		if (!at) changed(from, to);
+		beforeMove?.(at);
+		renameNew(at, tomb);
+		return inverseMove(step, copied);
+	}
 	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;
 	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
 	switch (step.type) {
@@ -448,6 +535,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			if (!at) changed(from, to);
 			if (at === to) { if (!resumed) changed(from, to); return inverseMove(step, item); }
 			if (exists(to)) changed(at, to);
+			beforeMove?.(at);
 			renameNew(at, to);
 			return inverseMove(step, item);
 		}
@@ -473,17 +561,6 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				renameNew(copy, step.to);
 			} else if (!resumed || !step.staged || !matches(evidence(step.to), step.staged)) changed(copy, step.to);
 			return null;
-		}
-		case "retire": {
-			const { from, to, tomb, item } = step;
-			const copied = evidence(to);
-			if (!copied || !step.published || !matches(copied, step.published)) changed(from, to);
-			if (!exists(tomb)) {
-				const at = located(from, to, item);
-				if (!at) changed(from, to);
-				renameNew(at, tomb);
-			} else if (!resumed || !matches(evidence(tomb), item) || exists(from)) changed(from, tomb);
-			return inverseMove(step, copied);
 		}
 		case "mkdir": {
 			const info = stat(step.path);
@@ -672,6 +749,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			checkStowLinks(step.config, step.links, fds, true);
 			return null;
 		case "link": {
+			if (step.original) return runItemLink(step, resumed, temp, prepare, staged);
 			const info = stat(step.path), target = info?.isSymbolicLink() ? fs.readlinkSync(step.path) : null;
 			if (step.create && !info) {
 				if (step.stow) stowOne(step.stow, step.path, step.target, fds);

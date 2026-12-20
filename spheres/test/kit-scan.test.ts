@@ -114,7 +114,7 @@ function fixture(name: string) {
 	skill(alpha, "publish-no", "Other restricted skill.");
 	const unreadable = skill(alpha, "unreadable", "A skill omp must not read.");
 	fs.chmodSync(unreadable, 0);
-	const symlink = skill(p("linked-skills"), "kit-linked", "Linked skill.");
+	const symlink = skill(p("linkers"), "kit-linked", "Linked skill.");
 	fs.mkdirSync(also, { recursive: true });
 	// Keep a second bundle skill and give Beta a distinct real source for the symlinked directory.
 	const linkedBundle = p("linked-bundle");
@@ -325,6 +325,40 @@ test.if(hasOmp)(`a live omp session blocks a wildcard tool call and corrects bot
 		expect(requested.length).toBeGreaterThanOrEqual(2);
 		expect(fs.existsSync(output)).toBe(!denied);
 	} finally { server.stop(true); }
+});
+
+test("global skill owners distinguish a plain folder, both npx skills locks and a repository link", () => {
+	const f = fixture("skill-owners"), agents = f.p(".agents");
+	const plain = skill(agents, "herdr", "Local skill.");
+	const installed = skill(agents, "installed", "Installed skill.");
+	const linked = skill(f.p("linker-tools"), "linker", "Repository skill.");
+	fs.mkdirSync(f.p("linker-tools/.git"));
+	fs.symlinkSync(path.dirname(linked), f.p(".agents/skills/linker"));
+	const scan = () => scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), consent: [], chezmoi: false });
+	const old = process.env.XDG_STATE_HOME;
+	try {
+		process.env.XDG_STATE_HOME = f.p("state");
+		const lock = put(f.p(".agents/.skill-lock.json"), JSON.stringify({ version: 3, skills: { installed: {}, rules: {} } }));
+		fs.mkdirSync(f.p(".agents/rules"), { recursive: true });
+		fs.symlinkSync(linked, f.p(".agents/rules/SKILL.md"));
+		const kit = scan();
+		expect(kit.items.find(i => i.path === plain)?.owner?.kind).toBe("unmanaged");
+		expect(kit.items.find(i => i.path === f.p(".agents/rules/SKILL.md"))?.owner)
+			.toMatchObject({ link: f.p(".agents/rules/SKILL.md"), reason: "Link to the linker-tools repo" });
+		expect(kit.items.find(i => i.path === installed)?.owner).toMatchObject({ kind: "skills-cli", reason: "Installed by npx skills", writable: false });
+		expect(kit.items.find(i => i.path === f.p(".agents/skills/linker/SKILL.md"))?.owner)
+			.toMatchObject({ link: f.p(".agents/skills/linker"), source: linked, reason: "Link to the linker-tools repo", writable: false });
+		fs.symlinkSync("../../gone", f.p(".agents/skills/broken"));
+		expect(scan().items.find(i => i.name === "broken")?.owner)
+			.toMatchObject({ link: f.p(".agents/skills/broken"), reason: "Broken link" });
+		fs.unlinkSync(lock);
+		put(f.p("state/skills/.skill-lock.json"), JSON.stringify({ version: 3, skills: { herdr: {} } }));
+		const next = scan();
+		expect(next.items.find(i => i.path === plain)?.owner?.kind).toBe("skills-cli");
+		expect(next.items.find(i => i.path === installed)?.owner?.kind).toBe("unmanaged");
+	} finally {
+		if (old === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = old;
+	}
 });
 
 test("scan and draft projection keep Shelf out of project reach", () => {

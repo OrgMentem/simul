@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.443.2
+
+- Spheres: Kit no longer hides **Move to…** or **Delete**. When Kit cannot do the step itself, the row says why and gives the next step, for example the `npx skills remove --global` command to copy.
+- Spheres: Kit can now delete a skill in `~/.agents/skills` that no other tool owns. It asks once, and it warns that Codex and OpenCode lose the skill too.
+- Spheres: For a skill that is a link to a repository, **Remove link** removes only the link. **Undo** makes the link again.
+- Spheres: Deny and Allow in Kit use new icons. The eye now means Focus only.
+
 ## Changes in 0.443.0
 
 - Spheres: Tap a Kit chip on the phone to open the item. Hold it to change who gets it, move it, select it or delete it. **Select** lets you change several items together.

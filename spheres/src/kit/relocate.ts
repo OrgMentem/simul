@@ -294,7 +294,8 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 			case "backup": fields(step, "source", "target"); break;
 			case "chez-add": case "chez-forget": fields(step, "target", "source", "backup"); config(step.config); break;
 			case "link":
-				step.target = link(step.path, step.target);
+				// A removed item link has no live target to relocate. Undo restores its exact spelling.
+				if (!step.original) step.target = link(step.path, step.target);
 				fields(step, "path");
 				config(step.stow);
 				break;

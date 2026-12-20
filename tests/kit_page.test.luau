@@ -1457,9 +1457,34 @@ do
 	both.columns[1].cells["4"] = { state = "closed", reason = "Shadowed by ~/.omp/agent/skills/annotation" }
 	local twin = page_with(both)
 	check("a lost learned skill is in both lists", twin.new == 1 and twin.faults == 1)
-	local needs = by_key(View.body(twin, nil, { cols = 46, rows = 40 }), "needs-you")
-	check("the phone's Needs you names the fault and keeps both reviews within reach",
-		visible(needs, "annotation") and visible(needs, "Faults · 1") and visible(needs, "1 new learned skill"))
+	local twin_phone = { cols = 46, rows = 40 }
+	local notices = by_key(View.body(twin, nil, twin_phone), "notice-list")
+	check("the phone's Notices names the fault and keeps both reviews within reach",
+		notices ~= nil and visible(notices, "Notices") and visible(notices, "annotation")
+		and visible(notices, "Faults · 1") and visible(notices, "1 new learned skill"))
+	local function badge(phone_too)
+		for _, node in View.footer(twin) do
+			if any_node(node, function(p) return p.key == "review-new" and (p.class or ""):find("kit-rc", 1, true) ~= nil
+				and ((p.class or ""):find("kit-ch-dk", 1, true) == nil) == phone_too end) then return true end
+		end
+		return false
+	end
+	check("the sphere row keeps its review marks for a narrow Mac pane only", badge(false) and not badge(true))
+	Kit.act(twin, "kit-group-phone")
+	local bundles = by_key(View.body(twin, nil, twin_phone), "notice-list")
+	check("grouped by bundle, Notices keeps the reviews and leaves each item's notice in its bundle",
+		bundles ~= nil and visible(bundles, "Faults · 1") and visible(bundles, "1 new learned skill")
+		and not visible(bundles, "annotation"))
+	Kit.act(twin, "kit-review", "fault")
+	local review = View.body(twin, nil, twin_phone)
+	local head = by_key(review, "review-head")
+	local close = by_key(head, "close")
+	check("an open review has a head with its name and ×, and no Notices",
+		head ~= nil and visible(head, "Faults · 1") and close ~= nil and close.p.actions.click == "kit-review=fault"
+		and by_key(review, "notice-list") == nil)
+	Kit.act(twin, "kit-review", "fault")
+	check("its × goes back to the bundles", twin.review == nil and by_key(View.body(twin, nil, twin_phone), "notice-list") ~= nil)
+	Kit.act(twin, "kit-group-phone")
 	Kit.act(twin, "kit-review", "new")
 	Kit.act(twin, "kit-seen", twin.stamp .. ":4")
 	Kit.progress(twin)

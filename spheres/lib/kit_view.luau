@@ -242,15 +242,17 @@ local function reviews(st, short)
 	return out
 end
 
--- On a phone each review is a control in the sphere row, its mark and its
--- count side by side, so it never takes a row of its own.
-local function review_badges(st, mac_only)
+-- In a narrow Mac pane each review is a control in the sphere row, its mark
+-- and its count side by side, so it never takes a row of its own. The phone
+-- hides them (`kit-ch-dk`): a line of Notices opens a review, and the
+-- review's head closes it (review_head).
+local function review_badges(st)
 	local out = {}
 	for _, r in REVIEWS do
 		local n, on = st[r.count] or 0, st.review == r.id
 		if n > 0 or on then
 			local title = review_title(st, r)
-			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-rc is-" .. r.id .. (if on then " is-on" else "") .. (if mac_only then " kit-ch-dk" else ""),
+			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-rc kit-ch-dk is-" .. r.id .. (if on then " is-on" else ""),
 				title = title, attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(on) },
 				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon),
 				U.text("kit-rc-n", if n > 99 then "99+" else tostring(n), "n") }))
@@ -382,8 +384,8 @@ local function based_on(st, col)
 end
 
 -- The phone's sphere row: the sphere in view, whose name opens the list of
--- spheres (with their numbers), then the reviews. The space between says
--- only "Unknown" when Kit could not check the sphere.
+-- spheres (with their numbers); a narrow Mac pane adds the reviews. The
+-- space between says only "Unknown" when Kit could not check the sphere.
 local function sphere_row(st)
 	local col = st.model.columns[st.column]
 	if not col then return nil end
@@ -392,9 +394,7 @@ local function sphere_row(st)
 		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
 			actions = { click = "kit-cost=pick" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }),
-		-- On the phone the loadout's "Needs you" holds the reviews; an open review keeps its badge to leave it.
-		-- A narrow Mac pane keeps its badges (`kit-ch-dk`).
-		table.unpack(review_badges(st, Kit.loadout(st)))), "srow")
+		table.unpack(review_badges(st))), "srow")
 end
 
 local function headings(st, cols)
@@ -543,7 +543,7 @@ local function group_head(st, group, index, cols)
 		SourceView.head(git), SourceView.update(git)) else nil
 	-- The Mac shows a bundle's path and marks each sphere's own bundle in its
 	-- cells; a phone shows the reach of the sphere in view instead (kit.css).
-	local head = nodes(U.icon(if folded then "chev-r" else "chev"),
+	local head = nodes(if kind == "review" then nil else U.icon(if folded then "chev-r" else "chev"),
 		if icon then U.icon(icon) else nil,
 		U.text("kit-g-t", source.label, "t"),
 		if path then U.text("kit-g-p" .. (if kind == "learned" then " is-keep" else ""), path, "p") else nil,
@@ -557,8 +557,10 @@ local function group_head(st, group, index, cols)
 	end)
 	if span then table.insert(right.c, U.text("kit-span" .. (if kind == "shelf" then " is-none" else ""), span, "span")) end
 	local name = if source_nodes then U.div("kit-n ks-bundle", source_nodes, "n")
+		elseif kind == "review" then U.div("kit-n", head, "n")
 		else U.el("div", { key = "n", class = "kit-n", attrs = attrs, actions = { click = fold } }, head)
-	return U.div("kit-r kit-g", nodes(name, right), "head")
+	-- The phone names its review in review_head, with the × that leaves it.
+	return U.div("kit-r kit-g" .. (if kind == "review" then " kit-ch-dk" else ""), nodes(name, right), "head")
 end
 
 local function auxiliary_row(st, cols, key, class, kids)
@@ -833,10 +835,53 @@ local function not_loaded(st, col, shelf)
 	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
 end
 
+-- The lines that open the phone's reviews: the Faults review while faults
+-- stand, `here` of them the sphere in view's (nil: the bundles show each
+-- item's own), then the new learned skills. They stay when every fault is
+-- this sphere's (a fault is dismissed in the review) and during Find (a
+-- review opens with the query and also reads scan notices that name no
+-- item), and "No matches" names an empty list.
+local function review_entries(st, lines, here)
+	if (st.faults or 0) > 0 then
+		local others = st.faults - (here or st.faults)
+		table.insert(lines, notice_line("ny-faults", "Faults · " .. tostring(st.faults),
+			if st.query.text ~= "" then "Open the review with this search"
+				elseif others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
+			"warn", "Review", "kit-review=fault", true))
+	end
+	if (st.new or 0) > 0 then
+		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned or move", "flame", "Review", "kit-review=new", true))
+	end
+	return lines
+end
+
+-- The phone's Notices: what waits for the reader in Kit, each line with its
+-- verb. Not "Needs you": that is the agents' lane.
+local function notice_list(lines)
+	if #lines == 0 then return nil end
+	table.insert(lines, 1, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", "Notices", "t"), U.text("kit-kh-n", tostring(#lines), "n") }, "kh"))
+	return U.div("kit-grp kit-ny kit-ch-ph", lines, "notice-list")
+end
+
+-- The phone's open review leads with its name and ×, back to the loadout or
+-- the bundles: the Notices line that opened it is gone, and a phone has no
+-- esc. The Mac keeps its lit control above the table.
+local function review_head(st)
+	for _, r in REVIEWS do
+		if st.review == r.id then
+			local title = (if r.id == "fault" then "Faults" else "New learned skills") .. " · " .. tostring(st[r.count] or 0)
+			return U.div("kit-grp kit-rvh kit-ch-ph is-" .. r.id, { U.div("kit-ib-h", {
+				U.icon(r.icon), U.text("kit-ib-t", title, "t"), button("close", "Close the review", "kit-review=" .. r.id, "kit-bar-x", "x"),
+			}, "head") }, "review-head")
+		end
+	end
+	return nil
+end
+
 -- The phone's loadout (Kit.loadout): what a session in the sphere gets, by
--- kind, across bundles. What needs the reader leads ("Needs you" takes the
--- place of the review badges); one line names the bundles; what the sphere
--- does not get waits in "Not loaded" at the end. The Mac keeps its table.
+-- kind, across bundles. Notices lead; one line names the bundles; what the
+-- sphere does not get waits in "Not loaded" at the end. The Mac keeps its
+-- table.
 local LOADOUT_SHOW = 12
 -- A fault of the item in the sphere in view: its file (a scan notice, a
 -- fault omp reports, off in its file), or its state there (a loss).
@@ -911,24 +956,9 @@ local function loadout(st, col)
 			end
 		end
 	end
-	-- The reviews, also when every fault is this sphere's: a fault is dismissed there.
-	-- During Find they stay (a review opens with the query and also reads scan
-	-- notices that name no item), and "No matches" names an empty list.
-	if (st.faults or 0) > 0 then
-		local others = st.faults - faults
-		table.insert(lines, notice_line("ny-faults", "Faults · " .. tostring(st.faults),
-			if finding then "Open the review with this search"
-				elseif others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
-			"warn", "Review", "kit-review=fault", true))
-	end
-	if (st.new or 0) > 0 then
-		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned or move", "flame", "Review", "kit-review=new", true))
-	end
 	local out = {}
-	if #lines > 0 then
-		table.insert(lines, 1, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", "Needs you", "t"), U.text("kit-kh-n", tostring(#lines), "n") }, "kh"))
-		table.insert(out, U.div("kit-grp kit-ny kit-ch-ph", lines, "needs-you"))
-	end
+	local notices = notice_list(review_entries(st, lines, faults))
+	if notices then table.insert(out, notices) end
 	for _, node in sources do table.insert(out, node) end
 	local kids = {}
 	local open = st.loadout_open or {}
@@ -977,6 +1007,14 @@ local function grid(st, cols, head)
 	-- The phone's states lead its list; a failed check has its row above the headings.
 	local states = status_rows(st, true)
 	if #states > 0 then table.insert(groups, U.div("kit-only-ph kit-ph-status", states, "ph-status")) end
+	local col = st.model.columns[st.column]
+	if st.review then
+		table.insert(groups, review_head(st))
+	elseif col and not Kit.loadout_view(st) then
+		-- The phone's bundle view: each bundle holds its items' notices, so Notices holds the reviews.
+		local list = notice_list(review_entries(st, {}, nil))
+		if list then table.insert(groups, list) end
+	end
 	local base = #groups
 	if not st.review then
 		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
@@ -987,7 +1025,6 @@ local function grid(st, cols, head)
 	local prev, rows
 	-- The phone's kinds of the group being drawn, put in at `at` when it ends. A review keeps its rows.
 	local chips = not st.review
-	local col = st.model.columns[st.column]
 	-- The phone's loadout: the bundles hide there, and the loadout takes their place.
 	local lo = chips and col and Kit.loadout(st)
 	local lo_at = #groups + 1

@@ -5,7 +5,8 @@ import { isUnder } from "../paths.ts";
 import { isMap } from "../spheres-file.ts";
 import { discoveryEnv, discoveryLimit, isolatedCommand } from "./discovery-isolation.ts";
 import { KitRefusal, real as realPath } from "./engine/disk";
-import type { KitNotice, KitOwner } from "./types.ts";
+import type { KitKind, KitNotice, KitOwner } from "./types.ts";
+import { globalSkillNames } from "./source-import";
 
 type Managed = { absolute: string; sourceAbsolute: string; sourceRelative: string };
 const ownerMaps = new Map<string, { until: number; rows: Map<string, Managed> | null }>();
@@ -21,7 +22,7 @@ const hasExact = (row: Managed) => row.sourceRelative.split(path.sep).some(part 
 const ownershipKey = (file: string) => file.normalize("NFD").toUpperCase().toLowerCase();
 // chezmoi owns a symlink entry itself, not the folder that the deployed link reaches.
 const linkEntry = (sourceRelative: string) => path.basename(sourceRelative).startsWith("symlink_");
-const deployedLink = (target: string) => {
+export const deployedLink = (target: string) => {
 	try { return fs.lstatSync(target).isSymbolicLink(); }
 	catch { return false; }
 };
@@ -394,7 +395,7 @@ function checkSourceTree(setup: Setup, dest: string, candidates: readonly Candid
  * Kit writes each `through` path through a link, at a real path that is in
  * `files` too. Only a deployed chezmoi link into a shared source folder allows that.
  */
-export function checkHostOwners(home: string, files: readonly string[], through: readonly string[] = []) {
+export function checkHostOwners(home: string, files: readonly string[], through: readonly string[] = [], entriesOnly = false) {
 	const all = [...files, ...through];
 	if (!all.length) return;
 	const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
@@ -471,7 +472,7 @@ export function checkHostOwners(home: string, files: readonly string[], through:
 	const candidates: Candidate[] = [];
 	const checks = [...files.map(file => ({ file, behind: false })), ...through.map(file => ({ file, behind: true }))];
 	for (const { file, behind } of checks) {
-		const physical = canonicalPath(file);
+		const physical = resolvedAddress(file, entriesOnly);
 		// chezmoi owns a deployed link, not what Kit writes through it. The real path is checked as one of `files`.
 		const reachedBy = (row?: Managed) => behind && row !== undefined && linkEntry(row.sourceRelative) && deployedLink(row.absolute);
 		for (const address of behind || file === physical ? [file] : [file, physical]) {
@@ -569,12 +570,28 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 		return root;
 	}
 	const kit = canonicalPath(options.kitFolder);
+	const agents = path.join(options.home, ".agents");
+	let installed: Set<string> | null | undefined;
 	// A row with a source path names the source folder: that path less its relative part.
 	const named = [...managed?.values() ?? []].find(row => row.sourceRelative && row.sourceAbsolute.endsWith(path.sep + row.sourceRelative));
 	const shared = named && managed ? sharedLinks(managed.values(), canonicalPath(named.sourceAbsolute.slice(0, -named.sourceRelative.length - 1))) : [];
-	return (target: string, bundle: string, isPackage = false): KitOwner => {
+	return (target: string, bundle: string, isPackage = false, kind?: KitKind, brokenLink = false): KitOwner => {
 		if (isPackage) return { kind: "package", root: bundle, writable: false, reason: "Installed omp package" };
-		const direct = managed?.get(target);
+		const skill = kind === "skill" && path.basename(target) === "SKILL.md" && path.dirname(path.dirname(target)) === path.join(bundle, "skills");
+		if (bundle === agents && skill) {
+			if (installed === undefined) {
+				try { installed = globalSkillNames(options.home); }
+				catch (error) {
+					installed = null;
+					notices.push({ kind: "skills-lock", path: agents, message: error instanceof KitRefusal ? error.message : "Cannot read the skills CLI lock" });
+				}
+			}
+			if (!installed) return { kind: "unknown", root: agents, writable: false, reason: "Cannot check the skills CLI lock" };
+			if (installed.has(path.basename(path.dirname(target))))
+				return { kind: "skills-cli", root: agents, writable: false, reason: "Installed by npx skills" };
+		}
+		const link = skill ? path.dirname(target) : target;
+		const direct = managed?.get(target) ?? (skill && managed?.has(link) && deployedLink(link) ? managed.get(link) : undefined);
 		if (direct) return managedOwner(direct);
 		const real = canonicalPath(target);
 		const linked = real !== target;
@@ -587,6 +604,8 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 		}
 		const realOwner = linked ? managed?.get(real) : undefined;
 		if (realOwner) return managedOwner(realOwner);
+		// realpath cannot resolve a dangling link. Keep the entry visible so it can still be removed.
+		if (brokenLink && !linked) return { kind: "unknown", root: bundle, link, writable: false, reason: "Broken link" };
 		if (linked) {
 			const stow = process.env.STOW_DIR;
 			const stowRoot = stow && canonicalPath(path.resolve(stow));
@@ -600,7 +619,12 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 			// Kit changes a file behind a deployed chezmoi link into a shared source folder. Other links stay read-only.
 			const behindShared = shared.some(({ link, reached }) =>
 				(isUnder(target, link) || isUnder(target, resolvedAddress(link, true))) && isUnder(real, reached));
-			if (!behindShared && !isUnder(real, kit)) return { kind: "unknown", root: bundle, source: real, writable: false, reason: "Link to an unverified owner" };
+			if (!behindShared && !isUnder(real, kit)) {
+				const repo = gitRoot(path.dirname(real));
+				if (repo && link !== bundle && (skill || /\.mdc?$/.test(link)) && deployedLink(link) && canonicalPath(path.dirname(link)) === path.dirname(link))
+					return { kind: "unknown", root: repo, link, source: real, writable: false, reason: `Link to the ${path.basename(repo)} repo` };
+				return { kind: "unknown", root: bundle, source: real, writable: false, reason: "Link to an unverified owner" };
+			}
 		}
 		if (managed === null && isUnder(real, options.home)) return { kind: "unknown", root: bundle, writable: false, reason: "chezmoi ownership not checked" };
 		if (isUnder(real, options.localShelf)) return { kind: "kit", root: options.localShelf, writable: true };

@@ -13,16 +13,17 @@ import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
+import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
 import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
-import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, completedMove, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
+import { checkSkillInstaller } from "../source-import";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { checkSecretUndo, clearSecretScratch, PlaintextSecret, rewindSecretStep, SecretRefusal, type SecretStep } from "../secret-steps";
@@ -48,7 +49,7 @@ function show(journal: Journal) {
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
-			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }),
+			...(step.type === "link" && { target: step.original ? step.target : path.resolve(path.dirname(step.path), step.target) }),
 			...(step.type === "hold-original" && step.link !== undefined && { target: step.copy }), ...ownerCommand(step) })) };
 }
 
@@ -104,14 +105,19 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			// A completed move is not a write target when Finish resumes the next one.
 			const needed = !effects || effects.some(file => [entry.path, entry.owner.physical].some(
 				target => under(file, target) || under(target, file)));
-			// A completed entry still needs its owner compared, so a link behind it stays allowed without a second host check.
+			// A receipt releases the old source name. Its new occupant has no part
+			// in this operation unless a later step still needs that path.
+			if (!needed && entry.use === "item" && journal.plan.steps.some((step, i) => i < journal.cursor &&
+				(step.type === "move" || step.type === "retire") && under(entry.owner.physical, step.from))) continue;
+			// Compare other completed entries without repeating their host check.
 			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}), entry.use === "policy" && ownerOnly(journal));
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
 		}
 		if (checkHost) {
 			checkExtraOwners(checkHost, ctx, journal.plan.op, journal.plan.access, remaining);
-			checkHostOwners(os.homedir(), [...paths], [...through]);
+			const entriesOnly = journal.plan.op === "remove-link" || journal.plan.op === "undo-remove-link";
+			checkHostOwners(os.homedir(), [...paths], [...through], entriesOnly);
 		}
 	};
 	check();
@@ -144,8 +150,13 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	else write();
 }
 
-function tempFor(j: Journal, step: Step, index: number) {
-	return path.join(path.dirname(stepPaths(step).at(-1)!), `.kit-write-${j.plan.id}-${index}`);
+function tempFor(j: Journal, step: Step, index: number, journal?: string) {
+	const name = `.kit-write-${j.plan.id}-${index}`;
+	if (step.type === "link" && step.original) {
+		if (!journal) refuse("An item link needs a private journal");
+		return path.join(step.localStage ? path.join(path.dirname(step.path), ".kit-link-stage") : journal, name);
+	}
+	return path.join(path.dirname(stepPaths(step).at(-1)!), name);
 }
 
 function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
@@ -220,6 +231,23 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	let kept: string[] = [];
 	const steps = j.plan.steps;
+	const recordReceipt = (resumed: boolean) => {
+		const i = j.cursor++;
+		delete j.intent;
+		// The after-image belongs in the last receipt. A resumed step cannot prove that image.
+		if (j.cursor === steps.length && !resumed) recordAfter(ctx, j);
+		persist();
+		checkpoint(`receipt:${i}`);
+	};
+	// Under the journal lock, settle an interrupted move before checked() can
+	// follow a replacement at its old name. An unproven move still needs its owner.
+	if (j.phase === "pending" && j.intent === j.cursor) {
+		const receipt = completedMove(steps[j.cursor]);
+		if (receipt) {
+			j.inverse[j.cursor] = receipt;
+			recordReceipt(true);
+		}
+	}
 	let first = 0, last = steps.length;
 	// The configured lock lives inside these directories. Create them under
 	// the Kit journal lock first; remove only our own empty directories last.
@@ -291,11 +319,13 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			}
 			checkpoint(`intent:${i}`);
-			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i), fds, next => {
+			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i, ctx.dir), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
-				checkpoint(`${((next.type === "file" || next.type === "source-marker") && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
-			}, point => checkpoint(`${point ?? "staged"}:${i}`)));
+				const scratch = (next.type === "file" || next.type === "source-marker") && !next.created
+					|| (next.type === "patch" || next.type === "link") && !next.staged;
+				checkpoint(`${scratch ? "scratch" : "prepared"}:${i}`);
+			}, point => checkpoint(`${point ?? "staged"}:${i}`), j.plan.source ? undefined : checkSkillInstaller));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
 			const shelf = j.plan.shelfRelocation;
@@ -334,15 +364,14 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				const published = j.plan.steps[i];
 				if (retire?.type === "retire" && published.type === "publish") retire.published = published.staged;
 			}
-			j.cursor++;
-			delete j.intent;
-			// The after-image goes into the same save as the last receipt; a resumed last step cannot prove its result.
-			if (j.cursor === steps.length && !resumed) recordAfter(ctx, j);
-			persist();
-			checkpoint(`receipt:${i}`);
+			recordReceipt(resumed);
 		}
 		verify?.();
 		if (end !== steps.length) return;
+		// Keep the stage as evidence until the receipt. A crash during cleanup
+		// resumes here with the cursor past the link, never by replaying it.
+		for (const [index, step] of steps.entries()) if (step.type === "link" && step.scratch)
+			cleanLinkStage(tempFor(j, step, index, ctx.dir), step.scratch);
 		j.phase = "done";
 		persist();
 		checkpoint("done");
@@ -797,6 +826,10 @@ function checkBeforeUndo(j: Journal) {
 			refuse(`The Shelf changed since setup: ${step.to}`, "Keep the disk as it is");
 	}
 	for (const step of steps) {
+		if (step.type === "link" && step.create && j.plan.op === "remove-link") {
+			plainPath(path.dirname(step.path));
+			if (exists(step.path)) refuse(`Another item occupies the link path: ${step.path}`, "Keep the disk as it is");
+		}
 		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item))
 			refuse(`The disk does not match the recorded Trash item at ${step.from}`, "Keep the disk as it is");
 		if (step.type === "chez-forget" && evidence(step.source)?.digest !== step.manifest)
@@ -963,9 +996,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				save(journalPath(ctx, plan.id), journal);
 				return journal;
 			};
+			const scanForPlan = (request: Request) => scanKit({ chezmoi: false, items: request.op === "remove-link" ? [] : undefined });
 			const record = (request: Request) => {
 				const id = randomUUID(), createdAt = Date.now();
-				const scan = scanKit({ chezmoi: false });
+				const scan = scanForPlan(request);
 				let plan;
 				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
 				catch (error) {
@@ -1063,7 +1097,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (!j.request) throw new ChangedDraft();
 					let fresh;
 					const reservation = j.reservation ?? j.plan.id;
-					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
+					try { fresh = buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
 						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
 						if (!(error instanceof KitRefusal)) throw error;

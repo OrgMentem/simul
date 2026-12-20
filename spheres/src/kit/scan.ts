@@ -9,7 +9,7 @@ import { planStartup, type PlanInput } from "../plan.ts";
 import { array, isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
-import { ownerIndex } from "./scan-owners.ts";
+import { deployedLink, ownerIndex } from "./scan-owners.ts";
 import { localState, plainConsent } from "./owners/index.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice, type KitOwner } from "./types.ts";
 import { managedSourceAt, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
@@ -92,9 +92,15 @@ function metadata(file: string, notices: KitNotice[]): string | undefined {
 	} finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
-function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNotice[], add: (i: KitItem) => void, origins?: Map<string, string[]>) {
+type AddItem = (item: KitItem, brokenLink?: boolean) => void;
+function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNotice[], add: AddItem, origins?: Map<string, string[]>) {
 	const text = metadata(file, notices);
-	if (text === undefined) return;
+	if (text === undefined) {
+		const link = kind === "skill" ? path.dirname(file) : file;
+		if (deployedLink(link) && !fs.existsSync(link))
+			add({ kind, name: kind === "skill" ? path.basename(link) : path.parse(link).name, path: file, bundle: root.path }, true);
+		return;
+	}
 	const matches = kind === "rule" ? ruleSecrets(text) : [];
 	for (const { line, category } of matches)
 		notices.push(itemNotice(root, file, "rule-secret", "Possible secret in a rule", "review-rule", "Review rule", { line, category }));
@@ -153,7 +159,7 @@ function readMcp(root: KitBundle, file: string, notices: KitNotice[], add: (i: K
 	} catch { notices.push({ path: file, message: "Cannot read MCP configuration" }); }
 }
 
-function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number }, add: (i: KitItem) => void, selected?: readonly string[], origins?: Map<string, string[]>) {
+function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number }, add: AddItem, selected?: readonly string[], origins?: Map<string, string[]>) {
 	const dir = root.path;
 	if (root.kind === "learned") {
 		for (const name of directory(dir, notices, budget)) manifest(root, path.join(dir, name, "SKILL.md"), "skill", notices, add, origins);
@@ -330,10 +336,10 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	let capped = false;
 	for (const bundle of bundles) {
 		if (options.items || capped || budget.left === 0) break;
-		inventory(bundle, notices, budget, item => {
+		inventory(bundle, notices, budget, (item, brokenLink) => {
 			if (items.length >= MAX_ITEMS) { capped = true; return; }
 			item.owner = bundle.kind === "learned" ? { kind: "unmanaged", root: bundle.path, writable: false, reason: "omp owns Learned" }
-				: bundle.kind === "spheres" ? SPHERES_OWNER : own(item.path, bundle.path, bundle.kind === "package");
+				: bundle.kind === "spheres" ? SPHERES_OWNER : own(item.path, bundle.path, bundle.kind === "package", item.kind, brokenLink);
 			items.push(item);
 		}, undefined, origins);
 	}
@@ -343,9 +349,9 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		const root = path.join(selectedFolder, "bundles", name);
 		const bundle = roots.get(canonicalPath(root));
 		if (!bundle) continue;
-		if (record.sourceEntries?.length && !capped) inventory({ ...bundle, path: record.source }, notices, budget, item => {
+		if (record.sourceEntries?.length && !capped) inventory({ ...bundle, path: record.source }, notices, budget, (item, brokenLink) => {
 			if (items.length >= MAX_ITEMS) { capped = true; return; }
-			items.push({ ...item, bundle: root, owner: own(item.path, record.source) });
+			items.push({ ...item, bundle: root, owner: own(item.path, record.source, false, item.kind, brokenLink) });
 		}, record.sourceEntries);
 		for (const entry of record.sourceModules ?? []) {
 			const file = path.join(record.source, entry);

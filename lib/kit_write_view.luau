@@ -57,22 +57,21 @@ end
 
 function V.verbs(st, item, button, row, review)
 	local out = {}
-	if not Write.can_move(item) then return out end
+	if st.model.managed_on or not Write.can_move(item) then return out end
 	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
 	local prefix = if row then "kit-w-row-" else "kit-w-"
-	local source = item.group.kind
 	table.insert(out, button("move", label.move, prefix .. "move" .. suffix))
-	if source == "shelf" then
-		if not row then table.insert(out, button("delete", label.delete, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index)) end
-	elseif source ~= "learned" then
-		table.insert(out, button("remove", label.remove, prefix .. "remove" .. suffix))
-		-- The details edit fields in place; a review row's Fix opens them at the field at fault.
-		if row and review and item.notice and Write.can_edit(item) then
-			table.insert(out, button("fields", "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index))
-		end
-		-- No consent verb here: the first change to a plain folder asks (kit_write `plan`).
+	if row and review and item.notice and Write.can_edit(item) then
+		table.insert(out, button("fields", "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index))
 	end
 	return out
+end
+
+function V.add_delete(st, item, button, acts)
+	if st.model.managed_on or not Write.can_move(item) then return end
+	local node = button("delete", label.delete, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index, "kit-del")
+	node.p.attrs["aria-label"], node.p.title = "Delete " .. item.name, "Delete " .. item.name .. " (⌫)"
+	table.insert(acts, node)
 end
 
 -- The item's fields in its details, each one a field that saves when the reader leaves it (kit_write
@@ -186,7 +185,7 @@ local function learned_draft(st)
 end
 
 local function apply_button(draft, button, ready, text)
-	return button("apply", text or "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, "is-primary")
+	return button("apply", text or "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, if draft.op == "delete" then "is-danger kit-del" else "is-primary")
 end
 
 local unknown_causes = {
@@ -461,11 +460,20 @@ local function secret_form(st, form, button, overlay, editor)
 	return overlay("kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
 end
 
-function V.bar(st, button)
+function V.bar(st, button, place, ny)
+	if place == "foot" then
+		if Write.hold_sheet(st) then return nil end
+		if st.write_busy and st.write.request then
+			return U.div("kit-bar", { U.wait_spinner("Kit") }, "kbar")
+		end
+	end
+	local parked, open_undo = st.write.parked, st.write.openUndo
+	local dk = if ny then " kit-only-dk" else ""
+	local dk_lines, dk_controls = 0, 0
 	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
-	if not (req or st.write.parked or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
+	if not (req or parked or open_undo or st.consent_pending or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
 	-- A change that only waits for Undo or Keep: a phone draws it as one line (kit.css).
 	local slim = false
@@ -486,7 +494,7 @@ function V.bar(st, button)
 	local owner = Write.owner_result(st)
 	local changed = not owner and draft and st.write.error and st.write.error:find("The draft changed", 1, true)
 	if changed then line(st.write.error, "kit-write-error") end
-	if req or #items > 0 then
+	if (req or #items > 0) and place ~= "sheet" and not open_undo then
 		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action then "kit-w-clear" else nil, "kit-bar-x", "x"))
 	end
 	if draft then
@@ -615,26 +623,25 @@ function V.bar(st, button)
 		if held > 0 then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
 		if st.write.stale and not owner and not st.recover_id then line("The scan changed. Apply checks this draft again.") end
 		-- A direct change with no surprise applies at once: no Apply while that runs.
-		if not st.recover_id and not (st.write.auto and st.write_busy) then table.insert(controls, apply_button(draft, button, action and not owner)) end
-	elseif st.write.parked then
-		table.insert(controls, button("resume", "Resume draft", "kit-w-resume", "is-primary"))
-		table.insert(controls, button("discard", "Discard draft", "kit-w-discard"))
+		local verb = if draft.op == "delete" then "Delete " .. (if #(draft.selection or {}) > 1
+			then tostring(#draft.selection) .. " items" else (draft.selection and draft.selection[1] and draft.selection[1].name or "")) else nil
+		if not st.recover_id and not (st.write.auto and st.write_busy) then table.insert(controls, apply_button(draft, button, action and not owner, verb)) end
+	elseif parked then
+		table.insert(controls, button("resume", "Resume draft", "kit-w-resume", "is-primary" .. dk))
+		table.insert(controls, button("discard", "Discard draft", "kit-w-discard", dk))
+		if ny then dk_controls += 2 end
 	elseif #items > 0 and not (req and owner) then
 		local hidden = 0
 		for _, item in items do if item.shown_at ~= st.layout_generation then hidden += 1 end end
 		if hidden > 0 then line(tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")) end
-		local delete, remove = Write.pick_actions(items)
+		line(tostring(#items) .. " picked")
 		table.insert(controls, button("move", label.move, "kit-w-picks-move"))
-		if delete then
-			local act = if #items == 1 then "kit-w-row-delete=" .. st.stamp .. ":" .. items[1].index
-				else "kit-w-picks-delete=" .. Write.pick_token(st, items)
-			table.insert(controls, button("delete", "Delete", act))
-		end
-		if remove then table.insert(controls, button("remove", "Remove", "kit-w-picks-remove")) end
+		table.insert(controls, button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del"))
 	end
-	if st.write.openUndo then
-		line("An earlier change still has Undo")
-		table.insert(controls, button("journal", "Review journal", "kit-w-review-journal"))
+	if open_undo then
+		line("An earlier change still has Undo", if ny then "kit-only-dk" else nil)
+		table.insert(controls, button("journal", "Review journal", "kit-w-review-journal", dk))
+		if ny then dk_lines += 1; dk_controls += 1 end
 	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end
@@ -665,7 +672,7 @@ function V.bar(st, button)
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
 		-- One line only when the bar holds nothing else: a request's Cancel draft must stay in view.
-		slim = #kids == 0 and #lines == 0 and #controls == 0 and not st.write.error
+		slim = #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write.error
 		line(V.undo_line(st))
 		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
@@ -676,20 +683,26 @@ function V.bar(st, button)
 			table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Keep", if action then "kit-w-done" else nil))
 		end
 	end
+	if place == "sheet" then
+		if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
+		return lines, controls
+	end
+	local mac_only = (dk_lines > 0 or dk_controls > 0) and #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write_busy
 	if #lines > 0 then
 		table.insert(kids, U.div("kit-draft", if draft then { U.icon("pen"), U.div("kit-draft-lines", lines, "lines") }
 			else { U.div("kit-draft-lines", lines, "lines") }, "draft"))
 	end
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
 	for _, control in controls do table.insert(kids, control) end
-	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else ""), kids, "kbar"), slim
+	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else "") .. (if mac_only then " kit-only-dk" else ""), kids, "kbar"), slim
 end
 
--- The line beside Undo: what Undo takes back. The phone's chip foot names it too.
+-- The line beside Undo names the change.
 function V.undo_line(st)
 	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
 	if st.undo_checking and st.write_busy then return "Checking what loads before Keep" end
 	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
+	if st.undo.op == "delete" and st.undo.what then return last end
 	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
 	return "Last change · " .. last
 end

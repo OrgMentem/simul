@@ -392,7 +392,14 @@ test("one Move takes two Learned skills out with provenance and Undo restores th
 			name, kind: "skill",
 		}));
 		const sibling = write(path.join(path.dirname(items[0].path), "notes.txt"), "a sibling file");
-		for (const op of ["remove", "delete", "edit"]) f.refuse(["plan", "-"], /Learned skills can only move to a bundle/, { op, path: items[0].path });
+		const deleted = f.plan({ op: "delete", ...items[0] });
+		f.apply(deleted);
+		expect(exists(sibling)).toBe(false);
+		expect(exists(items[0].path)).toBe(false);
+		f.undo(deleted);
+		expect(read(sibling)).toBe("a sibling file");
+		expect(read(items[0].path)).toContain("x-omp-provenance: fixture");
+		for (const op of ["remove", "edit"]) f.refuse(["plan", "-"], /Kit can only move or delete Learned skills/, { op, path: items[0].path });
 		for (const destination of [learned, f.shelf]) f.refuse(["plan", "-"], /Kit does not write to this bundle/, { op: "move", destination, items });
 		const p = f.plan({ op: "move", destination: f.a, items });
 		expect(p.warnings.filter(warning => warning.includes("moved Learned skills"))).toHaveLength(1);
@@ -454,18 +461,18 @@ test("one Move covers a Learned skill, a regular item and a Shelf item", () => {
 	} finally { f.close(); }
 });
 
-test("batch Delete accepts only Shelf items and one Undo restores the whole batch", () => {
+test("batch Delete accepts Shelf and bundle items and one Undo restores the whole batch", () => {
 	const f = fixture();
 	try {
 		const items = ["first", "second"].map(name => ({ path: skill(f.shelf, name), kind: "skill", name }));
 		const regular = { path: skill(f.a, "regular"), kind: "skill", name: "regular" };
-		f.refuse(["plan", "-"], /Delete only moves items from the Shelf/, { op: "delete", items: [items[0], regular] });
+		f.grant(f.a);
+		items.push(regular);
 		const contents = items.map(item => read(item.path));
 		const draft = f.plan({ op: "delete", items });
 		expect(items.map(item => read(item.path))).toEqual(contents);
 		f.apply(draft);
 		for (const item of items) expect(exists(item.path)).toBe(false);
-		expect(read(regular.path)).toContain("name: regular");
 		f.undo(draft);
 		expect(items.map(item => read(item.path))).toEqual(contents);
 	} finally { f.close(); }

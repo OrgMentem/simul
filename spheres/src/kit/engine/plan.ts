@@ -1220,10 +1220,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				const from = bundleAt(scan, item);
 				const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
 				const learned = from.kind === "learned";
-				if (learned && op !== "move" && op !== "replace" && op !== "file-in") refuse("Learned skills can only move to a bundle");
+				if (learned && op !== "move" && op !== "replace" && op !== "file-in" && op !== "delete") refuse("Kit can only move or delete Learned skills");
 				// Keep the old request readable so an approved draft can still be rebuilt.
 				if (op === "file-in" && !learned) refuse("This legacy operation only moves items out of Learned");
-				if (op === "delete" && from.kind !== "shelf") refuse("Delete only moves items from the Shelf to the Trash");
 				const src = p.owner(sourcePath, learned ? "learned" : "item");
 				if (op === "edit" || op === "rename") {
 					if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
@@ -1283,9 +1282,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 						p.builder.steps.push({ type: "file", path: t.target, text: JSON.stringify({ mcpServers: { [item.name]: field.value } }) + "\n", create: true });
 						p.patch(item.path, src, "mcp", [{ keys, before: field, after: absent }]);
 					} else {
-						// A Shelf that needs consent can hold an item that is itself a link. Trash would leave it pointing at nothing.
-						if (stat(sourcePath)?.isSymbolicLink()) refuse(`${sourcePath} is a link. Change the folder that it reaches instead.`, "Open source");
-						p.builder.move(src.physical, t.target, evidence(src.physical)!);
+						p.moveFile(sourcePath, t.target, src, { kind: "plain", base: path.dirname(t.target), physical: t.target });
 					}
 					p.preview.splice(p.preview.indexOf(item), 1);
 				} else if (["move", "remove", "file-in", "replace"].includes(op)) {

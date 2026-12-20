@@ -62,7 +62,7 @@ function scan(startBudget: number | null) {
 			if (item.name === learned && !moved) notices.push({ ...common, kind: "learned-skill", skill: learned,
 				message: "Learned in projects in Studio", action: act("move-learned", "Review move") });
 			if (input.part === 2 && item.name === "legacy-webpack") notices.push({ ...common, kind: "unused-skill", skill: item.name,
-				urgency: "info", message: "Not read in 30 days", action: act("turn-off", "Turn off in that sphere",
+				urgency: "info", message: "Not read in 30 days", action: act("turn-off", "Deny in that sphere",
 					{ op: "deny", path, name: item.name, kind: "skill", spheres: ["Studio"] }) });
 		}
 	}

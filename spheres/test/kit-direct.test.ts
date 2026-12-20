@@ -59,6 +59,21 @@ test("a rename that a used list matches, or that shares a name, is a surprise", 
 	} finally { f.close(); }
 });
 
+test("Delete sends a bundle skill straight to the Trash and Undo restores its folder", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "notes"), text = read(file);
+		const draft = f.plan({ op: "delete", path: file, name: "notes", kind: "skill" });
+		expect(draft.surprises).toEqual([]);
+		f.apply(draft);
+		expect(fs.existsSync(path.dirname(file))).toBe(false);
+		expect(fs.existsSync(f.shelf)).toBe(false);
+		f.undo(draft);
+		expect(read(file)).toBe(text);
+	} finally { f.close(); }
+});
+
 test("New bundle, New list, Delete and a Kit folder without a Shelf apply without a draft", () => {
 	const f = fixture();
 	try {

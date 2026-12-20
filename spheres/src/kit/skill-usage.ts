@@ -304,7 +304,7 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 			const request = { op: "deny", path: item.path, name: item.name, kind: "skill", spheres: [sphere.name] };
 			result.unused.push({ stamp: seal(stat), notice: { kind: "unused-skill", bundle: item.bundle, sphere: sphere.name,
 				path: item.path, skill: item.name, urgency: "info", message: "Not read in 30 days",
-				action: { verb: "turn-off", label: "Turn off in that sphere", request } } });
+				action: { verb: "turn-off", label: "Deny in that sphere", request } } });
 			if (result.unused.length === 256) return result;
 		}
 	}

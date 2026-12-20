@@ -481,6 +481,10 @@ check("declining consent after reload restores the pending form",
 	returned.write.form.kind == "new-bundle" and returned.write.form.buffers.name.text == "Demos")
 Kit.act(returned, "kit-w-close")
 check("Cancel keeps the text without keeping an approved plan", returned.write.parked.buffers.name.text == "Demos" and not returned.write.plan)
+check("Needs you offers Resume and Discard on a parked draft", any_node(View.body(returned, nil, { cols = 46, rows = 40 }), function(p)
+	return p.key == "ny-parked" and p.actions.click == "kit-w-resume" and p.actions.hold[1].id == "kit-w-resume"
+		and p.actions.hold[2].id == "kit-w-discard" and p.actions.hold[2].danger
+end))
 Kit.act(returned, "kit-w-resume")
 Kit.act(returned, "kit-w-review")
 local approval = { version = 1, id = "old", effect = "old-hash", phase = "planned" }
@@ -584,6 +588,10 @@ local older = Kit.init({}, api, { undo = { id = "old-plan", op = "adopt-bundle" 
 open_page(older)
 finish(pattern_scan())
 older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
+check("Needs you links to the earlier change without opening a sheet", not View.sheet(older)
+	and any_node(View.body(older, nil, { cols = 46, rows = 40 }), function(p)
+		return p.key == "ny-journal" and p.actions.click == "kit-w-review-journal"
+	end))
 Kit.act(older, "kit-w-review-journal")
 check("the older journal sheet names its entry", older.write.form ~= nil and older.write.form.entry.id == "old-plan")
 Kit.act(older, "kit-w-old-undo")
@@ -657,7 +665,7 @@ local function by_key(node, key)
 	return nil
 end
 
--- A project check offers Turn off where omp loads the item, and Turn on where the project's own Off list denies it.
+-- A project check offers Deny where omp loads the item, and Allow where the project's own Off list denies it.
 local phone = { cols = 48, rows = 45 }
 after_undo.wide = false
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
@@ -672,18 +680,18 @@ local function project_check(cell, own)
 	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
 end
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "open" })
-check("an open project check offers Turn off, named for the folder", visible(sheet_or_item(after_undo, phone), "Turn off in nested")
-	and visible(sheet_or_item(after_undo, phone), "Turn off review in ~/alpha/nested"))
+check("an open project check offers Deny, named for the folder", visible(sheet_or_item(after_undo, phone), "Deny in nested")
+	and visible(sheet_or_item(after_undo, phone), "Deny review in ~/alpha/nested"))
 after_undo.project.text = "/home/alpha/other"
 Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/nested"))
 check("the change follows the folder field, with no check first",
-	not visible(sheet_or_item(after_undo, phone), "Turn off in nested") and visible(sheet_or_item(after_undo, phone), "Turn off in other")
+	not visible(sheet_or_item(after_undo, phone), "Deny in nested") and visible(sheet_or_item(after_undo, phone), "Deny in other")
 		and #requests == 0)
 api.fs = { exists = function(path) return path == "/home/alpha/nested/." end }
-check("a field that names no folder on this host offers no change", not visible(sheet_or_item(after_undo, phone), "Turn off in other"))
+check("a field that names no folder on this host offers no change", not visible(sheet_or_item(after_undo, phone), "Deny in other"))
 api.fs = nil
 Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/other"))
-check("Turn off for an unchecked folder plans the deny and checks that folder as it plans",
+check("Deny for an unchecked folder plans the deny and checks that folder as it plans",
 	#requests == 1 and inputs.request.op == "deny" and inputs.request.inProjects[1] == "/home/alpha/other"
 		and inputs.request.projects[1] == "/home/alpha/other")
 finish({ version = 1, id = "nothing", op = "deny", effect = "n", phase = "planned", surprises = {}, changes = {},
@@ -707,14 +715,14 @@ turned_row.before, turned_row.after = "Closed by list Off in ~/alpha/other", "on
 finish({ version = 1, id = "wrong-way", op = "deny", effect = "w", phase = "planned", surprises = {},
 	changes = { { project = "/home/alpha/other", items = { turned_row } } },
 	before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
-check("an item that turned the other way is no change for Turn off", #requests == 0 and after_undo.write.plan == nil
+check("an item that turned the other way is no change for Deny", #requests == 0 and after_undo.write.plan == nil
 	and after_undo.project_error ~= nil)
 after_undo.project_error, after_undo.wide = nil, false
 after_undo.project.text = "/home/alpha/nested"
 Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/other"))
-check("a Turn off for another folder than the check does nothing", #requests == 0)
+check("a Deny for another folder than the check does nothing", #requests == 0)
 Kit.act(after_undo, "kit-w-project-off", project_value("/home/alpha/nested"))
-check("Turn off denies the item in the checked folder only",
+check("Deny denies the item in the checked folder only",
 	inputs.request.op == "deny" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.spheres == nil
 		and inputs.request.list == nil and inputs.request.projects[1] == "/home/alpha/nested")
 check("while Kit plans it, the pressed control breathes and takes no tap",
@@ -724,17 +732,17 @@ Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested", reason = "Closed by list Off in ~/alpha/nested" },
 	{ "Off in ~/alpha/nested" })
 local own_sheet = sheet_or_item(after_undo, phone)
-check("a project's own Off list offers Turn on and says where the deny holds", visible(own_sheet, "Turn on in nested")
+check("a project's own Off list offers Allow and says where the deny holds", visible(own_sheet, "Allow in nested")
 	and visible(own_sheet, "Off in ~/alpha/nested and its subfolders. The project's entry in the spheres file sets this."))
 Kit.act(after_undo, "kit-w-project-on", project_value("/home/alpha/nested"))
-check("Turn on lifts the project's own list",
+check("Allow lifts the project's own list",
 	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha", reason = "Closed by list Off in ~/alpha" })
 local sheet = sheet_or_item(after_undo, phone)
 check("a deny from a list the project does not own alone offers no project change",
-	not visible(sheet, "Turn on in nested") and not visible(sheet, "Turn off in nested")
+	not visible(sheet, "Allow in nested") and not visible(sheet, "Deny in nested")
 	and visible(sheet, "~/alpha/nested: List Off in ~/alpha denies every attached item of this kind with the name review."))
 
 -- The scan names each project entry that denies the item (Who gets it) and the folders to check.
@@ -746,22 +754,22 @@ entries.columns[1].folders = { "/home/alpha/nested", "/home/alpha/other", "/home
 Kit.act(after_undo, "kit-refresh")
 finish(entries)
 local who = sheet_or_item(after_undo, phone)
-check("Who gets it lists each project entry, and offers Turn on only for the entry's own list",
-	visible(who, "Off in ~/alpha/nested") and visible(who, "Turn on review in ~/alpha/nested")
-	and visible(who, "Off in ~/alpha/shared · list Team") and not visible(who, "Turn on review in ~/alpha/shared"))
-check("a check at the folder of an entry the scan found offers Turn on once, in Who gets it", not visible(who, "Turn on in nested"))
+check("Who gets it lists each project entry, and offers Allow only for the entry's own list",
+	visible(who, "Off in ~/alpha/nested") and visible(who, "Allow review in ~/alpha/nested")
+	and visible(who, "Off in ~/alpha/shared · list Team") and not visible(who, "Allow review in ~/alpha/shared"))
+check("a check at the folder of an entry the scan found offers Allow once, in Who gets it", not visible(who, "Allow in nested"))
 check("Who gets it counts the entries past those the scan names", visible(who, "Off in 3 more projects"))
 Kit.act(after_undo, "kit-w-project-lift", project_value(Write.project_lift_value(entries.projectEntries[1])))
-check("Turn on in Who gets it lifts that entry's list without a check",
+check("Allow in Who gets it lifts that entry's list without a check",
 	inputs.request.op == "lift" and inputs.request.inProjects[1] == "/home/alpha/nested" and inputs.request.list == "Off in ~/alpha/nested")
 finish({ version = 1, refused = "stop" })
 Kit.act(after_undo, "kit-w-clear")
 Kit.act(after_undo, "kit-w-project-lift", project_value(Write.project_lift_value(entries.projectEntries[2])))
 check("an entry Kit cannot lift for one project gets no lift", #requests == 0)
--- The same list at the checked folder: the check's Turn on stays, as Who gets it shows its own.
+-- The same list at the checked folder: the check's Allow stays, as Who gets it shows its own.
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "closed", list = "Off in ~/alpha/nested 2", reason = "Closed" },
 	{ "Off in ~/alpha/nested 2" })
-check("a check whose own list differs from the scan's keeps its Turn on", visible(sheet_or_item(after_undo, phone), "Turn on in nested"))
+check("a check whose own list differs from the scan's keeps its Allow", visible(sheet_or_item(after_undo, phone), "Allow in nested"))
 check("the folder field offers the folders in the projects folder, the named one pressed",
 	visible(who, "Check ~/alpha/web") and by_key(who, "p1").p.attrs["aria-pressed"] == "true"
 		and by_key(who, "p2").p.attrs["aria-pressed"] == "false")
@@ -774,7 +782,7 @@ Kit.act(after_undo, "kit-project-pick", "/home/alpha/web")
 check("picking a folder names it in the field and checks it with omp",
 	after_undo.project.text == "~/alpha/web" and after_undo.project_pending ~= nil)
 finish({ version = 1, status = "checked", project = "/home/alpha/web", cells = { { kind = review.kind, name = review.name, path = review.path, state = "open" } } })
-check("the picked folder's check offers Turn off there", visible(sheet_or_item(after_undo, phone), "Turn off in web"))
+check("the picked folder's check offers Deny there", visible(sheet_or_item(after_undo, phone), "Deny in web"))
 Kit.act(after_undo, "kit-close")
 
 local adopted = Kit.init({}, api, { undo = { id = "adopted", op = "adopt-bundle" } }, { render = function() end, focus = function() end, reveal = function() end })
@@ -981,7 +989,11 @@ do
 	Kit.progress(page)
 	check("the learned list holds only new or changed learned skills",
 		page.review == "new" and #page.visible == 1 and page.visible[1].name == "annotation")
-	verify_children(View.body(page, nil, wide))
+	local review_body = View.body(page, nil, wide)
+	verify_children(review_body)
+	local verbs = by_key(by_key(review_body, "review-4"), "acts").c
+	check("Delete follows Keep in Learned in the review", verbs[#verbs - 1].p.title == "Keep in Learned"
+		and verbs[#verbs].p.actions.click == "kit-w-row-delete=" .. page.stamp .. ":4")
 	Kit.act(page, "kit-w-pick", page.stamp .. ":4")
 	local pick_bar = View.footer(page)[1]
 	check("a learned pick offers Move without repeating the row or offering a second move",
@@ -1062,13 +1074,13 @@ do
 	surprised.id, surprised.surprises = "chip2", { "List Off in alpha matches skill:annotation in 2 files" }
 	surprised.warnings = { "Other projects are unchecked", "List Off in alpha matches skill:annotation in 2 files" }
 	finish(surprised)
-	local bar = View.footer(page)[1]
+	local bar = View.sheet(page)
 	check("a plan with a surprise shows its headline and the surprise, the rest under Details",
 		#requests == 0 and visible(bar, "Deny · annotation in alpha") and visible(bar, "List Off in alpha matches skill:annotation in 2 files")
 			and visible(bar, "Apply") and visible(bar, "Details") and not visible(bar, "Attach list Off in alpha to alpha")
 			and not visible(bar, "Other projects are unchecked") and not visible(bar, "/learned/annotation/SKILL.md"))
 	Kit.act(page, "kit-w-details")
-	check("Details shows the held lines", visible(View.footer(page)[1], "Attach list Off in alpha to alpha"))
+	check("Details shows the held lines", visible(View.sheet(page), "Attach list Off in alpha to alpha"))
 	Kit.act(page, "kit-w-clear")
 	check("a draft that waits leaves the last change's Undo open", page.undo.id == "chip" and #requests == 0)
 	Kit.act(page, "kit-row", page.stamp .. ":4")
@@ -1079,11 +1091,11 @@ do
 	check("its Undo ends once the journal closed it", page.undo == nil and #requests == 0)
 	page.cursor_key = cursor_before
 
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
 	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
 	check("a refused first change asks at once and keeps the draft for the answer",
 		page.write.form ~= nil and page.write.form.kind == "consent" and page.write.form.target == "/home/alpha/.agents"
-			and page.write.form.retry.op == "remove" and page.write.error == nil)
+			and page.write.form.retry.op == "delete" and page.write.error == nil)
 	verify_children(sheet_or_item(page, wide))
 	Kit.act(page, "kit-w-close")
 	check("Cancel on that question drops the draft", page.write.request == nil and page.write.form == nil)
@@ -1111,7 +1123,7 @@ do
 		#requests == 1 and inputs.request.op == "move" and inputs.request.destination == "/home/beta/.agents")
 	finish({ version = 1, id = "move", op = "move", effect = "hash", phase = "planned", destination = "/home/beta/.agents",
 		selection = { { name = "publish-manual" } }, before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
-	check("a draft starts with what it does, to what, and where", visible(View.footer(page)[1], "Move · publish-manual → beta"))
+	check("a draft starts with what it does, to what, and where", visible(View.sheet(page), "Move · publish-manual → beta"))
 	Kit.act(page, "kit-w-clear")
 
 	Kit.act(page, "kit-w-pick", page.stamp .. ":1")
@@ -1121,11 +1133,11 @@ do
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
 	check("taking a cell's draft back keeps the picked items", page.write.request == nil and #page.write.picked == 2)
 	Kit.key(page, { name = "escape" })
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
-	finish({ version = 1, id = "remove", op = "remove", effect = "hash", phase = "planned" })
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
+	finish({ version = 1, id = "delete", op = "delete", effect = "hash", phase = "planned" })
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
 	check("a cell click does not replace another draft: it offers the choices",
-		#requests == 0 and page.write.plan.id == "remove" and page.write.form.kind == "cell")
+		#requests == 0 and page.write.plan.id == "delete" and page.write.form.kind == "cell")
 	Kit.act(page, "kit-w-close")
 	Kit.act(page, "kit-w-clear")
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
@@ -1139,11 +1151,11 @@ do
 	Kit.act(page, "kit-w-recover")
 	finish({ version = 1, id = "journal", phase = "planned" })
 	page.recover_id = nil
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
 	page.recover_id = "journal"
 	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })
 	check("a question never covers a recovery: the bar keeps the refusal and its button",
-		page.write.form == nil and page.write.error ~= nil and visible(View.footer(page)[1], "Allow changes…"))
+		page.write.form == nil and page.write.error ~= nil and visible(View.sheet(page), "Allow changes…"))
 	page.recover_id = nil
 	Kit.act(page, "kit-w-clear")
 	do
@@ -1174,9 +1186,9 @@ do
 			drain_secrets()
 		end
 		opened = nil
-		Kit.act(page, "kit-w-row-remove", item)
+		Kit.act(page, "kit-w-row-delete", item)
 		refusal("managed", local_source)
-		local bar = View.footer(page)[1]
+		local bar = View.sheet(page)
 		check("the refusal identifies the managed file and offers its verified source",
 			visible(bar, managed) and visible(bar, "~/alpha/.agents/skills/publish-manual/SKILL.md")
 				and has_action(bar, "kit-owner-open=" .. local_source) and not visible(bar, "Apply"))
@@ -1190,7 +1202,7 @@ do
 		opened = nil
 		Kit.act(page, "kit-owner-open", local_source)
 		check("reopening Kit keeps the refusal but does not reuse the old source handoff",
-			visible(View.footer(page)[1], managed) and not visible(View.footer(page)[1], "Open source") and not opened)
+			visible(View.sheet(page), managed) and not visible(View.sheet(page), "Open source") and not opened)
 
 		for _, unsafe in { "file://" .. local_source, "//host/source.md", local_source .. ":1", "/home/dotfiles/run.sh" } do
 			Kit.act(page, "kit-w-owner-retry")
@@ -1198,33 +1210,33 @@ do
 			opened = nil
 			Kit.act(page, "kit-owner-open", unsafe)
 			check("Kit does not open an unsafe source or offer its button",
-				not opened and not visible(View.footer(page)[1], "Open source"))
+				not opened and not visible(View.sheet(page), "Open source"))
 		end
 		Kit.act(page, "kit-w-owner-retry")
 		refusal("unknown", local_source, nil, "needs-program")
-		bar = View.footer(page)[1]
+		bar = View.sheet(page)
 		check("an unknown owner names a lasting cause and offers no recheck",
 			visible(bar, lasting) and visible(bar, "~/alpha/.agents/skills/publish-manual/SKILL.md")
 				and not has_action(bar, "kit-w-owner-retry") and not visible(bar, "Apply") and not visible(bar, "Open source"))
 		Kit.act(page, "kit-w-owner-retry")
 		check("a recheck cannot repeat a lasting unknown answer", #requests == 0)
 		Kit.act(page, "kit-w-clear")
-		Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+		Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
 		refusal("unknown", local_source)
-		bar = View.footer(page)[1]
+		bar = View.sheet(page)
 		check("an unknown owner that can pass offers only a recheck, not Apply, permission or a source",
 			visible(bar, blocked) and has_action(bar, "kit-w-owner-retry") and not visible(bar, "Apply")
 				and not visible(bar, "Allow changes…") and not visible(bar, "Open source"))
 		Kit.act(page, "kit-w-owner-retry")
 		Kit.act(page, "kit-w-owner-retry")
-		check("rechecking uses the same Remove draft and plans it once",
-			#requests == 1 and requests[1].argv[6] == "plan" and inputs.request.op == "remove" and inputs.request.path == target)
+		check("rechecking uses the same Delete draft and plans it once",
+			#requests == 1 and requests[1].argv[6] == "plan" and inputs.request.op == "delete" and inputs.request.path == target)
 		finish({ version = 1, refused = "The folder needs permission", consentTarget = folder })
 		Kit.act(page, "kit-w-grant", folder)
 		finish({ version = 1, operation = "grant-1" })
 		refusal("unknown")
 		check("ownership can block a grant without dropping the draft or creating Undo",
-			not page.write.form and not page.undo and has_action(View.footer(page)[1], "kit-w-owner-retry"))
+			not page.write.form and not page.undo and has_action(View.sheet(page), "kit-w-owner-retry"))
 		refresh()
 		Kit.act(page, "kit-w-owner-retry")
 		finish({ version = 1, refused = "The folder needs permission", consentTarget = folder })
@@ -1232,10 +1244,10 @@ do
 		finish({ version = 1, operation = "grant-2" })
 		finish({ version = 1, receipt = "permission" })
 		refresh()
-		finish({ version = 1, id = "remove", op = "remove", effect = "hash", phase = "planned",
+		finish({ version = 1, id = "delete", op = "delete", effect = "hash", phase = "planned",
 			before = { projects = {} }, after = { projects = {} }, steps = {}, warnings = {} })
 		check("a successful recheck still asks for permission and later previews the change without applying it",
-			has_action(View.footer(page)[1], "kit-w-apply=remove:hash") and #requests == 0 and page.undo.receipt == "permission")
+			has_action(View.sheet(page), "kit-w-apply=delete:hash") and #requests == 0 and page.undo.receipt == "permission")
 		Kit.act(page, "kit-w-clear")
 
 		Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
@@ -1267,10 +1279,11 @@ do
 		refusal("unknown", nil, { id = "edit", phase = "planned" }, "needs-program")
 		check("Apply that the owner check refuses before any write keeps the typed text, without a recheck for a lasting cause",
 			page.fields.buffers.description.text == "First edit" and not page.recover_id and not page.project_result
-				and visible(View.footer(page)[1], lasting) and not visible(View.footer(page)[1], "Check again"))
+				and visible(View.sheet(page), lasting) and not visible(View.sheet(page), "Check again"))
 		refresh()
 		Kit.act(page, "kit-w-apply", "edit:old")
 		check("a delayed Apply cannot use the refused preview", #requests == 0)
+		Kit.key(page, { name = "escape" })
 		-- A draft on a narrow page closes the item, as a chip's draft does: open it again.
 		Kit.act(page, "kit-row", page.stamp .. ":1")
 		answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = "Before", present = true } })
@@ -1283,17 +1296,17 @@ do
 		Kit.act(page, "kit-w-clear")
 		Kit.act(page, "kit-close")
 
-		page.undo = { id = "previous", op = "remove" }
+		page.undo = { id = "previous", op = "delete" }
 		Kit.act(page, "kit-w-undo", "previous")
 		refusal("managed", nil, { id = "previous", phase = "done" })
-		bar = View.footer(page)[1]
+		bar = View.sheet(page)
 		check("a refusal before an inverse starts keeps Undo and does not offer a draft or an unverified source",
 			visible(bar, managed) and has_action(bar, "kit-w-undo=previous") and not visible(bar, "Check again")
 				and not visible(bar, "Open source") and not page.recover_id)
 		refresh()
 		Kit.act(page, "kit-w-undo", "previous")
 		refusal("unknown", nil, { id = "inverse", phase = "done" })
-		bar = View.footer(page)[1]
+		bar = View.sheet(page)
 		check("a refusal for an existing inverse keeps recovery on that inverse",
 			page.recover_id == "inverse" and visible(bar, blocked) and has_action(bar, "kit-w-recover")
 				and not has_action(bar, "kit-w-undo=previous") and not visible(bar, "Check again"))
@@ -1304,12 +1317,12 @@ do
 		finish({ version = 1, id = "inverse", parent = "previous", phase = "kept" })
 		refresh()
 
-		Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
-		finish({ version = 1, id = "partial", op = "remove", effect = "hash", phase = "planned",
+		Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
+		finish({ version = 1, id = "partial", op = "delete", effect = "hash", phase = "planned",
 			before = { projects = {} }, after = { projects = {} }, steps = {}, warnings = {} })
 		Kit.act(page, "kit-w-apply", "partial:hash")
 		refusal("unknown", nil, { id = "partial", phase = "pending" })
-		bar = View.footer(page)[1]
+		bar = View.sheet(page)
 		Kit.act(page, "kit-w-owner-retry")
 		check("a partially applied draft stays in recovery instead of starting another plan",
 			page.recover_id == "partial" and visible(bar, blocked) and has_action(bar, "kit-w-recover")
@@ -1318,17 +1331,17 @@ do
 		Kit.act(page, "kit-w-recover")
 		finish({ version = 1, id = "partial", phase = "pending", actions = { "finish", "keep" } })
 		Kit.act(page, "kit-w-recover-choice", "finish")
-		finish({ version = 1, id = "partial", op = "remove", phase = "done" })
+		finish({ version = 1, id = "partial", op = "delete", phase = "done" })
 		check("finishing the recovered change restores its own Undo", page.undo.id == "partial" and not page.recover_id)
 		refresh()
 
 		local ready
 		page.callbacks.check_write = function(done) ready = done end
-		Kit.act(page, "kit-w-row-remove", page.stamp .. ":1")
+		Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
 		finish({ version = 1, id = "left", effect = "hash", phase = "planned" })
 		Kit.act(page, "kit-w-apply", "left:hash")
 		check("Apply keeps the recovered change first", table.find(requests[1].argv, "done") and table.find(requests[1].argv, "partial"))
-		finish({ version = 1, id = "partial", op = "remove", phase = "done", closed = true })
+		finish({ version = 1, id = "partial", op = "delete", phase = "done", closed = true })
 		Kit.leave(page)
 		open_page(page)
 		ready("ready")
@@ -1351,20 +1364,42 @@ do
 	spaced.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
 	local named = page_with(spaced)
 	check("a skill that loads under a namespace is not a fault", named.new == 1 and named.faults == 0)
-	-- A namespaced cell opens the choices, so the chip's foot must not promise Turn off.
-	Kit.act(named, "kit-chip", named.stamp .. ":4")
-	local function foot_has(page, text)
-		for _, node in View.footer(page) do if visible(node, text) then return true end end
-		return false
+	local function chip_actions(page, index)
+		local actions
+		any_node(View.body(page, nil, { cols = 46, rows = 40 }), function(p)
+			if p.key == "c" .. index and (p.class or ""):find("kit-chip-i", 1, true) then actions = p.actions; return true end
+			return false
+		end)
+		return actions
 	end
-	check("the foot of a namespaced chip offers Change…, not Turn off", foot_has(named, "Change…") and not foot_has(named, "Turn off"))
-	Kit.act(named, "kit-chip-cell", named.stamp .. ":4:1")
+	local actions = chip_actions(named, 4)
+	check("tap opens a learned skill and hold offers choices before Move, Select and Delete",
+		actions.click == "kit-row=" .. named.stamp .. ":4" and actions.hold[1].label == "Change in alpha…"
+		and actions.hold[1].id == "kit-chip-hold=kit-chip-cell=" .. named.stamp .. ":4:1"
+		and actions.hold[2].label == "Move to…" and actions.hold[3].label == "Select"
+		and actions.hold[4].danger and actions.hold[4].label == "Delete")
+	local allow = chip_actions(named, 2).hold[1]
+	check("a denied chip names the list that Allow changes", allow.label == "Allow in alpha" and allow.detail == "Review")
+	Kit.act(named, "kit-chip-hold", actions.hold[1].id:match("^kit%-chip%-hold=(.*)$"))
+	check("the press that opens Change cannot dismiss its sheet", not named.write.form and timers[#timers].delay == 250)
+	table.remove(timers).callback()
 	check("its Change… opens the choices", named.write.form ~= nil and named.write.form.kind == "cell" and #requests == 0)
 	Kit.act(named, "kit-w-close")
 	named.model.managed_on = "other-host"
-	check("in a Kit another host manages, a chip opens its item", any_node(View.body(named, nil, { cols = 46, rows = 40 }), function(p)
-		return p.actions and p.actions.click == "kit-row=" .. named.stamp .. ":4" and (p.class or ""):find("kit-chip-i", 1, true) ~= nil end))
+	local managed = chip_actions(named, 4)
+	check("a managed chip opens without a hold menu", managed.click == "kit-row=" .. named.stamp .. ":4" and not managed.hold)
+	named.cursor_key = named.model.items[4].key
+	Kit.key(named, { name = "backspace" })
+	check("a managed Kit ignores Delete", #requests == 0)
 	named.model.managed_on = nil
+	Kit.key(named, { name = "backspace" })
+	check("Delete targets the learned skill under the cursor", inputs.request.op == "delete" and inputs.request.name == "annotation")
+	finish({ version = 1, id = "learned-delete", phase = "planned", effect = "review", op = "delete",
+		selection = { inputs.request }, before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+	Kit.key(named, { name = "backspace" })
+	check("Delete cannot start another write behind a draft", #requests == 0 and visible(View.sheet(named), "Delete annotation"))
+	Kit.key(named, { name = "escape" })
+	check("Escape closes the draft", not named.write.request and View.sheet(named) == nil)
 	Kit.leave(named)
 
 	-- A long bundle folds only its plain items; the phone lists what the sphere does not get
@@ -1411,23 +1446,21 @@ do
 			for _, node in View.footer(long) do if visible(node, text) then return true end end
 			return false
 		end
-		Kit.act(long, "kit-chip", long.stamp .. ":26")
-		check("the foot says why the sphere does not get an item", foot_has("Rule · alpha does not use beta"))
-		Kit.act(long, "kit-chip", long.stamp .. ":1")
-		check("a second tap shows another item and picks nothing",
-			long.chip_focus == long.model.items[1].key and long.write.picked == nil and foot_has("Pick") and foot_has("Turn off"))
+		check("an open chip offers Deny in its sphere", chip_actions(long, 1).hold[1].label == "Deny in alpha")
+		check("an absent chip has no sphere action", chip_actions(long, 26).hold[1].label == "Move to…")
+		check("Select starts beside the sphere", foot_has("Select") and foot_has("alpha"))
+		Kit.act(long, "kit-chip-select")
+		check("Select hides the sphere and changes taps to picks", foot_has("Done") and not foot_has("alpha")
+			and chip_actions(long, 1).click == "kit-chip-pick=" .. long.stamp .. ":1")
 		Kit.act(long, "kit-chip-pick", long.stamp .. ":1")
-		Kit.act(long, "kit-chip", long.stamp .. ":2")
-		check("after Pick, a tap adds a chip to the picks",
-			long.chip_focus == nil and long.write.picked and #long.write.picked == 2 and foot_has("2 picked"))
+		Kit.act(long, "kit-chip-pick", long.stamp .. ":2")
+		check("the selection offers Move and Delete", foot_has("2 selected") and foot_has("Move to…") and foot_has("Delete"))
 		Kit.act(long, "kit-chip-clear")
-		check("× clears the picks", long.write.picked == nil and long.chip_focus == nil and #View.footer(long) > 0)
-		Kit.act(long, "kit-chip", long.stamp .. ":3")
-		Kit.act(long, "kit-find")
+		check("Done clears the picks", long.write.picked == nil and foot_has("Select"))
+		Kit.act(long, "kit-chip-select", long.stamp .. ":3")
+		check("hold Select picks that chip", foot_has("1 selected"))
 		Kit.key(long, { name = "escape" })
-		check("Escape closes Find before the chips' foot", not long.find and long.chip_focus == long.model.items[3].key)
-		Kit.key(long, { name = "escape" })
-		check("Escape closes the chips' foot and stays in Kit", long.chip_focus == nil)
+		check("Escape ends selection", foot_has("Select") and long.write.picked == nil)
 		Kit.act(long, "kit-not-loaded")
 		Kit.act(long, "kit-find")
 		Kit.key(long, { name = "f", text = "far" })
@@ -1462,8 +1495,8 @@ do
 	check("a lost learned skill is in both lists", twin.new == 1 and twin.faults == 1)
 	local twin_phone = { cols = 46, rows = 40 }
 	local notices = by_key(View.body(twin, nil, twin_phone), "notice-list")
-	check("the phone's Notices names the fault and keeps both reviews within reach",
-		notices ~= nil and visible(notices, "Notices") and visible(notices, "annotation")
+	check("the phone's Needs you names the fault and keeps both reviews within reach",
+		notices ~= nil and visible(notices, "Needs you") and visible(notices, "annotation")
 		and visible(notices, "Faults · 1") and visible(notices, "1 new learned skill"))
 	local function badge(phone_too)
 		for _, node in View.footer(twin) do
@@ -1475,14 +1508,14 @@ do
 	check("the sphere row keeps its review marks for a narrow Mac pane only", badge(false) and not badge(true))
 	Kit.act(twin, "kit-group-phone")
 	local bundles = by_key(View.body(twin, nil, twin_phone), "notice-list")
-	check("grouped by bundle, Notices keeps the reviews and leaves each item's notice in its bundle",
+	check("grouped by bundle, Needs you keeps the reviews and leaves each item's notice in its bundle",
 		bundles ~= nil and visible(bundles, "Faults · 1") and visible(bundles, "1 new learned skill")
 		and not visible(bundles, "annotation"))
 	Kit.act(twin, "kit-review", "fault")
 	local review = View.body(twin, nil, twin_phone)
 	local head = by_key(review, "review-head")
 	local close = by_key(head, "close")
-	check("an open review has a head with its name and ×, and no Notices",
+	check("an open review has a head with its name and ×, and no Needs you",
 		head ~= nil and visible(head, "Faults · 1") and close ~= nil and close.p.actions.click == "kit-review=fault"
 		and by_key(review, "notice-list") == nil)
 	Kit.act(twin, "kit-find")
@@ -1771,7 +1804,7 @@ do
 		stack("alpha", "next", next_url, "/home/alpha/site"), stack("beta", "next", next_url, "/home/beta/store"),
 		stack("gamma", "next", next_url, "/home/gamma/docs"), stack("beta", "@tanstack/router", nil, "/home/beta/store"),
 		{ kind = "unused-skill", sphere = "alpha", path = raw.items[1].path, skill = raw.items[1].name,
-			message = "Not read in 30 days", action = { label = "Turn off in that sphere" } },
+			message = "Not read in 30 days", action = { label = "Deny in that sphere" } },
 	}
 	local installed_bundle, installed_id = "/home/kit/bundles/router", "11111111-1111-4111-8111-111111111111"
 	raw.notices[6] = stack("gamma", "@tanstack/router", nil, "/home/gamma/docs")
@@ -1807,7 +1840,7 @@ do
 	check("Kit shows a stack suggestion and its version without treating it or an unread skill as a fault",
 		text(body, "Next.js skills for 3 spheres") and text(body, "next 16.5.1") and text(body, "Not read in 30 days") and page.faults == 0)
 	check("a different version stays distinct and the deny names its sphere",
-		text(body, "next 16.6.0") and node(body, function(p) return p.title == "Turn off in alpha" end))
+		text(body, "next 16.6.0") and node(body, function(p) return p.title == "Deny in alpha" end))
 
 	notice(1)
 	local paste = sheet_or_item(page, cx)
@@ -1909,7 +1942,7 @@ do
 		not text(View.body(page, nil, cx), "Not read in 30 days") and #requests == 0)
 	click("kit-column=1")
 	notice(5)
-	check("Turn off starts a deny draft for the exact skill and sphere, not an apply",
+	check("Deny starts a deny draft for the exact skill and sphere, not an apply",
 		#requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "deny"
 			and inputs.request.path == raw.items[1].path and table.concat(inputs.request.spheres, ",") == "alpha")
 	-- No surprise in the plan, but Kit suggested this deny: it still waits for Apply.
@@ -1917,7 +1950,7 @@ do
 		before = { projects = {} }, after = { projects = {} }, selection = { raw.items[1] }, steps = {}, warnings = {},
 		reach = { item = "skill:publish-manual", spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } }, copies = {} } })
 	check("the reviewed deny names the skill and sphere before Apply",
-		text({ c = View.footer(page) }, "Deny · publish-manual in alpha") and text({ c = View.footer(page) }, "Apply") and #requests == 0)
+		text(View.sheet(page), "Deny · publish-manual in alpha") and text(View.sheet(page), "Apply") and #requests == 0)
 	click("kit-w-clear")
 	click("kit-column=3")
 	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" end)
@@ -2300,7 +2333,7 @@ do
 	local body = View.body(page, nil, wide)
 	check("a server left out on the devbox shows why", has(body, "Not on this host"))
 	check("a server left out on the devbox offers no write action", not has(body, "Store as secret") and not has(body, "Add this host")
-		and not has(body, "kit-w-move") and not has(body, "kit-w-remove") and not has(body, "kit-w-edit") and not has(body, "Set up secrets"))
+		and not has(body, "kit-w-move") and not has(body, "kit-w-delete") and not has(body, "kit-w-edit") and not has(body, "Set up secrets"))
 	check("a server left out on the devbox is not a fault", not before and not has(View.body(page, nil, wide), "fault"))
 	Kit.leave(page)
 end
@@ -2451,11 +2484,11 @@ do
 	check("the Add this host draft shows the recipient and Apply", has(sheet_or_item(page, wide), "age1otherhost") and has(sheet_or_item(page, wide), "Apply"))
 	Kit.act(page, "kit-w-clear")
 
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":" .. #raw.items)
 	check("an ordinary item change plans with kit plan", calls[1] and table.find(calls[1].argv, "plan"))
 	reply({ version = 1, refused = "This file holds a plaintext secret", code = "plaintext-secret",
 		finding = { path = mcp, line = 14, category = "credential-token" }, actions = { "Move to secrets", "Store as secret", "Open in editor" } })
-	local bar = View.footer(page)
+	local bar = { View.sheet(page) }
 	check("a plaintext-secret refusal shows file and line with Move to secrets, Store as secret and Open in editor",
 		has(bar, "~/alpha/.agents/mcp.json · Line 14") and has(bar, "kit-w-secret-move=" .. mcp .. ":14")
 			and has(bar, "kit-w-secret-store") and has(bar, "kit-w-secret-open=" .. mcp))
@@ -2464,20 +2497,20 @@ do
 	reply({ version = 1, refused = "Fixture stop", code = "changed" })
 	page.secrets.status.findings = {}
 	Kit.act(page, "kit-w-clear")
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":" .. #raw.items)
 	reply({ version = 1, refused = "This file holds a plaintext secret", code = "plaintext-secret", actions = { "Move to secrets" },
 		finding = { path = mcp, line = 21, category = "credential-token", server = "plain", ["in"] = "headers", key = "Authorization" } })
 	check("a refusal that names the server field enables Move to secrets without a status row",
-		has(View.footer(page), "kit-w-secret-move=" .. mcp .. ":21"))
+		has({ View.sheet(page) }, "kit-w-secret-move=" .. mcp .. ":21"))
 	Kit.act(page, "kit-w-secret-move", mcp .. ":21")
 	check("that Move sends the refusal's field", verb() == "move" and decoded.sent.item["in"] == "headers" and decoded.sent.item.key == "Authorization")
 	reply({ version = 1, refused = "Fixture stop", code = "changed" })
 	Kit.act(page, "kit-w-clear")
-	Kit.act(page, "kit-w-row-remove", page.stamp .. ":" .. #raw.items)
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":" .. #raw.items)
 	reply({ version = 1, refused = "The edited value is a plaintext secret", code = "plaintext-secret",
 		finding = { path = mcp, line = 22, category = "credential-token" } })
 	check("a typed value without a server field keeps Move to secrets disabled",
-		has(View.footer(page), "Move to secrets") and not has(View.footer(page), "kit-w-secret-move="))
+		has({ View.sheet(page) }, "Move to secrets") and not has({ View.sheet(page) }, "kit-w-secret-move="))
 	table.clear(calls)
 	Kit.leave(page)
 	check("leaving Kit drops the secret status and any open form", page.secrets == nil)
@@ -2765,7 +2798,7 @@ do
 			{ name = "beta", after = { bundles = { "~/beta/.agents" }, allow = {}, deny = {} } } } },
 		before = { projects = { { path = "/home/alpha/app", count = 3, tokens = 3400 } } },
 		after = { projects = { { path = "/home/alpha/app", count = 1, tokens = 630 } } }, warnings = {}, steps = {} })
-	local bar = View.footer(page)[1]
+	local bar = View.sheet(page)
 	check("the Restore draft names its commit", find(bar, "Restore spheres file · from abc1234") ~= nil)
 	check("the Restore draft shows the reach of each sphere before and after",
 		find(bar, "alpha: Denies skill:x → Nothing") ~= nil and find(bar, "beta: No sphere → Uses ~/beta/.agents") ~= nil)
@@ -2804,7 +2837,7 @@ do
 	click("kit-g-restore=abc1234def")
 	reply({ version = 1, refused = "You edit the spheres file by hand", actions = { "Copy edit", "Open in editor" },
 		manualEdit = { target = "/home/.config/simul/spheres.json", text = "{\"version\":1}" } })
-	bar = View.footer(page)[1]
+	bar = View.sheet(page)
 	check("a hand-owned restore offers Copy edit and Open in editor only",
 		acts(bar, "kit-w-copy-edit") and acts(bar, "kit-w-open-edit") and not acts(bar, "kit-w-apply=restore-1:hash"))
 	click("kit-w-copy-edit")
@@ -2821,7 +2854,7 @@ do
 	while #queue > 0 do reply(with(policy({ owner = "chezmoi" }))) end
 	click("kit-g-restore=abc1234def")
 	reply({ version = 1, refused = "Edit the template source", actions = { "Copy edit" }, manualEdit = { text = "{\"version\":2}" } })
-	bar = View.footer(page)[1]
+	bar = View.sheet(page)
 	check("a copy-only restore offers Copy edit without Open in editor", acts(bar, "kit-w-copy-edit") and not acts(bar, "kit-w-open-edit"))
 	opened = nil
 	click("kit-w-open-edit")
@@ -2988,7 +3021,7 @@ do
 	check("⌘⏎ saves a list field as a list of its lines", inputs.request.fields.args[1] == "--one" and inputs.request.fields.args[2] == "--three"
 		and #inputs.request.fields.args == 2 and inputs.request.expected.args[2] == "--two")
 	finish(edit_reply("args", { "Another skill named publish-manual: /home/beta/.agents/skills/publish-manual/SKILL.md" }))
-	bar = View.footer(page)[1]
+	bar = View.sheet(page)
 	check("a surprise keeps the draft with Apply", #requests == 0 and visible(bar, "Apply")
 		and visible(bar, "Another skill named publish-manual: ~/beta/.agents/skills/publish-manual/SKILL.md"))
 	Kit.act(page, "kit-w-clear")
@@ -3163,7 +3196,7 @@ do
 	Kit.key(page, { name = "u", text = "u" })
 	Kit.key(page, { name = "x", text = "x" })
 	Kit.event(page, { ev = "edit", id = args, from = 7, to = 7, text = "!", cursor = 8, len = 7 })
-	check("keys and edits typed meanwhile go into the field, not to Undo or Remove",
+	check("keys and edits typed meanwhile go into the field, not to Undo or Delete",
 		#requests == 0 and page.undo.id == "next-field" and page.fields.buffers.args.text == "--oneux!")
 	skill_fields("Saved on the way")
 	check("the new values keep the field in use, its typed text and its caret",
@@ -3233,7 +3266,7 @@ do
 		and table.find(requests[1].argv, "first"))
 	refuse_with({ version = 1, refused = "Operation first is not ready to close" })
 	check("when the journal does not close it, its Undo stays and the plan waits with Apply",
-		page.undo.id == "first" and #requests == 0 and page.write.plan.id == "second" and visible(View.footer(page)[1], "Apply"))
+		page.undo.id == "first" and #requests == 0 and page.write.plan.id == "second" and visible(View.sheet(page), "Apply"))
 	Kit.act(page, "kit-w-clear")
 
 	-- Leave a field to start a write, type in another while it runs, then open another item.
@@ -3336,8 +3369,8 @@ do
 	Kit.act(page, "kit-w-other-list", "Review")
 	finish({ version = 1, id = "list2", op = "other-list", effect = "l2", phase = "planned", surprises = { "beta: also uses list Review" },
 		before = { projects = {} }, after = { projects = {} }, warnings = { "beta: also uses list Review" }, steps = {} })
-	check("a list that another sphere uses keeps its draft", #requests == 0 and visible(View.footer(page)[1], "Apply")
-		and visible(View.footer(page)[1], "beta: also uses list Review") and page.undo.id == "list")
+	check("a list that another sphere uses keeps its draft", #requests == 0 and visible(View.sheet(page), "Apply")
+		and visible(View.sheet(page), "beta: also uses list Review") and page.undo.id == "list")
 	Kit.act(page, "kit-w-clear")
 
 	-- Set up Kit folder: a folder path or nothing, and the verb says what it does.

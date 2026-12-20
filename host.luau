@@ -4962,9 +4962,6 @@ else
 	end
 end
 
--- Tern supplies the current session, which need not be the one we opened.
-tern.on("reopen", require("./lib/start_options").reopen)
-
 -- A reload or turning the plugin off ends the classifier's omp children
 -- (Tern only closes their stdin, and omp waits for what it holds).
 tern.on("unload", function(_cx: any)

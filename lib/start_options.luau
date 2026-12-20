@@ -11,22 +11,6 @@ local simul = require("./simul")
 
 local StartOptions = {}
 
--- Tern keeps the whole launch command and appends its own --resume or
--- --fork. Mark only our plain past-session launches so the host can drop
--- the initial selector without touching shell launches or other wrappers.
-local RESUME = "SIMUL_RESUME=1 omp --resume "
-
-function StartOptions.resume(file: string): string
-	return RESUME .. simul.shell_quote(file)
-end
-
-function StartOptions.reopen(ev: { agent: string, command: string }): string?
-	if ev.agent == "omp" and string.sub(ev.command, 1, #RESUME) == RESUME then
-		return "omp"
-	end
-	return nil
-end
-
 -- `model` is an omp role's name (`slow`) or a model selector; nil or
 -- `default` is omp's own.
 export type Options = { worktree: boolean?, model: string?, thinking: string? }

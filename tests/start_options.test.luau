@@ -10,20 +10,6 @@ local function command(name: string, options: StartOptions.Options?, expected: s
 	check(name, actual == expected, actual)
 end
 
-do
-	local initial = StartOptions.resume("/sessions/it's mine.jsonl")
-	check("the initial resume quotes one file and remains an omp launch",
-		require("../lib/simul").program(initial) == "omp" and initial:find("omp --resume '/sessions/it'\\''s mine.jsonl'", 1, true) ~= nil)
-	for _, flag in { "--resume", "--fork" } do
-		local base = StartOptions.reopen({ agent = "omp", command = initial }) or initial
-		check("Tern supplies the only selector after a session change: " .. flag,
-			base .. " " .. flag .. " /new.jsonl" == "omp " .. flag .. " /new.jsonl")
-	end
-	for _, other in { "omp --resume other.jsonl", "sandbox -k " .. initial, "omp --config work.yml" } do
-		check("a different launch keeps its command: " .. other, StartOptions.reopen({ agent = "omp", command = other }) == nil)
-	end
-end
-
 command("no options uses omp defaults", nil, "omp")
 command("empty options uses omp defaults", {}, "omp")
 command("form defaults add no flags", { worktree = false, thinking = "auto" }, "omp")

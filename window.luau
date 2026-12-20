@@ -3755,7 +3755,7 @@ local function open_omp(cx: any, cwd: string, file: string?, options: { worktree
 	end
 	local command, failure
 	if file ~= nil then
-		command = Cross.StartOptions.resume(file)
+		command = "omp --resume " .. simul.shell_quote(file)
 	else
 		command, failure = Cross.start_command(options)
 	end
@@ -4814,7 +4814,7 @@ local fixture_verbs = {
 	open = function(_cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)
 		local command, failure
 		if file ~= nil then
-			command = Cross.StartOptions.resume(file)
+			command = "omp --resume " .. simul.shell_quote(file)
 		else
 			command, failure = Cross.start_command(options)
 		end

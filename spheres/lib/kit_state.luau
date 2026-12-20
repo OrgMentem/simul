@@ -978,7 +978,7 @@ function Kit.act(st, act, value)
 		return true
 	end
 	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-pick") then
-		if st.model.managed_on or st.write.request then return true end
+		if st.model.managed_on or st.write.request or st.write.parked then return true end
 		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
 			st.chip_extra, st.selecting, st.write.picked = nil, nil, nil

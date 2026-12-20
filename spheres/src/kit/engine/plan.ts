@@ -1272,7 +1272,12 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					if (from.kind === "global") { p.warnings.add("Every agent on this host gets this"); p.routine.add("Every agent on this host gets this"); }
 				} else if (op === "delete") {
 					destinationLabel = "Trash";
-					const t = trash(itemRoot(item), p.reserve(), new Date(createdAt));
+					// Desktop Restore writes the whole exported file, unlike Kit Undo's entry patch.
+					// Give it a sibling name, never the live config or a path supplied by a server name.
+					const original = item.kind === "mcp"
+						? `${item.path}.${item.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80)}.json`
+						: itemRoot(item);
+					const t = trash(original, p.reserve(), new Date(createdAt));
 					p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
 					p.routine.add(`Move ${item.name} to the Trash at ${t.target}`);
 					if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }

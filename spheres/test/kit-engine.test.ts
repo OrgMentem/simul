@@ -478,6 +478,30 @@ test("batch Delete accepts Shelf and bundle items and one Undo restores the whol
 	} finally { f.close(); }
 });
 
+test("desktop Restore has a separate MCP export path and Kit Undo merges only the deleted entry", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const item = { command: "true" }, keep = { command: "false" };
+		const file = json(path.join(f.a, "mcp.json"), { mcpServers: { item, keep } });
+		const draft = f.plan({ op: "delete", path: file, name: "item", kind: "mcp" });
+		f.apply(draft);
+		const trash = process.platform === "darwin" ? f.rel(".Trash") : f.rel("data/Trash/files");
+		const [exported] = fs.readdirSync(trash);
+		expect(exported).toStartWith("mcp.json.item.json-");
+		expect(JSON.parse(read(path.join(trash, exported)))).toEqual({ mcpServers: { item } });
+		if (process.platform !== "darwin") {
+			const info = read(f.rel("data/Trash/info", `${exported}.trashinfo`));
+			expect(decodeURIComponent(/^Path=(.*)$/m.exec(info)![1])).toBe(`${file}.item.json`);
+		}
+		expect(JSON.parse(read(file))).toEqual({ mcpServers: { keep } });
+		const later = { command: "pwd" };
+		json(file, { mcpServers: { keep, later } });
+		f.undo(draft);
+		expect(JSON.parse(read(file))).toEqual({ mcpServers: { item, keep, later } });
+	} finally { f.close(); }
+});
+
 test("MCP moves just one server between files and Undo preserves another writer's entries", () => {
 	const f = fixture();
 	try {

@@ -1448,6 +1448,27 @@ do
 		end
 		check("an open chip offers Deny in its sphere", chip_actions(long, 1).hold[1].label == "Deny in alpha")
 		check("an absent chip has no sphere action", chip_actions(long, 26).hold[1].label == "Move to…")
+		long.write.parked = { kind = "new-bundle" }
+		local parked_chip = chip_actions(long, 1)
+		Kit.act(long, "kit-chip-select", long.stamp .. ":1")
+		check("a parked draft blocks Select in the foot and hold menu but a tap opens the item",
+			not foot_has("Select") and not parked_chip.hold and parked_chip.click == "kit-row=" .. long.stamp .. ":1"
+			and not long.selecting and not long.write.picked)
+		local columns = long.model.columns
+		long.model.columns = {}
+		local function phone_control(act)
+			local foot = View.footer(long)[1]
+			local bar = by_key(foot, "kbar")
+			return bar and not bar.p.class:find("kit-only-dk", 1, true) and any_node(bar, function(p)
+				return p.actions and p.actions.click == act and not (p.class or ""):find("kit-only-dk", 1, true)
+			end)
+		end
+		check("without a sphere the phone keeps both parked draft controls", phone_control("kit-w-resume") and phone_control("kit-w-discard"))
+		long.write.parked = nil
+		long.write.openUndo = { id = "previous", op = "delete" }
+		check("without a sphere the phone keeps Review journal", phone_control("kit-w-review-journal"))
+		long.write.openUndo = nil
+		long.model.columns = columns
 		check("Select starts beside the sphere", foot_has("Select") and foot_has("alpha"))
 		Kit.act(long, "kit-chip-select")
 		check("Select hides the sphere and changes taps to picks", foot_has("Done") and not foot_has("alpha")

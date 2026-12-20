@@ -60,7 +60,7 @@ local function button(key, label, act, class, icon, pressed)
 end
 
 local function selecting(st)
-	return st.selecting == true or (st.write.picked ~= nil and #st.write.picked > 0) or st.chip_extra ~= nil
+	return not st.write.parked and (st.selecting == true or (st.write.picked ~= nil and #st.write.picked > 0) or st.chip_extra ~= nil)
 end
 
 -- A change to one project's deny: an ordinary button with its glyph, a verb and not a link, and not
@@ -399,7 +399,7 @@ local function sphere_row(st)
 			actions = { click = "kit-cost=pick" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
-	if not st.model.managed_on and not st.review and not st.selected and not selecting(st) then
+	if not st.model.managed_on and not st.write.parked and not st.review and not st.selected and not selecting(st) then
 		table.insert(kids, button("select", "Select", "kit-chip-select", "kit-select"))
 	end
 	return U.div("kit-srow kit-only-ph", kids, "srow")
@@ -716,7 +716,7 @@ local function chip(st, item, col, mixed)
 	local value = st.stamp .. ":" .. item.index
 	local picking = not st.model.managed_on and selecting(st)
 	local act = (if picking then "kit-chip-pick=" else "kit-row=") .. value
-	local hold = if not picking and not st.model.managed_on then hold_rows(item, col, cell, value) else nil
+	local hold = if not picking and not st.model.managed_on and not st.write.parked then hold_rows(item, col, cell, value) else nil
 	return U.el("button", { key = "c" .. item.index, class = class, title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = if picking then tostring(on) else nil },
 		actions = { click = act, hold = hold } },
@@ -1446,7 +1446,10 @@ function V.footer(st)
 	if not st.model then return {} end
 	local writable = not st.model.managed_on
 	local bar, slim
-	if writable then bar, slim = Writes.bar(st, button, "foot", not st.review) end
+	if writable then
+		local needs_you = not st.review and st.model.columns[st.column] ~= nil
+		bar, slim = Writes.bar(st, button, "foot", needs_you)
+	end
 	-- On a phone the open item covers the list with its own verbs: the chips' foot waits under it.
 	local chipbar = if writable and not st.selected then chip_bar(st) else nil
 	if chipbar then

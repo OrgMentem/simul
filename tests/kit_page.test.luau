@@ -1384,7 +1384,7 @@ do
 		end
 		local local_skill = add("herdr", { kind = "unmanaged", writable = false, reason = "No consent on this host" })
 		local cli = add("travel", { kind = "skills-cli", writable = false, reason = "Installed by npx skills" })
-		local link = add("pixel-forge", { kind = "unknown", link = folder .. "/skills/pixel-forge", source = "/home/pixel-forge/SKILL.md", reason = "Link to the pixel-forge repo" })
+		local link = add("linker", { kind = "unknown", link = folder .. "/skills/linker", source = "/home/linker/SKILL.md", reason = "Link to the linker repo" })
 		local chez = add("managed", { kind = "chezmoi", source = "/home/dotfiles/SKILL.md.tmpl", reason = "chezmoi template" })
 		local owner_page = page_with(raw)
 		local function hold(index, label, reason, delete_reason)
@@ -1409,13 +1409,13 @@ do
 		check("the lock offers the displayed removal command without running it",
 			visible(sheet, "npx skills remove --global travel") and visible(sheet, "Copy") and copied == "npx skills remove --global travel" and #requests == 0)
 		Kit.act(owner_page, "kit-w-close")
-		hold(link, "Remove link", "Link to the pixel-forge repo", "pixel-forge repo")
+		hold(link, "Remove link", "Link to the linker repo", "linker repo")
 		check("Remove link plans the alias, not its source", inputs.request.op == "remove-link" and inputs.request.path == raw.items[link].path)
 		finish({ version = 1, id = "link", op = "remove-link", effect = "hash", phase = "planned", selection = { inputs.request },
 			before = { projects = {} }, after = { projects = {} }, warnings = {}, surprises = {},
-			steps = { { type = "link", paths = { folder .. "/skills/pixel-forge" }, target = "../../pixel-forge" } } })
-		check("removing a link waits for approval", visible(View.sheet(owner_page), "Remove link pixel-forge · the repository stays")
-			and visible(View.sheet(owner_page), "Remove link pixel-forge") and #requests == 0)
+			steps = { { type = "link", paths = { folder .. "/skills/linker" }, target = "../../linker" } } })
+		check("removing a link waits for approval", visible(View.sheet(owner_page), "Remove link linker · the repository stays")
+			and visible(View.sheet(owner_page), "Remove link linker") and #requests == 0)
 		Kit.act(owner_page, "kit-w-clear")
 		hold(chez, "Delete", "chezmoi template")
 		check("chezmoi offers its command and source", visible(View.sheet(owner_page), "chezmoi edit -- '/home/.agents/skills/managed/SKILL.md'")

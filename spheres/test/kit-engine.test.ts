@@ -391,11 +391,11 @@ test("Delete in ~/.agents asks once, warns about other readers and respects a ne
 test("Remove link keeps the repository, refuses an occupied path and restores the exact relative target", () => {
 	const f = fixture();
 	try {
-		const root = f.rel(".agents"), link = path.join(root, "skills/pixel-forge");
-		const file = skill(f.rel("pixel-forge"), "pixel-forge"), original = read(file);
-		fs.mkdirSync(f.rel("pixel-forge/.git"));
+		const root = f.rel(".agents"), link = path.join(root, "skills/linker");
+		const file = skill(f.rel("linker"), "linker"), original = read(file);
+		fs.mkdirSync(f.rel("linker/.git"));
 		fs.mkdirSync(path.dirname(link), { recursive: true });
-		const target = "../../pixel-forge/./skills/pixel-forge";
+		const target = "../../linker/./skills/linker";
 		fs.symlinkSync(target, link);
 		const request = { op: "remove-link", path: path.join(link, "SKILL.md"), kind: "skill" };
 		expect(f.refuse(["plan", "-"], /No local consent/, request).consentTarget).toBe(root);
@@ -413,7 +413,7 @@ test("Remove link keeps the repository, refuses an occupied path and restores th
 		expect(fs.readlinkSync(link)).toBe(target);
 		expect(read(file)).toBe(original);
 		const next = f.plan(request);
-		const lock = json(f.rel(".agents/.skill-lock.json"), { version: 3, skills: { pixel-forge: {} } });
+		const lock = json(f.rel(".agents/.skill-lock.json"), { version: 3, skills: { linker: {} } });
 		f.refuse(["apply", next.id, next.effect, "--yes"], /Installed by npx skills/);
 		expect(fs.readlinkSync(link)).toBe(target);
 		fs.unlinkSync(lock);

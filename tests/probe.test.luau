@@ -415,6 +415,108 @@ do
 	check("ovnfs: other and live mounts cannot become prunable removals", Probe.removal(fresh, "/mount/other") == nil and Probe.removal(fresh, "/mount/live") == nil)
 end
 
+-- ovnfs's own list (`ovnfs ls --json`): a checkout opened by hand with `ovnfs
+-- new` is in no list of omp's.
+do
+	local head = "@@ repo /r/.git\t\n@@ porcelain\nworktree /r\n\n@@ omp\n[]\n"
+	local _, _, omp_text, answer = Probe.read_worktrees(head .. '@@ ovnfs\n{"checkouts":[]}\n')
+	local function trim(text: string?): string?
+		return if text ~= nil then string.match(text, "^%s*(.-)%s*$") else nil
+	end
+	check("ovnfs look: omp's JSON ends where ovnfs's starts", trim(omp_text) == "[]" and trim(answer.text) == '{"checkouts":[]}' and answer.why == nil)
+	local _, _, _, missing = Probe.read_worktrees(head .. "@@ ovnfs-missing\n")
+	check("ovnfs look: not installed is no error", missing.text == nil and missing.why == nil)
+	local _, _, _, failed = Probe.read_worktrees(head .. "@@ ovnfs-failed ovnfs did not answer in 5 seconds\n")
+	check("ovnfs look: a failure keeps its words", failed.text == nil and failed.why == "ovnfs did not answer in 5 seconds")
+
+	local function row(name: string, extra: string): string
+		return '{"name":"' .. name .. '","id":"ID' .. name .. '","path":"/Users/me/checkouts/' .. name .. '","source":"/r","base":"b_1","git":true,"dirty":false,"created":"2026-12-18T13:59:38Z","touched":"2026-12-18T15:06:35.17Z"' .. extra .. "}"
+	end
+	local text = '{"snapshots":[],"checkouts":['
+		.. table.concat({
+			row("gone", ',"session":"S-gone"'),
+			row("anon", ""),
+			row("live", ',"session":"S-live"'),
+			row("sub", ',"session":"S-sub"'),
+			row("landed", ',"session":"S-gone","stale":"2026-12-19T15:36:13Z","purge":"2026-12-20T15:36:13Z"'),
+			'{"name":"other","id":"IDo","path":"/Users/me/checkouts/other","source":"/r-other","session":"S-gone","touched":"2026-12-18T15:06:35Z"}',
+			'{"name":"wt","id":"IDw","path":"/Users/me/checkouts/wt","source":"/r-wt/feature","touched":"2026-12-18T15:06:35Z"}',
+			'{"name":"above","id":"IDa","path":"/Users/me/checkouts/above","source":"/","touched":"2026-12-18T15:06:35Z"}',
+		}, ",")
+		.. "]}"
+	local listed = assert(Probe.ovnfs_checkouts(text, json))
+	check("ovnfs list: every checkout, with ovnfs's stale mark", #listed == 8 and listed[1].session == "S-gone" and listed[2].session == nil and not listed[1].stale and listed[5].stale)
+	check("ovnfs list: junk or a row without its id is no list", Probe.ovnfs_checkouts("[", json) == nil and Probe.ovnfs_checkouts("[]", json) == nil
+		and Probe.ovnfs_checkouts('{"checkouts":[{"name":"x","path":"/x","source":"/r","touched":"t"}]}', json) == nil)
+
+	local repo = { common = "/r/.git" }
+	local porcelain = Probe.porcelain("worktree /r\n\nworktree /r-wt/feature\n")
+	local candidates = Probe.ovnfs_candidates("/r", repo, porcelain, listed, { ["S-live"] = true })
+	local names: { string } = {}
+	for _, entry in candidates do
+		table.insert(names, entry.name)
+	end
+	check("candidates: this repo's and its worktrees' checkouts, not stale, with no live pane session", table.concat(names, " ") == "gone anon sub wt", table.concat(names, " "))
+	check("candidates: a folder above a project without Git is not its source", #Probe.ovnfs_candidates("/r/sub", {}, {}, listed, {}) == 0)
+	local ghost = Probe.ovnfs_candidates("/r", repo, Probe.porcelain("worktree /r\n\nworktree /r-wt/feature\nprunable gitdir file points to non-existent location\n"), listed, { ["S-live"] = true })
+	check("candidates: a prunable Git record is no source: another repo may use that folder now", #ghost == 3 and ghost[3].name == "sub")
+	local _, _, unread = Probe.read_checkouts("@@ agent S-sub\n@@ agents-failed cannot read /s/x\n@@ files gone\n")
+	check("checkout look: an unread session folder is reported", unread == "cannot read /s/x")
+
+	local agents, files = Probe.read_checkouts("@@ agent S-sub\n@@ agent other-sub\n@@ files gone\nlib/a.luau\nlib/b.luau\n@@ files anon\n@@ files-failed wt ovnfs did not answer in 5 seconds\n")
+	check("checkout look: subagent sessions and changed paths", agents["S-sub"] == true and agents["other-sub"] == true and #files.gone.files == 2 and #files.anon.files == 0 and files.wt.why == "ovnfs did not answer in 5 seconds")
+	local rows = Probe.ovnfs_leftovers(candidates, agents, files)
+	local found: { [string]: Probe.Leftover } = {}
+	for _, entry in rows do
+		found[(entry.checkout :: Probe.Checkout).name] = entry
+	end
+	check("leftovers: a live subagent's checkout is no leftover", found.sub == nil and found.gone ~= nil and found.anon ~= nil and found.wt ~= nil)
+	local gone = found.gone.checkout :: Probe.Checkout
+	check("leftovers: what the removal needs and what it loses", found.gone.how == "ovnfs" and found.gone.kind == "ovnfs-checkout" and gone.id == "IDgone" and gone.touched == "2026-12-18T15:06:35.17Z" and #gone.files == 2 and gone.more == 0 and gone.files_why == nil)
+	check("leftovers: the reason says whether a session is recorded", found.gone.reason:find("No pane runs", 1, true) ~= nil and found.anon.reason:find("No omp session is recorded", 1, true) ~= nil)
+	check("leftovers: a failed diff says why there is no list", (found.wt.checkout :: Probe.Checkout).files_why == "ovnfs did not answer in 5 seconds")
+	local many: { string } = {}
+	for i = 1, Probe.CHECKOUT_FILES + 3 do
+		table.insert(many, "f" .. i)
+	end
+	local capped = Probe.ovnfs_leftovers({ listed[1] }, {}, { gone = { files = many } })[1].checkout :: Probe.Checkout
+	check("leftovers: the page gets the first paths and how many more", #capped.files == Probe.CHECKOUT_FILES and capped.more == 3)
+
+	-- omp names the same mount as an ovnfs leftover, and Git as a prunable entry.
+	local omp = assert(Probe.omp_worktrees('[{"path":"/Users/me/checkouts/gone","kind":"ovnfs","parentRepo":"/r","orphanReason":"source repository missing"},'
+		.. '{"path":"/Users/me/checkouts/landed","kind":"task-isolation","orphanReason":"leftover"},'
+		.. '{"path":"/m/omp-only","kind":"ovnfs","parentRepo":"/r","orphanReason":"source repository missing"}]', json))
+	local git = Probe.porcelain("worktree /r\n\nworktree /Users/me/checkouts/landed\nprunable\n")
+	local owners = { ["/Users/me/checkouts/landed"] = repo }
+	local all = Probe.orphans("/r", repo, omp, git, owners, { listed = listed, rows = rows })
+	local paths: { string } = {}
+	for _, entry in all do
+		table.insert(paths, entry.path .. ":" .. tostring(entry.kind))
+	end
+	check("orphans: ovnfs's list wins for its mounts, and none becomes a Git removal",
+		table.concat(paths, " ") == "/Users/me/checkouts/anon:ovnfs-checkout /Users/me/checkouts/gone:ovnfs-checkout /Users/me/checkouts/wt:ovnfs-checkout /m/omp-only:ovnfs",
+		table.concat(paths, " "))
+	local public = json.decode(encode(Probe.public_orphans(all)))
+	check("orphans: the page gets the checkout", public[1].checkout ~= nil and public[1].checkout.name == "anon" and public[1].checkout.id == "IDanon")
+
+	local stamp = Probe.stamp(gone)
+	local how, why, args = Probe.removal(all, "/Users/me/checkouts/gone", stamp)
+	check("removal: the checkout the page showed, by name, id and touched time", how == "ovnfs" and why == nil and args ~= nil and table.concat(args, " ") == "gone IDgone 2026-12-18T15:06:35.17Z")
+	local later, later_why = Probe.removal(all, "/Users/me/checkouts/gone", "IDgone@2026-12-18T15:00:00Z")
+	check("removal: a checkout that changed since the page showed it stays", later == nil and (later_why or ""):find("changed since", 1, true) ~= nil)
+	check("removal: a request without the page's stamp stays", Probe.removal(all, "/Users/me/checkouts/gone") == nil)
+	check("removal: a mount only omp names is still not Simul's", Probe.removal(all, "/m/omp-only") == nil)
+	check("removal: a landed checkout is no leftover", Probe.removal(all, "/Users/me/checkouts/landed", "x") == nil)
+	-- The page confirmed a checkout; the fresh look finds only a stale Git
+	-- record at that path.
+	local record = Probe.orphans("/r", repo, {}, Probe.porcelain("worktree /r\n\nworktree /Users/me/checkouts/gone\nprunable\n"), {}, { listed = {}, rows = {} })
+	check("removal: the fresh look has a Git record there", Probe.removal(record, "/Users/me/checkouts/gone") == "prunable")
+	local swapped, swapped_why = Probe.removal(record, "/Users/me/checkouts/gone", stamp)
+	check("removal: the page's checkout request never removes a Git record", swapped == nil and (swapped_why or ""):find("not the ovnfs checkout", 1, true) ~= nil)
+	check("claimed: a pane that runs the checkout's session now", Probe.claimed(all, "/Users/me/checkouts/gone", { ["S-gone"] = true }) and not Probe.claimed(all, "/Users/me/checkouts/gone", {}))
+	check("claimed: no pane look yet counts as claimed", Probe.claimed(all, "/Users/me/checkouts/gone", nil))
+end
+
 -- The published Probe ----------------------------------------------------------
 
 do
@@ -438,6 +540,10 @@ do
 	check("make: a first probe that failed has no numbers", not fresh.ok and fresh.total == nil and fresh.parts == nil and fresh.at == 7000)
 	local rescanned = Probe.make(8000, "18.18.3", { parsed = p, orphans = {} }, made)
 	check("make: a new orphan list replaces the old", #(rescanned.orphans :: any) == 0)
+	local unread = Probe.make(8100, "18.18.3", { parsed = p, orphans = {}, ovnfs_error = "ovnfs did not answer in 5 seconds" }, made)
+	local kept = Probe.make(8200, nil, { error = "no omp" }, unread)
+	local read = Probe.make(8300, "18.18.3", { parsed = p, orphans = {} }, unread)
+	check("make: why ovnfs could not be read goes with the orphans", unread.ovnfs_error == "ovnfs did not answer in 5 seconds" and kept.ovnfs_error == unread.ovnfs_error and read.ovnfs_error == nil)
 	local based = Probe.make(9000, "19.0.1", { parsed = (function(): Probe.Parsed
 		local copy = Probe.copy(p)
 		copy.baseline = 9000

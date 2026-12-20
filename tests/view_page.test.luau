@@ -658,6 +658,33 @@ do
 	check("poll: the same path listed again is not asked about", roster.ui.page.confirm == nil and string.find(Fake.text(tree(ctx)), "tap again", 1, true) == nil)
 	Page.act(roster, "page-fix", place .. ":" .. WT .. "t1111111111", hooks)
 	check("poll: one tap on it asks again and removes nothing", store.probe_actions == nil and roster.ui.page.confirm ~= nil and roster.ui.page.confirm.path == WT .. "t1111111111")
+	-- An ovnfs checkout: the ask shows what the removal deletes, and the
+	-- action carries the checkout the page showed.
+	local MOUNT = "/Users/me/checkouts/kit-trash"
+	local hand = probe(CWD, { orphans = { { path = MOUNT, kind = "ovnfs-checkout", parentRepo = CWD, reason = "No pane runs the omp session that opened it, and its folder lacks some of its work",
+		checkout = { name = "kit-trash", id = "IDk", touched = "2026-12-18T15:06:35Z", files = { "lib/kit_state.luau" }, more = 2 } } } })
+	store = {}
+	roster.ui.page.confirm = nil
+	roster.probes, ctx.probes = { [CWD] = hand }, { [CWD] = hand }
+	local spot = remove_id(hand, MOUNT) :: string
+	local before = Fake.text(tree(ctx))
+	check("ovnfs checkout: before the ask, the row says why it is a leftover", string.find(before, "No pane runs", 1, true) ~= nil and string.find(before, "Removing it deletes", 1, true) == nil)
+	Page.act(roster, "page-fix", spot .. ":" .. MOUNT, hooks)
+	local armed = Fake.text(tree(ctx))
+	check("ovnfs checkout: the ask lists what the removal deletes and writes nothing",
+		store.probe_actions == nil and string.find(armed, "Remove kit-trash? tap again", 1, true) ~= nil
+			and string.find(armed, "Removing it deletes its changes to lib/kit_state.luau and 2 more files", 1, true) ~= nil, armed)
+	-- A new look at the checkout (it changed) between the taps asks again.
+	local changed = probe(CWD, { orphans = { { path = MOUNT, kind = "ovnfs-checkout", parentRepo = CWD, reason = "leftover",
+		checkout = { name = "kit-trash", id = "IDk", touched = "2026-12-18T16:00:00Z", files = { "lib/kit_state.luau", "lib/new.luau" }, more = 2 } } } })
+	roster.probes, ctx.probes = { [CWD] = changed }, { [CWD] = changed }
+	check("ovnfs checkout: after a new look the ask is not shown as made", string.find(Fake.text(tree(ctx)), "tap again", 1, true) == nil)
+	Page.act(roster, "page-fix", spot .. ":" .. MOUNT, hooks)
+	check("ovnfs checkout: a tap on the changed checkout asks again and sends nothing", store.probe_actions == nil and roster.ui.page.confirm ~= nil and roster.ui.page.confirm.stamp == "IDk@2026-12-18T16:00:00Z"
+		and string.find(Fake.text(tree(ctx)), "lib/new.luau", 1, true) ~= nil)
+	Page.act(roster, "page-fix", spot .. ":" .. MOUNT, hooks)
+	local sent = if store.probe_actions ~= nil then store.probe_actions[1] else nil
+	check("ovnfs checkout: the second tap sends the path and the stamp of the look it confirmed", sent ~= nil and sent.path == MOUNT and sent.stamp == "IDk@2026-12-18T16:00:00Z")
 	roster.ui.page.confirm = nil
 	-- The second leftover is armed; a probe then removes the first within the
 	-- same second, with the same time and note, so the page may not have drawn

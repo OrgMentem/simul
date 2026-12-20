@@ -130,6 +130,14 @@ do
 	check("health: an agent fix is a draft in the folder, never a send", fix.kind == "draft" and fix.cwd == CWD and fix.label == "Fix" and string.find(fix.prompt, "budget of 24k", 1, true) ~= nil)
 	local remove = by.worktrees.actions[1]
 	check("health: one leftover worktree's Remove is a draft that asks an agent", remove.kind == "draft" and remove.label == "Remove" and string.find(remove.prompt, "/wt/a", 1, true) ~= nil)
+	local hand = HealthLayers.health_fact(probe(function(v: any)
+		v.orphans = { { path = "/Users/me/checkouts/kit-trash", kind = "ovnfs-checkout", parentRepo = CWD, reason = "leftover",
+			checkout = { name = "kit-trash", id = "I", touched = "T", files = { "a.luau" }, more = 0 } } }
+	end), CWD, NOW, nil)
+	local draft = hand.lines.failing[1].actions[1]
+	check("health: an ovnfs checkout's Remove drafts the diff first and never --force",
+		draft.kind == "draft" and draft.title == "New agent to remove kit-trash" and string.find(draft.prompt, "`ovnfs diff kit-trash`", 1, true) ~= nil
+			and string.find(draft.prompt, "`ovnfs rm kit-trash` without --force", 1, true) ~= nil and string.find(draft.prompt, "git worktree", 1, true) == nil, draft.prompt)
 	local shadow: any = nil
 	for key, item in by do
 		if string.find(key, "shadowed", 1, true) ~= nil or string.find(item.text, "CLAUDE.md", 1, true) ~= nil then shadow = item end

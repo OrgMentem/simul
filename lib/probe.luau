@@ -18,7 +18,13 @@ export type Part = { id: string, label: string, tokens: number }
 export type Largest = { name: string, kind: string, tokens: number }
 export type Shadowed = { path: string, by: string? }
 export type Change = { at: number, text: string, tokens: number }
-export type Orphan = { path: string, reason: string, kind: string?, parentRepo: string?, backend: string? }
+-- An ovnfs checkout the page can remove (kind "ovnfs-checkout"): its name, the
+-- id and `touched` time of the look that found it (`ovnfs rm --if-id
+-- --if-touched` removes exactly that one), the omp session that opened it,
+-- and the first paths `ovnfs diff` lists (`more`: how many it left out;
+-- `files_why`: why there is no list).
+export type Checkout = { name: string, id: string, touched: string, session: string?, files: { string }, more: number, files_why: string? }
+export type Orphan = { path: string, reason: string, kind: string?, parentRepo: string?, backend: string?, checkout: Checkout? }
 export type Files = { loaded: { string }, shadowed: { Shadowed }, tokens: { [string]: number } }
 export type ProbeValue = {
 	at: number,
@@ -40,6 +46,9 @@ export type ProbeValue = {
 	files: Files?,
 	changes: { Change }?,
 	orphans: { Orphan }?,
+	-- Why the last worktree look could not read ovnfs's checkouts; nil when
+	-- it could or when ovnfs is not installed.
+	ovnfs_error: string?,
 	busy: boolean?,
 	note: string?,
 }
@@ -647,7 +656,7 @@ end
 
 -- worktrees --------------------------------------------------------------------
 
-export type Leftover = Orphan & { how: ("clone" | "worktree" | "prunable")? }
+export type Leftover = Orphan & { how: ("clone" | "worktree" | "prunable" | "ovnfs")? }
 type OmpWorktree = { path: string, kind: string, parentRepo: string?, reason: string? }
 
 -- Keep live mounts and task folders too: a stale Git record may name one.
@@ -698,24 +707,181 @@ end
 
 export type Identity = { common: string?, origin: string?, backend: string? }
 
--- Git-linked folders share the repo's common dir; full clones share its origin.
--- An ovnfs checkout belongs to its recorded source, not to the mount's Git origin.
-function Probe.orphans(cwd: string, repo: Identity, from_omp: { OmpWorktree }, porcelain: { { path: string, prunable: string? } }, found: { [string]: Identity }): { Leftover }
-	local out: { Leftover } = {}
-	local seen: { [string]: boolean } = {}
+-- One checkout of `ovnfs ls --json`. `stale`: ovnfs's mark that its folder
+-- holds everything the checkout has; ovnfs removes it a day later itself.
+-- (`dirty` does not say that: a checkout with a commit its folder lacks can
+-- have `dirty` false, probed 2026-12-20 on ovnfs 0.13.2.)
+export type OvnfsCheckout = { name: string, id: string, path: string, source: string, session: string?, touched: string, stale: boolean }
+-- The ovnfs part of a worktree look: every checkout ovnfs listed (none may
+-- become another kind of leftover) and the ones judged leftovers.
+export type Ovnfs = { listed: { OvnfsCheckout }, rows: { Leftover } }
+
+-- The paths of a checkout's changes that a leftover keeps for the page.
+Probe.CHECKOUT_FILES = 8
+
+-- The folders Git lists for the repo; `current`: without prunable records
+-- (a folder whose worktree is gone, which another repo may use now).
+local function linked_paths(porcelain: { { path: string, prunable: string? } }, current: boolean): { [string]: boolean }
 	local linked: { [string]: boolean } = {}
 	for _, entry in porcelain do
-		linked[Probe.canon(entry.path)] = true
+		if not current or entry.prunable == nil then
+			linked[Probe.canon(entry.path)] = true
+		end
+	end
+	return linked
+end
+
+-- Whether a mount opened on `source` belongs to the project `cwd`: the same
+-- folder or a linked worktree of its repo; `above` also a folder above the
+-- project when it has no Git metadata (omp's mounts whose source lost its .git).
+local function of_project(cwd: string, repo: Identity, linked: { [string]: boolean }, source: string?, above: boolean): boolean
+	if source == nil or source == "" then
+		return false
 	end
 	local project = Probe.canon(cwd)
+	local canon = Probe.canon(source)
 	local no_git = repo.common == nil and repo.origin == nil
+	local under_source = above and no_git and (canon == "/" or string.sub(project, 1, #canon + 1) == canon .. "/")
+	return canon == project or linked[canon] == true or under_source
+end
+
+-- `ovnfs ls --json`: nil when it is not that list (the look then failed).
+function Probe.ovnfs_checkouts(text: string, json: Json): { OvnfsCheckout }?
+	local ok, decoded = pcall(json.decode, text)
+	if not ok or type(decoded) ~= "table" or type(decoded.checkouts) ~= "table" then
+		return nil
+	end
+	local out: { OvnfsCheckout } = {}
+	for _, entry in decoded.checkouts do
+		if type(entry) ~= "table" then
+			return nil
+		end
+		for _, field in { "name", "id", "path", "source", "touched" } do
+			if type(entry[field]) ~= "string" or entry[field] == "" then
+				return nil
+			end
+		end
+		table.insert(out, {
+			name = entry.name,
+			id = entry.id,
+			path = entry.path,
+			source = entry.source,
+			session = if type(entry.session) == "string" and entry.session ~= "" then entry.session else nil,
+			touched = entry.touched,
+			stale = type(entry.stale) == "string" and entry.stale ~= "",
+		})
+	end
+	return out
+end
+
+-- The project's checkouts that may be leftovers: ovnfs has not marked them
+-- stale (their folder lacks some of their work), and no live pane runs the
+-- session that opened them (or none is recorded). `live`: the pane sessions.
+-- A subagent's session is ruled out later (Probe.ovnfs_leftovers).
+function Probe.ovnfs_candidates(cwd: string, repo: Identity, porcelain: { { path: string, prunable: string? } }, listed: { OvnfsCheckout }, live: { [string]: boolean }): { OvnfsCheckout }
+	local linked = linked_paths(porcelain, true)
+	local out: { OvnfsCheckout } = {}
+	for _, entry in listed do
+		if not entry.stale and of_project(cwd, repo, linked, entry.source, false) and (entry.session == nil or not live[entry.session]) then
+			table.insert(out, entry)
+		end
+	end
+	return out
+end
+
+-- The output of tools/probe.sh checkouts: the subagent sessions found under
+-- the live sessions' folders, and each checkout's changed paths. Its third
+-- result: why the session folders could not all be read ("@@ agents-failed");
+-- then no subagent is known not to run a checkout.
+function Probe.read_checkouts(stdout: string): ({ [string]: boolean }, { [string]: { files: { string }, why: string? } }, string?)
+	local agents: { [string]: boolean } = {}
+	local files: { [string]: { files: { string }, why: string? } } = {}
+	local unread: string? = nil
+	local into: { string }? = nil
+	for line in string.gmatch(stdout, "[^\n]+") do
+		local agent = string.match(line, "^@@ agent (%S+)$")
+		local name = string.match(line, "^@@ files (%S+)$")
+		local failed, why = string.match(line, "^@@ files%-failed (%S+) ?(.*)$")
+		local agents_failed = string.match(line, "^@@ agents%-failed ?(.*)$")
+		if agents_failed ~= nil then
+			unread = if agents_failed ~= "" then agents_failed else "a session folder could not be read"
+			into = nil
+		elseif agent ~= nil then
+			agents[agent] = true
+			into = nil
+		elseif name ~= nil then
+			local row = { files = {} }
+			files[name] = row
+			into = row.files
+		elseif failed ~= nil then
+			files[failed] = { files = {}, why = if why ~= nil and why ~= "" then why else "ovnfs diff failed" }
+			into = nil
+		elseif string.sub(line, 1, 3) == "@@ " then
+			into = nil
+		elseif into ~= nil then
+			table.insert(into, line)
+		end
+	end
+	return agents, files, unread
+end
+
+-- The leftovers among the candidates: those whose session no live subagent
+-- runs either. Each keeps what its removal needs and what it loses.
+function Probe.ovnfs_leftovers(candidates: { OvnfsCheckout }, agents: { [string]: boolean }, files: { [string]: { files: { string }, why: string? } }): { Leftover }
+	local out: { Leftover } = {}
+	for _, entry in candidates do
+		if entry.session ~= nil and agents[entry.session] then
+			continue
+		end
+		local listed = files[entry.name]
+		local all = if listed ~= nil then listed.files else {}
+		local kept = table.move(all, 1, math.min(#all, Probe.CHECKOUT_FILES), 1, {})
+		table.insert(out, {
+			path = entry.path,
+			kind = "ovnfs-checkout",
+			parentRepo = entry.source,
+			how = "ovnfs",
+			reason = (if entry.session ~= nil then "No pane runs the omp session that opened it" else "No omp session is recorded for it")
+				.. ", and its folder lacks some of its work",
+			checkout = {
+				name = entry.name,
+				id = entry.id,
+				touched = entry.touched,
+				session = entry.session,
+				files = kept,
+				more = #all - #kept,
+				files_why = if listed == nil then "ovnfs diff did not run" else listed.why,
+			},
+		})
+	end
+	return out
+end
+
+-- What the page sends back with a removal: the checkout it showed.
+function Probe.stamp(checkout: Checkout): string
+	return checkout.id .. "@" .. checkout.touched
+end
+
+-- Git-linked folders share the repo's common dir; full clones share its origin.
+-- An ovnfs checkout belongs to its recorded source, not to the mount's Git origin.
+-- `ovnfs`: what ovnfs listed. Its list wins over omp's for the same mount, and
+-- no listed mount becomes a Git removal.
+function Probe.orphans(cwd: string, repo: Identity, from_omp: { OmpWorktree }, porcelain: { { path: string, prunable: string? } }, found: { [string]: Identity }, ovnfs: Ovnfs?): { Leftover }
+	local out: { Leftover } = {}
+	local seen: { [string]: boolean } = {}
+	local linked = linked_paths(porcelain, false)
+	if ovnfs ~= nil then
+		for _, entry in ovnfs.listed do
+			seen[Probe.canon(entry.path)] = true
+		end
+		for _, row in ovnfs.rows do
+			table.insert(out, row)
+		end
+	end
 	for _, entry in from_omp do
 		if entry.kind == "ovnfs" then
 			local path = Probe.canon(entry.path)
-			local source = if entry.parentRepo ~= nil then Probe.canon(entry.parentRepo) else nil
-			-- The source may have lost its .git while the project's subfolder still exists.
-			local under_source = no_git and source ~= nil and source ~= "" and (source == "/" or string.sub(project, 1, #source + 1) == source .. "/")
-			if not seen[path] and entry.reason ~= nil and source ~= nil and (source == project or linked[source] or under_source) then
+			if not seen[path] and entry.reason ~= nil and of_project(cwd, repo, linked, entry.parentRepo, true) then
 				table.insert(out, { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo })
 			end
 			-- Even an unrelated or live mount must never become a Git removal.
@@ -762,7 +928,7 @@ end
 function Probe.public_orphans(list: { Leftover }): { Orphan }
 	local out: { Orphan } = {}
 	for _, entry in list do
-		table.insert(out, { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo, backend = entry.backend })
+		table.insert(out, { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo, backend = entry.backend, checkout = entry.checkout })
 	end
 	return out
 end
@@ -773,17 +939,48 @@ function Probe.managed_by(entry: Orphan): string?
 end
 
 -- Resolve the path against the host's fresh scan, not the page's older result.
-function Probe.removal(list: { Leftover }, path: string): (string?, string?)
+-- An ovnfs checkout also needs the page's `stamp` (Probe.stamp) to match the
+-- fresh look: a checkout that changed since the page showed it stays. Its
+-- third result: the name, id and touched time for tools/probe.sh.
+function Probe.removal(list: { Leftover }, path: string, stamp: string?): (string?, string?, { string }?)
 	for _, entry in list do
 		if entry.path == path then
 			if entry.how == nil then
 				return nil, (Probe.managed_by(entry) or "omp") .. " manages this worktree; Simul cannot remove it"
+			end
+			local checkout = entry.checkout
+			-- A request the page made for an ovnfs checkout never removes
+			-- anything else at that path (a Git record the fresh look found).
+			if stamp ~= nil and entry.how ~= "ovnfs" then
+				return nil, (string.match(path, "([^/]+)/*$") or path) .. " is not the ovnfs checkout the page showed; look at it again"
+			end
+			if entry.how == "ovnfs" then
+				if checkout == nil or stamp ~= Probe.stamp(checkout) then
+					local name = if checkout ~= nil then checkout.name else (string.match(path, "([^/]+)/*$") or path)
+					return nil, name .. " changed since the page showed it; look at it again"
+				end
+				return "ovnfs", nil, { checkout.name, checkout.id, checkout.touched }
 			end
 			return entry.how, nil
 		end
 	end
 	local name = string.match(path, "([^/]+)/*$") or path
 	return nil, name .. " is not a leftover of this repo any more"
+end
+
+-- Whether a live pane session now runs the checkout at `path` in `list` (a
+-- pane can resume its session while the look before a removal runs).
+function Probe.claimed(list: { Leftover }, path: string, live: { [string]: boolean }?): boolean
+	if live == nil then
+		return true
+	end
+	for _, entry in list do
+		local checkout = entry.checkout
+		if entry.path == path and checkout ~= nil and checkout.session ~= nil and live[checkout.session] then
+			return true
+		end
+	end
+	return false
 end
 
 local function identity(common: string, origin: string): Identity
@@ -797,15 +994,23 @@ local function identity(common: string, origin: string): Identity
 	return who
 end
 
+-- What the worktree look says of ovnfs: its list's JSON, or why there is none
+-- (`why` nil and `text` nil: ovnfs is not installed).
+export type OvnfsAnswer = { text: string?, why: string? }
+
 -- The output of tools/probe.sh worktrees: "@@ repo <common>\t<origin>",
--- "@@ porcelain" then git's lines, "@@ omp" then omp's JSON.
-function Probe.read_worktrees(stdout: string): (Identity, string, string)
+-- "@@ porcelain" then git's lines, "@@ omp" then omp's JSON, then "@@ ovnfs"
+-- and its JSON, "@@ ovnfs-missing" or "@@ ovnfs-failed <why>".
+function Probe.read_worktrees(stdout: string): (Identity, string, string, OvnfsAnswer)
 	local repo: Identity = { common = nil, origin = nil }
 	local porcelain: { string } = {}
 	local omp: { string } = {}
+	local ovnfs: { string }? = nil
+	local answer: OvnfsAnswer = {}
 	local into: { string }? = nil
 	for line in string.gmatch(stdout, "([^\n]*)\n?") do
 		local common, origin = string.match(line, "^@@ repo ([^\t]*)\t?(.*)$")
+		local failed = string.match(line, "^@@ ovnfs%-failed ?(.*)$")
 		if common ~= nil then
 			repo = identity(common, origin :: string)
 			into = nil
@@ -813,11 +1018,22 @@ function Probe.read_worktrees(stdout: string): (Identity, string, string)
 			into = porcelain
 		elseif line == "@@ omp" then
 			into = omp
+		elseif line == "@@ ovnfs" then
+			ovnfs = {}
+			into = ovnfs
+		elseif line == "@@ ovnfs-missing" then
+			into = nil
+		elseif failed ~= nil then
+			answer.why = if failed ~= "" then failed else "ovnfs failed"
+			into = nil
 		elseif into ~= nil then
 			table.insert(into, line)
 		end
 	end
-	return repo, table.concat(porcelain, "\n"), table.concat(omp, "\n")
+	if ovnfs ~= nil then
+		answer.text = table.concat(ovnfs, "\n")
+	end
+	return repo, table.concat(porcelain, "\n"), table.concat(omp, "\n"), answer
 end
 
 -- The output of tools/probe.sh owners: "@@ <path>\t<backend>\t<common>\t<origin>" each.
@@ -851,7 +1067,7 @@ end
 
 -- The `Probe` for kv `probes_v1`. `fresh` holds what this attempt found; a
 -- failed attempt keeps `before`'s numbers (and says it failed).
-function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: string?, shadowed: { Shadowed }?, changes: { Change }?, orphans: { Orphan }?, config_here: boolean? }, before: ProbeValue?): ProbeValue
+function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: string?, shadowed: { Shadowed }?, changes: { Change }?, orphans: { Orphan }?, ovnfs_error: string?, config_here: boolean? }, before: ProbeValue?): ProbeValue
 	local out: ProbeValue
 	if fresh.parsed ~= nil then
 		local parsed = fresh.parsed
@@ -879,8 +1095,10 @@ function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: s
 	end
 	if fresh.orphans ~= nil then
 		out.orphans = fresh.orphans
+		out.ovnfs_error = fresh.ovnfs_error
 	elseif before ~= nil and out.orphans == nil then
 		out.orphans = before.orphans
+		out.ovnfs_error = before.ovnfs_error
 	end
 	return out
 end

@@ -10,7 +10,18 @@
 #                                starts with. --no-baseline leaves that call out:
 #                                the host has one from moments before.
 #   worktrees BIN                the folder's repo identity, git's worktree
-#                                list and omp's list of leftover task folders.
+#                                list, omp's list of leftover task folders and
+#                                ovnfs's list of checkouts ("@@ ovnfs" and its
+#                                JSON, "@@ ovnfs-missing" when no ovnfs is on
+#                                PATH, "@@ ovnfs-failed <why>" when it did not
+#                                answer in OVNFS_SECONDS).
+#   checkouts DIR... -- NAME...  for the ovnfs checkouts the host judges
+#                                leftovers: "@@ agent <id>" for each subagent
+#                                session file under the live sessions' folders
+#                                DIR, then "@@ files <name>" and the paths
+#                                `ovnfs diff --name-only` lists for each NAME
+#                                ("@@ files-failed <name> <why>" when it fails).
+#                                Neither call changes a checkout's `touched`.
 #   owners PATH...               the repo identity of each path (an omp task
 #                                folder is a clone, so its `.git` is in `<path>/m`).
 #   remove HOW BIN FOLDER PATH [--force]
@@ -27,12 +38,21 @@
 #                                or a submodule.
 #                                Any other argument (`--help`, `--dry-run`, a
 #                                second option) is refused before anything runs.
+#   remove ovnfs BIN FOLDER PATH NAME ID TOUCHED
+#                                removes one ovnfs checkout with `ovnfs rm NAME
+#                                --if-id ID --if-touched TOUCHED`: ovnfs refuses
+#                                when the checkout changed since the page showed
+#                                it, and refuses a commit that its folder's
+#                                repository lacks. Never --force.
 #
 # Exit status is 0 unless the call itself broke.
 set -u
 umask 077
 export GIT_OPTIONAL_LOCKS=0
-export PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+export PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"
+# The longest wait for one ovnfs call: a daemon that hangs must not take the
+# whole probe.
+OVNFS_SECONDS=${OVNFS_SECONDS:-5}
 
 mode=${1:-}
 shift || true
@@ -47,6 +67,47 @@ refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 # tools/layers.sh. A filter driver is no `-c` option's job: the clone check
 # refuses a clone that defines one, or that has a checked-out submodule.
 git() { command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+
+# A folder for the ovnfs calls' output, removed when the script exits.
+scratch=
+scratch_dir() {
+	[ -z "$scratch" ] || return 0
+	scratch=$(mktemp -d "${TMPDIR:-/tmp}/simul-probe.XXXXXX") || return 1
+	trap '/bin/rm -rf -- "$scratch"' EXIT
+}
+
+# Runs a command for at most OVNFS_SECONDS (then TERM, and KILL a second
+# later); a command it stops exits 124. Its output goes to files in the
+# scratch folder (out, err), not to a pipe: a child it leaves behind cannot
+# hold the probe open.
+limited() {
+	local began=$SECONDS
+	"$@" >"$scratch/out" 2>"$scratch/err" &
+	local pid=$!
+	(sleep "$OVNFS_SECONDS" && kill -TERM "$pid" && sleep 1 && kill -KILL "$pid") >/dev/null 2>&1 &
+	local watcher=$!
+	wait "$pid"
+	local status=$?
+	pkill -P "$watcher" sleep 2>/dev/null
+	kill "$watcher" 2>/dev/null
+	wait "$watcher" 2>/dev/null
+	# Killed by a signal once the time was up: the watcher stopped it.
+	if [ "$status" -ge 128 ] && [ $((SECONDS - began)) -ge "$OVNFS_SECONDS" ]; then
+		status=124
+	fi
+	return $status
+}
+
+# The first line of a failed ovnfs call: its error, or that it took too long.
+ovnfs_why() {
+	if [ "$1" -eq 124 ]; then
+		printf 'ovnfs did not answer in %s seconds' "$OVNFS_SECONDS"
+	else
+		local first
+		first=$(head -n 1 "$scratch/err")
+		printf '%s' "${first:-ovnfs failed (status $1)}"
+	fi
+}
 
 # Sets backend for folders that omp must tear down. A broken link still counts.
 read_backend() {
@@ -83,6 +144,47 @@ worktrees)
 	if [ -n "$common" ]; then git worktree list --porcelain 2>/dev/null; fi
 	printf '@@ omp\n'
 	"$bin" worktree list --json 2>/dev/null
+	if ! command -v ovnfs >/dev/null 2>&1; then
+		printf '@@ ovnfs-missing\n'
+	elif ! scratch_dir; then
+		printf '@@ ovnfs-failed no temporary folder for its output\n'
+	elif limited ovnfs ls --json; then
+		printf '@@ ovnfs\n'
+		awk 1 "$scratch/out"
+	else
+		printf '@@ ovnfs-failed %s\n' "$(ovnfs_why $? | one_line)"
+	fi
+	;;
+checkouts)
+	dirs=()
+	while [ $# -gt 0 ] && [ "$1" != -- ]; do
+		dirs+=("$1")
+		shift
+	done
+	shift || true
+	# A subagent's session file sits under its parent's folder; its second
+	# line is the session header with the id omp gives its bash (PI_SESSION_ID).
+	# A folder or file that cannot be read leaves every subagent unknown: the
+	# host then calls no checkout a leftover.
+	for dir in ${dirs[@]+"${dirs[@]}"}; do
+		[ -d "$dir" ] || continue
+		find "$dir" -type f -name '*.jsonl' ! -name changes.jsonl -print0 2>/dev/null \
+			| xargs -0 awk 'FNR > 3 { nextfile } /"type":"session"/ && match($0, /"id":"[A-Za-z0-9._-]+"/) { print "@@ agent " substr($0, RSTART + 6, RLENGTH - 7); nextfile }' 2>/dev/null
+		statuses=("${PIPESTATUS[@]}")
+		if [ "${statuses[0]}" -ne 0 ] || [ "${statuses[1]}" -ne 0 ]; then
+			printf '@@ agents-failed cannot read %s\n' "$dir"
+		fi
+	done
+	for name in "$@"; do
+		if ! scratch_dir; then
+			printf '@@ files-failed %s no temporary folder for its output\n' "$name"
+		elif limited ovnfs diff "$name" --name-only; then
+			printf '@@ files %s\n' "$name"
+			awk 1 "$scratch/out"
+		else
+			printf '@@ files-failed %s %s\n' "$name" "$(ovnfs_why $? | one_line)"
+		fi
+	done
 	;;
 owners)
 	for p in "$@"; do
@@ -96,6 +198,26 @@ owners)
 	;;
 remove)
 	how=$1 bin=$2 folder=$3 target=$4
+	if [ "$how" = ovnfs ]; then
+		# Exactly the checkout the page showed: its name, its id and the
+		# `touched` time of that look. No option, --force least of all.
+		[ $# -eq 7 ] || refuse "an ovnfs removal takes a name, an id and a touched time"
+		name=$5 id=$6 touched=$7
+		case $name$id$touched in
+		-*|*' '*|'') refuse "not an ovnfs checkout" ;;
+		esac
+		command -v ovnfs >/dev/null 2>&1 || refuse "ovnfs is not installed"
+		scratch_dir || refuse "no temporary folder for its output"
+		limited ovnfs rm "$name" "--if-id=$id" "--if-touched=$touched"
+		status=$?
+		if [ $status -eq 124 ]; then
+			refuse "ovnfs did not answer in $OVNFS_SECONDS seconds"
+		elif [ $status -ne 0 ]; then
+			refuse "ovnfs refused: $(cat "$scratch/err" "$scratch/out" | one_line)"
+		fi
+		printf '@@ ok\n'
+		exit 0
+	fi
 	# The whole argument list is checked before git or rm runs: the one option
 	# is `--force`, and any other argument (`--help`, `--dry-run`, a second
 	# option) is refused, not ignored.
@@ -214,7 +336,7 @@ sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) an
 	esac
 	;;
 *)
-	echo "usage: probe.sh state|worktrees|owners|remove ..." >&2
+	echo "usage: probe.sh state|worktrees|checkouts|owners|remove ..." >&2
 	exit 2
 	;;
 esac

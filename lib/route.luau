@@ -143,7 +143,6 @@ export type State = {
 	working: boolean,
 	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
 	parked: boolean,
-	sleep_action: ("hibernate" | "wake-pane")?,
 	outdated: boolean, -- some agent runs an older omp
 	restartable: boolean?, -- the selected agent is idle on an older omp: `r` restarts it at once
 	undrawn: boolean, -- Tern no longer draws the selected agent (its card restarts it)
@@ -435,7 +434,6 @@ function Route.state(ctx: C.ViewCtx): State
 		working = focus ~= nil and focus.state == "working",
 		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		parked = verbs ~= nil and verbs.state == "parked",
-		sleep_action = Model.sleep_action(verbs, ctx.now),
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
 		restartable = verbs ~= nil and verbs.undrawn ~= true and verbs.state == "idle" and verbs.omp ~= nil and verbs.omp.outdated == true,
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
@@ -527,10 +525,6 @@ function Route.holds(state: State, when: string?): boolean
 		return state.rewindable == true
 	elseif when == "parked" then
 		return state.parked
-	elseif when == "hibernate" then
-		return state.sleep_action == "hibernate"
-	elseif when == "asleep" then
-		return state.sleep_action == "wake-pane"
 	elseif when == "outdated" then
 		-- On the card of an idle agent on an older omp, or of one Tern no
 		-- longer draws, `r` restarts that agent; elsewhere it reviews them all.
@@ -1078,8 +1072,6 @@ local function view_key(state: State, key: any): Command?
 		act = "tier-prev"
 	elseif k == "b" then
 		act = "unpark"
-	elseif k == "z" and state.sleep_action ~= nil then
-		act = state.sleep_action
 	elseif k == "i" then
 		act = "interrupt"
 	elseif k == "g" then

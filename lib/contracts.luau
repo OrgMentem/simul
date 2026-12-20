@@ -1290,8 +1290,8 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
-	-- Tern can hibernate this pane, or has already done so (not Simul's Snooze).
-	sleep: ("ready" | "asleep")?,
+	-- Tern hibernated this pane (not Simul's Snooze).
+	sleep: "asleep"?,
 	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
 	-- epoch s. The open card says so, as such a turn often has no text.
 	interrupted: number?,
@@ -1430,8 +1430,6 @@ export type ActKind =
 	| "close" -- with payload.window: a background agent's pane, closed in that window
 	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
-	| "hibernate"
-	| "wake-pane"
 	| "restart" -- payload { targets, reason? = "feed", idle? }: with `idle` (one tap, no review) or "feed", a target that started working is left out
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text

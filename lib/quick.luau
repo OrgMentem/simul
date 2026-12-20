@@ -160,6 +160,15 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 end
 
 function Quick.fits(a: C.QuickAction, agent: C.Agent): boolean
+	-- A sleeping pane takes only a plain prompt (lib/actions.luau `fresh_ok`,
+	-- `omp_runs`): another agent takes omp's code and continue texts as one.
+	if agent.sleep == "asleep" then
+		local text = C.reply_text(agent.program, a.prompt)
+		local other = agent.omp_session == nil and type(agent.program) == "string" and agent.program ~= "omp"
+		if C.is_command(text) and not ((C.runs_code(text) ~= nil or C.continues(text)) and other) then
+			return false
+		end
+	end
 	for _, w in a.when do
 		if Quick.holds(w, agent) then
 			return true

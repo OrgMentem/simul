@@ -37,15 +37,32 @@ function installPaths(root: string, name: string, global: boolean) {
 	return { path: folder, links: links.filter(link => path.resolve(path.dirname(link.path), link.target) === folder) };
 }
 
+function readLock(file: string) {
+	const info = stat(file);
+	if (!info) return;
+	plainPath(file);
+	if (info.size > 1024n * 1024n) refuse(`The skills CLI lock exceeds Kit's size limit: ${file}`);
+	const data = parseKitJson(readText(file), "The skills CLI lock is not valid JSON");
+	if (!isMap(data) || !isMap(data.skills)) refuse("The skills CLI lock has no skill map");
+	return { version: data.version, skills: data.skills };
+}
+
+// Ownership only needs the installation names. Import also verifies a Git revision and searches for links.
+export function globalSkillNames(home: string) {
+	const names = new Set<string>();
+	for (const file of globalLocks(home)) {
+		const data = readLock(file);
+		if (data) for (const name of Object.keys(data.skills)) names.add(name);
+	}
+	return names;
+}
+
 function rows(file: string, home: string): Install[] {
 	const global = globalLocks(home).includes(file);
 	if (!global && path.basename(file) !== "skills-lock.json") refuse("Choose a project or global skills CLI lock");
-	if (!stat(file)) return [];
 	const root = global ? home : path.dirname(file);
-	plainPath(file);
-	if (stat(file)!.size > 1024n * 1024n) refuse(`The skills CLI lock exceeds Kit's size limit: ${file}`);
-	const data = parseKitJson(readText(file), "The skills CLI lock is not valid JSON");
-	if (!isMap(data) || !isMap(data.skills) || data.version !== (global ? 3 : 2)) return [];
+	const data = readLock(file);
+	if (!data || data.version !== (global ? 3 : 2)) return [];
 	return Object.entries(data.skills).flatMap(([name, entry]): Install[] => {
 		if (!isMap(entry) || !name || name.startsWith(".") || /[\\/\p{Cc}]/u.test(name)) return [];
 		const install: Install = { lock: file, name, entry, scope: global ? "global" : "project", links: [] };

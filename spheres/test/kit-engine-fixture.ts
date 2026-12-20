@@ -11,7 +11,7 @@ export type Reply = { id: string; effect: string; phase: string; refused?: strin
 	chezmoiOwner?: ChezmoiOwner;
 	keptFolders?: string[]; kept?: string[]; openUndo?: { id: string; op: string };
 	proposal?: Plan["proposal"]; manualEdit?: CopyListEdit["manualEdit"]; actions?: string[]; target?: string; kitFolder?: Plan["kitFolder"];
-	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; steps: { type: string; paths: string[]; target?: string }[] };
+	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; surprises?: string[]; steps: { type: string; paths: string[]; target?: string }[] };
 const scanner = process.env.SIMUL_KIT_TEST_SCANNER ?? path.join(import.meta.dir, "../src/kit/scan.ts");
 const engine = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
 const code = `import {kitWriteCli} from ${JSON.stringify(engine)}; import {scanKit,projectKit} from ${JSON.stringify(scanner)}; process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,forecast)=>projectKit(scan,dir,planned,undefined,forecast==="init")));`;

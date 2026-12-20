@@ -57,10 +57,13 @@ end
 
 function V.verbs(st, item, button, row, review)
 	local out = {}
-	if st.model.managed_on or not Write.can_move(item) then return out end
+	if st.model.managed_on or item.read_only then return out end
 	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
 	local prefix = if row then "kit-w-row-" else "kit-w-"
-	table.insert(out, button("move", label.move, prefix .. "move" .. suffix))
+	local move = button("move", label.move, prefix .. "move" .. suffix)
+	local reason = Write.handoff_reason(item)
+	if reason then move.p.title = label.move .. " · " .. reason end
+	table.insert(out, move)
 	if row and review and item.notice and Write.can_edit(item) then
 		table.insert(out, button("fields", "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index))
 	end
@@ -68,9 +71,11 @@ function V.verbs(st, item, button, row, review)
 end
 
 function V.add_delete(st, item, button, acts)
-	if st.model.managed_on or not Write.can_move(item) then return end
-	local node = button("delete", label.delete, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index, "kit-del")
-	node.p.attrs["aria-label"], node.p.title = "Delete " .. item.name, "Delete " .. item.name .. " (⌫)"
+	if st.model.managed_on or item.read_only then return end
+	local verb, reason = Write.delete_label(item), Write.handoff_reason(item)
+	local node = button("delete", verb, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index, "kit-del")
+	node.p.attrs["aria-label"] = verb .. " " .. item.name
+	node.p.title = node.p.attrs["aria-label"] .. " (⌫)" .. (if reason then " · " .. reason else "")
 	table.insert(acts, node)
 end
 
@@ -738,7 +743,34 @@ function V.sheet(st, button, overlay, field)
 		end
 		return #rows
 	end
-	if kind == "move" then
+	if kind == "handoff" then
+		local reason = item and Write.handoff_reason(item)
+		if not reason or item.owner_stale then
+			add("The source changed. Close this sheet and check the item again.", "changed")
+		else
+			add(reason, "owner", "kit-ro")
+			local owner = item.owner or item.group.owner
+			local command = Write.owner_command(item)
+			local source = Write.owner_source(st)
+			if owner and owner.link then
+				add(if sheet.moving then "Move only this link in the file manager. Leave the repository in place."
+					else "Remove only this link in the file manager. Leave the repository in place.", "how")
+				add(Model.short(owner.link, st.model.home), "link", "kit-folder-path")
+			elseif owner and owner.kind == "skills-cli" then
+				add(if sheet.moving then "Remove the skill with npx skills before installing it elsewhere."
+					else "Run this command in a terminal to remove the skill.", "how")
+			end
+			if command then
+				add(command, "command", "kit-ro is-mono")
+				table.insert(foot, button("copy", "Copy", "kit-w-owner-copy=" .. st.stamp, "is-primary"))
+			elseif not (owner and owner.link) then
+				add(Model.short(source or item.path, st.model.home), "path", "kit-folder-path")
+			end
+			if source then table.insert(foot, button("open", "Open source", "kit-owner-open=" .. source)) end
+		end
+		local verb = if sheet.moving then "Move" elseif item then Write.delete_label(item) else label.delete
+		return overlay("kit-write", verb .. (if item then " " .. item.name else ""), "box", close, { U.div("kit-ib", kids, "kit-write") }, foot)
+	elseif kind == "move" then
 		choices()
 	elseif kind == "adopt-bundle" and not sheet.target then
 		add("Kit moves the bundle's files into the Kit folder and leaves links at the old paths. Agents keep their items.", "lede")

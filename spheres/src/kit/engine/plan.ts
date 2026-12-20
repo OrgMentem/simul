@@ -22,7 +22,7 @@ import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
-import type { KitBundle } from "../types";
+import type { KitBundle, KitItem } from "../types";
 import { managedSourceAt } from "../../source-generation";
 import { refusePlaintextWrites, scanBlobs } from "../secrets";
 import { PlaintextSecret } from "../secret-steps";
@@ -39,7 +39,7 @@ export function refuseSecret(file: string, text: string, commit?: string) {
 
 type Bundle = Pick<KitBundle, "path" | "kind" | "managedSource" | "ownSphere">;
 
-export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean; unavailable?: string }
+export type Item = KitItem;
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
 export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
 export interface FileProjection { scan: Scan; access: Access[]; steps: Step[] }
@@ -79,9 +79,13 @@ function itemRoot(item: Item) {
 	const file = absolute(item.path);
 	return item.kind === "skill" && path.basename(file) === "SKILL.md" ? path.dirname(file) : file;
 }
-function bundleAt(scan: Scan, item: Item) {
+function bundleAt(scan: Scan, item: Item, op: string) {
 	const bundle = scan.bundles.find(bundle => bundle.path === item.bundle);
-	if (!bundle || !["sphere", "global", "learned", "shelf"].includes(bundle.kind) || !under(item.path, bundle.path))
+	// Apply rebuilds the plan from a fresh scan. A new lock or link overrides an earlier grant.
+	if (item.owner?.kind === "skills-cli" || item.owner?.link || (bundle?.kind === "external" && item.owner?.kind === "unknown"))
+		refuse(item.owner.reason ?? "Kit cannot verify the owner", "Open source");
+	const external = bundle?.kind === "external" && ["move", "remove", "replace", "delete"].includes(op);
+	if (!bundle || (!external && !["sphere", "global", "learned", "shelf"].includes(bundle.kind)) || !under(item.path, bundle.path))
 		refuse(`${item.name} is managed elsewhere`, "Open source", "Ask an agent");
 	if (bundle.managedSource) refuse("Kit manages this skill through its Git source", "Open source");
 	if (!allowedMoves.includes(item.kind)) refuse(`Kit cannot move or edit ${item.kind} items`, "Open source");
@@ -1217,7 +1221,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			selection.push({ path: item.path, name: item.name, kind: item.kind });
 			if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item, scan, scanKit, project);
 			else {
-				const from = bundleAt(scan, item);
+				const from = bundleAt(scan, item, op);
 				const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
 				const learned = from.kind === "learned";
 				if (learned && op !== "move" && op !== "replace" && op !== "file-in" && op !== "delete") refuse("Kit can only move or delete Learned skills");
@@ -1272,6 +1276,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					if (from.kind === "global") { p.warnings.add("Every agent on this host gets this"); p.routine.add("Every agent on this host gets this"); }
 				} else if (op === "delete") {
 					destinationLabel = "Trash";
+					if (item.kind === "skill" && path.dirname(itemRoot(item)) === path.join(scan.home, ".agents", "skills"))
+						p.warnings.add("Codex and OpenCode also read this folder; they lose it too.");
 					// Desktop Restore writes the whole exported file, unlike Kit Undo's entry patch.
 					// Give it a sibling name, never the live config or a path supplied by a server name.
 					const original = item.kind === "mcp"

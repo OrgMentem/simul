@@ -969,7 +969,7 @@ function Kit.act(st, act, value)
 	-- a sheet it opens. Wait for that press to finish before opening the sheet.
 	if act == "kit-chip-hold" and value then
 		local inner, rest = value:match("^([^=]+)=(.*)$")
-		if inner == "kit-chip-cell" or inner == "kit-w-row-move" then
+		if inner == "kit-chip-cell" or inner == "kit-w-row-move" or inner == "kit-w-row-delete" or inner == "kit-row" then
 			local visit = st.visit
 			st.api.timer(250, function()
 				if st.active and st.visit == visit then Kit.act(st, inner, rest); st.callbacks.render() end
@@ -1100,7 +1100,9 @@ function Kit.act(st, act, value)
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
 		local item = item_value(st, value)
 		if item and st.selected == item.key and (not item.owner_stale or act == "kit-ask") then
-			if act == "kit-copy-command" then st.callbacks.copy("chezmoi edit -- '" .. item.path:gsub("'", "'\\''") .. "'")
+			if act == "kit-copy-command" then
+				local command = Write.owner_command(item)
+				if command then st.callbacks.copy(command) end
 			elseif act == "kit-ask" then
 				local brief = "Inspect this Kit item without changing files. Explain what supplies it and how a new omp session uses it.\n\n"
 					.. item.kind .. ": " .. item.name .. "\nSource: " .. item.path

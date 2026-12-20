@@ -1,0 +1,32 @@
+#!/bin/bash
+# A real Kit journal and Trash under a disposable home. No fixture CLI.
+set -euo pipefail
+plugin=$(cd "$(dirname "$0")/../.." && pwd -P)
+case ${1:-phone} in phone|mac) ;; *) echo 'Usage: run [phone|mac]' >&2; exit 2 ;; esac
+home=$(mktemp -d /tmp/kit-owner.XXXXXXXX)
+home=$(cd "$home" && pwd -P)
+name=kit-owner-${home##*.}
+sb() { "${TERN_SANDBOX:-$HOME/@dev/tern-plugins/tools/tern-sandbox}" --front --plugin "$plugin" --open plugin.spheres.kit "$name" "$@"; }
+cleanup() {
+  if [[ -d /tmp/tern-sandbox/spheres/$name ]]; then sb stop || return 1; fi
+  rm -rf -- "$home"
+}
+trap cleanup EXIT
+export SIMUL_KIT_FIXTURE_HOME=$home XDG_CONFIG_HOME=$home/cfg XDG_STATE_HOME=$home/state XDG_DATA_HOME=$home/data PI_CODING_AGENT_DIR=$home/agent
+mkdir -p "$home"/{cfg/simul,state,agent,.Trash,work,.agents/skills/{herdr,travel},repo/{.git,skills/pixel-forge}}
+printf '{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"%s/work"}],"lists":{}}\n' "$home" > "$home/cfg/simul/spheres.json"
+for dir in .agents/skills/herdr .agents/skills/travel repo/skills/pixel-forge; do
+  printf '%s\n' '---' "name: ${dir##*/}" 'description: A fixture skill.' '---' 'Fixture only.' > "$home/$dir/SKILL.md"
+done
+ln -s "$home/repo/skills/pixel-forge" "$home/.agents/skills/pixel-forge"
+printf '%s\n' '{"version":3,"skills":{"travel":{"sourceType":"github"}}}' > "$home/.agents/.skill-lock.json"
+sb start
+if [[ ${1:-phone} == phone ]]; then
+  sb ctl phone on
+  sb ctl home-indicator 34
+  sb size 402 874
+else
+  sb size 1280 860
+fi
+printf 'Fixture: %s\nPress Enter to close the sandbox.\n' "$home"
+read -r

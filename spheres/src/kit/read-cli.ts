@@ -209,7 +209,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const choices = spheres.map(sphere => projectChoices(sphere.projects_folder));
 	// `reach`: what omp loads depends on these. The fingerprint adds the start context, which a probe changes alone.
 	let reach = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
-		items.map(({ owner: _owner, ...item }) => item), scan.baseline,
+		// Both scans read the skills CLI locks. A lock-only change must update the available actions.
+		items.map(({ owner, ...item }, index) => owner?.kind === "skills-cli" ? items[index] : item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
 		// The owner depends on chezmoi, which only a full scan asks; the grant reads the same in both scans.
 		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other]),

@@ -361,6 +361,31 @@ test("Replace moves the old item to the Shelf and Undo moves both items back", (
 	} finally { f.close(); }
 });
 
+test("Delete in ~/.agents asks once, warns about other readers and respects a new skills lock at Apply", () => {
+	const f = fixture();
+	try {
+		const root = f.rel(".agents"), file = skill(root, "herdr");
+		const request = { op: "delete", path: file };
+		expect(f.refuse(["plan", "-"], /No local consent/, request).consentTarget).toBe(root);
+		f.grant(root);
+		const draft = f.plan(request);
+		expect(draft.surprises).toContain("Codex and OpenCode also read this folder; they lose it too.");
+		f.apply(draft);
+		expect(exists(file)).toBe(false);
+		f.undo(draft);
+		expect(read(file)).toContain("name: herdr");
+		const move = f.plan({ op: "remove", path: file });
+		f.apply(move);
+		expect(exists(path.join(f.shelf, "skills/herdr/SKILL.md"))).toBe(true);
+		f.undo(move);
+		const stale = f.plan(request);
+		json(f.rel(".agents/.skill-lock.json"), { version: 3, skills: { herdr: {} } });
+		f.refuse(["apply", stale.id, stale.effect, "--yes"], /Installed by npx skills/);
+		f.refuse(["plan", "-"], /Installed by npx skills/, { op: "move", path: file, destination: f.b });
+		expect(read(file)).toContain("name: herdr");
+	} finally { f.close(); }
+});
+
 test("Delete uses the Trash and Undo refuses a missing or reused Trash name", () => {
 	const f = fixture();
 	try {

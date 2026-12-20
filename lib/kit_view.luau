@@ -683,9 +683,15 @@ local function hold_rows(item, col, cell, value)
 			label = (if deny then "Deny in " elseif allow then "Allow in " else "Change in ") .. col.name .. (if deny or allow then "" else "…"),
 			icon = if deny then "eye-off" elseif allow then "eye" else "pen", detail = if allow then cell.list else nil })
 	end
-	if Write.can_move(item) then table.insert(rows, { id = "kit-chip-hold=kit-w-row-move=" .. value, label = "Move to…", icon = "arrow-right" }) end
+	if #rows == 0 and col then
+		table.insert(rows, { id = "kit-chip-hold=kit-row=" .. value, label = "Change in " .. col.name .. "…", icon = "pen",
+			detail = if cell and cell.tone == "absent" then "Not loaded here" else "See item details" })
+	end
+	local reason = Write.handoff_reason(item)
+	table.insert(rows, { id = "kit-chip-hold=kit-w-row-move=" .. value, label = "Move to…", icon = "arrow-right", detail = reason })
 	table.insert(rows, { id = "kit-chip-select=" .. value, label = "Select", icon = "check" })
-	if Write.can_move(item) then table.insert(rows, { id = "kit-w-row-delete=" .. value, label = "Delete", icon = "trash", danger = true }) end
+	table.insert(rows, { id = "kit-chip-hold=kit-w-row-delete=" .. value, label = Write.delete_label(item),
+		icon = "trash", danger = true, detail = reason })
 	return rows
 end
 

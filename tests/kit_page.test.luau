@@ -1372,6 +1372,58 @@ do
 		end)
 		return actions
 	end
+	do
+		local raw = scan(4246)
+		local folder = "/home/.agents"
+		table.insert(raw.bundles, { kind = "external", path = folder })
+		local function add(name, owner)
+			local i = #raw.items + 1
+			raw.items[i] = { name = name, kind = "skill", bundle = folder, path = folder .. "/skills/" .. name .. "/SKILL.md", owner = owner }
+			raw.columns[1].cells[tostring(i)] = { state = "open" }
+			return i
+		end
+		local local_skill = add("herdr", { kind = "unmanaged", writable = false, reason = "No consent on this host" })
+		local cli = add("travel", { kind = "skills-cli", writable = false, reason = "Installed by npx skills" })
+		local link = add("pixel-forge", { kind = "unknown", link = folder .. "/skills/pixel-forge", source = "/home/pixel-forge/SKILL.md", reason = "Link to pixel-forge" })
+		local chez = add("managed", { kind = "chezmoi", source = "/home/dotfiles/SKILL.md.tmpl", reason = "chezmoi template" })
+		local owner_page = page_with(raw)
+		local function hold(index, label, reason)
+			local rows = chip_actions(owner_page, index).hold
+			check("the owner keeps every hold row for " .. raw.items[index].name,
+				#rows == 4 and rows[1].label == "Deny in alpha" and rows[2].label == "Move to…" and rows[2].detail == reason
+					and rows[3].label == "Select" and rows[4].label == label and rows[4].detail == reason)
+			Kit.act(owner_page, "kit-chip-hold", rows[4].id:match("^kit%-chip%-hold=(.*)$"))
+			assert(not owner_page.write.form and #requests == 0 and timers[#timers].delay == 250)
+			table.remove(timers).callback()
+		end
+		hold(local_skill, "Delete", nil)
+		check("Delete plans the plain home skill", inputs.request.op == "delete" and inputs.request.path == raw.items[local_skill].path)
+		finish({ version = 1, refused = "No local consent", consentTarget = folder })
+		check("the first Delete opens consent for the shared folder", owner_page.write.form.target == folder and owner_page.write.form.retry.op == "delete")
+		Kit.act(owner_page, "kit-w-close")
+		hold(cli, "Delete", "Installed by npx skills")
+		local copied
+		owner_page.callbacks.copy = function(text) copied = text end
+		local sheet = View.sheet(owner_page)
+		Kit.act(owner_page, "kit-w-owner-copy", tostring(owner_page.stamp))
+		check("the lock offers the displayed removal command without running it",
+			visible(sheet, "npx skills remove travel") and visible(sheet, "Copy") and copied == "npx skills remove travel" and #requests == 0)
+		Kit.act(owner_page, "kit-w-close")
+		hold(link, "Remove link", "Link to pixel-forge")
+		check("a link hands off only its own path", visible(View.sheet(owner_page), "~/.agents/skills/pixel-forge") and #requests == 0)
+		Kit.act(owner_page, "kit-w-close")
+		hold(chez, "Delete", "chezmoi template")
+		check("chezmoi offers its command and source", visible(View.sheet(owner_page), "chezmoi edit -- '/home/.agents/skills/managed/SKILL.md'")
+			and visible(View.sheet(owner_page), "Open source") and #requests == 0)
+		Kit.act(owner_page, "kit-w-close")
+		owner_page.cursor_key = owner_page.model.items[cli].key
+		Kit.key(owner_page, { name = "backspace" })
+		check("the Mac hands off Delete to the installer", visible(View.sheet(owner_page), "npx skills remove travel") and #requests == 0)
+		Kit.act(owner_page, "kit-w-close")
+		Kit.act(owner_page, "kit-w-row-move", owner_page.stamp .. ":" .. cli)
+		check("Move also hands off to the installer", visible(View.sheet(owner_page), "Installed by npx skills") and #requests == 0)
+		Kit.leave(owner_page)
+	end
 	local actions = chip_actions(named, 4)
 	check("tap opens a learned skill and hold offers choices before Move, Select and Delete",
 		actions.click == "kit-row=" .. named.stamp .. ":4" and actions.hold[1].label == "Change in alpha…"
@@ -1447,7 +1499,7 @@ do
 			return false
 		end
 		check("an open chip offers Deny in its sphere", chip_actions(long, 1).hold[1].label == "Deny in alpha")
-		check("an absent chip has no sphere action", chip_actions(long, 26).hold[1].label == "Move to…")
+		check("an absent chip explains why the sphere does not get it", chip_actions(long, 26).hold[1].detail == "Not loaded here")
 		long.write.parked = { kind = "new-bundle" }
 		local parked_chip = chip_actions(long, 1)
 		Kit.act(long, "kit-chip-select", long.stamp .. ":1")

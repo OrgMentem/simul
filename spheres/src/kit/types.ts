@@ -2,7 +2,9 @@ export const KIT_VERSION = 1;
 
 export type KitKind = "skill" | "command" | "agent" | "rule" | "mcp" | "extension";
 export type KitOwner = {
-	kind: "kit" | "consented" | "chezmoi" | "stow" | "git" | "package" | "unmanaged" | "unknown";
+	kind: "kit" | "consented" | "chezmoi" | "stow" | "git" | "package" | "skills-cli" | "unmanaged" | "unknown";
+	/** The item itself is a link into another repository, not a file under a linked parent. */
+	link?: string;
 	root: string;
 	/** Whether this owner has a write route. The write engine still checks local enrollment and identity. */
 	writable: boolean;

@@ -327,6 +327,33 @@ test.if(hasOmp)(`a live omp session blocks a wildcard tool call and corrects bot
 	} finally { server.stop(true); }
 });
 
+test("global skill owners distinguish a plain folder, both npx skills locks and a repository link", () => {
+	const f = fixture("skill-owners"), agents = f.p(".agents");
+	const plain = skill(agents, "herdr", "Local skill.");
+	const installed = skill(agents, "installed", "Installed skill.");
+	const linked = skill(f.p("pixel-forge"), "pixel-forge", "Repository skill.");
+	fs.mkdirSync(f.p("pixel-forge/.git"));
+	fs.symlinkSync(path.dirname(linked), f.p(".agents/skills/pixel-forge"));
+	const scan = () => scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), consent: [], chezmoi: false });
+	const old = process.env.XDG_STATE_HOME;
+	try {
+		process.env.XDG_STATE_HOME = f.p("state");
+		const lock = put(f.p(".agents/.skill-lock.json"), JSON.stringify({ version: 3, skills: { installed: {} } }));
+		const kit = scan();
+		expect(kit.items.find(i => i.path === plain)?.owner?.kind).toBe("unmanaged");
+		expect(kit.items.find(i => i.path === installed)?.owner).toMatchObject({ kind: "skills-cli", reason: "Installed by npx skills", writable: false });
+		expect(kit.items.find(i => i.path === f.p(".agents/skills/pixel-forge/SKILL.md"))?.owner)
+			.toMatchObject({ link: f.p(".agents/skills/pixel-forge"), source: linked, reason: "Link to pixel-forge", writable: false });
+		fs.unlinkSync(lock);
+		put(f.p("state/skills/.skill-lock.json"), JSON.stringify({ version: 3, skills: { herdr: {} } }));
+		const next = scan();
+		expect(next.items.find(i => i.path === plain)?.owner?.kind).toBe("skills-cli");
+		expect(next.items.find(i => i.path === installed)?.owner?.kind).toBe("unmanaged");
+	} finally {
+		if (old === undefined) delete process.env.XDG_STATE_HOME; else process.env.XDG_STATE_HOME = old;
+	}
+});
+
 test("scan and draft projection keep Shelf out of project reach", () => {
 	const f = fixture("static");
 	const folder = f.p("managed-kit");

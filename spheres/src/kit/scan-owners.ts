@@ -6,6 +6,7 @@ import { isMap } from "../spheres-file.ts";
 import { discoveryEnv, discoveryLimit, isolatedCommand } from "./discovery-isolation.ts";
 import { KitRefusal, real as realPath } from "./engine/disk";
 import type { KitNotice, KitOwner } from "./types.ts";
+import { globalSkillNames } from "./source-import";
 
 type Managed = { absolute: string; sourceAbsolute: string; sourceRelative: string };
 const ownerMaps = new Map<string, { until: number; rows: Map<string, Managed> | null }>();
@@ -569,11 +570,25 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 		return root;
 	}
 	const kit = canonicalPath(options.kitFolder);
+	const agents = path.join(options.home, ".agents");
+	let installed: Set<string> | null | undefined;
 	// A row with a source path names the source folder: that path less its relative part.
 	const named = [...managed?.values() ?? []].find(row => row.sourceRelative && row.sourceAbsolute.endsWith(path.sep + row.sourceRelative));
 	const shared = named && managed ? sharedLinks(managed.values(), canonicalPath(named.sourceAbsolute.slice(0, -named.sourceRelative.length - 1))) : [];
 	return (target: string, bundle: string, isPackage = false): KitOwner => {
 		if (isPackage) return { kind: "package", root: bundle, writable: false, reason: "Installed omp package" };
+		if (bundle === agents && path.basename(target) === "SKILL.md") {
+			if (installed === undefined) {
+				try { installed = globalSkillNames(options.home); }
+				catch (error) {
+					installed = null;
+					notices.push({ kind: "skills-lock", path: agents, message: error instanceof KitRefusal ? error.message : "Cannot read the skills CLI lock" });
+				}
+			}
+			if (!installed) return { kind: "unknown", root: agents, writable: false, reason: "Cannot check the skills CLI lock" };
+			if (installed.has(path.basename(path.dirname(target))))
+				return { kind: "skills-cli", root: agents, writable: false, reason: "Installed by npx skills" };
+		}
 		const direct = managed?.get(target);
 		if (direct) return managedOwner(direct);
 		const real = canonicalPath(target);
@@ -600,7 +615,13 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 			// Kit changes a file behind a deployed chezmoi link into a shared source folder. Other links stay read-only.
 			const behindShared = shared.some(({ link, reached }) =>
 				(isUnder(target, link) || isUnder(target, resolvedAddress(link, true))) && isUnder(real, reached));
-			if (!behindShared && !isUnder(real, kit)) return { kind: "unknown", root: bundle, source: real, writable: false, reason: "Link to an unverified owner" };
+			if (!behindShared && !isUnder(real, kit)) {
+				const link = path.basename(target) === "SKILL.md" ? path.dirname(target) : target;
+				const repo = gitRoot(path.dirname(real));
+				if (repo && link !== bundle && canonicalPath(path.dirname(link)) === path.dirname(link) && canonicalPath(link) !== link)
+					return { kind: "unknown", root: repo, link, source: real, writable: false, reason: `Link to ${path.basename(repo)}` };
+				return { kind: "unknown", root: bundle, source: real, writable: false, reason: "Link to an unverified owner" };
+			}
 		}
 		if (managed === null && isUnder(real, options.home)) return { kind: "unknown", root: bundle, writable: false, reason: "chezmoi ownership not checked" };
 		if (isUnder(real, options.localShelf)) return { kind: "kit", root: options.localShelf, writable: true };

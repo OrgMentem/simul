@@ -85,16 +85,18 @@ limited() {
 	/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@" >"$scratch/out" 2>"$scratch/err" &
 	local pid=$!
 	rm -f -- "$scratch/late"
-	(sleep "$OVNFS_SECONDS" && : >"$scratch/late" && kill -TERM -- "-$pid" && sleep 1 && kill -KILL -- "-$pid") >/dev/null 2>&1 &
+	# The signals do not depend on the mark: a full disk still stops the call.
+	(sleep "$OVNFS_SECONDS" && { : >"$scratch/late"; kill -TERM -- "-$pid"; sleep 1; kill -KILL -- "-$pid"; }) >/dev/null 2>&1 &
 	local watcher=$!
 	wait "$pid"
 	local status=$?
 	pkill -P "$watcher" sleep 2>/dev/null
 	kill "$watcher" 2>/dev/null
 	wait "$watcher" 2>/dev/null
-	# The time was up: whatever of the group outlived the leader's TERM
-	# (a child that ignores it) goes now; the call took too long.
-	if [ -e "$scratch/late" ]; then
+	# The time was up (the mark, or a signal after the time when the mark
+	# could not be written): whatever of the group outlived the leader's
+	# TERM (a child that ignores it) goes now; the call took too long.
+	if [ -e "$scratch/late" ] || { [ "$status" -ge 128 ] && [ $((SECONDS - began)) -ge "$OVNFS_SECONDS" ]; }; then
 		kill -KILL -- "-$pid" 2>/dev/null
 		status=124
 	fi

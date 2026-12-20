@@ -612,6 +612,9 @@ local function run_inspect()
 		if info ~= nil then
 			exact = cache.sessions(info)
 			inspected = true
+		else
+			-- No answer: the live sessions of every window are unknown.
+			Proc.live = nil
 		end
 		local ok, failure = pcall(relink)
 		if not ok then
@@ -2628,6 +2631,9 @@ function Proc.look_closed(info: any)
 	local layout = table.concat(keys, ",")
 	if layout ~= Proc.closed_windows then
 		Proc.closed_windows, Proc.closed_layout_at = layout, tern.now()
+		-- The last live sessions were the old windows': none known until
+		-- the new ones answer.
+		Proc.live = nil
 	end
 	local settled = Proc.background_ok >= Proc.closed_layout_at
 	-- The running sessions of all windows, or none known until every open
@@ -2654,6 +2660,7 @@ function Proc.look_closed(info: any)
 	end
 	local cli = tern_cli()
 	if cli == nil or Proc.closed_busy then
+		if cli == nil then Proc.live = nil end
 		return
 	end
 	table.sort(others)
@@ -2665,7 +2672,9 @@ function Proc.look_closed(info: any)
 	local started = pcall(function()
 		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
-			if result.status ~= 0 then
+			-- An answer for windows that have changed since is not this
+			-- layout's: its panes count for nothing live.
+			if result.status ~= 0 or Proc.closed_windows ~= layout then
 				Proc.live = nil
 				return
 			end
@@ -2694,6 +2703,7 @@ function Proc.look_closed(info: any)
 	end)
 	if not started then
 		Proc.closed_busy = false
+		Proc.live = nil
 	end
 end
 

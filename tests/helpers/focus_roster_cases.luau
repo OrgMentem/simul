@@ -1460,6 +1460,35 @@ function Cases.palette(R)
 	commands.decorate(r,{dock=dock,layer={}})
 	run("sheet-new")
 	check("a palette command cannot open another form over a layer",not r.ui.sheet)
+
+	local kit=require("../../lib/kit_state").init(r.ui,H.tern,nil,{})
+	local palette={}
+	commands.register({command=function(def) palette[def.id]=def end})
+	local cx={session={
+		pane=function() return {pane=1,block="simul.roster"} end,
+		surface=function() return {main=dock} end,
+		event=function(_,_,ev) H.block.event(r,ev,H.cx) end,
+	}}
+	for _,name in {"view-projects","view-agents"} do
+		r.ui.view,r.ui.arena_kit="projects",true
+		kit.active=false
+		commands.decorate(r,{dock=dock})
+		check("Kit needs Spheres: only Find is unavailable for "..name,
+			palette[name].available(cx) and not palette.search.available(cx)
+				and commands.action(r,"search")==nil)
+		palette[name].run(cx)
+		-- Agents remembers the last Arena tab for the return trip.
+		check("the palette can leave Kit via "..name,not require("../../lib/kit_arena").active(r.ui)
+			and r.ui.view==(if name=="view-projects" then "projects" else "agents"))
+	end
+	r.ui.view,r.ui.arena_kit="projects",true
+	kit.active=true
+	commands.decorate(r,{dock=dock})
+	check("Find becomes available when Kit loads",palette.search.available(cx) and commands.action(r,"search")=="kit-find")
+	kit.project_focus=true
+	commands.decorate(r,{dock=dock})
+	check("Kit's project editor blocks both navigation and Find",not palette["view-agents"].available(cx)
+		and not palette.search.available(cx))
 end
 
 function Cases.controls_native(R)

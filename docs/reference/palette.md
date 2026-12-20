@@ -31,7 +31,9 @@ With the Simul pane in focus, the palette also lists **Agents (1)**,
 and **Keys (?)**. The keys in parentheses work inside Simul.
 Close any sheet or editor first. In Kit, close the item details first.
 
-**Find** searches the current view. In Projects, **New agent** uses
+**Find** searches the current view. If Kit needs a Spheres update,
+you can still switch views, but **Find** waits until Kit loads.
+In Projects, **New agent** uses
 the [current project](keys.md) when the cursor shows.
 
 ## Restart omp agents

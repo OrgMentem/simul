@@ -489,26 +489,36 @@ function runItemLink(step: Extract<Step, { type: "link" }>, resumed: boolean, te
 	} finally { fs.closeSync(fd); }
 }
 
-export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
-	staged: (point?: "scratch-allocated" | "scratch-written") => void, beforeMove?: (source: string) => void): Step | null {
-	// An installer may have replaced the old name after a successful move but
-	// before its receipt. Settle the recorded destination without reading the new item.
-	if (resumed && step.type === "move" && sameInode(plainPath(step.to), step.item)) {
+/** An interrupted move has already run only if its recorded inode and bytes
+ * arrived. A retirement also needs the published copy. Never open the old name. */
+export function completedMove(step: Step): Step | undefined {
+	if (step.type === "move") {
+		if (!sameInode(plainPath(step.to), step.item)) return;
 		if (!matches(evidence(step.to), step.item)) changed(step.to);
 		return inverseMove(step, step.item);
+	}
+	if (step.type !== "retire" || !exists(plainPath(step.tomb))) return;
+	if (!matches(evidence(step.tomb), step.item)) changed(step.tomb);
+	const copied = evidence(plainPath(step.to));
+	if (!copied || !step.published || !matches(copied, step.published)) changed(step.to);
+	return inverseMove(step, copied);
+}
+
+export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
+	staged: (point?: "scratch-allocated" | "scratch-written") => void, beforeMove?: (source: string) => void): Step | null {
+	if (resumed) {
+		const receipt = completedMove(step);
+		if (receipt) return receipt;
 	}
 	if (step.type === "retire") {
 		const { from, to, tomb, item } = step;
 		const copied = evidence(plainPath(to));
 		if (!copied || !step.published || !matches(copied, step.published)) changed(from, to);
-		if (exists(plainPath(tomb))) {
-			if (!resumed || !matches(evidence(tomb), item)) changed(from, tomb);
-		} else {
-			const at = located(plainPath(from), to, item);
-			if (!at) changed(from, to);
-			beforeMove?.(at);
-			renameNew(at, tomb);
-		}
+		if (exists(plainPath(tomb))) changed(from, tomb);
+		const at = located(plainPath(from), to, item);
+		if (!at) changed(from, to);
+		beforeMove?.(at);
+		renameNew(at, tomb);
 		return inverseMove(step, copied);
 	}
 	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;

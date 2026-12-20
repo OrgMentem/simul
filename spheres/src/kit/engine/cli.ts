@@ -16,7 +16,7 @@ import { checkStowLinks, stowArgs } from "../owners/stow";
 import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
 import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
-import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, completedMove, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
@@ -105,7 +105,11 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			// A completed move is not a write target when Finish resumes the next one.
 			const needed = !effects || effects.some(file => [entry.path, entry.owner.physical].some(
 				target => under(file, target) || under(target, file)));
-			// A completed entry still needs its owner compared, so a link behind it stays allowed without a second host check.
+			// A receipt releases the old source name. Its new occupant has no part
+			// in this operation unless a later step still needs that path.
+			if (!needed && entry.use === "item" && journal.plan.steps.some((step, i) => i < journal.cursor &&
+				(step.type === "move" || step.type === "retire") && under(entry.owner.physical, step.from))) continue;
+			// Compare other completed entries without repeating their host check.
 			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}), entry.use === "policy" && ownerOnly(journal));
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
@@ -227,6 +231,23 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	let kept: string[] = [];
 	const steps = j.plan.steps;
+	const recordReceipt = (resumed: boolean) => {
+		const i = j.cursor++;
+		delete j.intent;
+		// The after-image belongs in the last receipt. A resumed step cannot prove that image.
+		if (j.cursor === steps.length && !resumed) recordAfter(ctx, j);
+		persist();
+		checkpoint(`receipt:${i}`);
+	};
+	// Under the journal lock, settle an interrupted move before checked() can
+	// follow a replacement at its old name. An unproven move still needs its owner.
+	if (j.phase === "pending" && j.intent === j.cursor) {
+		const receipt = completedMove(steps[j.cursor]);
+		if (receipt) {
+			j.inverse[j.cursor] = receipt;
+			recordReceipt(true);
+		}
+	}
 	let first = 0, last = steps.length;
 	// The configured lock lives inside these directories. Create them under
 	// the Kit journal lock first; remove only our own empty directories last.
@@ -343,12 +364,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				const published = j.plan.steps[i];
 				if (retire?.type === "retire" && published.type === "publish") retire.published = published.staged;
 			}
-			j.cursor++;
-			delete j.intent;
-			// The after-image goes into the same save as the last receipt; a resumed last step cannot prove its result.
-			if (j.cursor === steps.length && !resumed) recordAfter(ctx, j);
-			persist();
-			checkpoint(`receipt:${i}`);
+			recordReceipt(resumed);
 		}
 		verify?.();
 		if (end !== steps.length) return;

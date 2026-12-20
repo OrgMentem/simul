@@ -472,6 +472,33 @@ test("Delete in ~/.agents settles a completed move even if the installer reuses 
 	} finally { f.close(); }
 });
 
+test("Delete in ~/.agents finishes an interrupted retirement through the CLI after a symlink reinstall", () => {
+	const f = fixture();
+	try {
+		const root = f.rel(".agents"), file = skill(root, "herdr", "Original"), from = path.dirname(file);
+		f.grant(root);
+		const draft = f.plan({ op: "delete", path: file });
+		const index = draft.steps.findIndex(step => step.type === "move" && step.paths[0] === from);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `intent:${index}`).crash).toBe("SIGKILL");
+		// Exercise the real copy/publish/retire sequence on hosts without a second volume.
+		const pathToJournal = f.rel("state/simul/kit-journal", `${draft.id}.json`);
+		const journal = JSON.parse(read(pathToJournal)), move = journal.plan.steps[index];
+		const stage = path.join(path.dirname(move.to), ".kit-copy"), tomb = path.join(root, "skills/.kit-tomb");
+		journal.plan.steps.splice(index, 1, { ...move, type: "copy", stage }, { ...move, type: "publish", stage },
+			{ ...move, type: "retire", stage, tomb });
+		json(pathToJournal, journal);
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, `effect:${index + 2}`).crash).toBe("SIGKILL");
+		const installed = skill(f.rel("installer"), "herdr", "Installed again");
+		fs.symlinkSync(path.dirname(installed), from);
+		json(f.rel(".agents/.skill-lock.json"), { version: 3, skills: { herdr: {} } });
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(fs.readlinkSync(from)).toBe(path.dirname(installed));
+		expect(read(installed)).toContain("Installed again");
+		expect(read(path.join(move.to, "SKILL.md"))).toContain("Original");
+		expect(exists(tomb)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Delete in ~/.agents verifies the retirement tomb and copy before looking at a reinstalled symlink", () => {
 	const f = fixture();
 	try {

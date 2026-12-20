@@ -719,10 +719,14 @@ export type Ovnfs = { listed: { OvnfsCheckout }, rows: { Leftover } }
 -- The paths of a checkout's changes that a leftover keeps for the page.
 Probe.CHECKOUT_FILES = 8
 
-local function linked_paths(porcelain: { { path: string, prunable: string? } }): { [string]: boolean }
+-- The folders Git lists for the repo; `current`: without prunable records
+-- (a folder whose worktree is gone, which another repo may use now).
+local function linked_paths(porcelain: { { path: string, prunable: string? } }, current: boolean): { [string]: boolean }
 	local linked: { [string]: boolean } = {}
 	for _, entry in porcelain do
-		linked[Probe.canon(entry.path)] = true
+		if not current or entry.prunable == nil then
+			linked[Probe.canon(entry.path)] = true
+		end
 	end
 	return linked
 end
@@ -775,7 +779,7 @@ end
 -- session that opened them (or none is recorded). `live`: the pane sessions.
 -- A subagent's session is ruled out later (Probe.ovnfs_leftovers).
 function Probe.ovnfs_candidates(cwd: string, repo: Identity, porcelain: { { path: string, prunable: string? } }, listed: { OvnfsCheckout }, live: { [string]: boolean }): { OvnfsCheckout }
-	local linked = linked_paths(porcelain)
+	local linked = linked_paths(porcelain, true)
 	local out: { OvnfsCheckout } = {}
 	for _, entry in listed do
 		if not entry.stale and of_project(cwd, repo, linked, entry.source, false) and (entry.session == nil or not live[entry.session]) then
@@ -786,16 +790,23 @@ function Probe.ovnfs_candidates(cwd: string, repo: Identity, porcelain: { { path
 end
 
 -- The output of tools/probe.sh checkouts: the subagent sessions found under
--- the live sessions' folders, and each checkout's changed paths.
-function Probe.read_checkouts(stdout: string): ({ [string]: boolean }, { [string]: { files: { string }, why: string? } })
+-- the live sessions' folders, and each checkout's changed paths. Its third
+-- result: why the session folders could not all be read ("@@ agents-failed");
+-- then no subagent is known not to run a checkout.
+function Probe.read_checkouts(stdout: string): ({ [string]: boolean }, { [string]: { files: { string }, why: string? } }, string?)
 	local agents: { [string]: boolean } = {}
 	local files: { [string]: { files: { string }, why: string? } } = {}
+	local unread: string? = nil
 	local into: { string }? = nil
 	for line in string.gmatch(stdout, "[^\n]+") do
 		local agent = string.match(line, "^@@ agent (%S+)$")
 		local name = string.match(line, "^@@ files (%S+)$")
 		local failed, why = string.match(line, "^@@ files%-failed (%S+) ?(.*)$")
-		if agent ~= nil then
+		local agents_failed = string.match(line, "^@@ agents%-failed ?(.*)$")
+		if agents_failed ~= nil then
+			unread = if agents_failed ~= "" then agents_failed else "a session folder could not be read"
+			into = nil
+		elseif agent ~= nil then
 			agents[agent] = true
 			into = nil
 		elseif name ~= nil then
@@ -811,7 +822,7 @@ function Probe.read_checkouts(stdout: string): ({ [string]: boolean }, { [string
 			table.insert(into, line)
 		end
 	end
-	return agents, files
+	return agents, files, unread
 end
 
 -- The leftovers among the candidates: those whose session no live subagent
@@ -858,7 +869,7 @@ end
 function Probe.orphans(cwd: string, repo: Identity, from_omp: { OmpWorktree }, porcelain: { { path: string, prunable: string? } }, found: { [string]: Identity }, ovnfs: Ovnfs?): { Leftover }
 	local out: { Leftover } = {}
 	local seen: { [string]: boolean } = {}
-	local linked = linked_paths(porcelain)
+	local linked = linked_paths(porcelain, false)
 	if ovnfs ~= nil then
 		for _, entry in ovnfs.listed do
 			seen[Probe.canon(entry.path)] = true
@@ -938,6 +949,11 @@ function Probe.removal(list: { Leftover }, path: string, stamp: string?): (strin
 				return nil, (Probe.managed_by(entry) or "omp") .. " manages this worktree; Simul cannot remove it"
 			end
 			local checkout = entry.checkout
+			-- A request the page made for an ovnfs checkout never removes
+			-- anything else at that path (a Git record the fresh look found).
+			if stamp ~= nil and entry.how ~= "ovnfs" then
+				return nil, (string.match(path, "([^/]+)/*$") or path) .. " is not the ovnfs checkout the page showed; look at it again"
+			end
 			if entry.how == "ovnfs" then
 				if checkout == nil or stamp ~= Probe.stamp(checkout) then
 					local name = if checkout ~= nil then checkout.name else (string.match(path, "([^/]+)/*$") or path)
@@ -950,6 +966,21 @@ function Probe.removal(list: { Leftover }, path: string, stamp: string?): (strin
 	end
 	local name = string.match(path, "([^/]+)/*$") or path
 	return nil, name .. " is not a leftover of this repo any more"
+end
+
+-- Whether a live pane session now runs the checkout at `path` in `list` (a
+-- pane can resume its session while the look before a removal runs).
+function Probe.claimed(list: { Leftover }, path: string, live: { [string]: boolean }?): boolean
+	if live == nil then
+		return true
+	end
+	for _, entry in list do
+		local checkout = entry.checkout
+		if entry.path == path and checkout ~= nil and checkout.session ~= nil and live[checkout.session] then
+			return true
+		end
+	end
+	return false
 end
 
 local function identity(common: string, origin: string): Identity

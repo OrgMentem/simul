@@ -6,8 +6,8 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/simul-probe-ovnfs.XXXXXX")
 trap '/bin/rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/repo"
-export HOME="$tmp/home" OVNFS_LOG="$tmp/ovnfs.log" OVNFS_SECONDS=1
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/repo" "$tmp/t"
+export HOME="$tmp/home" OVNFS_LOG="$tmp/ovnfs.log" OVNFS_SECONDS=1 TMPDIR="$tmp/t"
 export PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 cat >"$tmp/bin/omp" <<'SH'
 #!/bin/sh
@@ -20,6 +20,7 @@ echo "$*" >>"$OVNFS_LOG"
 case ${OVNFS_MODE:-ok} in
 fail) echo "dial unix admin.sock: connect: connection refused" >&2; exit 1 ;;
 hang) exec sleep 30 ;;
+deaf) trap '' TERM; sleep 30 & wait ;;
 esac
 case $1 in
 ls) echo '{"checkouts":[{"name":"kit-trash","id":"I","path":"/c/kit-trash","source":"/r","touched":"T"}],"snapshots":[]}' ;;
@@ -50,6 +51,11 @@ out=$(OVNFS_MODE=hang look)
 [[ $out == *'@@ ovnfs-failed ovnfs did not answer in 1 seconds' ]] || fail "a hung daemon" "$out"
 [ $((SECONDS - began)) -le 3 ] || fail "a hung daemon" "took $((SECONDS - began)) s"
 ok "a daemon that hangs: stopped after OVNFS_SECONDS"
+began=$SECONDS
+out=$(OVNFS_MODE=deaf look)
+[[ $out == *'@@ ovnfs-failed ovnfs did not answer in 1 seconds' ]] || fail "a deaf daemon" "$out"
+[ $((SECONDS - began)) -le 4 ] || fail "a deaf daemon" "took $((SECONDS - began)) s"
+ok "a call that ignores TERM, with a child that keeps its output open: killed a second later"
 /bin/mv "$tmp/bin/ovnfs" "$tmp/ovnfs"
 out=$(look)
 [[ $out == *'@@ ovnfs-missing' ]] || fail "no ovnfs" "$out"
@@ -76,6 +82,11 @@ ok "the checkout look runs only ovnfs diff"
 out=$(bash tools/probe.sh checkouts -- kit-trash)
 [[ $out == $'@@ files kit-trash\nlib/a.luau\nlib/b.luau' ]] || fail "no live sessions" "$out"
 ok "no live session folder: only the paths"
+chmod 000 "$live/Sub/Nested"
+out=$(bash tools/probe.sh checkouts "$live" -- kit-trash)
+chmod 755 "$live/Sub/Nested"
+[[ $out == *"@@ agents-failed cannot read $live"* ]] || fail "an unreadable folder" "$out"
+ok "a session folder that cannot be read is reported, not skipped"
 
 remove() { bash tools/probe.sh remove ovnfs "$tmp/bin/omp" "$tmp/repo" /c/kit-trash "$@"; }
 : >"$OVNFS_LOG"
@@ -97,3 +108,6 @@ ok "a wrong argument list, --force included, is refused before ovnfs runs"
 out=$(OVNFS_MODE=hang remove kit-trash I T)
 [ "$out" = "@@ refused ovnfs did not answer in 1 seconds" ] || fail "a hung removal" "$out"
 ok "a removal that hangs is refused"
+leftover=$(ls -A "$TMPDIR")
+[ -z "$leftover" ] || fail "scratch folders" "$leftover"
+ok "every call removes its scratch folder"

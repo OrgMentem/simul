@@ -68,20 +68,31 @@ refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 # refuses a clone that defines one, or that has a checked-out submodule.
 git() { command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
 
-# Runs a command for at most OVNFS_SECONDS; a command it stops exits 124. The
-# watcher writes nowhere, so a $(…) around this returns when the command ends.
+# A folder for the ovnfs calls' output, removed when the script exits.
+scratch=
+scratch_dir() {
+	[ -z "$scratch" ] || return 0
+	scratch=$(mktemp -d "${TMPDIR:-/tmp}/simul-probe.XXXXXX") || return 1
+	trap '/bin/rm -rf -- "$scratch"' EXIT
+}
+
+# Runs a command for at most OVNFS_SECONDS (then TERM, and KILL a second
+# later); a command it stops exits 124. Its output goes to files in the
+# scratch folder (out, err), not to a pipe: a child it leaves behind cannot
+# hold the probe open.
 limited() {
-	"$@" &
+	local began=$SECONDS
+	"$@" >"$scratch/out" 2>"$scratch/err" &
 	local pid=$!
-	(sleep "$OVNFS_SECONDS" && kill -TERM "$pid") >/dev/null 2>&1 &
+	(sleep "$OVNFS_SECONDS" && kill -TERM "$pid" && sleep 1 && kill -KILL "$pid") >/dev/null 2>&1 &
 	local watcher=$!
 	wait "$pid"
 	local status=$?
-	if kill -0 "$watcher" 2>/dev/null; then
-		pkill -P "$watcher" sleep 2>/dev/null
-		kill "$watcher" 2>/dev/null
-		wait "$watcher" 2>/dev/null
-	else
+	pkill -P "$watcher" sleep 2>/dev/null
+	kill "$watcher" 2>/dev/null
+	wait "$watcher" 2>/dev/null
+	# Killed by a signal once the time was up: the watcher stopped it.
+	if [ "$status" -ge 128 ] && [ $((SECONDS - began)) -ge "$OVNFS_SECONDS" ]; then
 		status=124
 	fi
 	return $status
@@ -93,7 +104,7 @@ ovnfs_why() {
 		printf 'ovnfs did not answer in %s seconds' "$OVNFS_SECONDS"
 	else
 		local first
-		first=$(head -n 1 "$2")
+		first=$(head -n 1 "$scratch/err")
 		printf '%s' "${first:-ovnfs failed (status $1)}"
 	fi
 }
@@ -135,15 +146,13 @@ worktrees)
 	"$bin" worktree list --json 2>/dev/null
 	if ! command -v ovnfs >/dev/null 2>&1; then
 		printf '@@ ovnfs-missing\n'
-	elif err=$(mktemp "${TMPDIR:-/tmp}/simul-probe.XXXXXX"); then
-		if list=$(limited ovnfs ls --json 2>"$err"); then
-			printf '@@ ovnfs\n%s\n' "$list"
-		else
-			printf '@@ ovnfs-failed %s\n' "$(ovnfs_why $? "$err" | one_line)"
-		fi
-		rm -f -- "$err"
+	elif ! scratch_dir; then
+		printf '@@ ovnfs-failed no temporary folder for its output\n'
+	elif limited ovnfs ls --json; then
+		printf '@@ ovnfs\n'
+		awk 1 "$scratch/out"
 	else
-		printf '@@ ovnfs-failed no temporary file for its errors\n'
+		printf '@@ ovnfs-failed %s\n' "$(ovnfs_why $? | one_line)"
 	fi
 	;;
 checkouts)
@@ -155,21 +164,27 @@ checkouts)
 	shift || true
 	# A subagent's session file sits under its parent's folder; its second
 	# line is the session header with the id omp gives its bash (PI_SESSION_ID).
+	# A folder or file that cannot be read leaves every subagent unknown: the
+	# host then calls no checkout a leftover.
 	for dir in ${dirs[@]+"${dirs[@]}"}; do
 		[ -d "$dir" ] || continue
 		find "$dir" -type f -name '*.jsonl' ! -name changes.jsonl -print0 2>/dev/null \
 			| xargs -0 awk 'FNR > 3 { nextfile } /"type":"session"/ && match($0, /"id":"[A-Za-z0-9._-]+"/) { print "@@ agent " substr($0, RSTART + 6, RLENGTH - 7); nextfile }' 2>/dev/null
-	done
-	err=$(mktemp "${TMPDIR:-/tmp}/simul-probe.XXXXXX") || { echo "@@ failed no temporary file for its errors"; exit 0; }
-	for name in "$@"; do
-		if files=$(limited ovnfs diff "$name" --name-only 2>"$err"); then
-			printf '@@ files %s\n' "$name"
-			[ -z "$files" ] || printf '%s\n' "$files"
-		else
-			printf '@@ files-failed %s %s\n' "$name" "$(ovnfs_why $? "$err" | one_line)"
+		statuses=("${PIPESTATUS[@]}")
+		if [ "${statuses[0]}" -ne 0 ] || [ "${statuses[1]}" -ne 0 ]; then
+			printf '@@ agents-failed cannot read %s\n' "$dir"
 		fi
 	done
-	rm -f -- "$err"
+	for name in "$@"; do
+		if ! scratch_dir; then
+			printf '@@ files-failed %s no temporary folder for its output\n' "$name"
+		elif limited ovnfs diff "$name" --name-only; then
+			printf '@@ files %s\n' "$name"
+			awk 1 "$scratch/out"
+		else
+			printf '@@ files-failed %s %s\n' "$name" "$(ovnfs_why $? | one_line)"
+		fi
+	done
 	;;
 owners)
 	for p in "$@"; do
@@ -192,12 +207,13 @@ remove)
 		-*|*' '*|'') refuse "not an ovnfs checkout" ;;
 		esac
 		command -v ovnfs >/dev/null 2>&1 || refuse "ovnfs is not installed"
-		out=$(limited ovnfs rm "$name" "--if-id=$id" "--if-touched=$touched" 2>&1)
+		scratch_dir || refuse "no temporary folder for its output"
+		limited ovnfs rm "$name" "--if-id=$id" "--if-touched=$touched"
 		status=$?
 		if [ $status -eq 124 ]; then
 			refuse "ovnfs did not answer in $OVNFS_SECONDS seconds"
 		elif [ $status -ne 0 ]; then
-			refuse "ovnfs refused: $(printf '%s' "$out" | one_line)"
+			refuse "ovnfs refused: $(cat "$scratch/err" "$scratch/out" | one_line)"
 		fi
 		printf '@@ ok\n'
 		exit 0

@@ -4247,7 +4247,11 @@ function Probing.checkouts(cwd: string, repo: Probe.Identity, porcelain: { { pat
 		if refusal ~= nil or result == nil then
 			return done({ listed = listed, rows = {} }, refusal)
 		end
-		local agents, files = Probe.read_checkouts(result.stdout)
+		local agents, files, unread = Probe.read_checkouts(result.stdout)
+		if unread ~= nil then
+			-- A subagent may run any of them: none is a leftover yet.
+			return done({ listed = listed, rows = {} }, "could not read the agents' session folders: " .. unread)
+		end
 		done({ listed = listed, rows = Probe.ovnfs_leftovers(candidates, agents, files) }, answer.why)
 	end)
 end
@@ -4435,6 +4439,13 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 			return done()
 		end
 		local how, refusal, extra = Probe.removal(leftovers, path, action.stamp)
+		if how == "ovnfs" then
+			-- The look took a while: a pane may have resumed the session since.
+			local live = Probing.live_sessions()
+			if Probe.claimed(leftovers, path, if live ~= nil then live.ids else nil) then
+				how, refusal = nil, name .. " has an agent in a pane again; Simul leaves it"
+			end
+		end
 		if how == nil then
 			Probing.settle(cwd, leftovers, refusal :: string, ovnfs_why)
 			return done()

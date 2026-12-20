@@ -458,6 +458,10 @@ do
 	end
 	check("candidates: this repo's and its worktrees' checkouts, not stale, with no live pane session", table.concat(names, " ") == "gone anon sub wt", table.concat(names, " "))
 	check("candidates: a folder above a project without Git is not its source", #Probe.ovnfs_candidates("/r/sub", {}, {}, listed, {}) == 0)
+	local ghost = Probe.ovnfs_candidates("/r", repo, Probe.porcelain("worktree /r\n\nworktree /r-wt/feature\nprunable gitdir file points to non-existent location\n"), listed, { ["S-live"] = true })
+	check("candidates: a prunable Git record is no source: another repo may use that folder now", #ghost == 3 and ghost[3].name == "sub")
+	local _, _, unread = Probe.read_checkouts("@@ agent S-sub\n@@ agents-failed cannot read /s/x\n@@ files gone\n")
+	check("checkout look: an unread session folder is reported", unread == "cannot read /s/x")
 
 	local agents, files = Probe.read_checkouts("@@ agent S-sub\n@@ agent other-sub\n@@ files gone\nlib/a.luau\nlib/b.luau\n@@ files anon\n@@ files-failed wt ovnfs did not answer in 5 seconds\n")
 	check("checkout look: subagent sessions and changed paths", agents["S-sub"] == true and agents["other-sub"] == true and #files.gone.files == 2 and #files.anon.files == 0 and files.wt.why == "ovnfs did not answer in 5 seconds")
@@ -503,6 +507,14 @@ do
 	check("removal: a request without the page's stamp stays", Probe.removal(all, "/Users/me/checkouts/gone") == nil)
 	check("removal: a mount only omp names is still not Simul's", Probe.removal(all, "/m/omp-only") == nil)
 	check("removal: a landed checkout is no leftover", Probe.removal(all, "/Users/me/checkouts/landed", "x") == nil)
+	-- The page confirmed a checkout; the fresh look finds only a stale Git
+	-- record at that path.
+	local record = Probe.orphans("/r", repo, {}, Probe.porcelain("worktree /r\n\nworktree /Users/me/checkouts/gone\nprunable\n"), {}, { listed = {}, rows = {} })
+	check("removal: the fresh look has a Git record there", Probe.removal(record, "/Users/me/checkouts/gone") == "prunable")
+	local swapped, swapped_why = Probe.removal(record, "/Users/me/checkouts/gone", stamp)
+	check("removal: the page's checkout request never removes a Git record", swapped == nil and (swapped_why or ""):find("not the ovnfs checkout", 1, true) ~= nil)
+	check("claimed: a pane that runs the checkout's session now", Probe.claimed(all, "/Users/me/checkouts/gone", { ["S-gone"] = true }) and not Probe.claimed(all, "/Users/me/checkouts/gone", {}))
+	check("claimed: no pane look yet counts as claimed", Probe.claimed(all, "/Users/me/checkouts/gone", nil))
 end
 
 -- The published Probe ----------------------------------------------------------

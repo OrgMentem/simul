@@ -278,7 +278,7 @@ local function check_row(page: C.PageUi, check: any, i: number, cwd: string?, co
 			continue
 		end
 		local id = tostring(i) .. "." .. tostring(j)
-		local confirm = fix.kind == "remove-worktree" and page.confirm ~= nil and page.confirm.cwd == cwd and page.confirm.path == fix.path
+		local confirm = fix.kind == "remove-worktree" and page.confirm ~= nil and page.confirm.cwd == cwd and page.confirm.path == fix.path and page.confirm.stamp == fix.stamp
 		if confirm and type(fix.warn) == "string" then
 			warn = fix.warn
 		end
@@ -557,11 +557,12 @@ function Page.request(roster: any, cwd: string)
 end
 
 -- Whether the probe of `cwd` in `probes` offers to remove the leftover at `path`.
-local function offers_removal(probes: any, cwd: string, path: string): boolean
+-- An ovnfs checkout's removal also needs the same look at it (`stamp`).
+local function offers_removal(probes: any, cwd: string, path: string, stamp: string?): boolean
 	local probe: any = if type(probes) == "table" then probes[cwd] else nil
 	for _, check in Page.checks(probe, cwd) do
 		for _, fix in check.fixes do
-			if fix.kind == "remove-worktree" and fix.path == path then
+			if fix.kind == "remove-worktree" and fix.path == path and fix.stamp == stamp then
 				return true
 			end
 		end
@@ -615,7 +616,7 @@ function Page.poll(roster: any): boolean
 	-- later probe that lists the path again is a leftover to ask about anew,
 	-- not the one the first tap was for.
 	local armed = if page ~= nil then page.confirm else nil
-	if armed ~= nil and not offers_removal(map, armed.cwd, armed.path) then
+	if armed ~= nil and not offers_removal(map, armed.cwd, armed.path, armed.stamp) then
 		page.confirm = nil
 		redraw = true
 	end
@@ -756,9 +757,11 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		elseif fix.kind == "remove-worktree" then
 			-- The second tap must be on the folder the first one asked about: a
 			-- new probe can put another leftover at the same place in the list.
+			-- An ovnfs checkout that a new look changed asks again: the second
+			-- tap confirms only the files the first one listed.
 			local armed = page.confirm
-			if armed == nil or armed.cwd ~= cwd or armed.path ~= fix.path then
-				page.confirm = { cwd = cwd, path = fix.path }
+			if armed == nil or armed.cwd ~= cwd or armed.path ~= fix.path or armed.stamp ~= fix.stamp then
+				page.confirm = { cwd = cwd, path = fix.path, stamp = fix.stamp }
 			else
 				page.confirm = nil
 				append("probe_actions", function(current: any): any

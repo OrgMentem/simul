@@ -69,7 +69,7 @@ do
 	m.rosters[7] = roster(7, LIST)
 	ask(m, 7, 4, 1)
 	check("a request opens its card", Q.consume() == true and #m.acts == 1 and m.acts[1].act == "row-open" and m.acts[1].value == "4")
-	check("and is taken once", Q.consume() == false and #m.acts == 1 and m.store[Q.SEEN_KEY]["7"] == "1")
+	check("and is taken once", Q.consume() == false and #m.acts == 1)
 	ask(m, 7, 5, 2)
 	check("the next request acts too", Q.consume() == true and #m.acts == 2 and m.acts[2].value == "5")
 	check("no pane jump when the card opened", #m.jumps == 0)
@@ -86,8 +86,23 @@ do
 		Q.consume(r, second) and r.ui.open == 5)
 	check("a late action and an old snapshot cannot undo the newer pick",
 		not Q.consume(r, first) and not Q.consume() and #m.acts == 1)
-	m.store[Q.KEY]["7"] = second
-	check("the eventual flush does not reopen the card", not Q.consume() and #m.acts == 1)
+	local after = machine()
+	after.store = m.store
+	after.rosters[7] = roster(7, LIST)
+	check("after a host reload neither the old snapshot nor a late action opens the previous card",
+		not Q.consume() and not Q.consume(after.rosters[7], first) and #after.acts == 0)
+	after.store[Q.KEY]["7"] = second
+	check("the eventual flush does not reopen the card", not Q.consume() and #after.acts == 0)
+	after.now += 1
+	check("a later second with a lower window clock is a new request",
+		Q.consume(after.rosters[7], { time = after.now, at = 1, pane = 4 }) and after.rosters[7].ui.open == 4)
+	local next_host = machine()
+	next_host.now, next_host.store = after.now, after.store
+	next_host.rosters[8] = roster(8, LIST)
+	Q.consume(next_host.rosters[8], { time = next_host.now, at = 2, pane = 5 })
+	next_host.rosters[7] = roster(7, LIST)
+	check("a roster that starts later still rejects an earlier second with a higher window clock",
+		not Q.consume() and next_host.rosters[7].ui.open == nil)
 end
 
 do
@@ -139,9 +154,13 @@ do
 	local m = machine()
 	m.rosters[7] = roster(7, nil)
 	ask(m, 7, 4, 1, m.now - Q.STALE_S - 1)
-	check("a stale request is taken and does nothing", Q.consume() == false and m.store[Q.SEEN_KEY]["7"] == "1" and #m.acts == 0)
+	check("a stale request does nothing", Q.consume() == false and #m.acts == 0)
 	m.rosters[7].list = LIST
 	check("also once its list comes", Q.consume() == false and #m.acts == 0)
+	local after = machine()
+	after.store, after.now = m.store, m.now - 2
+	after.rosters[7] = roster(7, LIST)
+	check("a clock correction after reload cannot revive a stale request", not Q.consume() and #after.acts == 0)
 	ask(m, 8, 4, 2)
 	check("the window drops a stale request when it stores the next", m.store[Q.KEY]["7"] == nil and m.store[Q.KEY]["8"] ~= nil)
 end
@@ -167,9 +186,13 @@ do
 	check("waiting for the list", Q.consume() == false)
 	m.rosters[7].input_rev = 4
 	m.rosters[7].list = LIST
-	check("your input meanwhile drops it", Q.consume() == false and #m.acts == 0 and #m.jumps == 0 and m.store[Q.SEEN_KEY]["7"] == "1")
-	ask(m, 7, 4, 2)
-	check("a new request acts", Q.consume() == true and #m.acts == 1)
+	check("your input meanwhile drops it", Q.consume() == false and #m.acts == 0 and #m.jumps == 0)
+	local after = machine()
+	after.store = m.store
+	after.rosters[7] = roster(7, LIST)
+	check("a reload still respects the cancellation", not Q.consume() and #after.acts == 0)
+	ask(after, 7, 4, 2)
+	check("a new request acts", Q.consume() == true and #after.acts == 1)
 end
 
 do

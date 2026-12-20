@@ -300,8 +300,8 @@ _Avoid_: inherit, import, include
 
 **Kit**:
 A page of Projects that shows every bundle's items and which spheres'
-agents can use each one. There you move items between bundles, turn an
-item off in a sphere and edit its fields.
+agents can use each one. There you move items between bundles, deny an
+item in a sphere, edit its fields or delete it.
 _Avoid_: bundle editor, kit out, reach
 
 **Kit folder**:
@@ -318,13 +318,13 @@ sphere. Use your tool to change its files.
 _Avoid_: external, read-only, locked (a lock marks a restricted list)
 
 **Shelf**:
-A bundle that no sphere gets. Remove puts an item there; you can move it
-back or delete it.
+A bundle that no sphere gets. **Move to… › Shelf** puts an item there.
+**Delete** sends an item directly to the Trash from any writable bundle.
 _Avoid_: trash (the macOS Trash), archive, disabled
 
 **Learned**:
 The skills that agents wrote for themselves while they worked. Every agent
-gets them until you move one into a bundle or remove it; a sphere can
+gets them until you move one into a bundle or delete it; a sphere can
 deny one.
 _Avoid_: managed (omp's word and its folder's name)
 

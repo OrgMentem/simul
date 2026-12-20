@@ -2,7 +2,7 @@
 local Edit = require("./textedit")
 local Model = require("./kit_model")
 local Write = {}
-local labels = { move = "Move to…", remove = "Remove", delete = "Delete", replace = "Replace",
+local labels = { move = "Move to…", remove = "Move to the Shelf", delete = "Delete", replace = "Replace",
 	edit = "Edit", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
 labels["file-in"] = labels.move -- Old journal entries can still be undone.
 labels["break-link"] = "Break link"
@@ -37,13 +37,13 @@ function Write.picks(st)
 	return items
 end
 
-function Write.pick_actions(items)
-	local learned, shelf = 0, 0
-	for _, item in items do
-		if item.group.kind == "learned" then learned += 1 end
-		if item.group.kind == "shelf" then shelf += 1 end
-	end
-	return shelf == #items, learned == 0 and shelf == 0
+-- Drafts and problems need a decision. A direct change leaves only Undo in the foot.
+function Write.hold_sheet(st)
+	local w = st.write
+	if w.form or (st.write_busy and (w.auto or not w.plan)) then return false end
+	if st.recover_id or st.recovery or st.consent_pending then return true end
+	if w.openUndo and not w.plan and not Write.owner_result(st) then return false end
+	return w.request ~= nil or w.plan ~= nil or w.error ~= nil
 end
 
 function Write.pick_token(st, items)
@@ -134,7 +134,7 @@ local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf
 
 -- A change in one line: what it does, to which items, and where. A draft
 -- starts with it and, after Apply, the line beside Undo repeats it.
-function Write.summary(st, draft)
+function Write.summary(st, draft, applied)
 	local verb = verbs[draft.op] or labels[draft.op] or draft.op or "Change"
 	if type(draft.secret) == "table" then
 		local item = draft.secret.item
@@ -154,6 +154,24 @@ function Write.summary(st, draft)
 	if draft.op == "remove" and target == "Shelf" then target = nil end
 	local selected = draft.selection or {}
 	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
+	if draft.op == "delete" then
+		local lost, unknown = {}, false
+		for _, col in st.model.columns do
+			for _, ref in selected do
+				local item = Write.item(st, Model.key(ref))
+				local tone = item and Model.cell(item, col).tone
+				if tone == "open" or tone == "namespace" then table.insert(lost, col.name); break end
+				if not tone or tone == "unknown" then unknown = true end
+			end
+		end
+		local what = if #selected > 1 then "items" else "it"
+		local loss = if applied then " lost " else " loses "
+		local reach = if #lost == 0 then (if unknown then "reach unknown" else "no sphere had " .. what)
+			elseif #lost == #st.model.columns then "every sphere" .. loss .. what
+			elseif #lost == 1 then lost[1] .. loss .. what
+			else tostring(#lost) .. (if applied then " spheres lost " else " spheres lose ") .. what
+		return (if applied then "Deleted " else "Delete · ") .. (names or "item") .. " · " .. reach
+	end
 	local reach = draft.reach
 	local where
 	if reach and not target then
@@ -408,7 +426,7 @@ local function applied(st, raw)
 	local plan = st.write.plan
 	local mine = plan and plan.id == raw.id
 	if not raw.closed then st.undo = { id = raw.id, op = raw.op,
-		what = if not st.write.source_only and mine and st.model then Write.summary(st, plan) else nil,
+		what = if not st.write.source_only and mine and st.model then Write.summary(st, plan, true) else nil,
 		auto = AUTO_KEEP[raw.op] or (raw.op == "setup-folder" and st.write.auto) or nil }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	-- A new name is a new item: its details stay open, and Undo opens the old one again.
@@ -426,7 +444,7 @@ local function applied(st, raw)
 	end
 	st.write = { source_only = st.write.source_only }
 	-- A phone's picks of items that cannot move go with the others: Undo takes the foot.
-	st.chip_extra = nil
+	st.chip_extra, st.selecting = nil, nil
 	-- Consent lets this host write the Kit; a host that does not manage it writes nothing there.
 	if raw.op == "init-existing" and raw.kitFolder and raw.kitFolder.consent and not (st.model and st.model.managed_on) then
 		st.write.form = fields_sheet("consent")
@@ -514,7 +532,7 @@ local function apply_plan(st, id, effect, complete, auto)
 	end)
 end
 
--- `direct`: the gesture named its result (a cell, Remove, Move to a bundle, a field left). A plan
+-- `direct`: the gesture named its result (a cell, Delete, Move to a bundle, a field left). A plan
 -- whose `surprises` list is empty applies at once, and Undo takes it back; one with surprises
 -- waits in the bar with those lines and Apply. The last direct change keeps as the new one
 -- applies (`apply_plan`); a plan that an open Undo entry blocks offers Review journal.
@@ -1482,6 +1500,7 @@ function Write.act(st, act, value, row_item)
 		end
 	elseif act == "kit-w-clear" then
 		st.write = { form = write.pending }
+		st.selecting, st.chip_extra = nil, nil
 		st.write_focus = nil
 		Write.resume_edit(st)
 		st.callbacks.focus("main.app")
@@ -1516,12 +1535,14 @@ function Write.act(st, act, value, row_item)
 		local items = Write.picks(st)
 		if #items == 0 then return true end
 		if #items ~= #st.write.picked then st.write.error = "A picked item is no longer in Kit"; return true end
-		local delete, remove = Write.pick_actions(items)
 		if act == "kit-w-picks-move" then
 			st.write.form = fields_sheet("move")
-			st.write.form.items = table.clone(st.write.picked)
-		elseif act == "kit-w-picks-delete" and delete and value == Write.pick_token(st, items) then plan(st, picks_request(items, "delete"))
-		elseif act == "kit-w-picks-remove" and remove then plan(st, picks_request(items, "remove")) end
+			st.write.form.items = st.write.picked
+			st.write.picked, st.selecting = nil, nil
+		elseif act == "kit-w-picks-delete" and value == Write.pick_token(st, items) then
+			st.write.picked, st.selecting = nil, nil
+			plan(st, picks_request(items, "delete"))
+		end
 	elseif act == "kit-w-move" and item and Write.can_move(item) then
 		st.write.form = fields_sheet("move", item)
 	elseif act == "kit-w-target" and sheet then
@@ -1552,11 +1573,8 @@ function Write.act(st, act, value, row_item)
 		draft.op = "replace"
 		draft.replace = nil
 		plan(st, draft)
-	elseif act == "kit-w-delete" and row_item and row_item.group.kind == "shelf" then
-		-- The Trash keeps it: Undo puts it back on the Shelf.
+	elseif act == "kit-w-delete" and row_item and Write.can_move(row_item) then
 		plan(st, item_request(row_item, "delete"), nil, true)
-	elseif act == "kit-w-remove" and item and Write.can_move(item) and (item.group.kind == "sphere" or item.group.kind == "global") then
-		plan(st, item_request(item, "remove"), nil, true)
 	elseif act == "kit-w-fix" and item and Write.can_edit(item) then
 		-- A review row's Fix: the item's details, with the caret in the field at fault.
 		st.selected, st.cursor_key = item.key, item.key
@@ -2127,13 +2145,15 @@ function Write.key(st, key, item)
 		end
 		return plain
 	end
-	if not plain then return false end
+	if not plain or st.model.managed_on then return false end
 	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
 	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo", st.undo.receipt or st.undo.id) end
 	if st.write.picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
-	if st.write.picked and key.name == "x" then return Write.act(st, "kit-w-picks-remove") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
-	if item and key.name == "x" then return Write.act(st, "kit-w-remove", nil, item) end
+	if key.name == "backspace" or key.name == "delete" then
+		if st.write.picked then return Write.act(st, "kit-w-picks-delete", Write.pick_token(st, Write.picks(st))) end
+		if item and Write.can_move(item) then return Write.act(st, "kit-w-delete", nil, item) end
+	end
 	return false
 end
 

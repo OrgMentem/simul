@@ -392,7 +392,14 @@ test("one Move takes two Learned skills out with provenance and Undo restores th
 			name, kind: "skill",
 		}));
 		const sibling = write(path.join(path.dirname(items[0].path), "notes.txt"), "a sibling file");
-		for (const op of ["remove", "delete", "edit"]) f.refuse(["plan", "-"], /Learned skills can only move to a bundle/, { op, path: items[0].path });
+		const deleted = f.plan({ op: "delete", ...items[0] });
+		f.apply(deleted);
+		expect(exists(sibling)).toBe(false);
+		expect(exists(items[0].path)).toBe(false);
+		f.undo(deleted);
+		expect(read(sibling)).toBe("a sibling file");
+		expect(read(items[0].path)).toContain("x-omp-provenance: fixture");
+		for (const op of ["remove", "edit"]) f.refuse(["plan", "-"], /Kit can only move or delete Learned skills/, { op, path: items[0].path });
 		for (const destination of [learned, f.shelf]) f.refuse(["plan", "-"], /Kit does not write to this bundle/, { op: "move", destination, items });
 		const p = f.plan({ op: "move", destination: f.a, items });
 		expect(p.warnings.filter(warning => warning.includes("moved Learned skills"))).toHaveLength(1);
@@ -454,20 +461,44 @@ test("one Move covers a Learned skill, a regular item and a Shelf item", () => {
 	} finally { f.close(); }
 });
 
-test("batch Delete accepts only Shelf items and one Undo restores the whole batch", () => {
+test("batch Delete accepts Shelf and bundle items and one Undo restores the whole batch", () => {
 	const f = fixture();
 	try {
 		const items = ["first", "second"].map(name => ({ path: skill(f.shelf, name), kind: "skill", name }));
 		const regular = { path: skill(f.a, "regular"), kind: "skill", name: "regular" };
-		f.refuse(["plan", "-"], /Delete only moves items from the Shelf/, { op: "delete", items: [items[0], regular] });
+		f.grant(f.a);
+		items.push(regular);
 		const contents = items.map(item => read(item.path));
 		const draft = f.plan({ op: "delete", items });
 		expect(items.map(item => read(item.path))).toEqual(contents);
 		f.apply(draft);
 		for (const item of items) expect(exists(item.path)).toBe(false);
-		expect(read(regular.path)).toContain("name: regular");
 		f.undo(draft);
 		expect(items.map(item => read(item.path))).toEqual(contents);
+	} finally { f.close(); }
+});
+
+test("desktop Restore has a separate MCP export path and Kit Undo merges only the deleted entry", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const item = { command: "true" }, keep = { command: "false" };
+		const file = json(path.join(f.a, "mcp.json"), { mcpServers: { item, keep } });
+		const draft = f.plan({ op: "delete", path: file, name: "item", kind: "mcp" });
+		f.apply(draft);
+		const trash = process.platform === "darwin" ? f.rel(".Trash") : f.rel("data/Trash/files");
+		const [exported] = fs.readdirSync(trash);
+		expect(exported).toStartWith("mcp.json.item.json-");
+		expect(JSON.parse(read(path.join(trash, exported)))).toEqual({ mcpServers: { item } });
+		if (process.platform !== "darwin") {
+			const info = read(f.rel("data/Trash/info", `${exported}.trashinfo`));
+			expect(decodeURIComponent(/^Path=(.*)$/m.exec(info)![1])).toBe(`${file}.item.json`);
+		}
+		expect(JSON.parse(read(file))).toEqual({ mcpServers: { keep } });
+		const later = { command: "pwd" };
+		json(file, { mcpServers: { keep, later } });
+		f.undo(draft);
+		expect(JSON.parse(read(file))).toEqual({ mcpServers: { item, keep, later } });
 	} finally { f.close(); }
 });
 

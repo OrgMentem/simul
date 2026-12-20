@@ -644,7 +644,7 @@ function Kit.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
-	st.proactive_panel, st.chip_focus, st.chip_extra = nil, nil, nil
+	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
 	st.write_focus, st.fields = nil, nil
 	st.secrets = nil
 	-- A form asked for from Settings belongs to that visit.
@@ -965,15 +965,24 @@ function Kit.act(st, act, value)
 	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-project-pick" and act ~= "kit-refresh" then return true end
-	-- A phone's chip tap shows its item in the foot (`chip_focus`); the next
-	-- tap shows another. The foot's Pick starts picking: then each tap adds or
-	-- takes out a chip. An item that cannot move is picked for the foot alone
-	-- (`chip_extra`). The foot's verb for the sphere in view clears the picks first.
-	if st.model and (act == "kit-chip" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-pick") then
-		if st.write.request then return true end
+	-- Tern feedback 68: the press that chooses a hold row also sends outside to
+	-- a sheet it opens. Wait for that press to finish before opening the sheet.
+	if act == "kit-chip-hold" and value then
+		local inner, rest = value:match("^([^=]+)=(.*)$")
+		if inner == "kit-chip-cell" or inner == "kit-w-row-move" then
+			local visit = st.visit
+			st.api.timer(250, function()
+				if st.active and st.visit == visit then Kit.act(st, inner, rest); st.callbacks.render() end
+			end)
+		end
+		return true
+	end
+	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-pick") then
+		if st.model.managed_on or st.write.request or st.write.parked then return true end
+		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
-			st.chip_extra, st.chip_focus = nil, nil
-			return if st.write.picked then Write.act(st, "kit-w-clear") else true
+			st.chip_extra, st.selecting, st.write.picked = nil, nil, nil
+			return true
 		end
 		local id, column = (value or ""):match("^(%d+:%d+):?(%d*)$")
 		local item = id and item_value(st, id)
@@ -982,13 +991,7 @@ function Kit.act(st, act, value)
 			st.chip_extra, st.write.picked = nil, nil
 			return Write.act(st, "kit-w-cell-quick", column, item)
 		end
-		local picking = (st.write.picked and #st.write.picked > 0) or st.chip_extra ~= nil
-		-- While an error stands, the bar of today is the foot: a tap picks, as there.
-		if act == "kit-chip" and not picking and not st.write.error then
-			st.chip_focus = if st.chip_focus == item.key then nil else item.key
-			return true
-		end
-		st.chip_focus = nil
+		st.selecting = true
 		if Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
 		local extra = st.chip_extra or {}
 		local at = table.find(extra, item.key)
@@ -1218,8 +1221,8 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" then st.proactive_panel = nil end
 		return plain and name ~= "tab"
 	end
-	if st.write.request and st.write.request.op == "move-learned" and st.write.plan and not st.write.form and not st.recover_id then
-		if plain and name == "escape" then Kit.act(st, "kit-w-clear") end
+	if st.model and not st.model.managed_on and Write.hold_sheet(st) and not (st.secrets and st.secrets.form) then
+		if plain and name == "escape" and not (st.recover_id or st.recovery or st.consent_pending) then Kit.act(st, "kit-w-clear") end
 		return plain and name ~= "tab"
 	end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.display)) then
@@ -1230,7 +1233,7 @@ function Kit.key(st, key, bound)
 		if st.selected then Kit.act(st, "kit-close")
 		elseif st.display then st.display = nil
 		elseif st.find then Kit.act(st, "kit-find-close")
-		elseif st.chip_focus or st.chip_extra then st.chip_focus, st.chip_extra = nil, nil
+		elseif st.selecting or st.chip_extra then Kit.act(st, "kit-chip-clear")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)
 		elseif st.only then Kit.act(st, "kit-column-all")

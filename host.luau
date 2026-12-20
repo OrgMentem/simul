@@ -248,7 +248,7 @@ local Proc = {
 	-- windows' inspect runs.
 	note_closed = function(_now: number, _panes: { any }, _settled: boolean, _inspected: { [string]: boolean }) end,
 	fixture_closed = function(_now: number) end,
-	look_closed = function(_info: any, _looked_s: number) end,
+	look_closed = function(_info: any) end,
 	closed_busy = false,
 	closed_windows = "", -- the open windows of the last look, encoded
 	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
@@ -602,7 +602,6 @@ end
 local function run_inspect()
 	inspect_busy = true
 	local started = tern.now()
-	local looked_s = os.time()
 	inspect(function(info: any?)
 		inspect_busy = false
 		inspect_at = tern.now()
@@ -636,7 +635,7 @@ local function run_inspect()
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
 			end
-			local ok_closed, failure_closed = pcall(Proc.look_closed, info, looked_s)
+			local ok_closed, failure_closed = pcall(Proc.look_closed, info)
 			if not ok_closed then
 				warn_once("recent-closed", "cannot keep the closed sessions", tostring(failure_closed))
 			end
@@ -2578,14 +2577,14 @@ rm -f "$err"
 -- panes from one `tern inspect --window` each (BACKGROUND_SCRIPT, one `sh`).
 -- An open window that gives no answer leaves its panes unknown, so the look
 -- infers nothing then.
-function Proc.look_closed(info: any, looked_s: number)
+function Proc.look_closed(info: any)
 	if not primary.owns() or type(info) ~= "table" or type(info.panes) ~= "table" then
 		return
 	end
 	local panes: { any } = {}
-	local function add(rows: any, window: string, started_s: number)
+	local function add(rows: any, window: string)
 		if primary.owns() then
-			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows, primary.owns, started_s)
+			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows, primary.owns)
 			if not ok then warn_once("hibernate", "cannot store sleeping panes", tostring(why)) end
 		end
 		for _, p in rows do
@@ -2601,7 +2600,7 @@ function Proc.look_closed(info: any, looked_s: number)
 			end
 		end
 	end
-	add(info.panes, "", looked_s)
+	add(info.panes, "")
 	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
 	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
 		for key, row in bg.panes do
@@ -2670,7 +2669,6 @@ function Proc.look_closed(info: any, looked_s: number)
 		table.insert(args, key)
 	end
 	Proc.closed_busy = true
-	local others_s = os.time()
 	local started = pcall(function()
 		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
@@ -2688,7 +2686,7 @@ function Proc.look_closed(info: any, looked_s: number)
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
-					add(other.panes, window :: string, others_s)
+					add(other.panes, window :: string)
 					got += 1
 				end
 			end

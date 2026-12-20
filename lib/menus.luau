@@ -14,7 +14,6 @@
 local C = require("./contracts")
 local Keys = require("./keys")
 local MenuSheet = require("./menu_sheet")
-local Model = require("./model")
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
 local RoleSwitch = require("./role_switch")
@@ -401,12 +400,6 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	-- A crew back in Needs you can still hold snoozed members.
 	if #Snooze.snoozed_in(list, agent) > 0 then
 		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
-	end
-	local sleep = Model.sleep_action(agent, now)
-	if sleep == "hibernate" then
-		table.insert(out, item("hibernate=" .. pane, "Hibernate", "hibernate"))
-	elseif sleep == "wake-pane" then
-		table.insert(out, item("wake-pane=" .. pane, "Wake", "wake-pane"))
 	end
 	-- An idle agent on an older omp restarts at once; one Tern no longer
 	-- draws restarts at once while idle, and reviews first while it works

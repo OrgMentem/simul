@@ -580,7 +580,7 @@ local function read_agent(v: any): C.Agent?
 		rewound_undo = if bool(t.rewound_undo) == true then true else nil,
 		resend_undo = if bool(t.resend_undo) == true then true else nil,
 		undrawn = if bool(t.undrawn) == true then true else nil,
-		sleep = if t.sleep == "asleep" or t.sleep == "ready" then t.sleep else nil,
+		sleep = if t.sleep == "asleep" then "asleep" else nil,
 		interrupted = num(t.interrupted),
 		failed = num(t.failed),
 		failure = str(t.failure),
@@ -1552,22 +1552,13 @@ end
 -- while it works (Model.steers: you pick how, C.Mode). A parked or exited
 -- agent has no pane to take it, and one that waits for input has a dialog
 -- open (its card answers that: Model.answer_field). An undrawn agent needs a restart.
+-- A pane Tern hibernated takes a reply too: Tern wakes it and sends the
+-- reply once omp is ready (lib/actions.luau `fresh_ok`).
 function Model.can_send(agent: C.Agent): boolean
-	if agent.undrawn == true or agent.sleep == "asleep" then
+	if agent.undrawn == true then
 		return false
 	end
 	return agent.state == "working" or agent.state == "idle"
-end
-
--- The card menu and keyboard share the same clock. Unknown is not cold.
-function Model.sleep_action(agent: C.Agent?, now: number): ("hibernate" | "wake-pane")?
-	if agent == nil or agent.parked or agent.state == "parked" then return nil end
-	if agent.sleep == "asleep" then return "wake-pane" end
-	if agent.sleep == "ready" and agent.state == "idle" and agent.lane == "idle"
-		and not agent.undrawn and not agent.handing_off and Cold.cold(agent, now) then
-		return "hibernate"
-	end
-	return nil
 end
 
 -- Whether a reply to the agent reaches it mid-turn, so its send asks how omp

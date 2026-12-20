@@ -48,8 +48,6 @@ local ACTS: { [string]: boolean } = {
 	["dismiss-all"] = true,
 	snooze = true,
 	wake = true,
-	hibernate = true,
-	["wake-pane"] = true,
 	["git-agent"] = true,
 	["files-agent"] = true,
 }
@@ -154,25 +152,6 @@ end
 
 local function agent_menu(a: C.Agent, view: string): { any }
 	return Menus.agent(a, view, NOW) or {}
-end
-
-do
-	local a = agent(6, "idle", "idle", { cache = { tone = "cold" } })
-	local function offers(): boolean return has(agent_menu(a, "agents"), "hibernate=6") end
-	check("no hibernate without Tern's permission", not offers())
-	a.sleep = "ready"
-	check("hibernate an idle agent after a cache reset", offers() and wellformed(agent_menu(a, "agents")))
-	a.cache = { tone = "unknown" }
-	check("an unknown lifetime is not cold", not offers())
-	a.cache = { tone = "expiring", deadline = NOW + 1, ttl = 300 }
-	check("do not hibernate during the last warm second", not offers())
-	a.cache = { tone = "expiring", deadline = NOW, ttl = 300 }
-	check("the deadline counts even before the next poll", offers())
-	a.lane = "needs"
-	check("an unanswered turn stays awake", not offers())
-	a.sleep, a.lane = "asleep", "idle"
-	check("wake a sleeping pane independently of snooze", has(agent_menu(a, "agents"), "wake-pane=6") and not offers()
-		and not has(agent_menu(a, "agents"), "wake=6"))
 end
 
 local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?", cache = { tone = "warm", deadline = NOW + 600, ttl = 3600 } })

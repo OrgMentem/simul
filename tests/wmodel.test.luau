@@ -238,10 +238,9 @@ do
 	local Model = require("../lib/model")
 	local sleeping = build({ mk(7, "idle", NOW - 100, { sleep = "asleep" }) })
 	local asleep = find(Model.read(sleeping) :: C.List, 7)
-	check("sleeping panes stay idle and offer wake, not reply", asleep.lane == "idle"
-		and not Model.can_send(asleep) and Model.sleep_action(asleep, NOW) == "wake-pane")
+	check("sleeping panes stay idle and take a reply", asleep.lane == "idle" and Model.can_send(asleep))
 	check("a pane going to sleep changes the roster without an agent state event",
-		WModel.key(sleeping) ~= WModel.key(build({ mk(7, "idle", NOW - 100, { sleep = "ready" }) })))
+		WModel.key(sleeping) ~= WModel.key(build({ mk(7, "idle", NOW - 100) })))
 
 	-- An agent Tern no longer draws: only a restart brings it back, so that
 	-- comes before its dialog, whatever Tern says it does.

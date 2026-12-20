@@ -2341,7 +2341,6 @@ local function poll(cx: WindowCx)
 	end
 	Cross.Focus.poll(list, nil, locals, settings.follow_focus == false)
 	agents = list
-	Cross.Hibernate.published(agents)
 	Cross.listed = true
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)
@@ -3796,7 +3795,11 @@ local real_verbs = {
 		if not literal and Rewound.rewinding(pane) then
 			return false, Rewound.WAIT
 		end
-		local field = if literal then nil else read_composer(cx, pane)
+		-- A pane Tern hibernated shows a frozen composer that drops edits and
+		-- submits: only `cx.agents:ask` wakes the pane and keeps the text.
+		local listed = Model.by_pane(agents, pane)
+		local asleep = listed ~= nil and listed.sleep == "asleep"
+		local field = if literal or asleep then nil else read_composer(cx, pane)
 		local typed = if field ~= nil then field.text else ""
 		-- The prompt a rewind gave back (lib/rewound.luau), when the card's
 		-- text stands for it, is no text you began: the send takes its place,
@@ -4229,20 +4232,6 @@ local real_verbs = {
 	-- Tern's own alert for the pane (lib/alert.luau).
 	seen = function(cx: any, pane: number)
 		Alert.clear(cx, pane)
-	end,
-	sleep_pane = function(cx: WindowCx, pane: number, wake: boolean, done: (string?) -> ())
-		local locals = local_panes(cx)
-		if locals == nil or not locals[pane] then return done("Not a local pane") end
-		if Cross.MoveWindow.fenced_pane(cx, pane) then return done("This folder is moving") end
-		Cross.Hibernate.run(tern, cx, tern_cli(), pane, wake, function(reason: string?)
-			-- Completing this record releases queued sends before the next poll.
-			if reason == nil then
-				local agent = Model.by_pane(agents, pane)
-				if agent ~= nil then agent.sleep = if wake then nil else "asleep" end
-			end
-			done(reason)
-			if reason == nil then Cross.poll_soon(0) end
-		end)
 	end,
 	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
 	-- until the host half lists the parked panes again, or toasts why not.

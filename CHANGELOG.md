@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.441.0
+
+- **Tern now hibernates idle agents itself**, so Simul no longer offers
+  **Hibernate** or **Wake** (`z`). Turn hibernation on in Tern's
+  Settings › Agents › Hibernation. A sleeping agent still shows `asleep`.
+- You can reply to a sleeping agent. Tern wakes it and sends the reply
+  when omp is ready. A slash command still needs the agent awake: choose
+  **Wake pane** in Tern first. Quick actions that run a command stay
+  hidden while the agent sleeps.
+
 ## Changes in 0.440.0
 
 - **Simul commands in Tern's palette.** With Simul in focus, the palette lists Agents, Projects, Kit, Find,

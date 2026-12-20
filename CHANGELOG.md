@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.437.0
+
+- **Checks finds leftover ovnfs checkouts.** A project's page now reads
+  `ovnfs ls` too, so it also finds a checkout that an agent opened with
+  `ovnfs new`. It lists a checkout when no omp pane or subagent runs its
+  session and the folder does not have all of its work. **Remove** lists
+  the changed files on the first tap. The second tap runs `ovnfs rm`
+  without `--force`, and only for the checkout that the page showed.
+
 ## Changes in 0.436.5
 
 - **Waiting cards keep the question in view.** When Simul can read the

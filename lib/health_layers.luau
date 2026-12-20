@@ -165,12 +165,15 @@ local function actions_of(check: Checks.Check, cwd: string): { any }
 		if fix.kind == "agent" then
 			table.insert(out, { kind = "draft", label = "Fix", icon = "sparkle", title = "New agent to fix this check", prompt = fix.brief, cwd = cwd })
 		elseif fix.kind == "remove-worktree" then
+			local name = fix.ovnfs or string.match(fix.path :: string, "([^/]+)/*$") or fix.path :: string
 			table.insert(out, {
 				kind = "draft",
 				label = if removals > 1 then "" else "Remove",
 				icon = "trash",
-				title = "New agent to remove " .. (string.match(fix.path :: string, "([^/]+)/*$") or fix.path :: string),
-				prompt = "Remove the leftover worktree " .. tostring(fix.path) .. " of this repo. Check first that no live task or agent owns it; then remove it with git worktree remove and tell me what you did.",
+				title = "New agent to remove " .. name,
+				prompt = if fix.ovnfs ~= nil
+					then "Remove the leftover ovnfs checkout " .. name .. " (" .. tostring(fix.path) .. ") of this repo. No pane runs the session that opened it, and this folder lacks some of its work. Show me `ovnfs diff " .. name .. "` first and wait for my go-ahead. Land or apply what I want to keep, then run `ovnfs rm " .. name .. "` without --force and tell me what you did."
+					else "Remove the leftover worktree " .. tostring(fix.path) .. " of this repo. Check first that no live task or agent owns it; then remove it with git worktree remove and tell me what you did.",
 				cwd = cwd,
 				key = fix.path,
 			})

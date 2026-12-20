@@ -11,8 +11,11 @@ local Checks = {}
 
 -- kind "agent" (`brief`: opens the new-agent form with it), "remove-worktree"
 -- (`path`), "open-file" (`path`) or "settings" (`tab`: opens that Settings
--- tab, lib/v_sheets.luau `page_named`).
-export type Fix = { kind: string, label: string, brief: string?, path: string?, tab: string? }
+-- tab, lib/v_sheets.luau `page_named`). An ovnfs checkout's removal also has
+-- `ovnfs` (its name), `stamp` (Probe.stamp: the page sends it back, and the
+-- host removes only the checkout it showed) and `warn` (what the removal
+-- deletes: the page shows it while it asks for the second tap).
+export type Fix = { kind: string, label: string, brief: string?, path: string?, tab: string?, ovnfs: string?, stamp: string?, warn: string? }
 export type Check = { id: string, ok: boolean, text: string, sub: string?, fixes: { Fix } }
 
 -- A loaded context file is big over this many tokens, or over this share of the start.
@@ -69,12 +72,46 @@ local function shadowed_check(entry: Probe.Shadowed, probe: Probe.ProbeValue, cw
 	}
 end
 
+-- What removing an ovnfs checkout deletes, for the second tap.
+local function checkout_warning(checkout: Probe.Checkout): string
+	local files = checkout.files
+	if #files == 0 then
+		if checkout.files_why ~= nil then
+			return "Removing it deletes work that Simul could not list: " .. checkout.files_why
+		end
+		return "Removing it deletes the work its folder lacks"
+	end
+	return "Removing it deletes its changes to " .. table.concat(files, ", ")
+		.. (if checkout.more > 0 then " and " .. U.plural(checkout.more, "more file", "more files") else "")
+end
+
+local function checkout_check(orphan: Probe.Orphan, checkout: Probe.Checkout): Check
+	return {
+		id = "ovnfs-checkout:" .. orphan.path,
+		ok = false,
+		text = "Leftover ovnfs checkout " .. checkout.name,
+		sub = orphan.reason,
+		fixes = {
+			{
+				kind = "remove-worktree",
+				label = "Remove " .. checkout.name,
+				path = orphan.path,
+				ovnfs = checkout.name,
+				stamp = Probe.stamp(checkout),
+				warn = checkout_warning(checkout),
+			},
+		},
+	}
+end
+
 local function worktree_checks(out: { Check }, orphans: { Probe.Orphan }, cwd: string)
 	local count, sub = 0, ""
 	local fixes: { Fix } = {}
 	for _, orphan in orphans do
 		local backend = Probe.managed_by(orphan)
-		if backend ~= nil then
+		if orphan.checkout ~= nil then
+			table.insert(out, checkout_check(orphan, orphan.checkout))
+		elseif backend ~= nil then
 			table.insert(out, {
 				id = backend .. ":" .. orphan.path,
 				ok = false,
@@ -197,6 +234,9 @@ function Checks.of(probe: Probe.ProbeValue?, cwd: string, budget: number?): { Ch
 			table.insert(passing, { id = "worktrees", ok = true, text = "No leftover worktrees", fixes = {} })
 		else
 			worktree_checks(out, orphans, cwd)
+		end
+		if probe.ovnfs_error ~= nil then
+			table.insert(out, { id = "ovnfs", ok = false, text = "Could not read ovnfs checkouts", sub = probe.ovnfs_error, fixes = {} })
 		end
 	end
 

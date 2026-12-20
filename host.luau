@@ -3840,7 +3840,7 @@ local Probing = {
 	loaded = false,
 	generation = 0,
 	probes = {} :: { string },
-	removals = {} :: { { cwd: string, path: string } },
+	removals = {} :: { { cwd: string, path: string, stamp: string? } },
 	-- The last empty folder's start, for the probes after it (Probe.shared_baseline).
 	baseline = nil :: Probe.Baseline?,
 }
@@ -4095,7 +4095,7 @@ end
 -- Publishes what a probe found. `parsed` nil: the probe failed (`why`), and the
 -- published probe keeps its last numbers. `leftovers` nil: the worktree look
 -- failed, and the last orphans stand.
-function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why: string?, leftovers: { Probe.Leftover }?)
+function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why: string?, leftovers: { Probe.Leftover }?, ovnfs_why: string?)
 	if Probing.Move.fenced(cwd) then return end
 	local now = os.time()
 	local projects = Probing.projects()
@@ -4118,12 +4118,13 @@ function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why
 		changes = changes,
 		config_here = config_here,
 		orphans = if leftovers ~= nil then Probe.public_orphans(leftovers) else nil,
+		ovnfs_error = ovnfs_why,
 	}, projects[cwd])
 	Probing.publish(projects)
 end
 
 -- After a removal: the new orphans and the result, for the folder's probe.
-function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string?)
+function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string?, ovnfs_why: string?)
 	if Probing.Move.fenced(cwd) then return end
 	local projects = Probing.projects()
 	local value = projects[cwd]
@@ -4132,6 +4133,7 @@ function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: strin
 	end
 	if leftovers ~= nil then
 		value.orphans = Probe.public_orphans(leftovers)
+		value.ovnfs_error = ovnfs_why
 	end
 	value.busy, value.note = nil, note
 	projects[cwd] = value
@@ -4192,52 +4194,128 @@ function Probing.refusal(result: ProcessResult?, why: string?, what: string): st
 	return nil
 end
 
--- Git's prunable entries and omp's leftovers. An ovnfs mount already has an
--- owner in omp's list; only Git entries need the separate identity check.
-function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+-- The omp sessions that Tern's panes run, and their session folders (where
+-- their subagents' session files are). Nil until a `tern inspect` answered:
+-- before that a pane's transcript is only a guess from its folder.
+function Probing.live_sessions(): { ids: { [string]: boolean }, dirs: { string } }?
+	if not inspected then
+		return nil
+	end
+	local ids: { [string]: boolean } = {}
+	local dirs: { string } = {}
+	local function add(path: string?)
+		local id = if path ~= nil then Feed.session_id(path) else nil
+		if path ~= nil and id ~= nil and not ids[id] then
+			ids[id] = true
+			table.insert(dirs, (string.gsub(path, "%.jsonl$", "")))
+		end
+	end
+	for _, path in exact do
+		add(path)
+	end
+	for _, link in links do
+		add(link.path)
+	end
+	return { ids = ids, dirs = dirs }
+end
+
+-- The ovnfs part of a worktree look: the checkouts ovnfs listed, and those
+-- of this project that no pane's session or subagent runs and whose folder
+-- lacks some of their work. `done` gets the part and why ovnfs could not be
+-- read (nil when it could, or when it is not installed).
+function Probing.checkouts(cwd: string, repo: Probe.Identity, porcelain: { { path: string, prunable: string? } }, answer: Probe.OvnfsAnswer, fail: (string) -> (), done: (ovnfs: Probe.Ovnfs, why: string?) -> ())
+	local listed: { Probe.OvnfsCheckout } = {}
+	if answer.text ~= nil then
+		local decoded = Probe.ovnfs_checkouts(answer.text, tern.json)
+		if decoded == nil then
+			return done({ listed = {}, rows = {} }, "ovnfs returned an invalid list")
+		end
+		listed = decoded
+	end
+	local live = Probing.live_sessions()
+	local candidates = if live ~= nil then Probe.ovnfs_candidates(cwd, repo, porcelain, listed, live.ids) else {}
+	if #candidates == 0 then
+		return done({ listed = listed, rows = {} }, answer.why)
+	end
+	local args: { string } = table.clone((live :: any).dirs)
+	table.insert(args, "--")
+	for _, entry in candidates do
+		table.insert(args, entry.name)
+	end
+	Probing.run("checkouts", args, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		local refusal = Probing.refusal(result, why, "the checkout look")
+		if refusal ~= nil or result == nil then
+			return done({ listed = listed, rows = {} }, refusal)
+		end
+		local agents, files, unread = Probe.read_checkouts(result.stdout)
+		if unread ~= nil then
+			-- A subagent may run any of them: none is a leftover yet.
+			return done({ listed = listed, rows = {} }, "could not read the agents' session folders: " .. unread)
+		end
+		done({ listed = listed, rows = Probe.ovnfs_leftovers(candidates, agents, files) }, answer.why)
+	end)
+end
+
+-- Git's prunable entries, omp's leftovers and ovnfs's checkouts. omp's own
+-- ovnfs mounts are no Git removal; a checkout ovnfs lists is judged by
+-- ovnfs's list (Probing.checkouts), not by omp's. `ovnfs_why`: why ovnfs
+-- could not be read.
+function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?, ovnfs_why: string?) -> ())
 	Probing.run("worktrees", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
 		local refusal = Probing.refusal(result, why, "the worktree look")
 		if refusal ~= nil or result == nil then
 			return done(nil, refusal)
 		end
-		local repo, porcelain_text, omp_text = Probe.read_worktrees(result.stdout)
+		local repo, porcelain_text, omp_text, answer = Probe.read_worktrees(result.stdout)
 		local from_omp = Probe.omp_worktrees(omp_text, tern.json)
 		if from_omp == nil then
 			return done(nil, "omp returned an invalid worktree list")
 		end
 		local porcelain = Probe.porcelain(porcelain_text)
-		local paths: { string } = {}
-		if repo.common ~= nil or repo.origin ~= nil then
-			local seen: { [string]: boolean } = {}
-			for _, entry in from_omp do
-				if entry.kind == "ovnfs" or entry.reason == nil then
-					seen[Probe.canon(entry.path)] = true
-				end
-			end
-			for _, entry in from_omp do
-				local path = Probe.canon(entry.path)
-				if not seen[path] then
-					seen[path] = true
-					table.insert(paths, entry.path)
-				end
-			end
-			-- A stale Git record can point to a folder a backend now owns.
-			for _, entry in porcelain do
-				if entry.prunable ~= nil and not seen[Probe.canon(entry.path)] and tern.fs.exists(entry.path) then
-					table.insert(paths, entry.path)
-				end
-			end
-		end
-		if #paths == 0 then
-			return done(Probe.orphans(cwd, repo, from_omp, porcelain, {}), nil)
-		end
-		Probing.run("owners", paths, cwd, Probing.TIMEOUT_MS, fail, function(owners, owners_why)
-			local owners_refusal = Probing.refusal(owners, owners_why, "the owner look")
-			if owners_refusal ~= nil or owners == nil then
-				return done(nil, owners_refusal)
-			end
-			done(Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout)), nil)
+		Probing.checkouts(cwd, repo, porcelain, answer, fail, function(ovnfs, ovnfs_why)
+			Probing.owners(cwd, repo, from_omp, porcelain, ovnfs, fail, function(leftovers, owners_why)
+				done(leftovers, owners_why, ovnfs_why)
+			end)
 		end)
+	end)
+end
+
+-- The identity look of the folders that may be Git leftovers, then the list.
+function Probing.owners(cwd: string, repo: Probe.Identity, from_omp: { any }, porcelain: { { path: string, prunable: string? } }, ovnfs: Probe.Ovnfs, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+	local paths: { string } = {}
+	if repo.common ~= nil or repo.origin ~= nil then
+		local seen: { [string]: boolean } = {}
+		for _, entry in ovnfs.listed do
+			seen[Probe.canon(entry.path)] = true
+		end
+		for _, entry in from_omp do
+			if entry.kind == "ovnfs" or entry.reason == nil then
+				seen[Probe.canon(entry.path)] = true
+			end
+		end
+		for _, entry in from_omp do
+			local path = Probe.canon(entry.path)
+			if not seen[path] then
+				seen[path] = true
+				table.insert(paths, entry.path)
+			end
+		end
+		-- A stale Git record can point to a folder a backend now owns.
+		for _, entry in porcelain do
+			if entry.prunable ~= nil and not seen[Probe.canon(entry.path)] and tern.fs.exists(entry.path) then
+				table.insert(paths, entry.path)
+			end
+		end
+	end
+	if #paths == 0 then
+		return done(Probe.orphans(cwd, repo, from_omp, porcelain, {}, ovnfs), nil)
+	end
+	Probing.run("owners", paths, cwd, Probing.TIMEOUT_MS, fail, function(owners, owners_why)
+		local owners_refusal = Probing.refusal(owners, owners_why, "the owner look")
+		if owners_refusal ~= nil or owners == nil then
+			return done(nil, owners_refusal)
+		end
+		done(Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout), ovnfs), nil)
 	end)
 end
 
@@ -4303,11 +4381,11 @@ function Probing.probe(cwd: string, done: () -> ())
 			end
 			return done()
 		end
-		Probing.scan(cwd, bin, fail, function(leftovers, scan_why)
+		Probing.scan(cwd, bin, fail, function(leftovers, scan_why, ovnfs_why)
 			if scan_why ~= nil then
 				warn_once("probe-scan", "worktree look failed", cwd, scan_why)
 			end
-			Probing.store(cwd, version, parsed, refusal, leftovers)
+			Probing.store(cwd, version, parsed, refusal, leftovers, ovnfs_why)
 			done()
 		end)
 	end)
@@ -4316,7 +4394,7 @@ end
 -- One removal (never --force: git refuses a dirty worktree, and the script
 -- keeps a task folder with changes, or with a commit or a stash that no
 -- remote holds), then a new look at the leftovers.
-function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
+function Probing.remove(action: { cwd: string, path: string, stamp: string? }, done: () -> ())
 	local cwd, path = action.cwd, action.path
 	local name = string.match(path, "([^/]+)/*$") or path
 	if fixture.enabled then
@@ -4355,29 +4433,40 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 		return done()
 	end
 	Probing.mark(cwd, true)
-	Probing.scan(cwd, bin, fail, function(leftovers, why)
+	Probing.scan(cwd, bin, fail, function(leftovers, why, ovnfs_why)
 		if leftovers == nil then
 			Probing.settle(cwd, nil, "could not list the worktrees: " .. (why or "no answer"))
 			return done()
 		end
-		local how, refusal = Probe.removal(leftovers, path)
+		local how, refusal, extra = Probe.removal(leftovers, path, action.stamp)
+		if how == "ovnfs" then
+			-- The look took a while: a pane may have resumed the session since.
+			local live = Probing.live_sessions()
+			if Probe.claimed(leftovers, path, if live ~= nil then live.ids else nil) then
+				how, refusal = nil, name .. " has an agent in a pane again; Simul leaves it"
+			end
+		end
 		if how == nil then
-			Probing.settle(cwd, leftovers, refusal :: string)
+			Probing.settle(cwd, leftovers, refusal :: string, ovnfs_why)
 			return done()
 		end
 		if Probing.Move.fenced(cwd) or Probing.Move.destructive(path) then Probing.mark(cwd, false); return done() end
-		Probing.run("remove", { how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
+		local args: { string } = { how, bin, cwd, path }
+		for _, arg in extra or {} do
+			table.insert(args, arg)
+		end
+		Probing.run("remove", args, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
 			local note: string?
 			if result ~= nil and not result.timed_out then
 				note = Probe.read_removal(result.stdout, result.stderr, name)
 			else
 				note = run_why or ("removing " .. name .. " took too long")
 			end
-			Probing.scan(cwd, bin, fail, function(after, scan_why)
+			Probing.scan(cwd, bin, fail, function(after, scan_why, after_ovnfs_why)
 				if after == nil and note == nil then
 					note = "Could not refresh the worktree list: " .. (scan_why or "no answer")
 				end
-				Probing.settle(cwd, after or leftovers, note)
+				Probing.settle(cwd, after or leftovers, note, if after ~= nil then after_ovnfs_why else ovnfs_why)
 				done()
 			end)
 		end)
@@ -4414,7 +4503,7 @@ function Probing.take()
 					again = again or (queued.cwd == action.cwd and queued.path == action.path)
 				end
 				if not again then
-					table.insert(Probing.removals, { cwd = action.cwd, path = action.path })
+					table.insert(Probing.removals, { cwd = action.cwd, path = action.path, stamp = if type(action.stamp) == "string" then action.stamp else nil })
 				end
 			end
 		end

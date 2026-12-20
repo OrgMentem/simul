@@ -1482,6 +1482,13 @@ do
 	check("an open review has a head with its name and ×, and no Notices",
 		head ~= nil and visible(head, "Faults · 1") and close ~= nil and close.p.actions.click == "kit-review=fault"
 		and by_key(review, "notice-list") == nil)
+	Kit.act(twin, "kit-find")
+	Kit.key(twin, { name = "z", text = "zzz-no-item" })
+	Kit.progress(twin)
+	check("during Find the review's head counts the matches", visible(by_key(View.body(twin, nil, twin_phone), "review-head"), "Faults · 0 of 1"))
+	Kit.act(twin, "kit-find-clear")
+	Kit.act(twin, "kit-find-close")
+	Kit.progress(twin)
 	Kit.act(twin, "kit-review", "fault")
 	check("its × goes back to the bundles", twin.review == nil and by_key(View.body(twin, nil, twin_phone), "notice-list") ~= nil)
 	Kit.act(twin, "kit-group-phone")

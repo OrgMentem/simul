@@ -560,7 +560,7 @@ local function group_head(st, group, index, cols)
 		elseif kind == "review" then U.div("kit-n", head, "n")
 		else U.el("div", { key = "n", class = "kit-n", attrs = attrs, actions = { click = fold } }, head)
 	-- The phone names its review in review_head, with the × that leaves it.
-	return U.div("kit-r kit-g" .. (if kind == "review" then " kit-ch-dk" else ""), nodes(name, right), "head")
+	return U.div("kit-r kit-g" .. (if kind == "review" then " is-flat kit-ch-dk" else ""), nodes(name, right), "head")
 end
 
 local function auxiliary_row(st, cols, key, class, kids)
@@ -865,11 +865,21 @@ end
 
 -- The phone's open review leads with its name and ×, back to the loadout or
 -- the bundles: the Notices line that opened it is gone, and a phone has no
--- esc. The Mac keeps its lit control above the table.
+-- esc. The Mac keeps its lit control above the table. During Find it counts
+-- the matches, as the group's head does ("Scan notices" counts its own).
 local function review_head(st)
 	for _, r in REVIEWS do
 		if st.review == r.id then
-			local title = (if r.id == "fault" then "Faults" else "New learned skills") .. " · " .. tostring(st[r.count] or 0)
+			local total = st[r.count] or 0
+			local count = tostring(total)
+			if st.query.text ~= "" then
+				local shown = 0
+				for _, group in st.groups do
+					if group.source.kind == "review" then shown = #group.rows end
+				end
+				count = tostring(shown) .. " of " .. count
+			end
+			local title = (if r.id == "fault" then "Faults" else "New learned skills") .. " · " .. count
 			return U.div("kit-grp kit-rvh kit-ch-ph is-" .. r.id, { U.div("kit-ib-h", {
 				U.icon(r.icon), U.text("kit-ib-t", title, "t"), button("close", "Close the review", "kit-review=" .. r.id, "kit-bar-x", "x"),
 			}, "head") }, "review-head")

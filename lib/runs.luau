@@ -637,7 +637,8 @@ function Runs.widget_view(runs: { Run }): any?
 		local first = next_row + 1
 		local visible = math.min(count, last - next_row)
 		next_row = first + visible
-		if visible < count and title ~= "Failed" then
+		-- Keep at least two actionable rows before spending a slot on a count.
+		if visible >= 3 and visible < count and title ~= "Failed" then
 			visible -= 1
 			rows[first + visible] = { text = "+" .. tostring(count - visible) .. " more", tone = "muted" }
 		end

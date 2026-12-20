@@ -443,6 +443,18 @@ do
 	local past = Runs.widget_view(history).card
 	check("the ended section counts omitted runs", past[2].id == r.id and past[3].text == "Ended"
 		and past[32].text == "+2 more" and past[32].tone == "muted" and past[32].actions == nil)
+	local tight = table.create(29, r)
+	table.insert(tight, long)
+	table.insert(tight, boot)
+	local limited = Runs.widget_view(tight).card
+	check("a single running slot keeps Log and Stop instead of an overflow count",
+		limited[1].text == "Running" and limited[1].label == "2" and limited[2].id == long.id
+		and limited[2].actions[1].id == "log" and limited[2].actions[2].id == "stop"
+		and limited[3].text == "Failed" and limited[3].label == "29" and limited[32].id == r.id)
+	table.remove(tight, 1)
+	table.insert(tight, long)
+	local pair = Runs.widget_view(tight).card
+	check("two running slots keep both runs", pair[2].id == long.id and pair[3].id == boot.id and pair[4].text == "Failed")
 	local crowded = table.create(32, r)
 	table.insert(crowded, 1, long)
 	table.insert(crowded, 1, done)

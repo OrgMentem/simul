@@ -2170,4 +2170,67 @@ do
 	assert(Window.unverified_panes(panes, { [3] = true, [4] = true, [5] = true }, FROM, TO, aliases) == nil)
 end
 
+-- Drive the real resume owner and the message hook. The helper consumes the
+-- launch permit once and requires exactly one replacement and a verified end.
+do
+	local Messages = require("../lib/move_messages")
+	local owner = require("./helpers/folder_move_owner")
+	local pkg = { name = "Simul", move = Move, window = Window }
+	for _, route in { "direct", "plugin simul has no `message` handler on this host",
+		"the host predates plugin messages", "secondary", "missing" } do
+		local api, last, direct = nil, nil, 0
+		owner(pkg, 1, "retained", function() end, function(cx, runtime, store)
+			api = runtime
+			if route == "missing" then return end
+			local receive
+			runtime.on = function(_, fn) receive = fn end
+			Messages.install(runtime, { owns = function() return route ~= "secondary" end }, {
+				pane_store_loaded = true,
+				run_pane_store = function(req, answer)
+					direct += 1
+					runtime.timer(10, function() answer(store(req)) end)
+				end,
+			}, {})
+			cx.hosts.send = function(_, target, data)
+				assert(target == "local")
+				last = data.request
+				return { next = function(_, done)
+					if route == "direct" or route == "secondary" then
+						local immediate = receive({ data = data, reply = function(_, value) done(value, nil, cx) end })
+						assert(immediate == nil)
+						if route == "secondary" then done(nil, "send timed out", cx) end
+					else
+						done(nil, route, cx)
+					end
+				end }
+			end
+		end)
+		local legacy = api.kv.get(Move.STOP_REQUEST)
+		if route == "direct" then
+			assert(direct == 2 and not legacy, "the host must answer both the claim and proof without kv")
+		else
+			assert(direct == 0 and legacy.op == "verified-resume")
+			if last then assert(last.token == legacy.token and last.revision == legacy.revision) end
+		end
+	end
+end
+
+-- Losing the lease while the child runs must not authorize a pane start.
+do
+	local Messages = require("../lib/move_messages")
+	local receive, finish, answered, owns = nil, nil, false, true
+	Messages.install({ on = function(_, fn) receive = fn end }, { owns = function() return owns end }, {
+		pane_store_loaded = true,
+		run_pane_store = function(_, answer) finish = answer end,
+	}, {})
+	Messages.panes({ hosts = { send = function(_, _, data)
+		return { next = function(_, done)
+			receive({ data = data, reply = function(_, value) done(value) end })
+		end }
+	end } }, { op = "claim-resume", token = "window" }, function() answered = true end)
+	owns = false
+	finish({ token = "window", ok = true, revision = 8 })
+	assert(not answered, "a former owner returned a launch permit")
+end
+
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

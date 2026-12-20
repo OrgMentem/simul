@@ -944,17 +944,42 @@ pane_store = function(op, record, done)
 		request.id, request.revision = record.id, record.revision
 		if op == "checkpoint" or op == "retry-resume" or stop then request.record = record end
 	end
-	Kv.shared(tern, request_key, request)
 	local deadline = clock() + 12000
-	local poll
-	poll = Window.protect_job(done, function(cx)
-		if not stop and not owns() then return done(false, "The window that runs this move changed") end
-		local reply = tern.kv.get(reply_key)
-		if reply and reply.token == request.token then return done(reply.ok, reply.why, reply.record, reply.stale, reply.revision, cx) end
-		if clock() > deadline then return done(false, "Simul did not get the move record from the host") end
-		tern.timer(200, poll)
-	end)
-	tern.timer(0, poll)
+	local function current()
+		if not stop and not owns() then
+			done(false, "The window that runs this move changed")
+		elseif clock() > deadline then
+			done(false, "Simul did not get the move record from the host")
+		else return true end
+		return false
+	end
+	local function accept(reply, cx)
+		if reply.token ~= request.token then return done(false, "The move record reply does not match this request") end
+		done(reply.ok, reply.why, reply.record, reply.stale, reply.revision, cx)
+	end
+	local function via_kv()
+		Kv.shared(tern, request_key, request)
+		local poll
+		poll = Window.protect_job(done, function(cx)
+			if not current() then return end
+			local reply = tern.kv.get(reply_key)
+			if reply and reply.token == request.token then return accept(reply, cx) end
+			tern.timer(200, poll)
+		end)
+		tern.timer(0, poll)
+	end
+	if standalone then return via_kv() end
+	-- The coordinator can call this outside a window hook. Never retain a cx
+	-- across a timer, process or message callback.
+	tern.timer(0, Window.protect_job(done, function(cx)
+		if not current() then return end
+		simul.messages.panes(cx, request, Window.protect_job(done, function(reply, err, fresh)
+			if not current() then return end
+			if err then return done(false, err) end
+			if not reply then return via_kv() end
+			accept(reply, fresh)
+		end))
+	end))
 end
 
 local io = {
@@ -1159,7 +1184,7 @@ function Window.tick(cx, places)
 		Kv.fence(tern, Move.PANES_REQUEST, owns)
 	end
 	if not standalone and not simul then
-		simul = { keys = require("./move_keys"), runs = require("./runs"),
+		simul = { keys = require("./move_keys"), messages = require("./move_messages"), runs = require("./runs"),
 			restart = require("./restart"), contracts = require("./contracts") }
 	end
 	local name = Pane.window_name(cx:window_key())

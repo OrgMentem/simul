@@ -14,9 +14,9 @@
 -- The probe (host.luau, lib/probe.luau) fills `ctx.probes` by folder; the
 -- checks come from lib/checks.luau. Opening the page asks the host for a
 -- probe of the project's primary folder when there is none or it is a day
--- old (kv `probe_requests`); the probe button always asks. Nothing in the
--- page writes a file: its writes are the project settings, kv `probe_requests`
--- and `probe_actions`, and the actions the window runs (a new omp tab, an open file).
+-- old; the probe button always asks. Nothing in the page writes a file.
+-- The page also changes project settings, requests worktree removals through
+-- `probe_actions` and asks the window to open an omp tab or a file.
 --
 -- Node keys: `pg` > `head`, `scroll` > `cols` > `main` (`checks`, `start`)
 -- and `side` (`look`, `folders`, `omp`).
@@ -32,6 +32,7 @@ local Page = {}
 
 -- The runtime the page reads and writes kv through: `tern`, or a test's fake.
 Page.api = nil :: any
+Page.enqueue = nil :: (({ string }) -> boolean)?
 
 -- Both tap targets are native fields with the same key paths before and during typing.
 Page.PATH = Appearance.PATH
@@ -525,10 +526,10 @@ local function append(key: string, put: (current: any) -> any)
 	end
 end
 
--- Asks the host to probe each of `cwds` (kv `probe_requests`; the page and
--- the Health and Context layers, lib/health_layers.luau).
+-- The page and the Health and Context layers run in the host VM. When it
+-- holds the lease, put the batch directly on its queue. Otherwise use kv.
 function Page.ask(cwds: { string })
-	if #cwds == 0 then
+	if #cwds == 0 or (Page.enqueue and Page.enqueue(cwds)) then
 		return
 	end
 	append("probe_requests", function(current: any): any

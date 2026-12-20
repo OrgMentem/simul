@@ -3883,10 +3883,10 @@ end
 
 -- Project probes ---------------------------------------------------------------------
 
--- The project page asks, through kv `probe_requests` (`{ [folder]: os.time }`),
--- what a new agent would start with in a folder, and through `probe_actions`
--- (`{ { cwd, op = "remove-worktree", path, at } }`) to remove a leftover
--- worktree of the folder's repo. Both keys are read and cleared here. One probe
+-- The project page and the window queue probes here. Older clients and
+-- non-owners use kv `probe_requests` (`{ [folder]: os.time }`). `probe_actions`
+-- (`{ { cwd, op = "remove-worktree", path, at } }`) requests removal of a
+-- leftover worktree. Both keys are read and cleared here. One probe
 -- or removal runs at a time (tools/probe.sh, lib/probe.luau reads its output);
 -- the answer goes to kv `probes_v1` and each folder's history to
 -- `probe_history_v1`. In the fixture, canned probes stand in and no folder,
@@ -3946,6 +3946,17 @@ function Probing.pane_store()
 			if not req or (previous and previous.token == req.token) then return end
 		end
 	end
+	Probing.run_pane_store(req, function(reply: any)
+		if req.token then
+			require("./lib/kv").set(host_api, reply_key, reply)
+		elseif not reply.ok then
+			warn_once("move-pane-store", "cannot read the move pane record", reply.why or "")
+		end
+	end)
+end
+
+function Probing.run_pane_store(req: any, answer: (any) -> ())
+	local move = Probing.Move
 	local args = { req.op }
 	local input: string? = nil
 	if req.op ~= "discover" then
@@ -3981,11 +3992,7 @@ function Probing.pane_store()
 			reply.why = if result.timed_out then "The move record took too long to read or write"
 				else string.sub(result.stderr or "", 1, 200):match("^%s*(.-)%s*$")
 		end
-		if req.token then
-			require("./lib/kv").set(host_api, reply_key, reply)
-		elseif not reply.ok then
-			warn_once("move-pane-store", "cannot read the move pane record", reply.why or "")
-		end
+		answer(reply)
 	end
 	Probing.pane_store_busy = true
 	local ok, why = pcall(tern.process.run, argv, { timeout_ms = 5000, stdin = input }, complete)
@@ -4649,6 +4656,8 @@ function Probing.poll()
 	Probing.pump()
 	Probing.fence()
 end
+
+require("./lib/move_messages").install(tern, primary, Probing, require("./lib/v_page"))
 
 -- Fence repairs as well as publishers, including Store's pointer and legacy
 -- keys. The separate host_api leaves the roster's own shared writes alone.

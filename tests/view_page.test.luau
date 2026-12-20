@@ -483,6 +483,42 @@ do
 	check("refused after the close: the next close sends it again", #writes == 2 and writes[2].value.label == "Typed")
 end
 
+-- A block can use its own host's queue. A move in a window uses a message
+-- for that same queue. Both retain pending requests when direct delivery fails.
+do
+	local Messages = require("../lib/move_messages")
+	local MoveKeys = require("../lib/move_keys")
+	local owner, receive, pending = true, nil, nil
+	local host = { probes = {}, QUEUE_MAX = 4, loaded = true, pane_store_loaded = true,
+		Move = { fenced = function(path) return path == "/moving" end } }
+	local api = table.clone(Page.api)
+	api.on = function(_, fn) receive = fn end
+	Messages.install(api, { owns = function() return owner end }, host, Page)
+	store = {}
+	Page.ask({ CWD })
+	local cx = { hosts = { send = function(_, _, data)
+		return { next = function(_, done) pending = function(err)
+			done(if err then nil else receive({ data = data }), err)
+		end end }
+	end } }
+	api.timer = function(_, cb) cb(cx) end
+	MoveKeys.request_probes(api, { to = "/moved" })
+	pending()
+	Page.ask({ CWD, "/moved" })
+	check("page and move coalesce requests on the primary host without kv",
+		#host.probes == 2 and host.probes[1] == CWD and host.probes[2] == "/moved" and not store.probe_requests)
+	Page.ask({ "/other", "/moving" })
+	check("a fenced destination keeps the complete batch pending", #host.probes == 2 and store.probe_requests["/moving"] ~= nil
+		and store.probe_requests["/other"] ~= nil)
+	MoveKeys.request_probes(api, { to = "/old-host" })
+	owner = false
+	Page.ask({ "/secondary" })
+	pending("plugin simul has no `message` handler on this host")
+	check("a legacy host gets the post-move request without losing the secondary block's concurrent ask",
+		store.probe_requests["/secondary"] ~= nil and store.probe_requests["/old-host"] ~= nil and #host.probes == 2)
+	Page.enqueue = nil
+end
+
 -- A layer's row opens the page of its folder's project, at the section
 -- that layer sums up (`page-at`, lib/health_layers.luau).
 do

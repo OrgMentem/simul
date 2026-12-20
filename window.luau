@@ -2530,16 +2530,10 @@ local function drive(rank: number, cx: WindowCx?)
 	safe_poll(cx)
 end
 
--- Timer chains (the poll's timer driver and the action loop) carry a
--- generation. When a timer callback runs over its budget, Tern drops the other
--- timer callbacks that were due in the same round (Tern 0.9.8, probed
--- 2026-10-31), and a dropped callback ends its chain for good, with no error:
--- the 0.16.2 action loop died that way, and every reply, jump and full text
--- then waited. So every chain starts again (`start_chains`) when a paused hook
--- resumes, and when the watchdog in the sleep and watch loops finds a chain
--- silent for CHAIN_STALL_MS while the timer hook runs, whatever stopped it; a
--- chain whose generation is old stops at its next call. Each call's time goes
--- to the timings under the chain's name.
+-- Arm each timer before doing the work. Tern holds due callbacks while
+-- their hook is paused, including callbacks from the same round as a trip.
+-- Older clients could lose a callback instead. The watchdog replaces a
+-- silent chain; its old generation then stops at its next call.
 local chain_gens: { [string]: number } = {}
 local chain_beats: { [string]: number } = {}
 local CHAIN_STALL_MS = 3 * POLL_MS
@@ -2646,9 +2640,8 @@ end
 -- One poll soon, for an event: at once (`gap_ms` 0), or `gap_ms` after the
 -- last poll, so a burst of events (a title can change many times a second)
 -- shares one poll. A request that wants it sooner than the one scheduled
--- schedules again; the later one then finds its generation old. A scheduled
--- poll that never ran (a trip can drop a due one-shot) is forgotten after 5 s
--- and on every `budget` resume.
+-- schedules again; the later one then finds its generation old. On older
+-- clients a lost callback must not block another event for more than 5 s.
 local soon: { at: number?, gen: number } = { at = nil, gen = 0 }
 function Cross.poll_soon(gap_ms: number)
 	local now = tern.now()
@@ -2697,10 +2690,8 @@ end
 -- instead, which exports the new focus itself. Never both in one call: a poll
 -- can take most of the 50 ms a hook gets. Before the first poll there is no
 -- queue to export. The export names the pane focused now, not the event's:
--- Tern sends the events of one callback's focus moves after it returns, so
--- `Alert.clear`'s passing focus would otherwise outline its agent on the bar.
+-- a callback can move the focus several times before Tern sends the events.
 tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
-	Alert.note_focus(cx)
 	local focused = cx.session:focused()
 	if tern.now() - last_poll >= STALLED_MS then
 		safe_poll(cx)
@@ -2988,14 +2979,14 @@ function Cross.queue_head(cx: WindowCx)
 	end
 end
 
--- Asks roster pane `roster` to open `pane`'s card (lib/queue_open.luau): the
--- request in kv, then the block's action, which looks at it now.
+-- Asks roster pane `roster` to open `pane`'s card (lib/queue_open.luau):
+-- the action can reach the block before kv reaches the daemon.
 function Cross.queue_ask(cx: WindowCx, roster: number, pane: number)
 	local Q = require("./lib/queue_open")
-	local now = os.time()
-	require("./lib/kv").shared(tern, Q.KEY, Q.put(tern.kv.get(Q.KEY), roster, { at = tern.now(), time = now, pane = pane }, now))
+	local requests = Q.put(tern.kv.get(Q.KEY), tern.kv.get(Q.SEEN_KEY), roster, pane, os.time())
+	require("./lib/kv").shared(tern, Q.KEY, requests)
 	pcall(function()
-		cx.session:event(roster, { ev = "action", id = "main.app", act = Q.ACT })
+		cx.session:event(roster, { ev = "action", id = "main.app", act = Q.ACT, value = requests[tostring(roster)] })
 	end)
 end
 
@@ -5474,8 +5465,8 @@ function Cross.save_fills(cx: any)
 end
 
 -- One look at a roster's outbox: handles its new records and stores the acks,
--- sends what the acks say is to be sent (the dispatch record is stored before
--- `ask` runs), and on the receipt timer checks one pending send. Acks are
+-- sends what the acks say to send (the app sees the dispatch before `ask`;
+-- the daemon may see only the result), and checks one pending receipt. Acks are
 -- stored only when they changed. Nothing runs while the outbox and the acks
 -- are both empty, nor when either could not be read.
 --
@@ -5763,8 +5754,7 @@ function Cross.rewind_fast(_cx: WindowCx, pane: number)
 	local fast = RC.fast_until
 	local now = tern.now()
 	local chain = fast[pane]
-	-- A chain whose step ran lately is alive; one whose timer Tern dropped
-	-- (a paused hook takes due timers with it) is replaced.
+	-- Replace a stalled chain. A held callback sees the new owner and exits.
 	if chain ~= nil and now - chain.step < 400 then
 		chain.ends = now + 25000
 		return
@@ -5859,9 +5849,8 @@ end
 
 -- Tern's hook pauses (`Cross.paused`). A paused timer hook hands the action
 -- pass to the sleep loop, and a paused driver's hook hands the poll to the
--- next driver at once (`simul.may_poll`); a resume starts the chains again, as
--- a trip can take due timer callbacks with it (see `start_chain`), the event
--- poll's one-shot timer too.
+-- next driver at once (`simul.may_poll`). Let held timers run on resume:
+-- an unrelated hook's resume must not reset the poll and action clocks.
 -- A pause that ends later than the one stored goes to this window's pause key
 -- (`Contracts.pause_key`, one writer: this window), where the roster block,
 -- which hears no `budget` event, reads it: a list that stops during a pause is
@@ -5884,10 +5873,6 @@ tern.on("budget", function(ev: BudgetEvent, cx: WindowCx)
 				})
 			end)
 		end
-	end
-	if ev.state == "resumed" then
-		soon.at = nil
-		start_chains()
 	end
 end)
 

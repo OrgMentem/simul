@@ -1409,8 +1409,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 	if read.form ~= true and read.step ~= "note" then
 		return {}, "refused", if progress.submitted then "omp did not take the form" else "the pane shows no form"
 	end
-	-- A plain copy: the target comes from tern.kv, whose tables keep a locked
-	-- metatable that `table.clone` refuses.
+	-- Filter and sort the fields without reordering the caller's target.
 	local mine: { any } = {}
 	for _, want in target.fields do
 		if type(want) == "table" then
@@ -1451,8 +1450,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		local out: { edits: { Event }, picks: { Event }, open: Event? } = { edits = {}, picks = {}, open = nil }
 		-- omp 19's open field first: what it still needs opened (Other's
 		-- input, a note) goes before another field's opening folds it.
-		local order = table.clone(mine)
-		table.sort(order, function(a: any, b: any): boolean
+		table.sort(mine, function(a: any, b: any): boolean
 			local fa = read.fields ~= nil and read.fields[a.j] ~= nil and read.fields[a.j].fold == nil
 			local fb = read.fields ~= nil and read.fields[b.j] ~= nil and read.fields[b.j].fold == nil
 			if fa ~= fb then
@@ -1462,7 +1460,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		end)
 		local settled = progress.settled or {}
 		progress.settled = settled
-		for _, want in order do
+		for _, want in mine do
 			local have = if read.fields ~= nil then read.fields[want.j] else nil
 			if have == nil or (have.kind == "text") ~= (want.kind == "text") then
 				return {}, "refused", "the form changed"

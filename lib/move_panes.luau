@@ -539,7 +539,10 @@ function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate, ne
 	else
 		table.insert(words, quote("PI_CODING_AGENT_DIR=" .. entry.profile))
 	end
-	for _, arg in argv do table.insert(words, quote(arg)) end
+	-- In the guarded shell the first launch supplies the session. On
+	-- reopen Tern appends its own selector, possibly for a different file.
+	local argc = if physical and gate then #argv - 2 else #argv
+	for i = 1, argc do table.insert(words, quote(argv[i])) end
 	local command = table.concat(words, " ")
 	if physical then
 		local guard = [=[
@@ -560,11 +563,12 @@ esac
 			guard ..= string.format([=[
 if [ "$#" -eq %d ]; then
   %s >/dev/null
+  set -- "$@" --resume %s
 else
   reopen() { shift %d; [ "$#" -eq 2 ] && [ -n "$2" ] || return 1; case "$1" in --resume|--restore|--fork) return 0;; *) return 1;; esac; }
   reopen "$@" || exit 72
 fi
-]=], #words, table.concat(args, " "), #words)
+]=], #words, table.concat(args, " "), quote(file), #words)
 		end
 		command = "/bin/sh -c " .. quote(guard .. 'exec "$@"') .. " sh " .. quote(physical) .. " " .. quote(entry.cwd_id) .. " " .. command
 	end

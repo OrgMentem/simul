@@ -116,6 +116,32 @@ do
 end
 
 do
+	-- The daemon saw only the snapshot before the app queued this burst.
+	local api, store = fake()
+	local n = Kv.BEFORES + 3
+	store.ptr = { rev = 1 }
+	for rev = 2, n do
+		Kv.set(api, "ptr", { rev = rev })
+		Kv.shared(api, "request", { pane = rev })
+	end
+	store.ptr, store.request, store["request~w"] = { rev = 1 }, nil, nil
+	Kv.check(api, NOW)
+	check("a coalesced burst restores its last pointer over the pre-burst copy", store.ptr.rev == n)
+	check("a coalesced burst restores its last request and stamp", store.request and store.request.pane == n and store["request~w"] ~= nil)
+	store.ptr = { rev = n - 1 }
+	Kv.check(api, NOW)
+	check("a flush during a burst still repairs a recent revision", store.ptr.rev == n)
+end
+
+do
+	local api, store = fake()
+	Kv.set(api, "out", { pending = true })
+	store.out = {}
+	Kv.check(api, NOW)
+	check("an empty outbox is not an absent key", next(store.out) == nil)
+end
+
+do
 	-- Another window writes the old value back on purpose: a new stamp.
 	local api, store = fake()
 	local other = { kv = api.kv }

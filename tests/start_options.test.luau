@@ -17,7 +17,7 @@ command("default role adds no model flag", { model = "default", thinking = "auto
 command("default role permits explicit thinking", { model = "default", thinking = "low" }, "SIMUL_START_THINKING=low omp")
 command("empty model adds no flag", { model = "", thinking = "auto" }, "omp")
 -- No `--model` or `--thinking`: the extension sets them in a new session
--- only, so a Tern restore (the command again with `--restore`) keeps the
+-- only, so a Tern restore (the command again with `--resume`) keeps the
 -- session's own model, and `default` stays the config's (FEED.md §9.1).
 command("a role passes by name to the extension", { model = "slow" }, "SIMUL_START_MODEL=slow omp")
 command("a model selector passes the same way", { model = "anthropic/claude-fable-5-2" }, "SIMUL_START_MODEL=anthropic/claude-fable-5-2 omp")

@@ -986,17 +986,11 @@ end
 
 local kick_classify: () -> ()
 
--- One pane's facts as stored, without its `at` (set by `publish_turns`): a new
--- table, as the facts may be a read-only table from tern.kv. `level` drops the
--- least useful parts for the size limit; an empty option list is tagged as an
--- array.
+-- Trim a copy so a size-limited export never discards the host's full facts.
+-- `publish_turns` sets `at`; an empty option list keeps its array tag.
 local function exported(facts: Contracts.TurnFacts, level: number): Contracts.TurnFacts
-	local out: any = {}
-	for key, value in facts :: any do
-		if key ~= "at" then
-			out[key] = value
-		end
-	end
+	local out: any = table.clone(facts)
+	out.at = nil
 	if level >= 1 then
 		-- The interruption mark and the failure's words go first, also from
 		-- the embedded feed: they never displace older facts. The failure
@@ -4037,7 +4031,7 @@ end
 function Probing.set_job(action: any?)
 	if action == nil and Probing.active_job == nil then return end
 	local kv = require("./lib/kv")
-	local jobs = kv.shallow(tern.kv.get(Probing.JOB) or {})
+	local jobs = tern.kv.get(Probing.JOB) or {}
 	if action then
 		local id = tern.sha256(tostring(tern.now()) .. tostring({})):sub(1, 24)
 		action.stage = "launch"
@@ -4072,11 +4066,11 @@ function Probing.read(key: string): any
 	return if ok then value else nil
 end
 
--- The published probes, as a table this code may change.
+-- Each kv read returns a fresh mutable tree, including the nested lists.
 function Probing.projects(): { [string]: any }
 	local current = Probing.read(Probing.PUBLISHED)
 	if type(current) == "table" and current.schema == 1 and type(current.projects) == "table" then
-		return Probe.copy(current.projects)
+		return current.projects
 	end
 	return {}
 end
@@ -4141,7 +4135,7 @@ function Probing.history(cwd: string): { Probe.Snapshot }
 	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" and type(raw.projects[cwd]) == "table" then
 		for _, snap in raw.projects[cwd] do
 			if type(snap) == "table" and type(snap.at) == "number" and type(snap.total) == "number" and type(snap.items) == "table" then
-				table.insert(out, Probe.copy(snap))
+				table.insert(out, snap)
 			end
 		end
 	end
@@ -4153,7 +4147,7 @@ function Probing.save_history(cwd: string, list: { Probe.Snapshot })
 	local raw = Probing.read(Probing.HISTORY)
 	local projects: { [string]: any } = {}
 	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then
-		projects = Probe.copy(raw.projects)
+		projects = raw.projects
 	end
 	projects[cwd] = list
 	local now = os.time()

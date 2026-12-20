@@ -1168,7 +1168,8 @@ function removeLink(ctx: LocalState, request: Request, scan: Scan, id: string): 
 	const warnings = owner.kind === "git" ? [`Git: ${owner.git}. Kit leaves changes uncommitted.`] : [];
 	return { version: 1, id, op: request.op, selection, warnings, surprises: warnings, before: { projects: [] }, after: { projects: [] },
 		access: [{ path: link, use: "link", owner }],
-		steps: [{ type: "link", path: link, target, create: false, parent: nodeId(dir), original: nodeId(info) }] };
+		steps: [{ type: "link", path: link, target, create: false, parent: nodeId(dir), original: nodeId(info),
+			...(dir.dev !== stat(ctx.dir)?.dev && { localStage: true as const }) }] };
 }
 
 export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,

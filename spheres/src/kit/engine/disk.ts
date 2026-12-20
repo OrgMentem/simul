@@ -128,38 +128,67 @@ const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx
 	: dlopen("libc.so.6", { ...relative, renameat2: renameAt });
 
 export interface LinkEntries {
-	identity(staged: boolean): NodeId | null;
+	identity(staged: boolean): Required<NodeId> | null;
 	move(toStage: boolean): void;
 	create(): void;
 	remove(): void;
 }
 
-/** Pin a private directory on the same volume. Only the public entry crosses
- * the boundary; creation and unlink never operate in the shared directory. */
+const directoryFlags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
+
+function privateRoot(root: string) {
+	const fd = fs.openSync(plainPath(root), directoryFlags);
+	const info = fs.fstatSync(fd, { bigint: true });
+	if (info.uid !== BigInt(process.geteuid!()) || mode(info) !== 0o700) {
+		fs.closeSync(fd);
+		refuse(`Kit needs a private staging root: ${root}`);
+	}
+	return fd;
+}
+
+/** The stage lives in the private journal, or under a permanent private root
+ * on the item's volume. Never remove a directory in the shared parent. */
 export function withLinkStage<T>(fd: number, file: string, temp: string, target: string, scratch: NodeId | undefined, resumed: boolean,
-	run: (entries: LinkEntries, identity: NodeId) => T): T {
-	const sys = libc.symbols, folder = Buffer.from(`${path.basename(temp)}\0`);
-	const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
-	// The journal intent reserves this name. A crash before the first prepare
-	// may leave an empty directory, but never an unrecorded nonempty one.
-	const orphan = !scratch && resumed && exists(temp);
-	if (!scratch && !orphan) {
-		if (sys.mkdirat(fd, folder, 0o700) !== 0) refuse(`Kit cannot create the staging folder at ${temp}`);
+	run: (entries: LinkEntries, identity: Required<NodeId>) => T): T {
+	const sys = libc.symbols, root = path.dirname(temp), folder = Buffer.from(`${path.basename(temp)}\0`);
+	if (!scratch && path.dirname(root) === path.dirname(file) && !exists(root)) {
+		if (sys.mkdirat(fd, Buffer.from(`${path.basename(root)}\0`), 0o700) !== 0) refuse(`Kit cannot create the staging root: ${root}`);
 		fs.fsyncSync(fd);
 	}
-	const stageFd = sys.openat(fd, folder, flags);
-	if (stageFd < 0) refuse(`Kit cannot open the staging folder at ${temp}`);
+	const rootFd = privateRoot(root);
 	try {
-		const info = fs.fstatSync(stageFd, { bigint: true }), identity = nodeId(info);
-		if (info.uid !== BigInt(process.geteuid!()) || mode(info) !== 0o700 || scratch && !sameNode(identity, scratch)
-			|| orphan && fs.readdirSync(temp).length) refuse(`The staging folder changed: ${temp}`);
-		const result = run(linkEntries(fd, stageFd, file, path.join(temp, "link"), target), identity);
-		const current = stat(temp);
-		if (!current || !sameNode(nodeId(current), identity) || sys.unlinkat(fd, folder, mac ? 0x80 : 0x200) !== 0)
-			refuse(`Kit could not remove the empty staging folder: ${temp}`);
-		fs.fsyncSync(fd);
-		return result;
-	} finally { fs.closeSync(stageFd); }
+		// A crash before the first prepare may leave an empty directory, but
+		// never an unrecorded nonempty one.
+		const orphan = !scratch && resumed && exists(temp);
+		if (!scratch && !orphan) {
+			if (sys.mkdirat(rootFd, folder, 0o700) !== 0) refuse(`Kit cannot create the staging folder at ${temp}`);
+			fs.fsyncSync(rootFd);
+		}
+		const stageFd = sys.openat(rootFd, folder, directoryFlags);
+		if (stageFd < 0) refuse(`Kit cannot open the staging folder at ${temp}`);
+		try {
+			const info = fs.fstatSync(stageFd, { bigint: true }), identity = nodeId(info);
+			if (info.uid !== BigInt(process.geteuid!()) || mode(info) !== 0o700 || scratch && !sameNode(identity, scratch)
+				|| orphan && fs.readdirSync(temp).length) refuse(`The staging folder changed: ${temp}`);
+			return run(linkEntries(fd, stageFd, file, path.join(temp, "link"), target), identity);
+		} finally { fs.closeSync(stageFd); }
+	} finally { fs.closeSync(rootFd); }
+}
+
+/** Only after the receipt is durable can a missing stage mean cleanup already ran. */
+export function cleanLinkStage(temp: string, scratch: NodeId) {
+	const rootFd = privateRoot(path.dirname(temp));
+	try {
+		const sys = libc.symbols, folder = Buffer.from(`${path.basename(temp)}\0`);
+		if (!exists(temp)) return;
+		const stageFd = sys.openat(rootFd, folder, directoryFlags);
+		if (stageFd < 0) refuse(`Kit cannot open the staging folder at ${temp}`);
+		try {
+			if (!sameNode(nodeId(fs.fstatSync(stageFd, { bigint: true })), scratch)) refuse(`The staging folder changed: ${temp}`);
+			if (sys.unlinkat(rootFd, folder, mac ? 0x80 : 0x200) !== 0) refuse(`Kit could not remove the empty staging folder: ${temp}`);
+			fs.fsyncSync(rootFd);
+		} finally { fs.closeSync(stageFd); }
+	} finally { fs.closeSync(rootFd); }
 }
 
 function linkEntries(fd: number, stageFd: number, file: string, slot: string, target: string): LinkEntries {

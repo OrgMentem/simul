@@ -13,7 +13,7 @@ import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owne
 import type { Owner } from "../owners/index";
 import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
-import { isLink, runFolderStep, sameInode, type FolderStep } from "./folder-steps";
+import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
 import { runSecretStep, type SecretStep } from "../secret-steps";
@@ -187,7 +187,7 @@ export type Step = FolderStep
 	| ({ type: "file" } & FileWrite)
 	| SourceMarker
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
-	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true; parent?: Scratch; original?: Scratch; scratch?: Scratch; staged?: Scratch }
+	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true; parent?: Scratch; original?: Scratch; localStage?: true; scratch?: Scratch; staged?: Scratch }
 	| { type: "source-proof"; path: string; digest: string }
 	| SecretStep;
 
@@ -438,19 +438,11 @@ function runItemLink(step: Extract<Step, { type: "link" }>, resumed: boolean, te
 	prepare: (next: Step) => void, staged: (point?: "scratch-written") => void): Step {
 	const { path: file, original, parent, target } = step;
 	const dir = path.dirname(file), slot = path.join(temp, "link");
-	if (!original || !parent || path.dirname(temp) !== dir) changed(file);
+	if (!original || !parent || path.dirname(temp) === dir) changed(file);
 	const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
 	try {
 		if (!sameNode(nodeId(fs.fstatSync(fd, { bigint: true })), parent)) changed(dir);
 		const inverse = { ...step, create: !step.create, staged: undefined, scratch: undefined };
-		if (resumed && step.staged && !exists(temp)) {
-			// The private folder is gone: only a completed effect can have removed it.
-			if (step.create) {
-				if (!isLink(file, target) || !sameInode(file, step.staged)) changed(file);
-				inverse.original = step.staged;
-			} else if (exists(file)) changed(file);
-			return inverse;
-		}
 		return withLinkStage(fd, file, temp, target, step.scratch, resumed, (entries, scratch) => {
 			if (!step.scratch) prepare({ ...step, scratch });
 			if (step.create) {
@@ -474,7 +466,7 @@ function runItemLink(step: Extract<Step, { type: "link" }>, resumed: boolean, te
 				return inverse;
 			}
 			if (!exists(slot)) {
-				if (step.staged && resumed && !exists(file)) return inverse;
+				if (step.staged && resumed && !exists(file) && sameInode(temp, scratch)) return inverse;
 				if (step.staged || !sameNode(entries.identity(false), original)) changed(file);
 				entries.move(true);
 				staged();
@@ -504,6 +496,20 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 	if (resumed && step.type === "move" && sameInode(plainPath(step.to), step.item)) {
 		if (!matches(evidence(step.to), step.item)) changed(step.to);
 		return inverseMove(step, step.item);
+	}
+	if (step.type === "retire") {
+		const { from, to, tomb, item } = step;
+		const copied = evidence(plainPath(to));
+		if (!copied || !step.published || !matches(copied, step.published)) changed(from, to);
+		if (exists(plainPath(tomb))) {
+			if (!resumed || !matches(evidence(tomb), item)) changed(from, tomb);
+		} else {
+			const at = located(plainPath(from), to, item);
+			if (!at) changed(from, to);
+			beforeMove?.(at);
+			renameNew(at, tomb);
+		}
+		return inverseMove(step, copied);
 	}
 	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;
 	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
@@ -545,18 +551,6 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				renameNew(copy, step.to);
 			} else if (!resumed || !step.staged || !matches(evidence(step.to), step.staged)) changed(copy, step.to);
 			return null;
-		}
-		case "retire": {
-			const { from, to, tomb, item } = step;
-			const copied = evidence(to);
-			if (!copied || !step.published || !matches(copied, step.published)) changed(from, to);
-			if (!exists(tomb)) {
-				const at = located(from, to, item);
-				if (!at) changed(from, to);
-				beforeMove?.(at);
-				renameNew(at, tomb);
-			} else if (!resumed || !matches(evidence(tomb), item)) changed(from, tomb);
-			return inverseMove(step, copied);
 		}
 		case "mkdir": {
 			const info = stat(step.path);

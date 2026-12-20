@@ -13,7 +13,7 @@ import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
+import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
 import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
@@ -146,8 +146,13 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	else write();
 }
 
-function tempFor(j: Journal, step: Step, index: number) {
-	return path.join(path.dirname(stepPaths(step).at(-1)!), `.kit-write-${j.plan.id}-${index}`);
+function tempFor(j: Journal, step: Step, index: number, journal?: string) {
+	const name = `.kit-write-${j.plan.id}-${index}`;
+	if (step.type === "link" && step.original) {
+		if (!journal) refuse("An item link needs a private journal");
+		return path.join(step.localStage ? path.join(path.dirname(step.path), ".kit-link-stage") : journal, name);
+	}
+	return path.join(path.dirname(stepPaths(step).at(-1)!), name);
 }
 
 function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
@@ -293,7 +298,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			}
 			checkpoint(`intent:${i}`);
-			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i), fds, next => {
+			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i, ctx.dir), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
 				const scratch = (next.type === "file" || next.type === "source-marker") && !next.created
@@ -347,6 +352,10 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		verify?.();
 		if (end !== steps.length) return;
+		// Keep the stage as evidence until the receipt. A crash during cleanup
+		// resumes here with the cursor past the link, never by replaying it.
+		for (const [index, step] of steps.entries()) if (step.type === "link" && step.scratch)
+			cleanLinkStage(tempFor(j, step, index, ctx.dir), step.scratch);
 		j.phase = "done";
 		persist();
 		checkpoint("done");

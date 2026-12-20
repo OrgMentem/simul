@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { hostId, withJournal } from "../src/kit/journal";
-import { nodeId, stat } from "../src/kit/engine/disk";
+import { evidence, nodeId, stat } from "../src/kit/engine/disk";
 import { runStep } from "../src/kit/engine/steps";
 
 const exists = fs.existsSync;
@@ -472,6 +472,65 @@ test("Delete in ~/.agents settles a completed move even if the installer reuses 
 	} finally { f.close(); }
 });
 
+test("Delete in ~/.agents verifies the retirement tomb and copy before looking at a reinstalled symlink", () => {
+	const f = fixture();
+	try {
+		const from = f.rel(".agents/skills/herdr"), to = write(f.rel("trash/herdr"), "Original");
+		const tomb = write(f.rel(".agents/skills/.kit-tomb"), "Original"), stage = f.rel("trash/.kit-copy");
+		const item = evidence(tomb)!, published = evidence(to)!;
+		const installed = write(f.rel("new/SKILL.md"), "New install");
+		fs.symlinkSync(path.dirname(installed), from);
+		const unexpected = () => { throw new Error("Finish must not touch the source again"); };
+		const finish = () => runStep({ type: "retire", from, to, tomb, stage, item, published }, true, "", [], unexpected, unexpected, unexpected);
+		expect(finish()).toMatchObject({ type: "move", from: to, to: from, item: published });
+		expect(fs.readlinkSync(from)).toBe(path.dirname(installed));
+		expect(read(installed)).toBe("New install");
+		write(tomb, "Not the retired item");
+		expect(finish).toThrow(/disk does not match/);
+		write(tomb, "Original");
+		write(to, "Not the published copy");
+		expect(finish).toThrow(/disk does not match/);
+	} finally { f.close(); }
+});
+
+test("Remove link refuses Finish without its recorded private folder before the receipt", () => {
+	const f = fixture();
+	try {
+		const link = f.rel(".agents/skills/lost");
+		fs.mkdirSync(path.dirname(link), { recursive: true });
+		fs.symlinkSync("../../missing", link);
+		f.grant(f.rel(".agents"));
+		const draft = f.plan({ op: "remove-link", path: link });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "prepared:0").crash).toBe("SIGKILL");
+		const stage = f.rel("state/simul/kit-journal", `.kit-write-${draft.id}-0`);
+		fs.renameSync(stage, f.rel("held"));
+		f.refuse(["recover", draft.id, "finish", "--yes"], /cannot open the staging folder/);
+		expect(fs.readlinkSync(f.rel("held/link"))).toBe("../../missing");
+		fs.renameSync(f.rel("held"), stage);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(exists(stage)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Remove link cleans the journal folder only after its receipt and leaves the shared parent alone", () => {
+	const f = fixture();
+	try {
+		const dir = f.rel(".agents/skills"), link = path.join(dir, "lost");
+		fs.mkdirSync(dir, { recursive: true });
+		fs.symlinkSync("../../missing", link);
+		f.grant(f.rel(".agents"));
+		const draft = f.plan({ op: "remove-link", path: link });
+		const name = `.kit-write-${draft.id}-0`, stage = f.rel("state/simul/kit-journal", name);
+		const neighbor = path.join(dir, name);
+		fs.mkdirSync(neighbor, { mode: 0o700 });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		expect(fs.readdirSync(stage)).toEqual([]);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(exists(stage)).toBe(false);
+		expect(fs.readdirSync(dir)).toEqual([name]);
+	} finally { f.close(); }
+});
+
 test("Remove link Undo resumes after creating the private link but before recording its inode", () => {
 	const f = fixture();
 	try {
@@ -482,7 +541,8 @@ test("Remove link Undo resumes after creating the private link but before record
 		const draft = f.plan({ op: "remove-link", path: link });
 		f.ok(["apply", draft.id, draft.effect, "--yes"]);
 		expect(f.cli(["undo", draft.id, "--yes"], undefined, "scratch-written:0").crash).toBe("SIGKILL");
-		const [name] = fs.readdirSync(dir), stage = path.join(dir, name);
+		const journal = f.rel("state/simul/kit-journal");
+		const stage = path.join(journal, fs.readdirSync(journal).find(name => name.startsWith(".kit-write-"))!);
 		expect(fs.lstatSync(stage).mode & 0o777).toBe(0o700);
 		const inode = fs.lstatSync(path.join(stage, "link")).ino;
 		f.ok(["recover", draft.id, "finish", "--yes"]);
@@ -499,8 +559,10 @@ test.if(process.platform === "darwin")("Remove link accepts a renumbered volume 
 		fs.mkdirSync(dir, { recursive: true });
 		fs.symlinkSync("../../missing", link);
 		const prior = (file: string) => ({ ...nodeId(stat(file)!), dev: "99999999" });
+		const journal = f.rel("journal");
+		fs.mkdirSync(journal, { mode: 0o700 });
 		runStep({ type: "link", path: link, target: "../../missing", create: false,
-			parent: prior(dir), original: prior(link) }, false, path.join(dir, ".kit-write-slot"), [],
+			parent: prior(dir), original: prior(link) }, false, path.join(journal, ".kit-write-slot"), [],
 			next => json(f.rel("prepared.json"), next), () => expect(stat(link)).toBeNull());
 		expect(fs.readdirSync(dir)).toEqual([]);
 	} finally { f.close(); }
@@ -509,19 +571,20 @@ test.if(process.platform === "darwin")("Remove link accepts a renumbered volume 
 test("Remove link rolls back inside the pinned parent when someone swaps the directory before disposal", () => {
 	const f = fixture();
 	try {
-		const dir = f.rel(".agents/skills"), link = path.join(dir, "lost"), slot = path.join(dir, ".kit-write-slot");
+		const dir = f.rel(".agents/skills"), link = path.join(dir, "lost"), slot = f.rel("journal/.kit-write-slot");
 		fs.mkdirSync(dir, { recursive: true });
+		fs.mkdirSync(path.dirname(slot), { mode: 0o700 });
 		fs.symlinkSync("../../missing", link);
 		expect(() => runStep({ type: "link", path: link, target: "../../missing", create: false,
 			parent: nodeId(stat(dir)!), original: nodeId(stat(link)!) }, false, slot, [], next => {
 			json(f.rel("prepared.json"), next);
 			if (next.type !== "link" || !next.staged) return;
 			fs.renameSync(dir, f.rel("previous"));
-			write(slot, "New folder's file");
+			write(path.join(dir, ".kit-write-slot"), "New folder's file");
 			write(link, "New folder's item");
 		}, () => expect(fs.readlinkSync(path.join(slot, "link"))).toBe("../../missing"))).toThrow(/disk does not match/);
 		expect(fs.readlinkSync(f.rel("previous/lost"))).toBe("../../missing");
-		expect(read(slot)).toBe("New folder's file");
+		expect(read(path.join(dir, ".kit-write-slot"))).toBe("New folder's file");
 		expect(read(link)).toBe("New folder's item");
 	} finally { f.close(); }
 });
@@ -535,7 +598,7 @@ test("Remove link restores a replacement found in the staging slot instead of un
 		f.grant(f.rel(".agents"));
 		const draft = f.plan({ op: "remove-link", path: link });
 		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
-		const slot = path.join(dir, `.kit-write-${draft.id}-0`, "link");
+		const slot = f.rel("state/simul/kit-journal", `.kit-write-${draft.id}-0`, "link");
 		fs.renameSync(slot, f.rel("saved"));
 		write(slot, "Someone else's file");
 		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
@@ -553,7 +616,7 @@ test("Remove link never disposes an entry in a replacement staging directory", (
 		f.grant(f.rel(".agents"));
 		const draft = f.plan({ op: "remove-link", path: link });
 		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "prepared:0").crash).toBe("SIGKILL");
-		const stage = path.join(dir, `.kit-write-${draft.id}-0`);
+		const stage = f.rel("state/simul/kit-journal", `.kit-write-${draft.id}-0`);
 		fs.renameSync(stage, f.rel("saved"));
 		fs.mkdirSync(stage, { mode: 0o700 });
 		const occupant = write(path.join(stage, "link"), "Another file");

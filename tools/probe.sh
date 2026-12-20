@@ -84,15 +84,18 @@ limited() {
 	local began=$SECONDS
 	/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@" >"$scratch/out" 2>"$scratch/err" &
 	local pid=$!
-	(sleep "$OVNFS_SECONDS" && kill -TERM -- "-$pid" && sleep 1 && kill -KILL -- "-$pid") >/dev/null 2>&1 &
+	rm -f -- "$scratch/late"
+	(sleep "$OVNFS_SECONDS" && : >"$scratch/late" && kill -TERM -- "-$pid" && sleep 1 && kill -KILL -- "-$pid") >/dev/null 2>&1 &
 	local watcher=$!
 	wait "$pid"
 	local status=$?
 	pkill -P "$watcher" sleep 2>/dev/null
 	kill "$watcher" 2>/dev/null
 	wait "$watcher" 2>/dev/null
-	# Killed by a signal once the time was up: the watcher stopped it.
-	if [ "$status" -ge 128 ] && [ $((SECONDS - began)) -ge "$OVNFS_SECONDS" ]; then
+	# The time was up: whatever of the group outlived the leader's TERM
+	# (a child that ignores it) goes now; the call took too long.
+	if [ -e "$scratch/late" ]; then
+		kill -KILL -- "-$pid" 2>/dev/null
 		status=124
 	fi
 	return $status

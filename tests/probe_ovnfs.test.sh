@@ -22,6 +22,7 @@ case ${OVNFS_MODE:-ok} in
 fail) echo "dial unix admin.sock: connect: connection refused" >&2; exit 1 ;;
 hang) exec sleep 30 ;;
 deaf) trap '' TERM; sleep 29.5 & wait ;;
+orphan) sh -c 'trap "" TERM; sleep 28.5' & wait ;;
 esac
 case $1 in
 ls) echo '{"checkouts":[{"name":"kit-trash","id":"I","path":"/c/kit-trash","source":"/r","touched":"T"}],"snapshots":[]}' ;;
@@ -60,6 +61,11 @@ ok "a call that ignores TERM, with a child that keeps its output open: killed a 
 sleep 0.3
 ! pgrep -f 'sleep 29.5' >/dev/null || fail "a deaf daemon" "its child still runs"
 ok "the timeout stops the call's children too"
+out=$(OVNFS_MODE=orphan look)
+[[ $out == *'@@ ovnfs-failed ovnfs did not answer in 1 seconds' ]] || fail "a child that ignores TERM" "$out"
+sleep 0.3
+! pgrep -f 'sleep 28.5' >/dev/null || fail "a child that ignores TERM" "it outlived its parent's timeout"
+ok "a child that ignores TERM while its parent exits is stopped too"
 out=$(OMP_STATUS=1 look) && fail "omp failed" "the look succeeded: $out"
 ok "omp's failure is the look's, after the ovnfs part"
 /bin/mv "$tmp/bin/ovnfs" "$tmp/ovnfs"

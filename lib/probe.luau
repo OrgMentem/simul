@@ -968,21 +968,6 @@ function Probe.removal(list: { Leftover }, path: string, stamp: string?): (strin
 	return nil, name .. " is not a leftover of this repo any more"
 end
 
--- Whether a live pane session now runs the checkout at `path` in `list` (a
--- pane can resume its session while the look before a removal runs).
-function Probe.claimed(list: { Leftover }, path: string, live: { [string]: boolean }?): boolean
-	if live == nil then
-		return true
-	end
-	for _, entry in list do
-		local checkout = entry.checkout
-		if entry.path == path and checkout ~= nil and checkout.session ~= nil and live[checkout.session] then
-			return true
-		end
-	end
-	return false
-end
-
 local function identity(common: string, origin: string): Identity
 	local who: Identity = {}
 	if common ~= "" then

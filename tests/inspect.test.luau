@@ -55,29 +55,21 @@ end
 
 do
 	local Hibernate = require("../lib/hibernate")
-	local api = fake({ existing = { ["/saved.jsonl"] = true } })
+	local api = fake({})
 	local states = Hibernate.snapshot({
-		{ pane = 1, hibernated = true, can_sleep = false },
-		{ pane = 2, can_sleep = true, omp_session_file = "/saved.jsonl" },
-		{ pane = 3, can_sleep = true, omp_session_file = "/missing.jsonl" },
-		{ pane = 4, can_sleep = true, keep_awake = true },
-		{ pane = 5, can_sleep = true, working = true },
-		{ pane = 6 },
-	}, api.fs.exists, 100)
-	check("inspect: only a resumable pane can sleep", states["1"] == "asleep" and states["2"] == "ready"
-		and not states["3"] and not states["4"] and not states["5"] and not states["6"])
+		{ pane = 1, hibernated = true },
+		{ pane = 2, can_sleep = true },
+		{ pane = 3, hibernated = true, exited = 0 },
+		{ pane = 4 },
+	})
+	check("inspect: only a sleeping pane is noted", states["1"] == "asleep" and not states["2"] and not states["3"] and not states["4"])
 	api.kv.get = function() return states end
-	local function attach(settings)
-		local list = { { pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }
-		Hibernate.attach(api, { settings = settings, window_key = function() return "" end }, list, { [1] = true, [2] = true })
-		return list
-	end
-	local off = attach({ get = function() return false end })
-	check("inspect: disabling hibernation still allows wake", off[1].sleep == "asleep" and off[2].sleep == nil)
-	local old = attach({ get = function() error("unknown setting") end })
-	check("inspect: older windows cannot request hibernation", old[2].sleep == nil)
-	local on = attach({ get = function() return true end })
-	check("inspect: the local eligible agent can sleep", on[2].sleep == "ready")
+	local list = { { pane = 1, state = "idle", model = "the frozen dock's model" }, { pane = 2, state = "idle" } }
+	Hibernate.attach(api, { window_key = function() return "" end }, list, { [1] = true, [2] = true })
+	check("inspect: the local sleeping agent shows asleep", list[1].sleep == "asleep" and list[2].sleep == nil)
+	local remote = { { pane = 1, state = "idle" } }
+	Hibernate.attach(api, { window_key = function() return "" end }, remote, { [2] = true })
+	check("inspect: another window's pane is not marked", remote[1].sleep == nil)
 end
 
 do
@@ -88,46 +80,15 @@ do
 	api.kv.set = function(name, states) store[name] = states end
 	local owner = true
 	local function owns() return owner end
-	local ready = { { pane = 7, can_sleep = true } }
-	Hibernate.publish(api, "other", ready, owns, 100)
-	Hibernate.publish(api, "other", { { pane = 7, hibernated = true } }, owns, 100)
+	Hibernate.publish(api, "other", { { pane = 7, hibernated = true } }, owns)
 	owner = false
 	local successor = fake({ kv = store })
 	successor.kv.set = api.kv.set
-	Hibernate.publish(successor, "other", ready, function() return true end, 100)
+	Hibernate.publish(successor, "other", { { pane = 7 } }, function() return true end)
 	Kv.check(api)
 	local agent = { pane = 7, state = "idle" }
-	Hibernate.attach(api, { window_key = function() return "other" end, settings = { get = function() return true end } }, { agent }, { [7] = true })
-	check("inspect: the previous host cannot undo its successor's wake", agent.sleep == "ready")
-end
-
-do
-	local Hibernate = require("../lib/hibernate")
-	local store = {}
-	local api = fake({ kv = store, answer = { status = 0 } })
-	api.kv.set = function(name, value) store[name] = value end
-	local window = { window_key = function() return "" end, settings = { get = function() return true end } }
-	local function look(pane, state, started_s)
-		Hibernate.publish(api, "", { { pane = pane, hibernated = state == "asleep", can_sleep = state == "ready" } },
-			function() return true end, started_s)
-		local agent = { pane = pane, state = "idle", model = "model from the awake list" }
-		Hibernate.attach(api, window, { agent }, { [pane] = true })
-		Hibernate.published({ agent })
-		return agent.sleep
-	end
-	for _, pane in { 41, 42 } do
-		local before = os.time() - 1
-		Hibernate.run(api, window, "tern", pane, false, function(reason) assert(reason == nil) end)
-		look(pane, "ready", before)
-		check("inspect: a delayed ready look cannot release a reply", Hibernate.blocks_send(pane))
-		local after = os.time() + 1
-		if pane == 41 then
-			look(pane, "asleep", after)
-			check("inspect: the old model prevented publication of sleep", Hibernate.blocks_send(pane))
-		end
-		local sleep = look(pane, "ready", after + 1)
-		check("inspect: a newer ready look releases replies after a wake outside Simul", sleep == "ready" and not Hibernate.blocks_send(pane))
-	end
+	Hibernate.attach(api, { window_key = function() return "other" end }, { agent }, { [7] = true })
+	check("inspect: the previous host cannot undo its successor's wake", agent.sleep == nil)
 end
 
 -- `run` through its process answer: how often `done` ran, what it got and

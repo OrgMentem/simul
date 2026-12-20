@@ -593,76 +593,22 @@ local function final_count(acks): number
 	return n
 end
 
+-- A reply to a pane Tern hibernated goes by `ask`: Tern keeps it, wakes the
+-- pane and sends it once omp is ready. A slash command needs the live pane.
 do
 	Actions.reset()
 	local world = new_world()
-	local agent = row(5, "idle", 100, { sleep = "ready", placed_lane = "idle", cache = { last = NOW - 300, ttl = 300 } })
-	local ctx = make_ctx(world, { agent })
-	local calls, finish = {}, nil
-	ctx.verbs.sleep_pane = function(_, pane, wake, done)
-		table.insert(calls, { pane, wake })
-		finish = done
+	local ctx = make_ctx(world, { row(81, "idle", 100, { sleep = "asleep" }) })
+	local function send(id, text)
+		local acks = cycle(box({ send_rec(id, 81, text) }), nil, ctx)
+		return ack_of(acks, id)
 	end
-	local function command(id, act)
-		return box({ rec(id, act, { pane = 5, identity = identity(5) }) })
-	end
-	local sleep = command("900.b1.1", "hibernate")
-	local acks = cycle(sleep, nil, ctx)
-	acks = cycle(sleep, acks, ctx)
-	check("hibernate: only the chosen pane, once while Tern answers", #calls == 1 and calls[1][1] == 5 and not calls[1][2]
-		and ack_of(acks, "900.b1.1") == nil)
-	finish(nil)
-	acks = cycle(sleep, acks, ctx)
-	check("hibernate: the CLI accepted the command", ack_of(acks, "900.b1.1").status == "done")
-	agent.sleep = "asleep"
-	local send = cycle(box({ send_rec("900.b1.2", 5, "hello") }), nil, ctx)
-	check("hibernate: a reply queued before sleep stays unsent", ack_of(send, "900.b1.2").status == "not_sent" and count(world, "ask") == 0)
-	local wake = command("900.b1.3", "wake-pane")
-	acks = cycle(wake, nil, ctx)
-	finish("Session file was moved or deleted")
-	acks = cycle(wake, acks, ctx)
-	local failure = ack_of(acks, "900.b1.3")
-	check("wake: the CLI refusal reaches the card", calls[2][2] and failure.status == "failed" and failure.detail == "Session file was moved or deleted")
-	agent.sleep, agent.cache.last = "ready", NOW
-	acks = cycle(command("900.b1.4", "hibernate"), nil, ctx)
-	check("hibernate: the cache warmed up since the menu opened", ack_of(acks, "900.b1.4").status == "refused" and #calls == 2)
-	agent.cache.last = NOW - 600
-	world.fresh[5] = row(5, "working")
-	acks = cycle(command("900.b1.5", "hibernate"), nil, ctx)
-	check("hibernate: the pane started a turn since the poll", ack_of(acks, "900.b1.5").status == "refused" and #calls == 2)
-end
-
-do
-	Actions.reset()
-	local Hibernate = require("../lib/hibernate")
-	local world = new_world()
-	local ctx = make_ctx(world, { row(81, "idle", 100, { sleep = "ready" }) })
-	local finish
-	local api = { process = { run = function(_, _, callback) finish = callback end } }
-	local window = { window_key = function() return "" end, settings = { get = function() return true end } }
-	local function send(id)
-		local acks = cycle(box({ send_rec(id, 81, "hello") }), nil, ctx)
-		return ack_of(acks, id).status
-	end
-	-- Another roster still has a ready list. Its sends reach dispatch before
-	-- this command finishes, and again before the next poll publishes sleep.
-	Hibernate.run(api, window, "tern", 81, false, function(reason) assert(reason == nil) end)
-	check("another roster cannot send while hibernate runs", send("900.b1.1") == "not_sent" and count(world, "ask") == 0)
-	finish({ status = 0 })
-	check("a ready poll cannot send after hibernate succeeds", send("900.b1.2") == "not_sent" and count(world, "ask") == 0)
-	local next_list = { row(81) }
-	api.kv = { get = function() return { ["81"] = "asleep" } end }
-	Hibernate.attach(api, window, next_list, { [81] = true })
-	check("a reply cannot slip between reading and publishing the sleeping pane",
-		next_list[1].sleep == "asleep" and send("900.b1.3") == "not_sent" and count(world, "ask") == 0)
-	ctx.agents = next_list
-	Hibernate.published(ctx.agents)
-	check("the published list keeps the pane asleep", send("900.b1.4") == "not_sent" and count(world, "ask") == 0)
-	Hibernate.run(api, window, "tern", 81, true, function(reason) assert(reason == nil) end)
-	finish({ status = 0 })
-	ctx.agents[1].sleep = nil
-	send("900.b1.5")
-	check("the pane accepts a new reply after wake succeeds", count(world, "ask") == 1)
+	local reply = send("900.b1.1", "hello")
+	check("a reply to a sleeping pane goes to Tern, which wakes it", count(world, "ask") == 1)
+	check("the reply waits for omp's receipt while Tern wakes the pane", reply.status == "queued")
+	local command = send("900.b1.2", "/compact")
+	check("a slash command to a sleeping pane waits until it wakes", command.status == "not_sent"
+		and command.detail == "Choose Wake pane in Tern first" and count(world, "ask") == 1)
 end
 
 -- A send too long for the outbox waits in a file (lib/spill.luau): the window

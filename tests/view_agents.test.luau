@@ -1495,8 +1495,8 @@ do
 	asleep.sleep = "asleep"
 	local sleep_app = app_of(sleeping)
 	local sleep_card = card_of(sleep_app, asleep)
-	check("a sleeping pane shows its state without offering reply or restart", Fake.by_key(sleep_card, "asleep") ~= nil
-		and Fake.path(sleep_app, C.path_editor("idle", 108)) == nil and not has_act(sleep_card, "restart=108"))
+	check("a sleeping pane shows its state and takes a reply, not a restart", Fake.by_key(sleep_card, "asleep") ~= nil
+		and Fake.path(sleep_app, C.path_editor("idle", 108)) ~= nil and not has_act(sleep_card, "restart=108"))
 	-- Needs-you and idle cards ignore stream data and subagents, and keep their message.
 	local subs = { { name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/a/b.md" } } }
 	for _, pane in { 108, 101 } do

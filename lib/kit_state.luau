@@ -662,8 +662,10 @@ function Kit.loadout(st)
 	return not st.review and Kit.loadout_view(st)
 end
 
+-- A review is one list: it never folds, so the phone, which hides its
+-- group's head, always shows its rows.
 function Kit.folded(st, source)
-	if st.query.text ~= "" then return false end
+	if st.query.text ~= "" or source.kind == "review" then return false end
 	local fold = st.folds[source.path]
 	return fold == 0 or (fold == nil and source.kind == "rest")
 end

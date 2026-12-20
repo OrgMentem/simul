@@ -1,5 +1,21 @@
 # Simul and Spheres changelog
 
+## Changes in 0.442.1
+
+- On the phone, a Find in an open Kit review shows how many faults
+  match, for example **Faults · 1 of 3**. Scan notices count too.
+
+## Changes in 0.442.0
+
+- **Kit's list on the phone is now called Notices.** "Needs you" stays the
+  word for agents.
+- **One way into a review on the phone.** Tap **Review** on a line of
+  **Notices**. The open review has a heading with its name, its count and
+  ×, which returns to all items. The flame and warning marks no longer show
+  at the end of the sphere row.
+- When the phone groups by bundle, **Notices** holds the lines that open
+  the reviews.
+
 ## Changes in 0.441.2
 
 - Spheres: on a phone, Kit's loadout no longer shows the "From …" line of bundles. A tap on its

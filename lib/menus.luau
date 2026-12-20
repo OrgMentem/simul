@@ -403,8 +403,10 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
 	end
 	local sleep = Model.sleep_action(agent, now)
-	if sleep ~= nil then
-		table.insert(out, item(sleep .. "=" .. pane, if sleep == "hibernate" then "Hibernate" else "Wake", sleep))
+	if sleep == "hibernate" then
+		table.insert(out, item("hibernate=" .. pane, "Hibernate", "hibernate"))
+	elseif sleep == "wake-pane" then
+		table.insert(out, item("wake-pane=" .. pane, "Wake", "wake-pane"))
 	end
 	-- An idle agent on an older omp restarts at once; one Tern no longer
 	-- draws restarts at once while idle, and reviews first while it works

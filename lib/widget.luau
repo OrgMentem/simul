@@ -39,6 +39,8 @@ export type CardButton = {
 }
 
 export type CardRow = {
+	heading: boolean?,
+	meter: number?,
 	id: string?,
 	label: string?,
 	text: string,
@@ -186,7 +188,11 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 				cache.minutes(head_cache.left :: number),
 				math.floor((head_cache.ttl :: number) / 60 + 0.5)
 			)
-		table.insert(rows, { text = card_text(head_text, 38), tone = "muted" })
+		table.insert(rows, {
+			text = card_text(head_text, 38),
+			meter = W.life(head_cache),
+			tone = if head_cache.state == "cold" then "error" elseif head_cache.state == "expiring" then "warn" else "muted",
+		})
 		if head_cache.state ~= "unknown" then
 			table.insert(rows, {
 				text = card_text("Lifetime " .. (string.gsub(cache.basis(head.cache), "^lifetime ", "")), 38),
@@ -194,7 +200,7 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 			})
 		end
 	end
-	table.insert(rows, { text = "By cache time", tone = "muted" })
+	table.insert(rows, { text = "By cache time", heading = true })
 	table.insert(rows, {
 		text = card_text(string.format("%d working · %d idle", counts.working, counts.idle), 38),
 		tone = "muted",
@@ -282,7 +288,8 @@ local state = {
 local function card_key(card: { CardRow }?): string
 	local parts: { string } = {}
 	for _, row in card or {} do
-		table.insert(parts, string.format("%s|%s|%s|%s", row.id or "", row.label or "", row.text, row.tone or ""))
+		table.insert(parts, string.format("%s|%s|%s|%s|%s|%s", row.id or "", row.label or "", row.text,
+			row.tone or "", if row.heading then "h" else "", tostring(row.meter)))
 		for _, act in row.actions or {} do
 			table.insert(parts, string.format("=%s:%s", act.id, act.label))
 		end

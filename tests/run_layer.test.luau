@@ -416,9 +416,23 @@ do
 	local long: any = { id = "8", cwd = "/p", key = "k", label = "k", status = "running", started = 180 - 9 * 86400 }
 	check("run ages write as the roster's: now, not just now, and weeks past a week",
 		RunLayer.state_line(fresh, 180) == "now" and RunLayer.state_line(long, 180) == "running 1w")
-	local card = Runs.widget_view({ boot, done, s }).card
-	check("the widget omits state words but keeps the finished runs' ages", card[1].text == "" and card[1].tone == "accent"
-		and card[2].text:match("^%d+%a+ ago$") ~= nil and card[2].tone == "muted" and card[3].tone == "warn")
+	local card = Runs.widget_view({ done, boot, r, s, long }).card
+	check("the widget groups runs by status and counts each group",
+		card[1].heading and card[1].text == "Running" and card[1].label == "2"
+		and card[4].heading and card[4].text == "Failed" and card[4].label == "1"
+		and card[6].heading and card[6].text == "Ended" and card[6].label == "2")
+	check("only run rows have ids and buttons", card[1].id == nil and card[1].actions == nil
+		and card[2].id == boot.id and card[3].id == long.id and card[3].actions[2].id == "stop"
+		and card[5].id == r.id and card[5].actions[2].id == "close")
+	check("the widget omits state words but keeps the finished runs' ages", card[2].text == "" and card[2].tone == "accent"
+		and card[7].text:match("^%d+%a+ ago$") ~= nil and card[7].tone == "muted" and card[8].tone == "warn")
+	local only_failed = Runs.widget_view({ r }).card
+	check("the widget skips empty sections", #only_failed == 2 and only_failed[1].text == "Failed" and only_failed[2].id == r.id)
+	check("ended runs alone do not show the widget", Runs.widget_view({ done, s }) == nil)
+	local many = table.create(30, long)
+	table.insert(many, r)
+	local full = Runs.widget_view(many).card
+	check("the last slot cannot hold a heading without its run", #full == 31 and full[31].id == long.id)
 	local mine: any = { id = "5", cwd = "/p", key = "k", label = "k", cmd = "zensical serve", pane = 5, started = 100, status = "running", seen = true, prev = "" }
 	Runs.step(mine, { running = { line = "vim notes.md", ms = 5 }, last = { line = "zensical serve", status = 0, took_ms = 9 } }, 130)
 	check("another program in the run's shell: the run ended", mine.status == "done")

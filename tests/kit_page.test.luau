@@ -928,10 +928,10 @@ Kit.leave(Kit.get(owner_pane))
 do
 	table.clear(requests)
 	table.clear(timers)
-	local opened
+	local opened, choice_path
 	local function page_with(data, saved_state)
-		local st = Kit.init({}, api, saved_state, { render = function() end, focus = function() end, reveal = function() end,
-			reveal = function() end, open = function(path) opened = path end })
+		local st = Kit.init({}, api, saved_state, { render = function() end, focus = function() end,
+			reveal = function(path) choice_path = path end, open = function(path) opened = path end })
 		open_page(st)
 		finish(data)
 		drain_secrets()
@@ -1090,8 +1090,19 @@ do
 	check("m opens the Move sheet for the item under the cursor", page.write.form.kind == "move")
 	Kit.key(page, { name = "enter" })
 	check("Return chooses nothing before a row has the cursor", #requests == 0 and page.write.form.kind == "move")
+	Kit.key(page, { name = "up" })
+	local Fake = require("./helpers/fake_ui")
+	local layer = View.sheet(page)
+	local new_bundle = Fake.by_class(layer, "is-cur")[1]
+	check("wrapping to New bundle reveals the selected row", new_bundle and new_bundle.p.actions.click == "kit-w-new-bundle"
+		and choice_path == Fake.event_id(layer, new_bundle, "layer"))
 	Kit.key(page, { name = "down" })
-	verify_children(sheet_or_item(page, wide))
+	layer = View.sheet(page)
+	verify_children(layer)
+	local destination = Fake.by_class(layer, "is-cur")[1]
+	check("wrapping past the current bundle reveals the destination Return will use",
+		destination and destination.p.actions.click == "kit-w-target=/home/beta/.agents"
+			and choice_path == Fake.event_id(layer, destination, "layer"))
 	Kit.key(page, { name = "enter" })
 	check("the arrows skip the current bundle and Return moves the item to the next",
 		#requests == 1 and inputs.request.op == "move" and inputs.request.destination == "/home/beta/.agents")

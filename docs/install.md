@@ -205,6 +205,10 @@ Start each command ID with `plugin.simul.` and add one of these names:
 `quote-selection`, `dismiss`, `marker-1` to `marker-5`,
 `restart-outdated` and `restart-agent`.
 
+The [commands in Simul](reference/palette.md#in-the-simul-pane) use `view-agents`,
+`view-projects`, `view-kit`, `search`, `sheet-new` and `sheet-keys`.
+Tern applies custom bindings across panes. Keep the plain keys free for typing.
+
 - On the Mac, see [Simul keys](reference/keys.md#global) for the default shortcuts.
 - On Linux and Windows, only `next-attention` and `back` have a key unless you bind the other commands.
 - On the iPhone, only `open` exists, and it has no key.

@@ -949,7 +949,7 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_spheres,Cases.side_question} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_spheres,Cases.side_question,Cases.palette} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -1439,6 +1439,27 @@ function Cases.find_spheres(R)
 	R.perform(r,"search-keep",nil,nil,nil); draw()
 	tap(EYE.."fc-ffo.editor"); draw()
 	check("the closed eye shows them over a kept filter",u.search_open and spheres()~=nil and Search.buffer(u).text=="ledger")
+end
+
+function Cases.palette(R)
+	local r=R.init(H.cx,nil)
+	R.adopt(r,scene("Work"),os.time())
+	local commands=require("../../lib/roster_commands")
+	local dock={p={}}
+	commands.decorate(r,{dock=dock})
+	local function run(name)
+		H.block.event(r,{ev="action",id="dock",act="roster-command",value=name},H.cx)
+	end
+	run("search")
+	check("the palette opens Find in the roster",r.ui.search_open)
+	TextEdit.set(Search.buffer(r.ui),"ledger")
+	run("view-projects")
+	check("a queued palette command leaves the active search alone",r.ui.view=="agents"
+		and r.ui.search_open and Search.buffer(r.ui).text=="ledger")
+	R.perform(r,"search-keep",nil,nil,nil)
+	commands.decorate(r,{dock=dock,layer={}})
+	run("sheet-new")
+	check("a palette command cannot open another form over a layer",not r.ui.sheet)
 end
 
 function Cases.controls_native(R)

@@ -284,6 +284,10 @@ function Tour.key(ui: any, key: any): boolean
 	return true
 end
 
+function Tour.drawn(ui: any): boolean
+	return state(ui).drawn
+end
+
 -- Whether the dock dims: while the card shows, but for the last step,
 -- which points at it.
 function Tour.dims(ui: any): boolean

@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.443.0
+
+- Spheres: Tap a Kit chip on the phone to open the item. Hold it to change who gets it, move it, select it or delete it. **Select** lets you change several items together.
+- Spheres: **Delete** ⌫ sends an item straight to the Trash, including a learned skill. **Undo** puts it back. To keep an item outside all spheres, use **Move to… › Shelf**.
+
 ## Changes in 0.442.1
 
 - On the phone, a Find in an open Kit review shows how many faults

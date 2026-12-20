@@ -13,7 +13,7 @@ import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, stat, sync, under } from "./disk";
+import { equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
 import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
@@ -467,7 +467,7 @@ function shelfUndo(ctx: LocalState, j: Journal) {
 		}
 		if (next.type === "rmdir") {
 			const node = receipts.get(next.path);
-			if (node?.copy && node.item.dev === next.created.dev && node.item.ino === next.created.ino && node.item.birth === next.created.birth)
+			if (node?.copy && sameNode(node.item, next.created))
 				next.created = { ...node.copy, digest: next.created.digest };
 		}
 		if ("from" in next) { next.from = relocate(next.from); next.to = relocate(next.to); }

@@ -146,6 +146,18 @@ function T.run(api)
   T.jumps={}; run(cx); assert(#T.jumps==1 and (T.jumps[1]==2 or T.jumps[1]==3),"production jump selects visible agent")
   assert(roster.focus_override==override,"window jump does not change roster override")
  end
+ do
+  local Alert=require("../lib/alert")
+  local selected, alerts=2,{[2]=true,[3]=true}
+  local session=setmetatable({focus=function(_,pane) selected=pane end}, {
+   __index=function(_,name) error("unknown session method: "..name) end,
+  })
+  Alert.clear({session=session},3)
+  assert(selected==2 and alerts[3],"older clients leave the alert and the selected pane alone")
+  session.clear_alert=function(_,pane) alerts[pane]=nil end
+  Alert.clear({session=session},3)
+  assert(selected==2 and alerts[2] and not alerts[3],"clear only the requested alert without changing the selected pane")
+ end
  -- Hyper+A: Simul with the visible head's card open (lib/queue_open.luau);
  -- no pane jump.
  local Q=require("../lib/queue_open")

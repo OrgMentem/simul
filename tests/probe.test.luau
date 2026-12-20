@@ -527,7 +527,7 @@ do
 	check("make: a good probe", made.ok and made.at == 5000 and made.omp == "18.18.3" and made.total == 12345 and made.window == 1000000 and made.model == "fixture-model" and made.busy == nil and made.error == nil)
 	check("make: files, changes and orphans", made.files ~= nil and #made.files.loaded == 2 and #made.files.shadowed == 1 and made.files.shadowed[1].by == MINE and made.files.tokens[MINE] == p.tokens[MINE] and #(made.changes :: any) == 1 and #(made.orphans :: any) == 1)
 	local failed = Probe.make(6000, nil, { error = "omp took too long" }, (function(): Probe.ProbeValue
-		local before = Probe.copy(made)
+		local before = table.clone(made)
 		before.busy, before.note = true, "old note"
 		return before
 	end)())
@@ -543,7 +543,7 @@ do
 	local read = Probe.make(8300, "18.18.3", { parsed = p, orphans = {} }, unread)
 	check("make: why ovnfs could not be read goes with the orphans", unread.ovnfs_error == "ovnfs did not answer in 5 seconds" and kept.ovnfs_error == unread.ovnfs_error and read.ovnfs_error == nil)
 	local based = Probe.make(9000, "19.0.1", { parsed = (function(): Probe.Parsed
-		local copy = Probe.copy(p)
+		local copy = table.clone(p)
 		copy.baseline = 9000
 		return copy
 	end)(), config_here = true }, nil)

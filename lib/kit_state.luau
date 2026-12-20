@@ -537,11 +537,9 @@ function scan(st, mode)
 	end, input)
 end
 
--- The ten-second light scan. Tern can drop a due timer callback when another
--- one runs over its budget, which ends a chain like this one with no error
--- (window.luau, `start_chain`): an open or a scan reply starts a new chain
--- when the last tick is older than three periods, and the old chain stops at
--- its next call.
+-- Arm the next light scan before working: Tern holds due timers through a
+-- pause but does not finish a callback that exceeded its budget. Replace a
+-- stalled chain on open or on a scan reply, even on older clients.
 local watching = setmetatable({}, { __mode = "k" })
 function watch(api)
 	if not api.timer then return end
@@ -556,11 +554,14 @@ function watch(api)
 		local active = false
 		for _, st in states do
 			if st.active and st.api == api then
-				active = true
+				if not active then
+					active = true
+					api.timer(WATCH_MS, tick)
+				end
 				if st.callbacks.timed then st.callbacks.timed("kit.tick", scan, st, "light") else scan(st, "light") end
 			end
 		end
-		if active then api.timer(WATCH_MS, tick) else watching[api] = nil end
+		if not active then watching[api] = nil end
 	end
 	api.timer(WATCH_MS, tick)
 end

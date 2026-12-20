@@ -6,8 +6,9 @@
 --
 -- A card to open: the window cannot see the roster's cards, and a roster the
 -- command has just opened has no list yet, so the window stores one request
--- per roster pane in kv `queue_open` and sends the roster block `ACT` to look
--- now; the roster's tick looks too (every 250 ms). The request waits until
+-- per roster pane in kv `queue_open`. The block action carries the request
+-- too: it can beat the background kv writer. If the block is not listening
+-- yet, its tick reads kv every 250 ms. The request waits until
 -- that roster's list holds the agent (a new head can reach the window a
 -- second before the roster) and goes stale after `STALE_S`. The roster half
 -- keeps the id of the request it took per roster (`SEEN_KEY`), so a request
@@ -51,7 +52,14 @@ function Q.put(raw: any, roster: number, req: Request, now: number): { [string]:
 			end
 		end
 	end
-	out[tostring(roster)] = req
+	-- A restart resets tern.now(). Order two requests even in the same
+	-- second, and never reuse the id of a request still on disk.
+	local key = tostring(roster)
+	local prior = out[key]
+	if prior ~= nil and req.at <= prior.at then
+		req = { at = prior.at + 1, time = req.time, pane = req.pane }
+	end
+	out[key] = req
 	return out
 end
 
@@ -115,17 +123,25 @@ local function open(w: Wiring, roster: any, pane: number)
 	w.jump(roster, pane)
 end
 
--- Acts on each roster's request it has not taken yet. Returns true when a
--- roster opened a card.
-function Q.consume(): boolean
+-- Keep the newest fresh request on the roster. A late action or an old
+-- kv snapshot must neither undo a choice nor start the input wait again.
+local function newest(a: any, b: any, now: number): any
+	if not fresh(b, now) then return a end
+	if not fresh(a, now) or b.time > a.time or (b.time == a.time and b.at > a.at) then return b end
+	return a
+end
+
+-- Act once, whether the request came by action or through the timer.
+function Q.consume(target: any?, request: any?): boolean
 	local w = wired
 	if w == nil then
 		return false
 	end
-	local ok, raw = pcall(w.get, Q.KEY)
-	if not ok or type(raw) ~= "table" then
-		return false
+	local now = w.now()
+	if target ~= nil then
+		target.queue_latest = newest(target.queue_latest, request, now)
 	end
+	local ok, raw = pcall(w.get, Q.KEY)
 	if not loaded then
 		loaded = true
 		local ok_seen, seen = pcall(w.get, Q.SEEN_KEY)
@@ -137,11 +153,12 @@ function Q.consume(): boolean
 			end
 		end
 	end
-	local now = w.now()
 	local acted, changed = false, false
 	for pane, roster in w.rosters do
 		local key = tostring(pane)
-		local req = raw[key]
+		local stored = if ok and type(raw) == "table" then raw[key] else nil
+		local req = newest(stored, roster.queue_latest, now)
+		roster.queue_latest = if fresh(req, now) then req else nil
 		local id = if type(req) == "table" then tostring(req.at) else nil
 		if roster.excess or id == nil or taken[key] == id then
 			continue

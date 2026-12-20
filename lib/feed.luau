@@ -751,7 +751,7 @@ function Feed.new(io: IO)
 			if saved.live ~= nil or saved.alive_at ~= nil then
 				if not boolean(saved.live) or saved.alive_at ~= saved.checked then continue end
 			end
-			-- Copy only the checkpoint fields; kv values may be read-only.
+			-- Restore only the validated fields, never a past reader's active state.
 			entries[path] = { writer = saved.writer, checked = saved.checked,
 				live = saved.live, alive_at = saved.alive_at, active = false, generation = 0 }
 		end

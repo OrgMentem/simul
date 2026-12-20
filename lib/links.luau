@@ -648,7 +648,7 @@ end
 -- entries with their sender and envelope. A moved pane's entry takes the new
 -- pane's place unless the new pane already holds one for another turn (its
 -- agent began a turn there). The same value when nothing names a moved pane;
--- else a new one (kv values may be read-only).
+-- else a new one so `store` can compare it with the original ledger.
 function L.move(ledger: any, moves: { [number]: number }): any
 	if type(ledger) ~= "table" or next(moves) == nil then return ledger end
 	local function at(pane: any): any

@@ -291,7 +291,8 @@ See [Simul keys](keys.md) for lane navigation and
   plugin's cards and failed shell commands always show.
 - In a group of cards, the count on the group still includes the hidden
   agent cards.
-- Clearing an alert can leave the agent's tab selected in its Tern session.
+- Simul clears the agent's alert without changing tabs on Tern 0.9.57 or later.
+  On older versions, visit the agent's pane to clear the alert.
 - Parking a pane does not clear its alert. **Bring back** opens the pane and
   clears the alert.
 - Reopening a Tern window clears alerts.

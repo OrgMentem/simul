@@ -231,7 +231,7 @@ function Keys.apply(api, r)
 end
 
 function Keys.request_probes(api, r)
-	local requests = Kv.shallow(api.kv.get("probe_requests") or {})
+	local requests = api.kv.get("probe_requests") or {}
 	requests[r.to] = os.time()
 	Kv.shared(api, "probe_requests", requests)
 	api.timer(0, require("./move_messages").probes)

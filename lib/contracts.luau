@@ -1499,7 +1499,7 @@ export type Status =
 	| "not_delivered" -- an explicit `delivery_error`
 	| "unconfirmed" -- no receipt in the wait; never retried
 
--- Written BEFORE `ask` and complete on its own, so a reload adopts it read-only:
+-- Queued in kv BEFORE `ask` (not a disk barrier). A reload adopts it read-only:
 -- the new window generation resumes the receipt and never calls `ask` again.
 -- Kept until the block has consumed its final state.
 export type Dispatch = {

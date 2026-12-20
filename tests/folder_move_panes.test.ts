@@ -146,9 +146,13 @@ test("pane claims survive handoff without starting the agent twice", () => withP
 	run(["checkpoint", "receipt", "10"], { ...complete, revision: 10, checkpoint_token: "finished", finishing: true });
 	run(["retire", "receipt", "10"]);
 	expect(split(recovered)).not.toBe(0);
-	for (const reopen of ["--restore", "--resume", "--fork"]) expect(split(`${recovered} ${reopen} '${proof.file}'`)).toBe(0);
+	const flags = ["--restore", "--resume", "--fork"];
+	const latest = "/tmp/omp/sessions/new session.jsonl";
+	for (const flag of flags) expect(split(`${recovered} ${flag} '${latest}'`)).toBe(0);
 	expect(split(`${recovered} --debug extra`)).not.toBe(0);
-	expect(fs.readFileSync(file, "utf8").trim().split("\n")).toHaveLength(4);
+	expect(fs.readFileSync(file, "utf8").trim().split("\n")).toEqual([
+		`--resume ${proof.file}`, ...flags.map(flag => `${flag} ${latest}`),
+	]);
 }));
 
 // A second unconfirmed exit must not keep the move active. Only a new

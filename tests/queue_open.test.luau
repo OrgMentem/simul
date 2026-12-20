@@ -77,6 +77,32 @@ end
 
 do
 	local m = machine()
+	local r = roster(7, LIST)
+	m.rosters[7] = r
+	ask(m, 7, 4, 10)
+	local first = m.store[Q.KEY]["7"]
+	local second = Q.put(m.store[Q.KEY], 7, { at = 1, time = m.now, pane = 5 }, m.now)["7"]
+	check("an action beats the stale disk snapshot even after the window clock resets",
+		Q.consume(r, second) and r.ui.open == 5)
+	check("a late action and an old snapshot cannot undo the newer pick",
+		not Q.consume(r, first) and not Q.consume() and #m.acts == 1)
+	m.store[Q.KEY]["7"] = second
+	check("the eventual flush does not reopen the card", not Q.consume() and #m.acts == 1)
+end
+
+do
+	local m = machine()
+	local r = roster(7, nil)
+	m.rosters[7] = r
+	local req = { at = 1, time = m.now, pane = 4 }
+	check("a request that beats kv waits for the list", not Q.consume(r, req))
+	r.input_rev, r.list = 1, LIST
+	ask(m, 7, 4, 1)
+	check("input before the flush cancels the delayed pick", not Q.consume() and #m.acts == 0)
+end
+
+do
+	local m = machine()
 	m.store[Q.SEEN_KEY] = { ["7"] = "1" }
 	m.rosters[7] = roster(7, LIST)
 	ask(m, 7, 4, 1)

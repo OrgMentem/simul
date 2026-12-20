@@ -5,11 +5,27 @@
 -- session only, not as `--model` and `--thinking`: `--model` also runs the
 -- session's `default` role on that model (omp 19.2.1), so Ctrl+P could not
 -- reach your config's `default`, and Tern runs a pane's command again with
--- `--restore` after a restart, which with either flag put the session back on
+-- `--resume` after a restart, which with either flag put the session back on
 -- its first model and level (probed 2026-11-28).
 local simul = require("./simul")
 
 local StartOptions = {}
+
+-- Tern keeps the whole launch command and appends its own --resume or
+-- --fork. Mark only our plain past-session launches so the host can drop
+-- the initial selector without touching shell launches or other wrappers.
+local RESUME = "SIMUL_RESUME=1 omp --resume "
+
+function StartOptions.resume(file: string): string
+	return RESUME .. simul.shell_quote(file)
+end
+
+function StartOptions.reopen(ev: { agent: string, command: string }): string?
+	if ev.agent == "omp" and string.sub(ev.command, 1, #RESUME) == RESUME then
+		return "omp"
+	end
+	return nil
+end
 
 -- `model` is an omp role's name (`slow`) or a model selector; nil or
 -- `default` is omp's own.

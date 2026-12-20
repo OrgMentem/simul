@@ -80,6 +80,27 @@ do
 	check("inspect: the local eligible agent can sleep", on[2].sleep == "ready")
 end
 
+do
+	local Hibernate = require("../lib/hibernate")
+	local Kv = require("../lib/kv")
+	local store = {}
+	local api = fake({ kv = store })
+	api.kv.set = function(name, states) store[name] = states end
+	local owner = true
+	local function owns() return owner end
+	local ready = { { pane = 7, can_sleep = true } }
+	Hibernate.publish(api, "other", ready, owns)
+	Hibernate.publish(api, "other", { { pane = 7, hibernated = true } }, owns)
+	owner = false
+	local successor = fake({ kv = store })
+	successor.kv.set = api.kv.set
+	Hibernate.publish(successor, "other", ready, function() return true end)
+	Kv.check(api)
+	local agent = { pane = 7, state = "idle" }
+	Hibernate.attach(api, { window_key = function() return "other" end, settings = { get = function() return true end } }, { agent }, { [7] = true })
+	check("inspect: the previous host cannot undo its successor's wake", agent.sleep == "ready")
+end
+
 -- `run` through its process answer: how often `done` ran, what it got and
 -- what was warned.
 local function run(api)

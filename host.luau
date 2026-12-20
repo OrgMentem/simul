@@ -2590,7 +2590,7 @@ function Proc.look_closed(info: any)
 	local panes: { any } = {}
 	local function add(rows: any, window: string)
 		if primary.owns() then
-			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows)
+			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows, primary.owns)
 			if not ok then warn_once("hibernate", "cannot store sleeping panes", tostring(why)) end
 		end
 		for _, p in rows do

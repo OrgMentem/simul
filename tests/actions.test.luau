@@ -632,6 +632,30 @@ do
 	check("hibernate: the pane started a turn since the poll", ack_of(acks, "900.b1.5").status == "refused" and #calls == 2)
 end
 
+do
+	Actions.reset()
+	local Hibernate = require("../lib/hibernate")
+	local world = new_world()
+	local ctx = make_ctx(world, { row(81, "idle", 100, { sleep = "ready" }) })
+	local finish
+	local api = { process = { run = function(_, _, callback) finish = callback end } }
+	local window = { window_key = function() return "" end, settings = { get = function() return true end } }
+	local function send(id)
+		local acks = cycle(box({ send_rec(id, 81, "hello") }), nil, ctx)
+		return ack_of(acks, id).status
+	end
+	-- Another roster still has a ready list. Its sends reach dispatch before
+	-- this command finishes, and again before the next poll publishes sleep.
+	Hibernate.run(api, window, "tern", 81, false, function(reason) assert(reason == nil) end)
+	check("another roster cannot send while hibernate runs", send("900.b1.1") == "not_sent" and count(world, "ask") == 0)
+	finish({ status = 0 })
+	check("a ready poll cannot send after hibernate succeeds", send("900.b1.2") == "not_sent" and count(world, "ask") == 0)
+	Hibernate.run(api, window, "tern", 81, true, function(reason) assert(reason == nil) end)
+	finish({ status = 0 })
+	send("900.b1.3")
+	check("the pane accepts a new reply after wake succeeds", count(world, "ask") == 1)
+end
+
 -- A send too long for the outbox waits in a file (lib/spill.luau): the window
 -- reads it back and sends the whole text; a file that is gone or was changed
 -- fails the send, and a file outside the folder is never read.

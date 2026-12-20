@@ -27,12 +27,17 @@ function Hibernate.snapshot(rows: { any }, exists: (string) -> boolean): { [stri
 	return states
 end
 
-function Hibernate.publish(api: any, window: string, rows: { any })
+function Hibernate.publish(api: any, window: string, rows: { any }, owns: (number?) -> boolean)
 	local name = key(window)
 	local states = Hibernate.snapshot(rows, api.fs.exists)
 	local old = api.kv.get(name)
 	if old == nil and next(states) == nil then return end
-	if not Kv.equal(old, states) then Kv.set(api, name, states) end
+	if not Kv.equal(old, states) and owns(nil) then
+		-- Window keys are discovered at inspect time. Fence their repairs too:
+		-- a successor's wake can look like a rollback of our last sleep.
+		Kv.fence(api, name, owns)
+		Kv.set(api, name, states)
+	end
 end
 
 local function enabled(cx: any): boolean
@@ -43,6 +48,14 @@ end
 -- A successful command takes effect before the host's next inspect. Bridge
 -- that gap in this window only, at most two looks, never a reload.
 local recent: { [number]: { asleep: boolean, until_s: number } } = {}
+local pending: { [number]: boolean } = {}
+
+-- Tern reports idle throughout hibernation. A different roster can send while
+-- the command runs, and a poll already in progress can still list a ready pane.
+function Hibernate.blocks_send(pane: number): boolean
+	local change = recent[pane]
+	return pending[pane] == true or (change ~= nil and change.asleep and change.until_s > os.time())
+end
 
 -- A disabled setting prevents new sleeps, not waking an already sleeping pane.
 function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: boolean }?)
@@ -74,9 +87,12 @@ end
 function Hibernate.run(api: any, cx: any, cli: string?, pane: number, wake: boolean, done: (string?) -> ())
 	if cli == nil then return done("The Tern CLI is unavailable") end
 	if not wake and not enabled(cx) then return done("Hibernate idle panes is off") end
+	if pending[pane] then return done("A pane command is already in progress") end
 	local verb = if wake then "wake" else "hibernate"
 	local args = { cli, verb, tostring(pane), "--window", cx:window_key(), "--json" }
+	pending[pane] = true
 	local started, err = pcall(api.process.run, args, { timeout_ms = 5000 }, function(result: any)
+		pending[pane] = nil
 		if result.status == 0 then
 			recent[pane] = { asleep = not wake, until_s = os.time() + 20 }
 			return done(nil)
@@ -84,7 +100,10 @@ function Hibernate.run(api: any, cx: any, cli: string?, pane: number, wake: bool
 		local reason = string.match(result.stderr, "[^\r\n]+")
 		done(if result.timed_out then "Tern timed out" else reason or "Tern could not " .. verb .. " this pane")
 	end)
-	if not started then done(tostring(err)) end
+	if not started then
+		pending[pane] = nil
+		done(tostring(err))
+	end
 end
 
 return Hibernate

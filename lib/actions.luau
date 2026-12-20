@@ -623,7 +623,7 @@ local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, t
 	end
 	if to_idle then
 		local listed = Model.by_pane(ctx.agents, pane)
-		if listed ~= nil and listed.sleep == "asleep" then
+		if (listed ~= nil and listed.sleep == "asleep") or require("./hibernate").blocks_send(pane) then
 			return false, "Wake this pane first", now.state
 		end
 		local blocked = if working_ok and now.state == "working" then nil else NOT_IDLE[now.state]

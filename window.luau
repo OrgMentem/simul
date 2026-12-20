@@ -1176,8 +1176,10 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	local Rewound = require("./lib/rewound")
 	local now = os.time()
 	for _, agent in list do
-		if agent.state ~= "exited" and agent.state ~= "parked" and agent.sleep ~= "asleep" then
+		if agent.state ~= "exited" and agent.state ~= "parked" then
 			live[agent.pane] = true
+			-- Keep the pane's undo records. Its surface returns only after wake.
+			if agent.sleep == "asleep" then continue end
 			local held = contexts[agent.pane]
 			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
 			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
@@ -4239,6 +4241,11 @@ local real_verbs = {
 		if locals == nil or not locals[pane] then return done("Not a local pane") end
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return done("This folder is moving") end
 		Cross.Hibernate.run(tern, cx, tern_cli(), pane, wake, function(reason: string?)
+			-- Completing this record releases queued sends before the next poll.
+			if reason == nil then
+				local agent = Model.by_pane(agents, pane)
+				if agent ~= nil then agent.sleep = if wake then nil else "asleep" end
+			end
 			done(reason)
 			if reason == nil then Cross.poll_soon(0) end
 		end)

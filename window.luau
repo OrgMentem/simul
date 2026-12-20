@@ -2341,6 +2341,7 @@ local function poll(cx: WindowCx)
 	end
 	Cross.Focus.poll(list, nil, locals, settings.follow_focus == false)
 	agents = list
+	Cross.Hibernate.published(agents)
 	Cross.listed = true
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)

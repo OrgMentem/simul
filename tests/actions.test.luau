@@ -650,9 +650,18 @@ do
 	check("another roster cannot send while hibernate runs", send("900.b1.1") == "not_sent" and count(world, "ask") == 0)
 	finish({ status = 0 })
 	check("a ready poll cannot send after hibernate succeeds", send("900.b1.2") == "not_sent" and count(world, "ask") == 0)
+	local next_list = { row(81) }
+	api.kv = { get = function() return { ["81"] = "asleep" } end }
+	Hibernate.attach(api, window, next_list, { [81] = true })
+	check("a reply cannot slip between reading and publishing the sleeping pane",
+		next_list[1].sleep == "asleep" and send("900.b1.3") == "not_sent" and count(world, "ask") == 0)
+	ctx.agents = next_list
+	Hibernate.published(ctx.agents)
+	check("the published list keeps the pane asleep", send("900.b1.4") == "not_sent" and count(world, "ask") == 0)
 	Hibernate.run(api, window, "tern", 81, true, function(reason) assert(reason == nil) end)
 	finish({ status = 0 })
-	send("900.b1.3")
+	ctx.agents[1].sleep = nil
+	send("900.b1.5")
 	check("the pane accepts a new reply after wake succeeds", count(world, "ask") == 1)
 end
 

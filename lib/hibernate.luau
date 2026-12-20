@@ -47,7 +47,7 @@ end
 
 -- A successful command takes effect before the host's next inspect. Bridge
 -- that gap in this window only, at most two looks, never a reload.
-local recent: { [number]: { asleep: boolean, until_s: number } } = {}
+local recent: { [number]: { asleep: boolean, until_s: number, inspected: boolean? } } = {}
 local pending: { [number]: boolean } = {}
 
 -- Tern reports idle throughout hibernation. A different roster can send while
@@ -65,8 +65,11 @@ function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: 
 	if next(states) == nil and next(recent) == nil then return end
 	local now = os.time()
 	for pane, change in recent do
-		if change.until_s <= now or (states[tostring(pane)] == "asleep") == change.asleep then
+		local asleep = states[tostring(pane)] == "asleep"
+		if change.until_s <= now or (not change.asleep and not asleep) then
 			recent[pane] = nil
+		elseif change.asleep then
+			change.inspected = asleep
 		end
 	end
 	local on = enabled(cx)
@@ -79,6 +82,18 @@ function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: 
 			agent.sleep = "asleep"
 		elseif on and state == "ready" and agent.state == "idle" then
 			agent.sleep = "ready"
+		end
+	end
+end
+
+-- A poll can yield after reading the sleeping pane. Only hand the send guard
+-- to the list once dispatch actually sees that list, and the host agrees.
+function Hibernate.published(agents: { any })
+	if next(recent) == nil then return end
+	for _, agent in agents do
+		local change = recent[agent.pane]
+		if change ~= nil and change.inspected and agent.sleep == "asleep" then
+			recent[agent.pane] = nil
 		end
 	end
 end

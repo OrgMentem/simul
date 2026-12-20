@@ -24,6 +24,18 @@ Tern's own **Peek next waiting** ⇧⌘U (Ctrl+Alt+U).
 The queue follows the active Focus when Simul follows it.
 See [Shown spheres and Focus](../guide/spheres-and-focus.md).
 
+## In the Simul pane
+
+With the Simul pane in focus, the palette also lists **Agents (1)**,
+**Arena: Projects (2)**, **Arena: Kit (3)**, **Find (/)**, **New agent (n)**
+and **Keys (?)**. The keys in parentheses work inside Simul.
+Close any sheet or editor first. In Kit, close the item details first.
+
+**Find** searches the current view. If Kit needs a Spheres update,
+you can still switch views, but **Find** waits until Kit loads.
+In Projects, **New agent** uses
+the [current project](keys.md) when the cursor shows.
+
 ## Restart omp agents
 
 If you use omp on the Mac, Linux or Windows, these commands restart eligible agents directly.

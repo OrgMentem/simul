@@ -949,7 +949,7 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_spheres,Cases.side_question} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_spheres,Cases.side_question,Cases.palette} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -1439,6 +1439,56 @@ function Cases.find_spheres(R)
 	R.perform(r,"search-keep",nil,nil,nil); draw()
 	tap(EYE.."fc-ffo.editor"); draw()
 	check("the closed eye shows them over a kept filter",u.search_open and spheres()~=nil and Search.buffer(u).text=="ledger")
+end
+
+function Cases.palette(R)
+	local r=R.init(H.cx,nil)
+	R.adopt(r,scene("Work"),os.time())
+	local commands=require("../../lib/roster_commands")
+	local dock={p={}}
+	commands.decorate(r,{dock=dock})
+	local function run(name)
+		H.block.event(r,{ev="action",id="dock",act="roster-command",value=name},H.cx)
+	end
+	run("search")
+	check("the palette opens Find in the roster",r.ui.search_open)
+	TextEdit.set(Search.buffer(r.ui),"ledger")
+	run("view-projects")
+	check("a queued palette command leaves the active search alone",r.ui.view=="agents"
+		and r.ui.search_open and Search.buffer(r.ui).text=="ledger")
+	R.perform(r,"search-keep",nil,nil,nil)
+	commands.decorate(r,{dock=dock,layer={}})
+	run("sheet-new")
+	check("a palette command cannot open another form over a layer",not r.ui.sheet)
+
+	local kit=require("../../lib/kit_state").init(r.ui,H.tern,nil,{})
+	local palette={}
+	commands.register({command=function(def) palette[def.id]=def end})
+	local cx={session={
+		pane=function() return {pane=1,block="simul.roster"} end,
+		surface=function() return {main=dock} end,
+		event=function(_,_,ev) H.block.event(r,ev,H.cx) end,
+	}}
+	for _,name in {"view-projects","view-agents"} do
+		r.ui.view,r.ui.arena_kit="projects",true
+		kit.active=false
+		commands.decorate(r,{dock=dock})
+		check("Kit needs Spheres: only Find is unavailable for "..name,
+			palette[name].available(cx) and not palette.search.available(cx)
+				and commands.action(r,"search")==nil)
+		palette[name].run(cx)
+		-- Agents remembers the last Arena tab for the return trip.
+		check("the palette can leave Kit via "..name,not require("../../lib/kit_arena").active(r.ui)
+			and r.ui.view==(if name=="view-projects" then "projects" else "agents"))
+	end
+	r.ui.view,r.ui.arena_kit="projects",true
+	kit.active=true
+	commands.decorate(r,{dock=dock})
+	check("Find becomes available when Kit loads",palette.search.available(cx) and commands.action(r,"search")=="kit-find")
+	kit.project_focus=true
+	commands.decorate(r,{dock=dock})
+	check("Kit's project editor blocks both navigation and Find",not palette["view-agents"].available(cx)
+		and not palette.search.available(cx))
 end
 
 function Cases.controls_native(R)

@@ -3400,6 +3400,8 @@ end
 
 -- Commands
 
+require("./lib/roster_commands").register(tern)
+
 tern.command({
 	id = "open",
 	title = "Show Simul",

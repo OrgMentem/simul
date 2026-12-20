@@ -2112,7 +2112,11 @@ function Write.key(st, key, item)
 				local i = if at > 0 then at elseif step == 1 then 0 else #rows + 1
 				for _ = 1, #rows do
 					i = (i + step - 1) % #rows + 1
-					if rows[i].act then form.choice = rows[i].act; break end
+					if rows[i].act then
+						form.choice = rows[i].act
+						st.callbacks.reveal("layer.scrim.kit-write.body.kit-write." .. rows[i].key, "nearest")
+						break
+					end
 				end
 				persist(st)
 			elseif name == "enter" then

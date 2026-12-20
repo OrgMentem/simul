@@ -220,10 +220,12 @@ local channel = publish.channel()
 -- run knew of each pane that closed in the last Moves.PARTED_S: its facts and
 -- its reason (lib/moves.luau).
 local Proc = {
-	-- The session files of every running omp pane in every window, open or
-	-- closed (Proc.look_closed), when the last such look was complete; nil
-	-- while a window's panes are unknown. Probing.live_sessions reads it.
-	live = nil :: { files: { string }, at: number }?,
+	-- The session files of every running omp pane in every window: `open`
+	-- from the open windows' last complete look (Proc.look_closed), `closed`
+	-- from the newest complete background look (run_background keeps it
+	-- current); nil while a window's panes are unknown. `at`: the open
+	-- windows' look. Probing.live_sessions reads it.
+	live = nil :: { open: { string }, closed: { string }, at: number }?,
 	-- The closed windows' running sessions from the last background look
 	-- that every closed window's key answered, and when it started; nil after
 	-- a look that failed or left a key unknown.
@@ -2645,13 +2647,13 @@ function Proc.look_closed(info: any)
 			Proc.live = nil
 			return
 		end
-		local files: { string } = table.clone(closed.files)
+		local files: { string } = {}
 		for _, p in panes do
-			if not p.exited and p.file ~= nil then
+			if not p.exited and p.file ~= nil and not p.background then
 				table.insert(files, p.file)
 			end
 		end
-		Proc.live = { files = files, at = tern.now() }
+		Proc.live = { open = files, closed = closed.files, at = tern.now() }
 	end
 	if #others == 0 then
 		note_live()
@@ -2742,7 +2744,7 @@ local function run_background(asked: boolean)
 			background_busy = false
 			background_at = if Proc.closed_layout_at > launched then -math.huge else tern.now()
 			if result.status ~= 0 then
-				Proc.background_live = nil
+				Proc.background_live, Proc.live = nil, nil
 				warn_once("background", "background look failed", result.status, result.stderr)
 				return
 			end
@@ -2821,6 +2823,15 @@ local function run_background(asked: boolean)
 				end
 			end
 			Proc.background_live = if complete then { files = files, started = launched } else nil
+			-- The live sessions take the closed windows' newest answer at once,
+			-- so a removal's last check sees an agent this look found.
+			if Proc.live ~= nil then
+				if complete and launched >= Proc.closed_layout_at then
+					Proc.live.closed = files
+				else
+					Proc.live = nil
+				end
+			end
 			local published, failure = pcall(publish_background, found, closed, now, asked)
 			if published then
 				Proc.background_ok = math.max(Proc.background_ok, launched)
@@ -2835,6 +2846,7 @@ local function run_background(asked: boolean)
 	if not started then
 		background_busy = false
 		background_at = tern.now()
+		Proc.background_live, Proc.live = nil, nil
 		warn_once("background-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
@@ -4266,7 +4278,10 @@ function Probing.live_sessions(): { ids: { [string]: boolean }, dirs: { string }
 			table.insert(dirs, (string.gsub(path, "%.jsonl$", "")))
 		end
 	end
-	for _, path in live.files do
+	for _, path in live.open do
+		add(path)
+	end
+	for _, path in live.closed do
 		add(path)
 	end
 	for _, path in exact do

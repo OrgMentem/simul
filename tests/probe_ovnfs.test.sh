@@ -99,6 +99,15 @@ out=$(bash tools/probe.sh checkouts "$live" -- kit-trash)
 chmod 755 "$live/Sub/Nested"
 [[ $out == *"@@ agents-failed cannot read $live"* ]] || fail "an unreadable folder" "$out"
 ok "a session folder that cannot be read is reported, not skipped"
+mkdir -p "$tmp/real"
+/bin/mv "$live" "$tmp/real/parent"
+ln -s "$tmp/real/parent" "$live"
+out=$(bash tools/probe.sh checkouts "$live" -- kit-trash)
+/bin/rm "$live"
+/bin/mv "$tmp/real/parent" "$live"
+agents=$(printf '%s\n' "$out" | grep '^@@ agent' | sort | tr '\n' ' ')
+[ "$agents" = "@@ agent S-nested @@ agent S-sub " ] || fail "a linked session folder" "$out"
+ok "a session folder that is a link is read through it"
 chmod 000 "$tmp/sessions"
 out=$(bash tools/probe.sh checkouts "$live" -- kit-trash)
 chmod 755 "$tmp/sessions"

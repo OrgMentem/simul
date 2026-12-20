@@ -186,7 +186,8 @@ checkouts)
 			printf '@@ agents-failed cannot read %s\n' "$dir"
 			continue
 		fi
-		find "$dir" -type f -name '*.jsonl' ! -name changes.jsonl -print0 2>/dev/null \
+		# -H: a session folder that is a link is read through it.
+		find -H "$dir" -type f -name '*.jsonl' ! -name changes.jsonl -print0 2>/dev/null \
 			| xargs -0 awk 'FNR > 3 { nextfile } /"type":"session"/ && match($0, /"id":"[A-Za-z0-9._-]+"/) { print "@@ agent " substr($0, RSTART + 6, RLENGTH - 7); nextfile }' 2>/dev/null
 		statuses=("${PIPESTATUS[@]}")
 		if [ "${statuses[0]}" -ne 0 ] || [ "${statuses[1]}" -ne 0 ]; then

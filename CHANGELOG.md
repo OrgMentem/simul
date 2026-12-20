@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.437.1
+
+- **The ovnfs leftover check counts agents in every window.** It now also
+  counts the agents in other open windows and in closed windows. Until it
+  has read every window, it lists no ovnfs checkout. **Remove** leaves a
+  checkout when the agents changed while Simul looked at it again.
+
 ## Changes in 0.437.0
 
 - **Checks finds leftover ovnfs checkouts.** A project's page now reads

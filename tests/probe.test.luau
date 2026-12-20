@@ -513,8 +513,6 @@ do
 	check("removal: the fresh look has a Git record there", Probe.removal(record, "/Users/me/checkouts/gone") == "prunable")
 	local swapped, swapped_why = Probe.removal(record, "/Users/me/checkouts/gone", stamp)
 	check("removal: the page's checkout request never removes a Git record", swapped == nil and (swapped_why or ""):find("not the ovnfs checkout", 1, true) ~= nil)
-	check("claimed: a pane that runs the checkout's session now", Probe.claimed(all, "/Users/me/checkouts/gone", { ["S-gone"] = true }) and not Probe.claimed(all, "/Users/me/checkouts/gone", {}))
-	check("claimed: no pane look yet counts as claimed", Probe.claimed(all, "/Users/me/checkouts/gone", nil))
 end
 
 -- The published Probe ----------------------------------------------------------

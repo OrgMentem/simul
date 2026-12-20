@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.439.1
+
+- **Hyper+A** opens the requested card even when Tern still has changes
+  to save. A late update no longer takes you back to an earlier card.
+- After a folder move, Simul lets Tern choose which session to restart
+  or fork instead of also asking for the session you moved.
+- Simul clears an agent's alert without a change of tab. Tern before
+  0.9.57 cannot do this, so there you clear the alert when you visit the
+  agent's pane.
+
 ## Changes in 0.438.0
 
 - **Hibernate idle agents.** With Tern 0.9.61's Settings › Agents ›

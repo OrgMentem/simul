@@ -188,7 +188,7 @@ end
 
 -- `facts` with every pane id a moved pane's pane now: the envelopes' sender,
 -- the messages' receiver and the lineage's parent pane. The same table when
--- none names a moved pane; else a copy (the facts may be read-only, from kv).
+-- none names a moved pane; else a copy that leaves the original facts intact.
 function Moves.facts(facts: C.TurnFacts, map: Map): C.TurnFacts
 	if next(map) == nil then
 		return facts

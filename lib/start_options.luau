@@ -5,7 +5,7 @@
 -- session only, not as `--model` and `--thinking`: `--model` also runs the
 -- session's `default` role on that model (omp 19.2.1), so Ctrl+P could not
 -- reach your config's `default`, and Tern runs a pane's command again with
--- `--restore` after a restart, which with either flag put the session back on
+-- `--resume` after a restart, which with either flag put the session back on
 -- its first model and level (probed 2026-11-28).
 local simul = require("./simul")
 

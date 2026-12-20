@@ -339,7 +339,7 @@ end
 -- 2026-11-16: "After a restart of the tern daemon the cards that were in
 -- needs you were then in idle"). A Tern update relaunches the app, which
 -- clears every alert, and then restarts the session daemon, which runs each
--- omp again in its pane with `--restore` (pane ids stay). So:
+-- omp again in its pane with `--resume` (pane ids stay). So:
 --   * Tern's alert on an idle pane marks the spell `alerted`, which outlasts
 --     the alert (`simul.finished`). Not after an exit: Tern also alerts for an
 --     omp that exits, and that is no turn.

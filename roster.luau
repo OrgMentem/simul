@@ -8903,7 +8903,7 @@ tern.block.define("roster", {
 			if ev.act == Q.DISMISS_ACT then
 				pcall(Q.dismiss, roster)
 			else
-				pcall(Q.consume)
+				pcall(Q.consume, roster, ev.value)
 			end
 			return
 		end

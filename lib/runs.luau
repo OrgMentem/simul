@@ -351,7 +351,7 @@ local function forget(p: any): (boolean, string?)
 	return true, nil
 end
 
--- Your pins as kv holds them now, as a copy to change; nil when kv cannot
+-- Your pins as kv holds them now, ready to change; nil when kv cannot
 -- be read. `Kv.check` first: when another process's write lost a folder
 -- move's rekey that this window made (lib/move_keys.luau), it puts the
 -- rekey back before a pin builds on the older value. A move that another
@@ -361,7 +361,7 @@ local function pins_now(): { [string]: { string } }?
 	pcall(Kv.check, tern)
 	local ok, raw = pcall(tern.kv.get, C.RUN_PINS_KEY)
 	if not ok then return nil end
-	return if type(raw) == "table" then Kv.shallow(raw) else {}
+	return if type(raw) == "table" then raw else {}
 end
 
 -- Pin (`on` true) or unpin (`on` false) the command `key` in the folder

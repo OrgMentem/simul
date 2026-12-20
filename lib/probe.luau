@@ -88,14 +88,14 @@ local PART_LABELS: { [string]: string } = {
 }
 local PART_ORDER = { "main", "skills", "tools", "files", "other" }
 
--- A deep copy, so a table read from kv can be changed.
-function Probe.copy(value: any): any
+-- Keep a snapshot independent of the input the caller still holds.
+local function copy(value: any): any
 	if type(value) ~= "table" then
 		return value
 	end
 	local out = {}
 	for k, v in value do
-		out[k] = Probe.copy(v)
+		out[k] = copy(v)
 	end
 	return out
 end
@@ -562,7 +562,7 @@ end
 -- history ----------------------------------------------------------------------
 
 function Probe.snapshot(parsed: Parsed, at: number, omp: string?): Snapshot
-	return { at = at, omp = omp, model = parsed.model, total = parsed.total, items = Probe.copy(parsed.items) }
+	return { at = at, omp = omp, model = parsed.model, total = parsed.total, items = copy(parsed.items) }
 end
 
 -- The history with `snap` added at the end, kept to the last HISTORY ones; the
@@ -1071,7 +1071,7 @@ function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: s
 			changes = fresh.changes or {},
 		}
 	else
-		out = if before ~= nil then Probe.copy(before) else { at = at, ok = false }
+		out = if before ~= nil then copy(before) else { at = at, ok = false }
 		out.at, out.ok, out.error = at, false, fresh.error or "omp could not read this folder"
 		out.busy, out.note = nil, nil
 		if omp ~= nil then

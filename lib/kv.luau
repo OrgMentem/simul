@@ -1,24 +1,25 @@
 --!strict
 -- kv writes that survive a lost update. Tern keeps one `kv.json` per plugin;
--- the window halves (app process) and the host half and blocks (daemon
--- process) each write the WHOLE file from their own copy, and read it again
--- only when it changes on disk. Two writes from two processes a few ms apart
--- lose one: the later file still holds the earlier writer's key as it was
+-- the app and the daemon each replace the WHOLE file. The window's `set`
+-- updates the app's pending map immediately. A background writer coalesces
+-- the changes, so neither `set` nor a read back proves the daemon sees them.
+-- The host writes synchronously. Two racing writes can lose one: the later
+-- file still holds the earlier writer's key as it was
 -- before (Simul 0.64.10, 2026-11-07, sandbox probes: the host's
 -- `roster_blocks = [11]` 1 ms after the window's pointer to roster 11's list
 -- dropped the pointer, and the roster showed "loading agents…" for good; the
 -- mirror case dropped `roster_blocks`). One writer per key does not help.
 --
 -- `Kv.set` is for keys with ONE writer (one VM): it writes, then remembers for
--- GUARD_S what it wrote and every value the key held before its writes in that
--- time. `Kv.check` (each VM's loop) writes again a key that is back to one of
+-- GUARD_S what it wrote, the value before a burst and recent intermediate
+-- values. `Kv.check` (each VM's loop) writes again a key that is back to one of
 -- those values: that is the lost update's mark. Any other value ends the
 -- guard. A key several VMs write (settings, `since`, a lease) goes through
 -- `Kv.shared`, which also writes a stamp key `<key>~w` = `{ w, n }`: a value
 -- check could not tell a lost update from another window setting the old
 -- value back on purpose, but a lost update also puts back the old STAMP, and
 -- any deliberate write brings a new one. The stamp is written BEFORE the value
--- (two separate file writes): a writer killed between them leaves the old
+-- (two sets, not necessarily two flushes): a partial write leaves the old
 -- value under its new stamp, which other guards read as someone else's write
 -- and leave alone. Value first would leave the new value under the old stamp,
 -- and the old stamp's writer would "repair" it back. Every writer of a shared
@@ -31,7 +32,7 @@ Kv.BEFORES = 8 -- earlier values a guard keeps
 
 -- `stamp`: set for a shared key's guard (`befores` then holds stamps).
 -- `half`: a repair wrote this VM's stamp but not its value (Kv.check).
-type Guard = { value: any, befores: { any }, at: number, tries: number, stamp: any?, half: boolean? }
+type Guard = { value: any, befores: { any }, base_at: number, at: number, tries: number, stamp: any?, half: boolean? }
 
 local function equal(a: any, b: any): boolean
 	if a == b then
@@ -101,6 +102,26 @@ end
 -- The earlier value of a key that was absent.
 local ABSENT = table.freeze({})
 
+-- The first value can be the only one the other process ever saw. Keep it
+-- through a burst longer than BEFORES, but not forever on a busy key. Each
+-- kv.get already gives us a private snapshot; only caller inputs need copying.
+local function remember(last: Guard?, now: number, ok: boolean, before: any): ({ any }, number)
+	local values = if last then last.befores else {}
+	local base_at = if last then last.base_at else now
+	if ok then
+		local snapshot = if before == nil then ABSENT else before
+		if now - base_at > Kv.GUARD_S then
+			values[1], base_at = snapshot, now
+		else
+			table.insert(values, snapshot)
+		end
+	end
+	while #values > Kv.BEFORES + 1 do
+		table.remove(values, 2)
+	end
+	return values, base_at
+end
+
 -- Writes a one-writer `key` (raises as `kv.set` does) and watches it. A write
 -- while the last one is still watched keeps that one's earlier values: after
 -- rev 2 and rev 3, a lost update can put back rev 1. A new value gets its
@@ -111,22 +132,13 @@ function Kv.set(api: any, key: string, value: any)
 	local held = guards_of(api)
 	local now = os.time()
 	local last = held[key]
-	local befores: { any } = {}
-	if last ~= nil and now - last.at <= Kv.GUARD_S then
-		befores = last.befores
-	end
-	if ok and not equal(before, value) then
-		-- A list cannot hold nil: an absent key is ABSENT.
-		table.insert(befores, if before == nil then ABSENT else copy(before))
-	end
-	while #befores > Kv.BEFORES do
-		table.remove(befores, 1)
-	end
+	if last ~= nil and now - last.at > Kv.GUARD_S then last = nil end
+	local befores, base_at = remember(last, now, ok and not equal(before, value), before)
 	if #befores == 0 then
 		held[key] = nil
 	else
-		held[key] = { value = copy(value), befores = befores, at = now,
-			tries = if last ~= nil and now - last.at <= Kv.GUARD_S and equal(last.value, value) then last.tries else 0 }
+		held[key] = { value = copy(value), befores = befores, base_at = base_at, at = now,
+			tries = if last ~= nil and equal(last.value, value) then last.tries else 0 }
 	end
 end
 
@@ -154,23 +166,17 @@ function Kv.shared(api: any, key: string, value: any)
 	local held = guards_of(api)
 	local now = os.time()
 	local last = held[key]
-	local befores: { any } = {}
-	if last ~= nil and last.stamp ~= nil and now - last.at <= Kv.GUARD_S then
-		befores = last.befores
-		table.insert(befores, last.stamp)
+	if last ~= nil and (last.stamp == nil or now - last.at > Kv.GUARD_S) then last = nil end
+	if last ~= nil and not equal(last.stamp, before) then
+		table.insert(last.befores, last.stamp)
 	end
-	if ok then
-		table.insert(befores, if before == nil then ABSENT else copy(before))
-	end
-	while #befores > Kv.BEFORES do
-		table.remove(befores, 1)
-	end
-	held[key] = { value = copy(value), stamp = stamp, befores = befores, at = now, tries = 0 }
+	local befores, base_at = remember(last, now, ok, before)
+	held[key] = { value = copy(value), stamp = stamp, befores = befores, base_at = base_at, at = now, tries = 0 }
 end
 
 local function seen(befores: { any }, value: any): boolean
 	for _, before in befores do
-		if (before == ABSENT and value == nil) or equal(before, value) then
+		if (if before == ABSENT then value == nil else equal(before, value)) then
 			return true
 		end
 	end

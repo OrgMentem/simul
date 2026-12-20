@@ -2,8 +2,8 @@
 -- Where you were in a card's text (0.178.0; user, 2026-11-18: "build A with
 -- the prototype bar, 5 cards, new reply opens as today"; 2026-11-19, of
 -- branch prototype/scroll-memory: "build it"). Tern keeps a scroller's offset
--- only while its node stays in the view, and a plugin can neither read an
--- offset nor scroll to one (sandbox probe, Tern 0.9.27, 2026-11-18: a text
+-- only while its node stays in the view. Tern 0.9.57 can report an offset,
+-- but the scroll op cannot set one (sandbox probe, Tern 0.9.27: a text
 -- box removed with its card came back at its top; one kept with `hidden`,
 -- `display: none`, a zero-height clip or off screen came back where it was).
 -- So each card you left keeps its text box, hidden, at the open card's path

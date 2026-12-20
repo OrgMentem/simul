@@ -1,6 +1,6 @@
 --!strict
 -- Window-side actions for one roster (wave 2, Actions slice). Reads the block's
--- outbox, checks identity and state again, acts, and writes acks with durable
+-- outbox, checks identity and state again, acts, and writes acks with
 -- dispatch records (lib/contracts.luau). Acts: jump, dismiss, read, send
 -- (cx.agents:ask to an idle agent; to a working omp its steer or follow-up
 -- through its composer; never to waiting_input), answer (the ask dialog open in the
@@ -18,7 +18,7 @@
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
 -- for its `ask`, the acks it made). A reload gives a new half and new memory, so
--- nothing here survives it: the dispatch records in the acks do.
+-- it can adopt only dispatch records still present in kv.
 
 local Ask = require("./ask")
 local Cache = require("./cache")
@@ -51,8 +51,8 @@ export type Verbs = {
 	-- omp's own paths for text while it works, through its composer (whatever
 	-- is typed there stays): `steer` is its ⏎, which omp takes at its next
 	-- step; `follow_up` its ⌃Q, which waits in omp's queue until the turn
-	-- ends. Never `ask` a working agent: Tern 0.9.10 then holds a pending
-	-- prompt for it that refuses every later `ask` (probed 2026-11-04).
+	-- ends. Tern accepts a prompt mid-turn, but `ask` does not let us
+	-- choose between these two actions.
 	steer: (cx: any, pane: number, text: string, rewound: string?) -> (boolean, string?),
 	follow_up: (cx: any, pane: number, text: string, rewound: string?) -> (boolean, string?),
 	-- omp's Edit on its queue (`queue.edit`, its ⌥↑), which gives back its

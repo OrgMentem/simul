@@ -116,7 +116,7 @@ end
 -- The card's ids are session entries, not TSP node ids. Check the text
 -- within the chosen turn: an old turn may no longer be on the surface
 -- (compaction or resume). Never underline a different turn in its place.
-local function target(cx: any, pick: C.RewindNote, data: any): (string?, { any }?)
+local function target(cx: any, pick: any, data: any): (string?, { any }?)
 	local sf, row, expected
 	if type(pick.pick) == "number" then
 		local at = pick.pick
@@ -201,8 +201,34 @@ function Notes.clicked(ev: any): boolean
 	return ev.act == "click" and ev.id == WAIT and waiting[ev.pane] == true
 end
 
-function Notes.note(cfg: any)
-	return cfg
+-- A roster's rewind link is seen by every window on the host.
+-- Only the window whose list holds its agent may mark or clear the pane.
+function Notes.route(agents_fn: () -> ({ any }?), api: any): (link: any, cx: any) -> any
+	local Model = require("./model")
+	return function(link: any, cx: any): any
+		local roster, pane, req, pick = string.match(link.url, "^tern%-simul://rewind%-note%-clear/(%d+)/(%d+)$")
+		if roster == nil then
+			roster, pane, req, pick = string.match(link.url, "^tern%-simul://rewind%-note/(%d+)/(%d+)/(.-)/(.+)$")
+			if roster == nil then return nil end
+			pane = tonumber(pane)
+		else
+			roster, pane = tonumber(roster), tonumber(pane)
+		end
+		local found = nil
+		local ok, list = pcall(agents_fn)
+		if ok and list then found = Model.by_pane(list, pane) end
+		if found == nil then return nil end
+		if req == nil then
+			pcall(function() Notes.clear_rewind(cx, roster, pane) end)
+		else
+			local at = tonumber(pick)
+			pick = if at ~= nil then at else pick
+			pcall(function()
+				Notes.rewind(cx, roster, { pane = pane, req = req, pick = pick }, api)
+			end)
+		end
+		return { handled = true }
+	end
 end
 
 store, reasons, contracts = require("./store"), require("./reasons"), require("./contracts")

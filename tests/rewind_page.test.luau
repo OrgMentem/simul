@@ -770,4 +770,8 @@ do
 		and RC.keep_lane({ sheet = { kind = "rewind", pane = 7 } }, before, after) == nil)
 end
 
+do
+	check("clear_pick tolerates an unknown pane", RewindPage.clear_pick(999999) == nil)
+end
+
 T.done()

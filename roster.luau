@@ -6043,16 +6043,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			held.rewind_hooks = hooks
 		end
 		leave_editor(roster)
-		local before = { sheet = ui.sheet, pane = if ui.sheet ~= nil then ui.sheet.pane else nil, req = (roster :: any).rewind_hooks and require("./lib/rewind_page").note(ui, (roster :: any).rewind_hooks) }
+		local before_pane = if ui.sheet ~= nil then ui.sheet.pane else nil
 		require("./lib/rewind_page").act(ui, act, value, n, hooks)
 		local pick = require("./lib/rewind_page").note(ui, (roster :: any).rewind_hooks)
 		if pick ~= nil then
 			pcall(function()
 				roster.cx:open("tern-simul://rewind-note/" .. roster.pane .. "/" .. (pick.pane or 0) .. "/" .. (pick.req or "") .. "/" .. tostring(pick.pick))
 			end)
-		elseif before.pane ~= nil then
+		elseif before_pane ~= nil then
 			pcall(function()
-				roster.cx:open("tern-simul://rewind-note-clear/" .. roster.pane .. "/" .. tostring(before.pane))
+				roster.cx:open("tern-simul://rewind-note-clear/" .. roster.pane .. "/" .. tostring(before_pane))
 			end)
 		end
 		return

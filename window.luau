@@ -3452,7 +3452,19 @@ tern.command({
 
 -- Quote a chat selection into a reply: the window reads it before it
 -- shows Simul, then hands it to the block in an action event, not a store.
-require("./lib/quote").register(tern, function(): { any } return agents end, function(cx: WindowCx): number? return show(cx) end)
+do
+	local loaded, quote_mod = pcall(require, "./lib/quote")
+	if loaded then
+		local ok, err = pcall(function()
+			quote_mod.register(tern, function(): { any } return agents end, function(cx: WindowCx): number? return show(cx) end)
+		end)
+		if not ok then
+			tern.log.warn("simul: quote command did not register", tostring(err))
+		end
+	else
+		tern.log.warn("simul: quote command did not register", tostring(quote_mod))
+	end
+end
 
 tern.command({
 	id = "next-idle",
@@ -4947,46 +4959,12 @@ local function jump_agent(cx: WindowCx, pane: number, session: number?)
 	end)
 end
 
-local function window_note_route(link: any, cx: WindowCx): any
-	local roster, pane, req, pick = string.match(link.url, "^tern%-simul://rewind%-note%-clear/(%d+)/(%d+)$")
-	if roster == nil then
-		roster, pane, req, pick = string.match(link.url, "^tern%-simul://rewind%-note/(%d+)/(%d+)/(.-)/(.+)$")
-		if roster == nil then return nil end
-		pane = tonumber(pane)
-	else
-		roster, pane = tonumber(roster), tonumber(pane)
-		local agent = if pane then Model.by_pane(agents, pane) else nil
-		if agent == nil then return nil end
-		local ok, Notes = pcall(require, "./lib/notes")
-		if ok then pcall(function() Notes.clear_rewind(cx, roster, pane) end) end
-		return { handled = true }
-	end
-	-- Every window of a roster's host sees the link; only this window's
-	-- agent list can tell whether the agent belongs to it.
-	pane = tonumber(pane)
-	local agent = if pane then Model.by_pane(agents, pane) else nil
-	if agent == nil then return nil end
-	local ok, Notes = pcall(require, "./lib/notes")
-	if not ok then return { handled = true } end
-	local at = tonumber(pick)
-	pick = if at ~= nil then at else pick
-	pcall(function()
-		Notes.rewind(cx, tonumber(roster), { pane = pane, req = req, pick = pick }, tern)
-	end)
-	return { handled = true }
-end
-
 -- The jumps from the roster, and its action links: a roster that stored a new
 -- record wakes its home window at once (lib/jump.luau, `Cross.act_now`).
 tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 	Perf.call(perf, "link", Cross.act_now, cx, roster)
 end))
--- The roster's open does the rewind note; there is only one roster (host 1 for
--- every link of this host), and Tern gives each link to each window of the
--- roster's host. Only the matching window or the host itself acts: the
--- pane read, being found next to the search key, tells the window whether
--- the pane is among its agents.
-tern.route.link(window_note_route)
+tern.route.link(require("./lib/notes").route(function(): { any } return agents end, tern))
 tern.route.link(function(link, cx)
 	if string.sub(link.url, 1, #"tern-simul-move://") == "tern-simul-move://" then
 		return require("./lib/v_move").simul_route(link, cx)

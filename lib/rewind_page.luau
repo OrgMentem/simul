@@ -737,15 +737,6 @@ local function extra(sheet: C.Sheet): Extra
 	return sheet :: any
 end
 
--- A new pick must get a note. Keep the last one per pane even after a
--- turn cleared it, so a new pick can replace it with a new note.
-function RewindPage.clear_pick(pane: number)
-	for roster, sheet in pages do
-		-- The sheet is the only object key: one per roster.
-		if owned[roster] == pane then owned[roster] = nil end
-	end
-end
-
 function RewindPage.note(ui: any, h: Hooks?): any
 	if h == nil then return nil end
 	local sheet = ui.sheet
@@ -937,6 +928,15 @@ local STALE = "Simul is not updating; try again"
 local owned: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
 -- Rosters whose Rewind here is on its way (RewindPage.sync passes it on).
 local going_of: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+-- A new pick must get a note. Keep the last one per pane even after a
+-- turn cleared it, so a new pick can replace it with a new note.
+function RewindPage.clear_pick(pane: number)
+	for roster in pages do
+		-- The sheet is the only object key: one per roster.
+		if owned[roster] == pane then owned[roster] = nil end
+	end
+end
 
 -- `going`: a rewind is on its way, and omp may show its page again after a
 -- question of its own (the window closes it then: RewindPage.linger).

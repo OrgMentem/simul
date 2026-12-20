@@ -1,5 +1,32 @@
 # Simul and Spheres changelog
 
+## Changes in 0.438.0
+
+- **Hibernate idle agents.** With Tern 0.9.61's Settings › Agents ›
+  Hibernation on, an idle agent whose prompt cache is already cold offers
+  **Hibernate** in its card menu (`z`). A sleeping agent shows `asleep`
+  with a quiet pause mark and offers **Wake** (`z` again). Simul keeps
+  replies off until you wake it, and no longer shows a sleeping agent as
+  "Tern stopped drawing this agent" with Restart.
+- **Marks in the agent's chat.** On Tern 0.9.61, a jump to an agent that
+  asks you something highlights its question in the omp pane with a
+  **waiting** badge; a click on the badge opens the agent's reply field in
+  Simul. While you pick a rewind target, the target message is
+  underlined with **rewind to**. The marks go when the agent starts a
+  turn, the pane closes or the rewind ends.
+- **Quote selection into reply** (⌃⌥⌘Q, or the palette): select text in
+  an omp chat, and Simul puts it into that agent's reply field as a
+  Markdown quote.
+- **Widget cards.** The queue widget's card shows how much of the head
+  agent's cache life is left as a meter, and heads its list with **By
+  cache time**. The runs widget's card groups commands under **Running**,
+  **Failed** and **Ended**, with a count for each, when they all fit on
+  the card.
+- **Folder moves and project checks start sooner.** On Tern 0.9.61, the
+  window still records each folder-move pane request and project probe
+  in kv, then wakes the host half at once, so it acts without waiting for
+  its next poll. Older Tern keeps the poll.
+
 ## Changes in 0.437.1
 
 - **The ovnfs leftover check counts agents in every window.** It now also

@@ -11,8 +11,8 @@ end
 
 -- A new omp can name a session before it writes a file. Tern lets that pane
 -- sleep, but then refuses to wake it: “Session file was moved or deleted”.
-function Hibernate.snapshot(rows: { any }, exists: (string) -> boolean): { [string]: string }
-	local states: { [string]: string } = {}
+function Hibernate.snapshot(rows: { any }, exists: (string) -> boolean, started_s: number): { [string]: string | number }
+	local states: { [string]: string | number } = {}
 	for _, row in rows do
 		if type(row) ~= "table" or type(row.pane) ~= "number" or row.exited ~= nil then continue end
 		if row.hibernated == true then
@@ -21,15 +21,18 @@ function Hibernate.snapshot(rows: { any }, exists: (string) -> boolean): { [stri
 			local file = row.omp_session_file
 			if file == nil or (type(file) == "string" and exists(file)) then
 				states[tostring(row.pane)] = "ready"
+				-- A sleep and an external wake can both happen between looks.
+				-- Even an unchanged ready list needs the look's start time.
+				states.started_s = started_s
 			end
 		end
 	end
 	return states
 end
 
-function Hibernate.publish(api: any, window: string, rows: { any }, owns: (number?) -> boolean)
+function Hibernate.publish(api: any, window: string, rows: { any }, owns: (number?) -> boolean, started_s: number)
 	local name = key(window)
-	local states = Hibernate.snapshot(rows, api.fs.exists)
+	local states = Hibernate.snapshot(rows, api.fs.exists, started_s)
 	local old = api.kv.get(name)
 	if old == nil and next(states) == nil then return end
 	if not Kv.equal(old, states) and owns(nil) then
@@ -47,14 +50,15 @@ end
 
 -- A successful command takes effect before the host's next inspect. Bridge
 -- that gap in this window only, at most two looks, never a reload.
-local recent: { [number]: { asleep: boolean, until_s: number, inspected: boolean? } } = {}
+local recent: { [number]: { asleep: boolean, finished_s: number, inspected: boolean? } } = {}
+local BRIDGE_S = 20
 local pending: { [number]: boolean } = {}
 
 -- Tern reports idle throughout hibernation. A different roster can send while
 -- the command runs, and a poll already in progress can still list a ready pane.
 function Hibernate.blocks_send(pane: number): boolean
 	local change = recent[pane]
-	return pending[pane] == true or (change ~= nil and change.asleep and change.until_s > os.time())
+	return pending[pane] == true or (change ~= nil and change.asleep and change.finished_s + BRIDGE_S > os.time())
 end
 
 -- A disabled setting prevents new sleeps, not waking an already sleeping pane.
@@ -65,11 +69,15 @@ function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: 
 	if next(states) == nil and next(recent) == nil then return end
 	local now = os.time()
 	for pane, change in recent do
-		local asleep = states[tostring(pane)] == "asleep"
-		if change.until_s <= now or (not change.asleep and not asleep) then
+		local state = states[tostring(pane)]
+		-- A wake outside Simul can precede publication of the sleeping card.
+		-- Host and window have different monotonic clocks. Treat a look in
+		-- the same wall-clock second as the command as inconclusive.
+		local woke = state == "ready" and type(states.started_s) == "number" and states.started_s > change.finished_s
+		if woke or change.finished_s + BRIDGE_S <= now or (not change.asleep and state ~= "asleep") then
 			recent[pane] = nil
 		elseif change.asleep then
-			change.inspected = asleep
+			change.inspected = state == "asleep"
 		end
 	end
 	local on = enabled(cx)
@@ -109,7 +117,7 @@ function Hibernate.run(api: any, cx: any, cli: string?, pane: number, wake: bool
 	local started, err = pcall(api.process.run, args, { timeout_ms = 5000 }, function(result: any)
 		pending[pane] = nil
 		if result.status == 0 then
-			recent[pane] = { asleep = not wake, until_s = os.time() + 20 }
+			recent[pane] = { asleep = not wake, finished_s = os.time() }
 			return done(nil)
 		end
 		local reason = string.match(result.stderr, "[^\r\n]+")

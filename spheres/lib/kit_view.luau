@@ -863,19 +863,33 @@ local function notice_list(lines)
 	return U.div("kit-grp kit-ny kit-ch-ph", lines, "notice-list")
 end
 
+-- A scan notice that names no item (a file Kit cannot read, a check that
+-- did not run) has no row: the faults review lists each one Find matches.
+-- Find reads a notice's words and its path, as it reads an item's.
+local function matching_orphans(st)
+	local orphans = {}
+	local query = string.lower(st.query.text)
+	for i, notice in (st.review == "fault" and st.model.orphans) or {} do
+		if query == "" or string.find(string.lower(notice.message .. " " .. (notice.path or "")), query, 1, true) then
+			table.insert(orphans, { index = i, notice = notice })
+		end
+	end
+	return orphans
+end
+
 -- The phone's open review leads with its name and ×, back to the loadout or
 -- the bundles: the Notices line that opened it is gone, and a phone has no
 -- esc. The Mac keeps its lit control above the table. During Find it counts
--- the matches, as the group's head does ("Scan notices" counts its own).
+-- the matches of its total: rows and scan notices.
 local function review_head(st)
 	for _, r in REVIEWS do
 		if st.review == r.id then
 			local total = st[r.count] or 0
 			local count = tostring(total)
 			if st.query.text ~= "" then
-				local shown = 0
+				local shown = #matching_orphans(st)
 				for _, group in st.groups do
-					if group.source.kind == "review" then shown = #group.rows end
+					if group.source.kind == "review" then shown += #group.rows end
 				end
 				count = tostring(shown) .. " of " .. count
 			end
@@ -1169,14 +1183,7 @@ local function grid(st, cols, head)
 	-- A scan notice that names no item (a file Kit cannot read, a check that
 	-- did not run) has no row above: the faults list shows each one, or the
 	-- count would promise rows that never show.
-	local orphans = {}
-	local query = string.lower(st.query.text)
-	for i, notice in (st.review == "fault" and st.model.orphans) or {} do
-		-- Find reads a notice's words and its path, as it reads an item's.
-		if query == "" or string.find(string.lower(notice.message .. " " .. (notice.path or "")), query, 1, true) then
-			table.insert(orphans, { index = i, notice = notice })
-		end
-	end
+	local orphans = matching_orphans(st)
 	if #orphans > 0 then
 		local lines = { U.div("kit-r kit-g is-flat", { U.div("kit-n", { U.icon("file"), U.text("kit-g-t", "Scan notices", "t"),
 			U.text("kit-g-w", tostring(#orphans), "n") }, "n") }, "head") }

@@ -965,6 +965,9 @@ do
 	Kit.act(page, "kit-find")
 	Kit.key(page, { name = "b", text = "broken" })
 	check("Find keeps a notice whose path matches", visible(View.body(page, nil, wide), "Cannot read frontmatter"))
+	Kit.progress(page)
+	check("the phone's review head counts a matching scan notice",
+		visible(by_key(View.body(page, nil, phone), "review-head"), "Faults · 1 of 3"))
 	Kit.key(page, { name = "z", text = "zzz" })
 	check("Find hides a notice that does not match", not visible(View.body(page, nil, wide), "Cannot read frontmatter"))
 	Kit.act(page, "kit-find-clear")

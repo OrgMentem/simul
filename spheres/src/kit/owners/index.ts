@@ -11,6 +11,7 @@ import { gitOwner } from "./git";
 import { assertUnmanaged, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
 import { stowBinding, type StowConfig } from "./stow";
 import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
+import { globalSkillNames } from "../source-import";
 
 export interface Scope { target: string; source: string; exact: boolean }
 export type Enrollment = Scope & ({ kind: "plain"; config?: ChezmoiConfig } | { kind: "chezmoi"; config: ChezmoiConfig }
@@ -219,7 +220,7 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
  * Undo). Its confirmation stands in for the Kit folder consent a linked clone's spheres file needs; the host has no
  * other way to get that consent, because only the managing host may grant it.
  */
-export function authorize(ctx: LocalState, file: string, use: "item" | "policy" | "learned" | "create" | "projects-folder",
+export function authorize(ctx: LocalState, file: string, use: "item" | "link" | "policy" | "learned" | "create" | "projects-folder",
 	checkHost: HostOwnerCheck | false, ownerField = false): Owner {
 	if (use === "policy") file = policyTarget(ctx, file);
 	if (under(file, ctx.dir) || file === ctx.consent || file === `${ctx.policy}.lock` || file.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p.toLowerCase())))
@@ -240,6 +241,13 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	} else grant = grantFor(grants, file);
 	const enrolled = grant?.enrollment;
 	if (grant && !validGrant(grant)) refuse(`An enrolled path changed identity: ${enrolled!.target}`, "Enroll the owner again");
+	// The link and its inverse change a directory entry, never its target.
+	if (use === "link") {
+		const parent = plainPath(path.dirname(file));
+		if (enrolled && enrolled.kind !== "plain") refuse(`An enrolled owner handles this link: ${file}`, "Open source");
+		if (parent === path.join(os.homedir(), ".agents", "skills") && globalSkillNames(os.homedir()).has(path.basename(file)))
+			refuse("Installed by npx skills", "Open source");
+	}
 	if (enrolled?.kind === "git") {
 		const { source, root } = enrolled;
 		if (use !== "policy" || !enrolled.exact || real(file) !== source || !stat(source)?.isFile() || gitOwner(plainPath(source)) !== root)
@@ -271,9 +279,9 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 			? { kind: "kit", base: ctx.kit } as const : undefined;
 	// An item behind a link is written where its bytes are, with consent for that folder.
 	// The host check allows only a deployed chezmoi link into a shared folder of its source.
-	const physical = real(file);
+	const physical = use === "link" ? file : real(file);
 	const linked = !builtin && physical !== file && use === "item" && checkHost !== false && under(physical, real(os.homedir()));
-	if (!linked) plainPath(file);
+	if (!linked && use !== "link") plainPath(file);
 	else if (under(physical, ctx.dir) || physical.split(path.sep).some(p => [".git", "node_modules", ".tern-plugins"].includes(p.toLowerCase())))
 		refuse(`Kit cannot write this managed path: ${physical}`, "Open source");
 	if (builtin) {
@@ -287,7 +295,7 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	if (consented?.kind !== "plain" && use !== "projects-folder") {
 		// Ask for a folder only when the link itself may be written through.
 		if (linked) checkHostOwners(os.homedir(), [physical], [file]);
-		throw new ConsentRequired(file);
+		throw new ConsentRequired(use === "link" ? path.dirname(file) : file);
 	}
 	const checkConfig = consented?.kind === "plain" ? consented.config : undefined;
 	if (checkConfig) {

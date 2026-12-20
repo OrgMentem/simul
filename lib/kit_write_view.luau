@@ -190,7 +190,8 @@ local function learned_draft(st)
 end
 
 local function apply_button(draft, button, ready, text)
-	return button("apply", text or "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, if draft.op == "delete" then "is-danger kit-del" else "is-primary")
+	local danger = draft.op == "delete" or draft.op == "remove-link"
+	return button("apply", text or "Apply", if ready and draft.effect then "kit-w-apply=" .. draft.id .. ":" .. draft.effect else nil, if danger then "is-danger kit-del" else "is-primary")
 end
 
 local unknown_causes = {
@@ -611,7 +612,10 @@ function V.bar(st, button, place, ny)
 		-- Many count lines wait under Details.
 		if #counts <= 3 or open or compact then for _, text in counts do line(text) end end
 		if #counts > 3 and not compact then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
-		if #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
+		if draft.op == "remove-link" then
+			local link = draft.steps[1]
+			line(Model.short(link.paths[1], st.model.home) .. " → " .. Model.short(link.target, st.model.home))
+		elseif #draft.after.projects == 0 and not draft.kitFolder then line("Kit has no projects folder to check for this draft.") end
 		for _, warning in draft.warnings do
 			-- A surprise already shows above Details.
 			if compact and table.find(draft.surprises, warning) then continue end
@@ -628,7 +632,8 @@ function V.bar(st, button, place, ny)
 		if held > 0 then table.insert(controls, button("details", if open then "Hide details" else "Details", "kit-w-details", "kit-quiet")) end
 		if st.write.stale and not owner and not st.recover_id then line("The scan changed. Apply checks this draft again.") end
 		-- A direct change with no surprise applies at once: no Apply while that runs.
-		local verb = if draft.op == "delete" then "Delete " .. (if #(draft.selection or {}) > 1
+		local verb = if draft.op == "remove-link" then label[draft.op] .. " " .. draft.selection[1].name
+			elseif draft.op == "delete" then "Delete " .. (if #(draft.selection or {}) > 1
 			then tostring(#draft.selection) .. " items" else (draft.selection and draft.selection[1] and draft.selection[1].name or "")) else nil
 		if not st.recover_id and not (st.write.auto and st.write_busy) then table.insert(controls, apply_button(draft, button, action and not owner, verb)) end
 	elseif parked then
@@ -707,7 +712,7 @@ function V.undo_line(st)
 	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
 	if st.undo_checking and st.write_busy then return "Checking what loads before Keep" end
 	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
-	if st.undo.op == "delete" and st.undo.what then return last end
+	if (st.undo.op == "delete" or st.undo.op == "remove-link") and st.undo.what then return last end
 	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
 	return "Last change · " .. last
 end
@@ -753,8 +758,7 @@ function V.sheet(st, button, overlay, field)
 			local command = Write.owner_command(item)
 			local source = Write.owner_source(st)
 			if owner and owner.link then
-				add(if sheet.moving then "Move only this link in the file manager. Leave the repository in place."
-					else "Remove only this link in the file manager. Leave the repository in place.", "how")
+				add("Move only this link in the file manager. Leave the repository in place.", "how")
 				add(Model.short(owner.link, st.model.home), "link", "kit-folder-path")
 			elseif owner and owner.kind == "skills-cli" then
 				add(if sheet.moving then "Remove the skill with npx skills before installing it elsewhere."

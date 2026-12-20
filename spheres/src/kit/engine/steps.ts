@@ -19,7 +19,7 @@ import type { SourceDraft } from "../source-plan";
 import { runSecretStep, type SecretStep } from "../secret-steps";
 import type { SecretDraft } from "../secrets";
 
-export interface Access { path: string; use: "item" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
+export interface Access { path: string; use: "item" | "link" | "policy" | "learned" | "create" | "projects-folder"; owner: Owner }
 export type StartupFilters = { disabled: readonly string[]; ignoredSkills: readonly string[]; disabledAgents: readonly string[] };
 export interface SourceScope { sphere?: string; project?: string; git?: "with" | "without"; unchecked?: true }
 export interface SourceChange extends StartupSource, SourceScope { added: boolean }
@@ -187,7 +187,7 @@ export type Step = FolderStep
 	| ({ type: "file" } & FileWrite)
 	| SourceMarker
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
-	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true }
+	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true; parent?: Scratch; original?: Scratch }
 	| { type: "source-proof"; path: string; digest: string }
 	| SecretStep;
 
@@ -672,7 +672,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			checkStowLinks(step.config, step.links, fds, true);
 			return null;
 		case "link": {
+			if (step.parent && !sameInode(path.dirname(step.path), step.parent)) changed(path.dirname(step.path));
 			const info = stat(step.path), target = info?.isSymbolicLink() ? fs.readlinkSync(step.path) : null;
+			if (!step.create && step.original && info && !sameNode(nodeId(info), step.original)) changed(step.path);
 			if (step.create && !info) {
 				if (step.stow) stowOne(step.stow, step.path, step.target, fds);
 				else fs.symlinkSync(step.target, step.path);

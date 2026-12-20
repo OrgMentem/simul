@@ -681,7 +681,7 @@ local function hold_rows(item, col, cell, value)
 		local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
 		table.insert(rows, { id = if deny or allow then cell_act else "kit-chip-hold=" .. cell_act,
 			label = (if deny then "Deny in " elseif allow then "Allow in " else "Change in ") .. col.name .. (if deny or allow then "" else "…"),
-			icon = if deny then "eye-off" elseif allow then "eye" else "pen", detail = if allow then cell.list else nil })
+			icon = if deny then "slash-circle" elseif allow then "check" else "pen", detail = if allow then cell.list else nil })
 	end
 	if #rows == 0 and col then
 		table.insert(rows, { id = "kit-chip-hold=kit-row=" .. value, label = "Change in " .. col.name .. "…", icon = "pen",
@@ -1644,7 +1644,7 @@ item_detail = function(st)
 			and request.inProjects and request.inProjects[1] == entry.project
 		table.insert(reach, U.div("kit-pd", nodes(U.icon("slash-circle"),
 			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
-			if lift then project_button("on", "Allow", "eye", if st.write_busy then nil
+			if lift then project_button("on", "Allow", "check", if st.write_busy then nil
 				else "kit-w-project-lift=" .. Write.project_value(st, item, Write.project_lift_value(entry)),
 				"Allow " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
 	end
@@ -1712,7 +1712,7 @@ item_detail = function(st)
 		local flying = st.write_busy and request and request.path == item.path and request.inProjects
 			and request.inProjects[1] == change.path
 		table.insert(children, U.div("kit-seg", { project_button("project",
-			(if off then "Deny in " else "Allow in ") .. name, if off then "eye-off" else "eye",
+			(if off then "Deny in " else "Allow in ") .. name, if off then "slash-circle" else "check",
 			if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
 			(if off then "Deny " else "Allow ") .. item.name .. " in " .. where, flying) },
 			"project-change"))

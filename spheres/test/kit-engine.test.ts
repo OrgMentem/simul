@@ -386,6 +386,60 @@ test("Delete in ~/.agents asks once, warns about other readers and respects a ne
 	} finally { f.close(); }
 });
 
+test("Remove link keeps the repository, refuses an occupied path and restores the exact relative target", () => {
+	const f = fixture();
+	try {
+		const root = f.rel(".agents"), link = path.join(root, "skills/pixel-forge");
+		const file = skill(f.rel("pixel-forge"), "pixel-forge"), original = read(file);
+		fs.mkdirSync(f.rel("pixel-forge/.git"));
+		fs.mkdirSync(path.dirname(link), { recursive: true });
+		const target = "../../pixel-forge/./skills/pixel-forge";
+		fs.symlinkSync(target, link);
+		const request = { op: "remove-link", path: path.join(link, "SKILL.md"), kind: "skill" };
+		expect(f.refuse(["plan", "-"], /No local consent/, request).consentTarget).toBe(root);
+		f.grant(root);
+		const draft = f.plan(request);
+		expect(draft.steps[0]).toMatchObject({ paths: [link], target });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
+		expect(read(file)).toBe(original);
+		write(link, "New occupant");
+		f.refuse(["undo", draft.id, "--yes"], /occupies the link path/);
+		expect(read(link)).toBe("New occupant");
+		fs.unlinkSync(link);
+		f.undo(draft);
+		expect(fs.readlinkSync(link)).toBe(target);
+		expect(read(file)).toBe(original);
+		const next = f.plan(request);
+		const lock = json(f.rel(".agents/.skill-lock.json"), { version: 3, skills: { pixel-forge: {} } });
+		f.refuse(["apply", next.id, next.effect, "--yes"], /Installed by npx skills/);
+		expect(fs.readlinkSync(link)).toBe(target);
+		fs.unlinkSync(lock);
+		fs.unlinkSync(link);
+		fs.symlinkSync("../../elsewhere", link);
+		f.refuse(["apply", next.id, next.effect, "--yes"], /draft changed/i);
+		expect(fs.readlinkSync(link)).toBe("../../elsewhere");
+	} finally { f.close(); }
+});
+
+test("Remove link recovers both effects when the target is gone", () => {
+	const f = fixture();
+	try {
+		const link = f.rel(".agents/skills/lost"), target = f.rel("missing/skills/lost");
+		fs.mkdirSync(path.dirname(link), { recursive: true });
+		fs.symlinkSync(target, link);
+		f.grant(f.rel(".agents"));
+		const draft = f.plan({ op: "remove-link", path: path.join(link, "SKILL.md") });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		expect(fs.readlinkSync(link)).toBe(target);
+		expect(exists(target)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Delete uses the Trash and Undo refuses a missing or reused Trash name", () => {
 	const f = fixture();
 	try {

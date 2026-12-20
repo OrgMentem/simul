@@ -48,7 +48,7 @@ function show(journal: Journal) {
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
-			...(step.type === "link" && { target: path.resolve(path.dirname(step.path), step.target) }),
+			...(step.type === "link" && { target: step.original ? step.target : path.resolve(path.dirname(step.path), step.target) }),
 			...(step.type === "hold-original" && step.link !== undefined && { target: step.copy }), ...ownerCommand(step) })) };
 }
 
@@ -111,7 +111,8 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		}
 		if (checkHost) {
 			checkExtraOwners(checkHost, ctx, journal.plan.op, journal.plan.access, remaining);
-			checkHostOwners(os.homedir(), [...paths], [...through]);
+			const entriesOnly = journal.plan.op === "remove-link" || journal.plan.op === "undo-remove-link";
+			checkHostOwners(os.homedir(), [...paths], [...through], entriesOnly);
 		}
 	};
 	check();
@@ -797,6 +798,10 @@ function checkBeforeUndo(j: Journal) {
 			refuse(`The Shelf changed since setup: ${step.to}`, "Keep the disk as it is");
 	}
 	for (const step of steps) {
+		if (step.type === "link" && step.create && j.plan.op === "remove-link") {
+			plainPath(path.dirname(step.path));
+			if (exists(step.path)) refuse(`Another item occupies the link path: ${step.path}`, "Keep the disk as it is");
+		}
 		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item))
 			refuse(`The disk does not match the recorded Trash item at ${step.from}`, "Keep the disk as it is");
 		if (step.type === "chez-forget" && evidence(step.source)?.digest !== step.manifest)
@@ -963,9 +968,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				save(journalPath(ctx, plan.id), journal);
 				return journal;
 			};
+			const scanForPlan = (request: Request) => scanKit({ chezmoi: false, items: request.op === "remove-link" ? [] : undefined });
 			const record = (request: Request) => {
 				const id = randomUUID(), createdAt = Date.now();
-				const scan = scanKit({ chezmoi: false });
+				const scan = scanForPlan(request);
 				let plan;
 				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
 				catch (error) {
@@ -1063,7 +1069,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (!j.request) throw new ChangedDraft();
 					let fresh;
 					const reservation = j.reservation ?? j.plan.id;
-					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
+					try { fresh = buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
 						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
 						if (!(error instanceof KitRefusal)) throw error;

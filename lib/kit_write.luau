@@ -2,7 +2,7 @@
 local Edit = require("./textedit")
 local Model = require("./kit_model")
 local Write = {}
-local labels = { move = "Move to…", remove = "Move to the Shelf", delete = "Delete", replace = "Replace",
+local labels = { move = "Move to…", remove = "Move to the Shelf", delete = "Delete", ["remove-link"] = "Remove link", replace = "Replace",
 	edit = "Edit", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
 labels["file-in"] = labels.move -- Old journal entries can still be undone.
 labels["break-link"] = "Break link"
@@ -81,7 +81,7 @@ function Write.can_move(item)
 end
 
 function Write.delete_label(item)
-	return if item.owner and item.owner.link then "Remove link" else labels.delete
+	return if item.owner and item.owner.link then labels["remove-link"] else labels.delete
 end
 
 function Write.can_deny(item)
@@ -175,6 +175,9 @@ function Write.summary(st, draft, applied)
 	if draft.op == "remove" and target == "Shelf" then target = nil end
 	local selected = draft.selection or {}
 	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
+	if draft.op == "remove-link" then
+		return (if applied then "Removed link " else "Remove link ") .. names .. " · the repository stays"
+	end
 	if draft.op == "delete" then
 		local lost, unknown = {}, false
 		for _, col in st.model.columns do
@@ -470,7 +473,7 @@ end
 -- closes or Kit closes, and then Kit keeps the change by itself (`Write.keep_auto`). A Kit folder set up
 -- at once is one; a Move to Kit keeps its Keep, which starts its checks.
 local AUTO_KEEP = { deny = true, lift = true, remove = true, move = true, ["file-in"] = true, edit = true, rename = true,
-	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true }
+	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true, ["remove-link"] = true }
 
 local function applied(st, raw)
 	local plan = st.write.plan
@@ -963,7 +966,7 @@ function Write.choices(st, sheet)
 	elseif kind == "cell" and Write.item(st, sheet.item) then
 		if sheet.limits then
 			choice("limits", "Edit restriction in spheres…", st.model.policy_path and "kit-w-edit-limits", "pen")
-		elseif sheet.list then choice("deny", labels.lift, "kit-w-lift", "undo")
+		elseif sheet.list then choice("deny", labels.lift, "kit-w-lift", "check")
 		else choice("deny", labels.deny, "kit-w-deny", "slash-circle") end
 		for i, list in st.lists do
 			if sheet.limits and list == sheet.list then continue end
@@ -1595,7 +1598,9 @@ function Write.act(st, act, value, row_item)
 			plan(st, picks_request(items, "delete"))
 		end
 	elseif (act == "kit-w-move" and item) or (act == "kit-w-delete" and row_item) then
-		if Write.handoff_reason(item) then
+		if act == "kit-w-delete" and item.owner and item.owner.link then
+			plan(st, item_request(item, "remove-link"))
+		elseif Write.handoff_reason(item) then
 			write.form = fields_sheet("handoff", item)
 			write.form.moving = act == "kit-w-move"
 		elseif act == "kit-w-move" then write.form = fields_sheet("move", item)

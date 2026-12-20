@@ -331,8 +331,8 @@ test("global skill owners distinguish a plain folder, both npx skills locks and 
 	const f = fixture("skill-owners"), agents = f.p(".agents");
 	const plain = skill(agents, "herdr", "Local skill.");
 	const installed = skill(agents, "installed", "Installed skill.");
-	const linked = skill(f.p("pixel-forge"), "pixel-forge", "Repository skill.");
-	fs.mkdirSync(f.p("pixel-forge/.git"));
+	const linked = skill(f.p("pixel-forge-tools"), "pixel-forge", "Repository skill.");
+	fs.mkdirSync(f.p("pixel-forge-tools/.git"));
 	fs.symlinkSync(path.dirname(linked), f.p(".agents/skills/pixel-forge"));
 	const scan = () => scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), consent: [], chezmoi: false });
 	const old = process.env.XDG_STATE_HOME;
@@ -343,7 +343,10 @@ test("global skill owners distinguish a plain folder, both npx skills locks and 
 		expect(kit.items.find(i => i.path === plain)?.owner?.kind).toBe("unmanaged");
 		expect(kit.items.find(i => i.path === installed)?.owner).toMatchObject({ kind: "skills-cli", reason: "Installed by npx skills", writable: false });
 		expect(kit.items.find(i => i.path === f.p(".agents/skills/pixel-forge/SKILL.md"))?.owner)
-			.toMatchObject({ link: f.p(".agents/skills/pixel-forge"), source: linked, reason: "Link to pixel-forge", writable: false });
+			.toMatchObject({ link: f.p(".agents/skills/pixel-forge"), source: linked, reason: "Link to the pixel-forge-tools repo", writable: false });
+		fs.symlinkSync("../../gone", f.p(".agents/skills/broken"));
+		expect(scan().items.find(i => i.name === "broken")?.owner)
+			.toMatchObject({ link: f.p(".agents/skills/broken"), reason: "Broken link" });
 		fs.unlinkSync(lock);
 		put(f.p("state/skills/.skill-lock.json"), JSON.stringify({ version: 3, skills: { herdr: {} } }));
 		const next = scan();

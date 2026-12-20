@@ -13,12 +13,12 @@ cleanup() {
 }
 trap cleanup EXIT
 export SIMUL_KIT_FIXTURE_HOME=$home XDG_CONFIG_HOME=$home/cfg XDG_STATE_HOME=$home/state XDG_DATA_HOME=$home/data PI_CODING_AGENT_DIR=$home/agent
-mkdir -p "$home"/{cfg/simul,state,agent,.Trash,work,.agents/skills/{herdr,travel},repo/{.git,skills/pixel-forge}}
+mkdir -p "$home"/{cfg/simul,state,agent,.Trash,work,.agents/skills/{herdr,travel},pixel-forge/{.git,skills/pixel-forge}}
 printf '{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"%s/work"}],"lists":{}}\n' "$home" > "$home/cfg/simul/spheres.json"
-for dir in .agents/skills/herdr .agents/skills/travel repo/skills/pixel-forge; do
+for dir in .agents/skills/herdr .agents/skills/travel pixel-forge/skills/pixel-forge; do
   printf '%s\n' '---' "name: ${dir##*/}" 'description: A fixture skill.' '---' 'Fixture only.' > "$home/$dir/SKILL.md"
 done
-ln -s "$home/repo/skills/pixel-forge" "$home/.agents/skills/pixel-forge"
+ln -s "../../pixel-forge/skills/pixel-forge" "$home/.agents/skills/pixel-forge"
 printf '%s\n' '{"version":3,"skills":{"travel":{"sourceType":"github"}}}' > "$home/.agents/.skill-lock.json"
 sb start
 if [[ ${1:-phone} == phone ]]; then

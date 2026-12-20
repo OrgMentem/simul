@@ -14,7 +14,7 @@ import { CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDen
 import { RULE_ITEMS, ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
-import { absolute, equal, evidence, exists, FieldRefusal, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
+import { absolute, equal, evidence, exists, FieldRefusal, hash, KitRefusal, nodeId, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SphereReach, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
@@ -1142,8 +1142,36 @@ export function checkExtraOwners(check: HostOwnerCheck, ctx: LocalState, op: str
 	check([...files]);
 }
 
+// A link is identified by its spelling, not itemAt's real path. No inventory or
+// project preview: those would read the target and collapse aliases of one skill.
+function removeLink(ctx: LocalState, request: Request, scan: Scan, id: string): Plan {
+	const file = absolute(request.path);
+	const link = path.basename(file) === "SKILL.md" ? path.dirname(file) : file;
+	const parent = path.dirname(link), name = path.basename(link);
+	const bundle = scan.bundles.find(b => b.path === path.dirname(parent));
+	const folder = path.basename(parent);
+	const kind = folder === "skills" ? "skill" : folder === "agents" ? "agent" : folder === "rules" ? "rule" : folder === "commands" ? "command" : undefined;
+	if (!bundle || bundle.managedSource || !["sphere", "global", "external", "shelf"].includes(bundle.kind)
+		|| !kind || name.startsWith(".") || (request.kind !== undefined && request.kind !== kind)
+		|| kind !== "skill" && (file !== link || !name.endsWith(".md") && !(kind === "rule" && name.endsWith(".mdc"))))
+		refuse(`Choose a Kit item link: ${file}`);
+	const dir = stat(plainPath(parent));
+	if (!dir?.isDirectory() || managedSourceAt(parent)) refuse(`Kit cannot change this folder: ${parent}`);
+	const info = stat(link);
+	if (!info?.isSymbolicLink()) refuse(`This item is not a link: ${link}`);
+	const owner = authorize(ctx, link, "link", files => checkHostOwners(scan.home, files, [], true));
+	const bytes = fs.readlinkSync(link, { encoding: "buffer" }), target = bytes.toString();
+	if (!bytes.equals(Buffer.from(target))) refuse(`Kit cannot record the exact link target: ${link}`);
+	const selection = [{ kind, path: file, name: kind === "skill" ? name : path.parse(name).name }];
+	const warnings = owner.kind === "git" ? [`Git: ${owner.git}. Kit leaves changes uncommitted.`] : [];
+	return { version: 1, id, op: request.op, selection, warnings, surprises: warnings, before: { projects: [] }, after: { projects: [] },
+		access: [{ path: link, use: "link", owner }],
+		steps: [{ type: "link", path: link, target, create: false, parent: nodeId(dir), original: nodeId(info) }] };
+}
+
 export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
 	id = randomUUID(), createdAt = Date.now()): Plan {
+	if (request.op === "remove-link") return removeLink(ctx, request, scan, id);
 	const op = request.op, p = new Planner(ctx, scan, id, folderOwnerChecks(op));
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;

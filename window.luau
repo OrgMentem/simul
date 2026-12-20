@@ -2675,6 +2675,7 @@ for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "ti
 	tern.on(name, function(ev: any, cx: WindowCx)
 		if name == "pane_closed" and cx ~= nil and type(ev) == "table" and type(ev.pane) == "number" then
 			pcall(function()
+				require("./lib/notes").clear(cx, ev.pane)
 				if table.find(roster_blocks(true), ev.pane) ~= nil and cx.session:pane(ev.pane) == nil then
 					require("./lib/registry").report(tern, cx:window_key(), ev.pane, os.time())
 				end
@@ -2708,7 +2709,14 @@ end)
 -- not wait for the next periodic poll. The poll's own comparison with the last
 -- state still decides every sound, so the event never sounds. Events that come
 -- while a poll is scheduled share it.
-tern.on("agent_state", function(_ev: AgentStateEvent, _cx: WindowCx)
+tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
+	local Notes = require("./lib/notes")
+	if ev.new == "working" or ev.new == "exited" then
+		pcall(function() Notes.clear(cx, ev.pane) end)
+		if ev.new == "working" then
+			pcall(function() require("./lib/rewind_page").clear_pick(ev.pane) end)
+		end
+	end
 	Cross.poll_soon(0)
 end)
 
@@ -3442,6 +3450,10 @@ tern.command({
 	run = Cross.queue_head,
 })
 
+-- Quote a chat selection into a reply: the window reads it before it
+-- shows Simul, then hands it to the block in an action event, not a store.
+require("./lib/quote").register(tern, function(): { any } return agents end, function(cx: WindowCx): number? return show(cx) end)
+
 tern.command({
 	id = "next-idle",
 	title = "Jump to next idle agent",
@@ -3612,6 +3624,9 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	if ev.result ~= "done" and ev.result ~= "failed" then
 		return
 	end
+	pcall(function()
+		require("./lib/notes").clear(cx, ev.pane)
+	end)
 	load_shared()
 	for _, item in agent_rows(cx, (pane_infos(cx))) do
 		if item.pane == ev.pane then
@@ -4925,6 +4940,40 @@ local function jump_agent(cx: WindowCx, pane: number, session: number?)
 	end
 	local agent = Model.by_pane(agents, pane)
 	reveal(cx, pane, session or (if agent ~= nil then agent.session else nil))
+	pcall(function()
+		local Notes = require("./lib/notes")
+		Notes.clear(cx, pane)
+		if agent ~= nil then Notes.jump(cx, agent) end
+	end)
+end
+
+local function window_note_route(link: any, cx: WindowCx): any
+	local roster, pane, req, pick = string.match(link.url, "^tern%-simul://rewind%-note%-clear/(%d+)/(%d+)$")
+	if roster == nil then
+		roster, pane, req, pick = string.match(link.url, "^tern%-simul://rewind%-note/(%d+)/(%d+)/(.-)/(.+)$")
+		if roster == nil then return nil end
+		pane = tonumber(pane)
+	else
+		roster, pane = tonumber(roster), tonumber(pane)
+		local agent = if pane then Model.by_pane(agents, pane) else nil
+		if agent == nil then return nil end
+		local ok, Notes = pcall(require, "./lib/notes")
+		if ok then pcall(function() Notes.clear_rewind(cx, roster, pane) end) end
+		return { handled = true }
+	end
+	-- Every window of a roster's host sees the link; only this window's
+	-- agent list can tell whether the agent belongs to it.
+	pane = tonumber(pane)
+	local agent = if pane then Model.by_pane(agents, pane) else nil
+	if agent == nil then return nil end
+	local ok, Notes = pcall(require, "./lib/notes")
+	if not ok then return { handled = true } end
+	local at = tonumber(pick)
+	pick = if at ~= nil then at else pick
+	pcall(function()
+		Notes.rewind(cx, tonumber(roster), { pane = pane, req = req, pick = pick }, tern)
+	end)
+	return { handled = true }
 end
 
 -- The jumps from the roster, and its action links: a roster that stored a new
@@ -4932,6 +4981,12 @@ end
 tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 	Perf.call(perf, "link", Cross.act_now, cx, roster)
 end))
+-- The roster's open does the rewind note; there is only one roster (host 1 for
+-- every link of this host), and Tern gives each link to each window of the
+-- roster's host. Only the matching window or the host itself acts: the
+-- pane read, being found next to the search key, tells the window whether
+-- the pane is among its agents.
+tern.route.link(window_note_route)
 tern.route.link(function(link, cx)
 	if string.sub(link.url, 1, #"tern-simul-move://") == "tern-simul-move://" then
 		return require("./lib/v_move").simul_route(link, cx)

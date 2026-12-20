@@ -737,6 +737,35 @@ local function extra(sheet: C.Sheet): Extra
 	return sheet :: any
 end
 
+-- A new pick must get a note. Keep the last one per pane even after a
+-- turn cleared it, so a new pick can replace it with a new note.
+function RewindPage.clear_pick(pane: number)
+	for roster, sheet in pages do
+		-- The sheet is the only object key: one per roster.
+		if owned[roster] == pane then owned[roster] = nil end
+	end
+end
+
+function RewindPage.note(ui: any, h: Hooks?): any
+	if h == nil then return nil end
+	local sheet = ui.sheet
+	if sheet == nil or sheet.kind ~= "rewind" or sheet.pane == nil then return nil end
+	local data = if require("./rewind_card").is(sheet) then require("./rewind_card").data(sheet) else RewindPage.page(sheet).data
+	if data == nil then return nil end
+	local pane = sheet.pane
+	local pick: any = nil
+	if require("./rewind_card").is(sheet) then
+		local x: any = extra(sheet)
+		local at = x.pick
+		if at ~= nil and data.rows[at] ~= nil then
+			pick = { pane = pane, req = data.req, pick = at }
+		end
+	else
+		if data.pick ~= nil then pick = { pane = pane, req = data.req, pick = data.pick } end
+	end
+	return pick
+end
+
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
 -- Whether the agent's card offers the page: an omp of this window at its

@@ -3777,6 +3777,11 @@ local function close_sheet(roster: Roster)
 		local missed = Sheets.leave(ctx_of(roster), sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
 		if missed ~= nil then notice(roster, missed) end
 	end
+	if sheet ~= nil and sheet.kind == "rewind" and sheet.pane ~= nil then
+		pcall(function()
+			roster.cx:open("tern-simul://rewind-note-clear/" .. roster.pane .. "/" .. tostring(sheet.pane))
+		end)
+	end
 	queue_frame(roster, nil, "main.app")
 	roster.ui.sheet = nil
 end
@@ -5940,6 +5945,31 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
 	if require("./lib/info").act(ui, act, value) then return end
+	if act == "quote-insert" then
+		local ok, payload = pcall(tern.json.decode, value or "")
+		payload = if ok then payload else nil
+		local pane = if payload then tonumber(payload.pane) else nil
+		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		if agent ~= nil and Model.can_send(agent) and type(payload.text) == "string" then
+			select_pane(roster, pane)
+			local draft = Reply.draft(ui, agent, os.time())
+			Reply.insert(draft, payload.text)
+			ui.editing = agent.pane
+			local editor = card_path(roster, agent) .. ".reply.editor"
+			queue_frame(roster, { editor }, editor)
+		else
+			notice(roster, "Select text in an omp chat first")
+		end
+		return
+	elseif act == "quote-open" then
+		local pane = tonumber(value)
+		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		if agent ~= nil and Model.can_send(agent) then do_reply(roster, agent.pane) end
+		return
+	elseif act == "quote-status" then
+		notice(roster, value or "Cannot reach Simul's reply field")
+		return
+	end
 	-- The rewind page (lib/rewind_page.luau); roster.luau is at Luau's local
 	-- limit, so its hooks live on the roster.
 	if string.sub(act, 1, 4) == "rwp-" then
@@ -6013,7 +6043,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			held.rewind_hooks = hooks
 		end
 		leave_editor(roster)
+		local before = { sheet = ui.sheet, pane = if ui.sheet ~= nil then ui.sheet.pane else nil, req = (roster :: any).rewind_hooks and require("./lib/rewind_page").note(ui, (roster :: any).rewind_hooks) }
 		require("./lib/rewind_page").act(ui, act, value, n, hooks)
+		local pick = require("./lib/rewind_page").note(ui, (roster :: any).rewind_hooks)
+		if pick ~= nil then
+			pcall(function()
+				roster.cx:open("tern-simul://rewind-note/" .. roster.pane .. "/" .. (pick.pane or 0) .. "/" .. (pick.req or "") .. "/" .. tostring(pick.pick))
+			end)
+		elseif before.pane ~= nil then
+			pcall(function()
+				roster.cx:open("tern-simul://rewind-note-clear/" .. roster.pane .. "/" .. tostring(before.pane))
+			end)
+		end
 		return
 	end
 	-- Settings › Projects › Kit (lib/kit_settings.luau): Open needs no Kit;

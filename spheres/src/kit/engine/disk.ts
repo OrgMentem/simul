@@ -116,8 +116,51 @@ export function sync(file: string) {
 	try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 const mac = process.platform === "darwin";
-const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" } })
-	: dlopen("libc.so.6", { renameat2: { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } });
+const relative = {
+	openat: { args: ["i32", "ptr", "i32"], returns: "i32" },
+	readlinkat: { args: ["i32", "ptr", "ptr", "usize"], returns: "i32" },
+	symlinkat: { args: ["ptr", "i32", "ptr"], returns: "i32" },
+	unlinkat: { args: ["i32", "ptr", "i32"], returns: "i32" },
+} as const;
+const renameAt = { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } as const;
+const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx_np: renameAt, renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" } })
+	: dlopen("libc.so.6", { ...relative, renameat2: renameAt });
+
+/** Both names stay relative to the open directory, even if another process replaces its path. */
+export function linkEntries(fd: number, file: string, slot: string, target: string) {
+	const sys = libc.symbols;
+	const name = Buffer.from(`${path.basename(file)}\0`), stage = Buffer.from(`${path.basename(slot)}\0`);
+	const expected = Buffer.from(`${target}\0`), actual = Buffer.allocUnsafe(expected.length);
+	// Open the link itself: Darwin O_SYMLINK, Linux O_PATH | O_NOFOLLOW. Never open its target.
+	const flags = mac ? 0x200000 | fs.constants.O_NONBLOCK : 0x200000 | fs.constants.O_NOFOLLOW;
+	return {
+		identity(staged: boolean) {
+			const entry = staged ? stage : name;
+			const length = sys.readlinkat(fd, entry, actual, actual.length);
+			if (length !== expected.length - 1 || !actual.subarray(0, length).equals(expected.subarray(0, length))) return null;
+			const link = sys.openat(fd, entry, flags);
+			if (link < 0) return null;
+			try {
+				const info = fs.fstatSync(link, { bigint: true });
+				return info.isSymbolicLink() ? nodeId(info) : null;
+			} finally { fs.closeSync(link); }
+		},
+		move(toStage: boolean) {
+			const from = toStage ? name : stage, to = toStage ? stage : name;
+			const result = "renameatx_np" in sys ? sys.renameatx_np(fd, from, fd, to, 4) : sys.renameat2(fd, from, fd, to, 1);
+			if (result !== 0) refuse(`Kit cannot move the link between ${file} and ${slot} without replacing another entry`, "Open in editor");
+			fs.fsyncSync(fd);
+		},
+		create() {
+			if (sys.symlinkat(expected, fd, stage) !== 0) refuse(`Kit cannot stage the link at ${slot}`);
+			fs.fsyncSync(fd);
+		},
+		remove() {
+			if (sys.unlinkat(fd, stage, 0) !== 0) refuse(`Kit cannot remove the staged link at ${slot}`);
+			fs.fsyncSync(fd);
+		},
+	};
+}
 export function renameNew(from: string, to: string) {
 	const a = Buffer.from(`${from}\0`), b = Buffer.from(`${to}\0`);
 	const result = "renamex_np" in libc.symbols ? libc.symbols.renamex_np(a, b, 4) : libc.symbols.renameat2(-100, a, -100, b, 1);

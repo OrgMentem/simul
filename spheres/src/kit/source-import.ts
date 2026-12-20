@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { isMap, type Raw } from "../spheres-file";
 import { KitRefusal, plainPath, readText, refuse, stat } from "./engine/disk";
@@ -55,6 +56,13 @@ export function globalSkillNames(home: string) {
 		if (data) for (const name of Object.keys(data.skills)) names.add(name);
 	}
 	return names;
+}
+
+/** A lock can appear after consent or while a write waits for recovery. */
+export function checkSkillInstaller(file: string) {
+	const home = os.homedir();
+	if (path.dirname(file) === path.join(home, ".agents", "skills") && globalSkillNames(home).has(path.basename(file)))
+		refuse("Installed by npx skills", "Open source");
 }
 
 function rows(file: string, home: string): Install[] {

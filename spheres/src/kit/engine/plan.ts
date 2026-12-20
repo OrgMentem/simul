@@ -1146,7 +1146,9 @@ export function checkExtraOwners(check: HostOwnerCheck, ctx: LocalState, op: str
 // project preview: those would read the target and collapse aliases of one skill.
 function removeLink(ctx: LocalState, request: Request, scan: Scan, id: string): Plan {
 	const file = absolute(request.path);
-	const link = path.basename(file) === "SKILL.md" ? path.dirname(file) : file;
+	const manifest = (request.kind === undefined || request.kind === "skill") && path.basename(file) === "SKILL.md"
+		&& scan.bundles.some(bundle => path.dirname(path.dirname(file)) === path.join(bundle.path, "skills"));
+	const link = manifest ? path.dirname(file) : file;
 	const parent = path.dirname(link), name = path.basename(link);
 	const bundle = scan.bundles.find(b => b.path === path.dirname(parent));
 	const folder = path.basename(parent);

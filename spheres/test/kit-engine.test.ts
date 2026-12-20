@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { hostId, withJournal } from "../src/kit/journal";
+import { nodeId, stat } from "../src/kit/engine/disk";
+import { runStep } from "../src/kit/engine/steps";
 
 const exists = fs.existsSync;
 
@@ -422,7 +424,7 @@ test("Remove link keeps the repository, refuses an occupied path and restores th
 	} finally { f.close(); }
 });
 
-test("Remove link recovers both effects when the target is gone", () => {
+for (const point of ["prepared:0", "effect:0"]) test(`Remove link recovers both effects when the target is gone at ${point}`, () => {
 	const f = fixture();
 	try {
 		const link = f.rel(".agents/skills/lost"), target = f.rel("missing/skills/lost");
@@ -430,13 +432,83 @@ test("Remove link recovers both effects when the target is gone", () => {
 		fs.symlinkSync(target, link);
 		f.grant(f.rel(".agents"));
 		const draft = f.plan({ op: "remove-link", path: path.join(link, "SKILL.md") });
-		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
 		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
 		expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
-		expect(f.cli(["undo", draft.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, point).crash).toBe("SIGKILL");
 		f.ok(["recover", draft.id, "finish", "--yes"]);
 		expect(fs.readlinkSync(link)).toBe(target);
 		expect(exists(target)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Delete in ~/.agents rechecks the installer before moving a pending skill on Finish", () => {
+	const f = fixture();
+	try {
+		const root = f.rel(".agents"), file = skill(root, "herdr");
+		f.grant(root);
+		const draft = f.plan({ op: "delete", path: file });
+		const move = draft.steps.findIndex(step => step.paths.includes(path.dirname(file)));
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `intent:${move}`).crash).toBe("SIGKILL");
+		json(f.rel("state/skills/.skill-lock.json"), { version: 3, skills: { herdr: {} } });
+		f.refuse(["recover", draft.id, "finish", "--yes"], /Installed by npx skills/);
+		expect(read(file)).toContain("name: herdr");
+	} finally { f.close(); }
+});
+
+test("Remove link rolls back inside the pinned parent when someone swaps the directory before disposal", () => {
+	const f = fixture();
+	try {
+		const dir = f.rel(".agents/skills"), link = path.join(dir, "lost"), slot = path.join(dir, ".kit-write-slot");
+		fs.mkdirSync(dir, { recursive: true });
+		fs.symlinkSync("../../missing", link);
+		expect(() => runStep({ type: "link", path: link, target: "../../missing", create: false,
+			parent: nodeId(stat(dir)!), original: nodeId(stat(link)!) }, false, slot, [], next => {
+			json(f.rel("prepared.json"), next);
+			fs.renameSync(dir, f.rel("previous"));
+			write(slot, "New folder's file");
+			write(link, "New folder's item");
+		}, () => expect(fs.readlinkSync(slot)).toBe("../../missing"))).toThrow(/disk does not match/);
+		expect(fs.readlinkSync(f.rel("previous/lost"))).toBe("../../missing");
+		expect(read(slot)).toBe("New folder's file");
+		expect(read(link)).toBe("New folder's item");
+	} finally { f.close(); }
+});
+
+test("Remove link restores a replacement found in the staging slot instead of unlinking it", () => {
+	const f = fixture();
+	try {
+		const dir = f.rel(".agents/skills"), link = path.join(dir, "lost");
+		fs.mkdirSync(dir, { recursive: true });
+		fs.symlinkSync("../../missing", link);
+		f.grant(f.rel(".agents"));
+		const draft = f.plan({ op: "remove-link", path: link });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		const slot = path.join(dir, `.kit-write-${draft.id}-0`);
+		fs.renameSync(slot, f.rel("saved"));
+		write(slot, "Someone else's file");
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(read(link)).toBe("Someone else's file");
+		expect(fs.readlinkSync(f.rel("saved"))).toBe("../../missing");
+	} finally { f.close(); }
+});
+
+test("Remove link Undo refuses a different inode with the identical target after publication", () => {
+	const f = fixture();
+	try {
+		const link = f.rel(".agents/rules/SKILL.md");
+		fs.mkdirSync(path.dirname(link), { recursive: true });
+		fs.symlinkSync("../no-such-rule", link);
+		f.grant(f.rel(".agents"));
+		const draft = f.plan({ op: "remove-link", kind: "rule", path: link });
+		expect(draft.steps[0].paths).toEqual([link]);
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		fs.renameSync(link, f.rel("saved"));
+		fs.symlinkSync("../no-such-rule", link);
+		const occupant = fs.lstatSync(link).ino;
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(fs.lstatSync(link).ino).toBe(occupant);
 	} finally { f.close(); }
 });
 

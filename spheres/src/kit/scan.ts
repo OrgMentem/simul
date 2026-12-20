@@ -339,7 +339,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		inventory(bundle, notices, budget, (item, brokenLink) => {
 			if (items.length >= MAX_ITEMS) { capped = true; return; }
 			item.owner = bundle.kind === "learned" ? { kind: "unmanaged", root: bundle.path, writable: false, reason: "omp owns Learned" }
-				: bundle.kind === "spheres" ? SPHERES_OWNER : own(item.path, bundle.path, bundle.kind === "package", brokenLink);
+				: bundle.kind === "spheres" ? SPHERES_OWNER : own(item.path, bundle.path, bundle.kind === "package", item.kind, brokenLink);
 			items.push(item);
 		}, undefined, origins);
 	}
@@ -351,7 +351,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		if (!bundle) continue;
 		if (record.sourceEntries?.length && !capped) inventory({ ...bundle, path: record.source }, notices, budget, (item, brokenLink) => {
 			if (items.length >= MAX_ITEMS) { capped = true; return; }
-			items.push({ ...item, bundle: root, owner: own(item.path, record.source, false, brokenLink) });
+			items.push({ ...item, bundle: root, owner: own(item.path, record.source, false, item.kind, brokenLink) });
 		}, record.sourceEntries);
 		for (const entry of record.sourceModules ?? []) {
 			const file = path.join(record.source, entry);

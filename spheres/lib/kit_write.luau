@@ -371,7 +371,7 @@ function Write.owner_command(item)
 		if not name:match("^[%w_][%w_.-]*$") then
 			name = (if name:sub(1, 1) == "-" then "-- " else "") .. "'" .. name:gsub("'", "'\\''") .. "'"
 		end
-		return "npx skills remove " .. name
+		return "npx skills remove --global " .. name
 	end
 	return nil
 end

@@ -690,6 +690,12 @@ local function hold_rows(item, col, cell, value)
 	local reason = Write.handoff_reason(item)
 	table.insert(rows, { id = "kit-chip-hold=kit-w-row-move=" .. value, label = "Move to…", icon = "arrow-right", detail = reason })
 	table.insert(rows, { id = "kit-chip-select=" .. value, label = "Select", icon = "check" })
+	-- The native menu wraps the action before its detail. Move already gives the full reason.
+	if item.owner and item.owner.link and reason then
+		reason = reason:gsub("^Link to the (.+) repo$", "%1 repo")
+		local cut = utf8.offset(reason, 13)
+		if cut then reason = reason:sub(1, cut - 1) .. "…" end
+	end
 	table.insert(rows, { id = "kit-chip-hold=kit-w-row-delete=" .. value, label = Write.delete_label(item),
 		icon = "trash", danger = true, detail = reason })
 	return rows

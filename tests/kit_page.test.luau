@@ -1387,11 +1387,11 @@ do
 		local link = add("pixel-forge", { kind = "unknown", link = folder .. "/skills/pixel-forge", source = "/home/pixel-forge/SKILL.md", reason = "Link to the pixel-forge repo" })
 		local chez = add("managed", { kind = "chezmoi", source = "/home/dotfiles/SKILL.md.tmpl", reason = "chezmoi template" })
 		local owner_page = page_with(raw)
-		local function hold(index, label, reason)
+		local function hold(index, label, reason, delete_reason)
 			local rows = chip_actions(owner_page, index).hold
 			check("the owner keeps every hold row for " .. raw.items[index].name,
 				#rows == 4 and rows[1].label == "Deny in alpha" and rows[2].label == "Move to…" and rows[2].detail == reason
-					and rows[3].label == "Select" and rows[4].label == label and rows[4].detail == reason)
+					and rows[3].label == "Select" and rows[4].label == label and rows[4].detail == (delete_reason or reason))
 			Kit.act(owner_page, "kit-chip-hold", rows[4].id:match("^kit%-chip%-hold=(.*)$"))
 			assert(not owner_page.write.form and #requests == 0 and timers[#timers].delay == 250)
 			table.remove(timers).callback()
@@ -1407,9 +1407,9 @@ do
 		local sheet = View.sheet(owner_page)
 		Kit.act(owner_page, "kit-w-owner-copy", tostring(owner_page.stamp))
 		check("the lock offers the displayed removal command without running it",
-			visible(sheet, "npx skills remove travel") and visible(sheet, "Copy") and copied == "npx skills remove travel" and #requests == 0)
+			visible(sheet, "npx skills remove --global travel") and visible(sheet, "Copy") and copied == "npx skills remove --global travel" and #requests == 0)
 		Kit.act(owner_page, "kit-w-close")
-		hold(link, "Remove link", "Link to the pixel-forge repo")
+		hold(link, "Remove link", "Link to the pixel-forge repo", "pixel-forge repo")
 		check("Remove link plans the alias, not its source", inputs.request.op == "remove-link" and inputs.request.path == raw.items[link].path)
 		finish({ version = 1, id = "link", op = "remove-link", effect = "hash", phase = "planned", selection = { inputs.request },
 			before = { projects = {} }, after = { projects = {} }, warnings = {}, surprises = {},
@@ -1423,7 +1423,7 @@ do
 		Kit.act(owner_page, "kit-w-close")
 		owner_page.cursor_key = owner_page.model.items[cli].key
 		Kit.key(owner_page, { name = "backspace" })
-		check("the Mac hands off Delete to the installer", visible(View.sheet(owner_page), "npx skills remove travel") and #requests == 0)
+		check("the Mac hands off Delete to the installer", visible(View.sheet(owner_page), "npx skills remove --global travel") and #requests == 0)
 		Kit.act(owner_page, "kit-w-close")
 		Kit.act(owner_page, "kit-w-row-move", owner_page.stamp .. ":" .. cli)
 		check("Move also hands off to the installer", visible(View.sheet(owner_page), "Installed by npx skills") and #requests == 0)

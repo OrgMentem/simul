@@ -11,7 +11,7 @@ import { gitOwner } from "./git";
 import { assertUnmanaged, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
 import { stowBinding, type StowConfig } from "./stow";
 import { checkHostOwners, type HostOwnerCheck } from "../scan-owners";
-import { globalSkillNames } from "../source-import";
+import { checkSkillInstaller } from "../source-import";
 
 export interface Scope { target: string; source: string; exact: boolean }
 export type Enrollment = Scope & ({ kind: "plain"; config?: ChezmoiConfig } | { kind: "chezmoi"; config: ChezmoiConfig }
@@ -243,10 +243,9 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "link" | 
 	if (grant && !validGrant(grant)) refuse(`An enrolled path changed identity: ${enrolled!.target}`, "Enroll the owner again");
 	// The link and its inverse change a directory entry, never its target.
 	if (use === "link") {
-		const parent = plainPath(path.dirname(file));
+		plainPath(path.dirname(file));
 		if (enrolled && enrolled.kind !== "plain") refuse(`An enrolled owner handles this link: ${file}`, "Open source");
-		if (parent === path.join(os.homedir(), ".agents", "skills") && globalSkillNames(os.homedir()).has(path.basename(file)))
-			refuse("Installed by npx skills", "Open source");
+		checkSkillInstaller(file);
 	}
 	if (enrolled?.kind === "git") {
 		const { source, root } = enrolled;

@@ -338,9 +338,13 @@ test("global skill owners distinguish a plain folder, both npx skills locks and 
 	const old = process.env.XDG_STATE_HOME;
 	try {
 		process.env.XDG_STATE_HOME = f.p("state");
-		const lock = put(f.p(".agents/.skill-lock.json"), JSON.stringify({ version: 3, skills: { installed: {} } }));
+		const lock = put(f.p(".agents/.skill-lock.json"), JSON.stringify({ version: 3, skills: { installed: {}, rules: {} } }));
+		fs.mkdirSync(f.p(".agents/rules"), { recursive: true });
+		fs.symlinkSync(linked, f.p(".agents/rules/SKILL.md"));
 		const kit = scan();
 		expect(kit.items.find(i => i.path === plain)?.owner?.kind).toBe("unmanaged");
+		expect(kit.items.find(i => i.path === f.p(".agents/rules/SKILL.md"))?.owner)
+			.toMatchObject({ link: f.p(".agents/rules/SKILL.md"), reason: "Link to the pixel-forge-tools repo" });
 		expect(kit.items.find(i => i.path === installed)?.owner).toMatchObject({ kind: "skills-cli", reason: "Installed by npx skills", writable: false });
 		expect(kit.items.find(i => i.path === f.p(".agents/skills/pixel-forge/SKILL.md"))?.owner)
 			.toMatchObject({ link: f.p(".agents/skills/pixel-forge"), source: linked, reason: "Link to the pixel-forge-tools repo", writable: false });

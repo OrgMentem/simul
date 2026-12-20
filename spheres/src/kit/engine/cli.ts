@@ -23,6 +23,7 @@ import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../sc
 import { OpenFolderUndo } from "./folder-plan";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
+import { checkSkillInstaller } from "../source-import";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
 import { checkSecretUndo, clearSecretScratch, PlaintextSecret, rewindSecretStep, SecretRefusal, type SecretStep } from "../secret-steps";
@@ -292,6 +293,10 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			}
 			checkpoint(`intent:${i}`);
+			// Source adoption has its own lock protocol. Ordinary moves must still be
+			// ours at each effect, including Finish after a crash between batch items.
+			if (!j.plan.source && (step.type === "move" || step.type === "copy" || step.type === "publish" || step.type === "retire"))
+				checkSkillInstaller(step.from);
 			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i), fds, next => {
 				j.plan.steps[i] = next;
 				persist();

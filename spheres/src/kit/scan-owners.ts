@@ -5,7 +5,7 @@ import { isUnder } from "../paths.ts";
 import { isMap } from "../spheres-file.ts";
 import { discoveryEnv, discoveryLimit, isolatedCommand } from "./discovery-isolation.ts";
 import { KitRefusal, real as realPath } from "./engine/disk";
-import type { KitNotice, KitOwner } from "./types.ts";
+import type { KitKind, KitNotice, KitOwner } from "./types.ts";
 import { globalSkillNames } from "./source-import";
 
 type Managed = { absolute: string; sourceAbsolute: string; sourceRelative: string };
@@ -575,9 +575,10 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 	// A row with a source path names the source folder: that path less its relative part.
 	const named = [...managed?.values() ?? []].find(row => row.sourceRelative && row.sourceAbsolute.endsWith(path.sep + row.sourceRelative));
 	const shared = named && managed ? sharedLinks(managed.values(), canonicalPath(named.sourceAbsolute.slice(0, -named.sourceRelative.length - 1))) : [];
-	return (target: string, bundle: string, isPackage = false, brokenLink = false): KitOwner => {
+	return (target: string, bundle: string, isPackage = false, kind?: KitKind, brokenLink = false): KitOwner => {
 		if (isPackage) return { kind: "package", root: bundle, writable: false, reason: "Installed omp package" };
-		if (bundle === agents && path.basename(target) === "SKILL.md") {
+		const skill = kind === "skill" && path.basename(target) === "SKILL.md" && path.dirname(path.dirname(target)) === path.join(bundle, "skills");
+		if (bundle === agents && skill) {
 			if (installed === undefined) {
 				try { installed = globalSkillNames(options.home); }
 				catch (error) {
@@ -589,7 +590,6 @@ export function ownerIndex(options: { home: string; kitFolder: string; kitTruste
 			if (installed.has(path.basename(path.dirname(target))))
 				return { kind: "skills-cli", root: agents, writable: false, reason: "Installed by npx skills" };
 		}
-		const skill = path.basename(target) === "SKILL.md";
 		const link = skill ? path.dirname(target) : target;
 		const direct = managed?.get(target) ?? (skill && managed?.has(link) && deployedLink(link) ? managed.get(link) : undefined);
 		if (direct) return managedOwner(direct);

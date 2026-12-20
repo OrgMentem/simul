@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { activePolicyFile, files, policyAddress } from "../../paths";
-import { absolute, equal, exists, KitRefusal, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
+import { absolute, equal, exists, KitRefusal, nodeId, plainPath, readText, real, refuse, sameNode, stat, under } from "../engine/disk";
 import { kitFolderOf, readSpheresFile } from "../../spheres-file";
 import { checkMoveFence, entries, hostId } from "../journal";
 import { sameInode } from "../engine/folder-steps";
@@ -100,8 +100,7 @@ function grantFor(grants: Grant[], file: string) {
 function validGrant(grant: Grant) {
 	return grant.anchors.length > 0 && grant.anchors.every(a => {
 		const info = stat(a.path);
-		return info && !info.isSymbolicLink() && String(info.dev) === a.dev && String(info.ino) === a.ino
-			&& (a.birth === undefined || String(info.birthtimeNs) === a.birth);
+		return info && !info.isSymbolicLink() && sameNode(nodeId(info), a);
 	});
 }
 

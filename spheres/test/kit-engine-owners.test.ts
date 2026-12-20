@@ -54,6 +54,26 @@ test.if(isolatedChez)("an unrelated template does not block an unmanaged file ed
 	} finally { f.close(); }
 });
 
+test.if(isolatedChez)("a consent grant survives a restart that renumbers the disk", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "plain");
+		f.grant(f.a);
+		const consentFile = f.rel("state/simul/kit-consent.json");
+		const saved = JSON.parse(read(consentFile));
+		// macOS numbers devices at mount time. Inode and birth time stay the same across a restart.
+		for (const anchor of saved.grants[0].anchors) anchor.dev = String(BigInt(anchor.dev) + 1n);
+		json(consentFile, saved);
+		f.apply(f.plan({ op: "edit", path: file, fields: { description: "Kit value" } }));
+		expect(read(file)).toContain("Kit value");
+		saved.grants[0].anchors.at(-1).ino = String(BigInt(saved.grants[0].anchors.at(-1).ino) + 1n);
+		json(consentFile, saved);
+		const refused = f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "Other value" } });
+		expect(refused.status).toBe(1);
+		expect(refused.reply?.refused).toContain(`An enrolled path changed identity: ${f.a}`);
+	} finally { f.close(); }
+});
+
 test.if(isolatedChez)("Apply and Finish each check whether a plain path became managed", () => {
 	const f = fixture();
 	try {

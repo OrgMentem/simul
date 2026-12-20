@@ -11,7 +11,7 @@ import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
-import { copyTree, equal, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, under, type NodeEvidence } from "./disk";
+import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
@@ -201,7 +201,7 @@ export function located(from: string, to: string, item: NodeEvidence): string | 
 		if (!exists(dir)) continue;
 		for (const name of fs.readdirSync(dir)) {
 			const file = path.join(dir, name), info = stat(file);
-			if (info && String(info.dev) === item.dev && String(info.ino) === item.ino && matches(evidence(file), item)) return file;
+			if (info && String(info.ino) === item.ino && matches(evidence(file), item)) return file;
 		}
 	}
 	return null;
@@ -319,8 +319,7 @@ function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) 
 }
 
 function folderIdentity(info: fs.BigIntStats | null, created: NodeEvidence): info is fs.BigIntStats {
-	return Boolean(info?.isDirectory() && String(info.dev) === created.dev && String(info.ino) === created.ino &&
-		String(info.birthtimeNs) === created.birth);
+	return Boolean(info?.isDirectory() && sameNode(nodeId(info), created));
 }
 
 function folderMode(info: fs.BigIntStats) {

@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { errno, hash, KitRefusal, mode, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
+import { errno, hash, KitRefusal, mode, nodeId, renameNew, sameNode, stat, sync, tree, type NodeEvidence } from "./disk";
 import { sameInode } from "./folder-steps";
 
 type Inode = Pick<NodeEvidence, "dev" | "ino" | "birth">;
@@ -32,8 +32,8 @@ export function originalManifest(root: string, expected: NodeEvidence): Disposal
 		const manifest: DisposalEntry[] = [];
 		for (const { name, type, mode, digest } of entries) {
 			const info = fs.lstatSync(path.join(root, name), { bigint: true });
-			const identity = { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) };
-			if (!name && (identity.dev !== expected.dev || identity.ino !== expected.ino || identity.birth !== expected.birth)) return;
+			const identity = nodeId(info);
+			if (!name && !sameNode(identity, expected)) return;
 			manifest.push({ name, type, mode, value: digest, identity });
 		}
 		return manifest;
@@ -58,8 +58,7 @@ export function disposeEntries(entries: DisposalEntry[], root: string, slotFor: 
 				const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
 				try {
 					const info = fs.fstatSync(fd, { bigint: true }), id = entry.identity, perms = mode(info);
-					if (String(info.dev) !== id.dev || String(info.ino) !== id.ino || String(info.birthtimeNs) !== id.birth
-						|| (perms !== entry.mode && perms !== (entry.mode | 0o200))) changed(source);
+					if (!sameNode(nodeId(info), id) || (perms !== entry.mode && perms !== (entry.mode | 0o200))) changed(source);
 					fs.fchmodSync(fd, perms | 0o200);
 					fs.fsyncSync(fd);
 				} finally { fs.closeSync(fd); }

@@ -848,7 +848,7 @@ end
 local function loadout(st, col)
 	local model = st.model
 	local finding = st.query.text ~= ""
-	local kinds, from, seen, lines, faults = {}, {}, {}, {}, 0
+	local kinds, lines, faults = {}, {}, 0
 	-- The bundles' own lines: a stack suggestion (Use in), a source's update or notice.
 	local sources = {}
 	local shown_stack = if not finding and next(model.stack_by_bundle) then {} else nil
@@ -877,7 +877,6 @@ local function loadout(st, col)
 			local list = kinds[item.kind]
 			if not list then list = {}; kinds[item.kind] = list end
 			table.insert(list, item)
-			if not seen[item.group] then seen[item.group] = true; table.insert(from, item.group.label) end
 			-- Each notice of the item, named (with its bundle when another bundle has the name).
 			local name = item.name .. (if #item.same_name > 1 then " · " .. item.group.label else "")
 			local noted = false
@@ -932,14 +931,6 @@ local function loadout(st, col)
 	end
 	for _, node in sources do table.insert(out, node) end
 	local kids = {}
-	if #from > 0 then
-		-- The line of bundles opens the bundle view, which holds each bundle's own verbs.
-		local label = "From " .. table.concat(from, " · ")
-		-- kit-nt: a phone's 44 px line, also with an older Spheres style sheet.
-		table.insert(kids, U.el("div", { key = "from", class = "kit-ch-ph kit-nt is-tap kit-from", title = "Group by bundle",
-			attrs = { role = "button", ["aria-label"] = label .. ". Group by bundle" }, actions = { click = "kit-bundles" } },
-			{ U.text("kit-from-t", label, "t"), U.icon("chev-r") }))
-	end
 	local open = st.loadout_open or {}
 	st.loadout_shown = {}
 	for _, kind in CHIP_KINDS do

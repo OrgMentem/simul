@@ -231,18 +231,10 @@ function Keys.apply(api, r)
 end
 
 function Keys.request_probes(api, r)
-	local cwd = r.to
-	api.timer(0, function(cx)
-		require("./move_messages").probes(cx, { cwd }, function(reply, err)
-			if reply and reply.ok then return end
-			if err then api.log.warn("simul move: cannot request the project probe", err) end
-			-- Merge only now: a page may have asked for another folder while
-			-- the message was in flight.
-			local requests = Kv.shallow(api.kv.get("probe_requests") or {})
-			requests[cwd] = os.time()
-			Kv.shared(api, "probe_requests", requests)
-		end)
-	end)
+	local requests = Kv.shallow(api.kv.get("probe_requests") or {})
+	requests[r.to] = os.time()
+	Kv.shared(api, "probe_requests", requests)
+	api.timer(0, require("./move_messages").probes)
 end
 
 -- Owner-only. Write and replace the window's cached copy in one callback.

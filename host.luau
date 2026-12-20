@@ -3887,8 +3887,8 @@ end
 
 -- Project probes ---------------------------------------------------------------------
 
--- The project page and the window queue probes here. Older clients and
--- non-owners use kv `probe_requests` (`{ [folder]: os.time }`). `probe_actions`
+-- The project page and the window queue probes in kv `probe_requests`
+-- (`{ [folder]: os.time }`). A message wakes the poller early. `probe_actions`
 -- (`{ { cwd, op = "remove-worktree", path, at } }`) requests removal of a
 -- leftover worktree. Both keys are read and cleared here. One probe
 -- or removal runs at a time (tools/probe.sh, lib/probe.luau reads its output);
@@ -3930,7 +3930,7 @@ end
 
 -- Only the primary host writes pane execution records. A request can be
 -- replayed after a reload. The disk file rejects old revisions and closed ids.
-function Probing.pane_store()
+function Probing.pane_store(token: string?)
 	if fixture.enabled or tern.runtime.os == "windows" then Probing.pane_store_loaded = true; return end
 	if Probing.pane_store_busy then return end
 	local move = Probing.Move
@@ -3950,18 +3950,8 @@ function Probing.pane_store()
 			if not req or (previous and previous.token == req.token) then return end
 		end
 	end
-	Probing.run_pane_store(req, function(reply: any)
-		if not reply then return end -- The next lease holder reads the pending kv request.
-		if req.token then
-			require("./lib/kv").set(host_api, reply_key, reply)
-		elseif not reply.ok then
-			warn_once("move-pane-store", "cannot read the move pane record", reply.why or "")
-		end
-	end)
-end
-
-function Probing.run_pane_store(req: any, answer: (any) -> ())
-	local move = Probing.Move
+	-- A late wake must not start a different request or bypass discovery.
+	if token and req.token ~= token then return end
 	local args = { req.op }
 	local input: string? = nil
 	if req.op ~= "discover" then
@@ -3972,11 +3962,9 @@ function Probing.run_pane_store(req: any, answer: (any) -> ())
 	local argv = move.bun_args(tern.plugin.dir .. "/tools/folder-move-panes.ts", args)
 	local generation = Probing.generation
 	local function complete(result: any)
-		-- A stale child cannot update the fence or clear a new child's busy
-		-- flag. Let a waiting window hand the same request to the new owner.
-		if Probing.generation ~= generation then return answer(nil) end
+		if Probing.generation ~= generation then return end
 		Probing.pane_store_busy = false
-		if not primary.owns() then return answer(nil) end
+		if not primary.owns() then return end
 		local reply = { token = req.token, ok = false }
 		if result.status == 0 then
 			local ok, data = pcall(tern.json.decode, result.stdout)
@@ -3999,11 +3987,16 @@ function Probing.run_pane_store(req: any, answer: (any) -> ())
 			reply.why = if result.timed_out then "The move record took too long to read or write"
 				else string.sub(result.stderr or "", 1, 200):match("^%s*(.-)%s*$")
 		end
-		answer(reply)
+		if req.token then
+			require("./lib/kv").set(host_api, reply_key, reply)
+		elseif not reply.ok then
+			warn_once("move-pane-store", "cannot read the move pane record", reply.why or "")
+		end
 	end
 	Probing.pane_store_busy = true
 	local ok, why = pcall(tern.process.run, argv, { timeout_ms = 5000, stdin = input }, complete)
 	if not ok then complete({ status = -1, stderr = tostring(why) }) end
+	return true
 end
 
 function Probing.fence()
@@ -4574,8 +4567,9 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 	end)
 end
 
--- Reads and clears the two request keys; what they hold waits in a queue.
-function Probing.take()
+-- The ordinary poll drains both queues. A wake takes just the probe that can
+-- start now, leaving the others durable until the next poll.
+function Probing.take(wake: boolean?)
 	if not primary.owns() then return end
 	local kv = require("./lib/kv")
 	local requests = Probing.read(Probing.REQUESTS)
@@ -4583,7 +4577,9 @@ function Probing.take()
 		local retained = {}
 		for cwd, at in requests do
 			if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" then continue end
-			if Probing.Move.fenced(cwd) then
+			if wake and #Probing.probes > 0 then
+				retained[cwd] = at
+			elseif Probing.Move.fenced(cwd) then
 				local active = Probing.Move.state().active
 				if active and (cwd == active.to or string.sub(cwd, 1, #active.to + 1) == active.to .. "/") then retained[cwd] = at end
 			elseif not table.find(Probing.probes, cwd) and #Probing.probes < Probing.QUEUE_MAX then
@@ -4594,6 +4590,7 @@ function Probing.take()
 			kv.shared(host_api, Probing.REQUESTS, if next(retained) then retained else nil)
 		end
 	end
+	if wake then return end
 	local actions = Probing.read(Probing.ACTIONS)
 	if type(actions) == "table" then
 		for _, action in actions do

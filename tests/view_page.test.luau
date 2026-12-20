@@ -483,46 +483,39 @@ do
 	check("refused after the close: the next close sends it again", #writes == 2 and writes[2].value.label == "Typed")
 end
 
--- A block can use its own host's queue. A move in a window uses a message
--- for that same queue. Both retain pending requests when direct delivery fails.
+-- Reload after the page and a move request probes, before the host poll.
+-- The old VM's timer and the window's message may both disappear.
 do
 	local Messages = require("../lib/move_messages")
 	local MoveKeys = require("../lib/move_keys")
-	local owner, receive, pending = true, nil, nil
-	local host = { probes = {}, QUEUE_MAX = 4, loaded = true, pane_store_loaded = true,
-		Move = { fenced = function(path) return path == "/moving" end } }
 	local api = table.clone(Page.api)
-	api.on = function(_, fn) receive = fn end
-	Messages.install(api, { owns = function() return owner end }, host, Page)
+	local receive, timer, seen, ack
+	local owner = true
+	local function install(busy)
+		api.on = function(_, fn) receive = fn end
+		api.timer = function(_, fn) timer = fn end
+		local host = { loaded = true, pane_store_loaded = true, busy = busy, probes = {}, removals = {},
+			take = function() seen = api.kv.get("probe_requests") end,
+			pump = function() store.probe_requests = nil end }
+		Messages.install(api, { owns = function() return owner end }, host, Page)
+	end
+	local cx = { hosts = { send = function(_, _, data) ack = receive({ data = data }) end } }
 	store = {}
+	install(true)
 	Page.ask({ CWD })
-	local cx = { hosts = { send = function(_, _, data)
-		return { next = function(_, done) pending = function(err)
-			local reply = if err then nil else receive({ data = data })
-			if reply or err then done(reply, err) end
-		end end }
-	end } }
-	api.timer = function(_, cb) cb(cx) end
 	MoveKeys.request_probes(api, { to = "/moved" })
-	pending()
-	Page.ask({ CWD, "/moved" })
-	check("page and move coalesce requests on the primary host without kv",
-		#host.probes == 2 and host.probes[1] == CWD and host.probes[2] == "/moved" and not store.probe_requests)
-	Page.ask({ "/other", "/moving" })
-	check("a fenced destination keeps the complete batch pending", #host.probes == 2 and store.probe_requests["/moving"] ~= nil
-		and store.probe_requests["/other"] ~= nil)
-	MoveKeys.request_probes(api, { to = "/old-host" })
+	timer(cx)
+	check("a busy host leaves both requests in kv until it can start a probe",
+		ack.via_kv and store.probe_requests[CWD] ~= nil and store.probe_requests["/moved"] ~= nil)
+	install(false)
+	Messages.probes(cx)
+	check("a fresh host finds both probes after losing the page timer", ack.ok and seen[CWD] ~= nil and seen["/moved"] ~= nil)
 	owner = false
-	Page.ask({ "/secondary" })
-	pending("plugin simul has no `message` handler on this host")
-	check("a legacy host gets the post-move request without losing the secondary block's concurrent ask",
-		store.probe_requests["/secondary"] ~= nil and store.probe_requests["/old-host"] ~= nil and #host.probes == 2)
 	MoveKeys.request_probes(api, { to = "/new-owner" })
-	pending()
-	check("a secondary immediately redirects the move probe to the lease holder",
-		store.probe_requests["/new-owner"] ~= nil and #host.probes == 2)
+	timer(cx)
+	check("a secondary leaves the probe for the lease holder", ack.via_kv and store.probe_requests["/new-owner"] ~= nil)
 	check("a secondary leaves unrelated messages for other hooks", receive({ data = { kind = "other" } }) == nil)
-	Page.enqueue = nil
+	Page.wake_probes = nil
 end
 
 -- A layer's row opens the page of its folder's project, at the section

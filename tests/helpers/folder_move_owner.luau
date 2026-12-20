@@ -121,7 +121,7 @@ return function(pkg: any, seed: number, case: string, note: (string) -> (), tran
 		json = { decode = function(key) return assert(wire[key], key) end },
 		kv = { get = function(key) return copy(kv[key]) end, set = function(key, value)
 			kv[key] = copy(value)
-			if key == Move.STOP_REQUEST or key == Move.PANES_REQUEST then
+			if not transport and (key == Move.STOP_REQUEST or key == Move.PANES_REQUEST) then
 				kv[if key == Move.PANES_REQUEST then Move.PANES_REPLY else Move.STOP_REPLY] = host(value)
 			end
 		end },

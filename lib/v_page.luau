@@ -32,7 +32,7 @@ local Page = {}
 
 -- The runtime the page reads and writes kv through: `tern`, or a test's fake.
 Page.api = nil :: any
-Page.enqueue = nil :: (({ string }) -> boolean)?
+Page.wake_probes = nil :: (() -> ())?
 
 -- Both tap targets are native fields with the same key paths before and during typing.
 Page.PATH = Appearance.PATH
@@ -526,10 +526,10 @@ local function append(key: string, put: (current: any) -> any)
 	end
 end
 
--- The page and the Health and Context layers run in the host VM. When it
--- holds the lease, put the batch directly on its queue. Otherwise use kv.
+-- The page and the Health and Context layers run in the host VM. Record the
+-- batch before waking it so the next host can still take it after a reload.
 function Page.ask(cwds: { string })
-	if #cwds == 0 or (Page.enqueue and Page.enqueue(cwds)) then
+	if #cwds == 0 then
 		return
 	end
 	append("probe_requests", function(current: any): any
@@ -546,6 +546,7 @@ function Page.ask(cwds: { string })
 		end
 		return out
 	end)
+	if Page.wake_probes then Page.wake_probes() end
 end
 
 -- Asks the host to probe `cwd` for the open page.

@@ -3947,6 +3947,7 @@ function Probing.pane_store()
 		end
 	end
 	Probing.run_pane_store(req, function(reply: any)
+		if not reply then return end -- The next lease holder reads the pending kv request.
 		if req.token then
 			require("./lib/kv").set(host_api, reply_key, reply)
 		elseif not reply.ok then
@@ -3967,9 +3968,11 @@ function Probing.run_pane_store(req: any, answer: (any) -> ())
 	local argv = move.bun_args(tern.plugin.dir .. "/tools/folder-move-panes.ts", args)
 	local generation = Probing.generation
 	local function complete(result: any)
-		if Probing.generation ~= generation then return end
+		-- A stale child cannot update the fence or clear a new child's busy
+		-- flag. Let a waiting window hand the same request to the new owner.
+		if Probing.generation ~= generation then return answer(nil) end
 		Probing.pane_store_busy = false
-		if not primary.owns() then return end
+		if not primary.owns() then return answer(nil) end
 		local reply = { token = req.token, ok = false }
 		if result.status == 0 then
 			local ok, data = pcall(tern.json.decode, result.stdout)

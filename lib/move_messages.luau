@@ -4,8 +4,8 @@ local PANES, PROBES = "simul-move-panes", "simul-project-probes"
 local operations = { discover = true, checkpoint = true, retire = true, ["retry-resume"] = true,
 	["verified-stop"] = true, ["claim-resume"] = true, ["verified-resume"] = true }
 
--- Tern routes to ONE host VM. An app running its own panes can reach its
--- own copy, not the daemon holding the lease. Silence there is a timeout.
+-- Tern routes to one host VM, not necessarily the lease holder. A secondary
+-- must redirect the window to kv immediately: no other VM hears this call.
 -- Reuse the exact request on kv: a late disk write still faces the same
 -- checkpoint revision or pane proof and cannot mint a second launch token.
 local function fallback(err)
@@ -58,16 +58,16 @@ function Messages.install(api, primary, host, page)
 	end
 	local function receive(ev)
 		local data = ev.data
-		if type(data) ~= "table" or not primary.owns() then return nil end
+		if type(data) ~= "table" then return nil end
 		if data.kind == PROBES and type(data.cwds) == "table" then
 			return if enqueue(data.cwds) then { ok = true } else { via_kv = true }
 		end
 		local req = data.request
 		if data.kind ~= PANES or type(req) ~= "table" or type(req.token) ~= "string" or not operations[req.op] then return nil end
 		-- Do not bypass startup discovery, or race another pane-store child.
-		if not host.pane_store_loaded or host.pane_store_busy then return { via_kv = true } end
+		if not primary.owns() or not host.pane_store_loaded or host.pane_store_busy then return { via_kv = true } end
 		host.run_pane_store(req, function(reply)
-			if not primary.owns() then return end
+			if not reply or not primary.owns() then reply = { via_kv = true } end
 			local ok, why = pcall(function() ev:reply(reply) end)
 			if not ok then api.log.warn("simul move: cannot answer the window", tostring(why)) end
 		end)

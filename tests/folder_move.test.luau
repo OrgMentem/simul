@@ -2177,7 +2177,7 @@ do
 	local owner = require("./helpers/folder_move_owner")
 	local pkg = { name = "Simul", move = Move, window = Window }
 	for _, route in { "direct", "plugin simul has no `message` handler on this host",
-		"the host predates plugin messages", "secondary", "missing" } do
+		"the host predates plugin messages", "secondary", "send timed out", "missing" } do
 		local api, last, direct = nil, nil, 0
 		owner(pkg, 1, "retained", function() end, function(cx, runtime, store)
 			api = runtime
@@ -2197,8 +2197,7 @@ do
 				return { next = function(_, done)
 					if route == "direct" or route == "secondary" then
 						local immediate = receive({ data = data, reply = function(_, value) done(value, nil, cx) end })
-						assert(immediate == nil)
-						if route == "secondary" then done(nil, "send timed out", cx) end
+						if immediate then done(immediate, nil, cx) end
 					else
 						done(nil, route, cx)
 					end
@@ -2227,10 +2226,12 @@ do
 		return { next = function(_, done)
 			receive({ data = data, reply = function(_, value) done(value) end })
 		end }
-	end } }, { op = "claim-resume", token = "window" }, function() answered = true end)
+	end } }, { op = "claim-resume", token = "window" }, function(reply, err)
+		answered = reply == nil and err == nil
+	end)
 	owns = false
 	finish({ token = "window", ok = true, revision = 8 })
-	assert(not answered, "a former owner returned a launch permit")
+	assert(answered, "a former owner must redirect the claim immediately, not return a launch permit")
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

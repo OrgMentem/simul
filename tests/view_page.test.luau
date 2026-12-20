@@ -498,7 +498,8 @@ do
 	Page.ask({ CWD })
 	local cx = { hosts = { send = function(_, _, data)
 		return { next = function(_, done) pending = function(err)
-			done(if err then nil else receive({ data = data }), err)
+			local reply = if err then nil else receive({ data = data })
+			if reply or err then done(reply, err) end
 		end end }
 	end } }
 	api.timer = function(_, cb) cb(cx) end
@@ -516,6 +517,11 @@ do
 	pending("plugin simul has no `message` handler on this host")
 	check("a legacy host gets the post-move request without losing the secondary block's concurrent ask",
 		store.probe_requests["/secondary"] ~= nil and store.probe_requests["/old-host"] ~= nil and #host.probes == 2)
+	MoveKeys.request_probes(api, { to = "/new-owner" })
+	pending()
+	check("a secondary immediately redirects the move probe to the lease holder",
+		store.probe_requests["/new-owner"] ~= nil and #host.probes == 2)
+	check("a secondary leaves unrelated messages for other hooks", receive({ data = { kind = "other" } }) == nil)
 	Page.enqueue = nil
 end
 

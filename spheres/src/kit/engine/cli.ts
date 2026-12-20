@@ -293,15 +293,13 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			}
 			checkpoint(`intent:${i}`);
-			// Source adoption has its own lock protocol. Ordinary moves must still be
-			// ours at each effect, including Finish after a crash between batch items.
-			if (!j.plan.source && (step.type === "move" || step.type === "copy" || step.type === "publish" || step.type === "retire"))
-				checkSkillInstaller(step.from);
 			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i), fds, next => {
 				j.plan.steps[i] = next;
 				persist();
-				checkpoint(`${((next.type === "file" || next.type === "source-marker") && !next.created || next.type === "patch" && !next.staged) ? "scratch" : "prepared"}:${i}`);
-			}, point => checkpoint(`${point ?? "staged"}:${i}`)));
+				const scratch = (next.type === "file" || next.type === "source-marker") && !next.created
+					|| (next.type === "patch" || next.type === "link") && !next.staged;
+				checkpoint(`${scratch ? "scratch" : "prepared"}:${i}`);
+			}, point => checkpoint(`${point ?? "staged"}:${i}`), j.plan.source ? undefined : checkSkillInstaller));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
 			const shelf = j.plan.shelfRelocation;

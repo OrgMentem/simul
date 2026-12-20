@@ -11,9 +11,9 @@ import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
-import { copyTree, equal, evidence, exists, hash, linkEntries, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, type NodeEvidence } from "./disk";
+import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
-import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
+import { isLink, runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
 import { runSecretStep, type SecretStep } from "../secret-steps";
@@ -187,7 +187,7 @@ export type Step = FolderStep
 	| ({ type: "file" } & FileWrite)
 	| SourceMarker
 	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
-	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true; parent?: Scratch; original?: Scratch; staged?: Scratch }
+	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig; attachment?: true; parent?: Scratch; original?: Scratch; scratch?: Scratch; staged?: Scratch }
 	| { type: "source-proof"; path: string; digest: string }
 	| SecretStep;
 
@@ -432,61 +432,79 @@ export function checkSourceMarker(step: SourceMarker) {
 	if (step.create ? present : !present || !sameSourceRecord(readText(step.path), step.text)) changed(step.path);
 }
 
-// The intent names a unique staging slot in this directory. Publish Undo only
-// after the journal records the staged inode. Never unlink the public name.
+// Record the private folder before creating or moving anything into it, and
+// the link itself before publication or disposal. Finish can resume either.
 function runItemLink(step: Extract<Step, { type: "link" }>, resumed: boolean, temp: string,
-	prepare: (next: Step) => void, staged: () => void): Step {
+	prepare: (next: Step) => void, staged: (point?: "scratch-written") => void): Step {
 	const { path: file, original, parent, target } = step;
-	const dir = path.dirname(file);
+	const dir = path.dirname(file), slot = path.join(temp, "link");
 	if (!original || !parent || path.dirname(temp) !== dir) changed(file);
 	const fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
 	try {
-		const current = nodeId(fs.fstatSync(fd, { bigint: true }));
-		if (current.dev !== parent.dev || !sameNode(current, parent)) changed(dir);
-		const entries = linkEntries(fd, file, temp, target);
-		const approved = (entry: Scratch | null, expected: Scratch) => entry?.dev === expected.dev && sameNode(entry, expected);
-		if (step.create) {
-			let created = step.staged;
-			if (!created) {
-				if (exists(file) || exists(temp)) changed(file, temp);
-				entries.create();
-				created = entries.identity(true) ?? changed(temp);
-				prepare({ ...step, staged: created });
+		if (!sameNode(nodeId(fs.fstatSync(fd, { bigint: true })), parent)) changed(dir);
+		const inverse = { ...step, create: !step.create, staged: undefined, scratch: undefined };
+		if (resumed && step.staged && !exists(temp)) {
+			// The private folder is gone: only a completed effect can have removed it.
+			if (step.create) {
+				if (!isLink(file, target) || !sameInode(file, step.staged)) changed(file);
+				inverse.original = step.staged;
+			} else if (exists(file)) changed(file);
+			return inverse;
+		}
+		return withLinkStage(fd, file, temp, target, step.scratch, resumed, (entries, scratch) => {
+			if (!step.scratch) prepare({ ...step, scratch });
+			if (step.create) {
+				let created = step.staged;
+				if (!created) {
+					if (exists(file)) changed(file);
+					if (!exists(slot)) {
+						entries.create();
+						staged("scratch-written");
+					}
+					created = entries.identity(true) ?? changed(slot);
+					prepare({ ...step, scratch, staged: created });
+					staged();
+				}
+				if (exists(slot)) {
+					if (!sameInode(dir, parent) || !sameInode(temp, scratch) || !sameNode(entries.identity(true), created)) changed(slot);
+					entries.move(false);
+				} else if (!resumed) changed(slot);
+				if (!sameNode(entries.identity(false), created)) changed(file);
+				inverse.original = created;
+				return inverse;
+			}
+			if (!exists(slot)) {
+				if (step.staged && resumed && !exists(file)) return inverse;
+				if (step.staged || !sameNode(entries.identity(false), original)) changed(file);
+				entries.move(true);
 				staged();
 			}
-			if (exists(temp)) {
-				if (!approved(entries.identity(true), created)) changed(temp);
-				entries.move(false);
-			} else if (!resumed) changed(temp);
-			if (!approved(entries.identity(false), created)) changed(file);
-			return { ...step, create: false, original: created, staged: undefined };
-		}
-		if (!exists(temp)) {
-			if (step.staged && resumed && !exists(file)) return { ...step, create: true, staged: undefined };
-			if (step.staged || !approved(entries.identity(false), original)) changed(file);
-			entries.move(true);
-			staged();
-		} else if (!resumed) changed(temp);
-		const verifySlot = () => {
-			if (!sameInode(dir, parent) || !approved(entries.identity(true), original)) {
-				entries.move(false);
-				changed(file);
+			const verifySlot = () => {
+				if (!sameInode(dir, parent) || !sameInode(temp, scratch) || !sameNode(entries.identity(true), original)) {
+					entries.move(false);
+					changed(file);
+				}
+				if (exists(file)) changed(file, slot);
+			};
+			if (!step.staged) {
+				verifySlot();
+				prepare({ ...step, scratch, staged: original });
 			}
-			if (exists(file)) changed(file, temp);
-		};
-		if (!step.staged) {
 			verifySlot();
-			prepare({ ...step, staged: original });
-		}
-		// Persisting the identity can take time. Check again immediately before disposal.
-		verifySlot();
-		entries.remove();
-		return { ...step, create: true, staged: undefined };
+			entries.remove();
+			return inverse;
+		});
 	} finally { fs.closeSync(fd); }
 }
 
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
-	staged: (point?: "scratch-allocated" | "scratch-written") => void): Step | null {
+	staged: (point?: "scratch-allocated" | "scratch-written") => void, beforeMove?: (source: string) => void): Step | null {
+	// An installer may have replaced the old name after a successful move but
+	// before its receipt. Settle the recorded destination without reading the new item.
+	if (resumed && step.type === "move" && sameInode(plainPath(step.to), step.item)) {
+		if (!matches(evidence(step.to), step.item)) changed(step.to);
+		return inverseMove(step, step.item);
+	}
 	const writesLink = step.type === "link" || (step.type === "hold-original" || step.type === "restore-original") && step.link !== undefined;
 	for (const file of stepPaths(step)) plainPath(writesLink ? path.dirname(file) : file);
 	switch (step.type) {
@@ -501,6 +519,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			if (!at) changed(from, to);
 			if (at === to) { if (!resumed) changed(from, to); return inverseMove(step, item); }
 			if (exists(to)) changed(at, to);
+			beforeMove?.(at);
 			renameNew(at, to);
 			return inverseMove(step, item);
 		}
@@ -534,8 +553,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			if (!exists(tomb)) {
 				const at = located(from, to, item);
 				if (!at) changed(from, to);
+				beforeMove?.(at);
 				renameNew(at, tomb);
-			} else if (!resumed || !matches(evidence(tomb), item) || exists(from)) changed(from, tomb);
+			} else if (!resumed || !matches(evidence(tomb), item)) changed(from, tomb);
 			return inverseMove(step, copied);
 		}
 		case "mkdir": {

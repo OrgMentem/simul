@@ -117,6 +117,7 @@ export function sync(file: string) {
 }
 const mac = process.platform === "darwin";
 const relative = {
+	mkdirat: { args: ["i32", "ptr", "u32"], returns: "i32" },
 	openat: { args: ["i32", "ptr", "i32"], returns: "i32" },
 	readlinkat: { args: ["i32", "ptr", "ptr", "usize"], returns: "i32" },
 	symlinkat: { args: ["ptr", "i32", "ptr"], returns: "i32" },
@@ -126,8 +127,42 @@ const renameAt = { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } a
 const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx_np: renameAt, renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" } })
 	: dlopen("libc.so.6", { ...relative, renameat2: renameAt });
 
-/** Both names stay relative to the open directory, even if another process replaces its path. */
-export function linkEntries(fd: number, file: string, slot: string, target: string) {
+export interface LinkEntries {
+	identity(staged: boolean): NodeId | null;
+	move(toStage: boolean): void;
+	create(): void;
+	remove(): void;
+}
+
+/** Pin a private directory on the same volume. Only the public entry crosses
+ * the boundary; creation and unlink never operate in the shared directory. */
+export function withLinkStage<T>(fd: number, file: string, temp: string, target: string, scratch: NodeId | undefined, resumed: boolean,
+	run: (entries: LinkEntries, identity: NodeId) => T): T {
+	const sys = libc.symbols, folder = Buffer.from(`${path.basename(temp)}\0`);
+	const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
+	// The journal intent reserves this name. A crash before the first prepare
+	// may leave an empty directory, but never an unrecorded nonempty one.
+	const orphan = !scratch && resumed && exists(temp);
+	if (!scratch && !orphan) {
+		if (sys.mkdirat(fd, folder, 0o700) !== 0) refuse(`Kit cannot create the staging folder at ${temp}`);
+		fs.fsyncSync(fd);
+	}
+	const stageFd = sys.openat(fd, folder, flags);
+	if (stageFd < 0) refuse(`Kit cannot open the staging folder at ${temp}`);
+	try {
+		const info = fs.fstatSync(stageFd, { bigint: true }), identity = nodeId(info);
+		if (info.uid !== BigInt(process.geteuid!()) || mode(info) !== 0o700 || scratch && !sameNode(identity, scratch)
+			|| orphan && fs.readdirSync(temp).length) refuse(`The staging folder changed: ${temp}`);
+		const result = run(linkEntries(fd, stageFd, file, path.join(temp, "link"), target), identity);
+		const current = stat(temp);
+		if (!current || !sameNode(nodeId(current), identity) || sys.unlinkat(fd, folder, mac ? 0x80 : 0x200) !== 0)
+			refuse(`Kit could not remove the empty staging folder: ${temp}`);
+		fs.fsyncSync(fd);
+		return result;
+	} finally { fs.closeSync(stageFd); }
+}
+
+function linkEntries(fd: number, stageFd: number, file: string, slot: string, target: string): LinkEntries {
 	const sys = libc.symbols;
 	const name = Buffer.from(`${path.basename(file)}\0`), stage = Buffer.from(`${path.basename(slot)}\0`);
 	const expected = Buffer.from(`${target}\0`), actual = Buffer.allocUnsafe(expected.length);
@@ -135,10 +170,10 @@ export function linkEntries(fd: number, file: string, slot: string, target: stri
 	const flags = mac ? 0x200000 | fs.constants.O_NONBLOCK : 0x200000 | fs.constants.O_NOFOLLOW;
 	return {
 		identity(staged: boolean) {
-			const entry = staged ? stage : name;
-			const length = sys.readlinkat(fd, entry, actual, actual.length);
+			const entry = staged ? stage : name, parent = staged ? stageFd : fd;
+			const length = sys.readlinkat(parent, entry, actual, actual.length);
 			if (length !== expected.length - 1 || !actual.subarray(0, length).equals(expected.subarray(0, length))) return null;
-			const link = sys.openat(fd, entry, flags);
+			const link = sys.openat(parent, entry, flags);
 			if (link < 0) return null;
 			try {
 				const info = fs.fstatSync(link, { bigint: true });
@@ -147,17 +182,19 @@ export function linkEntries(fd: number, file: string, slot: string, target: stri
 		},
 		move(toStage: boolean) {
 			const from = toStage ? name : stage, to = toStage ? stage : name;
-			const result = "renameatx_np" in sys ? sys.renameatx_np(fd, from, fd, to, 4) : sys.renameat2(fd, from, fd, to, 1);
+			const src = toStage ? fd : stageFd, dest = toStage ? stageFd : fd;
+			const result = "renameatx_np" in sys ? sys.renameatx_np(src, from, dest, to, 4) : sys.renameat2(src, from, dest, to, 1);
 			if (result !== 0) refuse(`Kit cannot move the link between ${file} and ${slot} without replacing another entry`, "Open in editor");
-			fs.fsyncSync(fd);
+			fs.fsyncSync(dest);
+			fs.fsyncSync(src);
 		},
 		create() {
-			if (sys.symlinkat(expected, fd, stage) !== 0) refuse(`Kit cannot stage the link at ${slot}`);
-			fs.fsyncSync(fd);
+			if (sys.symlinkat(expected, stageFd, stage) !== 0) refuse(`Kit cannot stage the link at ${slot}`);
+			fs.fsyncSync(stageFd);
 		},
 		remove() {
-			if (sys.unlinkat(fd, stage, 0) !== 0) refuse(`Kit cannot remove the staged link at ${slot}`);
-			fs.fsyncSync(fd);
+			if (sys.unlinkat(stageFd, stage, 0) !== 0) refuse(`Kit cannot remove the staged link at ${slot}`);
+			fs.fsyncSync(stageFd);
 		},
 	};
 }

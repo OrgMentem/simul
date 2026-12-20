@@ -432,7 +432,23 @@ do
 	local many = table.create(30, long)
 	table.insert(many, r)
 	local full = Runs.widget_view(many).card
-	check("the last slot cannot hold a heading without its run", #full == 31 and full[31].id == long.id)
+	check("the last failure keeps its Log and Close buttons on a full card",
+		#full == 32 and full[31].heading and full[31].text == "Failed" and full[32].id == r.id
+		and full[32].actions[1].id == "log" and full[32].actions[2].id == "close")
+	check("the running section counts omitted runs without offering actions",
+		full[1].label == "30" and full[29].id == long.id and full[30].text == "+2 more"
+		and full[30].tone == "muted" and full[30].id == nil and full[30].actions == nil)
+	local history = table.create(30, done)
+	table.insert(history, r)
+	local past = Runs.widget_view(history).card
+	check("the ended section counts omitted runs", past[2].id == r.id and past[3].text == "Ended"
+		and past[32].text == "+2 more" and past[32].tone == "muted" and past[32].actions == nil)
+	local crowded = table.create(32, r)
+	table.insert(crowded, 1, long)
+	table.insert(crowded, 1, done)
+	local failures = Runs.widget_view(crowded).card
+	check("failures take every available slot before other runs", failures[1].text == "Failed"
+		and failures[1].label == "32" and failures[2].id == r.id and failures[32].id == r.id)
 	local mine: any = { id = "5", cwd = "/p", key = "k", label = "k", cmd = "zensical serve", pane = 5, started = 100, status = "running", seen = true, prev = "" }
 	Runs.step(mine, { running = { line = "vim notes.md", ms = 5 }, last = { line = "zensical serve", status = 0, took_ms = 9 } }, 130)
 	check("another program in the run's shell: the run ended", mine.status == "done")

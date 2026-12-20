@@ -627,32 +627,41 @@ function Runs.widget_view(runs: { Run }): any?
 
 	local now = now_s()
 	local rows: { any } = {}
-	-- Reserve each section in display order, then fill it in run order.
-	-- Leave the last slot empty rather than end the 32-row card on a heading.
+	-- Reserve space for failures first, but keep Running first on the card.
+	-- Each section needs a heading and at least one row below it.
+	local limit = 32
 	local next_row = 1
-	local function section(title: string, count: number): number
-		if count == 0 or next_row >= 32 then return 33 end
+	local function section(title: string, count: number, last: number): (number, number)
+		if count == 0 or next_row >= last then return 0, 0 end
 		rows[next_row] = { heading = true, text = title, label = tostring(count) }
 		local first = next_row + 1
-		next_row = first + count
-		return first
+		local visible = math.min(count, last - next_row)
+		next_row = first + visible
+		if visible < count and title ~= "Failed" then
+			visible -= 1
+			rows[first + visible] = { text = "+" .. tostring(count - visible) .. " more", tone = "muted" }
+		end
+		return first, first + visible
 	end
-	local running = section("Running", going)
-	local failures = section("Failed", failed)
-	local ended = section("Ended", #runs - going - failed)
+	local reserved = if failed > 0 then failed + 1 else 0
+	local running, running_end = section("Running", going, limit - reserved)
+	local failures, failures_end = section("Failed", failed, limit)
+	local ended, ended_end = section("Ended", #runs - going - failed, limit)
 	for _, r in runs do
 		local index: number
 		if live(r) then
+			if running == running_end then continue end
 			index = running
 			running += 1
 		elseif r.status == "failed" then
+			if failures == failures_end then continue end
 			index = failures
 			failures += 1
 		else
+			if ended == ended_end then continue end
 			index = ended
 			ended += 1
 		end
-		if index > 32 then continue end
 		local name = string.match(r.cwd, "([^/]+)/*$") or r.cwd
 		local text = if r.status == "running" then (r.url or "running")
 			elseif r.status == "failed" then ("failed" .. (if r.code ~= nil then " · exit " .. tostring(r.code) else ""))

@@ -199,7 +199,7 @@ end
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
 local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole: boolean): any?
-	if not whole or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or (agent.state ~= "idle" and agent.state ~= "working") then
+	if not whole or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or agent.sleep == "asleep" or (agent.state ~= "idle" and agent.state ~= "working") then
 		return nil
 	end
 	local draft = ctx.ui.drafts[tostring(agent.pane)]

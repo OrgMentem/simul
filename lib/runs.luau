@@ -619,11 +619,49 @@ end
 -- The widget: nothing while no run goes or failed; else the counts, and a
 -- hover card row for each run with its buttons (`widget_action`).
 function Runs.widget_view(runs: { Run }): any?
-	local now = now_s()
 	local going, failed = 0, 0
-	local rows = {}
 	for _, r in runs do
 		if live(r) then going += 1 elseif r.status == "failed" then failed += 1 end
+	end
+	if going == 0 and failed == 0 then return nil end
+
+	local now = now_s()
+	local rows: { any } = {}
+	-- Never trade a run's buttons for a heading. If the grouped card would
+	-- overflow, keep the first 32 runs in their original order.
+	local finished = #runs - going - failed
+	local headings = (if going > 0 then 1 else 0) + (if failed > 0 then 1 else 0) + (if finished > 0 then 1 else 0)
+	local grouped = #runs + headings <= 32
+	local running, failures, ended = 0, 0, 0
+	if grouped then
+		if going > 0 then
+			running = 1
+			rows[running] = { heading = true, text = "Running", label = tostring(going) }
+		end
+		if failed > 0 then
+			failures = running + going + 1
+			rows[failures] = { heading = true, text = "Failed", label = tostring(failed) }
+		end
+		if finished > 0 then
+			ended = #runs + headings - finished
+			rows[ended] = { heading = true, text = "Ended", label = tostring(finished) }
+		end
+	end
+	for i, r in runs do
+		if i > 32 then break end
+		local index = i
+		if grouped then
+			if live(r) then
+				running += 1
+				index = running
+			elseif r.status == "failed" then
+				failures += 1
+				index = failures
+			else
+				ended += 1
+				index = ended
+			end
+		end
 		local name = string.match(r.cwd, "([^/]+)/*$") or r.cwd
 		local text = if r.status == "running" then (r.url or "running")
 			elseif r.status == "failed" then ("failed" .. (if r.code ~= nil then " · exit " .. tostring(r.code) else ""))
@@ -633,15 +671,14 @@ function Runs.widget_view(runs: { Run }): any?
 		if r.url ~= nil and r.status == "running" then table.insert(actions, { id = "open", label = "Open" }) end
 		table.insert(actions, { id = "log", label = "Log" })
 		table.insert(actions, if live(r) then { id = "stop", label = "Stop" } else { id = "close", label = "Close" })
-		table.insert(rows, {
+		rows[index] = {
 			id = string.sub(r.id, 1, 64), label = name .. " · " .. r.label, text = text,
 			-- The hover row API takes no icon; widget.css draws these three marks.
 			tone = if r.status == "failed" then "error" elseif r.status == "starting" then "accent"
 				elseif r.status == "running" then "ok" elseif r.status == "stopped" then "warn" else "muted",
 			actions = actions,
-		})
+		}
 	end
-	if going == 0 and failed == 0 then return nil end
 	local text = if going > 0 then tostring(going) .. " running" else ""
 	if failed > 0 then text ..= (if text ~= "" then " · " else "") .. tostring(failed) .. " failed" end
 	return { text = text, icon = "play", tone = if failed > 0 then "error" else "accent", card = rows }

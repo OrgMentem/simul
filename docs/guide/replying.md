@@ -13,6 +13,12 @@ card; requests in a finished turn have [quick replies](reply-actions.md).
 
 ![A card with a draft in its reply field](../assets/screenshots/reply-draft.png)
 
+## Quote a chat selection into a reply
+
+Select up to 4,000 characters of text in an omp chat and use **Quote selection into reply** (`⌃⌥⌘q` in the global keys). The text goes into that agent's own reply field as a Markdown quote, and the field takes the focus. With no chat selection, the command opens Simul and inserts nothing. A selection from a surface Simul does not recognise opens Simul and inserts nothing too. A selection outside an omp chat does the same. Each agent keeps its own draft, so this never writes into another agent's field.
+
+The quote stays in the field as a draft. It follows the same send rules as any other draft text.
+
 ## Return in the reply field
 
 **Reply** `⇥` puts the keys in the field, `⇧⏎` adds a line and `⌘⏎` sends.

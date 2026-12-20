@@ -162,6 +162,7 @@ export type Agent = {
 	-- pane has no surface (`simul.undrawn`). Its pane looks
 	-- blank, so it is in the queue until a restart draws it again.
 	undrawn: boolean?,
+	sleep: ("ready" | "asleep")?,
 	-- omp works on a /handoff sent from a roster (lib/handoffs.luau), sent at
 	-- this epoch s: the agent keeps its real state, but sits in the working
 	-- lane until it ends.
@@ -2435,7 +2436,9 @@ end
 function simul.restart_blocker(agent: Agent): string?
 	local launch = agent.launch
 	local undrawn = agent.undrawn == true
-	if launch == nil then
+	if agent.sleep == "asleep" then
+		return "wake the pane first"
+	elseif launch == nil then
 		return "not a local omp"
 	elseif agent.state == "working" and not undrawn then
 		return "working"

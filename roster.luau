@@ -2236,6 +2236,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if status ~= "done" then
 				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "The file did not open: ") .. (detail or status))
 			end
+		elseif record.act == "hibernate" or record.act == "wake-pane" then
+			if status ~= "done" then
+				notice(roster, (if record.act == "hibernate" then "Could not hibernate: " else "Could not wake: ") .. (detail or status))
+			end
 		elseif record.act == "terminal" then
 			if status ~= "done" then
 				notice(roster, "No terminal: " .. (detail or status))
@@ -5936,6 +5940,31 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
 	if require("./lib/info").act(ui, act, value) then return end
+	if act == "quote-insert" then
+		local ok, payload = pcall(tern.json.decode, value or "")
+		payload = if ok then payload else nil
+		local pane = if payload then tonumber(payload.pane) else nil
+		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		if agent ~= nil and Model.can_send(agent) and type(payload.text) == "string" then
+			select_pane(roster, pane)
+			local draft = Reply.draft(ui, agent, os.time())
+			Reply.insert(draft, payload.text)
+			ui.editing = agent.pane
+			local editor = card_path(roster, agent) .. ".reply.editor"
+			queue_frame(roster, { editor }, editor)
+		else
+			notice(roster, "Select text in an omp chat first")
+		end
+		return
+	elseif act == "quote-open" then
+		local pane = tonumber(value)
+		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		if agent ~= nil and Model.can_send(agent) then do_reply(roster, agent.pane) end
+		return
+	elseif act == "quote-status" then
+		notice(roster, value or "Cannot reach Simul's reply field")
+		return
+	end
 	-- The rewind page (lib/rewind_page.luau); roster.luau is at Luau's local
 	-- limit, so its hooks live on the roster.
 	if string.sub(act, 1, 4) == "rwp-" then
@@ -5962,6 +5991,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					return if ok then value else nil
 				end,
 				roster_pane = roster.pane,
+				note = function(url: string) pcall(function() roster.cx:open(url) end) end,
 				render_later = function(ms: number) require("./lib/fx").render_later(roster, ms) end,
 				now = os.time,
 				-- A crew member's box is keyed by the member (Card.box_key),
@@ -7156,6 +7186,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
 			jump_to(roster, pane)
+		end
+	elseif act == "hibernate" or act == "wake-pane" then
+		local pane = target_pane(roster, value)
+		local shown = Search.current(roster, os.time())
+		local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, pane)
+		if agent ~= nil and Model.sleep_action(agent, os.time()) == act then
+			make_action(roster, act :: C.ActKind, agent.pane, identity_of(agent), nil)
 		end
 	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)

@@ -35,6 +35,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌃⌥⌘u` | Previous agent in the queue |
 | `⌃⌥⌘h` | Recently focused agent |
 | `⌃⌥⌘s` | Show Simul |
+| `⌃⌥⌘q` | Quote selection into reply |
 | `⌃⌥⌘1–5` | Jump to marker 1 to 5 |
 | `⌃⌥⌘n` | Dismiss the focused agent or open card |
 | `⌥⌘J` | Back to the pane before the jump |
@@ -116,6 +117,8 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `s` | Snooze |
 | `S` | Wake: back to needs you |
 | `b` | Bring back |
+| `z` | Hibernate |
+| `z` | Wake |
 | `J` | Next tier of the idle lane |
 | `K` | This tier's first card, or the tier before |
 | `i` | Interrupt (stops the turn) |

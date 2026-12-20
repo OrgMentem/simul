@@ -66,6 +66,8 @@ end
 -- One agent, in the last quarter of its cache: singular, warn, small ring.
 do
 	local v = W.view({ agent(1, "W3: x", { reason_kind = "asks", cache = warm(300, 30) }) }, COUNTS, NOW, COMMANDS)
+	local head = (v.card :: { any })[2]
+	check("expiring: the meter warns and matches the ring", head.tone == "warn" and head.meter == v.value, head.text)
 	check("expiring: singular text", v.text == "1 needs you · W3 asks · 1m", v.text)
 	check("expiring: warn", v.tone == "warn", v.tone)
 	check("expiring: ring value", v.value == 0.1, tostring(v.value))
@@ -78,10 +80,14 @@ do
 	local v = W.view({ agent(1, "W3: x", { reason_kind = "done", cache = cold }) }, COUNTS, NOW, COMMANDS)
 	check("cold: no minutes", v.text == "1 needs you · W3 done", v.text)
 	check("cold: ring empty", v.value == 0, tostring(v.value))
+	local head = (v.card :: { any })[2]
+	check("cold: empty error meter", head.meter == 0 and head.tone == "error" and has(head.text, "cache cold"), head.text)
 	check("cold: tooltip", has(v.title, "Cache: cold: expired") and not has(v.title, "Cold: W3"), v.title)
 	local u = W.view({ agent(1, "W3: x") }, COUNTS, NOW, COMMANDS)
 	check("unknown: finished, no minutes", u.text == "1 needs you · W3 finished", u.text)
 	check("unknown: ring empty", u.value == 0, tostring(u.value))
+	local unknown = (u.card :: { any })[2]
+	check("unknown: no meter or cold warning", unknown.meter == nil and unknown.tone == "muted" and has(unknown.text, "no cache yet"), unknown.text)
 	check("unknown: tooltip", has(u.title, "Cache: unknown") and not has(u.title, "Lifetime:"), u.title)
 end
 
@@ -124,6 +130,8 @@ do
 	local label_len = utf8.len(card[1].label) or 0
 	check("card: label plus text fits with the button", label_len + (utf8.len(card[1].text) or 0) <= 28, card[1].label .. " " .. card[1].text)
 	check("card: head row fits the popover", (utf8.len((card[4] :: any).text) or 0) <= 38, (card[4] :: any).text)
+	check("card: warm meter matches the ring", card[4].meter == v.value and card[4].tone == "muted", card[4].text)
+	check("card: cache order heading", card[6].heading and card[6].text == "By cache time", card[6].text)
 	check("card: meta rows have no button and full width", card[7].actions == nil and card[7].label == nil, "meta row")
 	check("card: meta rows are muted", card[7].tone == "muted" and card[8].tone == "muted", "meta tone")
 	check("card: click hint has no period", (card[8] :: any).text == "Click to open the head's card", (card[8] :: any).text)

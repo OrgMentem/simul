@@ -11,7 +11,7 @@ local function copy(value)
 	return out
 end
 
-return function(pkg: any, seed: number, case: string, note: (string) -> ())
+return function(pkg: any, seed: number, case: string, note: (string) -> (), transport: any?)
 	local Move, Window = pkg.move, pkg.window
 	serial += 1
 	local window = "new"
@@ -112,7 +112,7 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 			answer.record = copy(record)
 		else error("unsupported fixture host call: " .. request.op, 0) end
 		answer.revision = record.revision
-		kv[if request.op == "discover" then Move.PANES_REPLY else Move.STOP_REPLY] = answer
+		return answer
 	end
 	local api = {
 		runtime = { os = "macos" }, on = function() end, getenv = function() return nil end,
@@ -121,7 +121,9 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 		json = { decode = function(key) return assert(wire[key], key) end },
 		kv = { get = function(key) return copy(kv[key]) end, set = function(key, value)
 			kv[key] = copy(value)
-			if key == Move.STOP_REQUEST or key == Move.PANES_REQUEST then host(value) end
+			if not transport and (key == Move.STOP_REQUEST or key == Move.PANES_REQUEST) then
+				kv[if key == Move.PANES_REQUEST then Move.PANES_REPLY else Move.STOP_REPLY] = host(value)
+			end
 		end },
 		process = { run = function(argv, _, done)
 			local script = argv[3]
@@ -137,6 +139,7 @@ return function(pkg: any, seed: number, case: string, note: (string) -> ())
 			return done({ status = 0, stdout = out }, cx)
 		end },
 	}
+	if transport then transport(cx, api, host) end
 	getfenv(Window.tick).tern = api
 	getfenv(Move.state).tern = api
 	getfenv(Restart.record_move).tern = api

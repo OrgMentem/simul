@@ -483,6 +483,41 @@ do
 	check("refused after the close: the next close sends it again", #writes == 2 and writes[2].value.label == "Typed")
 end
 
+-- Reload after the page and a move request probes, before the host poll.
+-- The old VM's timer and the window's message may both disappear.
+do
+	local Messages = require("../lib/move_messages")
+	local MoveKeys = require("../lib/move_keys")
+	local api = table.clone(Page.api)
+	local receive, timer, seen, ack
+	local owner = true
+	local function install(busy)
+		api.on = function(_, fn) receive = fn end
+		api.timer = function(_, fn) timer = fn end
+		local host = { loaded = true, pane_store_loaded = true, busy = busy, probes = {}, removals = {},
+			take = function() seen = api.kv.get("probe_requests") end,
+			pump = function() store.probe_requests = nil end }
+		Messages.install(api, { owns = function() return owner end }, host, Page)
+	end
+	local cx = { hosts = { send = function(_, _, data) ack = receive({ data = data }) end } }
+	store = {}
+	install(true)
+	Page.ask({ CWD })
+	MoveKeys.request_probes(api, { to = "/moved" })
+	timer(cx)
+	check("a busy host leaves both requests in kv until it can start a probe",
+		ack.via_kv and store.probe_requests[CWD] ~= nil and store.probe_requests["/moved"] ~= nil)
+	install(false)
+	Messages.probes(cx)
+	check("a fresh host finds both probes after losing the page timer", ack.ok and seen[CWD] ~= nil and seen["/moved"] ~= nil)
+	owner = false
+	MoveKeys.request_probes(api, { to = "/new-owner" })
+	timer(cx)
+	check("a secondary leaves the probe for the lease holder", ack.via_kv and store.probe_requests["/new-owner"] ~= nil)
+	check("a secondary leaves unrelated messages for other hooks", receive({ data = { kind = "other" } }) == nil)
+	Page.wake_probes = nil
+end
+
 -- A layer's row opens the page of its folder's project, at the section
 -- that layer sums up (`page-at`, lib/health_layers.luau).
 do

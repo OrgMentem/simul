@@ -2170,4 +2170,62 @@ do
 	assert(Window.unverified_panes(panes, { [3] = true, [4] = true, [5] = true }, FROM, TO, aliases) == nil)
 end
 
+-- A wake races the normal poll, never a second request. The helper requires
+-- exactly one replacement pane, one launch and a verified end.
+do
+	local Messages = require("../lib/move_messages")
+	local owner = require("./helpers/folder_move_owner")
+	local pkg = { name = "Simul", move = Move, window = Window }
+	for _, route in { "direct", "reload", "secondary", "missing", "no-hook" } do
+		local writes, starts, wakes, redirects = 0, 0, 0, 0
+		local recorded = true
+		owner(pkg, 1, "retained", function() end, function(cx, runtime, store)
+			local receive, busy
+			local get, set = runtime.kv.get, runtime.kv.set
+			local function serve(token)
+				local request = get(Move.STOP_REQUEST)
+				local reply = get(Move.STOP_REPLY)
+				if busy or not request or (token and request.token ~= token)
+					or (reply and reply.token == request.token) then return false end
+				busy = true
+				starts += 1
+				-- A 2 s poll + 4.5 s child fits the original deadline, but not
+				-- if a silent send takes 6 s before the window writes the request.
+				runtime.timer(4500, function()
+					set(Move.STOP_REPLY, store(request))
+					busy = false
+				end)
+				return true
+			end
+			runtime.kv.set = function(key, value)
+				set(key, value)
+				if key ~= Move.STOP_REQUEST then return end
+				writes += 1
+				runtime.timer(2000, function() serve(nil) end)
+			end
+			if route == "missing" then return end
+			runtime.on = function(_, fn) receive = fn end
+			Messages.install(runtime, { owns = function() return route ~= "secondary" end },
+				{ pane_store = serve }, {})
+			cx.hosts.send = function(_, target, data)
+				local request = get(Move.STOP_REQUEST)
+				recorded = recorded and target == "local" and request and request.token == data.token
+				if route == "reload" then
+					-- The host vanishes after the write, before it can hear the
+					-- wake or answer. Only the new host's kv poll runs.
+					return { next = function(_, done)
+						runtime.timer(6000, function() done(nil, "send timed out", cx) end)
+					end }
+				end
+				if route == "no-hook" then error("plugin simul has no `message` handler on this host") end
+				local ack = receive({ data = data })
+				if ack.ok then wakes += 1 elseif ack.via_kv then redirects += 1 end
+			end
+		end)
+		assert(recorded and writes == 2 and starts == 2, "claim or proof missing or replayed: " .. route)
+		if route == "direct" then assert(wakes == 2, "the lease holder did not start the pending work immediately") end
+		if route == "secondary" then assert(redirects == 2, "the secondary stole the pending request") end
+	end
+end
+
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

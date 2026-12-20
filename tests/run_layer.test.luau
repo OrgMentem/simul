@@ -416,9 +416,45 @@ do
 	local long: any = { id = "8", cwd = "/p", key = "k", label = "k", status = "running", started = 180 - 9 * 86400 }
 	check("run ages write as the roster's: now, not just now, and weeks past a week",
 		RunLayer.state_line(fresh, 180) == "now" and RunLayer.state_line(long, 180) == "running 1w")
-	local card = Runs.widget_view({ boot, done, s }).card
-	check("the widget omits state words but keeps the finished runs' ages", card[1].text == "" and card[1].tone == "accent"
-		and card[2].text:match("^%d+%a+ ago$") ~= nil and card[2].tone == "muted" and card[3].tone == "warn")
+	local card = Runs.widget_view({ done, boot, r, s, long }).card
+	check("the widget groups runs by status and counts each group",
+		card[1].heading and card[1].text == "Running" and card[1].label == "2"
+		and card[4].heading and card[4].text == "Failed" and card[4].label == "1"
+		and card[6].heading and card[6].text == "Ended" and card[6].label == "2")
+	check("only run rows have ids and buttons", card[1].id == nil and card[1].actions == nil
+		and card[2].id == boot.id and card[3].id == long.id and card[3].actions[2].id == "stop"
+		and card[5].id == r.id and card[5].actions[2].id == "close")
+	check("the widget omits state words but keeps the finished runs' ages", card[2].text == "" and card[2].tone == "accent"
+		and card[7].text:match("^%d+%a+ ago$") ~= nil and card[7].tone == "muted" and card[8].tone == "warn")
+	local only_failed = Runs.widget_view({ r }).card
+	check("the widget skips empty sections", #only_failed == 2 and only_failed[1].text == "Failed" and only_failed[2].id == r.id)
+	check("ended runs alone do not show the widget", Runs.widget_view({ done, s }) == nil)
+	local many = table.create(30, long)
+	table.insert(many, r)
+	local full = Runs.widget_view(many).card
+	check("30 running plus one failed keep all actions without headings",
+		#full == 31 and full[1].id == long.id and full[30].id == long.id and full[31].id == r.id
+		and full[31].actions[1].id == "log" and full[31].actions[2].id == "close")
+	local tight = table.create(29, r)
+	table.insert(tight, long)
+	table.insert(tight, boot)
+	local limited = Runs.widget_view(tight).card
+	check("29 failed plus two running keep both Log and Stop buttons in the original order",
+		#limited == 31 and limited[1].id == r.id and limited[29].id == r.id
+		and limited[30].id == long.id and limited[31].id == boot.id
+		and limited[30].actions[1].id == "log" and limited[30].actions[2].id == "stop"
+		and limited[31].actions[1].id == "log" and limited[31].actions[2].id == "stop")
+	table.remove(tight, 1)
+	local exact = Runs.widget_view(tight).card
+	check("headings stay when every row fits exactly", #exact == 32 and exact[1].text == "Running"
+		and exact[2].id == long.id and exact[3].id == boot.id and exact[4].text == "Failed" and exact[32].id == r.id)
+	local history = table.create(30, done)
+	table.insert(history, r)
+	table.insert(history, long)
+	table.insert(history, boot)
+	local past = Runs.widget_view(history).card
+	check("overflow keeps the first 32 runs, including ended runs", #past == 32 and past[1].id == done.id
+		and past[30].id == done.id and past[31].id == r.id and past[32].id == long.id)
 	local mine: any = { id = "5", cwd = "/p", key = "k", label = "k", cmd = "zensical serve", pane = 5, started = 100, status = "running", seen = true, prev = "" }
 	Runs.step(mine, { running = { line = "vim notes.md", ms = 5 }, last = { line = "zensical serve", status = 0, took_ms = 9 } }, 130)
 	check("another program in the run's shell: the run ended", mine.status == "done")

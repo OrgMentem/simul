@@ -946,6 +946,7 @@ pane_store = function(op, record, done)
 	end
 	Kv.shared(tern, request_key, request)
 	local deadline = clock() + 12000
+	local wake = not standalone
 	local poll
 	poll = Window.protect_job(done, function(cx)
 		if not stop and not owns() then return done(false, "The window that runs this move changed") end
@@ -953,6 +954,10 @@ pane_store = function(op, record, done)
 		if reply and reply.token == request.token then return done(reply.ok, reply.why, reply.record, reply.stale, reply.revision, cx) end
 		if clock() > deadline then return done(false, "Simul did not get the move record from the host") end
 		tern.timer(200, poll)
+		if wake then
+			wake = false
+			simul.messages.panes(cx, request.token)
+		end
 	end)
 	tern.timer(0, poll)
 end
@@ -1159,7 +1164,7 @@ function Window.tick(cx, places)
 		Kv.fence(tern, Move.PANES_REQUEST, owns)
 	end
 	if not standalone and not simul then
-		simul = { keys = require("./move_keys"), runs = require("./runs"),
+		simul = { keys = require("./move_keys"), messages = require("./move_messages"), runs = require("./runs"),
 			restart = require("./restart"), contracts = require("./contracts") }
 	end
 	local name = Pane.window_name(cx:window_key())

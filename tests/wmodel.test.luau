@@ -235,6 +235,14 @@ do
 	check("a dialog carries its question", row.dialog ~= nil and row.dialog.question == "Q?")
 	local waiting = build({ mk(1, "waiting_input", NOW - 100, { result = "failed" }) }, { [1] = tf(judged) })
 	check("waiting for input beats a failed turn", reason_of(waiting, 1).kind == "waiting")
+	local Model = require("../lib/model")
+	local sleeping = build({ mk(7, "idle", NOW - 100, { sleep = "asleep" }) })
+	local asleep = find(Model.read(sleeping) :: C.List, 7)
+	check("sleeping panes stay idle and offer wake, not reply", asleep.lane == "idle"
+		and not Model.can_send(asleep) and Model.sleep_action(asleep, NOW) == "wake-pane")
+	check("a pane going to sleep changes the roster without an agent state event",
+		WModel.key(sleeping) ~= WModel.key(build({ mk(7, "idle", NOW - 100, { sleep = "ready" }) })))
+
 	-- An agent Tern no longer draws: only a restart brings it back, so that
 	-- comes before its dialog, whatever Tern says it does.
 	local lost = build({

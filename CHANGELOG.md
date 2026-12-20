@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.440.0
+
+- **Simul commands in Tern's palette.** With Simul in focus, the palette lists Agents, Projects, Kit, Find,
+  New agent and Keys. Each command shows its key in Simul.
+  If Kit needs a Spheres update, you can still switch views from the palette.
+- In Kit, the list scrolls to the choice you reach with the arrow keys.
+  In Settings › Replies, the list follows a quick action as you move it
+  with ⌥↑ or ⌥↓.
+
 ## Changes in 0.439.1
 
 - **Hyper+A** opens the requested card even when Tern still has changes

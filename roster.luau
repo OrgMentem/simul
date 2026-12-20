@@ -109,6 +109,7 @@ type Roster = {
 	-- A layer whose sheet opened or changed (lib/v_layer_sheet.luau): the
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
+	command_role: string?, -- the last rendered dock's scope for Tern's palette
 	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
 	opened_at: number,
 	ui: C.Ui,
@@ -3993,6 +3994,7 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 		list[n], list[to] = list[to], list[n]
 		if save_actions(roster, list) and sheet.sel == #Sheets.SETTINGS + n then
 			sheet.sel = #Sheets.SETTINGS + to
+			queue_frame(roster, { Sheets.row_path(sheet) }, nil)
 		end
 	elseif act == "qa-place" then
 		-- A line dragged from place `n` to place `to` (Sheets.dragged). The
@@ -8595,6 +8597,7 @@ tern.block.define("roster", {
 			layer = require("./lib/menu_sheet").layer(ctx)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
+		require("./lib/roster_commands").decorate(roster, view)
 		local scroll = extra.composer_scroll
 		roster.composer_scroll = if scroll and scroll.seen then scroll else nil
 		if roster.view_state.pending then
@@ -8921,6 +8924,19 @@ tern.block.define("roster", {
 		if not (ev.ev == "action" and ev.act == "move-checkout") then
 			require("./lib/read").touch(roster.read, tern.now())
 			require("./lib/own_moves").touched(roster.acted_at)
+		end
+		if ev.ev == "action" and ev.act == "roster-command" then
+			local act = require("./lib/roster_commands").action(roster, ev.value)
+			if not act then return end
+			if act == "kit-find" then
+				require("./lib/kit_arena").event(roster, { ev = "action", act = act })
+			else
+				perform(roster, act, nil, nil, nil)
+				require("./lib/drawer").after(roster)
+			end
+			cx:render()
+			cx:save()
+			return
 		end
 		if require("./lib/project_setup").editor_event(require("./lib/spheres_editor").setup(roster.ui), ev) then
 			cx:render()

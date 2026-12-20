@@ -1,5 +1,16 @@
 # Simul and Spheres changelog
 
+## Changes in 0.441.2
+
+- Spheres: on a phone, Kit's loadout no longer shows the "From …" line of bundles. A tap on its
+  chevron switched the grouping to Bundle. Use the Kind | Bundle switch in the display sheet.
+
+## Changes in 0.441.1
+
+- After a Mac restart, Kit no longer refuses changes with "An enrolled path changed identity".
+  macOS can give a disk a new device number when it starts. Kit now identifies a folder by its
+  inode and creation time, which stay the same.
+
 ## Changes in 0.441.0
 
 - **Tern now hibernates idle agents itself**, so Simul no longer offers

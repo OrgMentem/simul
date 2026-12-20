@@ -1060,11 +1060,6 @@ function Kit.act(st, act, value)
 		st.display = not st.display or nil
 	elseif act == "kit-info" and st.display then st.tip, st.display = true, nil
 	elseif not st.model then return true
-	elseif act == "kit-bundles" then
-		-- The loadout's line of bundles: the phone's bundle view (with the Mac's grouping by bundle).
-		st.phone_bundles, st.by_kind = true, false
-		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
-		mark(st)
 	elseif act == "kit-group-phone" then
 		-- The phone groups by kind (its loadout) or by bundle, which also takes the Mac's grouping off kind.
 		if Kit.loadout_view(st) then st.phone_bundles, st.by_kind = true, false else st.phone_bundles = nil end

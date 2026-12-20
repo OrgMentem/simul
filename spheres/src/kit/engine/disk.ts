@@ -87,8 +87,20 @@ export function evidence(file: string): NodeEvidence | null {
 	if (!after || after.ino !== info.ino || after.dev !== info.dev || after.ctimeNs !== info.ctimeNs) refuse(`The item changed: ${file}`);
 	return { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs), digest: hash(JSON.stringify(entries)), type: entries[0].type };
 }
+export interface NodeId { dev: string; ino: string; birth?: string }
+export const nodeId = (info: fs.BigIntStats) => ({ dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) });
+/**
+ * Whether a recorded identity still names the same file or folder. A record can outlive the boot that took it, and
+ * macOS numbers devices at mount time, so `st_dev` can change across a restart. The inode and the birth time stay.
+ * The device counts only when the record has no birth time.
+ */
+export function sameNode(actual: NodeId | null | undefined, expected: NodeId) {
+	if (!actual || actual.ino !== expected.ino) return false;
+	if (expected.birth && expected.birth !== "0") return actual.birth === expected.birth;
+	return actual.dev === expected.dev && (expected.birth === undefined || actual.birth === expected.birth);
+}
 export function matches(actual: NodeEvidence | null, expected: NodeEvidence, byContent = false) {
-	return Boolean(actual && actual.digest === expected.digest && (byContent || (actual.dev === expected.dev && actual.ino === expected.ino && actual.birth === expected.birth)));
+	return Boolean(actual && actual.digest === expected.digest && (byContent || sameNode(actual, expected)));
 }
 export function readBytes(file: string): Buffer {
 	const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);

@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { copyTree, evidence, exchange, exists, matches, plainPath, refuse, renameNew, stat, sync, type NodeEvidence } from "./disk";
+import { copyTree, evidence, exchange, exists, matches, nodeId, plainPath, refuse, renameNew, sameNode, stat, sync, type NodeEvidence } from "./disk";
 import { kitItemName } from "../../spheres-file";
 import type { DisposalEntry } from "./disposal";
 
@@ -15,7 +15,7 @@ export type FolderStep =
 
 export const sameInode = (file: string, item: Pick<NodeEvidence, "dev" | "ino" | "birth">) => {
 	const info = stat(file);
-	return Boolean(info && String(info.dev) === item.dev && String(info.ino) === item.ino && String(info.birthtimeNs) === item.birth);
+	return Boolean(info && sameNode(nodeId(info), item));
 };
 
 export function isLink(file: string, target: string) {

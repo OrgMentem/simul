@@ -1392,7 +1392,7 @@ do
 		local skills = by_key(lo, "chp-skill")
 		local last = skills and skills.c[#skills.c - 1]
 		check("the phone's loadout lists a kind's chips across bundles, closed last, plain ones folded",
-			lo ~= nil and visible(lo, "From alpha") and visible(skills, "+ 12 more") and last ~= nil and visible(last, "s24"))
+			lo ~= nil and visible(skills, "+ 12 more") and last ~= nil and visible(last, "s24"))
 		Kit.act(long, "kit-group-phone")
 		check("the phone can group by bundle again", long.phone_bundles == true and not long.by_kind
 			and by_key(View.body(long, nil, phone), "loadout") == nil)

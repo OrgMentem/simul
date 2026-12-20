@@ -161,7 +161,7 @@ end
 Cold.UNDO_MARGIN = 30
 
 function Cold.facts(agent: any, now: number, catalog: any): Facts?
-	if not Cold.cold(agent, now) or agent.parked or agent.undrawn then return nil end
+	if not Cold.cold(agent, now) or agent.parked or agent.undrawn or agent.sleep == "asleep" then return nil end
 	local summary = if agent.state == "idle" then Cold.summary(agent.compaction) else nil
 	local key = Cold.model_key(agent.model_key) or ""
 	local models = if type(catalog) == "table" and type(catalog.models) == "table" then catalog.models else {}

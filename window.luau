@@ -524,6 +524,7 @@ local Cross: {
 	-- Tern 0.9.17's widget bar: Simul's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
 	Cold: typeof(require("./lib/cold_window")),
+	Hibernate: typeof(require("./lib/hibernate")),
 	Restart: any,
 	FolderMove: any,
 	MoveWindow: any,
@@ -574,6 +575,7 @@ Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
 Cross.Widget = require("./lib/widget")
 Cross.Cold = require("./lib/cold_window")
+Cross.Hibernate = require("./lib/hibernate")
 
 -- The active omp profile's keybindings file (`keybindings.yml`, else `.json`),
 -- parsed over omp's defaults into kv `omp_keys`, so the new-agent form cycles
@@ -1174,7 +1176,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	local Rewound = require("./lib/rewound")
 	local now = os.time()
 	for _, agent in list do
-		if agent.state ~= "exited" and agent.state ~= "parked" then
+		if agent.state ~= "exited" and agent.state ~= "parked" and agent.sleep ~= "asleep" then
 			live[agent.pane] = true
 			local held = contexts[agent.pane]
 			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
@@ -1274,6 +1276,7 @@ local function mark_undrawn(list: { Agent }, locals: { [number]: boolean }?, now
 			and agent.state ~= "exited"
 			and agent.state ~= "parked"
 			and agent.parked ~= true
+			and agent.sleep ~= "asleep"
 			and agent.model == nil
 			and (locals == nil or locals[agent.pane] == true)
 			and held ~= nil
@@ -2253,6 +2256,7 @@ local function poll(cx: WindowCx)
 	local view = attach_turns(list, locals, turns)
 	-- A dialog an answer's chase stores after this stays (`Cross.keep_chased`).
 	local docks_at = tern.now()
+	Cross.Hibernate.attach(tern, cx, list, locals)
 	local docks = refresh_contexts(cx, list, view)
 	mark_undrawn(list, locals, now)
 	Perf.mark(perf, "contexts")
@@ -4202,6 +4206,15 @@ local real_verbs = {
 	-- Tern's own alert for the pane (lib/alert.luau).
 	seen = function(cx: any, pane: number)
 		Alert.clear(cx, pane)
+	end,
+	sleep_pane = function(cx: WindowCx, pane: number, wake: boolean, done: (string?) -> ())
+		local locals = local_panes(cx)
+		if locals == nil or not locals[pane] then return done("Not a local pane") end
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return done("This folder is moving") end
+		Cross.Hibernate.run(tern, cx, tern_cli(), pane, wake, function(reason: string?)
+			done(reason)
+			if reason == nil then Cross.poll_soon(0) end
+		end)
 	end,
 	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
 	-- until the host half lists the parked panes again, or toasts why not.

@@ -20,7 +20,8 @@
 --   working) · draft (the draft has text) · guess (the reply field is empty
 --   and offers omp's guess, lib/reply.luau `ghost`) · guessing (it holds one
 --   of omp's guesses unedited, and omp has more) · choosing (a working agent's send
---   waits for how omp takes it) · working · parked · outdated (an
+--   waits for how omp takes it) · working · parked · hibernate (an idle pane
+--   with a cold cache that Tern can stop) · asleep · outdated (an
 --   agent runs an older omp, and the selected one is not undrawn) · undrawn
 --   (Tern no longer draws the selected agent) · past (the projects cursor is
 --   on a past session's line) · older (the cursor's project card has older
@@ -119,6 +120,8 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "snoozable" },
 	{ scope = "cards", keys = { "S" }, label = "Wake: back to needs you", act = "wake", when = "snoozed", upper = true },
 	{ scope = "cards", keys = { "b" }, label = "Bring back", act = "unpark", when = "parked" },
+	{ scope = "cards", keys = { "z" }, label = "Hibernate", act = "hibernate", when = "hibernate" },
+	{ scope = "cards", keys = { "z" }, label = "Wake", act = "wake-pane", when = "asleep" },
 	{ scope = "cards", keys = { "J" }, label = "Next tier of the idle lane", act = "tier-next", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "K" }, label = "This tier's first card, or the tier before", act = "tier-prev", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "i" }, label = "Interrupt (stops the turn)", act = "interrupt", when = "working" },

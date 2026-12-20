@@ -333,6 +333,18 @@ do
 	local b = { name = "b", text = "b" }
 	check("b brings a parked agent back", act_of(route(parked, b)) == "unpark")
 	check("b does nothing on an idle agent", route(idle, b) == nil)
+	local z = { name = "z", text = "z" }
+	check("z does nothing without pane hibernation", route(idle, z) == nil)
+	local sleepy = table.clone(sample.list)
+	sleepy.agents = table.clone(sample.list.agents)
+	local at
+	for i, agent in sleepy.agents do if agent.pane == 109 then at = i break end end
+	local agent = table.clone(sleepy.agents[at])
+	sleepy.agents[at], idle.list = agent, sleepy
+	agent.sleep, agent.cache = "ready", { tone = "cold" }
+	check("z hibernates a cold idle agent", act_of(route(idle, z)) == "hibernate")
+	agent.sleep = "asleep"
+	check("z wakes a pane without waking a snoozed card", act_of(route(idle, z)) == "wake-pane")
 	local i = { name = "i", text = "i" }
 	check("i interrupts a working agent at once", act_of(route(working, i)) == "interrupt")
 	check("i does nothing on an idle agent", route(idle, i) == nil)
@@ -773,6 +785,7 @@ do
 				for _, undrawn in { true, false } do
 					local full = {
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
+						sleep_action = if steers then "wake-pane" else "hibernate",
 						needs = true, snoozed = true, snoozable = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn, rewindable = true,
 						draft = true, guess = true, guessing = true, past = true, stop = true, older = true, crew = true, held = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true, field_back = true, deck = true, deck_done = true,

@@ -1,0 +1,90 @@
+--!strict
+-- Only `tern inspect` distinguishes a sleeping chat from an omp whose surface
+-- Tern lost. Reuse the host's looks, including those at the other open windows.
+local C = require("./contracts")
+local Kv = require("./kv")
+local Hibernate = {}
+
+local function key(window: string): string
+	return "hibernate_v1:" .. C.window_name(window)
+end
+
+-- A new omp can name a session before it writes a file. Tern lets that pane
+-- sleep, but then refuses to wake it: “Session file was moved or deleted”.
+function Hibernate.snapshot(rows: { any }, exists: (string) -> boolean): { [string]: string }
+	local states: { [string]: string } = {}
+	for _, row in rows do
+		if type(row) ~= "table" or type(row.pane) ~= "number" or row.exited ~= nil then continue end
+		if row.hibernated == true then
+			states[tostring(row.pane)] = "asleep"
+		elseif row.can_sleep == true and not row.keep_awake and not row.working then
+			local file = row.omp_session_file
+			if file == nil or (type(file) == "string" and exists(file)) then
+				states[tostring(row.pane)] = "ready"
+			end
+		end
+	end
+	return states
+end
+
+function Hibernate.publish(api: any, window: string, rows: { any })
+	local name = key(window)
+	local states = Hibernate.snapshot(rows, api.fs.exists)
+	local old = api.kv.get(name)
+	if old == nil and next(states) == nil then return end
+	if not Kv.equal(old, states) then Kv.set(api, name, states) end
+end
+
+local function enabled(cx: any): boolean
+	local ok, value = pcall(function() return cx.settings:get("hibernate.enabled") end)
+	return ok and value == true
+end
+
+-- A successful command takes effect before the host's next inspect. Bridge
+-- that gap in this window only, at most two looks, never a reload.
+local recent: { [number]: { asleep: boolean, until_s: number } } = {}
+
+-- A disabled setting prevents new sleeps, not waking an already sleeping pane.
+function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: boolean }?)
+	if locals == nil or #list == 0 then return end
+	local ok, states = pcall(api.kv.get, key(cx:window_key()))
+	if not ok or type(states) ~= "table" then return end
+	if next(states) == nil and next(recent) == nil then return end
+	local now = os.time()
+	for pane, change in recent do
+		if change.until_s <= now or (states[tostring(pane)] == "asleep") == change.asleep then
+			recent[pane] = nil
+		end
+	end
+	local on = enabled(cx)
+	for _, agent in list do
+		if not locals[agent.pane] or agent.parked or agent.state == "working" then continue end
+		local state = states[tostring(agent.pane)]
+		local change = recent[agent.pane]
+		if change ~= nil then state = if change.asleep then "asleep" else nil end
+		if state == "asleep" and agent.model == nil then
+			agent.sleep = "asleep"
+		elseif on and state == "ready" and agent.state == "idle" then
+			agent.sleep = "ready"
+		end
+	end
+end
+
+-- Running the focused-pane action would hibernate the roster, not the chat.
+function Hibernate.run(api: any, cx: any, cli: string?, pane: number, wake: boolean, done: (string?) -> ())
+	if cli == nil then return done("The Tern CLI is unavailable") end
+	if not wake and not enabled(cx) then return done("Hibernate idle panes is off") end
+	local verb = if wake then "wake" else "hibernate"
+	local args = { cli, verb, tostring(pane), "--window", cx:window_key(), "--json" }
+	local started, err = pcall(api.process.run, args, { timeout_ms = 5000 }, function(result: any)
+		if result.status == 0 then
+			recent[pane] = { asleep = not wake, until_s = os.time() + 20 }
+			return done(nil)
+		end
+		local reason = string.match(result.stderr, "[^\r\n]+")
+		done(if result.timed_out then "Tern timed out" else reason or "Tern could not " .. verb .. " this pane")
+	end)
+	if not started then done(tostring(err)) end
+end
+
+return Hibernate

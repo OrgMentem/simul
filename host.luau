@@ -2588,7 +2588,11 @@ function Proc.look_closed(info: any)
 		return
 	end
 	local panes: { any } = {}
-	local function add(rows: any)
+	local function add(rows: any, window: string)
+		if primary.owns() then
+			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows)
+			if not ok then warn_once("hibernate", "cannot store sleeping panes", tostring(why)) end
+		end
 		for _, p in rows do
 			if type(p) == "table" and type(p.pane) == "number" then
 				local status = p.exited
@@ -2602,7 +2606,7 @@ function Proc.look_closed(info: any)
 			end
 		end
 	end
-	add(info.panes)
+	add(info.panes, "")
 	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
 	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
 		for key, row in bg.panes do
@@ -2682,13 +2686,13 @@ function Proc.look_closed(info: any)
 			end
 			local got = 0
 			for line in string.gmatch(result.stdout, "[^\n]+") do
-				local rest = string.match(line, "^@@ %[[^%]]*%] (.*)$")
+				local window, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
 				local ok, other = false, nil
 				if rest ~= nil then
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
-					add(other.panes)
+					add(other.panes, window :: string)
 					got += 1
 				end
 			end

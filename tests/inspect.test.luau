@@ -53,6 +53,35 @@ local function fake(options)
 	return api
 end
 
+do
+	local Hibernate = require("../lib/hibernate")
+	local api = fake({ existing = { ["/saved.jsonl"] = true } })
+	local states = Hibernate.snapshot({
+		{ pane = 1, hibernated = true, can_sleep = false },
+		{ pane = 2, can_sleep = true, omp_session_file = "/saved.jsonl" },
+		{ pane = 3, can_sleep = true, omp_session_file = "/missing.jsonl" },
+		{ pane = 4, can_sleep = true, keep_awake = true },
+		{ pane = 5, can_sleep = true, working = true },
+		{ pane = 6 },
+	}, api.fs.exists)
+	check("inspect: only a resumable pane can sleep", states["1"] == "asleep" and states["2"] == "ready"
+		and not states["3"] and not states["4"] and not states["5"] and not states["6"])
+	api.kv.get = function() return states end
+	local function attach(settings)
+		local list = { { pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }
+		Hibernate.attach(api, { settings = settings, window_key = function() return "" end }, list, { [1] = true, [2] = true })
+		return list
+	end
+	local off = attach({ get = function() return false end })
+	check("inspect: disabling hibernation still allows wake", off[1].sleep == "asleep" and off[2].sleep == nil)
+	local old = attach({ get = function() error("unknown setting") end })
+	check("inspect: older windows cannot request hibernation", old[2].sleep == nil)
+	local on = attach({ get = function() return true end })
+	check("inspect: the local eligible agent can sleep", on[2].sleep == "ready")
+end
+
+-- `run` through its process answer: how often `done` ran, what it got and
+-- what was warned.
 local function run(api)
 	local result = { calls = 0, warned = {} }
 	local ok, err = pcall(Inspect.run, api, 5000, function(key, ...)

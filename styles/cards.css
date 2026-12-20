@@ -820,6 +820,7 @@ html.tn-touch .ar-card.is-open {
 	color: var(--t3);
 }
 /* Dismissed check; "auto" for auto dismissal. */
+.ar-card-asleep,
 .ar-card-dismissed {
 	flex: none;
 	display: flex;

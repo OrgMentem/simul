@@ -744,7 +744,7 @@ local PENDING: { [string]: boolean } = { sending = true, queued = true, confirmi
 -- queue (omp drops its queue when it rewinds), as the prompt's pen
 -- (lib/v_prompt.luau).
 function RewindPage.can(agent: C.Agent?, draft: C.Draft?): boolean
-	if agent == nil or agent.window ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked
+	if agent == nil or agent.window ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or agent.sleep == "asleep"
 		or (agent.state ~= "idle" and agent.state ~= "working") then
 		return false
 	end

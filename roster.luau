@@ -2236,6 +2236,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if status ~= "done" then
 				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "The file did not open: ") .. (detail or status))
 			end
+		elseif record.act == "hibernate" or record.act == "wake-pane" then
+			if status ~= "done" then
+				notice(roster, (if record.act == "hibernate" then "Could not hibernate: " else "Could not wake: ") .. (detail or status))
+			end
 		elseif record.act == "terminal" then
 			if status ~= "done" then
 				notice(roster, "No terminal: " .. (detail or status))
@@ -7156,6 +7160,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
 			jump_to(roster, pane)
+		end
+	elseif act == "hibernate" or act == "wake-pane" then
+		local pane = target_pane(roster, value)
+		local shown = Search.current(roster, os.time())
+		local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, pane)
+		if agent ~= nil and Model.sleep_action(agent, os.time()) == act then
+			make_action(roster, act :: C.ActKind, agent.pane, identity_of(agent), nil)
 		end
 	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)

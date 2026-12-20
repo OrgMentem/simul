@@ -593,6 +593,45 @@ local function final_count(acks): number
 	return n
 end
 
+do
+	Actions.reset()
+	local world = new_world()
+	local agent = row(5, "idle", 100, { sleep = "ready", placed_lane = "idle", cache = { last = NOW - 300, ttl = 300 } })
+	local ctx = make_ctx(world, { agent })
+	local calls, finish = {}, nil
+	ctx.verbs.sleep_pane = function(_, pane, wake, done)
+		table.insert(calls, { pane, wake })
+		finish = done
+	end
+	local function command(id, act)
+		return box({ rec(id, act, { pane = 5, identity = identity(5) }) })
+	end
+	local sleep = command("900.b1.1", "hibernate")
+	local acks = cycle(sleep, nil, ctx)
+	acks = cycle(sleep, acks, ctx)
+	check("hibernate: only the chosen pane, once while Tern answers", #calls == 1 and calls[1][1] == 5 and not calls[1][2]
+		and ack_of(acks, "900.b1.1") == nil)
+	finish(nil)
+	acks = cycle(sleep, acks, ctx)
+	check("hibernate: the CLI accepted the command", ack_of(acks, "900.b1.1").status == "done")
+	agent.sleep = "asleep"
+	local send = cycle(box({ send_rec("900.b1.2", 5, "hello") }), nil, ctx)
+	check("hibernate: a reply queued before sleep stays unsent", ack_of(send, "900.b1.2").status == "not_sent" and count(world, "ask") == 0)
+	local wake = command("900.b1.3", "wake-pane")
+	acks = cycle(wake, nil, ctx)
+	finish("Session file was moved or deleted")
+	acks = cycle(wake, acks, ctx)
+	local failure = ack_of(acks, "900.b1.3")
+	check("wake: the CLI refusal reaches the card", calls[2][2] and failure.status == "failed" and failure.detail == "Session file was moved or deleted")
+	agent.sleep, agent.cache.last = "ready", NOW
+	acks = cycle(command("900.b1.4", "hibernate"), nil, ctx)
+	check("hibernate: the cache warmed up since the menu opened", ack_of(acks, "900.b1.4").status == "refused" and #calls == 2)
+	agent.cache.last = NOW - 600
+	world.fresh[5] = row(5, "working")
+	acks = cycle(command("900.b1.5", "hibernate"), nil, ctx)
+	check("hibernate: the pane started a turn since the poll", ack_of(acks, "900.b1.5").status == "refused" and #calls == 2)
+end
+
 -- A send too long for the outbox waits in a file (lib/spill.luau): the window
 -- reads it back and sends the whole text; a file that is gone or was changed
 -- fails the send, and a file outside the folder is never read.

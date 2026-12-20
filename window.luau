@@ -2677,7 +2677,9 @@ for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "ti
 	tern.on(name, function(ev: any, cx: WindowCx)
 		if name == "pane_closed" and cx ~= nil and type(ev) == "table" and type(ev.pane) == "number" then
 			pcall(function()
-				require("./lib/notes").clear(cx, ev.pane)
+				local Notes = require("./lib/notes")
+				Notes.clear(cx, ev.pane)
+				Notes.rewind(cx, ev.pane, nil, tern)
 				if table.find(roster_blocks(true), ev.pane) ~= nil and cx.session:pane(ev.pane) == nil then
 					require("./lib/registry").report(tern, cx:window_key(), ev.pane, os.time())
 				end
@@ -2714,10 +2716,7 @@ end)
 tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
 	local Notes = require("./lib/notes")
 	if ev.new == "working" or ev.new == "exited" then
-		pcall(function() Notes.clear(cx, ev.pane) end)
-		if ev.new == "working" then
-			pcall(function() require("./lib/rewind_page").clear_pick(ev.pane) end)
-		end
+		Notes.clear(cx, ev.pane)
 	end
 	Cross.poll_soon(0)
 end)
@@ -2745,6 +2744,7 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 	local alive: { [number]: boolean } = {}
 	for _, agent in agents do
 		alive[agent.pane] = true
+		if agent.pane == pane then require("./lib/notes").jump(tern, agent) end
 	end
 	recent = simul.remember(simul.remember(recent, from, alive, RECENT_KEEP), pane, alive, RECENT_KEEP)
 	if from ~= nil and from ~= pane then
@@ -4959,11 +4959,6 @@ local function jump_agent(cx: WindowCx, pane: number, session: number?)
 	end
 	local agent = Model.by_pane(agents, pane)
 	reveal(cx, pane, session or (if agent ~= nil then agent.session else nil))
-	pcall(function()
-		local Notes = require("./lib/notes")
-		Notes.clear(cx, pane)
-		if agent ~= nil then Notes.jump(cx, agent) end
-	end)
 end
 
 -- The jumps from the roster, and its action links: a roster that stored a new
@@ -5648,6 +5643,7 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 			if type(gen) == "string" then
 				require("./lib/store").set(tern, Contracts.list_key(pane), nil)
 			end
+			require("./lib/notes").rewind(cx, pane, nil, tern)
 			-- Its rewind page (lib/rewind_page.luau), when it had one: omp's
 			-- page closes and the last read goes.
 			local read_rw, held_rw = pcall(require("./lib/store").get, tern, Contracts.rewind_key(pane))

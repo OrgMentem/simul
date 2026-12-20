@@ -737,26 +737,6 @@ local function extra(sheet: C.Sheet): Extra
 	return sheet :: any
 end
 
-function RewindPage.note(ui: any, h: Hooks?): any
-	if h == nil then return nil end
-	local sheet = ui.sheet
-	if sheet == nil or sheet.kind ~= "rewind" or sheet.pane == nil then return nil end
-	local data = if require("./rewind_card").is(sheet) then require("./rewind_card").data(sheet) else RewindPage.page(sheet).data
-	if data == nil then return nil end
-	local pane = sheet.pane
-	local pick: any = nil
-	if require("./rewind_card").is(sheet) then
-		local x: any = extra(sheet)
-		local at = x.pick
-		if at ~= nil and data.rows[at] ~= nil then
-			pick = { pane = pane, req = data.req, pick = at }
-		end
-	else
-		if data.pick ~= nil then pick = { pane = pane, req = data.req, pick = data.pick } end
-	end
-	return pick
-end
-
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
 -- Whether the agent's card offers the page: an omp of this window at its
@@ -907,6 +887,7 @@ export type Hooks = {
 	field: (agent: C.Agent) -> (),
 	store: (key: string) -> any,
 	roster_pane: number,
+	note: ((url: string) -> ())?,
 	render_later: (ms: number) -> (),
 	now: () -> number,
 	-- The rewind on the card (lib/rewind_card.luau): the path of the open
@@ -929,12 +910,31 @@ local owned: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
 -- Rosters whose Rewind here is on its way (RewindPage.sync passes it on).
 local going_of: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
--- A new pick must get a note. Keep the last one per pane even after a
--- turn cleared it, so a new pick can replace it with a new note.
-function RewindPage.clear_pick(pane: number)
-	for roster in pages do
-		-- The sheet is the only object key: one per roster.
-		if owned[roster] == pane then owned[roster] = nil end
+-- Publish the displayed pick, never an in-flight move. A card moves
+-- locally; Every step moves only when omp answers. A redraw must not
+-- restore a note the window cleared at the start of a new turn.
+local noted: { [any]: { pane: number, req: string, pick: string | number } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function sync_note(ui: any, h: Hooks)
+	local send = h.note
+	if send == nil then return end
+	local old = noted[h]
+	local sheet = ui.sheet
+	if sheet ~= nil and sheet.kind == "rewind" and sheet.pane ~= nil then
+		local RC = require("./rewind_card")
+		local card = RC.is(sheet)
+		local data: any = if card then RC.data(sheet) else RewindPage.page(sheet).data
+		local pick = if card then sheet.pick elseif data then data.pick else nil
+		if data and pick ~= nil and (not card or data.rows[pick] ~= nil) then
+			if old and old.pane == sheet.pane and old.req == data.req and old.pick == pick then return end
+			noted[h] = { pane = sheet.pane, req = data.req, pick = pick }
+			send("tern-simul://rewind-note/" .. h.roster_pane .. "/" .. sheet.pane .. "/" .. data.req .. "/" .. tostring(pick))
+			return
+		end
+	end
+	if old then
+		noted[h] = nil
+		send("tern-simul://rewind-note-clear/" .. h.roster_pane .. "/" .. old.pane)
 	end
 end
 
@@ -1017,6 +1017,7 @@ function RewindPage.sync(ui: any, h: Hooks?)
 	if require("./rewind_card").is(open) and C.open_pane(ui) ~= open.pane then
 		ui.sheet = nil
 	end
+	sync_note(ui, h)
 	local pane = owned[h]
 	if pane == nil then return end
 	local sheet = ui.sheet
@@ -1251,6 +1252,7 @@ function RewindPage.absorb(ui: any, record: C.Action, ack: any, final: boolean, 
 		end
 		h.render_later(2100)
 	end
+	sync_note(ui, h)
 	return true
 end
 

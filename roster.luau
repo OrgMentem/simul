@@ -3777,11 +3777,6 @@ local function close_sheet(roster: Roster)
 		local missed = Sheets.leave(ctx_of(roster), sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
 		if missed ~= nil then notice(roster, missed) end
 	end
-	if sheet ~= nil and sheet.kind == "rewind" and sheet.pane ~= nil then
-		pcall(function()
-			roster.cx:open("tern-simul://rewind-note-clear/" .. roster.pane .. "/" .. tostring(sheet.pane))
-		end)
-	end
 	queue_frame(roster, nil, "main.app")
 	roster.ui.sheet = nil
 end
@@ -5996,6 +5991,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					return if ok then value else nil
 				end,
 				roster_pane = roster.pane,
+				note = function(url: string) pcall(function() roster.cx:open(url) end) end,
 				render_later = function(ms: number) require("./lib/fx").render_later(roster, ms) end,
 				now = os.time,
 				-- A crew member's box is keyed by the member (Card.box_key),
@@ -6043,18 +6039,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			held.rewind_hooks = hooks
 		end
 		leave_editor(roster)
-		local before_pane = if ui.sheet ~= nil then ui.sheet.pane else nil
 		require("./lib/rewind_page").act(ui, act, value, n, hooks)
-		local pick = require("./lib/rewind_page").note(ui, (roster :: any).rewind_hooks)
-		if pick ~= nil then
-			pcall(function()
-				roster.cx:open("tern-simul://rewind-note/" .. roster.pane .. "/" .. (pick.pane or 0) .. "/" .. (pick.req or "") .. "/" .. tostring(pick.pick))
-			end)
-		elseif before_pane ~= nil then
-			pcall(function()
-				roster.cx:open("tern-simul://rewind-note-clear/" .. roster.pane .. "/" .. tostring(before_pane))
-			end)
-		end
 		return
 	end
 	-- Settings › Projects › Kit (lib/kit_settings.luau): Open needs no Kit;

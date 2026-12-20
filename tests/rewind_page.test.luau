@@ -269,7 +269,7 @@ end
 local function harness(): (any, { any }, any)
 	local ui: any = { drafts = {}, open = 7, view = "agents" }
 	local sent: { any } = {}
-	local log: any = { closed = 0, field = nil, reveals = {}, store = nil }
+	local log: any = { closed = 0, field = nil, reveals = {}, notes = {}, store = nil }
 	local n = 0
 	local hooks = {
 		agent = function(pane) return if pane == 7 then log.agent or agent() else nil end,
@@ -286,6 +286,7 @@ local function harness(): (any, { any }, any)
 		field = function(a) log.field = a.pane end,
 		store = function(key) return if key == C.rewind_key(3) then log.store else nil end,
 		roster_pane = 3,
+		note = function(url) table.insert(log.notes, url) end,
 		render_later = function() end,
 		now = function() return 100 end,
 		box_path = function(pane) return "main.app.body.card" .. pane .. ".body.inner" end,
@@ -329,6 +330,9 @@ do
 	check("Earlier messages shows while omp holds more", Fake.find(view, function(nd) return nd.p ~= nil and nd.p.key == "more" end) ~= nil)
 
 	RewindPage.act(ui, "rwp-act", "main/4|rewind-pick", nil, log.hooks)
+	RewindPage.sync(ui, log.hooks)
+	local prefix = "tern-simul://rewind-note/3/7/" .. sent[1].id .. "/"
+	check("a pending move does not resend the old underline", #log.notes == 1 and log.notes[1] == prefix .. "main/8")
 	check("a tap goes to omp as its own act", sent[2].act == "rewind-do" and sent[2].payload.op.kind == "act"
 		and sent[2].payload.op.id == "main/4" and sent[2].payload.op.act == "rewind-pick")
 	local moving = RewindPage.takeover(ctx)
@@ -338,6 +342,7 @@ do
 	check("a second move waits for the first", #sent == 2)
 	RewindPage.absorb(ui, sent[2], { status = "done", rewind = { pick = "main/4", counter = "5/9" } }, true, log.hooks)
 	local after = RewindPage.page(ui.sheet)
+	check("omp's acknowledgement moves the underline to the new pick", #log.notes == 2 and log.notes[2] == prefix .. "main/4")
 	check("a move among the rows shown marks omp's new pick there", after.data.pick == "main/4" and after.data.counter == "5/9"
 		and after.takes.steps == 1 and log.reveals[#log.reveals].align == "start")
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
@@ -673,9 +678,15 @@ do
 		and RC.card(ctx, agent(), { main, reply })[2] == reply)
 
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	log.store.req = sent[#sent].id
+	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	RewindPage.sync(ui, log.hooks)
+	check("card: the underline follows the local pick", log.notes[#log.notes] == "tern-simul://rewind-note/3/7/" .. log.store.req .. "/3")
 	ui.open = 9
 	RewindPage.sync(ui, log.hooks)
 	check("card: a rewind whose card closed closes with it", ui.sheet == nil)
+	check("card: switching to another agent clears the old underline", log.notes[#log.notes] == "tern-simul://rewind-note-clear/3/7")
 	RC.undos[7] = nil
 end
 
@@ -768,10 +779,6 @@ do
 	check("lane: a card of its own keeps its lane and takes the agent's news", solo ~= nil and solo.agents[1].lane == "working" and solo.agents[1].state == "idle")
 	check("lane: with no rewind open the card moves", RC.keep_lane({ sheet = nil }, before, after) == nil
 		and RC.keep_lane({ sheet = { kind = "rewind", pane = 7 } }, before, after) == nil)
-end
-
-do
-	check("clear_pick tolerates an unknown pane", RewindPage.clear_pick(999999) == nil)
 end
 
 T.done()

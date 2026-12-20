@@ -744,7 +744,7 @@ local PENDING: { [string]: boolean } = { sending = true, queued = true, confirmi
 -- queue (omp drops its queue when it rewinds), as the prompt's pen
 -- (lib/v_prompt.luau).
 function RewindPage.can(agent: C.Agent?, draft: C.Draft?): boolean
-	if agent == nil or agent.window ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked
+	if agent == nil or agent.window ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or agent.sleep == "asleep"
 		or (agent.state ~= "idle" and agent.state ~= "working") then
 		return false
 	end
@@ -887,6 +887,7 @@ export type Hooks = {
 	field: (agent: C.Agent) -> (),
 	store: (key: string) -> any,
 	roster_pane: number,
+	note: ((url: string) -> ())?,
 	render_later: (ms: number) -> (),
 	now: () -> number,
 	-- The rewind on the card (lib/rewind_card.luau): the path of the open
@@ -908,6 +909,34 @@ local STALE = "Simul is not updating; try again"
 local owned: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
 -- Rosters whose Rewind here is on its way (RewindPage.sync passes it on).
 local going_of: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Publish the displayed pick, never an in-flight move. A card moves
+-- locally; Every step moves only when omp answers. A redraw must not
+-- restore a note the window cleared at the start of a new turn.
+local noted: { [any]: { pane: number, req: string, pick: string | number } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function sync_note(ui: any, h: Hooks)
+	local send = h.note
+	if send == nil then return end
+	local old = noted[h]
+	local sheet = ui.sheet
+	if sheet ~= nil and sheet.kind == "rewind" and sheet.pane ~= nil then
+		local RC = require("./rewind_card")
+		local card = RC.is(sheet)
+		local data: any = if card then RC.data(sheet) else RewindPage.page(sheet).data
+		local pick = if card then sheet.pick elseif data then data.pick else nil
+		if data and pick ~= nil and (not card or data.rows[pick] ~= nil) then
+			if old and old.pane == sheet.pane and old.req == data.req and old.pick == pick then return end
+			noted[h] = { pane = sheet.pane, req = data.req, pick = pick }
+			send("tern-simul://rewind-note/" .. h.roster_pane .. "/" .. sheet.pane .. "/" .. data.req .. "/" .. tostring(pick))
+			return
+		end
+	end
+	if old then
+		noted[h] = nil
+		send("tern-simul://rewind-note-clear/" .. h.roster_pane .. "/" .. old.pane)
+	end
+end
 
 -- `going`: a rewind is on its way, and omp may show its page again after a
 -- question of its own (the window closes it then: RewindPage.linger).
@@ -988,6 +1017,7 @@ function RewindPage.sync(ui: any, h: Hooks?)
 	if require("./rewind_card").is(open) and C.open_pane(ui) ~= open.pane then
 		ui.sheet = nil
 	end
+	sync_note(ui, h)
 	local pane = owned[h]
 	if pane == nil then return end
 	local sheet = ui.sheet
@@ -1222,6 +1252,7 @@ function RewindPage.absorb(ui: any, record: C.Action, ack: any, final: boolean, 
 		end
 		h.render_later(2100)
 	end
+	sync_note(ui, h)
 	return true
 end
 

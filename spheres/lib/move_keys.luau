@@ -234,6 +234,7 @@ function Keys.request_probes(api, r)
 	local requests = Kv.shallow(api.kv.get("probe_requests") or {})
 	requests[r.to] = os.time()
 	Kv.shared(api, "probe_requests", requests)
+	api.timer(0, require("./move_messages").probes)
 end
 
 -- Owner-only. Write and replace the window's cached copy in one callback.

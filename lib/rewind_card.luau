@@ -630,6 +630,10 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 	end
 end
 
+function RC.data(sheet: C.Sheet): Data?
+	return datas[sheet]
+end
+
 -- The ack of a Rewind here (a `rewind-to` with payload.card), with or
 -- without its sheet still open (`sheet`, nil once it closed). Done: the
 -- sheet closes, the Undo row stands for the rewind (the extension's answer

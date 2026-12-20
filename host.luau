@@ -248,7 +248,7 @@ local Proc = {
 	-- windows' inspect runs.
 	note_closed = function(_now: number, _panes: { any }, _settled: boolean, _inspected: { [string]: boolean }) end,
 	fixture_closed = function(_now: number) end,
-	look_closed = function(_info: any) end,
+	look_closed = function(_info: any, _looked_s: number) end,
 	closed_busy = false,
 	closed_windows = "", -- the open windows of the last look, encoded
 	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
@@ -602,6 +602,7 @@ end
 local function run_inspect()
 	inspect_busy = true
 	local started = tern.now()
+	local looked_s = os.time()
 	inspect(function(info: any?)
 		inspect_busy = false
 		inspect_at = tern.now()
@@ -635,7 +636,7 @@ local function run_inspect()
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
 			end
-			local ok_closed, failure_closed = pcall(Proc.look_closed, info)
+			local ok_closed, failure_closed = pcall(Proc.look_closed, info, looked_s)
 			if not ok_closed then
 				warn_once("recent-closed", "cannot keep the closed sessions", tostring(failure_closed))
 			end
@@ -2583,12 +2584,16 @@ rm -f "$err"
 -- panes from one `tern inspect --window` each (BACKGROUND_SCRIPT, one `sh`).
 -- An open window that gives no answer leaves its panes unknown, so the look
 -- infers nothing then.
-function Proc.look_closed(info: any)
+function Proc.look_closed(info: any, looked_s: number)
 	if not primary.owns() or type(info) ~= "table" or type(info.panes) ~= "table" then
 		return
 	end
 	local panes: { any } = {}
-	local function add(rows: any)
+	local function add(rows: any, window: string, started_s: number)
+		if primary.owns() then
+			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows, primary.owns, started_s)
+			if not ok then warn_once("hibernate", "cannot store sleeping panes", tostring(why)) end
+		end
 		for _, p in rows do
 			if type(p) == "table" and type(p.pane) == "number" then
 				local status = p.exited
@@ -2602,7 +2607,7 @@ function Proc.look_closed(info: any)
 			end
 		end
 	end
-	add(info.panes)
+	add(info.panes, "", looked_s)
 	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
 	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
 		for key, row in bg.panes do
@@ -2671,6 +2676,7 @@ function Proc.look_closed(info: any)
 		table.insert(args, key)
 	end
 	Proc.closed_busy = true
+	local others_s = os.time()
 	local started = pcall(function()
 		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
@@ -2682,13 +2688,13 @@ function Proc.look_closed(info: any)
 			end
 			local got = 0
 			for line in string.gmatch(result.stdout, "[^\n]+") do
-				local rest = string.match(line, "^@@ %[[^%]]*%] (.*)$")
+				local window, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
 				local ok, other = false, nil
 				if rest ~= nil then
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
-					add(other.panes)
+					add(other.panes, window :: string, others_s)
 					got += 1
 				end
 			end
@@ -3883,10 +3889,10 @@ end
 
 -- Project probes ---------------------------------------------------------------------
 
--- The project page asks, through kv `probe_requests` (`{ [folder]: os.time }`),
--- what a new agent would start with in a folder, and through `probe_actions`
--- (`{ { cwd, op = "remove-worktree", path, at } }`) to remove a leftover
--- worktree of the folder's repo. Both keys are read and cleared here. One probe
+-- The project page and the window queue probes in kv `probe_requests`
+-- (`{ [folder]: os.time }`). A message wakes the poller early. `probe_actions`
+-- (`{ { cwd, op = "remove-worktree", path, at } }`) requests removal of a
+-- leftover worktree. Both keys are read and cleared here. One probe
 -- or removal runs at a time (tools/probe.sh, lib/probe.luau reads its output);
 -- the answer goes to kv `probes_v1` and each folder's history to
 -- `probe_history_v1`. In the fixture, canned probes stand in and no folder,
@@ -3926,7 +3932,7 @@ end
 
 -- Only the primary host writes pane execution records. A request can be
 -- replayed after a reload. The disk file rejects old revisions and closed ids.
-function Probing.pane_store()
+function Probing.pane_store(token: string?)
 	if fixture.enabled or tern.runtime.os == "windows" then Probing.pane_store_loaded = true; return end
 	if Probing.pane_store_busy then return end
 	local move = Probing.Move
@@ -3946,6 +3952,8 @@ function Probing.pane_store()
 			if not req or (previous and previous.token == req.token) then return end
 		end
 	end
+	-- A late wake must not start a different request or bypass discovery.
+	if token and req.token ~= token then return end
 	local args = { req.op }
 	local input: string? = nil
 	if req.op ~= "discover" then
@@ -3990,6 +3998,7 @@ function Probing.pane_store()
 	Probing.pane_store_busy = true
 	local ok, why = pcall(tern.process.run, argv, { timeout_ms = 5000, stdin = input }, complete)
 	if not ok then complete({ status = -1, stderr = tostring(why) }) end
+	return true
 end
 
 function Probing.fence()
@@ -4560,8 +4569,9 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 	end)
 end
 
--- Reads and clears the two request keys; what they hold waits in a queue.
-function Probing.take()
+-- The ordinary poll drains both queues. A wake takes just the probe that can
+-- start now, leaving the others durable until the next poll.
+function Probing.take(wake: boolean?)
 	if not primary.owns() then return end
 	local kv = require("./lib/kv")
 	local requests = Probing.read(Probing.REQUESTS)
@@ -4569,7 +4579,9 @@ function Probing.take()
 		local retained = {}
 		for cwd, at in requests do
 			if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" then continue end
-			if Probing.Move.fenced(cwd) then
+			if wake and #Probing.probes > 0 then
+				retained[cwd] = at
+			elseif Probing.Move.fenced(cwd) then
 				local active = Probing.Move.state().active
 				if active and (cwd == active.to or string.sub(cwd, 1, #active.to + 1) == active.to .. "/") then retained[cwd] = at end
 			elseif not table.find(Probing.probes, cwd) and #Probing.probes < Probing.QUEUE_MAX then
@@ -4580,6 +4592,7 @@ function Probing.take()
 			kv.shared(host_api, Probing.REQUESTS, if next(retained) then retained else nil)
 		end
 	end
+	if wake then return end
 	local actions = Probing.read(Probing.ACTIONS)
 	if type(actions) == "table" then
 		for _, action in actions do
@@ -4649,6 +4662,8 @@ function Probing.poll()
 	Probing.pump()
 	Probing.fence()
 end
+
+require("./lib/move_messages").install(tern, primary, Probing, require("./lib/v_page"))
 
 -- Fence repairs as well as publishers, including Store's pointer and legacy
 -- keys. The separate host_api leaves the roster's own shared writes alone.

@@ -154,6 +154,15 @@ local function draft_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	return U.el("span", { class = "ar-draft", key = "draft", title = "Draft", attrs = { ["aria-label"] = "Draft" } }, { U.icon("pen") })
 end
 
+-- The idle icon with a label, not Snooze's moon: Tern stopped the process.
+local function sleep_mark(trail: { any }, agent: C.Agent)
+	if agent.sleep == "asleep" then
+		table.insert(trail, U.el("span", { class = "ar-card-asleep", key = "asleep", title = "Tern hibernated this pane" }, {
+			U.icon("pause"), U.text("ar-hd-age", "asleep", "label"),
+		}))
+	end
+end
+
 local function title_node(agent: C.Agent): any
 	return U.text("ar-card-title", agent.title, "title")
 end
@@ -1705,6 +1714,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 	local main_kids: { any } = {}
 	if tab == nil then
 		local trail = if parts ~= nil then parts.trail else {}
+		sleep_mark(trail, agent)
 		local mark = draft_mark(ctx, agent)
 		if mark ~= nil then table.insert(trail, 1, mark) end
 		for _, icon in Snooze.corner(ctx, agent, { close_icon(agent) }) do
@@ -2049,6 +2059,7 @@ local function idle_row(ctx: C.ViewCtx, agent: C.Agent, open: boolean): any
 	local parts = Card.head_parts(ctx, agent)
 	local lead = if parts ~= nil then parts.lead else { U.lamp("idle") }
 	local trail: { any } = {}
+	sleep_mark(trail, agent)
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then
 		table.insert(trail, mark)
@@ -2349,6 +2360,7 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 	if tab ~= nil then
 		local mark = draft_mark(ctx, agent)
 		if mark ~= nil then table.insert(tab, mark) end
+		sleep_mark(tab, agent)
 		local policy = Marks.policy(agent)
 		if policy ~= nil then table.insert(tab, policy) end
 		local window = U.window_tag(agent.window)

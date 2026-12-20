@@ -571,6 +571,7 @@ function WModel.build(input: Input): C.List?
 			rewound_undo = if agent.rewound_undo == true then true else nil,
 			resend_undo = if agent.resend_undo == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
+			sleep = agent.sleep,
 			interrupted = d.interrupted,
 			failed = d.failed,
 			failure = d.failure,
@@ -691,10 +692,10 @@ function WModel.build(input: Input): C.List?
 		local launch = agent.launch
 		local is_outdated = simul.outdated(agent)
 		local can_restart = launch ~= nil and simul.restart_blocker(agent) == nil
-		if launch ~= nil then
+		if launch ~= nil and agent.sleep ~= "asleep" then
 			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated, restartable = if can_restart then true else nil }
 		end
-		if is_outdated then
+		if is_outdated and agent.sleep ~= "asleep" then
 			outdated += 1
 			if row.state == "idle" and can_restart then
 				restartable += 1
@@ -788,7 +789,7 @@ function WModel.key(list: C.List): string
 	for _, agent in list.agents do
 		local thresholds = agent.context_thresholds
 		local parts: { string } = {
-			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
+			field(agent.pane), agent.lane, agent.state, field(agent.sleep), field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",

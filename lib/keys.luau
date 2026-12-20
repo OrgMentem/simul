@@ -20,7 +20,8 @@
 --   working) · draft (the draft has text) · guess (the reply field is empty
 --   and offers omp's guess, lib/reply.luau `ghost`) · guessing (it holds one
 --   of omp's guesses unedited, and omp has more) · choosing (a working agent's send
---   waits for how omp takes it) · working · parked · outdated (an
+--   waits for how omp takes it) · working · parked · hibernate (an idle pane
+--   with a cold cache that Tern can stop) · asleep · outdated (an
 --   agent runs an older omp, and the selected one is not undrawn) · undrawn
 --   (Tern no longer draws the selected agent) · past (the projects cursor is
 --   on a past session's line) · older (the cursor's project card has older
@@ -43,6 +44,7 @@ export type Key = {
 	act: string?,
 	when: string?,
 	upper: boolean?,
+	chord: string?,
 	newline_keys: { string }?,
 	-- An omp action whose chord the form takes from omp's keybindings
 	-- (lib/omp_keys.luau): `keys` is omp's default, shown until kv has the file's.
@@ -57,6 +59,7 @@ local KEYS: { Key } = {
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "u" }, label = "Previous agent in the queue", act = "prev-attention" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "h" }, label = "Recently focused agent", act = "previous-agent" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "s" }, label = "Show Simul", act = "open-roster" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "q" }, label = "Quote selection into reply", act = "quote-selection", chord = "ctrl+cmd+alt+q", when = "always" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "1–5" }, label = "Jump to marker 1 to 5" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "n" }, label = "Dismiss the focused agent or open card", act = "dismiss-focused" },
 	{ scope = "global", keys = { "⌥", "⌘", "J" }, label = "Back to the pane before the jump", act = "back", upper = true },
@@ -119,6 +122,8 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "snoozable" },
 	{ scope = "cards", keys = { "S" }, label = "Wake: back to needs you", act = "wake", when = "snoozed", upper = true },
 	{ scope = "cards", keys = { "b" }, label = "Bring back", act = "unpark", when = "parked" },
+	{ scope = "cards", keys = { "z" }, label = "Hibernate", act = "hibernate", when = "hibernate" },
+	{ scope = "cards", keys = { "z" }, label = "Wake", act = "wake-pane", when = "asleep" },
 	{ scope = "cards", keys = { "J" }, label = "Next tier of the idle lane", act = "tier-next", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "K" }, label = "This tier's first card, or the tier before", act = "tier-prev", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "i" }, label = "Interrupt (stops the turn)", act = "interrupt", when = "working" },

@@ -524,6 +524,7 @@ local Cross: {
 	-- Tern 0.9.17's widget bar: Simul's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
 	Cold: typeof(require("./lib/cold_window")),
+	Hibernate: typeof(require("./lib/hibernate")),
 	Restart: any,
 	FolderMove: any,
 	MoveWindow: any,
@@ -574,6 +575,7 @@ Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
 Cross.Widget = require("./lib/widget")
 Cross.Cold = require("./lib/cold_window")
+Cross.Hibernate = require("./lib/hibernate")
 
 -- The active omp profile's keybindings file (`keybindings.yml`, else `.json`),
 -- parsed over omp's defaults into kv `omp_keys`, so the new-agent form cycles
@@ -1176,6 +1178,8 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	for _, agent in list do
 		if agent.state ~= "exited" and agent.state ~= "parked" then
 			live[agent.pane] = true
+			-- Keep the pane's undo records. Its surface returns only after wake.
+			if agent.sleep == "asleep" then continue end
 			local held = contexts[agent.pane]
 			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
 			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
@@ -1274,6 +1278,7 @@ local function mark_undrawn(list: { Agent }, locals: { [number]: boolean }?, now
 			and agent.state ~= "exited"
 			and agent.state ~= "parked"
 			and agent.parked ~= true
+			and agent.sleep ~= "asleep"
 			and agent.model == nil
 			and (locals == nil or locals[agent.pane] == true)
 			and held ~= nil
@@ -2253,6 +2258,7 @@ local function poll(cx: WindowCx)
 	local view = attach_turns(list, locals, turns)
 	-- A dialog an answer's chase stores after this stays (`Cross.keep_chased`).
 	local docks_at = tern.now()
+	Cross.Hibernate.attach(tern, cx, list, locals)
 	local docks = refresh_contexts(cx, list, view)
 	mark_undrawn(list, locals, now)
 	Perf.mark(perf, "contexts")
@@ -2335,6 +2341,7 @@ local function poll(cx: WindowCx)
 	end
 	Cross.Focus.poll(list, nil, locals, settings.follow_focus == false)
 	agents = list
+	Cross.Hibernate.published(agents)
 	Cross.listed = true
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)
@@ -2671,6 +2678,9 @@ for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "ti
 	tern.on(name, function(ev: any, cx: WindowCx)
 		if name == "pane_closed" and cx ~= nil and type(ev) == "table" and type(ev.pane) == "number" then
 			pcall(function()
+				local Notes = require("./lib/notes")
+				Notes.clear(cx, ev.pane)
+				Notes.rewind(cx, ev.pane, nil, tern)
 				if table.find(roster_blocks(true), ev.pane) ~= nil and cx.session:pane(ev.pane) == nil then
 					require("./lib/registry").report(tern, cx:window_key(), ev.pane, os.time())
 				end
@@ -2704,7 +2714,11 @@ end)
 -- not wait for the next periodic poll. The poll's own comparison with the last
 -- state still decides every sound, so the event never sounds. Events that come
 -- while a poll is scheduled share it.
-tern.on("agent_state", function(_ev: AgentStateEvent, _cx: WindowCx)
+tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
+	local Notes = require("./lib/notes")
+	if ev.new == "working" or ev.new == "exited" then
+		Notes.clear(cx, ev.pane)
+	end
 	Cross.poll_soon(0)
 end)
 
@@ -2731,6 +2745,7 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 	local alive: { [number]: boolean } = {}
 	for _, agent in agents do
 		alive[agent.pane] = true
+		if agent.pane == pane then require("./lib/notes").jump(tern, agent) end
 	end
 	recent = simul.remember(simul.remember(recent, from, alive, RECENT_KEEP), pane, alive, RECENT_KEEP)
 	if from ~= nil and from ~= pane then
@@ -3438,6 +3453,22 @@ tern.command({
 	run = Cross.queue_head,
 })
 
+-- Quote a chat selection into a reply: the window reads it before it
+-- shows Simul, then hands it to the block in an action event, not a store.
+do
+	local loaded, quote_mod = pcall(require, "./lib/quote")
+	if loaded then
+		local ok, err = pcall(function()
+			quote_mod.register(tern, function(): { any } return agents end, function(cx: WindowCx): number? return show(cx) end)
+		end)
+		if not ok then
+			tern.log.warn("simul: quote command did not register", tostring(err))
+		end
+	else
+		tern.log.warn("simul: quote command did not register", tostring(quote_mod))
+	end
+end
+
 tern.command({
 	id = "next-idle",
 	title = "Jump to next idle agent",
@@ -3608,6 +3639,9 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	if ev.result ~= "done" and ev.result ~= "failed" then
 		return
 	end
+	pcall(function()
+		require("./lib/notes").clear(cx, ev.pane)
+	end)
 	load_shared()
 	for _, item in agent_rows(cx, (pane_infos(cx))) do
 		if item.pane == ev.pane then
@@ -4202,6 +4236,20 @@ local real_verbs = {
 	-- Tern's own alert for the pane (lib/alert.luau).
 	seen = function(cx: any, pane: number)
 		Alert.clear(cx, pane)
+	end,
+	sleep_pane = function(cx: WindowCx, pane: number, wake: boolean, done: (string?) -> ())
+		local locals = local_panes(cx)
+		if locals == nil or not locals[pane] then return done("Not a local pane") end
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return done("This folder is moving") end
+		Cross.Hibernate.run(tern, cx, tern_cli(), pane, wake, function(reason: string?)
+			-- Completing this record releases queued sends before the next poll.
+			if reason == nil then
+				local agent = Model.by_pane(agents, pane)
+				if agent ~= nil then agent.sleep = if wake then nil else "asleep" end
+			end
+			done(reason)
+			if reason == nil then Cross.poll_soon(0) end
+		end)
 	end,
 	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
 	-- until the host half lists the parked panes again, or toasts why not.
@@ -4919,6 +4967,7 @@ end
 tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 	Perf.call(perf, "link", Cross.act_now, cx, roster)
 end))
+tern.route.link(require("./lib/notes").route(function(): { any } return agents end, tern))
 tern.route.link(function(link, cx)
 	if string.sub(link.url, 1, #"tern-simul-move://") == "tern-simul-move://" then
 		return require("./lib/v_move").simul_route(link, cx)
@@ -5595,6 +5644,7 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 			if type(gen) == "string" then
 				require("./lib/store").set(tern, Contracts.list_key(pane), nil)
 			end
+			require("./lib/notes").rewind(cx, pane, nil, tern)
 			-- Its rewind page (lib/rewind_page.luau), when it had one: omp's
 			-- page closes and the last read goes.
 			local read_rw, held_rw = pcall(require("./lib/store").get, tern, Contracts.rewind_key(pane))

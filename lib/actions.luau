@@ -21,6 +21,7 @@
 -- nothing here survives it: the dispatch records in the acks do.
 
 local Ask = require("./ask")
+local Cache = require("./cache")
 local C = require("./contracts")
 local Commands = require("./commands")
 local Feed = require("./feed")
@@ -103,6 +104,7 @@ export type Verbs = {
 	-- after a daemon replacement). It starts the close and returns at once;
 	-- a close that then fails says so in a toast.
 	close_parked: (cx: any, pane: number) -> (boolean, string?),
+	sleep_pane: ((cx: any, pane: number, wake: boolean, done: (string?) -> ()) -> ())?,
 	-- omp at its idle prompt in `cwd`, a full path to a folder, with no first
 	-- message, as a new tab of the session the user is in, without moving his
 	-- focus (`start` then gives it its first message); with `file`, omp
@@ -284,6 +286,9 @@ local pending_text: { [string]: string } = {}
 -- The ack made for each record, so a record whose ack did not reach the key (a
 -- failed write) gets the same ack again, never a second effect.
 local memo: { [string]: C.Ack } = {}
+-- A pane command runs once. Its outbox record waits for Tern's reply before
+-- we acknowledge it or let a later action on this pane through.
+local pane_changes: { [string]: { finished: boolean, reason: string? } } = {}
 -- The starts that wait for `git init` (by record id): what to open once it
 -- ends, and how it ended.
 -- `stage`: the step whose process runs (a sandbox's `guard`, then `git`);
@@ -325,6 +330,7 @@ Actions.START_WATCH_S = 120
 -- Forgets everything, as a reload does.
 function Actions.reset()
 	asked, dispatched, pending_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}
+	pane_changes = {}
 	fills_dirty = false
 end
 
@@ -616,6 +622,10 @@ local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, t
 		return false, err or "the agent could not be read", nil
 	end
 	if to_idle then
+		local listed = Model.by_pane(ctx.agents, pane)
+		if (listed ~= nil and listed.sleep == "asleep") or require("./hibernate").blocks_send(pane) then
+			return false, "Wake this pane first", now.state
+		end
 		local blocked = if working_ok and now.state == "working" then nil else NOT_IDLE[now.state]
 		if blocked ~= nil then
 			return false, blocked, now.state
@@ -655,6 +665,7 @@ end
 function Actions.forget(roster_pane: number)
 	local mine = tostring(roster_pane) .. "."
 	prune(memo, {}, mine)
+	prune(pane_changes, {}, mine)
 	prune(asked, {}, mine)
 	prune(dispatched, {}, mine)
 	prune(pending_text, {}, mine)
@@ -1086,6 +1097,35 @@ local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, numb
 	end
 	local worked, err = verb(cx, record.pane :: number)
 	return verb_ack(ctx, worked, err)
+end
+
+local function act_sleep(cx: any, record: C.Action, ctx: Ctx): C.Ack?
+	local pending = pane_changes[record.id]
+	if pending ~= nil then
+		if not pending.finished then return nil end
+		return verb_ack(ctx, pending.reason == nil, pending.reason)
+	end
+	local refused = guard(cx, record, ctx)
+	if refused ~= nil then return refused end
+	local pane = record.pane :: number
+	local agent = Model.by_pane(ctx.agents, pane)
+	local run = ctx.verbs.sleep_pane
+	local wake = record.act == "wake-pane"
+	if run == nil or agent == nil or agent.parked then
+		return make_ack(ctx, "refused", "Pane hibernation is unavailable")
+	elseif wake then
+		if agent.sleep ~= "asleep" then return make_ack(ctx, "refused", "Already awake") end
+	elseif agent.sleep ~= "ready" or agent.state ~= "idle" or agent.placed_lane ~= "idle"
+		or agent.undrawn or agent.handing_off or Cache.state(agent.cache, ctx.now).state ~= "cold" then
+		return make_ack(ctx, "refused", "The pane must still be idle with a cold cache")
+	end
+	local change: { finished: boolean, reason: string? } = { finished = false }
+	pane_changes[record.id] = change
+	local ok, failure = pcall(run, cx, pane, wake, function(reason: string?)
+		change.reason, change.finished = reason, true
+	end)
+	if not ok then return make_ack(ctx, "failed", tostring(failure)) end
+	return nil
 end
 
 -- Close for a parked agent. The window cannot read a pane in no tab that
@@ -1750,6 +1790,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local payload = record.payload
 	if kind == "send" then
 		return act_send(cx, record, ctx)
+	elseif kind == "hibernate" or kind == "wake-pane" then
+		return act_sleep(cx, record, ctx)
 	elseif kind == "cold-skip" then
 		return act_cold_skip(cx, record, ctx)
 	elseif kind == "answer" then
@@ -1913,6 +1955,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		end
 	end
 	prune(memo, live, mine)
+	prune(pane_changes, live, mine)
 	-- A start that waited for a process is forgotten with its record: this
 	-- roster's only (`live` holds this roster's records; the other rosters'
 	-- starts, and their finished acks, are theirs to keep).

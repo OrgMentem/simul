@@ -1038,7 +1038,7 @@ const estimated = (row: { checked?: boolean; unchecked?: string }) => !row.check
 /** The items whose state changes in each project. The rows of one project come from the same kind
  * of check (`comparableRows`), so a missing cell is an item that is not there. A token count
  * alone is no item change: the project's count line shows it. */
-function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?: { source: string; dest: string }, estimates?: ReadonlySet<string>) {
+export function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?: { source: string; dest: string }, estimates?: ReadonlySet<string>) {
 	const priorPath = (file: string) => adoption && under(file, adoption.dest) ? adoption.source + file.slice(adoption.dest.length) : file;
 	// One item can show at two spellings: through a project's link and at its bundle.
 	const physical = new Map<string, string>();
@@ -1059,8 +1059,10 @@ function projectChanges(before: ProjectReach[], after: ProjectReach[], adoption?
 				&& (was.shadowedBy && canonical(was.shadowedBy)) === (now.shadowedBy && canonical(priorPath(now.shadowedBy)))
 				&& was.loadedAs === now.loadedAs) return [];
 			const { kind, name, path } = (now ?? was)!;
+			const loadedBefore = was?.open ? was.loadedAs ?? name : undefined, loadedAfter = now?.open ? now.loadedAs ?? name : undefined;
 			return [{ kind, name, path, before: was?.open ? "on" : was?.reason ?? "not present",
-				after: now?.open ? "on" : now?.reason ?? "not present", shadowedBy: now?.shadowedBy }];
+				after: now?.open ? "on" : now?.reason ?? "not present", shadowedBy: now?.shadowedBy,
+				...(loadedBefore && loadedAfter && loadedBefore !== loadedAfter && { loadedBefore, loadedAfter }) }];
 		});
 		const estimate = estimates?.has(prior.path) || estimated(prior) || estimated(next);
 		return items.length ? [{ project: prior.path, ...(estimate && { estimate: true as const }), items }] : [];
@@ -1795,7 +1797,9 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	// A new Kit folder applies at once; a Shelf that moves with it, and a link to an existing folder, keep a draft.
 	const direct = DIRECT_OPS[op] && !restore && (!kitFolder || op === "setup-folder" && !p.shelfRelocation);
 	if (direct && (op === "edit" || op === "rename")) {
-		// An edit changes one file: its surprises are the warnings and what a new name matches or shadows.
+		// An edit changes one file: its surprises are the warnings and what a new name matches or shadows. An edit of
+		// `enabled` (Turn on) changes what loads: every other item it turns, shadows or renames is a surprise too.
+		if (Object.hasOwn(request.fields ?? {}, "enabled")) editSurprises.push(...enableSurprises(plan, request));
 		plan.surprises = [...new Set([...plan.warnings.filter(warning => !p.routine.has(warning)), ...editSurprises])];
 	} else if (direct) {
 		const list = p.reach?.list;
@@ -1817,6 +1821,20 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	}
 	refusePlaintextWrites(plan.steps);
 	return plan;
+}
+
+/** Turn on: the changes to items other than the one turned on (another loads under a new name, is shadowed or goes),
+ * and the item itself when it does not load under its own name. */
+export function enableSurprises(plan: Pick<Plan, "changes">, request: Pick<Request, "path" | "kind" | "name">): string[] {
+	const out: string[] = [];
+	for (const change of plan.changes ?? []) for (const item of change.items) {
+		const asked = item.path === request.path && item.kind === request.kind && item.name === request.name;
+		if (asked && item.after === "on" && !item.shadowedBy && !item.loadedAfter) continue;
+		// A rename reads as the names: "docs → a/docs".
+		const how = item.loadedBefore && item.loadedAfter ? `${item.loadedBefore} → ${item.loadedAfter}` : `${item.name} ${item.before} → ${item.after}`;
+		out.push(`${change.project}: ${change.estimate ? "Estimate · " : ""}${how}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
+	}
+	return out;
 }
 
 /** The characters of a rule after its front matter: what an always-loaded rule adds to the start of a session. */

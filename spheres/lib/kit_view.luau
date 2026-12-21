@@ -701,7 +701,7 @@ local function row_notice_parts(st, index, item)
 	local ready = not needs_draft or Kit.can_propose(st)
 	local key = "proactive-" .. index
 	if kind == "broken-skill" and n.category == "blank-description" and item and Write.can_edit(item) and not st.model.managed_on then
-		return key, title, detail, icon, "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index
+		return key, title, detail, icon, "Fix", if Write.ready(st) then "kit-w-row-fix=" .. st.stamp .. ":" .. item.index else nil
 	end
 	if kind == "rule-secret" and n.line and item then
 		local more = if st.model.managed_on then nil
@@ -1079,7 +1079,8 @@ end
 local function heavy_verbs(st, item, col)
 	if st.model.managed_on then return {} end
 	local value = st.stamp .. ":" .. item.index
-	local ready = not st.write_busy
+	-- Off while Kit cannot take a write, so no press is lost.
+	local ready = Write.ready(st)
 	local verbs = {}
 	if item.kind == "rule" and Write.can_edit(item) then
 		table.insert(verbs, { label = "Make conditional", act = if ready then "kit-heavy=conditional:" .. value else nil, icon = "pen" })
@@ -1183,7 +1184,7 @@ local function loadout(st, col)
 					local fix_label, fix = Writes.fix(st, item)
 					local open = "kit-row=" .. st.stamp .. ":" .. item.index
 					table.insert(lines, notice_line("ny-" .. item.index, name, if cell.tone == "lost" then detail or title else title .. (if detail then " · " .. detail else ""),
-						"warn", fix_label or "Open", fix or open, true, if fix then { { label = "Open", act = open, icon = "chev-r" } } else nil))
+						"warn", fix_label or "Open", if fix_label then fix else open, true, if fix then { { label = "Open", act = open, icon = "chev-r" } } else nil))
 				end
 			end
 		end

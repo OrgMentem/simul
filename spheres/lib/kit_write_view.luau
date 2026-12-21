@@ -62,12 +62,15 @@ end
 -- A fault's fixing verb, which leads its review row, its phone line and its details' foot: Turn on (off in
 -- its file: the edit takes `enabled: false` out), Fix (a blank description, or a field a scan notice names:
 -- the caret in that field) and Rename (Lost: another item took the name; the caret in Name).
+-- The act is nil, and the control off, while Kit cannot take it (`Write.ready`), so no press is lost.
 function V.fix(st, item)
 	if st.model.managed_on or not Write.can_edit(item) then return nil end
 	local value = "=" .. st.stamp .. ":" .. item.index
-	if item.disabled and item.kind ~= "agent" then return "Turn on", "kit-w-row-on" .. value end
-	if item.notice or Write.fault_field(st, item) == "description" then return "Fix", "kit-w-row-fix" .. value end
-	if item.fault_label == "Lost" then return "Rename", "kit-w-row-rename" .. value end
+	local ready = Write.ready(st)
+	local function verb(label, act) return label, if ready then act .. value else nil end
+	if item.disabled and item.kind ~= "agent" then return verb("Turn on", "kit-w-row-on") end
+	if item.notice or Write.fault_field(st, item) == "description" then return verb("Fix", "kit-w-row-fix") end
+	if item.fault_label == "Lost" then return verb("Rename", "kit-w-row-rename") end
 	return nil
 end
 
@@ -79,7 +82,7 @@ function V.verbs(st, item, button, row, review)
 	-- The verb that fixes a fault comes first in a review row. The details show the fields that Fix and Rename
 	-- put the caret in, so only Turn on leads their foot.
 	local fix_label, fix = V.fix(st, item)
-	if fix and (review or (not row and fix_label == "Turn on")) then
+	if fix_label and (review or (not row and fix_label == "Turn on")) then
 		-- While its write runs, the pressed verb breathes and takes no second press (C11).
 		local req = st.write.request
 		local flying = st.write_busy and req and req.op == "edit" and req.path == item.path and req.name == item.name

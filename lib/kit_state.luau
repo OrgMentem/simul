@@ -824,33 +824,36 @@ end
 -- with 512 entries each, so a fault never pushes a learned skill back in.
 -- The faults' record also holds possible secrets called not a secret and
 -- stack suggestions set aside (Not now). `stamp` nil drops the record.
--- Returns the stamp it replaced, which Undo writes back.
-local function remember(st, fault, key, stamp)
+-- `back`: a record to put back as it was (Undo), which never evicts.
+-- Returns the stamp it replaced and the record it evicted to make room
+-- (key, stamp), which Undo writes back.
+local function remember(st, fault, key, stamp, back)
 	local name = if fault then LEFT else SEEN
 	local ok, raw = pcall(st.api.kv.get, name)
 	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
-	local previous = records[key]
-	if stamp ~= nil then
+	local previous, evicted, evicted_at = records[key], nil, nil
+	if stamp ~= nil and not back then
 		local size, oldest, mtime = 0, nil, math.huge
 		for path, at in records do
 			size += 1
 			if type(at) == "number" and at < mtime then oldest, mtime = path, at end
 		end
-		if size >= 512 and oldest and not records[key] then records[oldest] = nil end
+		if size >= 512 and oldest and not records[key] then evicted, evicted_at, records[oldest] = oldest, records[oldest], nil end
 	end
 	records[key] = stamp
+	if back then records[back.key] = back.stamp end
 	Kv.shared(st.api, name, records)
 	if fault then st.left = records else st.seen = records end
 	mark(st)
-	return previous
+	return previous, evicted, evicted_at
 end
 
 -- A set-aside applies at once; the foot names it with Undo (kit_write `local_change`), which puts the
--- record back as it was.
+-- record back as it was, and the oldest record that the set-aside evicted to stay within 512.
 local function set_aside(st, fault, key, stamp, what)
-	local previous = remember(st, fault, key, stamp)
+	local previous, evicted, evicted_at = remember(st, fault, key, stamp)
 	Write.local_change(st, what, function()
-		remember(st, fault, key, previous)
+		remember(st, fault, key, previous, if evicted then { key = evicted, stamp = evicted_at } else { key = key, stamp = previous })
 		if st.active then st.callbacks.render() end
 	end)
 end

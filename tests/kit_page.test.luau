@@ -1844,6 +1844,20 @@ do
 	Kit.act(page, "kit-undo-local")
 	check("Undo of Not a secret brings the notice back without a write", has(View.body(page, nil, cx), "Open line 17")
 		and not has(View.footer(page), "Not a secret") and #requests == calls)
+	-- A full record (512) evicts its oldest entry for a new set-aside; Undo puts that entry back too.
+	local full = {}
+	for i = 1, 512 do full["old\t" .. i] = 100 + i end
+	kv.kit_faults_left_v1 = full
+	Kit.act(page, "kit-secret-no", page.stamp .. ":2:2")
+	local function size(t) local n = 0; for _ in t do n += 1 end; return n end
+	local stored = kv.kit_faults_left_v1
+	check("a set-aside on a full record evicts the oldest entry", size(stored) == 512 and stored["old\t1"] == nil
+		and stored[Model.notice_key(page.model.row_notices[2])] == 7)
+	Kit.act(page, "kit-undo-local")
+	stored = kv.kit_faults_left_v1
+	check("Undo of that set-aside restores the evicted entry and drops the new one", size(stored) == 512 and stored["old\t1"] == 101
+		and stored[Model.notice_key(page.model.row_notices[2])] == nil)
+	kv.kit_faults_left_v1 = nil
 	Kit.act(page, "kit-proactive-line", page.stamp .. ":2")
 	check("Open line opens the rule at its line", opened == raw.items[2].path .. ":17")
 	Kit.act(page, "kit-proactive", page.stamp .. ":1")
@@ -3588,6 +3602,30 @@ do
 		inputs.request.fields.condition[2] == "bar" and inputs.request.expected.condition[1] == "theirs")
 	refuse_with({ version = 1, refused = "stop" })
 	Kit.act(page, "kit-w-clear")
+
+	-- Always pressed while another change applies (its journal entry runs): the press waits and shows, then saves.
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	if page.fields.loading then answer_fields({ { key = "condition", value = { "foo" }, present = true } }) end
+	page.fields.values.alwaysApply, page.fields.presence.alwaysApply = true, true
+	page.recover_id = "applying"
+	local before_always = #requests
+	Kit.act(page, "kit-w-always", "off")
+	check("Always pressed during Apply waits, shows its new state and sends nothing", page.fields.always_queued == false
+		and Write.always(page.fields) == false and #requests == before_always)
+	page.recover_id = nil
+	Write.sync_fields(page)
+	check("once Kit can write, the waiting Always saves", #requests == before_always + 1 and inputs.request.op == "edit"
+		and inputs.request.fields.alwaysApply == api.json.null and inputs.request.expected.alwaysApply == true
+		and inputs.request.expectedPresent.alwaysApply == true and page.fields.always_queued == nil)
+	refuse_with({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-clear")
+	-- Turn on and the other write verbs are off while Kit cannot take a write: no press is lost.
+	page.write_busy = true
+	local Writes = require("../lib/kit_write_view")
+	local off_label, off_act = Writes.fix(page, { disabled = true, kind = "skill", name = "x", index = 1, path = "/home/alpha/.agents/skills/x/SKILL.md",
+		group = page.model.items[1].group })
+	check("Turn on is off while a write runs", off_label == "Turn on" and off_act == nil)
+	page.write_busy = nil
 
 	-- A list with an empty entry or one with an edge space shows as its JSON list, and saves as it is.
 	Kit.act(page, "kit-row", page.stamp .. ":1")

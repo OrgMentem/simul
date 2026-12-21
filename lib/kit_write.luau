@@ -1594,7 +1594,7 @@ function Write.sync_fields(st)
 	if not item or not Write.can_edit(item) then st.fields = nil; return end
 	local sheet = st.fields
 	if not sheet or sheet.item ~= item.key then Write.load_fields(st, item)
-	elseif sheet.loading or sheet.reload or sheet.saving or st.write_busy then return
+	elseif sheet.loading or sheet.reload or sheet.saving or st.write_busy or st.recover_id then return
 	elseif sheet.unsaved then
 		-- A field left while another write ran saves now.
 		local name = sheet.unsaved
@@ -1638,10 +1638,40 @@ local function set_always(st, item, on, expected, present)
 	plan(st, draft, nil, true)
 end
 
--- The open rule's Always as the switch shows it: the value it saves while that write runs, else the file's.
+-- The open rule's Always as the switch shows it: the value it waits to save (`always_queued`), the value it
+-- saves while that write runs, else the file's.
 function Write.always(sheet)
+	if sheet.always_queued ~= nil then return sheet.always_queued end
 	if sheet.saving == "alwaysApply" and sheet.always_want ~= nil then return sheet.always_want end
 	return sheet.values.alwaysApply == true
+end
+
+-- Kit can start a write now: no write or recovery runs and no consent waits. A control whose act needs a write
+-- (Turn on, Shelf, Make conditional) is off until then, so no press is lost.
+function Write.ready(st)
+	return not (st.write_busy or st.recover_id or st.recovery or st.consent_pending)
+end
+
+-- Always pressed (the switch, or Turn off Always under Globs). While a write or a recovery runs, the press waits
+-- in `always_queued` and the switch shows it; `sync_fields` saves it once Kit can write. A draft or a sheet that
+-- waits for the reader says so under the switch (C17): nothing is dropped without a word.
+local function always_act(st, value, item)
+	local sheet = st.fields
+	if not (item and sheet and sheet.item == item.key and sheet.rule and not sheet.loading) then return true end
+	local current = if sheet.saving == "alwaysApply" and sheet.always_want ~= nil then sheet.always_want else sheet.values.alwaysApply == true
+	local on = if value == "on" then true elseif value == "off" then false else not Write.always(sheet)
+	if st.write_busy or st.recover_id or sheet.saving ~= nil or sheet.reload then
+		sheet.always_queued = if on ~= current then on else nil
+		return true
+	end
+	local w = st.write
+	if st.recovery or st.consent_pending or w.form or w.request or w.parked or w.plan or (w.picked and #w.picked > 0) then
+		sheet.errors.alwaysApply = "Apply or cancel the draft in the foot first"
+		return true
+	end
+	sheet.always_queued = nil
+	if on ~= current then set_always(st, item, on, sheet.values.alwaysApply, sheet.presence.alwaysApply == true) end
+	return true
 end
 
 -- Always is on and a glob or a condition is saved or typed: omp loads the rule in every session anyway.
@@ -1861,12 +1891,12 @@ function Write.returned_template(st, col)
 end
 
 function Write.act(st, act, value, row_item)
+	-- Always never stops at the guards below: it saves now or waits (`always_act`).
+	if act == "kit-w-always" then return always_act(st, value, row_item or Write.item(st, st.selected)) end
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" then return true end
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then
 		if act == "kit-w-cell-quick" and row_item then enqueue_cell(st, row_item, value) end
-		-- Always pressed while a field it follows saves (Turn off Always under Globs): it saves next (`sync_fields`).
-		if act == "kit-w-always" and st.fields and (value == "on" or value == "off") then st.fields.always_queued = value == "on" end
 		return true
 	end
 	if FIELD_ACTS[act] then return field_act(st, act, value) end
@@ -2014,11 +2044,6 @@ function Write.act(st, act, value, row_item)
 		plan(st, draft, nil, true)
 	elseif act == "kit-w-shelf" and item and Write.can_move(item) and item.group.kind ~= "shelf" then
 		plan(st, item_request(item, "remove"), nil, true)
-	elseif act == "kit-w-always" and item and st.fields and st.fields.item == item.key and st.fields.rule
-		and not st.fields.loading and st.fields.saving == nil then
-		local sheet = st.fields
-		local on = if value == "on" then true elseif value == "off" then false else not Write.always(sheet)
-		if on ~= Write.always(sheet) then set_always(st, item, on, sheet.values.alwaysApply, sheet.presence.alwaysApply == true) end
 	elseif act == "kit-w-conditional" and item and item.kind == "rule" and Write.can_edit(item) then
 		-- Make conditional (a rule that puts its sphere over budget): Always goes off at once, and the caret
 		-- waits in Globs for the files that should load it.

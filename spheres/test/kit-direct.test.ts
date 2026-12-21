@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { enableSurprises, projectChanges } from "../src/kit/engine/plan";
 
 type Refusal = { refused: string; field?: string; fieldChanged?: boolean };
 const refusal = (reply: unknown) => reply as Refusal;
@@ -195,4 +196,21 @@ test("Also use attaches a bundle to one sphere at once, a sphere linked to it is
 		const widened = f.plan({ op: "attach-bundle", destination: f.a, spheres: ["b"] });
 		expect(widened.surprises?.some(line => line.startsWith(`${linked}: shared-notes`))).toBe(true);
 	} finally { f.close(); }
+});
+
+test("Turn on is a surprise when it renames, shadows or turns off another item", () => {
+	const cell = (path: string, extra: Record<string, unknown> = {}) =>
+		({ path, name: "docs", kind: "skill" as const, open: true, reason: "", list: null, ...extra });
+	const before = [{ path: "/p", checked: true, cells: [cell("/a/skills/docs/SKILL.md"), cell("/b/skills/docs/SKILL.md", { open: false, reason: "disabled in file" })] }];
+	const after = [{ path: "/p", checked: true, cells: [cell("/a/skills/docs/SKILL.md", { loadedAs: "a/docs" }), cell("/b/skills/docs/SKILL.md")] }];
+	const changes = projectChanges(before, after);
+	// The skill that already loaded now loads under another name: the change says so.
+	expect(changes[0].items).toContainEqual(expect.objectContaining({ path: "/a/skills/docs/SKILL.md", loadedBefore: "docs", loadedAfter: "a/docs" }));
+	const asked = { path: "/b/skills/docs/SKILL.md", kind: "skill", name: "docs" };
+	expect(enableSurprises({ changes }, asked)).toEqual(["/p: docs → a/docs"]);
+	// The item turned on alone, under its own name: no surprise, and Kit applies at once.
+	expect(enableSurprises({ changes: [{ project: "/p", items: [{ ...asked, before: "disabled in file", after: "on" }] }] }, asked)).toEqual([]);
+	// Turned on but shadowed: a surprise.
+	expect(enableSurprises({ changes: [{ project: "/p", items: [{ ...asked, before: "disabled in file", after: "shadowed", shadowedBy: "/a/skills/docs/SKILL.md" }] }] }, asked))
+		.toEqual(["/p: docs disabled in file → shadowed by /a/skills/docs/SKILL.md"]);
 });

@@ -1,5 +1,10 @@
 # Compatibility
 
+## Tern
+
+Simul needs Tern 1.0.1 or later on each device where you install it.
+Earlier versions cannot load the plugin.
+
 ## omp
 
 Use omp 19 or later for background `/handoff`, `?` side questions,

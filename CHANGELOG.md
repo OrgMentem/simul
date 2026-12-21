@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.444.0
+
+- Simul now needs Tern 1.0.1 or later. Look for the Simul mark with the orange ticket beside **Show Simul** and in the widget bar.
+- In Tern's **Settings › Keyboard**, each Simul and Spheres command now explains what it does. You can search those descriptions when you choose a shortcut.
+
 ## Changes in 0.443.4
 
 - Spheres: The Kit scan tests no longer fail at random on a busy Mac.

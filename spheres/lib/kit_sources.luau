@@ -267,6 +267,17 @@ end
 -- Give's Also use for an item of a Git source (kit_write `give_run`): the same Use in.
 Write.use_source = function(st, id, sphere) use_in(st, id, sphere) end
 
+-- Why Give's Also use for a Git source's item cannot start now, or nil. Use in replaces Kit's write state, so it
+-- waits for picks, a draft or a change in flight; Give's own sheet is no obstacle (it closes as Use in starts).
+Write.use_source_blocked = function(st)
+	local w, s = st.write, st.sources
+	if w.picked and #w.picked > 0 then return "Clear the picks first" end
+	if st.write_busy or st.recover_id or st.recovery or st.consent_pending or w.request or w.plan or w.parked or s.busy or s.form then
+		return "Finish the open change first"
+	end
+	return nil
+end
+
 function S.review_stack(st, notice)
 	local s = st.sources
 	if not available(st) or s.busy or s.form then return end

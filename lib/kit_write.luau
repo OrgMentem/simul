@@ -215,8 +215,11 @@ function Write.give_choices(st, item, col)
 		for _, other in model.items do
 			if other.group == use and Model.cell(other, col).tone == "absent" then n += 1 end
 		end
-		table.insert(out, { key = "use", text = "Also use " .. use.label .. " in " .. col.name, act = "kit-w-give-use", icon = "plus",
-			hint = "+" .. tostring(n) .. (if n == 1 then " item" else " items") })
+		-- A Git source's bundle joins through its Use in, which cannot start over picks or another change: the row
+		-- says why and takes no tap (C17).
+		local blocked = use.managedSource and Write.use_source_blocked and Write.use_source_blocked(st)
+		table.insert(out, { key = "use", text = "Also use " .. use.label .. " in " .. col.name, act = if blocked then nil else "kit-w-give-use",
+			icon = "plus", hint = blocked or ("+" .. tostring(n) .. (if n == 1 then " item" else " items")) })
 	end
 	if home then
 		local lose, where = {}, Model.short(home.path, model.home)
@@ -948,7 +951,8 @@ end
 -- each effect. A draft that waits keeps its place, so the sheet opens then too. No way: the tap does nothing.
 local function give(st, item, col)
 	local rows = Write.give_choices(st, item, col)
-	if #rows == 1 and not st.write.request then give_run(st, item, col, rows[1])
+	-- One way that cannot run now opens the sheet, where its row says why.
+	if #rows == 1 and rows[1].act and not st.write.request then give_run(st, item, col, rows[1])
 	elseif #rows > 0 then
 		local form = fields_sheet("give", item)
 		form.column = col.name

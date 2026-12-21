@@ -213,3 +213,17 @@ test("A detach draft refreshed under the lock writes its new policy: Apply on it
 		expect(second.status).toBe(0);
 	} finally { f.close(); }
 });
+
+test("Stop using goes by the installed front-matter name: a regular copy under that name is a surprise", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const file = path.join(installed.generation, "skills", skillName, "SKILL.md");
+		fs.writeFileSync(file, read(file).replace(`name: ${skillName}`, "name: retitled"));
+		const regular = path.join(f.a, "skills", "retitled");
+		fs.mkdirSync(regular, { recursive: true });
+		fs.writeFileSync(path.join(regular, "SKILL.md"), "---\nname: retitled\ndescription: Regular copy\n---\nBody\n");
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["a"] });
+		expect(draft.surprises).toContain(`a: retitled loads from ${path.basename(f.a)} instead`);
+	} finally { f.close(); }
+});

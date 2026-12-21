@@ -4556,3 +4556,47 @@ do
 		and node(View.body(page, nil, cx), function(p) return p.text == "Kit has this source. Tap a sphere to use it there." end) ~= nil)
 	Kit.leave(page)
 end
+do
+	-- Give for a Git source's item while picks wait: Use in cannot start, so the row says why instead of doing nothing.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	local source_bundle = "/home/kit/bundles/router"
+	local function source_scan()
+		return {
+			version = 1, home = "/home", notices = {}, omp = { status = "ready", version = "19.6.1" }, sourceSupport = true,
+			bundles = {
+				{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "consented" }, ownSphere = "alpha" },
+				{ kind = "sphere", path = "/home/beta/.agents", owner = { kind = "consented" }, ownSphere = "beta", exists = false },
+				{ kind = "sphere", path = source_bundle, owner = { kind = "consented" }, managedSource = true },
+			},
+			items = {
+				{ name = "notes", kind = "skill", path = "/home/alpha/.agents/skills/notes/SKILL.md", bundle = "/home/alpha/.agents" },
+				{ name = "router", kind = "skill", path = source_bundle .. "/generations/g/skills/router/SKILL.md", bundle = source_bundle },
+			},
+			columns = {
+				{ name = "alpha", project = "/home/alpha", checked = true, bundles = { source_bundle },
+					cells = { ["1"] = { state = "open" }, ["2"] = { state = "open" } } },
+				{ name = "beta", project = "/home/beta", checked = true, bundles = {}, cells = {} },
+			},
+		}
+	end
+	open_page(page)
+	finish(source_scan())
+	while requests[1] do
+		inputs.reply = { version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta" }, sources = { {
+			id = "33333333-3333-4333-8333-333333333333", bundle = source_bundle, name = "router", remote = "https://example.org/r.git",
+			ref = { kind = "branch", name = "main" }, commit = "abc1234", skills = {}, spheres = { "alpha" }, attached = { "alpha" },
+			setting = "text", login = false } } }
+		table.remove(requests, 1).done({ status = 0, stdout = "reply" })
+	end
+	Kit.event(page, { ev = "action", act = "kit-w-pick=" .. page.stamp .. ":1" })
+	check("a pick waits", page.write.picked and #page.write.picked == 1)
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
+	local rows = page.write.form and page.write.form.kind == "give" and require("../lib/kit_write").choices(page, page.write.form)
+	check("Give opens its sheet: Also use says why it waits and takes no tap, and no source call starts",
+		rows and #rows == 1 and rows[1].act == nil and rows[1].hint == "Clear the picks first" and #requests == 0
+		and page.write.picked and #page.write.picked == 1)
+	Kit.leave(page)
+end

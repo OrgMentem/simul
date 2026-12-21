@@ -8,7 +8,7 @@ import { array, isMap, kitFolderOf, type Raw } from "../spheres-file";
 import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MARKER, SOURCE_RECORD, sourceDenies } from "../source-generation";
 import { membership } from "./deny";
 import { entries, journalPath, load, save, type Journal } from "./journal";
-import { combine, discover, diskSkills, fingerprint, materialize, script, skillFiles, type Files, type Skill } from "./source-files";
+import { combine, discover, diskSkills, fingerprint, installedName, materialize, script, skillFiles, type Files, type Skill } from "./source-files";
 import { descends, fetchSource, FetchFailure, gitFiles, parseSource, type Ref, type SourceTrack } from "./source-git";
 import { importInventory, installAt, type Install } from "./source-import";
 import type { Health, SourceDraft, SourceRename } from "./source-plan";
@@ -346,12 +346,17 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
  * that keeps the source through another sphere, another sphere that loses it with them, and in a sphere that loses it
  * another copy of one of its skills that agents get in its place (its name and bundle change).
  */
-function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, generation: string, spheres: string[], recorded: Skill[]) {
+function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, generation: string, spheres: string[]) {
 	// The installed generation as it is on disk, local additions included: one of them can hide another copy too.
-	// Its proof makes Apply refuse a later change, as for Use in.
+	// Its skills go by the names agents load them under (front matter, else the folder). Its proof makes Apply
+	// refuse a later change, as for Use in.
 	const live = path.join(generationRoot(bundle, generation), "skills"), files = diskSkills(plainPath(live));
 	const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
-	const skills = liveSkills(recorded, files);
+	const names = new Set<string>();
+	for (const [key, file] of files) {
+		const folder = key.slice(0, -"/SKILL.md".length);
+		if (key.endsWith("/SKILL.md") && !folder.includes("/")) names.add(installedName(file, folder));
+	}
 	const policy = attachments(ctx, scan, id, bundle, spheres, false);
 	const next = { ...scan, policy: policy.policy }, before = reachSpheres(scan, bundle), after = reachSpheres(next, bundle);
 	const surprises = policy.warnings.filter(warning => !policy.routine.includes(warning));
@@ -363,7 +368,7 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 	for (const sphere of before) {
 		if (after.includes(sphere) || !policy.policy.present) continue;
 		const order = new Set(spherePlan(next, sphere).bundles);
-		for (const { name } of skills) for (const item of scan.items) {
+		for (const name of names) for (const item of scan.items) {
 			if (item.kind !== "skill" || item.name !== name || !item.bundle) continue;
 			const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
 			if (other === bundle || (kind === "sphere" ? !order.has(other) : kind !== "global" && kind !== "external" && kind !== "learned")) continue;
@@ -664,7 +669,7 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		// Under the lock, against the spheres file as it is now: a sphere linked since, or a copy that takes the
 		// source's place, makes a new draft to review.
 		if (!draft.applyGeneration) refuse("The source changed; make a new draft");
-		const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, draft.applyGeneration, chosen, draft.skills);
+		const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, draft.applyGeneration, chosen);
 		if (!equal(detach.after, draft.spheres) || !equal(detach.surprises, journal.plan.surprises ?? [])) {
 			// The new draft writes what its review shows: its own policy steps, access and warnings.
 			draft.spheres = detach.after;
@@ -932,7 +937,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		const spheres = approvedSpheres(scan, request.spheres), direct = directSpheres(scan, bundle);
 		for (const name of spheres) if (!direct.includes(name))
 			refuse(view.spheres.includes(name) ? `${name} gets this source through another sphere` : `${name} does not use this source`);
-		const detach = detachPlan(ctx, scan, receipt, bundle, record.generation, spheres, view.skills);
+		const detach = detachPlan(ctx, scan, receipt, bundle, record.generation, spheres);
 		view.detachSpheres = spheres;
 		view.spheres = detach.after;
 		view.applyGeneration = record.generation;

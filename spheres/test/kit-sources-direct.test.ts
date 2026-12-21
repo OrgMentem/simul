@@ -227,3 +227,21 @@ test("Stop using goes by the installed front-matter name: a regular copy under t
 		expect(draft.surprises).toContain(`a: retitled loads from ${path.basename(f.a)} instead`);
 	} finally { f.close(); }
 });
+
+test("Stop using finds an installed skill.md that a case-insensitive volume opens as SKILL.md", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const dir = path.join(installed.generation, "skills", skillName);
+		fs.renameSync(path.join(dir, "SKILL.md"), path.join(dir, "skill.md"));
+		// omp opens <folder>/SKILL.md: only a volume that finds skill.md under that name loads it.
+		const opens = fs.existsSync(path.join(dir, "SKILL.md"));
+		const regular = path.join(f.a, "skills", skillName);
+		fs.mkdirSync(regular, { recursive: true });
+		fs.writeFileSync(path.join(regular, "SKILL.md"), `---\nname: ${skillName}\ndescription: Regular copy\n---\nBody\n`);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["a"] });
+		const line = `a: ${skillName} loads from ${path.basename(f.a)} instead`;
+		if (opens) expect(draft.surprises).toContain(line);
+		else expect(draft.surprises).not.toContain(line);
+	} finally { f.close(); }
+});

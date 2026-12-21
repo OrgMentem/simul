@@ -353,9 +353,12 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 	const live = path.join(generationRoot(bundle, generation), "skills"), files = diskSkills(plainPath(live));
 	const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
 	const names = new Set<string>();
+	// omp opens <folder>/SKILL.md, which a case-insensitive volume also finds as skill.md: ask the volume.
 	for (const [key, file] of files) {
-		const folder = key.slice(0, -"/SKILL.md".length);
-		if (key.endsWith("/SKILL.md") && !folder.includes("/")) names.add(installedName(file, folder));
+		const slash = key.indexOf("/");
+		const folder = key.slice(0, slash);
+		if (slash < 1 || key.slice(slash + 1).toLowerCase() !== "skill.md") continue;
+		if (fs.existsSync(path.join(plainPath(live), folder, "SKILL.md"))) names.add(installedName(file, folder));
 	}
 	const policy = attachments(ctx, scan, id, bundle, spheres, false);
 	const next = { ...scan, policy: policy.policy }, before = reachSpheres(scan, bundle), after = reachSpheres(next, bundle);

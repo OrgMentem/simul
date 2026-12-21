@@ -334,6 +334,38 @@ test("field edits preserve atomic saves of unrelated fields before Apply and Und
 	} finally { f.close(); }
 });
 
+test("an edit picks the item it names when another bundle links to the same skill", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item");
+		fs.mkdirSync(path.join(f.b, "skills"), { recursive: true });
+		fs.symlinkSync(path.dirname(file), path.join(f.b, "skills/item"));
+		const link = path.join(f.b, "skills/item");
+		const p = f.plan({ op: "edit", path: file, fields: { description: "Kit's update" } });
+		expect(p.warnings).toContain(`${link}/SKILL.md links to the same file and changes too`);
+		f.apply(p);
+		expect(read(file)).toContain("Kit's update");
+		const away = f.plan({ op: "remove", path: file });
+		expect(away.warnings).toContain(`The link ${link} to this skill breaks`);
+		f.apply(away);
+		expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+	} finally { f.close(); }
+});
+
+test("a rename keeps an item whose skills folder links to the renamed item's folder", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "old");
+		fs.symlinkSync(path.join(f.a, "skills"), path.join(f.b, "skills"));
+		const p = f.plan({ op: "rename", path: file, fields: { name: "new" } });
+		expect(p.warnings).toContain(`${path.join(f.b, "skills/old/SKILL.md")} links to the same file and changes too`);
+		f.apply(p);
+		expect(read(path.join(f.b, "skills/new/SKILL.md"))).toContain('name: "new"');
+	} finally { f.close(); }
+});
+
 test("Rename moves the skill folder and restores its file and its original name", () => {
 	const f = fixture();
 	try {

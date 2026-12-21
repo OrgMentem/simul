@@ -264,7 +264,8 @@ local function detail(st, source)
 		local linked = on and source.attached ~= nil and not table.find(source.attached, name)
 		local flip = form.flip and form.flip.sphere == name and form.flip.on ~= on
 		local shown = if flip then form.flip.on else on
-		local action = if not busy and not linked then act("use", name) else nil
+		-- While the list does not show a chip's change yet, no chip takes a tap (kit_sources `toggle_use`).
+		local action = if not busy and not linked and not form.flip then act("use", name) else nil
 		local title = if linked then name .. " gets it through another sphere" elseif shown then "Stop using in " .. name else "Use in " .. name
 		table.insert(spheres, U.el(if action then "button" else "span", { key = "s" .. i,
 			class = "kit-chip is-" .. (if shown then "on" else "none") .. (if flip then " is-pending" else ""), title = title,

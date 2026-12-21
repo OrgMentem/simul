@@ -57,9 +57,11 @@ function Write.pending_cell(st, item, col)
 	return nil
 end
 
--- What a quick click on this cell changes now: "deny" an open cell, "open" a lift of a list's deny,
+-- What a quick click on this cell changes now: "deny" an open cell, "open" a lift of a list's deny or a Give,
 -- and the list that the lift takes the item out of.
-local function quick_result(item, col)
+-- A sphere that does not get the item and can get it (Give, `give_ways`): "open".
+local function quick_result(st, item, col)
+	if Write.left_out(item, col) then return if Write.give_count(st, item, col) > 0 then "open" else nil end
 	local cell = Model.cell(item, col)
 	if cell.manual then return nil end
 	if cell.tone == "open" then return "deny" end
@@ -72,7 +74,7 @@ end
 local function enqueue_cell(st, item, value)
 	local col = st.model.columns[tonumber(value) or 0]
 	local flight = st.optimistic
-	if not col or not flight or flight.done or not Write.can_deny(item) then return end
+	if not col or not flight or flight.done or not (Write.can_deny(item) or Write.left_out(item, col)) then return end
 	if flight.path == item.path and flight.name == item.name and flight.kind == item.kind
 		and table.find(flight.spheres, col.name) then return end
 	local queue = st.cell_queue or {}
@@ -83,7 +85,7 @@ local function enqueue_cell(st, item, value)
 			return
 		end
 	end
-	local after, list = quick_result(item, col)
+	local after, list = quick_result(st, item, col)
 	if not after then return end
 	table.insert(queue, { key = item.key, path = item.path, name = item.name, kind = item.kind, column = col.name,
 		after = after, list = list, at = now(st) })
@@ -103,7 +105,7 @@ function Write.run_cell_queue(st)
 		local col
 		for _, each in st.model.columns do if each.name == row.column then col = each; break end end
 		local after, list
-		if item and col then after, list = quick_result(item, col) end
+		if item and col then after, list = quick_result(st, item, col) end
 		-- The cell still offers what the click asked for, from the same list, and the click is recent.
 		if after == row.after and list == row.list and now(st) - row.at < OPTIMISTIC_MS then
 			if #queue == 0 then st.cell_queue = nil end

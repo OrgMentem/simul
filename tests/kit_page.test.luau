@@ -4392,7 +4392,9 @@ do
 		#requests == 1 and inputs.request.op == "attach-bundle" and inputs.request.destination == "/home/shared"
 		and inputs.request.spheres[1] == "beta" and Write.pending_cell(page, lint, beta) == "open" and page.write.form == nil)
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
-	check("a click on another absent cell meanwhile is no deny in the queue", page.cell_queue == nil and #requests == 1)
+	check("a click on another absent cell meanwhile waits as a Give, not a deny, and shows the sphere getting it", #requests == 1
+		and page.cell_queue and #page.cell_queue == 1 and page.cell_queue[1].after == "open"
+		and Write.pending_cell(page, page.model.items[2], beta) == "open")
 	finish({ version = 1, id = "use", op = "attach-bundle", effect = "u", phase = "planned", surprises = {}, destination = "/home/shared",
 		selection = { { kind = "bundle", path = "/home/shared", name = "shared" } }, before = { projects = {} }, after = { projects = {} },
 		warnings = {}, steps = {} })
@@ -4401,6 +4403,10 @@ do
 	check("the Undo line names the effect", page.undo.id == "use" and page.undo.what == "Also use · shared in beta · +2 items")
 	finish(give_scan())
 	drain_lists()
+	check("after the scan, the waiting Give runs for its own item and sphere: two ways open their sheet",
+		page.write.form and page.write.form.kind == "give" and page.write.form.item == page.model.items[2].key
+		and page.write.form.column == "beta" and page.cell_queue == nil)
+	Kit.act(page, "kit-w-close")
 	-- A Shelf item has one way: the tap moves it at once, with no sheet.
 	Kit.act(page, "kit-row", page.stamp .. ":3")
 	check("a Shelf item's chips give it, with a plus", any_node(View.body(page, nil, wide), function(p)
@@ -4472,6 +4478,11 @@ do
 	finish({ version = 1, id = "use-beta", op = "source-attach", phase = "done" })
 	check("the details stay open, and the Undo line names the sphere", page.sources.form and page.sources.form.screen == "detail"
 		and node({ c = View.footer(page) }, function(p) return p.text == "Last change · Router in beta · router" end))
+	check("until the list shows the change, the chip shows it and takes no tap", titled("Stop using in beta").actions == nil)
+	click("kit-s-use=beta")
+	local sent = false
+	for _, r in requests do if table.find(r.argv, "attach") or table.find(r.argv, "detach") then sent = true end end
+	check("a tap on it meanwhile sends nothing", not sent)
 	check("the details hold their own Undo for a sheet that covers Kit's foot", node(View.body(page, nil, cx), function(p)
 		return p.actions and p.actions.click == "kit-w-undo=use-beta" and (p.class or ""):find("kit-only-ph", 1, true) ~= nil end) ~= nil)
 	while requests[1] do
@@ -4503,6 +4514,15 @@ do
 	finish({ version = 1, refused = "beta gets this source through another sphere" })
 	check("a refusal shows under the chips, and the chip shows its state again", page.sources.form.use_error == "beta gets this source through another sphere"
 		and page.sources.form.flip == nil and titled("Use in beta") ~= nil)
+	-- Remove after a chip, in the same details: a refused Apply keeps the Remove source draft.
+	click("kit-s-remove")
+	finish(draft("source-remove", "remove-router", {}, {}))
+	click("kit-s-apply")
+	finish({ version = 1, refused = "The source changed; make a new draft", id = "remove-router", op = "source-remove", phase = "planned" })
+	check("a refused Remove stays on Remove source, not on a chip's screen", page.sources.form.screen == "remove"
+		and node(require("../lib/kit_source_view").sheet(page), function(p) return p.head == "Remove source" end) ~= nil)
+	click("kit-s-back")
+	while requests[1] do finish({ version = 1, closed = true }) end
 	click("kit-s-close")
 	-- Add source with a remote that Kit has: its details, with a chip for each sphere, not a refusal.
 	click("kit-s-new")

@@ -146,3 +146,29 @@ test("Add source names a remote that Kit already has, so the sheet offers Use in
 		expect(f.source<{ existing?: string }>("resolve", { input: remote.url }).existing).toBe(installed.id);
 	} finally { f.close(); }
 });
+
+test("Stop using checks again under the Apply lock: a sphere linked since turns it into a draft that names the loss", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["a"] });
+		expect(draft.surprises).toEqual([]);
+		editPolicy(f.policy, raw => { raw.spheres[1].also_use = ["a"]; });
+		const policy = read(f.policy);
+		const refused = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(refused.status).toBe(1);
+		expect(read(f.policy)).toBe(policy);
+		expect(f.current(installed.id).spheres.slice().sort()).toEqual(["a", "b"]);
+		expect(JSON.parse(refused.stdout).draft?.surprises ?? JSON.parse(refused.stdout).surprises).toContain("b loses this source too");
+	} finally { f.close(); }
+});
+
+test("Stop using names the other copy of a skill that agents get in its place", () => {
+	const f = sourceFixture();
+	try {
+		const first = f.install(plain(f.remote()).url, ["a"]);
+		const second = f.install(plain(f.remote("second")).url, ["a"]);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: first.id, spheres: ["a"] });
+		expect(draft.surprises).toEqual([`a: ${skillName} loads from ${second.bundle.split("/").pop()} instead`]);
+	} finally { f.close(); }
+});

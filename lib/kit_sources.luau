@@ -227,6 +227,17 @@ local function undo_line(draft)
 		.. (if skills ~= "" then " · " .. skills else "")
 end
 
+-- A sphere chip's draft in a source's details (`toggle_use`): its Apply keeps the details open, and a failed
+-- Apply shows it on the Use in / Stop using screen. Any other draft there (Remove) is its own.
+local function chip_draft(form, draft)
+	return form.stay == true and draft ~= nil and (draft.op == "source-attach" or draft.op == "source-detach")
+end
+
+-- The chip's draft ended: the details' next draft is not one of its own.
+local function end_chip(form)
+	form.stay, form.sphere, form.detach = nil, nil, nil
+end
+
 local apply
 local USE_IN_WAITS = "Kit has picks or a change open. Close this, finish them, then tap Use in again"
 
@@ -321,8 +332,11 @@ function apply(st, form)
 		if s.form == form then
 			if not why and raw and raw.phase == "done" then
 				if st.undo and st.undo.id == draft.id then st.undo.what = undo_line(draft) end
-				-- A sphere chip in the source's details keeps the details open (`toggle_use`), with its Undo.
-				if form.stay then form.draft, form.screen, form.applied = nil, "detail", draft.id
+				-- A sphere chip in the source's details keeps the details open (`toggle_use`), with its Undo. Its
+				-- mark stays until the list shows the change (`form.flip`).
+				if chip_draft(form, draft) then
+					form.draft, form.screen, form.applied = nil, "detail", draft.id
+					end_chip(form)
 				elseif form.quiet then s.form = nil else show(st, nil) end
 				remember(st, nil)
 			elseif st.recover_id then
@@ -331,7 +345,7 @@ function apply(st, form)
 				remember(st, nil)
 			else
 				-- An Add or a Use in that applied at once and failed shows its draft, the cause and Apply.
-				local screen = if form.screen == "skills" then "add" elseif form.stay then "attach" else form.screen
+				local screen = if form.screen == "skills" then "add" elseif chip_draft(form, draft) then "attach" else form.screen
 				form.flip = nil
 				if raw and raw.draft and raw.draft.source then stage(st, form, raw, screen) else form.screen = screen end
 				form.error = why or "Kit could not apply the draft"
@@ -348,7 +362,8 @@ end
 -- surprise shows the draft with Apply (the attach screen); a refusal shows under the chips (`use_error`, C17).
 -- A sphere that gets the source only through another sphere has no chip to tap.
 local function toggle_use(st, form, source, sphere)
-	if not table.find(st.sources.spheres or {}, sphere) then return end
+	-- A chip whose change the list does not show yet takes no tap: its state is not known.
+	if form.flip or not table.find(st.sources.spheres or {}, sphere) then return end
 	local on = table.find(source.spheres, sphere) ~= nil
 	if on and not table.find(source.attached or {}, sphere) then return end
 	form.flip, form.use_error, form.sphere, form.detach, form.stay = { sphere = sphere, on = not on }, nil, sphere, on, true
@@ -571,6 +586,7 @@ function S.act(st, act, value)
 			form.tracking = value
 			pin(st, form, if value == "head" then "HEAD" else nil, "detail", prev)
 		elseif verb == "remove" and form.screen == "detail" then
+			end_chip(form)
 			request(st, "remove", { id = source.id }, function(raw, why)
 				if not why then stage(st, form, raw, "remove") end
 			end)

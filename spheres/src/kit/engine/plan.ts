@@ -1349,6 +1349,12 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 			p.routine.add(`Attach ${dir} to ${name}`);
 		}
 		p.policyEdit(edits, { kind: "bundle", key: dir });
+		// Every other sphere that gets the bundle through this one (Also use, a template): from the spheres file,
+		// so a sphere with no project to check counts too.
+		for (const sphere of bundleReach(p.policy, scan.home, dir)) {
+			if (!request.spheres.includes(sphere) && !bundleReach(scan.policy, scan.home, dir).includes(sphere))
+				p.warnings.add(`${sphere} also gets ${path.basename(dir)}`);
+		}
 	} else if (op === "new-bundle") {
 		const dir = request.destination === undefined && typeof request.name === "string" && NAME_RE.test(request.name)
 			? path.join(ctx.kit, "bundles", request.name) : absolute(request.destination);
@@ -1908,6 +1914,15 @@ function surprises(plan: Plan, routine: Set<string>, request: Request, home: str
 		else if (!row || !cells.length || !comparable(row)) out.push(`${folder}: omp did not check ${ref.name} after this change`);
 	}
 	return [...new Set(out)];
+}
+
+/** The spheres whose sessions load `bundle`, as the spheres file decides: its own `bundles` and what it takes from others. */
+function bundleReach(policy: SpheresFile, home: string, bundle: string) {
+	if (!policy.present) return [];
+	const key = canonicalPath(bundle);
+	return policy.spheres.filter(sphere => planStartup({ spheresFile: policy, home, anchors: [], envSpheres: `none,+${sphere.name}`,
+		isDir: () => true, pathKey: canonicalPath, read: () => ({ kind: "array", value: [] }), refuse: () => null }).bundles.includes(key))
+		.map(sphere => sphere.name);
 }
 
 /**

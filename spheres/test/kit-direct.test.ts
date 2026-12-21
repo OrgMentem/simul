@@ -214,3 +214,16 @@ test("Turn on is a surprise when it renames, shadows or turns off another item",
 	expect(enableSurprises({ changes: [{ project: "/p", items: [{ ...asked, before: "disabled in file", after: "shadowed", shadowedBy: "/a/skills/docs/SKILL.md" }] }] }, asked))
 		.toEqual(["/p: docs disabled in file → shadowed by /a/skills/docs/SKILL.md"]);
 });
+
+test("Also use names a sphere that gets the bundle through the chosen one even when it has no project to check", () => {
+	const f = fixture();
+	try {
+		skill(f.a, "shared-notes");
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres.push({ name: "marker", bundles: [], also_use: ["b"] });
+		json(f.policy, raw);
+		const attach = f.plan({ op: "attach-bundle", destination: f.a, spheres: ["b"] });
+		expect(attach.surprises).toContain("marker also gets a");
+		expect(f.plan({ op: "attach-bundle", destination: f.a, spheres: ["b", "marker"] }).surprises).not.toContain("marker also gets a");
+	} finally { f.close(); }
+});

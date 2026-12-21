@@ -341,6 +341,33 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 	return out;
 }
 
+/**
+ * Stop using: the spheres file without the source in `spheres`, and what that does beyond the gesture. A chosen sphere
+ * that keeps the source through another sphere, another sphere that loses it with them, and in a sphere that loses it
+ * another copy of one of its skills that agents get in its place (its name and bundle change).
+ */
+function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, spheres: string[], skills: Skill[]) {
+	const policy = attachments(ctx, scan, id, bundle, spheres, false);
+	const next = { ...scan, policy: policy.policy }, before = reachSpheres(scan, bundle), after = reachSpheres(next, bundle);
+	const surprises = policy.warnings.filter(warning => !policy.routine.includes(warning));
+	for (const name of before) {
+		if (spheres.includes(name) && after.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
+		else if (!spheres.includes(name) && !after.includes(name)) surprises.push(`${name} loses this source too`);
+	}
+	const kinds = new Map(scan.bundles.map(row => [row.path, row.kind]));
+	for (const sphere of before) {
+		if (after.includes(sphere) || !policy.policy.present) continue;
+		const order = new Set(spherePlan(next, sphere).bundles);
+		for (const { name } of skills) for (const item of scan.items) {
+			if (item.kind !== "skill" || item.name !== name || !item.bundle) continue;
+			const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
+			if (other === bundle || (kind === "sphere" ? !order.has(other) : kind !== "global" && kind !== "external" && kind !== "learned")) continue;
+			surprises.push(`${sphere}: ${name} loads from ${path.basename(other)} instead`);
+		}
+	}
+	return { policy, after, surprises: [...new Set(surprises)] };
+}
+
 /** What keeps skill `name` off in a sphere's startup plan, from the sphere's `settings` block and its lists alike:
  * its omp settings or a list. Undefined when the skill loads. */
 function skillOff(policy: Scan["policy"], plan: StartupPlan, name: string) {
@@ -627,8 +654,18 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		if (draft.attachSpheres?.some(name => attached.has(name))) refuse("A chosen sphere already uses this source");
 	}
 	if (journal.plan.op === "source-detach") {
-		const direct = new Set(directSpheres(scan, draft.bundle));
-		if (draft.detachSpheres?.some(name => !direct.has(name))) refuse("A chosen sphere no longer uses this source");
+		const direct = new Set(directSpheres(scan, draft.bundle)), chosen = draft.detachSpheres ?? [];
+		if (chosen.some(name => !direct.has(name))) refuse("A chosen sphere no longer uses this source");
+		// Under the lock, against the spheres file as it is now: a sphere linked since, or a copy that takes the
+		// source's place, makes a new draft to review.
+		const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, chosen, draft.skills);
+		if (!equal(detach.after, draft.spheres) || !equal(detach.surprises, journal.plan.surprises ?? [])) {
+			draft.spheres = detach.after;
+			journal.plan.surprises = detach.surprises;
+			journal.effect = hash(JSON.stringify(journal.plan));
+			save(journalPath(ctx, journal.plan.id), journal);
+			throw new SourceReview(journal);
+		}
 	}
 	for (const step of journal.plan.steps) {
 		if (step.type === "source-proof" && fingerprint(diskSkills(plainPath(step.path))) !== step.digest)
@@ -883,21 +920,14 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		return { draft: bridge.draft(store(ctx, "attach", receipt, view, [proof, ...policy.steps], policy.access, policy.warnings, surprises)) };
 	}
 	if (verb === "detach") {
-		// Stop using: the source leaves the `bundles` of the chosen spheres. A sphere that keeps it through
-		// another sphere, and another sphere that loses it with them, are surprises.
+		// Stop using: the source leaves the `bundles` of the chosen spheres.
 		const spheres = approvedSpheres(scan, request.spheres), direct = directSpheres(scan, bundle);
 		for (const name of spheres) if (!direct.includes(name))
 			refuse(view.spheres.includes(name) ? `${name} gets this source through another sphere` : `${name} does not use this source`);
-		const policy = attachments(ctx, scan, receipt, bundle, spheres, false);
-		const after = reachSpheres({ ...scan, policy: policy.policy }, bundle);
-		const surprises = policy.warnings.filter(warning => !policy.routine.includes(warning));
-		for (const name of view.spheres) {
-			if (spheres.includes(name) && after.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
-			else if (!spheres.includes(name) && !after.includes(name)) surprises.push(`${name} loses this source too`);
-		}
+		const detach = detachPlan(ctx, scan, receipt, bundle, spheres, view.skills);
 		view.detachSpheres = spheres;
-		view.spheres = after;
-		return { draft: bridge.draft(store(ctx, "detach", receipt, view, policy.steps, policy.access, policy.warnings, surprises)) };
+		view.spheres = detach.after;
+		return { draft: bridge.draft(store(ctx, "detach", receipt, view, detach.policy.steps, detach.policy.access, detach.policy.warnings, detach.surprises)) };
 	}
 	if (verb === "remove") {
 		const policy = attachments(ctx, scan, receipt, bundle, directSpheres(scan, bundle), false);

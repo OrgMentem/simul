@@ -2,9 +2,13 @@
 -- A surface block has no PaneUI.shortcut. Publish the scope on its small
 -- dock, not in shared kv: the palette follows the pane in this window.
 local Commands = {}
-local icons: { [string]: string } = {
-	["view-agents"] = "users", ["view-projects"] = "folder", ["view-kit"] = "table",
-	search = "search", ["sheet-new"] = "plus", ["sheet-keys"] = "keyboard",
+local commands: { [string]: { icon: string, description: string } } = {
+	["view-agents"] = { icon = "users", description = "Group agents by activity while Simul has focus." },
+	["view-projects"] = { icon = "folder", description = "Show agents and work by project while Simul has focus." },
+	["view-kit"] = { icon = "table", description = "See what new omp sessions can use while Simul has focus." },
+	search = { icon = "search", description = "Search the current view while Simul has focus." },
+	["sheet-new"] = { icon = "plus", description = "Write the first message for a new agent while Simul has focus." },
+	["sheet-keys"] = { icon = "keyboard", description = "Show which shortcuts work now while Simul has focus." },
 }
 local ROLE = "simul.navigation"
 local NO_FIND = "simul.navigation.no-find"
@@ -42,9 +46,12 @@ end
 function Commands.register(api: any)
 	for _, row in require("./keys") do
 		local act = row.act
-		if not act or not icons[act] or (row.scope ~= "views" and row.scope ~= "agents") then continue end
+		if not act or (row.scope ~= "views" and row.scope ~= "agents") then continue end
+		local command = commands[act]
+		if not command then continue end
 		-- Default command bindings would take the plain keys in other panes.
-		api.command({ id = act, title = row.label .. " (" .. row.keys[1] .. ")", icon = icons[act],
+		api.command({ id = act, title = row.label .. " (" .. row.keys[1] .. ")",
+			icon = command.icon, description = command.description,
 			available = function(cx: any) return focused(cx, act) ~= nil end,
 			run = function(cx: any)
 				-- A keymap or a direct invocation bypasses the palette check.
@@ -57,7 +64,7 @@ end
 -- A sheet can take over after the window opens the palette.
 function Commands.action(roster: any, value: any): string?
 	local ui = roster.ui
-	if not icons[value] or not allows(roster.command_role, value) or not allows(role(ui), value) then return nil end
+	if not commands[value] or not allows(roster.command_role, value) or not allows(role(ui), value) then return nil end
 	if ui.view == "projects" then
 		if ui.arena_kit and value == "search" then return "kit-find" end
 		if not ui.arena_kit and value == "sheet-new" then return "new-here" end

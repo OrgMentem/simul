@@ -34,6 +34,8 @@ Simul began as Agent Radar, and early snapshots in its history omit private note
 
 ## Get started
 
+Simul needs Tern 1.0.1 or later.
+
 If you use an iPhone, see [Phone](https://github.com/OrgMentem/simul/blob/main/docs/guide/phone.md).
 
 Read [Privacy and data](https://github.com/OrgMentem/simul/blob/main/docs/reference/privacy.md) before using the classifier

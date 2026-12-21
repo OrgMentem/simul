@@ -317,7 +317,7 @@ function W.init(api: any, commands: Commands)
 	local ok, err = pcall(api.chrome.widget, W.ID, {
 		name = "Simul: needs you",
 		description = "Who needs you first, why, and how long its prompt cache stays warm",
-		icon = "app-omp",
+		icon = "simul",
 		styles = { "ring", "text" },
 		render = function(_pane: any): any
 			return state.view

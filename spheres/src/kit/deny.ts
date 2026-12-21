@@ -1,4 +1,4 @@
-import { itemDecision, itemMatches, type ItemDecision } from "../plan.ts";
+import { itemDecision, itemMatches, startOnlyItems, type ItemDecision } from "../plan.ts";
 import { normalize } from "../paths.ts";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { which } from "../which.ts";
@@ -240,18 +240,17 @@ export function allowEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item
 	const label = `${item.kind}:${item.name}`, parsed = splitItem(label);
 	if (!parsed || item.name.includes("*")) refuse(`Kit cannot write an allow for ${label}`);
 	const [kind, id] = parsed;
-	const decision = itemDecision(policy, sphere.allow, sphere.deny, { kind, id });
-	if (decision.open || decision.list === null) refuse("The policy already has this value");
-	const list = decision.list;
+	// What startup removes, not the name-level decision: a restricted skill pattern stays closed unless an allowed
+	// list names the same pattern, even when another allowed list names the skill itself.
+	const closes = startupCloses(policy, sphere.allow, sphere.deny, kind, id);
+	if (!closes.length) refuse("The policy already has this value");
+	const { list, text: blocking } = closes[0];
 	if (req.list !== undefined && req.list !== list) refuse(`List ${list} closes ${item.name} in ${name} now. Check again.`);
 	const notes: string[] = [];
-	if (decision.reason === "deny") {
+	if (sphere.deny.includes(list)) {
 		const def = policy.lists[list];
 		if (def.restricted) refuse(`List ${list} is restricted. Edit it in spheres.`);
-		if (!def.items.includes(label)) {
-			const entry = def.items.find(text => itemMatches(text, { kind, id }));
-			refuse(`List ${list} denies ${item.name} through the pattern ${entry}. Edit the list in spheres.`);
-		}
+		if (blocking !== label) refuse(`List ${list} denies ${item.name} through the pattern ${blocking}. Edit the list in spheres.`);
 		const allowing = policy.spheres.filter(s => s.allow.includes(list)).map(s => s.name);
 		if (allowing.length) refuse(`List ${list} is also an allowed list in ${allowing.join(", ")}. Edit it in spheres.`);
 		// A sphere based on a template takes every deny the template adds: a template that keeps the deny by its own
@@ -282,11 +281,8 @@ export function allowEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item
 		}
 		return { list, kind, id, adding: false, edits, touchesReferences: true, allowIn: name, kept, notes };
 	}
-	// A restricted list: the entries that close the item and that no allowed list of the sphere names yet.
-	const allowed = new Set(sphere.allow.flatMap(n => policy.lists[n]?.items ?? []));
-	const opens = [...new Set(Object.values(policy.lists).flatMap(l => l.restricted ? l.items.filter(text => itemMatches(text, { kind, id })) : []))]
-		.filter(text => !allowed.has(text));
-	if (!opens.length) refuse(`Kit cannot find the restricted entry that closes ${item.name} in ${name}`);
+	// A restricted list: every restricted entry that startup still closes the item by, with its exact text.
+	const opens = closes.map(close => close.text);
 	// A sphere allows only restricted lists. Each entry is restricted already, so the list closes nothing new.
 	const own = `Allow in ${name}`, existing = policy.lists[own];
 	const users = listUsers(policy, own, name);
@@ -312,6 +308,40 @@ export function allowEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item
 	const attach = membership(raw, ["spheres", { sphere: name }, "allow"], own, true);
 	if (attach) edits.push(attach);
 	return { list: own, kind, id, adding: true, edits, touchesReferences: true, allowIn: name, opens, notes };
+}
+
+/**
+ * The entries that close an item at startup for these allow and deny lists, from the startup removals: the deny
+ * lists' entries first, then each restricted entry that no allowed list opens (a skill pattern needs its own text).
+ */
+export function startupCloses(file: SpheresFile, allow: readonly string[], deny: readonly string[], kind: ItemKind, id: string) {
+	const out: { text: string; list: string }[] = [];
+	for (const [text, close] of startOnlyItems(file, allow, deny)) if (itemMatches(text, { kind, id })) out.push({ text, list: close.list });
+	return out;
+}
+
+/**
+ * What an allow does to each sphere at startup, templates resolved: the asked sphere when it stays closed, and every
+ * other sphere (and the sessions outside spheres) whose access to the item turns. A template's change reaches the
+ * spheres based on it, and their own exceptions decide whether it holds there.
+ */
+export function allowEffects(before: SpheresFile, after: SpheresFile, asked: string, label: string): string[] {
+	if (!before.present || !after.present) return [];
+	const [kind, id] = splitItem(label)!;
+	const closed = (file: SpheresFile & { present: true }, name: string | null) => {
+		const row = name === null ? { allow: [], deny: [] } : file.spheres.find(s => s.name === name);
+		return row ? startupCloses(file, row.allow, row.deny, kind, id)[0] : undefined;
+	};
+	const out: string[] = [];
+	const names = new Set<string | null>([null, ...before.spheres.map(s => s.name), ...after.spheres.map(s => s.name)]);
+	for (const name of names) {
+		const was = closed(before, name), now = closed(after, name);
+		const scope = name ?? "Outside spheres";
+		if (name === asked) {
+			if (now) out.push(`${scope}: another list still closes ${label} (${now.list})`);
+		} else if (Boolean(was) !== Boolean(now)) out.push(`${scope}: ${now ? "denies" : "allows"} ${label}`);
+	}
+	return out;
 }
 
 export function listReach(before: SpheresFile, after: SpheresFile, draft: ListChange, copies: string[], home: string): ListReach {

@@ -165,3 +165,59 @@ test("allow past a restricted pattern names the same pattern in the sphere's own
 		expect(wider.surprises).toContain("a: skill:deploy-* also allows deploy-staging");
 	} finally { f.close(); }
 });
+
+test("allow names a sphere based on a holder that takes the holder's new Off list against its own exception", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.env.PI_CODING_AGENT_DIR, "docs");
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Shared"] }, { ...f.spheres[1], deny: ["Shared"] }],
+			lists: { Shared: { items: ["skill:docs", "skill:other"] } } });
+		f.apply(f.plan({ op: "new-sphere", name: "c", destination: f.rel("c"), template: "b" }));
+		const raw = readPolicy(f);
+		raw.editors.simul.based_on.c.overrides = { deny: { remove: ["Shared"] } };
+		json(f.policy, raw);
+		const parsed = readSpheresFile(f.policy, f.root);
+		if (!parsed.present) throw Error("Missing policy");
+		expect(parsed.spheres.find(row => row.name === "c")!.deny).toEqual([]);
+		// b keeps the deny through Off in b, which c inherits: c would start to deny docs.
+		const p = f.plan({ op: "allow", path: file, spheres: ["a"], list: "Shared" });
+		expect(p.surprises).toContain("c: denies skill:docs");
+	} finally { f.close(); }
+});
+
+test("allow past a restriction names a sphere based on the asked one that opens too", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.env.PI_CODING_AGENT_DIR, "deploy-preview");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, lists: { Frontier: { restricted: true, items: ["skill:deploy-*"] } } });
+		f.apply(f.plan({ op: "new-sphere", name: "child", destination: f.rel("child"), template: "a" }));
+		// No projects folder to check: only the policy shows what the child gets.
+		const raw = readPolicy(f);
+		delete raw.spheres.find((row: { name: string }) => row.name === "child").projects_folder;
+		json(f.policy, raw);
+		const p = f.plan({ op: "allow", path: file, spheres: ["a"], list: "Frontier" });
+		expect(p.surprises).toContain("child: allows skill:deploy-preview");
+		expect(p.surprises).not.toContain("b: allows skill:deploy-preview");
+	} finally { f.close(); }
+});
+
+test("allow past a restricted pattern that startup keeps closed though an allowed list names the skill", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "docs");
+		const raw = readPolicy(f);
+		raw.lists = { Named: { restricted: true, items: ["skill:docs"] }, Pattern: { restricted: true, items: ["skill:doc*"] } };
+		raw.spheres[0].allow = ["Named"];
+		json(f.policy, raw);
+		const before = read(f.policy);
+		const p = f.plan({ op: "allow", path: file, spheres: ["a"], list: "Pattern" });
+		expect(p).toMatchObject({ reach: { list: "Allow in a", opens: ["skill:doc*"] } });
+		expect(p.surprises).toEqual([]);
+		f.apply(p);
+		const after = readPolicy(f);
+		expect(after.lists["Allow in a"]).toEqual({ restricted: true, items: ["skill:doc*"] });
+		expect(after.spheres[0].allow).toEqual(["Named", "Allow in a"]);
+		f.undo(p);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});

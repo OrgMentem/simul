@@ -10,7 +10,7 @@ import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedFiel
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, itemMatches, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, ConsentRequired, type LocalState, type Owner } from "../owners/index";
-import { allowEdits, CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListChange, type ListImpact, type ListReach } from "../deny";
+import { allowEdits, allowEffects, CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListChange, type ListImpact, type ListReach } from "../deny";
 import { RULE_ITEMS, ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
@@ -1168,6 +1168,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const issue = ruleOverlayProblem(candidate, draft.list);
 		if (issue) refuse(issue);
 		const policy = selectRulePolicy(candidate, p.scan.home, () => ruleProfileSupport(p.scan.home, p.scan.agentDir)).policy;
+		if (req.op === "allow") for (const line of allowEffects(p.scan.policy, policy, req.spheres![0], `${draft.kind}:${draft.id}`)) p.warnings.add(line);
 		// The person pastes this edit: an older extension on the host would load what it denies.
 		if (projectDenyGrows(p.scan.policy, policy)) requireProjectDenySupport(p.scan.home, p.scan.agentDir);
 		const reach = listReach(p.scan.policy, policy, draft, copies, p.scan.home);
@@ -1183,6 +1184,9 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	const policy = draftPolicy(baseline, p.scan.home);
 	const draft = draftEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
+	// Templates resolved: a sphere based on a holder or on the asked sphere takes the new list unless its own
+	// exceptions stop it. Each sphere whose startup access turns, other than the asked one, is a surprise.
+	if (req.op === "allow") for (const line of allowEffects(p.scan.policy, p.policy, req.spheres![0], `${draft.kind}:${draft.id}`)) p.warnings.add(line);
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies, p.scan.home);
 	p.listLift = !draft.adding;
 }

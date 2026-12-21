@@ -21,7 +21,7 @@ import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChang
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
-import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
+import { checkHostOwners, ChezmoiOwnerRefusal, deployedLink, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle, KitItem } from "../types";
 import { managedSourceAt } from "../../source-generation";
 import { refusePlaintextWrites, scanBlobs } from "../secrets";
@@ -68,16 +68,47 @@ export class ClaimedProjectsFolder extends Error {
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
 
+/** The item the request names. Its spelling decides first: bundles that link to one file (a bundle's `skills`
+ * folder linked into a source repo, and another bundle that links to that skill) give several items one real path.
+ * The real path finds the item only when no item has the spelling. */
 function itemAt(scan: Scan, request: Request) {
-	const file = real(absolute(request.path));
-	const found = scan.items.filter(item => real(item.path) === file && (request.name === undefined || request.name === item.name) &&
+	const file = absolute(request.path);
+	const candidates = scan.items.filter(item => (request.name === undefined || request.name === item.name) &&
 		(request.kind === undefined || item.kind === request.kind));
-	if (found.length !== 1) refuse(`Select one Kit item at ${request.path}`);
+	const spelled = candidates.filter(item => path.resolve(item.path) === file);
+	const target = real(file);
+	const found = spelled.length ? spelled : candidates.filter(item => real(item.path) === target);
+	if (found.length === 0) refuse(`No Kit item at ${request.path}`);
+	if (found.length > 1) refuse(`Several Kit items share ${request.path}: ${found.map(item => item.path).join(", ")}`);
 	return found[0];
 }
 function itemRoot(item: Item) {
 	const file = absolute(item.path);
 	return item.kind === "skill" && path.basename(file) === "SKILL.md" ? path.dirname(file) : file;
+}
+/** The draft for the items that reach the changed item's file through a link: an edit changes them too, and a move
+ * or a delete takes the file away from them. After a rename (`next` at a new path), an item stays only when its folder
+ * is the renamed item's folder through a link; a link to the item's own folder breaks, and the scan keeps a broken
+ * link as an item with no description. */
+function previewAliases(p: Planner, scan: Scan, item: Item, next?: Item) {
+	const file = real(item.path), parent = real(path.dirname(itemRoot(item)));
+	for (const alias of scan.items) {
+		const at = p.preview.indexOf(alias);
+		if (alias === item || at < 0 || alias.kind !== item.kind || alias.name !== item.name || real(alias.path) !== file) continue;
+		const root = itemRoot(alias);
+		if (next && (next.path === item.path || real(path.dirname(root)) === parent)) {
+			const to = next.path === item.path ? alias.path : path.join(path.dirname(root), path.basename(itemRoot(next)), path.relative(root, alias.path));
+			p.preview.splice(at, 1, { ...alias, path: to, name: next.name, description: next.description, tokens: next.tokens });
+			p.warnings.add(`${alias.path} links to the same file and changes too`);
+		} else if (item.kind !== "mcp" && deployedLink(root)) {
+			const name = item.kind === "skill" ? path.basename(root) : path.parse(root).name;
+			p.preview.splice(at, 1, { kind: alias.kind, name, path: alias.path, bundle: alias.bundle, owner: alias.owner });
+			p.warnings.add(`The link ${root} to this ${item.kind} breaks`);
+		} else {
+			p.preview.splice(at, 1);
+			p.warnings.add(`${alias.path} links to this ${item.kind} and loses it`);
+		}
+	}
 }
 function bundleAt(scan: Scan, item: Item, op: string) {
 	const bundle = scan.bundles.find(bundle => bundle.path === item.bundle);
@@ -1302,6 +1333,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 						next.description = typeof request.fields!.description === "string" && request.fields!.description ? request.fields!.description.slice(0, 1024) : undefined;
 					if (item.kind === "skill" || item.kind === "agent") next.tokens = Math.ceil((next.name.length + (next.description?.length ?? 0)) / 4);
 					p.preview.splice(p.preview.indexOf(item), 1, next);
+					previewAliases(p, scan, item, next);
 					if (name !== item.name) renamed = { path: next.path, name };
 					// The item already reaches every agent: an edit does not change who gets it.
 					if (from.kind === "global") { p.warnings.add("Every agent on this host gets this"); p.routine.add("Every agent on this host gets this"); }
@@ -1327,6 +1359,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 						p.moveFile(sourcePath, t.target, src, { kind: "plain", base: path.dirname(t.target), physical: t.target });
 					}
 					p.preview.splice(p.preview.indexOf(item), 1);
+					previewAliases(p, scan, item);
 				} else if (["move", "remove", "file-in", "replace"].includes(op)) {
 					const defaultShelf = op === "remove" && request.destination === undefined;
 					const dest = defaultShelf ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination, op === "remove");
@@ -1376,6 +1409,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					} else if (item.kind === "mcp") p.mcpMove(item, to, src, dst);
 					else p.moveFile(itemRoot(item), to, src, dst);
 					p.previewMove(item, to, dest.path);
+					previewAliases(p, scan, item);
 				} else refuse(`Unknown Kit operation: ${op}`);
 			}
 		};

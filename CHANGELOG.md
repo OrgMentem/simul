@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.443.3
+
+- Spheres: Kit no longer refuses a change with "Select one Kit item" when another bundle links to the same skill. Kit changes the item you picked.
+- Spheres: The Kit draft now shows what a change does to linked copies: an edit changes them too, and a move, rename or delete can break the link.
+
 ## Changes in 0.443.2
 
 - Spheres: Kit no longer hides **Move to…** or **Delete**. When Kit cannot do the step itself, the row says why and gives the next step, for example the `npx skills remove --global` command to copy.

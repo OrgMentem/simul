@@ -300,7 +300,7 @@ local function receive(st, data, mode)
 		if not quiet then Sources.refresh_after(st) end
 	end
 	-- The scan after a change shows its result: the pending mark on its cell goes.
-	if not shown and st.optimistic and st.optimistic.done then st.optimistic = nil end
+	if mode == "full" and st.optimistic and st.optimistic.done then st.optimistic = nil end
 	if not shown and st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
 		st.undo = nil
 		if st.callbacks.save then st.callbacks.save() end
@@ -333,7 +333,8 @@ local function receive(st, data, mode)
 	if not (light and st.provisional) then st.error = nil end
 	settle(st)
 	run_queued(st)
-	if not quiet then Write.run_cell_queue(st) end
+	-- Cells clicked during a change apply only after a full check: a light reply can keep old cells.
+	if mode == "full" and not quiet then Write.run_cell_queue(st) end
 end
 
 -- The sphere column and the open item for the current model: after a scan,
@@ -564,6 +565,8 @@ function scan(st, mode)
 				queue(st, "full")
 			else
 				st.error = why or "Update the Simul CLI on this host"
+				-- The check after a change failed: its pending marks and the cells clicked behind it go.
+				if mode == "full" then st.cell_queue, st.optimistic = nil, nil end
 			end
 		end
 		-- A hidden Kit keeps what waits for the next open.

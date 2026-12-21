@@ -16,8 +16,20 @@ const JOB_BYTES = 2 * 1024 * 1024;
 const deadline = performance.now() + Math.min(20_000, budget);
 const HUNG = `${DISCOVERY_TIMEOUT}: the check reached its deadline before this project`;
 
-// One omp start checks a group's folders in turn, as the scan does: starting omp takes about 2 s. The groups
-// run side by side, each in its own omp, so omp's caches never mix two policies or two mirrors.
+// One omp start checks several folders in turn, as the scan does: starting omp takes about 2 s. A group's
+// folders split into two batches, so a folder that hangs holds back at most half of them; every batch runs
+// side by side in its own omp, and omp's caches never mix two policies or two mirrors.
+const BATCHES = 2;
+async function group(jobs: { folder: string; input: DeclarativeInput }[]): Promise<(WorkerResult | string)[]> {
+	const parts = Array.from({ length: Math.min(BATCHES, jobs.length) }, (_, part) => jobs.flatMap((job, i) => i % BATCHES === part ? [{ job, i }] : []));
+	const results = new Array<WorkerResult | string>(jobs.length);
+	await Promise.all(parts.map(async part => {
+		const replies = await check(part.map(({ job }) => job));
+		for (const [n, { i }] of part.entries()) results[i] = replies[n];
+	}));
+	return results;
+}
+
 async function check(jobs: { folder: string; input: DeclarativeInput }[]): Promise<(WorkerResult | string)[]> {
 	const results: (WorkerResult | string | null)[] = jobs.map(() => null);
 	let first = 0;
@@ -46,4 +58,4 @@ async function check(jobs: { folder: string; input: DeclarativeInput }[]): Promi
 	return results.map(result => result ?? HUNG);
 }
 
-process.stdout.write(JSON.stringify(await Promise.all(groups.map(check))));
+process.stdout.write(JSON.stringify(await Promise.all(groups.map(group))));

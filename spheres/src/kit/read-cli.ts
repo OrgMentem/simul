@@ -290,33 +290,6 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
 }
 
-// A folder check from a plan, kept for the Apply that follows it: Apply rebuilds the plan and every check of
-// files, owners, journals and secrets, and reuses omp's answer for a folder only when everything that answer
-// read is the same. One file per host; entries older than this go.
-const CHECK_CACHE_MS = 2 * 60 * 1000;
-const CHECK_CACHE_MAX = 64;
-type CheckCache = Record<string, { at: number; result: WorkerResult }>;
-function checkCachePath(home: string) {
-	return path.join(kitLocation(home).stateDir, "kit-check-cache.json");
-}
-function readCheckCache(home: string): CheckCache {
-	try {
-		const raw = JSON.parse(fs.readFileSync(checkCachePath(home), "utf8"));
-		return isMap(raw) ? raw as CheckCache : {};
-	} catch { return {}; }
-}
-function writeCheckCache(home: string, cache: CheckCache) {
-	const now = Date.now();
-	const kept = Object.entries(cache).filter(([, entry]) => now - entry.at < CHECK_CACHE_MS)
-		.sort((a, b) => b[1].at - a[1].at).slice(0, CHECK_CACHE_MAX);
-	const file = checkCachePath(home), temp = `${file}.${process.pid}.tmp`;
-	try {
-		fs.mkdirSync(path.dirname(file), { recursive: true });
-		fs.writeFileSync(temp, JSON.stringify(Object.fromEntries(kept)), { mode: 0o600 });
-		fs.renameSync(temp, file);
-	} catch { fs.rmSync(temp, { force: true }); }
-}
-
 function effectiveProjection() {
 	// Leave time for policy planning, journal writes and the reply within the page's 60 s limit.
 	const shortened = Number(process.env.SIMUL_KIT_TEST_DRAFT_MS);
@@ -338,11 +311,9 @@ function effectiveProjection() {
 	};
 	// Folders that a scan's checks already cover: the same folders and the same planned files reuse them.
 	const prepared = new WeakMap<KitScan, { folders: string; files?: FileProjection }>();
-	let cache: CheckCache | undefined;
 	const prepareAll = (groups: { scan: KitScan; folders: string[]; files?: FileProjection }[]) => {
 		const expired = `${DISCOVERY_TIMEOUT}: no time remained in this draft`;
-		const work: { map: Map<string, WorkerResult | string>; scan: KitScan;
-			jobs: { folder: string; input: DeclarativeInput; key?: string; stamp?: string }[] }[] = [];
+		const work: { map: Map<string, WorkerResult | string>; jobs: { folder: string; input: DeclarativeInput }[] }[] = [];
 		for (const { scan, folders, files } of groups) {
 			if (!folders.length) continue;
 			const key = folders.join("\0"), seen = prepared.get(scan);
@@ -398,30 +369,7 @@ function effectiveProjection() {
 				}
 				return [{ folder, input: { policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting } }];
 			});
-			if (!jobs.length) continue;
-			// What omp's answer for a folder depends on: the scan (policy, items, bundles), the job's input with the
-			// mirror's own folder left out, the planned files, what omp reads in the folder, and omp itself. A marker
-			// rule reads files the stamp does not cover: those folders are always checked.
-			const marker = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "marker"));
-			const base = marker ? undefined : JSON.stringify([JSON.stringify(scan), files && { steps: files.steps, access: files.access },
-				(omp as OmpHost).executable, (omp as OmpHost).version]);
-			const keyed = jobs.map(job => {
-				if (base === undefined) return { ...job };
-				const sources = projectSources(scan, [job.folder]);
-				if (sources.unverified) return { ...job };
-				const stamp = JSON.stringify(sources.stamps);
-				const aliases = job.input.aliases?.map(([original, copy]) => [original, mirror ? copy.replace(mirror.root, "\0mirror") : copy]);
-				const key = createHash("sha256").update(JSON.stringify([base, job.folder, { ...job.input, aliases }, stamp])).digest("hex");
-				return { ...job, key, stamp };
-			});
-			cache ??= readCheckCache(scan.home);
-			const misses = keyed.filter(job => {
-				const hit = job.key ? cache![job.key] : undefined;
-				if (!hit || Date.now() - hit.at >= CHECK_CACHE_MS) return true;
-				map.set(job.folder, hit.result);
-				return false;
-			});
-			if (misses.length) work.push({ map, jobs: misses, scan });
+			if (jobs.length) work.push({ map, jobs });
 		}
 		if (!work.length || !omp) return;
 		const started = performance.now(), timeout = Math.min(24_000, Math.floor(deadline - started));
@@ -439,17 +387,8 @@ function effectiveProjection() {
 		let replies: (WorkerResult | string | null)[][];
 		try { replies = JSON.parse(run.stdout.toString()); }
 		catch { return fail("The isolated omp discovery check did not report a result"); }
-		let stored = false;
-		for (const [g, { map, jobs, scan }] of work.entries()) for (const [i, { folder, key, stamp }] of jobs.entries()) {
-			const result = replies[g]?.[i] ?? "The isolated omp discovery check did not report a result";
-			map.set(folder, result);
-			// Keep an answer only when what omp read did not change while it checked.
-			if (key && typeof result !== "string" && JSON.stringify(projectSources(scan, [folder]).stamps) === stamp) {
-				cache![key] = { at: Date.now(), result };
-				stored = true;
-			}
-		}
-		if (stored) writeCheckCache(groups[0].scan.home, cache!);
+		for (const [g, { map, jobs }] of work.entries()) for (const [i, { folder }] of jobs.entries())
+			map.set(folder, replies[g]?.[i] ?? "The isolated omp discovery check did not report a result");
 	};
 	project.prepare = (scan, folders, files) => prepareAll([{ scan, folders, files }]);
 	project.prepareAll = prepareAll;

@@ -67,14 +67,18 @@ function S.refresh(st, lazy)
 			s.serial += 1
 			s.by_id, s.by_bundle, s.by_sphere, s.notices = {}, {}, {}, {}
 			s.orphaned_recovery = {}
+			-- Another host manages this Kit: its source verbs (Update, a notice's action) write, so they
+			-- show as text here (kit_source_view). A change of owner lists the sources again (kit_state).
+			local managed = if st.model and st.model.managed_on then true else nil
 			for _, source in raw.sources do
+				source.managed = managed
 				s.by_id[source.id], s.by_bundle[source.bundle] = source, source
 			end
 			for i, notice in raw.notices do
 				local key = s.serial .. ":" .. i
 				s.notices[key] = notice
 				local source = s.by_bundle[notice.bundle]
-				local entry = { key = key, notice = notice }
+				local entry = { key = key, notice = notice, managed = managed }
 				if source then
 					source.notices = source.notices or {}
 					table.insert(source.notices, entry)
@@ -96,6 +100,7 @@ end
 local function refresh_after(st)
 	if st.sources.loading then st.sources.reload = true else S.refresh(st) end
 end
+S.refresh_after = refresh_after
 
 local function request(st, verb, input, done)
 	local s, form = st.sources, st.sources.form

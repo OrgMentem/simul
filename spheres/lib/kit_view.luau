@@ -663,6 +663,8 @@ local function row_notice_parts(st, index)
 	local kind = n.kind
 	if st.review == "fault" and kind == "learned-skill" then return nil end
 	if kind == "unused-skill" and not Kit.unused_target(st, n) then return nil end
+	-- Another host manages this Kit: a suggestion to move or deny is a change only that host makes.
+	if (kind == "learned-skill" or kind == "unused-skill") and st.model.managed_on then return nil end
 	-- In the review of new skills the suggestion is the row's first verb (review_line).
 	if st.review == "new" and kind == "learned-skill" then return nil end
 	local title, detail, icon
@@ -753,6 +755,9 @@ end
 local function chip(st, item, col, mixed)
 	local cell = if col then Model.cell(item, col) else nil
 	local on = picked(st, item)
+	-- A pick that cannot move (`chip_extra`): its stop mark says so (the lock is a restricted list's),
+	-- and its label says why.
+	local blocked = on and st.chip_extra ~= nil and table.find(st.chip_extra, item.key) ~= nil
 	local staged, pending
 	if col then staged, pending = Writes.deny_mark(st, item, col) end
 	local out = cell and not pending and Model.out(st.model, item, col)
@@ -761,15 +766,17 @@ local function chip(st, item, col, mixed)
 	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
-	local glyph = if on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
+	local glyph = if blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
 		elseif staged == "open" then "plus" elseif staged then "minus"
 		elseif Writes.mark(st, item) then "arrow-right" elseif fault then "warn" elseif twin then "info"
 		elseif new then "flame" elseif closed then state_icon(cell) else nil
-	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if pending then " is-pending" elseif staged then " is-staged" else "")
+	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if blocked then " is-blocked" else "")
+		.. (if pending then " is-pending" elseif staged then " is-staged" else "")
 		.. (if fault then " is-fault" elseif twin then " is-twin" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
 	local state = if col then where_state(st, item, col, cell) else nil
 	if state and twin then state ..= " · another item has this name" end
+	if blocked then state = (if state then state .. " · " else "") .. "Cannot move: " .. (Write.handoff_reason(item) or "Kit cannot change it") end
 	-- Grouped by kind, a kind's paragraph mixes bundles: the label names the
 	-- bundle, and the chip does too when another bundle has the same name.
 	local by_kind = st.by_kind or mixed
@@ -812,6 +819,8 @@ local function bundle_notices(st, path, shown)
 	for _, index in st.model.stack_by_bundle[path] or {} do
 		local notice = st.model.row_notices[index]
 		if col and notice.sphere ~= col.name then continue end
+		-- Use in and a source review draft a change, which only the managing host makes.
+		if st.model.managed_on and (notice.input or notice.existing_source) then continue end
 		local key = notice.stack_key or (notice.existing_source and notice.existing_source .. "\0" .. notice.sphere)
 		if key and shown[key] then continue end
 		local title = notice.stack .. " skills"
@@ -835,7 +844,7 @@ local function review_line(st, item)
 	if picking and st.review ~= "fault" then return nil end
 	local value = st.stamp .. ":" .. item.index
 	local acts = if picking then {} else Writes.verbs(st, item, button, true, true)
-	if not picking and st.review == "new" then
+	if not picking and st.review == "new" and not st.model.managed_on then
 		-- The sphere where the skill was learned leads, with its name.
 		for _, index in item.proactive or {} do
 			local n = st.model.row_notices[index]
@@ -942,7 +951,9 @@ local function review_entries(st, lines, here)
 			"warn", "Review", "kit-review=fault", true))
 	end
 	if (st.new or 0) > 0 then
-		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned, move or delete", "flame", "Review", "kit-review=new", true))
+		-- Another host manages this Kit: only Keep in Learned, which this host keeps, is open here.
+		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"),
+			if st.model.managed_on then "Keep in Learned" else "Keep in Learned, move or delete", "flame", "Review", "kit-review=new", true))
 	end
 	return lines
 end
@@ -1504,11 +1515,16 @@ local function chip_bar(st)
 	if count == 0 then
 		table.insert(lines, U.text("kit-chipbar-s", "Tap chips to select them", "hint"))
 	elseif #extra > 0 then
+		-- A pick that cannot move keeps its stop mark on its chip and stays out of the verbs.
 		table.insert(lines, U.text("kit-chipbar-s", tostring(#extra) .. " cannot move", "state"))
-	else
-		table.insert(acts, button("move", "Move to…", "kit-w-picks-move"))
+	end
+	-- The verbs take the picks that can move.
+	if #items > 0 then
+		local move = button("move", "Move to…", "kit-w-picks-move")
+		move.p.attrs["aria-label"] = "Move " .. U.plural(#items, "item", "items") .. " to…"
+		table.insert(acts, move)
 		local node = button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del")
-		node.p.attrs["aria-label"] = "Delete " .. U.plural(count, "item", "items")
+		node.p.attrs["aria-label"] = "Delete " .. U.plural(#items, "item", "items")
 		table.insert(acts, node)
 	end
 	return U.div("kit-bar kit-chipbar kit-ch-ph", nodes(U.div("kit-chipbar-t", lines, "t"),

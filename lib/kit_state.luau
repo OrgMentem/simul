@@ -136,6 +136,13 @@ function Kit.init(ui, api, saved, callbacks)
 	local paths = st.write.paths_plan
 	if paths and not st.write.plan then st.write.plan, st.write.request, st.write.paths_plan = paths.plan, paths.request, nil end
 	if st.write.plan then st.write.stale = true end
+	-- A plan that was running at the reload never answered: it wrote nothing (an apply keeps
+	-- `recover_id`), and it would hold an empty "Planning the change" sheet. It goes; its form comes
+	-- back, and an edit's typed text stays in its field (`field_drafts`). A consent retry plans again.
+	local w = st.write
+	if w.request and not (w.plan or w.error or w.form or w.consent_retry or st.consent_pending or st.recover_id) then
+		w.form, w.pending, w.request, w.quick_cell, w.name_form = w.pending, nil, nil, nil, nil
+	end
 	-- The check that a timer change asked for during a write starts once no write runs. A full
 	-- scan that the write's end started already covers it.
 	st.release_check = function()
@@ -278,7 +285,20 @@ local function receive(st, data, mode)
 	local quiet = shown or not st.active
 	-- The rows before this reply, so the cursor can follow an item that a change moved (`moved_to`).
 	st.prior_keys = st.model and st.model.by_key
+	local owner_before = st.model and (st.model.managed_on or false)
 	st.model = Model.load(data)
+	-- The Kit changed hands (Manage here, or another host took it): a change asked for under the
+	-- old owner does not run under the new one. Queued cells, a pending mark and a draft or refusal
+	-- go; typed text stays parked. The source verbs follow the owner (kit_sources `managed`).
+	if owner_before ~= nil and owner_before ~= (st.model.managed_on or false) then
+		st.cell_queue, st.optimistic = nil, nil
+		local write = st.write
+		if not st.recover_id and not st.recovery and not st.consent_pending and (write.request or write.plan or write.error or write.form) then
+			st.write = { parked = write.parked or (if Write.has_input(write.form) then write.form else nil) }
+			if st.callbacks.save then st.callbacks.save() end
+		end
+		if not quiet then Sources.refresh_after(st) end
+	end
 	-- The scan after a change shows its result: the pending mark on its cell goes.
 	if not shown and st.optimistic and st.optimistic.done then st.optimistic = nil end
 	if not shown and st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
@@ -913,8 +933,10 @@ local function cursor(st, dir)
 	end
 end
 
+-- A suggestion that drafts a change (move a learned skill, deny an unused one): never on a Kit
+-- that another host manages, where the CLI refuses every change.
 function Kit.can_propose(st)
-	return not (st.write_busy or st.recover_id or st.recovery
+	return not ((st.model and st.model.managed_on) or st.write_busy or st.recover_id or st.recovery
 		or st.consent_pending or st.write.form or st.write.request or st.write.parked or st.write.picked)
 end
 
@@ -976,7 +998,7 @@ function Kit.act(st, act, value)
 	local form, req = st.write.form, st.write.request
 	local host_local = act == "kit-w-init-existing" or (form and form.kind == "init-existing") or (req and req.op == "init-existing")
 	if st.model and st.model.managed_on and act:match("^kit%-[wsg]%-") and act ~= "kit-w-opens-folder" and not host_local
-		and act ~= "kit-s-detail" and act ~= "kit-s-close" and act ~= "kit-w-secret-review"
+		and act ~= "kit-s-detail" and act ~= "kit-s-close" and act ~= "kit-s-open-skill" and act ~= "kit-w-secret-review"
 		and act ~= "kit-w-secret-setup" and act ~= "kit-w-secret-close" then return true end
 	if st.model and Git.act(st, act, value) then return true end
 	if st.model and Sources.act(st, act, value) then return true end
@@ -1090,7 +1112,8 @@ function Kit.act(st, act, value)
 			local col = st.only and st.model.columns[st.column]
 			if col and col.name ~= notice.sphere then return true end
 			if notice.input or notice.existing_source then
-				Sources.review_stack(st, notice)
+				-- Use in and the source review draft a change: none here while another host manages Kit.
+				if not st.model.managed_on then Sources.review_stack(st, notice) end
 			else
 				st.find, st.proactive_panel = nil, notice
 				st.callbacks.focus("main.app")

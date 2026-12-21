@@ -674,6 +674,10 @@ end
 -- waits in the bar with those lines and Apply. The last direct change keeps as the new one
 -- applies (`apply_plan`); a plan that an open Undo entry blocks offers Review journal.
 local function plan(st, draft, quick_cell, direct)
+	-- A source change leaves only its result (`source_only`), which Kit.save skips and the next act
+	-- drops (`Write.act`). An edit left in a field or a learned skill's Move reaches here without an
+	-- act: its draft and sheets (consent among them) must not join that state, or they go with it.
+	if st.write.source_only and not st.recover_id then st.write = {} end
 	local write = st.write
 	local form = write.form
 	-- Keep requested project scope with the form, not the old check result.
@@ -802,7 +806,6 @@ local function plan(st, draft, quick_cell, direct)
 		write.consentTarget, write.consentTargets = raw and raw.consentTarget, raw and raw.consentTargets
 		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
-		if write.plan and not st.wide then st.selected = nil end
 		if write.plan or write.form or st.write ~= write then return end
 		-- The first change to a plain folder asks once (decision 20.2): the
 		-- refusal opens the question, and the answer plans this draft again.
@@ -848,6 +851,9 @@ function Write.resume_consent_draft(st)
 	plan(st, st.write.consent_retry, st.write.quick_cell, st.write.consent_direct)
 end
 
+-- A consent call that answered without its operation or receipt.
+local NO_CONSENT = "Kit could not record the consent. Update the Simul CLI on this host"
+
 function Write.restore_consent(st)
 	local pending = st.consent_pending
 	if not pending then return end
@@ -860,7 +866,11 @@ function Write.restore_consent(st)
 		if grant then
 			if why or not raw.receipt then
 				local owner = Write.owner_result(st)
-				if not owner or st.write.pending then
+				local sheet = st.write.form
+				if not owner and sheet and sheet.kind == "consent" and sheet.target == pending.target then
+					-- The refusal stays in the sheet beside Allow, which asks again (C17).
+					st.write.error = why or NO_CONSENT
+				elseif not owner or st.write.pending then
 					restore_pending(st)
 					Write.resume_edit(st)
 				else
@@ -1677,8 +1687,11 @@ function Write.act(st, act, value, row_item)
 			end
 		end
 	elseif act == "kit-w-clear" then
-		st.write = { form = write.pending }
-		st.selecting, st.chip_extra = nil, nil
+		-- Cancel draft takes back the draft alone: its picks stay for another verb (esc, the phone's
+		-- pull). With no draft it is Clear picks.
+		local draft = write.request ~= nil or write.plan ~= nil
+		st.write = { form = write.pending, picked = if draft then write.picked else nil }
+		if not draft then st.selecting, st.chip_extra = nil, nil end
 		st.write_focus = nil
 		Write.resume_edit(st)
 		st.callbacks.focus("main.app")
@@ -1713,12 +1726,11 @@ function Write.act(st, act, value, row_item)
 		local items = Write.picks(st)
 		if #items == 0 then return true end
 		if #items ~= #st.write.picked then st.write.error = "A picked item is no longer in Kit"; return true end
+		-- The picks stay until their change applies (`applied`): closing the sheet or the draft keeps them.
 		if act == "kit-w-picks-move" then
 			st.write.form = fields_sheet("move")
-			st.write.form.items = st.write.picked
-			st.write.picked, st.selecting = nil, nil
+			st.write.form.items = table.clone(st.write.picked)
 		elseif act == "kit-w-picks-delete" and value == Write.pick_token(st, items) then
-			st.write.picked, st.selecting = nil, nil
 			plan(st, picks_request(items, "delete"))
 		end
 	elseif (act == "kit-w-move" and item) or (act == "kit-w-delete" and row_item) then
@@ -1925,7 +1937,9 @@ function Write.act(st, act, value, row_item)
 		end
 	elseif act == "kit-w-grant" and sheet and value == sheet.target then
 		request(st, "consent", { "prepare" }, nil, function(raw, why)
-			if why or not raw or type(raw.operation) ~= "string" then return end
+			-- A refusal (`request` keeps it in `write.error`) shows in the sheet beside Allow (C17).
+			if why then return end
+			if not raw or type(raw.operation) ~= "string" then st.write.error = NO_CONSENT; return end
 			local others = {}
 			for _, folder in sheet.targets or {} do if folder ~= sheet.target then table.insert(others, folder) end end
 			consent_change(st, { action = "grant", operation = raw.operation, target = sheet.target, with = if #others > 0 then others else nil,
@@ -2142,7 +2156,6 @@ local function secret_draft(st, verb, input)
 		local sec = secrets(st)
 		sec.form = nil
 		st.write = { request = { op = raw.draft.op, secret = true }, plan = raw.draft, picked = st.write.picked }
-		if not st.wide then st.selected = nil end
 	end)
 end
 

@@ -1,7 +1,8 @@
 import * as path from "node:path";
 import { array, folderPath, kitAttachmentPath, kitFolderOf, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SphereList, type SpheresFile } from "./spheres-file.ts";
 import { PROJECT_DENY, starPattern, tied, whichExplain, type Explained, type ProjectFacts } from "./which.ts";
-import { hasSkippedDeny, policyState, type PolicyState } from "./policy-state.ts";
+import { hasSkippedDeny, policyState, type PolicyState, type RestartItem } from "./policy-state.ts";
+import type { TreeState } from "./touch.ts";
 
 /** How the plan merges a setting's value: arrays unite, records merge by key, the rest replace. */
 export type SettingKind = "array" | "record" | "other";
@@ -630,6 +631,31 @@ export function startOnlyItems(file: SpheresFile, allow: readonly string[], deny
 	for (const name of deny) append(name, false);
 	for (const [name, list] of Object.entries(file.lists)) if (list.restricted) append(name, true);
 	return closed;
+}
+
+/**
+ * The start-only items that touches closed after startup: omp loaded them at the start, and the session keeps them.
+ * `start`: the items startup closed (Plan.startOnly). `skills`: the names of the skills the session loaded; a closed
+ * skill it never loaded is left out. Without `skills` (an omp that does not report them) every closed skill counts.
+ * Replays the touches in order, so each item names the touch that closed it: the spheres (or PROJECT_DENY) that
+ * gave its deny, else the touched path's spheres when the touch dropped the allowance that kept it open.
+ */
+export function restartItems(file: SpheresFile, start: ReadonlySet<string>, state: TreeState, skills?: readonly string[]): RestartItem[] {
+	const found = new Map<string, string[]>();
+	let allow = [...state.start.allow];
+	const deny = [...state.start.deny];
+	for (const t of state.touches) {
+		if (t.dropped.length) allow = allow.filter(name => !t.dropped.includes(name));
+		for (const name of t.added) if (!deny.includes(name)) deny.push(name);
+		for (const [item, { list }] of startOnlyItems(file, allow, deny)) {
+			if (start.has(item) || found.has(item)) continue;
+			const [kind, id] = splitItem(item)!;
+			if (kind === "skill" && skills && !skills.some(name => startupRemovalApplies(startupRemoval(item, kind, id), kind, name))) continue;
+			const by = t.added.includes(list) && t.denySpheres[list]?.length ? t.denySpheres[list] : t.spheres;
+			found.set(item, [...by]);
+		}
+	}
+	return [...found].map(([item, spheres]) => ({ item, spheres }));
 }
 
 /**

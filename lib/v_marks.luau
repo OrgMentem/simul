@@ -139,25 +139,65 @@ local POLICY_REASON: { [string]: string } = {
 	needs_restart = "a new deny needs an agent restart",
 }
 
+-- "skill:spheres-kit" -> "skill spheres-kit".
+local function item_name(item: string): string
+	return (string.gsub(item, ":", " ", 1))
+end
+
+-- The touch tip names the items and what closed them: the spheres of the
+-- touched files, and "@project" (spheres/src/which.ts PROJECT_DENY) for a
+-- project's deny entry. A restart in the start folder does not close them:
+-- startup applies only the start folder's denies.
+local function restart_tip(items: { C.RestartItem }): string
+	local names, spheres, seen, project = {}, {}, {}, false
+	for _, entry in items do
+		table.insert(names, item_name(entry.item))
+		for _, name in entry.spheres do
+			if name == "@project" then
+				project = true
+			elseif not seen[name] then
+				seen[name] = true
+				table.insert(spheres, name)
+			end
+		end
+	end
+	local by = {}
+	if #spheres == 1 then table.insert(by, "sphere " .. spheres[1])
+	elseif #spheres > 1 then table.insert(by, "spheres " .. table.concat(spheres, ", ")) end
+	if project then table.insert(by, "a project deny entry") end
+	local cause = if #by == 0 then "a touched file" else table.concat(by, " and ")
+	local it = if #items == 1 then "it" else "them"
+	return table.concat(names, ", ") .. " closed by " .. cause .. ", but this session loaded " .. it .. " at startup and can still use " .. it
+end
+
 function Marks.policy_tip(agent: C.Agent): string?
 	local policy = agent.sphere_policy
 	if policy == nil then return nil end
 	local prefix = if policy.state == "unavailable" then "Sphere denies did not load"
 		elseif policy.state == "degraded" then "Sphere policy is incomplete" else nil
 	if prefix == nil then return nil end
+	if policy.restart ~= nil then return prefix .. ": " .. restart_tip(policy.restart) end
 	local reason = if policy.reason ~= nil then POLICY_REASON[policy.reason] else nil
 	return if reason ~= nil then prefix .. ": " .. reason else prefix
 end
 
-function Marks.policy_mark(tip: string): any
+-- An item that a touch closed and the session keeps is the policy working
+-- as designed: a warning (amber), not a failure (red).
+function Marks.policy_failed(agent: C.Agent): boolean
+	local policy = agent.sphere_policy
+	return policy ~= nil and policy.reason ~= "needs_restart"
+end
+
+function Marks.policy_mark(tip: string, failed: boolean): any
 	return U.el("span", {
-		key = "sphere-policy", class = "ar-sphere-policy ar-marks ar-fail", title = tip, attrs = { ["aria-label"] = tip },
+		key = "sphere-policy", class = "ar-sphere-policy ar-marks " .. (if failed then "ar-fail" else "is-warn"),
+		title = tip, attrs = { ["aria-label"] = tip },
 	}, { U.icon("shield-alert") })
 end
 
 function Marks.policy(agent: C.Agent): any?
 	local tip = Marks.policy_tip(agent)
-	return if tip ~= nil then Marks.policy_mark(tip) else nil
+	return if tip ~= nil then Marks.policy_mark(tip, Marks.policy_failed(agent)) else nil
 end
 
 function Marks.open_policy(agent: C.Agent, head: any?)

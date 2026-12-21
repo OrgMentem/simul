@@ -437,7 +437,8 @@ end
 
 -- A Mac cell, or with `phone` the phone's one cell for the sphere in view,
 -- which the row draws beside the Mac's cells (kit.css shows one of them).
-local function cell_node(st, item, col, phone)
+-- `bare`: a Mac cell without its mark, where the row says the state once.
+local function cell_node(st, item, col, phone, bare)
 	local cell = Model.cell(item, col)
 	local source = st.sources.by_bundle[item.group.path]
 	local class = if phone then "kit-st kit-only-ph" else "kit-c" .. (if st.only and col.index == st.column then " is-col" else "")
@@ -478,7 +479,7 @@ local function cell_node(st, item, col, phone)
 		kids = nodes(mark(cell), if worded(cell) or st.review then nil
 			elseif cell.tone == "absent" then U.text("kit-st-t", "Not loaded", "state")
 			else U.text("kit-st-t", cell.label .. (if cell.list then " · " .. cell.list else ""), "state"))
-	else
+	elseif not bare then
 		kids = nodes(mark(cell))
 	end
 	return U.el(if action then "button" else "span", { key = key, class = class .. tone,
@@ -503,9 +504,31 @@ local function secret_state(st, item)
 		text = Write.SECRET_STATES[entry.state] })
 end
 
+-- The cell that a whole row shares: every sphere's cell says the same Unknown
+-- for the same reason, and no cell holds a draft or a clash. The row then says
+-- it once across its cells, which stay for their clicks and the column's band.
+local function row_word(st, item, cols)
+	if #cols < 2 then return nil end
+	local first
+	for _, c in cols do
+		local cell = Model.cell(item, c)
+		if cell.tone ~= "unknown" or (first and (cell.label ~= first.label or cell.reason ~= first.reason))
+			or Writes.deny_mark(st, item, c) then return nil end
+		first = first or cell
+	end
+	local source = st.sources.by_bundle[item.group.path]
+	if source then
+		for _, c in cols do
+			if SourceView.clashes(source, item.name, c.name, true)[1] then return nil end
+		end
+	end
+	return first
+end
+
 -- A row: its name, the phone's cell for the sphere in view, then the Mac's
 -- cells. `is-out`: the sphere in view does not get it (a phone dims it);
--- `is-dim`: the same while the Mac shows that one sphere.
+-- `is-dim`: the same while the Mac shows that one sphere. A Shelf row has no
+-- marks: its heading says No sphere for every column.
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
 	-- A phone draws its items as chips (outside a review), so the row is the Mac's.
@@ -519,14 +542,21 @@ local function row(st, item, cols)
 		secret_state(st, item),
 		Writes.mark(st, item))
 	local col = st.model.columns[st.column]
+	local shelf = item.group.kind == "shelf"
+	local word = if shelf then nil else row_word(st, item, cols)
 	local entries = {}
-	for _, c in cols do table.insert(entries, cell_node(st, item, c, false)) end
+	for _, c in cols do table.insert(entries, cell_node(st, item, c, false, shelf or word ~= nil)) end
+	if word then
+		local text = if word.label == "Unknown" and word.reason then "Unknown · " .. word.reason else word.label
+		table.insert(entries, U.el("span", { key = "span", class = "kit-span is-row", title = word.reason or word.label },
+			{ U.text("kit-unknown", text, "t") }))
+	end
 	local out = not st.review and col and Model.cell(item, col).tone == "absent"
 	local cur = st.cursor_key == item.key
 	-- The keyboard's row holds the target of the cursor's reveal: it reaches past the fixed headings (kit.css).
 	if cur then table.insert(kids, U.el("span", { key = "reach", class = "kit-reach" })) end
 	return U.div("kit-r" .. (if cur then " is-cur" else "") .. (if st.selected == item.key then " is-sel" else "")
-		.. (if out then " is-out" .. (if st.only then " is-dim" else "") else "") .. (if chips then " kit-ch-dk" else ""), nodes(
+		.. (if out then " is-out" .. (if st.only then " is-dim" else "") elseif shelf then " is-dim" else "") .. (if chips then " kit-ch-dk" else ""), nodes(
 		U.el("div", { class = "kit-n", key = "n", title = item.name, attrs = { role = "button" }, actions = { click = "kit-row=" .. value } }, kids),
 		if col then cell_node(st, item, col, true) else nil,
 		U.div("kit-cells", entries, "cells")

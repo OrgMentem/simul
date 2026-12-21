@@ -375,6 +375,8 @@ let spawnedAs: Lineage | null = (() => {
 type SpherePolicy = {
 	state: "unavailable" | "degraded" | "applied" | "not_configured";
 	reason?: string;
+	/** With reason `needs_restart`: the items a restart would close (FEED.md §4.2). */
+	restart?: readonly { item: string; spheres: readonly string[] }[];
 };
 type SpherePolicyBridge = SpherePolicy & {
 	version: 1;
@@ -385,6 +387,20 @@ const SPHERE_POLICY = Symbol.for("simul-spheres.policy");
 function spherePolicyBridge(): SpherePolicyBridge | undefined {
 	const bridge = (globalThis as typeof globalThis & { [SPHERE_POLICY]?: SpherePolicyBridge })[SPHERE_POLICY];
 	return bridge?.version === 1 ? bridge : undefined;
+}
+
+// At most RESTART_ITEMS, each a bounded item and up to RESTART_SPHERES sphere names; the card names a few.
+const RESTART_ITEMS = 6;
+const RESTART_SPHERES = 4;
+function restartItems(raw: SpherePolicy["restart"]): SpherePolicy["restart"] {
+	if (!Array.isArray(raw)) return undefined;
+	const items = raw.flatMap(entry => {
+		const text = bounded(entry?.item, 200);
+		if (text === null) return [];
+		const names = (Array.isArray(entry.spheres) ? entry.spheres : []).flatMap(name => bounded(name, 80) ?? []);
+		return [{ item: text, spheres: names.slice(0, RESTART_SPHERES) }];
+	}).slice(0, RESTART_ITEMS);
+	return items.length ? items : undefined;
 }
 
 function sphereConfigExists(): boolean {
@@ -4563,7 +4579,7 @@ class Feed {
 		const cache = this.cache;
 		const last = this.last;
 		const policy = spherePolicyBridge();
-		const spherePolicy: SpherePolicy = policy ? { state: policy.state, reason: policy.reason }
+		const spherePolicy: SpherePolicy = policy ? { state: policy.state, reason: policy.reason, restart: restartItems(policy.restart) }
 			: sphereConfigExists() ? { state: "unavailable", reason: "extension_unavailable" }
 			: { state: "not_configured" };
 		const spotlight = spotlightReach(this.ctx);

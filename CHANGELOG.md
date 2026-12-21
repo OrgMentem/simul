@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.446.0
+
+- Spheres: When an agent opens a file in another sphere and that sphere's deny closes a skill, MCP server, rule, agent or extension module that the session loaded at startup, the card's shield is now amber, not red. Its tip names each item and the sphere that closed it, and says that this session can still use the item. A red shield now means only that the policy failed.
+- Spheres: A deny that closes a skill the session never loaded no longer shows a shield.
+
+## Changes in 0.445.0
+
+- Spheres: When every sphere shows **Unknown** for an item for the same reason, Kit says it once across the row, with the reason. A Shelf item's row no longer repeats **On the Shelf** in each column, and the Shelf heading's **No sphere** has no dashed border.
+
 ## Changes in 0.444.0
 
 - Simul now needs Tern 1.0.1 or later. Look for the Simul mark with the orange ticket beside **Show Simul** and in the widget bar.

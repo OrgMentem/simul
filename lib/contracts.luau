@@ -1135,17 +1135,40 @@ export type Omp = { version: string?, latest: string?, outdated: boolean, restar
 -- What the block saw; the window checks it again right before an action.
 export type Identity = { pane: number, cwd: string, session: number?, state: State, since: number }
 
+-- `restart`: with reason `needs_restart`, the items a restart would close and
+-- the touched spheres that closed each (omp/FEED.md §4.2).
+export type RestartItem = { item: string, spheres: { string } }
 export type SpherePolicy = {
 	state: "applied" | "not_configured" | "unavailable" | "degraded",
 	reason: string?,
+	restart: { RestartItem }?,
 }
+
+local function read_restart(raw: any): { RestartItem }?
+	if type(raw) ~= "table" then return nil end
+	local items = {}
+	for _, entry in raw do
+		if #items == 6 then break end
+		local item = if type(entry) == "table" then entry.item else nil
+		if type(item) ~= "string" or #item > 200 or not string.find(item, "^[a-z]+:.") then continue end
+		local spheres = {}
+		if type(entry.spheres) == "table" then
+			for _, name in entry.spheres do
+				if type(name) == "string" and name ~= "" and #name <= 80 and #spheres < 4 then table.insert(spheres, name) end
+			end
+		end
+		table.insert(items, { item = item, spheres = spheres })
+	end
+	return if #items > 0 then items else nil
+end
 
 function Contracts.read_sphere_policy(raw: any): SpherePolicy?
 	if type(raw) ~= "table" then return nil end
 	local state = raw.state
 	if state ~= "applied" and state ~= "not_configured" and state ~= "unavailable" and state ~= "degraded" then return nil end
 	local reason = raw.reason
-	return { state = state, reason = if type(reason) == "string" and #reason <= 40 and string.match(reason, "^[a-z][a-z0-9_]*$") then reason else nil }
+	reason = if type(reason) == "string" and #reason <= 40 and string.match(reason, "^[a-z][a-z0-9_]*$") then reason else nil
+	return { state = state, reason = reason, restart = if reason == "needs_restart" then read_restart(raw.restart) else nil }
 end
 
 export type Agent = {

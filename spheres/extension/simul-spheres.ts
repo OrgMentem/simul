@@ -20,7 +20,7 @@ import {
 	noModelPolicy, Overrides, planPolicy, planStartup, policyOverrides, reset, run, snapshot, spawn, start as startTree, startState,
 	taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
 	watchRefresh, whyReport, whyText, type Write, type PolicyState, type PolicyBridge, type DegradedReason, type UnavailableReason,
-	POLICY_BRIDGE, policyState, hasSkippedDeny, itemDecision, modelAllowed, startOnlyItems, projectFacts, type FactsCache, ReplaceError,
+	POLICY_BRIDGE, policyState, hasSkippedDeny, itemDecision, modelAllowed, restartItems, projectFacts, type FactsCache, ReplaceError, type RestartItem,
 	type SpheresFile, spheresFileFrom, SPHERES_SKILLS,
 } from "../src/index.ts";
 import { modelName, roleResolver } from "./roles.ts";
@@ -292,6 +292,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	const bridges = globalThis as Record<symbol, PolicyBridge | undefined>;
 	const binding = crypto.randomUUID();
 	let published: Tree["state"] | undefined;
+	let restart: RestartItem[] = [];
 	const clearSnapshot = () => {
 		try { removeWorkerStartup(); }
 		catch (error) { pi.logger.warn(`simul-spheres: cannot remove worker startup snapshot: ${String(error)}`); }
@@ -324,6 +325,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		published = tree?.state;
 		bridges[POLICY_BRIDGE] = {
 			version: 1, binding, cwd, ...state.policyState, afterRoles,
+			...(state.policyState.reason === "needs_restart" && restart.length ? { restart } : {}),
 			modelAllowed: (plain, routed) => !rule || !live || modelAllowed({ plain, routed: routed ?? plain }, rule),
 		};
 	};
@@ -334,6 +336,11 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	const undo = () => {
 		try { policy?.undo(); } finally { attach?.undo(); }
 	};
+	// Set once the tree exists: re-checks the restart items before each prompt, after a skill loaded mid-session.
+	let refreshPolicy: (() => void) | undefined;
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (ctx.agent.kind === "main" && g[STATE] === state) refreshPolicy?.();
+	});
 	pi.on("session_shutdown", (_event, ctx) => {
 		if (ctx.agent.kind !== "main" || g[STATE] !== state) return;
 		if (pendingStartJobs) pendingStartJobs.length = 0;
@@ -384,6 +391,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		state.policyState = policyState(spheresFile, reasons);
 		// A bundle module that failed to bind stays unbound for the life of the process; a reset must keep its restart.
 		let bindFailed = false;
+		// The main session's loaded skills, live; unset before its session_start and on an omp without `ctx.skills`.
+		let skills: (() => string[] | undefined) | undefined;
 		const update = (holding?: readonly string[], reason?: UnavailableReason | DegradedReason) => {
 			if (reason) reasons.add(reason);
 			else if (holding && !holding.length) {
@@ -395,13 +404,14 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				if (bindFailed) reasons.add("needs_restart");
 				if (p.policyState.reason) reasons.add(p.policyState.reason);
 			}
-			const { allow, deny } = tree.state;
-			if (hasSkippedDeny(spheresFile, deny, holding ?? [])) reasons.add("deny_skipped");
-			for (const id of startOnlyItems(spheresFile, allow, deny).keys())
-				if (!p.startOnly.has(id)) { reasons.add("needs_restart"); break; }
-			const next = policyState(spheresFile, reasons);
-			const changed = next.state !== state.policyState.state || next.reason !== state.policyState.reason;
+			if (hasSkippedDeny(spheresFile, tree.state.deny, holding ?? [])) reasons.add("deny_skipped");
+			// Derived on each update, never kept in `reasons`: a skill loaded or dropped later changes it.
+			const items = restartItems(spheresFile, p.startOnly, tree.state, skills?.());
+			const next = policyState(spheresFile, items.length ? new Set<UnavailableReason | DegradedReason>([...reasons, "needs_restart"]) : reasons);
+			const changed = next.state !== state.policyState.state || next.reason !== state.policyState.reason
+				|| JSON.stringify(items) !== JSON.stringify(restart);
 			state.policyState = next;
+			restart = items;
 			if (changed || published !== tree.state) publish(tree);
 		};
 		let modules = newModules(p, handle("extensions")?.get(settings));
@@ -445,6 +455,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				trace({ role: "tree", event, ...record, tree: snapshot(tree), settings: Object.fromEntries(POLICY_VIEW.map(id => [id, handle(id)?.get(settings)])) }),
 		};
 		gt[TREE] = tree;
+		refreshPolicy = () => update();
 		const fault = process.env.SIMUL_SPHERES_TEST_FAULT;
 		if (fault === "plan_failed") throw new Error("simul-spheres: test plan fault");
 		for (const w of p.writes) {
@@ -482,6 +493,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		publish(tree);
 		// Explicit extensions also leave command and tool provenance in the live host.
 		afterPolicyStart = ctx => {
+			// omp before 19.4.3 has no `ctx.skills`: every closed skill then counts as loaded.
+			if ("skills" in ctx && Array.isArray(ctx.skills)) skills = () => ctx.skills.map(skill => skill.name);
 			if (closedModules.size) {
 				const paths = [
 					...pi.getCommands().filter(command => command.source === "extension").map(command => command.path),

@@ -240,7 +240,7 @@ local function reviews(st, short)
 			local title = review_title(st, r)
 			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-tag is-" .. r.id .. (if on then " is-on" else ""),
 				title = title, attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(on) },
-				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon), U.text("", label, "t") }))
+				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon), U.text("kit-tag-t", label, "t") }))
 		end
 	end
 	return out
@@ -317,20 +317,30 @@ local function status(st)
 	return out
 end
 
--- The Mac: each state is one chip in the headings row.
+-- The Mac: each state is one chip on a line of its own over the table, so a
+-- long state never runs under the sphere headings; short of room the line
+-- cuts a chip's words, and the chip stays its button (its label names the
+-- verb). The check that runs is a spinner beside the reviews
+-- in the headings row instead: the table does not move each time a check
+-- starts and ends.
 local function status_chips(st)
-	local out = {}
+	local line, busy = {}, nil
 	for i, s in status(st) do
 		if s.bad then continue end
+		if s.busy then
+			busy = U.el("span", { key = "status-" .. i, class = "kit-tag kit-est is-busy", title = s.title,
+				attrs = { role = "status", ["aria-label"] = s.text } }, { U.wait_spinner(s.text) })
+			continue
+		end
 		local label = if st.wide then s.text else s.short or s.text
 		if s.joined and s.label then label = label .. " · " .. s.label end
-		local kids = nodes(if s.busy then U.wait_spinner(s.label or s.text) else nil, U.text("", label, "t"))
+		local kids = { U.text("kit-est-t", label, "t") }
 		-- A control stays a button while it waits, so its box does not change.
-		table.insert(out, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
+		table.insert(line, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
 			title = s.title .. (s.more or ""),
 			attrs = { ["aria-label"] = s.label or s.text }, actions = if s.act then { click = s.act } else nil }, kids))
 	end
-	return out
+	return line, busy
 end
 
 -- A row with words: a failed check on every width (`bad`), and the phone's
@@ -405,7 +415,7 @@ local function sphere_row(st)
 	return U.div("kit-srow kit-only-ph", kids, "srow")
 end
 
-local function headings(st, cols)
+local function headings(st, cols, busy)
 	local heads = {}
 	for _, c in cols do
 		local on = st.only and c.index == st.column
@@ -422,7 +432,7 @@ local function headings(st, cols)
 		)))
 	end
 	local left = reviews(st, not st.wide)
-	for _, chip in status_chips(st) do table.insert(left, chip) end
+	if busy then table.insert(left, busy) end
 	return U.div("kit-r kit-mx-h", { U.div("kit-n", left, "n"), U.div("kit-cells", heads, "cells") }, "headings")
 end
 
@@ -1190,7 +1200,9 @@ local function grid(st, cols, head)
 		end
 		local item = entry.item
 		if item then
-			table.insert(rows, row(st, item, cols))
+			local item_row = row(st, item, cols)
+			table.insert(rows, item_row)
+			local lines_at = #rows + 1
 			-- An item the sphere in view does not get goes under "Not loaded" on the phone.
 			local kind = if pending and not Model.out(st.model, item, col) then chip_kind(item.kind) else nil
 			if kind then table.insert(kind.chips, chip(st, item, col)) end
@@ -1226,6 +1238,9 @@ local function grid(st, cols, head)
 					if pending then pending.lines = true end
 				end
 			end
+			-- Where the rows run in two columns (kit.css), a row with lines of its
+			-- own takes the whole width, so its lines stay under it.
+			if #rows >= lines_at then item_row.p.class ..= " has-nt" end
 			if st.review then table.insert(rows, review_line(st, item)) end
 		elseif entry.more then
 			local label = if entry.full then "Show fewer" else "… " .. tostring(entry.more) .. " more"
@@ -1281,11 +1296,12 @@ local function grid(st, cols, head)
 		table.insert(groups, U.div("kit-grp", lines, "notices"))
 	end
 	-- `base` counts the loadout's nodes too: "No matches" shows on the phone under its review lines.
-	if #groups == base then
-		table.insert(groups, U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
-			elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty"))
-	end
-	return U.div("kit-mx-b", groups, "grid")
+	local empty = if #groups == base then U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
+		elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty") else nil
+	-- The rows sit in one box as tall as they are: a sticky heading stays inside
+	-- its parent's box (Tern `sticky_offset`), and the scroller's own box is only
+	-- as tall as the view, so the headings left with the rows after a long scroll.
+	return U.div("kit-mx-b", nodes(U.div("kit-mx-i", groups, "rows"), empty), "grid")
 end
 
 local function pane_head(title, icon, close, label)
@@ -1399,7 +1415,9 @@ end
 -- the tree holds the Mac's table and the phone's own nodes (`kit-only-ph`),
 -- and each client's CSS shows its layout (kit.css: `@media` for the phone,
 -- whose window is its pane; `@container` for a narrow Mac pane). `st.wide`
--- only tunes the Mac's keys and words.
+-- alone says whether the open item sits beside the table or covers it: the
+-- Mac's keys and acts follow it, and so does its CSS (`kit-a.is-narrow`), so
+-- a control never shows that a covered table would swallow.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
 	local children, shown = {}, 0
@@ -1430,10 +1448,12 @@ function V.body(st, status_text, cx)
 		Kit.progress(st)
 		local model = st.model
 		for _, node in status_rows(st, false) do table.insert(children, node) end
+		local line, busy = status_chips(st)
+		if #line > 0 then table.insert(children, U.div("kit-stl kit-only-dk", line, "states")) end
 		-- Every sphere has its column; past the room the table gets, the body scrolls sideways.
 		local cols = model.columns
 		shown = #cols
-		table.insert(children, grid(st, cols, headings(st, cols)))
+		table.insert(children, grid(st, cols, headings(st, cols, busy)))
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end
@@ -1442,7 +1462,8 @@ function V.body(st, status_text, cx)
 	local panel = if st.model then (if st.selected then item_detail(st)
 		else SourceView.inspector(st) or sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
-	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
+	-- `is-narrow`: the open item covers the table (kit.css), as `st.wide` decides for the keys and acts.
+	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "") .. (if st.wide then "" else " is-narrow")
 		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
 		actions = if st.display then { click = "kit-outside" } else nil },
 		nodes(U.div("kit-mx" .. (if st.only then " has-col" else "")

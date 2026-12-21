@@ -157,16 +157,22 @@ end
 check("the Kit page shows the worker deadline with its reach estimate", deadline_visible(View.body(estimates)))
 Kit.leave(estimates)
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
-check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.g1.r1.n.reach")
+check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.rows.g1.r1.n.reach")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
 -- An open item is the pane beside the table on every width, never a sheet.
 check("an open item is the pane, not a sheet", View.sheet(state) == nil
 	and any_node(View.body(state, nil, { cols = 140, rows = 45 }), function(p) return p.key == "kit-item" end))
 verify_children(View.body(state, nil, { cols = 140, rows = 45 }))
 Kit.act(state, "kit-close")
+local folded_key = state.cursor_key
 Kit.act(state, "kit-fold-group", "1")
 Kit.progress(state)
-check("a folded bundle cannot keep the keyboard cursor", state.cursor_key == nil)
+local function cursor_shown()
+	for _, item in state.visible do if item.key == state.cursor_key then return true end end
+	return false
+end
+check("a folded bundle cannot keep the keyboard cursor: it takes the row now in its place",
+	state.cursor_key ~= folded_key and (state.cursor_key == nil or cursor_shown()))
 Kit.act(state, "kit-find")
 Kit.key(state, { name = "p", text = "publish-manual" })
 Kit.progress(state)
@@ -350,6 +356,8 @@ end
 local before = scan(10)
 before.fingerprint, before.policyFile = "new", "/home/spheres.json"
 before.items[5].discovered = true
+-- alpha does not get the beta rule: an empty cell the light scan below must keep.
+before.columns[1].cells["3"] = nil
 local ledger = Kit.save(reloaded)
 check("a hidden Kit restores the journal result without another action", ledger.undo.id == "saved-plan" and not ledger.recover_id)
 open_page(reloaded)
@@ -380,6 +388,9 @@ finish(light)
 check("the timer preserves measured reach and discovery-only rows",
 	reloaded.model.columns[1].stale and not reloaded.model.columns[1].estimated and #reloaded.model.items == 5
 	and Model.cell(reloaded.model.items[1], reloaded.model.columns[1]).tone == "restricted")
+check("until the check ends only the changed item reads Unknown; an unchanged item keeps its empty cell",
+	Model.cell(reloaded.model.items[4], reloaded.model.columns[1]).tone == "unknown"
+	and Model.cell(reloaded.model.items[3], reloaded.model.columns[1]).tone == "absent")
 check("a change the timer finds starts the omp check without a button",
 	#requests == 1 and requests[1].argv[7] == "--reach" and reloaded.pending == "full"
 	and not any_node(View.body(reloaded), function(p) return p.text == "May have changed" or p.label == "Check with omp" end))
@@ -1376,6 +1387,42 @@ do
 	check("beside the matrix the open item follows the cursor",
 		page.selected == page.cursor_key and page.selected ~= page.model.items[1].key)
 	Kit.leave(page)
+
+	-- After a change and its scan, the next key acts where the cursor was.
+	do
+		local function rescan(st, data)
+			Kit.act(st, "kit-refresh")
+			finish(data)
+			drain_secrets()
+			Kit.progress(st)
+		end
+		local moving = page_with(scan(4250))
+		moving.cursor_key = moving.model.items[1].key
+		local moved = scan(4250)
+		moved.items[1].path, moved.items[1].bundle = "/home/beta/.agents/skills/publish-manual/SKILL.md", "/home/beta/.agents"
+		rescan(moving, moved)
+		local item = moving.model.items[moving.model.by_key[moving.cursor_key] or 0]
+		check("after a Move the cursor stays on the item in its new place", item ~= nil and item.bundle == "/home/beta/.agents")
+		local at
+		for i, row in moving.visible do if row.key == moving.cursor_key then at = i end end
+		local next_key = moving.visible[at + 1].key
+		local deleted = scan(4250)
+		table.remove(deleted.items, 1)
+		deleted.columns[1].cells = {}
+		rescan(moving, deleted)
+		check("after a Delete the cursor keeps its place, on the row now there", moving.cursor_key == next_key)
+		-- A narrow pane, where the open item covers the table: the controls around it still work.
+		moving.wide = false
+		Kit.act(moving, "kit-row", moving.stamp .. ":1")
+		Kit.act(moving, "kit-display")
+		check("Kit display opens over an item that covers the table", moving.display and moving.selected ~= nil)
+		Kit.key(moving, { name = "escape" })
+		check("esc closes Kit display first and keeps the item", not moving.display and moving.selected ~= nil)
+		Kit.act(moving, "kit-cost")
+		check("Spheres opens over an item that covers the table", moving.proactive_panel == "cost" and moving.selected ~= nil)
+		Kit.act(moving, "kit-proactive-close")
+		Kit.leave(moving)
+	end
 
 	-- A learned skill that also has a fault: one list never answers for the other.
 	local spaced = scan(4246)
@@ -3606,6 +3653,10 @@ do
 	local function chip(st, text)
 		return any_node(View.body(st), function(p) return p.text == text end)
 	end
+	-- The running check: the Mac's spinner beside the reviews.
+	local function checking(st)
+		return any_node(View.body(st), function(p) return p.class == "kit-tag kit-est is-busy" end)
+	end
 	-- Kit keeps its states by the page's ui, weakly: hold each ui here.
 	local uis = {}
 	local function page()
@@ -3620,7 +3671,7 @@ do
 	estimates.omp, estimates.columns[1].checked, estimates.columns[1].estimated = nil, false, true
 	answer(estimates)
 	check("the estimates show at once and say the check is running",
-		first.model and first.model.omp.status == "checking" and chip(first, "Checking") and not chip(first, "omp not found"))
+		first.model and first.model.omp.status == "checking" and checking(first) and not chip(first, "omp not found"))
 	check("the chip calls them estimates, not the last check",
 		any_node(View.body(first), function(p) return p.title == "These rows are estimates. Kit is checking with omp." end))
 	local full = scan(2)
@@ -3629,7 +3680,7 @@ do
 	answer(full)
 	local stored = replies[files["/data/kit-last-scan.json"]]
 	check("the full scan replaces the estimates and goes to disk",
-		first.model.omp.status == "ready" and not first.provisional and not chip(first, "Checking") and stored and stored.reply.items[1])
+		first.model.omp.status == "ready" and not first.provisional and not checking(first) and stored and stored.reply.items[1])
 	check("the file on disk never holds an MCP server's start error", stored.reply.notices[#stored.reply.notices].message == nil
 		and full.notices[#full.notices].kind == "mcp-start-failure")
 	Kit.leave(first)
@@ -3637,7 +3688,7 @@ do
 	local reloaded = page()
 	Kit.open(reloaded)
 	check("after a reload the last check shows before any scan replies",
-		reloaded.model and reloaded.model.omp.status == "ready" and reloaded.provisional == "cache" and kinds() == "--reach" and chip(reloaded, "Checking")
+		reloaded.model and reloaded.model.omp.status == "ready" and reloaded.provisional == "cache" and kinds() == "--reach" and checking(reloaded)
 		and any_node(View.body(reloaded), function(p) return p.title == "These rows are from the last check. Kit is checking with omp again." end))
 	Kit.leave(reloaded)
 	answer(scan(3))

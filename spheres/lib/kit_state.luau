@@ -31,8 +31,11 @@ local RANK = { light = 1, probe = 2, full = 3 }
 local FIND = "main.app.row.kit-find.field.editor"
 Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
--- A sphere heading's reveal target (kit_view `headings`), past the fixed names.
-local REACH = "main.app.body.kit.matrix.grid.headings.cells.c%d.reach"
+-- The table's rows (kit_view `grid`), the top of the list, and a sphere
+-- heading's reveal target (kit_view `headings`), past the fixed names.
+local ROWS = "main.app.body.kit.matrix.grid.rows"
+local TOP = ROWS .. ".top"
+local REACH = ROWS .. ".headings.cells.c%d.reach"
 -- A group folds only when it is long: past FOLD_OVER skills (or rows, for a
 -- group without a bundle) it shows FOLD_SHOW and folds the rest.
 local FOLD_OVER, FOLD_SHOW = 20, 12
@@ -216,6 +219,11 @@ local function merge_scan(st, data, light)
 			index[item.key], keep[item.key] = #data.items, true
 		end
 	end
+	-- Each unchanged item: its index in the old reply and in this one.
+	local kept_at = {}
+	for id, item in old.items do
+		if keep[item.key] then kept_at[tostring(id)] = tostring(index[item.key]) end
+	end
 	for _, col in data.columns do
 		local previous = measured[col.name]
 		if not previous or previous.project ~= col.project then continue end
@@ -223,9 +231,15 @@ local function merge_scan(st, data, light)
 		col.remoteDependent = col.remoteDependent or previous.remoteDependent
 		col.bundles, col.cells = previous.bundles, {}
 		col.reason = "What loads changed since the last check"
-		for id, raw_cell in previous.raw_cells do
-			local item = old.items[tonumber(id)]
-			if item and keep[item.key] then col.cells[tostring(index[item.key])] = raw_cell end
+		-- Decision 29: only the changed items read Unknown until the check ends. An
+		-- unchanged item keeps its cell, and one the sphere did not get (no cell)
+		-- keeps that too (`known`, kit_model `Model.cell`), through further light scans.
+		col.known = {}
+		for id, at in kept_at do
+			if previous.stale and not previous.known[id] then continue end
+			col.known[at] = true
+			local raw_cell = previous.raw_cells[id]
+			if raw_cell then col.cells[at] = raw_cell end
 		end
 	end
 end
@@ -262,6 +276,8 @@ local function receive(st, data, mode)
 	local light, shown = mode == "light", mode == "cache" or mode == "paint"
 	-- A hidden page starts no reads of its own: the next open does.
 	local quiet = shown or not st.active
+	-- The rows before this reply, so the cursor can follow an item that a change moved (`moved_to`).
+	st.prior_keys = st.model and st.model.by_key
 	st.model = Model.load(data)
 	-- The scan after a change shows its result: the pending mark on its cell goes.
 	if not shown and st.optimistic and st.optimistic.done then st.optimistic = nil end
@@ -673,9 +689,27 @@ function Kit.folded(st, source)
 	return fold == 0 or (fold == nil and source.kind == "rest")
 end
 
+-- The item that `key` names after a change moved it (Move to…, Move to Kit):
+-- the one of its kind and name that the rows before this reply did not have.
+local function moved_to(st, key)
+	local prior = st.prior_keys
+	if not prior or prior[key] == nil or st.model.by_key[key] ~= nil then return nil end
+	local parts = string.split(key, "\0")
+	for _, item in st.model.by_name[parts[1] .. "\0" .. parts[#parts]] or {} do
+		if prior[item.key] == nil then return item.key end
+	end
+	return nil
+end
+
 function Kit.progress(st)
 	if not st.model or not st.dirty then return end
 	st.dirty = false
+	-- The cursor's place in the rows drawn before, for when its item leaves the view.
+	local cursor_at
+	if st.cursor_key then
+		for i, item in st.visible or {} do if item.key == st.cursor_key then cursor_at = i; break end end
+		if not st.provisional then st.cursor_key = moved_to(st, st.cursor_key) or st.cursor_key end
+	end
 	st.new, st.faults = Model.review(st.model, st.seen, st.left)
 	st.review_count = st.new + st.faults
 	if st.review == true then st.review = if st.new > 0 or st.faults == 0 then "new" else "fault" end
@@ -749,7 +783,10 @@ function Kit.progress(st)
 	-- Rows from disk or estimates can lack the cursor's row: the full scan finds it.
 	if st.cursor_key and not st.provisional then
 		for _, item in st.visible do if item.key == st.cursor_key then return end end
-		st.cursor_key = nil
+		-- Its item left the view (deleted, or a change the view hides): the
+		-- cursor keeps its place, so the next key acts on the row now there.
+		local at = cursor_at and st.visible[math.min(cursor_at, #st.visible)]
+		st.cursor_key = if at then at.key else nil
 	end
 end
 
@@ -782,6 +819,24 @@ local function close_item(st)
 	if st.selected then Write.keep_auto(st) end
 	st.selected, st.fields = nil, nil
 end
+
+-- Find's words changed: the list starts again at its top, where the first match is.
+local function query_changed(st)
+	st.limit, st.cursor_key = Kit.ROW_STEP, nil
+	st.callbacks.reveal(TOP, "start")
+	mark(st)
+end
+
+-- On a narrow pane the open item covers the table (kit_view `V.body`, `is-narrow`):
+-- what the table holds waits under it, while the controls around it work over
+-- the item: Kit display, Find, Spheres and the reviews, and the item's own verbs.
+local OVER_ITEM = {
+	["kit-close"] = true, ["kit-seen"] = true, ["kit-open"] = true, ["kit-source"] = true, ["kit-copy-command"] = true,
+	["kit-ask"] = true, ["kit-check"] = true, ["kit-project-pick"] = true, ["kit-refresh"] = true,
+	["kit-display"] = true, ["kit-info"] = true, ["kit-group"] = true, ["kit-group-phone"] = true, ["kit-shelf"] = true,
+	["kit-start-budget"] = true, ["kit-find"] = true, ["kit-find-close"] = true, ["kit-find-clear"] = true,
+	["kit-cost"] = true, ["kit-sphere"] = true, ["kit-cost-view"] = true, ["kit-review"] = true,
+}
 
 local function select_item(st, item)
 	if st.selected ~= item.key then close_item(st) end
@@ -824,7 +879,7 @@ local function change_column(st, i, only, top)
 	local col = st.model.columns[i]
 	if not col then return end
 	st.column, st.column_name, st.only = i, col.name, only
-	if top then st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+	if top then st.callbacks.reveal(TOP, "start")
 	else st.callbacks.reveal(string.format(REACH, i), "nearest") end
 	mark(st)
 end
@@ -852,7 +907,7 @@ local function cursor(st, dir)
 	end
 	for _, row in st.rows do
 		if row.item == item then
-			st.callbacks.reveal("main.app.body.kit.matrix.grid.g" .. row.group .. ".r" .. item.index .. ".n.reach")
+			st.callbacks.reveal(ROWS .. ".g" .. row.group .. ".r" .. item.index .. ".n.reach")
 			break
 		end
 	end
@@ -966,8 +1021,7 @@ function Kit.act(st, act, value)
 		return Write.act(st, act, value)
 	end
 	if st.write.form then return true end
-	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
-		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" and act ~= "kit-project-pick" and act ~= "kit-refresh" then return true end
+	if st.selected and not st.wide and not OVER_ITEM[act] then return true end
 	-- Tern feedback 68: the press that chooses a hold row also sends outside to
 	-- a sheet it opens. Wait for that press to finish before opening the sheet.
 	if act == "kit-chip-hold" and value then
@@ -1060,9 +1114,12 @@ function Kit.act(st, act, value)
 	elseif act == "kit-start-budget" and st.display and st.callbacks.set_budget then
 		if StartBudget.valid(value) and value ~= st.callbacks.budget() then st.callbacks.set_budget(value); scan(st) end
 	elseif act == "kit-refresh" then scan(st)
-	elseif act == "kit-find" then st.find = true; st.display = nil; st.callbacks.focus(FIND)
+	elseif act == "kit-find" then
+		-- An item that covers the table would hide what Find finds.
+		if st.selected and not st.wide then close_item(st); st.project_focus, st.project_pending = nil, nil end
+		st.find = true; st.display = nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
-	elseif act == "kit-find-clear" then Edit.set(st.query, ""); st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st); st.callbacks.focus(if st.find then FIND else "main.app")
+	elseif act == "kit-find-clear" then Edit.set(st.query, ""); query_changed(st); st.callbacks.focus(if st.find then FIND else "main.app")
 	elseif act == "kit-display" then
 		if st.find then st.find = nil; st.callbacks.focus("main.app") end
 		st.display = not st.display or nil
@@ -1071,11 +1128,11 @@ function Kit.act(st, act, value)
 	elseif act == "kit-group-phone" then
 		-- The phone groups by kind (its loadout) or by bundle, which also takes the Mac's grouping off kind.
 		if Kit.loadout_view(st) then st.phone_bundles, st.by_kind = true, false else st.phone_bundles = nil end
-		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+		st.callbacks.reveal(TOP, "start")
 		mark(st)
 	elseif act == "kit-group" or act == "kit-shelf" then
 		if act == "kit-group" then st.by_kind = not st.by_kind else st.hide_shelf = not st.hide_shelf end
-		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+		st.callbacks.reveal(TOP, "start")
 		mark(st)
 	elseif act == "kit-notice-open" then
 		-- A file in the faults list that Kit cannot read: open it to fix it.
@@ -1089,7 +1146,7 @@ function Kit.act(st, act, value)
 	elseif act == "kit-review" then
 		local mode = if value == "fault" then "fault" else "new"
 		st.review, st.limit, st.cursor_key, st.selected = if st.review == mode then nil else mode, Kit.ROW_STEP, nil, nil
-		st.callbacks.reveal("main.app.body.kit.matrix.grid.top", "start")
+		st.callbacks.reveal(TOP, "start")
 		mark(st)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
 	elseif act == "kit-close" then close_item(st); st.project_focus, st.project_pending = nil, nil; st.callbacks.focus("main.app")
@@ -1195,7 +1252,7 @@ function Kit.event(st, ev)
 	local buf = if project then st.project else st.query
 	if Edit.native(buf, ev, true) == "changed" then
 		-- A new folder: the verb follows it, and an earlier answer for another folder goes.
-		if project then st.project_error = nil else st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
+		if project then st.project_error = nil else query_changed(st) end
 	end
 	return true
 end
@@ -1235,8 +1292,9 @@ function Kit.key(st, key, bound)
 		if Write.key(st, key, item) then return true end
 	end
 	if plain and name == "escape" then
-		if st.selected then Kit.act(st, "kit-close")
-		elseif st.display then st.display = nil
+		-- Kit display opens over the open item: esc closes the top one first.
+		if st.display then st.display = nil
+		elseif st.selected then Kit.act(st, "kit-close")
 		elseif st.find then Kit.act(st, "kit-find-close")
 		elseif st.selecting or st.chip_extra then Kit.act(st, "kit-chip-clear")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
@@ -1252,7 +1310,7 @@ function Kit.key(st, key, bound)
 		if name ~= "enter" and #(key.text or "") <= 2048 then
 			local buf = if st.project_focus then st.project else st.query
 			if Edit.key(buf, key) == "changed" then
-				if st.project_focus then st.project_error = nil else st.limit, st.cursor_key = Kit.ROW_STEP, nil; mark(st) end
+				if st.project_focus then st.project_error = nil else query_changed(st) end
 			end
 		end
 		return true

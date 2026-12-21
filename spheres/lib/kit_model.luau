@@ -70,10 +70,13 @@ function Model.cell(item, column)
 		return { label = if column.reason and column.reason:find("Varies by project", 1, true) then "Varies by project" else "Unknown",
 			reason = column.reason, tone = "unknown" }
 	end
-	if column.stale and not column.cells[tostring(item.index)] then
+	local at = tostring(item.index)
+	local cell = column.cells[at]
+	-- A light scan's column (kit_state `merge_scan`): only an item that changed since the check reads Unknown.
+	if column.stale and not cell and not (column.known and column.known[at]) then
 		return { label = "Unknown", reason = "The source changed since the last check", tone = "unknown" }
 	end
-	return column.cells[tostring(item.index)] or CLOSED
+	return cell or CLOSED
 end
 
 local function display(item, raw)

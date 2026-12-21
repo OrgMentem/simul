@@ -1895,6 +1895,12 @@ end
 function Write.act(st, act, value, row_item)
 	-- Always never stops at the guards below: it saves now or waits (`always_act`).
 	if act == "kit-w-always" then return always_act(st, value, row_item or Write.item(st, st.selected)) end
+	-- A cell clicked while this page's own change applies waits its turn, as while it plans (`enqueue_cell` needs
+	-- that change's flight, so a recovery after a reload queues nothing).
+	if st.write_busy and st.recover_op == "apply" and act == "kit-w-cell-quick" and row_item then
+		enqueue_cell(st, row_item, value)
+		return true
+	end
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" then return true end
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then

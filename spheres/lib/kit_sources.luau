@@ -91,10 +91,13 @@ function S.refresh(st, lazy)
 				end
 			end
 			s.imports, s.spheres, s.list_error = raw.imports, raw.spheres, nil
-			-- A sphere chip in a source's details shows its new state until the list does.
+			-- A sphere chip in a source's details shows its new state until the list does, or until that change
+			-- is no longer the last one (Undo took it back): then the list's state is the one to show.
 			local form = s.form
-			local flipped = form and form.flip and s.by_id[form.id]
-			if flipped and not s.busy and (table.find(flipped.spheres, form.flip.sphere) ~= nil) == form.flip.on then form.flip = nil end
+			local flip = form and form.flip
+			local flipped = flip and s.by_id[form.id]
+			if flipped and not s.busy and ((table.find(flipped.spheres, flip.sphere) ~= nil) == flip.on
+				or flip.id and not (st.undo and st.undo.id == flip.id)) then form.flip = nil end
 		else s.list_error = why or "Kit could not list the sources" end
 		if s.reload then s.reload = nil; S.refresh(st) end
 		repaint(st)
@@ -336,6 +339,7 @@ function apply(st, form)
 				-- mark stays until the list shows the change (`form.flip`).
 				if chip_draft(form, draft) then
 					form.draft, form.screen, form.applied = nil, "detail", draft.id
+					if form.flip then form.flip.id = draft.id end
 					end_chip(form)
 				elseif form.quiet then s.form = nil else show(st, nil) end
 				remember(st, nil)

@@ -4399,6 +4399,11 @@ do
 		selection = { { kind = "bundle", path = "/home/shared", name = "shared" } }, before = { projects = {} }, after = { projects = {} },
 		warnings = {}, steps = {} })
 	check("Also use with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":3:2")
+	check("a click on another empty cell while the change applies waits its turn too", page.cell_queue and #page.cell_queue == 2
+		and page.cell_queue[2].after == "open" and page.cell_queue[2].column == "beta")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":3:2")
+	check("and a second click on it takes it back out", page.cell_queue and #page.cell_queue == 1)
 	finish({ version = 1, id = "use", op = "attach-bundle", phase = "done" })
 	check("the Undo line names the effect", page.undo.id == "use" and page.undo.what == "Also use · shared in beta · +2 items")
 	finish(give_scan())
@@ -4500,6 +4505,23 @@ do
 		else finish(raw_scan()) end
 	end
 	check("and its chips show the source out of that sphere again", titled("Use in beta") ~= nil)
+	-- Undo before the list shows the change: every chip takes a tap again once Undo ends.
+	click("kit-s-use=beta")
+	finish(draft("source-attach", "use-beta-2", {}, { attachSpheres = { "beta" } }))
+	finish({ version = 1, id = "use-beta-2", op = "source-attach", phase = "done" })
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
+	check("a list from before the change keeps the chip's mark", page.sources.form.flip ~= nil and titled("Stop using in beta").actions == nil)
+	click("kit-w-undo=use-beta-2")
+	finish({ version = 1, id = "undo-use-2", parent = "use-beta-2", op = "undo-source-attach", phase = "done" })
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
+	check("an Undo before the list caught up leaves every chip tappable", page.sources.form.flip == nil
+		and titled("Use in beta").actions ~= nil and titled("Stop using in alpha").actions ~= nil)
 	click("kit-s-use=alpha")
 	check("a chip of a sphere that uses it stops it there", #requests == 1 and table.find(requests[1].argv, "detach")
 		and table.concat(inputs.request.spheres, ",") == "alpha")

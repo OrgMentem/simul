@@ -346,7 +346,12 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
  * that keeps the source through another sphere, another sphere that loses it with them, and in a sphere that loses it
  * another copy of one of its skills that agents get in its place (its name and bundle change).
  */
-function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, spheres: string[], skills: Skill[]) {
+function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, generation: string, spheres: string[], recorded: Skill[]) {
+	// The installed generation as it is on disk, local additions included: one of them can hide another copy too.
+	// Its proof makes Apply refuse a later change, as for Use in.
+	const live = path.join(generationRoot(bundle, generation), "skills"), files = diskSkills(plainPath(live));
+	const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
+	const skills = liveSkills(recorded, files);
 	const policy = attachments(ctx, scan, id, bundle, spheres, false);
 	const next = { ...scan, policy: policy.policy }, before = reachSpheres(scan, bundle), after = reachSpheres(next, bundle);
 	const surprises = policy.warnings.filter(warning => !policy.routine.includes(warning));
@@ -365,7 +370,7 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, sph
 			surprises.push(`${sphere}: ${name} loads from ${path.basename(other)} instead`);
 		}
 	}
-	return { policy, after, surprises: [...new Set(surprises)] };
+	return { steps: [proof, ...policy.steps], access: policy.access, warnings: policy.warnings, after, surprises: [...new Set(surprises)] };
 }
 
 /** What keeps skill `name` off in a sphere's startup plan, from the sphere's `settings` block and its lists alike:
@@ -658,10 +663,13 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		if (chosen.some(name => !direct.has(name))) refuse("A chosen sphere no longer uses this source");
 		// Under the lock, against the spheres file as it is now: a sphere linked since, or a copy that takes the
 		// source's place, makes a new draft to review.
-		const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, chosen, draft.skills);
+		if (!draft.applyGeneration) refuse("The source changed; make a new draft");
+		const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, draft.applyGeneration, chosen, draft.skills);
 		if (!equal(detach.after, draft.spheres) || !equal(detach.surprises, journal.plan.surprises ?? [])) {
+			// The new draft writes what its review shows: its own policy steps, access and warnings.
 			draft.spheres = detach.after;
 			journal.plan.surprises = detach.surprises;
+			Object.assign(journal.plan, { steps: detach.steps, access: detach.access, warnings: detach.warnings });
 			journal.effect = hash(JSON.stringify(journal.plan));
 			save(journalPath(ctx, journal.plan.id), journal);
 			throw new SourceReview(journal);
@@ -924,10 +932,11 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		const spheres = approvedSpheres(scan, request.spheres), direct = directSpheres(scan, bundle);
 		for (const name of spheres) if (!direct.includes(name))
 			refuse(view.spheres.includes(name) ? `${name} gets this source through another sphere` : `${name} does not use this source`);
-		const detach = detachPlan(ctx, scan, receipt, bundle, spheres, view.skills);
+		const detach = detachPlan(ctx, scan, receipt, bundle, record.generation, spheres, view.skills);
 		view.detachSpheres = spheres;
 		view.spheres = detach.after;
-		return { draft: bridge.draft(store(ctx, "detach", receipt, view, detach.policy.steps, detach.policy.access, detach.policy.warnings, detach.surprises)) };
+		view.applyGeneration = record.generation;
+		return { draft: bridge.draft(store(ctx, "detach", receipt, view, detach.steps, detach.access, detach.warnings, detach.surprises)) };
 	}
 	if (verb === "remove") {
 		const policy = attachments(ctx, scan, receipt, bundle, directSpheres(scan, bundle), false);

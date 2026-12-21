@@ -159,7 +159,11 @@ test("Stop using checks again under the Apply lock: a sphere linked since turns 
 		expect(refused.status).toBe(1);
 		expect(read(f.policy)).toBe(policy);
 		expect(f.current(installed.id).spheres.slice().sort()).toEqual(["a", "b"]);
-		expect(JSON.parse(refused.stdout).draft?.surprises ?? JSON.parse(refused.stdout).surprises).toContain("b loses this source too");
+		const reply = JSON.parse(refused.stdout), fresh = (reply.draft ?? reply) as Draft;
+		expect(fresh.surprises).toContain("b loses this source too");
+		// The refreshed draft writes what it shows: its Apply takes the source out of both.
+		expect(f.run(["apply", fresh.id, fresh.effect, "--yes", "--json"]).status).toBe(0);
+		expect(f.list().sources.find(row => row.id === installed.id)?.spheres).toEqual([]);
 	} finally { f.close(); }
 });
 
@@ -170,5 +174,42 @@ test("Stop using names the other copy of a skill that agents get in its place", 
 		const second = f.install(plain(f.remote("second")).url, ["a"]);
 		const { draft } = f.source<{ draft: Draft }>("detach", { id: first.id, spheres: ["a"] });
 		expect(draft.surprises).toEqual([`a: ${skillName} loads from ${second.bundle.split("/").pop()} instead`]);
+	} finally { f.close(); }
+});
+
+test("Stop using reads the installed generation: a skill added there that hides another copy is a surprise", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const added = path.join(installed.generation, "skills", "local-docs");
+		fs.mkdirSync(added, { recursive: true });
+		fs.writeFileSync(path.join(added, "SKILL.md"), "---\nname: local-docs\ndescription: Local docs\n---\nBody\n");
+		const regular = path.join(f.a, "skills", "local-docs");
+		fs.mkdirSync(regular, { recursive: true });
+		fs.writeFileSync(path.join(regular, "SKILL.md"), "---\nname: local-docs\ndescription: Regular docs\n---\nBody\n");
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["a"] });
+		expect(draft.surprises).toContain(`a: local-docs loads from ${path.basename(f.a)} instead`);
+	} finally { f.close(); }
+});
+
+test("A detach draft refreshed under the lock writes its new policy: Apply on it succeeds for a sphere based on the chosen one", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["a"] });
+		editPolicy(f.policy, raw => {
+			const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+			(raw.spheres[0] as Record<string, unknown>).template_id = id(1);
+			(raw.spheres[1] as Record<string, unknown>).template_id = id(2);
+			(raw.spheres[1] as Record<string, unknown>).bundles = (raw.spheres[0] as Record<string, unknown>).bundles;
+			(raw as Record<string, unknown>).editors = { simul: { based_on: { b: { sphere: "a", template_id: id(1), child_id: id(2) } } } };
+		});
+		const refused = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(refused.status).toBe(1);
+		const reply = JSON.parse(refused.stdout), fresh = (reply.draft ?? reply) as Draft;
+		expect(fresh.surprises?.length).toBeGreaterThan(0);
+		const second = f.run(["apply", fresh.id, fresh.effect, "--yes", "--json"]);
+		expect(second.stdout).not.toContain("loads different items");
+		expect(second.status).toBe(0);
 	} finally { f.close(); }
 });

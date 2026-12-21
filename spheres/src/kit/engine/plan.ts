@@ -54,11 +54,6 @@ export interface ProjectKit<T extends Scan> {
 	prepare?(scan: T, folders: string[], files?: FileProjection): void;
 	/** Check several scans' folders at once; a later `prepare` with the same scan, folders and files reuses the result. */
 	prepareAll?(groups: { scan: T; folders: string[]; files?: FileProjection }[]): void;
-	/**
-	 * What omp reads in these folders besides the scan: settings, project sources and the omp executable.
-	 * Undefined when the stamp cannot show every change. Equal stamps and scans give the same checks.
-	 */
-	stamp?(scan: T, folders: string[]): string | undefined;
 }
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {

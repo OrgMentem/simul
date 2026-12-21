@@ -49,27 +49,28 @@ function Write.pending_cell(st, item, col)
 		return flight.after
 	end
 	for _, row in st.cell_queue or {} do
-		if matches(row) and row.column == col.name then return row.after, true end
+		if matches(row) and row.column == col.name and now(st) - row.at < OPTIMISTIC_MS then return row.after, true end
 	end
 	return nil
 end
 
--- What a quick click on this cell changes now: "deny" an open cell, "open" a lift of a list's deny.
+-- What a quick click on this cell changes now: "deny" an open cell, "open" a lift of a list's deny,
+-- and the list that the lift takes the item out of.
 local function quick_result(item, col)
 	local cell = Model.cell(item, col)
 	if cell.manual then return nil end
 	if cell.tone == "open" then return "deny" end
-	if cell.tone == "deny" and cell.list ~= nil then return "open" end
+	if cell.tone == "deny" and cell.list ~= nil then return "open", cell.list end
 	return nil
 end
 
--- A click on a cell while another change runs waits its turn instead of being lost; a second click
--- on a waiting cell takes it back out.
+-- A click on a cell while another cell's change runs waits its turn instead of being lost; a second
+-- click on a waiting cell takes it back out. Only a cell's change queues clicks: its scan drains them.
 local function enqueue_cell(st, item, value)
 	local col = st.model.columns[tonumber(value) or 0]
-	if not col or not Write.can_deny(item) then return end
 	local flight = st.optimistic
-	if flight and flight.path == item.path and flight.name == item.name and flight.kind == item.kind
+	if not col or not flight or flight.done or not Write.can_deny(item) then return end
+	if flight.path == item.path and flight.name == item.name and flight.kind == item.kind
 		and table.find(flight.spheres, col.name) then return end
 	local queue = st.cell_queue or {}
 	for i, row in queue do
@@ -79,9 +80,10 @@ local function enqueue_cell(st, item, value)
 			return
 		end
 	end
-	local after = quick_result(item, col)
+	local after, list = quick_result(item, col)
 	if not after then return end
-	table.insert(queue, { key = item.key, path = item.path, name = item.name, kind = item.kind, column = col.name, after = after })
+	table.insert(queue, { key = item.key, path = item.path, name = item.name, kind = item.kind, column = col.name,
+		after = after, list = list, at = now(st) })
 	st.cell_queue = queue
 end
 
@@ -97,7 +99,10 @@ function Write.run_cell_queue(st)
 		local item = Write.item(st, row.key)
 		local col
 		for _, each in st.model.columns do if each.name == row.column then col = each; break end end
-		if item and col and quick_result(item, col) == row.after then
+		local after, list
+		if item and col then after, list = quick_result(item, col) end
+		-- The cell still offers what the click asked for, from the same list, and the click is recent.
+		if after == row.after and list == row.list and now(st) - row.at < OPTIMISTIC_MS then
 			if #queue == 0 then st.cell_queue = nil end
 			Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
 			return
@@ -767,7 +772,7 @@ local function plan(st, draft, quick_cell, direct)
 					if done and done.phase == "done" then
 						if commit then Write.field_saved(st, commit) end
 						if flight then flight.done = true end
-					elseif flight and st.optimistic == flight then st.optimistic = nil end
+					elseif flight and st.optimistic == flight then st.optimistic, st.cell_queue = nil, nil end
 				end, true)
 				return
 			end
@@ -951,8 +956,7 @@ function change(st, cmd, id, choice, open_undo, complete)
 			st.write_scan()
 		end)
 	end
-	-- The plugin and CLI check costs about a second; one that passed a minute ago still holds.
-	if not st.callbacks.check_write or st.write_ready_at and now(st) - st.write_ready_at < READY_MS then perform(); return end
+	if not st.callbacks.check_write then perform(); return end
 	st.write_busy = true
 	st.callbacks.check_write(function(status)
 		if not current() then
@@ -964,6 +968,13 @@ function change(st, cmd, id, choice, open_undo, complete)
 			if complete then complete(nil, status) end
 			st.release_check()
 			st.callbacks.render()
+			return
+		end
+		-- The CLI's own version check costs a Bun start; this page's CLI does not change until a reload,
+		-- which makes a new page state. Spheres' presence above runs for every change.
+		if st.write_ready_at and now(st) - st.write_ready_at < READY_MS then
+			st.write_busy = nil
+			perform()
 			return
 		end
 		st.write_cli("--version", {}, nil, function(raw, why)

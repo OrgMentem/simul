@@ -12,8 +12,6 @@ import type { LocalState } from "./owners/index";
 
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
 	git?: KitCommit;
-	/** What the plan read, as `ProjectKit.stamp` and the scan show it; an apply soon after with the same inputs keeps the plan. */
-	inputs?: string;
 	reachChecked?: true; checkedProject?: string; retained?: { path: string; message: string }[];
 	adoptionRefusals?: Record<string, { choice: "done" | "undo"; why: string }>;
 	reachProgress?: { key: string; remaining: number; unchecked: { path: string; message: string }[] };

@@ -42,7 +42,11 @@ function V.mark(st, item)
 	return U.div("kit-tag kit-draft-mark", { U.icon("arrow-right"), U.text("", name, "label") }, "change")
 end
 
+-- "open" or "deny" for a cell whose change waits: a draft's staged result, or, with `true` second,
+-- a change in flight or in the queue that the cell shows at once (`Write.pending_cell`).
 function V.deny_mark(st, item, col)
+	local pending = Write.pending_cell(st, item, col)
+	if pending then return pending, true end
 	local reach = st.write.plan and st.write.plan.reach
 	if not reach or not reach.projects or reach.item ~= item.kind .. ":" .. item.name then return nil end
 	for _, project in reach.projects do
@@ -676,7 +680,10 @@ function V.bar(st, button, place, ny)
 	if st.recovery then
 		local choices = { finish = "Finish", ["finish Undo"] = "Finish Undo", keep = "Keep disk as it is", ["put-back"] = "Put back", ["cancel-put-back"] = "Cancel Put back" }
 		for _, choice in st.recovery.actions do table.insert(controls, button("recover-" .. choice, choices[choice], "kit-w-recover-choice=" .. choice)) end
-	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
+	elseif st.recover_id and not st.write_busy then
+		-- `recover_id` guards every write while it runs; Recover… is for one that a reload or a failure left.
+		table.insert(controls, button("recover", "Recover…", "kit-w-recover"))
+	end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then

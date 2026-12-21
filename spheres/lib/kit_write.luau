@@ -28,6 +28,84 @@ function Write.item(st, key)
 	return key and st.model.items[st.model.by_key[key]]
 end
 
+local function now(st)
+	return if st.api and st.api.now then st.api.now() else 0
+end
+
+-- A cell or chip that names its result shows that result at once, breathing, until the write and the
+-- scan after it end (C11). `st.optimistic` is the change in flight; `st.cell_queue` holds cells clicked
+-- while it runs, which apply in turn. A mark older than this cap draws the scan's state again.
+local OPTIMISTIC_MS = 60 * 1000
+local READY_MS = 60 * 1000
+
+-- The result a pending change gives the item in the column, and whether it waits in the queue:
+-- "open" or "deny", or nil.
+function Write.pending_cell(st, item, col)
+	local function matches(row)
+		return row.path == item.path and row.name == item.name and row.kind == item.kind
+	end
+	local flight = st.optimistic
+	if flight and now(st) - flight.at < OPTIMISTIC_MS and matches(flight) and table.find(flight.spheres, col.name) then
+		return flight.after
+	end
+	for _, row in st.cell_queue or {} do
+		if matches(row) and row.column == col.name then return row.after, true end
+	end
+	return nil
+end
+
+-- What a quick click on this cell changes now: "deny" an open cell, "open" a lift of a list's deny.
+local function quick_result(item, col)
+	local cell = Model.cell(item, col)
+	if cell.manual then return nil end
+	if cell.tone == "open" then return "deny" end
+	if cell.tone == "deny" and cell.list ~= nil then return "open" end
+	return nil
+end
+
+-- A click on a cell while another change runs waits its turn instead of being lost; a second click
+-- on a waiting cell takes it back out.
+local function enqueue_cell(st, item, value)
+	local col = st.model.columns[tonumber(value) or 0]
+	if not col or not Write.can_deny(item) then return end
+	local flight = st.optimistic
+	if flight and flight.path == item.path and flight.name == item.name and flight.kind == item.kind
+		and table.find(flight.spheres, col.name) then return end
+	local queue = st.cell_queue or {}
+	for i, row in queue do
+		if row.key == item.key and row.column == col.name then
+			table.remove(queue, i)
+			st.cell_queue = if #queue > 0 then queue else nil
+			return
+		end
+	end
+	local after = quick_result(item, col)
+	if not after then return end
+	table.insert(queue, { key = item.key, path = item.path, name = item.name, kind = item.kind, column = col.name, after = after })
+	st.cell_queue = queue
+end
+
+-- The next waiting cell, once no change, draft or sheet needs the page. A cell whose state the
+-- scan changed meanwhile is dropped: the click asked for the other state.
+function Write.run_cell_queue(st)
+	local queue = st.cell_queue
+	if not queue or not st.model then return end
+	local write = st.write
+	if st.write_busy or st.recover_id or st.recovery or st.consent_pending or write.form or write.plan or write.request then return end
+	while #queue > 0 do
+		local row = table.remove(queue, 1)
+		local item = Write.item(st, row.key)
+		local col
+		for _, each in st.model.columns do if each.name == row.column then col = each; break end end
+		if item and col and quick_result(item, col) == row.after then
+			if #queue == 0 then st.cell_queue = nil end
+			Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
+			return
+		end
+	end
+	st.cell_queue = nil
+end
+
 function Write.picks(st)
 	local items = {}
 	for _, key in st.write.picked or {} do
@@ -624,8 +702,15 @@ local function plan(st, draft, quick_cell, direct)
 	if draft.op == "move-learned" then
 		cmd, args, input = "move-learned", { "--skill", draft.name, "--sphere", draft.sphere }, nil
 	end
+	-- A deny or lift that a cell or chip named shows its result there at once (`Write.pending_cell`).
+	local flight = if direct and (draft.op == "deny" or draft.op == "lift") and type(draft.spheres) == "table" and not draft.inProjects
+		then { path = draft.path, name = draft.name, kind = draft.kind, spheres = draft.spheres,
+			after = if draft.op == "lift" then "open" else "deny", at = now(st) } else nil
+	if flight then st.optimistic = flight end
 	request(st, cmd, args, input, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry, write.consent_direct = nil, nil end
+		if flight and st.optimistic == flight then st.optimistic = nil end
+		if why then st.cell_queue = nil end
 		-- A field left in the item's details: its own refusal shows at that field (C17), now or when
 		-- the item opens again.
 		if commit then
@@ -672,12 +757,22 @@ local function plan(st, draft, quick_cell, direct)
 			write.plan, write.quick_cell = raw, nil
 			if direct and type(raw.surprises) == "table" and #raw.surprises == 0 and type(raw.effect) == "string"
 				and not st.recover_id and not st.recovery then
-				-- The item's sheet stays open: its chip shows the result, and the foot shows Undo.
-				apply_plan(st, raw.id, raw.effect, if commit then function(done)
-					if done and done.phase == "done" then Write.field_saved(st, commit) end
-				end else nil, true)
+				-- The item's sheet stays open: its chip shows the result, and the foot shows Undo. The field
+				-- keeps its text, not "Not saved yet", and the cell its pending mark until the scan after.
+				if flight then st.optimistic = flight end
+				local fields = commit and st.fields
+				if fields and fields.item == commit.item then fields.saving = commit.key end
+				apply_plan(st, raw.id, raw.effect, function(done)
+					if fields and fields.saving == commit.key then fields.saving = nil end
+					if done and done.phase == "done" then
+						if commit then Write.field_saved(st, commit) end
+						if flight then flight.done = true end
+					elseif flight and st.optimistic == flight then st.optimistic = nil end
+				end, true)
 				return
 			end
+			-- A draft or a refusal needs the reader: cells clicked meanwhile do not apply behind it.
+			st.cell_queue = nil
 			-- Kit proved that Also use loads the same items in the same order: it drafts that
 			-- instead, with a command of its own, and keeps this draft if that one refuses.
 			local folder = raw.kitFolder
@@ -856,7 +951,8 @@ function change(st, cmd, id, choice, open_undo, complete)
 			st.write_scan()
 		end)
 	end
-	if not st.callbacks.check_write then perform(); return end
+	-- The plugin and CLI check costs about a second; one that passed a minute ago still holds.
+	if not st.callbacks.check_write or st.write_ready_at and now(st) - st.write_ready_at < READY_MS then perform(); return end
 	st.write_busy = true
 	st.callbacks.check_write(function(status)
 		if not current() then
@@ -876,7 +972,9 @@ function change(st, cmd, id, choice, open_undo, complete)
 				return
 			end
 			st.write_busy = nil
-			if raw and not why then perform()
+			if raw and not why then
+				st.write_ready_at = now(st)
+				perform()
 			else
 				st.write.error = why or "Update the Simul CLI on this host"
 				if complete then complete(nil, st.write.error) end
@@ -1510,7 +1608,10 @@ end
 function Write.act(st, act, value, row_item)
 	if st.recover_id and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" then return true end
 	if not act:match("^kit%-w%-") then return false end
-	if st.write_busy then return true end
+	if st.write_busy then
+		if act == "kit-w-cell-quick" and row_item then enqueue_cell(st, row_item, value) end
+		return true
+	end
 	if FIELD_ACTS[act] then return field_act(st, act, value) end
 	if act:match("^kit%-w%-secret") then return Write.secret_act(st, act, value, row_item) end
 	-- After a secret change the next full scan reads the status again.

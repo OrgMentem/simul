@@ -263,6 +263,8 @@ local function receive(st, data, mode)
 	-- A hidden page starts no reads of its own: the next open does.
 	local quiet = shown or not st.active
 	st.model = Model.load(data)
+	-- The scan after a change shows its result: the pending mark on its cell goes.
+	if not shown and st.optimistic and st.optimistic.done then st.optimistic = nil end
 	if not shown and st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
 		st.undo = nil
 		if st.callbacks.save then st.callbacks.save() end
@@ -295,6 +297,7 @@ local function receive(st, data, mode)
 	if not (light and st.provisional) then st.error = nil end
 	settle(st)
 	run_queued(st)
+	if not quiet then Write.run_cell_queue(st) end
 end
 
 -- The sphere column and the open item for the current model: after a scan,
@@ -647,8 +650,8 @@ function Kit.leave(st)
 	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
 	st.write_focus, st.fields = nil, nil
 	st.secrets = nil
-	-- A form asked for from Settings belongs to that visit.
-	st.queued = nil
+	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
+	st.queued, st.cell_queue = nil, nil
 end
 
 -- The phone groups by kind (its loadout) unless its own choice is Bundle and

@@ -52,6 +52,13 @@ export interface ProjectKit<T extends Scan> {
 		unchecked?: string;
 	};
 	prepare?(scan: T, folders: string[], files?: FileProjection): void;
+	/** Check several scans' folders at once; a later `prepare` with the same scan, folders and files reuses the result. */
+	prepareAll?(groups: { scan: T; folders: string[]; files?: FileProjection }[]): void;
+	/**
+	 * What omp reads in these folders besides the scan: settings, project sources and the omp executable.
+	 * Undefined when the stamp cannot show every change. Equal stamps and scans give the same checks.
+	 */
+	stamp?(scan: T, folders: string[]): string | undefined;
 }
 type ItemRef = { path?: string; name?: string; kind?: string };
 export interface Request extends Raw, DenyRequest, ItemRef {
@@ -1453,10 +1460,15 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const scopes = linked ? new Map<string, { scope: RuntimeScope; checked: boolean }>() : undefined;
 	const projectSources: SourceChange[] = [];
 	const projectOrders: SourceOrder[] = [];
+	const planned: FileProjection = { scan, access: p.access, steps: p.builder.steps };
+	const afterUncertain = uncertain && unchecked ? { folder: uncertain.folder, reason: unchecked } : undefined;
+	// omp checks the folders before and after the change at the same time; `summarize` then reuses each result.
+	project.prepareAll?.([{ scan, folders: lockForecast ? paths.filter(dir => dir !== lockForecast.folder) : paths },
+		{ scan: after, folders: afterUncertain ? paths.filter(dir => dir !== afterUncertain.folder) : paths, files: planned }]);
 	const before = summarize(scan, paths, project, undefined, undefined,
 		scopes ? (dir, scope, checked) => { scopes.set(dir, { scope, checked }); } : undefined, lockForecast);
 	let setupScope: RuntimeScope | undefined;
-	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps },
+	const projected = summarize(after, paths, project, p.builder.made, planned,
 		scopes ? (dir, scope, checked) => {
 			if (op === "new-sphere" && dir === sampleFolder) { setupScope = scope; return; }
 			const old = scopes.get(dir);
@@ -1471,7 +1483,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			const note = unchecked ? " · What loads is unchecked" : "";
 			for (const change of delta.policyChanges) p.warnings.add(`${dir}: ${change.after.open ? "allows" : "denies"} ${change.member}${note}`);
 			for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · What loads is unchecked`);
-		} : undefined, uncertain && unchecked ? { folder: uncertain.folder, reason: unchecked } : undefined);
+		} : undefined, afterUncertain);
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
 		for (const sphere of relinkDependants(p.policy, request.name as string)) {

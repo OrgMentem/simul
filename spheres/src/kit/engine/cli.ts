@@ -424,6 +424,7 @@ function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, i
 	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
 }
 
+const FRESH_PLAN_MS = 120_000;
 const folderOperation = (j: Journal) => !j.plan.op.startsWith("undo-") && folderOwnerChecks(j.plan.op);
 
 function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
@@ -990,16 +991,24 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					return show(journal);
 				}) };
 			}
-			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
+			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string, inputs?: string) => {
 				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
-					phase: "planned", cursor: 0, inverse: [], request };
+					phase: "planned", cursor: 0, inverse: [], request, ...(inputs && { inputs }) };
 				save(journalPath(ctx, plan.id), journal);
 				return journal;
 			};
 			const scanForPlan = (request: Request) => scanKit({ chezmoi: false, items: request.op === "remove-link" ? [] : undefined });
+			// What a plan's checks depend on: the scan, and what omp reads in the plan's folders. An apply that finds
+			// the same inputs soon after the plan keeps it, without checking every folder with omp again.
+			const inputsOf = (scan: T, scanText: string, plan: Plan) => {
+				if (!project.stamp) return;
+				const folders = [...new Set([...plan.before.projects, ...plan.after.projects].map(row => row.path))].sort();
+				const stamp = project.stamp(scan, folders);
+				return stamp === undefined ? undefined : hash(scanText + "\0" + stamp);
+			};
 			const record = (request: Request) => {
 				const id = randomUUID(), createdAt = Date.now();
-				const scan = scanForPlan(request);
+				const scan = scanForPlan(request), scanText = JSON.stringify(scan);
 				let plan;
 				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
 				catch (error) {
@@ -1023,7 +1032,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					}
 					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
 				}
-				return savePlan(plan, request, createdAt);
+				return savePlan(plan, request, createdAt, undefined, inputsOf(scan, scanText, plan));
 			};
 			if (command === "consent") {
 				if (arg === "prepare" && choice === undefined) return { version: KIT_PROTOCOL, operation: randomUUID() };
@@ -1095,9 +1104,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.plan.source) return execute(ctx, j, fd, () => checkSourcePlan(ctx, j, scanKit({ chezmoi: false })));
 				return execute(ctx, j, fd, () => {
 					if (!j.request) throw new ChangedDraft();
+					const scan = scanForPlan(j.request);
+					if (j.inputs && j.createdAt !== undefined && Date.now() - j.createdAt < FRESH_PLAN_MS
+						&& inputsOf(scan, JSON.stringify(scan), j.plan) === j.inputs) return;
 					let fresh;
 					const reservation = j.reservation ?? j.plan.id;
-					try { fresh = buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt); }
+					try { fresh = buildPlan(ctx, j.request, scan, scanKit, project, reservation, j.createdAt); }
 					catch (error) {
 						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
 						if (!(error instanceof KitRefusal)) throw error;

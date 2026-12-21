@@ -451,12 +451,21 @@ local function cell_node(st, item, col, phone, bare)
 	-- A phone's tap opens the choices; a Mac's click drafts at once (kit_state).
 	local action = if Write.can_deny(item) and cell.tone ~= "absent"
 		then (if phone then "kit-w-cell-pick=" else "kit-w-cell-row=") .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
-	local staged = Writes.deny_mark(st, item, col)
+	local staged, pending = Writes.deny_mark(st, item, col)
 	local tone = " is-" .. (TONES[cell.tone] or cell.tone)
 	local title = col.name .. ": " .. (cell.reason or cell.label)
 	local label = col.name .. ": " .. cell.label
 	local kids
-	if staged then
+	if pending then
+		-- The click's result, breathing until the scan after the change shows it (C11).
+		local open = staged == "open"
+		class ..= " is-pending"
+		tone = if open then " is-on" else " is-off"
+		label = col.name .. (if open then ": gets it" else ": Denied")
+		title = label
+		local glyph = if open then U.el("span", { key = "m", class = "kit-dot" }) else U.icon(STATE_ICONS.deny)
+		kids = if phone then nodes(glyph, if open then nil else U.text("kit-st-t", "Denied", "state")) else { glyph }
+	elseif staged then
 		class ..= if staged == "open" then " is-gain" else " is-lose"
 		label = col.name .. (if staged == "open" then " gets it after Apply" else " loses it after Apply")
 		title, kids = label, { U.icon(if staged == "open" then "plus" else "minus") }
@@ -734,17 +743,19 @@ end
 local function chip(st, item, col, mixed)
 	local cell = if col then Model.cell(item, col) else nil
 	local on = picked(st, item)
-	local staged = col and Writes.deny_mark(st, item, col)
-	local out = cell and Model.out(st.model, item, col)
-	local closed = cell and not out and cell.tone ~= "open" and cell.tone ~= "namespace"
+	local staged, pending
+	if col then staged, pending = Writes.deny_mark(st, item, col) end
+	local out = cell and not pending and Model.out(st.model, item, col)
+	local closed = cell and not out and (if pending then staged == "deny" else cell.tone ~= "open" and cell.tone ~= "namespace")
 	-- A namespace is not a fault: the item loads, under another name.
 	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
-	local glyph = if on then "check" elseif staged == "open" then "plus" elseif staged then "minus"
+	local glyph = if on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
+		elseif staged == "open" then "plus" elseif staged then "minus"
 		elseif Writes.mark(st, item) then "arrow-right" elseif fault then "warn" elseif twin then "info"
 		elseif new then "flame" elseif closed then state_icon(cell) else nil
-	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if staged then " is-staged" else "")
+	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if pending then " is-pending" elseif staged then " is-staged" else "")
 		.. (if fault then " is-fault" elseif twin then " is-twin" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
 	local state = if col then where_state(st, item, col, cell) else nil
@@ -1615,13 +1626,17 @@ item_detail = function(st)
 		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
 		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
 		local action = if Write.can_deny(item) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
-		local staged = Writes.deny_mark(st, item, sphere)
-		local tone = if reach.tone == "absent" then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
+		local staged, pending = Writes.deny_mark(st, item, sphere)
+		local tone = if pending then (if staged == "open" then "on" else "off")
+			elseif reach.tone == "absent" then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
+		local icon = if pending then (if staged == "open" then "check" else STATE_ICONS.deny)
+			elseif reach.tone == "open" or quiet_ns then "check" else state_icon(reach)
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
-			class = "kit-chip is-" .. tone .. (if staged then " is-flip" else ""),
-			title = sphere.name .. ": " .. (reach.reason or reach.label), actions = if action then { click = action } else nil }, nodes(
-			if reach.tone == "open" or quiet_ns then U.icon("check") else state_icon(reach) and U.icon(state_icon(reach)),
-			U.text("", sphere.name .. (if not simple then " · " .. reach.label else ""), "name")
+			class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
+			title = sphere.name .. ": " .. (if pending then (if staged == "open" then "gets it" else "Denied") else reach.reason or reach.label),
+			actions = if action then { click = action } else nil }, nodes(
+			icon and U.icon(icon),
+			U.text("", sphere.name .. (if not simple and not pending then " · " .. reach.label else ""), "name")
 		)))
 		if quiet_ns or not simple then
 			-- Spheres with the same state and the same reason share one line.
@@ -1811,7 +1826,7 @@ function V.sheet(st)
 		local lines, controls = Writes.bar(st, button, "sheet")
 		if lines then
 			local w = st.write
-			local title = if st.recovery or st.recover_id or st.consent_pending then "Finish the last change"
+			local title = if st.recovery or (st.recover_id and not st.write_busy) or st.consent_pending then "Finish the last change"
 				elseif w.error and not w.plan then "Kit could not make the change"
 				elseif w.plan then "Review the change" else "Planning the change"
 			-- Closing cancels a draft or clears an error; a recovery must be chosen.

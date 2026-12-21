@@ -227,3 +227,37 @@ test("Also use names a sphere that gets the bundle through the chosen one even w
 		expect(f.plan({ op: "attach-bundle", destination: f.a, spheres: ["b", "marker"] }).surprises).not.toContain("marker also gets a");
 	} finally { f.close(); }
 });
+
+test("Turn on of an item that starts to load under another name is a surprise", () => {
+	const cell = (path: string, extra: Record<string, unknown> = {}) =>
+		({ path, name: "docs", kind: "skill" as const, open: true, reason: "", list: null, ...extra });
+	const asked = { path: "/b/skills/docs/SKILL.md", kind: "skill", name: "docs" };
+	const changes = projectChanges([{ path: "/p", checked: true, cells: [cell(asked.path, { open: false, reason: "disabled in file" })] }],
+		[{ path: "/p", checked: true, cells: [cell(asked.path, { loadedAs: "b/docs" })] }]);
+	expect(enableSurprises({ changes }, asked)).toEqual(["/p: docs disabled in file → on as b/docs"]);
+});
+
+test("Turn on names each sphere where another item of the same name already loads, checked or marker-only", () => {
+	const f = fixture();
+	try {
+		const hidden = f.rel("hidden-kit");
+		fs.mkdirSync(hidden, { recursive: true });
+		for (const dir of [f.a, f.b, hidden, f.rel("omp")]) f.grant(dir);
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[0].bundles = [f.a, f.b];
+		// A sphere that only a marker selects: no projects folder for Kit to check.
+		raw.spheres.push({ name: "marked", bundles: [hidden], auto_adds: [{ kind: "marker", value: "marked" }] });
+		json(f.policy, raw);
+		skill(f.a, "docs");
+		const off = write(path.join(f.b, "skills/docs/SKILL.md"), "---\nname: docs\ndescription: Docs in b\nenabled: false\n---\nContent\n");
+		const turnOn = (file: string, name: string) => f.plan({ op: "edit", path: file, name, kind: "skill", fields: { enabled: null },
+			expected: { enabled: false }, expectedPresent: { enabled: true } });
+		expect(turnOn(off, "docs").surprises).toContain(`a: another skill named docs loads there (${path.join(f.a, "skills/docs/SKILL.md")})`);
+		skill(hidden, "docs-global");
+		const global = write(f.rel("omp/skills/docs-global/SKILL.md"), "---\nname: docs-global\ndescription: Global docs\nenabled: false\n---\nContent\n");
+		expect(turnOn(global, "docs-global").surprises).toContain(`marked: another skill named docs-global loads there (${path.join(hidden, "skills/docs-global/SKILL.md")})`);
+		// Alone, under its own name: no surprise, so Kit applies at once.
+		const alone = write(path.join(f.b, "skills/solo/SKILL.md"), "---\nname: solo\ndescription: Solo\nenabled: false\n---\nContent\n");
+		expect(turnOn(alone, "solo").surprises).toEqual([]);
+	} finally { f.close(); }
+});

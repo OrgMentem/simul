@@ -1060,9 +1060,11 @@ export function projectChanges(before: ProjectReach[], after: ProjectReach[], ad
 				&& was.loadedAs === now.loadedAs) return [];
 			const { kind, name, path } = (now ?? was)!;
 			const loadedBefore = was?.open ? was.loadedAs ?? name : undefined, loadedAfter = now?.open ? now.loadedAs ?? name : undefined;
+			// A name change while it loads (`docs` → `a/docs`), or an item that starts to load under another name.
+			const renamed = loadedBefore && loadedAfter ? loadedBefore !== loadedAfter : loadedAfter !== undefined && loadedAfter !== name;
 			return [{ kind, name, path, before: was?.open ? "on" : was?.reason ?? "not present",
 				after: now?.open ? "on" : now?.reason ?? "not present", shadowedBy: now?.shadowedBy,
-				...(loadedBefore && loadedAfter && loadedBefore !== loadedAfter && { loadedBefore, loadedAfter }) }];
+				...(renamed && { ...(loadedBefore && { loadedBefore }), loadedAfter }) }];
 		});
 		const estimate = estimates?.has(prior.path) || estimated(prior) || estimated(next);
 		return items.length ? [{ project: prior.path, ...(estimate && { estimate: true as const }), items }] : [];
@@ -1805,7 +1807,10 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	if (direct && (op === "edit" || op === "rename")) {
 		// An edit changes one file: its surprises are the warnings and what a new name matches or shadows. An edit of
 		// `enabled` (Turn on) changes what loads: every other item it turns, shadows or renames is a surprise too.
-		if (Object.hasOwn(request.fields ?? {}, "enabled")) editSurprises.push(...enableSurprises(plan, request));
+		if (Object.hasOwn(request.fields ?? {}, "enabled")) {
+			editSurprises.push(...enableSurprises(plan, request));
+			if (request.fields!.enabled !== false) editSurprises.push(...nameCollisions(scan, itemAt(scan, request)));
+		}
 		plan.surprises = [...new Set([...plan.warnings.filter(warning => !p.routine.has(warning)), ...editSurprises])];
 	} else if (direct) {
 		const list = p.reach?.list;
@@ -1836,9 +1841,35 @@ export function enableSurprises(plan: Pick<Plan, "changes">, request: Pick<Reque
 	for (const change of plan.changes ?? []) for (const item of change.items) {
 		const asked = item.path === request.path && item.kind === request.kind && item.name === request.name;
 		if (asked && item.after === "on" && !item.shadowedBy && !item.loadedAfter) continue;
-		// A rename reads as the names: "docs → a/docs".
-		const how = item.loadedBefore && item.loadedAfter ? `${item.loadedBefore} → ${item.loadedAfter}` : `${item.name} ${item.before} → ${item.after}`;
+		// A rename reads as the names: "docs → a/docs"; an item that starts to load under another name says so.
+		const how = item.loadedBefore && item.loadedAfter ? `${item.loadedBefore} → ${item.loadedAfter}`
+			: item.loadedAfter ? `${item.name} ${item.before} → on as ${item.loadedAfter}` : `${item.name} ${item.before} → ${item.after}`;
 		out.push(`${change.project}: ${change.estimate ? "Estimate · " : ""}${how}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
+	}
+	return out;
+}
+
+/** Turn on, for every sphere, checked with a project or not (a marker-only sphere has no folder to check): when the
+ * sphere loads the item and already loads another item of its kind and name, omp renames or shadows one of them. */
+export function nameCollisions(scan: Scan, item: Item): string[] {
+	const out: string[] = [];
+	if (!scan.policy.present) return out;
+	const kinds = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle.kind]));
+	const others = scan.items.filter(other => other.kind === item.kind && other.name === item.name && other.path !== item.path && !other.disabled);
+	if (!others.length) return out;
+	for (const sphere of scan.policy.spheres) {
+		const plan = planStartup({ spheresFile: scan.policy, home: scan.home, anchors: [], envSpheres: `none,+${sphere.name}`,
+			isDir: () => true, pathKey: canonicalPath, read: () => undefined, refuse: () => null });
+		const roots = new Set(plan.bundles.map(root => canonicalPath(root)));
+		// Global and Learned reach every sphere; a bundle reaches the spheres that attach it.
+		const loads = (entry: Item) => {
+			const root = entry.bundle ? canonicalPath(entry.bundle) : undefined;
+			const kind = root ? kinds.get(root) : undefined;
+			return root !== undefined && (kind === "global" || kind === "learned" || roots.has(root));
+		};
+		if (!loads(item) || !itemDecision(scan.policy, plan.allow, plan.deny, { kind: item.kind, id: item.name }).open) continue;
+		const clash = others.find(loads);
+		if (clash) out.push(`${sphere.name}: another ${item.kind} named ${item.name} loads there (${clash.path})`);
 	}
 	return out;
 }

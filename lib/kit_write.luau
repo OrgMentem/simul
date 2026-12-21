@@ -3,7 +3,8 @@ local Edit = require("./textedit")
 local Model = require("./kit_model")
 local Write = {}
 local labels = { move = "Move to…", remove = "Move to the Shelf", delete = "Delete", ["remove-link"] = "Remove link", replace = "Replace",
-	edit = "Edit", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
+	edit = "Edit", deny = "Deny", lift = "Lift deny", allow = "Allow", ["other-list"] = "Other list…", ["new-list"] = "New list…",
+	["new-bundle"] = "New bundle…" }
 labels["file-in"] = labels.move -- Old journal entries can still be undone.
 labels["break-link"] = "Break link"
 labels.relink = "Use template"
@@ -246,6 +247,22 @@ function Write.summary(st, draft, applied)
 		return verb .. (if what then " · " .. what else "")
 	end
 	if draft.source then return verb .. " · " .. draft.source.name end
+	-- An allow names its one sphere, the other holders that keep the deny, and a pattern it allows.
+	local allow = draft.reach
+	if draft.op == "allow" and allow and type(allow.item) == "string" then
+		local selected = draft.selection or {}
+		local name = (selected[1] and selected[1].name) or allow.item:match("^[^:]+:(.*)$") or allow.item
+		local line = "Allow " .. name .. (if type(allow.allowIn) == "string" then " in " .. allow.allowIn else "")
+		local kept = {}
+		for _, holder in allow.kept or {} do table.insert(kept, Model.short(holder, st.model.home)) end
+		if #kept > 0 then
+			line ..= " · " .. table.concat(kept, ", ") .. (if #kept == 1 then " keeps the deny" else " keep the deny")
+		end
+		for _, entry in allow.opens or {} do
+			if entry ~= allow.item then line ..= " · by pattern " .. entry end
+		end
+		return line
+	end
 	if type(draft.restore) == "table" and type(draft.restore.commit) == "string" then
 		return verb .. " · from " .. draft.restore.commit:sub(1, 7)
 	end
@@ -555,7 +572,7 @@ end
 -- Changes whose gesture names their result: their Undo lasts until the next change, until the item
 -- closes or Kit closes, and then Kit keeps the change by itself (`Write.keep_auto`). A Kit folder set up
 -- at once is one; a Move to Kit keeps its Keep, which starts its checks.
-local AUTO_KEEP = { deny = true, lift = true, remove = true, move = true, ["file-in"] = true, edit = true, rename = true,
+local AUTO_KEEP = { deny = true, lift = true, allow = true, remove = true, move = true, ["file-in"] = true, edit = true, rename = true,
 	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true, ["remove-link"] = true }
 
 local function applied(st, raw)
@@ -633,7 +650,7 @@ end
 
 local function cell_choices(st, item, col, cell)
 	local form = fields_sheet("cell", item)
-	form.column, form.list = col.name, cell.list
+	form.column, form.list, form.tone = col.name, cell.list, cell.tone
 	form.limits = if cell.manual then cell.reason else nil
 	st.write.form = form
 end
@@ -713,9 +730,9 @@ local function plan(st, draft, quick_cell, direct)
 		cmd, args, input = "move-learned", { "--skill", draft.name, "--sphere", draft.sphere }, nil
 	end
 	-- A deny or lift that a cell or chip named shows its result there at once (`Write.pending_cell`).
-	local flight = if direct and (draft.op == "deny" or draft.op == "lift") and type(draft.spheres) == "table" and not draft.inProjects
-		then { path = draft.path, name = draft.name, kind = draft.kind, spheres = draft.spheres,
-			after = if draft.op == "lift" then "open" else "deny", at = now(st) } else nil
+	local flight = if direct and (draft.op == "deny" or draft.op == "lift" or draft.op == "allow") and type(draft.spheres) == "table"
+		and not draft.inProjects then { path = draft.path, name = draft.name, kind = draft.kind, spheres = draft.spheres,
+			after = if draft.op == "deny" then "deny" else "open", at = now(st) } else nil
 	if flight then st.optimistic = flight end
 	request(st, cmd, args, input, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry, write.consent_direct = nil, nil end
@@ -1095,15 +1112,39 @@ function Write.choices(st, sheet)
 			end
 		end
 	elseif kind == "cell" and Write.item(st, sheet.item) then
-		if sheet.limits then
-			choice("limits", "Edit restriction in spheres…", st.model.policy_path and "kit-w-edit-limits", "pen")
-		elseif sheet.list then choice("deny", labels.lift, "kit-w-lift", "check")
-		else choice("deny", labels.deny, "kit-w-deny", "slash-circle") end
-		for i, list in st.lists do
-			if sheet.limits and list == sheet.list then continue end
-			choice("list" .. i, list, "kit-w-other-list=" .. list, "list", "Other list…")
+		local item = Write.item(st, sheet.item)
+		local restricted, denied = sheet.tone == "restricted", sheet.tone == "deny"
+		-- A cell that a list closes offers only what opens it: Allow here applies at once (`allow`), and only
+		-- a list that other spheres share also offers its lift for all of them, which drafts. A pattern deny
+		-- cannot open one item: its reason shows above, and the file is where to change it.
+		if sheet.list and (restricted or (denied and not sheet.limits)) then
+			choice("allow", "Allow in " .. sheet.column, "kit-w-allow", "check")
 		end
-		choice("new-list", labels["new-list"], "kit-w-new-list", "plus")
+		if denied and sheet.list and not sheet.limits then
+			local shared = false
+			for _, col in st.model.columns do
+				local other = if col.name ~= sheet.column then Model.cell(item, col) else nil
+				if other and other.tone == "deny" and other.list == sheet.list then shared = true; break end
+			end
+			if shared then choice("lift", "Lift for every sphere using " .. sheet.list, "kit-w-lift", "list") end
+		end
+		if sheet.limits then
+			choice("limits", if restricted then "Edit restriction in spheres…" else "Edit list in spheres…",
+				st.model.policy_path and "kit-w-edit-limits", "pen")
+		end
+		-- Lists to deny in: not for a cell that is closed already. Another sphere's own `Off in …` list is
+		-- that sphere's, not a choice here (the scan leaves out the project lists).
+		if not (restricted or denied) then
+			choice("deny", labels.deny, "kit-w-deny", "slash-circle")
+			local own = {}
+			for _, col in st.model.columns do
+				if col.name ~= sheet.column then own["Off in " .. col.name] = true end
+			end
+			for i, list in st.lists do
+				if not own[list] then choice("list" .. i, list, "kit-w-other-list=" .. list, "list", "Other list…") end
+			end
+			choice("new-list", labels["new-list"], "kit-w-new-list", "plus")
+		end
 	end
 	return out
 end
@@ -1620,7 +1661,8 @@ end
 local form_actions = {
 	handoff = { ["kit-w-owner-copy"] = true },
 	move = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
-	cell = { ["kit-w-deny"] = true, ["kit-w-lift"] = true, ["kit-w-edit-limits"] = true, ["kit-w-new-list"] = true, ["kit-w-other-list"] = true },
+	cell = { ["kit-w-deny"] = true, ["kit-w-lift"] = true, ["kit-w-allow"] = true, ["kit-w-edit-limits"] = true, ["kit-w-new-list"] = true,
+		["kit-w-other-list"] = true },
 	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
 	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
 	consent = { ["kit-w-grant"] = true },
@@ -1833,13 +1875,14 @@ function Write.act(st, act, value, row_item)
 		local cell = Model.cell(item, col)
 		local lift = cell.tone == "deny" and cell.list ~= nil
 		local waiting = write.request
-		if quick and waiting and (waiting.op == "deny" or waiting.op == "lift") and waiting.path == item.path
+		if quick and waiting and (waiting.op == "deny" or waiting.op == "lift" or waiting.op == "allow") and waiting.path == item.path
 			and waiting.name == item.name and waiting.kind == item.kind and waiting.spheres and waiting.spheres[1] == col.name then
 			-- A second click on the cell takes its draft back. The picks stay.
 			st.write = { picked = write.picked }
 			st.write_focus = nil
 		elseif quick and not waiting and not cell.manual and (cell.tone == "open" or lift) then
-			local draft = item_request(item, if lift then "lift" else "deny")
+			-- A denied cell opens in this sphere only: other spheres that deny the same list keep the deny.
+			local draft = item_request(item, if lift then "allow" else "deny")
 			draft.spheres = { col.name }
 			if lift then draft.list = cell.list end
 			plan(st, draft, { item = item.key, column = col.name }, act == "kit-w-cell-quick")
@@ -1854,6 +1897,22 @@ function Write.act(st, act, value, row_item)
 		local draft = item_request(source, if act == "kit-w-lift" then "lift" else "deny")
 		draft.spheres = { sheet.column }
 		if act == "kit-w-lift" then draft.list = sheet.list end
+		plan(st, draft, nil, true)
+	elseif act == "kit-w-cell-allow" and item and Write.can_deny(item) then
+		-- The hold menu's Allow on a cell that a restricted list closes: it names its result, so it applies
+		-- unless the plan finds a surprise; a refusal opens the cell's choices with the reason.
+		local col = st.model.columns[tonumber(value) or 0]
+		local cell = col and Model.cell(item, col)
+		if not cell or write.request or cell.tone ~= "restricted" or not cell.list then return true end
+		local draft = item_request(item, "allow")
+		draft.spheres, draft.list = { col.name }, cell.list
+		plan(st, draft, { item = item.key, column = col.name }, true)
+	elseif act == "kit-w-allow" and sheet and sheet.list then
+		-- Restricted or denied here: opens the item in this sphere only (an exact own list), with Undo.
+		local source = Write.item(st, sheet.item)
+		if not source then return true end
+		local draft = item_request(source, "allow")
+		draft.spheres, draft.list = { sheet.column }, sheet.list
 		plan(st, draft, nil, true)
 	elseif (act == "kit-w-project-off" or act == "kit-w-project-on") and item and Write.can_deny(item) then
 		-- The project check names the folder; its project entry holds the deny (`inProjects`).
@@ -1880,10 +1939,6 @@ function Write.act(st, act, value, row_item)
 		st.callbacks.open(st.model.policy_path)
 	elseif act == "kit-w-other-list" and sheet then
 		local source = Write.item(st, sheet.item)
-		if sheet.limits and value == sheet.list then
-			if st.model.policy_path then st.callbacks.open(st.model.policy_path) end
-			return true
-		end
 		if not source then return true end
 		local draft = item_request(source, "other-list")
 		draft.list, draft.spheres = value, { sheet.column }

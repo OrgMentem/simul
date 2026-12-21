@@ -3659,6 +3659,97 @@ do
 	check("a folder set up at once ends its Undo by itself", page.undo.id == "setup" and page.undo.auto)
 	Kit.leave(page)
 end
+do
+	-- Allow in one sphere: a cell that a shared list denies opens there only, a restricted one gets the
+	-- sphere's own allow, and a closed cell offers no lists to deny it in.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	open_page(page)
+	-- Each reply is a new table: the page keeps parts of the one it reads.
+	local function shared_scan()
+		local data = scan(4300)
+		data.policyFile = "/home/spheres.json"
+		data.lists = { "Review", "Off in alpha", "Off in beta", "Team" }
+		data.columns[2] = { name = "beta", project = "/home/beta", checked = true, cells = {
+			["2"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
+			["4"] = { state = "open" },
+		} }
+		return data
+	end
+	finish(shared_scan())
+	local Write = require("../lib/kit_write")
+	local function choices()
+		local out = {}
+		for _, row in Write.choices(page, page.write.form) do table.insert(out, row.text) end
+		return table.concat(out, " | ")
+	end
+	local function stop()
+		finish({ version = 1, refused = "stop" })
+		Kit.act(page, "kit-w-close")
+	end
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:1")
+	check("a click on a cell a shared list denies allows it in that sphere only", #requests == 1
+		and inputs.request.op == "allow" and inputs.request.list == "Review" and inputs.request.spheres[1] == "alpha"
+		and #inputs.request.spheres == 1)
+	check("the cell shows the allow at once", Write.pending_cell(page, page.model.items[2], page.model.columns[1]) == "open")
+	finish({ version = 1, id = "allow", op = "allow", effect = "a", phase = "planned", surprises = {},
+		selection = { { name = "review", kind = "rule", path = page.model.items[2].path } },
+		reach = { list = "Review", item = "rule:review", allowIn = "alpha", kept = { "beta", "/home/gamma/one" }, copies = {},
+			spheres = { { sphere = "alpha", before = { open = false }, after = { open = true } } }, policyChanges = {} },
+		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+	check("an allow with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
+	finish({ version = 1, id = "allow", op = "allow", phase = "done" })
+	check("its Undo line names the holders that keep the deny",
+		page.undo.id == "allow" and page.undo.auto and page.undo.what == "Allow review in alpha · beta, ~/gamma/one keep the deny")
+	finish(shared_scan())
+
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":2:1")
+	local shared = choices()
+	check("a shared deny offers Allow here and the lift for every sphere, and no list to deny it in",
+		shared == "Allow in alpha | Lift for every sphere using Review")
+	Kit.act(page, "kit-w-lift")
+	check("the lift for every sphere keeps the old lift", inputs.request.op == "lift" and inputs.request.list == "Review")
+	stop()
+
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":1:1")
+	check("a restricted cell offers Allow here before the file", choices() == "Allow in alpha | Edit restriction in spheres…")
+	Kit.act(page, "kit-w-allow")
+	check("Allow on a restricted cell plans the sphere's own allow", #requests == 1 and inputs.request.op == "allow"
+		and inputs.request.list == "Publishing" and inputs.request.spheres[1] == "alpha")
+	finish({ version = 1, id = "glob", op = "allow", effect = "g", phase = "planned",
+		surprises = { "alpha: skill:publish-* also allows publish-other" },
+		reach = { list = "Allow in alpha", item = "skill:publish-manual", allowIn = "alpha", opens = { "skill:publish-*" }, copies = {},
+			spheres = {}, policyChanges = {} },
+		before = { projects = {} }, after = { projects = {} }, warnings = { "alpha: skill:publish-* also allows publish-other" }, steps = {} })
+	check("a pattern that opens another skill waits as a draft that names it", #requests == 0
+		and visible(View.sheet(page), "alpha: skill:publish-* also allows publish-other")
+		and visible(View.sheet(page), "Allow publish-manual in alpha · by pattern skill:publish-*"))
+	Kit.act(page, "kit-w-clear")
+
+	local hold
+	any_node(View.body(page, nil, phone), function(p)
+		if p.key == "c1" and (p.class or ""):find("kit-chip-i", 1, true) then hold = p.actions.hold; return true end
+		return false
+	end)
+	check("the phone draws the restricted chip", hold ~= nil)
+	do
+		check("the hold menu allows a restricted chip in the sphere", hold[1].label == "Allow in alpha" and hold[1].detail == "Publishing"
+			and hold[1].id == "kit-chip-allow=" .. page.stamp .. ":1:1")
+		Kit.act(page, "kit-chip-allow", page.stamp .. ":1:1")
+		check("its Allow plans at once", #requests == 1 and inputs.request.op == "allow" and inputs.request.list == "Publishing")
+		finish({ version = 1, refused = "List Allow in alpha also applies in beta. Edit it in spheres." })
+		check("a refused allow opens the choices with the reason", page.write.form and page.write.form.kind == "cell"
+			and visible(View.sheet(page), "List Allow in alpha also applies in beta. Edit it in spheres."))
+		Kit.act(page, "kit-w-close")
+	end
+
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":4:1")
+	check("an open cell offers Deny and the lists, not another sphere's own Off list",
+		choices() == "Deny | Review | Off in alpha | Team | New list…")
+	Kit.leave(page)
+end
 
 -- Simul's Settings › Projects › Kit asks for Set up Kit folder before Kit has
 -- scanned, on a first visit whose tour is still due: the form opens once the

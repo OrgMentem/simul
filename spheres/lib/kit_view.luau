@@ -726,13 +726,19 @@ local function hold_rows(item, col, cell, value)
 	local rows = {}
 	if col and cell and Write.can_deny(item) and cell.tone ~= "absent" then
 		-- The same test as kit_write's `kit-w-cell-quick`: only these apply at once; the rest open the choices.
+		-- Allow opens the item in this sphere only: other spheres that deny the same list keep the deny.
 		local deny = not cell.manual and cell.tone == "open"
 		local allow = not cell.manual and cell.tone == "deny" and cell.list ~= nil
+		-- A restricted list: Allow here writes the sphere's own allow (kit_write `kit-w-cell-allow`).
+		local restricted = cell.tone == "restricted" and cell.list ~= nil
 		-- Deny and Allow apply at once; Change… opens the choices, a sheet (kit_state `kit-chip-hold`).
 		local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
-		table.insert(rows, { id = if deny or allow then cell_act else "kit-chip-hold=" .. cell_act,
-			label = (if deny then "Deny in " elseif allow then "Allow in " else "Change in ") .. col.name .. (if deny or allow then "" else "…"),
-			icon = if deny then "slash-circle" elseif allow then "check" else "pen", detail = if allow then cell.list else nil })
+		table.insert(rows, { id = if restricted then "kit-chip-allow=" .. value .. ":" .. col.index
+				elseif deny or allow then cell_act else "kit-chip-hold=" .. cell_act,
+			label = (if deny then "Deny in " elseif allow or restricted then "Allow in " else "Change in ") .. col.name
+				.. (if deny or allow or restricted then "" else "…"),
+			icon = if deny then "slash-circle" elseif allow or restricted then "check" else "pen",
+			detail = if allow or restricted then cell.list else nil })
 	end
 	if #rows == 0 and col then
 		table.insert(rows, { id = "kit-chip-hold=kit-row=" .. value, label = "Change in " .. col.name .. "…", icon = "pen",

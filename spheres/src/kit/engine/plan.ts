@@ -10,7 +10,7 @@ import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedFiel
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, itemMatches, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
 import { authorize, ConsentRequired, type LocalState, type Owner } from "../owners/index";
-import { CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
+import { allowEdits, CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListChange, type ListImpact, type ListReach } from "../deny";
 import { RULE_ITEMS, ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
@@ -1115,10 +1115,41 @@ function projectListReach(reach: ListReach, policy: SpheresFile, before: Project
 	}
 }
 
+/**
+ * What an allow opens beyond the asked item: each other skill in a bundle that the sphere gets and that a restricted
+ * pattern of `opens` matches. A checked project shows these too; this also covers a sphere that Kit cannot check.
+ */
+function allowNotes(scan: Scan, sphereName: string, item: Item, opens: readonly string[]): string[] {
+	const sphere = scan.policy.present ? scan.policy.spheres.find(s => s.name === sphereName) : undefined;
+	if (!sphere) return [];
+	const used = new Set([sphere, ...sphere.also_use.flatMap(name => scan.policy.present ? scan.policy.spheres.filter(s => s.name === name) : [])]
+		.flatMap(s => s.bundles.map(canonicalPath)));
+	const gets = (other: Item) => {
+		const bundle = other.bundle === null ? undefined : scan.bundles.find(b => b.path === other.bundle);
+		return bundle !== undefined && (bundle.kind === "global" || bundle.kind === "learned" || bundle.ownSphere === sphereName
+			|| used.has(canonicalPath(bundle.path)));
+	};
+	const out: string[] = [];
+	for (const entry of opens) {
+		const [kind, pattern] = splitItem(entry)!;
+		if (!/[*?[]/.test(pattern)) continue;
+		const names = new Set(scan.items.filter(other => other.kind === kind && other.name !== item.name
+			&& itemMatches(entry, { kind, id: other.name }) && gets(other)).map(other => other.name));
+		for (const name of [...names].sort()) out.push(`${sphereName}: ${entry} also allows ${name}`);
+	}
+	return out;
+}
+
 function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>) {
 	if (item.kind === "rule") requireRuleSupport(p.scan.home, p.scan.agentDir);
 	const copies = p.scan.items.filter(other => other.kind === item.kind && other.name === item.name).map(other => other.path).sort();
+	const draftEdits = (raw: Raw, policy: SpheresFile): ListChange => {
+		if (req.op !== "allow") return listEdits(raw, policy, req, item, p.scan.home);
+		const draft = allowEdits(raw, policy, req, item, p.scan.home);
+		for (const note of [...draft.notes, ...allowNotes(p.scan, req.spheres![0], item, draft.opens ?? [])]) p.warnings.add(note);
+		return draft;
+	};
 	let owner: Owner;
 	try {
 		owner = p.owner(p.ctx.policy, "policy");
@@ -1128,7 +1159,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const doc = document(readText(real(p.ctx.policy)), "policy");
 		const original = doc.data, linked = hasBasedOnPolicy(original);
 		const shown = linked ? document(JSON.stringify(resolveBasedOn(original, p.scan.home).raw), "policy").data : original;
-		const draft = listEdits(shown, p.scan.policy, req, item, p.scan.home);
+		const draft = draftEdits(shown, p.scan.policy);
 		if (!draft.edits.length) refuse("The policy already has this value");
 		patch(shown, draft.edits, p.ctx.policy);
 		const next = linked ? prepareBasedOn(original, shown, "effective", { home: p.scan.home }) : shown;
@@ -1150,7 +1181,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	const source = document(readText(owner.physical), "policy");
 	const baseline = parseSpheresFile(source.render(), p.scan.home);
 	const policy = draftPolicy(baseline, p.scan.home);
-	const draft = listEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy, req, item, p.scan.home);
+	const draft = draftEdits(basedOn(source.data) ? resolveBasedOn(source.data, p.scan.home).raw : source.data, policy);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies, p.scan.home);
 	p.listLift = !draft.adding;
@@ -1336,7 +1367,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 		const planOne = (request: Request) => {
 			const item = itemAt(scan, request);
 			selection.push({ path: item.path, name: item.name, kind: item.kind });
-			if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item, scan, scanKit, project);
+			if (["deny", "lift", "allow", "other-list", "new-list"].includes(op)) planList(p, request, item, scan, scanKit, project);
 			else {
 				const from = bundleAt(scan, item, op);
 				const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
@@ -1584,7 +1615,17 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 		for (const { sphere, before: prior, after: next } of p.reach.spheres) {
 			if (!next || !prior) continue;
 			const name = sphere ?? "Outside spheres";
-			if (p.listLift && !next.open) {
+			// An allow opens the item in the sphere it names; every other holder of the list keeps its state.
+			const asked = sphere !== null && request.spheres?.includes(sphere);
+			if (op === "allow" && asked && !next.open) {
+				if (next.list) p.warnings.add(`${name}: another list still closes ${p.reach.item} (${next.list})`);
+				else p.warnings.add(`${name}: ${p.reach.item} stays off ${next.reason === "file" ? "in its source file" : "in omp settings"}`);
+			} else if (op === "allow") {
+				if (prior.open === next.open) continue;
+				const warning = `${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`;
+				p.warnings.add(warning);
+				if (asked) p.routine.add(warning);
+			} else if (p.listLift && !next.open) {
 				if (next.list) p.warnings.add(`${name}: another list still denies ${p.reach.item} (${next.list})`);
 				else p.warnings.add(`${name}: ${p.reach.item} stays off ${next.reason === "file" ? "in its source file" : "in omp settings"}`);
 			} else if (prior.open !== next.open) {
@@ -1597,10 +1638,13 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 		// A list with other members brings them into the entry. A list with only the item repeats the project's row
 		// in `changes`.
 		const reach = p.reach;
-		if (scan.policy.present && scan.policy.lists[reach.list]?.items.some(member => member !== reach.item))
+		// An allow gives a project entry the item in its own new list: the entry keeps the same deny.
+		if (op !== "allow" && scan.policy.present && scan.policy.lists[reach.list]?.items.some(member => member !== reach.item))
 			for (const dir of p.reach.projectAttachments ?? []) p.warnings.add(`Project ${dir}: its entry denies list ${p.reach.list}`);
 		// Members that omp decides at startup (models, tools) have no project row; the others show in `changes`.
 		for (const change of p.reach.policyChanges) if (change.project) {
+			// An entry that keeps the item off through its own list instead of the shared one: no change in access.
+			if (op === "allow" && change.before?.open === change.after.open) continue;
 			const warning = `Project ${change.project}: ${change.after.open ? "allows" : "denies"} ${change.member}`;
 			p.warnings.add(warning);
 			if (request.inProjects?.length && change.member === p.reach.item && !change.pattern && change.after.open === (op === "lift"))
@@ -1740,7 +1784,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 }
 
 /** The ops whose gesture names their result: Kit applies them at once when their plan has no surprise. */
-const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, remove: true, move: true, "file-in": true, edit: true, rename: true,
+const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, allow: true, remove: true, move: true, "file-in": true, edit: true, rename: true,
 	"other-list": true, "new-list": true, "new-bundle": true, delete: true, "setup-folder": true };
 
 /**
@@ -1777,6 +1821,10 @@ function surprises(plan: Plan, routine: Set<string>, request: Request, home: str
 			const scope = change.project ?? change.sphere ?? "Outside spheres";
 			out.push(`${scope}: ${change.pattern ? "adds deny pattern" : change.after.open ? "allows" : "denies"} ${change.member}`);
 		}
+	}
+	// An allow keeps every other holder's deny by its own list, exactly: its effects show as changed decisions above,
+	// in the planner's warnings and in the checked projects, not as the list's other users.
+	if (reach && request.op !== "allow") {
 		// The list holds for every sphere and project entry that uses it, checked or not.
 		for (const { sphere } of reach.spheres) {
 			if (sphere === null) out.push(`List ${reach.list} is restricted: it also decides access outside the spheres you chose`);

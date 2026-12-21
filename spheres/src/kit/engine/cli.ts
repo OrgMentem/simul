@@ -929,6 +929,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"remove|delete": ["path and name (or items)"],
 					"edit|rename": ["path", "name (current item)", "fields (new values)"],
 					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere or one project)", "spheres", "inProjects (project folders; optional)"],
+					allow: ["path", "name (for a file with multiple items)", "spheres (one sphere)", "list (the list that closes it now; optional)"],
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres", "inProjects (project folders; optional)"],
 					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres", "inProjects (project folders; optional)"],
 					"setup-folder": ["destination (absolute path; optional)"],

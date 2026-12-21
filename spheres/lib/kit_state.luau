@@ -1064,7 +1064,8 @@ function Kit.act(st, act, value)
 		end
 		return true
 	end
-	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-pick") then
+	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-allow"
+		or act == "kit-chip-pick") then
 		if st.model.managed_on or st.write.request or st.write.parked then return true end
 		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
@@ -1074,9 +1075,9 @@ function Kit.act(st, act, value)
 		local id, column = (value or ""):match("^(%d+:%d+):?(%d*)$")
 		local item = id and item_value(st, id)
 		if not item then return true end
-		if act == "kit-chip-cell" then
+		if act == "kit-chip-cell" or act == "kit-chip-allow" then
 			st.chip_extra, st.write.picked = nil, nil
-			return Write.act(st, "kit-w-cell-quick", column, item)
+			return Write.act(st, if act == "kit-chip-allow" then "kit-w-cell-allow" else "kit-w-cell-quick", column, item)
 		end
 		st.selecting = true
 		if Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end

@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.443.4
+
+- Spheres: The Kit scan tests no longer fail at random on a busy Mac.
+
 ## Changes in 0.443.3
 
 - Spheres: Kit no longer refuses a change with "Select one Kit item" when another bundle links to the same skill. Kit changes the item you picked.

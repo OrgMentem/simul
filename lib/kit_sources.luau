@@ -439,7 +439,12 @@ function S.act(st, act, value)
 	elseif verb == "move-to-kit" and form.screen == "import" then
 		local serial, index = (value or ""):match("^(%d+):(%d+)$")
 		local item = tonumber(serial) == s.serial and s.imports[tonumber(index)]
-		if item and not item.problem then show(st, { screen = "spheres", install = item, spheres = {} }) end
+		-- Every sphere that gets the skill now starts ticked: Move to Kit keeps it there.
+		if item and not item.problem then
+			local spheres = {}
+			for _, name in item.spheres or {} do spheres[name] = true end
+			show(st, { screen = "spheres", install = item, spheres = spheres })
+		end
 	elseif verb == "apply" then apply(st, form)
 	elseif verb == "file" and form.screen == "diff" and form.files[value] then
 		form.file, form.screen, form.preview = value, "file", {}

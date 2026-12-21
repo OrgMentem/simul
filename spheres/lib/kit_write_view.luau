@@ -810,8 +810,10 @@ function V.sheet(st, button, overlay, field)
 		table.insert(foot, button("undo", "Undo", if not st.write_busy then "kit-w-old-undo" else nil))
 		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Keep", if not st.write_busy then "kit-w-old-done" else nil, "is-primary"))
 	elseif kind == "consent" then
-		add("Kit changes files in this folder only after you allow it on this host. It asks once.", "consent")
-		add(Model.short(sheet.target, st.model.home), "path", "kit-folder-path")
+		local targets = sheet.targets or { sheet.target }
+		add(if #targets > 1 then "Kit changes files in these folders only after you allow it on this host. It asks once."
+			else "Kit changes files in this folder only after you allow it on this host. It asks once.", "consent")
+		for i, target in targets do add(Model.short(target, st.model.home), if i == 1 then "path" else "path" .. i, "kit-folder-path") end
 		if sheet.missing and #sheet.missing > 0 then
 			add("This host still needs", "needs", "kit-strong")
 			for i, path in sheet.missing do add(Model.short(path, st.model.home), "need" .. i, "kit-folder-path") end
@@ -863,7 +865,9 @@ function V.sheet(st, button, overlay, field)
 		plaintext_controls(st, button, kids, foot)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
-	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),
+	local several = kind == "consent" and sheet.targets and #sheet.targets > 1
+	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it"
+		elseif several then "Let Kit change these folders" else "Let Kit change this folder"),
 		if kind == "move" then "arrow-right" else "pen", close, { form }, foot, kind == "move" or kind == "cell")
 end
 

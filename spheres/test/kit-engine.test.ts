@@ -420,6 +420,29 @@ test("Delete in ~/.agents asks once, warns about other readers and respects a ne
 	} finally { f.close(); }
 });
 
+test("A move to a sphere's first own bundle asks once for both folders, and Allow makes the new one", () => {
+	const f = fixture();
+	try {
+		const own = path.join(f.aProject, ".agents"), file = skill(f.b, "first");
+		const request = { op: "move", path: file, destination: own };
+		const refusal = f.refuse(["plan", "-"], /No local consent/, request);
+		expect(refusal.consentTarget).toBe(f.b);
+		expect(refusal.consentTargets).toEqual([f.b, own]);
+		const { operation } = f.ok(["consent", "prepare"]) as unknown as { operation: string };
+		const { receipt } = f.ok(["consent", "grant", "-", "--yes"], { target: f.b, with: [own], operation }) as unknown as { receipt: string };
+		expect(fs.statSync(own).isDirectory()).toBe(true);
+		// Undo of the Allow takes away the empty folder it made.
+		f.ok(["consent", "undo", receipt, "--yes"]);
+		expect(exists(own)).toBe(false);
+		f.ok(["consent", "grant", "-", "--yes"], { target: f.b, with: [own] });
+		const draft = f.plan(request);
+		f.apply(draft);
+		expect(read(path.join(own, "skills/first/SKILL.md"))).toContain("name: first");
+		f.undo(draft);
+		expect(read(file)).toContain("name: first");
+	} finally { f.close(); }
+});
+
 test("Remove link keeps the repository, refuses an occupied path and restores the exact relative target", () => {
 	const f = fixture();
 	try {

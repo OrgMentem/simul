@@ -87,6 +87,20 @@ test("Adopt refuses a changed install without trashing it or changing the lock",
 	} finally { f.close(); }
 });
 
+test("Move to Kit starts with each sphere that has the install ticked, and its draft names a sphere that loses it", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), setup = makeInstall(f, remote, "global");
+		const row = f.list().imports.find(row => row.lock === setup.lock && row.name === skillName);
+		expect(row?.spheres.slice().sort()).toEqual(["a", "b"]);
+		const narrow = f.source<{ draft: SourceDraft & { surprises?: string[] } }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a"] }).draft;
+		expect(narrow.surprises).toContain(`b loses ${skillName}`);
+		f.source("close", { draft: narrow.id });
+		const all = f.source<{ draft: SourceDraft & { surprises?: string[] } }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a", "b"] }).draft;
+		expect(all.surprises?.filter(line => line.includes("lose"))).toEqual([]);
+	} finally { f.close(); }
+});
+
 // One test per crash point: each case restarts the real CLI several times, so a
 // loop over every boundary in one test adds up past the gate's limit under load.
 // The step count is fixed per operation; the "pending" case checks it against

@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
 import { normalize, portablePath } from "../paths";
-import { itemDecision, planStartup, skillMatches, startupRemovalApplies } from "../plan";
+import { itemDecision, planStartup, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../plan";
 import { array, isMap, kitFolderOf, type Raw } from "../spheres-file";
 import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MARKER, SOURCE_RECORD, sourceDenies } from "../source-generation";
 import { membership } from "./deny";
@@ -14,7 +14,8 @@ import { importInventory, installAt, type Install } from "./source-import";
 import type { Health, SourceDraft, SourceRename } from "./source-plan";
 import type { LocalState } from "./owners/index";
 import { authorize } from "./owners/index";
-import { absolute, equal, evidence, exists, hash, KitRefusal, matches, plainPath, readText, refuse, stat, sync } from "./engine/disk";
+import { commitRemoved } from "./kit-git";
+import { absolute, equal, evidence, exists, hash, KitRefusal, matches, plainPath, readText, real, refuse, stat, sync, under } from "./engine/disk";
 import { compare, get, parseKitJson, value, type Edit, type Key } from "./engine/fields";
 import { sourcePolicySteps, trash, type Scan } from "./engine/plan";
 import { checkedPatch, checkSourceMarker, StepBuilder, type Plan, type Step } from "./engine/steps";
@@ -303,9 +304,10 @@ function attachments(ctx: LocalState, scan: Scan, id: string, bundle: string, sp
  * skill, another bundle that loads the same skill name or a list, an omp setting or a source deny that keeps it off.
  * Policy warnings that only restate the write are none. An empty list lets Kit apply at once; Undo takes it back.
  * `fresh`: the skill paths this write adds to a bundle that spheres already use (all of them for a new bundle).
+ * `leaving`: the folder of an install that Move to Kit takes away, so it is no other copy.
  */
 function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder: string, skills: Skill[], fresh: Set<string>,
-	ticked: string[], policySteps: { warnings: string[]; routine: string[] }) {
+	ticked: string[], policySteps: { warnings: string[]; routine: string[] }, leaving?: string) {
 	const out = policySteps.warnings.filter(warning => !policySteps.routine.includes(warning));
 	const bundle = canonicalPath(folder);
 	const after = { ...scan, policy }, before = new Set(reachSpheres(scan, bundle)), reach = reachSpheres(after, bundle);
@@ -319,19 +321,15 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 	for (const sphere of reach) {
 		if (!before.has(sphere) && !ticked.includes(sphere)) out.push(`${sphere} gets this source too`);
 		const plan = spherePlan(after, sphere), order = new Set(plan.bundles), denied = sourceDenies(policy, id, [sphere]);
-		// The effective startup settings, from the sphere's `settings` block and its lists alike.
-		const setting = (key: string) => array(plan.writes.find(write => write.id === key)?.value);
-		const ignored = setting("skills.ignoredSkills"), disabled = setting("disabledExtensions");
 		for (const skill of skills) {
 			if (before.has(sphere) && !fresh.has(skill.path)) continue;
 			const name = skill.name;
 			if (denied.has(name)) out.push(`${sphere}: ${name} stays off for this source`);
-			if (ignored.some(pattern => typeof pattern === "string" && skillMatches(pattern, name)) || disabled.includes(`skill:${name}`) ||
-				plan.sources.remove.some(remove => startupRemovalApplies(remove, "skill", name))) out.push(`${sphere}: omp settings turn ${name} off`);
-			else if (!itemDecision(policy, plan.allow, plan.deny, { kind: "skill", id: name }).open) out.push(`${sphere}: a list turns ${name} off`);
+			const off = skillOff(policy, plan, name);
+			if (off) out.push(`${sphere}: ${off}`);
 			const others = new Set<string>();
 			for (const item of scan.items) {
-				if (item.kind !== "skill" || item.name !== name || !item.bundle) continue;
+				if (item.kind !== "skill" || item.name !== name || !item.bundle || leaving && under(item.path, leaving)) continue;
 				const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
 				if (other === bundle || (kind === "sphere" ? !order.has(other) : kind !== "global" && kind !== "external" && kind !== "learned")) continue;
 				others.add(other);
@@ -340,6 +338,42 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 		}
 	}
 	return out;
+}
+
+/** What keeps skill `name` off in a sphere's startup plan, from the sphere's `settings` block and its lists alike:
+ * its omp settings or a list. Undefined when the skill loads. */
+function skillOff(policy: Scan["policy"], plan: StartupPlan, name: string) {
+	const setting = (key: string) => array(plan.writes.find(write => write.id === key)?.value);
+	if (setting("skills.ignoredSkills").some(pattern => typeof pattern === "string" && skillMatches(pattern, name))
+		|| setting("disabledExtensions").includes(`skill:${name}`)
+		|| plan.sources.remove.some(remove => startupRemovalApplies(remove, "skill", name))) return `omp settings turn ${name} off`;
+	if (!itemDecision(policy, plan.allow, plan.deny, { kind: "skill", id: name }).open) return `a list turns ${name} off`;
+}
+
+/** The spheres whose sessions get skill `name`: each must load `bundle` (none: a folder every session reads), keep the
+ * skill on, and not deny it for the Kit source `id`. */
+function skillSpheres(scan: Scan, name: string, bundle?: string, id?: string) {
+	const policy = scan.policy;
+	if (!policy.present) return [];
+	return policy.spheres.filter(({ name: sphere }) => {
+		const plan = spherePlan(scan, sphere);
+		return (!bundle || plan.bundles.includes(bundle)) && !(id && sourceDenies(policy, id, [sphere]).has(name)) && !skillOff(policy, plan, name);
+	}).map(sphere => sphere.name);
+}
+
+/** The spheres that get a skills CLI install now: through the folder that holds the scan's copy of it, or, for a
+ * project install, the spheres whose projects folder holds that project. Move to Kit starts with these ticked. */
+function installSpheres(scan: Scan, install: Omit<Install, "entry" | "links">) {
+	if (!install.path || !scan.policy.present) return [];
+	if (install.scope === "project") {
+		const project = path.dirname(install.lock);
+		return scan.policy.spheres.filter(sphere => sphere.projects_folder && under(project, sphere.projects_folder)).map(sphere => sphere.name);
+	}
+	const folder = real(install.path);
+	const item = scan.items.find(item => item.kind === "skill" && real(path.dirname(item.path)) === folder);
+	const kind = item && scan.bundles.find(bundle => bundle.path === item.bundle)?.kind;
+	if (!item || !kind || !["sphere", "global", "external", "learned"].includes(kind)) return [];
+	return skillSpheres(scan, item.name, kind === "sphere" ? canonicalPath(item.bundle!) : undefined);
 }
 
 /** The skills as their files on disk hold them: a local generation can differ from the upstream metadata (a file
@@ -450,8 +484,18 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 	// Move to Kit always drafts: it moves the original install to the Trash. The check reads the files this
 	// generation holds, the local ones of an installed source included.
 	const fresh = paths.filter(file => !oldPaths.includes(file));
-	const surprises = from ? undefined : sourceSurprises(scan, policy.policy, id, bundle, liveSkills(source.skills, files), new Set(fresh), spheres, policy);
-	if (surprises && !surprises.length) source.direct = { spheres, fresh };
+	const surprises = sourceSurprises(scan, policy.policy, id, bundle, liveSkills(source.skills, files), new Set(fresh), spheres, policy, from?.path);
+	if (from) {
+		// Move to Kit always drafts. Its draft names an existing source it joins, and each sphere that loses the skill or
+		// gets it without being ticked.
+		const name = chosen[0].name, key = canonicalPath(bundle), before = installSpheres(scan, from);
+		const reach = skillSpheres({ ...scan, policy: policy.policy }, name, key, id), used = new Set(previous ? reachSpheres(scan, key) : []);
+		const lose = before.filter(sphere => !reach.includes(sphere));
+		const gain = reach.filter(sphere => used.has(sphere) && !before.includes(sphere) && !spheres.includes(sphere));
+		surprises.unshift(...previous ? [`Joins the ${previous.record.name} source`] : [],
+			...lose.length ? [`${lose.join(", ")} ${lose.length === 1 ? "loses" : "lose"} ${name}`] : [],
+			...gain.length ? [`${gain.join(", ")} ${gain.length === 1 ? "gets" : "get"} ${name} too`] : []);
+	} else if (!surprises.length) source.direct = { spheres, fresh };
 	return store(ctx, from ? "adopt" : "add", receipt, source, [...proofs, proof, ...steps.steps, publish, ...policy.steps], [...storeAccess, ...policy.access],
 		policy.warnings, surprises);
 }
@@ -631,13 +675,15 @@ function collect(ctx: LocalState, source: Managed) {
 		if (draft.generation) keep.add(draft.generation);
 		if (draft.previousGeneration) keep.add(draft.previousGeneration);
 	}
-	const parent = path.join(bundle, "generations");
+	const parent = path.join(bundle, "generations"), removed: string[] = [];
 	for (const name of fs.readdirSync(plainPath(parent))) {
 		if (keep.has(name) || !GENERATION_ID.test(name)) continue;
 		const old = path.join(parent, name), fd = leaseGeneration(old, true);
 		if (fd === undefined) continue;
-		try { fs.rmSync(old, { recursive: true }); sync(parent); } finally { fs.closeSync(fd); }
+		try { fs.rmSync(old, { recursive: true }); sync(parent); removed.push(old); } finally { fs.closeSync(fd); }
 	}
+	// Kit's own removal is no outside change: the Kit folder's history records it.
+	if (removed.length) commitRemoved(ctx, removed, `Kit: remove old generations of ${source.record.name}\n`);
 }
 
 function collectFetches(ctx: LocalState, scan: Scan) {
@@ -713,7 +759,7 @@ function list(ctx: LocalState, scan: Scan, sources: Managed[], projects: string[
 	const roots = new Set(projects);
 	for (const sphere of scope) if (sphere.projects_folder) roots.add(sphere.projects_folder);
 	return { sources: sources.map(source => sourceInfo(ctx, scan, source)), notices: notices(ctx, scan, sources), spheres: scope.map(sphere => sphere.name),
-		imports: importInventory(scan.home, roots).map(({ entry: _entry, links: _links, skill: _skill, ...record }) => record) };
+		imports: importInventory(scan.home, roots).map(({ entry: _entry, links: _links, skill: _skill, ...record }) => ({ ...record, spheres: installSpheres(scan, record) })) };
 }
 
 export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request: Raw, bridge: Bridge) {

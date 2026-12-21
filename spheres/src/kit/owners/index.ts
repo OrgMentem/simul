@@ -21,14 +21,16 @@ export type Owner = { kind: "kit" | "shelf" | "learned" | "policy" | "plain"; ba
 	| { kind: "chezmoi"; base: string; physical: string; enrollment: Enrollment & { kind: "chezmoi" } }
 	| { kind: "stow"; base: string; physical: string; enrollment: Enrollment & { kind: "stow" } };
 export interface LocalState { config: string; policy: string; kit: string; shelf: string; learned: string; global: string; dir: string; consent: string; host: string; kitNeedsConsent?: boolean }
+/** `folder`: the folder to ask about; `folders`: every folder one draft needs, asked together (the first is `folder`). */
 export class ConsentRequired extends KitRefusal {
-	constructor(readonly file: string, readonly folder?: string) {
+	constructor(readonly file: string, readonly folder?: string, readonly folders: string[] = folder ? [folder] : []) {
 		super(`No local consent to change ${file}`, ["Grant consent to the exact item folder", "Open in editor"]);
 	}
 }
 interface Anchor { path: string; dev: string; ino: string; birth?: string }
 interface Grant { enrollment: Enrollment; anchors: Anchor[]; receipt?: string }
-interface ConsentReceipt { target: string; before?: Grant }
+/** `created`: the grant made its empty folder (a sphere's first own bundle); `with`: the other folders of the same Allow. */
+interface ConsentReceipt { target: string; before?: Grant; created?: true; with?: { target: string; before?: Grant; created?: true }[] }
 interface ConsentOutcome extends ConsentReceipt {
 	request: Record<string, unknown>;
 	result: { target: string; source: string; kind: Enrollment["kind"]; exact: boolean; receipt: string };
@@ -142,13 +144,31 @@ export function undoConsent(ctx: LocalState, receipt: string, save: (file: strin
 	if (restored) return { target: restored, undone: true };
 	const index = state.grants.findIndex(grant => grant.receipt === receipt);
 	if (index < 0) refuse("This consent grant changed. Kit did not remove the current grant.");
-	const { target, before } = state.receipts?.[receipt] ?? JSON.parse(readText(path.join(ctx.dir, `consent-${receipt}.json`))) as ConsentReceipt;
+	const record: ConsentReceipt = state.receipts?.[receipt] ?? JSON.parse(readText(path.join(ctx.dir, `consent-${receipt}.json`)));
+	const { target } = record, rows = [record, ...record.with ?? []];
 	if (state.grants[index].enrollment.target !== target) refuse("This consent receipt does not match its grant");
-	state.grants.splice(index, 1, ...(before ? [before] : []));
+	if (rows.some(row => !state.grants.some(grant => grant.receipt === receipt && grant.enrollment.target === row.target)))
+		refuse("This consent grant changed. Kit did not remove the current grant.");
+	state.grants = state.grants.filter(grant => grant.receipt !== receipt);
+	for (const { before } of rows) if (before) state.grants.push(before);
 	const undone = state.undone ??= {};
 	undone[receipt] = target;
 	save(ctx.consent, state);
+	// An empty folder the grant made goes with it; once it holds an item, it stays.
+	for (const row of rows) if (row.created) try { fs.rmdirSync(row.target); } catch { /* not empty */ }
 	return { target, undone: true };
+}
+
+/** A missing folder whose parent is a real folder: an Allow makes it empty, so that a sphere's first own item can
+ * move in. Returns whether it made it. */
+function makeFolder(target: string) {
+	if (exists(target) || !stat(plainPath(path.dirname(target)))?.isDirectory()) return false;
+	fs.mkdirSync(target);
+	return true;
+}
+
+function itemFolder(ctx: LocalState, target: string) {
+	if (target === "/" || target === real(os.homedir()) || under(ctx.dir, target) || under(target, ctx.dir)) refuse(`Enroll the exact item folder, not ${target}`);
 }
 
 export function changeConsent(ctx: LocalState, value: Record<string, unknown>, revoke: boolean, save: (file: string, value: unknown) => void) {
@@ -170,10 +190,14 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 	const before = state.grants.find(g => policyTarget(ctx, g.enrollment.target) === target);
 	state.grants = state.grants.filter(g => policyTarget(ctx, g.enrollment.target) !== target);
 	if (revoke) { save(ctx.consent, state); return { target, revoked: true }; }
-	if (target === "/" || target === real(os.homedir()) || under(ctx.dir, target) || under(target, ctx.dir)) refuse(`Enroll the exact item folder, not ${target}`);
+	itemFolder(ctx, target);
 	const kind = value.kind ?? "plain", exact = value.exact === true;
 	const source = absolute(value.source ?? target);
 	if (target === ctx.policy && (!exact || kind === "plain")) refuse(`Enroll the exact policy source and a deployment adapter for ${target}`, "Open in editor");
+	// `with`: the other plain folders the same draft needs. One Allow grants them all under one receipt.
+	if (value.with !== undefined && (kind !== "plain" || !Array.isArray(value.with) || value.with.length > 8)) refuse("Allow only plain item folders together");
+	const others = [...new Set((value.with as unknown[] | undefined ?? []).map(entry => absolute(entry)))].filter(folder => folder !== target);
+	const created = kind === "plain" && !exact && source === target && makeFolder(target) || undefined;
 	const anchors = [anchor(real(path.dirname(target))), anchor(real(path.dirname(source)))];
 	if (!exact) anchors.push(anchor(real(target)));
 	let enrollment: Enrollment;
@@ -207,10 +231,22 @@ export function changeConsent(ctx: LocalState, value: Record<string, unknown>, r
 		enrollment = { kind, target, source, exact, root };
 	} else refuse(`Unknown owner adapter: ${String(kind)}`);
 	const receipt = operation ?? randomUUID();
+	const also = others.map(folder => {
+		itemFolder(ctx, folder);
+		const prior = state.grants.find(grant => grant.enrollment.target === folder);
+		state.grants = state.grants.filter(grant => grant.enrollment.target !== folder);
+		const made = makeFolder(folder) || undefined;
+		plainPath(folder);
+		if (!stat(folder)?.isDirectory()) refuse("Plain consent applies to a real item folder");
+		const parent = anchor(real(path.dirname(folder)));
+		const grant: Grant = { enrollment: { kind: "plain", target: folder, source: folder, exact: false }, anchors: [parent, parent, anchor(real(folder))], receipt };
+		return { row: { target: folder, before: prior, created: made }, grant };
+	});
+	const record: ConsentReceipt = { target, before, created, ...(also.length && { with: also.map(entry => entry.row) }) };
 	const result = { target, source, kind: enrollment.kind, exact, receipt };
-	if (operation) (state.receipts ??= {})[receipt] = { target, before, request: value, result };
-	else save(path.join(ctx.dir, `consent-${receipt}.json`), { target, before } satisfies ConsentReceipt);
-	state.grants.push({ enrollment, anchors, receipt });
+	if (operation) (state.receipts ??= {})[receipt] = { ...record, request: value, result };
+	else save(path.join(ctx.dir, `consent-${receipt}.json`), record);
+	state.grants.push({ enrollment, anchors, receipt }, ...also.map(entry => entry.grant));
 	save(ctx.consent, state);
 	return result;
 }

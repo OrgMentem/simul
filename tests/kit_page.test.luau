@@ -1129,6 +1129,38 @@ do
 	Kit.act(page, "kit-w-close")
 	check("Cancel on that question drops the draft", page.write.request == nil and page.write.form == nil)
 
+	-- A move into a sphere's first own bundle needs its source folder and that new one: one question, one Allow.
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
+	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents/skills/x", consentTarget = "/home/alpha/.agents",
+		consentTargets = { "/home/alpha/.agents", "/home/notes/.agents" } })
+	check("a refusal that names two folders asks about both in one question",
+		page.write.form and page.write.form.kind == "consent" and visible(sheet_or_item(page, wide), "~/alpha/.agents")
+			and visible(sheet_or_item(page, wide), "~/notes/.agents"))
+	Kit.act(page, "kit-w-grant", "/home/alpha/.agents")
+	finish({ version = 1, operation = "both" })
+	check("one Allow grants both folders under one operation",
+		#requests == 1 and table.find(requests[1].argv, "grant") and inputs.request.target == "/home/alpha/.agents"
+			and inputs.request.with and inputs.request.with[1] == "/home/notes/.agents" and inputs.request.operation == "both")
+	finish({ version = 1, receipt = "both" })
+	finish(scan(4243))
+	check("the answer plans the same draft again", #requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "delete")
+	finish({ version = 1, id = "delete", op = "delete", effect = "hash", phase = "planned",
+		before = { projects = {} }, after = { projects = {} }, steps = {}, warnings = {} })
+	Kit.act(page, "kit-w-apply", "delete:hash")
+	finish({ version = 1, id = "delete", phase = "planned", refused = "No local consent to change /home/alpha/.agents/skills/x",
+		consentTarget = "/home/alpha/.agents" })
+	check("an Apply that consent refuses asks again, for the same draft",
+		page.write.form and page.write.form.kind == "consent" and page.write.form.target == "/home/alpha/.agents"
+			and page.write.form.retry and page.write.form.retry.op == "delete" and page.recover_id == nil)
+	Kit.act(page, "kit-w-close")
+	Kit.act(page, "kit-w-clear")
+	finish(scan(4244))
+	Kit.act(page, "kit-w-undo", "both")
+	check("Undo takes the one Allow back", #requests == 1 and table.find(requests[1].argv, "undo") and table.find(requests[1].argv, "both"))
+	finish({ version = 1, target = "/home/alpha/.agents", undone = true })
+	finish(scan(4245))
+	check("and leaves no Undo", page.undo == nil and #requests == 0)
+
 	Kit.key(page, { name = "j" }, Keys.command({ name = "j" }))
 	Kit.key(page, { name = "m" }, Keys.command({ name = "m" }))
 	check("m opens the Move sheet for the item under the cursor", page.write.form.kind == "move")

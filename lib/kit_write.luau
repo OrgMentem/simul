@@ -648,6 +648,7 @@ local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true }
 
 -- `change` runs a journal command; a direct plan with no surprise applies through it.
 local change
+local consent_sheet
 
 -- A field's edit as it went to the planner, by its draft (`commit_field`): which field, the text
 -- the reader had then, and the value it saves. A consent retry plans the same draft again.
@@ -691,7 +692,7 @@ local function plan(st, draft, quick_cell, direct)
 	end
 	write.manual = nil
 	write.openUndo = nil
-	write.consentTarget = nil
+	write.consentTarget, write.consentTargets = nil, nil
 	write.quick_cell = quick_cell
 	-- An edit of an item's fields: its refusal goes back to the field it names.
 	local commit = field_commits[draft]
@@ -798,7 +799,7 @@ local function plan(st, draft, quick_cell, direct)
 			write.form, write.request = form, nil
 		end
 		if Write.owner_result(st) then return end
-		write.consentTarget = raw and raw.consentTarget
+		write.consentTarget, write.consentTargets = raw and raw.consentTarget, raw and raw.consentTargets
 		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
 		if write.plan and not st.wide then st.selected = nil end
@@ -808,11 +809,7 @@ local function plan(st, draft, quick_cell, direct)
 		-- Not over a recovery, which owns the page: there the bar keeps the
 		-- refusal and its button.
 		if write.consentTarget then
-			if not st.recover_id and not st.recovery then
-				write.form = fields_sheet("consent")
-				write.form.target, write.form.retry, write.form.direct = write.consentTarget, draft, direct
-				write.error = nil
-			end
+			if not st.recover_id and not st.recovery then consent_sheet(st, draft, direct) end
 		elseif quick_cell and why and not write.openUndo then
 			-- A restricted default list sends the original cell back to its choices.
 			local item = Write.item(st, quick_cell.item)
@@ -837,6 +834,15 @@ function Write.propose_learned(st, notice)
 	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere })
 end
 
+-- The consent question for the folders the last refusal named: one Allow grants them all (decision 20.2).
+-- `retry` is the draft that Allow plans again.
+function consent_sheet(st, retry, direct)
+	local write = st.write
+	write.form = fields_sheet("consent")
+	write.form.target, write.form.targets, write.form.retry, write.form.direct = write.consentTarget, write.consentTargets, retry, direct
+	write.error = nil
+end
+
 function Write.resume_consent_draft(st)
 	st.write_scan()
 	plan(st, st.write.consent_retry, st.write.quick_cell, st.write.consent_direct)
@@ -847,7 +853,7 @@ function Write.restore_consent(st)
 	if not pending then return end
 	local grant = pending.action == "grant"
 	local args = if grant then { "grant", "-", "--yes" } else { "undo", pending.receipt, "--yes" }
-	local input = if grant then { kind = "plain", target = pending.target, operation = pending.operation } else nil
+	local input = if grant then { kind = "plain", target = pending.target, with = pending.with, operation = pending.operation } else nil
 	request(st, "consent", args, input, function(raw, why)
 		if not raw or raw.retryable then st.write_scan(); return end
 		st.consent_pending = nil
@@ -946,7 +952,13 @@ function change(st, cmd, id, choice, open_undo, complete)
 				st.write.plan, st.write.stale = raw.draft, nil
 				if not raw.draft and st.write.pending then restore_pending(st) end
 			elseif raw and raw.missing then st.recovery, st.recover_id, st.recover_op = nil, nil, nil
-			elseif raw and raw.phase == "planned" then st.recover_id, st.recover_op = nil, nil
+			elseif raw and raw.phase == "planned" then
+				st.recover_id, st.recover_op = nil, nil
+				-- Consent withdrawn since the draft: the refusal asks again, and Allow plans the draft again.
+				if cmd == "apply" and raw.consentTarget and not owner then
+					write.consentTarget, write.consentTargets, write.plan = raw.consentTarget, raw.consentTargets, nil
+					consent_sheet(st, write.request, true)
+				end
 			else
 				st.recover_id = if cmd == "recover" and not st.write.stage_again then id else raw and type(raw.id) == "string" and raw.id or id
 				st.write.stage_again = raw and raw.actions and table.find(raw.actions, "Stage again") ~= nil or st.write.stage_again
@@ -1880,7 +1892,7 @@ function Write.act(st, act, value, row_item)
 		st.write.form = fields_sheet("consent")
 		if Write.has_input(sheet) then write.pending = sheet end
 		st.write.form.target = target
-		if write.consentTarget then st.write.form.retry = st.write.request end
+		if write.consentTarget then st.write.form.retry, st.write.form.targets = st.write.request, write.consentTargets end
 	elseif act == "kit-w-review" and sheet then
 		-- The send: a failed plan opens the form again, and closing it keeps it again. The form's verb
 		-- is off while `form_problem` names what it needs.
@@ -1914,7 +1926,10 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-grant" and sheet and value == sheet.target then
 		request(st, "consent", { "prepare" }, nil, function(raw, why)
 			if why or not raw or type(raw.operation) ~= "string" then return end
-			consent_change(st, { action = "grant", operation = raw.operation, target = sheet.target, retry = sheet.retry, direct = sheet.direct })
+			local others = {}
+			for _, folder in sheet.targets or {} do if folder ~= sheet.target then table.insert(others, folder) end end
+			consent_change(st, { action = "grant", operation = raw.operation, target = sheet.target, with = if #others > 0 then others else nil,
+				retry = sheet.retry, direct = sheet.direct })
 		end)
 	elseif act == "kit-w-owner-retry" then
 		local draft = Write.owner_draft(st)

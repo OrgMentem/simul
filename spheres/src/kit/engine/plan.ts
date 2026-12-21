@@ -9,7 +9,7 @@ import { starPattern, which } from "../../which";
 import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemDecision, itemMatches, planStartup, skillMatches, startupRemoval, startupRemovalApplies, type Plan as StartupPlan, type StartupSource } from "../../plan";
-import { authorize, type LocalState, type Owner } from "../owners/index";
+import { authorize, ConsentRequired, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, projectDenyGrows, requireProjectDenySupport, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { RULE_ITEMS, ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
@@ -306,6 +306,8 @@ class Planner {
 	};
 	/** Set by `claimOwner`: the one policy edit is the owner record (authorize's `ownerField`). */
 	ownerField = false;
+	/** Set by `buildPlan`: the files whose folder lacks consent, so one ask names every folder the plan needs. */
+	consentMissing?: ConsentRequired[];
 	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string, private readonly folderAuthorization: boolean) {
 		this.preview = scan.items.slice();
 		this.policy = scan.policy;
@@ -315,7 +317,14 @@ class Planner {
 		if (use === "item" && under(file, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
 		const physical = use !== "policy" ? real(file) : undefined;
 		if (physical && managedSourceAt(physical)) refuse("Kit manages this path through its Git source", "Open source");
-		const owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi, use === "policy" && this.ownerField);
+		let owner: Owner;
+		try { owner = authorize(this.ctx, file, use, this.folderAuthorization ? false : this.checkChezmoi, use === "policy" && this.ownerField); }
+		catch (error) {
+			// Plan on as if the folder had consent; `buildPlan` asks for all of them before it checks anything with omp.
+			if (!(error instanceof ConsentRequired) || !this.consentMissing || !physical) throw error;
+			this.consentMissing.push(error);
+			return { kind: "plain", base: file, physical } satisfies Owner;
+		}
 		if (physical && owner.physical !== physical && managedSourceAt(owner.physical))
 			refuse("Kit manages this path through its Git source", "Open source");
 		if (use === "item" && under(owner.physical, this.ctx.learned)) refuse("Kit can only move learned skills out of Learned");
@@ -1208,7 +1217,51 @@ function removeLink(ctx: LocalState, request: Request, scan: Scan, id: string): 
 export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
 	id = randomUUID(), createdAt = Date.now()): Plan {
 	if (request.op === "remove-link") return removeLink(ctx, request, scan, id);
-	const op = request.op, p = new Planner(ctx, scan, id, folderOwnerChecks(op));
+	const p = new Planner(ctx, scan, id, folderOwnerChecks(request.op));
+	p.consentMissing = [];
+	// A folder without consent comes first: another refusal can follow from planning on without it.
+	try { return planWith(p, ctx, request, scan, scanKit, project, id, createdAt); }
+	catch (error) { throw consentAsk(p) ?? error; }
+}
+
+/** One ask for every folder the plan writes without consent; `ConsentRequired.folders` names them in plan order. */
+function consentAsk(p: Planner) {
+	const missing = p.consentMissing;
+	if (!missing?.length) return;
+	const folders = [...new Set(missing.flatMap(error => error.folders.length ? error.folders : consentFolder(p.scan, error.file) ?? []))];
+	return new ConsentRequired(missing[0].file, folders[0], folders);
+}
+
+/**
+ * The folder to ask consent for when Kit writes `file`: its bundle, or behind a link the folder that holds the bytes.
+ * A bundle that does not exist yet (a sphere's first own item) counts when its parent does: Allow makes it empty.
+ * Undefined when there is no folder to allow.
+ */
+export function consentFolder(scan: Scan, file: string) {
+	const roots = scan.bundles.filter(bundle => under(file, bundle.path) && stat(exists(bundle.path) ? bundle.path : path.dirname(bundle.path))?.isDirectory());
+	roots.sort((a, b) => b.path.length - a.path.length);
+	let folder = roots[0]?.path ?? path.dirname(file);
+	if (!exists(folder)) return roots.length ? folder : undefined;
+	// Behind a link, ask for the folder that holds the bytes: the first link at or below the bundle.
+	const physical = real(file);
+	if (physical !== file && !under(physical, folder)) {
+		let dir = folder;
+		for (const part of ["", ...path.relative(folder, file).split(path.sep)]) {
+			dir = path.join(dir, part);
+			const reached = real(dir);
+			if (reached === dir) continue;
+			folder = stat(reached)?.isDirectory() ? reached : path.dirname(reached);
+			break;
+		}
+		// A second link can lead out of that folder. Consent must cover where the bytes are.
+		if (!under(physical, folder)) folder = path.dirname(physical);
+	}
+	return stat(folder)?.isDirectory() ? folder : undefined;
+}
+
+function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
+	id: string, createdAt: number): Plan {
+	const op = request.op;
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"], renamed: Plan["renamed"];
@@ -1430,6 +1483,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			}
 		}
 	}
+	const ask = consentAsk(p);
+	if (ask) throw ask;
 	if (!p.builder.steps.length && op !== "init-existing") refuse("There is no change to apply");
 	checkExtraOwners(p.checkChezmoi, ctx, op, p.access, p.builder.steps);
 	checkHostOwners(scan.home, [...p.chezmoiPaths], [...p.chezmoiThrough]);

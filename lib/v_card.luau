@@ -2302,25 +2302,29 @@ end
 
 -- The outer node of every card, plain or crew. `kids` are its parts, `main`
 -- its tap area and `head` the header row in it (nil: `main` is the row).
--- `owner`: the agent whose menu and copy the card carries (a crew's picked
--- tab). In order: the menu on each part that holds no field (menus.luau),
--- the check of a copy from it (C11), then in a lane a snoozed open card's
--- wake row right under `main` (`wake`) and the arrival (Arrival.decorate).
-function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: string, place: Place, owner: C.Agent, main: any?, head: any?, wake: any?): any
-	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
-	-- menu, except over its text fields, which keep their own (Paste).
-	-- Tern's copy takes the held part: all of a closed card, one part of an
-	-- open one (its header, cache line, context line, quick replies).
-	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner), ctx.list)
-	-- A closed card's Copy… sheet copies all of it (an open card's parts:
-	-- Menus.label_parts).
-	if menu ~= nil and ctx.ui.open ~= agent.pane then menu = Menus.held(menu, kids, "Copy card text", "card") end
-	local children = U.menu_around_fields(kids, menu)
-	if ctx.ui.open == agent.pane then
-		Menus.label_parts(children, menu)
+-- `owner`: the agent whose menu and copy the card carries; nil: the caller
+-- gave the parts their menus and the check (a crew card, Crew.card). In
+-- order: the menu on each part that holds no field (menus.luau), the check
+-- of a copy from it (C11), then in a lane a snoozed open card's wake row
+-- right under `main` (`wake`) and the arrival (Arrival.decorate).
+function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: string, place: Place, owner: C.Agent?, main: any?, head: any?, wake: any?): any
+	local children = kids
+	if owner ~= nil then
+		-- A right-click (or a touch and hold) on the card (menus.luau) opens
+		-- its menu, except over its text fields, which keep their own (Paste).
+		-- Tern's copy takes the held part: all of a closed card, one part of
+		-- an open one (its header, cache line, context line, quick replies).
+		local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner), ctx.list)
+		-- A closed card's Copy… sheet copies all of it (an open card's parts:
+		-- Menus.label_parts).
+		if menu ~= nil and ctx.ui.open ~= agent.pane then menu = Menus.held(menu, kids, "Copy card text", "card") end
+		children = U.menu_around_fields(kids, menu)
+		if ctx.ui.open == agent.pane then
+			Menus.label_parts(children, menu)
+		end
+		local copied = Card.copied(ctx, "a" .. owner.pane)
+		if copied ~= nil then table.insert(children, copied) end
 	end
-	local copied = Card.copied(ctx, "a" .. owner.pane)
-	if copied ~= nil then table.insert(children, copied) end
 	if wake ~= nil then
 		local at = #children + 1
 		for i, child in children do

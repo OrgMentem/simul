@@ -355,6 +355,51 @@ local function add_effort(out: { Entry }, agent: C.Agent, bindings: OmpKeys.Bind
 	table.insert(out, item(GROUP, "Effort", nil, { items = levels }))
 end
 
+-- Snooze (0.79.0): on a phone the header has no room for its icon; not for a
+-- cold card (0.83.0). A crew's takes all its members that need you
+-- (lib/snooze.luau), so it needs the `list`.
+local function add_snooze(out: { Entry }, agent: C.Agent, now: number, list: C.List?)
+	if require("./snooze").can(agent, now, list) then
+		table.insert(out, item("snooze=" .. tostring(agent.pane), "Snooze", "snooze"))
+	end
+end
+
+-- Wake: a snoozed card back to the queue; a crew's with all its snoozed
+-- members, so a crew back in Needs you can still offer it.
+local function add_wake(out: { Entry }, agent: C.Agent, list: C.List?)
+	if #require("./snooze").snoozed_in(list, agent) > 0 then
+		table.insert(out, item("wake=" .. tostring(agent.pane), "Wake: back to needs you", "wake"))
+	end
+end
+
+-- What opens somewhere else for the agent's folder (new agent, Run,
+-- terminal, git block, Files pane), then its path, first in the copy group.
+local function add_folder(out: { Entry }, agent: C.Agent, view: string, run: { Entry }?, place: Place?)
+	local pane = tostring(agent.pane)
+	table.insert(out, "-")
+	if agent.cwd ~= "" and view ~= "projects" then
+		table.insert(out, item("sheet-new=" .. agent.cwd, "New agent here", "sheet-new"))
+	end
+	add_run(out, run, place)
+	if agent.cwd ~= "" and mac_window(place) then
+		table.insert(out, item("terminal=" .. agent.cwd, "Open terminal here"))
+		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
+		-- to lighten the header; `g` stays). Outside a repository the window
+		-- refuses before the view moves and the roster says so.
+		if string.sub(agent.cwd, 1, 1) == "/" then
+			table.insert(out, item("git-agent=" .. pane, "Open in git block", "git-agent"))
+			-- Tern's Files pane (the file tree), which also works outside a
+			-- repository: it follows the focused block, so the agent's pane
+			-- comes forward first.
+			table.insert(out, item("files-agent=" .. pane, "Show in Files pane", "files-agent"))
+		end
+	end
+	table.insert(out, "-")
+	if agent.cwd ~= "" then
+		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "Copy path"))
+	end
+end
+
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
 -- is on the project header), its project's commands (`run`, RunLayer.menu;
@@ -378,28 +423,25 @@ end
 -- "can all the copy options be grouped?"); then omp's context commands;
 -- then its models; close last. Labels are a verb and its object, without
 -- articles.
-function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?, list: C.List?): { Entry }?
+--
+-- `member`: a crew member's tab and the parts of the open tab (Crew.card).
+-- Its menu leaves Snooze and Wake to the crew's header (Menus.crew): on a
+-- crew they take every member, not the one on the tab.
+function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?, list: C.List?, member: boolean?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
 	-- is here (user, 2026-11-06: "change the tick to a cancel x in the
 	-- header - it will kill the session. if the user wants to mark as done
 	-- (move to idle) they could long press and select from menu").
-	-- A crew's Snooze and Wake take all its members that need you or are
-	-- snoozed (lib/snooze.luau), so they need the `list`.
-	local Snooze = require("./snooze")
-	if Snooze.can(agent, now, list) then
-		-- Snooze (0.79.0): on a phone the header has no room for its icon; not
-		-- for a cold card (0.83.0). A crew's tab offers it while the crew
-		-- needs you, whatever the picked member's own lane.
-		table.insert(out, item("snooze=" .. pane, "Snooze", "snooze"))
+	if member ~= true then
+		add_snooze(out, agent, now, list)
 	end
 	if agent.lane == "needs" then
 		table.insert(out, item("dismiss=" .. pane, "Dismiss", "dismiss"))
 	end
-	-- A crew back in Needs you can still hold snoozed members.
-	if #Snooze.snoozed_in(list, agent) > 0 then
-		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
+	if member ~= true then
+		add_wake(out, agent, list)
 	end
 	-- An idle agent on an older omp restarts at once; one Tern no longer
 	-- draws restarts at once while idle, and reviews first while it works
@@ -428,28 +470,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	end
 	-- What opens somewhere else, then what copies (user, 2026-11-18: group
 	-- the copy entries).
-	table.insert(out, "-")
-	if agent.cwd ~= "" and view ~= "projects" then
-		table.insert(out, item("sheet-new=" .. agent.cwd, "New agent here", "sheet-new"))
-	end
-	add_run(out, run, place)
-	if agent.cwd ~= "" and mac_window(place) then
-		table.insert(out, item("terminal=" .. agent.cwd, "Open terminal here"))
-		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
-		-- to lighten the header; `g` stays). Outside a repository the window
-		-- refuses before the view moves and the roster says so.
-		if string.sub(agent.cwd, 1, 1) == "/" then
-			table.insert(out, item("git-agent=" .. pane, "Open in git block", "git-agent"))
-			-- Tern's Files pane (the file tree), which also works outside a
-			-- repository: it follows the focused block, so the agent's pane
-			-- comes forward first.
-			table.insert(out, item("files-agent=" .. pane, "Show in Files pane", "files-agent"))
-		end
-	end
-	table.insert(out, "-")
-	if agent.cwd ~= "" then
-		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "Copy path"))
-	end
+	add_folder(out, agent, view, run, place)
 	if agent.text ~= nil and agent.text ~= "" then
 		table.insert(out, item("copy-text=" .. pane, "Copy last message"))
 	end
@@ -521,6 +542,23 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, "-")
 		table.insert(out, item("sheet-close=" .. pane, "Close the agent", "sheet-close", { danger = true }))
 	end
+	return finish(out, place)
+end
+
+-- A crew card's header, and all of a closed crew card: what acts on the
+-- crew, not on one member (user, 2026-12-21: the lead's own Join parent's
+-- crew there was wrong for a crew card). Snooze and Wake take every member
+-- that needs you or is snoozed (lib/snooze.luau); the lead's folder stands
+-- for the crew's (the header shows the lead's mark and title). What acts on
+-- one member (Dismiss, Leave or Join crew, restart, the last message, omp's
+-- commands) is on its tab (Menus.agent `member`); the header's x closes the
+-- crew. `lead`: the crew's root; nil when only the header would be left.
+function Menus.crew(lead: C.Agent, view: string, now: number, place: Place?, run: { Entry }?, list: C.List?): { Entry }?
+	local out: { Entry } = { { header = Menus.clip(lead.title, "Crew") } }
+	add_snooze(out, lead, now, list)
+	add_wake(out, lead, list)
+	add_folder(out, lead, view, run, place)
+	table.insert(out, COPY)
 	return finish(out, place)
 end
 

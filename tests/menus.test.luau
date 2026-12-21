@@ -832,4 +832,20 @@ do
 		and not has(agent_menu(agent(23, "working", "working", {}), "agents"), "crew-leave=23"))
 end
 
+-- A crew's header acts on the crew (Menus.crew); a member's tab leaves the
+-- crew's Snooze and Wake to it (Menus.agent `member`).
+do
+	local lineage = { parent_session = "boss", parent_pane = 1, reports_to = "user", spawn_id = "s", at = 1 }
+	local lead = agent(31, "needs", "idle", { omp_session = "l", lineage = lineage, reports_to = "user", text = "done",
+		reason = { kind = "asks", source = "classifier" }, cache = { tone = "warm", deadline = NOW + 600, ttl = 3600 } })
+	local crew = Menus.crew(lead, "agents", NOW) or {}
+	check("a crew header: snooze, its lead's folder, path and header text; nothing of one member",
+		table.concat(ids(crew), " ") == "snooze=31 sheet-new=/work/ledger terminal=/work/ledger git-agent=31 files-agent=31 copy-path=a31|/work/ledger copy",
+		table.concat(ids(crew), " "))
+	check("the crew header's entries are acts the roster runs, its header the lead's title", wellformed(crew) and crew[1].header == "agent 31")
+	local tab = Menus.agent(lead, "agents", NOW, nil, nil, nil, nil, nil, nil, true) or {}
+	check("a member's tab: its own menu without the crew's snooze",
+		not has(tab, "snooze=31") and has(tab, "dismiss=31") and has(tab, "crew-join=31") and has(tab, "copy-text=31"))
+end
+
 T.done()

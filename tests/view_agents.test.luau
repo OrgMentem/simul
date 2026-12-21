@@ -2753,6 +2753,46 @@ do
 		and #Fake.by_class(crew_card, "ar-card-title") == 1)
 	check("the header closes the crew even when a worker is selected",
 		Fake.act(Fake.by_key(Fake.by_key(crew_card, "main"), "close-crew")) == "crew-close=106")
+	-- The header's menu acts on the crew; each tab's on its member, as the
+	-- member's own card's (lib/menus.luau).
+	do
+		local Menus = require("../lib/menus")
+		local function menu_ids(menu: any): string
+			local out = {}
+			local function walk(entries: any)
+				for _, e in entries or {} do
+					if type(e) == "table" and e.id ~= nil then table.insert(out, e.id) end
+					if type(e) == "table" and e.items ~= nil then walk(e.items) end
+				end
+			end
+			walk(menu)
+			return " " .. table.concat(out, " ") .. " "
+		end
+		local function has(menu: any, id: string): boolean
+			return string.find(menu_ids(menu), " " .. id .. " ", 1, true) ~= nil
+		end
+		local function starts(menu: any, prefix: string): boolean
+			return string.find(menu_ids(menu), " " .. prefix, 1, true) ~= nil
+		end
+		root.lineage, root.omp_session, root.reports_to = { parent_session = "boss", parent_pane = 1, reports_to = "user", spawn_id = "s1", at = 1 }, "lead", "user"
+		w3.lineage, w3.omp_session, w3.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "s2", at = 1 }, "w3", "parent"
+		local card = Fake.by_class(app_of(ctx), "ar-crew")[1]
+		local head = Fake.by_key(card, "main").p.actions.menu
+		local tabs = Fake.by_key(card, "crew-tabs")
+		local worker, lead = Fake.by_key(tabs, "t101").p.actions.menu, Fake.by_key(tabs, "t106").p.actions.menu
+		check("the crew header's menu names the lead and holds no member's own entries",
+			head ~= nil and head[1].header == Menus.clip(root.title, "Crew") and has(head, "copy")
+			and not starts(head, "crew-join") and not starts(head, "crew-leave") and not starts(head, "dismiss")
+			and not starts(head, "copy-text") and not starts(head, "compact-open"))
+		check("a worker's tab holds its own card's menu, less the crew's snooze",
+			worker ~= nil and worker[1].header == Menus.clip(w3.title, "Agent") and has(worker, "dismiss=101")
+			and has(worker, "crew-leave=101") and not starts(worker, "snooze") and not starts(worker, "wake"))
+		check("the lead's tab offers the lead's own crew choice", lead ~= nil and has(lead, "crew-join=106"))
+		check("the open tab's update part carries the picked member's menu",
+			has(Fake.by_key(card, "member-info").p.actions.menu, "dismiss=101"))
+		root.lineage, root.omp_session, root.reports_to = nil, nil, nil
+		w3.lineage, w3.omp_session, w3.reports_to = nil, nil, nil
+	end
 	local trigger = Fake.by_key(Fake.by_key(crew_card, "main"), "count")
 	check("header dots open the member list", Fake.act(trigger) == "info=crew-titles-106")
 	ctx.ui.info = "crew-titles-106"

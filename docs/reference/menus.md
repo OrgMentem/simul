@@ -32,6 +32,26 @@ See [The prompt cache and cold returns](../decides/prompt-cache.md).
 The [crew](../guide/crews.md#leave-or-join-a-crew) entries appear only for a
 child with an omp session.
 
+## Crew cards
+
+A [crew](../guide/crews.md) card has a menu for the crew and a menu for each
+member.
+
+- The crew menu opens from the crew's header, its cache line and the space
+  around the tabs. A closed crew card opens it from any part of the card.
+  It acts on the whole crew: **Snooze**, **Wake: back to needs you**, the
+  folder entries for the lead's folder, **Copy path** and **Copy header text**.
+  The × on the header closes the whole crew.
+- A member's menu opens from its tab or its row in the member list. It is the
+  same menu as the header of the member's own card, without **Snooze** and
+  **Wake: back to needs you**. On a crew, these two act on all members.
+- The parts of the open tab, such as its update and its quick replies, open
+  the menu of that member.
+
+**Dismiss**, **Leave crew (reports to you)**, **Join parent's crew**, the
+restart entries, **Copy last message** and omp's context and model entries
+act on one agent of the crew. They appear only in the menu of its tab.
+
 ## Open a folder or a new agent
 
 | Command | Does |
@@ -76,7 +96,9 @@ The quick replies on an open card offer **Edit quick actions**, which opens
 | **Copy session file path** | The past session's file path. |
 | **Copy resume command** | The past session's `cd -- <folder> && omp --resume <file>` command, with quoting for POSIX shells and fish. Simul does not copy a command if a path contains a control character. |
 | **Copy card text** | The whole closed card, including its header and preview or steps. This also applies to a card open inside a project when it has no field. |
-| **Copy header text** | The target header on an open card, a crew, a crew member or a project. |
+| **Copy header text** | The target header on an open card, a crew or a project. |
+| **Copy tab text** | A crew member's tab or its row in the member list. |
+| **Copy tab row text** | The tabs or the member list of an open crew card. |
 | **Copy cache line text** | The open card's cache line. |
 | **Copy context line text** | The open card's context line. |
 | **Copy quick replies text** | The text of the quick replies. |

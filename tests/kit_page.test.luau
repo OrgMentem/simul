@@ -1601,7 +1601,8 @@ do
 			return false
 		end
 		check("an open chip offers Deny in its sphere", chip_actions(long, 1).hold[1].label == "Deny in alpha")
-		check("an absent chip explains why the sphere does not get it", chip_actions(long, 26).hold[1].detail == "Not loaded here")
+		check("an absent chip offers to give the item to its sphere", chip_actions(long, 26).hold[1].label == "Give to alpha…"
+			and chip_actions(long, 26).hold[1].icon == "plus")
 		long.write.parked = { kind = "new-bundle" }
 		local parked_chip = chip_actions(long, 1)
 		Kit.act(long, "kit-chip-select", long.stamp .. ":1")
@@ -4298,5 +4299,180 @@ do
 		and not Git.complete_remote("https://") and not Git.complete_remote("https://example.org") and not Git.complete_remote("https://example.org/")
 		and not Git.complete_remote("file://") and not Git.complete_remote("example.org:") and not Git.complete_remote("kit")
 		and not Git.complete_remote("https::https://example.org/me/kit.git"))
+	Kit.leave(page)
+end
+do
+	-- Give: a tap on a sphere that does not get the item names what it does there, never a deny.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	local function give_scan()
+		return {
+			version = 1, home = "/home", notices = {}, omp = { status = "ready", version = "19.6.1" },
+			bundles = {
+				{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "consented" }, ownSphere = "alpha" },
+				{ kind = "sphere", path = "/home/beta/.agents", owner = { kind = "consented" }, ownSphere = "beta", exists = false },
+				{ kind = "sphere", path = "/home/shared", owner = { kind = "consented" } },
+				{ kind = "shelf", path = "/home/shelf", owner = { kind = "consented" } },
+			},
+			items = {
+				{ name = "lint", kind = "skill", path = "/home/shared/skills/lint/SKILL.md", bundle = "/home/shared" },
+				{ name = "notes", kind = "skill", path = "/home/shared/skills/notes/SKILL.md", bundle = "/home/shared" },
+				{ name = "parked", kind = "skill", path = "/home/shelf/skills/parked/SKILL.md", bundle = "/home/shelf" },
+			},
+			columns = {
+				{ name = "alpha", project = "/home/alpha", checked = true, bundles = { "/home/shared" },
+					cells = { ["1"] = { state = "open" }, ["2"] = { state = "open" } } },
+				{ name = "beta", project = "/home/beta", checked = true, bundles = {}, cells = {} },
+			},
+		}
+	end
+	local function drain_lists()
+		for i = #requests, 1, -1 do
+			if table.find(requests[i].argv, "source") then
+				inputs.reply = { version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta" } }
+				table.remove(requests, i).done({ status = 0, stdout = "reply" })
+			end
+		end
+	end
+	open_page(page)
+	finish(give_scan())
+	drain_lists()
+	local lint, beta = page.model.items[1], page.model.columns[2]
+	local wide = { cols = 145, rows = 45 }
+	check("a cell of a sphere that does not get the item takes a click that gives it",
+		any_node(View.body(page, nil, wide), function(p) return p.actions and p.actions.click == "kit-w-cell-row=" .. page.stamp .. ":1:2"
+			and p.title == "Give to beta" end))
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":1:2")
+	local sheet = View.sheet(page)
+	check("two ways open one sheet that names each effect and offers no deny or list", #requests == 0 and page.write.form.kind == "give"
+		and visible(sheet, "Also use shared in beta") and visible(sheet, "+2 items") and visible(sheet, "Move to beta's bundle")
+		and visible(sheet, "alpha loses it") and not visible(sheet, "Deny") and not visible(sheet, "New list…"))
+	Kit.act(page, "kit-w-give-use")
+	check("Also use plans the bundle for that sphere and shows the sphere getting the item at once",
+		#requests == 1 and inputs.request.op == "attach-bundle" and inputs.request.destination == "/home/shared"
+		and inputs.request.spheres[1] == "beta" and Write.pending_cell(page, lint, beta) == "open" and page.write.form == nil)
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
+	check("a click on another absent cell meanwhile is no deny in the queue", page.cell_queue == nil and #requests == 1)
+	finish({ version = 1, id = "use", op = "attach-bundle", effect = "u", phase = "planned", surprises = {}, destination = "/home/shared",
+		selection = { { kind = "bundle", path = "/home/shared", name = "shared" } }, before = { projects = {} }, after = { projects = {} },
+		warnings = {}, steps = {} })
+	check("Also use with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
+	finish({ version = 1, id = "use", op = "attach-bundle", phase = "done" })
+	check("the Undo line names the effect", page.undo.id == "use" and page.undo.what == "Also use · shared in beta · +2 items")
+	finish(give_scan())
+	drain_lists()
+	-- A Shelf item has one way: the tap moves it at once, with no sheet.
+	Kit.act(page, "kit-row", page.stamp .. ":3")
+	check("a Shelf item's chips give it, with a plus", any_node(View.body(page, nil, wide), function(p)
+		return p.actions and p.actions.click == "kit-w-cell-row=" .. page.stamp .. ":3:2" and p.title == "Give to beta" end))
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":3:2")
+	check("one way applies at once: the Shelf item moves to the sphere's own bundle", page.write.form == nil
+		and inputs.request.op == "move" and inputs.request.destination == "/home/beta/.agents" and inputs.request.name == "parked")
+	finish({ version = 1, id = "shelf", op = "move", effect = "m", phase = "planned", surprises = {}, destination = "/home/beta/.agents",
+		selection = { { kind = "skill", path = "/home/shelf/skills/parked/SKILL.md", name = "parked" } }, before = { projects = {} },
+		after = { projects = {} }, warnings = {}, steps = {} })
+	while requests[1] and requests[1].argv[6] ~= "apply" do finish({ version = 1, id = "use", op = "attach-bundle", phase = "done", closed = true }) end
+	finish({ version = 1, id = "shelf", op = "move", phase = "done" })
+	check("its Undo line names the move", page.undo.what == "Move · parked → beta")
+	Kit.leave(page)
+end
+do
+	-- A source's details: each sphere is a chip that uses the source there or stops it, at once with Undo.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	local cx = { cols = 145, rows = 45 }
+	local id, bundle = "22222222-2222-4222-8222-222222222222", "/home/kit/bundles/router"
+	local function node(root, check_props)
+		if not root then return nil end
+		if root.p and check_props(root.p) then return root.p end
+		for _, child in root.c or {} do
+			local found = node(child, check_props)
+			if found then return found end
+		end
+		return nil
+	end
+	local function titled(value) return node(View.body(page, nil, cx), function(p) return p.title == value end) end
+	local function click(act) Kit.event(page, { ev = "action", act = act }) end
+	local function listing(spheres, attached)
+		return { version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" }, sources = { {
+			id = id, bundle = bundle, name = "Router", remote = "https://example.org/router.git", ref = { kind = "branch", name = "main" },
+			commit = "a1b2c3d4", skills = { { name = "router", path = "skills/router", files = {} } }, spheres = spheres, attached = attached,
+			setting = "text", login = false } } }
+	end
+	local function draft(op, did, surprises, extra)
+		local source = { id = id, name = "Router", bundle = bundle, spheres = { "alpha", "beta" },
+			skills = { { name = "router", path = "skills/router", files = {} } } }
+		for k, v in extra do source[k] = v end
+		return { version = 1, draft = { id = did, op = op, phase = "planned", effect = did .. "-effect", warnings = {}, surprises = surprises,
+			source = source } }
+	end
+	local function raw_scan()
+		local raw = scan(1)
+		raw.sourceSupport = true
+		table.insert(raw.columns, { name = "gamma", project = "/home/gamma", checked = true, cells = {} })
+		return raw
+	end
+	open_page(page)
+	finish(raw_scan())
+	finish(listing({ "alpha", "gamma" }, { "alpha" }))
+	click("kit-s-detail=" .. id)
+	local use = titled("Use in beta")
+	check("a sphere that does not use the source is a chip that uses it there",
+		use and use.actions.click == "kit-s-use=beta" and titled("Stop using in alpha") ~= nil)
+	local linked = titled("gamma gets it through another sphere")
+	check("a sphere that gets it through another sphere takes no tap", linked and linked.actions == nil)
+	click("kit-s-use=beta")
+	check("the chip asks for Use in that one sphere and shows it on at once",
+		#requests == 1 and table.find(requests[1].argv, "attach") and inputs.request.id == id
+			and table.concat(inputs.request.spheres, ",") == "beta" and (titled("Stop using in beta").class or ""):find("is-pending", 1, true) ~= nil)
+	finish(draft("source-attach", "use-beta", {}, { attachSpheres = { "beta" } }))
+	check("Use in with no surprise applies at once", #requests == 1 and table.find(requests[1].argv, "apply"))
+	finish({ version = 1, id = "use-beta", op = "source-attach", phase = "done" })
+	check("the details stay open, and the Undo line names the sphere", page.sources.form and page.sources.form.screen == "detail"
+		and node({ c = View.footer(page) }, function(p) return p.text == "Last change · Router in beta · router" end))
+	check("the details hold their own Undo for a sheet that covers Kit's foot", node(View.body(page, nil, cx), function(p)
+		return p.actions and p.actions.click == "kit-w-undo=use-beta" and (p.class or ""):find("kit-only-ph", 1, true) ~= nil end) ~= nil)
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "beta", "gamma" }, { "alpha", "beta" }))
+		else finish(raw_scan()) end
+	end
+	check("the list shows the new state and the chip stops breathing", page.sources.form.flip == nil
+		and (titled("Stop using in beta").class or ""):find("is-pending", 1, true) == nil)
+	click("kit-w-undo=use-beta")
+	check("Undo in Kit's foot works while the details stay open", #requests == 1 and table.find(requests[1].argv, "undo")
+		and table.find(requests[1].argv, "use-beta") and page.sources.form.screen == "detail")
+	finish({ version = 1, id = "undo-use", parent = "use-beta", op = "undo-source-attach", phase = "done" })
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
+	check("and its chips show the source out of that sphere again", titled("Use in beta") ~= nil)
+	click("kit-s-use=alpha")
+	check("a chip of a sphere that uses it stops it there", #requests == 1 and table.find(requests[1].argv, "detach")
+		and table.concat(inputs.request.spheres, ",") == "alpha")
+	finish(draft("source-detach", "stop-alpha", { "gamma loses this source too" }, { detachSpheres = { "alpha" } }))
+	local sheet = View.sheet(page)
+	check("a surprise shows the draft with Apply instead", #requests == 0 and node(sheet, function(p) return p.head == "Stop using in alpha" end)
+		and node(sheet, function(p) return p.text == "gamma loses this source too" end) and node(sheet, function(p) return p.title == "Apply" end))
+	click("kit-s-close")
+	finish({ version = 1, closed = true })
+	check("closing that draft goes back to the details", page.sources.form and page.sources.form.screen == "detail" and #requests == 0)
+	click("kit-s-use=beta")
+	finish({ version = 1, refused = "beta gets this source through another sphere" })
+	check("a refusal shows under the chips, and the chip shows its state again", page.sources.form.use_error == "beta gets this source through another sphere"
+		and page.sources.form.flip == nil and titled("Use in beta") ~= nil)
+	click("kit-s-close")
+	-- Add source with a remote that Kit has: its details, with a chip for each sphere, not a refusal.
+	click("kit-s-new")
+	Kit.key(page, { name = "a", text = "https://example.org/router.git" })
+	click("kit-s-resolve")
+	finish({ version = 1, candidate = "candidate", name = "Router", commit = "a1b2c3d4", existing = id,
+		skills = { { name = "router", path = "skills/router", files = {} } } })
+	check("a known remote opens its details with Use in for each sphere", page.sources.form.screen == "detail" and page.sources.form.id == id
+		and node(View.body(page, nil, cx), function(p) return p.text == "Kit has this source. Tap a sphere to use it there." end) ~= nil)
 	Kit.leave(page)
 end

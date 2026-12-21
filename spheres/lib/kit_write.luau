@@ -13,6 +13,8 @@ labels["setup-folder"], labels["adopt-bundle"], labels["init-existing"] = "Set u
 labels["source-add"], labels["source-adopt"], labels["source-update"], labels["source-remove"], labels["source-clash"] =
 	"Add source", "Move to Kit", "Update source", "Remove source", "Change skill order"
 labels["source-attach"] = "Also use"
+labels["source-detach"] = "Stop using"
+labels["attach-bundle"] = "Also use"
 labels["move-learned"] = "Move learned skill"
 labels["restore-policy"] = "Restore spheres file"
 labels["secret-store"], labels["secret-move"], labels["secret-keychain"], labels["secret-add-recipient"] =
@@ -172,6 +174,63 @@ function Write.can_deny(item)
 	return Write.can_item(item) and item.group.kind ~= "shelf"
 end
 
+-- The sphere does not get the item, so no deny or list changes anything there: it is absent, or on the Shelf.
+function Write.left_out(item, col)
+	return item.group.kind == "shelf" or Model.cell(item, col).tone == "absent"
+end
+
+-- Give: what a tap on the cell, chip or hold row of a sphere that does not get the item can do there. `use`: the
+-- item's bundle, which the sphere can also use (a bundle of spheres or the Kit, not the Shelf, Global, Learned, a
+-- package or an outside folder); `home`: the sphere's own bundle, where the item can move. A Git source's bundle
+-- joins the sphere through its source (`Write.use_source`, kit_sources).
+local function give_ways(st, item, col)
+	local model = st.model
+	if model.managed_on or item.read_only or not Write.left_out(item, col) or Model.attached_fault(model, item, col) then
+		return nil, nil
+	end
+	local group = item.group
+	local use = if group.kind == "sphere" and group.exists ~= false and not Model.attached(model, item, col)
+		and (not group.managedSource or (Write.use_source ~= nil and st.sources ~= nil and st.sources.by_bundle[group.path] ~= nil))
+		then group else nil
+	local home = col.home
+	if home and (home.path == group.path or not Write.can_move(item)) then home = nil end
+	return use, home
+end
+
+-- How many ways Give has: a cell or chip with none takes no tap; with one, the tap applies it.
+function Write.give_count(st, item, col)
+	local use, home = give_ways(st, item, col)
+	return (if use then 1 else 0) + (if home then 1 else 0)
+end
+
+-- Give's choices, each named by its effect: Also use brings the bundle's other items too; Move takes the item
+-- from every sphere that gets it now and does not use the sphere's own bundle.
+function Write.give_choices(st, item, col)
+	local use, home = give_ways(st, item, col)
+	local model, out = st.model, {}
+	if use then
+		local n = 0
+		for _, other in model.items do
+			if other.group == use and Model.cell(other, col).tone == "absent" then n += 1 end
+		end
+		table.insert(out, { key = "use", text = "Also use " .. use.label .. " in " .. col.name, act = "kit-w-give-use", icon = "plus",
+			hint = "+" .. tostring(n) .. (if n == 1 then " item" else " items") })
+	end
+	if home then
+		local lose, where = {}, Model.short(home.path, model.home)
+		for _, other in model.columns do
+			local tone = Model.cell(item, other).tone
+			if other ~= col and (tone == "open" or tone == "namespace") and other.home ~= home and not other.bundles_by_path[where] then
+				table.insert(lose, other.name)
+			end
+		end
+		local who = if #lose > 3 then tostring(#lose) .. " spheres" else table.concat(lose, ", ")
+		table.insert(out, { key = "move", text = "Move to " .. col.name .. "'s bundle", act = "kit-w-give-move", icon = "arrow-right",
+			hint = if #lose == 0 then nil else who .. (if #lose == 1 then " loses it" else " lose it") })
+	end
+	return out
+end
+
 -- Its fields show in its details and save in place: not on the Shelf or in Learned, not a command.
 function Write.can_edit(item)
 	local kind = item.group.kind
@@ -265,6 +324,12 @@ function Write.summary(st, draft, applied)
 			if entry ~= allow.item then line ..= " · by pattern " .. entry end
 		end
 		return line
+	end
+	if draft.op == "attach-bundle" then
+		local req, bundle = st.write.request, draft.destination or "bundle"
+		for _, b in st.model.bundles do if b.path == bundle then bundle = b.label; break end end
+		local spheres = if req and req.op == "attach-bundle" and type(req.spheres) == "table" then table.concat(req.spheres, ", ") else nil
+		return verb .. " · " .. Model.short(bundle, st.model.home) .. (if spheres then " in " .. spheres else "")
 	end
 	if type(draft.restore) == "table" and type(draft.restore.commit) == "string" then
 		return verb .. " · from " .. draft.restore.commit:sub(1, 7)
@@ -576,15 +641,16 @@ end
 -- closes or Kit closes, and then Kit keeps the change by itself (`Write.keep_auto`). A Kit folder set up
 -- at once is one; a Move to Kit keeps its Keep, which starts its checks.
 local AUTO_KEEP = { deny = true, lift = true, allow = true, remove = true, move = true, ["file-in"] = true, edit = true, rename = true,
-	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true, ["remove-link"] = true }
+	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true, ["remove-link"] = true, ["attach-bundle"] = true }
 
 local function applied(st, raw)
 	local plan = st.write.plan
 	local mine = plan and plan.id == raw.id
 	-- A change in the journal is the newest: its Undo replaces a set-aside's.
 	st.local_undo = nil
+	-- A gesture that named its effect (Give) names it again beside Undo.
 	if not raw.closed then st.undo = { id = raw.id, op = raw.op,
-		what = if not st.write.source_only and mine and st.model then Write.summary(st, plan, true) else nil,
+		what = if not st.write.source_only and mine and st.model then st.write.what or Write.summary(st, plan, true) else nil,
 		auto = AUTO_KEEP[raw.op] or (raw.op == "setup-folder" and st.write.auto) or nil }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	-- A new name is a new item: its details stay open, and Undo opens the old one again.
@@ -666,7 +732,7 @@ local function restore_pending(st)
 end
 
 -- Choice sheets that start a plan and show its plain refusal, instead of the bar.
-local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true }
+local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true, give = true }
 
 -- `change` runs a journal command; a direct plan with no surprise applies through it.
 local change
@@ -695,7 +761,9 @@ end
 -- whose `surprises` list is empty applies at once, and Undo takes it back; one with surprises
 -- waits in the bar with those lines and Apply. The last direct change keeps as the new one
 -- applies (`apply_plan`); a plan that an open Undo entry blocks offers Review journal.
-local function plan(st, draft, quick_cell, direct)
+-- `opts.what`: the line beside Undo, when the gesture named more than the plan does; `opts.flight`: the cell
+-- that shows its result at once (`Write.pending_cell`) for an op that is no deny or lift.
+local function plan(st, draft, quick_cell, direct, opts)
 	-- A source change leaves only its result (`source_only`), which Kit.save skips and the next act
 	-- drops (`Write.act`). An edit left in a field or a learned skill's Move reaches here without an
 	-- act: its draft and sheets (consent among them) must not join that state, or they go with it.
@@ -720,6 +788,7 @@ local function plan(st, draft, quick_cell, direct)
 	write.openUndo = nil
 	write.consentTarget, write.consentTargets = nil, nil
 	write.quick_cell = quick_cell
+	write.what = opts and opts.what
 	-- An edit of an item's fields: its refusal goes back to the field it names.
 	local commit = field_commits[draft]
 	local fields = st.fields
@@ -737,7 +806,8 @@ local function plan(st, draft, quick_cell, direct)
 	-- A deny or lift that a cell or chip named shows its result there at once (`Write.pending_cell`).
 	local flight = if direct and (draft.op == "deny" or draft.op == "lift" or draft.op == "allow") and type(draft.spheres) == "table"
 		and not draft.inProjects then { path = draft.path, name = draft.name, kind = draft.kind, spheres = draft.spheres,
-			after = if draft.op == "deny" then "deny" else "open", at = now(st) } else nil
+			after = if draft.op == "deny" then "deny" else "open", at = now(st) } else opts and opts.flight
+	if flight then flight.at = now(st) end
 	if flight then st.optimistic = flight end
 	request(st, cmd, args, input, function(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry, write.consent_direct = nil, nil end
@@ -848,6 +918,40 @@ local function plan(st, draft, quick_cell, direct)
 			end
 		end
 	end)
+end
+
+-- Give runs one choice: Also use plans the attachment (a Git source's goes through its source), Move plans the
+-- move into the sphere's own bundle. Each applies at once when nothing surprises, with Undo, and the cell shows
+-- the sphere getting the item until the scan after.
+local function give_run(st, item, col, row)
+	local flight = { path = item.path, name = item.name, kind = item.kind, spheres = { col.name }, after = "open" }
+	if row.key == "use" then
+		local source = item.group.managedSource and st.sources and st.sources.by_bundle[item.group.path]
+		if source then
+			st.write.form = nil
+			Write.use_source(st, source.id, col.name)
+			return
+		end
+		plan(st, { op = "attach-bundle", destination = item.group.path, spheres = { col.name } }, nil, true,
+			{ what = labels["attach-bundle"] .. " · " .. item.group.label .. " in " .. col.name .. " · " .. row.hint, flight = flight })
+	elseif col.home then
+		local draft = item_request(item, "move")
+		draft.destination = col.home.path
+		plan(st, draft, nil, true, { what = "Move · " .. item.name .. " → " .. col.name .. (if row.hint then " · " .. row.hint else ""),
+			flight = flight })
+	end
+end
+
+-- A tap on a sphere that does not get the item: its one way applies at once; two ways open a sheet that names
+-- each effect. A draft that waits keeps its place, so the sheet opens then too. No way: the tap does nothing.
+local function give(st, item, col)
+	local rows = Write.give_choices(st, item, col)
+	if #rows == 1 and not st.write.request then give_run(st, item, col, rows[1])
+	elseif #rows > 0 then
+		local form = fields_sheet("give", item)
+		form.column = col.name
+		st.write.form = form
+	end
 end
 
 -- Spheres file history: draft commit C's snapshot as the live file.
@@ -1150,6 +1254,10 @@ function Write.choices(st, sheet)
 			end
 			choice("new-list", labels["new-list"], "kit-w-new-list", "plus")
 		end
+	elseif kind == "give" then
+		local item, col = Write.item(st, sheet.item), nil
+		for _, each in st.model.columns do if each.name == sheet.column then col = each; break end end
+		if item and col then return Write.give_choices(st, item, col) end
 	end
 	return out
 end
@@ -1728,6 +1836,7 @@ local form_actions = {
 	move = { ["kit-w-target"] = true, ["kit-w-new-bundle"] = true },
 	cell = { ["kit-w-deny"] = true, ["kit-w-lift"] = true, ["kit-w-allow"] = true, ["kit-w-edit-limits"] = true, ["kit-w-new-list"] = true,
 		["kit-w-other-list"] = true },
+	give = { ["kit-w-give-use"] = true, ["kit-w-give-move"] = true },
 	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
 	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
 	consent = { ["kit-w-grant"] = true },
@@ -1736,6 +1845,12 @@ local form_actions = {
 	journal = { ["kit-w-old-undo"] = true, ["kit-w-old-done"] = true },
 	["adopt-bundle"] = { ["kit-w-folder-pick"] = true, ["kit-w-review"] = true, ["kit-w-adopt-open"] = true },
 }
+-- The column a cell act names, when the item is absent there (no deny or list changes anything there).
+local function absent_column(st, item, value)
+	local col = st.model.columns[tonumber(value) or 0]
+	return if col and Write.left_out(item, col) then col else nil
+end
+
 -- A sphere with the old name is a candidate, never an automatic reconnection.
 function Write.returned_template(st, col)
 	local link = col and col.basedOn
@@ -1959,6 +2074,18 @@ function Write.act(st, act, value, row_item)
 		add_field(form, "name", "")
 		add_field(form, "path", "")
 		reopen(st, form)
+	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick") and item and absent_column(st, item, value) then
+		-- A sphere that does not get the item: a deny would change nothing there, so the tap gives it instead.
+		-- A cell that already shows a change in flight takes no second tap.
+		local col = absent_column(st, item, value)
+		if not Write.pending_cell(st, item, col) then give(st, item, col) end
+	elseif (act == "kit-w-give-use" or act == "kit-w-give-move") and sheet then
+		local source, col = Write.item(st, sheet.item), nil
+		for _, each in st.model.columns do if each.name == sheet.column then col = each; break end end
+		if not (source and col) then return true end
+		for _, row in Write.give_choices(st, source, col) do
+			if row.act == act then give_run(st, source, col, row); break end
+		end
 	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick" or act == "kit-w-cell-propose") and item and Write.can_deny(item) then
 		-- A cell or chip names its result and applies when nothing surprises; Kit's own suggestion
 		-- (`kit-w-cell-propose`, an unused skill) drafts the same deny for review.

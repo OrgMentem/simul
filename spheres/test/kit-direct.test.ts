@@ -172,3 +172,27 @@ test("Always is a rule's switch: off takes alwaysApply out, on writes it, and Un
 			fields: { alwaysApply: "yes" } }))).toMatchObject({ field: "alwaysApply" });
 	} finally { f.close(); }
 });
+
+test("Also use attaches a bundle to one sphere at once, a sphere linked to it is a surprise, and Undo restores the spheres file", () => {
+	const f = fixture();
+	try {
+		skill(f.a, "shared-notes");
+		const before = read(f.policy);
+		const attach = f.plan({ op: "attach-bundle", destination: f.a, spheres: ["b"] });
+		expect(attach.surprises).toEqual([]);
+		f.apply(attach);
+		expect(JSON.parse(read(f.policy)).spheres[1].bundles).toEqual([f.b, "~/a"]);
+		f.undo(attach);
+		expect(read(f.policy)).toBe(before);
+		f.refuse(["plan", "-"], /a already uses this bundle/, { op: "attach-bundle", destination: f.a, spheres: ["a"] });
+		f.refuse(["plan", "-"], /does not attach this bundle/, { op: "attach-bundle", destination: f.shelf, spheres: ["b"] });
+		// A sphere that also uses b gets the bundle too: that is no part of the gesture.
+		const linked = f.rel("cp");
+		fs.mkdirSync(linked);
+		const raw = JSON.parse(before);
+		raw.spheres.push({ name: "c", projects_folder: linked, bundles: [], also_use: ["b"] });
+		json(f.policy, raw);
+		const widened = f.plan({ op: "attach-bundle", destination: f.a, spheres: ["b"] });
+		expect(widened.surprises?.some(line => line.startsWith(`${linked}: shared-notes`))).toBe(true);
+	} finally { f.close(); }
+});

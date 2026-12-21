@@ -261,6 +261,8 @@ function Model.load(raw)
 		if not col.own then
 			for _, bundle in model.bundles do if bundle.ownSphere == col.name then col.own = bundle; break end end
 		end
+		-- Where Give moves an item: the sphere's own bundle, which a first move makes when it does not exist yet.
+		col.home = if col.own and not col.own.managedSource then col.own else nil
 		if col.own and col.own.exists == false then col.own = nil end
 		col.raw_cells, col.cells = col.cells, {}
 		for index, raw_cell in col.raw_cells do

@@ -14,6 +14,8 @@ export interface SourceDraft {
 	commit: string;
 	spheres: string[];
 	attachSpheres?: string[];
+	/** Stop using: the spheres whose `bundles` lose the source. */
+	detachSpheres?: string[];
 	skills: Skill[];
 	renames?: SourceRename[];
 	available?: Skill[];

@@ -187,6 +187,7 @@ function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Man
 	const journal = readOptional<Journal>(journalPath(ctx, receipt));
 	const pending = status.pending && status.pending.commit !== commit ? status.pending : undefined;
 	return { id, bundle, name, remote, ref, commit, generation, skills: selectedSkills(candidate(ctx, cache), skills), spheres: reachSpheres(scan, bundle),
+		attached: directSpheres(scan, bundle),
 		setting: status.setting ?? "text", login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
 		pending: pending && { commit: pending.commit, changes: pending.changes, conflicts: pending.conflicts },
 		undo: journal?.phase === "done" && !journal.undo && !journal.closed && hasPrevious(journal) ? receipt : undefined,
@@ -625,6 +626,10 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		const attached = new Set(reachSpheres(scan, draft.bundle));
 		if (draft.attachSpheres?.some(name => attached.has(name))) refuse("A chosen sphere already uses this source");
 	}
+	if (journal.plan.op === "source-detach") {
+		const direct = new Set(directSpheres(scan, draft.bundle));
+		if (draft.detachSpheres?.some(name => !direct.has(name))) refuse("A chosen sphere no longer uses this source");
+	}
 	for (const step of journal.plan.steps) {
 		if (step.type === "source-proof" && fingerprint(diskSkills(plainPath(step.path))) !== step.digest)
 			refuse("The source files changed; make a new draft");
@@ -777,7 +782,9 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		}
 		const resolved = fetch(ctx, source, track, request.login === true);
 		const tags = resolved.skills.filter(skill => !resolved.selected || resolved.selected === skill.path).flatMap(skill => skill.stacks ?? []);
-		return { ...resolved, suggestedSpheres: suggestedSpheres(scan, resolved.remote, tags) };
+		// A remote that Kit already has is no new source: Add offers Use in for its spheres instead.
+		const known = managed(ctx, scan).find(source => source.record.remote === resolved.remote);
+		return { ...resolved, suggestedSpheres: suggestedSpheres(scan, resolved.remote, tags), ...(known && { existing: known.record.id }) };
 	}
 	if (verb === "close") { close(ctx, load(ctx, token(request.draft))); return { closed: true }; }
 	const sources = managed(ctx, scan);
@@ -875,6 +882,23 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		if (!surprises.length) view.direct = { spheres, fresh: [] };
 		return { draft: bridge.draft(store(ctx, "attach", receipt, view, [proof, ...policy.steps], policy.access, policy.warnings, surprises)) };
 	}
+	if (verb === "detach") {
+		// Stop using: the source leaves the `bundles` of the chosen spheres. A sphere that keeps it through
+		// another sphere, and another sphere that loses it with them, are surprises.
+		const spheres = approvedSpheres(scan, request.spheres), direct = directSpheres(scan, bundle);
+		for (const name of spheres) if (!direct.includes(name))
+			refuse(view.spheres.includes(name) ? `${name} gets this source through another sphere` : `${name} does not use this source`);
+		const policy = attachments(ctx, scan, receipt, bundle, spheres, false);
+		const after = reachSpheres({ ...scan, policy: policy.policy }, bundle);
+		const surprises = policy.warnings.filter(warning => !policy.routine.includes(warning));
+		for (const name of view.spheres) {
+			if (spheres.includes(name) && after.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
+			else if (!spheres.includes(name) && !after.includes(name)) surprises.push(`${name} loses this source too`);
+		}
+		view.detachSpheres = spheres;
+		view.spheres = after;
+		return { draft: bridge.draft(store(ctx, "detach", receipt, view, policy.steps, policy.access, policy.warnings, surprises)) };
+	}
 	if (verb === "remove") {
 		const policy = attachments(ctx, scan, receipt, bundle, directSpheres(scan, bundle), false);
 		const edits = [{ keys: ["removed"], before: { present: false }, after: value(true) }];
@@ -912,5 +936,5 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		view.spheres = [notice.sphere];
 		return { draft: bridge.draft(store(ctx, "clash", receipt, view, policy.steps, policy.access, policy.warnings)) };
 	}
-	refuse("Use kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close");
+	refuse("Use kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close");
 }

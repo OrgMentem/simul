@@ -1322,6 +1322,27 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	} else if (op === "new-sphere" || op === "break-link" || op === "relink") {
 		p.updateBasedOn(request);
 		destinationLabel = request.destination;
+	} else if (op === "attach-bundle") {
+		// Also use: a bundle that Kit already shows joins one sphere's `bundles`, and its items reach that sphere.
+		if (!scan.policy.present) refuse("Configure spheres before attaching a bundle");
+		const dir = absolute(request.destination);
+		const bundle = scan.bundles.find(row => row.path === dir);
+		if (!bundle || bundle.kind !== "sphere") refuse(`Kit does not attach this bundle: ${dir}`);
+		if (bundle.managedSource) refuse("Use this Git source in a sphere from its details", "Open source");
+		if (!request.spheres?.length) refuse("Choose at least one sphere");
+		destinationLabel = dir;
+		selection.push({ kind: "bundle", path: dir, name: path.basename(dir) });
+		const edits: Edit[] = [];
+		for (const name of new Set(request.spheres)) {
+			const sphere = scan.policy.spheres.find(s => s.name === name);
+			if (!sphere) refuse(`No such sphere: ${name}`);
+			if (sphere.bundles.some(root => canonicalPath(root) === canonicalPath(dir))) refuse(`${name} already uses this bundle`);
+			const edit = membership(scan.policy.raw, ["spheres", { sphere: name }, "bundles"], portablePath(dir, scan.home), true);
+			if (edit) edits.push(edit);
+			p.warnings.add(`Attach ${dir} to ${name}`);
+			p.routine.add(`Attach ${dir} to ${name}`);
+		}
+		p.policyEdit(edits, { kind: "bundle", key: dir });
 	} else if (op === "new-bundle") {
 		const dir = request.destination === undefined && typeof request.name === "string" && NAME_RE.test(request.name)
 			? path.join(ctx.kit, "bundles", request.name) : absolute(request.destination);
@@ -1802,7 +1823,7 @@ function ruleBodyLength(text: string) {
 
 /** The ops whose gesture names their result: Kit applies them at once when their plan has no surprise. */
 const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, allow: true, remove: true, move: true, "file-in": true, edit: true, rename: true,
-	"other-list": true, "new-list": true, "new-bundle": true, delete: true, "setup-folder": true };
+	"other-list": true, "new-list": true, "new-bundle": true, delete: true, "setup-folder": true, "attach-bundle": true };
 
 /**
  * What a one-item change does beyond what its gesture said: warnings that do not restate the request, other items
@@ -1820,6 +1841,7 @@ function surprises(plan: Plan, routine: Set<string>, request: Request, home: str
 	const colon = reach ? reach.item.indexOf(":") : -1;
 	const refs = (request.items ?? [request]).map(ref => ({ path: ref.path, kind: ref.kind ?? reach?.item.slice(0, colon), name: ref.name ?? reach?.item.slice(colon + 1) }));
 	const destination = typeof request.destination === "string" ? request.destination : undefined;
+	if (request.op === "attach-bundle") return attachSurprises(plan, out, destination, request.spheres ?? []);
 	const moving = request.op === "move" || request.op === "file-in";
 	// A move needs omp's check of a project that loads the item from its destination.
 	let loads = false;
@@ -1862,6 +1884,24 @@ function surprises(plan: Plan, routine: Set<string>, request: Request, home: str
 		const cells = row?.cells.filter(cell => cell.path === ref.path && cell.kind === ref.kind && cell.name === ref.name) ?? [];
 		if (cells.some(cell => cell.open !== want)) out.push(`${folder}: ${comparable(row!) ? "" : "Estimate · "}${ref.name} stays ${want ? "off" : "on"}`);
 		else if (!row || !cells.length || !comparable(row)) out.push(`${folder}: omp did not check ${ref.name} after this change`);
+	}
+	return [...new Set(out)];
+}
+
+/**
+ * Also use asks that the bundle's items reach the chosen spheres, each as the sphere's lists and settings decide (a
+ * restricted list keeps its own). Every other change is a surprise: an item of the bundle that reaches a project of
+ * another sphere (one linked to a chosen sphere), and another item that the bundle turns off by its name.
+ */
+function attachSurprises(plan: Plan, out: string[], bundle: string | undefined, spheres: string[]): string[] {
+	const rows = (plan.after as { projects?: { path: string; spheres: string[] }[] } | undefined)?.projects ?? [];
+	for (const change of plan.changes ?? []) {
+		const row = rows.find(entry => canonicalPath(entry.path) === canonicalPath(change.project));
+		const chosen = row !== undefined && row.spheres.length > 0 && row.spheres.every(sphere => spheres.includes(sphere));
+		for (const item of change.items) {
+			if (bundle !== undefined && under(item.path, bundle) && chosen && !change.estimate) continue;
+			out.push(`${change.project}: ${change.estimate ? "Estimate · " : ""}${item.name} ${item.before} → ${item.after}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
+		}
 	}
 	return [...new Set(out)];
 }

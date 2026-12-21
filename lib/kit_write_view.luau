@@ -845,6 +845,9 @@ function V.sheet(st, button, overlay, field)
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
 		if sheet.limits then add(sheet.limits, "restriction") end
 		choices()
+	elseif kind == "give" and item then
+		add(item.name, "item", "kit-strong")
+		choices()
 	elseif kind == "journal" then
 		add(label[sheet.entry.op] or sheet.entry.op, "op", "kit-strong")
 		add(sheet.entry.id, "id", "kit-folder-path")
@@ -907,9 +910,10 @@ function V.sheet(st, button, overlay, field)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	local several = kind == "consent" and sheet.targets and #sheet.targets > 1
-	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it"
-		elseif several then "Let Kit change these folders" else "Let Kit change this folder"),
-		if kind == "move" then "arrow-right" else "pen", close, { form }, foot, kind == "move" or kind == "cell")
+	local title = if kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "journal" then "Open Undo"
+		elseif kind == "cell" then "Who gets it" elseif several then "Let Kit change these folders" else "Let Kit change this folder")
+	return overlay("kit-write", title, if kind == "move" then "arrow-right" elseif kind == "give" then "plus" else "pen", close, { form }, foot,
+		kind == "move" or kind == "cell" or kind == "give")
 end
 
 return V

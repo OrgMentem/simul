@@ -100,6 +100,8 @@ When you change a file in a plain folder, Kit checks whether chezmoi manages it.
 
 Kit suggests skills when it finds a matching package in a project's manifest. The suggestion shows under the bundle of the sphere that the project belongs to. On the phone, it shows only for that sphere. Select **Add source** to add a known public source. Otherwise, select **Review skills** to see the local skill files. Kit does not run the package and does not copy its files. Select **Not now** to hide the suggestion in that sphere until the package's version changes. **Undo** in the foot brings it back.
 
+In a source's details, **Also use** shows a chip for each sphere. Select a sphere without a check to use the source there, or a sphere with a check to stop it there. The change applies at once, the details stay open, and **Undo** takes it back. A sphere that gets the source through another sphere has no tap. If you add a source that Kit already has, Kit opens its details instead, so that you can use it in another sphere.
+
 If you already have the source, select **Use in** the named sphere. Kit adds the existing bundle to that sphere's **Also use** at once. The **Last change** line beside **Undo** names the source, the sphere and the skills that agents get there. Select **Undo** to reverse the change.
 
 **Find skills** shows the source's skills and your spheres on one screen. Kit ticks the skill that the source names, or its only skill, and the suggested spheres, with the projects that match. Change the ticks, then select **Add**. Kit adds the source at once, and **Undo** takes it back out. For a source with one skill and one suggested sphere, **Add** is the only tap after **Find skills**.
@@ -136,6 +138,13 @@ To deny an item for one sphere on the Mac, select its dot in that sphere's colum
 - When a list that other spheres or project entries also deny closes the item, Kit removes the item from that list. Kit then adds the item to the `Off in` list of each other sphere and project entry that denies the list, so they keep the deny. The line beside **Undo** names them, for example "Allow notion in research · ops, clients keep the deny". To lift the deny for every sphere, open the cell's choices and select **Lift for every sphere using** *list*. Kit shows a draft for it first.
 - When a restricted list closes the item, Kit adds the list's entry to the sphere's own restricted list `Allow in` *sphere*, and the sphere allows that list. For a pattern such as `skill:deploy-*`, the entry is the same pattern, so the sphere also gets the other skills that match it. Kit shows a draft that names them first.
 - When Kit cannot make the change for that sphere only, the choices open with the reason. For example, a pattern in the list denies the item, or the sphere takes its denies from a template that also denies the list.
+
+To give an item to a sphere that does not get it, select its empty cell on the Mac (a plus shows when you point at it), or its chip with a plus under **Who gets it**. A deny changes nothing in that sphere, so Kit offers what gives the item:
+
+- **Also use BUNDLE in SPHERE** adds the item's bundle to the sphere. The count beside it names how many items come with the bundle.
+- **Move to SPHERE's bundle** moves the item into the sphere's own bundle. Kit makes that bundle if it does not exist. The spheres that lose the item show beside it.
+
+When only one of these applies, for example for an item on the Shelf, the tap moves the item at once. Each choice applies at once and the **Last change** line names its effect. **Undo** takes it back. A change that does more, such as a linked sphere that gets the bundle too, shows a draft first.
 
 **Move to** a bundle for one item, **Delete**, a saved field, **Allow in** a sphere, **Other list…**, **New list**, **New bundle** and **Deny in** or **Allow in** a project work the same way. Kit shows a draft with **Apply** only when the change does more than you asked: for example, when the name matches a second file, when another sphere or project uses the same list, when the list is restricted, when omp did not check the project, when the moved item would not load, when a new name changes which lists match the item or another item has that name, or when other items change too. The draft names those effects first. The rest waits under **Details**.
 

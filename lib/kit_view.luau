@@ -457,9 +457,10 @@ local function cell_node(st, item, col, phone, bare)
 		local clash = SourceView.clashes(source, item.name, col.name, true)
 		if clash[1] then return U.div(class .. " ks-clash-cell", clash, key) end
 	end
-	-- An empty cell has nothing to turn off; the item's sheet keeps every sphere.
+	-- An empty cell has nothing to turn off: its tap gives the item to the sphere (kit_write `give`).
 	-- A phone's tap opens the choices; a Mac's click drafts at once (kit_state).
-	local action = if Write.can_deny(item) and cell.tone ~= "absent"
+	local give = Write.left_out(item, col) and Write.give_count(st, item, col) > 0
+	local action = if give or (cell.tone ~= "absent" and Write.can_deny(item))
 		then (if phone then "kit-w-cell-pick=" else "kit-w-cell-row=") .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
 	local staged, pending = Writes.deny_mark(st, item, col)
 	local tone = " is-" .. (TONES[cell.tone] or cell.tone)
@@ -498,6 +499,11 @@ local function cell_node(st, item, col, phone, bare)
 		kids = nodes(mark(cell), if worded(cell) or st.review then nil
 			elseif cell.tone == "absent" then U.text("kit-st-t", "Not loaded", "state")
 			else U.text("kit-st-t", cell.label .. (if cell.list then " · " .. cell.list else ""), "state"))
+	elseif give then
+		-- The plus shows on hover: the click gives the item (kit.css).
+		class ..= " is-give"
+		kids = { U.icon("plus") }
+		title, label = "Give to " .. col.name, "Give to " .. col.name
 	elseif not bare then
 		kids = nodes(mark(cell))
 	end
@@ -745,9 +751,15 @@ local function where_state(st, item, col, cell)
 	return cell.label .. " in " .. col.name .. (if cell.reason then " · " .. cell.reason else "")
 end
 
-local function hold_rows(item, col, cell, value)
+local function hold_rows(st, item, col, cell, value)
 	local rows = {}
-	if col and cell and Write.can_deny(item) and cell.tone ~= "absent" then
+	local give = if col and cell and Write.left_out(item, col) then Write.give_count(st, item, col) else 0
+	if give > 0 then
+		-- The same as a tap on its chip: one way applies at once, two open their choices (a sheet: `kit-chip-hold`).
+		local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
+		table.insert(rows, { id = if give > 1 then "kit-chip-hold=" .. cell_act else cell_act,
+			label = "Give to " .. col.name .. (if give > 1 then "…" else ""), icon = "plus" })
+	elseif col and cell and Write.can_deny(item) and cell.tone ~= "absent" then
 		-- The same test as kit_write's `kit-w-cell-quick`: only these apply at once; the rest open the choices.
 		-- Allow opens the item in this sphere only: other spheres that deny the same list keep the deny.
 		local deny = not cell.manual and cell.tone == "open"
@@ -815,7 +827,7 @@ local function chip(st, item, col, mixed)
 	local value = st.stamp .. ":" .. item.index
 	local picking = not st.model.managed_on and selecting(st)
 	local act = (if picking then "kit-chip-pick=" else "kit-row=") .. value
-	local hold = if not picking and not st.model.managed_on and not st.write.parked then hold_rows(item, col, cell, value) else nil
+	local hold = if not picking and not st.model.managed_on and not st.write.parked then hold_rows(st, item, col, cell, value) else nil
 	return U.el("button", { key = "c" .. item.index, class = class, title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = if picking then tostring(on) else nil },
 		actions = { click = act, hold = hold } },
@@ -1766,21 +1778,25 @@ item_detail = function(st)
 		local reach = Model.cell(item, sphere)
 		-- A namespace gets it: its line names the name that it loads under.
 		local quiet_ns = reach.loaded_as ~= nil
-		local simple = reach.tone == "open" or reach.tone == "absent" or quiet_ns
+		-- A sphere that does not get it (a Shelf item gets no sphere): the tap gives it (kit_write `give`), and
+		-- the chip shows a plus.
+		local give = Write.left_out(item, sphere) and Write.give_count(st, item, sphere) > 0
+		local simple = reach.tone == "open" or reach.tone == "absent" or quiet_ns or give
 		gets = gets or reach.tone == "open" or reach.tone == "namespace"
 		checked = checked and reach.tone ~= "unknown"
 		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
 		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
 		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
-		local action = if Write.can_deny(item) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
+		local action = if give or (reach.tone ~= "absent" and Write.can_deny(item)) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
 		local staged, pending = Writes.deny_mark(st, item, sphere)
 		local tone = if pending then (if staged == "open" then "on" else "off")
-			elseif reach.tone == "absent" then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
+			elseif reach.tone == "absent" or give then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
 		local icon = if pending then (if staged == "open" then "check" else STATE_ICONS.deny)
-			elseif reach.tone == "open" or quiet_ns then "check" else state_icon(reach)
+			elseif reach.tone == "open" or quiet_ns then "check" elseif give then "plus" else state_icon(reach)
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
 			class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
-			title = sphere.name .. ": " .. (if pending then (if staged == "open" then "gets it" else "Denied") else reach.reason or reach.label),
+			title = if give and not pending then "Give to " .. sphere.name
+				else sphere.name .. ": " .. (if pending then (if staged == "open" then "gets it" else "Denied") else reach.reason or reach.label),
 			actions = if action then { click = action } else nil }, nodes(
 			icon and U.icon(icon),
 			U.text("", sphere.name .. (if not simple and not pending then " · " .. reach.label else ""), "name")
@@ -1828,7 +1844,8 @@ item_detail = function(st)
 	local nobody = #model.columns > 0 and checked and not gets
 	local reach = { U.text("kit-fl", if nobody then "Who gets it · No sphere" else "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
 	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
-	if col and Write.can_deny(item) then
+	-- A sphere that does not get it has no list to change.
+	if col and Write.can_deny(item) and (cell == nil or cell.tone ~= "absent") then
 		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link") }, "other-list"))
 	end
 	-- Each sphere chip checks the sphere's projects folder. A project entry denies the item in its own

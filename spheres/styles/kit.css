@@ -188,6 +188,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .sf-region.sf-region button.kit-c { padding: 0; border-radius: 0; background: none; }
 .sf-region.sf-region button.kit-c:hover { background: var(--sf-shade); }
 .kit-c .sf-icon { width: 13px; height: 13px; }
+/* A sphere that does not get the item: its plus shows only on hover, where the click gives the item. */
+.kit-c.is-give > .sf-icon { opacity: 0; }
+.sf-region.sf-region button.kit-c.is-give:hover > .sf-icon { opacity: 0.7; color: var(--sf-c-accent); }
 .kit-c.is-col, .sf-region.sf-region button.kit-c.is-col { background: var(--_j); }
 /* The tint runs down the column unbroken: a head's cell also fills the gap above its group. */
 .kit-g > .kit-cells > .kit-c.is-col { box-shadow: 0 -10px 0 var(--_j); }
@@ -705,7 +708,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .sf-layer .kit-layer .ks-foot { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
 .ks-meta-row { display: flex; min-width: 0; flex-wrap: wrap; gap: 10px 20px; }
 .ks-meta-row > .kit-field { flex: 0 1 auto; min-width: 0; }
-.ks-scope { align-items: flex-end; }
+/* Also use in a source's details: the label beside Update, then a chip for each sphere. */
+.ks-scope-h { display: flex; align-items: center; gap: 10px; }
 :is(.sf-layer.sf-layer, .sf-region.sf-region) :is(.ks-choice,.ks-example,.ks-file.is-link) {
 	display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%;
 	min-height: 34px; padding: 4px 8px; border-radius: var(--_4); text-align: left; cursor: pointer;

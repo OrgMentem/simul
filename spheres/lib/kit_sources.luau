@@ -91,6 +91,10 @@ function S.refresh(st, lazy)
 				end
 			end
 			s.imports, s.spheres, s.list_error = raw.imports, raw.spheres, nil
+			-- A sphere chip in a source's details shows its new state until the list does.
+			local form = s.form
+			local flipped = form and form.flip and s.by_id[form.id]
+			if flipped and not s.busy and (table.find(flipped.spheres, form.flip.sphere) ~= nil) == form.flip.on then form.flip = nil end
 		else s.list_error = why or "Kit could not list the sources" end
 		if s.reload then s.reload = nil; S.refresh(st) end
 		repaint(st)
@@ -218,6 +222,7 @@ local function undo_line(draft)
 	local names = {}
 	for _, skill in source.skills or {} do table.insert(names, skill.name) end
 	local skills = if #names > 3 then #names .. " skills" else table.concat(names, ", ")
+	if source.detachSpheres then return source.name .. " out of " .. table.concat(source.detachSpheres, ", ") end
 	return source.name .. " in " .. table.concat(source.attachSpheres or source.spheres or {}, ", ")
 		.. (if skills ~= "" then " · " .. skills else "")
 end
@@ -230,20 +235,28 @@ local USE_IN_WAITS = "Kit has picks or a change open. Close this, finish them, t
 -- Kit stays in use while the attach plan runs, so a pick, form or plan made since
 -- also opens the draft: the apply would replace them. That sheet closes as usual,
 -- and its Apply says what it waits for (S.act).
+local function use_in(st, id, sphere, notice)
+	local s = st.sources
+	if not available(st) or s.busy or s.form then return end
+	local form = { screen = "attach", id = id, sphere = sphere, stack_notice = notice, quiet = true }
+	s.form = form
+	request(st, "attach", { id = id, spheres = { sphere } }, function(raw, why)
+		if not why then stage(st, form, raw, "attach") end
+		if not why and form.draft and direct(form.draft) and available(st) then apply(st, form)
+		else
+			form.quiet = nil
+			show(st, form)
+		end
+	end)
+end
+
+-- Give's Also use for an item of a Git source (kit_write `give_run`): the same Use in.
+Write.use_source = function(st, id, sphere) use_in(st, id, sphere) end
+
 function S.review_stack(st, notice)
 	local s = st.sources
 	if not available(st) or s.busy or s.form then return end
-	if notice.existing_source then
-		local form = { screen = "attach", id = notice.existing_source, stack_notice = notice, quiet = true }
-		s.form = form
-		request(st, "attach", { id = notice.existing_source, spheres = { notice.sphere } }, function(raw, why)
-			if not why then stage(st, form, raw, "attach") end
-			if not why and form.draft and direct(form.draft) and available(st) then apply(st, form)
-			else
-				form.quiet = nil
-				show(st, form)
-			end
-		end)
+	if notice.existing_source then use_in(st, notice.existing_source, notice.sphere, notice)
 	else
 		show(st, { screen = "paste", input = buffer(st.drafts[paste_key(notice)] or notice.input), spheres = {}, stack_notice = notice })
 	end
@@ -257,6 +270,12 @@ local function resolve(st, form, login)
 		form.screen = "paste"
 		if why or not (raw and raw.candidate and raw.skills) then return end
 		st.drafts[paste_key(notice)] = nil
+		-- Kit has this remote already: its details offer Use in for each sphere, not a second Add.
+		if type(raw.existing) == "string" and st.sources.by_id[raw.existing] then
+			detail(st, raw.existing)
+			st.sources.form.known = true
+			return
+		end
 		form.resolved, form.screen, form.focus = raw, "skills", nil
 		-- The skill the source names, or its only skill, starts ticked; so do the suggested spheres.
 		form.skills = if raw.selected then { [raw.selected] = true }
@@ -302,7 +321,9 @@ function apply(st, form)
 		if s.form == form then
 			if not why and raw and raw.phase == "done" then
 				if st.undo and st.undo.id == draft.id then st.undo.what = undo_line(draft) end
-				if form.quiet then s.form = nil else show(st, nil) end
+				-- A sphere chip in the source's details keeps the details open (`toggle_use`), with its Undo.
+				if form.stay then form.draft, form.screen, form.applied = nil, "detail", draft.id
+				elseif form.quiet then s.form = nil else show(st, nil) end
 				remember(st, nil)
 			elseif st.recover_id then
 				-- The ordinary Kit journal now owns this operation and its recovery.
@@ -310,7 +331,8 @@ function apply(st, form)
 				remember(st, nil)
 			else
 				-- An Add or a Use in that applied at once and failed shows its draft, the cause and Apply.
-				local screen = if form.screen == "skills" then "add" else form.screen
+				local screen = if form.screen == "skills" then "add" elseif form.stay then "attach" else form.screen
+				form.flip = nil
 				if raw and raw.draft and raw.draft.source then stage(st, form, raw, screen) else form.screen = screen end
 				form.error = why or "Kit could not apply the draft"
 				if form.quiet then form.quiet = nil; show(st, form) end
@@ -318,6 +340,23 @@ function apply(st, form)
 		end
 		if s.form ~= form and s.lease == draft.id and not st.recover_id then S.restore(st) end
 		refresh_after(st)
+	end)
+end
+
+-- Also use in a source's details: a sphere chip adds the source to that sphere or takes it out, at once with
+-- Undo, and the details stay open. The chip shows its new state while Kit plans and applies (`form.flip`). A
+-- surprise shows the draft with Apply (the attach screen); a refusal shows under the chips (`use_error`, C17).
+-- A sphere that gets the source only through another sphere has no chip to tap.
+local function toggle_use(st, form, source, sphere)
+	if not table.find(st.sources.spheres or {}, sphere) then return end
+	local on = table.find(source.spheres, sphere) ~= nil
+	if on and not table.find(source.attached or {}, sphere) then return end
+	form.flip, form.use_error, form.sphere, form.detach, form.stay = { sphere = sphere, on = not on }, nil, sphere, on, true
+	request(st, if on then "detach" else "attach", { id = source.id, spheres = { sphere } }, function(raw, why)
+		if why then form.flip, form.use_error, form.error = nil, why, nil; return end
+		stage(st, form, raw, "detail")
+		if form.draft and direct(form.draft) and available(st) then apply(st, form)
+		else form.flip, form.screen = nil, "attach" end
 	end)
 end
 
@@ -391,9 +430,10 @@ function S.act(st, act, value)
 	local s = st.sources
 	local form = s.form
 	-- A quiet Use in draws nothing, so it takes no act that is not its own.
+	-- A source's details leave Undo and Keep in Kit's foot working: its sphere chips apply at once there.
 	if act:sub(1, 6) ~= "kit-s-" then
-		return form ~= nil and not form.quiet and not (form.screen == "detail" and st.wide and not s.busy and (
-			act == "kit-column" or act == "kit-column-all" or act == "kit-column-step"))
+		return form ~= nil and not form.quiet and not (form.screen == "detail" and not s.busy and (act == "kit-w-undo" or act == "kit-w-done"
+			or st.wide and (act == "kit-column" or act == "kit-column-all" or act == "kit-column-step")))
 	end
 	local verb = act:sub(7)
 	if s.busy then return true end
@@ -416,6 +456,7 @@ function S.act(st, act, value)
 		review(st, form, if verb == "follow" then "follow" else "review", { id = value })
 	elseif not form then return true
 	elseif verb == "close" and form.screen == "pin" then leave_pin(st, form, nil)
+	elseif verb == "close" and form.stay and form.screen == "attach" then release(st, form, "detail")
 	elseif verb == "close" then
 		keep_paste(st, form)
 		release(st, form)
@@ -508,6 +549,7 @@ function S.act(st, act, value)
 		elseif verb == "login" and form.screen == "detail" then
 			if source.login then configure({ login = false }) else form.screen = "login" end
 		elseif verb == "login-confirm" and form.screen == "login" then configure({ login = true })
+		elseif verb == "use" and form.screen == "detail" and value then toggle_use(st, form, source, value)
 		elseif verb == "check" and form.screen == "detail" then
 			request(st, "check", { id = source.id }, function() refresh_after(st) end)
 		elseif verb == "undo" and form.screen == "detail" and source.undo and source.undo == value then

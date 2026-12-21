@@ -119,3 +119,30 @@ test("A sphere's own skills.ignoredSkills setting is a surprise for Add, and App
 		expect((JSON.parse(refused.stdout).draft as Draft).surprises).toEqual([`a: omp settings turn ${skillName} off`]);
 	} finally { g.close(); }
 });
+
+test("Stop using takes the source out of one sphere at once, names a sphere that keeps it through a link, and Undo restores the spheres file", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a", "b"]);
+		const policy = read(f.policy);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["b"] });
+		expect(draft.surprises).toEqual([]);
+		f.apply(draft);
+		expect(f.current(installed.id).spheres).toEqual(["a"]);
+		f.undo(draft.id);
+		expect(read(f.policy)).toBe(policy);
+		expect(f.run(["source", "detach", "-", "--json"], { id: installed.id, spheres: ["c"] }).status).toBe(1);
+		editPolicy(f.policy, raw => { raw.spheres[1].also_use = ["a"]; });
+		const linked = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["b"] }).draft;
+		expect(linked.surprises).toEqual(["b still gets this source through another sphere"]);
+	} finally { f.close(); }
+});
+
+test("Add source names a remote that Kit already has, so the sheet offers Use in instead of a refusal", () => {
+	const f = sourceFixture();
+	try {
+		const remote = plain(f.remote());
+		const installed = f.install(remote.url, ["a"]);
+		expect(f.source<{ existing?: string }>("resolve", { input: remote.url }).existing).toBe(installed.id);
+	} finally { f.close(); }
+});

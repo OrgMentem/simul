@@ -4,7 +4,16 @@ local C = require("./contracts")
 local U = require("./ui")
 local Model = require("./model")
 local Marks = require("./v_marks")
+local Menus = require("./menus")
 local Crew = {}
+
+-- A member's menu on its tab and its open parts: a card of its own's
+-- (Menus.agent), less the crew's Snooze and Wake, which the crew's header
+-- offers (Menus.crew).
+local function member_menu(ctx: C.ViewCtx, member: C.Agent): any?
+	return Menus.agent(member, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "tab"), ctx.omp_keys,
+		require("./run_layer").agent_menu(ctx, member), ctx.list, true)
+end
 
 function Crew.find(list: C.List?, root: number?): C.Crew?
 	for _, crew in if list ~= nil then list.crews or {} else {} do
@@ -239,12 +248,20 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	table.insert(kids, main)
 	-- The member list in place of the tabs (the header dots, Crew.lamps).
 	local listing = open and picked ~= nil and ctx.ui.info == "crew-titles-" .. root.pane
+	-- The crew's own menu (Menus.crew): on its header, cache line and tab
+	-- row, and on all of it while closed. Each tab carries its member's
+	-- (user, 2026-12-21: "hold a tab of a crew card and get the same header
+	-- menu as a normal card"), and the open tab's parts the picked member's.
+	local crew_menu = Menus.crew(root, ctx.ui.view, ctx.now, Menus.place(ctx.ui, "card"), require("./run_layer").agent_menu(ctx, root), ctx.list)
+	local crew_parts = { main }
+	if cache ~= nil then table.insert(crew_parts, cache) end
 	if open and picked ~= nil then
 		-- The member tabs: Simul's own buttons in Tern's segmented look (a
 		-- native tab's label takes spans only), each with its cache's time
 		-- left as a line along its top edge (user, 2026-11-29: "just the top
 		-- line for cache ttl", prototype/crew-tab-meters).
 		local tabs = {}
+		local picked_menu: any? = nil
 		-- The list's worker rows, under the lead's row (user, 2026-12-13:
 		-- "we should distinguish the lead from the workers").
 		local workers = {}
@@ -307,12 +324,16 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				end
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
 				local title = name .. (if lead then " · lead" else "") .. (if gone then " · its folder is gone" elseif mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
-				table.insert(if listing and not lead then workers else tabs, U.el("button", {
+				local tab = U.el("button", {
 					key = "t" .. pane,
 					class = "ar-ct" .. (if lead then " is-lead" else "") .. (if pane == picked.pane then " is-on" else "") .. (if gone then " is-gone" else ""),
 					title = title,
 					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
-				}, label))
+				}, label)
+				local menu = member_menu(ctx, member)
+				if pane == picked.pane then picked_menu = menu end
+				if menu ~= nil then tab.p.actions.menu = Menus.held(menu, { tab }, "Copy tab text", "t" .. pane) end
+				table.insert(if listing and not lead then workers else tabs, tab)
 				-- The tabs set the lead's apart from its workers' with a rule.
 				if lead and not listing and #crew.members > 1 then table.insert(tabs, U.el("i", { key = "sep", class = "ar-ct-sep" })) end
 			end
@@ -329,12 +350,27 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		else
 			members = U.div("ar-crew-members", tabs, "members")
 		end
-		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, { members }))
+		local tab_row = U.el("div", { key = "crew-tabs", role = "ar.crew-tabs", class = if listing then "ar-crew-list" else nil }, { members })
+		table.insert(crew_parts, tab_row)
+		table.insert(kids, tab_row)
 		for _, child in body do
 			-- Only a need or a work update can remain in the member's tap area.
 			if child.p.key == "main" then child.p.key = "member-info" end
 			table.insert(kids, child)
 		end
+		-- The open tab's parts that hold no field carry its member's menu,
+		-- each copy row named after its part, as on a card of its own.
+		U.menu_around_fields(body, picked_menu)
+		Menus.label_parts(body, picked_menu)
+		-- Its text box's parts: the prompt, answers and response (Card.hold_text).
+		for _, child in body do
+			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
+			if type(key) == "string" and child.p.hidden ~= true and (key == "scroll" or string.match(key, "^body") ~= nil) then
+				Card.hold_text(ctx, picked, child, true)
+			end
+		end
+		U.menu_around_fields(crew_parts, crew_menu)
+		Menus.label_parts(crew_parts, crew_menu, { cache = "cache line", main = "header", ["crew-tabs"] = "tab row" })
 		-- The tabs you are not on keep the form tabs omp draws for them
 		-- (lib/v_drawer.luau V.remember).
 		local VDrawer = require("./v_drawer")
@@ -355,8 +391,19 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 			if box ~= nil then table.insert(kids, box) end
 		end
 	end
-	-- Its menu and copy check are the picked member's (Card.finish: one check,
-	-- also while the crew is closed and draws no member parts).
+	-- A closed crew card is one part: the crew's menu sits on all of it, and
+	-- its Copy… sheet copies all of it.
+	if not (open and picked ~= nil) and crew_menu ~= nil then
+		U.menu_around_fields(kids, Menus.held(crew_menu, kids, "Copy card text", "card"))
+	end
+	-- One check for a copy from any of its menus (C11): the newest of its
+	-- members' (the header's copies name the lead's pane).
+	local stamp: number? = nil
+	for _, pane in crew.members do
+		local at = if ctx.copied ~= nil then ctx.copied["a" .. pane] else nil
+		if at ~= nil and (stamp == nil or at > stamp) then stamp = at end
+	end
+	if stamp ~= nil then table.insert(kids, U.copied_mark(stamp)) end
 	local class = Card.classes(ctx, root, place, edge, false) .. " ar-crew" .. (if listing then " is-listing" else "")
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
 		class ..= " is-dialog"
@@ -364,7 +411,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	-- An open snoozed crew's wake row sets the wake time of all its snoozed
 	-- members (roster `snooze-alert`).
 	local wake = if place.lane and open and sleeper ~= nil then require("./snooze").row(ctx, sleeper) else nil
-	return Card.finish(ctx, root, kids, class, place, picked or root, main, heading, wake)
+	return Card.finish(ctx, root, kids, class, place, nil, main, heading, wake)
 end
 
 -- The crew header's right end: a mark per worker (U.lane_mark: its lane's

@@ -229,10 +229,13 @@ See [Simul keys](keys.md) for lane navigation and
 - Reloading Simul or restarting Tern clears saved positions. Simul forgets older positions as you read newer replies.
 - A finished long reply opens at the top without a saved position. A working stream opens at the end and follows new activity.
 - On the phone, Simul's fields have no autocorrect, suggestions, dictation, Space bar caret movement, selection handles or Speak.
-- With the phone upright, you cannot select text on a card: Tern's phone
-  layout has no text selection in Simul. With the phone on its side, touch
-  and hold, then drag, selects text, and Tern's menu offers **Copy**. While
-  you reply, touch and hold on the message keeps the reply field instead.
+- On the phone, you cannot select part of a card's text: Tern's phone
+  layout has no text selection in Simul, and a touch and hold on the prompt
+  or the response opens the card menu. Use **Copy prompt**, **Copy response**
+  or **Copy turn**. While you reply, touch and hold on the message keeps the
+  reply field instead.
+- An **Edit & resend** from a menu puts the message in the reply field, but
+  on the phone the keyboard comes up only when you tap the field.
 - In a nonempty field, Home, End, `⌘←` and `⌘→` move the caret even if you bind them to an omp option.
 - If Return inserts a line, it does so at the caret without replacing the selected text.
 - Pasting only an image over selected text can delete the text without attaching the image.

@@ -79,7 +79,7 @@ do
 	for _, r in rows(Sheet.layer({ ui = ui })) do
 		for _, n in Fake.all(r, function(n: any) return n.p.class == "cpx-l" end) do table.insert(labels, n.p.text) end
 	end
-	check("the header's Copy… sheet ends with Copy header text", table.concat(labels, ", ") == "Copy path, Copy last message, Copy header text", table.concat(labels, ", "))
+	check("the header's Copy… sheet ends with Copy header text", table.concat(labels, ", ") == "Copy path, Copy response, Copy header text", table.concat(labels, ", "))
 	Sheet.act(ui, "menu-sheet-go", "3", run)
 	check("it copies the text the header shows", ran[1] == "copy-raw=LEDGER: Close the books 3", ran[1])
 	local mac = Menus.agent(agent, "agents", 0, nil, nil, nil, nil, runs) or {}

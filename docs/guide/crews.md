@@ -74,7 +74,8 @@ appears in **Needs you**.
 
 ## Leave or join a crew
 
-In the worker's [header menu](../reference/menus.md),
+Touch and hold or right-click the worker's tab to open its
+[menu](../reference/menus.md#crew-cards).
 **Leave crew (reports to you)** lists the worker separately and makes it
 report to you.
 When the lead finished with an idle worker or closed, a message you send the
@@ -91,6 +92,7 @@ still go through.
 If a worker's folder is gone (for example, a removed worktree), a folder with
 a minus takes the place of its project mark.
 
-**Join parent's crew** makes a child report to its parent, even if it has
+**Join parent's crew**, in the menu of a crew tab or of a separate card,
+makes a child report to its parent, even if it has
 always reported to you. Joining does not restore cancelled messages. If a
 parent closes, its worker can appear on a separate card.

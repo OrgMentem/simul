@@ -1,5 +1,16 @@
 # Simul and Spheres changelog
 
+## Changes in 0.448.0
+
+- Touch and hold or right-click the prompt or the response on an open card to get the card menu. Its first entry copies what you hold: **Copy prompt**, **Copy answers** or **Copy response**. Your own prompt also offers **Edit & resend** and **Rewind to an earlier message…**.
+- Agent menus can now copy the prompt that began the turn, your answers to the agent's question, the whole turn as Markdown, the agent's session file path and the command that resumes the session.
+- **Copy last message** is now **Copy response**. On a card with an open question, it copies the whole text that the question shows, not the first 600 characters.
+
+## Changes in 0.447.0
+
+- Touch and hold or right-click a crew card's tab to get that member's menu, the same as on its own card. Before, every tab opened the menu of the member you picked.
+- The crew card's header now has a menu for the whole crew: **Snooze**, **Wake: back to needs you**, the lead's folder entries and the copy entries. It no longer shows the lead's **Join parent's crew** or other entries for one member. Those are on the member's tab.
+
 ## Changes in 0.446.0
 
 - Spheres: When an agent opens a file in another sphere and that sphere's deny closes a skill, MCP server, rule, agent or extension module that the session loaded at startup, the card's shield is now amber, not red. Its tip names each item and the sphere that closed it, and says that this session can still use the item. A red shield now means only that the policy failed.

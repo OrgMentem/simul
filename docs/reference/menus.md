@@ -9,6 +9,13 @@ Right-click on the Mac, Linux and Windows, or touch and hold on the phone.
 A text field opens Tern's editing menu with **Paste**. The card's header
 still opens the card menu while a field is open.
 
+On an open card, the prompt and the response also open the card menu. The
+first entry copies the part you hold: **Copy prompt** on your prompt,
+**Copy answers** on your answers to a question, and **Copy response** on
+the rest. On your own prompt, **Edit & resend** and **Rewind to an earlier
+message…** follow, as the prompt's pen and rewind buttons do. While you type
+a reply, a hold on the message keeps the reply field.
+
 ## Change an agent's state
 
 | Command | Does |
@@ -31,6 +38,29 @@ See [The prompt cache and cold returns](../decides/prompt-cache.md).
 
 The [crew](../guide/crews.md#leave-or-join-a-crew) entries appear only for a
 child with an omp session.
+
+## Crew cards
+
+A [crew](../guide/crews.md) card has a menu for the crew and a menu for each
+member.
+
+- The crew menu opens from the crew's header, its cache line and the space
+  around the tabs. A closed crew card opens it from any part of the card.
+  It acts on the whole crew: **Snooze**, **Wake: back to needs you**, the
+  folder entries for the lead's folder, **Copy path** and **Copy header text**
+  (**Copy card text** on a closed card).
+  The × on the header closes the whole crew.
+- A member's menu opens from its tab or its row in the member list. It is the
+  same menu as the header of the member's own card, without **Snooze** and
+  **Wake: back to needs you**. On a crew, these two act on all members. To
+  reach a member's menu, open the crew card.
+- The parts of the open tab, such as its update and its quick replies, open
+  the menu of that member.
+
+**Dismiss**, **Leave crew (reports to you)**, **Join parent's crew**, the
+restart entries, the copies of the turn and the session, and omp's context
+and model entries
+act on one agent of the crew. They appear only in the menu of its tab.
 
 ## Open a folder or a new agent
 
@@ -72,11 +102,16 @@ The quick replies on an open card offer **Edit quick actions**, which opens
 | Entry | What goes on the clipboard |
 | --- | --- |
 | **Copy path** | The folder path, when known. |
-| **Copy last message** | The agent's last message. If Simul copies a shortened message, the dock says `Message copied (shortened)`. A copy from the preview has at most 600 characters. |
-| **Copy session file path** | The past session's file path. |
-| **Copy resume command** | The past session's `cd -- <folder> && omp --resume <file>` command, with quoting for POSIX shells and fish. Simul does not copy a command if a path contains a control character. |
+| **Copy prompt** | The message that began the agent's current turn, without the sender's name that Simul adds. If Simul copies a shortened prompt, the dock says `Prompt copied (shortened)`. Simul keeps at most 16,000 characters. |
+| **Copy answers** | Your answers to the agent's newest question in the turn, each under its question. |
+| **Copy response** | The agent's last message, or what an open question shows. If Simul copies a shortened message, the dock says `Message copied (shortened)`. A copy from the preview has at most 600 characters. |
+| **Copy turn** | The prompt, your answers and the response as Markdown, under the headings `Prompt`, `Answers` and `Response`. |
+| **Copy session file path** | The agent's omp session file, or a past session's file. |
+| **Copy resume command** | The `cd -- <folder> && omp --resume <file>` command for the agent's session or a past session. |
 | **Copy card text** | The whole closed card, including its header and preview or steps. This also applies to a card open inside a project when it has no field. |
-| **Copy header text** | The target header on an open card, a crew, a crew member or a project. |
+| **Copy header text** | The target header on an open card, a crew or a project. |
+| **Copy tab text** | A crew member's tab or its row in the member list. |
+| **Copy tab row text** | The tabs or the member list of an open crew card. |
 | **Copy cache line text** | The open card's cache line. |
 | **Copy context line text** | The open card's context line. |
 | **Copy quick replies text** | The text of the quick replies. |
@@ -86,11 +121,16 @@ The quick replies on an open card offer **Edit quick actions**, which opens
 
 Visible-text entries such as **Copy card text** and **Copy line text** include
 the symbols and counts you see. A check on the source row confirms the copy.
+The resume command uses quoting for POSIX shells and fish. Simul does not copy
+it if a path contains a control character. Simul offers the turn's copies
+only for an agent whose turn this Mac reads.
 
 When a menu has two or more copy entries, Simul puts them under one **Copy**
 submenu. A menu with one copy entry shows it directly. In small panes, a
 **Copy…** row opens a sheet with Simul's own copy entries, such as **Copy
-path** and **Copy last message**, when there are two or more. The sheet ends
+path** and **Copy response**, when there are two or more. On an open card's
+prompt or response, the copy of the held part stays a row of its own above
+the sheet. The sheet ends
 with the entry that copies the held text, such as **Copy card text** or
 **Copy header text**. In the sheet, Simul copies the words the part shows,
 without its icons.

@@ -123,7 +123,7 @@ value it stands in for.
 | Key | Type | Meaning | Hook | Replaces |
 | --- | --- | --- | --- | --- |
 | `state` | S | `"working"`, `"idle"` or `"waiting-for-input"`. Waiting wins over working: an open `ask`, a tool approval prompt or a plan review. Working: between `agent_start` and an `agent_end` without `willContinue`. | `agent_start`, `agent_end`, `tool_execution_start/end` (ask), `tool_approval_requested/resolved`, `plan_review_requested/resolved` | Tern's `agent_state` stays the card's source; this is a cross-check and the only state for panes Tern does not report |
-| `sphere_policy` | object | `{ state: S, reason?: S }`: the session's sphere policy. See below. | every write | — |
+| `sphere_policy` | object | `{ state: S, reason?: S, restart?: [{ item: S, spheres: [S] }] }`: the session's sphere policy. See below. | every write | — |
 | `state_since` | T | When `state` last changed. | same | — |
 | `wait` | object? | The newest open wait: `{ kind: "ask" \| "approval" \| "plan_review", label: S, since: T }`. `label`: the ask's first question (≤ 600), the approval reason, or the plan title. | same | — |
 | `compacting` | B | An automatic compaction runs. | `auto_compaction_start/end`, `session_compact` | — |
@@ -141,6 +141,14 @@ keeps the field.
 | `degraded` | The policy applies, but a deny or restriction does not. | `deny_skipped`, `rewrite_failed`, `needs_restart` |
 | `applied` | Every deny and restriction applies. | — |
 | `not_configured` | There is no spheres file. | — |
+
+With reason `needs_restart` after a touch, `restart` lists up to six
+start-only items that the touch closed, such as `skill:spheres-kit`. A
+skill is listed only if the session loaded it; omp before 19.4.3 does not
+report its skills, so every closed skill is listed. Each item has up to four
+`spheres`: the touched spheres that closed it, or `@project` for a project's
+deny entry. A failed bundle bind gives `needs_restart` without `restart`;
+a later touch in that session can add `restart`.
 
 Without the bridge, the feed uses `unavailable` with `extension_unavailable`
 if `spheres.json` exists. Otherwise it uses `not_configured`.

@@ -371,7 +371,7 @@ end
 -- dot, or the kind's icon of one that needs you, its reason in the title),
 -- and their count. On an open card these toggle the member list.
 function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, picked: number?): any
-	local kids, policies = {}, nil
+	local kids, policies, failed = {}, nil, false
 	for _, pane in Crew.order(crew) do
 		local member = Crew.agent(ctx.list, pane)
 		if member ~= nil and pane ~= picked then
@@ -379,6 +379,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 			if tip ~= nil then
 				policies = policies or {}
 				table.insert(policies, (names[pane] or Crew.short(member)) .. ": " .. tip)
+				failed = failed or Marks.policy_failed(member)
 			end
 		end
 		if pane == crew.root then continue end
@@ -392,7 +393,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 	local n = #crew.members - 1
 	table.insert(kids, U.text("ar-crew-n", tostring(n), "n"))
 	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
-	if policies ~= nil then table.insert(out, 1, Marks.policy_mark(table.concat(policies, "\n"))) end
+	if policies ~= nil then table.insert(out, 1, Marks.policy_mark(table.concat(policies, "\n"), failed)) end
 	if picked ~= nil then
 		local id = "crew-titles-" .. crew.root
 		local listing = ctx.ui.info == id

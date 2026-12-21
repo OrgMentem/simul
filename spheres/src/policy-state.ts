@@ -6,11 +6,15 @@ export type PolicyState =
 	| { state: "unavailable"; reason: UnavailableReason }
 	| { state: "degraded"; reason: DegradedReason }
 	| { state: "applied" | "not_configured"; reason?: undefined };
+/** A start-only item a touch closed after startup (plan.ts `restartItems`). */
+export interface RestartItem { item: string; spheres: string[] }
 export interface PolicyBridge extends Omit<PolicyState, "reason"> {
 	version: 1;
 	binding: string;
 	cwd: string;
 	reason?: UnavailableReason | DegradedReason;
+	/** With reason `needs_restart`: the items a restart would close. Absent when the restart has another cause. */
+	restart?: readonly RestartItem[];
 	/** Run in the caller's startup after the roles are ready, or queue for the policy's startup handler. */
 	afterRoles(job: () => Promise<void> | void): Promise<void> | undefined;
 	modelAllowed(plain: string, routed?: string): boolean;

@@ -807,7 +807,10 @@ function WModel.key(list: C.List): string
 		table.insert(parts, "compact:" .. field(agent.compact_server) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
 		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
-		if policy ~= nil then table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or "")) end
+		if policy ~= nil then
+			table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or ""))
+			for _, entry in policy.restart or {} do table.insert(parts, entry.item .. "\2" .. table.concat(entry.spheres, ",")) end
+		end
 		local reason = agent.reason
 		if reason ~= nil then
 			table.insert(parts, reason.kind)

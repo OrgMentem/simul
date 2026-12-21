@@ -261,3 +261,18 @@ test("Turn on names each sphere where another item of the same name already load
 		expect(turnOn(alone, "solo").surprises).toEqual([]);
 	} finally { f.close(); }
 });
+
+test("Turn on counts the home ~/.agents skills in every sphere, a marker-only one too", () => {
+	const f = fixture();
+	try {
+		f.grant(f.rel("omp"));
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres.push({ name: "marked", bundles: [], auto_adds: [{ kind: "marker", value: "marked" }] });
+		json(f.policy, raw);
+		const home = skill(f.rel(".agents"), "docs");
+		const global = write(f.rel("omp/skills/docs/SKILL.md"), "---\nname: docs\ndescription: Global docs\nenabled: false\n---\nContent\n");
+		const on = f.plan({ op: "edit", path: global, name: "docs", kind: "skill", fields: { enabled: null },
+			expected: { enabled: false }, expectedPresent: { enabled: true } });
+		expect(on.surprises).toContain(`marked: another skill named docs loads there (${home})`);
+	} finally { f.close(); }
+});

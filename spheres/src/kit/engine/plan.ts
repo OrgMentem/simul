@@ -1845,18 +1845,21 @@ export function enableSurprises(plan: Pick<Plan, "changes">, request: Pick<Reque
 export function nameCollisions(scan: Scan, item: Item): string[] {
 	const out: string[] = [];
 	if (!scan.policy.present) return out;
-	const kinds = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle.kind]));
+	const bundles = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle]));
 	const others = scan.items.filter(other => other.kind === item.kind && other.name === item.name && other.path !== item.path && !other.disabled);
 	if (!others.length) return out;
 	for (const sphere of scan.policy.spheres) {
 		const plan = planStartup({ spheresFile: scan.policy, home: scan.home, anchors: [], envSpheres: `none,+${sphere.name}`,
 			isDir: () => true, pathKey: canonicalPath, read: () => undefined, refuse: () => null });
 		const roots = new Set(plan.bundles.map(root => canonicalPath(root)));
-		// Global and Learned reach every sphere; a bundle reaches the spheres that attach it.
+		// A sphere's bundle reaches the spheres that attach it (the startup plan); every other kind (Global, Learned,
+		// the home `~/.agents`, packages, Spheres' own) reaches every sphere. The Shelf reaches none. A package's
+		// reach can be narrower: counting it everywhere errs toward a draft, never toward a silent rename.
 		const loads = (entry: Item) => {
 			const root = entry.bundle ? canonicalPath(entry.bundle) : undefined;
-			const kind = root ? kinds.get(root) : undefined;
-			return root !== undefined && (kind === "global" || kind === "learned" || roots.has(root));
+			const bundle = root ? bundles.get(root) : undefined;
+			if (root === undefined || bundle?.kind === "shelf") return false;
+			return roots.has(root) || (bundle !== undefined && bundle.kind !== "sphere");
 		};
 		if (!loads(item) || !itemDecision(scan.policy, plan.allow, plan.deny, { kind: item.kind, id: item.name }).open) continue;
 		const clash = others.find(loads);

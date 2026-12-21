@@ -953,6 +953,24 @@ do
 	data.notices = { { path = "/home/alpha/.agents/skills/broken/SKILL.md", message = "Cannot read frontmatter" } }
 	table.insert(data.bundles, { kind = "sphere", path = "/home/gamma/.agents", exists = false })
 	table.insert(data.bundles, { kind = "sphere", path = "/home/delta/.agents", exists = true })
+	do
+		-- One Unknown for every sphere, for one reason, is one line with the reason; a Shelf row's cells have no words.
+		local function unknown_page(reason)
+			local raw = scan(4243)
+			raw.columns[2] = { name = "beta", project = "/home/beta", checked = true, cells = { ["5"] = { state = "unknown", reason = reason } } }
+			table.insert(raw.bundles, { kind = "shelf", path = "/shelf" })
+			table.insert(raw.items, { name = "parked", kind = "skill", path = "/shelf/skills/parked/SKILL.md", bundle = "/shelf" })
+			return View.body(page_with(raw), nil, { cols = 160, rows = 45 })
+		end
+		local body = unknown_page("Executable provider did not run")
+		local cells = by_key(by_key(body, "r5"), "cells")
+		check("a row that every sphere leaves Unknown for one reason says it once, with the reason",
+			by_key(cells, "span") and visible(cells, "Unknown · Executable provider did not run") and not visible(cells, "Unknown"))
+		local shelf = by_key(by_key(body, "r6"), "cells")
+		check("a Shelf row leaves the words to its heading", shelf and #shelf.c > 0 and not visible(shelf, "On the Shelf"))
+		cells = by_key(by_key(unknown_page("Another reason"), "r5"), "cells")
+		check("Unknown for different reasons keeps a word in each cell", not by_key(cells, "span") and visible(cells, "Unknown"))
+	end
 	local page = page_with(data)
 	local labels = {}
 	for _, group in page.groups do labels[group.source.label] = true end

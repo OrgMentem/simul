@@ -46,6 +46,8 @@ Each cell has one mark. **Kit hint** shows the legend. On the phone, a chip that
 | | **Unknown** | Kit cannot check the item. The item's details give the reason. Kit does not run executable providers in the background. |
 | | **Varies** | Kit needs a project folder to check what omp loads. |
 
+When every sphere shows **Unknown** for the same reason, the row says it once across the columns, with the reason. A Shelf item's row has no marks, because the Shelf heading says **No sphere** for every column.
+
 In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
 Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere. Under the chips, spheres with the same state and the same reason share one line. When omp gives no cause, the line names the projects folders where omp checked. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill only from a folder directly in the bundle's skills folder: not from a `SKILL.md` in the skills folder itself, and not from the folders inside a skill.

@@ -321,25 +321,28 @@ export function startupCloses(file: SpheresFile, allow: readonly string[], deny:
 }
 
 /**
- * What an allow does to each sphere at startup, templates resolved: the asked sphere when it stays closed, and every
- * other sphere (and the sessions outside spheres) whose access to the item turns. A template's change reaches the
+ * What an allow does at startup, templates resolved, for each item it can turn (`labels`: the asked item first, then
+ * the other items that a copied pattern matches): the asked item when it stays closed in the asked sphere, and every
+ * other pair of sphere (or the sessions outside spheres) and item whose access turns. A template's change reaches the
  * spheres based on it, and their own exceptions decide whether it holds there.
  */
-export function allowEffects(before: SpheresFile, after: SpheresFile, asked: string, label: string): string[] {
+export function allowEffects(before: SpheresFile, after: SpheresFile, asked: string, labels: readonly string[]): string[] {
 	if (!before.present || !after.present) return [];
-	const [kind, id] = splitItem(label)!;
-	const closed = (file: SpheresFile & { present: true }, name: string | null) => {
+	const closed = (file: SpheresFile & { present: true }, name: string | null, kind: ItemKind, id: string) => {
 		const row = name === null ? { allow: [], deny: [] } : file.spheres.find(s => s.name === name);
 		return row ? startupCloses(file, row.allow, row.deny, kind, id)[0] : undefined;
 	};
 	const out: string[] = [];
 	const names = new Set<string | null>([null, ...before.spheres.map(s => s.name), ...after.spheres.map(s => s.name)]);
-	for (const name of names) {
-		const was = closed(before, name), now = closed(after, name);
-		const scope = name ?? "Outside spheres";
-		if (name === asked) {
-			if (now) out.push(`${scope}: another list still closes ${label} (${now.list})`);
-		} else if (Boolean(was) !== Boolean(now)) out.push(`${scope}: ${now ? "denies" : "allows"} ${label}`);
+	for (const [i, label] of labels.entries()) {
+		const [kind, id] = splitItem(label)!;
+		for (const name of names) {
+			const was = closed(before, name, kind, id), now = closed(after, name, kind, id);
+			const scope = name ?? "Outside spheres";
+			if (i === 0 && name === asked) {
+				if (now) out.push(`${scope}: another list still closes ${label} (${now.list})`);
+			} else if (Boolean(was) !== Boolean(now)) out.push(`${scope}: ${now ? "denies" : "allows"} ${label}`);
+		}
 	}
 	return out;
 }

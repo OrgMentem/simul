@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { anchorsOfCanonical, canonicalPath, canonicalSpheresFile, projectFacts } from "../../anchors";
-import { parseSpheresFile, isMap, kitFolderOf, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, isMap, kitFolderOf, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type ItemKind, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize, portablePath } from "../../paths";
 import { starPattern, which } from "../../which";
 import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
@@ -1120,38 +1120,29 @@ function projectListReach(reach: ListReach, policy: SpheresFile, before: Project
 }
 
 /**
- * What an allow opens beyond the asked item: each other skill in a bundle that the sphere gets and that a restricted
- * pattern of `opens` matches. A checked project shows these too; this also covers a sphere that Kit cannot check.
+ * The items an allow can turn: the asked one, then each other item on this host (not on the Shelf) that an entry of
+ * `opens` matches. A copied pattern opens all of them in every sphere that gets the new allow list, inherited too.
  */
-function allowNotes(scan: Scan, sphereName: string, item: Item, opens: readonly string[]): string[] {
-	const sphere = scan.policy.present ? scan.policy.spheres.find(s => s.name === sphereName) : undefined;
-	if (!sphere) return [];
-	const used = new Set([sphere, ...sphere.also_use.flatMap(name => scan.policy.present ? scan.policy.spheres.filter(s => s.name === name) : [])]
-		.flatMap(s => s.bundles.map(canonicalPath)));
-	const gets = (other: Item) => {
-		const bundle = other.bundle === null ? undefined : scan.bundles.find(b => b.path === other.bundle);
-		return bundle !== undefined && (bundle.kind === "global" || bundle.kind === "learned" || bundle.ownSphere === sphereName
-			|| used.has(canonicalPath(bundle.path)));
-	};
-	const out: string[] = [];
-	for (const entry of opens) {
-		const [kind, pattern] = splitItem(entry)!;
-		if (!/[*?[]/.test(pattern)) continue;
-		const names = new Set(scan.items.filter(other => other.kind === kind && other.name !== item.name
-			&& itemMatches(entry, { kind, id: other.name }) && gets(other)).map(other => other.name));
-		for (const name of [...names].sort()) out.push(`${sphereName}: ${entry} also allows ${name}`);
+function allowTargets(scan: Scan, item: Item, opens: readonly string[]): string[] {
+	const out = new Set([`${item.kind}:${item.name}`]);
+	for (const other of scan.items) {
+		if (other.bundle !== null && scan.bundles.find(b => b.path === other.bundle)?.kind === "shelf") continue;
+		if (opens.some(entry => itemMatches(entry, { kind: other.kind as ItemKind, id: other.name }))) out.add(`${other.kind}:${other.name}`);
 	}
-	return out;
+	const [asked, ...others] = out;
+	return [asked, ...others.sort()];
 }
 
 function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>) {
 	if (item.kind === "rule") requireRuleSupport(p.scan.home, p.scan.agentDir);
 	const copies = p.scan.items.filter(other => other.kind === item.kind && other.name === item.name).map(other => other.path).sort();
+	let allowed: string[] = [];
 	const draftEdits = (raw: Raw, policy: SpheresFile): ListChange => {
 		if (req.op !== "allow") return listEdits(raw, policy, req, item, p.scan.home);
 		const draft = allowEdits(raw, policy, req, item, p.scan.home);
-		for (const note of [...draft.notes, ...allowNotes(p.scan, req.spheres![0], item, draft.opens ?? [])]) p.warnings.add(note);
+		for (const note of draft.notes) p.warnings.add(note);
+		allowed = allowTargets(p.scan, item, draft.opens ?? []);
 		return draft;
 	};
 	let owner: Owner;
@@ -1172,7 +1163,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 		const issue = ruleOverlayProblem(candidate, draft.list);
 		if (issue) refuse(issue);
 		const policy = selectRulePolicy(candidate, p.scan.home, () => ruleProfileSupport(p.scan.home, p.scan.agentDir)).policy;
-		if (req.op === "allow") for (const line of allowEffects(p.scan.policy, policy, req.spheres![0], `${draft.kind}:${draft.id}`)) p.warnings.add(line);
+		if (req.op === "allow") for (const line of allowEffects(p.scan.policy, policy, req.spheres![0], allowed)) p.warnings.add(line);
 		// The person pastes this edit: an older extension on the host would load what it denies.
 		if (projectDenyGrows(p.scan.policy, policy)) requireProjectDenySupport(p.scan.home, p.scan.agentDir);
 		const reach = listReach(p.scan.policy, policy, draft, copies, p.scan.home);
@@ -1190,7 +1181,7 @@ function planList<T extends Scan>(p: Planner, req: Request, item: Item,
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
 	// Templates resolved: a sphere based on a holder or on the asked sphere takes the new list unless its own
 	// exceptions stop it. Each sphere whose startup access turns, other than the asked one, is a surprise.
-	if (req.op === "allow") for (const line of allowEffects(p.scan.policy, p.policy, req.spheres![0], `${draft.kind}:${draft.id}`)) p.warnings.add(line);
+	if (req.op === "allow") for (const line of allowEffects(p.scan.policy, p.policy, req.spheres![0], allowed)) p.warnings.add(line);
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies, p.scan.home);
 	p.listLift = !draft.adding;
 }

@@ -162,7 +162,7 @@ test("allow past a restricted pattern names the same pattern in the sphere's own
 		// The pattern opens a second skill in the sphere: the draft names it.
 		skill(f.a, "deploy-staging");
 		const wider = f.plan({ op: "allow", path: file, spheres: ["a"], list: "Frontier" });
-		expect(wider.surprises).toContain("a: skill:deploy-* also allows deploy-staging");
+		expect(wider.surprises).toContain("a: allows skill:deploy-staging");
 	} finally { f.close(); }
 });
 
@@ -219,5 +219,26 @@ test("allow past a restricted pattern that startup keeps closed though an allowe
 		expect(after.spheres[0].allow).toEqual(["Named", "Allow in a"]);
 		f.undo(p);
 		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+test("allow past a restricted pattern names each other skill it opens in a sphere based on the asked one", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.env.PI_CODING_AGENT_DIR, "docs");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres,
+			lists: { Pattern: { restricted: true, items: ["skill:doc*"] }, "Own c": { items: ["skill:docs"] } } });
+		f.apply(f.plan({ op: "new-sphere", name: "c", destination: f.rel("c"), template: "a" }));
+		// c inherits a's allows and denies docs itself; documentation lives only in a bundle that c adds. c has no
+		// projects folder, so no check shows what it gets: only the policy does.
+		const extra = f.rel("extra");
+		skill(extra, "documentation");
+		const raw = readPolicy(f);
+		raw.editors.simul.based_on.c.overrides = { deny: { add: ["Own c"] }, bundles: { add: [extra] } };
+		delete raw.spheres.find((row: { name: string }) => row.name === "c").projects_folder;
+		json(f.policy, raw);
+		const p = f.plan({ op: "allow", path: file, spheres: ["a"], list: "Pattern" });
+		expect(p.surprises).toContain("c: allows skill:documentation");
+		expect(p.surprises).not.toContain("c: allows skill:docs");
 	} finally { f.close(); }
 });

@@ -61,11 +61,19 @@ const nativesEnv: Record<string, string> = process.env.PI_NATIVES_DIR ? { PI_NAT
  * A stand-in for omp at version 9.9.9: a compiled executable, since the sandbox
  * runs only the executable it names. `body` runs in place of omp's startup. The
  * empty natives folder stands for the addon that a real omp unpacks.
+ *
+ * The fake starts once here, as an installed omp has. macOS checks a new
+ * executable at its first start: about 2 s for this one, more under load.
+ * In the CLI, that start is the `omp --version` probe of `installedOmp`,
+ * which gives up at 2.5 s: the scan then has no omp and checks no project.
  */
 function fakeOmp(dir: string, body: string): Record<string, string> {
 	const source = put(path.join(dir, "fake-omp.ts"), `if (process.argv.includes("--version")) { console.log("omp/9.9.9"); process.exit(0); }\n${body}\n`);
-	const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", path.join(dir, "bin", "omp")], { cwd: dir, stdout: "ignore", stderr: "pipe" });
+	const executable = path.join(dir, "bin", "omp");
+	const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", executable], { cwd: dir, stdout: "ignore", stderr: "pipe" });
 	if (!built.success) throw new Error(built.stderr.toString());
+	const started = Bun.spawnSync([executable, "--version"], { cwd: dir, stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+	if (!started.success) throw new Error(started.stderr.toString());
 	fs.mkdirSync(path.join(dir, "natives", "9.9.9"), { recursive: true });
 	return { PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`, PI_NATIVES_DIR: path.join(dir, "natives") };
 }

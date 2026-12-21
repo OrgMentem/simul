@@ -25,8 +25,10 @@ export type Entry = any
 
 -- Where a menu opens. `narrow`: a narrow or short pane (`C.narrow`, the
 -- phone's layouts). `noun`: what the held node is, which the copy row names
--- ("card", "header", "line", "row").
-export type Place = { narrow: boolean?, noun: string? }
+-- ("card", "header", "line", "row"). `lead`: the open card's text part held
+-- ("prompt", "answers", "response"), whose own copy leads the menu as a row
+-- of its own, before `extra` (the prompt's Edit & resend and Rewind).
+export type Place = { narrow: boolean?, noun: string?, lead: string?, extra: { Entry }? }
 
 -- The place of a menu in a pane of `ui`'s size. The block cannot tell the
 -- phone from the Mac (one view serves both), so the pane's size stands for it.
@@ -121,13 +123,18 @@ local GROUP = "layer-act"
 
 -- A copy entry: Tern's own copy row or one of the plugin's `copy-` acts.
 local function is_copy(entry: Entry): boolean
-	return type(entry) == "table" and type(entry.id) == "string"
+	return type(entry) == "table" and type(entry.id) == "string" and entry.hidden ~= true
 		and (entry.id == "copy" or string.sub(entry.id, 1, 5) == "copy-")
 end
 
 -- The menu with its copy row in COPY's place. Nil when only the header would
 -- be left: the copy row alone makes no menu.
-local function finish(out: { Entry }, place: Place?): { Entry }?
+local function finish(out: { Entry }, place: Place?, lead: Entry?): { Entry }?
+	-- The held part's own copy (lead_with) stays a row of its own.
+	local copy_entry = is_copy
+	local function is_copy(entry: Entry): boolean
+		return entry ~= lead and copy_entry(entry)
+	end
 	out = tidy(out)
 	local real = 0
 	for i, entry in out do
@@ -372,6 +379,69 @@ local function add_wake(out: { Entry }, agent: C.Agent, list: C.List?)
 	end
 end
 
+-- The copies of the agent's current turn (lib/turn_copy.luau) and of its
+-- session: the prompt, your answers to its newest ask, the response, the
+-- whole turn, the session file's path and the command that resumes it.
+local LEADS: { [string]: string } = { prompt = "copy-prompt", answers = "copy-answers", response = "copy-text" }
+
+local function add_turn(out: { Entry }, agent: C.Agent)
+	local pane = tostring(agent.pane)
+	local prompt, answers = require("./turn_copy").has(agent.pane)
+	local response = agent.text ~= nil and agent.text ~= ""
+	if prompt then
+		table.insert(out, item("copy-prompt=" .. pane, "Copy prompt"))
+	end
+	if answers then
+		table.insert(out, item("copy-answers=" .. pane, "Copy answers"))
+	end
+	if response then
+		table.insert(out, item("copy-text=" .. pane, "Copy response"))
+	end
+	if prompt and response then
+		table.insert(out, item("copy-turn=" .. pane, "Copy turn"))
+	end
+	local file = agent.session_file
+	if file ~= nil and file ~= "" then
+		table.insert(out, item("copy-path=a" .. pane .. "|" .. file, "Copy session file path"))
+		if agent.cwd ~= "" then
+			table.insert(out, item("copy-resume=a" .. pane .. "|" .. file, "Copy resume command"))
+		end
+	end
+end
+
+-- The held text part's own copy first, alone, then `extra`, and Tern's
+-- copy row hidden: the part's copy says what it takes, and Tern's copy of
+-- the held node (a cut bubble's three lines) would only repeat it. Without
+-- that copy in the menu, Tern's row stays as COPY made it.
+local function lead_with(out: { Entry }, place: Place?): Entry?
+	local act = if place ~= nil and place.lead ~= nil then LEADS[place.lead] else nil
+	if act == nil then
+		return nil
+	end
+	local at: number? = nil
+	for i, entry in out do
+		if type(entry) == "table" and type(entry.id) == "string" and string.match(entry.id, "^[^=]*") == act then
+			at = i
+			break
+		end
+	end
+	if at == nil then
+		return nil
+	end
+	local lead = table.remove(out, at)
+	local top: { Entry } = { out[1], lead }
+	for _, entry in (place :: Place).extra or {} do
+		table.insert(top, entry)
+	end
+	table.insert(top, "-")
+	for i = 2, #out do
+		table.insert(top, if out[i] == COPY then { id = "copy", hidden = true } else out[i])
+	end
+	table.clear(out)
+	table.move(top, 1, #top, 1, out)
+	return lead
+end
+
 -- What opens somewhere else for the agent's folder (new agent, Run,
 -- terminal, git block, Files pane), then its path, first in the copy group.
 local function add_folder(out: { Entry }, agent: C.Agent, view: string, run: { Entry }?, place: Place?)
@@ -471,9 +541,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	-- What opens somewhere else, then what copies (user, 2026-11-18: group
 	-- the copy entries).
 	add_folder(out, agent, view, run, place)
-	if agent.text ~= nil and agent.text ~= "" then
-		table.insert(out, item("copy-text=" .. pane, "Copy last message"))
-	end
+	add_turn(out, agent)
 	table.insert(out, COPY)
 	-- omp's own commands, sent as typed in the card's field: what they did
 	-- shows under it (lib/commands.luau). While a dialog waits for you, the
@@ -542,7 +610,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, "-")
 		table.insert(out, item("sheet-close=" .. pane, "Close the agent", "sheet-close", { danger = true }))
 	end
-	return finish(out, place)
+	return finish(out, place, lead_with(out, place))
 end
 
 -- A crew card's header, and all of a closed crew card: what acts on the

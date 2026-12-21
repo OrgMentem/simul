@@ -33,12 +33,12 @@ local Code = require("./code")
 local U = require("./ui")
 local Model = require("./model")
 local Ask = require("./ask")
-local Transcript = require("./transcript")
 local Images = require("./images")
 local Resend = require("./resend")
 local Rewound = require("./rewound")
 local RewindPage = require("./rewind_page")
 local VCancelled = require("./v_cancelled")
+local TurnCopy = require("./turn_copy")
 
 local Prompt = {}
 
@@ -136,10 +136,21 @@ end
 -- (`view_state.prompt_shown`).
 local where: { [number]: string } = {}
 local top: { [number]: boolean } = {}
+-- The prompt bubble's pen and rewind as hold-menu entries, by pane
+-- (Prompt.held), from the same render.
+local held: { [number]: { any } } = {}
 
 function Prompt.begin()
 	where = {}
 	top = {}
+	held = {}
+end
+
+-- What the open card's prompt bubble of `pane` offers in its hold menu
+-- besides its copy (Tern's own chat menu has Edit & resend and Rewind to
+-- here… on a prompt): the pen's act and the rewind page. Nil for none.
+function Prompt.held(pane: number): { any }?
+	return held[pane]
 end
 
 local function ago(ctx: C.ViewCtx, at: number?): string
@@ -198,13 +209,13 @@ end
 -- under it (`card=`, a tap that leaves the field) never fires.
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
-local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole: boolean): any?
+local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole: boolean): (any?, string?, string?)
 	if not whole or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or agent.sleep == "asleep" or (agent.state ~= "idle" and agent.state ~= "working") then
-		return nil
+		return nil, nil, nil
 	end
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
 	if draft ~= nil and (PENDING[draft.state] or draft.flights ~= nil or draft.stopping or draft.after_turn) then
-		return nil
+		return nil, nil, nil
 	end
 	local resend = if draft ~= nil then draft.resend else nil
 	local going = resend ~= nil and resend.going ~= nil
@@ -214,7 +225,7 @@ local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole:
 	local act = "rewind-edit=" .. tostring(agent.pane) .. ":" .. string.format("%.3f", started or 0)
 	local pen = U.keep_tap(U.ibutton("edit", "pen", label, act, "ar-qbtn" .. (if going then " is-flying" elseif resend ~= nil then " is-on" else "")), act)
 	pen.p.actions = { click = "none" }
-	return pen
+	return pen, if going then nil else act, label
 end
 
 -- The rewind page's button beside the pen (lib/rewind_page.luau): omp's own
@@ -317,6 +328,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local thumbs_node: any = nil
 	local pen: any = nil
 	local rewind: any = nil
+	local pen_act: string?, pen_label: string? = nil, nil
 	local edited = false
 	local resend: C.Resend? = nil
 	-- A cancel the card shows in its question box (lib/v_cancelled.luau)
@@ -341,14 +353,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		if irc ~= nil then
 			from = irc.label or ("Agent " .. irc.from)
 		else
-			local envelope = Transcript.envelope(prompt)
-			if envelope ~= nil then
-				from = if string.find(envelope.from_title, "%S") then envelope.from_title else "Pane " .. envelope.from_pane
-				prompt = Transcript.message_body(prompt) or ""
-			else
-				from = Transcript.prefix(prompt)
-				if from ~= nil then prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1) end
-			end
+			from, prompt = TurnCopy.body(prompt)
 		end
 		-- The images it names show as thumbnails over the bubble, in place of
 		-- their `@` paths (lib/images.luau).
@@ -368,7 +373,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		thumbs_node = thumbs
 		rewind = rewind_button(ctx, agent)
 		if from == nil and irc == nil then
-			pen = edit_pen(ctx, agent, stream.started, not clipped)
+			pen, pen_act, pen_label = edit_pen(ctx, agent, stream.started, not clipped)
 			local drafts = ctx.ui.drafts
 			resend = Resend.live(if drafts ~= nil then drafts[tostring(agent.pane)] else nil, stream)
 			edited = Resend.edited(agent.pane, stream)
@@ -410,6 +415,14 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	if thumbs_node ~= nil then
 		table.insert(bubble.c, 1, thumbs_node)
 	end
+	local extra: { any } = {}
+	if pen_act ~= nil then
+		table.insert(extra, { id = pen_act, label = if pen_label == "Edit this message" then "Edit & resend" else pen_label })
+	end
+	if rewind ~= nil then
+		table.insert(extra, { id = "rwp-open=" .. tostring(agent.pane), label = "Rewind to an earlier message…" })
+	end
+	held[agent.pane] = if #extra > 0 then extra else nil
 	if resend ~= nil then
 		-- The turn the send takes out of the conversation dims under the
 		-- band that says so (lib/resend.luau); each part keeps its path, so a

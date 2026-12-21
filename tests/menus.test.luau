@@ -43,6 +43,11 @@ local ACTS: { [string]: boolean } = {
 	["copy-path"] = true,
 	["copy-text"] = true,
 	["copy-resume"] = true,
+	["copy-prompt"] = true,
+	["copy-answers"] = true,
+	["copy-turn"] = true,
+	["rewind-edit"] = true,
+	["rwp-open"] = true,
 	terminal = true,
 	git = true,
 	["dismiss-all"] = true,
@@ -542,6 +547,72 @@ check("an open card's quick replies lead with the way to their settings, and no 
 		and quick[3] == "-" and not has(menu_of(Fake.by_key(open_card, "main")), "sheet-settings=replies.quick-actions")
 		and not has(menu_of(Fake.by_key(open_card, "ctx")), "sheet-settings=replies.quick-actions")
 end)())
+
+-- The open card's text box holds the field that keeps typing, so its parts
+-- carry the menu (Card.hold_text): the prompt bubble led by Copy prompt and
+-- its pen, the response by Copy response; Tern's copy row hidden there.
+do
+	local TurnCopy = require("../lib/turn_copy")
+	local saved = TurnCopy.source
+	TurnCopy.source = {
+		prompt = function(pane: number): (string?, boolean) return if pane == 7 then "fix the ledger" else nil, true end,
+		answers = function(_pane: number): { C.Answer }? return nil end,
+	}
+	local Prompt = require("../lib/v_prompt")
+	Prompt.begin()
+	local tctx = ctx_of(nil)
+	tctx.detail = { pane = 7, text = "the whole answer", pending = false, stream = { items = {}, omitted = 0, whole = true, started = NOW - 60, prompt = "fix the ledger" } } :: any
+	local held_card = Card.render(tctx, needs) :: Fake.Node
+	local bubble = Fake.by_key(held_card, "p-prompt")
+	local bubble_menu = menu_of(if bubble ~= nil then Fake.by_key(bubble, "b") else nil)
+	check("the prompt bubble's menu leads with Copy prompt, then Edit & resend",
+		bubble_menu ~= nil and bubble_menu[2].id == "copy-prompt=7" and bubble_menu[3].label == "Edit & resend"
+			and string.match(bubble_menu[3].id, "^rewind%-edit=7:") ~= nil,
+		if bubble_menu ~= nil then table.concat(ids(bubble_menu), " ") else "no menu")
+	check("the bubble's lead is not repeated in its copy group, and Tern's copy row is hidden",
+		bubble_menu ~= nil and (function(): boolean
+				local n = 0
+				for _, id in ids(bubble_menu) do if id == "copy-prompt=7" then n += 1 end end
+				return n == 1 and entry(bubble_menu, "copy").hidden == true and wellformed(bubble_menu)
+			end)())
+	local response = Fake.find(held_card, function(node: Fake.Node): boolean
+		local m = menu_of(node)
+		return m ~= nil and type(m[2]) == "table" and m[2].id == "copy-text=7"
+	end)
+	check("the response's menu leads with Copy response and offers the turn", response ~= nil
+		and menu_of(response)[2].label == "Copy response" and has(menu_of(response), "copy-turn=7") and has(menu_of(response), "copy-prompt=7"))
+	check("the header's menu offers the prompt and the turn in its copy group, its copy row named",
+		has(menu_of(Fake.by_key(held_card, "main")), "copy-prompt=7") and has(menu_of(Fake.by_key(held_card, "main")), "copy-turn=7")
+			and entry(menu_of(Fake.by_key(held_card, "main")), "copy").hidden == nil)
+	local fields_covered = 0
+	Fake.walk(held_card, function(node: Fake.Node, parents: { Fake.Node })
+		if node.k == "editor" then
+			for _, parent in parents do
+				if menu_of(parent) ~= nil then fields_covered += 1 end
+			end
+		end
+	end)
+	check("the text box's own field still sits under no menu", fields_covered == 0)
+	-- A small pane: the lead stays a row of its own, the rest behind Copy….
+	local small = Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true, noun = "card", lead = "response" }) or {}
+	check("a small pane keeps the held part's copy as a row, the others behind Copy…",
+		small[2].id == "copy-text=7" and entry(small, "menu-sheet=copy:copy-path=a7|/work/ledger") ~= nil and not has(small, "copy-turn=7")
+			and entry(small, "copy").hidden == true, table.concat(ids(small), " "))
+	-- No response: no lead, so Tern's copy row stays named.
+	local quiet = agent(40, "idle", "idle", {})
+	TurnCopy.source.prompt = function(): (string?, boolean) return "go", true end
+	local unled = Menus.agent(quiet, "agents", NOW, nil, nil, { noun = "card", lead = "response" }) or {}
+	check("a part with no copy of its own keeps Tern's named copy row", entry(unled, "copy").label == "Copy card text"
+		and has(unled, "copy-prompt=40") and not has(unled, "copy-turn=40"))
+	TurnCopy.source = saved
+end
+-- An agent's session: its file's path and the command that resumes it.
+do
+	local live = Menus.agent(agent(41, "idle", "idle", { text = "ok", session_file = "/s/live.jsonl" }), "agents", NOW) or {}
+	check("a live agent's menu copies its session file's path and its resume command",
+		has(live, "copy-path=a41|/s/live.jsonl") and has(live, "copy-resume=a41|/s/live.jsonl")
+			and entry(live, "copy-text=41").label == "Copy response" and wellformed(live))
+end
 ui.open = nil
 
 ui.view = "projects"

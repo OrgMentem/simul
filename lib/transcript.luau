@@ -775,6 +775,7 @@ type Memo = {
 	after: { string }?,
 	missing: boolean?,
 	prompt: string?, -- the prompt that began the turn, cut at LIMIT.prompt (the classifier's context)
+	prompt_whole: string?, -- that prompt cut at LIMIT.rewound, only when LIMIT.prompt cut it (a hold menu's Copy prompt)
 	blocks: { Reasons.Block }?, -- the turn's visible text blocks as the transcript fold read them (Fold.blocks)
 }
 
@@ -1359,6 +1360,30 @@ end
 function Transcript.full_final_text(pane: number): string?
 	local memo = memos[pane]
 	return if memo ~= nil and memo.full ~= false then memo.full_text or memo.final else nil
+end
+
+-- The prompt that began `pane`'s current turn (envelope and prefix
+-- included), and whether it is whole. A longer copy kept by the read that
+-- saw the prompt counts only while it still starts the turn the memo shows
+-- (a feed can start a new turn without it).
+function Transcript.prompt(pane: number): (string?, boolean)
+	local memo = memos[pane]
+	local prompt = if memo ~= nil then memo.prompt else nil
+	if memo == nil or prompt == nil then
+		return nil, false
+	end
+	local whole = memo.prompt_whole
+	if whole ~= nil and Progress.clip(whole, C.LIMIT.prompt) == prompt then
+		return whole, (utf8.len(whole) or #whole) < C.LIMIT.rewound
+	end
+	return prompt, (utf8.len(prompt) or #prompt) < C.LIMIT.prompt
+end
+
+-- Your answers to the newest `ask` of `pane`'s current turn; nil for none.
+function Transcript.answers(pane: number): { C.Answer }?
+	local memo = memos[pane]
+	local stream = if memo ~= nil then memo.stream else nil
+	return if stream ~= nil and stream.answers ~= nil and #stream.answers > 0 then stream.answers else nil
 end
 
 -- The whole to-do list of `pane` (at most Contracts.LIMIT.todo_items of
@@ -2140,6 +2165,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		fold.bounded = true
 		fold.start_irc = if irc ~= nil then irc.id else nil
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
+		memo.prompt_whole = if text ~= nil and (utf8.len(text) or #text) > C.LIMIT.prompt then Progress.clip(text, C.LIMIT.rewound) else nil
 		facts.prompt_from = if text ~= nil and irc == nil then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil and irc == nil then Transcript.envelope(text) else nil
 		facts.steers = nil

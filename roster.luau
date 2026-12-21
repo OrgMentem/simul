@@ -54,6 +54,8 @@ local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FI
 local simul = require("./lib/simul")
 -- The fixture's /work folders have canned commands (lib/run_layer.luau).
 if fixture.enabled then require("./lib/run_layer").fixture = fixture.run_commands end
+-- The hold menus' turn copies read the fixture's streams (lib/turn_copy.luau).
+if fixture.enabled then require("./lib/turn_copy").from_stream(fixture.stream) end
 
 -- How often the block looks for news, in milliseconds.
 local LOOK_MS = 250
@@ -7024,15 +7026,45 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "copy-raw" then
 		-- The held part's text from a small pane's Copy… sheet (Menus.held).
 		copy_text(roster, value)
-	elseif act == "copy-text" then
-		-- A right-click entry: the agent's last message, whole when the roster
-		-- can read it (an idle agent's transcript, or the full text the open
-		-- card asked for), else the list's own text, cut at LIMIT.text.
+	elseif act == "copy-prompt" or act == "copy-answers" then
+		-- A hold menu's entry (lib/menus.luau): the prompt that began the
+		-- agent's turn as its sender wrote it, or your answers to its newest
+		-- ask (lib/turn_copy.luau). A check pops on the card; a prompt the
+		-- read cut says so, as a cut message does.
+		local TurnCopy = require("./lib/turn_copy")
+		local pane = tonumber(value)
+		if pane ~= nil then
+			local text: string?, whole = nil, true
+			if act == "copy-prompt" then
+				text, whole = TurnCopy.prompt(pane)
+			else
+				text = TurnCopy.answers(pane)
+			end
+			if text ~= nil and text ~= "" then
+				copy_text(roster, text)
+				if whole then
+					require("./lib/fx").copied(roster, "a" .. tostring(pane))
+				else
+					notice(roster, "Prompt copied (shortened)")
+				end
+			end
+		end
+	elseif act == "copy-text" or act == "copy-turn" then
+		-- A hold menu's entry: the agent's response, whole when the roster
+		-- can read it (an idle agent's transcript, the full text the open
+		-- card asked for, or what an open ask showed), else the list's own
+		-- text, cut at LIMIT.text. `copy-turn`: the prompt, your answers and
+		-- that response as Markdown (lib/turn_copy.luau).
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(value))
 		if agent ~= nil then
 			local text: string? = nil
 			local shortened = false
-			if agent.state == "idle" then
+			if agent.state == "waiting_input" then
+				text = if fixture.enabled then local_text(agent.pane, agent) else Transcript.ask_text(agent.pane)
+				if text ~= nil then
+					text, shortened = cut_text(text)
+				end
+			elseif agent.state == "idle" then
 				-- The last message only: never a cancelled ask's posts.
 				text = if fixture.enabled then local_text(agent.pane)
 					elseif Transcript.finished(agent.pane) then Transcript.full_final_text(agent.pane) else nil
@@ -7047,11 +7079,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				text = agent.text
 				shortened = (utf8.len(text) or #text) >= C.LIMIT.text
 			end
+			if act == "copy-turn" and text ~= nil and text ~= "" then
+				local TurnCopy = require("./lib/turn_copy")
+				local prompt, whole = TurnCopy.prompt(agent.pane)
+				text = if prompt ~= nil then TurnCopy.turn(prompt, TurnCopy.answers(agent.pane), text) else nil
+				shortened = shortened or not whole
+			end
 			if text ~= nil and text ~= "" then
 				copy_text(roster, text)
 				-- A cut message changes what a paste gives: that stays a notice.
 				if shortened then
-					notice(roster, "Message copied (shortened)")
+					notice(roster, if act == "copy-turn" then "Turn copied (shortened)" else "Message copied (shortened)")
 				else
 					require("./lib/fx").copied(roster, "a" .. tostring(agent.pane))
 				end
@@ -7060,9 +7098,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "copy-resume" then
 		-- A right-click entry on a past session's line: the shell command that
 		-- resumes it (`value` is its file), as the resume tab runs it.
+		-- From an agent's card (`a<pane>|<file>`): its own session file, in
+		-- its folder.
 		local Fx = require("./lib/fx")
 		local origin, file = Fx.origin(value or "")
 		local session, cwd = past_session(file)
+		local live = if session == nil and origin ~= nil and string.sub(origin, 1, 1) == "a"
+			then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.sub(origin, 2))) else nil
+		if live ~= nil and live.session_file == file and live.cwd ~= "" then
+			session, cwd = { file = file, title = live.title, at = live.since }, live.cwd
+		end
 		if session ~= nil and cwd ~= nil then
 			if simul.has_control(cwd) or simul.has_control(session.file) then
 				notice(roster, "no resume command: a name has a control character")

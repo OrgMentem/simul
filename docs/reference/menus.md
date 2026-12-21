@@ -40,11 +40,13 @@ member.
 - The crew menu opens from the crew's header, its cache line and the space
   around the tabs. A closed crew card opens it from any part of the card.
   It acts on the whole crew: **Snooze**, **Wake: back to needs you**, the
-  folder entries for the lead's folder, **Copy path** and **Copy header text**.
+  folder entries for the lead's folder, **Copy path** and **Copy header text**
+  (**Copy card text** on a closed card).
   The × on the header closes the whole crew.
 - A member's menu opens from its tab or its row in the member list. It is the
   same menu as the header of the member's own card, without **Snooze** and
-  **Wake: back to needs you**. On a crew, these two act on all members.
+  **Wake: back to needs you**. On a crew, these two act on all members. To
+  reach a member's menu, open the crew card.
 - The parts of the open tab, such as its update and its quick replies, open
   the menu of that member.
 

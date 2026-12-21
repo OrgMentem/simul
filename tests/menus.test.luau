@@ -846,6 +846,15 @@ do
 	local tab = Menus.agent(lead, "agents", NOW, nil, nil, nil, nil, nil, nil, true) or {}
 	check("a member's tab: its own menu without the crew's snooze",
 		not has(tab, "snooze=31") and has(tab, "dismiss=31") and has(tab, "crew-join=31") and has(tab, "copy-text=31"))
+	-- With a snoozed worker, the header wakes the crew; a tab never offers it.
+	lead.crew = 31
+	local worker = agent(32, "needs", "idle", { crew = 31, snoozed = true })
+	local list = { agents = { lead, worker }, crews = { { root = 31, members = { 31, 32 }, needs = { 31 }, lane = "needs", edges = {} } } } :: any
+	check("a crew header with a snoozed worker wakes the crew",
+		has(Menus.crew(lead, "agents", NOW, nil, nil, list) or {}, "wake=31"))
+	check("no member's tab offers the crew's wake",
+		not has(Menus.agent(worker, "agents", NOW, nil, nil, nil, nil, nil, list, true) or {}, "wake=32")
+		and not has(Menus.agent(lead, "agents", NOW, nil, nil, nil, nil, nil, list, true) or {}, "wake=31"))
 end
 
 T.done()

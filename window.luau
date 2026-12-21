@@ -40,7 +40,8 @@ if tern.runtime.os == "ios" then
 	tern.command({
 		id = "open",
 		title = "Show Simul",
-		icon = "app-omp",
+		description = "See the agents on your Mac in a new tab.",
+		icon = "simul",
 		run = function(cx: WindowCx)
 			if cx:new_block(tern.plugin.id .. ".roster", nil, "tab") == nil then
 				cx:toast("error", "Simul could not open")
@@ -1059,7 +1060,7 @@ local function status_segments(c: { needs: number, working: number, idle: number
 	end
 	local out: { StatusSegment } = {
 		{
-			icon = "app-omp",
+			icon = "bell",
 			text = string.format("%d needs you", c.needs),
 			tone = if c.needs > 0 then "warn" else "muted",
 			command = if c.needs > 0 then ATTENTION_COMMAND else OPEN,
@@ -3404,7 +3405,8 @@ require("./lib/roster_commands").register(tern)
 tern.command({
 	id = "open",
 	title = "Show Simul",
-	icon = "app-omp",
+	description = "Open Simul in a new tab or return to its existing tab.",
+	icon = "simul",
 	keys = if tern.runtime.os == "macos" then { ROSTER_KEY } else {},
 	run = function(cx: WindowCx)
 		show(cx)
@@ -3414,6 +3416,7 @@ tern.command({
 tern.command({
 	id = "settings",
 	title = "Simul settings",
+	description = "Change how Simul handles alerts, replies and display options.",
 	icon = "sliders",
 	run = function(cx: WindowCx)
 		request_settings()
@@ -3424,6 +3427,7 @@ tern.command({
 tern.command({
 	id = "next-attention",
 	title = "Jump to next agent that needs you",
+	description = "Cycle forward through Needs you, starting at the first agent.",
 	icon = "bell",
 	keys = { ATTENTION_KEY },
 	run = jump_attention,
@@ -3432,6 +3436,7 @@ tern.command({
 tern.command({
 	id = "attention-head",
 	title = "Jump to the agent that needs you most",
+	description = "Go straight to the first agent’s pane in Needs you.",
 	icon = "bell",
 	keys = if tern.runtime.os == "macos" then { HEAD_KEY } else {},
 	run = jump_head,
@@ -3440,6 +3445,7 @@ tern.command({
 tern.command({
 	id = "queue-head",
 	title = "Open Simul at the agent that needs you most",
+	description = "Open the first card in Needs you without switching to the agent’s pane.",
 	icon = "bell",
 	keys = if tern.runtime.os == "macos" then { "ctrl+cmd+alt+i" } else {},
 	run = Cross.queue_head,
@@ -3464,6 +3470,7 @@ end
 tern.command({
 	id = "next-idle",
 	title = "Jump to next idle agent",
+	description = "Cycle through idle agents, most recently idle first.",
 	icon = "pause",
 	run = function(cx: WindowCx)
 		jump(cx, "idle", "No agent is idle")
@@ -3473,6 +3480,7 @@ tern.command({
 tern.command({
 	id = "back",
 	title = "Back to the pane before the jump",
+	description = "Return to the pane you left, even if it has no agent.",
 	icon = "back",
 	keys = { BACK_KEY },
 	run = jump_back,
@@ -3483,6 +3491,7 @@ local MACOS = tern.runtime.os == "macos"
 tern.command({
 	id = "prev-attention",
 	title = "Jump to previous agent that needs you",
+	description = "Cycle backward through Needs you, starting at the last agent.",
 	icon = "bell",
 	keys = if MACOS then { PREV_KEY } else {},
 	run = jump_prev,
@@ -3491,6 +3500,7 @@ tern.command({
 tern.command({
 	id = "previous-agent",
 	title = "Jump to the agent you were on before",
+	description = "Switch between the two agents you last used in this window.",
 	icon = "back",
 	keys = if MACOS then { RECENT_KEY } else {},
 	run = jump_recent,
@@ -3499,6 +3509,7 @@ tern.command({
 tern.command({
 	id = "dismiss",
 	title = "Dismiss this agent until it changes, then jump to the next",
+	description = "Remove the focused agent or open card from Needs you and show the next card.",
 	icon = "check",
 	keys = if MACOS then { DISMISS_KEY } else {},
 	run = dismiss,
@@ -3508,6 +3519,7 @@ for n = 1, MARKERS do
 	tern.command({
 		id = "marker-" .. tostring(n),
 		title = string.format("Jump to the agent at bar marker %d", n),
+		description = "Use the SketchyBar marker or, without the bar, that position in Needs you.",
 		icon = "bell",
 		keys = if MACOS then { marker_key(n) } else {},
 		run = function(cx: WindowCx)
@@ -3519,6 +3531,7 @@ end
 tern.command({
 	id = "restart-outdated",
 	title = "Restart idle agents that run an older omp",
+	description = "Update eligible idle agents to the newest omp without a review.",
 	icon = "app-omp",
 	run = restart_outdated,
 })
@@ -3526,6 +3539,7 @@ tern.command({
 tern.command({
 	id = "restart-agent",
 	title = "Restart this omp agent on the newest omp",
+	description = "Restart the focused local agent to reload omp and its extensions.",
 	icon = "app-omp",
 	run = restart_focused,
 })
@@ -3535,6 +3549,7 @@ if fixture.enabled then
 		tern.command({
 			id = "fixture-" .. name,
 			title = "Fixture scenario: " .. name,
+			description = "Load this set of sample agents in Simul.",
 			run = function(cx: WindowCx)
 				fixture.set(name)
 				safe_poll(cx)
@@ -3545,6 +3560,7 @@ if fixture.enabled then
 		tern.command({
 			id = "fixture-send-" .. outcome,
 			title = "Fixture send outcome: " .. outcome,
+			description = "Set the result of a test reply without contacting an agent.",
 			run = function()
 				fixture.set_send(outcome)
 			end,
@@ -3555,6 +3571,7 @@ if fixture.enabled then
 		tern.command({
 			id = "fixture-inbox-" .. n,
 			title = if n == 1 then "Fixture: an image arrives in the inbox" else "Fixture: three images arrive in the inbox",
+			description = "Add sample images to test attachments in a reply.",
 			run = function()
 				require("./lib/inbox").arrive(n)
 			end,
@@ -3563,6 +3580,7 @@ if fixture.enabled then
 	tern.command({
 		id = "fixture-inbox-old",
 		title = "Fixture: an image 31 minutes old arrives in the inbox",
+		description = "Add an older sample image to test inbox expiry.",
 		run = function()
 			require("./lib/inbox").arrive(1, 31)
 		end,
@@ -3570,6 +3588,7 @@ if fixture.enabled then
 	tern.command({
 		id = "fixture-inbox-reset",
 		title = "Fixture: empty the inbox and its trash",
+		description = "Remove test images before the next inbox scenario.",
 		run = function()
 			require("./lib/inbox").reset()
 		end,
@@ -3577,6 +3596,7 @@ if fixture.enabled then
 	tern.command({
 		id = "fixture-stall",
 		title = "Stall the next fixture poll past the hook budget",
+		description = "Force a timeout to test how Simul recovers.",
 		run = function()
 			require("./lib/kv").shared(tern, "fixture_stall", true)
 		end,
@@ -3586,6 +3606,7 @@ if fixture.enabled then
 	tern.command({
 		id = "fixture-slow",
 		title = "Make the fixture poll as slow as in App Nap, or fast again",
+		description = "Toggle a delay in both parts of each test poll.",
 		run = function()
 			require("./lib/kv").shared(tern, "fixture_slow", tern.kv.get("fixture_slow") ~= true)
 		end,
@@ -3595,6 +3616,7 @@ if fixture.enabled then
 	tern.command({
 		id = "fixture-pane-rewind",
 		title = "Fixture: omp's Edit & resend in the pane of Update the changelog",
+		description = "Replay a prompt edit to test the rewind mark on the sample card.",
 		run = function(cx: WindowCx)
 			for _, agent in fixture.agents(os.time()) do
 				local stream = if string.find(agent.name, "Update the changelog", 1, true) ~= nil then fixture.stream(agent.pane) else nil

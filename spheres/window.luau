@@ -14,9 +14,27 @@ local function open(cx: any, page: string?)
 	end
 end
 
-tern.command({ id = "open", title = "Spheres: Projects", icon = "globe", run = function(cx) open(cx, nil) end })
-tern.command({ id = "kit", title = "Spheres: Kit", icon = "box", run = function(cx) open(cx, "kit") end })
-tern.command({ id = "edit", title = "Edit spheres", icon = "pen", run = function(cx) open(cx, "edit") end })
+tern.command({
+	id = "open",
+	title = "Spheres: Projects",
+	description = "Browse projects by sphere or return to the open Spheres tab.",
+	icon = "globe",
+	run = function(cx) open(cx, nil) end,
+})
+tern.command({
+	id = "kit",
+	title = "Spheres: Kit",
+	description = "Choose which skills, rules and tools new omp sessions can use.",
+	icon = "box",
+	run = function(cx) open(cx, "kit") end,
+})
+tern.command({
+	id = "edit",
+	title = "Edit spheres",
+	description = "Create spheres and choose which projects belong to each one.",
+	icon = "pen",
+	run = function(cx) open(cx, "edit") end,
+})
 
 tern.route.link(function(link, cx)
 	if link.url:sub(1, #"tern-spheres-move-shell://") == "tern-spheres-move-shell://" then

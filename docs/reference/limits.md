@@ -2,7 +2,7 @@
 
 Simul depends on what Tern and the agent report. These limits cover missing
 data, delayed updates and actions that can lose state. See
-[Compatibility](compatibility.md) for omp and platform requirements.
+[Compatibility](compatibility.md) for Tern, omp and platform requirements.
 
 ## Phone layout and motion
 
@@ -291,8 +291,7 @@ See [Simul keys](keys.md) for lane navigation and
   plugin's cards and failed shell commands always show.
 - In a group of cards, the count on the group still includes the hidden
   agent cards.
-- Simul clears the agent's alert without changing tabs on Tern 0.9.57 or later.
-  On older versions, visit the agent's pane to clear the alert.
+- Simul clears the agent's alert without changing tabs.
 - Parking a pane does not clear its alert. **Bring back** opens the pane and
   clears the alert.
 - Reopening a Tern window clears alerts.

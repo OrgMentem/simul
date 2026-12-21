@@ -4,6 +4,9 @@ Press `?` to open **Keys** and see which keys work in Simul.
 For the `?` hint, see [**Settings › Display › Key hints**](../guide/settings.md#keys).
 An uppercase letter means Shift plus that letter.
 
+In Tern's **Settings › Keyboard**, search for **Simul** or **Spheres** to
+read the command descriptions and [change shortcuts](../install.md#change-the-keys).
+
 Sheets have no **Close** button. On the Mac, `esc` or a click outside closes a
 sheet. On the phone, pull the sheet down or tap outside it.
 

@@ -1,6 +1,6 @@
 # Install
 
-Simul runs as a Tern plugin. A packaged release gets updates through Simul
+Simul needs **Tern 1.0.1 or later**. A packaged release gets updates through Simul
 on the Mac, Linux and Windows. The iPhone keeps its own copy in Files.
 With omp, the optional feed adds details such as context usage and idle
 compaction; Simul can list omp agents without it.
@@ -184,9 +184,12 @@ in the queue. The Mac also has a [SketchyBar item and hotkey](guide/bar-and-hotk
 
 ### Change the keys
 
-On the Mac, Linux and Windows, set `keybinds` in Tern's `settings.json` to
-change the shortcuts. This example binds three commands and removes one
-shortcut on the Mac.
+On the Mac, Linux and Windows, open Tern's **Settings › Keyboard**.
+Search for **Simul** or **Spheres** and read the description under each
+command before you choose a shortcut.
+
+You can also set `keybinds` in Tern's `settings.json`. This example binds
+three commands and removes one shortcut on the Mac.
 
 ```json
 {

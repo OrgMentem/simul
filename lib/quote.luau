@@ -69,7 +69,14 @@ function Quote.register(api: any, list: (any) -> { any }, show: (any) -> number?
 			open(cx, nil, nil)
 		end
 	end
-	api.command({ id = Quote.ACT, title = "Quote selection into reply", icon = "selection", keys = if api.runtime.os == "macos" then { Quote.CHORD } else {}, run = run })
+	api.command({
+		id = Quote.ACT,
+		title = "Quote selection into reply",
+		description = "Insert text selected in an omp chat into that agent’s reply field in Simul.",
+		icon = "selection",
+		keys = if api.runtime.os == "macos" then { Quote.CHORD } else {},
+		run = run,
+	})
 	api.route.link(function(link: any, cx: any)
 		if link.url ~= "tern-simul://quote-selection" then return nil end
 		if type(cx.session) ~= "table" then return nil end

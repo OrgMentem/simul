@@ -1,6 +1,8 @@
 # Palette commands
 
 On the Mac, Linux and Windows, use these commands in Tern's palette.
+In Tern's **Settings › Keyboard**, search by command name or description
+to [choose a shortcut](../install.md#change-the-keys).
 Opening Simul or jumping within the same window saves the pane you leave.
 A jump can switch Tern sessions.
 
@@ -11,11 +13,12 @@ A jump can switch Tern sessions.
 | Quote selection into reply | Quote up to 4,000 characters of text selected in an omp chat into that agent's reply field, and focus it. Without a chat selection, open Simul without inserting text. |
 | Jump to next agent that needs you | Cycle forward through the **Needs you** queue. From outside the queue, go to the first agent. |
 | Jump to the agent that needs you most | Go to the first agent in the queue. |
+| Open Simul at the agent that needs you most | Open the first card in **Needs you** instead of going to the agent's pane. If the queue is empty, stay where you are. |
 | Jump to next idle agent | Cycle through idle agents, most recently idle first. |
 | Back to the pane before the jump | Return to the pane you left, even if it has no agent. Use the command again to go forward. |
 | Jump to previous agent that needs you | Cycle backward through the queue. From outside the queue, go to the last agent. |
 | Jump to the agent you were on before | Go to the most recently focused eligible agent in this window's history. Repeat to switch between two agents. |
-| Dismiss this agent until it changes, then jump to the next | Take the focused agent out of **Needs you**. Jump to the next agent only if another remains in the queue. |
+| Dismiss this agent until it changes, then jump to the next | Take the focused agent or open card out of **Needs you**. Show the next card if another remains in the queue. |
 | Jump to the agent at bar marker 1<br>Jump to the agent at bar marker 2<br>Jump to the agent at bar marker 3<br>Jump to the agent at bar marker 4<br>Jump to the agent at bar marker 5 | Go to the agent at that marker. A marker is a line or dot in SketchyBar for an agent or crew. Without the bar, the command uses that number in this window's queue. See [The bar item and the hotkey](../guide/bar-and-hotkey.md). |
 
 **All agents clear** means this window's queue is empty.
@@ -45,6 +48,17 @@ They do not open a review sheet. See [Troubleshooting](troubleshooting.md#an-age
 | --- | --- |
 | Restart idle agents that run an older omp | Restart eligible idle agents on the newest omp. |
 | Restart this omp agent on the newest omp | Restart the focused omp agent on the newest omp if it can restart. |
+
+## Spheres
+
+When you [install Spheres](../install.md#install-spheres), Tern lists these
+commands under **Spheres**.
+
+| Palette command | Result |
+| --- | --- |
+| Spheres: Projects | Open the projects list or return to the open Spheres tab. |
+| Spheres: Kit | Open [Kit](../guide/kit.md) to choose what new omp sessions can use. |
+| Edit spheres | Create spheres and choose their projects. |
 
 ## Default shortcuts
 

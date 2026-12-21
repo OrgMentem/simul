@@ -74,6 +74,8 @@ export interface KitNotice {
 	startTokens?: number;
 	startBudget?: number;
 	estimateOnly?: boolean;
+	/** A high context cost: the heaviest items that put the sphere over its budget. */
+	heavy?: { kind: string; name: string; path: string; tokens: number }[];
 	project?: string;
 	dependency?: string;
 	packageVersion?: string;

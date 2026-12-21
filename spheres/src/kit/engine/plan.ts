@@ -1417,6 +1417,17 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 					}
 					if (Object.hasOwn(request.fields ?? {}, "description"))
 						next.description = typeof request.fields!.description === "string" && request.fields!.description ? request.fields!.description.slice(0, 1024) : undefined;
+					// Turn on: the file no longer turns the item off.
+					if (Object.hasOwn(request.fields ?? {}, "enabled")) {
+						if (request.fields!.enabled === false) next.disabled = true;
+						else delete next.disabled;
+					}
+					// A rule's text counts at the start of a session only while Always is on.
+					if (item.kind === "rule" && Object.hasOwn(request.fields ?? {}, "alwaysApply")) {
+						const body = request.fields!.alwaysApply === true ? ruleBodyLength(readText(editOwner.physical)) : 0;
+						if (body) next.tokens = Math.ceil(body / 4);
+						else delete next.tokens;
+					}
 					if (item.kind === "skill" || item.kind === "agent") next.tokens = Math.ceil((next.name.length + (next.description?.length ?? 0)) / 4);
 					p.preview.splice(p.preview.indexOf(item), 1, next);
 					previewAliases(p, scan, item, next);
@@ -1781,6 +1792,12 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	}
 	refusePlaintextWrites(plan.steps);
 	return plan;
+}
+
+/** The characters of a rule after its front matter: what an always-loaded rule adds to the start of a session. */
+function ruleBodyLength(text: string) {
+	const head = /^(?:\uFEFF)?---\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m.exec(text);
+	return text.length - (head?.index === 0 ? head[0].length : 0);
 }
 
 /** The ops whose gesture names their result: Kit applies them at once when their plan has no surprise. */

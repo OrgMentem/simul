@@ -1800,6 +1800,8 @@ do
 	notice("broken-skill", 1, { category = "blank-description", action = { label = "Open skill" } })
 	raw.columns[1].cells["1"] = nil
 	notice("rule-secret", 2, { line = 17, category = "credential-token", value = secret, action = { label = "Review rule" } })
+	-- Not a secret keeps the file's mtime: the notice returns once the file changes.
+	raw.items[2].mtime = 7
 	notice("learned-skill", 4, { sphere = "alpha", skill = "annotation", message = "Learned in projects in alpha", action = { label = "Review move" } })
 	table.insert(raw.items, { name = "preview-tools", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents" })
 	raw.columns[1].cells["6"] = { state = "open" }
@@ -1829,7 +1831,20 @@ do
 		return false
 	end
 	local body = View.body(page, nil, cx)
-	check("broken skill has a row action", has(body, "Open skill"))
+	-- A blank description is fixed in Kit: the row's verb opens the item with the caret in Description.
+	check("a blank description's row leads with Fix, not Open skill", has(body, "kit-w-row-fix=" .. page.stamp .. ":1") and not has(body, "Open skill"))
+	check("a possible secret's row opens its file at its line, and offers Not a secret",
+		has(body, "Open line 17") and has(body, "kit-proactive-line=" .. page.stamp .. ":2") and has(body, "Not a secret"))
+	-- Not a secret sets the notice aside at once; Undo in the foot brings it back, with no CLI call.
+	local calls = #requests
+	Kit.act(page, "kit-secret-no", page.stamp .. ":2:2")
+	check("Not a secret hides the notice and names itself beside Undo",
+		not has(View.body(page, nil, cx), "Open line 17") and has(View.footer(page), "Last change · Not a secret · " .. raw.items[2].name))
+	Kit.act(page, "kit-undo-local")
+	check("Undo of Not a secret brings the notice back without a write", has(View.body(page, nil, cx), "Open line 17")
+		and not has(View.footer(page), "Not a secret") and #requests == calls)
+	Kit.act(page, "kit-proactive-line", page.stamp .. ":2")
+	check("Open line opens the rule at its line", opened == raw.items[2].path .. ":17")
 	Kit.act(page, "kit-proactive", page.stamp .. ":1")
 	check("Open skill opens the manifest represented by the row", opened == raw.items[1].path)
 	Kit.act(page, "kit-proactive", page.stamp .. ":2")
@@ -1854,7 +1869,7 @@ do
 	Kit.act(page, "kit-cost-view", "alpha")
 	check("a costly sphere's row selects that sphere", page.only and page.column_name == "alpha")
 	check("a broken item stays beside its attached bundle even when omp does not load it",
-		has(View.body(page, nil, cx), "Open skill"))
+		has(View.body(page, nil, cx), "kit-w-row-fix=" .. page.stamp .. ":1"))
 	Kit.act(page, "kit-proactive", page.stamp .. ":3")
 	local argv = requests[1].argv
 	check("Review move asks Kit for the suggested destination", table.find(argv, "move-learned") and argv[#argv] == "alpha")
@@ -2146,7 +2161,8 @@ do
 		text(View.sheet(page), "Deny · publish-manual in alpha") and text(View.sheet(page), "Apply") and #requests == 0)
 	click("kit-w-clear")
 	click("kit-column=3")
-	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" end)
+	-- The Mac's button (the phone's loadout line names the verb on a span; its whole line is the control).
+	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" and p.actions ~= nil end)
 	check("an installed source offers Use in the suggested sphere", use and use.actions.click)
 	local function attach_draft(id, surprises)
 		return { version = 1, draft = { id = id, op = "source-attach", phase = "planned", effect = id .. "-effect", warnings = {},

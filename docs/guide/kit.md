@@ -26,6 +26,10 @@ The **Spheres** pane and sheet are the one place for a sphere's numbers. The col
 
 Kit compares the estimated start of a session with the **Start budget**. A warning mark and the budget show on the row of a sphere whose estimate is above the budget. Until Simul has measured the start of a project in the sphere, Kit counts items only. Select the row to inspect the sphere. To change the budget, use **Settings** in Simul or **Kit display** in Spheres. Select **Off** to hide the comparison and warning.
 
+Under the warning, Kit names the heaviest items that put the sphere over its budget, with their estimates. Each item has the changes that bring the sphere down: **Make conditional** for a rule that loads in every session, **Shelf**, and **Deny in** the sphere. Each change applies at once, and **Undo** in the foot takes it back. **Make conditional** turns off **Always** and puts the caret in **Globs**. You find these items in the sphere's pane on a wide Mac, in the **Spheres** sheet, and on the phone in **Needs you** for that sphere.
+
+A rule's details show **Always** as a switch. Press it to save the change. While **Always** is on, every session loads the rule, so its globs and conditions do nothing. If you add a glob or a condition while **Always** is on, Kit asks under **Globs** if you want to **Turn off Always**.
+
 Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…** while no pick or draft waits. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
@@ -94,7 +98,7 @@ chezmoi can link a bundle folder to a folder in its source whose name starts wit
 
 When you change a file in a plain folder, Kit checks whether chezmoi manages it. You do not need a terminal. If Kit stops the change, see [what the check means](../reference/troubleshooting.md#kit-cannot-check-whether-chezmoi-manages-a-path).
 
-Kit suggests skills when it finds a matching package in a project's manifest. Select **Review skills** beneath the bundle name. Kit fills in **Add source** for a known public source. Otherwise, it shows the local skill files. Kit does not run the package.
+Kit suggests skills when it finds a matching package in a project's manifest. The suggestion shows under the bundle of the sphere that the project belongs to. On the phone, it shows only for that sphere. Select **Add source** to add a known public source. Otherwise, select **Review skills** to see the local skill files. Kit does not run the package and does not copy its files. Select **Not now** to hide the suggestion in that sphere until the package's version changes. **Undo** in the foot brings it back.
 
 If you already have the source, select **Use in** the named sphere. Kit adds the existing bundle to that sphere's **Also use** at once. The **Last change** line beside **Undo** names the source, the sphere and the skills that agents get there. Select **Undo** to reverse the change.
 
@@ -106,9 +110,16 @@ In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow d
 
 **Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Deny in** the named sphere to review a deny. The skill file stays in its bundle.
 
-**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. To discard the skill, select **Delete**. Otherwise, select **Keep in Learned**. This clears the review entry and leaves the skill where it is. When Kit knows the sphere where omp learned the skill, the first button moves the skill to that sphere's bundle.
+**New learned skills** shows skills that omp created or updated. They already work across projects. Move a skill to a bundle if only projects that use that bundle need it. To discard the skill, select **Delete**. Otherwise, select **Keep in Learned**. This clears the review entry and leaves the skill where it is. **Undo** in the foot takes it back. When Kit knows the sphere where omp learned the skill, the first button moves the skill to that sphere's bundle.
 
-**Faults** shows items that need attention. You can dismiss a notice about a disabled item or a name clash. The entry returns when its file changes. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file.
+**Faults** shows items that need attention. Each fault starts with the change that fixes it:
+
+- **Turn on** removes `enabled: false` from a skill, a rule or an MCP server that its file turns off. It applies at once, with **Undo**.
+- **Fix** opens a skill with a blank description, with the caret in **Description**.
+- **Rename** opens a Lost item, with the caret in **Name**. The fault names the item that took the name, for example "Lost to review's test-runner".
+- **Open line** opens a rule with a possible secret in the editor at that line. **Not a secret** hides the notice until the file changes.
+
+You can dismiss a notice about a disabled item or a name clash. The entry returns when its file changes. **Undo** in the foot takes back **Dismiss** and **Not a secret**. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file. On the phone, the line of a fault in **Needs you** shows the fix. Touch and hold the line for its other actions.
 
 On the Mac, select a review control above the table. A control shows while its list has entries or is open. Select the lit control again, or press `esc`, to return to all items. On the phone, select **Review** on a line of **Needs you**. The review opens under a heading with its name and count. Tap × in the heading to return to all items.
 

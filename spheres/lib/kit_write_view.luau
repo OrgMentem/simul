@@ -59,18 +59,38 @@ function V.deny_mark(st, item, col)
 	return nil
 end
 
+-- A fault's fixing verb, which leads its review row, its phone line and its details' foot: Turn on (off in
+-- its file: the edit takes `enabled: false` out), Fix (a blank description, or a field a scan notice names:
+-- the caret in that field) and Rename (Lost: another item took the name; the caret in Name).
+function V.fix(st, item)
+	if st.model.managed_on or not Write.can_edit(item) then return nil end
+	local value = "=" .. st.stamp .. ":" .. item.index
+	if item.disabled and item.kind ~= "agent" then return "Turn on", "kit-w-row-on" .. value end
+	if item.notice or Write.fault_field(st, item) == "description" then return "Fix", "kit-w-row-fix" .. value end
+	if item.fault_label == "Lost" then return "Rename", "kit-w-row-rename" .. value end
+	return nil
+end
+
 function V.verbs(st, item, button, row, review)
 	local out = {}
 	if st.model.managed_on or item.read_only then return out end
 	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
 	local prefix = if row then "kit-w-row-" else "kit-w-"
+	-- The verb that fixes a fault comes first in a review row. The details show the fields that Fix and Rename
+	-- put the caret in, so only Turn on leads their foot.
+	local fix_label, fix = V.fix(st, item)
+	if fix and (review or (not row and fix_label == "Turn on")) then
+		-- While its write runs, the pressed verb breathes and takes no second press (C11).
+		local req = st.write.request
+		local flying = st.write_busy and req and req.op == "edit" and req.path == item.path and req.name == item.name
+		local node = button("fix", fix_label, if flying then nil else fix)
+		if flying then node.p.class ..= " kit-pc is-flying" end
+		table.insert(out, node)
+	end
 	local move = button("move", label.move, prefix .. "move" .. suffix)
 	local reason = Write.handoff_reason(item)
 	if reason then move.p.title = label.move .. " · " .. reason end
 	table.insert(out, move)
-	if row and review and item.notice and Write.can_edit(item) then
-		table.insert(out, button("fields", "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index))
-	end
 	return out
 end
 
@@ -99,6 +119,16 @@ function V.fields(st, item, button, editor, read_only)
 		return sheet.errors[name] or Write.field_problem(sheet, name)
 	end
 	for _, name in sheet.order do
+		if name == "try" then
+			-- Always leads a rule's own fields: a switch that saves when pressed.
+			local on = Write.always(sheet)
+			table.insert(kids, U.el("div", { key = "field-always", class = "kit-field kit-always" .. (if sheet.errors.alwaysApply then " is-bad" else ""),
+				title = if on then "omp loads this rule in every session" else "omp loads this rule when a glob or condition matches",
+				attrs = { role = "switch", ["aria-checked"] = tostring(on), ["aria-label"] = "Always" },
+				actions = { click = "kit-w-always=" .. (if on then "off" else "on") } }, {
+				U.text("kit-fl", "Always", "label"), U.node("switch", { key = "sw", on = on, aria = "Always" }) }))
+			if sheet.errors.alwaysApply then under("error-always", sheet.errors.alwaysApply) end
+		end
 		if name ~= "try" then
 			local why = problem(name)
 			local node = editor(sheet.buffers[name], "editor", list_hint[name] and sheet.lists[name] and list_hint[name]
@@ -112,6 +142,11 @@ function V.fields(st, item, button, editor, read_only)
 			end
 			if sheet.mine and sheet.mine.key == name then
 				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-" .. name))
+			end
+			-- A glob or a condition does nothing while Always is on: the question waits under Globs.
+			if name == "globs" and Write.always_conflict(sheet) then
+				table.insert(kids, U.div("kit-always-q", { U.text("kit-note-text", "Always is on: every session loads this rule, so its globs and conditions do nothing.", "t"),
+					button("always-off", "Turn off Always", "kit-w-always=off", "kit-link") }, "always-q"))
 			end
 		else
 			table.insert(kids, U.text("kit-fl", "Condition", "condition"))
@@ -483,7 +518,8 @@ function V.bar(st, button, place, ny)
 	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
-	if not (req or parked or open_undo or st.consent_pending or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
+	if not (req or parked or open_undo or st.consent_pending or #items > 0 or st.undo or st.local_undo or st.write_busy or st.write.error
+		or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
 	-- A change that only waits for Undo or Keep: a phone draws it as one line (kit.css).
 	local slim = false
@@ -686,6 +722,11 @@ function V.bar(st, button, place, ny)
 	end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
+	elseif st.local_undo and not st.recover_id and not draft and #items == 0 and not req then
+		-- A set-aside (Dismiss, Keep in Learned, Not a secret, Not now) is the newest change: its Undo is local.
+		slim = #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write.error
+		line("Last change · " .. st.local_undo.what)
+		table.insert(controls, button("undo", "Undo", "kit-undo-local", "kit-undo"))
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
 		-- One line only when the bar holds nothing else: a request's Cancel draft must stay in view.

@@ -694,6 +694,8 @@ function Kit.leave(st)
 	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
 	st.write_focus, st.fields = nil, nil
 	st.secrets = nil
+	-- A set-aside's Undo ends with the visit, as a direct change's does.
+	st.local_undo = nil
 	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
 	st.queued, st.cell_queue = nil, nil
 end
@@ -820,21 +822,37 @@ end
 
 -- Learned skills to file and faults left as they are keep a record each,
 -- with 512 entries each, so a fault never pushes a learned skill back in.
-local function save_seen(st, item, fault)
+-- The faults' record also holds possible secrets called not a secret and
+-- stack suggestions set aside (Not now). `stamp` nil drops the record.
+-- Returns the stamp it replaced, which Undo writes back.
+local function remember(st, fault, key, stamp)
 	local name = if fault then LEFT else SEEN
 	local ok, raw = pcall(st.api.kv.get, name)
 	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
-	local size, oldest, mtime = 0, nil, math.huge
-	for path, stamp in records do
-		size += 1
-		if stamp < mtime then oldest, mtime = path, stamp end
+	local previous = records[key]
+	if stamp ~= nil then
+		local size, oldest, mtime = 0, nil, math.huge
+		for path, at in records do
+			size += 1
+			if type(at) == "number" and at < mtime then oldest, mtime = path, at end
+		end
+		if size >= 512 and oldest and not records[key] then records[oldest] = nil end
 	end
-	local key = if fault then Model.seen_key(item) else item.path
-	if size >= 512 and oldest and not records[key] then records[oldest] = nil end
-	records[key] = item.mtime
+	records[key] = stamp
 	Kv.shared(st.api, name, records)
 	if fault then st.left = records else st.seen = records end
 	mark(st)
+	return previous
+end
+
+-- A set-aside applies at once; the foot names it with Undo (kit_write `local_change`), which puts the
+-- record back as it was.
+local function set_aside(st, fault, key, stamp, what)
+	local previous = remember(st, fault, key, stamp)
+	Write.local_change(st, what, function()
+		remember(st, fault, key, previous)
+		if st.active then st.callbacks.render() end
+	end)
 end
 
 local function item_value(st, value)
@@ -864,6 +882,7 @@ local OVER_ITEM = {
 	["kit-display"] = true, ["kit-info"] = true, ["kit-group"] = true, ["kit-group-phone"] = true, ["kit-shelf"] = true,
 	["kit-start-budget"] = true, ["kit-find"] = true, ["kit-find-close"] = true, ["kit-find-clear"] = true,
 	["kit-cost"] = true, ["kit-sphere"] = true, ["kit-cost-view"] = true, ["kit-review"] = true,
+	["kit-undo-local"] = true, ["kit-secret-no"] = true, ["kit-proactive-line"] = true, ["kit-heavy"] = true, ["kit-stack-later"] = true,
 }
 
 local function select_item(st, item)
@@ -1012,7 +1031,9 @@ function Kit.act(st, act, value)
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
 	if panel and act ~= "kit-cost-view" and act ~= "kit-sphere" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
-		and not act:match("^kit%-w%-secret") then return true end
+		and act ~= "kit-heavy" and act ~= "kit-stack-later" and not act:match("^kit%-w%-secret") then return true end
+	-- Undo of a set-aside (Dismiss, Keep in Learned, Not a secret, Not now): local, at once.
+	if act == "kit-undo-local" then return Write.local_undo(st) end
 	local learned = st.write.request and st.write.request.op == "move-learned"
 	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-group-phone" and act ~= "kit-shelf" and act ~= "kit-find"
@@ -1044,8 +1065,8 @@ function Kit.act(st, act, value)
 		if directed then
 			local item = item_value(st, value)
 			if not item then return true end
-			-- A review row's Fix opens the item with the caret in the field at fault.
-			if act == "kit-w-row-fix" then select_item(st, item) end
+			-- A review row's Fix opens the item with the caret in the field at fault; Rename, in its name.
+			if act == "kit-w-row-fix" or act == "kit-w-row-rename" then select_item(st, item) end
 			return Write.act(st, act:gsub("%-row%-", "-"), nil, item)
 		end
 		return Write.act(st, act, value)
@@ -1089,7 +1110,50 @@ function Kit.act(st, act, value)
 	end
 	if act == "kit-proactive-close" then st.proactive_panel = nil
 	elseif act == "kit-proactive-file" then
-		if type(panel) == "table" and panel.kind == "rule-secret" then st.callbacks.open(panel.path) end
+		if type(panel) == "table" and panel.kind == "rule-secret" then
+			st.callbacks.open(if panel.line then panel.path .. ":" .. tostring(panel.line) else panel.path)
+		end
+	elseif act == "kit-proactive-line" and st.model then
+		-- A possible secret: its file in the editor, at its line (Tern reads `path:line`).
+		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
+		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
+		if notice and notice.kind == "rule-secret" and notice.path:sub(1, 1) == "/" then
+			st.callbacks.open(notice.path .. (if notice.line then ":" .. tostring(notice.line) else ""))
+		end
+	elseif act == "kit-secret-no" and st.model then
+		-- Not a secret: the notice goes until the rule's file changes; Undo brings it back.
+		local stamp, index, n = (value or ""):match("^(%d+):(%d+):(%d+)$")
+		local item = tonumber(stamp) == st.stamp and st.model.items[tonumber(index)]
+		local notice = item and st.model.row_notices[tonumber(n)]
+		if item and item.mtime and notice and notice.kind == "rule-secret" and notice.path == item.path then
+			set_aside(st, true, Model.notice_key(notice), item.mtime, "Not a secret · " .. item.name)
+		end
+	elseif act == "kit-stack-later" and st.model then
+		-- Not now: the suggestion goes in its sphere until the package's version changes; Undo brings it back.
+		-- `sheet`: the Review skills sheet's own suggestion.
+		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
+		local notice = if value == "sheet" and type(panel) == "table" then panel
+			else tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
+		if notice and notice.kind == "stack-skills" then
+			if type(panel) == "table" and panel.kind == "stack-skills" then st.proactive_panel = nil end
+			set_aside(st, true, notice.left_key, if st.api.now then st.api.now() else os.time() * 1000,
+				"Not now · " .. notice.stack .. " in " .. notice.sphere)
+		end
+	elseif act == "kit-heavy" and st.model then
+		-- What puts a sphere over its start budget (kit_view `cost_warning`): open it, Shelf it, deny it in
+		-- the sphere, or make a rule conditional. From the sheet of spheres the sheet closes for the result.
+		local verb, id, column = (value or ""):match("^(%a+):(%d+:%d+):?(%d*)$")
+		local item = id and item_value(st, id)
+		if not item then return true end
+		st.proactive_panel = nil
+		if verb == "open" then select_item(st, item)
+		elseif verb == "shelf" then Write.act(st, "kit-w-shelf", nil, item)
+		elseif verb == "deny" then Write.act(st, "kit-w-cell-quick", column, item)
+		elseif verb == "conditional" then
+			-- The write opens the rule itself: the change before it keeps as this one applies (kit_write `apply_plan`).
+			st.project_result, st.project_error, st.project_pending = nil, nil, nil
+			Write.act(st, "kit-w-conditional", nil, item)
+		end
 	elseif act == "kit-proactive-skill" then
 		local skill = type(panel) == "table" and panel.kind == "stack-skills" and panel.skills[tonumber(value) or 0]
 		if skill and skill.path:sub(1, 1) == "/" and skill.path:sub(-9) == "/SKILL.md" then st.callbacks.open(skill.path) end
@@ -1183,11 +1247,18 @@ function Kit.act(st, act, value)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
 	elseif act == "kit-close" then close_item(st); st.project_focus, st.project_pending = nil, nil; st.callbacks.focus("main.app")
 	elseif act == "kit-seen" then
+		-- Dismiss (a fault) and Keep in Learned (a new skill) apply at once, with Undo in the foot.
 		local item = item_value(st, value)
 		if item and item.mtime then
 			if st.review == "fault" then
-				if not item.notice and not item.proactive_fault and (item.fault or item.disabled) then save_seen(st, item, true); st.selected = nil end
-			elseif st.review and item.group.kind == "learned" then save_seen(st, item, false); st.selected = nil end
+				if not item.notice and not item.proactive_fault and (item.fault or item.disabled) then
+					set_aside(st, true, Model.seen_key(item), item.mtime, "Dismiss · " .. item.name)
+					st.selected = nil
+				end
+			elseif st.review and item.group.kind == "learned" then
+				set_aside(st, false, item.path, item.mtime, "Keep in Learned · " .. item.name)
+				st.selected = nil
+			end
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
 		local item = item_value(st, value)

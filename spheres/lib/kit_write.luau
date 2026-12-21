@@ -237,10 +237,13 @@ end
 local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf", delete = "Move to the Trash",
 	edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list", ["other-list"] = "Other list" }
 
+-- The verb a request's own control named, when it says more than its op ("Turn on" is an edit).
+local request_verbs = setmetatable({}, { __mode = "k" })
+
 -- A change in one line: what it does, to which items, and where. A draft
 -- starts with it and, after Apply, the line beside Undo repeats it.
 function Write.summary(st, draft, applied)
-	local verb = verbs[draft.op] or labels[draft.op] or draft.op or "Change"
+	local verb = request_verbs[st.write.request] or verbs[draft.op] or labels[draft.op] or draft.op or "Change"
 	if type(draft.secret) == "table" then
 		local item = draft.secret.item
 		local what = draft.secret.name or (item and item.server and item.key and item.server .. " · " .. item.key)
@@ -578,6 +581,8 @@ local AUTO_KEEP = { deny = true, lift = true, allow = true, remove = true, move 
 local function applied(st, raw)
 	local plan = st.write.plan
 	local mine = plan and plan.id == raw.id
+	-- A change in the journal is the newest: its Undo replaces a set-aside's.
+	st.local_undo = nil
 	if not raw.closed then st.undo = { id = raw.id, op = raw.op,
 		what = if not st.write.source_only and mine and st.model then Write.summary(st, plan, true) else nil,
 		auto = AUTO_KEEP[raw.op] or (raw.op == "setup-folder" and st.write.auto) or nil }
@@ -1149,6 +1154,20 @@ function Write.choices(st, sheet)
 	return out
 end
 
+-- A record Kit keeps on this host (a fault dismissed, a learned skill kept, a suggestion set aside) has an
+-- Undo of its own: no journal, no CLI. The foot names it; `restore` puts the record back. The next change
+-- in the journal, another set-aside and leaving Kit end it.
+function Write.local_change(st, what, restore)
+	st.local_undo = { what = what, restore = restore }
+end
+
+function Write.local_undo(st)
+	local undo = st.local_undo
+	st.local_undo = nil
+	if undo then undo.restore() end
+	return true
+end
+
 -- Ends the Undo of the last direct change: Kit keeps it, as Keep did (`AUTO_KEEP`). It runs as the next
 -- change applies (`apply_plan`), when the item closes and when Kit closes. The Undo goes only once the
 -- journal closed its entry; a refusal keeps it and shows why. `after(kept)`: true once nothing waits.
@@ -1389,6 +1408,9 @@ function Write.load_fields(st, item)
 						for _, text in field.value do if type(text) == "string" then add_condition(sheet, text, true) end end
 					elseif type(field.value) == "string" then add_condition(sheet, field.value, true) end
 					add_field(sheet, "try", "")
+				elseif key == "alwaysApply" then
+					-- A switch, not a text field: it reads `values` (`Write.always`).
+					sheet.always_want = nil
 				else
 					local value = field.value
 					local list = LIST_FIELDS[key] or type(value) == "table"
@@ -1470,15 +1492,58 @@ function Write.sync_fields(st)
 		local name = sheet.unsaved
 		sheet.unsaved = nil
 		Write.commit_field(st, name)
+	elseif sheet.always_queued ~= nil then
+		-- Always pressed while that write ran: saved now, if it still changes the switch.
+		local on = sheet.always_queued
+		sheet.always_queued = nil
+		if on ~= Write.always(sheet) then Write.act(st, "kit-w-always", if on then "on" else "off", item) end
 	elseif sheet.writes ~= st.writes then Write.load_fields(st, item) end
 end
 
--- The field a review notice names: the description, the rule's regular expressions, else the first one.
-local function fault_field(item)
+-- The field a review notice names: the description (a scan notice, or omp's blank description), the rule's
+-- regular expressions, else the first one.
+local function fault_field(st, item)
 	local notice = (item.notice or ""):lower()
 	if notice:find("description", 1, true) then return "description" end
 	if notice:find("regular expression", 1, true) then return "condition" end
+	for _, index in item.proactive or {} do
+		local n = st.model.row_notices[index]
+		if n.kind == "broken-skill" and n.category == "blank-description" then return "description" end
+	end
 	return true
+end
+Write.fault_field = fault_field
+
+-- Always (a rule's `alwaysApply`) saves when it is pressed, through the direct path: on, or off, which takes
+-- the key out of the file. `expected`/`present`: the value the file holds now. With the item's fields open,
+-- the switch shows the new state at once and a refusal shows under it (`field_commits`).
+local function set_always(st, item, on, expected, present)
+	local draft = item_request(item, "edit")
+	draft.fields = { alwaysApply = if on then true else st.api.json.null }
+	draft.expected, draft.expectedPresent = { alwaysApply = expected }, { alwaysApply = present }
+	request_verbs[draft] = if on then "Always on" else "Always off"
+	local sheet = st.fields
+	if sheet and sheet.item == item.key and not sheet.loading then
+		field_commits[draft] = { item = item.key, key = "alwaysApply", value = draft.fields.alwaysApply }
+		sheet.always_want, sheet.errors.alwaysApply = on, nil
+	end
+	plan(st, draft, nil, true)
+end
+
+-- The open rule's Always as the switch shows it: the value it saves while that write runs, else the file's.
+function Write.always(sheet)
+	if sheet.saving == "alwaysApply" and sheet.always_want ~= nil then return sheet.always_want end
+	return sheet.values.alwaysApply == true
+end
+
+-- Always is on and a glob or a condition is saved or typed: omp loads the rule in every session anyway.
+function Write.always_conflict(sheet)
+	if not sheet.rule or not Write.always(sheet) then return false end
+	if sheet.buffers.globs and sheet.buffers.globs.text:match("%S") then return true end
+	for _, key in sheet.conditions do
+		if sheet.buffers[key].text:match("%S") then return true end
+	end
+	return false
 end
 
 -- Puts the caret in the field `sheet.want` names once the fields are read.
@@ -1685,6 +1750,8 @@ function Write.act(st, act, value, row_item)
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then
 		if act == "kit-w-cell-quick" and row_item then enqueue_cell(st, row_item, value) end
+		-- Always pressed while a field it follows saves (Turn off Always under Globs): it saves next (`sync_fields`).
+		if act == "kit-w-always" and st.fields and (value == "on" or value == "off") then st.fields.always_queued = value == "on" end
 		return true
 	end
 	if FIELD_ACTS[act] then return field_act(st, act, value) end
@@ -1815,12 +1882,38 @@ function Write.act(st, act, value, row_item)
 		draft.op = "replace"
 		draft.replace = nil
 		plan(st, draft)
-	elseif act == "kit-w-fix" and item and Write.can_edit(item) then
-		-- A review row's Fix: the item's details, with the caret in the field at fault.
+	elseif (act == "kit-w-fix" or act == "kit-w-rename") and item and Write.can_edit(item) then
+		-- A review row's Fix: the item's details, with the caret in the field at fault. Rename (a Lost
+		-- item): the caret in its name.
 		st.selected, st.cursor_key = item.key, item.key
 		Write.sync_fields(st)
 		if st.fields then
-			st.fields.want = fault_field(item)
+			st.fields.want = if act == "kit-w-rename" then "name" else fault_field(st, item)
+			focus_wanted(st)
+		end
+	elseif act == "kit-w-on" and item and item.disabled and Write.can_edit(item) and item.kind ~= "agent" then
+		-- Turn on: `enabled: false` leaves the file (front matter or the server's entry), and Undo puts it back.
+		local draft = item_request(item, "edit")
+		draft.fields, draft.expected, draft.expectedPresent = { enabled = st.api.json.null }, { enabled = false }, { enabled = true }
+		request_verbs[draft] = "Turn on"
+		plan(st, draft, nil, true)
+	elseif act == "kit-w-shelf" and item and Write.can_move(item) and item.group.kind ~= "shelf" then
+		plan(st, item_request(item, "remove"), nil, true)
+	elseif act == "kit-w-always" and item and st.fields and st.fields.item == item.key and st.fields.rule
+		and not st.fields.loading and st.fields.saving == nil then
+		local sheet = st.fields
+		local on = if value == "on" then true elseif value == "off" then false else not Write.always(sheet)
+		if on ~= Write.always(sheet) then set_always(st, item, on, sheet.values.alwaysApply, sheet.presence.alwaysApply == true) end
+	elseif act == "kit-w-conditional" and item and item.kind == "rule" and Write.can_edit(item) then
+		-- Make conditional (a rule that puts its sphere over budget): Always goes off at once, and the caret
+		-- waits in Globs for the files that should load it.
+		st.selected, st.cursor_key = item.key, item.key
+		Write.sync_fields(st)
+		local sheet = st.fields
+		local value = if sheet and not sheet.loading then sheet.values.alwaysApply else true
+		set_always(st, item, false, value, if sheet and not sheet.loading then sheet.presence.alwaysApply == true else true)
+		if st.fields then
+			st.fields.want = "globs"
 			focus_wanted(st)
 		end
 	elseif act == "kit-w-opens-folder" and st.model.kit_folder then st.callbacks.open(st.model.kit_folder)
@@ -2404,6 +2497,7 @@ function Write.key(st, key, item)
 	end
 	if not plain or st.model.managed_on then return false end
 	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
+	if st.local_undo and key.name == "u" then return Write.local_undo(st) end
 	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo", st.undo.receipt or st.undo.id) end
 	if st.write.picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end

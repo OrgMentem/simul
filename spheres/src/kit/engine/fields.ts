@@ -145,11 +145,13 @@ export function patch(data: Raw, edits: Edit[], file: string): "before" | "after
 	return "before";
 }
 
-const mdFields = ["name", "description"], ruleFields = [...mdFields, "condition", "question", "scope", "globs", "interruptMode"];
+const mdFields = ["name", "description"], ruleFields = [...mdFields, "alwaysApply", "condition", "question", "scope", "globs", "interruptMode"];
 const mcpFields = ["command", "args", "url", "type", "timeout"];
 export function editableFields(kind: string) {
 	return kind === "mcp" ? mcpFields : kind === "rule" ? ruleFields : ["skill", "agent"].includes(kind) ? mdFields : [];
 }
+/** Fields that only a verb sets, never a field in the details: Turn on takes `enabled: false` out of the file. */
+const verbFields: Record<string, string[]> = { skill: ["enabled"], rule: ["enabled"], mcp: ["enabled"] };
 
 export function ruleRegex(condition: string) {
 	const prefix = /^\(\?([ims]+)\)/.exec(condition);
@@ -166,9 +168,11 @@ export function isRulePathFilter(condition: string): boolean {
 
 export function validField(kind: string, key: string, field: unknown) {
 	const allowed = editableFields(kind);
-	if (!allowed.includes(key)) refuse(`Kit cannot edit ${kind}.${key}`, "Open in editor");
+	if (!allowed.includes(key) && !verbFields[kind]?.includes(key)) refuse(`Kit cannot edit ${kind}.${key}`, "Open in editor");
 	if (field === null) { if (key === "name") refuse("An item name is required"); return; }
-	if (["args", "globs", "scope", "condition"].includes(key) && !(["scope", "condition"].includes(key) && typeof field === "string")) {
+	if (key === "enabled" || key === "alwaysApply") {
+		if (typeof field !== "boolean") refuse(`${key} must be true or false`);
+	} else if (["args", "globs", "scope", "condition"].includes(key) && !(["scope", "condition"].includes(key) && typeof field === "string")) {
 		if (!Array.isArray(field) || field.some(v => typeof v !== "string")) refuse(`${key} must be a list of text values`);
 	} else if (key === "timeout") {
 		if (typeof field !== "number" || !Number.isFinite(field) || field <= 0) refuse("timeout must be a positive number");

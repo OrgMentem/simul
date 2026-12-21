@@ -114,3 +114,61 @@ test("a Kit folder with no Shelf to move has no surprise", () => {
 		expect(fs.statSync(f.rel("config/simul/kit/shelf")).isDirectory()).toBe(true);
 	} finally { f.close(); }
 });
+
+test("Turn on takes enabled: false out of a skill and an MCP server at once, and Undo restores each file byte for byte", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "skills/legacy/SKILL.md"), "---\nname: legacy\ndescription: Old setup\n# kept off on purpose\nenabled: false\n---\nContent\n");
+		const text = read(file);
+		const on = f.plan({ op: "edit", path: file, name: "legacy", kind: "skill", fields: { enabled: null },
+			expected: { enabled: false }, expectedPresent: { enabled: true } });
+		expect(on.surprises).toEqual([]);
+		f.apply(on);
+		expect(read(file)).toBe("---\nname: legacy\ndescription: Old setup\n# kept off on purpose\n---\nContent\n");
+		f.undo(on);
+		expect(read(file)).toBe(text);
+		const config = write(path.join(f.a, "mcp.json"), '{\n  // Servers for a\n  "mcpServers": {\n    "sentry": { "command": "npx", "enabled": false },\n'
+			+ '    "github": { "command": "gh", "enabled": false }\n  }\n}\n');
+		const before = read(config);
+		const server = f.plan({ op: "edit", path: config, name: "sentry", kind: "mcp", fields: { enabled: null },
+			expected: { enabled: false }, expectedPresent: { enabled: true } });
+		expect(server.surprises).toEqual([]);
+		f.apply(server);
+		const after = Bun.JSONC.parse(read(config)) as { mcpServers: Record<string, Record<string, unknown>> };
+		expect(after.mcpServers.sentry).toEqual({ command: "npx" });
+		// The other server in the file stays off.
+		expect(after.mcpServers.github).toEqual({ command: "gh", enabled: false });
+		expect(read(config)).toContain("// Servers for a");
+		f.undo(server);
+		expect(read(config)).toBe(before);
+		// A file someone turned on by hand meanwhile: the field changed, and nothing is written.
+		write(file, text.replace("enabled: false\n", ""));
+		expect(refusal(f.refuse(["plan", "-"], /The field enabled changed/, { op: "edit", path: file, name: "legacy", kind: "skill",
+			fields: { enabled: null }, expected: { enabled: false }, expectedPresent: { enabled: true } }))).toMatchObject({ field: "enabled", fieldChanged: true });
+		expect(refusal(f.refuse(["plan", "-"], /enabled must be true or false/, { op: "edit", path: file, name: "legacy", kind: "skill", fields: { enabled: "no" } })))
+			.toMatchObject({ field: "enabled" });
+	} finally { f.close(); }
+});
+
+test("Always is a rule's switch: off takes alwaysApply out, on writes it, and Undo restores the file", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const rule = write(path.join(f.a, "rules/corpus.md"), "---\nalwaysApply: true\nglobs: [\"corpus/**\"]\n---\nEvery corpus note\n");
+		const text = read(rule);
+		const off = f.plan({ op: "edit", path: rule, name: "corpus", kind: "rule", fields: { alwaysApply: null },
+			expected: { alwaysApply: true }, expectedPresent: { alwaysApply: true } });
+		expect(off.surprises).toEqual([]);
+		f.apply(off);
+		expect(read(rule)).toBe("---\nglobs: [\"corpus/**\"]\n---\nEvery corpus note\n");
+		f.undo(off);
+		expect(read(rule)).toBe(text);
+		const plain = write(path.join(f.a, "rules/plain.md"), "---\ndescription: Plain\n---\nBody\n");
+		const on = f.plan({ op: "edit", path: plain, name: "plain", kind: "rule", fields: { alwaysApply: true }, expectedPresent: { alwaysApply: false } });
+		f.apply(on);
+		expect(read(plain)).toBe("---\ndescription: Plain\nalwaysApply: true\n---\nBody\n");
+		expect(refusal(f.refuse(["plan", "-"], /alwaysApply must be true or false/, { op: "edit", path: plain, name: "plain", kind: "rule",
+			fields: { alwaysApply: "yes" } }))).toMatchObject({ field: "alwaysApply" });
+	} finally { f.close(); }
+});

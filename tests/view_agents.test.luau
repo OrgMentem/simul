@@ -2544,13 +2544,20 @@ do
 	local Card = require("../lib/v_card")
 	local ctx = ctx_of({ lane = "working", cursor = { working = 105 } })
 	local agent = by_pane(ctx.list, 105)
+	local one = { { item = "skill:spheres-kit", spheres = { "orgmentem" } } }
+	local two = { { item = "skill:spheres-kit", spheres = { "orgmentem" } }, { item = "mcp:mail", spheres = { "orgmentem", "client" } } }
+	local project = { { item = "rule:secrets", spheres = { "@project" } } }
 	for _, example in {
-		{ "unavailable", "invalid_file", "Sphere denies did not load: the spheres file is invalid" },
-		{ "degraded", "needs_restart", "Sphere policy is incomplete: a new deny needs an agent restart" },
+		{ "unavailable", "invalid_file", "Sphere denies did not load: the spheres file is invalid", false, "ar-fail" },
+		{ "degraded", "deny_skipped", "Sphere policy is incomplete: omp skipped a deny or restriction", false, "ar-fail" },
+		{ "degraded", "needs_restart", "Sphere policy is incomplete: a new deny needs an agent restart", false, "is-warn" },
+		{ "degraded", "needs_restart", "Sphere policy is incomplete: skill spheres-kit closed by sphere orgmentem, but this session loaded it at startup and can still use it", one, "is-warn" },
+		{ "degraded", "needs_restart", "Sphere policy is incomplete: skill spheres-kit, mcp mail closed by spheres orgmentem, client, but this session loaded them at startup and can still use them", two, "is-warn" },
+		{ "degraded", "needs_restart", "Sphere policy is incomplete: rule secrets closed by a project deny entry, but this session loaded it at startup and can still use it", project, "is-warn" },
 		{ "applied" }, { "not_configured" }, {},
 	} do
-		local state, reason, tip = unpack(example)
-		agent.sphere_policy = if state ~= nil then { state = state, reason = reason } else nil
+		local state, reason, tip, restart, tone = unpack(example)
+		agent.sphere_policy = if state ~= nil then { state = state, reason = reason, restart = restart or nil } else nil
 		for _, open in { false, true } do
 			ctx.ui.open = if open then agent.pane else nil
 			local card = Card.member(ctx, agent, { lane = true })
@@ -2560,6 +2567,8 @@ do
 			if tip ~= nil then
 				check("one policy icon with a reason: " .. detail, #marks == 1 and mark.p.title == tip
 					and #mark.c == 1 and mark.c[1].k == "icon")
+				check("a failed policy is red and a waiting restart amber: " .. detail .. " " .. tip,
+					Fake.has_class(mark, tone) and not Fake.has_class(mark, if tone == "ar-fail" then "is-warn" else "ar-fail"))
 				if open then
 					check("the open header holds the policy mark: " .. detail, Fake.by_key(Fake.by_key(card, "head"), "sphere-policy") == mark)
 				end
@@ -2691,6 +2700,12 @@ do
 	ctx.ui.open = nil
 	local closed_policy = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-sphere-policy")
 	check("crew marks show an affected worker's reason", #closed_policy == 1 and string.find(closed_policy[1].p.title, "omp skipped a deny or restriction", 1, true) ~= nil)
+	check("a crew mark with a failed worker is red", Fake.has_class(closed_policy[1], "ar-fail"))
+	w3.sphere_policy = { state = "degraded", reason = "needs_restart" }
+	local waiting_policy = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-sphere-policy")
+	check("a crew mark whose workers only wait for a restart is amber", #waiting_policy == 1
+		and Fake.has_class(waiting_policy[1], "is-warn") and not Fake.has_class(waiting_policy[1], "ar-fail"))
+	w3.sphere_policy = { state = "degraded", reason = "deny_skipped" }
 	ctx.ui.open = 106
 	local picked_card = Fake.by_class(app_of(ctx), "ar-crew")[1]
 	check("the picked member's tab shows its policy once",

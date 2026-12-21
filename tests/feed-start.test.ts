@@ -33,8 +33,9 @@ function publishPolicy(
 	reason?: string,
 	modelAllowed: (plain: string, routed?: string) => boolean = () => true,
 	afterRoles?: AfterRoles,
+	restart?: unknown,
 ) {
-	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed, afterRoles };
+	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed, afterRoles, restart };
 }
 
 function policyStartup() {
@@ -372,6 +373,10 @@ try {
 	}
 	active.heartbeat();
 	assert.equal(active.read().rev, rev, "an unchanged policy does not advance rev");
+	publishPolicy("degraded", "needs_restart", undefined, undefined, [{ item: "skill:spheres-kit", spheres: ["orgmentem"] }, { item: 5, spheres: [] }]);
+	active.heartbeat();
+	assert.deepEqual(active.read().sphere_policy, { state: "degraded", reason: "needs_restart", restart: [{ item: "skill:spheres-kit", spheres: ["orgmentem"] }] },
+		"the feed names the items a restart would close and drops a malformed one");
 	delete globals[policyKey];
 	console.log("ok   sphere policy: start candidates, file fallback, and live status revisions");
 	console.log("ok   start: selectors in order; a model that does not resolve says so in the pane");

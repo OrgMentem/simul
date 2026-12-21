@@ -107,6 +107,16 @@ do
 	local valid = Feed.validate(value, PATH)
 	check("a feed carries the policy state and reason", valid ~= nil
 		and valid.sphere_policy.state == "degraded" and valid.sphere_policy.reason == "needs_restart")
+	value.sphere_policy = { state = "degraded", reason = "needs_restart", restart = {
+		{ item = "skill:spheres-kit", spheres = { "orgmentem", 7 } }, { item = "not an item" }, "junk",
+	} }
+	local items = Feed.validate(value, PATH)
+	local restart = if items ~= nil then items.sphere_policy.restart else nil
+	check("a restart keeps each valid item and its sphere names", restart ~= nil and #restart == 1
+		and restart[1].item == "skill:spheres-kit" and #restart[1].spheres == 1 and restart[1].spheres[1] == "orgmentem")
+	value.sphere_policy = { state = "degraded", reason = "deny_skipped", restart = { { item = "skill:x", spheres = {} } } }
+	local other = Feed.validate(value, PATH)
+	check("restart items go with needs_restart only", other ~= nil and other.sphere_policy.restart == nil)
 	value.sphere_policy = { state = false, reason = "needs_restart" }
 	local invalid = Feed.validate(value, PATH)
 	check("an invalid policy field does not discard the other feed facts", invalid ~= nil and invalid.sphere_policy == nil)

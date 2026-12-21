@@ -97,8 +97,20 @@ See [Known limits](../reference/limits.md#spheres-in-omp) for exceptions.
 The card's shield tip gives the reason for a policy warning:
 
 - **Sphere denies did not load:** No policy is available. For example, the
-  extension did not load but `spheres.json` exists.
-- **Sphere policy is incomplete:** Some restrictions may not apply.
+  extension did not load but `spheres.json` exists. The shield is red.
+- **Sphere policy is incomplete:** Some restrictions may not apply. The
+  shield is red.
+- **Sphere policy is incomplete** with an amber shield: a touch closed an
+  MCP server, skill, rule, agent or extension module that omp loaded at
+  startup, and the session can still use it. The tip names each item and
+  the sphere of the touched file. A closed skill that the session did not
+  load gives no shield. omp before 19.4.3 does not report its skills, so
+  each closed skill then gives the shield.
+
+A restart in the same folder does not close such an item: startup applies
+only the denies of the start folder. To close it from the start, open the
+agent in that sphere's folder, or add the sphere with `SIMUL_SPHERES`, as
+the next section shows.
 
 When there is no spheres file, the feed reports no policy configured.
 The card shows no warning shield.

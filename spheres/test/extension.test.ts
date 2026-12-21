@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as workerThreads from "node:worker_threads";
-import { modelAllowed, planPolicy, POLICY_BRIDGE, spheresFileFrom, whyText, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
+import { modelAllowed, planPolicy, POLICY_BRIDGE, restartItems, spheresFileFrom, startState, whyText, type PolicyBridge, type Raw, type Touch, type WhyReport } from "../src/index.ts";
 import { fakeRoles } from "./roles.ts";
 import { isReport } from "../src/why-cli.ts";
 import { readWorkerStartup, workerStartupPath } from "../extension/worker-startup.ts";
@@ -78,7 +78,7 @@ mock.module("../src/kit/deny-policy.ts", () => ({
 const { default: extension } = await import("../extension/simul-spheres.ts");
 
 type Handler = (event: Raw, ctx: object) => unknown;
-function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
+function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: string[] } = {}) {
 	const settings: FakeSettings = {
 		base: {
 			modelRoles: { default: "studio/locked" }, "retry.fallbackChains": { default: ["studio/open", "local/safe"] },
@@ -97,6 +97,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 	let command!: { handler(args: string, ctx: object): Promise<void> };
 	const ctx = {
 		cwd, agent: { id: opts.child ? "child" : "main", kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
+		...(opts.skills ? { skills: opts.skills.map(name => ({ name })) } : {}),
 		modelRegistry: { getAvailable: () => models, awaitInitialBackgroundRefresh: () => Promise.resolve(), isBackgroundRefreshPending: () => false },
 		models: { current: () => current, list: () => models, resolve: (s: string) => {
 			const ref = s === "@default" ? (settingsRead(settings, "modelRoles").value as Record<string, string>).default : s;
@@ -241,6 +242,7 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 		expect(narrowed.afterRoles).toBe(firstAfterRoles);
 		expect(narrowed.modelAllowed("studio/open")).toBe(false);
 		await checkState(h, "degraded", "needs_restart");
+		expect(bindings[POLICY_BRIDGE]?.restart).toEqual([{ item: "skill:publish-*", spheres: ["client"] }]);
 		expect(h.settings.overlay["skills.ignoredSkills"]).toBeUndefined();
 	} finally { await h.emit("session_shutdown"); }
 	expect(bindings[POLICY_BRIDGE]).toBeUndefined();
@@ -253,6 +255,52 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	} finally { await next.emit("session_shutdown"); }
 }));
 
+test("a touch that closes a skill asks for a restart only when the session loaded the skill", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: cwd }, { name: "client", projects_folder: other, deny: ["client-skills"] }],
+		lists: { "client-skills": { items: ["skill:publish-*"] } },
+	}));
+	for (const [skills, restart] of [
+		[["notes"], undefined],
+		[["notes", "publish-site"], [{ item: "skill:publish-*", spheres: ["client"] }]],
+	] as const) {
+		const h = host(cwd, { skills: [...skills] });
+		await h.bind();
+		try {
+			await h.emit("session_start");
+			await h.emit("tool_call", { toolName: "read", input: { path: touched } });
+			if (restart) await checkState(h, "degraded", "needs_restart");
+			else await checkState(h, "applied");
+			expect(bindings[POLICY_BRIDGE]?.restart).toEqual(restart);
+		} finally { await h.emit("session_shutdown"); }
+	}
+}));
+
+test("restart items name the touch that closed each item, and exact skill names match exactly", () => {
+	const file = spheresFileFrom({ version: 2,
+		spheres: [{ name: "a", projects_folder: "/a" }, { name: "b", projects_folder: "/b" }],
+		lists: {
+			"open-mail": { items: ["mcp:mail"] }, "open-notes": { items: ["mcp:notes"] },
+			servers: { restricted: true, items: ["mcp:mail", "mcp:notes"] }, retired: { items: ["skill:!retired", "skill:draft-*"] },
+		},
+	}, "/home");
+	const touch = (spheres: string[], dropped: string[], added: string[] = []): Touch =>
+		({ path: `/${spheres[0]}/x`, via: null, spheres, dropped, added, denySpheres: Object.fromEntries(added.map(l => [l, spheres])), at: 0 });
+	const state = { ...startState(["open-mail", "open-notes"], []), touches: [touch(["a"], ["open-notes"]), touch(["b"], ["open-mail"], ["retired"])] };
+	expect(restartItems(file, new Set(), state)).toEqual([
+		{ item: "mcp:notes", spheres: ["a"] },
+		{ item: "skill:!retired", spheres: ["b"] },
+		{ item: "skill:draft-*", spheres: ["b"] },
+		{ item: "mcp:mail", spheres: ["b"] },
+	]);
+	expect(restartItems(file, new Set(["mcp:notes"]), state, ["notes", "draft-one"]).map(r => r.item)).toEqual(["skill:draft-*", "mcp:mail"]);
+	expect(restartItems(file, new Set(), state, ["!retired"]).map(r => r.item)).toEqual(["mcp:notes", "skill:!retired", "mcp:mail"]);
+});
+
 test("a bundle module that failed to bind during a folder move keeps needs_restart after /new", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), bundle = path.join(dir, "bundle");
 	fs.mkdirSync(cwd); fs.mkdirSync(bundle);
@@ -264,6 +312,7 @@ test("a bundle module that failed to bind during a folder move keeps needs_resta
 	try {
 		await h.emit("session_start");
 		await checkState(h, "degraded", "needs_restart");
+		expect(bindings[POLICY_BRIDGE]?.restart).toBeUndefined();
 		await h.emit("session_switch", { reason: "new" });
 		await checkState(h, "degraded", "needs_restart");
 	} finally { await h.emit("session_shutdown"); }

@@ -322,6 +322,13 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	align-items: center;
 	gap: 6px;
 }
+/* The sphere shield (lib/v_marks.luau Marks.policy_mark): red when the policy
+   failed, amber when the session keeps an item a touch closed. */
+.ar-sphere-policy.is-warn { color: var(--sf-c-warning); }
+.ar-sphere-policy.is-warn .sf-icon {
+	width: 13px;
+	height: 13px;
+}
 .sf-region.sf-region .ar-origin .sf-icon {
 	flex: none;
 	width: 11px;

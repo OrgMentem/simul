@@ -334,7 +334,12 @@ local function receive(st, data, mode)
 	settle(st)
 	run_queued(st)
 	-- Cells clicked during a change apply only after a full check: a light reply can keep old cells.
-	if mode == "full" and not quiet then Write.run_cell_queue(st) end
+	if mode == "full" and not quiet then
+		-- A sheet the reader opened meanwhile owns the page: the waiting clicks go, as a click behind it would.
+		if Sources.screen(st) or Git.screen(st) or st.proactive_panel or (st.secrets and st.secrets.form) or st.owner_claim then
+			st.cell_queue = nil
+		else Write.run_cell_queue(st) end
+	end
 end
 
 -- The sphere column and the open item for the current model: after a scan,

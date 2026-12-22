@@ -855,9 +855,14 @@ do
 	Kit.leave(page)
 end
 
+-- ⏎ in the folder field checks the folder it names.
+local function check_folder(page)
+	page.project_focus = true
+	Kit.key(page, { name = "enter" })
+end
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
 after_undo.project.text = "/home/alpha/nested"
-Kit.act(after_undo, "kit-check")
+check_folder(after_undo)
 finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
 Kit.act(after_undo, "kit-w-cell-row", after_undo.stamp .. ":2:1")
 Kit.act(after_undo, "kit-w-deny")
@@ -870,10 +875,10 @@ finish({ version = 1, phase = "done", id = "checked", op = "deny" })
 finish(pattern_scan())
 check("Apply clears the wide project result but keeps the checked path",
 	after_undo.project_result == nil and after_undo.project.text == "/home/alpha/nested")
-Kit.act(after_undo, "kit-check")
+check_folder(after_undo)
 finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
 Kit.act(after_undo, "kit-w-undo", "checked")
-Kit.act(after_undo, "kit-check")
+check_folder(after_undo)
 check("a project check can still be waiting when Undo completes", after_undo.project_pending ~= nil)
 finish({ version = 1, phase = "done", id = "checked", op = "deny" })
 finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
@@ -901,7 +906,16 @@ end
 -- A project check offers Deny where omp loads the item, and Allow where the project's own Off list denies it.
 local phone = { cols = 48, rows = 45 }
 after_undo.wide = false
+-- Project controls belong to the spheres that get the item.
+local function getting_scan()
+	local data = pattern_scan()
+	data.columns[1].cells["2"] = { state = "open" }
+	return data
+end
+Kit.act(after_undo, "kit-refresh")
+finish(getting_scan())
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
+Kit.act(after_undo, "kit-projects")
 local review = { kind = "rule", name = "review", path = "/home/alpha/.agents/rules/review.md" }
 -- A project control carries the scan stamp, the open item and the folder or list it names.
 local function project_value(target)
@@ -909,7 +923,7 @@ local function project_value(target)
 	return W.project_value(after_undo, W.item(after_undo, after_undo.selected), target)
 end
 local function project_check(cell, own)
-	Kit.act(after_undo, "kit-check")
+	check_folder(after_undo)
 	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
 end
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "open" })
@@ -979,7 +993,7 @@ check("a deny from a list the project does not own alone offers no project chang
 	and visible(sheet, "~/alpha/nested: List Off in ~/alpha denies every attached item of this kind with the name review."))
 
 -- The scan names each project entry that denies the item (Who gets it) and the folders to check.
-local entries = pattern_scan()
+local entries = getting_scan()
 entries.projectEntries = { { project = "/home/alpha/nested", list = "Off in ~/alpha/nested" }, { project = "/home/alpha/shared", list = "Team" } }
 entries.items[2].projectDeny, entries.items[2].projectLift, entries.items[2].projectDenyMore = { 1, 2 }, { 1 }, 3
 local Write = require("../lib/kit_write")
@@ -1541,10 +1555,10 @@ do
 		local extra_project = "/home/alpha/nested"
 		Kit.act(page, "kit-row", page.stamp .. ":1")
 		page.project.text = extra_project
-		Kit.act(page, "kit-check")
+		check_folder(page)
 		finish({ version = 1, status = "checked", project = extra_project, cells = {} })
 		answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = "Before", present = true } })
-		local description = "main.app.body.kit.kit-item.body.ib.kit-fields.field-description.editor"
+		local description = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-description.editor"
 		local function save_field(text)
 			Kit.event(page, { ev = "focus", id = description })
 			Edit.set(page.fields.buffers.description, text)
@@ -1904,9 +1918,9 @@ do
 	check("a lost learned skill is in both lists", twin.new == 1 and twin.faults == 1)
 	local twin_phone = { cols = 46, rows = 40 }
 	local notices = by_key(View.body(twin, nil, twin_phone), "notice-list")
-	check("the phone's Needs you names the fault and keeps both reviews within reach",
+	check("the phone's Needs you shows a lone fault as its entry, and the new skills' review",
 		notices ~= nil and visible(notices, "Needs you") and visible(notices, "annotation")
-		and visible(notices, "Faults · 1") and visible(notices, "1 new learned skill"))
+		and not visible(notices, "1 fault") and visible(notices, "1 new learned skill"))
 	local function badge(phone_too)
 		for _, node in View.footer(twin) do
 			if any_node(node, function(p) return p.key == "review-new" and (p.class or ""):find("kit-rc", 1, true) ~= nil
@@ -1917,9 +1931,13 @@ do
 	check("the sphere row keeps its review marks for a narrow Mac pane only", badge(false) and not badge(true))
 	Kit.act(twin, "kit-group-phone")
 	local bundles = by_key(View.body(twin, nil, twin_phone), "notice-list")
-	check("grouped by bundle, Needs you keeps the reviews and leaves each item's notice in its bundle",
-		bundles ~= nil and visible(bundles, "Faults · 1") and visible(bundles, "1 new learned skill")
-		and not visible(bundles, "annotation"))
+	local lines = 0
+	local function count_lines(node)
+		if node.p and (node.p.class or ""):find("is-line", 1, true) and visible(node, "annotation") then lines += 1 end
+		for _, child in node.c or {} do count_lines(child) end
+	end
+	count_lines(View.body(twin, nil, twin_phone))
+	check("grouped by bundle, the fault still shows once", bundles ~= nil and visible(bundles, "annotation") and lines == 1)
 	Kit.act(twin, "kit-review", "fault")
 	local review = View.body(twin, nil, twin_phone)
 	local head = by_key(review, "review-head")
@@ -3461,7 +3479,7 @@ do
 	table.clear(field_reads)
 	open_page(page)
 	finish(pattern_scan())
-	local path = "main.app.body.kit.kit-item.body.ib.kit-fields.field-%s.editor"
+	local path = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-%s.editor"
 	local function fields(description)
 		answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = description, present = true },
 			{ key = "args", value = { "--one", "--two" }, present = true } })
@@ -3627,10 +3645,10 @@ do
 	answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = "", present = true } })
 	check("Fix opens the item and puts the caret in its description",
 		page.selected == page.model.items[1].key and page.fields.focus == "description"
-			and focused == "main.app.body.kit.kit-item.body.ib.kit-fields.field-description.editor")
+			and focused == "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-description.editor")
 	Kit.leave(page)
 end
-local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.kit-fields.field-%s.editor"
+local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-%s.editor"
 local function type_field(st, name, text)
 	local id = string.format(FIELD_PATH, name)
 	Kit.event(st, { ev = "focus", id = id })
@@ -4421,7 +4439,95 @@ do
 	Kit.leave(picker_page)
 end
 
--- Who gets it: spheres with the same state and reason share one line, and a line with no cause names the folders omp checked.
+-- Needs you, shown fields and Projects: one line for each group, a field that stays once shown, and a check
+-- that runs for the folder picked last.
+do
+	local function two_spheres()
+		local raw = scan(1)
+		raw.columns = {
+			{ name = "alpha", project = "/home/alpha", folders = { "/home/alpha/web" }, checked = true,
+				cells = { ["1"] = { state = "open" }, ["2"] = { state = "open" } } },
+			{ name = "beta", project = "/home/beta", folders = { "/home/beta/app" }, checked = true,
+				cells = { ["2"] = { state = "open" } } },
+		}
+		return raw
+	end
+	local function new_page(raw)
+		table.clear(requests)
+		local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end })
+		open_page(page)
+		while #requests > 0 do finish(raw) end
+		page.wide = false
+		return page
+	end
+	local phone = { cols = 48, rows = 45 }
+
+	local lost = two_spheres()
+	lost.columns[1].cells["1"] = { state = "closed", reason = "Shadowed by /home/elsewhere/SKILL.md" }
+	lost.notices = { { kind = "unreadable", path = "/home/x/SKILL.md", message = "Cannot read frontmatter" } }
+	local page = new_page(lost)
+	local needs = by_key(View.body(page, nil, phone), "notice-list")
+	check("faults here and elsewhere share one line that opens the review",
+		visible(needs, "Faults") and visible(needs, "1 here, 1 elsewhere")
+		and any_node(needs, function(p) return p.actions and p.actions.click == "kit-review=fault" end))
+	Kit.leave(page)
+
+	page = new_page(two_spheres())
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	local rule_fields = { { key = "name", value = "review", present = true }, { key = "description", value = "Review", present = true },
+		{ key = "alwaysApply", value = false, present = false }, { key = "condition", present = false },
+		{ key = "question", present = false }, { key = "globs", value = { "*.md" }, present = true } }
+	answer_fields(rule_fields)
+	local function shown(name) return by_key(View.body(page, nil, phone), "field-" .. name) ~= nil end
+	check("a rule shows its set fields and offers the rest", shown("description") and shown("globs")
+		and not shown("question") and not shown("try") and visible(View.body(page, nil, phone), "Add field"))
+	Kit.act(page, "kit-w-add-field", "question")
+	check("a picked field opens with the caret", shown("question") and page.fields.focus == "question")
+	local item = require("../lib/kit_write").item(page, page.selected)
+	require("../lib/kit_write").load_fields(page, item)
+	rule_fields[6] = { key = "globs", present = false }
+	answer_fields(rule_fields)
+	check("a cleared field and a picked one stay while the item is open", shown("globs") and shown("question"))
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	answer_fields(rule_fields)
+	check("opening the item again shows only the set fields", not shown("globs") and not shown("question"))
+
+	Kit.act(page, "kit-projects")
+	table.clear(requests)
+	Kit.act(page, "kit-project-pick", "/home/beta/app")
+	Kit.act(page, "kit-project-pick", "/home/alpha/web")
+	check("a pick while a check runs waits: one omp runs, as the sphere of the folder",
+		#requests == 1 and table.find(requests[1].argv, "beta") ~= nil)
+	local cell = { kind = "rule", name = "review", path = "/home/alpha/.agents/rules/review.md", state = "open" }
+	finish({ version = 1, status = "checked", cells = { cell } })
+	check("then the last pick runs, and the earlier answer is dropped", page.project_result == nil
+		and page.project_pending ~= nil and #requests == 1 and table.find(requests[1].argv, "alpha") ~= nil)
+	finish({ version = 1, status = "checked", cells = { cell } })
+	check("the last pick offers its deny", visible(View.body(page, nil, phone), "Deny in web"))
+	page.project.text = "/home/alpha"
+	check("a sphere's projects folder offers no project verb",
+		by_key(View.body(page, nil, phone), "project-change") == nil)
+	Kit.leave(page)
+
+	local unused = two_spheres()
+	table.insert(unused.items, { name = "second", kind = "skill", path = "/home/alpha/.agents/skills/second/SKILL.md", bundle = "/home/alpha/.agents" })
+	unused.columns[1].cells["6"] = { state = "open" }
+	for _, n in { 1, 6 } do
+		table.insert(unused.notices, { kind = "unused-skill", path = unused.items[n].path, sphere = "alpha",
+			message = "Not read in 30 days", action = { label = "Deny" } })
+	end
+	page = new_page(unused)
+	needs = by_key(View.body(page, nil, phone), "notice-list")
+	check("two suggestions share one line", visible(needs, "2 skill suggestions") and not visible(needs, "second"))
+	Kit.act(page, "kit-suggest")
+	local list = View.sheet(page)
+	check("and its sheet lists each with its verb", visible(list, "publish-manual") and visible(list, "second")
+		and any_node(list, function(p) return p.actions and p.actions.click == "kit-proactive=" .. page.stamp .. ":2" end))
+	Kit.leave(page)
+end
+
+-- Who gets it: spheres with the same cause share one line, and a state the chip's mark says alone has none.
 do
 	local raw = scan(1)
 	raw.columns = {
@@ -4446,14 +4552,14 @@ do
 	page.wide = false
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	local nowhere = sheet_or_item(page, phone)
-	check("an item that no sphere gets says so once, for every sphere", visible(nowhere, "Who gets it · No sphere")
-		and visible(nowhere, "Every sphere · Not loaded") and visible(nowhere, "omp does not load it in the projects folder of any sphere.")
-		and by_key(nowhere, "why-2") == nil)
+	check("an item that no sphere gets says so once, and each chip names its state", visible(nowhere, "Who gets it · No sphere")
+		and any_node(nowhere, function(p) return p.attrs and p.attrs["aria-label"] == "beta: does not get it" end)
+		and not any_node(nowhere, function(p) return p.class == "kit-reason" end))
 	Kit.act(page, "kit-close")
-	Kit.act(page, "kit-row", page.stamp .. ":2")
-	local some = sheet_or_item(page, phone)
-	check("spheres with the same reason share one line that names their folders", visible(some, "Who gets it")
-		and visible(some, "alpha, gamma · Not loaded") and visible(some, "omp does not load it in ~/alpha or ~/gamma."))
+	Kit.act(page, "kit-row", page.stamp .. ":3")
+	local ignored = sheet_or_item(page, phone)
+	check("a cause shows once, under the chips, and names the spheres it covers",
+		visible(ignored, "omp skips this file because Git ignores it in alpha"))
 	local skipped = Model.cell(page.model.items[3], page.model.columns[1])
 	check("a file that omp skips for its own cause is a fault that keeps the cause", skipped.label == "Not loaded" and skipped.fault
 		and skipped.reason == "omp skips this file because Git ignores it" and page.model.items[3].fault == skipped.reason)
@@ -4895,7 +5001,7 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":2")
 	check("a tap on the open item's row keeps the typed folder", page.project.text == "/home/alpha/typed")
 
-	local field = "main.app.body.kit.kit-item.body.ib.cols.rest.project-field.project"
+	local field = "main.app.body.kit.kit-item.body.ib.cols.rest.projects-box.project-field.project"
 	Kit.event(page, { ev = "focus", id = field })
 	View.body(page, nil, narrow)
 	table.clear(reveals)

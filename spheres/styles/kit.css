@@ -137,7 +137,12 @@
 	background: linear-gradient(90deg, transparent, var(--bg-3)), linear-gradient(90deg, transparent, var(--bg-3)), linear-gradient(90deg, transparent, var(--bg-3));
 	animation: kit-kx linear both; animation-timeline: --_kx; }
 @keyframes kit-kx { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
-.kit-mx-b .kit-r > .kit-n { position: sticky; left: 0; z-index: 3; min-width: 240px; background: var(--_kf); }
+.kit-mx-b .kit-r > .kit-n { position: sticky; left: 0; z-index: 3; min-width: 240px; }
+/* The names are sticky and have no fill of their own, so a glass window shows no darker block there. A
+   sideways scroll of S px takes S px off the left of each row's cells, which is what passes under the
+   names. 4000 px is past the widest table (40 columns). */
+.kit-mx-b .kit-cells { animation: kit-cut linear both; animation-timeline: --_kx; animation-range: 0px 4000px; }
+@keyframes kit-cut { from { clip-path: inset(-10px 0 0 0); } to { clip-path: inset(-10px 0 0 4000px); } }
 /* A reveal target (kit_view `reach`): `nearest` ignores scroll-padding, so
    the keyboard's row reaches up past the fixed headings and the sphere's
    heading reaches left past the fixed names. */
@@ -145,9 +150,6 @@
 .kit-n > .kit-reach { top: -52px; bottom: 0; left: 0; width: 1px; }
 .sf-region.sf-region .kit-mx-h .kit-sh { position: relative; }
 .kit-sh > .kit-reach { top: 0; right: 0; left: -240px; height: 1px; }
-.kit-grp > .kit-r:not(.kit-g,.is-other,.is-more):hover > .kit-n { background: linear-gradient(var(--sf-shade), var(--sf-shade)), var(--_kf); }
-.kit-grp > .kit-r.is-sel > .kit-n { background: linear-gradient(var(--_j), var(--_j)), var(--_kf); }
-.kit-r.kit-g > .kit-n { background: linear-gradient(var(--_h), var(--_h)), var(--_kf); }
 .kit-r.is-cur > .kit-n { box-shadow: inset 1px 1px 0 var(--l3), inset 0 -1px 0 var(--l3); }
 /* A notice line is 600 px wide and stays at the left with the names, so a
    sideways scroll never cuts it. A Mac table that scrolls shows at least
@@ -185,6 +187,11 @@
 .kit-pk-r .sf-icon { width: 10px; height: 10px; }
 button.kit-pick:hover > .kit-pk-r { border-color: var(--t1); }
 button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background: var(--accent-fill); color: var(--on-accent, white); }
+/* An item is its kind icon; a pick ring takes the icon's place while a pick is
+   on, and under a Mac's pointer or keyboard cursor (dev/kit-decisions.md, 24). */
+.kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
+html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick > .kit-pk-r { display: flex; }
+html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick > .kit-pk-k { display: none; }
 
 /* A quiet label on a row, and the controls of the headings row. */
 .kit-tag { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); color: var(--t2); font: 11.5px/1 var(--sans); white-space: nowrap; }
@@ -238,6 +245,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-span.is-row { gap: 10px; padding: 0 4px; background: none; pointer-events: none; }
 .kit-span.is-row::before, .kit-span.is-row::after { content: ''; flex: auto; min-width: 12px; height: 1px; background: var(--l2); }
 .kit-span.is-row > .kit-unknown { flex: none; max-width: calc(100% - 56px); }
+.kit-span.is-row > .sf-icon { flex: none; width: 12px; height: 12px; margin-right: -5px; }
+.kit-dash { color: var(--t3); }
 
 /* Sphere columns show the item count or the absence of an own bundle. */
 .sf-region.sf-region .kit-sh { display: flex; flex: none; flex-direction: column; gap: 2px; align-items: center; justify-content: center; width: 78px; height: 40px; padding: 0 2px; box-sizing: border-box; border-radius: var(--_4); background: none; color: var(--t1); }
@@ -310,7 +319,15 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 26px; box-sizing: border-box; padding: 0 10px 0 8px; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); color: var(--t1); font: 12.5px/1 var(--sans); }
 .kit-chip .sf-icon { width: 12px; height: 12px; color: var(--t3); }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip:is(.is-off,.is-locked,.is-lost,.is-ns,.is-file,.is-list,.is-unknown) { background: none; box-shadow: inset 0 0 0 1px var(--l2); color: var(--t2); }
-:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip.is-none { padding: 0 9px; box-shadow: none; border: 1px dashed var(--l2); background: none; color: var(--t3); }
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip.is-none { padding: 0 9px; box-shadow: none; border: 1px dashed var(--t3); background: none; color: var(--t2); }
+.kit-reason, .kit-check-line { color: var(--t2); font: 12.5px/1.35 var(--sans); overflow-wrap: anywhere; }
+.kit-check-line { display: flex; align-items: center; gap: 6px; color: var(--t1); }
+/* Projects: one folded line. */
+.sf-region.sf-region button.kit-proj-h { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; background: none; box-shadow: none; color: var(--t2); font: 12.5px/1 var(--sans); text-align: left; }
+.kit-proj-h > .sf-icon { flex: none; width: 13px; height: 13px; }
+.kit-proj-h > .kit-o { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kit-field.kit-proj.is-open { gap: 8px; }
+.kit-proj-s { display: flex; flex-direction: column; gap: 4px; }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip.is-flip { box-shadow: inset 0 0 0 1.5px var(--accent-ring, rgb(from var(--accent) r g b / 60%)); color: var(--sf-c-accent); }
 /* What only opens the item somewhere: quieter than the verbs in the foot. */
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-links .kit-link { min-height: 28px; padding: 0 10px; background: none; box-shadow: inset 0 0 0 1px var(--l2); color: var(--t2); font-size: 12.5px; }
@@ -514,7 +531,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 		& .kit-bar > .kit-draft { font-size: 13.5px; }
 		& .sf-region.sf-region .kit-bar .ar-btn { min-height: 44px; padding: 0 16px; }
 		& .sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
-		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { justify-content: center; min-width: 44px; height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
+		& .sf-region.sf-region button.kit-proj-h { min-height: 44px; font-size: 13.5px; }
+		& .kit-reason, & .kit-check-line { font-size: 13.5px; }
 		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
 		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
 		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, & .kit-field.kit-always { min-height: 44px; }
@@ -543,11 +562,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 		/* A row the sphere in view does not get stays in its bundle, dim. */
 		& .kit-r.is-out > .kit-n { opacity: 0.55; }
 		& .kit-mx-b .kit-r.is-other { gap: 8px; }
-		/* A row is its kind icon and its name. The icon is the pick control: a ring
-		   takes its place only while a pick is on (dev/kit-decisions.md, 24 and 27).
-		   The name keeps its width; the bundle's label gives way first, and a new
+		/* The name keeps its width; the bundle's label gives way first, and a new
 		   skill keeps its flame without its word. */
-		& .kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, & .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
 		& .kit-n > .kit-bl { flex: 0 99 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 		& .kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 		& .kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
@@ -595,7 +611,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 		& .kit-bar > .kit-draft { font-size: 13.5px; }
 		& .sf-region.sf-region .kit-bar .ar-btn { min-height: 44px; padding: 0 16px; }
 		& .sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
-		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { justify-content: center; min-width: 44px; height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
+		& .sf-region.sf-region button.kit-proj-h { min-height: 44px; font-size: 13.5px; }
+		& .kit-reason, & .kit-check-line { font-size: 13.5px; }
 		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
 		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
 		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, & .kit-field.kit-always { min-height: 44px; }
@@ -624,11 +642,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 		/* A row the sphere in view does not get stays in its bundle, dim. */
 		& .kit-r.is-out > .kit-n { opacity: 0.55; }
 		& .kit-mx-b .kit-r.is-other { gap: 8px; }
-		/* A row is its kind icon and its name. The icon is the pick control: a ring
-		   takes its place only while a pick is on (dev/kit-decisions.md, 24 and 27).
-		   The name keeps its width; the bundle's label gives way first, and a new
+		/* The name keeps its width; the bundle's label gives way first, and a new
 		   skill keeps its flame without its word. */
-		& .kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, & .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
 		& .kit-n > .kit-bl { flex: 0 99 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 		& .kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 		& .kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
@@ -699,7 +714,6 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
 	.kit-mx-b { padding: 0 10px 24px; }
 	.kit-r.is-out > .kit-n { opacity: 0.55; }
-	.kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
 	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 	.kit-new-t { display: none; }
 }
@@ -804,6 +818,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 .kit-proactive { flex-wrap: nowrap; }
 .kit-proactive-copy { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
 .kit-proactive-copy > .kit-o { overflow-wrap: anywhere; }
+.kit-nt:not(.is-line) > .kit-proactive-copy { flex: 0 1 auto; }
 .kit-proactive.is-info > .sf-icon { color: var(--t3); }
 .kit-proactive.is-error > .sf-icon { color: var(--sf-c-error); }
 .kit-cost-row .kit-sum-t { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -863,7 +878,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
 		& .kit-mx.kit-mx::after { display: none; }
 		& .kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
+		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; box-shadow: none; }
 		& .kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 	}
 }
@@ -872,7 +887,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
 		& .kit-mx.kit-mx::after { display: none; }
 		& .kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
+		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; box-shadow: none; }
 		& .kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 	}
 }
@@ -880,7 +895,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
 	.kit-mx.kit-mx::after { display: none; }
 	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
+	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; box-shadow: none; }
 	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 }
 
@@ -893,15 +908,13 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 .kit-chip-b { flex: none; max-width: 60%; overflow: hidden; color: var(--t2); white-space: nowrap; text-overflow: ellipsis; }
 .kit-chip-v > .sf-icon { flex: none; width: 13px; height: 13px; }
 /* The sphere in view does not get it: no fill, a dashed edge, faint words. */
-.kit-chip-i.is-out > .kit-chip-v { border-style: dashed; border-color: var(--l2); background: none; color: var(--t3); }
-/* A list or a file closes it: no fill, its mark (lock, slashed circle, power). */
+.kit-chip-i.is-out > .kit-chip-v { border-style: dashed; border-color: var(--t3); background: none; color: var(--t2); }
+/* A sphere that does not get it for another cause: no fill, its mark. */
 .kit-chip-i.is-off > .kit-chip-v { border-color: var(--l2); background: none; color: var(--t2); }
 .kit-chip-i.is-off > .kit-chip-v > .sf-icon { color: var(--t3); }
 .kit-chip-i.is-fault > .kit-chip-v { border-color: rgb(from var(--sf-c-error) r g b / 55%); }
 .kit-chip-i.is-fault > .kit-chip-v > .sf-icon { color: var(--sf-c-error); }
 .kit-chip-i.is-new > .kit-chip-v > .sf-icon { color: var(--sf-c-accent); }
-/* Another item has the same name in the sphere: a quiet info mark, no edge. */
-.kit-chip-i.is-twin > .kit-chip-v > .sf-icon { color: var(--t2); }
 .kit-chip-i.is-staged > .kit-chip-v { border-color: var(--accent-ring, rgb(from var(--accent) r g b / 60%)); color: var(--sf-c-accent); }
 .kit-chip-i.is-on > .kit-chip-v { border-color: var(--accent-ring, rgb(from var(--accent) r g b / 60%)); background: rgb(from var(--accent) r g b / 22%); color: var(--t1); }
 .kit-chip-i.is-on > .kit-chip-v > .sf-icon { color: var(--sf-c-accent); }
@@ -937,17 +950,19 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
    or window of any size keeps its rows, which hold the keyboard's cursor.
    Last in the sheet, so these beat the `kit-only-ph`/`kit-only-dk` rules of
    the narrow pane. */
-.sf-region .ar-app.is-kit .kit-ch-ph { display: none; }
+.sf-region .ar-app.is-kit .kit-ch-ph, .kit-lgs.is-ph { display: none; }
 @media (max-width: 640px) {
 	:where(html.tn-touch) {
 		& .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
-		& .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+		& .sf-region .ar-app.is-kit .kit-ch-dk, & .kit-lgs.is-dk { display: none; }
+		& .kit-lgs.is-ph { display: flex; }
 	}
 }
 @media (max-height: 500px) {
 	:where(html.tn-touch) {
 		& .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
-		& .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+		& .sf-region .ar-app.is-kit .kit-ch-dk, & .kit-lgs.is-dk { display: none; }
+		& .kit-lgs.is-ph { display: flex; }
 	}
 }
 /* A phone on its side gives the selection a single row. */

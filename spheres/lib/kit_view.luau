@@ -31,6 +31,13 @@ local function state_icon(cell)
 	return STATE_ICONS[cell.tone]
 end
 
+-- A chip's mark for a state that keeps an item from a sphere: the table's
+-- mark, `help` for Unknown, `warn` for a loss, and a dashed circle for
+-- "does not get it". A state never rests on colour or outline alone.
+local function closed_icon(cell)
+	return state_icon(cell) or (if cell.tone == "unknown" then "help" elseif cell.tone == "lost" or cell.fault then "warn" else "circle-dashed")
+end
+
 local function worded(cell)
 	return cell.tone == "lost" or cell.tone == "unknown" or (cell.tone == "off" and not cell.file)
 end
@@ -77,8 +84,8 @@ local function project_button(key, label, icon, act, title, flying)
 end
 
 -- Folders to check in one tap: the folders in the sphere's projects folder (the scan's `folders`).
--- A name typed after the last / narrows them; the projects folder, or a folder already picked, shows
--- them all, the picked one pressed.
+-- A name typed after its last / narrows them; the projects folder, a folder already picked, or a path
+-- elsewhere shows them all, the picked one pressed.
 local CHOICES = 8
 local function project_choices(st, col)
 	local folders = col.folders
@@ -88,8 +95,9 @@ local function project_choices(st, col)
 	local typed = Model.short(((if text:sub(1, 2) == "~/" then home .. text:sub(2) else text):gsub("(.)/+$", "%1")), home)
 	local shorts = {}
 	for i, folder in folders do shorts[i] = Model.short(folder, home) end
-	local exact = typed == Model.short(col.project or "", home) or table.find(shorts, typed) ~= nil
-	local part = if exact then "" else string.lower(text:match("([^/]*)$") or "")
+	local root = Model.short(col.project or "", home)
+	local narrows = typed:sub(1, #root + 1) == root .. "/" and table.find(shorts, typed) == nil
+	local part = if narrows then string.lower(text:match("([^/]*)$") or "") else ""
 	local chips = {}
 	for i, folder in folders do
 		local name = folder:match("([^/]+)$") or folder
@@ -378,11 +386,25 @@ local function hint_body(st)
 		legend_row("deny", U.icon(STATE_ICONS.deny), "Denied by a list"),
 		legend_row("locked", U.icon(STATE_ICONS.restricted), "Not allowed by a restricted list"),
 		legend_row("off", U.icon(STATE_ICONS.off), "Off in its file"),
-		-- A phone's row has the flame without its word.
+		legend_row("dash", U.el("span", { class = "kit-dash", text = "–" }), "Unknown: the heading says why"),
+		legend_row("new", U.icon("flame"), "New learned skill"),
+	}
+	-- The marks a phone draws: on its chips and in Who gets it.
+	local chips = {
+		legend_row("on", U.icon("check"), "Gets the item"),
+		legend_row("ns", U.el("span", { class = "kit-half" }), "Gets it under a namespace"),
+		legend_row("deny", U.icon(STATE_ICONS.deny), "Denied by a list"),
+		legend_row("locked", U.icon(STATE_ICONS.restricted), "Not allowed by a restricted list"),
+		legend_row("off", U.icon(STATE_ICONS.off), "Off in its file"),
+		legend_row("none", U.icon("circle-dashed"), "Does not get it"),
+		legend_row("give", U.icon("plus"), "Does not get it; a tap gives it"),
+		legend_row("unknown", U.icon("help"), "Unknown"),
+		legend_row("fault", U.icon("warn"), "Fault"),
+		-- A phone's chip has the flame without its word.
 		legend_row("new", U.icon("flame"), "New learned skill"),
 	}
 	-- The hint explains what the marks mean. A sphere's numbers live in Spheres.
-	return { U.text("kit-ro", INFO, "intro"), U.text("kit-strong", "Legend", "legend-title"), U.div("kit-lgs", legend, "legend") }
+	return { U.text("kit-ro", INFO, "intro"), U.text("kit-strong", "Legend", "legend-title"), U.div("kit-lgs is-dk", legend, "legend"), U.div("kit-lgs is-ph", chips, "legend-ph") }
 end
 
 local function based_on(st, col)
@@ -437,8 +459,11 @@ local function headings(st, cols, busy)
 	local heads = {}
 	for _, c in cols do
 		local on = st.only and c.index == st.column
-		-- A heading names the sphere. Its numbers live in Spheres; only a state shows here.
-		local state = if not c.own then "No own bundle" elseif not c.checked then "Unknown" else nil
+		-- A heading names the sphere. Its numbers live in Spheres; only a state shows here. A column
+		-- that Kit could not check says its one cause here, and its cells a dash.
+		local state = if not c.checked then
+				if c.reason and c.reason:find("Varies by project", 1, true) then "No folder" else "Unknown"
+			elseif not c.own then "No own bundle" else nil
 		local label = c.name .. (if state then " · " .. state else "")
 		table.insert(heads, U.el("button", { key = "c" .. c.index, class = "kit-sh" .. (if on then " is-on" else ""),
 			title = c.reason or label, attrs = { ["aria-pressed"] = tostring(on), ["aria-label"] = label }, actions = { click = "kit-column=" .. c.index },
@@ -522,7 +547,12 @@ local function cell_node(st, item, col, phone, bare)
 		class ..= " is-give"
 		kids = { U.icon("plus") }
 		title, label = "Give to " .. col.name, "Give to " .. col.name
-	elseif not bare then
+	elseif bare then
+		kids = nil
+	elseif not col.checked and cell.tone == "unknown" then
+		-- The column's heading says why.
+		kids = { U.text("kit-dash", "–", "state") }
+	else
 		kids = nodes(mark(cell))
 	end
 	return U.el(if action then "button" else "span", { key = key, class = class .. tone,
@@ -547,18 +577,21 @@ local function secret_state(st, item)
 		text = Write.SECRET_STATES[entry.state] })
 end
 
--- The cell that a whole row shares: every sphere's cell says the same Unknown
--- for the same reason, and no cell holds a draft or a clash. The row then says
--- it once across its cells, which stay for their clicks and the column's band.
+-- The state that a whole row shares: every sphere that Kit checked says the
+-- same closed state for the same reason, and no cell holds a draft or a clash.
+-- The row then says it once across its cells, which stay for their clicks and
+-- the column's band. A column that Kit could not check says so in its heading.
+local ROW_TONES = { unknown = true, lost = true, off = true, deny = true, restricted = true }
 local function row_word(st, item, cols)
-	if #cols < 2 then return nil end
-	local first
+	local first, count = nil, 0
 	for _, c in cols do
+		if Writes.deny_mark(st, item, c) then return nil end
+		if not c.checked then continue end
 		local cell = Model.cell(item, c)
-		if cell.tone ~= "unknown" or (first and (cell.label ~= first.label or cell.reason ~= first.reason))
-			or Writes.deny_mark(st, item, c) then return nil end
-		first = first or cell
+		if not ROW_TONES[cell.tone] or (first and (cell.label ~= first.label or cell.reason ~= first.reason)) then return nil end
+		first, count = first or cell, count + 1
 	end
+	if count < 2 then return nil end
 	local source = st.sources.by_bundle[item.group.path]
 	if source then
 		for _, c in cols do
@@ -590,9 +623,11 @@ local function row(st, item, cols)
 	local entries = {}
 	for _, c in cols do table.insert(entries, cell_node(st, item, c, false, shelf or word ~= nil)) end
 	if word then
-		local text = if word.label == "Unknown" and word.reason then "Unknown · " .. word.reason else word.label
+		local text = if word.label == "Unknown" and word.reason then "Unknown · " .. word.reason
+			elseif word.list then word.label .. " · " .. word.list else word.label
+		local icon = state_icon(word)
 		table.insert(entries, U.el("span", { key = "span", class = "kit-span is-row", title = word.reason or word.label },
-			{ U.text("kit-unknown", text, "t") }))
+			nodes(if icon then U.icon(icon) else nil, U.text("kit-unknown", text, "t"))))
 	end
 	local out = not st.review and col and Model.cell(item, col).tone == "absent"
 	local cur = st.cursor_key == item.key
@@ -611,7 +646,10 @@ local function group_head(st, group, index, cols)
 	local kind = source.kind
 	local folded = Kit.folded(st, source)
 	local col = model.columns[st.column]
-	local path = kind and kind ~= "rest" and kind ~= "outside" and kind ~= "review" and Model.short(source.path, model.home)
+	local full = kind and kind ~= "rest" and kind ~= "outside" and kind ~= "review" and source.path
+	-- No absolute path in a head: the bundle's name stands for it, and the tip keeps it.
+	local path = full and Model.short(full, model.home)
+	local shown_path = full and kind ~= "spheres" and Model.home_path(full, model.home)
 	local span = SPANS[kind]
 	local label = span or (if col and col.own == source then "Own bundle" elseif col and path and col.bundles_by_path[path] then "Also use" else nil)
 	local git = st.sources.by_bundle[source.path]
@@ -627,7 +665,7 @@ local function group_head(st, group, index, cols)
 	local head = nodes(if kind == "review" then nil else U.icon(if folded then "chev-r" else "chev"),
 		if icon then U.icon(icon) else nil,
 		U.text("kit-g-t", source.label, "t"),
-		if path then U.text("kit-g-p" .. (if kind == "learned" then " is-keep" else ""), path, "p") else nil,
+		if shown_path then U.text("kit-g-p" .. (if kind == "learned" then " is-keep" else ""), shown_path, "p") else nil,
 		if label and not span then U.text("kit-g-w kit-only-ph", label, "reach") else nil,
 		if not kind or kind == "rest" or kind == "review" then U.text("kit-g-w", tostring(#group.rows), "n")
 			elseif #group.rows == 0 and not source.other then U.text("kit-g-w", "Empty", "empty") else nil)
@@ -639,7 +677,7 @@ local function group_head(st, group, index, cols)
 	if span then table.insert(right.c, U.text("kit-span" .. (if kind == "shelf" then " is-none" else ""), span, "span")) end
 	local name = if source_nodes then U.div("kit-n ks-bundle", source_nodes, "n")
 		elseif kind == "review" then U.div("kit-n", head, "n")
-		else U.el("div", { key = "n", class = "kit-n", attrs = attrs, actions = { click = fold } }, head)
+		else U.el("div", { key = "n", class = "kit-n", title = path or nil, attrs = attrs, actions = { click = fold } }, head)
 	-- The phone names its review in review_head, with the × that leaves it.
 	return U.div("kit-r kit-g" .. (if kind == "review" then " is-flat kit-ch-dk" else ""), nodes(name, right), "head")
 end
@@ -825,13 +863,15 @@ local function chip(st, item, col, mixed)
 	local fault = (item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)) and Model.is_fault(st, item)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
+	-- A fault keeps its state's mark where it has one (off in file). A namesake needs no mark: its
+	-- bundle's name tells the two apart.
 	local glyph = if blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
 		elseif staged == "open" then "plus" elseif staged then "minus"
-		elseif Writes.mark(st, item) then "arrow-right" elseif fault then "warn" elseif twin then "info"
-		elseif new then "flame" elseif closed then state_icon(cell) else nil
+		elseif Writes.mark(st, item) then "arrow-right" elseif fault then (cell and state_icon(cell)) or "warn"
+		elseif new then "flame" elseif out then "circle-dashed" elseif closed then closed_icon(cell) else nil
 	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if blocked then " is-blocked" else "")
 		.. (if pending then " is-pending" elseif staged then " is-staged" else "")
-		.. (if fault then " is-fault" elseif twin then " is-twin" else "") .. (if new then " is-new" else "")
+		.. (if fault then " is-fault" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
 	local state = if col then where_state(st, item, col, cell) else nil
 	if state and twin then state ..= " · another item has this name" end
@@ -854,9 +894,8 @@ local function chip(st, item, col, mixed)
 			if bundle then U.text("kit-chip-b", "· " .. bundle, "b") else nil)) })
 end
 
--- A kind's heading and its paragraph of chips, then the notices of its items,
--- each named. The count leaves out the items under "Not loaded"; the fold's
--- chip ends the paragraph of the kind it cuts.
+-- A kind's heading and its paragraph of chips. The count leaves out the items
+-- under "Not loaded"; the fold's chip ends the paragraph of the kind it cuts.
 local function chip_section(st, group, pending, kind, col)
 	local entry = pending.kinds[kind]
 	local count = 0
@@ -868,7 +907,6 @@ local function chip_section(st, group, pending, kind, col)
 	end
 	if pending.more and pending.more.kind == kind then table.insert(entry.chips, pending.more.node) end
 	table.insert(out, U.div("kit-ch-ph kit-chp", entry.chips, "chp-" .. kind))
-	for _, line in entry.notices do table.insert(out, line) end
 	return out
 end
 
@@ -979,64 +1017,15 @@ local function not_loaded(st, col, shelf)
 		st.not_loaded_shown = {}
 		for i, entry in bundles do
 			table.insert(kids, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", entry.label, "t"), U.text("kit-kh-n", tostring(#entry.items), "n") }, "kh" .. i))
-			local chips, lines = {}, {}
+			local chips = {}
 			for _, item in entry.items do
 				st.not_loaded_shown[item.key] = true
 				table.insert(chips, chip(st, item, col))
-				-- Its notices, each named, under the paragraph: the matrix can fold them away.
-				for _, index in item.proactive or {} do
-					local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
-					if key then
-						table.insert(lines, notice_line(key .. "-nl", item.name, title .. (if detail then " · " .. detail else ""), icon, label, act, true, more))
-					end
-				end
-				for n, finding in Write.secret_findings(st, item) do
-					table.insert(lines, notice_line("secret-" .. item.index .. "-" .. n .. "-nl", item.name, "Possible secret · Line " .. tostring(finding.line)
-						.. (if finding.key then " · " .. finding.key else ""), "warn", "Review", "kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line), true))
-				end
 			end
 			table.insert(kids, U.div("kit-ch-ph kit-chp", chips, "chp" .. i))
-			for _, line in lines do table.insert(kids, line) end
 		end
 	end
 	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
-end
-
--- The lines that open the phone's reviews: the Faults review while faults
--- stand, `here` of them the sphere in view's (nil: the bundles show each
--- item's own), then the new learned skills. They stay when every fault is
--- this sphere's (a fault is dismissed in the review) and during Find (a
--- review opens with the query and also reads scan notices that name no
--- item), and "No matches" names an empty list.
-local function review_entries(st, lines, here)
-	if not st.model.managed_on then
-		if st.write.parked then
-			local node = notice_line("ny-parked", "Draft set aside", "Your typed changes wait", "pen", "Resume", "kit-w-resume", true)
-			node.p.actions.hold = { { id = "kit-w-resume", label = "Resume", icon = "pen" },
-				{ id = "kit-w-discard", label = "Discard", icon = "trash", danger = true } }
-			table.insert(lines, node)
-		end
-	end
-	if (st.faults or 0) > 0 then
-		local others = st.faults - (here or st.faults)
-		table.insert(lines, notice_line("ny-faults", "Faults · " .. tostring(st.faults),
-			if st.query.text ~= "" then "Open the review with this search"
-				elseif others > 0 then U.plural(others, "is", "are") .. " in other spheres or in no item" else "Fix or dismiss them in the review",
-			"warn", "Review", "kit-review=fault", true))
-	end
-	if (st.new or 0) > 0 then
-		-- Another host manages this Kit: only Keep in Learned, which this host keeps, is open here.
-		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"),
-			if st.model.managed_on then "Keep in Learned" else "Keep in Learned, move or delete", "flame", "Review", "kit-review=new", true))
-	end
-	return lines
-end
-
--- Each phone notice has one action.
-local function notice_list(lines)
-	if #lines == 0 then return nil end
-	table.insert(lines, 1, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", "Needs you", "t"), U.text("kit-kh-n", tostring(#lines), "n") }, "kh"))
-	return U.div("kit-grp kit-ny kit-ch-ph", lines, "notice-list")
 end
 
 -- A scan notice that names no item (a file Kit cannot read, a check that
@@ -1122,20 +1111,153 @@ local function sphere_fault(st, item, col)
 		or Model.cell(item, col).fault == true)
 end
 
+-- A faulted item's line in Needs you: its first notice and fix, else the fix for its state.
+local function fault_line(st, item, col, name)
+	for _, index in item.proactive or {} do
+		local kind = st.model.row_notices[index].kind
+		if kind == "learned-skill" or kind == "unused-skill" then continue end
+		local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
+		if key then return notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true, more) end
+	end
+	local cell = Model.cell(item, col)
+	local title = Model.tilde(item.notice, st.model.home) or (if cell.fault then cell.label else "Fault")
+	-- "Off in file" needs no reason beside Turn on; a loss names the item that took the name.
+	local detail = if item.notice or cell.file then nil else cell.reason
+	-- The line's verb fixes the fault (Turn on, Fix, Rename); the hold menu also opens the item.
+	local fix_label, fix = Writes.fix(st, item)
+	local open = "kit-row=" .. st.stamp .. ":" .. item.index
+	return notice_line("ny-" .. item.index, name, if cell.tone == "lost" then detail or title else title .. (if detail then " · " .. detail else ""),
+		"warn", fix_label or "Open", if fix_label then fix else open, true, if fix then { { label = "Open", act = open, icon = "chev-r" } } else nil)
+end
+
+-- An item's name in a line of Needs you, with its bundle when another bundle has the name.
+local function line_name(item)
+	return item.name .. (if #item.same_name > 1 then " · " .. item.group.label else "")
+end
+
+-- The suggestions for the sphere in view: a stack's skills, a skill that no session reads, and a
+-- kept learned skill with a sphere to go to.
+local function suggestions(st, col)
+	local out, shown = {}, {}
+	for _, bundle in st.model.bundles do
+		for _, line in bundle_notices(st, bundle.path, shown, true) or {} do table.insert(out, line) end
+	end
+	for _, item in st.model.items do
+		for _, index in item.proactive or {} do
+			local n = st.model.row_notices[index]
+			local wanted = (n.kind == "unused-skill" and n.sphere == col.name)
+				or (n.kind == "learned-skill" and (n.sphere or col.name) == col.name and not Model.is_new(st, item))
+			if not wanted then continue end
+			local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
+			if key then table.insert(out, notice_line("ny-" .. key, line_name(item),
+				title .. (if detail then " · " .. detail else ""), icon, label, act, true, more)) end
+		end
+	end
+	return out
+end
+
+-- The phone's Needs you: one line for each group, with its count, that opens its review; a group of
+-- one is that entry with its own verb. No entry shows twice. `clashes`: the loadout, whose bundles
+-- hide, also lists a source's clashes.
+local function needs_you(st, col, clashes)
+	local model, lines = st.model, {}
+	local finding = st.query.text ~= ""
+	if not model.managed_on and st.write.parked then
+		local node = notice_line("ny-parked", "Draft set aside", "Your typed changes wait", "pen", "Resume", "kit-w-resume", true)
+		node.p.actions.hold = { { id = "kit-w-resume", label = "Resume", icon = "pen" },
+			{ id = "kit-w-discard", label = "Discard", icon = "trash", danger = true } }
+		table.insert(lines, node)
+	end
+	-- Over the start budget: one item with its first fix, the others in its hold menu; more open the
+	-- list of spheres, whose rows hold each item's fixes.
+	local warning, heavy = model.cost_warnings[col.name], heavy_items(st, col.name)
+	if #heavy == 1 then
+		local entry = heavy[1]
+		local verbs = heavy_verbs(st, entry.item, col)
+		local first = table.remove(verbs, 1)
+		local open = { label = "Open", act = "kit-heavy=open:" .. st.stamp .. ":" .. entry.item.index, icon = "chev-r" }
+		table.insert(verbs, open)
+		table.insert(lines, notice_line("ny-heavy-" .. entry.item.index, entry.item.name,
+			tokens(entry.tokens) .. " of " .. tokens(warning.startTokens) .. " / " .. (warning.startBudget / 1000) .. "k budget", "warn",
+			(first or open).label, (first or open).act, true, if first then verbs else nil))
+	elseif #heavy > 1 then
+		table.insert(lines, notice_line("ny-budget", #heavy .. " items over budget",
+			tokens(warning.startTokens) .. " / " .. (warning.startBudget / 1000) .. "k", "warn", "Review", "kit-cost=pick", true))
+	end
+	-- The item that a fault's own row names: it shows once, so a new skill's row then only counts.
+	local named
+	local total = st.faults or 0
+	if total > 0 then
+		local here, first = 0, nil
+		for _, item in model.items do
+			if item.group.kind ~= "shelf" and not Model.out(model, item, col) and sphere_fault(st, item, col) then
+				here += 1
+				first = first or item
+			end
+		end
+		if total == 1 and first and not finding then
+			named = first
+			table.insert(lines, fault_line(st, first, col, line_name(first)))
+		else
+			local away = total - here
+			table.insert(lines, notice_line("ny-faults", if away > 0 then "Faults" else U.plural(total, "fault", "faults"),
+				if away > 0 then (if here > 0 then here .. " here, " else "") .. away .. " elsewhere" else nil,
+				"warn", "Review", "kit-review=fault", true))
+		end
+	end
+	local new = st.new or 0
+	if new > 0 then
+		-- Learned skills are in every sphere. One alone shows by its name, with its move when omp knows
+		-- where it was learned.
+		local only, line
+		if new == 1 and not finding then
+			for _, item in model.items do
+				if item ~= named and Model.is_new(st, item) then only = item; break end
+			end
+		end
+		for _, index in (only and only.proactive) or {} do
+			if model.row_notices[index].kind ~= "learned-skill" then continue end
+			local key, title, _, _, label, act = row_notice_parts(st, index, only)
+			if key then line = notice_line("ny-" .. key, only.name, title, "flame", label, act, true,
+				{ { label = "Review", act = "kit-review=new", icon = "chev-r" } }) end
+		end
+		table.insert(lines, line or notice_line("ny-new", if only then only.name else U.plural(new, "new learned skill", "new learned skills"),
+			if only then "New learned skill" else nil, "flame", "Review", "kit-review=new", true))
+	end
+	if not finding then
+		local list = suggestions(st, col)
+		if #list == 1 then table.insert(lines, list[1])
+		elseif #list > 1 then
+			table.insert(lines, notice_line("ny-suggest", #list .. " skill suggestions", nil, "puzzle", "Review", "kit-suggest", true))
+		end
+	end
+	for _, item in model.items do
+		for n, secret in Write.secret_findings(st, item) do
+			table.insert(lines, notice_line("ny-secret-" .. item.index .. "-" .. n, line_name(item), "Possible secret · Line " .. tostring(secret.line)
+				.. (if secret.key then " · " .. secret.key else ""), "warn", "Review", "kit-w-secret-review=" .. secret.path .. ":" .. tostring(secret.line), true))
+		end
+		local source = clashes and st.sources.by_bundle[item.group.path]
+		if source and item.kind == "skill" and item.group.kind ~= "shelf" and not Model.out(model, item, col) then
+			for _, line in SourceView.clashes(source, item.name, col.name) do
+				table.insert(lines, U.div("ks-row-notice", { line }, "ny-clash-" .. item.index .. "-" .. line.p.key))
+			end
+		end
+	end
+	if #lines == 0 then return nil end
+	table.insert(lines, 1, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", "Needs you", "t") }, "kh"))
+	return U.div("kit-grp kit-ny kit-ch-ph", lines, "notice-list")
+end
+
 local function loadout(st, col)
 	local model = st.model
 	local finding = st.query.text ~= ""
-	local kinds, lines, faults = {}, {}, 0
-	-- The bundles' own lines: a stack suggestion (Use in), a source's update or notice.
+	local kinds = {}
+	-- A source's update or notice, above the kinds.
 	local sources = {}
-	local shown_stack = if not finding and next(model.stack_by_bundle) then {} else nil
 	-- A source whose bundle has no group of its own is in the source index already (grid).
 	local present = {}
 	for _, group in st.groups do present[group.source.path] = true end
 	for _, bundle in model.bundles do
-		if shown_stack then
-			for _, line in bundle_notices(st, bundle.path, shown_stack, true) or {} do table.insert(lines, line) end
-		end
 		local source = st.sources.by_bundle[bundle.path]
 		if source and not finding and present[bundle.path] then
 			local extra = SourceView.lines(source)
@@ -1147,18 +1269,6 @@ local function loadout(st, col)
 			end
 		end
 	end
-	-- Over the start budget: each item that puts the sphere over it leads, with its first fix as its verb and
-	-- the others in its hold menu.
-	local warning = model.cost_warnings[col.name]
-	for _, entry in heavy_items(st, col.name) do
-		local verbs = heavy_verbs(st, entry.item, col)
-		local first = table.remove(verbs, 1)
-		local open = { label = "Open", act = "kit-heavy=open:" .. st.stamp .. ":" .. entry.item.index, icon = "chev-r" }
-		table.insert(verbs, open)
-		table.insert(lines, notice_line("ny-heavy-" .. entry.item.index, entry.item.name,
-			tokens(entry.tokens) .. " of " .. tokens(warning.startTokens) .. " / " .. (warning.startBudget / 1000) .. "k budget", "warn",
-			(first or open).label, (first or open).act, true, if first then verbs else nil))
-	end
 	for _, group in st.groups do
 		if group.source.kind == "rest" then continue end
 		for _, item in group.rows do
@@ -1166,46 +1276,10 @@ local function loadout(st, col)
 			local list = kinds[item.kind]
 			if not list then list = {}; kinds[item.kind] = list end
 			table.insert(list, item)
-			-- Each notice of the item, named (with its bundle when another bundle has the name).
-			local name = item.name .. (if #item.same_name > 1 then " · " .. item.group.label else "")
-			local noted = false
-			for _, index in item.proactive or {} do
-				local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
-				if key then
-					noted = true
-					table.insert(lines, notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true, more))
-				end
-			end
-			-- A source's clash for this skill in the sphere in view.
-			local source = st.sources.by_bundle[item.group.path]
-			if source and item.kind == "skill" then
-				for _, line in SourceView.clashes(source, item.name, col.name) do
-					table.insert(lines, U.div("ks-row-notice", { line }, "ny-clash-" .. item.index .. "-" .. line.p.key))
-				end
-			end
-			for n, secret in Write.secret_findings(st, item) do
-				noted = true
-				table.insert(lines, notice_line("ny-secret-" .. item.index .. "-" .. n, name, "Possible secret · Line " .. tostring(secret.line)
-					.. (if secret.key then " · " .. secret.key else ""), "warn", "Review", "kit-w-secret-review=" .. secret.path .. ":" .. tostring(secret.line), true))
-			end
-			if sphere_fault(st, item, col) then
-				faults += 1
-				if not noted then
-					local cell = Model.cell(item, col)
-					local title = item.notice or (if cell.fault then cell.label else "Fault")
-					-- "Off in file" needs no reason beside Turn on; a loss names the item that took the name.
-					local detail = if item.notice or cell.file then nil elseif cell.tone == "lost" then Model.lost_to(model, item, cell.reason) else cell.reason
-					-- The line's verb fixes the fault (Turn on, Fix, Rename); the hold menu also opens the item.
-					local fix_label, fix = Writes.fix(st, item)
-					local open = "kit-row=" .. st.stamp .. ":" .. item.index
-					table.insert(lines, notice_line("ny-" .. item.index, name, if cell.tone == "lost" then detail or title else title .. (if detail then " · " .. detail else ""),
-						"warn", fix_label or "Open", if fix_label then fix else open, true, if fix then { { label = "Open", act = open, icon = "chev-r" } } else nil))
-				end
-			end
 		end
 	end
 	local out = {}
-	local notices = notice_list(review_entries(st, lines, faults))
+	local notices = needs_you(st, col, true)
 	if notices then table.insert(out, notices) end
 	for _, node in sources do table.insert(out, node) end
 	local kids = {}
@@ -1259,8 +1333,8 @@ local function grid(st, cols, head)
 	if st.review then
 		table.insert(groups, review_head(st))
 	elseif col and not Kit.loadout_view(st) then
-		-- The phone's bundle view: each bundle holds its items' notices, so Notices holds the reviews.
-		local list = notice_list(review_entries(st, {}, nil))
+		-- The phone's bundle view leads with Needs you too.
+		local list = needs_you(st, col, false)
 		if list then table.insert(groups, list) end
 	end
 	local base = #groups
@@ -1281,7 +1355,7 @@ local function grid(st, cols, head)
 	local function chip_kind(kind)
 		local entry = pending.kinds[kind]
 		if not entry then
-			entry = { chips = {}, notices = {} }
+			entry = { chips = {} }
 			pending.kinds[kind] = entry
 		end
 		pending.last = kind
@@ -1324,12 +1398,17 @@ local function grid(st, cols, head)
 			rows = { group_head(st, group, prev, cols) }
 			local source = st.sources.by_bundle[group.source.path]
 			if shown_stack and not Kit.folded(st, group.source) then
-				for _, line in bundle_notices(st, group.source.path, shown_stack) or {} do table.insert(rows, line) end
+				for _, line in bundle_notices(st, group.source.path, shown_stack) or {} do
+					-- A phone's suggestions are in Needs you.
+					if chips then line.p.class ..= " kit-ch-dk" end
+					table.insert(rows, line)
+				end
 			end
+			local above = #rows
 			if source then for _, line in SourceView.lines(source) do table.insert(rows, line) end end
 			local node = U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), rows, "g" .. prev)
 			table.insert(groups, node)
-			if chips then pending = { at = #rows + 1, kinds = {}, node = node, lines = #rows > 1 or nil } end
+			if chips then pending = { at = #rows + 1, kinds = {}, node = node, lines = #rows > above or nil } end
 		end
 		local item = entry.item
 		if item then
@@ -1339,20 +1418,11 @@ local function grid(st, cols, head)
 			-- An item the sphere in view does not get goes under "Not loaded" on the phone.
 			local kind = if pending and not Model.out(st.model, item, col) then chip_kind(item.kind) else nil
 			if kind then table.insert(kind.chips, chip(st, item, col)) end
-			-- A notice: the Mac's line under the row; a chip's line names its item under the paragraph.
+			-- A notice: the line under the row. A phone's chips leave it to Needs you and the item.
 			local function notice(key, title, detail, icon, label, act, more)
 				local pair = notice_pair(key, title, detail, icon, label, act, more)
 				table.insert(rows, pair)
-				if not pending then return end
-				-- The row's own lines stay with the rows of a narrow Mac pane. The
-				-- phone's line names its item, under its kind's paragraph.
-				pair.p.class ..= " kit-ch-dk"
-				-- An item under "Not loaded" has its line there.
-				if not kind then return end
-				local line = notice_line(key .. "-ph", item.name, title .. (if detail then " · " .. detail else ""),
-					icon, label, act, true, more)
-				line.p.class ..= " kit-ch-ph"
-				table.insert(kind.notices, line)
+				if pending then pair.p.class ..= " kit-ch-dk" end
 			end
 			for _, index in item.proactive or {} do
 				local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
@@ -1715,12 +1785,6 @@ local function field(label, body, key, mono)
 	return U.div("kit-field", { U.text("kit-fl", label, "l"), U.text("kit-ro" .. (if mono then " is-mono" else ""), body, "v") }, key)
 end
 
--- "a", "a or b", "a, b or c".
-local function either(names)
-	if #names < 2 then return names[1] or "" end
-	return table.concat(names, ", ", 1, #names - 1) .. " or " .. names[#names]
-end
-
 -- A sheet closes by its outside act: a tap outside, esc, or the phone's pull.
 -- With no verb the sheet has no foot. One layer serves every client, and the
 -- pane's size is the size of the client that used it last, so the sheet does
@@ -1781,6 +1845,193 @@ local function kit_hint(st)
 	return nil
 end
 
+-- A sphere's chip under Who gets it: the state's mark and the sphere's name. The state is in its
+-- label and its tip. A tap turns the item off or on there at once (Undo takes it back); a chip that
+-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
+local function who_chip(st, item, value, sphere)
+	local reach = Model.cell(item, sphere)
+	-- A namespace gets it under another name.
+	local namespaced = reach.loaded_as ~= nil
+	-- A sphere that does not get it: the tap gives it (kit_write `give`), and the chip shows a plus.
+	local give = Write.left_out(item, sphere) and Write.give_count(st, item, sphere) > 0
+	-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
+	local action = if give or (reach.tone ~= "absent" and Write.can_deny(item)) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
+	local staged, pending = Writes.deny_mark(st, item, sphere)
+	local tone = if pending then (if staged == "open" then "on" else "off")
+		elseif reach.tone == "absent" or give then "none" elseif namespaced then "on" else TONES[reach.tone] or reach.tone
+	local said = if pending then (if staged == "open" then "gets it" else "Denied")
+		elseif give or reach.tone == "absent" or (reach.plain and reach.tone == "off") then "does not get it"
+		elseif reach.tone == "open" then "gets it" elseif namespaced then "gets it as " .. reach.loaded_as
+		else reach.label
+	local icon = if pending then (if staged == "open" then "check" else STATE_ICONS.deny)
+		elseif give then "plus" elseif reach.tone == "open" then "check" else closed_icon(reach)
+	-- omp skips a broken item's file: a fault, not a plain "does not get it".
+	if icon == "circle-dashed" and reach.tone == "off" and not reach.plain and item.proactive_fault then icon = "warn" end
+	local mark = if namespaced and not pending then U.el("span", { key = "ns", class = "kit-half" }) else U.icon(icon)
+	local title = if give and not pending then "Give to " .. sphere.name
+		else sphere.name .. ": " .. (if pending then said else reach.reason or reach.label)
+	local name = sphere.name .. ": " .. said
+	return U.el(if action then "button" else "span", { key = "c" .. sphere.index,
+		class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
+		title = title, attrs = { ["aria-label"] = name }, actions = if action then { click = action } else nil,
+	}, { mark, U.text("", sphere.name, "name") })
+end
+
+-- One line for each cause that a chip's mark alone does not say, directly under the chips, in plain
+-- words, with the full reason in its tip.
+local function causes(st, item)
+	local model = st.model
+	local order, by, checked = {}, {}, 0
+	for _, sphere in model.columns do
+		if sphere.checked then checked += 1 end
+		if Writes.deny_mark(st, item, sphere) then continue end
+		local reach = Model.cell(item, sphere)
+		local text, varies = nil, false
+		if reach.loaded_as then text = "Loads as " .. reach.loaded_as
+		elseif reach.tone == "deny" then
+			-- Kit's own "Off in <sphere>" list says no more than the mark.
+			if reach.list ~= "Off in " .. sphere.name then text = reach.list .. " denies " .. (reach.pattern or "it") end
+		elseif reach.tone == "restricted" then text = reach.list .. " does not allow it"
+		elseif reach.tone == "unknown" then
+			varies = reach.label == "Varies by project"
+			text = if varies then "varies" else reach.reason or "Kit could not check it"
+		elseif reach.tone == "lost" then text = reach.reason
+		elseif reach.tone == "off" and not reach.file and not reach.plain then
+			text = if reach.reason == "Disabled in omp settings" then "omp settings turn it off" else reach.reason
+		end
+		if not text then continue end
+		local group = by[text]
+		if not group then
+			group = { text = text, varies = varies, spheres = {}, names = {}, full = reach.full or Model.reach(item, sphere) }
+			by[text] = group
+			table.insert(order, group)
+		end
+		table.insert(group.spheres, sphere)
+		table.insert(group.names, sphere.name)
+	end
+	local lines = {}
+	for i, group in order do
+		local names = table.concat(group.names, ", ")
+		local text = if group.varies then names .. (if #group.names == 1 then " has" else " have")
+				.. " no projects folder, so it varies by project"
+			-- A cause in every sphere that Kit checked needs no names.
+			elseif checked > 1 and #group.names == checked then group.text
+			else group.text .. " in " .. names
+		table.insert(lines, U.el("div", { key = "why-" .. i, class = "kit-reason", title = group.full, text = text }))
+	end
+	return lines
+end
+
+-- The notices of an item that the Mac draws under its row: a phone, or a pane where the item covers
+-- the table, shows them in the details. A broken skill's cause is a reason line already.
+local function detail_notices(st, item)
+	local out = {}
+	for _, index in item.proactive or {} do
+		if st.model.row_notices[index].kind == "broken-skill" then continue end
+		local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
+		if key then table.insert(out, notice_line(key .. "-d", title, detail, icon, label, act, true, more)) end
+	end
+	return out
+end
+
+-- A folder's name, the last part of its path.
+local function leaf(path)
+	return path:match("([^/]+)/*$") or path
+end
+
+-- What omp's check of the picked folder found, in one short line; the tip has the folder and omp's reason.
+local function check_line(st, item)
+	local result = st.project_result
+	if st.project_pending then
+		return U.div("kit-check-line", { U.wait_spinner("Checking with omp"), U.text("kit-o", "Checking", "t") }, "check-result")
+	end
+	if not result or result.typed ~= st.project.text then return nil end
+	local cell, name = result.cell, leaf(result.path)
+	-- A list that only this folder's entry uses: say where the deny holds, not how a list works.
+	local own = cell.tone == "deny" and cell.list and table.find(result.own_lists or {}, cell.list)
+	local where = Model.short(result.path, st.model.home)
+	local title = if own then "Off in " .. where .. " and its subfolders. The project's entry in the spheres file sets this."
+		else where .. ": " .. (cell.reason or "No reason from omp")
+	local text = if cell.tone == "open" then "Loads in " .. name
+		elseif cell.tone == "namespace" then "Loads in " .. name .. " as " .. cell.loaded_as
+		elseif cell.tone == "deny" then "Denied in " .. name .. (if own then "" else " by " .. cell.list)
+		elseif cell.tone == "restricted" then "Not allowed in " .. name .. " by " .. cell.list
+		elseif cell.tone == "unknown" then "Kit could not check " .. name
+		elseif cell.tone == "lost" then cell.reason .. " in " .. name
+		else "Not loaded in " .. name
+	return U.el("div", { key = "check-result", class = "kit-check-line", title = title, text = text })
+end
+
+-- Folded to one line. Open: the entries that deny the item in a project, then the project folders of
+-- the spheres that get it (the one in view first). A picked folder, or ⏎ in the field, is checked with
+-- omp; the verb shows for a project below a sphere's projects folder.
+local function projects_block(st, item)
+	local model = st.model
+	local entries, more = item.project_denies or {}, item.projectDenyMore or 0
+	local spheres = if model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
+		then Model.project_spheres(model, item, st.column) else {}
+	if #spheres == 0 and #entries == 0 and more == 0 then return nil end
+	local open = st.projects_open == true
+	local denied = #entries + more
+	local summary = if denied == 0 then nil
+		elseif denied <= 2 and more == 0 then "off in " .. leaf(entries[1].project) .. (if entries[2] then ", " .. leaf(entries[2].project) else "")
+		else "off in " .. denied .. " projects"
+	local label = "Projects" .. (if summary then ", " .. summary else "")
+	local head = U.el("button", { key = "projects", class = "kit-proj-h", title = label,
+		attrs = { ["aria-label"] = label, ["aria-expanded"] = tostring(open) }, actions = { click = "kit-projects" } }, nodes(
+		U.icon(if open then "chev" else "chev-r"), U.text("kit-proj-t", "Projects", "t"),
+		if summary then U.text("kit-o", summary, "off") else nil))
+	if not open then return U.div("kit-field kit-proj", { head }, "projects-box") end
+	local request = st.write.request
+	local kids = { head }
+	for i, entry in entries do
+		local where = Model.short(entry.project, model.home)
+		local lift = entry.lift and Write.can_deny(item)
+		local flying = lift and st.write_busy and request and request.op == "lift" and request.path == item.path
+			and request.inProjects and request.inProjects[1] == entry.project
+		table.insert(kids, U.div("kit-pd", nodes(U.icon(STATE_ICONS.deny),
+			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
+			if lift then project_button("on", "Allow", "check", if st.write_busy then nil
+				else "kit-w-project-lift=" .. Write.project_value(st, item, Write.project_lift_value(entry)),
+				"Allow " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
+	end
+	if more > 0 then
+		table.insert(kids, U.div("kit-pd", { U.icon(STATE_ICONS.deny),
+			U.text("kit-pd-l", "Off in " .. more .. " more " .. (if more == 1 then "project" else "projects"), "l") }, "pd-more"))
+	end
+	if #spheres > 0 then
+		for _, sphere in spheres do
+			local choices = project_choices(st, sphere)
+			if choices then table.insert(kids, U.div("kit-proj-s", { U.text("kit-fl", sphere.name, "l"), choices }, "s" .. sphere.index)) end
+		end
+		table.insert(kids, U.div("kit-field", { textfield(st.project, "project", "/path/to/project", true) }, "project-field"))
+		local line = check_line(st, item)
+		if line then table.insert(kids, line) end
+		-- The verb follows the folder field, and its apply checks that folder with omp as Kit plans it
+		-- (kit_write `project_action`).
+		local change = Write.can_deny(item) and Write.project_action(st, item)
+		-- The list above already offers Allow for the same list of an entry the scan found at this folder.
+		if change and change.act == "kit-w-project-on" then
+			for _, entry in entries do
+				if entry.lift and entry.list == change.list and entry.project == change.path then change = nil; break end
+			end
+		end
+		if change then
+			local off = change.act == "kit-w-project-off"
+			local where = Model.short(change.path, model.home)
+			local flying = st.write_busy and request and request.path == item.path and request.inProjects
+				and request.inProjects[1] == change.path
+			table.insert(kids, U.div("kit-seg", { project_button("project",
+				(if off then "Deny in " else "Allow in ") .. leaf(change.path), if off then STATE_ICONS.deny else "check",
+				if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
+				(if off then "Deny " else "Allow ") .. item.name .. " in " .. where, flying) }, "project-change"))
+		end
+		-- A check that failed, or a project verb whose check shows no change there: at the control.
+		if st.project_error then table.insert(kids, U.text("kit-write-error", st.project_error, "check-error")) end
+	end
+	return U.div("kit-field kit-proj is-open", kids, "projects-box")
+end
+
 item_detail = function(st)
 	local model = st.model
 	local item = model.items[model.by_key[st.selected]]
@@ -1798,102 +2049,42 @@ item_detail = function(st)
 			U.text("kit-meta-k", (KIND_NAMES[item.kind] or "Item") .. " in " .. item.group.label .. " · " .. context_text, "source"),
 			U.text("kit-meta-p", Model.short(item.path, model.home), "path"),
 		}, "source"))
-	local chips, details, reasons, by_reason, gets, checked = {}, {}, {}, {}, false, true
+	local shelf = item.group.kind == "shelf"
+	local chips, gets, checked = {}, false, true
 	for _, sphere in model.columns do
 		local reach = Model.cell(item, sphere)
-		-- A namespace gets it: its line names the name that it loads under.
-		local quiet_ns = reach.loaded_as ~= nil
-		-- A sphere that does not get it (a Shelf item gets no sphere): the tap gives it (kit_write `give`), and
-		-- the chip shows a plus.
-		local give = Write.left_out(item, sphere) and Write.give_count(st, item, sphere) > 0
-		local simple = reach.tone == "open" or reach.tone == "absent" or quiet_ns or give
 		gets = gets or reach.tone == "open" or reach.tone == "namespace"
 		checked = checked and reach.tone ~= "unknown"
-		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
-		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
-		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
-		local action = if give or (reach.tone ~= "absent" and Write.can_deny(item)) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
-		local staged, pending = Writes.deny_mark(st, item, sphere)
-		local tone = if pending then (if staged == "open" then "on" else "off")
-			elseif reach.tone == "absent" or give then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
-		local icon = if pending then (if staged == "open" then "check" else STATE_ICONS.deny)
-			elseif reach.tone == "open" or quiet_ns then "check" elseif give then "plus" else state_icon(reach)
-		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
-			class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
-			title = if give and not pending then "Give to " .. sphere.name
-				else sphere.name .. ": " .. (if pending then (if staged == "open" then "gets it" else "Denied") else reach.reason or reach.label),
-			actions = if action then { click = action } else nil }, nodes(
-			icon and U.icon(icon),
-			U.text("", sphere.name .. (if not simple and not pending then " · " .. reach.label else ""), "name")
-		)))
-		if quiet_ns or not simple then
-			-- Spheres with the same state and the same reason share one line.
-			local label = if quiet_ns then "Loads as " .. reach.loaded_as else reach.label
-			local text = if quiet_ns then "Prompts and rules call it by this name."
-				elseif reach.plain then "" else Model.reach(item, sphere) or "Kit could not check this item"
-			local id = label .. "\0" .. text
-			local group = by_reason[id]
-			if not group then
-				group = { label = label, text = text, plain = reach.plain and not quiet_ns, spheres = {} }
-				by_reason[id] = group
-				table.insert(reasons, group)
-			end
-			table.insert(group.spheres, sphere)
-		end
+		-- A Shelf item: the chips are the spheres that can give it.
+		if shelf and not (Write.left_out(item, sphere) and Write.give_count(st, item, sphere) > 0) then continue end
+		table.insert(chips, who_chip(st, item, value, sphere))
 	end
-	for _, group in reasons do
-		local names, folders = {}, {}
-		for _, sphere in group.spheres do
-			table.insert(names, sphere.name)
-			if sphere.project then table.insert(folders, Model.short(sphere.project, model.home)) end
-		end
-		local every = #model.columns > 1 and #group.spheres == #model.columns
-		local text = group.text
-		-- omp gave no cause: name the projects folders that it checked.
-		if group.plain then
-			text = if every then "omp does not load it in the projects folder of any sphere."
-				elseif #folders == #group.spheres then "omp does not load it in " .. either(folders) .. "."
-				else "omp does not load it."
-		end
-		table.insert(details, field((if every then "Every sphere" else table.concat(names, ", ")) .. " · " .. group.label, text,
-			"why-" .. group.spheres[1].index))
+	local nobody = not shelf and #model.columns > 0 and checked and not gets
+	local reach = nodes(U.text("kit-fl", if nobody then "Who gets it · No sphere" else "Who gets it", "l"),
+		if shelf then U.el("div", { key = "shelf", class = "kit-reason", text = "On the Shelf: no sphere gets it" }) else nil,
+		if #chips > 0 then U.div("kit-chips", chips, "chips") else nil)
+	if not shelf then
+		for _, line in causes(st, item) do table.insert(reach, line) end
 	end
 	-- Items of the same name: for the sphere in view only, as one line in every sphere would repeat.
 	local same = if col then twins(item, col) else {}
 	if #same > 0 then
-		local paths = {}
-		for _, twin in same do table.insert(paths, Model.short(twin.path, model.home)) end
-		table.insert(details, field(col.name .. " · " .. tostring(#same + 1) .. " items named " .. item.name,
-			"Also loads: " .. table.concat(paths, ", "), "twin"))
+		local names, paths = {}, {}
+		for _, twin in same do
+			table.insert(names, twin.group.label .. "'s " .. twin.name)
+			table.insert(paths, Model.short(twin.path, model.home))
+		end
+		table.insert(reach, U.el("div", { key = "twin", class = "kit-reason", title = table.concat(paths, "\n"),
+			text = col.name .. " also loads " .. table.concat(names, ", ") }))
 	end
-	local nobody = #model.columns > 0 and checked and not gets
-	local reach = { U.text("kit-fl", if nobody then "Who gets it · No sphere" else "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
 	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
 	-- A sphere that does not get it has no list to change.
 	if col and Write.can_deny(item) and (cell == nil or cell.tone ~= "absent") then
 		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link") }, "other-list"))
 	end
-	-- Each sphere chip checks the sphere's projects folder. A project entry denies the item in its own
-	-- folder and the folders below it, so each one gets a line here. Kit can take the item out of a list
-	-- that only that entry uses and that names the item itself (`lift`).
-	local request = st.write.request
-	for i, entry in item.project_denies or {} do
-		local where = Model.short(entry.project, model.home)
-		local lift = entry.lift and Write.can_deny(item)
-		local flying = lift and st.write_busy and request and request.op == "lift" and request.path == item.path
-			and request.inProjects and request.inProjects[1] == entry.project
-		table.insert(reach, U.div("kit-pd", nodes(U.icon("slash-circle"),
-			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
-			if lift then project_button("on", "Allow", "check", if st.write_busy then nil
-				else "kit-w-project-lift=" .. Write.project_value(st, item, Write.project_lift_value(entry)),
-				"Allow " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
-	end
-	if item.projectDenyMore then
-		table.insert(reach, U.div("kit-pd", { U.icon("slash-circle"),
-			U.text("kit-pd-l", "Off in " .. item.projectDenyMore .. " more " .. (if item.projectDenyMore == 1 then "project" else "projects"), "l") }, "pd-more"))
-	end
-	local who = U.div("kit-field", reach, "reach")
+	local who = U.div("kit-field kit-who", reach, "reach")
 	table.insert(children, who)
+	local notices = detail_notices(st, item)
 	-- An item Kit can change shows its fields as fields: each saves when the reader leaves it.
 	if Write.can_edit(item) and not model.managed_on then
 		local fields = Writes.fields(st, item, button, textfield, field)
@@ -1902,7 +2093,7 @@ item_detail = function(st)
 	local owner = Model.owner(item.owner or item.group.owner)
 	if owner then table.insert(children, field("Source owner", owner, "owner")) end
 	if item.owner_stale then table.insert(children, field("Source changed", "Check the source owner again.", "owner-stale")) end
-	if item.notice then table.insert(children, field("Scan notice", item.notice, "notice")) end
+	if item.notice then table.insert(children, field("Scan notice", Model.tilde(item.notice, model.home), "notice")) end
 	if item.unavailable then
 		table.insert(children, field("Not on this host",
 			"omp-devbox-sync left this server out of the copy omp loads here, because its secret stays on the managing host.", "unavailable"))
@@ -1917,49 +2108,8 @@ item_detail = function(st)
 	if key and key.present and key.recipient then
 		table.insert(children, field("This host's recipient", key.recipient, "recipient", true))
 	end
-	for _, detail in details do table.insert(children, detail) end
-	if col and model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension" then
-		table.insert(children, U.div("kit-field", nodes(
-			U.text("kit-fl", "Project folder · " .. col.name, "l"), textfield(st.project, "project", "/path/to/project", true),
-			project_choices(st, col),
-			U.div("kit-seg", nodes(button("check", "Check with omp", if st.project_pending then nil else "kit-check"),
-				if st.project_pending then U.wait_spinner("Check with omp") else nil), "check")
-		), "project-field"))
-	end
-	local checked = st.project_result
-	if checked then
-		local where = Model.short(checked.path, model.home)
-		local cell = checked.cell
-		-- A list that only this folder's entry uses: say where the deny holds, not how a list works.
-		local own = cell.tone == "deny" and cell.list and table.find(checked.own_lists or {}, cell.list)
-		table.insert(children, field("Project check · " .. cell.label,
-			if own then "Off in " .. where .. " and its subfolders. The project's entry in the spheres file sets this."
-				else where .. ": " .. (cell.reason or "No reason from omp"), "check-result"))
-	end
-	-- The verb follows the folder field: it shows once the field names a folder, and its apply checks
-	-- that folder with omp as Kit plans it (kit_write `project_action`).
-	local change = col and model.omp.status == "ready" and item.group.kind ~= "shelf" and Write.can_deny(item)
-		and Write.project_action(st, item)
-	-- Who gets it already offers Allow for the same list of an entry the scan found at this folder.
-	if change and change.act == "kit-w-project-on" then
-		for _, entry in item.project_denies or {} do
-			if entry.lift and entry.list == change.list and entry.project == change.path then change = nil; break end
-		end
-	end
-	if change then
-		local off = change.act == "kit-w-project-off"
-		local where = Model.short(change.path, model.home)
-		local name = change.path:match("([^/]+)/*$") or where
-		local flying = st.write_busy and request and request.path == item.path and request.inProjects
-			and request.inProjects[1] == change.path
-		table.insert(children, U.div("kit-seg", { project_button("project",
-			(if off then "Deny in " else "Allow in ") .. name, if off then "slash-circle" else "check",
-			if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
-			(if off then "Deny " else "Allow ") .. item.name .. " in " .. where, flying) },
-			"project-change"))
-	end
-	-- A check that failed, or a project verb whose check shows no change there: at the control.
-	if st.project_error then table.insert(children, U.text("kit-write-error", st.project_error, "check-error")) end
+	local projects = projects_block(st, item)
+	if projects then table.insert(children, projects) end
 	-- The foot changes the item; these only open it somewhere, so they sit in
 	-- the body, quiet, on every width.
 	local links = {}
@@ -1992,7 +2142,9 @@ item_detail = function(st)
 	-- A phone on its side sets who gets it beside the fields (kit.css); elsewhere these boxes lay nothing out.
 	local at, rest = table.find(children, who), {}
 	for i = #children, at + 1, -1 do table.insert(rest, 1, table.remove(children, i)) end
-	children[at] = U.div("kit-cols", { U.div("kit-col", { who }, "who"), U.div("kit-col", rest, "rest") }, "cols")
+	-- The item's notices are about who gets it: they stay with it.
+	table.insert(notices, 1, who)
+	children[at] = U.div("kit-cols", { U.div("kit-col", notices, "who"), U.div("kit-col", rest, "rest") }, "cols")
 	local foot = Writes.verbs(st, item, button, false)
 	if st.review and item.mtime and (if st.review == "fault" then not item.notice and not item.proactive_fault and Model.is_fault(st, item) else Model.is_new(st, item)) then
 		table.insert(foot, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value))
@@ -2054,7 +2206,11 @@ function V.sheet(st)
 	if st.sources.form and not st.sources.form.quiet then return SourceView.sheet(st) end
 	if st.git.form then return Git.sheet(st, button, overlay) end
 	local panel = st.proactive_panel
-	if panel == "cost" then
+	if panel == "suggestions" then
+		-- The phone's skill suggestions, each with its verb.
+		local col = st.model.columns[st.column]
+		return overlay("kit-suggest", "Skill suggestions", "puzzle", "kit-proactive-close", if col then suggestions(st, col) else {}, {})
+	elseif panel == "cost" then
 		return overlay("kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true), {})
 	elseif type(panel) == "table" and panel.kind == "stack-skills" then
 		local body = { field("Project", Model.short(panel.project, st.model.home), "project", true),

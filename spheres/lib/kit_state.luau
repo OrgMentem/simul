@@ -371,7 +371,11 @@ function settle(st)
 		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
 	end
 	local current = st.model.columns[st.column]
-	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
+	if restoring and st.selected then
+		local item = st.model.items[st.model.by_key[st.selected]]
+		local first = item and Model.project_spheres(st.model, item, st.column)[1] or current
+		Edit.set(st.project, first and Model.short(first.project or "", st.model.home) or "")
+	end
 	-- The open item's fields: read once it opens, and again after a write.
 	Write.sync_fields(st)
 	mark(st)
@@ -871,7 +875,14 @@ local function item_value(st, value)
 end
 
 local function close_item(st)
-	st.selected, st.fields = nil, nil
+	st.selected, st.fields, st.projects_open = nil, nil, nil
+end
+
+-- The project field starts at the projects folder of the first sphere that
+-- gets the item (the one in view first).
+local function default_project(st, item)
+	local first = Model.project_spheres(st.model, item, st.column)[1] or st.model.columns[st.column]
+	Edit.set(st.project, first and Model.short(first.project or "", st.model.home) or "")
 end
 
 -- Find's words changed: the list starts again at its top, where the first match is.
@@ -887,23 +898,21 @@ local function select_item(st, item)
 	if st.selected ~= item.key then
 		close_item(st)
 		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
-		local col = st.model.columns[st.column]
-		Edit.set(st.project, col and Model.short(col.project or "", st.model.home) or "")
+		default_project(st, item)
 	end
 	st.callbacks.focus("main.app")
 	Write.sync_fields(st)
 end
 
-local function project_check(st, item, col)
-	if st.project_pending then return end
-	local path_text = st.project.text
-	local path = path_text
-	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
-	if path:sub(1, 1) ~= "/" then st.project_error = "Enter an absolute project folder path"; return end
-	local ticket = {}
-	st.project_pending, st.project_focus, st.project_error = ticket, nil, nil
-	st.callbacks.focus("main.app")
-	cli(st, { "discover", "--sphere", col.name, "--project", path, "--json" }, 12000, function(res)
+-- Runs one check `job`. One runs at a time: a pick while it runs waits (`project_next`, the last pick
+-- only) and drops its answer.
+local function run_check(st, job)
+	local item, ticket, path, path_text = job.item, job.ticket, job.path, job.typed
+	st.project_running = true
+	cli(st, { "discover", "--sphere", job.sphere, "--project", path, "--json" }, 12000, function(res)
+		local queued = st.project_next
+		st.project_running, st.project_next = nil, nil
+		if queued and st.active and st.project_pending == queued.ticket then run_check(st, queued) end
 		if not st.active or st.project_pending ~= ticket then return end
 		st.project_pending = nil
 		local data, why = result(st, res)
@@ -916,6 +925,21 @@ local function project_check(st, item, col)
 		else st.project_error = why end
 		st.callbacks.render()
 	end)
+end
+
+-- omp's check of the folder the field names, as the sphere whose projects folder holds it (else `col`).
+-- A new check drops the answer of an earlier one.
+local function project_check(st, item, col)
+	local path_text = st.project.text
+	local path = path_text
+	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
+	if path:sub(1, 1) ~= "/" then st.project_pending, st.project_error = nil, "Enter an absolute project folder path"; return end
+	col = Model.folder_sphere(st.model, path) or col
+	local ticket = {}
+	st.project_pending, st.project_focus, st.project_error = ticket, nil, nil
+	st.callbacks.focus("main.app")
+	local job = { item = item, ticket = ticket, path = path, typed = path_text, sphere = col.name }
+	if st.project_running then st.project_next = job else run_check(st, job) end
 end
 
 -- `top`: the phone's list of spheres, whose list starts again at its top. The
@@ -947,8 +971,7 @@ local function cursor(st, dir)
 		Write.leave_field(st)
 		close_item(st)
 		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
-		local col = st.model.columns[st.column]
-		Edit.set(st.project, col and Model.short(col.project or "", st.model.home) or "")
+		default_project(st, item)
 		Write.sync_fields(st)
 	end
 	for _, row in st.rows do
@@ -1142,6 +1165,7 @@ function Kit.act(st, act, value)
 		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
 		local notice = if value == "sheet" and type(panel) == "table" then panel
 			else tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
+		if st.proactive_panel == "suggestions" then st.proactive_panel = nil end
 		if notice and notice.kind == "stack-skills" then
 			if type(panel) == "table" and panel.kind == "stack-skills" then st.proactive_panel = nil end
 			set_aside(st, true, notice.left_key, if st.api.now then st.api.now() else os.time() * 1000,
@@ -1180,6 +1204,8 @@ function Kit.act(st, act, value)
 		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
 		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
 		if not notice then return true end
+		-- A verb of the phone's list of suggestions closes the list for its result.
+		if st.proactive_panel == "suggestions" then st.proactive_panel = nil end
 		if notice.kind == "stack-skills" then
 			local col = st.only and st.model.columns[st.column]
 			if col and col.name ~= notice.sphere then return true end
@@ -1193,7 +1219,9 @@ function Kit.act(st, act, value)
 		elseif notice.kind == "unused-skill" then
 			local item, col = Kit.unused_target(st, notice)
 			if item and Kit.can_propose(st) then
-				st.selected, st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil, nil
+				-- From the item's own details, it stays open for the result.
+				if st.selected ~= item.key then st.selected = nil end
+				st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil
 				Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
 			end
 		elseif notice.path:sub(1, 1) ~= "/" then return true
@@ -1275,17 +1303,19 @@ function Kit.act(st, act, value)
 				if path:sub(1, 1) == "/" then st.callbacks.open(path) end
 			end
 		end
-	elseif act == "kit-check" then
-		local item = st.selected and st.model.items[st.model.by_key[st.selected]]
-		local col = st.model.columns[st.column]
-		if item and col and st.model.omp.status == "ready" then project_check(st, item, col) end
+	elseif act == "kit-suggest" then st.proactive_panel = "suggestions"; st.callbacks.focus("main.app")
+	elseif act == "kit-projects" then
+		st.projects_open = not st.projects_open or nil
+		if not st.projects_open and st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end
 	elseif act == "kit-project-pick" then
-		-- A folder from the projects folder (`folders` of the column): the field takes it and omp checks it.
+		-- A folder from a sphere's projects folder (`folders` of its column): the field takes it and omp checks it.
 		local item = st.selected and st.model.items[st.model.by_key[st.selected]]
-		local col = st.model.columns[st.column]
-		local folder = col and col.folders and table.find(col.folders, value) and value
-		if item and folder and not st.project_pending and st.model.omp.status == "ready" then
-			Edit.set(st.project, Model.short(folder, st.model.home))
+		local col = nil
+		for _, column in st.model.columns do
+			if column.folders and table.find(column.folders, value) then col = column; break end
+		end
+		if item and col and st.model.omp.status == "ready" then
+			Edit.set(st.project, Model.short(value, st.model.home))
 			project_check(st, item, col)
 		end
 	elseif act == "kit-column" then
@@ -1415,7 +1445,12 @@ function Kit.key(st, key, bound)
 	end
 	if st.project_focus or st.find then
 		if plain and name == "enter" and st.find then return Kit.act(st, "kit-find-close") end
-		-- The check always needs the button, not Return from its path field.
+		if plain and name == "enter" then
+			local item = st.selected and st.model.items[st.model.by_key[st.selected]]
+			local col = st.model.columns[st.column]
+			if item and col and st.model.omp.status == "ready" then project_check(st, item, col) end
+			return true
+		end
 		if name ~= "enter" and #(key.text or "") <= 2048 then
 			local buf = if st.project_focus then st.project else st.query
 			if Edit.key(buf, key) == "changed" then

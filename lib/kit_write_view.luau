@@ -59,18 +59,41 @@ function V.deny_mark(st, item, col)
 	return nil
 end
 
+-- A fault's fixing verb, which leads its review row, its phone line and its details' foot: Turn on (off in
+-- its file: the edit takes `enabled: false` out), Fix (a blank description, or a field a scan notice names:
+-- the caret in that field) and Rename (Lost: another item took the name; the caret in Name).
+-- The act is nil, and the control off, while Kit cannot take it (`Write.ready`), so no press is lost.
+function V.fix(st, item)
+	if st.model.managed_on or not Write.can_edit(item) then return nil end
+	local value = "=" .. st.stamp .. ":" .. item.index
+	local ready = Write.ready(st)
+	local function verb(label, act) return label, if ready then act .. value else nil end
+	if item.disabled and item.kind ~= "agent" then return verb("Turn on", "kit-w-row-on") end
+	if item.notice or Write.fault_field(st, item) == "description" then return verb("Fix", "kit-w-row-fix") end
+	if item.fault_label == "Lost" then return verb("Rename", "kit-w-row-rename") end
+	return nil
+end
+
 function V.verbs(st, item, button, row, review)
 	local out = {}
 	if st.model.managed_on or item.read_only then return out end
 	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
 	local prefix = if row then "kit-w-row-" else "kit-w-"
+	-- The verb that fixes a fault comes first in a review row. The details show the fields that Fix and Rename
+	-- put the caret in, so only Turn on leads their foot.
+	local fix_label, fix = V.fix(st, item)
+	if fix_label and (review or (not row and fix_label == "Turn on")) then
+		-- While its write runs, the pressed verb breathes and takes no second press (C11).
+		local req = st.write.request
+		local flying = st.write_busy and req and req.op == "edit" and req.path == item.path and req.name == item.name
+		local node = button("fix", fix_label, if flying then nil else fix)
+		if flying then node.p.class ..= " kit-pc is-flying" end
+		table.insert(out, node)
+	end
 	local move = button("move", label.move, prefix .. "move" .. suffix)
 	local reason = Write.handoff_reason(item)
 	if reason then move.p.title = label.move .. " · " .. reason end
 	table.insert(out, move)
-	if row and review and item.notice and Write.can_edit(item) then
-		table.insert(out, button("fields", "Fix", "kit-w-row-fix=" .. st.stamp .. ":" .. item.index))
-	end
 	return out
 end
 
@@ -99,6 +122,16 @@ function V.fields(st, item, button, editor, read_only)
 		return sheet.errors[name] or Write.field_problem(sheet, name)
 	end
 	for _, name in sheet.order do
+		if name == "try" then
+			-- Always leads a rule's own fields: a switch that saves when pressed.
+			local on = Write.always(sheet)
+			table.insert(kids, U.el("div", { key = "field-always", class = "kit-field kit-always" .. (if sheet.errors.alwaysApply then " is-bad" else ""),
+				title = if on then "omp loads this rule in every session" else "omp loads this rule when a glob or condition matches",
+				attrs = { role = "switch", ["aria-checked"] = tostring(on), ["aria-label"] = "Always" },
+				actions = { click = "kit-w-always=" .. (if on then "off" else "on") } }, {
+				U.text("kit-fl", "Always", "label"), U.node("switch", { key = "sw", on = on, aria = "Always" }) }))
+			if sheet.errors.alwaysApply then under("error-always", sheet.errors.alwaysApply) end
+		end
 		if name ~= "try" then
 			local why = problem(name)
 			local node = editor(sheet.buffers[name], "editor", list_hint[name] and sheet.lists[name] and list_hint[name]
@@ -112,6 +145,11 @@ function V.fields(st, item, button, editor, read_only)
 			end
 			if sheet.mine and sheet.mine.key == name then
 				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-" .. name))
+			end
+			-- A glob or a condition does nothing while Always is on: the question waits under Globs.
+			if name == "globs" and Write.always_conflict(sheet) then
+				table.insert(kids, U.div("kit-always-q", { U.text("kit-note-text", "Always is on: every session loads this rule, so its globs and conditions do nothing.", "t"),
+					button("always-off", "Turn off Always", "kit-w-always=off", "kit-link") }, "always-q"))
 			end
 		else
 			table.insert(kids, U.text("kit-fl", "Condition", "condition"))
@@ -231,10 +269,9 @@ local function review_learned(st, draft, button, overlay)
 	local shadowing = {}
 	for i, path in draft.shadowing do shadowing[i] = Model.short(path, st.model.home) end
 	field("Shadowing", if #shadowing > 0 then table.concat(shadowing, "\n") else "None found", "shadowing")
-	for i, warning in draft.warnings or {} do
-		if warning ~= "This leaves Learned. Every sphere that did not deny it had it." then
-			table.insert(kids, U.text("kit-ro", warning, "warning-" .. i))
-		end
+	-- Why it did not apply at once.
+	for i, line in draft.surprises or {} do
+		table.insert(kids, U.text("kit-ro", home_short(line, st.model.home), "warning-" .. i))
 	end
 	local busy = st.write_busy
 	local cancel = if not busy then "kit-w-clear" else nil
@@ -304,7 +341,12 @@ local function review_folder(st, draft, button, overlay)
 	end
 	-- Kit checks the projects it names; "Other projects are unchecked" says it named only some.
 	local notes, sampled = {}, false
-	for _, warning in draft.warnings do
+	-- Why it did not apply at once, beyond the warnings: a Delete that loses its Undo, a skill that omp renames.
+	local said = { table.unpack(draft.warnings) }
+	for _, line in draft.surprises or {} do
+		if not table.find(said, line) then table.insert(said, line) end
+	end
+	for _, warning in said do
 		local sphere = warning:match("^(.-): no projects folder to check what loads$")
 		if sphere then miss("no projects folder", sphere)
 		elseif warning == OTHER_UNCHECKED then sampled = true
@@ -477,15 +519,16 @@ function V.bar(st, button, place, ny)
 			return U.div("kit-bar", { U.wait_spinner("Kit") }, "kbar")
 		end
 	end
-	local parked, open_undo = st.write.parked, st.write.openUndo
+	local parked = st.write.parked
 	local dk = if ny then " kit-only-dk" else ""
 	local dk_lines, dk_controls = 0, 0
 	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
-	if not (req or parked or open_undo or st.consent_pending or #items > 0 or st.undo or st.write_busy or st.write.error or st.recover_id or st.recovery) then return nil end
+	if not (req or parked or st.consent_pending or #items > 0 or st.undo or st.local_undo or st.write_busy or st.write.error
+		or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
-	-- A change that only waits for Undo or Keep: a phone draws it as one line (kit.css).
+	-- A change that only waits for Undo: a phone draws it as one line (kit.css).
 	local slim = false
 	-- A one-item draft (`surprises` from the plan) shows its headline and its surprises; the
 	-- rest (lists, project rows, counts, paths) waits under Details.
@@ -504,7 +547,7 @@ function V.bar(st, button, place, ny)
 	local owner = Write.owner_result(st)
 	local changed = not owner and draft and st.write.error and st.write.error:find("The draft changed", 1, true)
 	if changed then line(st.write.error, "kit-write-error") end
-	if (req or #items > 0) and place ~= "sheet" and not open_undo then
+	if (req or #items > 0) and place ~= "sheet" then
 		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action then "kit-w-clear" else nil, "kit-bar-x", "x"))
 	end
 	if draft then
@@ -512,6 +555,12 @@ function V.bar(st, button, place, ny)
 		if compact then
 			for _, text in draft.surprises do line(home_short(text, st.model.home), "kit-strong") end
 			holding = true
+		end
+		-- The headline counts more than three spheres that lose items: Details names them.
+		if draft.loses and #draft.loses > 3 then
+			local names = {}
+			for _, row in draft.loses do table.insert(names, row.sphere) end
+			line("Lose items: " .. table.concat(names, ", "))
 		end
 	end
 	if draft and draft.op == "break-link" then line("Keep the current policy without its template.") end
@@ -652,14 +701,9 @@ function V.bar(st, button, place, ny)
 		table.insert(controls, button("move", label.move, "kit-w-picks-move"))
 		table.insert(controls, button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del"))
 	end
-	if open_undo then
-		line("An earlier change still has Undo", if ny then "kit-only-dk" else nil)
-		table.insert(controls, button("journal", "Review journal", "kit-w-review-journal", dk))
-		if ny then dk_lines += 1; dk_controls += 1 end
-	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end
-		if not changed and (owner or not st.write.openUndo) then
+		if not changed then
 			local text, path = error_text(st, button, controls)
 			line(text, "kit-write-error")
 			if path then line(path, "kit-folder-path") end
@@ -684,21 +728,33 @@ function V.bar(st, button, place, ny)
 		-- `recover_id` guards every write while it runs; Recover… is for one that a reload or a failure left.
 		table.insert(controls, button("recover", "Recover…", "kit-w-recover"))
 	end
+	-- Recent changes: every change that Kit can still undo, from the line beside the last one.
+	local function history_button()
+		return button("history", "Recent changes", "kit-w-history", "kit-bar-x", "history")
+	end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
+	elseif st.local_undo and not st.recover_id and not draft and #items == 0 and not req then
+		-- A set-aside (Dismiss, Keep in Learned, Not a secret, Not now) is the newest change: its Undo is local.
+		slim = #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write.error
+		line(st.local_undo.what)
+		table.insert(controls, button("undo", "Undo", "kit-undo-local", "kit-undo"))
+		if st.undo then table.insert(controls, history_button()) end
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
 		-- One line only when the bar holds nothing else: a request's Cancel draft must stay in view.
 		slim = #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write.error
 		line(V.undo_line(st))
+		local node = lines[#lines]
+		if st.undo.full and node then
+			node.p.title = st.undo.full
+			node.p.attrs = node.p.attrs or {}
+			node.p.attrs["aria-label"] = st.undo.full
+		end
 		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
-		-- The line names what Undo takes back. Keep says what the other button does: the change stays, and Undo ends.
-		-- A direct change needs no Keep: the next change, or closing its item or Kit, keeps it (kit_write `keep_auto`).
 		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
-		if not req and not st.undo.auto then
-			table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Keep", if action then "kit-w-done" else nil))
-		end
+		table.insert(controls, history_button())
 	end
 	if place == "sheet" then
 		if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
@@ -716,12 +772,45 @@ end
 
 -- The line beside Undo names the change.
 function V.undo_line(st)
-	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
-	if st.undo_checking and st.write_busy then return "Checking what loads before Keep" end
-	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
-	if (st.undo.op == "delete" or st.undo.op == "remove-link") and st.undo.what then return last end
-	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
-	return "Last change · " .. last
+	if st.undo.target then return "Allow changes in " .. Model.short(st.undo.target, st.model.home) end
+	return st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
+end
+
+local function blocked_text(st, row)
+	if row.blocked == "later" and row.by then return "Changed again by " .. Write.summary(st, row.by.draft, row.by.request or {}) end
+	if row.blocked == "changed" then return "Changed on disk" end
+	if row.blocked == "newest" then return "Undo only as the newest change" end
+	if row.blocked == "access" then return "No write access" end
+	if row.blocked == "managed" then return "Managed on " .. row.host end
+	return "Finish the last change first"
+end
+
+-- Recent changes on this host, newest first, each with its Undo or why it has none.
+function V.history(st, button, overlay)
+	local history = st.history
+	local rows = {}
+	for i, row in history.entries or {} do
+		local mine = st.undo and st.undo.id == row.id
+		local line = if mine and st.undo.what then st.undo.what else Write.summary(st, row.draft, row.request or {})
+		local title = U.text("kit-hist-t", line, "t")
+		local lost = row.draft.loses
+		local full = if mine then st.undo.full elseif lost and #lost > 3 then Write.summary(st, row.draft, row.request or {}, true) else nil
+		if full then title.p.title = full end
+		local text = { title }
+		local side
+		if row.blocked then table.insert(text, U.text("kit-hist-why", blocked_text(st, row), "why"))
+		elseif history.busy == row.id then side = U.wait_spinner("Undo")
+		else
+			side = button("u" .. i, "Undo", if not (st.write_busy or history.busy) then "kit-w-history-undo=" .. row.id else nil, "kit-hist-undo")
+			side.p.attrs["aria-label"] = "Undo " .. (full or line)
+		end
+		table.insert(rows, U.div("kit-hist-row", { U.div("kit-hist-line", text, "line"), side }, "r" .. row.id))
+	end
+	if history.error then table.insert(rows, U.text("kit-write-error", history.error, "error")) end
+	if not history.entries then
+		if history.loading then table.insert(rows, U.wait_spinner("Recent changes")) end
+	elseif #history.entries == 0 then table.insert(rows, U.text("kit-ro", "No change to undo on this host.", "none")) end
+	return overlay("kit-history", "Recent changes", "history", "kit-w-history-close", { U.div("kit-ib", rows, "ib") }, {})
 end
 
 function V.sheet(st, button, overlay, field)
@@ -804,11 +893,9 @@ function V.sheet(st, button, overlay, field)
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
 		if sheet.limits then add(sheet.limits, "restriction") end
 		choices()
-	elseif kind == "journal" then
-		add(label[sheet.entry.op] or sheet.entry.op, "op", "kit-strong")
-		add(sheet.entry.id, "id", "kit-folder-path")
-		table.insert(foot, button("undo", "Undo", if not st.write_busy then "kit-w-old-undo" else nil))
-		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Keep", if not st.write_busy then "kit-w-old-done" else nil, "is-primary"))
+	elseif kind == "give" and item then
+		add(item.name, "item", "kit-strong")
+		choices()
 	elseif kind == "consent" then
 		local targets = sheet.targets or { sheet.target }
 		add(if #targets > 1 then "Kit changes files in these folders only after you allow it on this host. It asks once."
@@ -866,9 +953,10 @@ function V.sheet(st, button, overlay, field)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	local several = kind == "consent" and sheet.targets and #sheet.targets > 1
-	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it"
-		elseif several then "Let Kit change these folders" else "Let Kit change this folder"),
-		if kind == "move" then "arrow-right" else "pen", close, { form }, foot, kind == "move" or kind == "cell")
+	local title = if kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "cell" then "Who gets it"
+		elseif several then "Let Kit change these folders" else "Let Kit change this folder")
+	return overlay("kit-write", title, if kind == "move" then "arrow-right" elseif kind == "give" then "plus" else "pen", close, { form }, foot,
+		kind == "move" or kind == "cell" or kind == "give")
 end
 
 return V

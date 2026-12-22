@@ -176,11 +176,10 @@ test("Create Undo refuses to remove a replacement sphere with the same name and 
 		const destination = f.rel("clients"), setup = { op: "new-sphere", name: "clients", destination, createFolder: true };
 		const first = f.plan(setup);
 		f.ok(["apply", first.id, first.effect, "--yes"]);
-		const removed = JSON.parse(read(f.policy)), inode = fs.statSync(destination).ino;
-		removed.spheres.pop();
-		json(f.policy, removed);
-		const replacement = f.plan(setup);
-		f.ok(["apply", replacement.id, replacement.effect, "--yes"]);
+		// A hand edit replaces the sphere: same name and folder, another identity.
+		const replaced = JSON.parse(read(f.policy)), inode = fs.statSync(destination).ino;
+		replaced.spheres.at(-1).template_id = crypto.randomUUID();
+		json(f.policy, replaced);
 		const bytes = read(f.policy);
 		f.refuse(["undo", first.id, "--yes"], /The sphere clients does not match this Create/);
 		expect(read(f.policy)).toBe(bytes);
@@ -563,7 +562,10 @@ test("Undo refuses to remove a parent projects folder that a later sphere uses",
 		const parent = f.rel("parent"), folder = path.join(parent, "projects");
 		const plan = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
 		f.ok(["apply", plan.id, plan.effect, "--yes"]);
-		f.apply(f.plan({ op: "new-sphere", name: "later", destination: parent }));
+		// A sphere added by hand: the journal has no later change, so the folder check itself must refuse.
+		const policy = JSON.parse(read(f.policy));
+		policy.spheres.push({ name: "later", projects_folder: parent });
+		json(f.policy, policy);
 		const bytes = read(f.policy);
 		f.refuse(["undo", plan.id, "--yes"], /later still uses a folder/);
 		expect(read(f.policy)).toBe(bytes);

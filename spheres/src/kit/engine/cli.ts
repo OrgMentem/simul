@@ -20,9 +20,9 @@ import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, 
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
-import { OpenFolderUndo } from "./folder-plan";
+import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveUndo, rebaseListUndo, recentChanges, RestoreGone, reverseRefusal } from "./history";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
-import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
+import { checkSourcePlan, hasPrevious, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
 import { checkSkillInstaller } from "../source-import";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
@@ -44,7 +44,7 @@ function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		source: journal.plan.source, secret: journal.plan.secret, git: gitView(journal.git),
-		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, surprises: journal.plan.surprises, restore: journal.plan.restore,
+		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, loses: journal.plan.loses, surprises: journal.plan.surprises, restore: journal.plan.restore,
 		renamed: journal.plan.renamed,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
@@ -87,6 +87,16 @@ function meetsProjectDenies(ctx: LocalState, journal: Journal) {
 	return false;
 }
 
+/** The spheres file that a write of these steps locks: the link's target, and the link itself (`entry`) while a step
+ * creates or removes it. */
+function policyTargets(ctx: LocalState, steps: readonly Step[]) {
+	const change = steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
+	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
+	const target = next ? linkTarget(next) : previous;
+	const entry = change?.type === "link" ? path.join(linkTarget(path.dirname(ctx.policy)), path.basename(ctx.policy)) : target;
+	return { change, previous, next, target, entry };
+}
+
 function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void, configParents = false) {
 	const foldersOnly = (journal.plan.op === "restore-new-sphere-folders" &&
 		journal.plan.steps.every((step, index) => index < journal.cursor || step.type === "return-folder")) ||
@@ -127,13 +137,19 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			checkHostOwners(os.homedir(), [...paths], [...through], entriesOnly);
 		}
 	};
+	// Another host can claim the Kit while this run waits for its lock: the spheres file as it is now says who writes.
+	const owned = () => {
+		if (ownerOnly(journal) || managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) === undefined) return;
+		if (journal.plan.op.replace(/^undo-/, "") === "init-existing") checkHostLocal(ctx, journal);
+		else refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+	};
 	check();
-	if (configParents) { fn(); return; }
+	if (configParents) { owned(); fn(); return; }
 	const policy = journal.plan.access.find(access => access.use === "policy");
 	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
-	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly) { fn(); return; }
-	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
-	const target = next ? linkTarget(next) : previous;
+	// Every write of a spheres file's Kit takes its lock, so the owner it names cannot change under the write.
+	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly && !fs.existsSync(ctx.policy)) { owned(); fn(); return; }
+	const { previous, next, target, entry } = policyTargets(ctx, journal.plan.steps);
 	const lock = `${target}.lock`;
 	const write = () => withLock(lock, () => withPolicyLease(lock, policyFd => {
 		if (linkTarget(ctx.policy) !== previous) refuse("The policy link changed");
@@ -148,11 +164,11 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			// since the draft, can hold project denies that an older extension would skip.
 			if (journal.plan.projectDeny?.forward || (policy || change) && meetsProjectDenies(ctx, journal)) requireProjectDenySupport(os.homedir(), ompProfile());
 		};
+		owned();
 		verify();
 		fn(policyFd, verify);
 	}));
 	// Creation and removal switch which lock ordinary writers select. Hold both names during the switch.
-	const entry = change?.type === "link" ? path.join(linkTarget(path.dirname(ctx.policy)), path.basename(ctx.policy)) : target;
 	if (entry !== target) withLock(`${entry}.lock`, write);
 	else write();
 }
@@ -320,11 +336,15 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				if (hold?.type === "hold-original" && (exists(hold.from) || !matches(evidence(hold.to), hold.item) || !matches(evidence(hold.copy), hold.item, true)))
 					refuse(`The Shelf changed: kept the original at ${hold.to}`, "Stage again", "Open in editor");
 			}
+			// Remove source proves its files once, before its first write: a later edit must not strand it with the
+			// spheres detached and the source kept (it moves no file, and Undo puts back both writes). The other
+			// source writes prove again before their marker.
 			const sourceMarker = j.plan.source && path.join(j.plan.source.bundle, SOURCE_RECORD);
-			if (sourceMarker && "path" in step && step.path === sourceMarker && (step.type === "patch" && step.format === "json" && !patchHasPublished(j, step, i) ||
-				step.type === "source-marker" && step.create && (!step.created || !sameInode(step.path, step.created)))) {
-				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
-			}
+			const proveHere = j.plan.op === "source-remove"
+				? i === steps.findIndex(other => other.type !== "source-proof" && other.type !== "mkdir") && !(step.type === "patch" && patchHasPublished(j, step, i))
+				: sourceMarker && "path" in step && step.path === sourceMarker && (step.type === "patch" && step.format === "json" && !patchHasPublished(j, step, i) ||
+					step.type === "source-marker" && step.create && (!step.created || !sameInode(step.path, step.created)));
+			if (proveHere) for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			checkpoint(`intent:${i}`);
 			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i, ctx.dir), fds, next => {
 				j.plan.steps[i] = next;
@@ -380,6 +400,9 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		for (const [index, step] of steps.entries()) if (step.type === "link" && step.scratch)
 			cleanLinkStage(tempFor(j, step, index, ctx.dir), step.scratch);
 		j.phase = "done";
+		j.appliedAt = Date.now();
+		// Stamped once the run ends; an empty stamp matches nothing.
+		if (!j.parent) j.loads = "";
 		persist();
 		checkpoint("done");
 		kept = cleanup(ctx, j, persist);
@@ -749,6 +772,7 @@ function keepRecovery(ctx: LocalState, j: Journal) {
 			step.type === "hold-folders" && exists(step.to) ? [step.to]
 				: step.type === "return-folder" && folderStillHeld(step) ? [step.from] : []);
 		j.phase = "kept";
+		j.appliedAt = Date.now();
 		save(journalPath(ctx, j.plan.id), j);
 		if (j.parent && j.plan.op !== "restore-new-sphere-folders") checkpoint("rollback-kept");
 	}
@@ -837,10 +861,14 @@ function checkBeforeUndo(j: Journal) {
 			plainPath(path.dirname(step.path));
 			if (exists(step.path)) refuse(`Another item occupies the link path: ${step.path}`, "Keep the disk as it is");
 		}
-		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item))
+		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item)) {
+			if (!exists(step.from)) refuse(`The Trash no longer holds ${path.basename(step.to)}, so Undo cannot put it back`, "Keep the disk as it is");
 			refuse(`The disk does not match the recorded Trash item at ${step.from}`, "Keep the disk as it is");
+		}
 		if (step.type === "chez-forget" && evidence(step.source)?.digest !== step.manifest)
 			refuse(`The chezmoi source manifest changed: ${step.source}`, "Open source");
+		if (step.type === "file" && !step.create && j.plan.op === "delete" && !exists(step.path))
+			refuse(`The Trash no longer holds ${path.basename(step.path)}, so Undo cannot put it back`, "Keep the disk as it is");
 		if (step.type === "file" && !step.create && (!step.created || !matches(evidence(step.path), step.created)))
 			refuse(`The recorded Trash or metadata entry is gone or changed: ${step.path}`, "Keep the disk as it is");
 		if (step.type === "rmdir" && j.plan.op === "new-bundle" && !steps.some(other => other.type === "rmdir" && other.path !== step.path && under(other.path, step.path))) {
@@ -874,10 +902,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 	let operation: Journal | undefined;
 	// Only the journal the caller named can be reported missing; a linked journal that is gone is a different fault.
 	let requested: string | undefined;
+	// The Undo refused before its first write.
+	let unstarted = false;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
-		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view");
-		const [arg, choice] = rest, yes = flags.includes("--yes");
+		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view" && flag !== "--if-exact");
+		const arg = rest[0], yes = flags.includes("--yes"), exact = flags.includes("--if-exact");
+		let choice = rest[1];
 		if (command === "regex") {
 			const { condition, text, validate } = readArgument(arg);
 			const patterns = Array.isArray(condition) ? condition : [condition];
@@ -917,10 +948,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
-				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
+				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID [--if-exact] --yes", "history", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"done PLAN_ID --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
-				source: "kit source list|resolve|add|adopt|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
+				source: "kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
 				secret: "kit secret status|init-key|check|store|move|keychain|add-recipient|scan REQUEST.json|- --json (store reads its request from stdin)",
 				git: "kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push --json (--yes to change)",
 				requests: {
@@ -929,12 +960,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"remove|delete": ["path and name (or items)"],
 					"edit|rename": ["path", "name (current item)", "fields (new values)"],
 					"deny|lift": ["path", "name (for a file with multiple items)", "list (optional for one sphere or one project)", "spheres", "inProjects (project folders; optional)"],
+					allow: ["path", "name (for a file with multiple items)", "spheres (one sphere)", "list (the list that closes it now; optional)"],
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres", "inProjects (project folders; optional)"],
 					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres", "inProjects (project folders; optional)"],
 					"setup-folder": ["destination (absolute path; optional)"],
 					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
 					"init-existing": ["destination (absolute path)"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
+					"attach-bundle": ["destination (a bundle Kit shows)", "spheres"],
 					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustFrom (plan ID shown in Adjust for a linked sphere)"],
 					"break-link": ["name"],
 					"relink": ["name", "template"],
@@ -969,6 +1002,25 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
 		}
+		if (command === "history") {
+			if (rest.length) refuse("Use kit history");
+			const home = os.homedir();
+			const tools = {
+				home,
+				locks: (steps: readonly Step[]) => {
+					const { target, entry } = policyTargets(ctx, steps);
+					return new Set([`${target}.lock`, `${entry}.lock`]);
+				},
+				inverse: (j: Journal) => inverse(ctx, shelfUndo(ctx, j)).plan.steps,
+				check(j: Journal) {
+					if (j.plan.source && !hasPrevious(j)) throw new RestoreGone("Kit no longer has the generation for this Undo");
+					checkBeforeUndo(shelfUndo(ctx, j));
+				},
+			};
+			const rows = () => recentChanges(ctx, tools, managedOn(readSpheresFile(ctx.policy, home), home));
+			print({ version: KIT_PROTOCOL, entries: stat(ctx.dir) ? withJournal(ctx, rows) : [] });
+			return 0;
+		}
 		// Every verb below writes, or drafts a write: another host's Kit is read-only here. The secret reads
 		// above stay open: a host key belongs to this host, and the owner adds its recipient. So does
 		// linking this host to a copied Kit, so the plan request is read first.
@@ -978,6 +1030,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		// `owner claim` is how a host that does not manage the Kit takes it over (after a confirm).
 		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg) && !(command === "owner" && arg === "claim") && !claimJournal(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const hostLocal = managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined;
+		/** An older open Delete or Remove source that the change would leave without Undo: its draft says so. */
+		const warnBlocked = (plan: Plan) => {
+			const lines = blockedUndos(ctx, plan);
+			if (lines.length) (plan.surprises ?? plan.warnings).push(...lines);
+			return plan;
+		};
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
@@ -1008,7 +1066,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				const id = randomUUID(), createdAt = Date.now();
 				const scan = scanForPlan(request);
 				let plan;
-				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
+				try { plan = warnBlocked(buildPlan(ctx, request, scan, scanKit, project, id, createdAt)); }
 				catch (error) {
 					if (!(error instanceof ConsentRequired) || error.folders.length) throw error;
 					throw new ConsentRequired(error.file, consentFolder(scan, error.file));
@@ -1056,8 +1114,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.plan.op !== "adopt-bundle" || j.parent) refuse("The request does not name an adoption");
 				if (j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, requestToken)) refuse(j.adoptionRefusals[requestToken].why);
 			}
-			const beginInverse = (source = j) => {
+			const beginInverse = (source = j, rebase = false) => {
 				const undo = inverse(ctx, source);
+				// Later members of the same list stay as they are.
+				if (rebase) undo.plan.steps = rebaseListUndo(undo.plan.steps, os.homedir());
 				// Every secret step is checked, and every removed value proven recoverable, before the first write.
 				if (source.plan.secret) checkSecretUndo(undo.plan.steps);
 				return execute(ctx, undo, fd, () => {
@@ -1087,7 +1147,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (!j.request) throw new ChangedDraft();
 					let fresh;
 					const reservation = j.reservation ?? j.plan.id;
-					try { fresh = buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt); }
+					try { fresh = warnBlocked(buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt)); }
 					catch (error) {
 						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
 						// Consent withdrawn since the draft: the refusal asks for it again, so Allow applies this draft.
@@ -1104,19 +1164,53 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					}
 				});
 			}
+			/** Checks every step, then starts the inverse of a done change. `gesture`: a reverse gesture asked it, which
+			 * also needs what decides loading as the change left it. */
+			const startUndo = (gesture: boolean) => {
+				// Starting the inverse names it as active: until then, a refusal wrote nothing.
+				const before = active;
+				try {
+					if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
+					if (pendingRecovery([...entries(ctx)])) refuse("Finish the last change first", "Recover…");
+					const source = shelfUndo(ctx, j);
+					const { newest, conflict } = laterChange(ctx, j);
+					if (conflict) {
+						const { op, draft } = describe(conflict);
+						const name = draft.selection?.[0]?.name ?? draft.source?.name;
+						throw new ChangedSince(`Changed again by ${op}${name ? ` · ${name}` : ""}`);
+					}
+					// A reverse gesture stands for a new plan only while what decides loading is as the change left it.
+					if (gesture) {
+						const scan = scanKit({ chezmoi: false });
+						if (j.loads !== loadStamp(scan)) throw new ChangedSince("Something changed since that change");
+						const why = reverseRefusal(ctx, scan, j, inverse(ctx, source).plan.steps);
+						if (why) throw new ChangedSince(why);
+					}
+					// Every step of every Undo is checked before the first write.
+					checkBeforeUndo(source);
+					if (source.plan.source) requireSourceUndo(source);
+					const steps = rebaseListUndo(inverse(ctx, source).plan.steps, os.homedir());
+					proveUndo(steps, newest, !newest || gesture, () => {
+						const { target, entry } = policyTargets(ctx, steps);
+						return new Set([`${target}.lock`, `${entry}.lock`]);
+					});
+					return beginInverse(source, true);
+				} catch (error) {
+					unstarted = active === before;
+					throw error;
+				}
+			};
 			if (command === "undo") {
-				if (j.phase === "undone") return show(j);
-				if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
-				if (j.undo) {
+				// A gesture's Undo of a change that is undone already: nothing runs, and the gesture plans.
+				if (j.phase === "undone" && !exact) return show(j);
+				if (j.phase === "done" && !j.parent && !j.closed && j.undo) {
 					const previous = load(ctx, j.undo);
 					active = j.undo;
 					if (previous.phase === "pending") refuse(`Undo has an unfinished operation: ${j.undo}`, "Recover Undo");
 					if (previous.phase === "done") return recoverDone(ctx, previous);
-					if (previous.phase === "planned") return execute(ctx, previous, fd);
+					// A saved inverse that never started is built and checked again below.
 				}
-				const source = shelfUndo(ctx, j);
-				checkBeforeUndo(source);
-				return beginInverse(source);
+				return startUndo(exact);
 			}
 			if (![undefined, "finish", "put-back", "keep", "cancel-put-back"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
 			if (j.phase === "kept") return keepRecovery(ctx, j);
@@ -1127,8 +1221,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (choice === "keep") return keepRecovery(ctx, j);
 				return execute(ctx, j, fd);
 			}
-			if (j.undo) {
-				const rollback = load(ctx, j.undo);
+			// An inverse that was saved and never started may no longer fit the disk: it is built and checked again.
+			let rollback = j.undo ? load(ctx, j.undo) : undefined;
+			if (rollback?.phase === "planned" && rollback.plan.op !== "restore-new-sphere-folders" && choice !== "keep" && choice !== "cancel-put-back") {
+				if (j.phase === "done") return startUndo(false);
+				rollback = undefined;
+				choice = "put-back";
+			}
+			if (rollback) {
 				active = rollback.plan.id;
 				if (rollback.plan.op === "restore-new-sphere-folders") {
 					if (choice === "cancel-put-back") {
@@ -1149,7 +1249,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					keepRecovery(ctx, rollback);
 					return show(load(ctx, arg));
 				}
-				if (rollback.phase === "planned" || rollback.phase === "pending") return execute(ctx, rollback, fd);
+				if (rollback.phase === "pending") return execute(ctx, rollback, fd);
 				if (rollback.phase === "done") return recoverDone(ctx, rollback);
 				refuse(`Recovery already stopped in ${rollback.plan.id}`, "Keep the disk as it is", "Open in editor");
 			}
@@ -1185,7 +1285,16 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return execute(ctx, j, fd);
 		};
 		const result = withJournal(ctx, fd => {
-			try { return run(fd); }
+			const started = Date.now();
+			try {
+				const out = run(fd);
+				// What decides loading as this change left it, for a later reverse gesture.
+				if (operation?.loads === "" && operation.appliedAt! >= started) {
+					operation.loads = loadStamp(scanKit({ chezmoi: false }));
+					save(journalPath(ctx, operation.plan.id), operation);
+				}
+				return out;
+			}
 			catch (error) {
 				if (requestToken && operation?.plan.op === "adopt-bundle" && !(error instanceof JournalBusy)) {
 					const undo = command === "undo" || command === "recover" && (choice === "put-back" || operation.undo);
@@ -1216,11 +1325,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			missingTemplate: error instanceof MissingTemplate ? error.sphere : undefined,
 			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
-			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			field: error instanceof FieldRefusal ? error.field : undefined,
 			fieldChanged: error instanceof FieldRefusal && error.changed || undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], target: error instanceof KitRefusal ? error.target : undefined, code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], target: error instanceof KitRefusal ? error.target : undefined, code: unstarted && !(error instanceof JournalBusy) ? "undo-refused" : error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
 			manualEdit: error instanceof CopyListEdit || error instanceof CopyPolicyEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,

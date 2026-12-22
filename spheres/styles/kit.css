@@ -188,6 +188,9 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .sf-region.sf-region button.kit-c { padding: 0; border-radius: 0; background: none; }
 .sf-region.sf-region button.kit-c:hover { background: var(--sf-shade); }
 .kit-c .sf-icon { width: 13px; height: 13px; }
+/* A sphere that does not get the item: its plus shows only on hover, where the click gives the item. */
+.kit-c.is-give > .sf-icon { opacity: 0; }
+.sf-region.sf-region button.kit-c.is-give:hover > .sf-icon { opacity: 0.7; color: var(--sf-c-accent); }
 .kit-c.is-col, .sf-region.sf-region button.kit-c.is-col { background: var(--_j); }
 /* The tint runs down the column unbroken: a head's cell also fills the gap above its group. */
 .kit-g > .kit-cells > .kit-c.is-col { box-shadow: 0 -10px 0 var(--_j); }
@@ -283,6 +286,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-pc .sf-icon { width: 12px; height: 12px; }
 .kit-pc.is-flying { pointer-events: none; }
 .kit-pc.is-flying .sf-icon { animation: kit-y 900ms ease-in-out infinite; }
+/* A fault's Turn on with no glyph: its word breathes while the change runs. */
+.kit-pc.is-flying.is-off > .ar-btn-l { animation: kit-y 900ms ease-in-out infinite; }
 @keyframes kit-y {
 	0%, 100% { transform: translateY(0); opacity: 1; }
 	50% { transform: translateY(-3px); opacity: 0.55; }
@@ -290,7 +295,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 /* A cell or chip that a click changed shows the result at once; its mark breathes until the scan after the change (C11). */
 :is(.kit-c, .kit-st, .kit-chip, .kit-chip-i).is-pending :is(.sf-icon, .kit-dot) { animation: kit-y 900ms ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-	.kit-pc.is-flying .sf-icon { animation: none; opacity: 0.45; }
+	.kit-pc.is-flying .sf-icon, .kit-pc.is-flying.is-off > .ar-btn-l { animation: none; opacity: 0.45; }
 	:is(.kit-c, .kit-st, .kit-chip, .kit-chip-i).is-pending :is(.sf-icon, .kit-dot) { animation: none; opacity: 0.55; }
 }
 /* A project entry that denies the item, under the sphere chips: where, then Turn on. */
@@ -362,6 +367,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-off-open:hover { background: var(--sf-shade); color: var(--t1); }
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) > :is(.kit-strong, .kit-note-text) { margin-bottom: 8px; }
 [data-role='kit-sheet'] .kit-bar { padding: 8px 0 0; }
+/* Recent changes: one row a change, its line beside its Undo; a blocked one says why under the line. */
+.kit-hist-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; }
+.kit-hist-line { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.kit-hist-t, .kit-hist-why { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kit-hist-why { color: var(--t3); font-size: 12px; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Kit's fields have no line cap: a long path or URL wraps and the field grows,
    so the caret stays in view. A one-line cap (`maxLines = 1`) scrolled inside a
@@ -471,6 +481,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, .kit-field.kit-always { min-height: 44px; }
 	.kit-acts { gap: 8px; }
 	.kit-acts .ar-btn { min-height: 44px; }
 	.kit-meta-k, .kit-fl { font-size: 12.5px; }
@@ -484,6 +495,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-layer .kit-sheet { padding-inline: 12px; }
 	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
 	.sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
+	/* The rows line up with the sheet's title. */
+	.kit-hist-row { padding-inline: 8px; }
 	/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
 	   show, the Mac's table around them hides. The kitpane blocks at the end
 	   repeat these rules for a narrow Mac pane. */
@@ -503,11 +516,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 	.kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
 	.kit-new-t { display: none; }
-	/* A change that only waits for Undo or Keep is one line. */
+	/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
 	.kit-bar.is-slim { flex-wrap: nowrap; }
 	.kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
 	.kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
-	.kit-bar.is-slim .kit-draft-t { overflow: hidden; color: var(--t2); white-space: nowrap; text-overflow: ellipsis; }
+	.kit-bar.is-slim .kit-draft-t { color: var(--t2); }
 	/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
 	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.kit-insp-b { padding: 6px 12px 16px; }
@@ -547,6 +560,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
 	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, .kit-field.kit-always { min-height: 44px; }
 	.kit-acts { gap: 8px; }
 	.kit-acts .ar-btn { min-height: 44px; }
 	.kit-meta-k, .kit-fl { font-size: 12.5px; }
@@ -560,6 +574,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-layer .kit-sheet { padding-inline: 12px; }
 	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
 	.sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
+	/* The rows line up with the sheet's title. */
+	.kit-hist-row { padding-inline: 8px; }
 	/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
 	   show, the Mac's table around them hides. The kitpane blocks at the end
 	   repeat these rules for a narrow Mac pane. */
@@ -579,11 +595,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 	.kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
 	.kit-new-t { display: none; }
-	/* A change that only waits for Undo or Keep is one line. */
+	/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
 	.kit-bar.is-slim { flex-wrap: nowrap; }
 	.kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
 	.kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
-	.kit-bar.is-slim .kit-draft-t { overflow: hidden; color: var(--t2); white-space: nowrap; text-overflow: ellipsis; }
+	.kit-bar.is-slim .kit-draft-t { color: var(--t2); }
 	/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
 	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.kit-insp-b { padding: 6px 12px 16px; }
@@ -701,7 +717,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .sf-layer .kit-layer .ks-foot { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
 .ks-meta-row { display: flex; min-width: 0; flex-wrap: wrap; gap: 10px 20px; }
 .ks-meta-row > .kit-field { flex: 0 1 auto; min-width: 0; }
-.ks-scope { align-items: flex-end; }
+/* Also use in a source's details: the label beside Update, then a chip for each sphere. */
+.ks-scope-h { display: flex; align-items: center; gap: 10px; }
 :is(.sf-layer.sf-layer, .sf-region.sf-region) :is(.ks-choice,.ks-example,.ks-file.is-link) {
 	display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%;
 	min-height: 34px; padding: 4px 8px; border-radius: var(--_4); text-align: left; cursor: pointer;
@@ -744,6 +761,18 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-cost-row .kit-sum-t { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .kit-cost-row .kit-sum-total { flex: none; white-space: nowrap; }
 .kit-cost-row.is-warn > .sf-icon, .kit-cost-row.is-warn .kit-sum-total { color: var(--sf-c-warning); }
+/* What puts a sphere over its start budget (kit_view `cost_warning`): the item (a tap opens it), its share,
+   then the verbs that bring it down. Under the warning in the pane, under its sphere in the sheet. */
+.kit-heavy { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 8px 29px; }
+.kit-heavy-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t { min-height: 24px; padding: 0; background: none; color: var(--t1); font-weight: 600; }
+.kit-heavy-n { flex: none; color: var(--sf-c-warning); white-space: nowrap; }
+/* A notice with more than one verb (Not now, Not a secret): its verbs stay together at its end. */
+.kit-nt-acts { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* Always: the row takes the press, so the switch flips once (ui-engine.md, a switch in a clickable row). */
+.kit-field.kit-always { flex-direction: row; align-items: center; justify-content: space-between; min-height: 32px; cursor: pointer; }
+.kit-always .sf-switch { pointer-events: none; }
+.kit-always-q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .kit-cost-tools { align-items: center; }
 .sf-region.sf-region button.ks-log { justify-content: flex-start; padding: 0 8px 0 42px; min-height: 24px; color: var(--t3); background: none; text-align: left; }
 .sf-region.sf-region button.ks-log:hover { background: var(--sf-shade); }

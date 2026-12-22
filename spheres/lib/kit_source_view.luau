@@ -16,6 +16,11 @@ local function act(verb, value)
 	return "kit-s-" .. verb .. (if value then "=" .. value else "")
 end
 
+-- Apply names the draft it shows and what that draft writes: a click captured before a newer draft does nothing.
+local function apply_act(draft)
+	return act("apply", tostring(draft.id) .. "/" .. tostring(draft.effect))
+end
+
 local function button(key, label, action, class, icon, pressed)
 	local node = U.button(key, label, action, { title = label, class = (class or "") .. (if action then "" else " is-off")
 		.. (if pressed then " is-on" else "") })
@@ -256,23 +261,51 @@ local function detail(st, source)
 			"ks-setting", nil, setting[1] == (source.setting or "text")))
 	end
 	local tracked = if source.ref.kind == "branch" then "Branch" elseif source.ref.kind == "tag" then "Tag" else "Commit"
+	-- Each sphere as a chip: a tap uses the source there or stops it, at once with Undo (kit_sources `toggle_use`).
+	-- A sphere that gets it through another sphere keeps it: its chip takes no tap.
+	local spheres = {}
+	for i, name in st.sources.spheres or source.spheres do
+		local on = table.find(source.spheres, name) ~= nil
+		local linked = on and source.attached ~= nil and not table.find(source.attached, name)
+		local flip = form.flip and form.flip.sphere == name and form.flip.on ~= on
+		local shown = if flip then form.flip.on else on
+		-- While the list does not show a chip's change yet, no chip takes a tap (kit_sources `toggle_use`).
+		local action = if not busy and not linked and not form.flip then act("use", source.version .. "/" .. name) else nil
+		local title = if linked then name .. " gets it through another sphere" elseif shown then "Stop using in " .. name else "Use in " .. name
+		table.insert(spheres, U.el(if action then "button" else "span", { key = "s" .. i,
+			class = "kit-chip is-" .. (if shown then "on" else "none") .. (if flip then " is-pending" else ""), title = title,
+			attrs = { ["aria-label"] = title, ["aria-pressed"] = if action then tostring(shown) else nil },
+			actions = if action then { click = action } else nil }, { U.icon(if shown then "check" else "plus"), U.text("", name, "name") }))
+	end
 	local body = {
 		field("Remote", source.remote, "remote", true),
 		U.div("ks-meta-row", { field("Ref · " .. tracked, source.ref.name, "ref", true), field("Accepted commit", source.commit, "commit", true) }, "revision"),
-		U.div("ks-meta-row ks-scope", { field("Also use", table.concat(source.spheres, ", "), "spheres"),
-			V.update(source) }, "scope"),
+		U.div("kit-field ks-scope", { U.div("ks-scope-h", { U.text("kit-fl", "Also use", "label"), V.update(source) }, "head"),
+			U.div("kit-chips", spheres, "chips"), if form.use_error then U.text("kit-write-error", form.use_error, "error") else nil }, "scope"),
 		U.div("kit-field", { U.text("kit-fl", "Updates", "label"), U.div("kit-acts ks-settings", settings, "options"),
 			choice("login", "Use my Git login", nil, if not busy then act("login") else nil, source.login == true) }, "settings"),
 		section("included", U.plural(#source.skills, "skill", "skills"), rows),
 		if source.log then U.text("kit-meta-p", log_text(source.log), "log") else nil,
 	}
+	-- Add source reached a remote that Kit has: these chips are its Use in (kit_sources `resolve`).
+	if form.known then table.insert(body, 1, U.text("kit-ro", "Kit has this source. Tap a sphere to use it there.", "known")) end
 	for _, line in V.lines({ notices = source.notices }) do table.insert(body, line) end
 	local foot = {
 		button("check", "Check now", if not busy and source.setting ~= "off" then act("check") else nil, "ks-checking"),
 		button("pin", if source.ref.kind == "branch" then "Pin" else "Tracking", if not busy then act("pin") else nil, "ks-pin"),
-		button("remove", "Remove", if not busy then act("remove") else nil, "is-danger ks-remove"),
-		if source.undo then button("undo", "Undo", if not busy then act("undo", source.undo) else nil, nil, "undo") else nil,
+		button("remove", "Remove", if not busy then act("remove", tostring(source.version)) else nil, "is-danger ks-remove"),
 	}
+	-- One Undo on screen for one change: Kit's foot has the last change's Undo, which a sheet covers, so there the
+	-- sheet has its own. The Mac's pane leaves that change to the foot (`kit-only-ph`).
+	local shown = st.undo and st.undo.id
+	-- The source's last add or update, which the foot names only while it is the last change.
+	if source.undo then
+		table.insert(foot, button("undo", if source.log then "Undo update" else "Undo add",
+			if not busy then act("undo", source.undo) else nil, if source.undo == shown then "kit-only-ph" else nil, "undo"))
+	end
+	if form.applied and shown == form.applied and form.applied ~= source.undo and not source.managed then
+		table.insert(foot, button("use-undo", "Undo", if not st.sources.busy then "kit-w-undo=" .. shown else nil, "kit-only-ph", "undo"))
+	end
 	return body, foot
 end
 
@@ -353,7 +386,7 @@ local function diff(st, form, back)
 			button("resolve", if unresolved then "Review choices" else "Review changes",
 				if not busy and (selected or form.additions_dirty) then act("resolve-conflicts") else nil, "is-primary")
 		else button("apply", if source.renames and #source.renames > 0 then "Follow rename" else "Apply",
-			if not busy then act("apply") else nil, "is-primary ks-update-apply") }, false, source.name)
+			if not busy then apply_act(form.draft) else nil, "is-primary ks-update-apply") }, false, source.name)
 end
 
 local function imports(st, form)
@@ -453,16 +486,18 @@ function V.sheet(st, launch)
 			selected.name .. " · " .. short(selected.commit))
 	elseif screen == "attach" then
 		-- A Use in that applies at once draws no sheet (kit_view `sheet`); a surprise or a refusal does.
+		-- A sphere chip in the source's details can also stop the source there (`form.detach`).
 		local draft, notice = form.draft, form.stack_notice
+		local sphere = form.sphere or notice.sphere
 		local name = if draft then draft.source.name elseif source then source.name else notice.stack
 		local body = {}
 		if draft then surprise_lines(draft, body) end
 		table.insert(body, field("Source", name, "source"))
-		table.insert(body, field("Add to Also use", if draft then table.concat(draft.source.attachSpheres, ", ") else notice.sphere, "sphere"))
-		if draft then table.insert(body, section("load", "What agents get", skill_body(draft.source.skills))) end
-		return sheet(st, "Use in " .. notice.sphere, "branch", body,
+		table.insert(body, field(if form.detach then "Remove from Also use" else "Add to Also use", sphere, "sphere"))
+		if draft and not form.detach then table.insert(body, section("load", "What agents get", skill_body(draft.source.skills))) end
+		return sheet(st, (if form.detach then "Stop using in " else "Use in ") .. sphere, "branch", body,
 			{ local_review,
-			if draft then button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") else nil }, true)
+			if draft then button("apply", "Apply", if not busy then apply_act(draft) else nil, "is-primary ks-apply") else nil }, true)
 	elseif screen == "add" then
 		local draft = form.draft.source
 		local body = {}
@@ -476,7 +511,7 @@ function V.sheet(st, launch)
 			section("load", "What agents get", skill_body(draft.skills)),
 		} do if row then table.insert(body, row) end end
 		return sheet(st, if form.install then "Move to Kit" else "Add source draft", "pen", body,
-			{ back, button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") }, false, draft.name .. " · " .. short(draft.commit))
+			{ back, button("apply", "Apply", if not busy then apply_act(form.draft) else nil, "is-primary ks-apply") }, false, draft.name .. " · " .. short(draft.commit))
 	elseif screen == "import" then return imports(st, form)
 	elseif screen == "pin" and source then
 		-- A choice applies on its tap; the field applies on ⏎ or when Back or a close leaves it.
@@ -498,10 +533,13 @@ function V.sheet(st, launch)
 		}, { back, button("confirm", "Use my Git login", if not busy then act("resolve-confirm") else nil, "is-primary") }, true)
 	elseif screen == "remove" then
 		local draft = form.draft.source
-		return sheet(st, "Remove source", "trash", {
+		local body = {
 			field("Remove from Also use", table.concat(draft.spheres, ", "), "scope"),
 			field("Remove from Kit", U.plural(#draft.skills, "skill", "skills"), "items"),
-		}, { back, button("remove", "Remove", if not busy then act("apply") else nil, "is-danger ks-remove-apply") }, true, draft.name)
+		}
+		surprise_lines(form.draft, body)
+		return sheet(st, "Remove source", "trash", body,
+			{ back, button("remove", "Remove", if not busy then apply_act(form.draft) else nil, "is-danger ks-remove-apply") }, true, draft.name)
 	elseif screen == "diff" then return diff(st, form, back)
 	elseif screen == "file" then
 		local file = form.files[form.file]

@@ -1681,12 +1681,6 @@ test.if(hasOmp)("seeded Kit writes match isolated omp before Apply, after Apply,
 						fs.rmSync(occupied, { recursive: true });
 						if (ownAdoption) fs.rmdirSync(path.dirname(occupied));
 					}
-					if (scenario === 3) {
-						const open = await invoke(["plan", "-"], { op: "edit", path: givenSkill, fields: { description: "Earlier edit" } });
-						await invoke(["apply", open.id, open.effect, "--yes"]);
-						await expect(invoke(["plan", "-"], operation)).rejects.toThrow(`Open Undo entry ${open.id}`);
-						await invoke(["done", open.id, "--yes"]);
-					}
 				}
 				if (stowPolicy) await invoke(["consent", "grant", "-", "--yes"], {
 					kind: "stow", exact: true, target: path.join(cfgAlias, "simul/spheres.json"), source: stowSource,

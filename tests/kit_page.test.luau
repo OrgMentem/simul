@@ -212,6 +212,13 @@ check("an omp that Kit cannot run is named apart from a missing omp, with its re
 
 Kit.leave(state)
 table.clear(requests)
+-- Taps the Move sheet's row for a folder, as drawn now.
+local function move_to(st, path)
+	for _, row in require("../lib/kit_write").choices(st, st.write.form) do
+		local value = row.act and row.act:match("^kit%-w%-target=(.*)$")
+		if value and value:match("\31(.*)$") == path then Kit.act(st, "kit-w-target", value) end
+	end
+end
 local pane, timers = {}, {}
 api.timer = function(delay, callback)
 	table.insert(timers, { delay = delay, callback = callback })
@@ -228,7 +235,7 @@ do
 	table.insert(shelves.bundles, { kind = "shelf", path = "/home/config/shelf", localShelf = true })
 	finish(shelves)
 	Kit.act(pick, "kit-w-row-move", pick.stamp .. ":1")
-	Kit.act(pick, "kit-w-target", "/home/config/shelf")
+	move_to(pick, "/home/config/shelf")
 	check("Move to Local Shelf sends that Shelf, not the clone", inputs.request.op == "remove" and inputs.request.destination == "/home/config/shelf")
 	finish({ version = 1, id = "local", effect = "picked", phase = "planned" })
 	Kit.leave(pick)
@@ -258,7 +265,7 @@ do
 end
 Kit.act(writer, "kit-w-pick", writer.stamp .. ":1")
 Kit.act(writer, "kit-w-row-move", writer.stamp .. ":1")
-Kit.act(writer, "kit-w-target", "/home/beta/.agents")
+move_to(writer, "/home/beta/.agents")
 check("Move plans the selected source and destination before it can apply",
 	requests[1].argv[6] == "plan" and inputs.request.path == firstScan.items[1].path and inputs.request.destination == "/home/beta/.agents")
 Kit.act(writer, "kit-w-apply")
@@ -363,10 +370,7 @@ check("a hidden Kit restores the journal result without another action", ledger.
 open_page(reloaded)
 finish(before)
 Kit.leave(reloaded)
-check("leaving Kit keeps the last direct change without a Keep",
-	reloaded.undo ~= nil and requests[1] and table.find(requests[1].argv, "done") ~= nil and table.find(requests[1].argv, "saved-plan") ~= nil)
-finish({ version = 1, id = "saved-plan", op = "move", phase = "done", closed = true })
-check("its Undo ends once the journal closed it", reloaded.undo == nil)
+check("leaving Kit keeps the Undo of the last change, with no journal call", reloaded.undo.id == "saved-plan" and #requests == 0)
 open_page(reloaded)
 check("returning to Kit keeps a fresh check and asks the light scan only",
 	#requests == 1 and requests[1].argv[7] == "--refresh" and requests[1].argv[9] == "new")
@@ -592,46 +596,264 @@ finish({ version = 1, refused = "Another Kit command is writing on this host; tr
 check("Close is live again once the Grant call ends", live_close(sheet_or_item(slow_grant, { cols = 40, rows = 60 })))
 Kit.leave(slow_grant)
 
--- An older Undo entry keeps its buttons: Undo runs that entry's plan, Done
--- ends it, and neither one can run while a write is in flight.
+-- A Move to Kit closes only after omp checks a project: once another change takes its Undo, Kit closes it in the
+-- background. No line asks for Keep.
 table.clear(requests)
-local older = Kit.init({}, api, { undo = { id = "old-plan", op = "adopt-bundle" } }, callbacks)
-open_page(older)
-finish(pattern_scan())
-older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
-check("Needs you links to the earlier change without opening a sheet", not View.sheet(older)
-	and any_node(View.body(older, nil, { cols = 46, rows = 40 }), function(p)
-		return p.key == "ny-journal" and p.actions.click == "kit-w-review-journal"
-	end))
-Kit.act(older, "kit-w-review-journal")
-check("the older journal sheet names its entry", older.write.form ~= nil and older.write.form.entry.id == "old-plan")
-Kit.act(older, "kit-w-old-undo")
-check("the older Undo sends that entry's plan", requests[1].argv[6] == "undo"
-	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
-finish({ version = 1, phase = "done", id = "old-plan", op = "adopt-bundle" })
-finish(pattern_scan())
-check("a finished older Undo clears the older block", Kit.save(older).undo == nil)
-older.undo = { id = "old-plan", op = "adopt-bundle" }
-older.write.openUndo = { id = "old-plan", op = "adopt-bundle" }
-Kit.act(older, "kit-w-review-journal")
-Kit.act(older, "kit-w-old-done")
-check("the older Done sends done for that entry", requests[1].argv[6] == "done"
-	and requests[1].argv[#requests[1].argv - 1] == "old-plan")
-finish({ version = 1, phase = "done", id = "old-plan", closed = false, remaining = 3, refused = "3 projects left to check" })
-check("an unfinished Done keeps the older journal and its Undo", older.write.form.entry.remaining == 3 and Kit.save(older).undo.id == "old-plan")
-Kit.act(older, "kit-w-old-done")
-finish({ version = 1, phase = "done", id = "old-plan", kept = { "/kept-original" } })
-check("a finished older Done clears the block and names the original",
-	Kit.save(older).undo == nil and older.model.notices[#older.model.notices].path == "/kept-original")
-older.undo = { id = "current-adoption", op = "adopt-bundle" }
-Kit.act(older, "kit-w-done")
-finish({ version = 1, phase = "done", id = "current-adoption", closed = false, remaining = 2, refused = "2 projects left to check" })
-check("a partial Done keeps Undo available after a reload", Kit.save(older).undo.remaining == 2)
-Kit.act(older, "kit-w-done")
-finish({ version = 1, phase = "done", id = "current-adoption", kept = { "/kept-current" } })
-check("Done shows the saved path of a kept original",
-	Kit.save(older).undo == nil and older.write.error == "Kept changed files at /kept-current")
-Kit.leave(older)
+do
+	local older = Kit.init({}, api, { undo = { id = "old-adopt", op = "adopt-bundle" } }, callbacks)
+	open_page(older)
+	finish(pattern_scan())
+	local foot = View.footer(older)[1]
+	local function says(node, part)
+		if type(node) ~= "table" then return false end
+		local p = node.p
+		if p and type(p.text) == "string" and p.text:find(part, 1, true) then return true end
+		for _, child in node.c or {} do
+			if says(child, part) then return true end
+		end
+		return false
+	end
+	check("a Move to Kit's Undo line offers no Keep", says(foot, "Undo") and not says(foot, "Keep") and not says(foot, "Continue checks"))
+	older.write.plan = { id = "next", effect = "hash", op = "deny", phase = "planned", warnings = {}, steps = {},
+		before = { projects = {} }, after = { projects = {} } }
+	Kit.act(older, "kit-w-apply", "next:hash")
+	while table.find(requests[1].argv, "--version") do finish({ version = 1 }) end
+	finish({ version = 1, id = "next", op = "deny", phase = "done" })
+	check("the next change takes the Undo, and the Move to Kit waits to close", older.undo.id == "next"
+		and Kit.save(older).closing[1] == "old-adopt" and #requests == 1 and requests[1].argv[6] == "scan")
+	finish(pattern_scan())
+	local function done_call()
+		local argv = requests[1] and requests[1].argv
+		return argv ~= nil and argv[6] == "done" and table.find(argv, "old-adopt") ~= nil
+	end
+	check("after the check Kit asks omp to close it", #requests == 1 and done_call())
+	finish({ version = 1, phase = "done", id = "old-adopt", closed = false, remaining = 3, refused = "3 projects left to check" })
+	check("Kit goes on while projects are left", #requests == 1 and done_call())
+	finish({ version = 1, phase = "done", id = "old-adopt", closed = false, remaining = 3, refused = "3 projects left to check" })
+	check("a check that goes no further stops until the next visit", #requests == 0 and older.closing[1] == "old-adopt")
+	Kit.leave(older)
+	open_page(older)
+	finish({ version = 1, unchanged = true })
+	Kit.act(older, "kit-refresh")
+	finish(pattern_scan())
+	check("the next visit tries again", #requests == 1 and done_call())
+	finish({ version = 1, phase = "done", id = "old-adopt", closed = true, kept = { "/kept-original" } })
+	check("a closed move leaves the queue and names what it kept", older.closing == nil and older.undo.id == "next"
+		and older.model.notices[#older.model.notices].path == "/kept-original")
+	Kit.leave(older)
+end
+
+-- A consent grant takes the Undo of a Move to Kit: it closes in the background too.
+table.clear(requests)
+do
+	local granting = Kit.init({}, api, { undo = { id = "old-adopt", op = "adopt-bundle" },
+		consent_pending = { action = "grant", operation = "grant-1", target = "/home/alpha/.agents" } }, callbacks)
+	open_page(granting)
+	finish({ version = 1, receipt = "receipt-1" })
+	check("consent takes the Undo, and the Move to Kit waits to close", granting.undo.op == "consent" and granting.closing[1] == "old-adopt")
+	Kit.leave(granting)
+	table.clear(requests)
+end
+
+-- Undo stays until the next change, and a gesture that turns the last change back runs its Undo.
+table.clear(requests)
+do
+	-- Item 4 (the learned skill) and item 3 (beta's rule) are open in alpha.
+	local function open_scan(denied4, denied3)
+		local data = pattern_scan()
+		data.columns[1].cells["4"] = if denied4 then { state = "closed", list = "Off in alpha",
+			policyClose = { reason = "deny", member = "skill:annotation" } } else { state = "open", tokens = 77 }
+		data.columns[1].cells["3"] = if denied3 then { state = "closed", list = "Off in alpha",
+			policyClose = { reason = "deny", member = "rule:review" } } else { state = "open" }
+		return data
+	end
+	local function deny_reply(id, item)
+		return { version = 1, id = id, op = "deny", effect = id .. "-hash", phase = "planned", surprises = {},
+			reach = { list = "Off in alpha", item = item, copies = {}, policyChanges = {},
+				spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } } },
+			before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} }
+	end
+	local function done_reply(id, op, parent)
+		return { version = 1, id = id, op = op or "deny", phase = "done", parent = parent }
+	end
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	page.wide = true
+	open_page(page)
+	finish(open_scan(false, false))
+	local function cell(index) Kit.act(page, "kit-w-cell-row", page.stamp .. ":" .. index .. ":1") end
+	local function sent(verb)
+		local argv = requests[1] and requests[1].argv
+		return argv ~= nil and argv[6] == verb
+	end
+	local function deny(id)
+		cell(4)
+		finish(deny_reply(id, "skill:annotation"))
+		finish(done_reply(id))
+		finish(open_scan(true, false))
+	end
+	local function foot_undo()
+		local function walk(node)
+			if type(node) ~= "table" then return nil end
+			local click = node.p and node.p.actions and node.p.actions.click
+			if click and click:match("^kit%-w%-undo=") then return click end
+			for _, child in node.c or {} do
+				local found = walk(child)
+				if found then return found end
+			end
+			return nil
+		end
+		return walk(View.footer(page)[1])
+	end
+
+	deny("d1")
+	Kit.act(page, "kit-row", page.stamp .. ":4")
+	check("the open item keeps the foot's Undo", foot_undo() == "kit-w-undo=d1")
+	Kit.key(page, { name = "escape" })
+	check("esc closes the item and never undoes", page.selected == nil and foot_undo() == "kit-w-undo=d1")
+	Kit.act(page, "kit-row", page.stamp .. ":4")
+	Kit.act(page, "kit-row", page.stamp .. ":3")
+	check("opening another item keeps it", foot_undo() == "kit-w-undo=d1")
+	Kit.act(page, "kit-close")
+	Kit.key(page, { name = "escape" })
+	check("another esc keeps it", foot_undo() == "kit-w-undo=d1")
+	Kit.leave(page)
+	check("leaving Kit calls no journal and keeps it", #requests == 0 and page.undo.id == "d1")
+	open_page(page)
+	finish({ version = 1, unchanged = true })
+	check("the next visit shows it", foot_undo() == "kit-w-undo=d1")
+
+	local reloaded = Kit.init({}, api, Kit.save(page), { render = function() end, focus = function() end, reveal = function() end })
+	open_page(reloaded)
+	finish(open_scan(true, false))
+	Kit.act(reloaded, "kit-w-undo", "d1")
+	check("a reload keeps it, and Undo runs it", sent("undo") and table.find(requests[1].argv, "d1")
+		and not table.find(requests[1].argv, "--if-exact"))
+	finish(done_reply("u-reload", "undo-deny", "d1"))
+	finish(open_scan(false, false))
+	check("and ends it", reloaded.undo == nil)
+	Kit.leave(reloaded)
+
+	cell(4)
+	check("the inverse gesture runs the last change's Undo, only if the disk still matches", sent("undo")
+		and table.find(requests[1].argv, "d1") and table.find(requests[1].argv, "--if-exact"))
+	check("the cell shows the result at once", require("../lib/kit_write").pending_cell(page, page.model.items[4], page.model.columns[1]) == "open")
+	finish(done_reply("u1", "undo-deny", "d1"))
+	check("its Undo is gone with it, and Kit checks again", page.undo == nil and sent("scan"))
+	finish(open_scan(false, false))
+
+	deny("d2")
+	cell(4)
+	finish({ version = 1, id = "d2", phase = "done", refused = "Changed on disk: /x", code = "undo-refused" })
+	check("a changed disk plans the gesture instead, with no word of it", sent("plan") and inputs.request.op == "allow"
+		and page.write.error == nil and page.recover_id == nil and page.undo.id == "d2")
+	finish({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-close")
+
+	-- A change that runs: a click on the last change's cell waits, then plans as a new change against the newer one.
+	cell(3)
+	finish(deny_reply("d3", "rule:review"))
+	check("the other deny applies", sent("apply"))
+	cell(4)
+	check("a click during Apply waits", #requests == 1 and page.cell_queue[1].column == "alpha" and page.cell_queue[1].key == page.model.items[4].key)
+	finish(done_reply("d3"))
+	finish(open_scan(true, true))
+	check("then plans its own target, not the older change's Undo", sent("plan") and inputs.request.op == "allow"
+		and inputs.request.path == page.model.items[4].path and page.undo.id == "d3")
+	finish({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-close")
+
+	cell(3)
+	check("the inverse of the newer change runs its Undo", sent("undo") and table.find(requests[1].argv, "d3"))
+	cell(4)
+	check("a click while that Undo runs waits", #requests == 1 and page.cell_queue ~= nil)
+	finish(done_reply("u3", "undo-deny", "d3"))
+	finish(open_scan(true, false))
+	check("and then acts on its own cell", sent("plan") and inputs.request.path == page.model.items[4].path)
+	finish({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-close")
+
+	local function reopen()
+		while requests[1] do finish(open_scan(false, false)) end
+		Kit.act(page, "kit-refresh")
+		finish(open_scan(false, false))
+	end
+	-- Another window undid the change: the gesture plans, and the stale Undo goes.
+	reopen()
+	deny("d5")
+	cell(4)
+	finish({ version = 1, id = "d5", phase = "undone", refused = "Operation d5 is not ready for Undo", code = "undo-refused" })
+	check("an Undo already run elsewhere leaves no Undo and plans the gesture", page.undo == nil and sent("plan") and inputs.request.op == "allow")
+	finish({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-close")
+
+	-- A set-aside's Undo stays while the inverse gesture it replaces fails.
+	reopen()
+	deny("d6")
+	require("../lib/kit_write").local_change(page, "Dismiss annotation", {})
+	cell(4)
+	finish({ version = 1, id = "d6", refused = "Another command holds the journal", retryable = true })
+	check("a failed inverse keeps the set-aside's Undo", page.local_undo and page.local_undo.what == "Dismiss annotation")
+	page.local_undo = nil
+
+	-- A list named in New list or Other list is no cell to turn back.
+	reopen()
+	deny("d7")
+	page.write.form = { kind = "cell", item = page.model.items[4].key, column = "alpha", spheres = {}, buffers = {}, errors = {},
+		order = {}, original = {}, values = {}, presence = {}, conditions = {}, original_conditions = {}, lists = {} }
+	Kit.act(page, "kit-w-other-list", "Night shift")
+	check("Other list after a cell change plans its list", sent("plan") and inputs.request.op == "other-list" and page.undo.id == "d7")
+	finish({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-close")
+
+	Kit.act(page, "kit-display")
+	Kit.act(page, "kit-w-history")
+	check("Recent changes opens from Kit display", sent("history") and page.history ~= nil)
+	finish({ version = 1, entries = {} })
+	Kit.act(page, "kit-w-history-close")
+
+	-- Recent changes: the journal's list, each with Undo or why not.
+	reopen()
+	deny("d4")
+	Kit.act(page, "kit-w-history")
+	check("History asks the journal", sent("history"))
+	local function entry(id, op, name, more)
+		local row = { id = id, op = op, request = { op = op }, draft = { op = op, selection = { { name = name } } } }
+		for key, value in more or {} do row[key] = value end
+		return row
+	end
+	local denied = entry("d4", "deny", "annotation")
+	denied.draft.reach = { item = "skill:annotation", spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } } }
+	finish({ version = 1, entries = { denied, entry("old", "edit", "review", { blocked = "later", by = denied }),
+		entry("on", "edit", "review", { request = { op = "edit", verb = "Turn on" }, blocked = "access" }) } })
+	local sheet = View.sheet(page)
+	local function find(node, ok)
+		if type(node) ~= "table" then return nil end
+		if node.p and ok(node.p) then return node end
+		for _, child in node.c or {} do
+			local found = find(child, ok)
+			if found then return found end
+		end
+		return nil
+	end
+	check("each row words its change as its foot line did, and a blocked one why",
+		find(sheet, function(p) return p.text == "Changed again by Deny annotation in alpha" end)
+		and find(sheet, function(p) return p.text == "Turn on review" end) and find(sheet, function(p) return p.text == "No write access" end)
+		and find(sheet, function(p) return p.actions and p.actions.click == "kit-w-history-undo=d4" end)
+		and not find(sheet, function(p) return p.actions and p.actions.click == "kit-w-history-undo=old" end))
+	Kit.key(page, { name = "escape" })
+	check("esc closes the list and undoes nothing", page.history == nil and #requests == 0 and page.undo.id == "d4")
+	Kit.act(page, "kit-w-history")
+	finish({ version = 1, entries = { entry("new", "edit", "x"), denied } })
+	Kit.act(page, "kit-w-history-undo", "d4")
+	check("an older row undoes its own change", sent("undo") and table.find(requests[1].argv, "d4") and not table.find(requests[1].argv, "--if-exact"))
+	finish({ version = 1, id = "d4", phase = "done", refused = "Changed again by edit · x", code = "undo-refused" })
+	check("a refusal before any write leaves nothing to recover and reads the list again", page.recover_id == nil
+		and page.history.error == "Changed again by edit · x" and sent("history"))
+	finish({ version = 1, entries = {} })
+	finish(open_scan(true, false))
+	Kit.leave(page)
+end
 
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
 after_undo.project.text = "/home/alpha/nested"
@@ -1094,7 +1316,7 @@ do
 	finish({ version = 1, id = "chip", op = "deny", phase = "done" })
 	local done_bar = View.footer(page)[1]
 	check("the applied chip leaves Undo with its one line and no Keep", page.undo.id == "chip" and page.selected == open_item
-		and visible(done_bar, "Undo") and visible(done_bar, "Last change · Deny · annotation in alpha") and not visible(done_bar, "Keep"))
+		and visible(done_bar, "Undo") and visible(done_bar, "Deny annotation in alpha") and not visible(done_bar, "Keep"))
 	finish({ version = 1, unchanged = true })
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
 	check("the next change plans first, with the last one's Undo still open",
@@ -1105,7 +1327,7 @@ do
 	finish(surprised)
 	local bar = View.sheet(page)
 	check("a plan with a surprise shows its headline and the surprise, the rest under Details",
-		#requests == 0 and visible(bar, "Deny · annotation in alpha") and visible(bar, "List Off in alpha matches skill:annotation in 2 files")
+		#requests == 0 and visible(bar, "Deny annotation in alpha") and visible(bar, "List Off in alpha matches skill:annotation in 2 files")
 			and visible(bar, "Apply") and visible(bar, "Details") and not visible(bar, "Attach list Off in alpha to alpha")
 			and not visible(bar, "Other projects are unchecked") and not visible(bar, "/learned/annotation/SKILL.md"))
 	Kit.act(page, "kit-w-details")
@@ -1114,10 +1336,7 @@ do
 	check("a draft that waits leaves the last change's Undo open", page.undo.id == "chip" and #requests == 0)
 	Kit.act(page, "kit-row", page.stamp .. ":4")
 	Kit.act(page, "kit-close")
-	check("closing the item keeps the change", page.undo.id == "chip" and #requests == 1
-		and table.find(requests[1].argv, "done") and table.find(requests[1].argv, "chip"))
-	finish({ version = 1, id = "chip", op = "deny", phase = "done", closed = true })
-	check("its Undo ends once the journal closed it", page.undo == nil and #requests == 0)
+	check("closing the item keeps the change's Undo, with no journal call", page.undo.id == "chip" and #requests == 0)
 	page.cursor_key = cursor_before
 
 	Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
@@ -1177,14 +1396,14 @@ do
 	verify_children(layer)
 	local destination = Fake.by_class(layer, "is-cur")[1]
 	check("wrapping past the current bundle reveals the destination Return will use",
-		destination and destination.p.actions.click == "kit-w-target=/home/beta/.agents"
+		destination and destination.p.actions.click:match("^kit%-w%-target=.-\31/home/beta/%.agents$")
 			and choice_path == Fake.event_id(layer, destination, "layer"))
 	Kit.key(page, { name = "enter" })
 	check("the arrows skip the current bundle and Return moves the item to the next",
 		#requests == 1 and inputs.request.op == "move" and inputs.request.destination == "/home/beta/.agents")
 	finish({ version = 1, id = "move", op = "move", effect = "hash", phase = "planned", destination = "/home/beta/.agents",
 		selection = { { name = "publish-manual" } }, before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
-	check("a draft starts with what it does, to what, and where", visible(View.sheet(page), "Move · publish-manual → beta"))
+	check("a draft starts with what it does, to what, and where", visible(View.sheet(page), "Move publish-manual → beta"))
 	Kit.act(page, "kit-w-clear")
 
 	Kit.act(page, "kit-w-pick", page.stamp .. ":1")
@@ -1401,8 +1620,7 @@ do
 		Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
 		finish({ version = 1, id = "left", effect = "hash", phase = "planned" })
 		Kit.act(page, "kit-w-apply", "left:hash")
-		check("Apply keeps the recovered change first", table.find(requests[1].argv, "done") and table.find(requests[1].argv, "partial"))
-		finish({ version = 1, id = "partial", op = "delete", phase = "done", closed = true })
+		check("Apply waits for the host with no journal call, and the last Undo stays", #requests == 0 and page.undo.id == "partial")
 		Kit.leave(page)
 		open_page(page)
 		ready("ready")
@@ -1601,7 +1819,8 @@ do
 			return false
 		end
 		check("an open chip offers Deny in its sphere", chip_actions(long, 1).hold[1].label == "Deny in alpha")
-		check("an absent chip explains why the sphere does not get it", chip_actions(long, 26).hold[1].detail == "Not loaded here")
+		check("an absent chip offers to give the item to its sphere", chip_actions(long, 26).hold[1].label == "Give to alpha…"
+			and chip_actions(long, 26).hold[1].icon == "plus")
 		long.write.parked = { kind = "new-bundle" }
 		local parked_chip = chip_actions(long, 1)
 		Kit.act(long, "kit-chip-select", long.stamp .. ":1")
@@ -1619,9 +1838,6 @@ do
 		end
 		check("without a sphere the phone keeps both parked draft controls", phone_control("kit-w-resume") and phone_control("kit-w-discard"))
 		long.write.parked = nil
-		long.write.openUndo = { id = "previous", op = "delete" }
-		check("without a sphere the phone keeps Review journal", phone_control("kit-w-review-journal"))
-		long.write.openUndo = nil
 		long.model.columns = columns
 		check("Select starts beside the sphere", foot_has("Select") and foot_has("alpha"))
 		Kit.act(long, "kit-chip-select")
@@ -1800,6 +2016,8 @@ do
 	notice("broken-skill", 1, { category = "blank-description", action = { label = "Open skill" } })
 	raw.columns[1].cells["1"] = nil
 	notice("rule-secret", 2, { line = 17, category = "credential-token", value = secret, action = { label = "Review rule" } })
+	-- Not a secret keeps the file's mtime: the notice returns once the file changes.
+	raw.items[2].mtime = 7
 	notice("learned-skill", 4, { sphere = "alpha", skill = "annotation", message = "Learned in projects in alpha", action = { label = "Review move" } })
 	table.insert(raw.items, { name = "preview-tools", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents" })
 	raw.columns[1].cells["6"] = { state = "open" }
@@ -1829,7 +2047,34 @@ do
 		return false
 	end
 	local body = View.body(page, nil, cx)
-	check("broken skill has a row action", has(body, "Open skill"))
+	-- A blank description is fixed in Kit: the row's verb opens the item with the caret in Description.
+	check("a blank description's row leads with Fix, not Open skill", has(body, "kit-w-row-fix=" .. page.stamp .. ":1") and not has(body, "Open skill"))
+	check("a possible secret's row opens its file at its line, and offers Not a secret",
+		has(body, "Open line 17") and has(body, "kit-proactive-line=" .. page.stamp .. ":2") and has(body, "Not a secret"))
+	-- Not a secret sets the notice aside at once; Undo in the foot brings it back, with no CLI call.
+	local calls = #requests
+	Kit.act(page, "kit-secret-no", page.stamp .. ":2:2")
+	check("Not a secret hides the notice and names itself beside Undo",
+		not has(View.body(page, nil, cx), "Open line 17") and has(View.footer(page), "Mark " .. raw.items[2].name .. " as not a secret"))
+	Kit.act(page, "kit-undo-local")
+	check("Undo of Not a secret brings the notice back without a write", has(View.body(page, nil, cx), "Open line 17")
+		and not has(View.footer(page), "as not a secret") and #requests == calls)
+	-- A full record (512) evicts its oldest entry for a new set-aside; Undo puts that entry back too.
+	local full = {}
+	for i = 1, 512 do full["old\t" .. i] = 100 + i end
+	kv.kit_faults_left_v1 = full
+	Kit.act(page, "kit-secret-no", page.stamp .. ":2:2")
+	local function size(t) local n = 0; for _ in t do n += 1 end; return n end
+	local stored = kv.kit_faults_left_v1
+	check("a set-aside on a full record evicts the oldest entry", size(stored) == 512 and stored["old\t1"] == nil
+		and stored[Model.notice_key(page.model.row_notices[2])] == 7)
+	Kit.act(page, "kit-undo-local")
+	stored = kv.kit_faults_left_v1
+	check("Undo of that set-aside restores the evicted entry and drops the new one", size(stored) == 512 and stored["old\t1"] == 101
+		and stored[Model.notice_key(page.model.row_notices[2])] == nil)
+	kv.kit_faults_left_v1 = nil
+	Kit.act(page, "kit-proactive-line", page.stamp .. ":2")
+	check("Open line opens the rule at its line", opened == raw.items[2].path .. ":17")
 	Kit.act(page, "kit-proactive", page.stamp .. ":1")
 	check("Open skill opens the manifest represented by the row", opened == raw.items[1].path)
 	Kit.act(page, "kit-proactive", page.stamp .. ":2")
@@ -1854,7 +2099,7 @@ do
 	Kit.act(page, "kit-cost-view", "alpha")
 	check("a costly sphere's row selects that sphere", page.only and page.column_name == "alpha")
 	check("a broken item stays beside its attached bundle even when omp does not load it",
-		has(View.body(page, nil, cx), "Open skill"))
+		has(View.body(page, nil, cx), "kit-w-row-fix=" .. page.stamp .. ":1"))
 	Kit.act(page, "kit-proactive", page.stamp .. ":3")
 	local argv = requests[1].argv
 	check("Review move asks Kit for the suggested destination", table.find(argv, "move-learned") and argv[#argv] == "alpha")
@@ -2135,18 +2380,19 @@ do
 		not text(View.body(page, nil, cx), "Not read in 30 days") and #requests == 0)
 	click("kit-column=1")
 	notice(5)
-	check("Deny starts a deny draft for the exact skill and sphere, not an apply",
+	check("Deny plans the deny of the exact skill and sphere",
 		#requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "deny"
 			and inputs.request.path == raw.items[1].path and table.concat(inputs.request.spheres, ",") == "alpha")
-	-- No surprise in the plan, but Kit suggested this deny: it still waits for Apply.
 	finish({ version = 1, id = "deny", op = "deny", phase = "planned", effect = "checked", surprises = {},
 		before = { projects = {} }, after = { projects = {} }, selection = { raw.items[1] }, steps = {}, warnings = {},
 		reach = { item = "skill:publish-manual", spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } }, copies = {} } })
-	check("the reviewed deny names the skill and sphere before Apply",
-		text(View.sheet(page), "Deny · publish-manual in alpha") and text(View.sheet(page), "Apply") and #requests == 0)
-	click("kit-w-clear")
+	check("with no surprise the suggested deny applies at once, as its cell does",
+		#requests == 1 and table.find(requests[1].argv, "apply") and table.find(requests[1].argv, "deny"))
+	finish({ version = 1, id = "deny", op = "deny", phase = "done" })
+	while requests[1] do finish(raw) end
 	click("kit-column=3")
-	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" end)
+	-- The Mac's button (the phone's loadout line names the verb on a span; its whole line is the control).
+	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" and p.actions ~= nil end)
 	check("an installed source offers Use in the suggested sphere", use and use.actions.click)
 	local function attach_draft(id, surprises)
 		return { version = 1, draft = { id = id, op = "source-attach", phase = "planned", effect = id .. "-effect", warnings = {},
@@ -2194,7 +2440,7 @@ do
 	finish(scan(1))
 	local undo = node({ c = View.footer(page) }, function(p) return p.title == "Undo" end)
 	check("the attached source has an Undo control, and its line names what agents get",
-		undo and undo.actions.click and text({ c = View.footer(page) }, "Last change · Router skills in gamma · router"))
+		undo and undo.actions.click and text({ c = View.footer(page) }, "Also use Router skills in gamma · router"))
 	click(undo.actions.click)
 	check("Undo targets the attachment journal", #requests == 1 and table.find(requests[1].argv, "undo")
 		and table.find(requests[1].argv, "attach-draft"))
@@ -2221,7 +2467,7 @@ do
 	finish({ version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" } })
 	finish(scan(1))
 	check("the sheet closes and the Undo line names the source, its spheres and its skill",
-		page.sources.form == nil and text({ c = View.footer(page) }, "Last change · Next.js in alpha, gamma · next")
+		page.sources.form == nil and text({ c = View.footer(page) }, "Add source Next.js in alpha, gamma · next")
 			and node({ c = View.footer(page) }, function(p) return p.title == "Undo" end))
 	click("kit-w-undo=add-direct")
 	check("Undo takes the added source back", #requests == 1 and table.find(requests[1].argv, "undo")
@@ -2393,9 +2639,8 @@ do
 	local calls = 0
 	local page = { write = { parked = parked, picked = { "a" } }, undo = { id = "source-change", op = "source-add" },
 		callbacks = {}, write_cli = function() calls += 1 end }
-	Write.act(page, "kit-w-done")
 	Write.act(page, "kit-w-undo", "source-change")
-	check("source Done and Undo keep a parked draft and picks instead of replacing them",
+	check("a source Undo keeps a parked draft and picks instead of replacing them",
 		page.write.parked == parked and page.write.picked[1] == "a" and calls == 0 and page.write.error ~= nil and page.undo ~= nil)
 end
 do
@@ -2892,8 +3137,10 @@ do
 	click("kit-g-push")
 	check("Push runs with --yes", queue[1].argv:find("git push --json --yes", 1, true) ~= nil)
 	reply({ version = 1, pushed = true, remote = { name = "origin", url = "u" }, branch = "main", commit = "abc1234def" })
-	check("a push shows its success line", find(sheet_or_item(page, mac), "Pushed main to origin · abc1234") ~= nil)
-	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 })) end
+	check("a push that succeeds closes its sheet", page.git.form == nil and sheet_or_item(page, mac) == nil)
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 0 })) end
+	check("and the chip names it", chip("Pushed main · abc1234 · Git") ~= nil)
+	refresh(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 }))
 	click("kit-g-push")
 	reply({ version = 1, refused = "Push rejected", push = { reason = "non-fast-forward", detail = "Updates were rejected" } })
 	sheet = sheet_or_item(page, mac)
@@ -2922,9 +3169,9 @@ do
 	click("kit-g-do-retry")
 	check("Retry commits the recorded plan", queue[1].argv:find("git retry plan-7 --json --yes", 1, true) ~= nil)
 	reply({ version = 1, git = { state = "committed", commit = "fedcba987" } })
-	check("a retried commit shows its ID", find(sheet_or_item(page, mac), "Committed · fedcba9") ~= nil)
-	while #queue > 0 do reply(status({})) end
-	click("kit-g-close")
+	check("a retry that commits closes its sheet", page.git.form == nil)
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main" })) end
+	check("and the chip names the commit", chip("Committed · fedcba9 · Git") ~= nil)
 
 	-- Spheres file history: its state, Keep and Stop, the sweep, and Restore.
 	local function policy(fields)
@@ -2950,10 +3197,18 @@ do
 	click("kit-g-sweep")
 	check("Commit runs the spheres file sweep with --yes", queue[1].argv:find("git policy --json --yes", 1, true) ~= nil)
 	reply({ version = 1, commits = { "c1", "c2" }, policy = policy({}) })
-	check("the sweep names its commits", find(sheet_or_item(page, mac), "Committed 2 changes") ~= nil)
+	check("the sweep closes its sheet", page.git.form == nil)
 	while #queue > 0 do reply(with(policy({}))) end
+	check("and the chip names its commits", chip("Committed 2 changes · Git") ~= nil)
+
+	refresh(with(policy({ pending = 1 })))
+	click("kit-g-sweep")
+	reply({ version = 1, commits = { "c3" }, policy = policy({ secret = true, gap = true }) })
+	while #queue > 0 do reply(with(policy({ secret = true, gap = true }))) end
+	check("a sweep that finds a secret keeps its sheet with Review changes", page.git.form and page.git.form.screen == "policy"
+		and find(sheet_or_item(page, mac), "Review changes") ~= nil)
 	click("kit-g-close")
-	check("history on with nothing open shows the plain Git state", chip("main · abc1234 · Git") ~= nil)
+	while #queue > 0 do reply({ version = 1, commits = {} }) end
 
 	refresh(with(policy({ secret = true }), { outside = 1 }))
 	check("a plaintext secret in the spheres file comes first", chip("Spheres file: plaintext secret · Review") ~= nil)
@@ -3037,7 +3292,7 @@ do
 		before = { projects = { { path = "/home/alpha/app", count = 3, tokens = 3400 } } },
 		after = { projects = { { path = "/home/alpha/app", count = 1, tokens = 630 } } }, warnings = {}, steps = {} })
 	local bar = View.sheet(page)
-	check("the Restore draft names its commit", find(bar, "Restore spheres file · from abc1234") ~= nil)
+	check("the Restore draft names its commit", find(bar, "Restore spheres file from abc1234") ~= nil)
 	check("the Restore draft shows the reach of each sphere before and after",
 		find(bar, "alpha: Denies skill:x → Nothing") ~= nil and find(bar, "beta: No sphere → Uses ~/beta/.agents") ~= nil)
 	check("a project count takes the after count's noun and the short token form",
@@ -3241,7 +3496,7 @@ do
 	finish({ version = 1, id = "desc", op = "edit", phase = "done" })
 	local bar = View.footer(page)[1]
 	check("the edit leaves Undo in the foot, no Keep, and the item open",
-		page.undo.id == "desc" and page.undo.auto and visible(bar, "Undo") and not visible(bar, "Keep")
+		page.undo.id == "desc" and visible(bar, "Undo") and not visible(bar, "Keep")
 			and page.selected ~= nil and page.fields.original.description == "Edited in place")
 	finish(pattern_scan())
 	check("after the write Kit reads the fields again", #field_reads == 1)
@@ -3300,9 +3555,7 @@ do
 	finish({ version = 1, id = "mine", op = "edit", phase = "done" })
 	finish(pattern_scan())
 	Kit.act(page, "kit-close")
-	check("closing the item keeps the change", table.find(requests[1].argv, "done") and table.find(requests[1].argv, "mine"))
-	finish({ version = 1, id = "mine", op = "edit", phase = "done", closed = true })
-	check("Undo ends once the journal closed the change", page.undo == nil)
+	check("closing the item keeps the change's Undo, with no journal call", page.undo.id == "mine" and #requests == 0)
 
 	-- The first change to a plain folder asks; Allow retries the edit, and its refusal still sits at the field.
 	Kit.act(page, "kit-row", page.stamp .. ":1")
@@ -3511,28 +3764,12 @@ do
 	check("the fields read again keep the newer text, expecting what the save wrote",
 		page.fields.buffers.description.text == "First and more" and page.fields.values.description == "First")
 
-	-- The next change plans with the last change's Undo open: a refusal leaves it, overlap offers the journal.
+	-- The next change plans with the last change's Undo open: a refusal leaves it, and the next Apply replaces it.
 	Kit.act(page, "kit-w-field-leave")
-	check("the next change plans before it keeps the last one", #requests == 1 and requests[1].argv[6] == "plan"
+	check("the next change plans with the last one still open", #requests == 1 and requests[1].argv[6] == "plan"
 		and inputs.request.expected.description == "First" and page.undo.id == "first")
 	refuse_with({ version = 1, refused = "stop" })
 	check("a refused plan keeps the last change's Undo", page.undo.id == "first" and #requests == 0)
-	Kit.act(page, "kit-w-clear")
-	Kit.event(page, { ev = "focus", id = string.format(FIELD_PATH, "description") })
-	Kit.act(page, "kit-w-field-leave")
-	refuse_with({ version = 1, refused = "Open Undo entry first touches /home/alpha/.agents", openUndo = { id = "first", op = "edit" },
-		actions = { "Review journal" } })
-	check("a plan that the open entry blocks offers Review journal", page.undo.id == "first" and page.write.openUndo.id == "first"
-		and visible(View.footer(page)[1], "Review journal"))
-	Kit.act(page, "kit-w-clear")
-	Kit.event(page, { ev = "focus", id = string.format(FIELD_PATH, "description") })
-	Kit.act(page, "kit-w-field-leave")
-	finish(field_edit_reply("second", {}))
-	check("a plan that can apply keeps the last change first", #requests == 1 and table.find(requests[1].argv, "done")
-		and table.find(requests[1].argv, "first"))
-	refuse_with({ version = 1, refused = "Operation first is not ready to close" })
-	check("when the journal does not close it, its Undo stays and the plan waits with Apply",
-		page.undo.id == "first" and #requests == 0 and page.write.plan.id == "second" and visible(View.sheet(page), "Apply"))
 	Kit.act(page, "kit-w-clear")
 
 	-- Leave a field to start a write, type in another while it runs, then open another item.
@@ -3545,9 +3782,8 @@ do
 	answer_fields({ { key = "condition", value = { "foo", "bar" }, present = true } })
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	skill_fields("First")
-	check("text typed in a field while a write ran is back after the item switch, not saved",
-		page.fields.buffers.description.text == "Typed during the write" and #requests == 1 and table.find(requests[1].argv, "done"))
-	finish({ version = 1, id = "first", op = "edit", phase = "done", closed = true })
+	check("text typed in a field while a write ran is back after the item switch, not saved, with no journal call",
+		page.fields.buffers.description.text == "Typed during the write" and #requests == 0 and page.undo.id == "first")
 
 	-- A rule whose condition changed in another window keeps the reader's rows one tap away.
 	Kit.act(page, "kit-row", page.stamp .. ":2")
@@ -3571,6 +3807,30 @@ do
 		inputs.request.fields.condition[2] == "bar" and inputs.request.expected.condition[1] == "theirs")
 	refuse_with({ version = 1, refused = "stop" })
 	Kit.act(page, "kit-w-clear")
+
+	-- Always pressed while another change applies (its journal entry runs): the press waits and shows, then saves.
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	if page.fields.loading then answer_fields({ { key = "condition", value = { "foo" }, present = true } }) end
+	page.fields.values.alwaysApply, page.fields.presence.alwaysApply = true, true
+	page.recover_id = "applying"
+	local before_always = #requests
+	Kit.act(page, "kit-w-always", "off")
+	check("Always pressed during Apply waits, shows its new state and sends nothing", page.fields.always_queued == false
+		and Write.always(page.fields) == false and #requests == before_always)
+	page.recover_id = nil
+	Write.sync_fields(page)
+	check("once Kit can write, the waiting Always saves", #requests == before_always + 1 and inputs.request.op == "edit"
+		and inputs.request.fields.alwaysApply == api.json.null and inputs.request.expected.alwaysApply == true
+		and inputs.request.expectedPresent.alwaysApply == true and page.fields.always_queued == nil)
+	refuse_with({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-clear")
+	-- Turn on and the other write verbs are off while Kit cannot take a write: no press is lost.
+	page.write_busy = true
+	local Writes = require("../lib/kit_write_view")
+	local off_label, off_act = Writes.fix(page, { disabled = true, kind = "skill", name = "x", index = 1, path = "/home/alpha/.agents/skills/x/SKILL.md",
+		group = page.model.items[1].group })
+	check("Turn on is off while a write runs", off_label == "Turn on" and off_act == nil)
+	page.write_busy = nil
 
 	-- A list with an empty entry or one with an edge space shows as its JSON list, and saves as it is.
 	Kit.act(page, "kit-row", page.stamp .. ":1")
@@ -3614,7 +3874,7 @@ do
 		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
 	check("a new bundle with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
 	finish({ version = 1, id = "bundle", op = "new-bundle", phase = "done" })
-	check("the new bundle leaves Undo without Keep", page.undo.id == "bundle" and page.undo.auto
+	check("the new bundle leaves Undo without Keep", page.undo.id == "bundle"
 		and not visible(View.footer(page)[1], "Keep") and page.write.form == nil)
 	finish(pattern_scan())
 
@@ -3625,10 +3885,7 @@ do
 		and inputs.request.op == "other-list" and inputs.request.list == "Review" and page.undo.id == "bundle")
 	finish({ version = 1, id = "list", op = "other-list", effect = "l", phase = "planned", surprises = {},
 		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
-	check("Other list… keeps the last change once its plan can apply", #requests == 1
-		and table.find(requests[1].argv, "done") and table.find(requests[1].argv, "bundle"))
-	finish({ version = 1, id = "bundle", op = "new-bundle", phase = "done", closed = true })
-	check("Other list… with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
+	check("Other list… with no surprise applies at once, with no journal call for the last change", #requests == 1 and requests[1].argv[6] == "apply")
 	finish({ version = 1, id = "list", op = "other-list", phase = "done" })
 	finish(pattern_scan())
 	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":1:1")
@@ -3653,10 +3910,100 @@ do
 	check("⏎ sets up the folder through the direct path", inputs.request.op == "setup-folder" and inputs.request.destination == "/home/kit")
 	finish({ version = 1, id = "setup", op = "setup-folder", effect = "s", phase = "planned", surprises = {}, kitFolder = { path = "/home/kit" },
 		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
-	finish({ version = 1, id = "list", op = "other-list", phase = "done", closed = true })
 	check("a Kit folder with no Shelf to move applies at once", #requests == 1 and requests[1].argv[6] == "apply")
 	finish({ version = 1, id = "setup", op = "setup-folder", phase = "done" })
-	check("a folder set up at once ends its Undo by itself", page.undo.id == "setup" and page.undo.auto)
+	check("a folder set up at once leaves Undo with no Keep", page.undo.id == "setup" and not visible(View.footer(page)[1], "Keep"))
+	Kit.leave(page)
+end
+do
+	-- Allow in one sphere: a cell that a shared list denies opens there only, a restricted one gets the
+	-- sphere's own allow, and a closed cell offers no lists to deny it in.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	open_page(page)
+	-- Each reply is a new table: the page keeps parts of the one it reads.
+	local function shared_scan()
+		local data = scan(4300)
+		data.policyFile = "/home/spheres.json"
+		data.lists = { "Review", "Off in alpha", "Off in beta", "Team" }
+		data.columns[2] = { name = "beta", project = "/home/beta", checked = true, cells = {
+			["2"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
+			["4"] = { state = "open" },
+		} }
+		return data
+	end
+	finish(shared_scan())
+	local Write = require("../lib/kit_write")
+	local function choices()
+		local out = {}
+		for _, row in Write.choices(page, page.write.form) do table.insert(out, row.text) end
+		return table.concat(out, " | ")
+	end
+	local function stop()
+		finish({ version = 1, refused = "stop" })
+		Kit.act(page, "kit-w-close")
+	end
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:1")
+	check("a click on a cell a shared list denies allows it in that sphere only", #requests == 1
+		and inputs.request.op == "allow" and inputs.request.list == "Review" and inputs.request.spheres[1] == "alpha"
+		and #inputs.request.spheres == 1)
+	check("the cell shows the allow at once", Write.pending_cell(page, page.model.items[2], page.model.columns[1]) == "open")
+	finish({ version = 1, id = "allow", op = "allow", effect = "a", phase = "planned", surprises = {},
+		selection = { { name = "review", kind = "rule", path = page.model.items[2].path } },
+		reach = { list = "Review", item = "rule:review", allowIn = "alpha", kept = { "beta", "/home/gamma/one" }, copies = {},
+			spheres = { { sphere = "alpha", before = { open = false }, after = { open = true } } }, policyChanges = {} },
+		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
+	check("an allow with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
+	finish({ version = 1, id = "allow", op = "allow", phase = "done" })
+	check("its Undo line names the holders that keep the deny",
+		page.undo.id == "allow" and page.undo.what == "Allow review in alpha · beta, ~/gamma/one keep the deny")
+	finish(shared_scan())
+
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":2:1")
+	local shared = choices()
+	check("a shared deny offers Allow here and the lift for every sphere, and no list to deny it in",
+		shared == "Allow in alpha | Lift for every sphere using Review")
+	Kit.act(page, "kit-w-lift")
+	check("the lift for every sphere keeps the old lift", inputs.request.op == "lift" and inputs.request.list == "Review")
+	stop()
+
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":1:1")
+	check("a restricted cell offers Allow here before the file", choices() == "Allow in alpha | Edit restriction in spheres…")
+	Kit.act(page, "kit-w-allow")
+	check("Allow on a restricted cell plans the sphere's own allow", #requests == 1 and inputs.request.op == "allow"
+		and inputs.request.list == "Publishing" and inputs.request.spheres[1] == "alpha")
+	finish({ version = 1, id = "glob", op = "allow", effect = "g", phase = "planned",
+		surprises = { "alpha: skill:publish-* also allows publish-other" },
+		reach = { list = "Allow in alpha", item = "skill:publish-manual", allowIn = "alpha", opens = { "skill:publish-*" }, copies = {},
+			spheres = {}, policyChanges = {} },
+		before = { projects = {} }, after = { projects = {} }, warnings = { "alpha: skill:publish-* also allows publish-other" }, steps = {} })
+	check("a pattern that opens another skill waits as a draft that names it", #requests == 0
+		and visible(View.sheet(page), "alpha: skill:publish-* also allows publish-other")
+		and visible(View.sheet(page), "Allow publish-manual in alpha · by pattern skill:publish-*"))
+	Kit.act(page, "kit-w-clear")
+
+	local hold
+	any_node(View.body(page, nil, phone), function(p)
+		if p.key == "c1" and (p.class or ""):find("kit-chip-i", 1, true) then hold = p.actions.hold; return true end
+		return false
+	end)
+	check("the phone draws the restricted chip", hold ~= nil)
+	do
+		check("the hold menu allows a restricted chip in the sphere", hold[1].label == "Allow in alpha" and hold[1].detail == "Publishing"
+			and hold[1].id == "kit-chip-allow=" .. page.stamp .. ":1:1")
+		Kit.act(page, "kit-chip-allow", page.stamp .. ":1:1")
+		check("its Allow plans at once", #requests == 1 and inputs.request.op == "allow" and inputs.request.list == "Publishing")
+		finish({ version = 1, refused = "List Allow in alpha also applies in beta. Edit it in spheres." })
+		check("a refused allow opens the choices with the reason", page.write.form and page.write.form.kind == "cell"
+			and visible(View.sheet(page), "List Allow in alpha also applies in beta. Edit it in spheres."))
+		Kit.act(page, "kit-w-close")
+	end
+
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":4:1")
+	check("an open cell offers Deny and the lists, not another sphere's own Off list",
+		choices() == "Deny | Review | Off in alpha | Team | New list…")
 	Kit.leave(page)
 end
 
@@ -3951,8 +4298,11 @@ do
 		after = { projects = {
 			{ path = "/home/alpha/app", count = 3, tokens = 3400, checked = true, bundles = { "/home/kit/bundles/shared" } },
 			{ path = "/home/beta/app", count = 2, tokens = 900, unchecked = "omp timed out" } } },
-		changes = {}, warnings = { "Other projects are unchecked", "gamma: no projects folder to check what loads" }, steps = {} })
+		-- Tern's decoded tables have a protected metatable.
+		changes = {}, warnings = setmetatable({ "Other projects are unchecked", "gamma: no projects folder to check what loads" },
+			{ __metatable = "protected" }), surprises = { "Delete · old can no longer be undone" }, steps = {} })
 	local sheet = sheet_or_item(page, mac)
+	check("the draft says what Undo it takes away", has(sheet, "Delete · old can no longer be undone"))
 	check("the draft names the move, the folders and what moves",
 		has(sheet, "Move shared to Kit") and has(sheet, "~/work/shared") and has(sheet, "~/kit/bundles/shared") and has(sheet, "rules · skills"))
 	check("the draft says what stays and why", has(sheet, "guard.ts: imports package zod"))
@@ -3990,24 +4340,6 @@ do
 		and has(sheet_or_item(page, mac), "already in use"))
 	Kit.event(page, { ev = "action", act = "kit-w-close" })
 	while #queue > 0 do reply(raw) end
-	page.undo = { id = "adopt-1", op = "adopt-bundle" }
-	Kit.event(page, { ev = "action", act = "kit-w-done" })
-	check("Keep on a Move to Kit asks omp to check", #queue == 1 and queue[1].argv:find(" done ", 1, true) ~= nil and queue[1].argv:find("adopt-1 --yes", 1, true) ~= nil)
-	reply({ version = 1, id = "adopt-1", closed = false, refused = "2 projects left to check", remaining = 2 })
-	check("Keep goes on by itself while projects are left", #queue == 1 and queue[1].argv:find(" done ", 1, true) ~= nil and queue[1].argv:find("adopt-1 --yes", 1, true) ~= nil
-		and page.undo ~= nil and page.undo_checking == true)
-	reply({ version = 1, id = "adopt-1", closed = false, refused = "2 projects left to check", remaining = 2 })
-	check("Keep stops when a call checks no further project", #queue == 0 and page.undo.remaining == 2 and page.undo_checking == nil)
-	Kit.event(page, { ev = "action", act = "kit-w-done" })
-	reply({ version = 1, id = "adopt-1", closed = false, refused = "1 project left to check", remaining = 1 })
-	reply({ version = 1, id = "adopt-1", closed = true })
-	check("the check closes the move and ends Undo", page.undo == nil and page.undo_checking == nil)
-	page.undo = { id = "adopt-2", op = "adopt-bundle", remaining = 2 }
-	Kit.event(page, { ev = "action", act = "kit-w-done" })
-	reply({ version = 1, id = "adopt-2", closed = false, refused = "2 projects left to check", remaining = 2 })
-	check("Continue checks stops after one call that checks no further project", #queue == 0 and page.undo_checking == nil)
-	page.undo = nil
-
 	-- Also use: a draft whose Also use Kit proved is drafted again with Also use; a refusal keeps the paths draft.
 	local function paths_plan(id)
 		return { version = 1, id = id, op = "adopt-bundle", effect = "hash", phase = "planned",
@@ -4191,5 +4523,335 @@ do
 		and not Git.complete_remote("https://") and not Git.complete_remote("https://example.org") and not Git.complete_remote("https://example.org/")
 		and not Git.complete_remote("file://") and not Git.complete_remote("example.org:") and not Git.complete_remote("kit")
 		and not Git.complete_remote("https::https://example.org/me/kit.git"))
+	Kit.leave(page)
+end
+do
+	-- Give: a tap on a sphere that does not get the item names what it does there, never a deny.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	local function give_scan()
+		return {
+			version = 1, home = "/home", notices = {}, omp = { status = "ready", version = "19.6.1" },
+			bundles = {
+				{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "consented" }, ownSphere = "alpha" },
+				{ kind = "sphere", path = "/home/beta/.agents", owner = { kind = "consented" }, ownSphere = "beta", exists = false },
+				{ kind = "sphere", path = "/home/shared", owner = { kind = "consented" } },
+				{ kind = "shelf", path = "/home/shelf", owner = { kind = "consented" } },
+			},
+			items = {
+				{ name = "lint", kind = "skill", path = "/home/shared/skills/lint/SKILL.md", bundle = "/home/shared" },
+				{ name = "notes", kind = "skill", path = "/home/shared/skills/notes/SKILL.md", bundle = "/home/shared" },
+				{ name = "parked", kind = "skill", path = "/home/shelf/skills/parked/SKILL.md", bundle = "/home/shelf" },
+			},
+			columns = {
+				{ name = "alpha", project = "/home/alpha", checked = true, bundles = { "/home/shared" },
+					cells = { ["1"] = { state = "open" }, ["2"] = { state = "open" } } },
+				{ name = "beta", project = "/home/beta", checked = true, bundles = {}, cells = {} },
+			},
+		}
+	end
+	local function drain_lists()
+		for i = #requests, 1, -1 do
+			if table.find(requests[i].argv, "source") then
+				inputs.reply = { version = 1, sources = {}, notices = {}, imports = {}, spheres = { "alpha", "beta" } }
+				table.remove(requests, i).done({ status = 0, stdout = "reply" })
+			end
+		end
+	end
+	open_page(page)
+	finish(give_scan())
+	drain_lists()
+	local lint, beta = page.model.items[1], page.model.columns[2]
+	local wide = { cols = 145, rows = 45 }
+	check("a cell of a sphere that does not get the item takes a click that gives it",
+		any_node(View.body(page, nil, wide), function(p) return p.actions and p.actions.click == "kit-w-cell-row=" .. page.stamp .. ":1:2"
+			and p.title == "Give to beta" end))
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":1:2")
+	local sheet = View.sheet(page)
+	check("two ways open one sheet that names each effect and offers no deny or list", #requests == 0 and page.write.form.kind == "give"
+		and visible(sheet, "Also use shared in beta") and visible(sheet, "+2 items") and visible(sheet, "Move to beta's bundle")
+		and visible(sheet, "alpha loses it") and not visible(sheet, "Deny") and not visible(sheet, "New list…"))
+	Kit.act(page, "kit-w-give-use")
+	check("Also use plans the bundle for that sphere and shows the sphere getting the item at once",
+		#requests == 1 and inputs.request.op == "attach-bundle" and inputs.request.destination == "/home/shared"
+		and inputs.request.spheres[1] == "beta" and Write.pending_cell(page, lint, beta) == "open" and page.write.form == nil)
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
+	check("a click on another absent cell meanwhile waits as a Give, not a deny, and shows the sphere getting it", #requests == 1
+		and page.cell_queue and #page.cell_queue == 1 and page.cell_queue[1].after == "open"
+		and Write.pending_cell(page, page.model.items[2], beta) == "open")
+	finish({ version = 1, id = "use", op = "attach-bundle", effect = "u", phase = "planned", surprises = {}, destination = "/home/shared",
+		selection = { { kind = "bundle", path = "/home/shared", name = "shared" } }, before = { projects = {} }, after = { projects = {} },
+		warnings = {}, steps = {} })
+	check("Also use with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":3:2")
+	check("a click on another empty cell while the change applies waits its turn too", page.cell_queue and #page.cell_queue == 2
+		and page.cell_queue[2].after == "open" and page.cell_queue[2].column == "beta")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":3:2")
+	check("and a second click on it takes it back out", page.cell_queue and #page.cell_queue == 1)
+	finish({ version = 1, id = "use", op = "attach-bundle", phase = "done" })
+	check("the Undo line names the effect", page.undo.id == "use" and page.undo.what == "Also use shared in beta · +2 items")
+	finish(give_scan())
+	drain_lists()
+	check("after the scan, the waiting Give runs for its own item and sphere: two ways open their sheet",
+		page.write.form and page.write.form.kind == "give" and page.write.form.item == page.model.items[2].key
+		and page.write.form.column == "beta" and page.cell_queue == nil)
+	Kit.act(page, "kit-w-close")
+	-- A Shelf item has one way: the tap moves it at once, with no sheet.
+	Kit.act(page, "kit-row", page.stamp .. ":3")
+	check("a Shelf item's chips give it, with a plus", any_node(View.body(page, nil, wide), function(p)
+		return p.actions and p.actions.click == "kit-w-cell-row=" .. page.stamp .. ":3:2" and p.title == "Give to beta" end))
+	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":3:2")
+	check("one way applies at once: the Shelf item moves to the sphere's own bundle", page.write.form == nil
+		and inputs.request.op == "move" and inputs.request.destination == "/home/beta/.agents" and inputs.request.name == "parked")
+	finish({ version = 1, id = "shelf", op = "move", effect = "m", phase = "planned", surprises = {}, destination = "/home/beta/.agents",
+		selection = { { kind = "skill", path = "/home/shelf/skills/parked/SKILL.md", name = "parked" } }, before = { projects = {} },
+		after = { projects = {} }, warnings = {}, steps = {} })
+	while requests[1] and requests[1].argv[6] ~= "apply" do finish({ version = 1, id = "use", op = "attach-bundle", phase = "done", closed = true }) end
+	finish({ version = 1, id = "shelf", op = "move", phase = "done" })
+	check("its Undo line names the move", page.undo.what == "Move parked → beta")
+	Kit.leave(page)
+end
+do
+	-- A source's details: each sphere is a chip that uses the source there or stops it, at once with Undo.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	local cx = { cols = 145, rows = 45 }
+	local id, bundle = "22222222-2222-4222-8222-222222222222", "/home/kit/bundles/router"
+	local function node(root, check_props)
+		if not root then return nil end
+		if root.p and check_props(root.p) then return root.p end
+		for _, child in root.c or {} do
+			local found = node(child, check_props)
+			if found then return found end
+		end
+		return nil
+	end
+	local function titled(value) return node(View.body(page, nil, cx), function(p) return p.title == value end) end
+	local function click(act) Kit.event(page, { ev = "action", act = act }) end
+	-- The drawn control for `verb` (and a sphere's chip): its action names the source state that drew it.
+	local function drawn(verb, sphere)
+		local function match(p)
+			local act = p.actions and p.actions.click
+			local value = act and act:match("^" .. verb:gsub("%-", "%%-") .. "=(.*)$")
+			return value ~= nil and (sphere == nil or value:match("^%d+/(.*)$") == sphere)
+		end
+		local found = node(require("../lib/kit_source_view").sheet(page), match) or node(View.body(page, nil, cx), match)
+		return found and found.actions.click
+	end
+	local function tap(verb, sphere)
+		local act = drawn(verb, sphere)
+		if act then click(act) end
+	end
+	local function listing(spheres, attached)
+		return { version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" }, sources = { {
+			id = id, bundle = bundle, name = "Router", remote = "https://example.org/router.git", ref = { kind = "branch", name = "main" },
+			commit = "a1b2c3d4", skills = { { name = "router", path = "skills/router", files = {} } }, spheres = spheres, attached = attached,
+			setting = "text", login = false } } }
+	end
+	local function draft(op, did, surprises, extra)
+		local source = { id = id, name = "Router", bundle = bundle, spheres = { "alpha", "beta" },
+			skills = { { name = "router", path = "skills/router", files = {} } } }
+		for k, v in extra do source[k] = v end
+		return { version = 1, draft = { id = did, op = op, phase = "planned", effect = did .. "-effect", warnings = {}, surprises = surprises,
+			source = source } }
+	end
+	local function raw_scan()
+		local raw = scan(1)
+		raw.sourceSupport = true
+		table.insert(raw.columns, { name = "gamma", project = "/home/gamma", checked = true, cells = {} })
+		return raw
+	end
+	open_page(page)
+	finish(raw_scan())
+	finish(listing({ "alpha", "gamma" }, { "alpha" }))
+	click("kit-s-detail=" .. id)
+	local use = titled("Use in beta")
+	check("a sphere that does not use the source is a chip that uses it there",
+		use and use.actions.click:match("^kit%-s%-use=%d+/beta$") ~= nil and titled("Stop using in alpha") ~= nil)
+	local linked = titled("gamma gets it through another sphere")
+	check("a sphere that gets it through another sphere takes no tap", linked and linked.actions == nil)
+	tap("kit-s-use", "beta")
+	check("the chip asks for Use in that one sphere and shows it on at once",
+		#requests == 1 and table.find(requests[1].argv, "attach") and inputs.request.id == id
+			and table.concat(inputs.request.spheres, ",") == "beta" and (titled("Stop using in beta").class or ""):find("is-pending", 1, true) ~= nil)
+	finish(draft("source-attach", "use-beta", {}, { attachSpheres = { "beta" } }))
+	check("Use in with no surprise applies at once", #requests == 1 and table.find(requests[1].argv, "apply"))
+	finish({ version = 1, id = "use-beta", op = "source-attach", phase = "done" })
+	check("the details stay open, and the Undo line names the sphere", page.sources.form and page.sources.form.screen == "detail"
+		and node({ c = View.footer(page) }, function(p) return p.text == "Also use Router in beta · router" end))
+	check("until the list shows the change, the chip shows it and takes no tap", titled("Stop using in beta").actions == nil)
+	tap("kit-s-use", "beta")
+	local sent = false
+	for _, r in requests do if table.find(r.argv, "attach") or table.find(r.argv, "detach") then sent = true end end
+	check("a tap on it meanwhile sends nothing", not sent)
+	check("the details hold their own Undo for a sheet that covers Kit's foot", node(View.body(page, nil, cx), function(p)
+		return p.actions and p.actions.click == "kit-w-undo=use-beta" and (p.class or ""):find("kit-only-ph", 1, true) ~= nil end) ~= nil)
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "beta", "gamma" }, { "alpha", "beta" }))
+		else finish(raw_scan()) end
+	end
+	check("the list shows the new state and the chip stops breathing", page.sources.form.flip == nil
+		and (titled("Stop using in beta").class or ""):find("is-pending", 1, true) == nil)
+	click("kit-w-undo=use-beta")
+	check("Undo in Kit's foot works while the details stay open", #requests == 1 and table.find(requests[1].argv, "undo")
+		and table.find(requests[1].argv, "use-beta") and page.sources.form.screen == "detail")
+	finish({ version = 1, id = "undo-use", parent = "use-beta", op = "undo-source-attach", phase = "done" })
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
+	check("and its chips show the source out of that sphere again", titled("Use in beta") ~= nil)
+	-- Undo before the list shows the change: every chip takes a tap again once Undo ends.
+	tap("kit-s-use", "beta")
+	finish(draft("source-attach", "use-beta-2", {}, { attachSpheres = { "beta" } }))
+	finish({ version = 1, id = "use-beta-2", op = "source-attach", phase = "done" })
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
+	check("a list from before the change keeps the chip's mark", page.sources.form.flip ~= nil and titled("Stop using in beta").actions == nil)
+	click("kit-w-undo=use-beta-2")
+	finish({ version = 1, id = "undo-use-2", parent = "use-beta-2", op = "undo-source-attach", phase = "done" })
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
+	check("an Undo before the list caught up leaves every chip tappable", page.sources.form.flip == nil
+		and titled("Use in beta").actions ~= nil and titled("Stop using in alpha").actions ~= nil)
+	local function settle_lists(spheres, attached)
+		while requests[1] do
+			if table.find(requests[1].argv, "source") then finish(listing(spheres, attached))
+			else finish(raw_scan()) end
+		end
+	end
+	local old_chip, old_remove = drawn("kit-s-use", "beta"), drawn("kit-s-remove")
+	tap("kit-s-use", "beta")
+	finish(draft("source-attach", "use-beta-3", {}, { attachSpheres = { "beta" } }))
+	finish({ version = 1, id = "use-beta-3", op = "source-attach", phase = "done", source = { id = id, attachSpheres = { "beta" } } })
+	settle_lists({ "alpha", "beta", "gamma" }, { "alpha", "beta" })
+	click(old_remove)
+	click(old_chip)
+	check("Remove and a chip captured before the source's spheres changed do nothing", #requests == 0)
+	tap("kit-s-use", "beta")
+	check("a chip tap that turns back the last source change runs its Undo, only if exact", #requests == 1
+		and table.find(requests[1].argv, "undo") and table.find(requests[1].argv, "use-beta-3") and table.find(requests[1].argv, "--if-exact"))
+	finish({ version = 1, id = "use-beta-3", phase = "done", refused = "Changed on disk: /x", code = "undo-refused" })
+	local planned = false
+	for _, r in requests do planned = planned or table.find(r.argv, "detach") ~= nil end
+	check("an Undo Kit cannot run exactly plans the tap instead, with no word", planned and page.write.error == nil
+		and page.sources.form.use_error == nil and page.recover_id == nil)
+	while requests[1] and not table.find(requests[1].argv, "detach") do finish(raw_scan()) end
+	finish(draft("source-detach", "stop-beta", {}, { detachSpheres = { "beta" } }))
+	while requests[1] and not table.find(requests[1].argv, "apply") do finish(raw_scan()) end
+	finish({ version = 1, id = "stop-beta", op = "source-detach", phase = "done", source = { id = id, detachSpheres = { "beta" } } })
+	settle_lists({ "alpha", "gamma" }, { "alpha" })
+	-- The rest of this block taps chips as new changes.
+	page.undo = nil
+	tap("kit-s-use", "alpha")
+	check("a chip of a sphere that uses it stops it there", #requests == 1 and table.find(requests[1].argv, "detach")
+		and table.concat(inputs.request.spheres, ",") == "alpha")
+	finish(draft("source-detach", "stop-alpha", { "gamma loses this source too" }, { detachSpheres = { "alpha" } }))
+	local sheet = View.sheet(page)
+	check("a surprise shows the draft with Apply instead", #requests == 0 and node(sheet, function(p) return p.head == "Stop using in alpha" end)
+		and node(sheet, function(p) return p.text == "gamma loses this source too" end) and node(sheet, function(p) return p.title == "Apply" end))
+	click("kit-s-close")
+	finish({ version = 1, closed = true })
+	check("closing that draft goes back to the details", page.sources.form and page.sources.form.screen == "detail" and #requests == 0)
+	tap("kit-s-use", "beta")
+	finish({ version = 1, refused = "beta gets this source through another sphere" })
+	check("a refusal shows under the chips, and the chip shows its state again", page.sources.form.use_error == "beta gets this source through another sphere"
+		and page.sources.form.flip == nil and titled("Use in beta") ~= nil)
+	-- Remove after a chip, in the same details: a refused Apply keeps the Remove source draft.
+	tap("kit-s-remove")
+	check("Remove names the spheres its details show", table.concat(inputs.request.spheres, ",") == "alpha,gamma")
+	finish(draft("source-remove", "remove-router", {}, {}))
+	check("Remove source with no surprise applies from the details", #requests == 1 and table.find(requests[1].argv, "apply")
+		and page.sources.form.screen == "detail")
+	finish({ version = 1, refused = "The source changed; make a new draft", id = "remove-router", op = "source-remove", phase = "planned" })
+	check("a refused Remove stays on Remove source, not on a chip's screen", page.sources.form.screen == "remove"
+		and node(require("../lib/kit_source_view").sheet(page), function(p) return p.head == "Remove source" end) ~= nil)
+	click("kit-s-back")
+	while requests[1] do finish({ version = 1, closed = true }) end
+	tap("kit-s-remove")
+	finish(draft("source-remove", "remove-2", { "Local changes in router/SKILL.md" }, {}))
+	sheet = require("../lib/kit_source_view").sheet(page)
+	check("a surprise shows Remove source with its reason and waits", #requests == 0 and node(sheet, function(p) return p.head == "Remove source" end)
+		and node(sheet, function(p) return p.text == "Local changes in router/SKILL.md" end))
+	-- A newer draft took this one's place: the Apply captured from it does nothing, the drawn one applies.
+	local stale = drawn("kit-s-apply")
+	page.sources.form.draft.effect = "rebuilt"
+	click(stale)
+	check("an Apply captured before the draft changed does nothing", #requests == 0 and drawn("kit-s-apply") ~= stale)
+	click("kit-s-back")
+	while requests[1] do finish({ version = 1, closed = true }) end
+	tap("kit-s-remove")
+	local removal = draft("source-remove", "remove-3", {}, {})
+	removal.draft.loses = { { sphere = "alpha", items = 1 }, { sphere = "beta", items = 1 }, { sphere = "gamma", items = 1 }, { sphere = "delta", items = 1 } }
+	finish(removal)
+	finish({ version = 1, id = "remove-3", op = "source-remove", phase = "done" })
+	local every = "Remove Router · alpha, beta, gamma, delta lose 1 skill"
+	check("the Undo line counts more than three losing spheres, and its title names each", node({ c = View.footer(page) }, function(p)
+		return p.text == "Remove Router · 4 spheres lose 1 skill" and p.title == every and p.attrs["aria-label"] == every end) ~= nil)
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
+	click("kit-s-close")
+	-- Add source with a remote that Kit has: its details, with a chip for each sphere, not a refusal.
+	click("kit-s-new")
+	Kit.key(page, { name = "a", text = "https://example.org/router.git" })
+	click("kit-s-resolve")
+	finish({ version = 1, candidate = "candidate", name = "Router", commit = "a1b2c3d4", existing = id,
+		skills = { { name = "router", path = "skills/router", files = {} } } })
+	check("a known remote opens its details with Use in for each sphere", page.sources.form.screen == "detail" and page.sources.form.id == id
+		and node(View.body(page, nil, cx), function(p) return p.text == "Kit has this source. Tap a sphere to use it there." end) ~= nil)
+	Kit.leave(page)
+end
+do
+	-- Give for a Git source's item while picks wait: Use in cannot start, so the row says why instead of doing nothing.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	local source_bundle = "/home/kit/bundles/router"
+	local function source_scan()
+		return {
+			version = 1, home = "/home", notices = {}, omp = { status = "ready", version = "19.6.1" }, sourceSupport = true,
+			bundles = {
+				{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "consented" }, ownSphere = "alpha" },
+				{ kind = "sphere", path = "/home/beta/.agents", owner = { kind = "consented" }, ownSphere = "beta", exists = false },
+				{ kind = "sphere", path = source_bundle, owner = { kind = "consented" }, managedSource = true },
+			},
+			items = {
+				{ name = "notes", kind = "skill", path = "/home/alpha/.agents/skills/notes/SKILL.md", bundle = "/home/alpha/.agents" },
+				{ name = "router", kind = "skill", path = source_bundle .. "/generations/g/skills/router/SKILL.md", bundle = source_bundle },
+			},
+			columns = {
+				{ name = "alpha", project = "/home/alpha", checked = true, bundles = { source_bundle },
+					cells = { ["1"] = { state = "open" }, ["2"] = { state = "open" } } },
+				{ name = "beta", project = "/home/beta", checked = true, bundles = {}, cells = {} },
+			},
+		}
+	end
+	open_page(page)
+	finish(source_scan())
+	while requests[1] do
+		inputs.reply = { version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta" }, sources = { {
+			id = "33333333-3333-4333-8333-333333333333", bundle = source_bundle, name = "router", remote = "https://example.org/r.git",
+			ref = { kind = "branch", name = "main" }, commit = "abc1234", skills = {}, spheres = { "alpha" }, attached = { "alpha" },
+			setting = "text", login = false } } }
+		table.remove(requests, 1).done({ status = 0, stdout = "reply" })
+	end
+	Kit.event(page, { ev = "action", act = "kit-w-pick=" .. page.stamp .. ":1" })
+	check("a pick waits", page.write.picked and #page.write.picked == 1)
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
+	local rows = page.write.form and page.write.form.kind == "give" and require("../lib/kit_write").choices(page, page.write.form)
+	check("Give opens its sheet: Also use says why it waits and takes no tap, and no source call starts",
+		rows and #rows == 1 and rows[1].act == nil and rows[1].hint == "Clear the picks first" and #requests == 0
+		and page.write.picked and #page.write.picked == 1)
 	Kit.leave(page)
 end

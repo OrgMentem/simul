@@ -9,6 +9,7 @@ local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
+local remember
 local SEEN = "kit_reviewed_v1"
 local LEFT = "kit_faults_left_v1"
 local TOUR_SEEN = "kit_tour_seen_v1"
@@ -128,10 +129,21 @@ function Kit.init(ui, api, saved, callbacks)
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
+	-- Changes to close in the background (`Write.close_late`), and a set-aside's Undo.
+	st.closing = if type(saved.closing) == "table" then saved.closing else nil
+	st.close_tried = {}
+	st.local_undo = saved.local_undo
+	st.restore_record = function(record)
+		remember(st, record.fault, record.key, record.previous, { key = record.back, stamp = record.back_stamp })
+		if st.active then st.callbacks.render() end
+	end
 	-- Installing Spheres for Kit reloads every plugin: the asked form survives it.
 	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
 		elseif type(saved.write) == "table" then saved.write else {}
+	-- An earlier version's journal review has no sheet now.
+	st.write.openUndo = nil
+	if st.write.form and st.write.form.kind == "journal" then st.write.form = nil end
 	-- A reload while Kit drafted Also use for a Move to Kit keeps the paths draft it had.
 	local paths = st.write.paths_plan
 	if paths and not st.write.plan then st.write.plan, st.write.request, st.write.paths_plan = paths.plan, paths.request, nil end
@@ -165,11 +177,9 @@ end
 function Kit.save(st)
 	if not st then return nil end
 	local col = st.model and st.model.columns[st.column]
-	local undo = st.undo
-	if undo and type(undo.op) == "string" and undo.op:match("^source%-") then undo = { id = undo.id, op = undo.op } end
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind, phone_bundles = st.phone_bundles,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
+		undo = st.undo, local_undo = st.local_undo, closing = st.closing, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
 		field_drafts = if next(st.field_drafts) then st.field_drafts else nil,
 		write = if not st.write.source_only then st.write else nil,
 		source_recovery = if st.write.source_only and st.recover_id then true else nil, source_draft = st.sources.lease }
@@ -339,6 +349,7 @@ local function receive(st, data, mode)
 		if Sources.screen(st) or Git.screen(st) or st.proactive_panel or (st.secrets and st.secrets.form) or st.owner_claim then
 			st.cell_queue = nil
 		else Write.run_cell_queue(st) end
+		Write.close_late(st)
 	end
 end
 
@@ -656,6 +667,7 @@ function Kit.open(st, sphere)
 	st.left = if ok and type(records) == "table" then records else {}
 	st.visit += 1
 	st.opens += 1
+	st.close_tried = {}
 	st.write_scan = function()
 		st.visit += 1
 		st.writes += 1
@@ -683,9 +695,8 @@ end
 
 function Kit.leave(st)
 	if not st then return end
-	-- Leaving Kit keeps the last direct change. Text in a field that did not save waits in its draft
-	-- (kit_write `note_draft`) and is back in the field on the next visit, not saved on the way out.
-	Write.keep_auto(st)
+	-- Text in a field that did not save waits in its draft (kit_write `note_draft`) and is back in the field on
+	-- the next visit, not saved on the way out. Undo stays until the next change.
 	Sources.leave(st)
 	Git.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
@@ -693,7 +704,7 @@ function Kit.leave(st)
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
 	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
 	st.write_focus, st.fields = nil, nil
-	st.secrets = nil
+	st.secrets, st.history = nil, nil
 	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
 	st.queued, st.cell_queue = nil, nil
 end
@@ -820,21 +831,38 @@ end
 
 -- Learned skills to file and faults left as they are keep a record each,
 -- with 512 entries each, so a fault never pushes a learned skill back in.
-local function save_seen(st, item, fault)
+-- The faults' record also holds possible secrets called not a secret and
+-- stack suggestions set aside (Not now). `stamp` nil drops the record.
+-- `back`: a record to put back as it was (Undo), which never evicts.
+-- Returns the stamp it replaced and the record it evicted to make room
+-- (key, stamp), which Undo writes back.
+function remember(st, fault, key, stamp, back)
 	local name = if fault then LEFT else SEEN
 	local ok, raw = pcall(st.api.kv.get, name)
 	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
-	local size, oldest, mtime = 0, nil, math.huge
-	for path, stamp in records do
-		size += 1
-		if stamp < mtime then oldest, mtime = path, stamp end
+	local previous, evicted, evicted_at = records[key], nil, nil
+	if stamp ~= nil and not back then
+		local size, oldest, mtime = 0, nil, math.huge
+		for path, at in records do
+			size += 1
+			if type(at) == "number" and at < mtime then oldest, mtime = path, at end
+		end
+		if size >= 512 and oldest and not records[key] then evicted, evicted_at, records[oldest] = oldest, records[oldest], nil end
 	end
-	local key = if fault then Model.seen_key(item) else item.path
-	if size >= 512 and oldest and not records[key] then records[oldest] = nil end
-	records[key] = item.mtime
+	records[key] = stamp
+	if back then records[back.key] = back.stamp end
 	Kv.shared(st.api, name, records)
 	if fault then st.left = records else st.seen = records end
 	mark(st)
+	return previous, evicted, evicted_at
+end
+
+-- A set-aside applies at once; the foot names it with Undo (kit_write `local_change`), which puts the
+-- record back as it was, and the oldest record that the set-aside evicted to stay within 512.
+local function set_aside(st, fault, key, stamp, what)
+	local previous, evicted, evicted_at = remember(st, fault, key, stamp)
+	Write.local_change(st, what, { fault = fault, key = key, previous = previous,
+		back = evicted or key, back_stamp = if evicted then evicted_at else previous })
 end
 
 local function item_value(st, value)
@@ -842,9 +870,7 @@ local function item_value(st, value)
 	return if tonumber(stamp) == st.stamp then st.model.items[tonumber(index)] else nil
 end
 
--- The open item closes, or another opens: the last direct change keeps (its Undo ends with the item).
 local function close_item(st)
-	if st.selected then Write.keep_auto(st) end
 	st.selected, st.fields = nil, nil
 end
 
@@ -864,6 +890,7 @@ local OVER_ITEM = {
 	["kit-display"] = true, ["kit-info"] = true, ["kit-group"] = true, ["kit-group-phone"] = true, ["kit-shelf"] = true,
 	["kit-start-budget"] = true, ["kit-find"] = true, ["kit-find-close"] = true, ["kit-find-clear"] = true,
 	["kit-cost"] = true, ["kit-sphere"] = true, ["kit-cost-view"] = true, ["kit-review"] = true,
+	["kit-undo-local"] = true, ["kit-secret-no"] = true, ["kit-proactive-line"] = true, ["kit-heavy"] = true, ["kit-stack-later"] = true,
 }
 
 local function select_item(st, item)
@@ -941,7 +968,7 @@ local function cursor(st, dir)
 	end
 end
 
--- A suggestion that drafts a change (move a learned skill, deny an unused one): never on a Kit
+-- A suggestion that makes a change (move a learned skill, deny an unused one): never on a Kit
 -- that another host manages, where the CLI refuses every change.
 function Kit.can_propose(st)
 	return not ((st.model and st.model.managed_on) or st.write_busy or st.recover_id or st.recovery
@@ -1012,7 +1039,9 @@ function Kit.act(st, act, value)
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
 	if panel and act ~= "kit-cost-view" and act ~= "kit-sphere" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
-		and not act:match("^kit%-w%-secret") then return true end
+		and act ~= "kit-heavy" and act ~= "kit-stack-later" and not act:match("^kit%-w%-secret") then return true end
+	-- Undo of a set-aside (Dismiss, Keep in Learned, Not a secret, Not now): local, at once.
+	if act == "kit-undo-local" then return Write.local_undo(st) end
 	local learned = st.write.request and st.write.request.op == "move-learned"
 	if learned and not st.recover_id and st.write.plan and not st.write.form and act:sub(1, 6) ~= "kit-w-" then return true end
 	if st.display and act ~= "kit-display" and act ~= "kit-group" and act ~= "kit-group-phone" and act ~= "kit-shelf" and act ~= "kit-find"
@@ -1020,7 +1049,7 @@ function Kit.act(st, act, value)
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
 			["kit-w-opens-folder"] = true, ["kit-w-setup-folder"] = true, ["kit-w-adopt-folder"] = true, ["kit-w-init-existing"] = true,
-			["kit-w-new-bundle"] = true,
+			["kit-w-new-bundle"] = true, ["kit-w-history"] = true,
 		})[act] then return true end
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
@@ -1044,8 +1073,8 @@ function Kit.act(st, act, value)
 		if directed then
 			local item = item_value(st, value)
 			if not item then return true end
-			-- A review row's Fix opens the item with the caret in the field at fault.
-			if act == "kit-w-row-fix" then select_item(st, item) end
+			-- A review row's Fix opens the item with the caret in the field at fault; Rename, in its name.
+			if act == "kit-w-row-fix" or act == "kit-w-row-rename" then select_item(st, item) end
 			return Write.act(st, act:gsub("%-row%-", "-"), nil, item)
 		end
 		return Write.act(st, act, value)
@@ -1064,7 +1093,8 @@ function Kit.act(st, act, value)
 		end
 		return true
 	end
-	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-pick") then
+	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-allow"
+		or act == "kit-chip-pick") then
 		if st.model.managed_on or st.write.request or st.write.parked then return true end
 		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
@@ -1074,9 +1104,9 @@ function Kit.act(st, act, value)
 		local id, column = (value or ""):match("^(%d+:%d+):?(%d*)$")
 		local item = id and item_value(st, id)
 		if not item then return true end
-		if act == "kit-chip-cell" then
+		if act == "kit-chip-cell" or act == "kit-chip-allow" then
 			st.chip_extra, st.write.picked = nil, nil
-			return Write.act(st, "kit-w-cell-quick", column, item)
+			return Write.act(st, if act == "kit-chip-allow" then "kit-w-cell-allow" else "kit-w-cell-quick", column, item)
 		end
 		st.selecting = true
 		if Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
@@ -1088,7 +1118,50 @@ function Kit.act(st, act, value)
 	end
 	if act == "kit-proactive-close" then st.proactive_panel = nil
 	elseif act == "kit-proactive-file" then
-		if type(panel) == "table" and panel.kind == "rule-secret" then st.callbacks.open(panel.path) end
+		if type(panel) == "table" and panel.kind == "rule-secret" then
+			st.callbacks.open(if panel.line then panel.path .. ":" .. tostring(panel.line) else panel.path)
+		end
+	elseif act == "kit-proactive-line" and st.model then
+		-- A possible secret: its file in the editor, at its line (Tern reads `path:line`).
+		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
+		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
+		if notice and notice.kind == "rule-secret" and notice.path:sub(1, 1) == "/" then
+			st.callbacks.open(notice.path .. (if notice.line then ":" .. tostring(notice.line) else ""))
+		end
+	elseif act == "kit-secret-no" and st.model then
+		-- Not a secret: the notice goes until the rule's file changes; Undo brings it back.
+		local stamp, index, n = (value or ""):match("^(%d+):(%d+):(%d+)$")
+		local item = tonumber(stamp) == st.stamp and st.model.items[tonumber(index)]
+		local notice = item and st.model.row_notices[tonumber(n)]
+		if item and item.mtime and notice and notice.kind == "rule-secret" and notice.path == item.path then
+			set_aside(st, true, Model.notice_key(notice), item.mtime, "Mark " .. item.name .. " as not a secret")
+		end
+	elseif act == "kit-stack-later" and st.model then
+		-- Not now: the suggestion goes in its sphere until the package's version changes; Undo brings it back.
+		-- `sheet`: the Review skills sheet's own suggestion.
+		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
+		local notice = if value == "sheet" and type(panel) == "table" then panel
+			else tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
+		if notice and notice.kind == "stack-skills" then
+			if type(panel) == "table" and panel.kind == "stack-skills" then st.proactive_panel = nil end
+			set_aside(st, true, notice.left_key, if st.api.now then st.api.now() else os.time() * 1000,
+				"Set aside " .. notice.stack .. " in " .. notice.sphere)
+		end
+	elseif act == "kit-heavy" and st.model then
+		-- What puts a sphere over its start budget (kit_view `cost_warning`): open it, Shelf it, deny it in
+		-- the sphere, or make a rule conditional. From the sheet of spheres the sheet closes for the result.
+		local verb, id, column = (value or ""):match("^(%a+):(%d+:%d+):?(%d*)$")
+		local item = id and item_value(st, id)
+		if not item then return true end
+		st.proactive_panel = nil
+		if verb == "open" then select_item(st, item)
+		elseif verb == "shelf" then Write.act(st, "kit-w-shelf", nil, item)
+		elseif verb == "deny" then Write.act(st, "kit-w-cell-quick", column, item)
+		elseif verb == "conditional" then
+			-- The write opens the rule itself: the change before it keeps as this one applies (kit_write `apply_plan`).
+			st.project_result, st.project_error, st.project_pending = nil, nil, nil
+			Write.act(st, "kit-w-conditional", nil, item)
+		end
 	elseif act == "kit-proactive-skill" then
 		local skill = type(panel) == "table" and panel.kind == "stack-skills" and panel.skills[tonumber(value) or 0]
 		if skill and skill.path:sub(1, 1) == "/" and skill.path:sub(-9) == "/SKILL.md" then st.callbacks.open(skill.path) end
@@ -1130,7 +1203,7 @@ function Kit.act(st, act, value)
 			local item, col = Kit.unused_target(st, notice)
 			if item and Kit.can_propose(st) then
 				st.selected, st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil, nil
-				Write.act(st, "kit-w-cell-propose", tostring(col.index), item)
+				Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
 			end
 		elseif notice.path:sub(1, 1) ~= "/" then return true
 		elseif notice.kind == "broken-skill" then st.callbacks.open(notice.path)
@@ -1182,11 +1255,18 @@ function Kit.act(st, act, value)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
 	elseif act == "kit-close" then close_item(st); st.project_focus, st.project_pending = nil, nil; st.callbacks.focus("main.app")
 	elseif act == "kit-seen" then
+		-- Dismiss (a fault) and Keep in Learned (a new skill) apply at once, with Undo in the foot.
 		local item = item_value(st, value)
 		if item and item.mtime then
 			if st.review == "fault" then
-				if not item.notice and not item.proactive_fault and (item.fault or item.disabled) then save_seen(st, item, true); st.selected = nil end
-			elseif st.review and item.group.kind == "learned" then save_seen(st, item, false); st.selected = nil end
+				if not item.notice and not item.proactive_fault and (item.fault or item.disabled) then
+					set_aside(st, true, Model.seen_key(item), item.mtime, "Dismiss " .. item.name)
+					st.selected = nil
+				end
+			elseif st.review and item.group.kind == "learned" then
+				set_aside(st, false, item.path, item.mtime, "Keep " .. item.name .. " in Learned")
+				st.selected = nil
+			end
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
 		local item = item_value(st, value)
@@ -1308,6 +1388,11 @@ function Kit.key(st, key, bound)
 	end
 	-- Manage this Kit here? closes on esc like every Kit sheet; on the phone esc is its pull.
 	if plain and name == "escape" and st.owner_claim then Kit.act(st, "kit-owner-claim-no"); return true end
+	-- Recent changes closes on esc; no key in it undoes.
+	if st.history then
+		if plain and name == "escape" then st.history = nil end
+		return plain and name ~= "tab"
+	end
 	if Git.key(st, key) then return true end
 	if Sources.key(st, key) then return true end
 	if st.proactive_panel then

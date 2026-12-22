@@ -169,6 +169,7 @@ local function display(st, phone)
 				if sources then option("add-source", "Add source…", "branch", "kit-s-new") else nil,
 				if sources then option("import", "Import from skills CLI…", "terminal", "kit-s-import") else nil,
 				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
+				if writable then option("history", "Recent changes", "history", "kit-w-history") else nil,
 				-- Simul keeps the Kit folder's host setup in Settings › Projects › Kit
 				-- (lib/kit_settings.luau); the Spheres block has no Settings, so here.
 				if folder_here and model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
@@ -457,9 +458,10 @@ local function cell_node(st, item, col, phone, bare)
 		local clash = SourceView.clashes(source, item.name, col.name, true)
 		if clash[1] then return U.div(class .. " ks-clash-cell", clash, key) end
 	end
-	-- An empty cell has nothing to turn off; the item's sheet keeps every sphere.
+	-- An empty cell has nothing to turn off: its tap gives the item to the sphere (kit_write `give`).
 	-- A phone's tap opens the choices; a Mac's click drafts at once (kit_state).
-	local action = if Write.can_deny(item) and cell.tone ~= "absent"
+	local give = Write.left_out(item, col) and Write.give_count(st, item, col) > 0
+	local action = if give or (cell.tone ~= "absent" and Write.can_deny(item))
 		then (if phone then "kit-w-cell-pick=" else "kit-w-cell-row=") .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
 	local staged, pending = Writes.deny_mark(st, item, col)
 	local tone = " is-" .. (TONES[cell.tone] or cell.tone)
@@ -498,6 +500,11 @@ local function cell_node(st, item, col, phone, bare)
 		kids = nodes(mark(cell), if worded(cell) or st.review then nil
 			elseif cell.tone == "absent" then U.text("kit-st-t", "Not loaded", "state")
 			else U.text("kit-st-t", cell.label .. (if cell.list then " · " .. cell.list else ""), "state"))
+	elseif give then
+		-- The plus shows on hover: the click gives the item (kit.css).
+		class ..= " is-give"
+		kids = { U.icon("plus") }
+		title, label = "Give to " .. col.name, "Give to " .. col.name
 	elseif not bare then
 		kids = nodes(mark(cell))
 	end
@@ -629,38 +636,52 @@ local BROKEN = { ["front-matter"] = "Missing or invalid front matter", ["blank-d
 
 -- `line`: on a phone a notice under an item is one control, its words under
 -- the item's name and its verb at the end. ⓘ explains nothing there, so only
--- a tone has a mark.
-local function notice_line(key, title, detail, icon, label, act, line)
+-- a tone has a mark. `more`: the notice's other verbs ({ label, act, icon }),
+-- buttons after the Mac's verb and the phone line's hold menu.
+local function notice_line(key, title, detail, icon, label, act, line, more)
 	if line then
 		-- The line is one button: its name holds the notice's words, then the verb.
 		local name = title .. (if detail then " · " .. detail else "") .. (if label then ": " .. label else "")
+		local hold
+		for _, verb in more or {} do
+			if verb.act then
+				hold = hold or { { id = act, label = label, icon = "chev-r" } }
+				table.insert(hold, { id = verb.act, label = verb.label, icon = verb.icon or "x", danger = verb.danger })
+			end
+		end
 		return U.el("div", { key = key, class = "kit-nt ks-notice kit-proactive is-line kit-only-ph" .. (if icon == "x-circle" then " is-error" elseif icon == "info" then " is-info" else ""),
 			attrs = if act then { role = "button", ["aria-label"] = name } else nil,
-			actions = if act then { click = act } else nil }, nodes(
+			actions = if act then { click = act, hold = hold } else nil }, nodes(
 			U.el("span", { key = "mark", class = "kit-nt-i" }, if icon == "info" then {} else { U.icon(icon) }),
 			U.div("kit-proactive-copy", nodes(U.text("kit-nt-t", title, "title"),
 				if detail then U.text("kit-o", detail, "detail") else nil), "copy"),
 			if label then U.el("span", { key = "action", class = "kit-nt-go" .. (if act then "" else " is-off"), title = label },
 				{ U.text("", label, "label"), U.icon("chev-r") }) else nil))
 	end
+	local verbs = { if label then button("action", label, act, "kit-link") else nil }
+	for i, verb in more or {} do table.insert(verbs, button("more" .. i, verb.label, verb.act, "kit-link kit-quiet")) end
 	return U.div("kit-nt ks-notice kit-proactive" .. (if icon == "info" then " is-info" elseif icon == "x-circle" then " is-error" else ""), nodes(U.icon(icon),
 		U.div("kit-proactive-copy", nodes(U.text("kit-nt-t", title, "title"),
 			if detail then U.text("kit-o", detail, "detail") else nil), "copy"),
-		if label then button("action", label, act, "kit-link") else nil), key)
+		if #verbs > 1 then U.div("kit-nt-acts", verbs, "acts") else verbs[1]), key)
 end
 
 -- A notice under an item or a bundle head: the Mac's line with its button,
 -- and the phone's one control (`kit-nt-pair` lays out as its two children).
-local function notice_pair(key, title, detail, icon, label, act)
-	local mac = notice_line("dk", title, detail, icon, label, act)
+-- `mac_only`: the phone's list shows this notice elsewhere, or not in the sphere in view.
+local function notice_pair(key, title, detail, icon, label, act, more, mac_only)
+	local mac = notice_line("dk", title, detail, icon, label, act, nil, more)
 	mac.p.class ..= " kit-only-dk"
-	return U.div("kit-nt-pair", { mac, notice_line("ph", title, detail, icon, label, act, true) }, key)
+	return U.div("kit-nt-pair", { mac, if mac_only then nil else notice_line("ph", title, detail, icon, label, act, true, more) }, key)
 end
 
--- The parts of a notice under an item: its key, words, mark, verb and act.
-local function row_notice_parts(st, index)
+-- The parts of a notice under an item: its key, words, mark, verb and act, then its other verbs (`more`).
+-- A notice that fixes in Kit leads with that fix: Fix puts the caret in a blank description; a possible
+-- secret opens its file at its line, and Not a secret sets it aside (Undo in the foot).
+local function row_notice_parts(st, index, item)
 	local n = st.model.row_notices[index]
 	local kind = n.kind
+	if n.left then return nil end
 	if st.review == "fault" and kind == "learned-skill" then return nil end
 	if kind == "unused-skill" and not Kit.unused_target(st, n) then return nil end
 	-- Another host manages this Kit: a suggestion to move or deny is a change only that host makes.
@@ -677,12 +698,21 @@ local function row_notice_parts(st, index)
 	else
 		title, icon = n.message, "info"
 	end
-	local needs_draft = kind == "learned-skill" or kind == "unused-skill"
-	local ready = not needs_draft or Kit.can_propose(st)
+	local changes = kind == "learned-skill" or kind == "unused-skill"
+	local ready = not changes or Kit.can_propose(st)
+	local key = "proactive-" .. index
+	if kind == "broken-skill" and n.category == "blank-description" and item and Write.can_edit(item) and not st.model.managed_on then
+		return key, title, detail, icon, "Fix", if Write.ready(st) then "kit-w-row-fix=" .. st.stamp .. ":" .. item.index else nil
+	end
+	if kind == "rule-secret" and n.line and item then
+		local more = if st.model.managed_on then nil
+			else { { label = "Not a secret", act = "kit-secret-no=" .. st.stamp .. ":" .. item.index .. ":" .. index, icon = "x" } }
+		return key, title, detail, icon, "Open line " .. tostring(n.line), "kit-proactive-line=" .. st.stamp .. ":" .. index, more
+	end
 	-- The control names its result (PRODUCT.md, What to show, 6).
 	local label = if kind == "unused-skill" then "Deny in " .. n.sphere
 		elseif kind == "learned-skill" and n.sphere then "Move to " .. n.sphere else n.action.label
-	return "proactive-" .. index, title, detail, icon, label, if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil
+	return key, title, detail, icon, label, if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil
 end
 
 -- A phone's item is a chip in a paragraph under its
@@ -722,17 +752,29 @@ local function where_state(st, item, col, cell)
 	return cell.label .. " in " .. col.name .. (if cell.reason then " · " .. cell.reason else "")
 end
 
-local function hold_rows(item, col, cell, value)
+local function hold_rows(st, item, col, cell, value)
 	local rows = {}
-	if col and cell and Write.can_deny(item) and cell.tone ~= "absent" then
+	local give = if col and cell and Write.left_out(item, col) then Write.give_count(st, item, col) else 0
+	if give > 0 then
+		-- The same as a tap on its chip: one way applies at once, two open their choices (a sheet: `kit-chip-hold`).
+		local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
+		table.insert(rows, { id = if give > 1 then "kit-chip-hold=" .. cell_act else cell_act,
+			label = "Give to " .. col.name .. (if give > 1 then "…" else ""), icon = "plus" })
+	elseif col and cell and Write.can_deny(item) and cell.tone ~= "absent" then
 		-- The same test as kit_write's `kit-w-cell-quick`: only these apply at once; the rest open the choices.
+		-- Allow opens the item in this sphere only: other spheres that deny the same list keep the deny.
 		local deny = not cell.manual and cell.tone == "open"
 		local allow = not cell.manual and cell.tone == "deny" and cell.list ~= nil
+		-- A restricted list: Allow here writes the sphere's own allow (kit_write `kit-w-cell-allow`).
+		local restricted = cell.tone == "restricted" and cell.list ~= nil
 		-- Deny and Allow apply at once; Change… opens the choices, a sheet (kit_state `kit-chip-hold`).
 		local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
-		table.insert(rows, { id = if deny or allow then cell_act else "kit-chip-hold=" .. cell_act,
-			label = (if deny then "Deny in " elseif allow then "Allow in " else "Change in ") .. col.name .. (if deny or allow then "" else "…"),
-			icon = if deny then "slash-circle" elseif allow then "check" else "pen", detail = if allow then cell.list else nil })
+		table.insert(rows, { id = if restricted then "kit-chip-allow=" .. value .. ":" .. col.index
+				elseif deny or allow then cell_act else "kit-chip-hold=" .. cell_act,
+			label = (if deny then "Deny in " elseif allow or restricted then "Allow in " else "Change in ") .. col.name
+				.. (if deny or allow or restricted then "" else "…"),
+			icon = if deny then "slash-circle" elseif allow or restricted then "check" else "pen",
+			detail = if allow or restricted then cell.list else nil })
 	end
 	if #rows == 0 and col then
 		table.insert(rows, { id = "kit-chip-hold=kit-row=" .. value, label = "Change in " .. col.name .. "…", icon = "pen",
@@ -762,8 +804,8 @@ local function chip(st, item, col, mixed)
 	if col then staged, pending = Writes.deny_mark(st, item, col) end
 	local out = cell and not pending and Model.out(st.model, item, col)
 	local closed = cell and not out and (if pending then staged == "deny" else cell.tone ~= "open" and cell.tone ~= "namespace")
-	-- A namespace is not a fault: the item loads, under another name.
-	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)
+	-- A namespace is not a fault: the item loads, under another name. A fault dismissed in the review has no ring.
+	local fault = (item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)) and Model.is_fault(st, item)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
 	local glyph = if blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
@@ -786,7 +828,7 @@ local function chip(st, item, col, mixed)
 	local value = st.stamp .. ":" .. item.index
 	local picking = not st.model.managed_on and selecting(st)
 	local act = (if picking then "kit-chip-pick=" else "kit-row=") .. value
-	local hold = if not picking and not st.model.managed_on and not st.write.parked then hold_rows(item, col, cell, value) else nil
+	local hold = if not picking and not st.model.managed_on and not st.write.parked then hold_rows(st, item, col, cell, value) else nil
 	return U.el("button", { key = "c" .. item.index, class = class, title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = if picking then tostring(on) else nil },
 		actions = { click = act, hold = hold } },
@@ -813,12 +855,19 @@ local function chip_section(st, group, pending, kind, col)
 	return out
 end
 
-local function bundle_notices(st, path, shown)
+-- A stack suggestion: the package's skills for the projects of one sphere, under that sphere's own bundle.
+-- Its verb uses them (Use in, from a source Kit has; Add source, from the public source Kit knows) or
+-- shows them (Review skills); Not now sets it aside until the package's version changes. `phone`: the
+-- phone's list names the sphere in view, so its line shows only there.
+local function bundle_notices(st, path, shown, phone)
 	local col = st.only and st.model.columns[st.column]
+	local here = st.model.columns[st.column]
 	local rows
 	for _, index in st.model.stack_by_bundle[path] or {} do
 		local notice = st.model.row_notices[index]
 		if col and notice.sphere ~= col.name then continue end
+		if phone and (not here or notice.sphere ~= here.name) then continue end
+		if st.left[notice.left_key] then continue end
 		-- Use in and a source review draft a change, which only the managing host makes.
 		if st.model.managed_on and (notice.input or notice.existing_source) then continue end
 		local key = notice.stack_key or (notice.existing_source and notice.existing_source .. "\0" .. notice.sphere)
@@ -830,9 +879,17 @@ local function bundle_notices(st, path, shown)
 			if count > 1 then title ..= " for " .. U.plural(count, "sphere", "spheres") end
 		end
 		rows = rows or {}
-		local label = if notice.existing_source then "Use in " .. notice.sphere else notice.action.label
-		table.insert(rows, notice_pair("stack-" .. index, title, notice.message, "info", label,
-			if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil))
+		local label = if notice.existing_source then "Use in " .. notice.sphere elseif notice.input then "Add source" else notice.action.label
+		local later = { { label = "Not now", act = "kit-stack-later=" .. st.stamp .. ":" .. index, icon = "x" } }
+		local act = if not key or Kit.can_propose(st) and not st.sources.busy then "kit-proactive=" .. st.stamp .. ":" .. index else nil
+		if phone then
+			local line = notice_line("stack-" .. index, title, notice.message, "info", label, act, true, later)
+			table.insert(rows, line)
+		else
+			-- The phone's line of this pair shows in a bundle of the sphere in view only.
+			table.insert(rows, notice_pair("stack-" .. index, title, notice.message, "info", label, act, later,
+				not here or notice.sphere ~= here.name))
+		end
 	end
 	return rows
 end
@@ -858,8 +915,11 @@ local function review_line(st, item)
 	local why
 	if st.review == "fault" and (item.notice or not item.proactive_fault) then
 		local icon = if item.notice then "warn" elseif item.disabled then STATE_ICONS.off else "info"
-		local reason = item.notice or (if item.disabled then "Off in its file" else item.fault or item.fault_label or "Review")
+		-- A loss names the item that took the name, not its path (the details keep the path).
+		local reason = item.notice or (if item.disabled then "Off in its file"
+			elseif item.fault_label == "Lost" then Model.lost_to(st.model, item, item.fault) else item.fault or item.fault_label or "Review")
 		why = U.div("kit-why", { U.icon(icon), U.text("", U.sentence(reason), "t") }, "why")
+		if item.fault_label == "Lost" and item.fault then why.p.title = item.fault end
 	end
 	if not picking and item.mtime and (st.review ~= "fault" or not (item.notice or item.proactive_fault)) then
 		-- For a new skill the button says where it stays.
@@ -908,9 +968,9 @@ local function not_loaded(st, col, shelf)
 				table.insert(chips, chip(st, item, col))
 				-- Its notices, each named, under the paragraph: the matrix can fold them away.
 				for _, index in item.proactive or {} do
-					local key, title, detail, icon, label, act = row_notice_parts(st, index)
+					local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
 					if key then
-						table.insert(lines, notice_line(key .. "-nl", item.name, title .. (if detail then " · " .. detail else ""), icon, label, act, true))
+						table.insert(lines, notice_line(key .. "-nl", item.name, title .. (if detail then " · " .. detail else ""), icon, label, act, true, more))
 					end
 				end
 				for n, finding in Write.secret_findings(st, item) do
@@ -938,9 +998,6 @@ local function review_entries(st, lines, here)
 			node.p.actions.hold = { { id = "kit-w-resume", label = "Resume", icon = "pen" },
 				{ id = "kit-w-discard", label = "Discard", icon = "trash", danger = true } }
 			table.insert(lines, node)
-		end
-		if st.write.openUndo then
-			table.insert(lines, notice_line("ny-journal", "An earlier change still has Undo", nil, "history", "Review journal", "kit-w-review-journal", true))
 		end
 	end
 	if (st.faults or 0) > 0 then
@@ -1004,6 +1061,38 @@ local function review_head(st)
 	return nil
 end
 
+-- The items that put a sphere over its start budget (`heavy`, from the scan), each with what brings it down:
+-- Shelf, Deny in the sphere, and for a rule that always loads, Make conditional. Each applies at once with
+-- Undo (decision 35). Counts live in Spheres (decision 30); these items are the one exception.
+local function heavy_items(st, sphere)
+	local n = st.model.cost_warnings[sphere]
+	local out = {}
+	for _, ref in (n and n.heavy) or {} do
+		local item = Write.item(st, Model.key(ref))
+		if item then table.insert(out, { item = item, tokens = ref.tokens }) end
+	end
+	return out
+end
+
+local function heavy_verbs(st, item, col)
+	if st.model.managed_on then return {} end
+	local value = st.stamp .. ":" .. item.index
+	-- Off while Kit cannot take a write, so no press is lost.
+	local ready = Write.ready(st)
+	local verbs = {}
+	if item.kind == "rule" and Write.can_edit(item) then
+		table.insert(verbs, { label = "Make conditional", act = if ready then "kit-heavy=conditional:" .. value else nil, icon = "pen" })
+	end
+	if Write.can_move(item) and item.group.kind ~= "shelf" then
+		table.insert(verbs, { label = "Shelf", act = if ready then "kit-heavy=shelf:" .. value else nil, icon = "box" })
+	end
+	if Write.can_deny(item) and Model.cell(item, col).tone == "open" then
+		table.insert(verbs, { label = "Deny in " .. col.name, act = if ready then "kit-heavy=deny:" .. value .. ":" .. col.index else nil,
+			icon = STATE_ICONS.deny })
+	end
+	return verbs
+end
+
 -- The phone's loadout (Kit.loadout): what a session in the sphere gets, by
 -- kind, across bundles. Notices lead; one line names the bundles; what the
 -- sphere does not get waits in "Not loaded" at the end. The Mac keeps its
@@ -1028,7 +1117,7 @@ local function loadout(st, col)
 	for _, group in st.groups do present[group.source.path] = true end
 	for _, bundle in model.bundles do
 		if shown_stack then
-			for _, line in bundle_notices(st, bundle.path, shown_stack) or {} do table.insert(lines, line) end
+			for _, line in bundle_notices(st, bundle.path, shown_stack, true) or {} do table.insert(lines, line) end
 		end
 		local source = st.sources.by_bundle[bundle.path]
 		if source and not finding and present[bundle.path] then
@@ -1041,6 +1130,18 @@ local function loadout(st, col)
 			end
 		end
 	end
+	-- Over the start budget: each item that puts the sphere over it leads, with its first fix as its verb and
+	-- the others in its hold menu.
+	local warning = model.cost_warnings[col.name]
+	for _, entry in heavy_items(st, col.name) do
+		local verbs = heavy_verbs(st, entry.item, col)
+		local first = table.remove(verbs, 1)
+		local open = { label = "Open", act = "kit-heavy=open:" .. st.stamp .. ":" .. entry.item.index, icon = "chev-r" }
+		table.insert(verbs, open)
+		table.insert(lines, notice_line("ny-heavy-" .. entry.item.index, entry.item.name,
+			tokens(entry.tokens) .. " of " .. tokens(warning.startTokens) .. " / " .. (warning.startBudget / 1000) .. "k budget", "warn",
+			(first or open).label, (first or open).act, true, if first then verbs else nil))
+	end
 	for _, group in st.groups do
 		if group.source.kind == "rest" then continue end
 		for _, item in group.rows do
@@ -1052,10 +1153,10 @@ local function loadout(st, col)
 			local name = item.name .. (if #item.same_name > 1 then " · " .. item.group.label else "")
 			local noted = false
 			for _, index in item.proactive or {} do
-				local key, title, detail, icon, label, act = row_notice_parts(st, index)
+				local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
 				if key then
 					noted = true
-					table.insert(lines, notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true))
+					table.insert(lines, notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true, more))
 				end
 			end
 			-- A source's clash for this skill in the sphere in view.
@@ -1075,9 +1176,13 @@ local function loadout(st, col)
 				if not noted then
 					local cell = Model.cell(item, col)
 					local title = item.notice or (if cell.fault then cell.label else "Fault")
-					local detail = if item.notice then nil else cell.reason
-					table.insert(lines, notice_line("ny-" .. item.index, name, title .. (if detail then " · " .. detail else ""), "warn", "Open",
-						"kit-row=" .. st.stamp .. ":" .. item.index, true))
+					-- "Off in file" needs no reason beside Turn on; a loss names the item that took the name.
+					local detail = if item.notice or cell.file then nil elseif cell.tone == "lost" then Model.lost_to(model, item, cell.reason) else cell.reason
+					-- The line's verb fixes the fault (Turn on, Fix, Rename); the hold menu also opens the item.
+					local fix_label, fix = Writes.fix(st, item)
+					local open = "kit-row=" .. st.stamp .. ":" .. item.index
+					table.insert(lines, notice_line("ny-" .. item.index, name, if cell.tone == "lost" then detail or title else title .. (if detail then " · " .. detail else ""),
+						"warn", fix_label or "Open", if fix_label then fix else open, true, if fix then { { label = "Open", act = open, icon = "chev-r" } } else nil))
 				end
 			end
 		end
@@ -1218,8 +1323,8 @@ local function grid(st, cols, head)
 			local kind = if pending and not Model.out(st.model, item, col) then chip_kind(item.kind) else nil
 			if kind then table.insert(kind.chips, chip(st, item, col)) end
 			-- A notice: the Mac's line under the row; a chip's line names its item under the paragraph.
-			local function notice(key, title, detail, icon, label, act)
-				local pair = notice_pair(key, title, detail, icon, label, act)
+			local function notice(key, title, detail, icon, label, act, more)
+				local pair = notice_pair(key, title, detail, icon, label, act, more)
 				table.insert(rows, pair)
 				if not pending then return end
 				-- The row's own lines stay with the rows of a narrow Mac pane. The
@@ -1228,13 +1333,13 @@ local function grid(st, cols, head)
 				-- An item under "Not loaded" has its line there.
 				if not kind then return end
 				local line = notice_line(key .. "-ph", item.name, title .. (if detail then " · " .. detail else ""),
-					icon, label, act, true)
+					icon, label, act, true, more)
 				line.p.class ..= " kit-ch-ph"
 				table.insert(kind.notices, line)
 			end
 			for _, index in item.proactive or {} do
-				local key, title, detail, icon, label, act = row_notice_parts(st, index)
-				if key then notice(key, title, detail, icon, label, act) end
+				local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
+				if key then notice(key, title, detail, icon, label, act, more) end
 			end
 			for i, finding in Write.secret_findings(st, item) do
 				notice("secret-" .. item.index .. "-" .. i, "Possible secret",
@@ -1325,9 +1430,10 @@ local function sum_head(first)
 	return U.div("kit-sum kit-sum-h", { U.text("kit-sum-p", first, "p"), U.text("kit-sum-n", "Items", "items"), U.text("kit-sum-n", "Context", "context") }, "labels")
 end
 
-local function cost_text(cost, budget)
+-- `warned`: the high-cost warning holds the start figure and the budget, so this line leaves them out.
+local function cost_text(cost, budget, warned)
 	local label = U.plural(cost.skills, "skill", "skills") .. " · " .. tokens(cost.descriptionTokens) .. " description tokens"
-	if type(budget) ~= "number" or type(cost.startTokens) ~= "number" then return label end
+	if warned or type(budget) ~= "number" or type(cost.startTokens) ~= "number" then return label end
 	return label .. " · " .. tokens(cost.startTokens) .. " / " .. (budget / 1000) .. "k budget"
 end
 
@@ -1341,14 +1447,23 @@ local function cost_brief(cost, warning)
 	return label
 end
 
-local function cost_warning(st, sphere)
-	local n = st.model.cost_warnings[sphere]
-	if n then
-		return notice_line("cost-warning-" .. sphere, "High context cost",
-			tokens(n.startTokens) .. " / " .. (n.startBudget / 1000) .. "k budget"
-				.. (if n.estimateOnly then " · Items only, no probe" else ""), "warn")
+-- The warning, then a row for each heavy item: its name (a tap opens it), its share and its verbs.
+local function cost_warning(st, col)
+	local n = st.model.cost_warnings[col.name]
+	if not n then return {} end
+	local out = { notice_line("cost-warning-" .. col.name, "High context cost",
+		tokens(n.startTokens) .. " / " .. (n.startBudget / 1000) .. "k budget"
+			.. (if n.estimateOnly then " · Items only, no probe" else ""), "warn") }
+	for i, entry in heavy_items(st, col.name) do
+		local item = entry.item
+		local acts = {}
+		for j, verb in heavy_verbs(st, item, col) do table.insert(acts, button("v" .. j, verb.label, verb.act)) end
+		table.insert(out, U.div("kit-heavy", nodes(
+			U.div("kit-heavy-h", { button("open", item.name, "kit-heavy=open:" .. st.stamp .. ":" .. item.index, "kit-link kit-heavy-t"),
+				U.text("kit-heavy-n", tokens(entry.tokens), "n") }, "h"),
+			if #acts > 0 then U.div("kit-acts", acts, "acts") else nil), "heavy-" .. col.name .. "-" .. i))
 	end
-	return nil
+	return out
 end
 
 -- Each sphere has one row. A sphere over the start budget marks its numbers
@@ -1359,6 +1474,8 @@ local function cost_rows(st, drawer)
 		local draft = not drawer and Writes.project(st, col)
 		local cost = st.model.cost_by_sphere[col.name]
 		local warning = st.model.cost_warnings[col.name]
+		-- The sheet of spheres names what puts a sphere over its budget, under its row, with the fixes.
+		local heavy = drawer and warning and cost_warning(st, col)
 		-- The phone's sheet is its list of spheres: every sphere has a row, and a row shows that sphere.
 		local pick = drawer and st.cost_pick
 		if cost or not drawer or pick then
@@ -1378,6 +1495,10 @@ local function cost_rows(st, drawer)
 						if col.estimated and (st.model.omp.status == "ready" or st.model.omp.status == "checking") then "Estimate" else nil), " · "), "p") else nil,
 					if warning and not draft then U.icon("warn") else nil,
 					if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
+			if heavy then
+				-- The row already shows the figures: under it, only the heavy items.
+				for i = 2, #heavy do table.insert(rows, heavy[i]) end
+			end
 		end
 	end
 	return rows
@@ -1390,9 +1511,9 @@ local function sphere_inspector(st)
 		table.insert(body, U.text("kit-meta-k", Writes.project(st, col)
 			or (if col.checked then count(col) .. " at the start of a session" else "Unknown"), "total"))
 		local cost = st.model.cost_by_sphere[col.name]
-		if cost then table.insert(body, U.text("kit-meta-k", cost_text(cost, st.model.start_budget), "context-cost")) end
-		local warning = cost_warning(st, col.name)
-		if warning then table.insert(body, warning) end
+		local warned = st.model.cost_warnings[col.name] ~= nil
+		if cost then table.insert(body, U.text("kit-meta-k", cost_text(cost, st.model.start_budget, warned), "context-cost")) end
+		for _, node in cost_warning(st, col) do table.insert(body, node) end
 		for _, line in SourceView.sphere_lines(st, col.name) do table.insert(body, line) end
 		table.insert(body, sum_head("Bundles"))
 		for i, b in st.model.bundles do
@@ -1656,21 +1777,25 @@ item_detail = function(st)
 		local reach = Model.cell(item, sphere)
 		-- A namespace gets it: its line names the name that it loads under.
 		local quiet_ns = reach.loaded_as ~= nil
-		local simple = reach.tone == "open" or reach.tone == "absent" or quiet_ns
+		-- A sphere that does not get it (a Shelf item gets no sphere): the tap gives it (kit_write `give`), and
+		-- the chip shows a plus.
+		local give = Write.left_out(item, sphere) and Write.give_count(st, item, sphere) > 0
+		local simple = reach.tone == "open" or reach.tone == "absent" or quiet_ns or give
 		gets = gets or reach.tone == "open" or reach.tone == "namespace"
 		checked = checked and reach.tone ~= "unknown"
 		-- A tap on a chip turns the item off or on there at once (Undo takes it back); a chip that
 		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
 		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
-		local action = if Write.can_deny(item) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
+		local action = if give or (reach.tone ~= "absent" and Write.can_deny(item)) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
 		local staged, pending = Writes.deny_mark(st, item, sphere)
 		local tone = if pending then (if staged == "open" then "on" else "off")
-			elseif reach.tone == "absent" then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
+			elseif reach.tone == "absent" or give then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
 		local icon = if pending then (if staged == "open" then "check" else STATE_ICONS.deny)
-			elseif reach.tone == "open" or quiet_ns then "check" else state_icon(reach)
+			elseif reach.tone == "open" or quiet_ns then "check" elseif give then "plus" else state_icon(reach)
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
 			class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
-			title = sphere.name .. ": " .. (if pending then (if staged == "open" then "gets it" else "Denied") else reach.reason or reach.label),
+			title = if give and not pending then "Give to " .. sphere.name
+				else sphere.name .. ": " .. (if pending then (if staged == "open" then "gets it" else "Denied") else reach.reason or reach.label),
 			actions = if action then { click = action } else nil }, nodes(
 			icon and U.icon(icon),
 			U.text("", sphere.name .. (if not simple and not pending then " · " .. reach.label else ""), "name")
@@ -1718,7 +1843,8 @@ item_detail = function(st)
 	local nobody = #model.columns > 0 and checked and not gets
 	local reach = { U.text("kit-fl", if nobody then "Who gets it · No sphere" else "Who gets it", "l"), U.div("kit-chips", chips, "chips") }
 	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
-	if col and Write.can_deny(item) then
+	-- A sphere that does not get it has no list to change.
+	if col and Write.can_deny(item) and (cell == nil or cell.tone ~= "absent") then
 		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link") }, "other-list"))
 	end
 	-- Each sphere chip checks the sphere's projects folder. A project entry denies the item in its own
@@ -1853,6 +1979,7 @@ end
 function V.sheet(st)
 	if not st then return nil end
 	if not st.active or not st.model then return kit_hint(st) end
+	if st.history and not st.model.managed_on then return Writes.history(st, button, overlay) end
 	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
 		or (st.write.plan and not st.recover_id and not (st.write.auto and st.write_busy)
 			and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
@@ -1893,7 +2020,9 @@ function V.sheet(st)
 			table.insert(body, notice_line("skill-" .. i, skill.name, Model.short(skill.path, st.model.home), "info",
 				"Open skill", "kit-proactive-skill=" .. i))
 		end
-		return overlay("kit-stack", "Review skills", "puzzle", "kit-proactive-close", body, {})
+		-- Not now sets the suggestion aside in its sphere, with Undo in the foot.
+		return overlay("kit-stack", "Review skills", "puzzle", "kit-proactive-close", body,
+			{ button("later", "Not now", "kit-stack-later=sheet") })
 	elseif panel then
 		local rule = panel.kind == "rule-secret"
 		return overlay("kit-proactive", if rule then "Possible secret" else "MCP server failed to start",

@@ -28,6 +28,20 @@ export function provenanceSphere(scan: KitScan, projects: readonly string[]) {
 }
 
 export const DEFAULT_START_BUDGET = 32_000;
+
+/** The fewest of the heaviest items (at most three) whose removal brings a session's start under the budget: the
+ * items that put the sphere over it. A rule here always loads (only an always-loaded rule adds its text). */
+export function heaviest(weights: readonly { kind: string; name: string; path: string; tokens: number }[], startTokens: number, budget: number) {
+	const out: { kind: string; name: string; path: string; tokens: number }[] = [];
+	let left = startTokens;
+	for (const weight of [...weights].sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name))) {
+		if (left <= budget || out.length === 3) break;
+		out.push(weight);
+		left -= weight.tokens;
+	}
+	return out;
+}
+
 export interface StartProbe { startTokens: number; baseTokens?: number }
 
 export function contextCosts(scan: KitScan, project: typeof projectKit, startBudget: number | null, probes: ReadonlyMap<string, StartProbe>) {
@@ -38,6 +52,7 @@ export function contextCosts(scan: KitScan, project: typeof projectKit, startBud
 		const sources = new Map(selected.plan.sources.bundles.map((entry, index) => [canonicalPath(entry.path), { index, path: entry.loadPath }]));
 		const skills = new Map<string, { order: number; item: KitScan["items"][number] }>();
 		const rules = new Set<string>(), contributions = new Map<string, number>();
+		const weights: { kind: string; name: string; path: string; tokens: number }[] = [];
 		let descriptionTokens = 0, itemTokens = 0, sphereTokens = 0;
 		const add = (root: string | null, tokens: number) => {
 			itemTokens += tokens;
@@ -60,13 +75,16 @@ export function contextCosts(scan: KitScan, project: typeof projectKit, startBud
 				if (rules.has(file)) continue;
 				rules.add(file);
 				add(item.bundle, item.tokens);
+				weights.push({ kind: item.kind, name: item.name, path: item.path, tokens: item.tokens });
 			}
 		}
 		for (const { item } of skills.values()) {
 			if (item.hidden) continue;
 			const description = item.descriptionTokens ?? Math.ceil((item.description?.replace(/\s+/g, " ").trim().length ?? 0) / 4);
 			descriptionTokens += description;
-			add(item.bundle, description + Math.ceil(item.name.length / 4));
+			const tokens = description + Math.ceil(item.name.length / 4);
+			add(item.bundle, tokens);
+			weights.push({ kind: item.kind, name: item.name, path: item.path, tokens });
 		}
 		const probe = probes.get(sphere.name);
 		// An empty-folder baseline already includes the common items.
@@ -78,7 +96,8 @@ export function contextCosts(scan: KitScan, project: typeof projectKit, startBud
 				scan.bundles.find(entry => entry.ownSphere === sphere.name)?.path ?? scan.agentDir;
 			const message = `High context cost: ${startTokens.toLocaleString("en-US")} tokens vs. ${startBudget.toLocaleString("en-US")} budget${probe ? "" : " (items only, no probe)"}`;
 			scan.notices.push({ kind: "high-context-cost", bundle, sphere: sphere.name, urgency: "warning", message,
-				startTokens, startBudget, estimateOnly: !probe, action: { verb: "view-kit", label: "View in Kit", request: { bundle } } });
+				startTokens, startBudget, estimateOnly: !probe, heavy: heaviest(weights, startTokens, startBudget),
+				action: { verb: "view-kit", label: "View in Kit", request: { bundle } } });
 		}
 		return { sphere: sphere.name, skills: skills.size, descriptionTokens, startTokens, estimateOnly: !probe };
 	});

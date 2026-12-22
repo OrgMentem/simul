@@ -7,7 +7,7 @@ import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, ki
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
-import { absolute, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under } from "./disk";
+import { absolute, accessList, attributes, equal, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under, type AccessEntry } from "./disk";
 import { linkedEntries, linkFolder } from "../../paths";
 import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
@@ -59,19 +59,14 @@ function checkedKitFolder(policy: SpheresFile, home: string) {
 	return kit;
 }
 
-export class OpenFolderUndo extends KitRefusal {
-	constructor(readonly entry: { id: string; op: string; remaining?: number }, root: string) {
-		super(`Open Undo entry ${entry.id} touches ${root}`, ["Review journal"]);
-	}
-}
-
-function busy(p: FolderPlanner, roots: string[], movingShelf = false) {
+/** An unfinished change to these folders is recovered first. Finished ones stay open to Undo: an older one is
+ * refused once this change touches the same files (`laterChange`). */
+function busy(p: FolderPlanner, roots: string[]) {
 	for (const j of journals(p.ctx)) {
-		if (j.phase !== "pending" && (j.phase !== "done" || j.parent || j.closed || movingShelf || j.plan.op === "setup-folder")) continue;
+		if (j.phase !== "pending") continue;
 		const files = j.plan.steps.flatMap(stepPaths);
-		if (!files.some(file => roots.some(root => overlap(file, root)))) continue;
-		if (j.phase === "pending") refuse(`Open recovery entry ${j.plan.id} touches ${roots[0]}`, "Review journal");
-		throw new OpenFolderUndo({ id: j.plan.id, op: j.plan.op, remaining: j.reachProgress?.remaining }, roots[0]);
+		if (files.some(file => roots.some(root => overlap(file, root))))
+			refuse(`Open recovery entry ${j.plan.id} touches ${roots[0]}`, "Review journal");
 	}
 }
 function space(target: string, files: string[]) {
@@ -97,7 +92,7 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	localSafety(ctx, dest);
 	if (!under(dest, ctx.config)) p.owner(path.dirname(dest), "create");
 	const shelf = plainPath(path.join(ctx.config, "shelf")), nextShelf = path.join(dest, "shelf");
-	busy(p, [shelf, dest], true);
+	busy(p, [shelf, dest]);
 	const current = stat(dest);
 	if (current && !current.isDirectory()) refuse(`The Kit folder path is occupied: ${dest}`);
 	p.checkChezmoi([dest, shelf]);
@@ -154,6 +149,10 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 		{ kind: "kit", key: dest });
 	return { path: dest, ...(current && { identity: { dev: String(current.dev), ino: String(current.ino), birth: String(current.birthtimeNs) } }) };
 }
+
+/** The first bytes of well-known binary formats (images, fonts, PDF, zip and Office, gzip, wasm, SQLite, Mach-O, ELF):
+ * files that hold no plain text to check for secrets. */
+const BINARY = /^(\x89PNG|\xff\xd8\xff|GIF8|RIFF[^]{4}WEBP|[^]{4}ftyp(avif|heic|heix|mif1)|\0\0\x01\0|\0\x01\0\0|OTTO|true|ttcf|wOFF|wOF2|%PDF-|PK(\x03\x04|\x05\x06)|\x1f\x8b|\0asm|SQLite forma|\x7fELF|\xfe\xed\xfa[\xce\xcf]|[\xce\xcf]\xfa\xed\xfe|\xca\xfe\xba\xbe)/;
 
 export function adoptFolder(p: FolderPlanner, request: Request) {
 	const { ctx, scan, builder } = p;
@@ -223,6 +222,39 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		...providers.staying.map(({ file, why }) => ({ path: file, why })),
 	];
 	const inputs = adoptedEntries.map(name => path.join(source, name));
+	// Undo puts back the files, not their attributes or access lists; a secret in them would move into the Kit folder.
+	// Each keeps the draft (`adoptSurprises` reads the warnings), and so does text the secret scan cannot read.
+	// macOS gives each new file the access entries its folders pass on. Kit stages the copy in the Kit folder, and Undo
+	// stages its own beside the source folder, so a file keeps its list only when it holds exactly what the source
+	// folder, its parent and the Kit folder all pass on.
+	let kitParent = path.dirname(dest);
+	while (!exists(kitParent)) kitParent = path.dirname(kitParent);
+	const passed = (folder: string) => accessList(folder).filter(({ flags }) => flags.includes("file_inherit") || flags.includes("directory_inherit"));
+	const given = passed(source), shape = (rows: AccessEntry[]) => rows.map(({ rule, flags }) => `${rule} ${flags.filter(flag => flag.endsWith("_inherit")).sort()}`).sort();
+	const provable = [kitParent, path.dirname(source)].every(folder => equal(shape(given), shape(passed(folder)))) && !given.some(({ flags }) => flags.includes("limit_inherit"));
+	const attributed: string[] = [], secrets: string[] = [], unread: string[] = [];
+	const inspect = (file: string) => {
+		const info = fs.lstatSync(file), shown = path.relative(source, file), found = attributes(file);
+		const held = accessList(file), wanted = given.filter(({ flags }) => flags.includes("file_inherit") || info.isDirectory() && flags.includes("directory_inherit"));
+		if ((held.length || wanted.length) && !(provable && held.every(({ flags }) => flags.includes("inherited"))
+			&& equal(held.map(({ rule }) => rule).sort(), wanted.map(({ rule }) => rule).sort()))) found.push("an access control list");
+		if (found.length) attributed.push(`${shown} (${found.join(", ")})`);
+		if (info.isDirectory()) for (const entry of fs.readdirSync(file).sort()) inspect(path.join(file, entry));
+		else if (info.isFile()) {
+			const bytes = fs.readFileSync(file), head = bytes.toString("latin1", 0, 12);
+			// UTF-16 says so in its first bytes (UTF-32 starts alike). Other zero bytes mean a binary file or unmarked text.
+			const encoding = head.startsWith("\xff\xfe\0\0") ? undefined : head.startsWith("\xff\xfe") ? "utf-16le"
+				: head.startsWith("\xfe\xff") ? "utf-16be" : bytes.includes(0) ? undefined : "utf-8";
+			// A binary file can hold plain text too (a zip stores small files as they are), so its bytes are read as well.
+			const text = encoding ? new TextDecoder(encoding).decode(bytes) : bytes.toString("latin1");
+			for (const hit of scanBlobs([{ path: file, text }])) secrets.push(`${shown} line ${hit.line} (${hit.category})`);
+			if (!encoding && !BINARY.test(head)) unread.push(shown);
+		}
+	};
+	inputs.forEach(inspect);
+	for (const [rows, problem] of [[attributed, "Undo cannot put back extended attributes or access lists"],
+		[secrets, "Possible plaintext secret moves to the Kit folder"], [unread, "Kit cannot check for a secret in"]] as const)
+		if (rows.length) p.warnings.add(`${problem}: ${rows.slice(0, 2).join(", ")}${rows.length > 2 ? ` and ${rows.length - 2} more` : ""}`);
 	busy(p, [source, dest]);
 	p.owner(ctx.policy, "policy");
 	if (!["kit", "plain", "git"].includes(p.owner(dest, "create").kind)) refuse(`Another tool manages ${dest}`, "Open source");

@@ -163,6 +163,18 @@ function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): Project
 	return table.length ? table : undefined;
 }
 
+/**
+ * The lists that Other list… offers a sphere: not a project's own list (one that only project entries deny, or a
+ * cell's `Off in ~/…`), which a sphere would share with that project. The page leaves out the other spheres' own
+ * `Off in <sphere>` lists by column.
+ */
+function otherListChoices(policy: SpheresFile): string[] {
+	if (!policy.present) return [];
+	return Object.keys(policy.lists).filter(list => !/^Off in [~/]/.test(list) && !(policy.lists[list].restricted !== true
+		&& Object.values(policy.projects).some(entry => entry.deny.includes(list))
+		&& !policy.spheres.some(sphere => sphere.deny.includes(list) || sphere.allow.includes(list))));
+}
+
 /** The project folders Kit offers to check in a sphere: the folders directly inside its projects folder, by name. */
 function projectChoices(folder: string | null): string[] {
 	if (!folder) return [];
@@ -286,7 +298,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
-		lists: policy.present ? Object.keys(policy.lists) : [], ...(projectEntries && { projectEntries }),
+		lists: otherListChoices(policy), ...(projectEntries && { projectEntries }),
 		omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
 }
 
@@ -477,7 +489,7 @@ export async function kitReadCli(args: string[]): Promise<number> {
 		try { return kitWriteCli(["plan", ...options.filter(flag => flag === "--json" || flag === "--view")], scanKit, project, undefined, { op: "file-in", name, learnedSphere }); }
 		finally { cleanup(); }
 	}
-	if (["--version", "--help", "plan", "apply", "undo", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "owner", "source", "git", "secret"].includes(op)) {
+	if (["--version", "--help", "plan", "apply", "undo", "history", "recover", "done", "consent", "rule-support", "fields", "regex", "init", "owner", "source", "git", "secret"].includes(op)) {
 		const request = takeOpt(options, "--request");
 		if (request !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request) || !["done", "undo", "recover"].includes(op) || !options.includes("--yes")))
 			throw new Usage("--request needs a confirmed adoption action and its request ID");

@@ -403,7 +403,8 @@ test.skipIf(!tools)(`Undo of Move refuses before any write when a later change w
 		h.ok(["apply", move.id, move.effect, "--yes"]);
 		const later = h.ok(["secret", "store", "-"], { name: "later", value: "another-value" }).draft;
 		h.ok(["apply", later.id, later.effect, "--yes"]);
-		h.refused(["undo", move.id, "--yes"], undefined, "changed");
+		// The window clears its recovery for this code: nothing was written.
+		h.refused(["undo", move.id, "--yes"], undefined, "undo-refused");
 		expect(h.field()).toStartWith("!SOPS_AGE_KEY_FILE=");
 		expect(h.ok(["recover", move.id])).toMatchObject({ phase: "done", undo: null });
 		expect(h.scratchFiles()).toEqual([]);

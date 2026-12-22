@@ -20,7 +20,7 @@ import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, 
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
-import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveUndo, rebaseListUndo, recentChanges, RestoreGone } from "./history";
+import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveUndo, rebaseListUndo, recentChanges, RestoreGone, reverseRefusal } from "./history";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, hasPrevious, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
 import { checkSkillInstaller } from "../source-import";
@@ -87,6 +87,16 @@ function meetsProjectDenies(ctx: LocalState, journal: Journal) {
 	return false;
 }
 
+/** The spheres file that a write of these steps locks: the link's target, and the link itself (`entry`) while a step
+ * creates or removes it. */
+function policyTargets(ctx: LocalState, steps: readonly Step[]) {
+	const change = steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
+	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
+	const target = next ? linkTarget(next) : previous;
+	const entry = change?.type === "link" ? path.join(linkTarget(path.dirname(ctx.policy)), path.basename(ctx.policy)) : target;
+	return { change, previous, next, target, entry };
+}
+
 function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, verify?: () => void) => void, configParents = false) {
 	const foldersOnly = (journal.plan.op === "restore-new-sphere-folders" &&
 		journal.plan.steps.every((step, index) => index < journal.cursor || step.type === "return-folder")) ||
@@ -139,8 +149,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
 	// Every write of a spheres file's Kit takes its lock, so the owner it names cannot change under the write.
 	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly && !fs.existsSync(ctx.policy)) { owned(); fn(); return; }
-	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
-	const target = next ? linkTarget(next) : previous;
+	const { previous, next, target, entry } = policyTargets(ctx, journal.plan.steps);
 	const lock = `${target}.lock`;
 	const write = () => withLock(lock, () => withPolicyLease(lock, policyFd => {
 		if (linkTarget(ctx.policy) !== previous) refuse("The policy link changed");
@@ -160,7 +169,6 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		fn(policyFd, verify);
 	}));
 	// Creation and removal switch which lock ordinary writers select. Hold both names during the switch.
-	const entry = change?.type === "link" ? path.join(linkTarget(path.dirname(ctx.policy)), path.basename(ctx.policy)) : target;
 	if (entry !== target) withLock(`${entry}.lock`, write);
 	else write();
 }
@@ -899,7 +907,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
 		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view" && flag !== "--if-exact");
-		const [arg, choice] = rest, yes = flags.includes("--yes"), exact = flags.includes("--if-exact");
+		const arg = rest[0], yes = flags.includes("--yes"), exact = flags.includes("--if-exact");
+		let choice = rest[1];
 		if (command === "regex") {
 			const { condition, text, validate } = readArgument(arg);
 			const patterns = Array.isArray(condition) ? condition : [condition];
@@ -997,6 +1006,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			if (rest.length) refuse("Use kit history");
 			const home = os.homedir();
 			const tools = {
+				home,
+				locks: (steps: readonly Step[]) => {
+					const { target, entry } = policyTargets(ctx, steps);
+					return new Set([`${target}.lock`, `${entry}.lock`]);
+				},
 				inverse: (j: Journal) => inverse(ctx, shelfUndo(ctx, j)).plan.steps,
 				check(j: Journal) {
 					if (j.plan.source && !hasPrevious(j)) throw new RestoreGone("Kit no longer has the generation for this Undo");
@@ -1103,7 +1117,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const beginInverse = (source = j, rebase = false) => {
 				const undo = inverse(ctx, source);
 				// Later members of the same list stay as they are.
-				if (rebase) undo.plan.steps = rebaseListUndo(undo.plan.steps);
+				if (rebase) undo.plan.steps = rebaseListUndo(undo.plan.steps, os.homedir());
 				// Every secret step is checked, and every removed value proven recoverable, before the first write.
 				if (source.plan.secret) checkSecretUndo(undo.plan.steps);
 				return execute(ctx, undo, fd, () => {
@@ -1150,6 +1164,42 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					}
 				});
 			}
+			/** Checks every step, then starts the inverse of a done change. `gesture`: a reverse gesture asked it, which
+			 * also needs what decides loading as the change left it. */
+			const startUndo = (gesture: boolean) => {
+				// Starting the inverse names it as active: until then, a refusal wrote nothing.
+				const before = active;
+				try {
+					if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
+					if (pendingRecovery([...entries(ctx)])) refuse("Finish the last change first", "Recover…");
+					const source = shelfUndo(ctx, j);
+					const { newest, conflict } = laterChange(ctx, j);
+					if (conflict) {
+						const { op, draft } = describe(conflict);
+						const name = draft.selection?.[0]?.name ?? draft.source?.name;
+						throw new ChangedSince(`Changed again by ${op}${name ? ` · ${name}` : ""}`);
+					}
+					// A reverse gesture stands for a new plan only while what decides loading is as the change left it.
+					if (gesture) {
+						const scan = scanKit({ chezmoi: false });
+						if (j.loads !== loadStamp(scan)) throw new ChangedSince("Something changed since that change");
+						const why = reverseRefusal(ctx, scan, j, inverse(ctx, source).plan.steps);
+						if (why) throw new ChangedSince(why);
+					}
+					// Every step of every Undo is checked before the first write.
+					checkBeforeUndo(source);
+					if (source.plan.source) requireSourceUndo(source);
+					const steps = rebaseListUndo(inverse(ctx, source).plan.steps, os.homedir());
+					proveUndo(steps, newest, !newest || gesture, () => {
+						const { target, entry } = policyTargets(ctx, steps);
+						return new Set([`${target}.lock`, `${entry}.lock`]);
+					});
+					return beginInverse(source, true);
+				} catch (error) {
+					unstarted = active === before;
+					throw error;
+				}
+			};
 			if (command === "undo") {
 				// A gesture's Undo of a change that is undone already: nothing runs, and the gesture plans.
 				if (j.phase === "undone" && !exact) return show(j);
@@ -1158,36 +1208,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					active = j.undo;
 					if (previous.phase === "pending") refuse(`Undo has an unfinished operation: ${j.undo}`, "Recover Undo");
 					if (previous.phase === "done") return recoverDone(ctx, previous);
-					if (previous.phase === "planned") return execute(ctx, previous, fd);
+					// A saved inverse that never started is built and checked again below.
 				}
-				// Starting the inverse names it as active: until then, a refusal wrote nothing.
-				const before = active;
-				try {
-					if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
-					if (pendingRecovery([...entries(ctx)])) refuse("Finish the last change first", "Recover…");
-					const source = shelfUndo(ctx, j);
-					const { newest, conflict, related } = laterChange(ctx, j);
-					const changedBy = (other: Journal) => {
-						const { op, draft } = describe(other);
-						const name = draft.selection?.[0]?.name ?? draft.source?.name;
-						return new ChangedSince(`Changed again by ${op}${name ? ` · ${name}` : ""}`);
-					};
-					if (conflict) throw changedBy(conflict);
-					// A reverse gesture stands for a new plan only while what decides loading is as the change left it.
-					if (exact && j.loads !== loadStamp(scanKit({ chezmoi: false }))) throw new ChangedSince("Something changed since that change");
-					// Every step of every Undo is checked before the first write.
-					checkBeforeUndo(source);
-					if (source.plan.source) requireSourceUndo(source);
-					try { proveUndo(rebaseListUndo(inverse(ctx, source).plan.steps), newest, !newest || exact); }
-					catch (error) {
-						if (error instanceof ChangedSince && related) throw changedBy(related);
-						throw error;
-					}
-					return beginInverse(source, true);
-				} catch (error) {
-					unstarted = active === before;
-					throw error;
-				}
+				return startUndo(exact);
 			}
 			if (![undefined, "finish", "put-back", "keep", "cancel-put-back"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
 			if (j.phase === "kept") return keepRecovery(ctx, j);
@@ -1198,8 +1221,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (choice === "keep") return keepRecovery(ctx, j);
 				return execute(ctx, j, fd);
 			}
-			if (j.undo) {
-				const rollback = load(ctx, j.undo);
+			// An inverse that was saved and never started may no longer fit the disk: it is built and checked again.
+			let rollback = j.undo ? load(ctx, j.undo) : undefined;
+			if (rollback?.phase === "planned" && rollback.plan.op !== "restore-new-sphere-folders" && choice !== "keep" && choice !== "cancel-put-back") {
+				if (j.phase === "done") return startUndo(false);
+				rollback = undefined;
+				choice = "put-back";
+			}
+			if (rollback) {
 				active = rollback.plan.id;
 				if (rollback.plan.op === "restore-new-sphere-folders") {
 					if (choice === "cancel-put-back") {
@@ -1220,7 +1249,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					keepRecovery(ctx, rollback);
 					return show(load(ctx, arg));
 				}
-				if (rollback.phase === "planned" || rollback.phase === "pending") return execute(ctx, rollback, fd);
+				if (rollback.phase === "pending") return execute(ctx, rollback, fd);
 				if (rollback.phase === "done") return recoverDone(ctx, rollback);
 				refuse(`Recovery already stopped in ${rollback.plan.id}`, "Keep the disk as it is", "Open in editor");
 			}

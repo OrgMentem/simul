@@ -6,7 +6,8 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isMap, type Raw } from "../../spheres-file";
+import { hasBasedOnPolicy, prepareBasedOn, resolveBasedOn } from "../../based-on";
+import { isMap, parseSpheresFile, type Raw } from "../../spheres-file";
 import { itemMatches } from "../../plan";
 import { RULE_ITEMS } from "../deny-policy";
 import { entries, type Journal } from "../journal";
@@ -18,7 +19,10 @@ import { checkHeldFolders, checkSourceMarker, checkedPatch, folderMode, located,
 import { isLink, sameInode } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import { equal, evidence, exists, hash, KitRefusal, matches, nodeId, readBytes, readText, real, sameNode, stat, under } from "./disk";
-import { document, patch, value, type Edit, type Key } from "./fields";
+import { document, get, patch, value, type Edit, type Key } from "./fields";
+import { ignored, policyMembershipEdits } from "./plan";
+import { canonicalSpheresFile } from "../../anchors";
+import { reachSpheres } from "../source-cli";
 
 export const HISTORY_LIMIT = 10;
 
@@ -135,23 +139,28 @@ function ruleOverlay(data: Raw) {
 
 /**
  * The Undo of a list change after later changes added other members to its list: it takes back only its own. A list
- * that it created, and the attachments it made, stay while the list holds the later members. Refuses when the same
- * member, a restricted flag, a pattern that matches the item or an attachment changed. Without later changes to its
- * list, the step is as it was, and Undo restores the old bytes.
+ * that it created, and the attachments it made, stay while the list holds the later members; a sphere based on a
+ * template keeps its own override. Refuses when the same member, a restricted flag, a pattern that matches the item or
+ * an attachment changed. Without later changes to its list, the step is as it was, and Undo restores the old bytes.
  */
-export function rebaseListUndo(steps: Step[]): Step[] {
+export function rebaseListUndo(steps: Step[], home: string): Step[] {
 	return steps.map(step => {
 		if (step.type !== "patch" || step.format !== "policy" || step.policyGuard?.kind !== "list") return step;
 		const guard = step.policyGuard, item = guard.item;
 		// A spheres file that chezmoi deploys proves the whole file: only the exact Undo can run.
 		if (!item || !step.exact || step.deploy || !stat(step.path)) return step;
 		const now = document(readText(step.path), "policy").data;
+		const prior = document(step.exact.text, "policy").data;
 		// The file as the change left it: its own edits on the bytes it replaced.
-		const left = document(step.exact.text, "policy").data;
+		const left = structuredClone(prior);
 		try { patch(left, step.edits.map(edit => ({ ...edit, before: edit.after, after: edit.before })), step.path); }
 		catch (error) { if (error instanceof KitRefusal) return step; throw error; }
 		const made = new Map<string, Set<string>>();
+		/** The override entries that the change wrote for a sphere based on a template. */
+		const overridden = new Set<string>();
 		for (const edit of step.edits) {
+			const [root, , key, sphere, , field] = edit.keys;
+			if (root === "editors" && key === "based_on" && typeof sphere === "string") overridden.add(`${sphere}\0${String(field)}\0${edit.member}`);
 			const at = editedList(edit);
 			if (!at) continue;
 			const own = made.get(at.list) ?? new Set<string>();
@@ -181,23 +190,68 @@ export function rebaseListUndo(steps: Step[]): Step[] {
 		}
 		// With the other members as the change left them, the lists must decide the item as they did then.
 		if (policyFootprint(normal, guard) !== policyFootprint(left, guard)) changed();
-		let kept = false;
-		let edits = step.edits.flatMap((edit): Edit[] => {
-			const at = editedList(edit);
-			if (at?.part === "list") return later.has(at.list)
-				? [...made.get(at.list)!].filter(member => view(now, at.list).items.includes(member))
-					.map(member => ({ keys: ["lists", at.list, "items"], member, before: value(true), after: value(false) }))
-				: [edit];
-			const attaches = edit.member !== undefined && edit.after.value === false &&
-				(edit.keys[0] === "spheres" && (edit.keys[2] === "deny" || edit.keys[2] === "allow") || edit.keys[0] === "projects" && edit.keys[2] === "deny");
-			if (attaches && later.has(edit.member!)) { kept = true; return []; }
-			return [edit];
-		});
-		// A linked sphere records its attachment in its link too.
-		if (kept) edits = edits.filter(edit => edit.keys[2] !== "based_on");
-		const next = structuredClone(now);
-		if (patch(next, edits, step.path) !== "before") changed();
-		return { ...step, edits, exact: undefined, policyGuard: { ...guard, before: policyFootprint(now, guard), after: policyFootprint(next, guard) } };
+
+		// Take back what the change did to the spheres as they load them, so each sphere based on a template keeps
+		// its own later overrides; the writer then stores the result as it stores any Kit edit.
+		const linked = hasBasedOnPolicy(now) || hasBasedOnPolicy(left);
+		const loads = (data: Raw) => linked ? document(JSON.stringify(resolveBasedOn(data, home).raw), "policy").data : data;
+		const was = loads(prior), then = loads(left), current = loads(now);
+		const links = linked ? resolveBasedOn(left, home).states : {};
+		const missing = (keys: string[]) => keys.map((_, i) => i).filter(i => !get(was, keys.slice(0, i + 1)).present);
+		const requested: Edit[] = [];
+		const member = (keys: Key[], name: string, before: boolean, order: string[], parents?: number[], omitEmpty?: boolean) => {
+			const position = order.indexOf(name);
+			requested.push({ keys, member: name, before: value(before), after: value(!before), ...(position >= 0 && { position }), parents, omitEmpty });
+		};
+		for (const [list, own] of made) {
+			if (!get(was, ["lists", list]).present && !later.has(list)) {
+				requested.push({ keys: ["lists", list], before: get(current, ["lists", list]), after: { present: false }, parents: missing(["lists"]) });
+				continue;
+			}
+			const a = view(was, list), b = view(then, list);
+			for (const name of own) {
+				if (a.items.includes(name) !== b.items.includes(name)) member(["lists", list, "items"], name, b.items.includes(name), a.items);
+			}
+		}
+		for (const [list, own] of made) {
+			const a = view(was, list), b = view(then, list);
+			const container = ["editors", "simul", RULE_ITEMS];
+			for (const name of own) if (a.rules.includes(name) !== b.rules.includes(name))
+				member([...container, list], name, b.rules.includes(name), a.rules, missing(container), !get(was, [...container, list]).present);
+		}
+		const row = (data: Raw, name: string) => (data.spheres as Raw[]).find(row => row.name === name);
+		for (const after of then.spheres as Raw[]) {
+			const name = String(after.name), before = row(was, name);
+			for (const field of ["deny", "allow"]) {
+				const a = strings(before?.[field]), b = strings(after[field]);
+				for (const list of new Set([...a, ...b])) {
+					if (a.includes(list) === b.includes(list) || b.includes(list) && later.has(list)) continue;
+					// A sphere based on a template takes the template's change unless the change wrote its own override.
+					if (links[name]?.state === "linked" && !overridden.has(`${name}\0${field}\0${list}`)) continue;
+					member(["spheres", { sphere: name }, field], list, b.includes(list), a, undefined, !before || !Object.hasOwn(before, field));
+				}
+			}
+		}
+		for (const folder of Object.keys(isMap(then.projects) ? then.projects : {})) {
+			const keys = ["projects", folder, "deny"];
+			const a = strings(get(was, keys).value), b = strings(get(then, keys).value);
+			for (const list of new Set([...a, ...b])) {
+				if (a.includes(list) === b.includes(list) || b.includes(list) && later.has(list)) continue;
+				member(keys, list, b.includes(list), a, missing(["projects", folder]), !get(was, keys).present);
+			}
+		}
+		const next = structuredClone(current);
+		if (patch(next, requested, step.path) !== "before") changed();
+		let edits = requested;
+		if (linked) {
+			const stored = prepareBasedOn(now, next, "effective", { home });
+			const parsed = parseSpheresFile(JSON.stringify(stored), home);
+			if (!parsed.present) changed();
+			else edits = policyMembershipEdits(now, stored, requested, parsed.links);
+		}
+		const written = structuredClone(now);
+		if (patch(written, edits, step.path) !== "before") changed();
+		return { ...step, edits, exact: undefined, policyGuard: { ...guard, before: policyFootprint(now, guard), after: policyFootprint(written, guard) } };
 	});
 }
 
@@ -221,7 +275,7 @@ function checkAccess(step: Step, now: (file: string) => string) {
  * ones would leave. Throws `ChangedSince`, `RestoreGone`, `NoAccess` or, for an older change, `NewestOnly`.
  * `strict`: a file other than the spheres file must hold exactly what the change wrote, so its old bytes return.
  */
-export function proveUndo(steps: Step[], newest: boolean, strict: boolean) {
+export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks: () => ReadonlySet<string>) {
 	const moved: [string, string][] = [], added = new Set<string>(), removed = new Set<string>(), patched = new Set<string>();
 	const changed = (file: string): never => { throw new ChangedSince(`Changed on disk: ${file}`); };
 	/** Where the content that will be at `file` is now; null: nothing will be there. */
@@ -297,8 +351,9 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean) {
 				const now = at(step.path);
 				const info = now === null ? null : stat(now);
 				if (!info?.isDirectory() || !sameNode(nodeId(info), step.created) || folderMode(info) !== step.created.digest) changed(step.path);
-				// Taking the spheres file lock cleans up its own lock file before the folder goes.
-				if (fs.readdirSync(now!).some(name => name !== "spheres.json.lock" && present(path.join(step.path, name)))) changed(step.path);
+				// The Undo takes the spheres file lock and releases it, which removes the lock file before the folder goes.
+				const released = locks();
+				if (fs.readdirSync(now!).some(name => !released.has(path.join(now!, name)) && present(path.join(step.path, name)))) changed(step.path);
 				drop(step.path);
 				break;
 			}
@@ -345,6 +400,28 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean) {
 				}
 			}
 		}
+	}
+}
+
+/**
+ * Why the reverse of `j`'s gesture would do more than the gesture named, on the files as they are: an ignore rule that
+ * now hides where a moved item goes back, or a source that would reach or leave more than the one sphere. `steps`:
+ * `j`'s Undo. A reverse gesture then plans as any other.
+ */
+export function reverseRefusal(ctx: LocalState, scan: KitScan, j: Journal, steps: Step[]) {
+	const { op, selection, source } = j.plan;
+	if (op === "move" || op === "remove" || op === "file-in") for (const item of selection ?? []) {
+		const bundle = scan.bundles.find(bundle => under(item.path, bundle.path))?.path ?? path.dirname(path.dirname(item.path));
+		if (ignored(item.path, bundle)) return `An ignore rule hides ${item.path}`;
+	}
+	if (source && (op === "source-attach" || op === "source-detach")) {
+		const data = document(readText(real(ctx.policy)), "policy").data;
+		for (const step of steps) if (step.type === "patch" && step.format === "policy") patch(data, step.edits, step.path);
+		const policy = canonicalSpheresFile(parseSpheresFile(JSON.stringify(data), scan.home));
+		const was = reachSpheres(scan, source.bundle), will = reachSpheres({ ...scan, policy }, source.bundle);
+		const turned = [...was.filter(name => !will.includes(name)), ...will.filter(name => !was.includes(name))];
+		const named = source.attachSpheres ?? source.detachSpheres ?? [];
+		if (turned.length !== 1 || turned[0] !== named[0]) return `This changes more than ${named.join(", ")}`;
 	}
 }
 
@@ -396,6 +473,9 @@ export function describe(j: Journal) {
 }
 
 interface Tools {
+	home: string;
+	/** The lock files that an Undo of these steps takes and releases. */
+	locks(steps: readonly Step[]): ReadonlySet<string>;
 	/** The Undo's steps for `j`, as Undo would run them. */
 	inverse(j: Journal): Step[];
 	/** Every refusal of `j`'s Undo that needs no write: managed host, source generation, folder rules. */
@@ -442,7 +522,8 @@ export function recentChanges(ctx: LocalState, tools: Tools, managed?: string) {
 		if (conflict) { rows.push({ ...row, blocked: "later", by: describe(conflict) }); continue; }
 		try {
 			// The steps first: an item that is gone reads as such, not as a changed one.
-			proveUndo(rebaseListUndo(tools.inverse(j)), newest, !newest);
+			const steps = rebaseListUndo(tools.inverse(j), tools.home);
+			proveUndo(steps, newest, !newest, () => tools.locks(steps));
 			tools.check(j);
 			rows.push(row);
 		} catch (error) {

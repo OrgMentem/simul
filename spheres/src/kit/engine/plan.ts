@@ -720,7 +720,7 @@ function changesToGraph(before: Raw, after: Raw, links: Readonly<Record<string, 
 }
 
 /** Journal stored edits and exceptions. The resolver republishes linked fields. */
-function policyMembershipEdits(before: Raw, after: Raw, requested: Edit[], links: Record<string, { state: string }>, copy = false) {
+export function policyMembershipEdits(before: Raw, after: Raw, requested: Edit[], links: Record<string, { state: string }>, copy = false) {
 	const writes: Edit[] = [];
 	const local = new Set<string>();
 	for (const edit of requested) {
@@ -2023,7 +2023,7 @@ function policyProves(views: SphereView[], items: readonly Item[], moved: readon
 
 /** Does a Git ignore file hide `file`, which is not there yet? Outside a Git repository, any ignore file between the
  * bundle's parent and the file counts. */
-function ignored(file: string, bundle: string) {
+export function ignored(file: string, bundle: string) {
 	let dir = path.dirname(file);
 	while (!exists(dir)) dir = path.dirname(dir);
 	const run = Bun.spawnSync(["git", "-C", real(dir), "check-ignore", "-q", "--", path.join(real(dir), path.relative(dir, file))],

@@ -316,3 +316,77 @@ test("A change that would leave a Delete without Undo says so in its draft", () 
 		expect(history(f).find(row => row.op === "delete")).toMatchObject({ blocked: "later", by: { op: "adopt-bundle" } });
 	} finally { f.close(); }
 });
+
+test("Undoing a template's allow keeps a later deny that its linked sphere made in its own list", () => {
+	const f = fixture();
+	try {
+		const first = skill(f.env.PI_CODING_AGENT_DIR, "first"), second = skill(f.env.PI_CODING_AGENT_DIR, "second");
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Shared"] }, f.spheres[1]],
+			lists: { Shared: { items: ["skill:first"] } } });
+		f.apply(f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" }));
+		const allow = f.plan({ op: "allow", path: first, spheres: ["a"], list: "Shared" });
+		f.apply(allow);
+		deny(f, second, "clients");
+		f.undo(allow);
+		const raw = JSON.parse(read(f.policy));
+		const clients = raw.spheres.find((sphere: { name: string }) => sphere.name === "clients");
+		expect(clients.deny).toEqual(["Shared", "Off in clients"]);
+		expect(raw.editors.simul.based_on.clients.overrides.deny).toEqual({ add: ["Off in clients"] });
+		expect(raw.lists["Off in clients"].items).toEqual(["skill:second"]);
+		expect(raw.lists.Shared.items).toEqual(["skill:first"]);
+		expect(raw.spheres.find((sphere: { name: string }) => sphere.name === "a").deny).toEqual(["Shared"]);
+	} finally { f.close(); }
+});
+
+test("A file named like the spheres file lock is not Kit's lock: the Undo that would remove its folder refuses", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const setup = f.plan({ op: "setup-folder" });
+		f.apply(setup);
+		write(f.rel("config/simul/kit/bundles/spheres.json.lock"), "mine");
+		const after = snapshot(f);
+		f.refuse(["undo", setup.id, "--yes"], /Changed on disk/);
+		expect(snapshot(f)).toEqual(after);
+		expect(history(f).some(row => row.id === setup.id)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("A move back onto a place that Git now ignores is not taken as the move's Undo", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		const git = (...args: string[]) => Bun.spawnSync(["git", "-C", f.a, ...args], { env: f.env });
+		git("init", "-q");
+		const file = skill(f.a, "moved");
+		const move = f.plan({ op: "move", path: file, destination: f.b });
+		f.apply(move);
+		write(path.join(f.a, ".git/info/exclude"), "skills/moved/\n");
+		const after = snapshot(f);
+		f.refuse(["undo", move.id, "--if-exact", "--yes"], /ignore rule hides/);
+		expect(snapshot(f)).toEqual(after);
+	} finally { f.close(); }
+});
+
+test("A saved Undo that never started is checked again before it runs", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		const moved = skill(f.a, "moved");
+		const move = f.plan({ op: "move", path: moved, destination: f.b });
+		f.apply(move);
+		expect(f.cli(["undo", move.id, "--yes"], undefined, "pending").crash).toBe("SIGKILL");
+		// The crash can also come before the inverse turns pending: saved and linked, not started.
+		const journal = f.rel("state/simul/kit-journal", `${move.id}.json`);
+		const inverse = f.rel("state/simul/kit-journal", `${JSON.parse(read(journal)).undo}.json`);
+		json(inverse, { ...JSON.parse(read(inverse)), phase: "planned" });
+		skill(f.a, "moved", "Another one");
+		const after = snapshot(f);
+		f.refuse(["undo", move.id, "--if-exact", "--yes"], /Something changed|Changed/);
+		expect(snapshot(f)).toEqual(after);
+		f.refuse(["recover", move.id, "finish", "--yes"], /Changed/);
+		expect(snapshot(f)).toEqual(after);
+	} finally { f.close(); }
+});

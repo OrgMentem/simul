@@ -390,3 +390,21 @@ test("A source gesture's Undo refuses once a file of the source changed; the Und
 		expect(f.current(installed.id).spheres).toEqual(["a"]);
 	} finally { f.close(); }
 });
+
+test("A source chip turned back is no Undo when it would also turn another sphere", () => {
+	const f = sourceFixture();
+	try {
+		editPolicy(f.policy, raw => { raw.spheres.push({ name: "c", bundles: [], also_use: ["b"] }); });
+		const installed = f.install(plain(f.remote()).url, ["a", "b"]);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["b"] });
+		expect(draft.surprises).toEqual(["c loses this source too"]);
+		f.apply(draft);
+		const after = read(f.policy);
+		const exact = f.run(["undo", draft.id, "--if-exact", "--yes", "--json"]);
+		expect(exact.status).toBe(1);
+		expect(JSON.parse(exact.stdout)).toMatchObject({ code: "undo-refused", refused: "This changes more than b" });
+		expect(read(f.policy)).toBe(after);
+		f.undo(draft.id);
+		expect(f.current(installed.id).spheres.slice().sort()).toEqual(["a", "b", "c"]);
+	} finally { f.close(); }
+});

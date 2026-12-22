@@ -153,7 +153,7 @@ function spherePlan(scan: Scan, name: string) {
 	return sphereStartup(scan.policy, scan.home, name, file => fs.existsSync(file));
 }
 
-function reachSpheres(scan: Scan, bundle: string) {
+export function reachSpheres(scan: Scan, bundle: string) {
 	if (!scan.policy.present) return [];
 	return scan.policy.spheres.filter(sphere => spherePlan(scan, sphere.name).bundles.includes(bundle)).map(sphere => sphere.name);
 }

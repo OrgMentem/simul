@@ -103,6 +103,9 @@ export type Agent = {
 	resend_undo: boolean?,
 	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
+	-- The session file of its omp, when Tern's agent list names one; the
+	-- window reports it to the host half (window.luau `report_omp`).
+	omp_session_file: string?,
 	-- What is known about its prompt cache; nil when nothing is.
 	cache: cache.Facts?,
 	-- How the omp behind it runs (its process, version and session file), from

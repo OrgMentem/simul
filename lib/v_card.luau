@@ -201,7 +201,7 @@ end
 -- parked agent's row ends with bring back (as `b` does): an arrow into a tab,
 -- Tern's `log-in` icon.
 -- A working agent's stop interrupts at once (as `i` does, and as "interrupt
--- and send" always did): Ctrl-C ends the turn, the agent keeps its partial
+-- and send" always did): the turn ends, the agent keeps its partial
 -- output and the pane stays. A stop right after a send from the same field
 -- does nothing (Route.stop_ignored). While the stop is on its way the icon
 -- breathes and takes no tap (`ctx.stopping`); the turn's end is the result.
@@ -1257,7 +1257,7 @@ local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summ
 local MODES: { { mode: C.Mode, label: string, icon: string, title: string } } = {
 	{ mode = "steer", label = "steer", icon = "send", title = "omp takes it at its next step, after the running tool (⏎ in omp)" },
 	{ mode = "follow_up", label = "after the turn", icon = "clock", title = "omp takes it when this turn ends (⌃Q in omp)" },
-	{ mode = "interrupt", label = "interrupt and send", icon = "stop", title = "Stops the turn now (Ctrl-C), then sends it" },
+	{ mode = "interrupt", label = "interrupt and send", icon = "stop", title = "Stops the turn now, then sends it" },
 }
 
 local function mode_row(agent: C.Agent): any

@@ -28,7 +28,7 @@ export type Launch = {
 -- The programs of the agents Tern itself knows: omp, and the CLIs it opens as
 -- chats. One of them as a pane's program makes the pane an agent even before
 -- Tern reports its model.
-local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex = true, copilot = true }
+local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex = true, copilot = true, agy = true, vibe = true }
 
 -- Tern can report a pane as an agent when it runs a full-screen dashboard.
 -- Older Tern versions also listed panes that reported progress with OSC 9;4.
@@ -118,11 +118,78 @@ local function program_name(word: string): string
 	return string.match(name, "^(.+)%.[eE][xX][eE]$") or name
 end
 
+-- The words of one command, without their quotes; a quote can start inside a
+-- word (`--prompt="two words"`).
+local function words(command: string): { string }
+	local out: { string } = {}
+	local word: string?, quote: string? = nil, nil
+	for i = 1, #command do
+		local c = string.sub(command, i, i)
+		if quote ~= nil then
+			if c == quote then quote = nil else word = (word or "") .. c end
+		elseif c == '"' or c == "'" then
+			word, quote = word or "", c
+		elseif string.find(c, "%s") then
+			if word ~= nil then table.insert(out, word) end
+			word = nil
+		else
+			word = (word or "") .. c
+		end
+	end
+	if word ~= nil then table.insert(out, word) end
+	return out
+end
+
+-- The `tern acp` options that take a value in the next word.
+local ACP_VALUES: { [string]: boolean } = {
+	["--resume"] = true, ["--fork"] = true, ["--model"] = true, ["--effort"] = true,
+	["--mode"] = true, ["--prompt"] = true, ["--add-dir"] = true, ["--handoff"] = true,
+}
+
+-- The agent a `tern acp` command chats with: `tern acp ID` (Tern's palette),
+-- `tern acp --resume ID:SESSION` (its relaunch) or `tern acp --typed=CLI …` (a
+-- shell wrapper). Nil for any other `tern` command.
+local function acp_agent(command: string): string?
+	local list = words(command)
+	local at = 2 -- `acp` right after the program, past `NAME=value` settings
+	while list[at - 1] ~= nil and string.match(list[at - 1], "^[%a_][%w_]*=") do
+		at += 1
+	end
+	if list[at] ~= "acp" then
+		return nil
+	end
+	local resumed: string? = nil
+	local i = at + 1
+	while i <= #list do
+		local word = list[i]
+		local typed = string.match(word, "^%-%-typed=(.+)$")
+		if typed ~= nil then
+			return typed
+		end
+		local flag, value = string.match(word, "^(%-%-[%w%-]+)=(.*)$")
+		flag = flag or word
+		if ACP_VALUES[flag] then
+			if value == nil then
+				i += 1
+				value = list[i]
+			end
+			if (flag == "--resume" or flag == "--fork") and value ~= nil then
+				resumed = string.match(value, "^([^:]+):.")
+			end
+		elseif string.sub(word, 1, 1) ~= "-" then
+			return word
+		end
+		i += 1
+	end
+	return resumed
+end
+
 -- The program an agent block runs, from its command line: `claude` for
 -- `/usr/local/bin/claude --resume`, `omp` for `omp` and for
 -- `cd /work && omp` (a pane's running line; Tern's own `program` for it is
 -- `cd`, and a sandbox omp of 2026-12-14 started that way never had a rewind
--- mirrored on its card). Nil without a command.
+-- mirrored on its card), and the agent of a `tern acp` chat (`agy` for
+-- `tern acp agy`). Nil without a command.
 function Pane.program(command: string?): string?
 	if command == nil then
 		return nil
@@ -134,7 +201,7 @@ function Pane.program(command: string?): string?
 			local name = program_name(word)
 			first = first or name
 			if not SETUP[name] then
-				return name
+				return if name == "tern" then acp_agent(part) or name else name
 			end
 		end
 	end

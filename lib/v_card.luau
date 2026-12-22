@@ -2303,27 +2303,23 @@ end
 -- The open card's text box (`body`, a crew member's `body-<pane>`, a
 -- dialog's `scroll`) holds the field that keeps typing (U.keep_scroll), so
 -- the box itself takes no menu (U.menu_around_fields). Each of its parts
--- takes `agent`'s menu instead, led by that part's own copy (Menus.Place
--- `lead`): the prompt bubble by Copy prompt with the bubble's Edit & resend
--- and Rewind (Prompt.held), your answers by Copy answers, the rest by Copy
--- response. While a reply is typed the parts take no touches
--- (`.ar-keep-active`), so a hold there still lands on the field. `member`:
--- a crew member's tab (Menus.agent).
-function Card.hold_text(ctx: C.ViewCtx, agent: C.Agent, box: any, member: boolean?)
+-- takes a message menu instead (Menus.message), as Tern's chat menu: the
+-- prompt bubble's Copy prompt with the bubble's Edit & resend and Rewind
+-- (Prompt.held), your answers' Copy answers, the rest's Copy response; the
+-- agent's own entries stay on the header. While a reply is typed the parts
+-- take no touches (`.ar-keep-active`), so a hold there still lands on the
+-- field.
+function Card.hold_text(agent: C.Agent, box: any)
 	local scroll = if type(box) == "table" and box.c ~= nil then box.c[1] else nil
 	if scroll == nil or scroll.c == nil then
 		return
 	end
 	local built: { [string]: any } = {}
-	local function menu(lead: string): any?
-		if built[lead] == nil then
-			local place = Menus.place(ctx.ui, "card")
-			place.lead = lead
-			place.extra = if lead == "prompt" then Prompt.held(agent.pane) else nil
-			built[lead] = Menus.agent(agent, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, place, ctx.omp_keys,
-				require("./run_layer").agent_menu(ctx, agent), ctx.list, member) or false
+	local function menu(part: string): any?
+		if built[part] == nil then
+			built[part] = Menus.message(agent, part, if part == "prompt" then Prompt.held(agent.pane) else nil) or false
 		end
-		return built[lead] or nil
+		return built[part] or nil
 	end
 	-- A part around a field (the bubble's pen keeps typing, U.keep_tap)
 	-- passes the menu to its own parts, down to the field's neighbours.
@@ -2375,7 +2371,7 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 			for _, child in children do
 				local p = if type(child) == "table" then child.p else nil
 				if p ~= nil and p.hidden ~= true and (p.key == "body" or p.key == "scroll") then
-					Card.hold_text(ctx, owner, child)
+					Card.hold_text(owner, child)
 				end
 			end
 		end

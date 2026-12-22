@@ -528,14 +528,48 @@ function commitMessage(j: Journal) {
 	return `Kit: ${op}${what}\n\nKit-Operation: ${j.plan.id}\n`;
 }
 
+/** A path as Git sees it: through a linked parent, the file itself. */
+const gitName = (file: string) => path.join(real(path.dirname(file)), path.basename(file));
+
+/** The generation folder (relative to `root`) that a source draft staged for its Apply; never one an Undo names. */
+function stagedGeneration(root: string, j: Journal) {
+	const source = j.plan.source;
+	if (!source?.generation || j.plan.op.startsWith("undo-")) return;
+	const dir = gitName(path.join(source.bundle, "generations", source.generation));
+	return under(dir, root) && dir !== root ? slash(root, dir) : undefined;
+}
+
+/** Commit the removal of folders Kit deleted on its own (old source generations): the files HEAD holds under them that
+ * are gone. The caller holds the journal lock. A failure leaves the removal an outside change. */
+export function commitRemoved(ctx: LocalState, folders: string[], message: string) {
+	const root = kitRepo(ctx);
+	if (!root || !symbolicHead(root)) return;
+	const dirs = folders.map(gitName).filter(dir => dir !== root && under(dir, root)).map(dir => `${slash(root, dir)}/`);
+	if (!dirs.length) return;
+	try {
+		const target = targetOf(root), tree = treeOf(root, target.old);
+		const changes: Change[] = [...tree.keys()].filter(name => dirs.some(dir => name.startsWith(dir)) && !fs.lstatSync(path.join(root, name), { throwIfNoEntry: false }))
+			.map(name => ({ path: name, to: null }));
+		if (!changes.length) return;
+		withStore(ctx, root, store => {
+			const commit = commitChanges(root, target, changes, message, store);
+			if (commit) finish(root, commit, tree, changes);
+		});
+	} catch { /* Commit outside changes still offers it. */ }
+}
+
 /** Before Apply writes: record the blobs of every file in the Kit folder the operation names. */
 export function captureApply(ctx: LocalState, j: Journal) {
 	if (j.git) return;
 	const root = kitRepo(ctx);
 	if (!root) return;
 	// A step path through a linked parent still names the file Git sees.
-	const names = [...new Set(j.plan.steps.flatMap(stepPaths).map(file => path.join(real(path.dirname(file)), path.basename(file)))
+	const names = [...new Set(j.plan.steps.flatMap(stepPaths).map(gitName)
 		.filter(file => file !== root && under(file, root)).map(file => slash(root, file)))];
+	// A source draft stages its generation folder before Apply (lease included): it is this operation's write, so the
+	// before record leaves it out and the commit adds it.
+	const staged = stagedGeneration(root, j);
+	if (staged && !names.includes(staged)) names.push(staged);
 	// With spheres file history on, an Apply that writes the policy carries the new policy in its own commit. Earlier
 	// recorded writes are published first, so the commit holds only this operation's change.
 	const policy = historyOn(ctx, root) && (j.plan.access.some(entry => entry.use === "policy")
@@ -560,7 +594,9 @@ export function captureApply(ctx: LocalState, j: Journal) {
 	if (!names.length) return;
 	j.git = { root, paths: names, state: "applying", ...(policy && { policy: true as const }), ...(folded.length && { folded }) };
 	try {
-		j.git.before = captureImage(ctx, j, "before", hostOnly(ctx, root), base);
+		const before = captureImage(ctx, j, "before", hostOnly(ctx, root), base);
+		if (staged) for (const name of Object.keys(before)) if (name === staged || name.startsWith(`${staged}/`)) delete before[name];
+		j.git.before = before;
 		if (policy) policyRun.set(j.plan.id, { start });
 		unbroken.add(j.plan.id);
 	}
@@ -702,6 +738,9 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 	const history = historyOn(ctx, root);
 	if (history) names.delete(SNAPSHOT);
 	const skip = hostOnly(ctx, root);
+	// The generation an open source draft staged is Kit's own until its Apply commits it or Discard removes it.
+	const drafts = [...entries(ctx)].filter(j => j.phase === "planned" && !j.closed).flatMap(j => stagedGeneration(root, j) ?? []);
+	for (const name of names) if (drafts.some(dir => name.startsWith(`${dir}/`))) names.delete(name);
 	const present = [...names].filter(name => !name.endsWith("/") && !skip.has(name) && exists(path.join(root, name)));
 	const now = snapshot(root, present, store, skip);
 	const owners = pending(ctx, root);

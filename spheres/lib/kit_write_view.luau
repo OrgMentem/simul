@@ -42,7 +42,11 @@ function V.mark(st, item)
 	return U.div("kit-tag kit-draft-mark", { U.icon("arrow-right"), U.text("", name, "label") }, "change")
 end
 
+-- "open" or "deny" for a cell whose change waits: a draft's staged result, or, with `true` second,
+-- a change in flight or in the queue that the cell shows at once (`Write.pending_cell`).
 function V.deny_mark(st, item, col)
+	local pending = Write.pending_cell(st, item, col)
+	if pending then return pending, true end
 	local reach = st.write.plan and st.write.plan.reach
 	if not reach or not reach.projects or reach.item ~= item.kind .. ":" .. item.name then return nil end
 	for _, project in reach.projects do
@@ -676,7 +680,10 @@ function V.bar(st, button, place, ny)
 	if st.recovery then
 		local choices = { finish = "Finish", ["finish Undo"] = "Finish Undo", keep = "Keep disk as it is", ["put-back"] = "Put back", ["cancel-put-back"] = "Cancel Put back" }
 		for _, choice in st.recovery.actions do table.insert(controls, button("recover-" .. choice, choices[choice], "kit-w-recover-choice=" .. choice)) end
-	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
+	elseif st.recover_id and not st.write_busy then
+		-- `recover_id` guards every write while it runs; Recover… is for one that a reload or a failure left.
+		table.insert(controls, button("recover", "Recover…", "kit-w-recover"))
+	end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
@@ -803,8 +810,10 @@ function V.sheet(st, button, overlay, field)
 		table.insert(foot, button("undo", "Undo", if not st.write_busy then "kit-w-old-undo" else nil))
 		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Keep", if not st.write_busy then "kit-w-old-done" else nil, "is-primary"))
 	elseif kind == "consent" then
-		add("Kit changes files in this folder only after you allow it on this host. It asks once.", "consent")
-		add(Model.short(sheet.target, st.model.home), "path", "kit-folder-path")
+		local targets = sheet.targets or { sheet.target }
+		add(if #targets > 1 then "Kit changes files in these folders only after you allow it on this host. It asks once."
+			else "Kit changes files in this folder only after you allow it on this host. It asks once.", "consent")
+		for i, target in targets do add(Model.short(target, st.model.home), if i == 1 then "path" else "path" .. i, "kit-folder-path") end
 		if sheet.missing and #sheet.missing > 0 then
 			add("This host still needs", "needs", "kit-strong")
 			for i, path in sheet.missing do add(Model.short(path, st.model.home), "need" .. i, "kit-folder-path") end
@@ -856,7 +865,9 @@ function V.sheet(st, button, overlay, field)
 		plaintext_controls(st, button, kids, foot)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
-	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it" else "Let Kit change this folder"),
+	local several = kind == "consent" and sheet.targets and #sheet.targets > 1
+	return overlay("kit-write", label[kind] or (if kind == "journal" then "Open Undo" elseif kind == "cell" then "Who gets it"
+		elseif several then "Let Kit change these folders" else "Let Kit change this folder"),
 		if kind == "move" then "arrow-right" else "pen", close, { form }, foot, kind == "move" or kind == "cell")
 end
 

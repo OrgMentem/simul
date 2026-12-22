@@ -10,11 +10,11 @@ import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, JournalMissing, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, holdsProjectDenies, requireProjectDenySupport, requireRuleSupport } from "../deny";
 import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
-import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
+import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState, type Owner } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
-import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, consentFolder, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, completedMove, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
@@ -110,7 +110,14 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			if (!needed && entry.use === "item" && journal.plan.steps.some((step, i) => i < journal.cursor &&
 				(step.type === "move" || step.type === "retire") && under(entry.owner.physical, step.from))) continue;
 			// Compare other completed entries without repeating their host check.
-			const current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}), entry.use === "policy" && ownerOnly(journal));
+			let current: Owner;
+			try { current = authorize(ctx, entry.path, entry.use, checkHost && (needed ? checkHost : () => {}), entry.use === "policy" && ownerOnly(journal)); }
+			catch (error) {
+				// The folder the plan had consent for: Allow can grant it again.
+				if (!(error instanceof ConsentRequired) || error.folders.length) throw error;
+				const base = entry.owner.base;
+				throw new ConsentRequired(error.file, stat(base)?.isDirectory() && under(entry.path, base) ? base : undefined);
+			}
 			const sameChez = current.kind === "chezmoi" && entry.owner.kind === "chezmoi" && equal(current.enrollment, entry.owner.enrollment);
 			if (!sameChez && !equal(current, entry.owner)) refuse(`Ownership changed for ${entry.path}`, "Make a new plan", "Open source");
 		}
@@ -1003,25 +1010,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				let plan;
 				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
 				catch (error) {
-					if (!(error instanceof ConsentRequired)) throw error;
-					const roots = scan.bundles.filter(bundle => under(error.file, bundle.path) && stat(bundle.path)?.isDirectory());
-					roots.sort((a, b) => b.path.length - a.path.length);
-					let folder = roots[0]?.path ?? path.dirname(error.file);
-					// Behind a link, ask for the folder that holds the bytes: the first link at or below the bundle.
-					const physical = real(error.file);
-					if (physical !== error.file && !under(physical, folder)) {
-						let dir = folder;
-						for (const part of ["", ...path.relative(folder, error.file).split(path.sep)]) {
-							dir = path.join(dir, part);
-							const reached = real(dir);
-							if (reached === dir) continue;
-							folder = stat(reached)?.isDirectory() ? reached : path.dirname(reached);
-							break;
-						}
-						// A second link can lead out of that folder. Consent must cover where the bytes are.
-						if (!under(physical, folder)) folder = path.dirname(physical);
-					}
-					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
+					if (!(error instanceof ConsentRequired) || error.folders.length) throw error;
+					throw new ConsentRequired(error.file, consentFolder(scan, error.file));
 				}
 				return savePlan(plan, request, createdAt);
 			};
@@ -1100,6 +1090,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					try { fresh = buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt); }
 					catch (error) {
 						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
+						// Consent withdrawn since the draft: the refusal asks for it again, so Allow applies this draft.
+						if (error instanceof ConsentRequired) throw error.folders.length ? error : new ConsentRequired(error.file, consentFolder(scan, error.file));
 						if (!(error instanceof KitRefusal)) throw error;
 						throw new ChangedDraft(undefined, error.message);
 					}
@@ -1232,6 +1224,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			manualEdit: error instanceof CopyListEdit || error instanceof CopyPolicyEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
+			consentTargets: error instanceof ConsentRequired && error.folders.length > 1 ? error.folders : undefined,
 			draft: (error instanceof ChangedDraft || error instanceof SourceReview) && error.replacement
 				? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined,
 			managedOn: error instanceof KitManagedElsewhere ? error.host : undefined });

@@ -1,5 +1,24 @@
 # Simul and Spheres changelog
 
+## Changes in 0.450.0
+
+- A touch and hold or right-click on an open card's prompt or response now shows only that message's entries: its copy, **Edit & resend** and **Rewind to an earlier message…** on your prompt, and the turn's other copies. The agent's entries, such as **Dismiss**, **Run** and the model switches, stay on the card's header.
+
+## Changes in 0.449.0
+
+- Spheres: A Kit change takes a few seconds, not about 20. Kit checks each side of a change with one omp start, and it checks before and after at the same time.
+- Spheres: A cell or a chip that you select shows its new state at once, and its mark moves until Kit has checked the change. Cells that you select while a change runs wait their turn; before, Kit dropped them.
+- Spheres: Kit's states (Git, managed on another host, omp not found) have their own line above the table, and the check is a spinner. They no longer draw over the sphere names.
+- Spheres: A move into a sphere that has no bundle of its own asks once for every folder it needs. Before, it asked for one folder and then failed.
+- Spheres: **Move to Kit** from the skills CLI starts with the spheres that have the skill, and its draft names each sphere that loses it.
+- Spheres: Kit commits the files of its own sources, so they no longer show as **Outside changes**.
+- Spheres: **Allow** after a source change now saves the change. A refused grant shows its reason in the sheet.
+- Spheres: On a Kit that another host manages, Kit hides the learned-skill moves, the unused-skill denies, **Use in** and source updates, which could not run there.
+- Spheres: Kit display, Spheres and the review controls work while an item is open in a narrow window. A draft no longer closes the open item, and closing a draft keeps your picks.
+- Spheres: After a move or a delete, the cursor stays on the item or its place. The sphere headings stay at the top while you scroll. Find starts its results at the top.
+- Spheres: After one file changes, only its items show **Unknown** until the check ends, not whole columns.
+- Spheres: A reload no longer leaves an empty **Planning the change** sheet.
+
 ## Changes in 0.448.0
 
 - Touch and hold or right-click the prompt or the response on an open card to get the card menu. Its first entry copies what you hold: **Copy prompt**, **Copy answers** or **Copy response**. Your own prompt also offers **Edit & resend** and **Rewind to an earlier message…**.

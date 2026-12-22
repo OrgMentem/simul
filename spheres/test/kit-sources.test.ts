@@ -380,3 +380,46 @@ test("A daily check records a refused source and continues to the next source", 
 		expect(f.source<{ checked: string[] }>("check").checked).toEqual([]);
 	} finally { f.close(); }
 });
+
+test("A source's add and update commit their generation in the Kit folder's Git, and Undo and cleanup leave it clean", () => {
+	const f = sourceFixture();
+	try {
+		f.gitConfig("user.name", "Kit fixture");
+		f.gitConfig("user.email", "fixture@example.invalid");
+		const setup = f.ok<{ id: string; effect: string }>(["plan", "-", "--json"], { op: "setup-folder" });
+		f.ok(["apply", setup.id, setup.effect, "--yes", "--json"]);
+		const kit = f.rel("config/simul/kit");
+		f.ok(["git", "init", "--yes", "--json"]);
+		const outside = () => f.ok<{ token: string; files: { path: string }[] }>(["git", "outside", "--json"]);
+		const first = outside();
+		if (first.files.length) f.ok(["git", "outside", first.token, "--yes", "--json"]);
+		const tracked = (dir: string) => f.git(kit, "ls-files", "--", path.relative(kit, dir)).split("\n").filter(Boolean);
+
+		const once = f.remote("once"), dropped = f.prepare(once.url);
+		f.apply(dropped);
+		f.undo(dropped.id);
+		expect(outside().files).toEqual([]);
+
+		const remote = f.remote(), draft = f.prepare(remote.url);
+		// A draft's staged generation is Kit's own file, not an outside change.
+		expect(outside().files).toEqual([]);
+		f.apply(draft);
+		const added = f.current(draft.source.id);
+		expect(added.bundle.startsWith(`${kit}/`)).toBe(true);
+		expect(tracked(added.generation)).toContain(path.relative(kit, path.join(added.generation, ".lease")));
+		expect(outside().files).toEqual([]);
+
+		remote.markdown();
+		const { row } = f.check(added.id);
+		expect(tracked(row.generation)).toContain(path.relative(kit, skillFile(row)));
+		expect(outside().files).toEqual([]);
+		f.undo(row.undo!);
+		expect(outside().files).toEqual([]);
+		// The next check removes the generation Undo left behind, and commits that removal.
+		f.check(added.id);
+		expect(fs.existsSync(row.generation)).toBe(false);
+		expect(tracked(row.generation)).toEqual([]);
+		expect(outside().files).toEqual([]);
+		expect(f.git(kit, "status", "--porcelain", "--untracked-files=all")).toBe("");
+	} finally { f.close(); }
+}, 60_000);

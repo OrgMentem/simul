@@ -41,31 +41,31 @@
 /* The numbers of every sphere (`kit-all`) show only where they fit beside the names (240 px), every
    sphere's column and 380 px of pane: 648 px and 78 px a sphere. An open item, a sphere's breakdown and a
    source's details take their 380 px from the table at any width, and the table then scrolls sideways. */
-@container kitpane (width < 726px) { .kit-mx.is-c1 ~ .kit-all { display: none; } }
-@container kitpane (width < 804px) { .kit-mx.is-c2 ~ .kit-all { display: none; } }
-@container kitpane (width < 882px) { .kit-mx.is-c3 ~ .kit-all { display: none; } }
-@container kitpane (width < 960px) { .kit-mx.is-c4 ~ .kit-all { display: none; } }
-@container kitpane (width < 1038px) { .kit-mx.is-c5 ~ .kit-all { display: none; } }
-@container kitpane (width < 1116px) { .kit-mx.is-c6 ~ .kit-all { display: none; } }
-@container kitpane (width < 1194px) { .kit-mx.is-c7 ~ .kit-all { display: none; } }
-@container kitpane (width < 1272px) { .kit-mx.is-c8 ~ .kit-all { display: none; } }
-@container kitpane (width < 1350px) { .kit-mx.is-c9 ~ .kit-all { display: none; } }
-@container kitpane (width < 1428px) { .kit-mx.is-c10 ~ .kit-all { display: none; } }
-@container kitpane (width < 1506px) { .kit-mx.is-c11 ~ .kit-all { display: none; } }
-@container kitpane (width < 1584px) { .kit-mx.is-c12 ~ .kit-all { display: none; } }
-@container kitpane (width < 1662px) { .kit-mx.is-c13 ~ .kit-all { display: none; } }
-@container kitpane (width < 1740px) { .kit-mx.is-c14 ~ .kit-all { display: none; } }
-@container kitpane (width < 1818px) { .kit-mx.is-c15 ~ .kit-all { display: none; } }
-@container kitpane (width < 1896px) { .kit-mx.is-c16 ~ .kit-all { display: none; } }
-@container kitpane (width < 1974px) { .kit-mx.is-c17 ~ .kit-all { display: none; } }
-@container kitpane (width < 2052px) { .kit-mx.is-c18 ~ .kit-all { display: none; } }
-@container kitpane (width < 2130px) { .kit-mx.is-c19 ~ .kit-all { display: none; } }
-@container kitpane (width < 2208px) { .kit-mx.is-c20 ~ .kit-all { display: none; } }
-@container kitpane (width < 2286px) { .kit-mx.is-c21 ~ .kit-all { display: none; } }
-@container kitpane (width < 2364px) { .kit-mx.is-c22 ~ .kit-all { display: none; } }
-@container kitpane (width < 2442px) { .kit-mx.is-c23 ~ .kit-all { display: none; } }
-@container kitpane (width < 2520px) { .kit-mx.is-c24 ~ .kit-all { display: none; } }
-@container kitpane (width < 2598px) { .kit-mx.is-c25 ~ .kit-all, .kit-mx:is(.is-c26,.is-c27,.is-c28,.is-c29,.is-c30,.is-c31,.is-c32,.is-c33,.is-c34,.is-c35,.is-c36,.is-c37,.is-c38,.is-c39,.is-c40) ~ .kit-all { display: none; } }
+@container kitpane (width < 726px) { .kit-mx.is-c1 ~ .kit-all { display: none; } .kit-mx.is-c1 .kit-sh-w { display: flex; } }
+@container kitpane (width < 804px) { .kit-mx.is-c2 ~ .kit-all { display: none; } .kit-mx.is-c2 .kit-sh-w { display: flex; } }
+@container kitpane (width < 882px) { .kit-mx.is-c3 ~ .kit-all { display: none; } .kit-mx.is-c3 .kit-sh-w { display: flex; } }
+@container kitpane (width < 960px) { .kit-mx.is-c4 ~ .kit-all { display: none; } .kit-mx.is-c4 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1038px) { .kit-mx.is-c5 ~ .kit-all { display: none; } .kit-mx.is-c5 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1116px) { .kit-mx.is-c6 ~ .kit-all { display: none; } .kit-mx.is-c6 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1194px) { .kit-mx.is-c7 ~ .kit-all { display: none; } .kit-mx.is-c7 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1272px) { .kit-mx.is-c8 ~ .kit-all { display: none; } .kit-mx.is-c8 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1350px) { .kit-mx.is-c9 ~ .kit-all { display: none; } .kit-mx.is-c9 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1428px) { .kit-mx.is-c10 ~ .kit-all { display: none; } .kit-mx.is-c10 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1506px) { .kit-mx.is-c11 ~ .kit-all { display: none; } .kit-mx.is-c11 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1584px) { .kit-mx.is-c12 ~ .kit-all { display: none; } .kit-mx.is-c12 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1662px) { .kit-mx.is-c13 ~ .kit-all { display: none; } .kit-mx.is-c13 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1740px) { .kit-mx.is-c14 ~ .kit-all { display: none; } .kit-mx.is-c14 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1818px) { .kit-mx.is-c15 ~ .kit-all { display: none; } .kit-mx.is-c15 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1896px) { .kit-mx.is-c16 ~ .kit-all { display: none; } .kit-mx.is-c16 .kit-sh-w { display: flex; } }
+@container kitpane (width < 1974px) { .kit-mx.is-c17 ~ .kit-all { display: none; } .kit-mx.is-c17 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2052px) { .kit-mx.is-c18 ~ .kit-all { display: none; } .kit-mx.is-c18 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2130px) { .kit-mx.is-c19 ~ .kit-all { display: none; } .kit-mx.is-c19 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2208px) { .kit-mx.is-c20 ~ .kit-all { display: none; } .kit-mx.is-c20 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2286px) { .kit-mx.is-c21 ~ .kit-all { display: none; } .kit-mx.is-c21 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2364px) { .kit-mx.is-c22 ~ .kit-all { display: none; } .kit-mx.is-c22 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2442px) { .kit-mx.is-c23 ~ .kit-all { display: none; } .kit-mx.is-c23 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2520px) { .kit-mx.is-c24 ~ .kit-all { display: none; } .kit-mx.is-c24 .kit-sh-w { display: flex; } }
+@container kitpane (width < 2598px) { .kit-mx.is-c25 ~ .kit-all, .kit-mx:is(.is-c26,.is-c27,.is-c28,.is-c29,.is-c30,.is-c31,.is-c32,.is-c33,.is-c34,.is-c35,.is-c36,.is-c37,.is-c38,.is-c39,.is-c40) ~ .kit-all { display: none; } .kit-mx:is(.is-c25,.is-c26,.is-c27,.is-c28,.is-c29,.is-c30,.is-c31,.is-c32,.is-c33,.is-c34,.is-c35,.is-c36,.is-c37,.is-c38,.is-c39,.is-c40) .kit-sh-w { display: flex; } }
 .kit-mx.is-c2 { flex: 0 1 624px; } .kit-mx.is-c2 > .kit-mx-b > * { min-width: 396px; }
 .kit-mx.is-c3 { flex: 0 1 702px; } .kit-mx.is-c3 > .kit-mx-b > * { min-width: 474px; }
 .kit-mx.is-c4 { flex: 0 1 780px; } .kit-mx.is-c4 > .kit-mx-b > * { min-width: 552px; }
@@ -253,6 +253,12 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 .kit-sh-t { max-width: 100%; overflow: hidden; font: 600 12.5px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-sh-n { white-space: nowrap; color: var(--t3); font-size: 10.5px; }
 .kit-mx.has-col .kit-sh:not(.is-on) { opacity: 0.5; }
+/* Over its start budget: the pane's mark, in the heading's corner clear of the name. */
+.kit-sh-w { display: none; position: absolute; top: 2px; right: 3px; color: var(--sf-c-warning); }
+.kit-a:not(:has(> .kit-all)) .kit-sh-w { display: flex; }
+.sf-region.sf-region .kit-sh-w .sf-icon { width: 11px; height: 11px; }
+.kit-sp-w { display: flex; flex: none; color: var(--sf-c-warning); }
+.kit-sp-w .sf-icon { width: 13px; height: 13px; }
 
 /* The tip's legend: each mark as the table draws it, and what it means. */
 .kit-lgs { display: flex; flex-direction: column; gap: 5px; padding-top: 2px; }
@@ -923,14 +929,13 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 .sf-region.sf-region .ar-btn.kit-del.is-off, .sf-layer.sf-layer .ar-btn.kit-del.is-off { color: var(--t3); }
 .kit-sheet-body.kit-draft-lines { display: flex; flex-direction: column; gap: 6px; max-height: none; }
 .sf-region.sf-region :is(.kit-srow, .kit-chipbar) > .ar-btn.kit-select { flex: none; height: 34px; margin-left: auto; padding: 0 16px; border-radius: 22px; font: 600 13px/1 var(--sans); }
-.kit-chipbar { padding-top: 8px; border-top: 1px solid var(--l1); }
+.kit-chipbar { gap: 6px; padding-top: 8px; border-top: 1px solid var(--l1); }
 /* The count and at most one line under it, in a fixed height: a pick never moves the targets. */
 .kit-chipbar-t { display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; height: 36px; padding-left: 4px; }
 .kit-chipbar-n { overflow: hidden; color: var(--t1); font: 600 14.5px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-chipbar-s { overflow: hidden; color: var(--t2); font: 13px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
-.kit-chipbar-a { display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; overflow-x: auto; }
+.kit-chipbar-a { display: flex; flex: none; gap: 6px; }
 .kit-chipbar-a > .ar-btn { flex: none; }
-.sf-region.sf-region .kit-chipbar > .kit-chipbar-a { order: -1; }
 
 /* The phone's last group: what the sphere in view does not get, folded to its heading. */
 .kit-mx-b .kit-nl { margin-top: 8px; }
@@ -963,19 +968,10 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .kit-lgs.is-ph { display: flex; }
 	}
 }
-/* A phone on its side gives the selection a single row. */
+/* On its side a phone's kind headings and chips take the whole width. */
 @media (max-height: 500px) {
 	:where(html.tn-touch) {
 		& .kit-mx-b .kit-grp > :is(.kit-kh, .kit-chp) { flex: 1 1 100%; max-width: none; }
-		& .kit-foot.is-chip > .kit-chipbar { flex: 1 1 0; flex-wrap: nowrap; padding: 2px 6px 0 10px; border-top: 0; }
-		& .kit-foot.is-chip .kit-chipbar-t { flex: 1 1 0; min-width: 80px; }
-		& .kit-foot.is-chip .kit-chipbar-a { flex: 0 1 auto; order: -1; }
-	}
-}
-@media (max-width: 640px) and (max-height: 500px) {
-	:where(html.tn-touch) {
-		& .kit-foot.is-chip > .kit-chipbar { flex-wrap: wrap; padding: 8px 10px 2px; border-top: 1px solid var(--l1); }
-		& .kit-foot.is-chip .kit-chipbar-a { flex: 1 1 100%; order: -1; }
 	}
 }
 
@@ -990,6 +986,10 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
 		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row, & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 		& .kit-foot > .kit-bar.is-folded { display: none; }
+		& .ar-app.ar-app.is-kit:has(.kit-foot.is-chip) > .ar-row:not(.is-open) { display: none; }
+		& .sf-region.sf-region .kit-chipbar { flex-wrap: nowrap; padding: 6px 8px 8px; }
+		& .sf-region.sf-region .kit-chipbar .ar-btn { min-height: 44px; padding: 0 10px; font-size: 13.5px; }
+		& .sf-region.sf-region .kit-chipbar > .ar-btn.kit-select.kit-select { padding: 0 10px; }
 		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
 		& .kit-item-panel .kit-ib-h { padding-right: 0; }
 		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
@@ -1009,6 +1009,10 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
 		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row, & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 		& .kit-foot > .kit-bar.is-folded { display: none; }
+		& .ar-app.ar-app.is-kit:has(.kit-foot.is-chip) > .ar-row:not(.is-open) { display: none; }
+		& .sf-region.sf-region .kit-chipbar { flex-wrap: nowrap; padding: 6px 8px 8px; }
+		& .sf-region.sf-region .kit-chipbar .ar-btn { min-height: 44px; padding: 0 10px; font-size: 13.5px; }
+		& .sf-region.sf-region .kit-chipbar > .ar-btn.kit-select.kit-select { padding: 0 10px; }
 		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
 		& .kit-item-panel .kit-ib-h { padding-right: 0; }
 		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
@@ -1030,7 +1034,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 	:where(html.tn-touch) {
 		& .sf-region.sf-region .ar-app.is-kit .ar-row .kit-srow.kit-land { display: flex; flex: 1 1 0; min-width: 0; padding: 0; }
 		& .sf-region.sf-region .ar-app.is-kit > .kit-foot > .kit-srow { display: none; }
-		& .ar-app.ar-app.is-kit .ar-row:not(.is-open) > .ar-row-fill { display: flex; flex: 1 1 0; min-width: 0; }
+		& .ar-app.ar-app.is-kit .ar-row:not(.is-open) > .ar-row-fill { display: flex; flex: 1 1 0; min-width: 0; margin-left: 0; }
 		& .ks-footer { flex: 1 1 0; }
 		& .kit-item-panel .kit-cols { display: flex; flex: none; align-items: flex-start; gap: 16px; }
 		& .kit-item-panel .kit-col { display: flex; flex: 1 1 0; flex-direction: column; gap: 11px; min-width: 0; }

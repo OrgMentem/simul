@@ -1267,11 +1267,11 @@ do
 	Kit.act(page, "kit-find")
 	Kit.key(page, { name = "x", text = "missing" })
 	Kit.progress(page)
-	check("Find warns when a pick is no longer visible", visible(View.footer(page)[1], "1 pick outside this view"))
+	check("Find warns when a pick is no longer visible", visible(View.footer(page)[1], "1 not shown"))
 	Kit.act(page, "kit-find-clear")
 	Kit.act(page, "kit-find-close")
 	Kit.progress(page)
-	check("the warning goes away when the pick is visible", not visible(View.footer(page)[1], "1 pick outside this view"))
+	check("the warning goes away when the pick is visible", not visible(View.footer(page)[1], "1 not shown"))
 	Kit.act(page, "kit-w-clear")
 	Kit.key(page, { name = "escape" })
 	check("Escape leaves the review", page.review == nil)
@@ -2109,6 +2109,18 @@ do
 	check("the Spheres panel compares estimated start tokens with the budget",
 		has(body, "4 skills · ≈32.8k / 32k") and has(body, "4 skills · ≈896 description tokens · ≈32.8k / 32k budget")
 		and has(body, "Items only, no probe") and not has(body, "View in Kit"))
+	local function marked(node, pred)
+		if not node then return false end
+		if pred(node) then
+			return string.find(node.p.attrs["aria-label"], "High context cost, ≈32.8k / 32k budget", 1, true) ~= nil
+				and any_node(node, function(p) return p.name == "warn" end)
+		end
+		for _, child in node.c or {} do if marked(child, pred) then return true end end
+		return false
+	end
+	check("a sphere over its budget is marked on its table heading and on the list's sphere name, with its numbers",
+		marked(View.body(page, nil, cx), function(n) return n.p.actions ~= nil and n.p.actions.click == "kit-column=1" end)
+			and marked({ p = {}, c = View.footer(page) }, function(n) return n.p.actions ~= nil and n.p.actions.click == "kit-cost=pick" end))
 	Kit.act(page, "kit-cost")
 	local sheet = sheet_or_item(page, cx)
 	check("the Spheres sheet gives the costly sphere one row and no separate warning line",
@@ -5023,6 +5035,13 @@ do
 	end)
 	check("with no pick the chips' verbs are there and take no tap, so a pick moves nothing",
 		verbs.move == "off" and verbs.delete == "off")
+	local order = {}
+	any_node(foot(), function(p)
+		if p.key == "name" or p.key == "move" or p.key == "delete" or p.key == "done" or p.key == "sphere" then table.insert(order, p.key) end
+		return false
+	end)
+	check("picking gives the foot one bar: the count, the verbs, then Done, and no sphere row",
+		table.concat(order, " ") == "name move delete done")
 	Kit.act(page, "kit-chip-clear")
 
 	Kit.act(page, "kit-review", "new")

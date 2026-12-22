@@ -436,13 +436,22 @@ end
 -- spheres (with their numbers); a narrow Mac pane adds the reviews. The
 -- space between says only "Unknown" when Kit could not check the sphere.
 -- Nothing while the chips' selection has the foot.
+-- What a sphere over its start budget says on its name, or nil. A Mac table marks its heading where the
+-- pane of all spheres is hidden (kit.css); the phone and the one-sphere list mark the sphere's name.
+local function over_budget(st, name)
+	local n = st.model.cost_warnings[name]
+	return n and " · High context cost, " .. tokens(n.startTokens) .. " / " .. (n.startBudget / 1000) .. "k budget"
+end
+
 sphere_row = function(st, class)
 	local col = st.model.columns[st.column]
 	if not col or chipbar_shows(st) then return nil end
-	local label = col.name .. ": all spheres"
+	local over = over_budget(st, col.name)
+	local label = col.name .. ": all spheres" .. (over or "")
 	local kids = nodes(
 		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
-			actions = { click = "kit-cost=pick" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
+			actions = { click = "kit-cost=pick" } }, nodes(U.text("kit-sp-l", col.name, "name"),
+				if over then U.el("span", { key = "warn", class = "kit-sp-w" }, { U.icon("warn") }) else nil, U.icon("chev"))),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
 	-- The Undo line folded into this button (V.footer): Recent changes holds that change's Undo first.
@@ -465,9 +474,12 @@ local function headings(st, cols, busy)
 				if c.reason and c.reason:find("Varies by project", 1, true) then "No folder" else "Unknown"
 			elseif not c.own then "No own bundle" else nil
 		local label = c.name .. (if state then " · " .. state else "")
+		local over = over_budget(st, c.name)
 		table.insert(heads, U.el("button", { key = "c" .. c.index, class = "kit-sh" .. (if on then " is-on" else ""),
-			title = c.reason or label, attrs = { ["aria-pressed"] = tostring(on), ["aria-label"] = label }, actions = { click = "kit-column=" .. c.index },
+			title = (c.reason or label) .. (over or ""),
+			attrs = { ["aria-pressed"] = tostring(on), ["aria-label"] = label .. (over or "") }, actions = { click = "kit-column=" .. c.index },
 		}, nodes(
+			if over then U.el("span", { key = "warn", class = "kit-sh-w" }, { U.icon("warn") }) else nil,
 			U.text("kit-sh-t", c.name, "name"),
 			if state then U.text("kit-sh-n", state, "state") else nil,
 			-- The target of `change_column`'s reveal: it reaches past the fixed names (kit.css).
@@ -1717,8 +1729,8 @@ local function chip_bar(st)
 	for _, list in { items, extra } do
 		for _, item in list do if not in_view(st, item) then hidden += 1 end end
 	end
-	local outside = if hidden == 0 then nil elseif count == 1 then "Outside this view"
-		else tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")
+	-- Short, so the one bar holds it beside its verbs.
+	local outside = if hidden == 0 then nil else tostring(hidden) .. " not shown"
 	table.insert(lines, U.text("kit-chipbar-n", if count == 0 then "Select items" else tostring(count) .. " selected", "name"))
 	-- One line under the count at most, so the bar keeps its height with any picks.
 	if outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside"))
@@ -1734,7 +1746,7 @@ local function chip_bar(st)
 	delete.p.attrs["aria-label"] = "Delete " .. U.plural(#items, "item", "items")
 	table.insert(acts, delete)
 	return U.div("kit-bar kit-chipbar kit-ch-ph", { U.div("kit-chipbar-t", lines, "t"),
-		button("done", "Done", "kit-chip-clear", "kit-select"), U.div("kit-chipbar-a", acts, "acts") }, "chipbar")
+		U.div("kit-chipbar-a", acts, "acts"), button("done", "Done", "kit-chip-clear", "kit-select") }, "chipbar")
 end
 
 function V.footer(st)

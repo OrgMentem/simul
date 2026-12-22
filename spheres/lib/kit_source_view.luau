@@ -116,7 +116,7 @@ function V.add(st)
 		.. (if ready then "" else " is-off"), title = title,
 		attrs = { ["aria-label"] = title, ["aria-haspopup"] = "menu", ["aria-expanded"] = tostring(open == true),
 			["aria-disabled"] = if not ready then "true" else nil },
-		actions = if ready then { click = "kit-add" } else nil }, { U.icon("plus"), U.icon(if open then "chev-up" else "chev") })
+		actions = if ready then { click = "kit-add" } else nil }, { U.icon("package"), U.icon(if open then "chev-up" else "chev") })
 	local menu
 	if open then
 		local rows = {}

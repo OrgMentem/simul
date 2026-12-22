@@ -108,7 +108,7 @@
 /* The fixed parts cover the cells that pass under them. `--bg-3` is
    translucent in a glass window, so three layers of it leave under 1 % of a
    cell showing through. */
-.kit-mx { --_kf: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--bg-3); }
+.kit-mx, .kit-insp { --_kf: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--bg-3); }
 .kit-mx-h { position: sticky; top: 0; z-index: 5; flex: none; align-items: stretch; padding: 6px 0 0; background: var(--_kf); }
 /* The names cell holds the reviews and the check's spinner; it cuts them at
    its edge, so they never run under the sphere headings. */
@@ -276,10 +276,10 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 /* --------------------------------------------- the pane beside the table */
 
 .kit-insp { position: relative; display: flex; flex: 1 0 380px; flex-direction: column; min-width: 0; min-height: 0; box-sizing: border-box; border-left: 1px solid var(--l1); }
-.kit-insp-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding: 10px 16px 20px; overflow-y: auto; }
-/* The × stays at the pane's edge and in view while the body scrolls. */
-.kit-insp .kit-ib-x { position: absolute; top: 10px; right: 10px; z-index: 2; }
-.kit-insp .kit-ib-h { padding-right: 34px; }
+.kit-insp-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding: 0 16px 20px; overflow-y: auto; }
+/* The head with its × stays in view and opaque: the body scrolls under it. */
+.kit-insp .kit-ib-h { position: sticky; top: 0; z-index: 3; margin: 0 -8px; padding: 10px 8px 4px; background: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--_kf); }
+.kit-insp .kit-ib-x { flex: none; }
 .kit-insp-b > .kit-ib { max-width: 560px; }
 .kit-insp-f { flex: none; padding: 10px 16px 4px; border-top: 1px solid var(--l1); }
 .kit-insp > .kit-acts { flex-wrap: wrap; }
@@ -1003,7 +1003,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .kit-chipbar .ar-btn { min-height: 44px; padding: 0 10px; font-size: 13.5px; }
 		& .sf-region.sf-region .kit-chipbar > .ar-btn.kit-select.kit-select { padding: 0 10px; }
 		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
-		& .kit-item-panel .kit-ib-h { padding-right: 0; }
+		& .kit-item-panel .kit-ib-h { position: static; margin: 0; padding: 0; background: none; }
 		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
 		& .kit-insp-f > * { flex: none; }
 		& .sf-region.sf-region .kit-insp-f .kit-back { justify-content: center; width: 44px; height: 44px; }
@@ -1013,6 +1013,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .kit-rc { min-width: 44px; height: 44px; }
 		& .sf-region.sf-region :is(.kit-srow, .kit-chipbar) > .ar-btn.kit-select { height: 44px; font-size: 15px; }
 		& .ks-footer > :is(.kit-hints, .kit-add) { display: none; }
+		& .ar-app.is-kit .ar-row-fill:has(> .ks-footer) { min-width: 0; }
 	}
 }
 /* short copy (tools/short_css.py) */
@@ -1026,7 +1027,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .kit-chipbar .ar-btn { min-height: 44px; padding: 0 10px; font-size: 13.5px; }
 		& .sf-region.sf-region .kit-chipbar > .ar-btn.kit-select.kit-select { padding: 0 10px; }
 		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
-		& .kit-item-panel .kit-ib-h { padding-right: 0; }
+		& .kit-item-panel .kit-ib-h { position: static; margin: 0; padding: 0; background: none; }
 		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
 		& .kit-insp-f > * { flex: none; }
 		& .sf-region.sf-region .kit-insp-f .kit-back { justify-content: center; width: 44px; height: 44px; }
@@ -1036,6 +1037,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .kit-rc { min-width: 44px; height: 44px; }
 		& .sf-region.sf-region :is(.kit-srow, .kit-chipbar) > .ar-btn.kit-select { height: 44px; font-size: 15px; }
 		& .ks-footer > :is(.kit-hints, .kit-add) { display: none; }
+		& .ar-app.is-kit .ar-row-fill:has(> .ks-footer) { min-width: 0; }
 	}
 }
 /* end short copy */

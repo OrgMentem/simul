@@ -5088,6 +5088,15 @@ do
 	Kit.act(page, "kit-w-discard")
 	page.write.form = nil
 
+	View.body(page, nil, { cols = 160, rows = 45 })
+	Kit.key(page, { name = "space", text = " " })
+	Kit.key(page, { name = "m", text = "m" })
+	check("beside the table, m takes the picks that the bar names",
+		page.selected == shown.key and page.write.form ~= nil and page.write.form.items ~= nil)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
+	Kit.key(page, { name = "space", text = " " })
+
 	View.body(page, nil, { cols = 50, rows = 40 })
 	local picks = page.write.picked
 	Kit.key(page, { name = "j", text = "j" }, { act = "kit-cursor-down" })

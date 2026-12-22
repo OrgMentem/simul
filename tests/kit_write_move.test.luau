@@ -73,7 +73,7 @@ for _, selection in { { 1, 2 }, { 1, 3 } } do
 	assert(req.op == "move" and req.destination == target.path and #req.items == 2)
 	assert(req.items[1].path == st.model.items[selection[1]].path and req.items[2].path == st.model.items[selection[2]].path)
 	local bar = View.bar(st, button)
-	assert(text(bar, "Move · 2 items → Beta"))
+	assert(text(bar, "Move 2 items → Beta"))
 	assert(text(bar, "Apply").p.actions.click == "kit-w-apply=draft:hash")
 	Write.act(st, "kit-w-apply", "draft:old")
 	assert(#calls == 1)
@@ -122,7 +122,7 @@ local permission = fixture({})
 permission.undo = { op = "consent", target = "/home/target", receipt = "permission-receipt" }
 permission.write.error = "Another owner manages this file"
 local bar = View.bar(permission, button)
-assert(text(bar, "Folder permission · ~/target"))
+assert(text(bar, "Allow changes in ~/target"))
 assert(text(bar, "Undo").p.actions.click == "kit-w-undo=permission-receipt")
 print("ok the permission receipt does not claim that Kit can change the folder")
 
@@ -131,11 +131,11 @@ print("ok the permission receipt does not claim that Kit can change the folder")
 local phone = fixture({})
 phone.undo = { op = "consent", target = "/home/a/b/c/skills", receipt = "permission-receipt" }
 local line, slim = View.bar(phone, button)
-assert(slim == true and text(line, "Folder permission · ~/a/b/c/skills") and not text(line, "Keep"))
+assert(slim == true and text(line, "Allow changes in ~/a/b/c/skills") and not text(line, "Keep"))
 -- A request with no plan yet holds Cancel draft: not the line that Find may hide.
 phone.write.request = { op = "move" }
 local busy_line, busy_slim = View.bar(phone, button)
-assert(not busy_slim and text(busy_line, "Folder permission · ~/a/b/c/skills"))
+assert(not busy_slim and text(busy_line, "Allow changes in ~/a/b/c/skills"))
 print("ok an Undo line is slim only with nothing else in the bar")
 
 -- Projects that share an item change or a reason share one line. A project with one row
@@ -200,20 +200,20 @@ local moving, moving_calls = direct_fixture({ 3, 6 }, lose)
 Write.act(moving, "kit-w-picks-move")
 move_to(moving, target.path)
 assert(moving_calls[2] and moving_calls[2].cmd == "apply" and moving.write.plan == nil)
-assert(moving.undo.what == "Move · 2 items → Beta · web, ops lose them", moving.undo.what)
+assert(moving.undo.what == "Move 2 items → Beta · web, ops lose them", moving.undo.what)
 assert(View.undo_line(moving) == moving.undo.what)
 
 local gone, gone_calls = direct_fixture({ 3, 6 }, lose)
 local delete_token = text(View.bar(gone, button), "Delete").p.actions.click:match("=(.*)$")
 Write.act(gone, "kit-w-picks-delete", delete_token)
 assert(gone_calls[2] and gone_calls[2].cmd == "apply")
-assert(gone.undo.what == "Deleted 2 items · web, ops lose them", gone.undo.what)
+assert(gone.undo.what == "Delete 2 items · web, ops lose them", gone.undo.what)
 print("ok picks Move and Delete with no surprise apply at once and name who loses them")
 
 local filed, filed_calls = direct_fixture({}, { loses = { { sphere = "web", items = 1 } }, lostReach = { "web", "Other" }, shadowing = {} })
 Write.propose_learned(filed, { skill = "skill-1", sphere = "beta" })
 assert(filed_calls[1].cmd == "move-learned" and filed_calls[2] and filed_calls[2].cmd == "apply")
-assert(filed.undo.what == "Move · skill-1 → Beta · web loses it", filed.undo.what)
+assert(filed.undo.what == "Move skill-1 → Beta · web loses it", filed.undo.what)
 print("ok a learned Move with no surprise applies at once")
 
 local held, held_calls = direct_fixture({ 3, 6 }, { surprises = { "c: another skill named skill-3 loads there" } })

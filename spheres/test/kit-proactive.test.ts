@@ -163,7 +163,8 @@ for (const undo of [false, true]) test(`Legacy rule ${undo ? "Undo" : "recovery"
 		expect(read(file)).toBe(guarded);
 		expectNoStoredSecret(f.root, secret);
 		write(file, before);
-		expect(run(f, recovery).status).toBe(0);
+		// A refused Undo wrote nothing and left nothing to recover: it runs again as it was asked.
+		expect(run(f, undo ? ["undo", draft.id, "--yes"] : recovery).status).toBe(0);
 		if (undo) expect(read(file)).toBe(clean);
 		else {
 			const fields = run(f, ["fields", "-"], { path: file, name: "local", kind: "rule" });

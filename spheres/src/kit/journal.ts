@@ -13,6 +13,8 @@ import type { LocalState } from "./owners/index";
 export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string; closed?: true;
 	/** When the change finished: Recent changes and "later than" order by it. */
 	appliedAt?: number;
+	/** What decided loading as this change left it (`loadStamp`): a reverse gesture runs its Undo only while it holds. */
+	loads?: string;
 	git?: KitCommit;
 	reachChecked?: true; checkedProject?: string; retained?: { path: string; message: string }[];
 	adoptionRefusals?: Record<string, { choice: "done" | "undo"; why: string }>;

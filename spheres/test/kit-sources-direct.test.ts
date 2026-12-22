@@ -356,3 +356,37 @@ test("Remove source returns a fresh draft when a file it already listed changes 
 		expect(f.run(["apply", fresh!.id, fresh!.effect, "--yes", "--json"]).status).toBe(0);
 	} finally { f.close(); }
 });
+
+test("A removed source whose files are gone is not offered and its Undo changes nothing", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const { draft } = f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] });
+		f.apply(draft);
+		fs.rmSync(installed.generation, { recursive: true });
+		const after = manifest([installed.bundle, f.policy]);
+		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string }[] };
+		expect(history.entries.some(row => row.id === draft.id)).toBe(false);
+		const refused = f.run(["undo", draft.id, "--yes", "--json"]);
+		expect(refused.status).toBe(1);
+		expect(manifest([installed.bundle, f.policy])).toEqual(after);
+	} finally { f.close(); }
+});
+
+test("A source gesture's Undo refuses once a file of the source changed; the Undo button does not", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const { draft } = f.source<{ draft: Draft }>("attach", { id: installed.id, spheres: ["b"] });
+		f.apply(draft);
+		const script = path.join(installed.generation, "skills", skillName, "run.sh");
+		fs.writeFileSync(script, "#!/bin/sh\n", { mode: 0o755 });
+		const exact = f.run(["undo", draft.id, "--if-exact", "--yes", "--json"]);
+		expect(exact.status).toBe(1);
+		expect(JSON.parse(exact.stdout)).toMatchObject({ code: "undo-refused" });
+		expect(f.current(installed.id).spheres.slice().sort()).toEqual(["a", "b"]);
+		fs.rmSync(script);
+		f.undo(draft.id);
+		expect(f.current(installed.id).spheres).toEqual(["a"]);
+	} finally { f.close(); }
+});

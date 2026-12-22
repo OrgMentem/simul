@@ -297,36 +297,73 @@ function Write.project_value(st, item, target)
 	return st.stamp .. ":" .. item.index .. ":" .. target
 end
 
-local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf", delete = "Move to the Trash",
+local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move", delete = "Delete",
 	edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list", ["other-list"] = "Other list" }
 
--- The verb a request's own control named, when it says more than its op ("Turn on" is an edit).
-local request_verbs = setmetatable({}, { __mode = "k" })
-
--- The spheres that lose named items in a move or a delete (the plan's `loses`), as one phrase:
--- "web, ops lose them"; nil when none does.
-local function loss_phrase(draft, count)
-	local lost = draft.loses
-	if not lost or #lost == 0 then return nil end
-	local names, all = {}, true
-	for _, row in lost do
-		table.insert(names, row.sphere)
-		if row.items < count then all = false end
-	end
-	local who = if #names > 3 then tostring(#names) .. " spheres" else table.concat(names, ", ")
-	return who .. (if #names == 1 then " loses " else " lose ") .. (if count == 1 then "it" elseif all then "them" else "some")
+-- The verb a request's own control named, when it says more than its op ("Turn on" is an edit). A Recent
+-- changes row's request names it (`verb`), as its JSON drops a value that was set to null.
+local function request_verb(req)
+	if not req then return nil end
+	if req.verb or req.op ~= "edit" or type(req.fields) ~= "table" then return req.verb end
+	local key, value = next(req.fields)
+	if key == nil or next(req.fields, key) ~= nil then return nil end
+	if key == "enabled" then return if value == false then "Turn off" else "Turn on" end
+	if key == "alwaysApply" then return if value == true then "Always on" else "Always off" end
+	return nil
 end
 
--- A change in one line: what it does, to which items, and where. A draft
--- starts with it and, after Apply, the line beside Undo repeats it.
-function Write.summary(st, draft, applied)
-	local verb = request_verbs[st.write.request] or verbs[draft.op] or labels[draft.op] or draft.op or "Change"
+-- The spheres of the plan's `loses` as a subject, "web, ops lose"; more than three show their count unless `full`.
+local function losers(lost, full)
+	local names = {}
+	for _, row in lost do table.insert(names, row.sphere) end
+	local who = if #names > 3 and not full then #names .. " spheres" else table.concat(names, ", ")
+	return who .. (if #names == 1 then " loses " else " lose ")
+end
+
+-- The spheres that lose named items in a move or a delete, as one phrase: "web, ops lose them".
+local function loss_phrase(draft, count, full)
+	local lost = draft.loses
+	if not lost or #lost == 0 then return nil end
+	local all = true
+	for _, row in lost do
+		if row.items < count then all = false end
+	end
+	return losers(lost, full) .. (if count == 1 then "it" elseif all then "them" else "some")
+end
+
+-- A source change: its spheres, then the skills they get or lose.
+local function source_line(draft, full)
+	local source = draft.source
+	if draft.op == "source-remove" then
+		local lost = draft.loses
+		if not lost or #lost == 0 then return "Remove " .. source.name end
+		local count, same = lost[1].items, true
+		for _, row in lost do if row.items ~= count then same = false end end
+		return "Remove " .. source.name .. " · " .. losers(lost, full)
+			.. (if not same then "skills" elseif count == 1 then "1 skill" else count .. " skills")
+	end
+	local at = source.detachSpheres or source.attachSpheres or source.spheres or {}
+	local line = (labels[draft.op] or "Change") .. " " .. source.name
+		.. (if #at > 0 then " in " .. table.concat(at, ", ") else "")
+	if draft.op == "source-detach" then return line end
+	local names = {}
+	for _, skill in source.skills or {} do table.insert(names, skill.name) end
+	if #names == 0 then return line end
+	return line .. " · " .. (if #names > 3 then #names .. " skills" else table.concat(names, ", "))
+end
+
+-- A change in one line, "<verb> <item> <where> · <effect>": a draft starts with it, and after Apply the line beside
+-- Undo and its Recent changes row repeat it. `request`: what was asked, the planned one unless given. `full`: name
+-- every sphere that loses the items.
+function Write.summary(st, draft, request, full)
+	local req = request or st.write.request
+	local verb = request_verb(req) or verbs[draft.op] or labels[draft.op] or draft.op or "Change"
 	if type(draft.secret) == "table" then
 		local item = draft.secret.item
 		local what = draft.secret.name or (item and item.server and item.key and item.server .. " · " .. item.key)
-		return verb .. (if what then " · " .. what else "")
+		return verb .. (if what then " " .. what else "")
 	end
-	if draft.source then return verb .. " · " .. draft.source.name end
+	if draft.source then return source_line(draft, full) end
 	-- An allow names its one sphere, the other holders that keep the deny, and a pattern it allows.
 	local allow = draft.reach
 	if draft.op == "allow" and allow and type(allow.item) == "string" then
@@ -344,29 +381,29 @@ function Write.summary(st, draft, applied)
 		return line
 	end
 	if draft.op == "attach-bundle" then
-		local req, bundle = st.write.request, draft.destination or "bundle"
+		local bundle = draft.destination or "bundle"
 		for _, b in st.model.bundles do if b.path == bundle then bundle = b.label; break end end
 		local spheres = if req and req.op == "attach-bundle" and type(req.spheres) == "table" then table.concat(req.spheres, ", ") else nil
-		return verb .. " · " .. Model.short(bundle, st.model.home) .. (if spheres then " in " .. spheres else "")
+		return verb .. " " .. Model.short(bundle, st.model.home) .. (if spheres then " in " .. spheres else "")
 	end
 	if type(draft.restore) == "table" and type(draft.restore.commit) == "string" then
-		return verb .. " · from " .. draft.restore.commit:sub(1, 7)
+		return verb .. " from " .. draft.restore.commit:sub(1, 7)
 	end
 	if draft.op == "relink" and draft.proposal and draft.proposal.link then
 		verb = "Use " .. draft.proposal.link.sphere .. " for " .. draft.proposal.sphere.name
 	end
+	if draft.op == "adopt-bundle" then
+		local name = draft.kitFolder and draft.kitFolder.path and draft.kitFolder.path:match("([^/]+)$")
+		return if name then "Move " .. name .. " to Kit" else verb
+	end
 	local target = draft.destination or (draft.kitFolder and draft.kitFolder.path)
 	if target then for _, b in st.model.bundles do if b.path == target then target = b.label; break end end end
-	-- The verb already says "Move to the Shelf" or "Move to Kit".
-	if draft.op == "adopt-bundle" or draft.op == "remove" and target == "Shelf" then target = nil end
 	local selected = draft.selection or {}
 	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
-	if draft.op == "remove-link" then
-		return (if applied then "Removed link " else "Remove link ") .. names .. " · the repository stays"
-	end
+	if draft.op == "remove-link" then return "Remove link " .. (names or "item") .. " · the repository stays" end
 	if draft.op == "delete" then
-		return (if applied then "Deleted " else "Delete · ") .. (names or "item") .. " · "
-			.. (loss_phrase(draft, #selected) or "no sphere had " .. (if #selected > 1 then "them" else "it"))
+		return "Delete " .. (names or "item") .. " · "
+			.. (loss_phrase(draft, #selected, full) or "no sphere had " .. (if #selected > 1 then "them" else "it"))
 	end
 	local reach = draft.reach
 	local where
@@ -382,10 +419,17 @@ function Write.summary(st, draft, applied)
 		end
 		if names and #spheres > 0 then where = table.concat(spheres, ", ") end
 	end
-	local loss = if draft.op == "move" or draft.op == "file-in" then loss_phrase(draft, #selected) else nil
-	return verb .. (if names then " · " .. names else "")
+	local loss = if draft.op == "move" or draft.op == "file-in" or draft.op == "remove" then loss_phrase(draft, #selected, full) else nil
+	return verb .. (if names then " " .. names else "")
 		.. (if target then " → " .. Model.short(target, st.model.home) elseif where then " in " .. where else "")
 		.. (if loss then " · " .. loss else "")
+end
+
+-- Names the change beside its Undo. With more than three spheres losing items the line counts them, and `full`
+-- (its title) names each.
+function Write.name_undo(st, draft)
+	st.undo.what = Write.summary(st, draft)
+	st.undo.full = if draft.loses and #draft.loses > 3 then Write.summary(st, draft, nil, true) else nil
 end
 
 local function item_request(item, op)
@@ -669,7 +713,7 @@ end
 
 -- What a gesture changes, in a form that says whether another takes it back (`Write.inverse`): a cell's deny or
 -- allow in one sphere, a field's values, one item's move between bundles. Nil for any other change.
-local CELL_OPS = { deny = false, ["other-list"] = false, ["new-list"] = false, lift = true, allow = true }
+local CELL_OPS = { deny = false, lift = true, allow = true }
 local function gesture_of(st, draft)
 	if draft.items or draft.inProjects or not draft.path then return nil end
 	local out = { name = draft.name, kind = draft.kind, path = draft.path }
@@ -708,8 +752,9 @@ function Write.inverse(last, gesture)
 	return gesture.to ~= nil and last.from == gesture.to and last.to == gesture.from
 end
 
--- The gesture of the change just applied, for the next one to take back. A lift can open its list's item in more
--- spheres than the one the gesture named: then only Undo, which names the change, takes it back.
+-- The gesture of the change just applied, for the next one to take back. A change that left the named cell as it
+-- was is none. A lift can open its list's item in more spheres than the one the gesture named: then only Undo,
+-- which names the change, takes it back.
 local function applied_gesture(st, raw, plan)
 	local source = raw.source
 	if source and (raw.op == "source-attach" or raw.op == "source-detach") then
@@ -720,10 +765,20 @@ local function applied_gesture(st, raw, plan)
 	if gesture and gesture.cell then
 		for _, row in plan.reach and plan.reach.spheres or {} do
 			local before, after = row.before, row.after
-			if row.sphere ~= gesture.cell and (not before or not after or before.open ~= after.open) then return nil end
+			local turned = not before or not after or before.open ~= after.open
+			if (row.sphere == gesture.cell) ~= turned then return nil end
 		end
 	end
 	return gesture
+end
+
+-- Another change takes the Undo: a change that closes late (`LATE_CLOSE`) waits for `Write.close_late`.
+local function close_later(st, next_id)
+	local last = st.undo
+	if last and last.id and last.id ~= next_id and LATE_CLOSE[last.op] and not table.find(st.closing or {}, last.id) then
+		st.closing = st.closing or {}
+		table.insert(st.closing, last.id)
+	end
 end
 
 local function applied(st, raw)
@@ -731,15 +786,13 @@ local function applied(st, raw)
 	local mine = plan and plan.id == raw.id
 	-- A change in the journal is the newest: its Undo replaces a set-aside's.
 	st.local_undo = nil
-	local last = st.undo
-	if last and last.id and last.id ~= raw.id and LATE_CLOSE[last.op] and not table.find(st.closing or {}, last.id) then
-		st.closing = st.closing or {}
-		table.insert(st.closing, last.id)
-	end
-	-- A gesture that named its effect (Give) names it again beside Undo.
-	if not raw.closed then st.undo = { id = raw.id, op = raw.op,
-		what = if not st.write.source_only and mine and st.model then st.write.what or Write.summary(st, plan, true) else nil,
-		gesture = applied_gesture(st, raw, if mine then plan else nil) }
+	close_later(st, raw.id)
+	if not raw.closed then
+		st.undo = { id = raw.id, op = raw.op, gesture = applied_gesture(st, raw, if mine then plan else nil) }
+		-- A gesture that named its effect (Give) names it again beside Undo.
+		if not st.write.source_only and mine and st.model then
+			if st.write.what then st.undo.what = st.write.what else Write.name_undo(st, plan) end
+		end
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	-- A new name is a new item: its details stay open, and Undo opens the old one again.
 	local renamed, from = mine and plan.renamed, mine and plan.selection and plan.selection[1]
@@ -841,11 +894,12 @@ end
 -- still holds what it wrote. Kit refuses it before any write, and then `fallback` plans the gesture, with no word.
 local function undo_instead(st, flight, fallback)
 	local id = st.undo.id
-	st.write.form, st.write_focus, st.local_undo = nil, nil, nil
+	st.write.form, st.write_focus = nil, nil
 	st.callbacks.focus("main.app")
 	if flight then flight.at = now(st); st.optimistic = flight end
 	change(st, "undo", id, nil, true, function(raw, why)
 		if raw and not why then
+			st.local_undo = nil
 			if flight then flight.done = true end
 			return
 		end
@@ -1036,11 +1090,11 @@ local function give_run(st, item, col, row)
 			return
 		end
 		plan(st, { op = "attach-bundle", destination = item.group.path, spheres = { col.name } }, nil, true,
-			{ what = labels["attach-bundle"] .. " · " .. item.group.label .. " in " .. col.name .. " · " .. row.hint, flight = flight })
+			{ what = labels["attach-bundle"] .. " " .. item.group.label .. " in " .. col.name .. " · " .. row.hint, flight = flight })
 	elseif col.home then
 		local draft = item_request(item, "move")
 		draft.destination = col.home.path
-		plan(st, draft, nil, true, { what = "Move · " .. item.name .. " → " .. col.name .. (if row.hint then " · " .. row.hint else ""),
+		plan(st, draft, nil, true, { what = "Move " .. item.name .. " → " .. col.name .. (if row.hint then " · " .. row.hint else ""),
 			flight = flight })
 	end
 end
@@ -1109,6 +1163,7 @@ function Write.restore_consent(st)
 				end
 			else
 				st.write.form = nil
+				close_later(st)
 				st.undo = { target = pending.target, op = "consent", receipt = raw.receipt }
 				st.write.consent_retry, st.write.consent_direct = pending.retry, pending.direct
 				persist(st)
@@ -1186,10 +1241,12 @@ function change(st, cmd, id, choice, exact, complete)
 			elseif owner and cmd == "undo" and (raw.phase == "planned" or raw.phase == "done" and raw.id == id) then
 				-- No unfinished write. Keep the original Undo available.
 				st.recover_id, st.recover_op = nil, nil
-			elseif cmd == "undo" and raw and (raw.retryable or raw.id == id and (exact or raw.code == "changed-since")) then
+			elseif cmd == "undo" and raw and (raw.retryable or raw.id == id and (exact or raw.code == "undo-refused")) then
 				-- Refused before any write: there is nothing to recover. An exact Undo's gesture then plans instead.
 				st.recover_id, st.recover_op = nil, nil
 				if exact and not raw.retryable then write.error = nil end
+				-- Another window undid it: nothing is left to take back.
+				if raw.phase == "undone" and st.undo and st.undo.id == id then st.undo = nil end
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
 				st.write.plan, st.write.stale = raw.draft, nil
@@ -1777,7 +1834,6 @@ local function set_always(st, item, on, expected, present)
 	local draft = item_request(item, "edit")
 	draft.fields = { alwaysApply = if on then true else st.api.json.null }
 	draft.expected, draft.expectedPresent = { alwaysApply = expected }, { alwaysApply = present }
-	request_verbs[draft] = if on then "Always on" else "Always off"
 	local sheet = st.fields
 	if sheet and sheet.item == item.key and not sheet.loading then
 		field_commits[draft] = { item = item.key, key = "alwaysApply", value = draft.fields.alwaysApply }
@@ -2205,7 +2261,6 @@ function Write.act(st, act, value, row_item)
 		-- Turn on: `enabled: false` leaves the file (front matter or the server's entry), and Undo puts it back.
 		local draft = item_request(item, "edit")
 		draft.fields, draft.expected, draft.expectedPresent = { enabled = st.api.json.null }, { enabled = false }, { enabled = true }
-		request_verbs[draft] = "Turn on"
 		plan(st, draft, nil, true)
 	elseif act == "kit-w-shelf" and item and Write.can_move(item) and item.group.kind ~= "shelf" then
 		plan(st, item_request(item, "remove"), nil, true)

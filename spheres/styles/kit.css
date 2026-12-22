@@ -495,6 +495,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-layer .kit-sheet { padding-inline: 12px; }
 	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
 	.sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
+	/* The rows line up with the sheet's title. */
+	.kit-hist-row { padding-inline: 8px; }
 	/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
 	   show, the Mac's table around them hides. The kitpane blocks at the end
 	   repeat these rules for a narrow Mac pane. */
@@ -572,6 +574,8 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-layer .kit-sheet { padding-inline: 12px; }
 	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
 	.sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
+	/* The rows line up with the sheet's title. */
+	.kit-hist-row { padding-inline: 8px; }
 	/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
 	   show, the Mac's table around them hides. The kitpane blocks at the end
 	   repeat these rules for a narrow Mac pane. */

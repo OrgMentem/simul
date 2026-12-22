@@ -341,7 +341,12 @@ local function review_folder(st, draft, button, overlay)
 	end
 	-- Kit checks the projects it names; "Other projects are unchecked" says it named only some.
 	local notes, sampled = {}, false
-	for _, warning in draft.warnings do
+	-- Why it did not apply at once, beyond the warnings: a Delete that loses its Undo, a skill that omp renames.
+	local said = { table.unpack(draft.warnings) }
+	for _, line in draft.surprises or {} do
+		if not table.find(said, line) then table.insert(said, line) end
+	end
+	for _, warning in said do
 		local sphere = warning:match("^(.-): no projects folder to check what loads$")
 		if sphere then miss("no projects folder", sphere)
 		elseif warning == OTHER_UNCHECKED then sampled = true
@@ -732,7 +737,7 @@ function V.bar(st, button, place, ny)
 	elseif st.local_undo and not st.recover_id and not draft and #items == 0 and not req then
 		-- A set-aside (Dismiss, Keep in Learned, Not a secret, Not now) is the newest change: its Undo is local.
 		slim = #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write.error
-		line("Last change · " .. st.local_undo.what)
+		line(st.local_undo.what)
 		table.insert(controls, button("undo", "Undo", "kit-undo-local", "kit-undo"))
 		if st.undo then table.insert(controls, history_button()) end
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
@@ -740,6 +745,12 @@ function V.bar(st, button, place, ny)
 		-- One line only when the bar holds nothing else: a request's Cancel draft must stay in view.
 		slim = #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write.error
 		line(V.undo_line(st))
+		local node = lines[#lines]
+		if st.undo.full and node then
+			node.p.title = st.undo.full
+			node.p.attrs = node.p.attrs or {}
+			node.p.attrs["aria-label"] = st.undo.full
+		end
 		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
 		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
@@ -761,35 +772,15 @@ end
 
 -- The line beside Undo names the change.
 function V.undo_line(st)
-	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
-	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
-	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
-	-- These name their effect themselves (`Write.summary`, the source's `undo_line`).
-	if (st.undo.op == "delete" or st.undo.op == "remove-link" or st.undo.op == "move" or st.undo.op == "file-in"
-		or st.undo.op == "source-remove") and st.undo.what then return last end
-	return "Last change · " .. last
-end
-
--- A change as one line: the verb, what it names, where.
-local function change_line(st, row)
-	local verb = row.verb or ((label[row.op] or row.op):gsub("…$", ""))
-	local text = verb
-	if row.count then text ..= " · " .. row.count .. " items" elseif row.name then text ..= " · " .. row.name end
-	if row.where then text ..= " in " .. table.concat(row.where, ", ") end
-	if row.to then
-		local to = row.to
-		for _, bundle in st.model.bundles do
-			if bundle.path == to then to = bundle.label; break end
-		end
-		text ..= " → " .. Model.short(to, st.model.home)
-	end
-	return text
+	if st.undo.target then return "Allow changes in " .. Model.short(st.undo.target, st.model.home) end
+	return st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
 end
 
 local function blocked_text(st, row)
-	if row.blocked == "later" and row.by then return "Changed again by " .. change_line(st, row.by) end
+	if row.blocked == "later" and row.by then return "Changed again by " .. Write.summary(st, row.by.draft, row.by.request or {}) end
 	if row.blocked == "changed" then return "Changed on disk" end
 	if row.blocked == "newest" then return "Undo only as the newest change" end
+	if row.blocked == "access" then return "No write access" end
 	if row.blocked == "managed" then return "Managed on " .. row.host end
 	return "Finish the last change first"
 end
@@ -799,14 +790,19 @@ function V.history(st, button, overlay)
 	local history = st.history
 	local rows = {}
 	for i, row in history.entries or {} do
-		local line = if st.undo and st.undo.id == row.id and st.undo.what then st.undo.what else change_line(st, row)
-		local text = { U.text("kit-hist-t", line, "t") }
+		local mine = st.undo and st.undo.id == row.id
+		local line = if mine and st.undo.what then st.undo.what else Write.summary(st, row.draft, row.request or {})
+		local title = U.text("kit-hist-t", line, "t")
+		local lost = row.draft.loses
+		local full = if mine then st.undo.full elseif lost and #lost > 3 then Write.summary(st, row.draft, row.request or {}, true) else nil
+		if full then title.p.title = full end
+		local text = { title }
 		local side
 		if row.blocked then table.insert(text, U.text("kit-hist-why", blocked_text(st, row), "why"))
 		elseif history.busy == row.id then side = U.wait_spinner("Undo")
 		else
 			side = button("u" .. i, "Undo", if not (st.write_busy or history.busy) then "kit-w-history-undo=" .. row.id else nil, "kit-hist-undo")
-			side.p.attrs["aria-label"] = "Undo " .. line
+			side.p.attrs["aria-label"] = "Undo " .. (full or line)
 		end
 		table.insert(rows, U.div("kit-hist-row", { U.div("kit-hist-line", text, "line"), side }, "r" .. row.id))
 	end

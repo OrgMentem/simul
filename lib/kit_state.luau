@@ -141,6 +141,9 @@ function Kit.init(ui, api, saved, callbacks)
 	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
 		elseif type(saved.write) == "table" then saved.write else {}
+	-- An earlier version's journal review has no sheet now.
+	st.write.openUndo = nil
+	if st.write.form and st.write.form.kind == "journal" then st.write.form = nil end
 	-- A reload while Kit drafted Also use for a Move to Kit keeps the paths draft it had.
 	local paths = st.write.paths_plan
 	if paths and not st.write.plan then st.write.plan, st.write.request, st.write.paths_plan = paths.plan, paths.request, nil end
@@ -1046,7 +1049,7 @@ function Kit.act(st, act, value)
 		st.display = nil
 		if act:sub(1, 4) == "kit-" and not act:match("^kit%-find%-") and not ({
 			["kit-w-opens-folder"] = true, ["kit-w-setup-folder"] = true, ["kit-w-adopt-folder"] = true, ["kit-w-init-existing"] = true,
-			["kit-w-new-bundle"] = true,
+			["kit-w-new-bundle"] = true, ["kit-w-history"] = true,
 		})[act] then return true end
 	end
 	if act:sub(1, 4) ~= "kit-" then return false end
@@ -1131,7 +1134,7 @@ function Kit.act(st, act, value)
 		local item = tonumber(stamp) == st.stamp and st.model.items[tonumber(index)]
 		local notice = item and st.model.row_notices[tonumber(n)]
 		if item and item.mtime and notice and notice.kind == "rule-secret" and notice.path == item.path then
-			set_aside(st, true, Model.notice_key(notice), item.mtime, "Not a secret · " .. item.name)
+			set_aside(st, true, Model.notice_key(notice), item.mtime, "Mark " .. item.name .. " as not a secret")
 		end
 	elseif act == "kit-stack-later" and st.model then
 		-- Not now: the suggestion goes in its sphere until the package's version changes; Undo brings it back.
@@ -1142,7 +1145,7 @@ function Kit.act(st, act, value)
 		if notice and notice.kind == "stack-skills" then
 			if type(panel) == "table" and panel.kind == "stack-skills" then st.proactive_panel = nil end
 			set_aside(st, true, notice.left_key, if st.api.now then st.api.now() else os.time() * 1000,
-				"Not now · " .. notice.stack .. " in " .. notice.sphere)
+				"Set aside " .. notice.stack .. " in " .. notice.sphere)
 		end
 	elseif act == "kit-heavy" and st.model then
 		-- What puts a sphere over its start budget (kit_view `cost_warning`): open it, Shelf it, deny it in
@@ -1257,11 +1260,11 @@ function Kit.act(st, act, value)
 		if item and item.mtime then
 			if st.review == "fault" then
 				if not item.notice and not item.proactive_fault and (item.fault or item.disabled) then
-					set_aside(st, true, Model.seen_key(item), item.mtime, "Dismiss · " .. item.name)
+					set_aside(st, true, Model.seen_key(item), item.mtime, "Dismiss " .. item.name)
 					st.selected = nil
 				end
 			elseif st.review and item.group.kind == "learned" then
-				set_aside(st, false, item.path, item.mtime, "Keep in Learned · " .. item.name)
+				set_aside(st, false, item.path, item.mtime, "Keep " .. item.name .. " in Learned")
 				st.selected = nil
 			end
 		end

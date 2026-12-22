@@ -20,7 +20,7 @@ import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, 
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
-import { ChangedSince, describe, laterChange, NewestOnly, proveUndo, recentChanges, RestoreGone } from "./history";
+import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveUndo, rebaseListUndo, recentChanges, RestoreGone } from "./history";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, hasPrevious, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
 import { checkSkillInstaller } from "../source-import";
@@ -138,7 +138,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	const policy = journal.plan.access.find(access => access.use === "policy");
 	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
 	// Every write of a spheres file's Kit takes its lock, so the owner it names cannot change under the write.
-	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly && !exists(ctx.policy)) { owned(); fn(); return; }
+	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly && !fs.existsSync(ctx.policy)) { owned(); fn(); return; }
 	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
 	const target = next ? linkTarget(next) : previous;
 	const lock = `${target}.lock`;
@@ -393,6 +393,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			cleanLinkStage(tempFor(j, step, index, ctx.dir), step.scratch);
 		j.phase = "done";
 		j.appliedAt = Date.now();
+		// Stamped once the run ends; an empty stamp matches nothing.
+		if (!j.parent) j.loads = "";
 		persist();
 		checkpoint("done");
 		kept = cleanup(ctx, j, persist);
@@ -892,6 +894,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 	let operation: Journal | undefined;
 	// Only the journal the caller named can be reported missing; a linked journal that is gone is a different fault.
 	let requested: string | undefined;
+	// The Undo refused before its first write.
+	let unstarted = false;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
 		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view" && flag !== "--if-exact");
@@ -1012,6 +1016,12 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		// `owner claim` is how a host that does not manage the Kit takes it over (after a confirm).
 		if (planned ? planned.op !== "init-existing" : !linksHost(ctx, command, arg) && !(command === "owner" && arg === "claim") && !claimJournal(ctx, command, arg)) refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
 		const hostLocal = managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined;
+		/** An older open Delete or Remove source that the change would leave without Undo: its draft says so. */
+		const warnBlocked = (plan: Plan) => {
+			const lines = blockedUndos(ctx, plan);
+			if (lines.length) (plan.surprises ?? plan.warnings).push(...lines);
+			return plan;
+		};
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
@@ -1042,7 +1052,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				const id = randomUUID(), createdAt = Date.now();
 				const scan = scanForPlan(request);
 				let plan;
-				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
+				try { plan = warnBlocked(buildPlan(ctx, request, scan, scanKit, project, id, createdAt)); }
 				catch (error) {
 					if (!(error instanceof ConsentRequired) || error.folders.length) throw error;
 					throw new ConsentRequired(error.file, consentFolder(scan, error.file));
@@ -1090,8 +1100,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (j.plan.op !== "adopt-bundle" || j.parent) refuse("The request does not name an adoption");
 				if (j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, requestToken)) refuse(j.adoptionRefusals[requestToken].why);
 			}
-			const beginInverse = (source = j) => {
+			const beginInverse = (source = j, rebase = false) => {
 				const undo = inverse(ctx, source);
+				// Later members of the same list stay as they are.
+				if (rebase) undo.plan.steps = rebaseListUndo(undo.plan.steps);
 				// Every secret step is checked, and every removed value proven recoverable, before the first write.
 				if (source.plan.secret) checkSecretUndo(undo.plan.steps);
 				return execute(ctx, undo, fd, () => {
@@ -1121,7 +1133,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (!j.request) throw new ChangedDraft();
 					let fresh;
 					const reservation = j.reservation ?? j.plan.id;
-					try { fresh = buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt); }
+					try { fresh = warnBlocked(buildPlan(ctx, j.request, scanForPlan(j.request), scanKit, project, reservation, j.createdAt)); }
 					catch (error) {
 						if (error instanceof ChezmoiOwnerRefusal || error instanceof PlaintextSecret) throw error;
 						// Consent withdrawn since the draft: the refusal asks for it again, so Allow applies this draft.
@@ -1139,31 +1151,43 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				});
 			}
 			if (command === "undo") {
-				if (j.phase === "undone") return show(j);
-				if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
-				if (j.undo) {
+				// A gesture's Undo of a change that is undone already: nothing runs, and the gesture plans.
+				if (j.phase === "undone" && !exact) return show(j);
+				if (j.phase === "done" && !j.parent && !j.closed && j.undo) {
 					const previous = load(ctx, j.undo);
 					active = j.undo;
 					if (previous.phase === "pending") refuse(`Undo has an unfinished operation: ${j.undo}`, "Recover Undo");
 					if (previous.phase === "done") return recoverDone(ctx, previous);
 					if (previous.phase === "planned") return execute(ctx, previous, fd);
 				}
-				const source = shelfUndo(ctx, j);
-				const { newest, conflict } = laterChange(ctx, j);
-				if (conflict) {
-					const by = describe(conflict);
-					throw new ChangedSince(`Changed again by ${by.op}${by.name ? ` · ${by.name}` : ""}`);
-				}
-				checkBeforeUndo(source);
-				// An older change, and an Undo asked only if exact, prove every step before the first write.
-				if (!newest || exact) {
-					try { proveUndo(inverse(ctx, source).plan.steps); }
+				// Starting the inverse names it as active: until then, a refusal wrote nothing.
+				const before = active;
+				try {
+					if (j.phase !== "done" || j.parent || j.closed) refuse(`Operation ${arg} is not ready for Undo`);
+					if (pendingRecovery([...entries(ctx)])) refuse("Finish the last change first", "Recover…");
+					const source = shelfUndo(ctx, j);
+					const { newest, conflict, related } = laterChange(ctx, j);
+					const changedBy = (other: Journal) => {
+						const { op, draft } = describe(other);
+						const name = draft.selection?.[0]?.name ?? draft.source?.name;
+						return new ChangedSince(`Changed again by ${op}${name ? ` · ${name}` : ""}`);
+					};
+					if (conflict) throw changedBy(conflict);
+					// A reverse gesture stands for a new plan only while what decides loading is as the change left it.
+					if (exact && j.loads !== loadStamp(scanKit({ chezmoi: false }))) throw new ChangedSince("Something changed since that change");
+					// Every step of every Undo is checked before the first write.
+					checkBeforeUndo(source);
+					if (source.plan.source) requireSourceUndo(source);
+					try { proveUndo(rebaseListUndo(inverse(ctx, source).plan.steps), newest, !newest || exact); }
 					catch (error) {
-						if (error instanceof NewestOnly || error instanceof RestoreGone) throw new ChangedSince(error.message);
+						if (error instanceof ChangedSince && related) throw changedBy(related);
 						throw error;
 					}
+					return beginInverse(source, true);
+				} catch (error) {
+					unstarted = active === before;
+					throw error;
 				}
-				return beginInverse(source);
 			}
 			if (![undefined, "finish", "put-back", "keep", "cancel-put-back"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
 			if (j.phase === "kept") return keepRecovery(ctx, j);
@@ -1232,7 +1256,16 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return execute(ctx, j, fd);
 		};
 		const result = withJournal(ctx, fd => {
-			try { return run(fd); }
+			const started = Date.now();
+			try {
+				const out = run(fd);
+				// What decides loading as this change left it, for a later reverse gesture.
+				if (operation?.loads === "" && operation.appliedAt! >= started) {
+					operation.loads = loadStamp(scanKit({ chezmoi: false }));
+					save(journalPath(ctx, operation.plan.id), operation);
+				}
+				return out;
+			}
 			catch (error) {
 				if (requestToken && operation?.plan.op === "adopt-bundle" && !(error instanceof JournalBusy)) {
 					const undo = command === "undo" || command === "recover" && (choice === "put-back" || operation.undo);
@@ -1266,7 +1299,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			field: error instanceof FieldRefusal ? error.field : undefined,
 			fieldChanged: error instanceof FieldRefusal && error.changed || undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], target: error instanceof KitRefusal ? error.target : undefined, code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource || error instanceof ChangedSince ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], target: error instanceof KitRefusal ? error.target : undefined, code: unstarted && !(error instanceof JournalBusy) ? "undo-refused" : error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
 			manualEdit: error instanceof CopyListEdit || error instanceof CopyPolicyEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,

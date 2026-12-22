@@ -230,24 +230,6 @@ local function direct(draft)
 	return type(draft.surprises) == "table" and #draft.surprises == 0 and type(draft.effect) == "string"
 end
 
--- The Undo line names what Undo takes back: the source, its spheres and what agents get.
-local function undo_line(draft)
-	local source = draft.source
-	local names = {}
-	for _, skill in source.skills or {} do table.insert(names, skill.name) end
-	local skills = if #names > 3 then #names .. " skills" else table.concat(names, ", ")
-	if draft.op == "source-remove" then
-		local lose = source.spheres or {}
-		local line = "Removed " .. source.name
-		if #lose == 0 then return line end
-		return line .. " · " .. table.concat(lose, ", ") .. (if #lose == 1 then " loses " else " lose ")
-			.. (if #names == 1 then "1 skill" else #names .. " skills")
-	end
-	if source.detachSpheres then return source.name .. " out of " .. table.concat(source.detachSpheres, ", ") end
-	return source.name .. " in " .. table.concat(source.attachSpheres or source.spheres or {}, ", ")
-		.. (if skills ~= "" then " · " .. skills else "")
-end
-
 -- A sphere chip's draft in a source's details (`toggle_use`): its Apply keeps the details open, and a failed
 -- Apply shows it on the Use in / Stop using screen. Any other draft there (Remove) is its own.
 local function chip_draft(form, draft)
@@ -272,9 +254,10 @@ end
 -- as usual (`planned`).
 local function take_back(st, form, planned)
 	local s, id = st.sources, st.undo.id
-	s.busy, st.local_undo = "undo", nil
+	s.busy = "undo"
 	Write.undo_source(st, id, function(raw, why)
 		s.busy = nil
+		if raw and not why then st.local_undo = nil end
 		if why and raw and raw.id == id and not raw.retryable then planned(); return end
 		if s.form == form then
 			if form.quiet then s.form = nil
@@ -391,7 +374,7 @@ function apply(st, form)
 		s.busy = nil
 		if s.form == form then
 			if not why and raw and raw.phase == "done" then
-				if st.undo and st.undo.id == draft.id then st.undo.what = undo_line(draft) end
+				if st.undo and st.undo.id == draft.id then Write.name_undo(st, draft) end
 				-- A sphere chip in the source's details keeps the details open (`toggle_use`), with its Undo. Its
 				-- mark stays until the list shows the change (`form.flip`).
 				if chip_draft(form, draft) then

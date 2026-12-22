@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
-import { fixture, read, skill } from "./kit-engine-fixture";
+import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { layout } from "./kit-folder-fixture";
 
 import type { Fixture, HistoryRow } from "./kit-engine-fixture";
 
@@ -27,6 +28,23 @@ function snapshot(f: Fixture) {
 	return out;
 }
 
+const named = (row: HistoryRow) => row.draft.selection?.[0]?.name;
+
+/** The spheres file with one more list member taken out of its text, to compare bytes. */
+const without = (text: string, member: string) => text.replace(new RegExp(`\\n[ \\t]*"${member}",?`), "").replace(/,(\s*\])/g, "$1");
+
+function lists(f: { policy: string }) {
+	const policy = JSON.parse(read(f.policy)) as { lists: Record<string, { items: string[] }>; spheres: { name: string; deny?: string[] }[] };
+	return { items: Object.fromEntries(Object.entries(policy.lists).map(([name, list]) => [name, list.items])),
+		deny: Object.fromEntries(policy.spheres.map(sphere => [sphere.name, sphere.deny ?? []])) };
+}
+
+function deny(f: Fixture, path: string, sphere: string) {
+	const draft = f.plan({ op: "deny", path, spheres: [sphere] });
+	f.apply(draft);
+	return draft;
+}
+
 function edit(f: Fixture, file: string, description: string) {
 	const draft = f.plan({ op: "edit", path: file, fields: { description } });
 	f.apply(draft);
@@ -42,7 +60,7 @@ test("An older change that no later one touched is undone exactly, and the newer
 		const older = edit(f, first, "First edit");
 		const newer = edit(f, second, "Second edit");
 		const changed = read(second);
-		expect(history(f).map(row => [row.id, row.name, row.blocked])).toEqual([[newer.id, "second", undefined], [older.id, "first", undefined]]);
+		expect(history(f).map(row => [row.id, named(row), row.blocked])).toEqual([[newer.id, "second", undefined], [older.id, "first", undefined]]);
 		f.undo(older);
 		expect(read(second)).toBe(changed);
 		expect({ ...snapshot(f), "a/skills/second/SKILL.md": before["a/skills/second/SKILL.md"] }).toEqual(before);
@@ -61,7 +79,7 @@ test("A later change to the same file blocks the older Undo and nothing changes"
 		const newer = edit(f, file, "Second edit");
 		const after = snapshot(f);
 		const rows = history(f);
-		expect(rows[1]).toMatchObject({ id: older.id, blocked: "later", by: { id: newer.id, op: "edit", name: "first" } });
+		expect(rows[1]).toMatchObject({ id: older.id, blocked: "later", by: { id: newer.id, op: "edit", draft: { selection: [{ name: "first" }] } } });
 		f.refuse(["undo", older.id, "--yes"], /Changed again by edit · first/);
 		expect(snapshot(f)).toEqual(after);
 		// Once the newer change is undone, the older one is open again.
@@ -73,33 +91,76 @@ test("A later change to the same file blocks the older Undo and nothing changes"
 	} finally { f.close(); }
 });
 
-test("Denies of two items in one sphere share a list; denies in two spheres do not", () => {
+test("Undoing the older of two denies in one sphere takes back only its own member", () => {
 	const f = fixture();
 	try {
 		f.grant(f.a);
-		const first = skill(f.a, "first"), second = skill(f.b, "second");
-		const pristine = read(f.policy);
-		const inA = f.plan({ op: "deny", path: first, spheres: ["a"] });
-		f.apply(inA);
-		const inB = f.plan({ op: "deny", path: second, spheres: ["b"] });
-		f.apply(inB);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		const older = deny(f, first, "a");
+		deny(f, second, "a");
 		const both = read(f.policy);
-		// The same deny in b alone, on the untouched file, is what Undo of the older one must leave.
-		f.undo(inA);
-		const rest = read(f.policy);
-		f.undo(inB);
-		expect(read(f.policy)).toBe(pristine);
-		const alone = f.plan({ op: "deny", path: second, spheres: ["b"] });
-		f.apply(alone);
-		expect(read(f.policy)).toBe(rest);
-		expect(rest).not.toBe(both);
-		// Two items of one sphere edit one list, so the older deny is blocked.
-		const other = f.plan({ op: "deny", path: skill(f.b, "third"), spheres: ["b"] });
-		f.apply(other);
-		const listed = read(f.policy);
-		f.refuse(["undo", alone.id, "--yes"], /Changed again by deny · third/);
-		expect(read(f.policy)).toBe(listed);
+		expect(history(f).map(row => row.blocked)).toEqual([undefined, undefined]);
+		f.undo(older);
+		// Every other byte stays: the list the older deny made, and its attachment, hold the later member.
+		expect(read(f.policy)).toBe(without(both, "skill:first"));
+		expect(lists(f)).toEqual({ items: { "Off in a": ["skill:second"] }, deny: { a: ["Off in a"], b: [] } });
+		expect(history(f).map(row => [named(row), row.blocked])).toEqual([["second", undefined]]);
+		f.undo({ ...older, id: history(f)[0].id });
+		expect(lists(f).items["Off in a"]).toEqual([]);
 	} finally { f.close(); }
+});
+
+test("An older allow is undone while a later deny holds a list that it made", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres.map(sphere => ({ ...sphere, deny: ["Shared"] })),
+			lists: { Shared: { items: ["skill:first"] } } });
+		const allow = f.plan({ op: "allow", path: first, spheres: ["a"] });
+		f.apply(allow);
+		expect(lists(f).items).toEqual({ Shared: [], "Off in b": ["skill:first"] });
+		deny(f, second, "b");
+		const later = read(f.policy);
+		expect(history(f)[1]).toMatchObject({ id: allow.id });
+		expect(history(f)[1].blocked).toBeUndefined();
+		f.undo(allow);
+		expect(lists(f)).toEqual({ items: { Shared: ["skill:first"], "Off in b": ["skill:second"] }, deny: { a: ["Shared"], b: ["Shared", "Off in b"] } });
+		expect(read(f.policy)).not.toBe(later);
+	} finally { f.close(); }
+});
+
+test("An older deny is refused once its member, its list's flag or a pattern that matches it changed", () => {
+	for (const [name, change] of [
+		["restricted", (raw: { lists: Record<string, { items: string[]; restricted?: boolean }> }) => { raw.lists["Off in a"].restricted = true; }],
+		["pattern", (raw: { lists: Record<string, { items: string[] }> }) => { raw.lists["Off in a"].items.push("skill:fir*"); }],
+		["lifted", (raw: { lists: Record<string, { items: string[] }> }) => { raw.lists["Off in a"].items.shift(); }],
+	] as const) {
+		const f = fixture();
+		try {
+			f.grant(f.a);
+			const older = deny(f, skill(f.a, "first"), "a");
+			deny(f, skill(f.a, "second"), "a");
+			const raw = JSON.parse(read(f.policy));
+			change(raw);
+			json(f.policy, raw);
+			const bytes = read(f.policy);
+			expect(history(f)[1].blocked, name).toBeDefined();
+			f.refuse(["undo", older.id, "--yes"], /Changed|changed/);
+			expect(read(f.policy)).toBe(bytes);
+		} finally { f.close(); }
+	}
+	// Lifted by a later Kit change, the row names it.
+	const g = fixture();
+	try {
+		g.grant(g.a);
+		const file = skill(g.a, "first");
+		const older = deny(g, file, "a");
+		const lift = g.plan({ op: "lift", path: file, spheres: ["a"] });
+		g.apply(lift);
+		expect(history(g)[1]).toMatchObject({ id: older.id, blocked: "later", by: { id: lift.id, op: "lift" } });
+		g.refuse(["undo", older.id, "--yes"], /Changed again by lift · first/);
+	} finally { g.close(); }
 });
 
 test("A hand edit after the change blocks an older Undo and an exact one, and nothing changes", () => {
@@ -111,7 +172,7 @@ test("A hand edit after the change blocks an older Undo and an exact one, and no
 		const hand = read(first) + "A line by hand\n";
 		fs.writeFileSync(first, hand);
 		// The newest change still keeps hand edits outside its fields; an exact Undo does not.
-		f.refuse(["undo", older.id, "--if-exact", "--yes"], /Changed on disk/);
+		f.refuse(["undo", older.id, "--if-exact", "--yes"], /Something changed/);
 		expect(read(first)).toBe(hand);
 		edit(f, second, "Second edit");
 		expect(history(f)[1]).toMatchObject({ id: older.id, blocked: "changed" });
@@ -121,7 +182,7 @@ test("A hand edit after the change blocks an older Undo and an exact one, and no
 	} finally { f.close(); }
 });
 
-test("An exact Undo of an unchanged disk runs, and a second one has nothing left to undo", () => {
+test("An exact Undo of an unchanged disk runs, and a second one refuses", () => {
 	const f = fixture();
 	try {
 		f.grant(f.a);
@@ -129,7 +190,8 @@ test("An exact Undo of an unchanged disk runs, and a second one has nothing left
 		const draft = edit(f, file, "First edit");
 		expect(f.ok(["undo", draft.id, "--if-exact", "--yes"]).phase).toBe("done");
 		expect(snapshot(f)).toEqual(before);
-		expect(f.ok(["undo", draft.id, "--if-exact", "--yes"]).phase).toBe("undone");
+		// Another window can have undone it already: the gesture must plan again, not count this as done.
+		expect(f.refuse(["undo", draft.id, "--if-exact", "--yes"], /not ready for Undo/).code).toBe("undo-refused");
 		expect(history(f)).toEqual([]);
 	} finally { f.close(); }
 });
@@ -163,5 +225,94 @@ test("A kept change is closed: history does not offer it and its Undo refuses", 
 		expect(history(f)).toEqual([]);
 		f.refuse(["undo", draft.id, "--yes"], /not ready for Undo/);
 		expect(read(file)).toContain("First edit");
+	} finally { f.close(); }
+});
+
+test("A reverse gesture's Undo refuses once what decides loading changed; the Undo button does not", () => {
+	for (const change of [
+		(f: Fixture) => { skill(f.b, "moved"); },
+		(f: Fixture) => { fs.chmodSync(write(f.rel("b/skills/other/run.sh"), "#!/bin/sh\n"), 0o755); },
+		(f: Fixture) => { write(f.rel("omp/config.yml"), "disabledExtensions:\n  - skill:moved\n"); },
+	]) {
+		const f = fixture();
+		try {
+			f.grant(f.a);
+			f.grant(f.b);
+			skill(f.a, "other");
+			const file = skill(f.b, "other"), moved = skill(f.a, "moved");
+			const draft = f.plan({ op: "move", path: moved, destination: f.b });
+			f.apply(draft);
+			change(f);
+			const after = snapshot(f);
+			const refused = f.refuse(["undo", draft.id, "--if-exact", "--yes"], /Something changed|Changed/);
+			expect(refused.code).toBe("undo-refused");
+			expect(snapshot(f)).toEqual(after);
+			expect(fs.existsSync(file)).toBe(true);
+		} finally { f.close(); }
+	}
+});
+
+test("Every Undo checks every step first: an occupied place or a folder without write access changes nothing", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		const alpha = skill(f.a, "alpha"), zeta = skill(f.b, "zeta");
+		const draft = f.plan({ op: "delete", items: [{ path: alpha, name: "alpha", kind: "skill" }, { path: zeta, name: "zeta", kind: "skill" }] });
+		f.apply(draft);
+		for (const [folder, block, lift] of [
+			[path.dirname(path.dirname(zeta)), (dir: string) => fs.chmodSync(dir, 0o500), (dir: string) => fs.chmodSync(dir, 0o700)],
+			[path.dirname(path.dirname(alpha)), (dir: string) => fs.chmodSync(dir, 0o500), (dir: string) => fs.chmodSync(dir, 0o700)],
+			[path.dirname(alpha), (dir: string) => write(path.join(dir, "new"), "new"), (dir: string) => fs.rmSync(dir, { recursive: true })],
+		] as const) {
+			block(folder);
+			const before = snapshot(f);
+			expect(f.refuse(["undo", draft.id, "--yes"], /cannot write|Changed|occup|disk/).code).toBe("undo-refused");
+			expect(snapshot(f)).toEqual(before);
+			lift(folder);
+		}
+		expect(history(f)).toEqual([expect.objectContaining({ id: draft.id })]);
+		f.undo(draft);
+		expect(fs.existsSync(alpha) && fs.existsSync(zeta)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("No Undo starts while another change waits for recovery", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		const done = edit(f, first, "First edit");
+		const draft = f.plan({ op: "edit", path: second, fields: { description: "Second edit" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "pending").crash).toBe("SIGKILL");
+		const before = read(first);
+		expect(f.refuse(["undo", done.id, "--yes"], /Finish the last change first/).code).toBe("undo-refused");
+		expect(read(first)).toBe(before);
+	} finally { f.close(); }
+});
+
+test("A deleted MCP server is not offered once the Trash lost its entry", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "mcp.json"), `{ "mcpServers": { "gone": { "command": "x" }, "kept": { "command": "y" } } }\n`);
+		const draft = f.plan({ op: "delete", path: file, name: "gone", kind: "mcp" });
+		f.apply(draft);
+		expect(history(f).map(row => row.id)).toEqual([draft.id]);
+		for (const name of fs.readdirSync(f.rel(".Trash"))) fs.rmSync(f.rel(".Trash", name), { recursive: true });
+		expect(history(f)).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("A change that would leave a Delete without Undo says so in its draft", () => {
+	const f = layout();
+	try {
+		const old = skill(f.own, "old");
+		f.applyPlan(f.plan({ op: "delete", path: old }));
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		const adopt = f.plan({ op: "adopt-bundle", path: f.own });
+		expect(adopt.surprises).toContain("Delete · old can no longer be undone");
+		f.applyPlan(adopt);
+		expect(history(f).find(row => row.op === "delete")).toMatchObject({ blocked: "later", by: { op: "adopt-bundle" } });
 	} finally { f.close(); }
 });

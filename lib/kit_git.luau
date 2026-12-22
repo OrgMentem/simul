@@ -335,8 +335,10 @@ function G.act(st, act, value)
 		show(st, f)
 		request(st, f, { "policy" }, true, function(raw)
 			f.swept = raw.commits or {}
-			-- The chip's Commit is done; Spheres file history stays open where it was asked from there.
-			if form then policy_log(st, f) else settle(st, f, "Committed " .. plural(#f.swept, "change", "changes")) end
+			-- The chip's Commit is done; Spheres file history stays open where it was asked from there, or where
+			-- the file holds a secret that Kit did not commit.
+			if form or raw.policy and raw.policy.secret then policy_log(st, f)
+			else settle(st, f, "Committed " .. plural(#f.swept, "change", "changes")) end
 		end)
 	elseif verb == "history" and s and s.repo then
 		local f = { screen = "policy" }

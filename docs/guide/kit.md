@@ -156,10 +156,14 @@ Read a draft before you select **Apply**. Its first line says what changes. It a
 
 ## Take back a change
 
-**Undo** stays until your next change. Closing the item, opening another item, `esc`, leaving Kit and a reload do not end it. No line asks you to keep a change.
+**Undo** stays until your next change. Closing the item, opening another item, `esc`, leaving Kit and a reload do not end it. No line asks you to keep a change. The line beside **Undo** names the change, the items, where they went and who loses them.
 
-- A change that you turn back runs that change's **Undo**, in about a second: allow a cell that you just denied, turn a source chip back, or move an item back to the bundle it came from. Kit does this only when the files still hold what the change wrote. Otherwise it makes a new change.
-- The history button beside **Undo** (**Recent changes** in **Kit display**) lists the last changes on this host, newest first. Each row has its own **Undo**. An older change can be undone when no later change touched the same files or spheres file entries, and the files still hold what it wrote. Otherwise its row says why, for example **Changed again by Move · code-review**. A change whose saved copy is gone, such as a skill that left the Trash, is not listed. Kit does not undo a change on a host that does not manage the Kit, or while a change waits for recovery.
+- A change that you turn back runs that change's **Undo**, in about a second: allow a cell that you just denied, turn a source chip back, or move an item back to the bundle it came from. Kit does this only while nothing that decides what loads has changed since. Otherwise it makes a new change.
+- The history button beside **Undo** (**Recent changes** in **Kit display**) lists the last changes on this host, newest first. Each row has its own **Undo**.
+- An older change can be undone when no later change touched the same files or spheres file entries, and the files still hold what it wrote. In a list, only the same item counts: undoing the older of two denies in one sphere allows its own item and keeps the other. Otherwise the row says why, for example **Changed again by Move code-review → Beta**.
+- **Undo** checks every step before it writes. If one cannot run, such as an occupied path or a folder without write access, it changes nothing.
+- A change whose saved copy is gone, such as a skill that left the Trash, is not listed. Kit does not undo a change on a host that does not manage the Kit, or while a change waits for recovery.
+- A change that would leave an older **Delete** or **Remove source** without **Undo** says so in its draft, and waits for **Apply**.
 - **Move to Kit** closes after omp checks a project. Kit does this check by itself once your next change takes its **Undo**. After that, the list no longer offers it.
 - **Dismiss**, **Keep in Learned**, **Not a secret** and **Not now** have their own **Undo** until your next change.
 

@@ -1,5 +1,27 @@
 # Simul and Spheres changelog
 
+## Changes in 0.452.0
+
+- Spheres: **Move to…** and **Delete** for picked items, **Move to** for a learned skill, **Deny in** on an unused skill, **Remove** for a Git source and a clean **Move to Kit** apply at once. The line beside **Undo** names the spheres that lose the items. A draft opens only when the change does more than you asked.
+- Spheres: A skill that moves into a sphere's own bundle no longer opens a draft only because omp cannot check that folder. A rule, an agent, a command or a server still does.
+- Spheres: **Undo** stays until your next change. Closing the item, `esc`, leaving Kit and a reload keep it, and no line has **Keep**.
+- Spheres: When you turn your last change back by hand, Kit runs its **Undo**, in less than a second.
+- Spheres: **Recent changes**, beside **Undo** and in **Kit display**, lists the last changes on this host. You can undo an older change when nothing later changed the same entry.
+- Spheres: **Undo** checks every step before it writes. If it cannot put everything back, it changes nothing and says why.
+- Spheres: The **Commit** and **Push** sheets close when they succeed.
+- Spheres: **Move to Kit** shows its draft for a possible secret, for file attributes that **Undo** cannot restore, and when an earlier **Delete** would lose its **Undo**.
+
+## Changes in 0.451.0
+
+- Spheres: Select a sphere that a shared list denies to allow the item there only. Kit keeps the deny in the other spheres and projects through their own **Off in** lists. **Lift for every sphere** stays in the choices.
+- Spheres: A cell that a restricted list closes offers **Allow in** the sphere. When the pattern also opens other skills, Kit names them in a draft first.
+- Spheres: Select a sphere that does not get an item to give it there: **Also use** the item's bundle, or **Move** the item into the sphere's bundle. Each choice says what it adds or what other spheres lose. A Shelf item moves at once.
+- Spheres: A Git source's details show a chip for each sphere. Select a chip to use the source in that sphere, or to stop. Adding a source that Kit already has opens its details.
+- Spheres: Each fault starts with its fix: **Turn on** for an item that its file turns off, **Fix** for a blank description, **Rename** for a lost name, and **Open line** or **Not a secret** for a possible secret. **Dismiss**, **Keep in Learned**, **Not a secret** and **Not now** have Undo.
+- Spheres: A skill suggestion from a project's packages offers **Not now**, and shows only in its own sphere.
+- Spheres: A sphere over its start budget names its heaviest items, with **Make conditional**, **Shelf** and **Deny in**. A rule's details have an **Always** switch.
+- Spheres: **Other list…** no longer offers project lists or other spheres' own lists.
+
 ## Changes in 0.450.0
 
 - A touch and hold or right-click on an open card's prompt or response now shows only that message's entries: its copy, **Edit & resend** and **Rewind to an earlier message…** on your prompt, and the turn's other copies. The agent's entries, such as **Dismiss**, **Run** and the model switches, stay on the card's header.

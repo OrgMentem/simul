@@ -418,11 +418,13 @@ test.if(process.platform === "darwin")("Move to Kit keeps its draft for an acces
 		// A PDF and a zip hold zero bytes and are known binary files.
 		fs.writeFileSync(path.join(dir, "guide.pdf"), Buffer.from("%PDF-1.7\n\0\0", "latin1"));
 		fs.writeFileSync(path.join(dir, "assets.zip"), Buffer.from("PK\x03\x04\x14\0\0\0", "latin1"));
+		// A zip keeps a small file as it is: the scan reads its bytes.
+		fs.writeFileSync(path.join(dir, "stored.zip"), Buffer.from(`PK\x03\x04\x14\0\0\0\nGITHUB_TOKEN=${token}\n`, "latin1"));
 		// The same text with no byte-order mark: the scan cannot tell what it reads.
 		fs.writeFileSync(path.join(dir, "notes.txt"), Buffer.from(token, "utf16le"));
 		expect(warned()).toEqual([
 			"Undo cannot put back extended attributes or access lists: skills/item/SKILL.md (an access control list)",
-			expect.stringMatching(/^Possible plaintext secret moves to the Kit folder: skills\/item\/run\.ps1 line 1 /),
+			expect.stringMatching(/^Possible plaintext secret moves to the Kit folder: skills\/item\/run\.ps1 line 1 .*, skills\/item\/stored\.zip line 2 /),
 			"Kit cannot check for a secret in: skills/item/notes.txt",
 		]);
 	} finally { f.close(); }
@@ -464,5 +466,8 @@ test.if(process.platform === "darwin")("Move to Kit takes an inherited access li
 		skill(own, "item");
 		expect(Bun.spawnSync(["/bin/ls", "-le", file]).stdout.toString()).toContain("inherited allow read");
 		expect(flagged()).toEqual([]);
+		// Undo stages its copy beside the source folder: without the entry there, the copy would lose it.
+		expect(Bun.spawnSync(["/bin/chmod", "-N", f.aProject]).exitCode).toBe(0);
+		expect(flagged()).not.toEqual([]);
 	} finally { f.close(); }
 });

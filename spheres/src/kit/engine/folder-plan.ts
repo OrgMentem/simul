@@ -224,13 +224,14 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	const inputs = adoptedEntries.map(name => path.join(source, name));
 	// Undo puts back the files, not their attributes or access lists; a secret in them would move into the Kit folder.
 	// Each keeps the draft (`adoptSurprises` reads the warnings), and so does text the secret scan cannot read.
-	// macOS gives each new file the access entries its folders pass on. So the copy in the Kit folder, and the one Undo
-	// writes back, keep a file's list only when it holds exactly what both folders pass on.
+	// macOS gives each new file the access entries its folders pass on. Kit stages the copy in the Kit folder, and Undo
+	// stages its own beside the source folder, so a file keeps its list only when it holds exactly what the source
+	// folder, its parent and the Kit folder all pass on.
 	let kitParent = path.dirname(dest);
 	while (!exists(kitParent)) kitParent = path.dirname(kitParent);
 	const passed = (folder: string) => accessList(folder).filter(({ flags }) => flags.includes("file_inherit") || flags.includes("directory_inherit"));
 	const given = passed(source), shape = (rows: AccessEntry[]) => rows.map(({ rule, flags }) => `${rule} ${flags.filter(flag => flag.endsWith("_inherit")).sort()}`).sort();
-	const provable = equal(shape(given), shape(passed(kitParent))) && !given.some(({ flags }) => flags.includes("limit_inherit"));
+	const provable = [kitParent, path.dirname(source)].every(folder => equal(shape(given), shape(passed(folder)))) && !given.some(({ flags }) => flags.includes("limit_inherit"));
 	const attributed: string[] = [], secrets: string[] = [], unread: string[] = [];
 	const inspect = (file: string) => {
 		const info = fs.lstatSync(file), shown = path.relative(source, file), found = attributes(file);
@@ -244,8 +245,10 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			// UTF-16 says so in its first bytes (UTF-32 starts alike). Other zero bytes mean a binary file or unmarked text.
 			const encoding = head.startsWith("\xff\xfe\0\0") ? undefined : head.startsWith("\xff\xfe") ? "utf-16le"
 				: head.startsWith("\xfe\xff") ? "utf-16be" : bytes.includes(0) ? undefined : "utf-8";
-			if (encoding) for (const hit of scanBlobs([{ path: file, text: new TextDecoder(encoding).decode(bytes) }])) secrets.push(`${shown} line ${hit.line} (${hit.category})`);
-			else if (!BINARY.test(head)) unread.push(shown);
+			// A binary file can hold plain text too (a zip stores small files as they are), so its bytes are read as well.
+			const text = encoding ? new TextDecoder(encoding).decode(bytes) : bytes.toString("latin1");
+			for (const hit of scanBlobs([{ path: file, text }])) secrets.push(`${shown} line ${hit.line} (${hit.category})`);
+			if (!encoding && !BINARY.test(head)) unread.push(shown);
 		}
 	};
 	inputs.forEach(inspect);

@@ -478,6 +478,11 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 }
 .ar-card > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] { flex:auto; min-height:0; gap:inherit; }
 [data-role=ar-card-text] > .sf-scroll-view { position:relative; gap:inherit; overscroll-behavior:contain; }
+/* The text stays still under a thumb. Tern shrinks what a touch and hold opens
+   a menu on (`.sf-holds`), and a Markdown code block, from the moment the
+   finger lands until it moves 10 px, so a slow scroll shrank the whole
+   response and let it go again. The menu (Card.hold_text) still opens. */
+html.tn-phone .ar-app [data-role=ar-card-text] :is(.sf-holds,.sf-md .md .code) { -stencil-hold:none; }
 /* The scroller spans the card's full width (its bar and `↓ N new` sit on the
    card, not on the text column); the padding goes back inside it. */
 .ar-card-body > [data-role=ar-card-text] {

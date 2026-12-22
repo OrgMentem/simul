@@ -7,7 +7,7 @@ import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, ki
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
-import { absolute, attributes, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under } from "./disk";
+import { absolute, accessList, attributes, equal, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under, type AccessEntry } from "./disk";
 import { linkedEntries, linkFolder } from "../../paths";
 import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
@@ -150,8 +150,9 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	return { path: dest, ...(current && { identity: { dev: String(current.dev), ino: String(current.ino), birth: String(current.birthtimeNs) } }) };
 }
 
-/** The first bytes of an image or a font: a binary file that holds no text to check for secrets. */
-const MEDIA = /^(\x89PNG|\xff\xd8\xff|GIF8|RIFF[^]{4}WEBP|[^]{4}ftyp(avif|heic|heix|mif1)|\0\0\x01\0|\0\x01\0\0|OTTO|true|ttcf|wOFF|wOF2)/;
+/** The first bytes of well-known binary formats (images, fonts, PDF, zip and Office, gzip, wasm, SQLite, Mach-O, ELF):
+ * files that hold no plain text to check for secrets. */
+const BINARY = /^(\x89PNG|\xff\xd8\xff|GIF8|RIFF[^]{4}WEBP|[^]{4}ftyp(avif|heic|heix|mif1)|\0\0\x01\0|\0\x01\0\0|OTTO|true|ttcf|wOFF|wOF2|%PDF-|PK(\x03\x04|\x05\x06)|\x1f\x8b|\0asm|SQLite forma|\x7fELF|\xfe\xed\xfa[\xce\xcf]|[\xce\xcf]\xfa\xed\xfe|\xca\xfe\xba\xbe)/;
 
 export function adoptFolder(p: FolderPlanner, request: Request) {
 	const { ctx, scan, builder } = p;
@@ -223,9 +224,19 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	const inputs = adoptedEntries.map(name => path.join(source, name));
 	// Undo puts back the files, not their attributes or access lists; a secret in them would move into the Kit folder.
 	// Each keeps the draft (`adoptSurprises` reads the warnings), and so does text the secret scan cannot read.
+	// macOS gives each new file the access entries its folders pass on. So the copy in the Kit folder, and the one Undo
+	// writes back, keep a file's list only when it holds exactly what both folders pass on.
+	let kitParent = path.dirname(dest);
+	while (!exists(kitParent)) kitParent = path.dirname(kitParent);
+	const passed = (folder: string) => accessList(folder).filter(({ flags }) => flags.includes("file_inherit") || flags.includes("directory_inherit"));
+	const given = passed(source), shape = (rows: AccessEntry[]) => rows.map(({ rule, flags }) => `${rule} ${flags.filter(flag => flag.endsWith("_inherit")).sort()}`).sort();
+	const provable = equal(shape(given), shape(passed(kitParent))) && !given.some(({ flags }) => flags.includes("limit_inherit"));
 	const attributed: string[] = [], secrets: string[] = [], unread: string[] = [];
 	const inspect = (file: string) => {
 		const info = fs.lstatSync(file), shown = path.relative(source, file), found = attributes(file);
+		const held = accessList(file), wanted = given.filter(({ flags }) => flags.includes("file_inherit") || info.isDirectory() && flags.includes("directory_inherit"));
+		if ((held.length || wanted.length) && !(provable && held.every(({ flags }) => flags.includes("inherited"))
+			&& equal(held.map(({ rule }) => rule).sort(), wanted.map(({ rule }) => rule).sort()))) found.push("an access control list");
 		if (found.length) attributed.push(`${shown} (${found.join(", ")})`);
 		if (info.isDirectory()) for (const entry of fs.readdirSync(file).sort()) inspect(path.join(file, entry));
 		else if (info.isFile()) {
@@ -234,7 +245,7 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			const encoding = head.startsWith("\xff\xfe\0\0") ? undefined : head.startsWith("\xff\xfe") ? "utf-16le"
 				: head.startsWith("\xfe\xff") ? "utf-16be" : bytes.includes(0) ? undefined : "utf-8";
 			if (encoding) for (const hit of scanBlobs([{ path: file, text: new TextDecoder(encoding).decode(bytes) }])) secrets.push(`${shown} line ${hit.line} (${hit.category})`);
-			else if (!MEDIA.test(head)) unread.push(shown);
+			else if (!BINARY.test(head)) unread.push(shown);
 		}
 	};
 	inputs.forEach(inspect);

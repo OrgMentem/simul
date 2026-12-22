@@ -23,7 +23,7 @@ import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, ChezmoiOwnerRefusal, deployedLink, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle, KitItem } from "../types";
-import type { ItemSettings } from "../scan";
+import { profileConfig, type ItemSettings } from "../scan";
 import { managedSourceAt } from "../../source-generation";
 import { refusePlaintextWrites, scanBlobs } from "../secrets";
 import { PlaintextSecret } from "../secret-steps";
@@ -1811,7 +1811,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 		reach = itemReach(sphereViews(scan.policy, scan.home, scan.bundles, scan.baseline), views, scan.items, moved, proven,
 			checkedSpheres(scan.policy, before.projects));
 		reach.surprises.push(...markerSurprises([scan.policy, p.policy], moved));
-		proves = index => policyProves(views, scan.items, moved, index, before.projects, projected.projects);
+		proves = index => policyProves(views, scan.agentDir, scan.items, moved, index, before.projects, projected.projects);
 		if (reach.loses.length) plan.loses = reach.loses;
 	}
 	// A new Kit folder applies at once; a Shelf that moves with it, and a link to an existing folder, keep a draft.
@@ -1869,7 +1869,7 @@ export function enableSurprises(plan: Pick<Plan, "changes">, request: Pick<Reque
 }
 
 /** What one sphere loads, read from the spheres file alone, so a sphere with no project to check counts too. */
-interface SphereView { name: string; roots: ReadonlySet<string>; loads(item: Item): boolean }
+interface SphereView { name: string; roots: ReadonlySet<string>; folder?: string; writes: StartupPlan["writes"]; loads(item: Item): boolean }
 
 /** The startup plan of a session that is in sphere `name` alone, by its folder: its allow lists hold, as they do not
  * for a sphere that `SPHERES` only adds. */
@@ -1893,7 +1893,8 @@ function sphereViews(policy: SpheresFile, home: string, bundles: readonly Bundle
 		const setting = (id: keyof NonNullable<Scan["baseline"]>) =>
 			[...(plan.writes.find(write => write.id === id)?.value as string[] | undefined) ?? [], ...baseline?.[id] ?? []];
 		const filters = { disabled: setting("disabledExtensions"), ignoredSkills: setting("skills.ignoredSkills"), disabledAgents: setting("task.disabledAgents") };
-		return { name, roots, loads(item) {
+		const sphere = policy.spheres.find(row => row.name === name)!;
+		return { name, roots, folder: projectsFolderOf(sphere) ?? undefined, writes: plan.writes, loads(item) {
 			if (item.disabled) return false;
 			const root = item.bundle ? canonicalPath(item.bundle) : undefined;
 			const kind = root === undefined ? undefined : kinds.get(root);
@@ -2000,19 +2001,35 @@ function itemReach(was: SphereView[], now: SphereView[], items: readonly Item[],
 	return { loses, surprises: [...new Set(out)] };
 }
 
+/** An omp setting that the views do not read and that keeps a skill out of a session in this sphere: in the user's
+ * config, the project config of the sphere's folder or the sphere's own settings. */
+function skillKeptOut(name: string, agentDir: string, { folder, writes }: SphereView) {
+	const configs = [profileConfig(agentDir, []), folder ? profileConfig(path.join(folder, ".omp"), []) : undefined];
+	const values = (id: string) => [writes.find(write => write.id === id)?.value,
+		...configs.map(config => id.split(".").reduce<unknown>((at, key) => isMap(at) ? at[key] : undefined, config))].filter(value => value !== undefined);
+	const lists = (id: string) => values(id).filter(Array.isArray).map(list => list.filter((entry): entry is string => typeof entry === "string"));
+	const matches = (patterns: string[]) => patterns.some(pattern => new Bun.Glob(pattern).match(name));
+	return values("skills.enabled").includes(false) || values("skills.enableAgentsProject").includes(false)
+		|| lists("disabledProviders").flat().some(id => id === "agents" || id === "native" || id === "omp-plugins")
+		|| lists("disabledExtensions").flat().includes(`skill:${name}`)
+		|| matches(lists("skills.ignoredSkills").flat())
+		|| lists("skills.includeSkills").some(patterns => patterns.length > 0 && !matches(patterns));
+}
+
 /**
- * omp could not check any project that gets a moved item's new bundle (a sphere's own `.agents` in its projects folder
- * is a native source of that folder, which the preview mirror cannot stand in for). The spheres file proves the move
- * instead: omp loads this very file now, every sphere with the bundle keeps it on under its lists and settings, no
- * other item there has its name, and no ignore file hides it at its new path.
+ * omp could not check any project that gets a moved skill's new bundle (a sphere's own `.agents` in its projects folder
+ * is a native source of that folder, which the preview mirror cannot stand in for). The spheres file and omp's settings
+ * prove the move instead: omp loads this very file now, every sphere with the bundle keeps it on under its lists and
+ * settings, no other item there has its name, and no ignore file hides it at its new path. Only a skill: omp filters
+ * the other kinds by settings this proof does not read (`mcp.allowedServers`, `commands.*`, `ttsr.*`).
  */
-function policyProves(views: SphereView[], items: readonly Item[], moved: readonly [Item, Item | undefined][], index: number,
-	before: ReturnType<typeof summarize>["projects"], after: ReturnType<typeof summarize>["projects"]) {
+function policyProves(views: SphereView[], agentDir: string, items: readonly Item[], moved: readonly [Item, Item | undefined][], index: number,
+	before: ProjectReach[], after: ProjectReach[]) {
 	const [item, next] = moved[index] ?? [];
-	if (!next?.bundle) return false;
+	if (item?.kind !== "skill" || !next?.bundle) return false;
 	const target = canonicalPath(next.bundle);
 	const at = views.filter(view => view.roots.has(target));
-	if (!at.length || !at.every(view => view.loads(next))) return false;
+	if (!at.length || !at.every(view => view.loads(next) && !skillKeptOut(next.name, agentDir, view))) return false;
 	if (items.some(other => !moved.some(([named]) => named === other) && sameName(other, item) && at.some(view => view.loads(other)))) return false;
 	// A checked project that gets the bundle and does not show the item arriving is omp's answer.
 	if (after.some(row => comparable(row) && row.bundles.some(bundle => canonicalPath(bundle) === target))) return false;

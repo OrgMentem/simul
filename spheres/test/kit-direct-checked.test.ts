@@ -89,3 +89,25 @@ test.if(!!omp)("a Move that arrives under another loaded name is a surprise alth
 		expect(draft.surprises).toEqual([`${f.aProject}: review not present → on as a/review`]);
 	} finally { f.close(); }
 }, 60_000);
+
+test.if(!!omp)("a Move into a sphere's own .agents keeps its draft for a server, and for a skill that omp's settings leave out there", () => {
+	const f = checked();
+	try {
+		const own = path.join(f.aProject, ".agents");
+		fs.mkdirSync(own);
+		f.grant(own);
+		f.grant(f.b);
+		const file = skill(f.b, "review"), servers = path.join(f.b, "mcp.json");
+		json(servers, { mcpServers: { tracker: { command: "true" } } });
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[0].settings = { "mcp.allowedServers": ["other"] };
+		json(f.policy, raw);
+		const server = f.plan({ op: "move", path: servers, name: "tracker", kind: "mcp", destination: own });
+		expect(server.surprises).toContain(`No project that omp checked loads tracker from ${own}`);
+		const request = { op: "move", path: file, name: "review", kind: "skill", destination: own };
+		expect(f.plan(request).surprises).toEqual([]);
+		// The config of the sphere's own folder names the only skills its sessions load.
+		write(path.join(f.aProject, ".omp/config.yml"), "skills:\n  includeSkills: [deploy-*]\n");
+		expect(f.plan(request).surprises).toEqual([`No project that omp checked loads review from ${own}`]);
+	} finally { f.close(); }
+}, 60_000);

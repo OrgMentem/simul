@@ -415,6 +415,9 @@ test.if(process.platform === "darwin")("Move to Kit keeps its draft for an acces
 		expect(Bun.spawnSync(["/bin/chmod", "+a", "everyone allow read", file]).exitCode).toBe(0);
 		const token = "ghp_" + "S8kitFixtureT0ken9w8e7r6t5y4u3i2";
 		fs.writeFileSync(path.join(dir, "run.ps1"), Buffer.from(`\ufeff$env:GITHUB_TOKEN = "${token}"\n`, "utf16le"));
+		// A PDF and a zip hold zero bytes and are known binary files.
+		fs.writeFileSync(path.join(dir, "guide.pdf"), Buffer.from("%PDF-1.7\n\0\0", "latin1"));
+		fs.writeFileSync(path.join(dir, "assets.zip"), Buffer.from("PK\x03\x04\x14\0\0\0", "latin1"));
 		// The same text with no byte-order mark: the scan cannot tell what it reads.
 		fs.writeFileSync(path.join(dir, "notes.txt"), Buffer.from(token, "utf16le"));
 		expect(warned()).toEqual([
@@ -437,5 +440,29 @@ test("a Delete sees the namesake that a sphere's own allow list keeps on", () =>
 		json(f.policy, raw);
 		expect(f.plan({ op: "delete", path: file, name: "review-note", kind: "skill" }).surprises)
 			.toContain(`c: another skill named review-note loads there (${copy})`);
+	} finally { f.close(); }
+});
+
+test.if(process.platform === "darwin")("Move to Kit takes an inherited access list that the Kit folder passes on too", () => {
+	const f = fixture();
+	const inherit = (folder: string) => expect(Bun.spawnSync(["/bin/chmod", "+a", "everyone allow read,file_inherit,directory_inherit", folder]).exitCode).toBe(0);
+	try {
+		const own = path.join(f.aProject, ".agents");
+		inherit(f.aProject);
+		const file = skill(own, "item");
+		f.grant(own);
+		const flagged = () => (f.plan({ op: "adopt-bundle", path: own }).surprises ?? []).filter(line => /access lists/.test(line));
+		f.apply(f.plan({ op: "setup-folder" }));
+		// Only the source folder passes it on: the copy would lose it.
+		inherit(own);
+		expect(flagged()).toEqual([expect.stringContaining("skills (an access control list)")]);
+		const kit = path.join(f.rel("config/simul/kit"), "bundles");
+		inherit(kit);
+		fs.rmSync(path.join(own, "skills"), { recursive: true });
+		expect(Bun.spawnSync(["/bin/chmod", "-N", own]).exitCode).toBe(0);
+		inherit(own);
+		skill(own, "item");
+		expect(Bun.spawnSync(["/bin/ls", "-le", file]).stdout.toString()).toContain("inherited allow read");
+		expect(flagged()).toEqual([]);
 	} finally { f.close(); }
 });

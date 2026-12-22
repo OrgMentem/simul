@@ -11,10 +11,10 @@ import { installedOmp, installedOmpVersion, ompAbsence, ompState, type OmpHost }
 import { ompProfileName } from "../move/common.ts";
 import { kitLocation, kitPolicy, projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, DISCOVERY_TIMEOUT } from "./discovery-isolation.ts";
-import { summarize, type ProjectKit } from "./engine/plan.ts";
+import { summarize, type FileProjection, type ProjectKit } from "./engine/plan.ts";
 import { linksIntoMirror, nativeSources, previewFiles } from "./preview-files.ts";
 import { projectFolders, projectSources, type ProjectSources } from "./project-sources.ts";
-import type { WorkerResult } from "./discovery-worker.ts";
+import type { DeclarativeInput, WorkerResult } from "./discovery-worker.ts";
 import { KitRefusal, under } from "./engine/disk.ts";
 import { checkRetained, kitWriteCli } from "./engine/cli.ts";
 import { ompProfile } from "../move/common";
@@ -309,85 +309,89 @@ function effectiveProjection() {
 			items: scan.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))),
 			filters: { disabled: result.disabled, ignoredSkills: result.ignoredSkills, disabledAgents: result.disabledAgents }, discovery: result };
 	};
-	project.prepare = (scan, folders, files) => {
-		if (!folders.length) return;
+	// Folders that a scan's checks already cover: the same folders and the same planned files reuse them.
+	const prepared = new WeakMap<KitScan, { folders: string; files?: FileProjection }>();
+	const prepareAll = (groups: { scan: KitScan; folders: string[]; files?: FileProjection }[]) => {
 		const expired = `${DISCOVERY_TIMEOUT}: no time remained in this draft`;
-		const map = new Map<string, WorkerResult | string>();
-		snapshots.set(scan, map);
-		if (performance.now() >= deadline) {
-			for (const folder of folders) map.set(folder, expired);
-			return;
-		}
-		if (omp === undefined) {
-			omp = installedOmp(scan.home) ?? null;
-			env = discoveryEnv(scan.home, scan.agentDir);
-			if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
-		}
-		if (!omp) {
-			for (const folder of folders) map.set(folder, ompAbsence().reason);
-			return;
-		}
-		const mirror = files && previewFiles(scan, files);
-		if (typeof mirror === "string") {
-			for (const folder of folders) map.set(folder, mirror);
-			return;
-		}
-		if (mirror) temporary.add(mirror.root);
-		const plannedDirs = files?.steps.flatMap(step => step.type === "mkdir" ? [step.path] : step.type === "publish-bundle" ? [step.to]
-			: step.type === "link" && step.attachment ? [step.path]
-			: step.type === "hold-original" && step.item.type === "dir" ? [step.copy] : []);
-		const adopting = files?.steps.some(step => step.type === "hold-original");
-		const remote = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
-		const policy = scan.policy.present ? scan.policy.raw : null;
-		const jobs = folders.flatMap(folder => {
-			try {
-				fs.accessSync(folder, fs.constants.R_OK | fs.constants.X_OK);
-				if (!fs.statSync(folder).isDirectory()) {
-					map.set(folder, "This projects folder is not a directory");
+		const work: { map: Map<string, WorkerResult | string>; jobs: { folder: string; input: DeclarativeInput }[] }[] = [];
+		for (const { scan, folders, files } of groups) {
+			if (!folders.length) continue;
+			const key = folders.join("\0"), seen = prepared.get(scan);
+			if (seen && seen.folders === key && seen.files === files) continue;
+			prepared.set(scan, { folders: key, files });
+			const map = new Map<string, WorkerResult | string>();
+			snapshots.set(scan, map);
+			if (performance.now() >= deadline) {
+				for (const folder of folders) map.set(folder, expired);
+				continue;
+			}
+			if (omp === undefined) {
+				omp = installedOmp(scan.home) ?? null;
+				env = discoveryEnv(scan.home, scan.agentDir);
+				if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
+			}
+			if (!omp) {
+				for (const folder of folders) map.set(folder, ompAbsence().reason);
+				continue;
+			}
+			const mirror = files && previewFiles(scan, files);
+			if (typeof mirror === "string") {
+				for (const folder of folders) map.set(folder, mirror);
+				continue;
+			}
+			if (mirror) temporary.add(mirror.root);
+			const plannedDirs = files?.steps.flatMap(step => step.type === "mkdir" ? [step.path] : step.type === "publish-bundle" ? [step.to]
+				: step.type === "link" && step.attachment ? [step.path]
+				: step.type === "hold-original" && step.item.type === "dir" ? [step.copy] : []);
+			const adopting = files?.steps.some(step => step.type === "hold-original");
+			const remote = scan.policy.present && scan.policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
+			const policy = scan.policy.present ? scan.policy.raw : null;
+			const jobs = folders.flatMap(folder => {
+				try {
+					fs.accessSync(folder, fs.constants.R_OK | fs.constants.X_OK);
+					if (!fs.statSync(folder).isDirectory()) {
+						map.set(folder, "This projects folder is not a directory");
+						return [];
+					}
+				} catch (error) {
+					if (!["EACCES", "EPERM", "ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+					map.set(folder, "This projects folder is not accessible");
 					return [];
 				}
-			} catch (error) {
-				if (!["EACCES", "EPERM", "ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-				map.set(folder, "This projects folder is not accessible");
-				return [];
-			}
-			if (!adopting && mirror?.aliases.some(([original]) =>
-				nativeSources.includes(path.basename(original)) && under(folder, path.dirname(original)))) {
-				map.set(folder, "The planned change touches a native project source");
-				return [];
-			}
-			if (!adopting && mirror && linksIntoMirror(folder, scan.home, mirror.sources)) {
-				map.set(folder, "A project source links to the changed files; its planned files are unchecked");
-				return [];
-			}
-			return [{ folder, input: { policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting } }];
-		});
-		if (!jobs.length) return;
-		const started = performance.now(), timeout = Math.min(24_000, Math.floor(deadline - started));
-		if (timeout < 1) {
-			for (const { folder } of jobs) map.set(folder, expired);
-			return;
+				if (!adopting && mirror?.aliases.some(([original]) =>
+					nativeSources.includes(path.basename(original)) && under(folder, path.dirname(original)))) {
+					map.set(folder, "The planned change touches a native project source");
+					return [];
+				}
+				if (!adopting && mirror && linksIntoMirror(folder, scan.home, mirror.sources)) {
+					map.set(folder, "A project source links to the changed files; its planned files are unchecked");
+					return [];
+				}
+				return [{ folder, input: { policy, remotes: remote ? projectFacts(folder).remotes : [], aliases: mirror?.aliases, plannedDirs, adopting } }];
+			});
+			if (jobs.length) work.push({ map, jobs });
 		}
+		if (!work.length || !omp) return;
+		const started = performance.now(), timeout = Math.min(24_000, Math.floor(deadline - started));
+		const fail = (reason: string) => { for (const { map, jobs } of work) for (const { folder } of jobs) map.set(folder, reason); };
+		if (timeout < 1) return fail(expired);
 		const budget = Math.max(1, timeout - Math.min(1500, Math.ceil(timeout / 8)));
 		const run = Bun.spawnSync([process.execPath, "--no-env-file", path.join(import.meta.dir, "preview-runner.ts")], {
-			env, stdin: Buffer.from(JSON.stringify({ omp, agentDir: scan.agentDir, home: scan.home, profile: ompProfileName(), jobs, budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024,
+			env, stdin: Buffer.from(JSON.stringify({ omp, agentDir: groups[0].scan.agentDir, home: groups[0].scan.home, profile: ompProfileName(),
+				groups: work.map(({ jobs }) => jobs), budget })), stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL", maxBuffer: 32 * 1024 * 1024,
 		});
 		// Keep the child's own reason when it gives one; never report a missing result as checked.
-		if (!run.success) {
-			const failure = run.signalCode === "SIGKILL" && performance.now() - started >= timeout
-				? `${DISCOVERY_TIMEOUT}: the preview runner did not finish`
-				: `The isolated omp discovery runner failed (${run.signalCode ?? run.exitCode})`;
-			for (const { folder } of jobs) map.set(folder, failure);
-			return;
-		}
-		try {
-			const results = JSON.parse(run.stdout.toString()) as (WorkerResult | string | null)[];
-			for (const [i, result] of results.entries()) if (result) map.set(jobs[i].folder, result);
-				else map.set(jobs[i].folder, "The isolated omp discovery check did not report a result");
-		} catch {
-			for (const { folder } of jobs) map.set(folder, "The isolated omp discovery check did not report a result");
-		}
+		if (!run.success) return fail(run.signalCode === "SIGKILL" && performance.now() - started >= timeout
+			? `${DISCOVERY_TIMEOUT}: the preview runner did not finish`
+			: `The isolated omp discovery runner failed (${run.signalCode ?? run.exitCode})`);
+		let replies: (WorkerResult | string | null)[][];
+		try { replies = JSON.parse(run.stdout.toString()); }
+		catch { return fail("The isolated omp discovery check did not report a result"); }
+		for (const [g, { map, jobs }] of work.entries()) for (const [i, { folder }] of jobs.entries())
+			map.set(folder, replies[g]?.[i] ?? "The isolated omp discovery check did not report a result");
 	};
+	project.prepare = (scan, folders, files) => prepareAll([{ scan, folders, files }]);
+	project.prepareAll = prepareAll;
 	return { project, cleanup: () => { for (const root of temporary) fs.rmSync(root, { recursive: true, force: true }); } };
 }
 

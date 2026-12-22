@@ -240,7 +240,7 @@ local function reviews(st, short)
 			local title = review_title(st, r)
 			table.insert(out, U.el("button", { key = "review-" .. r.id, class = "kit-tag is-" .. r.id .. (if on then " is-on" else ""),
 				title = title, attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(on) },
-				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon), U.text("", label, "t") }))
+				actions = { click = "kit-review=" .. r.id } }, { U.icon(r.icon), U.text("kit-tag-t", label, "t") }))
 		end
 	end
 	return out
@@ -317,20 +317,30 @@ local function status(st)
 	return out
 end
 
--- The Mac: each state is one chip in the headings row.
+-- The Mac: each state is one chip on a line of its own over the table, so a
+-- long state never runs under the sphere headings; short of room the line
+-- cuts a chip's words, and the chip stays its button (its label names the
+-- verb). The check that runs is a spinner beside the reviews
+-- in the headings row instead: the table does not move each time a check
+-- starts and ends.
 local function status_chips(st)
-	local out = {}
+	local line, busy = {}, nil
 	for i, s in status(st) do
 		if s.bad then continue end
+		if s.busy then
+			busy = U.el("span", { key = "status-" .. i, class = "kit-tag kit-est is-busy", title = s.title,
+				attrs = { role = "status", ["aria-label"] = s.text } }, { U.wait_spinner(s.text) })
+			continue
+		end
 		local label = if st.wide then s.text else s.short or s.text
 		if s.joined and s.label then label = label .. " · " .. s.label end
-		local kids = nodes(if s.busy then U.wait_spinner(s.label or s.text) else nil, U.text("", label, "t"))
+		local kids = { U.text("kit-est-t", label, "t") }
 		-- A control stays a button while it waits, so its box does not change.
-		table.insert(out, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
+		table.insert(line, U.el(if s.label then "button" else "span", { key = "status-" .. i, class = "kit-tag kit-est" .. (if s.label and not s.act then " is-off" else ""),
 			title = s.title .. (s.more or ""),
 			attrs = { ["aria-label"] = s.label or s.text }, actions = if s.act then { click = s.act } else nil }, kids))
 	end
-	return out
+	return line, busy
 end
 
 -- A row with words: a failed check on every width (`bad`), and the phone's
@@ -405,7 +415,7 @@ local function sphere_row(st)
 	return U.div("kit-srow kit-only-ph", kids, "srow")
 end
 
-local function headings(st, cols)
+local function headings(st, cols, busy)
 	local heads = {}
 	for _, c in cols do
 		local on = st.only and c.index == st.column
@@ -422,7 +432,7 @@ local function headings(st, cols)
 		)))
 	end
 	local left = reviews(st, not st.wide)
-	for _, chip in status_chips(st) do table.insert(left, chip) end
+	if busy then table.insert(left, busy) end
 	return U.div("kit-r kit-mx-h", { U.div("kit-n", left, "n"), U.div("kit-cells", heads, "cells") }, "headings")
 end
 
@@ -451,12 +461,21 @@ local function cell_node(st, item, col, phone, bare)
 	-- A phone's tap opens the choices; a Mac's click drafts at once (kit_state).
 	local action = if Write.can_deny(item) and cell.tone ~= "absent"
 		then (if phone then "kit-w-cell-pick=" else "kit-w-cell-row=") .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
-	local staged = Writes.deny_mark(st, item, col)
+	local staged, pending = Writes.deny_mark(st, item, col)
 	local tone = " is-" .. (TONES[cell.tone] or cell.tone)
 	local title = col.name .. ": " .. (cell.reason or cell.label)
 	local label = col.name .. ": " .. cell.label
 	local kids
-	if staged then
+	if pending then
+		-- The click's result, breathing until the scan after the change shows it (C11).
+		local open = staged == "open"
+		class ..= " is-pending"
+		tone = if open then " is-on" else " is-off"
+		label = col.name .. (if open then ": gets it" else ": Denied")
+		title = label
+		local glyph = if open then U.el("span", { key = "m", class = "kit-dot" }) else U.icon(STATE_ICONS.deny)
+		kids = if phone then nodes(glyph, if open then nil else U.text("kit-st-t", "Denied", "state")) else { glyph }
+	elseif staged then
 		class ..= if staged == "open" then " is-gain" else " is-lose"
 		label = col.name .. (if staged == "open" then " gets it after Apply" else " loses it after Apply")
 		title, kids = label, { U.icon(if staged == "open" then "plus" else "minus") }
@@ -644,6 +663,8 @@ local function row_notice_parts(st, index)
 	local kind = n.kind
 	if st.review == "fault" and kind == "learned-skill" then return nil end
 	if kind == "unused-skill" and not Kit.unused_target(st, n) then return nil end
+	-- Another host manages this Kit: a suggestion to move or deny is a change only that host makes.
+	if (kind == "learned-skill" or kind == "unused-skill") and st.model.managed_on then return nil end
 	-- In the review of new skills the suggestion is the row's first verb (review_line).
 	if st.review == "new" and kind == "learned-skill" then return nil end
 	local title, detail, icon
@@ -734,21 +755,28 @@ end
 local function chip(st, item, col, mixed)
 	local cell = if col then Model.cell(item, col) else nil
 	local on = picked(st, item)
-	local staged = col and Writes.deny_mark(st, item, col)
-	local out = cell and Model.out(st.model, item, col)
-	local closed = cell and not out and cell.tone ~= "open" and cell.tone ~= "namespace"
+	-- A pick that cannot move (`chip_extra`): its stop mark says so (the lock is a restricted list's),
+	-- and its label says why.
+	local blocked = on and st.chip_extra ~= nil and table.find(st.chip_extra, item.key) ~= nil
+	local staged, pending
+	if col then staged, pending = Writes.deny_mark(st, item, col) end
+	local out = cell and not pending and Model.out(st.model, item, col)
+	local closed = cell and not out and (if pending then staged == "deny" else cell.tone ~= "open" and cell.tone ~= "namespace")
 	-- A namespace is not a fault: the item loads, under another name.
 	local fault = item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
-	local glyph = if on then "check" elseif staged == "open" then "plus" elseif staged then "minus"
+	local glyph = if blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
+		elseif staged == "open" then "plus" elseif staged then "minus"
 		elseif Writes.mark(st, item) then "arrow-right" elseif fault then "warn" elseif twin then "info"
 		elseif new then "flame" elseif closed then state_icon(cell) else nil
-	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if staged then " is-staged" else "")
+	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if blocked then " is-blocked" else "")
+		.. (if pending then " is-pending" elseif staged then " is-staged" else "")
 		.. (if fault then " is-fault" elseif twin then " is-twin" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
 	local state = if col then where_state(st, item, col, cell) else nil
 	if state and twin then state ..= " · another item has this name" end
+	if blocked then state = (if state then state .. " · " else "") .. "Cannot move: " .. (Write.handoff_reason(item) or "Kit cannot change it") end
 	-- Grouped by kind, a kind's paragraph mixes bundles: the label names the
 	-- bundle, and the chip does too when another bundle has the same name.
 	local by_kind = st.by_kind or mixed
@@ -791,6 +819,8 @@ local function bundle_notices(st, path, shown)
 	for _, index in st.model.stack_by_bundle[path] or {} do
 		local notice = st.model.row_notices[index]
 		if col and notice.sphere ~= col.name then continue end
+		-- Use in and a source review draft a change, which only the managing host makes.
+		if st.model.managed_on and (notice.input or notice.existing_source) then continue end
 		local key = notice.stack_key or (notice.existing_source and notice.existing_source .. "\0" .. notice.sphere)
 		if key and shown[key] then continue end
 		local title = notice.stack .. " skills"
@@ -814,7 +844,7 @@ local function review_line(st, item)
 	if picking and st.review ~= "fault" then return nil end
 	local value = st.stamp .. ":" .. item.index
 	local acts = if picking then {} else Writes.verbs(st, item, button, true, true)
-	if not picking and st.review == "new" then
+	if not picking and st.review == "new" and not st.model.managed_on then
 		-- The sphere where the skill was learned leads, with its name.
 		for _, index in item.proactive or {} do
 			local n = st.model.row_notices[index]
@@ -921,7 +951,9 @@ local function review_entries(st, lines, here)
 			"warn", "Review", "kit-review=fault", true))
 	end
 	if (st.new or 0) > 0 then
-		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"), "Keep in Learned, move or delete", "flame", "Review", "kit-review=new", true))
+		-- Another host manages this Kit: only Keep in Learned, which this host keeps, is open here.
+		table.insert(lines, notice_line("ny-new", U.plural(st.new, "new learned skill", "new learned skills"),
+			if st.model.managed_on then "Keep in Learned" else "Keep in Learned, move or delete", "flame", "Review", "kit-review=new", true))
 	end
 	return lines
 end
@@ -1179,7 +1211,9 @@ local function grid(st, cols, head)
 		end
 		local item = entry.item
 		if item then
-			table.insert(rows, row(st, item, cols))
+			local item_row = row(st, item, cols)
+			table.insert(rows, item_row)
+			local lines_at = #rows + 1
 			-- An item the sphere in view does not get goes under "Not loaded" on the phone.
 			local kind = if pending and not Model.out(st.model, item, col) then chip_kind(item.kind) else nil
 			if kind then table.insert(kind.chips, chip(st, item, col)) end
@@ -1215,6 +1249,9 @@ local function grid(st, cols, head)
 					if pending then pending.lines = true end
 				end
 			end
+			-- Where the rows run in two columns (kit.css), a row with lines of its
+			-- own takes the whole width, so its lines stay under it.
+			if #rows >= lines_at then item_row.p.class ..= " has-nt" end
 			if st.review then table.insert(rows, review_line(st, item)) end
 		elseif entry.more then
 			local label = if entry.full then "Show fewer" else "… " .. tostring(entry.more) .. " more"
@@ -1270,11 +1307,12 @@ local function grid(st, cols, head)
 		table.insert(groups, U.div("kit-grp", lines, "notices"))
 	end
 	-- `base` counts the loadout's nodes too: "No matches" shows on the phone under its review lines.
-	if #groups == base then
-		table.insert(groups, U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
-			elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty"))
-	end
-	return U.div("kit-mx-b", groups, "grid")
+	local empty = if #groups == base then U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
+		elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty") else nil
+	-- The rows sit in one box as tall as they are: a sticky heading stays inside
+	-- its parent's box (Tern `sticky_offset`), and the scroller's own box is only
+	-- as tall as the view, so the headings left with the rows after a long scroll.
+	return U.div("kit-mx-b", nodes(U.div("kit-mx-i", groups, "rows"), empty), "grid")
 end
 
 local function pane_head(title, icon, close, label)
@@ -1388,7 +1426,9 @@ end
 -- the tree holds the Mac's table and the phone's own nodes (`kit-only-ph`),
 -- and each client's CSS shows its layout (kit.css: `@media` for the phone,
 -- whose window is its pane; `@container` for a narrow Mac pane). `st.wide`
--- only tunes the Mac's keys and words.
+-- alone says whether the open item sits beside the table or covers it: the
+-- Mac's keys and acts follow it, and so does its CSS (`kit-a.is-narrow`), so
+-- a control never shows that a covered table would swallow.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
 	local children, shown = {}, 0
@@ -1419,10 +1459,12 @@ function V.body(st, status_text, cx)
 		Kit.progress(st)
 		local model = st.model
 		for _, node in status_rows(st, false) do table.insert(children, node) end
+		local line, busy = status_chips(st)
+		if #line > 0 then table.insert(children, U.div("kit-stl kit-only-dk", line, "states")) end
 		-- Every sphere has its column; past the room the table gets, the body scrolls sideways.
 		local cols = model.columns
 		shown = #cols
-		table.insert(children, grid(st, cols, headings(st, cols)))
+		table.insert(children, grid(st, cols, headings(st, cols, busy)))
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end
@@ -1431,7 +1473,8 @@ function V.body(st, status_text, cx)
 	local panel = if st.model then (if st.selected then item_detail(st)
 		else SourceView.inspector(st) or sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
-	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
+	-- `is-narrow`: the open item covers the table (kit.css), as `st.wide` decides for the keys and acts.
+	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "") .. (if st.wide then "" else " is-narrow")
 		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
 		actions = if st.display then { click = "kit-outside" } else nil },
 		nodes(U.div("kit-mx" .. (if st.only then " has-col" else "")
@@ -1472,11 +1515,16 @@ local function chip_bar(st)
 	if count == 0 then
 		table.insert(lines, U.text("kit-chipbar-s", "Tap chips to select them", "hint"))
 	elseif #extra > 0 then
+		-- A pick that cannot move keeps its stop mark on its chip and stays out of the verbs.
 		table.insert(lines, U.text("kit-chipbar-s", tostring(#extra) .. " cannot move", "state"))
-	else
-		table.insert(acts, button("move", "Move to…", "kit-w-picks-move"))
+	end
+	-- The verbs take the picks that can move.
+	if #items > 0 then
+		local move = button("move", "Move to…", "kit-w-picks-move")
+		move.p.attrs["aria-label"] = "Move " .. U.plural(#items, "item", "items") .. " to…"
+		table.insert(acts, move)
 		local node = button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del")
-		node.p.attrs["aria-label"] = "Delete " .. U.plural(count, "item", "items")
+		node.p.attrs["aria-label"] = "Delete " .. U.plural(#items, "item", "items")
 		table.insert(acts, node)
 	end
 	return U.div("kit-bar kit-chipbar kit-ch-ph", nodes(U.div("kit-chipbar-t", lines, "t"),
@@ -1615,13 +1663,17 @@ item_detail = function(st)
 		-- needs a choice (a restriction, a pattern) opens the choices instead (kit_write `kit-w-cell-quick`).
 		-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
 		local action = if Write.can_deny(item) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
-		local staged = Writes.deny_mark(st, item, sphere)
-		local tone = if reach.tone == "absent" then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
+		local staged, pending = Writes.deny_mark(st, item, sphere)
+		local tone = if pending then (if staged == "open" then "on" else "off")
+			elseif reach.tone == "absent" then "none" elseif quiet_ns then "on" else TONES[reach.tone] or reach.tone
+		local icon = if pending then (if staged == "open" then "check" else STATE_ICONS.deny)
+			elseif reach.tone == "open" or quiet_ns then "check" else state_icon(reach)
 		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index,
-			class = "kit-chip is-" .. tone .. (if staged then " is-flip" else ""),
-			title = sphere.name .. ": " .. (reach.reason or reach.label), actions = if action then { click = action } else nil }, nodes(
-			if reach.tone == "open" or quiet_ns then U.icon("check") else state_icon(reach) and U.icon(state_icon(reach)),
-			U.text("", sphere.name .. (if not simple then " · " .. reach.label else ""), "name")
+			class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
+			title = sphere.name .. ": " .. (if pending then (if staged == "open" then "gets it" else "Denied") else reach.reason or reach.label),
+			actions = if action then { click = action } else nil }, nodes(
+			icon and U.icon(icon),
+			U.text("", sphere.name .. (if not simple and not pending then " · " .. reach.label else ""), "name")
 		)))
 		if quiet_ns or not simple then
 			-- Spheres with the same state and the same reason share one line.
@@ -1811,7 +1863,7 @@ function V.sheet(st)
 		local lines, controls = Writes.bar(st, button, "sheet")
 		if lines then
 			local w = st.write
-			local title = if st.recovery or st.recover_id or st.consent_pending then "Finish the last change"
+			local title = if st.recovery or (st.recover_id and not st.write_busy) or st.consent_pending then "Finish the last change"
 				elseif w.error and not w.plan then "Kit could not make the change"
 				elseif w.plan then "Review the change" else "Planning the change"
 			-- Closing cancels a draft or clears an error; a recovery must be chosen.

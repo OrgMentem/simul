@@ -157,16 +157,22 @@ end
 check("the Kit page shows the worker deadline with its reach estimate", deadline_visible(View.body(estimates)))
 Kit.leave(estimates)
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
-check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.g1.r1.n.reach")
+check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.rows.g1.r1.n.reach")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
 -- An open item is the pane beside the table on every width, never a sheet.
 check("an open item is the pane, not a sheet", View.sheet(state) == nil
 	and any_node(View.body(state, nil, { cols = 140, rows = 45 }), function(p) return p.key == "kit-item" end))
 verify_children(View.body(state, nil, { cols = 140, rows = 45 }))
 Kit.act(state, "kit-close")
+local folded_key = state.cursor_key
 Kit.act(state, "kit-fold-group", "1")
 Kit.progress(state)
-check("a folded bundle cannot keep the keyboard cursor", state.cursor_key == nil)
+local function cursor_shown()
+	for _, item in state.visible do if item.key == state.cursor_key then return true end end
+	return false
+end
+check("a folded bundle cannot keep the keyboard cursor: it takes the row now in its place",
+	state.cursor_key ~= folded_key and (state.cursor_key == nil or cursor_shown()))
 Kit.act(state, "kit-find")
 Kit.key(state, { name = "p", text = "publish-manual" })
 Kit.progress(state)
@@ -350,6 +356,8 @@ end
 local before = scan(10)
 before.fingerprint, before.policyFile = "new", "/home/spheres.json"
 before.items[5].discovered = true
+-- alpha does not get the beta rule: an empty cell the light scan below must keep.
+before.columns[1].cells["3"] = nil
 local ledger = Kit.save(reloaded)
 check("a hidden Kit restores the journal result without another action", ledger.undo.id == "saved-plan" and not ledger.recover_id)
 open_page(reloaded)
@@ -380,6 +388,9 @@ finish(light)
 check("the timer preserves measured reach and discovery-only rows",
 	reloaded.model.columns[1].stale and not reloaded.model.columns[1].estimated and #reloaded.model.items == 5
 	and Model.cell(reloaded.model.items[1], reloaded.model.columns[1]).tone == "restricted")
+check("until the check ends only the changed item reads Unknown; an unchanged item keeps its empty cell",
+	Model.cell(reloaded.model.items[4], reloaded.model.columns[1]).tone == "unknown"
+	and Model.cell(reloaded.model.items[3], reloaded.model.columns[1]).tone == "absent")
 check("a change the timer finds starts the omp check without a button",
 	#requests == 1 and requests[1].argv[7] == "--reach" and reloaded.pending == "full"
 	and not any_node(View.body(reloaded), function(p) return p.text == "May have changed" or p.label == "Check with omp" end))
@@ -1118,6 +1129,38 @@ do
 	Kit.act(page, "kit-w-close")
 	check("Cancel on that question drops the draft", page.write.request == nil and page.write.form == nil)
 
+	-- A move into a sphere's first own bundle needs its source folder and that new one: one question, one Allow.
+	Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
+	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents/skills/x", consentTarget = "/home/alpha/.agents",
+		consentTargets = { "/home/alpha/.agents", "/home/notes/.agents" } })
+	check("a refusal that names two folders asks about both in one question",
+		page.write.form and page.write.form.kind == "consent" and visible(sheet_or_item(page, wide), "~/alpha/.agents")
+			and visible(sheet_or_item(page, wide), "~/notes/.agents"))
+	Kit.act(page, "kit-w-grant", "/home/alpha/.agents")
+	finish({ version = 1, operation = "both" })
+	check("one Allow grants both folders under one operation",
+		#requests == 1 and table.find(requests[1].argv, "grant") and inputs.request.target == "/home/alpha/.agents"
+			and inputs.request.with and inputs.request.with[1] == "/home/notes/.agents" and inputs.request.operation == "both")
+	finish({ version = 1, receipt = "both" })
+	finish(scan(4243))
+	check("the answer plans the same draft again", #requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "delete")
+	finish({ version = 1, id = "delete", op = "delete", effect = "hash", phase = "planned",
+		before = { projects = {} }, after = { projects = {} }, steps = {}, warnings = {} })
+	Kit.act(page, "kit-w-apply", "delete:hash")
+	finish({ version = 1, id = "delete", phase = "planned", refused = "No local consent to change /home/alpha/.agents/skills/x",
+		consentTarget = "/home/alpha/.agents" })
+	check("an Apply that consent refuses asks again, for the same draft",
+		page.write.form and page.write.form.kind == "consent" and page.write.form.target == "/home/alpha/.agents"
+			and page.write.form.retry and page.write.form.retry.op == "delete" and page.recover_id == nil)
+	Kit.act(page, "kit-w-close")
+	Kit.act(page, "kit-w-clear")
+	finish(scan(4244))
+	Kit.act(page, "kit-w-undo", "both")
+	check("Undo takes the one Allow back", #requests == 1 and table.find(requests[1].argv, "undo") and table.find(requests[1].argv, "both"))
+	finish({ version = 1, target = "/home/alpha/.agents", undone = true })
+	finish(scan(4245))
+	check("and leaves no Undo", page.undo == nil and #requests == 0)
+
 	Kit.key(page, { name = "j" }, Keys.command({ name = "j" }))
 	Kit.key(page, { name = "m" }, Keys.command({ name = "m" }))
 	check("m opens the Move sheet for the item under the cursor", page.write.form.kind == "move")
@@ -1377,6 +1420,42 @@ do
 		page.selected == page.cursor_key and page.selected ~= page.model.items[1].key)
 	Kit.leave(page)
 
+	-- After a change and its scan, the next key acts where the cursor was.
+	do
+		local function rescan(st, data)
+			Kit.act(st, "kit-refresh")
+			finish(data)
+			drain_secrets()
+			Kit.progress(st)
+		end
+		local moving = page_with(scan(4250))
+		moving.cursor_key = moving.model.items[1].key
+		local moved = scan(4250)
+		moved.items[1].path, moved.items[1].bundle = "/home/beta/.agents/skills/publish-manual/SKILL.md", "/home/beta/.agents"
+		rescan(moving, moved)
+		local item = moving.model.items[moving.model.by_key[moving.cursor_key] or 0]
+		check("after a Move the cursor stays on the item in its new place", item ~= nil and item.bundle == "/home/beta/.agents")
+		local at
+		for i, row in moving.visible do if row.key == moving.cursor_key then at = i end end
+		local next_key = moving.visible[at + 1].key
+		local deleted = scan(4250)
+		table.remove(deleted.items, 1)
+		deleted.columns[1].cells = {}
+		rescan(moving, deleted)
+		check("after a Delete the cursor keeps its place, on the row now there", moving.cursor_key == next_key)
+		-- A narrow pane, where the open item covers the table: the controls around it still work.
+		moving.wide = false
+		Kit.act(moving, "kit-row", moving.stamp .. ":1")
+		Kit.act(moving, "kit-display")
+		check("Kit display opens over an item that covers the table", moving.display and moving.selected ~= nil)
+		Kit.key(moving, { name = "escape" })
+		check("esc closes Kit display first and keeps the item", not moving.display and moving.selected ~= nil)
+		Kit.act(moving, "kit-cost")
+		check("Spheres opens over an item that covers the table", moving.proactive_panel == "cost" and moving.selected ~= nil)
+		Kit.act(moving, "kit-proactive-close")
+		Kit.leave(moving)
+	end
+
 	-- A learned skill that also has a fault: one list never answers for the other.
 	local spaced = scan(4246)
 	spaced.columns[1].cells["4"] = { state = "open", loadedAs = "omp-plugins/annotation" }
@@ -1551,6 +1630,24 @@ do
 		Kit.act(long, "kit-chip-pick", long.stamp .. ":1")
 		Kit.act(long, "kit-chip-pick", long.stamp .. ":2")
 		check("the selection offers Move and Delete", foot_has("2 selected") and foot_has("Move to…") and foot_has("Delete"))
+		-- A pick that cannot move keeps the verbs for the others and says which one stays.
+		long.model.items[3].owner = { kind = "package" }
+		Kit.act(long, "kit-chip-pick", long.stamp .. ":3")
+		local mixed_delete = any_node({ c = View.footer(long) }, function(p)
+			return p.actions and p.actions.click == "kit-w-picks-delete=" .. long.stamp .. ":1,2"
+		end)
+		local locked = any_node(View.body(long, nil, phone), function(p)
+			return p.key == "c3" and (p.class or ""):find("is-blocked", 1, true) ~= nil and (p.title or ""):find("Cannot move: Installed by omp", 1, true) ~= nil
+		end)
+		check("one pick that cannot move leaves Move and Delete for the others and marks that chip",
+			foot_has("3 selected") and foot_has("1 cannot move") and foot_has("Move to…") and mixed_delete and locked)
+		Kit.act(long, "kit-chip-pick", long.stamp .. ":3")
+		long.model.items[3].owner = nil
+		-- Closing the Move sheet (esc, the phone's pull) closes the sheet alone: Select and its picks stay.
+		Kit.act(long, "kit-w-picks-move")
+		Kit.key(long, { name = "escape" })
+		check("closing the Move sheet keeps Select and its picks", long.write.form == nil and long.selecting
+			and #long.write.picked == 2 and foot_has("2 selected"))
 		Kit.act(long, "kit-chip-clear")
 		check("Done clears the picks", long.write.picked == nil and foot_has("Select"))
 		Kit.act(long, "kit-chip-select", long.stamp .. ":3")
@@ -1657,7 +1754,7 @@ do
 		return Kit.event(page, { ev = "action", act = act })
 	end
 	local recovering = visit({ recover_id = "pending" })
-	local drafting = visit({ write = { request = { op = "move" } } })
+	local drafting = visit({ write = { request = { op = "move" }, plan = { id = "move", phase = "planned" } } })
 	check("the first visit leaves unfinished work in front of the tour",
 		not sheet_or_item(recovering, phone) and not sheet_or_item(drafting, wide))
 	drafting.model = { columns = {} }
@@ -2403,6 +2500,51 @@ do
 		and visible(View.body(page, nil, wide), "This Kit is managed on studio"))
 	Kit.leave(page)
 end
+-- Another host manages the Kit: a suggestion to move a learned skill shows no verb and drafts
+-- nothing, and a change asked for under that owner does not run once this host manages it.
+do
+	table.clear(requests)
+	local data = scan(31)
+	data.managedOn = "studio"
+	data.notices = { { kind = "learned-skill", path = data.items[4].path, sphere = "alpha", skill = "annotation",
+		message = "Learned in projects in alpha", action = { label = "Review move" } } }
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		open = function() end, save = function() return true end })
+	open_page(page)
+	finish(data)
+	Kit.progress(page)
+	local wide, phone = { cols = 160, rows = 45 }, { cols = 48, rows = 45 }
+	check("a managed Kit shows no Move for a learned skill, on the Mac or the phone",
+		not visible(View.body(page, nil, wide), "Move to alpha") and not visible(View.body(page, nil, phone), "Move to alpha"))
+	Kit.act(page, "kit-proactive", page.stamp .. ":1")
+	check("a learned skill's Move drafts nothing on a managed Kit", #requests == 0 and page.write.request == nil)
+	page.cell_queue = { { key = page.model.items[2].key, column = "alpha", after = "deny" } }
+	page.write = { request = { op = "move-learned", name = "annotation", sphere = "alpha" }, error = "This Kit is managed on studio" }
+	Kit.act(page, "kit-owner-claim")
+	Kit.act(page, "kit-owner-claim-yes")
+	finish({ version = 1 })
+	local claimed = scan(32)
+	claimed.notices = data.notices
+	while requests[1] do finish(claimed) end
+	check("Manage here drops the refusal and the cells queued under the other host",
+		not page.model.managed_on and page.write.request == nil and page.write.error == nil and page.cell_queue == nil and #requests == 0)
+	check("this host's Kit offers the Move again", visible(View.body(page, nil, wide), "Move to alpha"))
+	Kit.leave(page)
+end
+-- A plan that was running when Kit reloaded never answered: no empty "Planning the change"
+-- sheet comes back, an edit's typed text stays as its field's draft, and a form comes back.
+do
+	local key = "skill:/home/alpha/.agents/skills/publish-manual/SKILL.md:publish-manual"
+	local edit = Kit.init({}, api, { item = key, field_drafts = { [key] = { description = { text = "Mine", value = "Before", present = true } } },
+		write = { request = { op = "edit", name = "publish-manual", fields = { description = "Mine" } } } }, { render = function() end })
+	check("a reload drops a plan that never answered and keeps the typed text",
+		edit.write.request == nil and edit.field_drafts[key].description.text == "Mine")
+	local form = { kind = "new-bundle", order = {}, buffers = {}, original = {}, spheres = {} }
+	local typed = Kit.init({}, api, { write = { request = { op = "new-bundle" }, pending = form } }, { render = function() end })
+	check("a reload during a form's plan brings the form back", typed.write.request == nil and typed.write.form == form)
+	local refused = Kit.init({}, api, { write = { request = { op = "deny" }, error = "Refused" } }, { render = function() end })
+	check("a refused draft stays after a reload", refused.write.request ~= nil and refused.write.error == "Refused")
+end
 -- A server only in the devbox record: read-only detail with the reason, no fault.
 do
 	table.clear(requests)
@@ -3111,7 +3253,8 @@ do
 	fields("Before")
 	check("after Undo the field shows the file's value again", page.undo == nil and page.fields.buffers.description.text == "Before")
 
-	-- The list field: one entry per line, saved as a list.
+	-- The list field: one entry per line, saved as a list. The page is narrow here (a phone, a split).
+	page.wide = false
 	type_in("args", "--one\n\n --three ")
 	Kit.key(page, { name = "enter", meta = true })
 	check("⌘⏎ saves a list field as a list of its lines", inputs.request.fields.args[1] == "--one" and inputs.request.fields.args[2] == "--three"
@@ -3120,7 +3263,9 @@ do
 	bar = View.sheet(page)
 	check("a surprise keeps the draft with Apply", #requests == 0 and visible(bar, "Apply")
 		and visible(bar, "Another skill named publish-manual: ~/beta/.agents/skills/publish-manual/SKILL.md"))
-	Kit.act(page, "kit-w-clear")
+	check("on a narrow page the draft opens over the item, which stays open", not page.wide and page.selected ~= nil)
+	Kit.key(page, { name = "escape" })
+	check("closing the draft (esc, the phone's pull) keeps the item open", page.write.request == nil and page.selected ~= nil)
 
 	-- Errors sit at their field.
 	type_in("name", "")
@@ -3180,6 +3325,31 @@ do
 	check("the retried edit's refusal sits at its field, not in the foot",
 		page.fields.errors.name == "An item with the new name is already in /home/alpha/.agents" and page.write.error == nil
 			and page.write.request == nil and not visible(View.footer(page)[1], "An item with the new name is already in /home/alpha/.agents"))
+	while requests[1] do finish(pattern_scan()) end
+
+	-- After a source change (Add source, Move to Kit, Update) Kit holds only its result until the next
+	-- write. An edit left in a field is such a write: its consent sheet must survive Allow, which
+	-- once closed it and saved nothing.
+	page.write = { source_only = true }
+	type_in("name", "renamed")
+	Kit.key(page, { name = "enter" })
+	inputs.reply = { version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" }
+	table.remove(requests, 1).done({ status = 1, stdout = "reply" })
+	check("an edit after a source change asks for consent in a sheet Kit keeps",
+		page.write.form and page.write.form.kind == "consent" and Kit.save(page).write.form.kind == "consent")
+	Kit.act(page, "kit-w-grant", "/home/alpha/.agents")
+	check("Allow after a source change asks the CLI to prepare the grant",
+		requests[1] ~= nil and table.find(requests[1].argv, "consent") ~= nil and table.find(requests[1].argv, "prepare") ~= nil)
+	finish({ version = 1 })
+	check("a prepare reply without its operation says so in the sheet",
+		page.write.form.kind == "consent" and page.write.error ~= nil and visible(View.sheet(page), page.write.error))
+	Kit.act(page, "kit-w-grant", "/home/alpha/.agents")
+	finish({ version = 1, operation = "grant-again" })
+	finish({ version = 1, refused = "Kit cannot change this folder: it is a link" })
+	check("a refused grant stays in the sheet beside Allow",
+		page.write.form.kind == "consent" and page.write.error == "Kit cannot change this folder: it is a link"
+			and visible(View.sheet(page), "Kit cannot change this folder: it is a link") and visible(View.sheet(page), "Allow"))
+	Kit.act(page, "kit-w-close")
 	while requests[1] do finish(pattern_scan()) end
 	Kit.leave(page)
 end
@@ -3606,6 +3776,10 @@ do
 	local function chip(st, text)
 		return any_node(View.body(st), function(p) return p.text == text end)
 	end
+	-- The running check: the Mac's spinner beside the reviews.
+	local function checking(st)
+		return any_node(View.body(st), function(p) return p.class == "kit-tag kit-est is-busy" end)
+	end
 	-- Kit keeps its states by the page's ui, weakly: hold each ui here.
 	local uis = {}
 	local function page()
@@ -3620,7 +3794,7 @@ do
 	estimates.omp, estimates.columns[1].checked, estimates.columns[1].estimated = nil, false, true
 	answer(estimates)
 	check("the estimates show at once and say the check is running",
-		first.model and first.model.omp.status == "checking" and chip(first, "Checking") and not chip(first, "omp not found"))
+		first.model and first.model.omp.status == "checking" and checking(first) and not chip(first, "omp not found"))
 	check("the chip calls them estimates, not the last check",
 		any_node(View.body(first), function(p) return p.title == "These rows are estimates. Kit is checking with omp." end))
 	local full = scan(2)
@@ -3629,7 +3803,7 @@ do
 	answer(full)
 	local stored = replies[files["/data/kit-last-scan.json"]]
 	check("the full scan replaces the estimates and goes to disk",
-		first.model.omp.status == "ready" and not first.provisional and not chip(first, "Checking") and stored and stored.reply.items[1])
+		first.model.omp.status == "ready" and not first.provisional and not checking(first) and stored and stored.reply.items[1])
 	check("the file on disk never holds an MCP server's start error", stored.reply.notices[#stored.reply.notices].message == nil
 		and full.notices[#full.notices].kind == "mcp-start-failure")
 	Kit.leave(first)
@@ -3637,7 +3811,7 @@ do
 	local reloaded = page()
 	Kit.open(reloaded)
 	check("after a reload the last check shows before any scan replies",
-		reloaded.model and reloaded.model.omp.status == "ready" and reloaded.provisional == "cache" and kinds() == "--reach" and chip(reloaded, "Checking")
+		reloaded.model and reloaded.model.omp.status == "ready" and reloaded.provisional == "cache" and kinds() == "--reach" and checking(reloaded)
 		and any_node(View.body(reloaded), function(p) return p.title == "These rows are from the last check. Kit is checking with omp again." end))
 	Kit.leave(reloaded)
 	answer(scan(3))

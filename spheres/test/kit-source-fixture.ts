@@ -69,7 +69,7 @@ interface State {
 }
 
 interface Listing extends State {
-	imports: { lock: string; name: string; scope: "project" | "global"; path?: string; commit?: string; problem?: string }[];
+	imports: { lock: string; name: string; scope: "project" | "global"; path?: string; commit?: string; problem?: string; spheres: string[] }[];
 }
 
 interface Check extends State {

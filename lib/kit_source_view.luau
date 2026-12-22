@@ -88,7 +88,8 @@ end
 
 local function notice_line(entry, key, compact)
 	local n = entry.notice
-	local action = n.action
+	-- A Kit that another host manages runs no source verb here (kit_sources `managed`).
+	local action = if entry.managed then nil else n.action
 	local winner = n.winner and n.winner:match("[^/]+$")
 	return U.el(if compact and action then "button" else "div", { key = key,
 		class = if compact then "ks-clash" else "kit-nt ks-notice",
@@ -122,7 +123,7 @@ function V.head(source)
 end
 
 function V.update(source)
-	return if source.pending then update(source) else nil
+	return if source.pending and not source.managed then update(source) else nil
 end
 
 function V.lines(source)
@@ -237,7 +238,8 @@ local function skill_body(skills)
 end
 
 local function detail(st, source)
-	local form, busy = st.sources.form, st.sources.busy
+	-- Another host manages this Kit: the sheet shows the source, and its verbs, which write, are off.
+	local form, busy = st.sources.form, st.sources.busy or source.managed == true
 	local rows = {}
 	for i, skill in source.skills do
 		local show = form.skill == skill.path
@@ -258,7 +260,7 @@ local function detail(st, source)
 		field("Remote", source.remote, "remote", true),
 		U.div("ks-meta-row", { field("Ref · " .. tracked, source.ref.name, "ref", true), field("Accepted commit", source.commit, "commit", true) }, "revision"),
 		U.div("ks-meta-row ks-scope", { field("Also use", table.concat(source.spheres, ", "), "spheres"),
-			if source.pending then update(source) else nil }, "scope"),
+			V.update(source) }, "scope"),
 		U.div("kit-field", { U.text("kit-fl", "Updates", "label"), U.div("kit-acts ks-settings", settings, "options"),
 			choice("login", "Use my Git login", nil, if not busy then act("login") else nil, source.login == true) }, "settings"),
 		section("included", U.plural(#source.skills, "skill", "skills"), rows),

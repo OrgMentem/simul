@@ -366,7 +366,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		for _, child in body do
 			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
 			if type(key) == "string" and child.p.hidden ~= true and (key == "scroll" or string.match(key, "^body") ~= nil) then
-				Card.hold_text(ctx, picked, child, true)
+				Card.hold_text(picked, child)
 			end
 		end
 		U.menu_around_fields(crew_parts, crew_menu)

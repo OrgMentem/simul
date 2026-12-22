@@ -79,10 +79,23 @@
    cell showing through. */
 .kit-mx { --_kf: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--bg-3); }
 .kit-mx-h { position: sticky; top: 0; z-index: 5; flex: none; align-items: stretch; padding: 6px 0 0; background: var(--_kf); }
-.kit-mx-h > .kit-n { z-index: 6; gap: 6px; padding: 0 8px; }
+/* The names cell holds the reviews and the check's spinner; it cuts them at
+   its edge, so they never run under the sphere headings. */
+.kit-mx-h > .kit-n { z-index: 6; gap: 6px; padding: 0 8px; overflow: hidden; }
+.kit-mx-h > .kit-n > .kit-tag { flex: 0 1 auto; min-width: 0; }
+.kit-mx-h > .kit-n > .kit-tag.is-busy { flex: none; padding: 0 6px; }
+.kit-tag-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The states over the table (kit_view `status_chips`): one line of their own,
+   left to right. Short of room a chip gives way and cuts its words. */
+.kit-stl { display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; padding: 6px 8px 0; overflow: hidden; }
+.kit-stl > .kit-tag { flex: 0 1 auto; min-width: 0; }
+.kit-est-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .kit-mx-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding-bottom: 28px; overflow: auto; mask-image: var(--_o); }
 .kit-mx-b { scroll-padding: 52px 0 28px; }
-.kit-mx-b > * { flex: none; }
+/* `kit-mx-i` holds the rows: a box as tall as they are, so the sticky
+   headings stay up over the whole scroll (kit_view `grid`). */
+.kit-mx-b > *, .kit-mx-i > * { flex: none; }
+.kit-mx-i { display: flex; flex-direction: column; }
 /* An empty table's message stays in the visible part, whatever the columns. */
 .kit-mx.kit-mx > .kit-mx-b > .kit-empty { position: sticky; left: 0; min-width: 0; }
 /* A fade at the right edge says more columns lie past it. It follows the
@@ -274,8 +287,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	0%, 100% { transform: translateY(0); opacity: 1; }
 	50% { transform: translateY(-3px); opacity: 0.55; }
 }
+/* A cell or chip that a click changed shows the result at once; its mark breathes until the scan after the change (C11). */
+:is(.kit-c, .kit-st, .kit-chip, .kit-chip-i).is-pending :is(.sf-icon, .kit-dot) { animation: kit-y 900ms ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
 	.kit-pc.is-flying .sf-icon { animation: none; opacity: 0.45; }
+	:is(.kit-c, .kit-st, .kit-chip, .kit-chip-i).is-pending :is(.sf-icon, .kit-dot) { animation: none; opacity: 0.55; }
 }
 /* A project entry that denies the item, under the sphere chips: where, then Turn on. */
 .kit-pd { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; color: var(--t2); font: 12.5px/1.35 var(--sans); }
@@ -594,10 +610,13 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-foot.is-row > .kit-bar { flex: 1 1 0; padding: 2px 10px 0; }
 	/* The list is wide and short there, so its rows run in two columns under
 	   each head; in a review a row's verbs sit beside it. A notice's pair
-	   lays out as its two children. */
+	   lays out as its two children. A row with lines of its own (`has-nt`)
+	   and those lines take the whole width, so a line never lands under the
+	   row in the other column. */
 	.kit-mx-b .kit-grp { flex-direction: row; flex-wrap: wrap; align-items: center; }
 	.kit-mx-b .kit-grp > .kit-g { flex: 1 1 100%; }
 	.kit-mx-b .kit-grp > :not(.kit-g), .kit-mx-b .kit-grp > .kit-nt-pair > * { flex: 1 1 45%; max-width: 50%; min-width: 0; box-sizing: border-box; }
+	.kit-mx-b .kit-grp > .has-nt, .kit-mx-b .kit-grp > .ks-row-notice, .kit-mx-b .kit-grp > .kit-nt-pair > * { flex-basis: 100%; max-width: none; }
 	.kit-mx-b .kit-rvw { padding: 0 4px 0 12px; }
 }
 /* A phone upright with its keyboard up is short too: one column again. */
@@ -614,15 +633,17 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 }
 
 /* A Mac pane, which `@media` cannot see (the window can be wider): too
-   narrow for the table and the pane beside it (136 columns), the open item
-   covers the list and the sphere's pane hides; at a phone's size (80
-   columns or 25 rows) the phone's layout, without its touch sizes. A client
-   without container queries (the iPhone app on 0.9.50) drops these blocks. */
-@container kitpane (width < 1060px) {
+   narrow for the table and the pane beside it (136 columns or 25 rows,
+   `is-narrow` from kit_view `V.body`, which the keys and acts follow too),
+   the open item covers the list and the sphere's pane hides; at a phone's
+   size (`kitpane` blocks) the phone's layout, without its touch sizes. A
+   client without container queries (the iPhone app on 0.9.50) drops those
+   blocks. */
+.kit-a.is-narrow > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+.ar-app.is-kit .kit-a.is-narrow > .kit-insp:not(.kit-item-panel) { display: none; }
+@container kitpane (width <= 640px) {
 	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel) { display: none; }
-}
-@container kitpane (width <= 640px) {
 	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
 	/* The phone's Kit display holds the source verbs that the hidden toolbar had. */
 	.ar-app > .kit-vm.is-phone { display: flex; }

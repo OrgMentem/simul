@@ -7,7 +7,7 @@ import "./omp-natives";
 import type { Plan } from "../src/kit/engine/steps";
 import type { CopyListEdit } from "../src/kit/deny";
 import type { ChezmoiOwner } from "../src/kit/scan-owners";
-export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; before: unknown;
+export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; consentTargets?: string[]; before: unknown;
 	chezmoiOwner?: ChezmoiOwner;
 	keptFolders?: string[]; kept?: string[]; openUndo?: { id: string; op: string };
 	proposal?: Plan["proposal"]; manualEdit?: CopyListEdit["manualEdit"]; actions?: string[]; target?: string; kitFolder?: Plan["kitFolder"];

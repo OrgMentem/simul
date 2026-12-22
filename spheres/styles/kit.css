@@ -9,7 +9,10 @@
    pane, and the iPhone app on Tern 0.9.50 has no container queries). */
 .ar-app.is-kit { position: relative; color: var(--t1); font: 13px var(--sans); container: kitpane / size; }
 .sf-region .ar-app.is-kit .kit-only-ph { display: none; }
-.kit-nt-pair { display: contents; }
+/* `kit-touch` shows on a touch phone only (the phone blocks below); `kit-land` is the sphere row that a
+   phone on its side shows in the foot row. */
+.sf-region.sf-region .ar-app.is-kit :is(.kit-touch.kit-touch, .kit-srow.kit-land) { display: none; }
+.kit-nt-pair, .kit-cols, .kit-col { display: contents; }
 .ar-app.ar-app.is-kit > .ar-body { mask-image: none; flex-direction: column; }
 .ar-app.ar-app.is-kit > .ar-row { margin-top: 0; }
 .ar-app.is-kit .ar-row .ar-layers { flex: none; }
@@ -35,6 +38,34 @@
    more than 40 spheres keeps the width of 40 (kit_view `V.body`). */
 .kit-mx { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; padding: 0 14px; timeline-scope: --_kx; }
 .kit-mx.is-c1 { flex: 0 1 546px; } .kit-mx.is-c1 > .kit-mx-b > * { min-width: 318px; }
+/* The numbers of every sphere (`kit-all`) show only where they fit beside the names (240 px), every
+   sphere's column and 380 px of pane: 648 px and 78 px a sphere. An open item, a sphere's breakdown and a
+   source's details take their 380 px from the table at any width, and the table then scrolls sideways. */
+@container kitpane (width < 726px) { .kit-mx.is-c1 ~ .kit-all { display: none; } }
+@container kitpane (width < 804px) { .kit-mx.is-c2 ~ .kit-all { display: none; } }
+@container kitpane (width < 882px) { .kit-mx.is-c3 ~ .kit-all { display: none; } }
+@container kitpane (width < 960px) { .kit-mx.is-c4 ~ .kit-all { display: none; } }
+@container kitpane (width < 1038px) { .kit-mx.is-c5 ~ .kit-all { display: none; } }
+@container kitpane (width < 1116px) { .kit-mx.is-c6 ~ .kit-all { display: none; } }
+@container kitpane (width < 1194px) { .kit-mx.is-c7 ~ .kit-all { display: none; } }
+@container kitpane (width < 1272px) { .kit-mx.is-c8 ~ .kit-all { display: none; } }
+@container kitpane (width < 1350px) { .kit-mx.is-c9 ~ .kit-all { display: none; } }
+@container kitpane (width < 1428px) { .kit-mx.is-c10 ~ .kit-all { display: none; } }
+@container kitpane (width < 1506px) { .kit-mx.is-c11 ~ .kit-all { display: none; } }
+@container kitpane (width < 1584px) { .kit-mx.is-c12 ~ .kit-all { display: none; } }
+@container kitpane (width < 1662px) { .kit-mx.is-c13 ~ .kit-all { display: none; } }
+@container kitpane (width < 1740px) { .kit-mx.is-c14 ~ .kit-all { display: none; } }
+@container kitpane (width < 1818px) { .kit-mx.is-c15 ~ .kit-all { display: none; } }
+@container kitpane (width < 1896px) { .kit-mx.is-c16 ~ .kit-all { display: none; } }
+@container kitpane (width < 1974px) { .kit-mx.is-c17 ~ .kit-all { display: none; } }
+@container kitpane (width < 2052px) { .kit-mx.is-c18 ~ .kit-all { display: none; } }
+@container kitpane (width < 2130px) { .kit-mx.is-c19 ~ .kit-all { display: none; } }
+@container kitpane (width < 2208px) { .kit-mx.is-c20 ~ .kit-all { display: none; } }
+@container kitpane (width < 2286px) { .kit-mx.is-c21 ~ .kit-all { display: none; } }
+@container kitpane (width < 2364px) { .kit-mx.is-c22 ~ .kit-all { display: none; } }
+@container kitpane (width < 2442px) { .kit-mx.is-c23 ~ .kit-all { display: none; } }
+@container kitpane (width < 2520px) { .kit-mx.is-c24 ~ .kit-all { display: none; } }
+@container kitpane (width < 2598px) { .kit-mx.is-c25 ~ .kit-all, .kit-mx:is(.is-c26,.is-c27,.is-c28,.is-c29,.is-c30,.is-c31,.is-c32,.is-c33,.is-c34,.is-c35,.is-c36,.is-c37,.is-c38,.is-c39,.is-c40) ~ .kit-all { display: none; } }
 .kit-mx.is-c2 { flex: 0 1 624px; } .kit-mx.is-c2 > .kit-mx-b > * { min-width: 396px; }
 .kit-mx.is-c3 { flex: 0 1 702px; } .kit-mx.is-c3 > .kit-mx-b > * { min-width: 474px; }
 .kit-mx.is-c4 { flex: 0 1 780px; } .kit-mx.is-c4 > .kit-mx-b > * { min-width: 552px; }
@@ -231,8 +262,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 
 /* --------------------------------------------- the pane beside the table */
 
-.kit-insp { display: flex; flex: 1 0 380px; flex-direction: column; min-width: 0; min-height: 0; box-sizing: border-box; border-left: 1px solid var(--l1); }
+.kit-insp { position: relative; display: flex; flex: 1 0 380px; flex-direction: column; min-width: 0; min-height: 0; box-sizing: border-box; border-left: 1px solid var(--l1); }
 .kit-insp-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding: 10px 16px 20px; overflow-y: auto; }
+/* The × stays at the pane's edge and in view while the body scrolls. */
+.kit-insp .kit-ib-x { position: absolute; top: 10px; right: 10px; z-index: 2; }
+.kit-insp .kit-ib-h { padding-right: 34px; }
 .kit-insp-b > .kit-ib { max-width: 560px; }
 .kit-insp-f { flex: none; padding: 10px 16px 4px; border-top: 1px solid var(--l1); }
 .kit-insp > .kit-acts { flex-wrap: wrap; }
@@ -367,11 +401,12 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-off-open:hover { background: var(--sf-shade); color: var(--t1); }
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) > :is(.kit-strong, .kit-note-text) { margin-bottom: 8px; }
 [data-role='kit-sheet'] .kit-bar { padding: 8px 0 0; }
-/* Recent changes: one row a change, its line beside its Undo; a blocked one says why under the line. */
-.kit-hist-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; }
+/* Recent changes: one row a change, its line beside its Undo; a blocked one says why under the line. The
+   line wraps: it names every sphere that loses an item. */
+.kit-hist-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding-block: 4px; }
 .kit-hist-line { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
-.kit-hist-t, .kit-hist-why { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.kit-hist-why { color: var(--t3); font-size: 12px; }
+.kit-hist-t { overflow-wrap: anywhere; }
+.kit-hist-why { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t3); font-size: 12px; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Kit's fields have no line cap: a long path or URL wraps and the field grows,
    so the caret stays in view. A one-line cap (`maxLines = 1`) scrolled inside a
@@ -415,12 +450,12 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 /* The sphere row: the sphere in view, whose name opens the list of spheres;
    a state when Kit could not check it; then each review as its mark and its count. */
 .kit-srow { display: flex; flex: none; align-items: center; gap: 6px; padding: 6px 10px 0; }
-.sf-region.sf-region .kit-sp { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 12px 0 16px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); color: var(--t1); }
-.kit-sp-l { min-width: 0; overflow: hidden; font: 600 17px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
+.sf-region.sf-region .kit-sp { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px 0 16px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); color: var(--t1); }
+.kit-sp-l { min-width: 0; overflow: hidden; font: 600 14px/1.2 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-sp > .sf-icon { flex: none; width: 13px; height: 13px; color: var(--t3); }
 /* The state takes the room that is left, so the reviews stay at the end. */
 .kit-ph-n { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--t3); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
-.sf-region.sf-region .kit-rc { display: flex; flex: none; align-items: center; justify-content: center; gap: 5px; min-width: 44px; height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); color: var(--t1); }
+.sf-region.sf-region .kit-rc { display: flex; flex: none; align-items: center; justify-content: center; gap: 5px; min-width: 34px; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); color: var(--t1); }
 .kit-rc .sf-icon { flex: none; width: 15px; height: 15px; }
 .kit-rc.is-new .sf-icon { color: var(--sf-c-accent); }
 .kit-rc.is-fault .sf-icon { color: var(--sf-c-error); }
@@ -432,7 +467,7 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .sf-layer.sf-layer button.kit-sph-row.is-on .kit-sum-t { font-weight: 600; }
 /* A phone row's one cell: the table's mark, and words for any state that is
    not plain "gets it". */
-.sf-region.sf-region .kit-st { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 44px; max-width: 50%; height: 44px; padding: 0 12px; box-sizing: border-box; border-radius: 22px; background: none; box-shadow: none; color: var(--t2); font: 12.5px/1 var(--sans); }
+.sf-region.sf-region .kit-st { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 44px; max-width: 50%; height: 30px; padding: 0 12px; box-sizing: border-box; border-radius: 22px; background: none; box-shadow: none; color: var(--t2); font: 12.5px/1 var(--sans); }
 .kit-st .sf-icon { flex: none; width: 13px; height: 13px; }
 .kit-st > .kit-dot { flex: none; width: 6px; height: 6px; }
 .kit-st > .kit-half { flex: none; }
@@ -448,223 +483,219 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.kit-r, .kit-n { min-height: 44px; }
-	.kit-n { padding-left: 0; }
-	.kit-g > .kit-n, .kit-g.is-flat > .kit-n { padding-left: 14px; }
-	/* A name stands under its group's name. The icon's 44 px target reaches 8 px
-	   under the name's box, and an item that cannot move keeps the icons' column. */
-	.kit-n > .kit-pk-k { flex: none; width: 44px; }
-	.kit-mx .kit-n > :is(.kit-pick,.kit-pk-k) { margin-right: -8px; }
-	.kit-g > .kit-n > .sf-icon { width: 15px; height: 15px; }
-	.kit-nm { font-size: 14.5px; }
-	.kit-g-t { font-size: 14px; }
-	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 43px; }
-	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
-	.kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
-	.kit-pk-r { width: 20px; height: 20px; }
-	.kit-pk-r .sf-icon { width: 12px; height: 12px; }
-	.kit-status { min-height: 48px; padding: 0 4px 0 14px; font-size: 13.5px; }
-	.kit-status-t { flex: 1 1 auto; }
-	.sf-region.sf-region .kit-status .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
-	.kit-rvw { padding: 0 4px 10px 43px; }
-	.kit-why { font-size: 13.5px; }
-	.sf-region.sf-region .kit-rvw .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
-	.sf-region.sf-region .kit-more { min-height: 44px; font-size: 13.5px; }
-	.sf-region.sf-region .kit-o-b { width: 44px; height: 44px; }
-	.sf-region.sf-region .kit-cond-x, .sf-layer.sf-layer .kit-cond-x { width: 44px; height: 44px; }
-	.kit-nt { min-height: 44px; padding-left: 14px; font-size: 13.5px; }
-	.kit-bar { padding: 6px 10px 2px; }
-	.kit-foot > .kit-bar.is-slim { padding: 4px 10px 0; }
-	.kit-bar > .kit-draft { font-size: 13.5px; }
-	.sf-region.sf-region .kit-bar .ar-btn { min-height: 44px; padding: 0 16px; }
-	.sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, .kit-field.kit-always { min-height: 44px; }
-	.kit-acts { gap: 8px; }
-	.kit-acts .ar-btn { min-height: 44px; }
-	.kit-meta-k, .kit-fl { font-size: 12.5px; }
-	.kit-ro { font-size: 14px; }
-	.kit-lgs { gap: 7px; }
-	.ar-app > .kit-vm.is-phone { display: flex; }
-	.kit-find > .kit-vm, .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { min-height: 44px; padding: 10px 12px; font-size: 14.5px; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { min-height: 44px; padding: 11px 12px; font-size: 13px; }
-	.sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }
-	.kit-layer .kit-sheet { padding-inline: 12px; }
-	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
-	.sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
-	/* The rows line up with the sheet's title. */
-	.kit-hist-row { padding-inline: 8px; }
-	/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
-	   show, the Mac's table around them hides. The kitpane blocks at the end
-	   repeat these rules for a narrow Mac pane. */
-	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
-	.ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells, .kit-a > .kit-insp:not(.kit-item-panel), .kit-cost-tools, .ks-footer > .ks-toolbar) { display: none; }
-	.kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
-	.kit-mx-b { padding: 0 10px 24px; }
-	/* A row the sphere in view does not get stays in its bundle, dim. */
-	.kit-r.is-out > .kit-n { opacity: 0.55; }
-	.kit-mx-b .kit-r.is-other { gap: 8px; }
-	/* A row is its kind icon and its name. The icon is the pick control: a ring
-	   takes its place only while a pick is on (dev/kit-decisions.md, 24 and 27).
-	   The name keeps its width; the bundle's label gives way first, and a new
-	   skill keeps its flame without its word. */
-	.kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
-	.kit-n > .kit-bl { flex: 0 99 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
-	.kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
-	.kit-new-t { display: none; }
-	/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
-	.kit-bar.is-slim { flex-wrap: nowrap; }
-	.kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
-	.kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
-	.kit-bar.is-slim .kit-draft-t { color: var(--t2); }
-	/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
-	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
-	.kit-insp-b { padding: 6px 12px 16px; }
+	:where(html.tn-touch) {
+		& .kit-r, & .kit-n { min-height: 44px; }
+		& .kit-n { padding-left: 0; }
+		& .kit-g > .kit-n, & .kit-g.is-flat > .kit-n { padding-left: 14px; }
+		/* A name stands under its group's name. The icon's 44 px target reaches 8 px
+		   under the name's box, and an item that cannot move keeps the icons' column. */
+		& .kit-n > .kit-pk-k { flex: none; width: 44px; }
+		& .kit-mx .kit-n > :is(.kit-pick,.kit-pk-k) { margin-right: -8px; }
+		& .kit-g > .kit-n > .sf-icon { width: 15px; height: 15px; }
+		& .kit-nm { font-size: 14.5px; }
+		& .kit-g-t { font-size: 14px; }
+		& .kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 43px; }
+		& :is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
+		& .kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
+		& .kit-pk-r { width: 20px; height: 20px; }
+		& .kit-pk-r .sf-icon { width: 12px; height: 12px; }
+		& .kit-status { min-height: 48px; padding: 0 4px 0 14px; font-size: 13.5px; }
+		& .kit-status-t { flex: 1 1 auto; }
+		& .sf-region.sf-region .kit-status .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+		& .kit-rvw { padding: 0 4px 10px 43px; }
+		& .kit-why { font-size: 13.5px; }
+		& .sf-region.sf-region .kit-rvw .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+		& .sf-region.sf-region .kit-more { min-height: 44px; font-size: 13.5px; }
+		& .sf-region.sf-region .kit-o-b { width: 44px; height: 44px; }
+		& .sf-region.sf-region .kit-cond-x, & .sf-layer.sf-layer .kit-cond-x { width: 44px; height: 44px; }
+		& .kit-nt { min-height: 44px; padding-left: 14px; font-size: 13.5px; }
+		& .kit-bar { padding: 6px 10px 2px; }
+		& .kit-foot > .kit-bar.is-slim { padding: 4px 10px 0; }
+		& .kit-bar > .kit-draft { font-size: 13.5px; }
+		& .sf-region.sf-region .kit-bar .ar-btn { min-height: 44px; padding: 0 16px; }
+		& .sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, & .kit-field.kit-always { min-height: 44px; }
+		& .kit-acts { gap: 8px; }
+		& .kit-acts .ar-btn { min-height: 44px; }
+		& .kit-meta-k, & .kit-fl { font-size: 12.5px; }
+		& .kit-ro { font-size: 14px; }
+		& .kit-lgs { gap: 7px; }
+		& .ar-app > .kit-vm.is-phone { display: flex; }
+		& .kit-find > .kit-vm, & .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
+		& :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { min-height: 44px; padding: 10px 12px; font-size: 14.5px; }
+		& :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { min-height: 44px; padding: 11px 12px; font-size: 13px; }
+		& .sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }
+		& .kit-layer .kit-sheet { padding-inline: 12px; }
+		& .sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
+		& .sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
+		/* The rows line up with the sheet's title. */
+		& .kit-hist-row { padding-inline: 8px; }
+		/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
+		   show, the Mac's table around them hides. The kitpane blocks at the end
+		   repeat these rules for a narrow Mac pane. */
+		& .sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
+		& .ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells, .kit-a > .kit-insp:not(.kit-item-panel)) { display: none; }
+		& .kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
+		& .kit-mx-b { padding: 0 10px 24px; }
+		/* A row the sphere in view does not get stays in its bundle, dim. */
+		& .kit-r.is-out > .kit-n { opacity: 0.55; }
+		& .kit-mx-b .kit-r.is-other { gap: 8px; }
+		/* A row is its kind icon and its name. The icon is the pick control: a ring
+		   takes its place only while a pick is on (dev/kit-decisions.md, 24 and 27).
+		   The name keeps its width; the bundle's label gives way first, and a new
+		   skill keeps its flame without its word. */
+		& .kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, & .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
+		& .kit-n > .kit-bl { flex: 0 99 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		& .kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
+		& .kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
+		& .kit-new-t { display: none; }
+		/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
+		& .kit-bar.is-slim { flex-wrap: nowrap; }
+		& .kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
+		& .kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
+		& .kit-bar.is-slim .kit-draft-t { color: var(--t2); }
+		/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
+		& .kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+		& .kit-insp-b { padding: 6px 12px 16px; }
+	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.kit-r, .kit-n { min-height: 44px; }
-	.kit-n { padding-left: 0; }
-	.kit-g > .kit-n, .kit-g.is-flat > .kit-n { padding-left: 14px; }
-	/* A name stands under its group's name. The icon's 44 px target reaches 8 px
-	   under the name's box, and an item that cannot move keeps the icons' column. */
-	.kit-n > .kit-pk-k { flex: none; width: 44px; }
-	.kit-mx .kit-n > :is(.kit-pick,.kit-pk-k) { margin-right: -8px; }
-	.kit-g > .kit-n > .sf-icon { width: 15px; height: 15px; }
-	.kit-nm { font-size: 14.5px; }
-	.kit-g-t { font-size: 14px; }
-	.kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 43px; }
-	:is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
-	.kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
-	.kit-pk-r { width: 20px; height: 20px; }
-	.kit-pk-r .sf-icon { width: 12px; height: 12px; }
-	.kit-status { min-height: 48px; padding: 0 4px 0 14px; font-size: 13.5px; }
-	.kit-status-t { flex: 1 1 auto; }
-	.sf-region.sf-region .kit-status .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
-	.kit-rvw { padding: 0 4px 10px 43px; }
-	.kit-why { font-size: 13.5px; }
-	.sf-region.sf-region .kit-rvw .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
-	.sf-region.sf-region .kit-more { min-height: 44px; font-size: 13.5px; }
-	.sf-region.sf-region .kit-o-b { width: 44px; height: 44px; }
-	.sf-region.sf-region .kit-cond-x, .sf-layer.sf-layer .kit-cond-x { width: 44px; height: 44px; }
-	.kit-nt { min-height: 44px; padding-left: 14px; font-size: 13.5px; }
-	.kit-bar { padding: 6px 10px 2px; }
-	.kit-foot > .kit-bar.is-slim { padding: 4px 10px 0; }
-	.kit-bar > .kit-draft { font-size: 13.5px; }
-	.sf-region.sf-region .kit-bar .ar-btn { min-height: 44px; padding: 0 16px; }
-	.sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
-	:is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, .kit-field.kit-always { min-height: 44px; }
-	.kit-acts { gap: 8px; }
-	.kit-acts .ar-btn { min-height: 44px; }
-	.kit-meta-k, .kit-fl { font-size: 12.5px; }
-	.kit-ro { font-size: 14px; }
-	.kit-lgs { gap: 7px; }
-	.ar-app > .kit-vm.is-phone { display: flex; }
-	.kit-find > .kit-vm, .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { min-height: 44px; padding: 10px 12px; font-size: 14.5px; }
-	:is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { min-height: 44px; padding: 11px 12px; font-size: 13px; }
-	.sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }
-	.kit-layer .kit-sheet { padding-inline: 12px; }
-	.sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
-	.sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
-	/* The rows line up with the sheet's title. */
-	.kit-hist-row { padding-inline: 8px; }
-	/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
-	   show, the Mac's table around them hides. The kitpane blocks at the end
-	   repeat these rules for a narrow Mac pane. */
-	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
-	.ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells, .kit-a > .kit-insp:not(.kit-item-panel), .kit-cost-tools, .ks-footer > .ks-toolbar) { display: none; }
-	.kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
-	.kit-mx-b { padding: 0 10px 24px; }
-	/* A row the sphere in view does not get stays in its bundle, dim. */
-	.kit-r.is-out > .kit-n { opacity: 0.55; }
-	.kit-mx-b .kit-r.is-other { gap: 8px; }
-	/* A row is its kind icon and its name. The icon is the pick control: a ring
-	   takes its place only while a pick is on (dev/kit-decisions.md, 24 and 27).
-	   The name keeps its width; the bundle's label gives way first, and a new
-	   skill keeps its flame without its word. */
-	.kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
-	.kit-n > .kit-bl { flex: 0 99 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
-	.kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
-	.kit-new-t { display: none; }
-	/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
-	.kit-bar.is-slim { flex-wrap: nowrap; }
-	.kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
-	.kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
-	.kit-bar.is-slim .kit-draft-t { color: var(--t2); }
-	/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
-	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
-	.kit-insp-b { padding: 6px 12px 16px; }
+	:where(html.tn-touch) {
+		& .kit-r, & .kit-n { min-height: 44px; }
+		& .kit-n { padding-left: 0; }
+		& .kit-g > .kit-n, & .kit-g.is-flat > .kit-n { padding-left: 14px; }
+		/* A name stands under its group's name. The icon's 44 px target reaches 8 px
+		   under the name's box, and an item that cannot move keeps the icons' column. */
+		& .kit-n > .kit-pk-k { flex: none; width: 44px; }
+		& .kit-mx .kit-n > :is(.kit-pick,.kit-pk-k) { margin-right: -8px; }
+		& .kit-g > .kit-n > .sf-icon { width: 15px; height: 15px; }
+		& .kit-nm { font-size: 14.5px; }
+		& .kit-g-t { font-size: 14px; }
+		& .kit-r:is(.is-other,.is-more) > .kit-n { padding-left: 43px; }
+		& :is(.sf-region.sf-region, .sf-layer) .kit-pick { width: 44px; height: 44px; }
+		& .kit-pick > .kit-pk-k > .sf-icon { width: 15px; height: 15px; }
+		& .kit-pk-r { width: 20px; height: 20px; }
+		& .kit-pk-r .sf-icon { width: 12px; height: 12px; }
+		& .kit-status { min-height: 48px; padding: 0 4px 0 14px; font-size: 13.5px; }
+		& .kit-status-t { flex: 1 1 auto; }
+		& .sf-region.sf-region .kit-status .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+		& .kit-rvw { padding: 0 4px 10px 43px; }
+		& .kit-why { font-size: 13.5px; }
+		& .sf-region.sf-region .kit-rvw .ar-btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+		& .sf-region.sf-region .kit-more { min-height: 44px; font-size: 13.5px; }
+		& .sf-region.sf-region .kit-o-b { width: 44px; height: 44px; }
+		& .sf-region.sf-region .kit-cond-x, & .sf-layer.sf-layer .kit-cond-x { width: 44px; height: 44px; }
+		& .kit-nt { min-height: 44px; padding-left: 14px; font-size: 13.5px; }
+		& .kit-bar { padding: 6px 10px 2px; }
+		& .kit-foot > .kit-bar.is-slim { padding: 4px 10px 0; }
+		& .kit-bar > .kit-draft { font-size: 13.5px; }
+		& .sf-region.sf-region .kit-bar .ar-btn { min-height: 44px; padding: 0 16px; }
+		& .sf-region.sf-region .kit-bar-x { width: 44px; height: 44px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-chip { height: 44px; padding: 0 14px 0 12px; font-size: 13.5px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-seg, .kit-pd) .ar-btn { min-height: 44px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) :is(.kit-links .kit-link, .kit-off-open) { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+		& :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-heavy-t, & .kit-field.kit-always { min-height: 44px; }
+		& .kit-acts { gap: 8px; }
+		& .kit-acts .ar-btn { min-height: 44px; }
+		& .kit-meta-k, & .kit-fl { font-size: 12.5px; }
+		& .kit-ro { font-size: 14px; }
+		& .kit-lgs { gap: 7px; }
+		& .ar-app > .kit-vm.is-phone { display: flex; }
+		& .kit-find > .kit-vm, & .ar-app.is-kit > .ar-row.is-open > .sph-nav-edit { display: none; }
+		& :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in'] { min-height: 44px; padding: 10px 12px; font-size: 14.5px; }
+		& :is(.ar-app.is-kit, [data-role='kit-sheet']) [data-role='kit-in-m'] { min-height: 44px; padding: 11px 12px; font-size: 13px; }
+		& .sf-layer .ar-sheet-layer.kit-layer { bottom: 0; }
+		& .kit-layer .kit-sheet { padding-inline: 12px; }
+		& .sf-layer .kit-layer .ar-sheet-f { gap: 6px; }
+		& .sf-layer.sf-layer .kit-layer .ar-btn { min-height: 44px; padding: 0 14px; }
+		/* The rows line up with the sheet's title. */
+		& .kit-hist-row { padding-inline: 8px; }
+		/* One sphere at a time (dev/kit-decisions.md, 31): the phone's own nodes
+		   show, the Mac's table around them hides. The kitpane blocks at the end
+		   repeat these rules for a narrow Mac pane. */
+		& .sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
+		& .ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells, .kit-a > .kit-insp:not(.kit-item-panel)) { display: none; }
+		& .kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
+		& .kit-mx-b { padding: 0 10px 24px; }
+		/* A row the sphere in view does not get stays in its bundle, dim. */
+		& .kit-r.is-out > .kit-n { opacity: 0.55; }
+		& .kit-mx-b .kit-r.is-other { gap: 8px; }
+		/* A row is its kind icon and its name. The icon is the pick control: a ring
+		   takes its place only while a pick is on (dev/kit-decisions.md, 24 and 27).
+		   The name keeps its width; the bundle's label gives way first, and a new
+		   skill keeps its flame without its word. */
+		& .kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, & .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
+		& .kit-n > .kit-bl { flex: 0 99 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		& .kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
+		& .kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
+		& .kit-new-t { display: none; }
+		/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
+		& .kit-bar.is-slim { flex-wrap: nowrap; }
+		& .kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
+		& .kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
+		& .kit-bar.is-slim .kit-draft-t { color: var(--t2); }
+		/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
+		& .kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+		& .kit-insp-b { padding: 6px 12px 16px; }
+	}
 }
 /* end short copy */
 
 /* An upright phone is narrow: a draft's words take the bar's whole width, and
    Cancel draft and Apply sit under them, Apply at the right. */
 @media (max-width: 640px) {
-	.kit-bar.is-live > .kit-draft { flex: 1 1 100%; order: -1; }
-	.kit-bar.is-live .kit-draft-lines { max-height: min(180px, 28vh); }
-	.sf-region.sf-region .kit-bar.is-live > .ar-btn.is-primary { margin-left: auto; }
+	:where(html.tn-touch) {
+		& .kit-bar.is-live > .kit-draft { flex: 1 1 100%; order: -1; }
+		& .kit-bar.is-live .kit-draft-lines { max-height: min(180px, 28vh); }
+		& .sf-region.sf-region .kit-bar.is-live > .ar-btn.is-primary { margin-left: auto; }
+	}
 }
 
 /* A phone on its side has the height of five rows: the sphere row gives
    back its padding, and nothing else takes a row. */
 @media (max-height: 500px) {
-	.kit-mx-b { padding-bottom: 16px; }
-	.kit-srow { padding: 2px 10px 0; }
-	.kit-bar { padding: 4px 10px 2px; }
-	/* With no draft to read, the sphere row and the Undo line share one line. */
-	.kit-foot.is-row { flex-direction: row-reverse; align-items: center; }
-	.kit-foot.is-row > .kit-srow { flex: 0 1 auto; }
-	.kit-foot.is-row > .kit-bar { flex: 1 1 0; padding: 2px 10px 0; }
-	/* The list is wide and short there, so its rows run in two columns under
-	   each head; in a review a row's verbs sit beside it. A notice's pair
-	   lays out as its two children. A row with lines of its own (`has-nt`)
-	   and those lines take the whole width, so a line never lands under the
-	   row in the other column. */
-	.kit-mx-b .kit-grp { flex-direction: row; flex-wrap: wrap; align-items: center; }
-	.kit-mx-b .kit-grp > .kit-g { flex: 1 1 100%; }
-	.kit-mx-b .kit-grp > :not(.kit-g), .kit-mx-b .kit-grp > .kit-nt-pair > * { flex: 1 1 45%; max-width: 50%; min-width: 0; box-sizing: border-box; }
-	.kit-mx-b .kit-grp > .has-nt, .kit-mx-b .kit-grp > .ks-row-notice, .kit-mx-b .kit-grp > .kit-nt-pair > * { flex-basis: 100%; max-width: none; }
-	.kit-mx-b .kit-rvw { padding: 0 4px 0 12px; }
+	:where(html.tn-touch) {
+		& .kit-mx-b { padding-bottom: 16px; }
+		& .kit-srow { padding: 2px 10px 0; }
+		& .kit-bar { padding: 4px 10px 2px; }
+		/* The list is wide and short there, so its rows run in two columns under
+		   each head; in a review a row's verbs sit beside it. A notice's pair
+		   lays out as its two children. A row with lines of its own (`has-nt`)
+		   and those lines take the whole width, so a line never lands under the
+		   row in the other column. */
+		& .kit-mx-b .kit-grp { flex-direction: row; flex-wrap: wrap; align-items: center; }
+		& .kit-mx-b .kit-grp > .kit-g { flex: 1 1 100%; }
+		& .kit-mx-b .kit-grp > :not(.kit-g), & .kit-mx-b .kit-grp > .kit-nt-pair > * { flex: 1 1 45%; max-width: 50%; min-width: 0; box-sizing: border-box; }
+		& .kit-mx-b .kit-grp > .has-nt, & .kit-mx-b .kit-grp > .ks-row-notice, & .kit-mx-b .kit-grp > .kit-nt-pair > * { flex-basis: 100%; max-width: none; }
+		& .kit-mx-b .kit-rvw { padding: 0 4px 0 12px; }
+	}
 }
 /* A phone upright with its keyboard up is short too: one column again. */
 @media (max-width: 640px) and (max-height: 500px) {
-	.ar-app > .kit-vm.is-phone { right: 6px; width: auto; }
-	.kit-mx-b .kit-grp { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
-	.kit-mx-b .kit-grp > .kit-g { flex: none; }
-	.kit-mx-b .kit-grp > :not(.kit-g), .kit-mx-b .kit-grp > .kit-nt-pair > * { flex: none; max-width: none; }
-	.kit-mx-b .kit-rvw { padding: 0 4px 10px 43px; }
-	.kit-foot.is-row { flex-direction: column; align-items: stretch; }
-	.kit-foot.is-row > .kit-srow, .kit-foot.is-row > .kit-bar { flex: none; }
-	/* The keyboard is up and Find has it: a line that only waits for Undo gives its room to the list. */
-	.kit-foot.is-find > .kit-bar.is-slim { display: none; }
+	:where(html.tn-touch) {
+		& .ar-app > .kit-vm.is-phone { right: 6px; width: auto; }
+		& .kit-mx-b .kit-grp { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+		& .kit-mx-b .kit-grp > .kit-g { flex: none; }
+		& .kit-mx-b .kit-grp > :not(.kit-g), & .kit-mx-b .kit-grp > .kit-nt-pair > * { flex: none; max-width: none; }
+		& .kit-mx-b .kit-rvw { padding: 0 4px 10px 43px; }
+		/* The keyboard is up and Find has it: a line that only waits for Undo gives its room to the list. */
+		& .kit-foot.is-find > .kit-bar.is-slim { display: none; }
+	}
 }
 
-/* A Mac pane, which `@media` cannot see (the window can be wider): too
-   narrow for the table and the pane beside it (136 columns or 25 rows,
-   `is-narrow` from kit_view `V.body`, which the keys and acts follow too),
-   the open item covers the list and the sphere's pane hides; at a phone's
-   size (`kitpane` blocks) the phone's layout, without its touch sizes. A
-   client without container queries (the iPhone app on 0.9.50) drops those
-   blocks. */
-.kit-a.is-narrow > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
-.ar-app.is-kit .kit-a.is-narrow > .kit-insp:not(.kit-item-panel) { display: none; }
+/* A narrow Mac pane, which `@media` cannot see (the window can be wider): at a
+   list's width the phone's one-sphere list, with the Mac's sizes. Narrower
+   than the open item and a readable list, the item covers it. A short window
+   keeps the table. A client without container queries (the iPhone app on
+   0.9.50) drops those blocks. */
 @container kitpane (width <= 640px) {
-	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel) { display: none; }
 	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
-	/* The phone's Kit display holds the source verbs that the hidden toolbar had. */
-	.ar-app > .kit-vm.is-phone { display: flex; }
-	.kit-find > .kit-vm { display: none; }
-	.ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells, .kit-cost-tools, .ks-footer > .ks-toolbar) { display: none; }
+	.ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells) { display: none; }
 	.kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
 	.kit-mx-b { padding: 0 10px 24px; }
 	.kit-r.is-out > .kit-n { opacity: 0.55; }
@@ -672,27 +703,44 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 	.kit-new-t { display: none; }
 }
-@container kitpane (height <= 440px) {
-	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
-	.ar-app > .kit-vm.is-phone { display: flex; }
-	.kit-find > .kit-vm { display: none; }
-	.ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells, .kit-a > .kit-insp:not(.kit-item-panel), .kit-cost-tools, .ks-footer > .ks-toolbar) { display: none; }
+@container kitpane (width <= 560px) {
 	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
-	.kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
-	.kit-mx-b { padding: 0 10px 16px; }
-	.kit-r.is-out > .kit-n { opacity: 0.55; }
-	.kit-mx:not(.is-picking) .kit-pick > .kit-pk-r, .kit-mx.is-picking .kit-pick > .kit-pk-k { display: none; }
-	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
-	.kit-new-t { display: none; }
+}
+
+/* ------------------------------------------------------------ the foot row */
+
+/* Kit's part of the row (kit_view `V.hints`): the hints, which drop out one by
+   one (a hint with no room wraps to a line out of sight), then the + menu. */
+.ks-footer { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.ar-app.is-kit .ar-row-fill:has(> .ks-footer) { min-width: 46px; }
+.ks-footer > .kit-hints { flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; min-width: 0; height: 34px; overflow: hidden; }
+.ks-footer > .kit-hints::before { content: ''; width: 100%; height: 34px; margin-right: -100%; }
+.kit-add { position: relative; display: flex; flex: none; margin-left: auto; }
+.sf-region.sf-region .ar-app.is-kit .ar-row .kit-add-b { width: auto; gap: 2px; padding: 0 9px; }
+.kit-add-b.is-off { opacity: 0.45; }
+.kit-add-b > .sf-icon + .sf-icon { width: 11px; height: 11px; color: var(--t3); }
+.ar-app.is-kit > .ar-row:has(.kit-add-menu) { z-index: 7; }
+.kit-add > .ar-vm.kit-add-menu { position: absolute; top: auto; right: 0; bottom: calc(100% + 8px); left: auto; width: max-content; max-height: none; overflow: visible; }
+/* view-menu.css makes a narrow or short window's menu a phone's sheet; a pointer keeps it over find. */
+html:not(.tn-touch) .ar-app.is-kit .ar-row .kit-find > .kit-vm { bottom: calc(100% + 8px); left: 0; right: auto; width: 380px; max-height: min(640px, calc(100vh - 140px)); }
+html:not(.tn-touch) .ar-app.is-kit .ar-row .kit-vm .ar-vm-line { min-height: 0; }
+html:not(.tn-touch) .ar-app.is-kit .ar-row .kit-vm .ar-vm-row.ar-vm-row { height: 36px; font-size: 13px; }
+/* Find shares the free room with the hints and keeps room for its words; in a narrower pane the view tabs
+   give up their key caps. */
+html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex-grow: 1; }
+@container kitpane (width >= 600px) {
+	html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { min-width: 160px; }
+}
+@container kitpane (width < 760px) {
+	html:not(.tn-touch) .ar-app.is-kit .ar-row { gap: 6px; padding-inline: 8px; }
+	html:not(.tn-touch) .ar-app.is-kit .ar-row-tab:not(.ar-arena-half) .kbds, html:not(.tn-touch) .ar-app.is-kit .ar-row .kit-find .ar-row-wk { display: none; }
+}
+@container kitpane (width < 560px) {
+	html:not(.tn-touch) .ar-app.is-kit .ar-row-tab:not(.ar-arena-half) .ar-row-l { display: none; }
 }
 
 /* Git sources use the same headings, sheets and footers as Kit. */
-.ks-toolbar { display: flex; flex: none; gap: 6px; align-items: center; justify-content: flex-end; padding: 4px 12px; }
-.ks-footer { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
-.ks-footer > .kit-hints { overflow: hidden; flex: 1 1 0; min-width: 0; justify-content: flex-end; }
-.ks-footer > .ks-toolbar { padding: 0; }
-.ar-app.is-kit .ar-row:has(.ks-footer) > .ar-row-fill { flex: 1 0 auto; }
-.ks-toolbar .sf-icon, .ks-bundle-caption > .sf-icon, .ks-clash > .sf-icon { flex: none; width: 13px; height: 13px; }
+.ks-bundle-caption > .sf-icon, .ks-clash > .sf-icon { flex: none; width: 13px; height: 13px; }
 .kit-g > .kit-n.ks-bundle { gap: 3px; padding-left: 3px; }
 .sf-region.sf-region button.ks-bundle-caption { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; min-height: 32px; padding: 0 2px; text-align: left; }
 .ks-bundle-caption > .sf-icon { color: var(--t3); }
@@ -773,7 +821,6 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .kit-field.kit-always { flex-direction: row; align-items: center; justify-content: space-between; min-height: 32px; cursor: pointer; }
 .kit-always .sf-switch { pointer-events: none; }
 .kit-always-q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.kit-cost-tools { align-items: center; }
 .sf-region.sf-region button.ks-log { justify-content: flex-start; padding: 0 8px 0 42px; min-height: 24px; color: var(--t3); background: none; text-align: left; }
 .sf-region.sf-region button.ks-log:hover { background: var(--sf-shade); }
 .ks-row-notice, .ks-change { display: flex; flex-direction: column; min-width: 0; }
@@ -792,47 +839,44 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 /* end pane copy */
 
 @media (max-width: 640px) {
-	:is(.sf-region.sf-region,.sf-layer.sf-layer) :is(.ks-choice,.ks-example,.ks-toolbar .ar-btn,.ks-notice .ar-btn,.ks-acts .ar-btn),
-	.sf-region.sf-region :is(button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash),
-	.sf-layer.sf-layer .ks-file.is-link { min-height: 44px; }
-	.ks-toolbar { justify-content: flex-start; }
-	.sf-region.sf-region button.ks-log { padding-left: 38px; min-height: 44px; }
-	.sf-region.sf-region button.ks-fold { width: 44px; }
-	.ks-example > .kit-o { width: 47px; }
-	.ks-file, .sf-layer.sf-layer .ks-file.is-link { flex-wrap: wrap; padding-left: 10px; }
-	.ks-path { flex-basis: 115px; }
+	:where(html.tn-touch) {
+		& :is(.sf-region.sf-region,.sf-layer.sf-layer) :is(.ks-choice,.ks-example,.ks-notice .ar-btn,.ks-acts .ar-btn), & .sf-region.sf-region :is(button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash), & .sf-layer.sf-layer .ks-file.is-link { min-height: 44px; }
+		& .sf-region.sf-region button.ks-log { padding-left: 38px; min-height: 44px; }
+		& .sf-region.sf-region button.ks-fold { width: 44px; }
+		& .ks-example > .kit-o { width: 47px; }
+		& .ks-file, & .sf-layer.sf-layer .ks-file.is-link { flex-wrap: wrap; padding-left: 10px; }
+		& .ks-path { flex-basis: 115px; }
+	}
 }
 @media (max-height: 500px) {
-	.sf-layer .kit-layer .ks-sheet { gap: 8px; }
-	.sf-region.sf-region :is(.ks-toolbar .ar-btn,button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash),
-	.sf-layer.sf-layer :is(.ks-choice,.ks-example,.ks-file.is-link) { min-height: 44px; }
-	:is(.sf-region.sf-region,.sf-layer.sf-layer) .kit-proactive .ar-btn { min-height: 44px; }
+	:where(html.tn-touch) {
+		& .sf-layer .kit-layer .ks-sheet { gap: 8px; }
+		& .sf-region.sf-region :is(button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash), & .sf-layer.sf-layer :is(.ks-choice,.ks-example,.ks-file.is-link) { min-height: 44px; }
+		& :is(.sf-region.sf-region,.sf-layer.sf-layer) .kit-proactive .ar-btn { min-height: 44px; }
+	}
 }
 
 /* The phone's layouts keep their one-sphere list: no sideways scroll and
    nothing fixed at the left (the table's rules at the top of this file). */
 @media (max-width: 640px) {
-	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
-	.kit-mx.kit-mx::after { display: none; }
-	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
-	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
+	:where(html.tn-touch) {
+		& .kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+		& .kit-mx.kit-mx::after { display: none; }
+		& .kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
+		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
+		& .kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
+	}
 }
 @media (max-height: 500px) {
-	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
-	.kit-mx.kit-mx::after { display: none; }
-	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
-	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
+	:where(html.tn-touch) {
+		& .kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
+		& .kit-mx.kit-mx::after { display: none; }
+		& .kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
+		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
+		& .kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
+	}
 }
 @container kitpane (width <= 640px) {
-	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
-	.kit-mx.kit-mx::after { display: none; }
-	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
-	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
-}
-@container kitpane (height <= 440px) {
 	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
 	.kit-mx.kit-mx::after { display: none; }
 	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
@@ -867,9 +911,10 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 .sf-region.sf-region .ar-btn.kit-del, .sf-layer.sf-layer .ar-btn.kit-del { margin-left: 12px; color: var(--sf-c-error); }
 .sf-region.sf-region .ar-btn.kit-del.is-off, .sf-layer.sf-layer .ar-btn.kit-del.is-off { color: var(--t3); }
 .kit-sheet-body.kit-draft-lines { display: flex; flex-direction: column; gap: 6px; max-height: none; }
-.sf-region.sf-region :is(.kit-srow, .kit-chipbar) > .ar-btn.kit-select { flex: none; height: 44px; margin-left: auto; padding: 0 16px; border-radius: 22px; font: 600 15px/1 var(--sans); }
+.sf-region.sf-region :is(.kit-srow, .kit-chipbar) > .ar-btn.kit-select { flex: none; height: 34px; margin-left: auto; padding: 0 16px; border-radius: 22px; font: 600 13px/1 var(--sans); }
 .kit-chipbar { padding-top: 8px; border-top: 1px solid var(--l1); }
-.kit-chipbar-t { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; padding-left: 4px; }
+/* The count and at most one line under it, in a fixed height: a pick never moves the targets. */
+.kit-chipbar-t { display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; height: 36px; padding-left: 4px; }
 .kit-chipbar-n { overflow: hidden; color: var(--t1); font: 600 14.5px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-chipbar-s { overflow: hidden; color: var(--t2); font: 13px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-chipbar-a { display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; overflow-x: auto; }
@@ -894,21 +939,111 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
    the narrow pane. */
 .sf-region .ar-app.is-kit .kit-ch-ph { display: none; }
 @media (max-width: 640px) {
-	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
-	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+	:where(html.tn-touch) {
+		& .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
+		& .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+	}
 }
 @media (max-height: 500px) {
-	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
-	html.tn-touch .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+	:where(html.tn-touch) {
+		& .sf-region .ar-app.is-kit .kit-ch-ph { display: flex; }
+		& .sf-region .ar-app.is-kit .kit-ch-dk { display: none; }
+	}
 }
 /* A phone on its side gives the selection a single row. */
 @media (max-height: 500px) {
-	.kit-mx-b .kit-grp > :is(.kit-kh, .kit-chp) { flex: 1 1 100%; max-width: none; }
-	html.tn-touch .kit-foot.is-chip > .kit-chipbar { flex: 1 1 0; flex-wrap: nowrap; padding: 2px 6px 0 10px; border-top: 0; }
-	html.tn-touch .kit-foot.is-chip .kit-chipbar-t { flex: 1 1 0; min-width: 80px; }
-	html.tn-touch .kit-foot.is-chip .kit-chipbar-a { flex: 0 1 auto; order: -1; }
+	:where(html.tn-touch) {
+		& .kit-mx-b .kit-grp > :is(.kit-kh, .kit-chp) { flex: 1 1 100%; max-width: none; }
+		& .kit-foot.is-chip > .kit-chipbar { flex: 1 1 0; flex-wrap: nowrap; padding: 2px 6px 0 10px; border-top: 0; }
+		& .kit-foot.is-chip .kit-chipbar-t { flex: 1 1 0; min-width: 80px; }
+		& .kit-foot.is-chip .kit-chipbar-a { flex: 0 1 auto; order: -1; }
+	}
 }
 @media (max-width: 640px) and (max-height: 500px) {
-	html.tn-touch .kit-foot.is-chip > .kit-chipbar { flex-wrap: wrap; padding: 8px 10px 2px; border-top: 1px solid var(--l1); }
-	html.tn-touch .kit-foot.is-chip .kit-chipbar-a { flex: 1 1 100%; order: -1; }
+	:where(html.tn-touch) {
+		& .kit-foot.is-chip > .kit-chipbar { flex-wrap: wrap; padding: 8px 10px 2px; border-top: 1px solid var(--l1); }
+		& .kit-foot.is-chip .kit-chipbar-a { flex: 1 1 100%; order: -1; }
+	}
+}
+
+/* ------------------------------------------------------------ a touch phone */
+
+/* An open item's bar stands in for the foot rows (back first, then the verbs and Undo) and its × goes.
+   The Undo line folds into the history button. The sphere row's targets are 44 px. The foot row's hints
+   and + menu are a pointer's: the phone's Kit display holds the source verbs. */
+@media (max-width: 640px) {
+	/* + short: tools/short_css.py */
+	:where(html.tn-touch) {
+		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
+		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row, & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
+		& .kit-foot > .kit-bar.is-folded { display: none; }
+		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
+		& .kit-item-panel .kit-ib-h { padding-right: 0; }
+		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
+		& .kit-insp-f > * { flex: none; }
+		& .sf-region.sf-region .kit-insp-f .kit-back { justify-content: center; width: 44px; height: 44px; }
+		& .sf-region.sf-region .kit-st { height: 44px; }
+		& .sf-region.sf-region .kit-sp { height: 44px; }
+		& .kit-sp-l { font-size: 17px; }
+		& .sf-region.sf-region .kit-rc { min-width: 44px; height: 44px; }
+		& .sf-region.sf-region :is(.kit-srow, .kit-chipbar) > .ar-btn.kit-select { height: 44px; font-size: 15px; }
+		& .ks-footer > :is(.kit-hints, .kit-add) { display: none; }
+	}
+}
+/* short copy (tools/short_css.py) */
+@media (max-height: 500px) {
+	:where(html.tn-touch) {
+		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
+		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row, & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
+		& .kit-foot > .kit-bar.is-folded { display: none; }
+		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
+		& .kit-item-panel .kit-ib-h { padding-right: 0; }
+		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
+		& .kit-insp-f > * { flex: none; }
+		& .sf-region.sf-region .kit-insp-f .kit-back { justify-content: center; width: 44px; height: 44px; }
+		& .sf-region.sf-region .kit-st { height: 44px; }
+		& .sf-region.sf-region .kit-sp { height: 44px; }
+		& .kit-sp-l { font-size: 17px; }
+		& .sf-region.sf-region .kit-rc { min-width: 44px; height: 44px; }
+		& .sf-region.sf-region :is(.kit-srow, .kit-chipbar) > .ar-btn.kit-select { height: 44px; font-size: 15px; }
+		& .ks-footer > :is(.kit-hints, .kit-add) { display: none; }
+	}
+}
+/* end short copy */
+
+/* A phone on its side has one foot row: the sphere row stands in the nav row's empty middle. An item's
+   details run in two columns, who gets it beside the fields. */
+@media (max-height: 500px) {
+	:where(html.tn-touch) {
+		& .sf-region.sf-region .ar-app.is-kit .ar-row .kit-srow.kit-land { display: flex; flex: 1 1 0; min-width: 0; padding: 0; }
+		& .sf-region.sf-region .ar-app.is-kit > .kit-foot > .kit-srow { display: none; }
+		& .ar-app.ar-app.is-kit .ar-row:not(.is-open) > .ar-row-fill { display: flex; flex: 1 1 0; min-width: 0; }
+		& .ks-footer { flex: 1 1 0; }
+		& .kit-item-panel .kit-cols { display: flex; flex: none; align-items: flex-start; gap: 16px; }
+		& .kit-item-panel .kit-col { display: flex; flex: 1 1 0; flex-direction: column; gap: 11px; min-width: 0; }
+		& .kit-item-panel > .kit-insp-b > .kit-ib { max-width: none; }
+	}
+}
+/* Upright with its keyboard up a phone is short too, and keeps the upright layout. */
+@media (max-width: 640px) and (max-height: 500px) {
+	:where(html.tn-touch) {
+		& .sf-region.sf-region .ar-app.is-kit .ar-row .kit-srow.kit-land { display: none; }
+		& .sf-region.sf-region .ar-app.is-kit > .kit-foot > .kit-srow { display: flex; }
+		& .kit-item-panel .kit-cols, & .kit-item-panel .kit-col { display: contents; }
+	}
+}
+
+/* A keyboard-short screen with the caret in a field: the item's bar goes too, and a Find with the caret
+   drops the sphere row. Both return with the screen's height, or when a press leaves the field. */
+@media (max-width: 640px) and (max-height: 540px) {
+	:where(html.tn-touch) {
+		& .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-insp-f.kit-insp-f { display: none; }
+		& .ar-app.ar-app.is-kit:has(.ar-row .sf-input.focused) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
+	}
+}
+@media (max-height: 300px) {
+	:where(html.tn-touch) {
+		& .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-insp-f.kit-insp-f { display: none; }
+		& .ar-app.ar-app.is-kit:has(.ar-row .sf-input.focused) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
+	}
 }

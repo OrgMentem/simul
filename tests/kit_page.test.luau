@@ -2096,8 +2096,11 @@ do
 	check("the Spheres sheet gives the costly sphere one row and no separate warning line",
 		has(sheet, "4 skills · ≈32.8k / 32k") and not has(sheet, "View in Kit"))
 	Kit.act(page, "kit-proactive-close")
-	Kit.act(page, "kit-cost-view", "alpha")
-	check("a costly sphere's row selects that sphere", page.only and page.column_name == "alpha")
+	Kit.act(page, "kit-cost")
+	Kit.act(page, "kit-sphere", "alpha")
+	check("a costly sphere's row shows that sphere", page.column_name == "alpha" and page.proactive_panel == nil)
+	Kit.act(page, "kit-column", "1")
+	check("a sphere's heading shows its breakdown", page.only and page.column_name == "alpha")
 	check("a broken item stays beside its attached bundle even when omp does not load it",
 		has(View.body(page, nil, cx), "kit-w-row-fix=" .. page.stamp .. ":1"))
 	Kit.act(page, "kit-proactive", page.stamp .. ":3")
@@ -4853,5 +4856,91 @@ do
 	check("Give opens its sheet: Also use says why it waits and takes no tap, and no source call starts",
 		rows and #rows == 1 and rows[1].act == nil and rows[1].hint == "Clear the picks first" and #requests == 0
 		and page.write.picked and #page.write.picked == 1)
+	Kit.leave(page)
+end
+
+-- The foot row and the pane (the layout itself is checked in a sandbox).
+do
+	local reveals = {}
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end,
+		reveal = function(path) table.insert(reveals, path) end, save = function() return true end })
+	table.clear(requests)
+	open_page(page)
+	finish(scan(61))
+	drain_secrets()
+	Kit.progress(page)
+	local function acts(node, act)
+		return any_node(node, function(p) return p.actions ~= nil and p.actions.click == act end)
+	end
+	local function foot() return { p = {}, c = View.footer(page) } end
+
+	check("the + menu is closed at first", not acts(View.hints(page), "kit-s-new"))
+	Kit.act(page, "kit-add")
+	check("the + menu holds both ways to add", acts(View.hints(page), "kit-s-new") and acts(View.hints(page), "kit-s-import"))
+	Kit.key(page, { name = "escape" })
+	check("esc closes the + menu", not acts(View.hints(page), "kit-s-new"))
+	Kit.act(page, "kit-add")
+	Kit.act(page, "kit-s-new")
+	check("a choice in the + menu opens its form and closes the menu",
+		page.sources.form ~= nil and not acts(View.hints(page), "kit-s-new"))
+	Kit.key(page, { name = "escape" })
+
+	local narrow = { cols = 100, rows = 45 }
+	View.body(page, nil, narrow)
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	check("with an item open in a narrow pane, a row beside it opens that item",
+		page.selected == page.model.items[2].key)
+	Edit.set(page.project, "/home/alpha/typed")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	check("a tap on the open item's row keeps the typed folder", page.project.text == "/home/alpha/typed")
+
+	local field = "main.app.body.kit.kit-item.body.ib.cols.rest.project-field.project"
+	Kit.event(page, { ev = "focus", id = field })
+	View.body(page, nil, narrow)
+	table.clear(reveals)
+	View.body(page, nil, { cols = 100, rows = 22 })
+	check("a keyboard that shortens the pane brings the field with the caret back into view",
+		table.find(reveals, field) ~= nil)
+
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-chip-select")
+	local verbs = {}
+	any_node(foot(), function(p)
+		if p.key == "move" or p.key == "delete" then verbs[p.key] = p.actions and p.actions.click or "off" end
+		return false
+	end)
+	check("with no pick the chips' verbs are there and take no tap, so a pick moves nothing",
+		verbs.move == "off" and verbs.delete == "off")
+	Kit.act(page, "kit-chip-clear")
+
+	Kit.act(page, "kit-review", "new")
+	Kit.act(page, "kit-seen", page.stamp .. ":4")
+	Kit.act(page, "kit-review", "new")
+	check("a change shows its line, which a press elsewhere folds",
+		any_node(foot(), function(p) return p.actions ~= nil and p.actions.outside == "kit-undo-fold" end)
+			and not acts(foot(), "kit-w-history"))
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	local open_item = View.body(page, nil, narrow)
+	check("an open item's bar holds the way back and the change's Undo",
+		acts(open_item, "kit-close") and acts(open_item, "kit-undo-local"))
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-undo-fold")
+	check("the folded line is the history button in the sphere row", acts(foot(), "kit-w-history"))
+	table.clear(requests)
+	Kit.act(page, "kit-w-history")
+	finish({ version = 1, entries = { { id = "d1", request = {}, draft = { op = "delete", selection = { { name = "review" } },
+		loses = { { sphere = "a", items = 1 }, { sphere = "b", items = 1 }, { sphere = "c", items = 1 }, { sphere = "d", items = 1 } } } } } })
+	local sheet = View.sheet(page)
+	local lines = {}
+	any_node(sheet, function(p)
+		if p.text then table.insert(lines, p.text) end
+		return false
+	end)
+	local first, second = table.find(lines, "Keep annotation in Learned"), table.find(lines, "Delete review · a, b, c, d lose it")
+	check("Recent changes lists the folded change first, then names every sphere that loses the item",
+		first ~= nil and second ~= nil and first < second and acts(sheet, "kit-undo-local"))
+	Kit.act(page, "kit-undo-local")
+	check("its Undo works from the sheet", page.local_undo == nil)
 	Kit.leave(page)
 end

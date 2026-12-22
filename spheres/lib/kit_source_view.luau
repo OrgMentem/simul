@@ -106,12 +106,29 @@ local function notice_line(entry, key, compact)
 	})
 end
 
-function V.toolbar(st)
+-- The Mac's + menu in the foot row: the two ways to bring items into Kit.
+function V.add(st)
 	if st.review then return nil end
-	return U.div("ks-toolbar", {
-		button("add", "Add source", act("new"), "ks-add-trigger", "plus"),
-		button("import", "From skills CLI", act("import"), "ks-import-trigger", "terminal"),
-	}, "sources")
+	local ready = Sources.idle(st)
+	local open = st.add_menu and ready
+	local title = "Add to Kit"
+	local trigger = U.el("button", { key = "trigger", class = "ar-row-btn kit-add-b" .. (if open then " is-on" else "")
+		.. (if ready then "" else " is-off"), title = title,
+		attrs = { ["aria-label"] = title, ["aria-haspopup"] = "menu", ["aria-expanded"] = tostring(open == true),
+			["aria-disabled"] = if not ready then "true" else nil },
+		actions = if ready then { click = "kit-add" } else nil }, { U.icon("plus"), U.icon(if open then "chev-up" else "chev") })
+	local menu
+	if open then
+		local rows = {}
+		for i, row in { { "branch", "Add source…", act("new") }, { "terminal", "Import from skills CLI…", act("import") } } do
+			table.insert(rows, U.div("ar-vm-line", { U.el("div", { key = "t", class = "ar-vm-row", title = row[2],
+				attrs = { role = "menuitem", ["aria-label"] = row[2] }, actions = { click = row[3] } },
+				{ U.icon(row[1]), U.text("ar-vm-l", row[2], "l") }) }, "i" .. i))
+		end
+		menu = U.el("div", { key = "menu", class = "ar-vm kit-vm kit-add-menu", attrs = { role = "menu", ["aria-label"] = title },
+			actions = { click = "kit-display-stay" } }, { U.div("ar-vm-sec", rows, "sec") })
+	end
+	return U.div("kit-add", { trigger, menu }, "add")
 end
 
 function V.head(source)

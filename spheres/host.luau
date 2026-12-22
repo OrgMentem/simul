@@ -248,8 +248,10 @@ local block = {
 		ctx.rerender = function() pcall(function() ctx.cx:render() end) end
 		ctx.inventory_wake = ctx.rerender
 		pages[ctx] = true
+		-- One reveal and one focus go out with the next view; a later one of a kind replaces an earlier one.
 		local function frame(op)
-			ctx.kit_frame = op
+			ctx.kit_frame = ctx.kit_frame or {}
+			ctx.kit_frame[op[1]] = op
 		end
 		local kit = Kit.init(ctx.ui, tern, saved.kit, {
 			render = ctx.rerender,
@@ -340,7 +342,12 @@ local block = {
 			local ops = {}
 			if reveal then table.insert(ops, { "reveal", reveal, "start" }) end
 			if ctx.focus then table.insert(ops, { "focus", ctx.focus }); ctx.focus = nil end
-			if ctx.kit_frame then table.insert(ops, ctx.kit_frame); ctx.kit_frame = nil end
+			if ctx.kit_frame then
+				for _, kind in { "reveal", "focus" } do
+					if ctx.kit_frame[kind] then table.insert(ops, ctx.kit_frame[kind]) end
+				end
+				ctx.kit_frame = nil
+			end
 			cx:frame(ops)
 		end
 		local layer = move_layer or setup_layer(ctx)

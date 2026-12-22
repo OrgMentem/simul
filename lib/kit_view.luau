@@ -14,6 +14,8 @@ local StartBudget = require("./start_budget")
 local V = {}
 local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check what loads there."
 local ICONS = { skill = "puzzle", rule = "shield", mcp = "plug", agent = "user", command = "terminal", extension = "code" }
+-- How long a phone's Undo line stays before it folds into the history button.
+local UNDO_FOLD_MS = 10000
 local KIND_NAMES = { skill = "Skill", rule = "Rule", mcp = "MCP server", agent = "Subagent", command = "Command", extension = "Extension" }
 local GROUP_ICONS = { sphere = "box", external = "box", global = "laptop", learned = "brain", shelf = "box", spheres = "globe" }
 local KIND_ICONS = { Skills = ICONS.skill, Rules = ICONS.rule, ["MCP servers"] = ICONS.mcp, Subagents = ICONS.agent, Commands = ICONS.command, Extensions = ICONS.extension }
@@ -41,6 +43,7 @@ local REVIEWS = {
 	{ id = "fault", icon = "warn", count = "faults" },
 }
 local item_detail
+local sphere_row
 
 local function nodes(...)
 	local result = {}
@@ -198,16 +201,18 @@ function V.find(st, cap)
 	})
 end
 
+-- The foot row's Kit part, in both hosts: the key hints, which drop out one
+-- by one (kit.css), and the + menu. A phone shows neither (its source verbs
+-- are in Kit display); on its side it shows the sphere row here instead.
 function V.hints(st, mode)
-	local hide = mode == "off" or st.find or st.project_focus or (st.selected and not st.wide)
+	local hide = mode == "off" or st.find or st.project_focus
 	local writable = st.model and not st.model.managed_on
 	local keys = Keys.hints()
 	-- Pick and Move change Kit; another host's Kit keeps the moving keys only.
 	if st.model and not writable then keys = { keys[1], keys[2] } end
-	local hints = if not hide then U.div("ar-hints kit-hints", keys, "hints") else nil
-	-- A phone hides the toolbar (kit.css): its source verbs are in Kit display.
-	local toolbar = if writable and not st.find and not st.write.form then SourceView.toolbar(st) else nil
-	return if toolbar then U.div("ks-footer", nodes(if st.wide then hints else nil, toolbar), "kit-controls") else hints
+	local side = if st.model and not st.selected then sphere_row(st, " kit-land") else nil
+	return U.div("ks-footer", nodes(side, if not hide then U.div("ar-hints kit-hints", keys, "hints") else nil,
+		if writable and not st.write.form then SourceView.add(st) else nil), "kit-controls")
 end
 
 local tokens = Model.tokens
@@ -398,22 +403,34 @@ local function based_on(st, col)
 	), "based-on")
 end
 
+-- The chips' selection has the phone's foot (`chip_bar`).
+local function chipbar_shows(st)
+	local write = st.write
+	return st.model ~= nil and not st.model.managed_on and not st.selected and selecting(st)
+		and not (write.form or write.request or st.write_busy or write.error or st.recover_id or st.recovery)
+end
+
 -- The phone's sphere row: the sphere in view, whose name opens the list of
 -- spheres (with their numbers); a narrow Mac pane adds the reviews. The
 -- space between says only "Unknown" when Kit could not check the sphere.
-local function sphere_row(st)
+-- Nothing while the chips' selection has the foot.
+sphere_row = function(st, class)
 	local col = st.model.columns[st.column]
-	if not col then return nil end
+	if not col or chipbar_shows(st) then return nil end
 	local label = col.name .. ": all spheres"
 	local kids = nodes(
 		U.el("button", { key = "sphere", class = "kit-sp", title = label, attrs = { ["aria-label"] = label },
 			actions = { click = "kit-cost=pick" } }, { U.text("kit-sp-l", col.name, "name"), U.icon("chev") }),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
+	-- The Undo line folded into this button (V.footer): Recent changes holds that change's Undo first.
+	if st.undo_folded and (st.undo or st.local_undo) then
+		table.insert(kids, button("history", "Recent changes", "kit-w-history", "kit-rc kit-hist kit-touch", "history"))
+	end
 	if not st.model.managed_on and not st.write.parked and not st.review and not st.selected and not selecting(st) then
 		table.insert(kids, button("select", "Select", "kit-chip-select", "kit-select"))
 	end
-	return U.div("kit-srow kit-only-ph", kids, "srow")
+	return U.div("kit-srow kit-only-ph" .. (class or ""), kids, "srow")
 end
 
 local function headings(st, cols, busy)
@@ -1476,29 +1493,25 @@ local function cost_rows(st, drawer)
 		local warning = st.model.cost_warnings[col.name]
 		-- The sheet of spheres names what puts a sphere over its budget, under its row, with the fixes.
 		local heavy = drawer and warning and cost_warning(st, col)
-		-- The phone's sheet is its list of spheres: every sphere has a row, and a row shows that sphere.
-		local pick = drawer and st.cost_pick
-		if cost or not drawer or pick then
-			local tip = table.concat(nodes(
-				if warning then "High context cost" else nil,
-				if cost then cost_text(cost, st.model.start_budget) else nil,
-				if cost and cost.estimateOnly and type(st.model.start_budget) == "number" then "Items only, no probe" else nil,
-				if drawer then nil else col.reason or ("Show only what " .. col.name .. " gets")), "\n")
-			table.insert(rows, U.el("button", { key = "c" .. col.index,
-				class = "kit-sum" .. (if cost then " kit-cost-row" else "") .. (if warning then " is-warn" else "")
-					.. (if drawer then " kit-sph-row" .. (if pick and col.index == st.column then " is-on" else "") else ""),
-				title = if tip ~= "" then tip else nil,
-				attrs = if pick then { ["aria-label"] = col.name, ["aria-pressed"] = tostring(col.index == st.column) } else nil,
-				actions = { click = if pick then "kit-sphere=" .. col.name elseif drawer then "kit-cost-view=" .. col.name else "kit-column=" .. col.index } },
-				nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
-					if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
-						if col.estimated and (st.model.omp.status == "ready" or st.model.omp.status == "checking") then "Estimate" else nil), " · "), "p") else nil,
-					if warning and not draft then U.icon("warn") else nil,
-					if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
-			if heavy then
-				-- The row already shows the figures: under it, only the heavy items.
-				for i = 2, #heavy do table.insert(rows, heavy[i]) end
-			end
+		local tip = table.concat(nodes(
+			if warning then "High context cost" else nil,
+			if cost then cost_text(cost, st.model.start_budget) else nil,
+			if cost and cost.estimateOnly and type(st.model.start_budget) == "number" then "Items only, no probe" else nil,
+			if drawer then nil else col.reason or ("Show only what " .. col.name .. " gets")), "\n")
+		table.insert(rows, U.el("button", { key = "c" .. col.index,
+			class = "kit-sum" .. (if cost then " kit-cost-row" else "") .. (if warning then " is-warn" else "")
+				.. (if drawer then " kit-sph-row" .. (if col.index == st.column then " is-on" else "") else ""),
+			title = if tip ~= "" then tip else nil,
+			attrs = if drawer then { ["aria-label"] = col.name, ["aria-pressed"] = tostring(col.index == st.column) } else nil,
+			actions = { click = if drawer then "kit-sphere=" .. col.name else "kit-column=" .. col.index } },
+			nodes(U.el("span", { key = "orb", class = "sph-orb" }), U.text("kit-sum-t", col.name, "t"),
+				if draft or not cost then U.text("kit-sum-p", draft or table.concat(nodes(if not col.own then "No own bundle" else nil,
+					if col.estimated and (st.model.omp.status == "ready" or st.model.omp.status == "checking") then "Estimate" else nil), " · "), "p") else nil,
+				if warning and not draft then U.icon("warn") else nil,
+				if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
+		if heavy then
+			-- The row already shows the figures: under it, only the heavy items.
+			for i = 2, #heavy do table.insert(rows, heavy[i]) end
 		end
 	end
 	return rows
@@ -1539,19 +1552,26 @@ local function sphere_inspector(st)
 	else
 		for _, line in cost_rows(st, false) do table.insert(body, line) end
 	end
-	return U.div("kit-insp", { U.div("kit-insp-b", { U.div("kit-ib", body, "ib") }, "body") }, "inspector")
+	-- `kit-all`, the numbers of every sphere, shows only where it fits beside all the columns (kit.css).
+	-- A sphere in view is the breakdown a heading's tap asked for, which shows at every width.
+	return U.div("kit-insp" .. (if col then "" else " kit-all"), { U.div("kit-insp-b", { U.div("kit-ib", body, "ib") }, "body") }, "inspector")
 end
 
 -- One tree serves every client of the pane, and `cx` has the size of the
 -- client that used the pane last: Luau cannot tell which client looks. So
 -- the tree holds the Mac's table and the phone's own nodes (`kit-only-ph`),
--- and each client's CSS shows its layout (kit.css: `@media` for the phone,
+-- and each client's CSS shows its layout (kit.css: `@media` for a phone,
 -- whose window is its pane; `@container` for a narrow Mac pane). `st.wide`
--- alone says whether the open item sits beside the table or covers it: the
--- Mac's keys and acts follow it, and so does its CSS (`kit-a.is-narrow`), so
--- a control never shows that a covered table would swallow.
+-- only shortens the Mac's chip words and picks a source's details: a sheet
+-- where the pane beside the table may not be drawn.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
+	-- A keyboard that rises under the field with the caret, or a resize, brings that field back into view.
+	local rows = cx and cx.rows
+	if st.rows_seen ~= rows then
+		st.rows_seen = rows
+		if st.caret and ((st.fields and st.fields.focus) or st.project_focus) then st.callbacks.reveal(st.caret, "center") end
+	end
 	local children, shown = {}, 0
 	if status_text and status_text ~= "ready" then
 		-- Simul's Arena: Spheres is absent, older or newer than this Simul, or
@@ -1589,15 +1609,14 @@ function V.body(st, status_text, cx)
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end
-	-- The pane beside the table: the open item or the sphere in view. A pane
-	-- too narrow for both hides the sphere's and lays the item over the list (kit.css).
+	-- The pane beside the table: the open item, a source's details or the spheres (kit.css says which
+	-- fit). An open item is at least 380 px at the right edge, and the table gives it the room.
 	local panel = if st.model then (if st.selected then item_detail(st)
-		else SourceView.inspector(st) or sphere_inspector(st)) else nil
+		else (st.wide and SourceView.inspector(st)) or sphere_inspector(st)) else nil
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
-	-- `is-narrow`: the open item covers the table (kit.css), as `st.wide` decides for the keys and acts.
-	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "") .. (if st.wide then "" else " is-narrow")
+	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
 		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
-		actions = if st.display then { click = "kit-outside" } else nil },
+		actions = if st.display or st.add_menu then { click = "kit-outside" } else nil },
 		nodes(U.div("kit-mx" .. (if st.only then " has-col" else "")
 			.. (if shown > 0 then " is-c" .. math.min(shown, 40) else "") .. (if picking then " is-picking" else ""), children, "matrix"), panel))
 end
@@ -1615,8 +1634,7 @@ local function in_view(st, item)
 end
 
 local function chip_bar(st)
-	local write = st.write
-	if not selecting(st) or write.form or write.request or st.write_busy or write.error or st.recover_id or st.recovery then return nil end
+	if not chipbar_shows(st) then return nil end
 	local items, extra = Write.picks(st), {}
 	for _, key in st.chip_extra or {} do
 		local item = Write.item(st, key)
@@ -1632,25 +1650,21 @@ local function chip_bar(st)
 	local outside = if hidden == 0 then nil elseif count == 1 then "Outside this view"
 		else tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")
 	table.insert(lines, U.text("kit-chipbar-n", if count == 0 then "Select items" else tostring(count) .. " selected", "name"))
-	if outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside")) end
-	if count == 0 then
-		table.insert(lines, U.text("kit-chipbar-s", "Tap chips to select them", "hint"))
+	-- One line under the count at most, so the bar keeps its height with any picks.
+	if outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside"))
 	elseif #extra > 0 then
 		-- A pick that cannot move keeps its stop mark on its chip and stays out of the verbs.
 		table.insert(lines, U.text("kit-chipbar-s", tostring(#extra) .. " cannot move", "state"))
 	end
-	-- The verbs take the picks that can move.
-	if #items > 0 then
-		local move = button("move", "Move to…", "kit-w-picks-move")
-		move.p.attrs["aria-label"] = "Move " .. U.plural(#items, "item", "items") .. " to…"
-		table.insert(acts, move)
-		local node = button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del")
-		node.p.attrs["aria-label"] = "Delete " .. U.plural(#items, "item", "items")
-		table.insert(acts, node)
-	end
-	return U.div("kit-bar kit-chipbar kit-ch-ph", nodes(U.div("kit-chipbar-t", lines, "t"),
-		button("done", "Done", "kit-chip-clear", "kit-select"),
-		if #acts > 0 then U.div("kit-chipbar-a", acts, "acts") else nil), "chipbar")
+	-- The verbs take the picks that can move. They are always there, dim with none, so no target moves.
+	local move = button("move", "Move to…", if #items > 0 then "kit-w-picks-move" else nil)
+	move.p.attrs["aria-label"] = "Move " .. U.plural(#items, "item", "items") .. " to…"
+	table.insert(acts, move)
+	local delete = button("delete", "Delete", if #items > 0 then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "kit-del")
+	delete.p.attrs["aria-label"] = "Delete " .. U.plural(#items, "item", "items")
+	table.insert(acts, delete)
+	return U.div("kit-bar kit-chipbar kit-ch-ph", { U.div("kit-chipbar-t", lines, "t"),
+		button("done", "Done", "kit-chip-clear", "kit-select"), U.div("kit-chipbar-a", acts, "acts") }, "chipbar")
 end
 
 function V.footer(st)
@@ -1668,17 +1682,29 @@ function V.footer(st)
 		if bar then bar.p.class ..= " kit-ch-dk" end
 		slim = false
 	end
+	-- A new change shows its line. A phone folds it into the history button when the reader does something
+	-- else: a press outside it (`kit-undo-fold`; a scroll starts with one) or UNDO_FOLD_MS. The Mac keeps it.
+	local change = st.local_undo or (st.undo and (st.undo.receipt or st.undo.id))
+	if change ~= st.undo_shown then
+		st.undo_shown, st.undo_folded = change, nil
+		if change and st.api.timer then
+			st.api.timer(UNDO_FOLD_MS, function()
+				if st.undo_shown == change and st.active and not st.undo_folded then st.undo_folded = true; st.callbacks.render() end
+			end)
+		end
+	end
+	if bar and slim then
+		if st.undo_folded then bar.p.class ..= " is-folded"
+		-- An open item's bar holds this Undo, so a press there is not the reader leaving the line.
+		elseif not st.selected then bar.p.actions = { outside = "kit-undo-fold" } end
+	end
 	-- A phone has two rows in one box: the bar, then the sphere row, whose
-	-- name opens the spheres (Kit display holds the source verbs). On its side
-	-- a line that only waits for Undo shares the sphere row's line (kit.css);
-	-- a draft keeps its own. is-find: with the keyboard up, that line gives its
-	-- room to the list. The Mac shows the bar alone, then its Spheres button.
-	local costs = not st.wide and not st.write.form and next(st.model.cost_by_sphere)
-	local srow = if not chipbar then sphere_row(st) else nil
-	return nodes(U.div("kit-foot" .. (if slim then " is-row" else "") .. (if chipbar then " is-chip" else "") .. (if st.find then " is-find" else ""),
-		nodes(bar, chipbar, srow), "kit-foot"),
-		if costs then U.div("ks-toolbar kit-cost-tools", {
-		button("cost", "Spheres", "kit-cost", "kit-cost-trigger") }, "cost-tools") else nil)
+	-- name opens the spheres (Kit display holds the source verbs).
+	-- is-find: with the keyboard up, the Undo line gives its room to the list.
+	-- The Mac shows the bar alone.
+	local srow = sphere_row(st)
+	return { U.div("kit-foot" .. (if chipbar then " is-chip" else "") .. (if st.find then " is-find" else ""),
+		nodes(bar, chipbar, srow), "kit-foot") }
 end
 
 function V.floating(st)
@@ -1866,7 +1892,8 @@ item_detail = function(st)
 		table.insert(reach, U.div("kit-pd", { U.icon("slash-circle"),
 			U.text("kit-pd-l", "Off in " .. item.projectDenyMore .. " more " .. (if item.projectDenyMore == 1 then "project" else "projects"), "l") }, "pd-more"))
 	end
-	table.insert(children, U.div("kit-field", reach, "reach"))
+	local who = U.div("kit-field", reach, "reach")
+	table.insert(children, who)
 	-- An item Kit can change shows its fields as fields: each saves when the reader leaves it.
 	if Write.can_edit(item) and not model.managed_on then
 		local fields = Writes.fields(st, item, button, textfield, field)
@@ -1962,18 +1989,34 @@ item_detail = function(st)
 		end
 	end
 	if #links > 0 then table.insert(children, U.div("kit-acts kit-links", links, "links")) end
+	-- A phone on its side sets who gets it beside the fields (kit.css); elsewhere these boxes lay nothing out.
+	local at, rest = table.find(children, who), {}
+	for i = #children, at + 1, -1 do table.insert(rest, 1, table.remove(children, i)) end
+	children[at] = U.div("kit-cols", { U.div("kit-col", { who }, "who"), U.div("kit-col", rest, "rest") }, "cols")
 	local foot = Writes.verbs(st, item, button, false)
 	if st.review and item.mtime and (if st.review == "fault" then not item.notice and not item.proactive_fault and Model.is_fault(st, item) else Model.is_new(st, item)) then
 		table.insert(foot, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value))
 	end
 	Writes.add_delete(st, item, button, foot)
+	-- A phone's bar of the open item stands in for its foot rows: back first, then the verbs, then Undo.
+	local mac = #foot > 0
+	table.insert(foot, 1, button("back", "Back to the list", "kit-close", "kit-touch kit-back", "arrow-left"))
+	local bar, slim = Writes.bar(st, button, "foot", false)
+	if slim then
+		for _, control in bar.c do
+			if control.p.class and control.p.class:find("kit-undo", 1, true) then
+				control.p.class ..= " kit-touch"
+				table.insert(foot, control)
+			end
+		end
+	end
 	local content = U.div("kit-ib", children, "ib")
 	-- A tap on the details' text or room leaves the field in use, and leaving saves it.
-	local typing = st.fields and st.fields.item == item.key and st.fields.focus
-	return U.div("kit-insp kit-item-panel", nodes(
+	local typing = st.project_focus or (st.fields and st.fields.item == item.key and st.fields.focus)
+	return U.div("kit-insp kit-item-panel", {
 		U.el("div", { key = "body", class = "kit-insp-b", actions = if typing then { click = "kit-w-field-leave" } else nil }, { content }),
-		if #foot > 0 then U.div("kit-acts kit-insp-f", foot, "foot") else nil
-	), "kit-item")
+		U.div("kit-acts kit-insp-f" .. (if mac then "" else " kit-touch"), foot, "foot"),
+	}, "kit-item")
 end
 
 function V.sheet(st)

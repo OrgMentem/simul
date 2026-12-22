@@ -785,31 +785,34 @@ local function blocked_text(st, row)
 	return "Finish the last change first"
 end
 
--- Recent changes on this host, newest first, each with its Undo or why it has none.
+-- Recent changes on this host, newest first, each with its Undo or why it has none. A phone has no tooltip, so
+-- a row names every sphere that loses an item, also when the line beside Undo only counted them.
 function V.history(st, button, overlay)
 	local history = st.history
 	local rows = {}
+	-- A set-aside (Dismiss, Keep in Learned, Not a secret, Not now) is the newest change and is not in the journal.
+	if st.local_undo then
+		table.insert(rows, U.div("kit-hist-row", { U.div("kit-hist-line", { U.text("kit-hist-t", st.local_undo.what, "t") }, "line"),
+			button("local", "Undo", "kit-undo-local", "kit-hist-undo") }, "local"))
+	end
 	for i, row in history.entries or {} do
 		local mine = st.undo and st.undo.id == row.id
-		local line = if mine and st.undo.what then st.undo.what else Write.summary(st, row.draft, row.request or {})
-		local title = U.text("kit-hist-t", line, "t")
-		local lost = row.draft.loses
-		local full = if mine then st.undo.full elseif lost and #lost > 3 then Write.summary(st, row.draft, row.request or {}, true) else nil
-		if full then title.p.title = full end
-		local text = { title }
+		local line = if mine and st.undo.what then st.undo.full or st.undo.what
+			else Write.summary(st, row.draft, row.request or {}, true)
+		local text = { U.text("kit-hist-t", line, "t") }
 		local side
 		if row.blocked then table.insert(text, U.text("kit-hist-why", blocked_text(st, row), "why"))
 		elseif history.busy == row.id then side = U.wait_spinner("Undo")
 		else
 			side = button("u" .. i, "Undo", if not (st.write_busy or history.busy) then "kit-w-history-undo=" .. row.id else nil, "kit-hist-undo")
-			side.p.attrs["aria-label"] = "Undo " .. (full or line)
+			side.p.attrs["aria-label"] = "Undo " .. line
 		end
 		table.insert(rows, U.div("kit-hist-row", { U.div("kit-hist-line", text, "line"), side }, "r" .. row.id))
 	end
 	if history.error then table.insert(rows, U.text("kit-write-error", history.error, "error")) end
 	if not history.entries then
 		if history.loading then table.insert(rows, U.wait_spinner("Recent changes")) end
-	elseif #history.entries == 0 then table.insert(rows, U.text("kit-ro", "No change to undo on this host.", "none")) end
+	elseif #history.entries == 0 and not st.local_undo then table.insert(rows, U.text("kit-ro", "No change to undo on this host.", "none")) end
 	return overlay("kit-history", "Recent changes", "history", "kit-w-history-close", { U.div("kit-ib", rows, "ib") }, {})
 end
 

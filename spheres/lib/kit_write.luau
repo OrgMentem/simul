@@ -2735,12 +2735,15 @@ function Write.event(st, ev)
 		if not buf or fields.loading then return true end
 		if ev.ev == "focus" then
 			if fields.focus ~= in_place then Write.leave_field(st, in_place) end
-			fields.focus = in_place
+			fields.focus, st.caret = in_place, ev.id
+			st.callbacks.reveal(ev.id, "nearest")
 			st.callbacks.focus(ev.id)
 		elseif ev.ev == "edit" and Edit.native(buf, ev, not Write.multiline(fields, in_place)) == "changed" then
 			fields.errors[in_place], fields.test = nil, nil
 			if in_place:match("^regex%-") then validate_regex(st, fields) end
 			note_draft(st, fields, in_place)
+			-- A field that grew by a line stays above the keyboard.
+			st.callbacks.reveal(ev.id, "nearest")
 		end
 		return true
 	end

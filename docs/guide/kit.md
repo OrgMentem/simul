@@ -8,7 +8,7 @@ Kit shows which skills, rules, MCP servers and subagents a new omp session can u
 - In Spheres, select **Kit** at the bottom of the block. On the Mac, **Spheres: Kit** also opens it from Tern's palette.
 - In a sphere's sheet, select **View in Kit** to see that sphere.
 
-On the phone, the Arena toggle returns to the page you last used. In Kit, tap the sphere's name above the bottom row, then select a sphere.
+On the phone, the Arena toggle returns to the page you last used. In Kit, tap the sphere's name, then select a sphere. The name stands above the bottom row, or in it on a phone on its side. A short or narrow Mac window keeps the Mac's controls.
 
 Kit offers a short tour on your first visit. To take it again, open **Kit display**, select the info icon at the top right, then select **Show the tour**.
 
@@ -18,9 +18,9 @@ The columns show spheres, all of them at once. The rows group items by bundle. W
 
 On the phone, tap a chip to open the item. Hold it for **Deny in** or **Allow in** the named sphere, **Move to…**, **Select** and **Delete**. **Allow in** names the list that closes the item, and opens the item in that sphere only. **Change in…** opens the choices when Kit needs more information. If another host manages Kit, a tap opens the item but a hold offers no changes.
 
-**Undo** stays above the sphere name, with a history button beside it (see [Take back a change](#take-back-a-change)). Drafts, errors and recovery choices open in a sheet. **Needs you** lists a draft that you set aside. Hold it there to resume or discard it.
+After a change, **Undo** shows above the sphere name, with a history button beside it (see [Take back a change](#take-back-a-change)). When you press something else or scroll, or after about 10 seconds, the line folds into a history button beside the sphere name. **Recent changes** there lists that change first. Drafts, errors and recovery choices open in a sheet. **Needs you** lists a draft that you set aside. Hold it there to resume or discard it.
 
-In a wide window, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session. Hover a row to see its description tokens. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
+On the Mac, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session, when the pane fits beside every column. Hover a row to see its description tokens. Select a sphere's heading to see what each bundle adds. This view shows at every width; select × to close it. On the phone and in a very narrow Mac pane, select the sphere's name. The sheet lists every sphere, and a row shows that sphere. A plus means Kit cannot count the tools for an MCP server.
 
 The **Spheres** pane and sheet are the one place for a sphere's numbers. The column headings, the phone's sphere row and **Kit hint** show no counts. A heading or the sphere row says **Unknown** when Kit cannot check the sphere, and a heading says **No own bundle** when the sphere has none.
 
@@ -30,7 +30,7 @@ Under the warning, Kit names the heaviest items that put the sphere over its bud
 
 A rule's details show **Always** as a switch. Press it to save the change. While **Always** is on, every session loads the rule, so its globs and conditions do nothing. If you add a glob or a condition while **Always** is on, Kit asks under **Globs** if you want to **Turn off Always**.
 
-Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…** while no pick or draft waits. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
+Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, the **+** button in the bottom row holds **Add source…** and **Import from skills CLI…**. The key hints beside it drop out as the window narrows. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…** while no pick or draft waits. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
 
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-dark.webp#only-dark)
@@ -80,7 +80,7 @@ Kit shows rows as soon as it opens. After Simul or Spheres reloads, Kit shows th
 
 ## Inspect an item
 
-Select an item to see its source, where omp loads it and how much context it adds. Wide windows show the details beside the matrix. In a narrow window and on the phone, the details cover the list. Select × at the top of the details to return to the list. Kit has no context estimate for an MCP server without cached tools.
+Select an item to see its source, where omp loads it and how much context it adds. On the Mac, the details open at the right edge and the table gives them room, so it scrolls sideways when the columns do not fit. Select × at the top of the details to close them. On the phone, the details fill the screen. Their bar at the bottom holds a back arrow, **Move to…**, **Delete** and, after a change, **Undo**. On its side, who gets the item shows beside its fields. While the keyboard is up, the bar goes and the field you type in stays in view. Kit has no context estimate for an MCP server without cached tools.
 
 The details show the item's fields as fields: the name and the description, and for a rule its condition, scope, globs and question, or for an MCP server its command, arguments, URL and timeout. Edit a field where it is. Kit saves the field when you press Return or leave it: tap or click elsewhere, or press `esc`. If you leave Kit instead, for another Simul view or a reload, Kit does not save the field: your text stays in it as **Not saved yet**, and Kit saves it when you next leave the field. In a description or a question, Shift-Return adds a line. A list, such as the arguments or the globs, takes one entry on each line: Return starts the next entry, and ⌘-Return saves. A rule's condition has one regular expression on each row: **Add a regex** adds a row, × removes one, and **Try on text** checks a sample. Kit saves the condition when you leave it.
 
@@ -152,14 +152,14 @@ When only one of these applies, for example for an item on the Shelf, the tap mo
 
 omp cannot check a sphere's own `.agents` in its projects folder as it would be after a move into it. For a skill, Kit then reads the spheres file and omp's settings: the move applies at once when omp loads the skill now, every sphere with that bundle keeps it on and has no other skill of its name, and no setting or ignore file hides it there. A move of another item into that folder shows its draft.
 
-Read a draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows the items that change in each. Projects with the same change or the same reason share one line. If Kit cannot check what omp loads for a project, the draft says **Not checked** and gives the reason once. When Kit could check a project before the change but not after it, Kit compares two estimates and marks the project's line **Estimate**. A count of items and tokens shows only when both counts come from the same kind of check. If more than three projects have a count, select **Details** to see them. After the change, select **Undo** to reverse it. On an upright phone, **Undo** is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
+Read a draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows the items that change in each. Projects with the same change or the same reason share one line. If Kit cannot check what omp loads for a project, the draft says **Not checked** and gives the reason once. When Kit could check a project before the change but not after it, Kit compares two estimates and marks the project's line **Estimate**. A count of items and tokens shows only when both counts come from the same kind of check. If more than three projects have a count, select **Details** to see them. After the change, select **Undo** to reverse it. On the phone, **Undo** is one line above the sphere row until you do something else, then a history button in that row. While the keyboard is up for **Find**, the line and the sphere row give their room to the list.
 
 ## Take back a change
 
 **Undo** stays until your next change. Closing the item, opening another item, `esc`, leaving Kit and a reload do not end it. No line asks you to keep a change. The line beside **Undo** names the change, the items, where they went and who loses them.
 
 - A change that you turn back runs that change's **Undo**, in about a second: allow a cell that you just denied, turn a source chip back, or move an item back to the bundle it came from. Kit does this only while nothing that decides what loads has changed since. Otherwise it makes a new change.
-- The history button beside **Undo** (**Recent changes** in **Kit display**) lists the last changes on this host, newest first. Each row has its own **Undo**.
+- The history button beside **Undo** (**Recent changes** in **Kit display**) lists the last changes on this host, newest first. Each row has its own **Undo** and names every sphere that loses an item.
 - An older change can be undone when no later change touched the same files or spheres file entries, and the files still hold what it wrote. In a list, only the same item counts: undoing the older of two denies in one sphere allows its own item and keeps the other. Otherwise the row says why, for example **Changed again by Move code-review → Beta**.
 - **Undo** checks every step before it writes. If one cannot run, such as an occupied path or a folder without write access, it changes nothing.
 - A change whose saved copy is gone, such as a skill that left the Trash, is not listed. Kit does not undo a change on a host that does not manage the Kit, or while a change waits for recovery.

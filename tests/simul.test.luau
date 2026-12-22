@@ -1340,6 +1340,20 @@ do
 	check("an agent that reports a model is an agent", simul.is_agent("Opus 5.5", nil, "zsh"))
 	check("an agent that replied is an agent, model or not", simul.is_agent(nil, "Done: the tests pass.", nil))
 	check("omp, Claude Code, Codex and Copilot are agents before Tern reports a model", simul.is_agent(nil, nil, "omp") and simul.is_agent(nil, nil, "claude") and simul.is_agent(nil, nil, "codex") and simul.is_agent(nil, nil, "copilot"))
+	check("an Antigravity pane is an agent before Tern reports a model", simul.program("agy --resume") == "agy"
+		and simul.is_agent(nil, nil, simul.program("cd /work && /opt/bin/agy -c")))
+	check("a Mistral Vibe pane is an agent before Tern reports a model", simul.program("vibe --resume x") == "vibe"
+		and simul.is_agent(nil, nil, simul.program("cd /work && /opt/bin/vibe")))
+	check("a chat from Tern's palette runs its agent, not tern", simul.program("tern acp agy") == "agy"
+		and simul.program("'/Applications/My Apps/Tern.app/Contents/MacOS/tern' acp vibe --model x") == "vibe"
+		and simul.is_agent(nil, nil, simul.program("tern acp claude")))
+	check("a relaunched or wrapped chat names its agent too", simul.program("tern acp --resume codex:0199-abc") == "codex"
+		and simul.program("tern acp --model 'a b' --resume=copilot:s1") == "copilot"
+		and simul.program("tern acp --typed=claude --resume") == "claude")
+	check("a value's words name no agent", simul.program('tern acp --prompt="ask omp today" vibe') == "vibe"
+		and simul.program("FOO=1 tern acp agy") == "agy"
+		and simul.program("tern plain sh -c 'sleep 60' tern acp omp") == "tern")
+	check("another tern command stays tern", simul.program("tern inspect --json") == "tern" and simul.program("tern acp") == "tern")
 	check("a pane that only reports progress is not an agent", not simul.is_agent(nil, nil, "sleep") and not simul.is_agent(nil, nil, "cargo") and not simul.is_agent(nil, nil, nil))
 	check("an empty model or reply is none", not simul.is_agent("", "", "zsh"))
 	-- Tern 0.9.10 lists other full-screen programs as agent panes too, with no

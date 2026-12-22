@@ -4,7 +4,9 @@
 -- kv read that names the Tern CLI raises while another VM rewrites kv.json
 -- (tern.d.luau); a raise before the callback left the flag set, and no look
 -- ran again until the plugin reloaded. The host's step ran it with no pcall,
--- so the raise ended the tick as well. Then the transcript links (relink).
+-- so the raise ended the tick as well. Then the transcript links (relink), and
+-- the looks that a change in the windows' session files asks for (kv
+-- `omp_files`).
 local H = require("./focus_runtime")
 local json = require("./json")
 local Cases = {}
@@ -32,15 +34,18 @@ function Cases.run()
 	end
 	-- The looks that ran: `tern inspect --json` answers an empty list of panes.
 	-- The transcript listing (host.luau relink, NEWEST_SCRIPT) answers
-	-- `listing`: a result, or "spawn" for a /bin/sh that cannot start.
+	-- `listing`: a result, or "spawn" for a /bin/sh that cannot start. While
+	-- `hold` is set a look does not answer until `held` is called.
 	local looks = {}
 	local listing = nil
 	local inspected = "{}"
+	local hold, held = false, nil
 	local run = H.tern.process.run
 	H.tern.process.run = function(argv, opts, callback)
 		if argv[2] == "inspect" then
 			table.insert(looks, argv)
-			callback({ status = 0, stdout = inspected, stderr = "" }, H.cx)
+			local function answer() callback({ status = 0, stdout = inspected, stderr = "" }, H.cx) end
+			if hold then held = answer else answer() end
 		elseif listing ~= nil and argv[1] == "/bin/sh" and string.find(argv[3], "ls -t", 1, true) then
 			if listing == "spawn" then error("cannot spawn") end
 			callback(listing, H.cx)
@@ -49,6 +54,7 @@ function Cases.run()
 		end
 	end
 
+	H.values.omp_files = { ["5"] = "/s/a.jsonl" }
 	local host = require("../../host")
 	host.tick()
 	check("a kv read that raises before the look clears the busy flag", host.busy() == false)
@@ -58,6 +64,9 @@ function Cases.run()
 	host.tick()
 	check("the next look runs, with the CLI kv names", #looks == 1 and looks[1][1] == "/opt/tern" and looks[1][3] == "--json", tostring(#looks))
 	check("and ends in its callback", host.busy() == false)
+	H.clock += 2000
+	host.tick()
+	check("the session files found at the start ask for no look of their own", #looks == 1, tostring(#looks))
 	H.clock += 11000
 	host.tick()
 	check("and so does the one after", #looks == 2 and host.busy() == false, tostring(#looks))
@@ -101,6 +110,37 @@ function Cases.run()
 	host.tick()
 	check("a failed listing keeps no match to a transcript another pane has exactly",
 		host.links()[5] == nil and host.links()[6] ~= nil and host.links()[6].via == "exact" and host.links()[6].path == path)
+
+	-- A tick before the next look is due.
+	local function soon()
+		H.clock += 2000
+		host.tick()
+	end
+	H.clock += 11000
+	host.tick()
+	local before = #looks
+	H.values.omp_files = { ["5"] = "/s/b.jsonl" }
+	soon()
+	check("changed session files cause one look at once", #looks == before + 1, tostring(#looks - before))
+	soon()
+	check("unchanged ones cause none", #looks == before + 1, tostring(#looks - before))
+	H.values.omp_files = "not a map"
+	soon()
+	check("a malformed map causes none", #looks == before + 1, tostring(#looks - before))
+
+	hold = true
+	H.clock += 11000
+	host.tick()
+	local running = #looks
+	H.values.omp_files = { ["5"] = "/s/c.jsonl" }
+	soon()
+	check("a change while a look runs starts no second one beside it", #looks == running and host.busy() == true)
+	hold = false
+	held()
+	soon()
+	check("and causes one more look when that one ends", #looks == running + 1, tostring(#looks - running))
+	soon()
+	check("only one", #looks == running + 1, tostring(#looks - running))
 end
 
 return Cases

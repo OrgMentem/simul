@@ -215,6 +215,11 @@ export type Run = {
 -- The window keys a home window probes for summaries (no key listing exists).
 Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
+-- The session file Tern's agent list names for each local omp pane, by pane.
+-- Writers: the windows (`Kv.shared`; the last one wins). Only a hint: when it
+-- changes, the host half runs `tern inspect` at once.
+Contracts.OMP_FILES_KEY = "omp_files"
+
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
 Contracts.LINKS_KEY = "links_v1" -- open messages by sender, turn rows, released workers' sessions (Links.released_sessions); host is the only writer
@@ -1792,7 +1797,7 @@ export type Flight = { id: string, text: string, images: { string }?, pastes: { 
 export type Paste = { path: string, lines: number, chars: number, head: string, mode: string }
 -- How a reply reaches a working omp: `steer` (omp's Enter) at its next step,
 -- after the running tool; `follow_up` (omp's ⌃Q) once the turn ends;
--- `interrupt` stops the turn first (Ctrl-C), then sends it as the next prompt.
+-- `interrupt` stops the turn first, then sends it as the next prompt.
 export type Mode = "steer" | "follow_up" | "interrupt"
 -- A past session of a project directory (lib/past.luau): an omp session file
 -- that no pane writes, its title as omp's own picker shows it, and when it was

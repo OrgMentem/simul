@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.453.0
+
+- When an omp agent starts or switches to another session, as with `/new`, Simul picks up the new session sooner (Tern 1.0.2 or later).
+- **Stop** and **interrupt and send** now also work when Simul can read only a part of the agent's pane, and keep the draft in omp's field (Tern 1.0.2 or later).
+- A chat that you start from Tern's command palette now goes by its agent's name, not `tern`.
+- Claude Code, Codex, Copilot, Antigravity and Mistral Vibe chats now show in Simul at once, before Tern reports a model.
+
 ## Changes in 0.452.1
 
 - On the phone, the prompt and the response on an open card no longer shrink under your thumb when you start a slow scroll. Touch and hold still opens the message menu.

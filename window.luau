@@ -190,7 +190,7 @@ local HEARTBEAT_S = 60
 local export_warned = false
 local channel = publish.channel()
 -- What this window last told the host about its omp agents (`report_omp`).
-local omp_sent = ""
+local omp_sent = { panes = "", files = "" }
 -- Where the last jump left from, for "Jump back", and the recently focused
 -- agents, newest first, for "Previous agent". Both live in `tern.kv`
 -- (`history`) as well, so a reload keeps them; with several windows, the one
@@ -1382,6 +1382,7 @@ local function make_agent(
 		home = home,
 		model = str(item.model),
 		program = simul.program(str(item.command) or str((item :: any).program)),
+		omp_session_file = str(extra.omp_session_file),
 		session = if type(extra.session) == "number" then extra.session else nil,
 		since = since,
 		from = from,
@@ -1558,19 +1559,30 @@ local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
 end
 
 -- Tells the host which panes are omp agents and where, for the match by
--- directory: it cannot tell an agent from any other pane. Written when the set
--- changes, never per poll.
+-- directory (it cannot tell an agent from any other pane), and the session file
+-- Tern lists for each, parked ones too: a change there makes the host look at
+-- once. Each map is written when it changes, never per poll.
 local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
 	local omp: { [string]: string } = {}
+	local files: { [string]: string } = {}
 	for _, agent in list do
-		if agent.program == "omp" and agent.state ~= "exited" and agent.state ~= "parked" and agent.cwd ~= "" and (locals == nil or locals[agent.pane] == true) then
-			omp[tostring(agent.pane)] = agent.cwd
+		if agent.program == "omp" and agent.state ~= "exited" and (locals == nil or locals[agent.pane] == true) then
+			local key = tostring(agent.pane)
+			if agent.state ~= "parked" and agent.cwd ~= "" then
+				omp[key] = agent.cwd
+			end
+			files[key] = agent.omp_session_file
 		end
 	end
 	local encoded = tern.json.encode(omp)
-	if encoded ~= omp_sent then
-		omp_sent = encoded
+	if encoded ~= omp_sent.panes then
 		require("./lib/kv").shared(tern, OMP_KEY, omp)
+		omp_sent.panes = encoded
+	end
+	encoded = tern.json.encode(files)
+	if encoded ~= omp_sent.files then
+		require("./lib/kv").shared(tern, Contracts.OMP_FILES_KEY, files)
+		omp_sent.files = encoded
 	end
 end
 
@@ -4226,16 +4238,21 @@ local real_verbs = {
 		end
 		return out
 	end,
-	-- omp's own interrupt (its esc), through its composer: Tern's
-	-- `cx.agents:interrupt` sends Ctrl-C, which omp 18.16 takes as "clear the
-	-- field" and goes on working (probed 2026-11-04). An agent with no omp
-	-- composer (Claude Code, Codex) gets the Ctrl-C; a cut read gets nothing,
-	-- since its composer may lie past the read's end.
+	-- omp's own interrupt (its esc), through its composer: a sleeping pane's
+	-- frozen composer drops it, where Tern's `cx.agents:interrupt` would send
+	-- omp a Ctrl-C after the wake, which clears the field. An agent with no omp
+	-- composer (Claude Code, Codex) gets the Ctrl-C. After a cut read, whose
+	-- composer may lie past the read's end, Tern finds the composer itself
+	-- since 1.0.2 (the first with `tern.git`); before, and in a sleeping pane,
+	-- nothing is sent.
 	interrupt = function(cx: any, pane: number): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local field, why = read_composer(cx, pane)
 		if why == simul.CUT_READ then
-			return false, why
+			local listed = Model.by_pane(agents, pane)
+			if (tern :: any).git == nil or (listed ~= nil and listed.sleep == "asleep") then
+				return false, why
+			end
 		end
 		return attempt(function()
 			if field ~= nil then

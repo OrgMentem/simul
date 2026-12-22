@@ -30,16 +30,19 @@
 --
 -- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
 -- the session file an omp agent writes (`omp_session_file`). That is the exact
--- link ("exact"). When Tern names none for an omp agent the window told this half
--- about (`omp` in `tern.kv`), the newest transcript of the pane's directory
--- counts for an agent that is alone in its directory ("cwd"); two agents in one
--- directory that Tern cannot tell apart are "ambiguous", and a window shows that
--- agent's cache as unknown.
+-- link ("exact"). The windows' agent lists name the same file, and they report
+-- it (`omp_files` in `tern.kv`): a change there only asks for an inspect at once,
+-- so a new session links early. When Tern names none for an omp agent the window
+-- told this half about (`omp` in `tern.kv`), the newest transcript of the pane's
+-- directory counts for an agent that is alone in its directory ("cwd"); two
+-- agents in one directory that Tern cannot tell apart are "ambiguous", and a
+-- window shows that agent's cache as unknown.
 --
 -- Pane ids. `tern.pane.list`, `tern inspect` and the windows all give a pane
 -- the same id, so this half keys what it stores by it.
 --
--- Cost: one `tern inspect --json` every ten seconds (about 90 ms). Every two
+-- Cost: one `tern inspect --json` every ten seconds (about 90 ms), and one more
+-- when a pane is new or a reported session file changes. Every two
 -- seconds one `stat` process for the transcripts that can have changed (a
 -- working agent's, one whose state or file changed in the last ten seconds,
 -- one no window has a state for; every linked one once a minute), then one
@@ -236,6 +239,10 @@ local Proc = {
 	program = {} :: { [number]: string },
 	latest = nil :: string?,
 	bin = nil :: string?,
+	-- The session files the windows last reported (kv `omp_files`), and whether
+	-- a change there still waits for a look to start.
+	files = nil :: { [string]: any }?,
+	look_due = false,
 	latest_at = -math.huge,
 	version_at = -math.huge,
 	dirty = false,
@@ -601,6 +608,7 @@ end
 
 local function run_inspect()
 	inspect_busy = true
+	Proc.look_due = false
 	local started = tern.now()
 	inspect(function(info: any?)
 		inspect_busy = false
@@ -4735,7 +4743,18 @@ local function step()
 			turns_dirty = true
 		end
 	end
-	if not inspect_busy and (fresh or tern.now() - inspect_at >= INSPECT_MS) then
+	-- A changed report of session files asks for a look. One already running may
+	-- be older than the change, so the wish stays until a look starts. The map
+	-- found at the first step needs none: the first look follows anyway.
+	local ok_files, files = pcall(tern.kv.get, Contracts.OMP_FILES_KEY)
+	if ok_files and (files == nil or type(files) == "table") then
+		local map = files or {}
+		if Proc.files ~= nil and not require("./lib/kv").equal(Proc.files, map) then
+			Proc.look_due = true
+		end
+		Proc.files = map
+	end
+	if not inspect_busy and (fresh or Proc.look_due or tern.now() - inspect_at >= INSPECT_MS) then
 		run_inspect()
 	end
 	-- The windows' record of when each agent's state began (read-only here).

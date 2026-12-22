@@ -5131,6 +5131,21 @@ do
 	local shown = page.visible[1]
 	Kit.act(page, "kit-row", page.stamp .. ":" .. shown.index)
 	page.active = true
+	local drawn_move
+	any_node(View.body(page), function(p) drawn_move = drawn_move or (p.key == "move" and p.actions and p.actions.click); return false end)
+	Kit.key(page, { name = "j", text = "j" }, { act = "kit-cursor-down" })
+	Kit.progress(page)
+	local stepped = page.selected
+	Kit.act(page, drawn_move:match("^[^=]+"), drawn_move:match("=(.*)$"))
+	check("a press on Move that lands after a cursor step still takes the item it was drawn for",
+		stepped ~= shown.key and page.write.form ~= nil and page.write.form.item == shown.key)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
+	Kit.act(page, "kit-row", page.stamp .. ":" .. shown.index)
+	page.project_focus = true
+	check("a tap on the item's heading leaves the field in use, as one on its text does",
+		any_node(View.body(page), function(p) return p.key == "head" and p.actions ~= nil and p.actions.click == "kit-w-field-leave" end))
+	page.project_focus = nil
 	Kit.key(page, { name = "l", text = "l" }, { act = "kit-column-next" })
 	Kit.progress(page)
 	Kit.key(page, { name = "m", text = "m" })

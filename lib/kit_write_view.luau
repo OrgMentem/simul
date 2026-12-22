@@ -77,8 +77,6 @@ end
 function V.verbs(st, item, button, row, review)
 	local out = {}
 	if st.model.managed_on or item.read_only then return out end
-	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
-	local prefix = if row then "kit-w-row-" else "kit-w-"
 	-- The verb that fixes a fault comes first in a review row. The details show the fields that Fix and Rename
 	-- put the caret in, so only Turn on leads their foot.
 	local fix_label, fix = V.fix(st, item)
@@ -90,7 +88,8 @@ function V.verbs(st, item, button, row, review)
 		if flying then node.p.class ..= " kit-pc is-flying" end
 		table.insert(out, node)
 	end
-	local move = button("move", label.move, prefix .. "move" .. suffix)
+	-- It names its item, as Delete does: a press that lands after the cursor moved on still takes this one.
+	local move = button("move", label.move, "kit-w-row-move=" .. st.stamp .. ":" .. item.index)
 	local reason = Write.handoff_reason(item)
 	if reason then move.p.title = label.move .. " · " .. reason end
 	table.insert(out, move)

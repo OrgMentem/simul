@@ -2187,9 +2187,12 @@ item_detail = function(st)
 	local content = U.div("kit-ib", children, "ib")
 	-- A tap on the details' text or room leaves the field in use, and leaving saves it.
 	local typing = st.project_focus or (st.fields and st.fields.item == item.key and st.fields.focus)
+	local leave = if typing then { click = "kit-w-field-leave" } else nil
+	local head = pane_head(item.name, ICONS[item.kind] or "file", "kit-close", "Close")
+	head.p.actions = leave
 	return U.div("kit-insp kit-item-panel", {
-		pane_head(item.name, ICONS[item.kind] or "file", "kit-close", "Close"),
-		U.el("div", { key = "body", class = "kit-insp-b", actions = if typing then { click = "kit-w-field-leave" } else nil }, { content }),
+		head,
+		U.el("div", { key = "body", class = "kit-insp-b", actions = leave }, { content }),
 		U.div("kit-acts kit-insp-f" .. (if mac then "" else " kit-touch"), foot, "foot"),
 	}, "kit-item")
 end

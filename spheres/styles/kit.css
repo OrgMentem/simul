@@ -996,7 +996,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 	/* + short: tools/short_css.py */
 	:where(html.tn-touch) {
 		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
-		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row, & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
+		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row:not(.is-open), & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 		& .kit-foot > .kit-bar.is-folded { display: none; }
 		& .ar-app.ar-app.is-kit:has(.kit-foot.is-chip) > .ar-row:not(.is-open) { display: none; }
 		& .sf-region.sf-region .kit-chipbar { flex-wrap: nowrap; padding: 6px 8px 8px; }
@@ -1020,7 +1020,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 @media (max-height: 500px) {
 	:where(html.tn-touch) {
 		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
-		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row, & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
+		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row:not(.is-open), & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 		& .kit-foot > .kit-bar.is-folded { display: none; }
 		& .ar-app.ar-app.is-kit:has(.kit-foot.is-chip) > .ar-row:not(.is-open) { display: none; }
 		& .sf-region.sf-region .kit-chipbar { flex-wrap: nowrap; padding: 6px 8px 8px; }

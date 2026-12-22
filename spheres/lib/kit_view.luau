@@ -1996,8 +1996,8 @@ end
 local function projects_block(st, item)
 	local model = st.model
 	local entries, more = item.project_denies or {}, item.projectDenyMore or 0
-	-- A project can load an item that no sphere's own folder loads, so the check does not need a sphere.
-	local checks = model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
+	-- A project can load an item that no sphere's own folder loads. omp checks it as a sphere, so Kit needs one.
+	local checks = model.columns[st.column] ~= nil and model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
 	local spheres = if checks then Model.project_spheres(model, item, st.column) else {}
 	if not checks and #entries == 0 and more == 0 then return nil end
 	local open = st.projects_open == true

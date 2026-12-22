@@ -128,65 +128,85 @@ interface ProjectEntry { project: string; list: string }
  */
 type ProjectDenied = KitItem & { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
 /**
- * Entries that every item names in a reply. The others follow while the reply has room for them, at most
- * PROJECT_DENY_BYTES in all: a list that many entries deny can match every item. An item counts what it leaves
- * out, which a check of the folder still lifts.
+ * Entries that each item names before any item names more, and the references to them in all past that. The
+ * reply's own room comes first: a list that many entries deny can match every item. An item counts what it
+ * leaves out, which a check of the folder still lifts.
  */
-const PROJECT_DENY_SHOWN = 8, PROJECT_DENY_BYTES = 160_000;
+const PROJECT_DENY_SHOWN = 8, PROJECT_REFERENCES_MORE = 40_000;
 /** Entries in a reply's table: only those an item names, and at most this many, so folder paths stay bounded. */
 const PROJECT_ENTRIES_SHOWN = 400;
 
+/** A project entry's list; `bytes`: its place in the table. */
+interface ProjectRow extends ProjectEntry { bytes: number; index?: number }
+
 /**
  * Records on each item the project entries that deny it, and returns the entries; nothing when no entry denies.
- * Entries that Kit can lift come first, for all items, since only a named one has its Allow without a check.
- * `room` is what the reply has left, in bytes, with the entries it gets. The sphere columns check the projects
- * folders, not these.
+ * Each item first gets one entry that Kit can lift, since only a named one has its Allow without a check.
+ * `room` is what the reply has left in bytes. The sphere columns check the projects folders, not these.
  */
-export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[], room: (table: ProjectEntry[]) => number): ProjectEntry[] | undefined {
+export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[], room: () => number): ProjectEntry[] | undefined {
 	if (!policy.present) return undefined;
-	const table: ProjectEntry[] = [];
-	const rows: { project: string; list: string; own: boolean; index?: number }[] = Object.entries(policy.projects).flatMap(([project, entry]) => {
-		const own = projectOwnLists(policy, project);
-		return entry.deny.map(list => ({ project, list, own: own.includes(list) }));
-	});
-	if (!rows.length) return undefined;
+	const rows: ProjectRow[] = [], own = new Map<string, { row: ProjectRow; members: Set<string> }>();
+	for (const [project, entry] of Object.entries(policy.projects)) {
+		const owned = projectOwnLists(policy, project);
+		for (const list of entry.deny) {
+			const row = { project, list, bytes: Buffer.byteLength(JSON.stringify({ project, list })) + 1 };
+			rows.push(row);
+			if (owned.includes(list)) own.set(list, { row, members: new Set(policy.lists[list]?.items) });
+		}
+	}
+	const lists = [...new Set(rows.map(row => row.list))].filter(list => policy.lists[list]);
+	// Items that the same lists match share their rows.
+	const matches = new Map<string, { hits: ProjectRow[]; projects: number }>();
 	const denied = items.flatMap(item => {
 		const target = { kind: item.kind as ItemKind, id: item.name }, label = `${item.kind}:${item.name}`;
-		const hits = rows.filter(row => policy.lists[row.list]?.items.some(text => itemMatches(text, target)));
-		return hits.length ? [{ item, hits, lifts: hits.filter(row => row.own && policy.lists[row.list].items.includes(label)), shown: new Set<typeof rows[number]>() }] : [];
-	});
-	type Denied = typeof denied[number];
-	const show = ({ shown }: Denied, row: typeof rows[number]) => {
-		if (row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) return;
-		row.index ??= table.push({ project: row.project, list: row.list });
-		shown.add(row);
-	};
-	const record = () => {
-		for (const { item, hits, lifts, shown } of denied) {
-			const named = hits.filter(row => shown.has(row)), projects = new Set(named.map(row => row.project));
-			const lift = lifts.filter(row => shown.has(row));
-			if (named.length) item.projectDeny = named.map(row => row.index!);
-			if (lift.length) item.projectLift = lift.map(row => row.index!);
-			item.projectDenyMore = new Set(hits.filter(row => !projects.has(row.project)).map(row => row.project)).size || undefined;
+		const matched = lists.filter(list => policy.lists[list].items.some(text => itemMatches(text, target)));
+		if (!matched.length) return [];
+		const id = JSON.stringify(matched);
+		let match = matches.get(id);
+		if (!match) {
+			const names = new Set(matched), hits = rows.filter(row => names.has(row.list));
+			matches.set(id, match = { hits, projects: new Set(hits.map(row => row.project)).size });
 		}
+		const lifts = new Set(matched.flatMap(list => own.get(list)?.members.has(label) ? [own.get(list)!.row] : []));
+		return [{ item, match, lifts, shown: new Set<ProjectRow>(), lifted: false }];
+	});
+	if (!denied.length) return undefined;
+	const table: ProjectEntry[] = [];
+	// Every item may need its `"projectDenyMore":400,`.
+	let left = room() - 26 * denied.length;
+	const show = (each: typeof denied[number], row: ProjectRow) => {
+		if (each.shown.has(row) || row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) return false;
+		const lift = each.lifts.has(row);
+		// The entry in the table, `,400` for each reference, and `"projectDeny":[],` or `"projectLift":[],` once.
+		const bytes = (row.index === undefined ? row.bytes : 0) + (each.shown.size ? 4 : 21) + (!lift ? 0 : each.lifted ? 4 : 21);
+		if (bytes > left) return false;
+		left -= bytes;
+		row.index ??= table.push({ project: row.project, list: row.list });
+		each.shown.add(row);
+		each.lifted ||= lift;
+		return true;
 	};
-	for (const each of denied) for (const row of each.lifts.slice(0, PROJECT_DENY_SHOWN)) show(each, row);
-	for (const each of denied) for (const row of each.hits) {
+	for (const each of denied) for (const row of each.lifts) { show(each, row); break; }
+	for (const each of denied) for (const rows of [each.lifts, each.match.hits]) for (const row of rows) {
 		if (each.shown.size >= PROJECT_DENY_SHOWN) break;
 		show(each, row);
 	}
-	record();
-	if (denied.some(({ hits, shown }) => shown.size < hits.length)) {
-		let left = Math.min(PROJECT_DENY_BYTES, room(table));
-		for (const wanted of ["lifts", "hits"] as const) for (const each of denied) for (const row of each[wanted]) {
-			if (each.shown.has(row)) continue;
-			// At most: the entry in the table, then `,400` on the item, and for a lift its `projectLift` too.
-			left -= (row.index === undefined ? Buffer.byteLength(JSON.stringify({ project: row.project, list: row.list })) + 1 : 0)
-				+ (wanted === "lifts" ? 24 : 4);
-			if (left < 0) break;
-			show(each, row);
+	let more = PROJECT_REFERENCES_MORE;
+	for (const wanted of ["lifts", "hits"] as const) for (const each of denied) {
+		if (each.shown.size === each.match.hits.length) continue;
+		for (const row of wanted === "lifts" ? each.lifts : each.match.hits) {
+			if (more <= 0 || left < 4) break;
+			if (show(each, row)) more--;
 		}
-		record();
+	}
+	for (const { item, match, lifts, shown } of denied) {
+		const indexes = (from: Iterable<ProjectRow>) => [...from].map(row => row.index!).sort((a, b) => a - b);
+		if (shown.size) item.projectDeny = indexes(shown);
+		const lift = [...lifts].filter(row => shown.has(row));
+		if (lift.length) item.projectLift = indexes(lift);
+		const rest = match.projects - new Set([...shown].map(row => row.project)).size;
+		if (rest) item.projectDenyMore = rest;
 	}
 	return table.length ? table : undefined;
 }
@@ -326,8 +346,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
 		lists: otherListChoices(policy), omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
-	const projectEntries = markProjectDenies(policy, items, table =>
-		OUTPUT_LIMIT - Buffer.byteLength(JSON.stringify({ ...reply, projectEntries: table })));
+	const projectEntries = markProjectDenies(policy, items, () =>
+		OUTPUT_LIMIT - Buffer.byteLength(JSON.stringify({ ...reply, projectEntries: [] })));
 	return projectEntries ? { ...reply, projectEntries } : reply;
 }
 

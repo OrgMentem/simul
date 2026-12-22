@@ -4523,6 +4523,13 @@ do
 		check("an item that no sphere's folder loads can still be checked in a typed project folder",
 			by_key(View.body(alone, nil, phone), "project-field") ~= nil)
 		Kit.leave(alone)
+		raw = two_spheres()
+		raw.columns = {}
+		local bare = new_page(raw)
+		Kit.act(bare, "kit-row", bare.stamp .. ":1")
+		check("a Kit without spheres offers no project check, since omp checks a folder as a sphere",
+			by_key(View.body(bare, nil, phone), "kit-item") ~= nil and by_key(View.body(bare, nil, phone), "projects-box") == nil)
+		Kit.leave(bare)
 	end
 
 	Kit.act(page, "kit-projects")

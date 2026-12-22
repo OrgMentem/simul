@@ -484,34 +484,69 @@ test("full reach reads Git remotes but refresh does not replace that estimate", 
 	expect(scan("--refresh")).toMatchObject({ estimated: false, remoteDependent: true, cells: {} });
 });
 
+type Marked = { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
+
+/** Marks skills whose project entries deny them through `lists`; `grown` is what the marks add to a reply. */
+function marked(names: string[], lists: Record<string, string[]>, projects: Record<string, string[]>, room = Infinity) {
+	const policy = spheresFileFrom({ version: 2, spheres: [], lists: Object.fromEntries(Object.entries(lists).map(([list, items]) => [list, { items }])),
+		projects: Object.fromEntries(Object.entries(projects).map(([project, deny]) => [project, { deny }])) }, "/h");
+	const items: (Marked & { kind: "skill"; name: string; path: string; bundle: string })[] =
+		names.map(name => ({ kind: "skill", name, path: `/h/${name}`, bundle: "/h" }));
+	const size = (projectEntries: unknown) => Buffer.byteLength(JSON.stringify({ items, projectEntries }));
+	const before = size([]), table = markProjectDenies(policy, items, () => room);
+	return { items, table, grown: size(table ?? []) - before };
+}
+const many = <T>(count: number, make: (i: number) => T) => Array.from({ length: count }, (_, i) => make(i));
+
 test("project denies name every project of a normal Kit, and a huge one keeps to the room its reply has", () => {
-	type Marked = { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
-	const marked = (skills: number, projects: number, room = Infinity, last?: string) => {
-		const own = last ? { mine: { items: [`skill:${last}`] } } : {};
-		const policy = spheresFileFrom({ version: 2, spheres: [], lists: { wide: { items: ["skill:s*"] }, ...own },
-			projects: { ...Object.fromEntries(Array.from({ length: projects }, (_, i) => [`/h/work/project-${i}`, { deny: ["wide"] }])),
-				...(last && { "/h/work/zz-last": { deny: ["mine"] } }) } }, "/h");
-		const items: (Marked & { kind: "skill"; name: string; path: string; bundle: string })[] = [...Array.from({ length: skills }, (_, i) => `s${i}`), ...(last ? [last] : [])]
-			.map(name => ({ kind: "skill", name, path: `/h/${name}`, bundle: "/h" }));
-		let before = 0;
-		const size = (table?: unknown) => Buffer.byteLength(JSON.stringify({ items, projectEntries: table }));
-		const table = markProjectDenies(policy, items, base => { before = size(base); return room; });
-		return { items, table, grown: size(table) - before };
-	};
-	const normal = marked(200, 40).items[199];
+	const wide = (skills: number, projects: number, room?: number) => marked(many(skills, i => `s${i}`), { wide: ["skill:s*"] },
+		Object.fromEntries(many(projects, i => [`/h/work/project-${i}`, ["wide"]])), room);
+	const normal = wide(200, 40).items[199];
 	expect([normal.projectDeny?.length, normal.projectDenyMore]).toEqual([40, undefined]);
-	// A reply with no room left still names eight, and one with some room never takes more than it.
-	const full = marked(1250, 30, 0).items[1249];
-	expect([full.projectDeny?.length, full.projectDenyMore]).toEqual([8, 22]);
-	const some = marked(1250, 30, 5000);
-	expect(some.items[0].projectDeny?.length).toBe(30);
-	expect(some.items[1249].projectDenyMore).toBe(22);
-	expect(some.grown).toBeLessThanOrEqual(5000);
-	expect(marked(2800, 400).grown).toBeLessThanOrEqual(160_000);
-	// The one entry that Kit can lift for the last skill keeps its place in a table that other entries fill.
-	const lone = marked(1, 400, Infinity, "zeta");
-	expect(lone.items[1].projectLift?.map(i => lone.table?.[i - 1].project)).toEqual(["/h/work/zz-last"]);
-	expect(lone.items[1].projectDenyMore).toBeUndefined();
+	const some = wide(1250, 30, 60_000);
+	expect(some.grown).toBeLessThanOrEqual(60_000);
+	for (const item of some.items) expect((item.projectDeny?.length ?? 0) + (item.projectDenyMore ?? 0)).toBe(30);
+	const huge = wide(2800, 400);
+	expect([huge.items[2799].projectDeny?.length, huge.items[2799].projectDenyMore]).toEqual([8, 392]);
+	expect(huge.grown).toBeLessThan(512 * 1024);
+});
+
+test("an entry that Kit can lift for a later item keeps its place when earlier items fill the table", () => {
+	const early = many(50, i => `s${i}`), lists: Record<string, string[]> = { shared: ["skill:*"], mine: ["skill:zeta"] };
+	const projects: Record<string, string[]> = Object.fromEntries(many(800, i => [`/h/far/p${i}`, ["shared"]]));
+	for (const name of early) for (let i = 0; i < 8; i++) {
+		lists[`${name}-${i}`] = [`skill:${name}`];
+		projects[`/h/own/${name}-${i}`] = [`${name}-${i}`];
+	}
+	projects["/h/own/zeta"] = ["mine"];
+	const { items, table } = marked([...early, "zeta"], lists, projects);
+	expect(items[50].projectLift?.map(i => table?.[i - 1])).toEqual([{ project: "/h/own/zeta", list: "mine" }]);
+	expect(table).toHaveLength(400);
+});
+
+test("a scan whose items nearly fill the reply still succeeds when projects deny them all", () => {
+	const f = fixture("project-room"), bundle = f.p("many"), names = many(1250, i => `many-${i}`);
+	const write = (description: string) => { for (const name of names) skill(bundle, name, description); };
+	const scan = (denies: boolean) => {
+		put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres: [...f.raw.spheres, { name: "many", bundles: [bundle] }],
+			...(denies && { lists: { ...f.raw.lists, Wide: { items: ["skill:many-*"] }, Own: { items: names.map(name => `skill:${name}`) } },
+				projects: { ...Object.fromEntries(many(40, i => [`~/far/p${i}`, { deny: ["Wide"] }])), "~/far/own": { deny: ["Own"] } } }) }));
+		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "scan", "--json", "--refresh"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+		}, maxBuffer: 16 * 1024 * 1024 });
+		expect(result.stderr.toString()).toBe("");
+		return result.stdout;
+	};
+	const limit = 4 * 1024 * 1024;
+	write("x");
+	// 60 KB stay free: less than eight entries for each skill take. A character is three bytes, as omp counts characters.
+	write("字".repeat(Math.floor((limit - scan(false).length - 60_000) / names.length / 3)));
+	const free = limit - scan(false).length;
+	expect(free).toBeGreaterThan(40_000);
+	expect(free).toBeLessThan(90_000);
+	const items = JSON.parse(scan(true).toString()).items.filter((item: { name: string }) => item.name.startsWith("many-"));
+	expect(items).toHaveLength(1250);
+	for (const item of items) expect((item.projectDeny?.length ?? 0) + (item.projectDenyMore ?? 0)).toBe(41);
 });
 
 test("a scan names the project entries that deny each item and the folders to check, and a new folder changes it", () => {

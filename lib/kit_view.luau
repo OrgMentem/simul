@@ -1648,6 +1648,8 @@ end
 -- where the pane beside the table may not be drawn.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
+	-- The open item covers the list on a phone, upright or on its side, and in a very narrow pane.
+	st.covers = cx ~= nil and (cx.cols <= 70 or (cx.rows <= 25 and cx.cols <= 130))
 	-- A keyboard that rises under the field with the caret, or a resize, brings that field back into view.
 	local rows = cx and cx.rows
 	if st.rows_seen ~= rows then
@@ -1751,8 +1753,9 @@ local function chip_bar(st)
 	table.insert(acts, pick_verb("delete", "Delete", "Delete " .. U.plural(#items, "item", "items"),
 		if #items > 0 then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "trash", " kit-del"))
 	-- The nav row waits under this bar, so Find opens from here; picks outlast each search.
-	local find = U.el("button", { key = "find", class = "ar-btn kit-chipbar-find" .. (if st.query.text ~= "" then " is-on" else ""),
-		title = "Find", attrs = { ["aria-label"] = "Find" }, actions = { click = "kit-find" } }, { U.icon("search") })
+	local find = U.el("div", { key = "find", class = "ar-btn kit-chipbar-find" .. (if st.query.text ~= "" then " is-on" else ""),
+		title = "Find", attrs = { ["aria-label"] = "Find" }, actions = { click = "kit-find" } },
+		{ U.icon("search"), Nav.field(st.query.text, Edit.cursor16(st.query), "", true) })
 	return U.div("kit-bar kit-chipbar kit-ch-ph", { U.div("kit-chipbar-t", lines, "t"), find,
 		U.div("kit-chipbar-a", acts, "acts"), button("done", "Done", "kit-chip-clear", "kit-select") }, "chipbar")
 end

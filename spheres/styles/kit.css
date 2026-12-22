@@ -939,6 +939,10 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 .kit-chipbar-a .sf-icon { display: none; }
 .sf-region.sf-region .kit-chipbar > .kit-chipbar-find.kit-chipbar-find { flex: none; justify-content: center; width: 44px; padding: 0; border-radius: 22px; }
 .sf-region.sf-region .kit-chipbar > .kit-chipbar-find.is-on { color: var(--sf-c-accent); }
+/* The unseen field over the glyph takes the tap, so a phone's keyboard opens at once. */
+.kit-chipbar-find { position: relative; display: flex; align-items: center; }
+.sf-region.sf-region .kit-chipbar-find .ar-row-field { position: absolute; inset: 0; opacity: 0; }
+.sf-region.sf-region .kit-chipbar-find .ar-row-field * { width: 100%; height: 100%; font-size: 16px; }
 @media (max-width: 379px) {
 	.kit-chipbar-a .ar-btn-l { display: none; }
 	.kit-chipbar-a .sf-icon { display: flex; }

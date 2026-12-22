@@ -1645,7 +1645,7 @@ do
 		Kit.act(page, "kit-w-clear")
 	end
 
-	page.wide = true
+	View.body(page, nil, { cols = 160, rows = 45 })
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	Kit.key(page, { name = "j" }, Keys.command({ name = "j" }))
 	check("beside the matrix the open item follows the cursor",
@@ -5069,6 +5069,42 @@ do
 	Kit.act(page, "kit-w-discard")
 	page.write.form = nil
 	Kit.act(page, "kit-chip-clear")
+
+	Kit.act(page, "kit-chip-select")
+	local typer = any_node(foot(), function(p) return p.key == "editor" end)
+	Kit.event(page, { ev = "focus", id = "main.app.kit-controls.chipbar.find.field.editor" })
+	check("the Select bar's Find is a typing target that opens Find on its first focus", typer and page.find == true)
+	Kit.act(page, "kit-find-close")
+	Kit.act(page, "kit-chip-clear")
+
+	local shown = page.visible[1]
+	Kit.act(page, "kit-row", page.stamp .. ":" .. shown.index)
+	page.active = true
+	Kit.key(page, { name = "l", text = "l" }, { act = "kit-column-next" })
+	Kit.progress(page)
+	Kit.key(page, { name = "m", text = "m" })
+	check("after a sphere step, a verb key still takes the open item",
+		page.selected == shown.key and page.cursor_key == shown.key and page.write.form ~= nil and page.write.form.item == shown.key)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
+
+	View.body(page, nil, { cols = 50, rows = 40 })
+	local picks = page.write.picked
+	Kit.key(page, { name = "j", text = "j" }, { act = "kit-cursor-down" })
+	Kit.key(page, { name = "space", text = " " })
+	check("where the open item covers the list, j and space change nothing behind it",
+		page.selected == shown.key and page.cursor_key == shown.key and page.write.picked == picks)
+
+	Kit.event(page, { ev = "focus", id = "main.app.kit-item.project-field.project" })
+	local typed = page.project.text
+	Kit.act(page, "kit-find")
+	Kit.key(page, { name = "p", text = "pi" })
+	local took = page.query.text == "pi" and page.project.text == typed
+	Kit.key(page, { name = "escape" })
+	check("Find takes the typing from the Projects path and closes before the item",
+		took and page.find == nil and page.selected == shown.key)
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-find-clear")
 
 	Kit.act(page, "kit-review", "new")
 	Kit.act(page, "kit-seen", page.stamp .. ":4")

@@ -824,7 +824,7 @@ function Kit.progress(st)
 	end
 	st.hidden_rows = #flattened - #st.rows
 	-- Rows from disk or estimates can lack the cursor's row: the full scan finds it.
-	if st.cursor_key and not st.provisional then
+	if st.cursor_key and not st.provisional and st.cursor_key ~= st.selected then
 		for _, item in st.visible do if item.key == st.cursor_key then return end end
 		-- Its item left the view (deleted, or a change the view hides): the
 		-- cursor keeps its place, so the next key acts on the row now there.
@@ -1238,7 +1238,8 @@ function Kit.act(st, act, value)
 		if StartBudget.valid(value) and value ~= st.callbacks.budget() then st.callbacks.set_budget(value); scan(st) end
 	elseif act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then
-		st.find = true; st.display = nil; st.callbacks.focus(FIND)
+		-- Find alone takes the typing: the Projects path keeps its text and lets go of the keys.
+		st.find, st.display, st.project_focus = true, nil, nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
 	elseif act == "kit-find-clear" then Edit.set(st.query, ""); query_changed(st); st.callbacks.focus(if st.find then FIND else "main.app")
 	elseif act == "kit-display" then
@@ -1366,7 +1367,8 @@ function Kit.event(st, ev)
 		return Kit.act(st, ev.act, ev.value)
 	end
 	if not st.active then return false end
-	if ev.ev == "focus" and ev.id == FIND then return Kit.act(st, "kit-find") end
+	-- The Select bar's Find is a field too, so a phone's keyboard opens on its first tap.
+	if ev.ev == "focus" and (ev.id == FIND or ev.id:match("%.chipbar%.find%.field%.editor$")) then return Kit.act(st, "kit-find") end
 	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
 	if Git.event(st, ev) then return true end
@@ -1425,16 +1427,20 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" and not (st.recover_id or st.recovery or st.consent_pending) then Kit.act(st, "kit-w-clear") end
 		return plain and name ~= "tab"
 	end
+	-- Where the open item covers the list (`V.body`), no key moves the cursor or picks behind it.
+	local covered = st.selected ~= nil and st.covers == true and not st.write.form
+	if covered and plain and name == "space" and not (st.find or st.project_focus or (st.fields and st.fields.focus)) then return true end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.display)) then
-		local item = Write.item(st, st.cursor_key or st.selected)
+		-- A verb key acts on the open item: it is the one the reader sees.
+		local item = Write.item(st, st.selected or st.cursor_key)
 		if Write.key(st, key, item) then return true end
 	end
 	if plain and name == "escape" then
-		-- The + menu and Kit display open over the open item: esc closes the top one first.
+		-- The + menu, Kit display and Find open over the open item: esc closes the top one first.
 		if st.add_menu then st.add_menu = nil
 		elseif st.display then st.display = nil
-		elseif st.selected then Kit.act(st, "kit-close")
 		elseif st.find then Kit.act(st, "kit-find-close")
+		elseif st.selected then Kit.act(st, "kit-close")
 		elseif st.selecting or st.chip_extra then Kit.act(st, "kit-chip-clear")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)
@@ -1459,6 +1465,7 @@ function Kit.key(st, key, bound)
 		end
 		return true
 	end
+	if covered then return plain end
 	if bound then return Kit.act(st, bound.act, bound.value) end
 	return false
 end

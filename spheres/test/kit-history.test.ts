@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { layout } from "./kit-folder-fixture";
+import { fileURLToPath } from "node:url";
 
 import type { Fixture, HistoryRow } from "./kit-engine-fixture";
 
@@ -388,5 +389,58 @@ test("A saved Undo that never started is checked again before it runs", () => {
 		expect(snapshot(f)).toEqual(after);
 		f.refuse(["recover", move.id, "finish", "--yes"], /Changed/);
 		expect(snapshot(f)).toEqual(after);
+	} finally { f.close(); }
+});
+
+type Loose = Record<string, any>;
+// A list, its attachment and the containers that a deny makes go only while they hold what Kit wrote: a key or
+// member added by hand stays.
+test.each([
+	["a created list", "skill", (raw: Loose) => { raw.lists["Off in a"].description = "mine"; },
+		(raw: Loose) => {
+			expect(raw.lists["Off in a"]).toEqual({ items: [], description: "mine" });
+			expect(raw.spheres[0].deny).toEqual(["Off in a"]);
+		}],
+	["a created list's rule overlay entry", "rule", (raw: Loose) => { raw.editors.simul.rule_items["Off in a"].push("rule:hand"); },
+		(raw: Loose) => {
+			expect(raw.editors.simul.rule_items).toEqual({ "Off in a": ["rule:hand"] });
+			expect(raw.lists["Off in a"]).toEqual({ items: [] });
+			expect(raw.spheres[0].deny).toEqual(["Off in a"]);
+		}],
+	["the rule overlay map", "rule", (raw: Loose) => { raw.editors.simul.rule_items.Hand = ["rule:hand"]; },
+		(raw: Loose) => {
+			expect(raw.editors.simul.rule_items).toEqual({ Hand: ["rule:hand"] });
+			expect(raw.lists).toEqual({});
+		}],
+	["a created overrides map", "linked", (raw: Loose) => { raw.editors.simul.based_on.clients.overrides.discover = "folders"; },
+		(raw: Loose) => {
+			expect(raw.editors.simul.based_on.clients.overrides).toEqual({ discover: "folders" });
+			expect(raw.lists).toEqual({});
+		}],
+	["a created project entry", "project", (raw: Loose) => { Object.values<Loose>(raw.projects)[0].note = "mine"; },
+		(raw: Loose) => {
+			expect(Object.values(raw.projects)).toEqual([{ note: "mine" }]);
+			expect(raw.lists).toEqual({});
+		}],
+] as const)("Undo of a deny keeps what a hand added to %s", (_name, kind, change, check) => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		// Rule lists and project denies need the Spheres extension on the host.
+		const extension = fileURLToPath(new URL("../extension/simul-spheres.ts", import.meta.url));
+		fs.mkdirSync(f.rel("omp/extensions"), { recursive: true });
+		fs.symlinkSync(extension, f.rel("omp/extensions/simul-spheres.ts"));
+		const file = kind === "rule" ? write(path.join(f.a, "rules/quiet.md"), "---\nalwaysApply: true\n---\nQuiet\n")
+			: kind === "linked" ? skill(f.env.PI_CODING_AGENT_DIR, "first") : skill(f.a, "first");
+		if (kind === "linked") f.apply(f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), template: "a" }));
+		const folder = f.rel("ap/one");
+		fs.mkdirSync(folder, { recursive: true });
+		const draft = f.plan({ op: "deny", path: file, ...(kind === "project" ? { inProjects: [folder] } : { spheres: [kind === "linked" ? "clients" : "a"] }) });
+		f.apply(draft);
+		const raw = JSON.parse(read(f.policy));
+		change(raw);
+		json(f.policy, raw);
+		f.undo(draft);
+		check(JSON.parse(read(f.policy)));
 	} finally { f.close(); }
 });

@@ -138,10 +138,11 @@ function ruleOverlay(data: Raw) {
 }
 
 /**
- * The Undo of a list change after later changes added other members to its list: it takes back only its own. A list
- * that it created, and the attachments it made, stay while the list holds the later members; a sphere based on a
+ * The Undo of a list change after its list got other members or keys: it takes back only its own member. A list that
+ * it created goes only while it is exactly as the change made it, its rule members too; else the list and the
+ * attachments stay. An attachment to an older list stays while that list holds later members. A sphere based on a
  * template keeps its own override. Refuses when the same member, a restricted flag, a pattern that matches the item or
- * an attachment changed. Without later changes to its list, the step is as it was, and Undo restores the old bytes.
+ * an attachment changed. While its lists are as it made them, the step is as it was, and Undo restores the old bytes.
  */
 export function rebaseListUndo(steps: Step[], home: string): Step[] {
 	return steps.map(step => {
@@ -175,15 +176,17 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 		};
 		if ([...made.keys()].every(list => equal(view(now, list), view(left, list)))) return step;
 		const changed = (): never => { throw new ChangedSince(`The lists that decide ${item.id} changed`); };
-		/** The lists that hold members added after the change. */
-		const later = new Set<string>();
+		/** The lists that stay, with their attachments: they hold what the change did not write. */
+		const kept = new Set<string>();
 		const normal = structuredClone(now);
 		for (const [list, own] of made) {
 			const a = view(now, list), b = view(left, list);
 			if (!a.entry || !b.entry || a.restricted !== b.restricted) changed();
 			const decides = (members: string[]) => members.filter(member => own.has(member) || itemMatches(member, item)).sort();
 			if (!equal(decides(a.items), decides(b.items)) || !equal(decides(a.rules), decides(b.rules))) changed();
-			if (a.items.some(member => !b.items.includes(member)) || a.rules.some(member => !b.rules.includes(member))) later.add(list);
+			const created = !isMap(prior.lists) || !Object.hasOwn(prior.lists, list);
+			if (created ? !equal(a.entry, b.entry) || !equal(a.rules, b.rules)
+				: a.items.some(member => !b.items.includes(member)) || a.rules.some(member => !b.rules.includes(member))) kept.add(list);
 			view(normal, list).entry!.items = b.items;
 			const overlay = ruleOverlay(normal);
 			if (overlay && Object.hasOwn(overlay, list)) overlay[list] = b.rules;
@@ -204,7 +207,7 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 			requested.push({ keys, member: name, before: value(before), after: value(!before), ...(position >= 0 && { position }), parents, omitEmpty });
 		};
 		for (const [list, own] of made) {
-			if (!get(was, ["lists", list]).present && !later.has(list)) {
+			if (!get(was, ["lists", list]).present && !kept.has(list)) {
 				requested.push({ keys: ["lists", list], before: get(current, ["lists", list]), after: { present: false }, parents: missing(["lists"]) });
 				continue;
 			}
@@ -225,7 +228,7 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 			for (const field of ["deny", "allow"]) {
 				const a = strings(before?.[field]), b = strings(after[field]);
 				for (const list of new Set([...a, ...b])) {
-					if (a.includes(list) === b.includes(list) || b.includes(list) && later.has(list)) continue;
+					if (a.includes(list) === b.includes(list) || b.includes(list) && kept.has(list)) continue;
 					// A sphere based on a template takes the template's change unless the change wrote its own override.
 					if (links[name]?.state === "linked" && !overridden.has(`${name}\0${field}\0${list}`)) continue;
 					member(["spheres", { sphere: name }, field], list, b.includes(list), a, undefined, !before || !Object.hasOwn(before, field));
@@ -236,7 +239,7 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 			const keys = ["projects", folder, "deny"];
 			const a = strings(get(was, keys).value), b = strings(get(then, keys).value);
 			for (const list of new Set([...a, ...b])) {
-				if (a.includes(list) === b.includes(list) || b.includes(list) && later.has(list)) continue;
+				if (a.includes(list) === b.includes(list) || b.includes(list) && kept.has(list)) continue;
 				member(keys, list, b.includes(list), a, missing(["projects", folder]), !get(was, keys).present);
 			}
 		}

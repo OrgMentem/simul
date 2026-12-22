@@ -486,15 +486,16 @@ test("full reach reads Git remotes but refresh does not replace that estimate", 
 
 type Marked = { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
 
-/** Marks skills whose project entries deny them through `lists`; `grown` is what the marks add to a reply. */
+/** Marks skills whose project entries deny them through `lists`; `grown` is what the entries past the first ones add. */
 function marked(names: string[], lists: Record<string, string[]>, projects: Record<string, string[]>, room = Infinity) {
 	const policy = spheresFileFrom({ version: 2, spheres: [], lists: Object.fromEntries(Object.entries(lists).map(([list, items]) => [list, { items }])),
 		projects: Object.fromEntries(Object.entries(projects).map(([project, deny]) => [project, { deny }])) }, "/h");
 	const items: (Marked & { kind: "skill"; name: string; path: string; bundle: string })[] =
 		names.map(name => ({ kind: "skill", name, path: `/h/${name}`, bundle: "/h" }));
 	const size = (projectEntries: unknown) => Buffer.byteLength(JSON.stringify({ items, projectEntries }));
-	const before = size([]), table = markProjectDenies(policy, items, () => room);
-	return { items, table, grown: size(table ?? []) - before };
+	let first = 0;
+	const table = markProjectDenies(policy, items, entries => { first = size(entries); return room; });
+	return { items, table, grown: first && size(table) - first };
 }
 const many = <T>(count: number, make: (i: number) => T) => Array.from({ length: count }, (_, i) => make(i));
 
@@ -506,6 +507,8 @@ test("project denies name every project of a normal Kit, and a huge one keeps to
 	const some = wide(1250, 30, 60_000);
 	expect(some.grown).toBeLessThanOrEqual(60_000);
 	for (const item of some.items) expect((item.projectDeny?.length ?? 0) + (item.projectDenyMore ?? 0)).toBe(30);
+	const full = wide(1250, 30, 0);
+	expect([full.grown, full.items[1249].projectDeny?.length, full.items[1249].projectDenyMore]).toEqual([0, 8, 22]);
 	const huge = wide(2800, 400);
 	expect([huge.items[2799].projectDeny?.length, huge.items[2799].projectDenyMore]).toEqual([8, 392]);
 	expect(huge.grown).toBeLessThan(512 * 1024);
@@ -539,11 +542,11 @@ test("a scan whose items nearly fill the reply still succeeds when projects deny
 	};
 	const limit = 4 * 1024 * 1024;
 	write("x");
-	// 60 KB stay free: less than eight entries for each skill take. A character is three bytes, as omp counts characters.
-	write("字".repeat(Math.floor((limit - scan(false).length - 60_000) / names.length / 3)));
+	// 85 KB stay free: the first eight entries of each skill take most of it, and one more for each does not fit.
+	write("字".repeat(Math.floor((limit - scan(false).length - 85_000) / names.length / 3)));
 	const free = limit - scan(false).length;
-	expect(free).toBeGreaterThan(40_000);
-	expect(free).toBeLessThan(90_000);
+	expect(free).toBeGreaterThan(75_000);
+	expect(free).toBeLessThan(95_000);
 	const items = JSON.parse(scan(true).toString()).items.filter((item: { name: string }) => item.name.startsWith("many-"));
 	expect(items).toHaveLength(1250);
 	for (const item of items) expect((item.projectDeny?.length ?? 0) + (item.projectDenyMore ?? 0)).toBe(41);

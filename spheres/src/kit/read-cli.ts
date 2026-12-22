@@ -128,29 +128,30 @@ interface ProjectEntry { project: string; list: string }
  */
 type ProjectDenied = KitItem & { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
 /**
- * Entries that each item names before any item names more, and the references to them in all past that. The
- * reply's own room comes first: a list that many entries deny can match every item. An item counts what it
- * leaves out, which a check of the folder still lifts.
+ * Entries that every item names in a reply, and the references that all items may add to them while the reply has
+ * room: a list that many entries deny can match every item. An item counts what it leaves out, which a check of
+ * the folder still lifts.
  */
 const PROJECT_DENY_SHOWN = 8, PROJECT_REFERENCES_MORE = 40_000;
 /** Entries in a reply's table: only those an item names, and at most this many, so folder paths stay bounded. */
 const PROJECT_ENTRIES_SHOWN = 400;
 
-/** A project entry's list; `bytes`: its place in the table. */
-interface ProjectRow extends ProjectEntry { bytes: number; index?: number }
+/** A project entry's list. `at`: its place in the spheres file; `bytes`: its size in the table, where `index` is its place. */
+interface ProjectRow extends ProjectEntry { at: number; bytes: number; index?: number }
 
 /**
  * Records on each item the project entries that deny it, and returns the entries; nothing when no entry denies.
- * Each item first gets one entry that Kit can lift, since only a named one has its Allow without a check.
- * `room` is what the reply has left in bytes. The sphere columns check the projects folders, not these.
+ * Past each item's first entries, those that Kit can lift come next, one for each item before any gets a second:
+ * only a named one has its Allow without a check. `room` is what the reply has left in bytes with the first ones.
+ * The sphere columns check the projects folders, not these.
  */
-export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[], room: () => number): ProjectEntry[] | undefined {
+export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[], room: (table: ProjectEntry[]) => number): ProjectEntry[] | undefined {
 	if (!policy.present) return undefined;
 	const rows: ProjectRow[] = [], own = new Map<string, { row: ProjectRow; members: Set<string> }>();
 	for (const [project, entry] of Object.entries(policy.projects)) {
 		const owned = projectOwnLists(policy, project);
 		for (const list of entry.deny) {
-			const row = { project, list, bytes: Buffer.byteLength(JSON.stringify({ project, list })) + 1 };
+			const row = { project, list, at: rows.length, bytes: Buffer.byteLength(JSON.stringify({ project, list })) + 1 };
 			rows.push(row);
 			if (owned.includes(list)) own.set(list, { row, members: new Set(policy.lists[list]?.items) });
 		}
@@ -169,44 +170,47 @@ export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[], r
 			matches.set(id, match = { hits, projects: new Set(hits.map(row => row.project)).size });
 		}
 		const lifts = new Set(matched.flatMap(list => own.get(list)?.members.has(label) ? [own.get(list)!.row] : []));
-		return [{ item, match, lifts, shown: new Set<ProjectRow>(), lifted: false }];
+		return [{ item, match, lifts, shown: new Set<ProjectRow>() }];
 	});
 	if (!denied.length) return undefined;
 	const table: ProjectEntry[] = [];
-	// Every item may need its `"projectDenyMore":400,`.
-	let left = room() - 26 * denied.length;
-	const show = (each: typeof denied[number], row: ProjectRow) => {
-		if (each.shown.has(row) || row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) return false;
-		const lift = each.lifts.has(row);
-		// The entry in the table, `,400` for each reference, and `"projectDeny":[],` or `"projectLift":[],` once.
-		const bytes = (row.index === undefined ? row.bytes : 0) + (each.shown.size ? 4 : 21) + (!lift ? 0 : each.lifted ? 4 : 21);
-		if (bytes > left) return false;
-		left -= bytes;
+	const show = ({ shown }: typeof denied[number], row: ProjectRow) => {
+		if (row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) return;
 		row.index ??= table.push({ project: row.project, list: row.list });
-		each.shown.add(row);
-		each.lifted ||= lift;
-		return true;
+		shown.add(row);
 	};
-	for (const each of denied) for (const row of each.lifts) { show(each, row); break; }
-	for (const each of denied) for (const rows of [each.lifts, each.match.hits]) for (const row of rows) {
-		if (each.shown.size >= PROJECT_DENY_SHOWN) break;
+	const record = () => {
+		for (const { item, match, lifts, shown } of denied) {
+			const indexes = (from: ProjectRow[]) => from.sort((a, b) => a.at - b.at).map(row => row.index!);
+			if (shown.size) item.projectDeny = indexes([...shown]);
+			const lift = [...lifts].filter(row => shown.has(row));
+			if (lift.length) item.projectLift = indexes(lift);
+			item.projectDenyMore = match.projects - new Set([...shown].map(row => row.project)).size || undefined;
+		}
+	};
+	for (const each of denied) for (const row of each.match.hits) {
+		if (each.shown.size === PROJECT_DENY_SHOWN) break;
 		show(each, row);
 	}
-	let more = PROJECT_REFERENCES_MORE;
-	for (const wanted of ["lifts", "hits"] as const) for (const each of denied) {
-		if (each.shown.size === each.match.hits.length) continue;
-		for (const row of wanted === "lifts" ? each.lifts : each.match.hits) {
+	record();
+	const waiting = denied.filter(({ match, shown }) => shown.size < match.hits.length);
+	if (waiting.length) {
+		let left = room(table), more = PROJECT_REFERENCES_MORE;
+		const add = (each: typeof denied[number], row: ProjectRow) => {
+			if (each.shown.has(row)) return;
+			// At most: the entry in the table, then `"projectDeny":[400],` or `,400`, and the same for `projectLift`.
+			const bytes = (row.index === undefined ? row.bytes : 0) + (each.shown.size ? 4 : 21) + (each.lifts.has(row) ? 21 : 0);
+			if (bytes > left) return;
+			const before = each.shown.size;
+			show(each, row);
+			if (each.shown.size > before) { left -= bytes; more--; }
+		};
+		for (const each of waiting) if (![...each.lifts].some(row => each.shown.has(row))) for (const row of each.lifts) { add(each, row); break; }
+		for (const wanted of ["lifts", "hits"] as const) for (const each of waiting) for (const row of wanted === "lifts" ? each.lifts : each.match.hits) {
 			if (more <= 0 || left < 4) break;
-			if (show(each, row)) more--;
+			add(each, row);
 		}
-	}
-	for (const { item, match, lifts, shown } of denied) {
-		const indexes = (from: Iterable<ProjectRow>) => [...from].map(row => row.index!).sort((a, b) => a - b);
-		if (shown.size) item.projectDeny = indexes(shown);
-		const lift = [...lifts].filter(row => shown.has(row));
-		if (lift.length) item.projectLift = indexes(lift);
-		const rest = match.projects - new Set([...shown].map(row => row.project)).size;
-		if (rest) item.projectDenyMore = rest;
+		record();
 	}
 	return table.length ? table : undefined;
 }
@@ -346,8 +350,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
 		lists: otherListChoices(policy), omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
-	const projectEntries = markProjectDenies(policy, items, () =>
-		OUTPUT_LIMIT - Buffer.byteLength(JSON.stringify({ ...reply, projectEntries: [] })));
+	const projectEntries = markProjectDenies(policy, items, table =>
+		OUTPUT_LIMIT - Buffer.byteLength(JSON.stringify({ ...reply, projectEntries: table })));
 	return projectEntries ? { ...reply, projectEntries } : reply;
 }
 

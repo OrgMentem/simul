@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.454.0
+
+- Spheres: A short Mac window keeps Kit's table and Settings, and **Find** keeps its width in a narrow one. An item opens in a column beside the table and no longer covers it, down to a pane about 560 px wide.
+- Spheres: One menu beside the key hints holds **Add source…** and **Import from skills CLI…**. A click on a sphere's heading opens its breakdown, and a sphere over its start budget has a mark there.
+- Spheres: On the phone, an open item has one bar with back, **Move to…**, **Delete** and **Undo**. While you type, that bar and the rows below go, and the field stays above the keyboard.
+- Spheres: On the phone, the line beside **Undo** folds into the history button when you go on. **Recent changes** names every sphere that lost an item.
+- Spheres: On its side, the phone shows one row of controls, and an item's details use two columns. While you select items, one bar holds the count, **Find** and the verbs.
+- Spheres: **Needs you** on the phone has one row for faults, one for new skills and one for suggestions. A single entry shows with its own verb.
+- Spheres: An item's details show only the fields that are set. **Add field** offers the others. Project checks and denies wait in one **Projects** line, and picking a folder checks it at once.
+- Spheres: A chip under **Who gets it** is a mark and a sphere's name, and each cause stands once below. Reasons and notices name a bundle, not a full path.
+- Spheres: In the table, the pick ring shows on the row under the pointer or the cursor, and a sphere without a projects folder says so once, in its heading.
+
 ## Changes in 0.453.1
 
 - Tern's window is much less likely to crash when plugins reload, for example after an update. Tern 1.0.2 has a fault that a message from Simul could set off at each start. A plugin reload during a folder move can still set it off.

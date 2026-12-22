@@ -2001,10 +2001,13 @@ local function projects_block(st, item)
 	local spheres = if checks then Model.project_spheres(model, item, st.column) else {}
 	if not checks and #entries == 0 and more == 0 then return nil end
 	local open = st.projects_open == true
-	local denied = #entries + more
+	-- Several lists can deny the item in one project, each with its own row below.
+	local folders = {}
+	for _, entry in entries do if not table.find(folders, entry.project) then table.insert(folders, entry.project) end end
+	local denied = #folders + more
 	local summary = if denied == 0 then nil
-		elseif denied <= 2 and more == 0 then "off in " .. leaf(entries[1].project) .. (if entries[2] then ", " .. leaf(entries[2].project) else "")
-		else "off in " .. denied .. " projects"
+		elseif more == 0 and denied <= 2 then "off in " .. leaf(folders[1]) .. (if folders[2] then ", " .. leaf(folders[2]) else "")
+		else "off in " .. U.plural(denied, "project", "projects")
 	local label = "Projects" .. (if summary then ", " .. summary else "")
 	local head = U.el("button", { key = "projects", class = "kit-proj-h", title = label,
 		attrs = { ["aria-label"] = label, ["aria-expanded"] = tostring(open) }, actions = { click = "kit-projects" } }, nodes(
@@ -2028,8 +2031,8 @@ local function projects_block(st, item)
 		table.insert(kids, U.div("kit-pd", { U.icon(STATE_ICONS.deny),
 			U.text("kit-pd-l", "Off in " .. more .. " more " .. (if more == 1 then "project" else "projects"), "l") }, "pd-more"))
 	end
-	-- Entries past the reply's table have no row: the folder field still checks and lifts them.
-	if checks or more > 0 then
+	-- An entry that the reply only counts has no row: a check of its folder still lifts it.
+	if checks then
 		for _, sphere in spheres do
 			local choices = project_choices(st, sphere)
 			if choices then table.insert(kids, U.div("kit-proj-s", { U.text("kit-fl", sphere.name, "l"), choices }, "s" .. sphere.index)) end

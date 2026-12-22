@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.453.1
+
+- Tern's window is much less likely to crash when plugins reload, for example after an update. Tern 1.0.2 has a fault that a message from Simul could set off at each start. A plugin reload during a folder move can still set it off.
+
 ## Changes in 0.453.0
 
 - When an omp agent starts or switches to another session, as with `/new`, Simul picks up the new session sooner (Tern 1.0.2 or later).

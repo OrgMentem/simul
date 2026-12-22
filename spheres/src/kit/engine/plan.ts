@@ -440,6 +440,7 @@ class Planner {
 	previewMove(item: Item, to: string, root: string) {
 		const next = { ...item, path: path.join(to, path.relative(itemRoot(item), item.path)), bundle: root };
 		this.preview.splice(this.preview.indexOf(item), 1, next);
+		return next;
 	}
 	mcpMove(item: Item, to: string, src: Owner, dest: Owner, replacement?: Value) {
 		const source = document(readText(src.physical), "mcp"), dstPresent = exists(dest.physical);
@@ -1296,6 +1297,8 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"], renamed: Plan["renamed"];
 	const editSurprises: string[] = [];
+	// Each item a move or a delete takes, as it is and as it then is (none once deleted).
+	const moved: [Item, Item | undefined][] = [];
 	let learnedMove: { name: string; path: string; destination: string } | undefined;
 	if (request.learnedSphere !== undefined) {
 		if (op !== "file-in" || request.items || request.replace || typeof request.learnedSphere !== "string")
@@ -1483,6 +1486,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 					}
 					p.preview.splice(p.preview.indexOf(item), 1);
 					previewAliases(p, scan, item);
+					moved.push([item, undefined]);
 				} else if (["move", "remove", "file-in", "replace"].includes(op)) {
 					const defaultShelf = op === "remove" && request.destination === undefined;
 					const dest = defaultShelf ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination, op === "remove");
@@ -1497,8 +1501,13 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 					const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
 					const dst = p.owner(to);
 					if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
-					if (learned) p.warnings.add(op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
-						: "New sessions that do not use this bundle may lose the moved Learned skills.");
+					if (learned) {
+						const left = op === "file-in" ? "This leaves Learned. Every sphere that did not deny it had it."
+							: "New sessions that do not use this bundle may lose the moved Learned skills.";
+						p.warnings.add(left);
+						// Leaving Learned is what the move does: the spheres that lose it are in `loses`.
+						p.routine.add(left);
+					}
 					if (conflict) {
 						const fromShelf = from.kind === "shelf";
 						const onShelf = !fromShelf && p.preview.find(other => other.bundle === ctx.shelf && other.kind === item.kind && other.name === item.name);
@@ -1531,7 +1540,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 						p.previewMove(conflict, shelved, fromShelf ? from.path : ctx.shelf);
 					} else if (item.kind === "mcp") p.mcpMove(item, to, src, dst);
 					else p.moveFile(itemRoot(item), to, src, dst);
-					p.previewMove(item, to, dest.path);
+					moved.push([item, p.previewMove(item, to, dest.path)]);
 					previewAliases(p, scan, item);
 				} else refuse(`Unknown Kit operation: ${op}`);
 			}
@@ -1793,6 +1802,16 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 		if (previous.plan.op !== op || hash(JSON.stringify(previous.plan)) !== previous.effect) refuse("Choose the reviewed setup draft");
 		compareSetup(plan, previous.plan);
 	}
+	// A move or a delete, checked in every sphere. A sphere whose projects folder omp checked before and after shows
+	// its effects in `changes`; the others are read from the spheres file.
+	let reach: ReturnType<typeof itemReach> | undefined, proves: ((index: number) => boolean) | undefined;
+	if (moved.length && scan.policy.present && p.policy.present) {
+		const views = sphereViews(p.policy, scan.home, scan.bundles);
+		const proven = provenSpheres(p.policy, before.projects, projected.projects);
+		reach = itemReach(sphereViews(scan.policy, scan.home, scan.bundles), views, scan.items, moved, proven);
+		proves = index => policyProves(views, scan.items, moved, index, before.projects, projected.projects);
+		if (reach.loses.length) plan.loses = reach.loses;
+	}
 	// A new Kit folder applies at once; a Shelf that moves with it, and a link to an existing folder, keep a draft.
 	const direct = DIRECT_OPS[op] && !restore && (!kitFolder || op === "setup-folder" && !p.shelfRelocation);
 	if (direct && (op === "edit" || op === "rename")) {
@@ -1819,7 +1838,14 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 			if (isMap(overlay) && Array.isArray(overlay[list])) declared.push(...overlay[list]);
 		}
 		const others = [...new Set(declared.filter((member): member is string => typeof member === "string" && member !== p.reach!.item))];
-		plan.surprises = surprises(plan, p.routine, request, scan.home, [...listProjects], others);
+		plan.surprises = surprises(plan, p.routine, request, scan.home, [...listProjects], others, proves);
+		if (reach) plan.surprises = [...new Set([...plan.surprises, ...reach.surprises, ...(plan.shadowing ?? []).map(file => `Another skill shadows it: ${file}`)])];
+	} else if (adoption && kitFolder && !request.alsoUse && !kitFolder.convert) {
+		// Move to Kit with a clean proof applies at once. A paths draft that offers Also use keeps its draft.
+		const views = sphereViews(scan.policy, scan.home, scan.bundles);
+		plan.surprises = adoptSurprises(plan, p.routine, [...p.ownerWarnings], views, adoption, kitFolder,
+			provenSpheres(p.policy, before.projects, projected.projects),
+			p.policy.present && sameAttachmentOrder(scan.policy, p.policy, scan.home, adoption.source, adoption.dest));
 	}
 	refusePlaintextWrites(plan.steps);
 	return plan;
@@ -1840,30 +1866,146 @@ export function enableSurprises(plan: Pick<Plan, "changes">, request: Pick<Reque
 	return out;
 }
 
-/** Turn on, for every sphere, checked with a project or not (a marker-only sphere has no folder to check): when the
- * sphere loads the item and already loads another item of its kind and name, omp renames or shadows one of them. */
+/** What one sphere loads, read from the spheres file alone, so a sphere with no project to check counts too. */
+interface SphereView { name: string; roots: ReadonlySet<string>; loads(item: Item): boolean }
+
+/** A sphere's bundle reaches the spheres that attach it (the startup plan); every other kind (Global, Learned, the
+ * home `~/.agents`, packages, Spheres' own) reaches every sphere. The Shelf reaches none. A package's reach can be
+ * narrower: counting it everywhere errs toward a draft, never toward a silent change. Then the sphere's lists and
+ * its settings decide. */
+function sphereViews(policy: SpheresFile, home: string, bundles: readonly Bundle[]): SphereView[] {
+	if (!policy.present) return [];
+	const kinds = new Map(bundles.map(bundle => [canonicalPath(bundle.path), bundle.kind]));
+	return policy.spheres.map(({ name }) => {
+		const plan = planStartup({ spheresFile: policy, home, anchors: [], envSpheres: `none,+${name}`,
+			isDir: () => true, pathKey: canonicalPath, read: () => ({ kind: "array", value: [] }), refuse: () => null });
+		const roots = new Set(plan.bundles.map(root => canonicalPath(root)));
+		const setting = (id: string) => (plan.writes.find(write => write.id === id)?.value as string[] | undefined) ?? [];
+		const filters = { disabled: setting("disabledExtensions"), ignoredSkills: setting("skills.ignoredSkills"), disabledAgents: setting("task.disabledAgents") };
+		return { name, roots, loads(item) {
+			if (item.disabled) return false;
+			const root = item.bundle ? canonicalPath(item.bundle) : undefined;
+			const kind = root === undefined ? undefined : kinds.get(root);
+			if (kind === "shelf" || kind === "sphere" && !roots.has(root!)) return false;
+			return itemDecision(policy, plan.allow, plan.deny, { kind: item.kind as ItemKind, id: item.name }).open
+				&& !blockedAtStart(filters, item.kind, item.name)
+				&& !plan.sources.remove.some(remove => startupRemovalApplies(remove, item.kind, item.name));
+		} };
+	});
+}
+
+const sameName = (a: Item, b: Item) => a.kind === b.kind && a.name === b.name;
+
+/** The spheres whose own projects folder omp checked, before and after the change: `changes` shows their effects. */
+function provenSpheres(policy: SpheresFile, before: ReturnType<typeof summarize>["projects"], after: ReturnType<typeof summarize>["projects"]) {
+	const proven = new Set<string>();
+	if (!policy.present) return proven;
+	const folders = new Map(policy.spheres.flatMap(sphere => {
+		const folder = projectsFolderOf(sphere);
+		return folder ? [[canonicalPath(folder), sphere.name] as const] : [];
+	}));
+	for (const [index, row] of after.entries()) {
+		const sphere = folders.get(canonicalPath(row.path));
+		if (sphere && row.spheres.length === 1 && row.spheres[0] === sphere && comparable(row) && comparable(before[index])) proven.add(sphere);
+	}
+	return proven;
+}
+
+/**
+ * A move or a delete in every sphere, from the spheres file. `loses`: each sphere that loads named items now and none
+ * of their new places, with how many. `surprises`: a copy of a named item's kind and name that loads in a sphere with
+ * it (omp then renames or hides one, or the copy takes its place), and a list or setting that keeps a moved item off
+ * where its new bundle loads. A sphere in `proven` shows both in its checked project.
+ */
+function itemReach(was: SphereView[], now: SphereView[], items: readonly Item[], moved: readonly [Item, Item | undefined][],
+	proven: ReadonlySet<string>) {
+	const named = new Set(moved.map(([item]) => item));
+	const others = moved.map(([item]) => items.filter(other => !named.has(other) && sameName(other, item)));
+	const loses: { sphere: string; items: number }[] = [], out: string[] = [];
+	for (const [at, view] of was.entries()) {
+		const next = now[at];
+		let lost = 0;
+		for (const [index, [item, after]] of moved.entries()) {
+			const had = view.loads(item), has = after !== undefined && next.loads(after);
+			if (had && !moved.some(([other, copy]) => copy && sameName(other, item) && next.loads(copy))) lost++;
+			if (proven.has(view.name)) continue;
+			if (after?.bundle && !has && next.roots.has(canonicalPath(after.bundle)))
+				out.push(`${view.name}: a list or omp setting keeps ${item.name} off`);
+			if (!had && !has) continue;
+			const clash = others[index].find(other => view.loads(other));
+			if (clash) out.push(`${view.name}: another ${item.kind} named ${item.name} loads there (${clash.path})`);
+		}
+		if (lost) loses.push({ sphere: view.name, items: lost });
+	}
+	return { loses, surprises: [...new Set(out)] };
+}
+
+/**
+ * omp could not check any project that gets a moved item's new bundle (a sphere's own `.agents` in its projects folder
+ * is a native source of that folder, which the preview mirror cannot stand in for). The spheres file proves the move
+ * instead: omp loads this very file now, every sphere with the bundle keeps it on under its lists and settings, no
+ * other item there has its name, and no ignore file hides it at its new path.
+ */
+function policyProves(views: SphereView[], items: readonly Item[], moved: readonly [Item, Item | undefined][], index: number,
+	before: ReturnType<typeof summarize>["projects"], after: ReturnType<typeof summarize>["projects"]) {
+	const [item, next] = moved[index] ?? [];
+	if (!next?.bundle) return false;
+	const target = canonicalPath(next.bundle);
+	const at = views.filter(view => view.roots.has(target));
+	if (!at.length || !at.every(view => view.loads(next))) return false;
+	if (items.some(other => !moved.some(([named]) => named === other) && sameName(other, item) && at.some(view => view.loads(other)))) return false;
+	// A checked project that gets the bundle and does not show the item arriving is omp's answer.
+	if (after.some(row => comparable(row) && row.bundles.some(bundle => canonicalPath(bundle) === target))) return false;
+	const file = canonicalPath(item.path);
+	if (!before.some(row => comparable(row) && row.cells.some(cell => cell.open && sameName(cell as Item, item) && canonicalPath(cell.path) === file))) return false;
+	return !ignored(next.path, next.bundle);
+}
+
+/** Does a Git ignore file hide `file`, which is not there yet? Outside a Git repository, any ignore file between the
+ * bundle's parent and the file counts. */
+function ignored(file: string, bundle: string) {
+	let dir = path.dirname(file);
+	while (!exists(dir)) dir = path.dirname(dir);
+	const run = Bun.spawnSync(["git", "-C", real(dir), "check-ignore", "-q", "--", path.join(real(dir), path.relative(dir, file))],
+		{ stdout: "ignore", stderr: "ignore" });
+	if (run.exitCode === 0 || run.exitCode === 1) return run.exitCode === 0;
+	for (let at = path.dirname(file); ; at = path.dirname(at)) {
+		if ([".gitignore", ".ignore"].some(name => exists(path.join(at, name)))) return true;
+		if (at === path.dirname(bundle) || at === path.dirname(at)) return false;
+	}
+}
+
+/**
+ * What Move to Kit does beyond keeping what loads: an item that stays or that the check does not read, a file another
+ * tool owns, a change in what a checked project loads, a new attachment order, or a sphere with this bundle that omp
+ * did not check. An empty list lets Kit apply at once.
+ */
+function adoptSurprises(plan: Plan, routine: ReadonlySet<string>, owners: string[], views: SphereView[],
+	{ source, stays, unchecked }: { source: string; stays: { path: string; why: string }[]; unchecked: string[] },
+	kitFolder: NonNullable<Plan["kitFolder"]>, proven: ReadonlySet<string>, sameOrder: boolean): string[] {
+	const root = canonicalPath(source);
+	const users = views.filter(view => view.roots.has(root)).map(view => view.name);
+	// A sphere without a projects folder that does not use the bundle keeps what it has.
+	const out = plan.warnings.filter(warning => !routine.has(warning) && !warning.endsWith(": no projects folder to check what loads"));
+	out.push(...owners);
+	for (const stay of stays) out.push(`${path.basename(stay.path)} stays: ${stay.why}`);
+	for (const kind of unchecked) out.push(`Kit's check does not read ${kind}`);
+	for (const change of plan.changes ?? []) for (const item of change.items) out.push(`${change.project}: ${item.name} ${item.before} → ${item.after}`);
+	for (const sphere of users) if (!proven.has(sphere)) out.push(`${sphere}: omp did not check what loads`);
+	if (!sameOrder) out.push(`The attachment order of ${kitFolder.path} changes`);
+	return [...new Set(out)];
+}
+
+/** Turn on: when a sphere loads the item and already loads another item of its kind and name, omp renames or shadows
+ * one of them. */
 export function nameCollisions(scan: Scan, item: Item): string[] {
 	const out: string[] = [];
-	if (!scan.policy.present) return out;
-	const bundles = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle]));
-	const others = scan.items.filter(other => other.kind === item.kind && other.name === item.name && other.path !== item.path && !other.disabled);
+	const others = scan.items.filter(other => sameName(other, item) && other.path !== item.path);
 	if (!others.length) return out;
-	for (const sphere of scan.policy.spheres) {
-		const plan = planStartup({ spheresFile: scan.policy, home: scan.home, anchors: [], envSpheres: `none,+${sphere.name}`,
-			isDir: () => true, pathKey: canonicalPath, read: () => undefined, refuse: () => null });
-		const roots = new Set(plan.bundles.map(root => canonicalPath(root)));
-		// A sphere's bundle reaches the spheres that attach it (the startup plan); every other kind (Global, Learned,
-		// the home `~/.agents`, packages, Spheres' own) reaches every sphere. The Shelf reaches none. A package's
-		// reach can be narrower: counting it everywhere errs toward a draft, never toward a silent rename.
-		const loads = (entry: Item) => {
-			const root = entry.bundle ? canonicalPath(entry.bundle) : undefined;
-			const bundle = root ? bundles.get(root) : undefined;
-			if (root === undefined || bundle?.kind === "shelf") return false;
-			return roots.has(root) || (bundle !== undefined && bundle.kind !== "sphere");
-		};
-		if (!loads(item) || !itemDecision(scan.policy, plan.allow, plan.deny, { kind: item.kind, id: item.name }).open) continue;
-		const clash = others.find(loads);
-		if (clash) out.push(`${sphere.name}: another ${item.kind} named ${item.name} loads there (${clash.path})`);
+	for (const view of sphereViews(scan.policy, scan.home, scan.bundles)) {
+		if (!view.loads({ ...item, disabled: undefined })) continue;
+		const clash = others.find(other => view.loads(other));
+		if (clash) out.push(`${view.name}: another ${item.kind} named ${item.name} loads there (${clash.path})`);
 	}
 	return out;
 }
@@ -1886,26 +2028,29 @@ const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, allow: true, 
  * An empty list lets Kit apply without a draft. `listProjects`: the folders whose entry denies the edited list;
  * `listOthers`: the other members the list held before.
  */
-function surprises(plan: Plan, routine: Set<string>, request: Request, home: string, listProjects: string[], listOthers: string[]): string[] {
+function surprises(plan: Plan, routine: Set<string>, request: Request, home: string, listProjects: string[], listOthers: string[],
+	proves?: (index: number) => boolean): string[] {
 	const out = plan.warnings.filter(warning => !routine.has(warning));
 	const reach = plan.reach;
-	// The asked items by kind, name and path: an MCP server shares its file with others. A list request names
-	// only the path, so its kind and name come from the list member.
-	const colon = reach ? reach.item.indexOf(":") : -1;
-	const refs = (request.items ?? [request]).map(ref => ({ path: ref.path, kind: ref.kind ?? reach?.item.slice(0, colon), name: ref.name ?? reach?.item.slice(colon + 1) }));
+	// The asked items by kind, name and path, as the plan found them: an MCP server shares its file with others.
+	const refs = plan.selection ?? [];
 	const destination = typeof request.destination === "string" ? request.destination : undefined;
 	if (request.op === "attach-bundle") return attachSurprises(plan, out, destination, request.spheres ?? []);
 	const moving = request.op === "move" || request.op === "file-in";
-	// A move needs omp's check of a project that loads the item from its destination.
-	let loads = false;
+	// A move needs omp's check of a project that loads each item from its destination.
+	const loaded = new Set<number>();
 	for (const change of plan.changes ?? []) for (const item of change.items) {
 		const arrived = destination !== undefined && under(item.path, destination);
-		const asked = refs.some(ref => ref.kind === item.kind && ref.name === item.name && (ref.path === item.path || arrived));
-		if (asked && arrived && item.after === "on" && !item.shadowedBy && !change.estimate) loads = true;
+		const index = refs.findIndex(ref => ref.kind === item.kind && ref.name === item.name && (ref.path === item.path || arrived));
+		const asked = index >= 0;
+		if (asked && arrived && item.after === "on" && !item.shadowedBy && !change.estimate) loaded.add(index);
 		if (asked && !item.shadowedBy && !(moving && arrived && item.after !== "on")) continue;
 		out.push(`${change.project}: ${change.estimate ? "Estimate · " : ""}${item.name} ${item.before} → ${item.after}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
 	}
-	if (moving && !loads) out.push(`No project that omp checked loads ${refs.map(ref => ref.name).join(", ")} from ${destination ?? "its new bundle"}`);
+	if (moving) {
+		const missing = refs.filter((_, index) => !loaded.has(index) && !proves?.(index));
+		if (missing.length) out.push(`No project that omp checked loads ${missing.map(ref => ref.name).join(", ")} from ${destination ?? "its new bundle"}`);
+	}
 	const projects = (request.inProjects ?? []).map(dir => canonicalPath(normalize(dir, home) ?? dir));
 	if (reach) {
 		for (const change of reach.policyChanges) {

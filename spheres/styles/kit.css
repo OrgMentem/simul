@@ -509,11 +509,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 	.kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
 	.kit-new-t { display: none; }
-	/* A change that only waits for Undo or Keep is one line. */
+	/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
 	.kit-bar.is-slim { flex-wrap: nowrap; }
 	.kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
 	.kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
-	.kit-bar.is-slim .kit-draft-t { overflow: hidden; color: var(--t2); white-space: nowrap; text-overflow: ellipsis; }
+	.kit-bar.is-slim .kit-draft-t { color: var(--t2); }
 	/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
 	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.kit-insp-b { padding: 6px 12px 16px; }
@@ -586,11 +586,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 	.kit-n > .kit-tag.is-new { height: auto; padding: 0; background: none; }
 	.kit-n > .kit-tag.is-new > .sf-icon { width: 14px; height: 14px; }
 	.kit-new-t { display: none; }
-	/* A change that only waits for Undo or Keep is one line. */
+	/* A change that only waits for Undo or Keep sits beside its buttons; its line wraps, so the effect it names shows. */
 	.kit-bar.is-slim { flex-wrap: nowrap; }
 	.kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
 	.kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
-	.kit-bar.is-slim .kit-draft-t { overflow: hidden; color: var(--t2); white-space: nowrap; text-overflow: ellipsis; }
+	.kit-bar.is-slim .kit-draft-t { color: var(--t2); }
 	/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
 	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.kit-insp-b { padding: 6px 12px 16px; }

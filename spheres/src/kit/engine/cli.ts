@@ -44,7 +44,7 @@ function show(journal: Journal) {
 	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder } = journal.plan;
 	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, kitFolder, undo: journal.undo ?? null, parent: journal.parent,
 		source: journal.plan.source, secret: journal.plan.secret, git: gitView(journal.git),
-		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, surprises: journal.plan.surprises, restore: journal.plan.restore,
+		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, loses: journal.plan.loses, surprises: journal.plan.surprises, restore: journal.plan.restore,
 		renamed: journal.plan.renamed,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
 		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
@@ -837,10 +837,14 @@ function checkBeforeUndo(j: Journal) {
 			plainPath(path.dirname(step.path));
 			if (exists(step.path)) refuse(`Another item occupies the link path: ${step.path}`, "Keep the disk as it is");
 		}
-		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item))
+		if (step.type === "move" && j.plan.op === "delete" && !located(step.from, step.to, step.item)) {
+			if (!exists(step.from)) refuse(`The Trash no longer holds ${path.basename(step.to)}, so Undo cannot put it back`, "Keep the disk as it is");
 			refuse(`The disk does not match the recorded Trash item at ${step.from}`, "Keep the disk as it is");
+		}
 		if (step.type === "chez-forget" && evidence(step.source)?.digest !== step.manifest)
 			refuse(`The chezmoi source manifest changed: ${step.source}`, "Open source");
+		if (step.type === "file" && !step.create && j.plan.op === "delete" && !exists(step.path))
+			refuse(`The Trash no longer holds ${path.basename(step.path)}, so Undo cannot put it back`, "Keep the disk as it is");
 		if (step.type === "file" && !step.create && (!step.created || !matches(evidence(step.path), step.created)))
 			refuse(`The recorded Trash or metadata entry is gone or changed: ${step.path}`, "Keep the disk as it is");
 		if (step.type === "rmdir" && j.plan.op === "new-bundle" && !steps.some(other => other.type === "rmdir" && other.path !== step.path && under(other.path, step.path))) {

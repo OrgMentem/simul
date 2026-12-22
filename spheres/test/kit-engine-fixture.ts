@@ -11,7 +11,7 @@ export type Reply = { id: string; effect: string; phase: string; refused?: strin
 	chezmoiOwner?: ChezmoiOwner;
 	keptFolders?: string[]; kept?: string[]; openUndo?: { id: string; op: string };
 	proposal?: Plan["proposal"]; manualEdit?: CopyListEdit["manualEdit"]; actions?: string[]; target?: string; kitFolder?: Plan["kitFolder"];
-	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; surprises?: string[]; steps: { type: string; paths: string[]; target?: string }[] };
+	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; surprises?: string[]; loses?: Plan["loses"]; steps: { type: string; paths: string[]; target?: string }[] };
 const scanner = process.env.SIMUL_KIT_TEST_SCANNER ?? path.join(import.meta.dir, "../src/kit/scan.ts");
 const engine = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
 const code = `import {kitWriteCli} from ${JSON.stringify(engine)}; import {scanKit,projectKit} from ${JSON.stringify(scanner)}; process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,forecast)=>projectKit(scan,dir,planned,undefined,forecast==="init")));`;
@@ -23,6 +23,23 @@ export const read = (file: string) => fs.readFileSync(file, "utf8");
 export function skill(bundle: string, name: string, description = "A short description", other = "one") {
 	return write(path.join(bundle, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\nother: ${other}\n---\nContent\n`);
 }
+/** Type, mode and bytes or link target of everything under each root; a root that is not there says so. */
+export function manifest(roots: string[]) {
+	const out: Record<string, string> = {};
+	const visit = (file: string) => {
+		const info = fs.lstatSync(file, { throwIfNoEntry: false });
+		if (!info) { out[file] = "absent"; return; }
+		const mode = (info.mode & 0o7777).toString(8);
+		if (info.isSymbolicLink()) out[file] = `link ${fs.readlinkSync(file)}`;
+		else if (info.isDirectory()) {
+			out[file] = `dir ${mode}`;
+			for (const name of fs.readdirSync(file).sort()) visit(path.join(file, name));
+		} else out[file] = `file ${mode} ${fs.readFileSync(file).toString("base64")}`;
+	};
+	for (const root of roots) visit(root);
+	return out;
+}
+
 export function fixture() {
 	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-engine-")));
 	const rel = (...p: string[]) => path.join(root, ...p);

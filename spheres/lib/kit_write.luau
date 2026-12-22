@@ -304,6 +304,20 @@ local verbs = { move = "Move", ["file-in"] = "Move", remove = "Move to the Shelf
 -- The verb a request's own control named, when it says more than its op ("Turn on" is an edit).
 local request_verbs = setmetatable({}, { __mode = "k" })
 
+-- The spheres that lose named items in a move or a delete (the plan's `loses`), as one phrase:
+-- "web, ops lose them"; nil when none does.
+local function loss_phrase(draft, count)
+	local lost = draft.loses
+	if not lost or #lost == 0 then return nil end
+	local names, all = {}, true
+	for _, row in lost do
+		table.insert(names, row.sphere)
+		if row.items < count then all = false end
+	end
+	local who = if #names > 3 then tostring(#names) .. " spheres" else table.concat(names, ", ")
+	return who .. (if #names == 1 then " loses " else " lose ") .. (if count == 1 then "it" elseif all then "them" else "some")
+end
+
 -- A change in one line: what it does, to which items, and where. A draft
 -- starts with it and, after Apply, the line beside Undo repeats it.
 function Write.summary(st, draft, applied)
@@ -344,30 +358,16 @@ function Write.summary(st, draft, applied)
 	end
 	local target = draft.destination or (draft.kitFolder and draft.kitFolder.path)
 	if target then for _, b in st.model.bundles do if b.path == target then target = b.label; break end end end
-	-- The verb already says "Move to the Shelf".
-	if draft.op == "remove" and target == "Shelf" then target = nil end
+	-- The verb already says "Move to the Shelf" or "Move to Kit".
+	if draft.op == "adopt-bundle" or draft.op == "remove" and target == "Shelf" then target = nil end
 	local selected = draft.selection or {}
 	local names = if #selected > 1 then tostring(#selected) .. " items" elseif selected[1] then selected[1].name else nil
 	if draft.op == "remove-link" then
 		return (if applied then "Removed link " else "Remove link ") .. names .. " · the repository stays"
 	end
 	if draft.op == "delete" then
-		local lost, unknown = {}, false
-		for _, col in st.model.columns do
-			for _, ref in selected do
-				local item = Write.item(st, Model.key(ref))
-				local tone = item and Model.cell(item, col).tone
-				if tone == "open" or tone == "namespace" then table.insert(lost, col.name); break end
-				if not tone or tone == "unknown" then unknown = true end
-			end
-		end
-		local what = if #selected > 1 then "items" else "it"
-		local loss = if applied then " lost " else " loses "
-		local reach = if #lost == 0 then (if unknown then "reach unknown" else "no sphere had " .. what)
-			elseif #lost == #st.model.columns then "every sphere" .. loss .. what
-			elseif #lost == 1 then lost[1] .. loss .. what
-			else tostring(#lost) .. (if applied then " spheres lost " else " spheres lose ") .. what
-		return (if applied then "Deleted " else "Delete · ") .. (names or "item") .. " · " .. reach
+		return (if applied then "Deleted " else "Delete · ") .. (names or "item") .. " · "
+			.. (loss_phrase(draft, #selected) or "no sphere had " .. (if #selected > 1 then "them" else "it"))
 	end
 	local reach = draft.reach
 	local where
@@ -383,8 +383,10 @@ function Write.summary(st, draft, applied)
 		end
 		if names and #spheres > 0 then where = table.concat(spheres, ", ") end
 	end
+	local loss = if draft.op == "move" or draft.op == "file-in" then loss_phrase(draft, #selected) else nil
 	return verb .. (if names then " · " .. names else "")
 		.. (if target then " → " .. Model.short(target, st.model.home) elseif where then " in " .. where else "")
+		.. (if loss then " · " .. loss else "")
 end
 
 local function item_request(item, op)
@@ -966,7 +968,7 @@ function Write.restore_policy(st, commit)
 end
 
 function Write.propose_learned(st, notice)
-	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere })
+	plan(st, { op = "move-learned", name = notice.skill, sphere = notice.sphere }, nil, true)
 end
 
 -- The consent question for the folders the last refusal named: one Allow grants them all (decision 20.2).
@@ -1997,7 +1999,7 @@ function Write.act(st, act, value, row_item)
 			st.write.form = fields_sheet("move")
 			st.write.form.items = table.clone(st.write.picked)
 		elseif act == "kit-w-picks-delete" and value == Write.pick_token(st, items) then
-			plan(st, picks_request(items, "delete"))
+			plan(st, picks_request(items, "delete"), nil, true)
 		end
 	elseif (act == "kit-w-move" and item) or (act == "kit-w-delete" and row_item) then
 		if act == "kit-w-delete" and item.owner and item.owner.link then
@@ -2031,8 +2033,7 @@ function Write.act(st, act, value, row_item)
 			end
 			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else "move")
 			draft.destination = bundle.path
-			-- Picks keep their draft; one item's own Move to applies when nothing surprises.
-			plan(st, draft, nil, sheet.items == nil)
+			plan(st, draft, nil, true)
 		end
 	elseif act == "kit-w-replace" and Write.can_replace(st) then
 		local draft = table.clone(write.request)
@@ -2079,7 +2080,7 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" then
 		for _, bundle in st.model.bundles do
 			if bundle.path == value and not bundle.managedSource and bundle.adoptable and bundle.exists and not bundle.adoptBlock then
-				if bundle.ownSphere then plan(st, { op = "adopt-bundle", path = bundle.path })
+				if bundle.ownSphere then plan(st, { op = "adopt-bundle", path = bundle.path }, nil, true)
 				else
 					sheet.target = bundle.path
 					local name = bundle.path:match("/([^/]+)$")
@@ -2090,7 +2091,7 @@ function Write.act(st, act, value, row_item)
 					if valid and not kit_bundle(st, name) and not kept then
 						-- The folder's own name works: no question. A refusal opens the name form with it (`plan`).
 						write.name_form = sheet
-						plan(st, { op = "adopt-bundle", path = bundle.path, name = name })
+						plan(st, { op = "adopt-bundle", path = bundle.path, name = name }, nil, true)
 					else reopen(st, sheet) end
 				end
 				break
@@ -2123,10 +2124,9 @@ function Write.act(st, act, value, row_item)
 		for _, row in Write.give_choices(st, source, col) do
 			if row.act == act then give_run(st, source, col, row); break end
 		end
-	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick" or act == "kit-w-cell-propose") and item and Write.can_deny(item) then
-		-- A cell or chip names its result and applies when nothing surprises; Kit's own suggestion
-		-- (`kit-w-cell-propose`, an unused skill) drafts the same deny for review.
-		local quick = act ~= "kit-w-cell"
+	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick") and item and Write.can_deny(item) then
+		-- A cell or chip names its result and applies when nothing surprises.
+		local quick = act == "kit-w-cell-quick"
 		local col = st.model.columns[tonumber(value) or 0]
 		if not col then return true end
 		local cell = Model.cell(item, col)
@@ -2142,7 +2142,7 @@ function Write.act(st, act, value, row_item)
 			local draft = item_request(item, if lift then "allow" else "deny")
 			draft.spheres = { col.name }
 			if lift then draft.list = cell.list end
-			plan(st, draft, { item = item.key, column = col.name }, act == "kit-w-cell-quick")
+			plan(st, draft, { item = item.key, column = col.name }, quick)
 		else
 			-- Another draft waits, or the cell needs a choice: a click replaces nothing.
 			cell_choices(st, item, col, cell)
@@ -2229,7 +2229,7 @@ function Write.act(st, act, value, row_item)
 			-- A new Kit folder applies at once; a Shelf that moves with it, and an existing folder's links, draft.
 			plan(st, { op = sheet.kind, destination = folder }, nil, sheet.kind == "setup-folder")
 		elseif sheet.kind == "adopt-bundle" and sheet.target then
-			plan(st, { op = sheet.kind, path = sheet.target, name = b.name.text })
+			plan(st, { op = sheet.kind, path = sheet.target, name = b.name.text }, nil, true)
 		elseif sheet.kind == "new-bundle" then
 			local draft = { op = "new-bundle" }
 			if b.path.text ~= "" then draft.destination = b.path.text else draft.name = b.name.text end

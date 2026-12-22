@@ -343,10 +343,10 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 
 /**
  * Stop using: the spheres file without the source in `spheres`, and what that does beyond the gesture. A chosen sphere
- * that keeps the source through another sphere, another sphere that loses it with them, and in a sphere that loses it
- * another copy of one of its skills that agents get in its place (its name and bundle change).
+ * that keeps the source (through another sphere), a sphere outside `shown` that loses it with them, and in a sphere
+ * that loses it another copy of one of its skills that agents get in its place (its name and bundle change).
  */
-function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, generation: string, spheres: string[]) {
+function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, generation: string, spheres: string[], shown = spheres) {
 	// The installed generation as it is on disk, local additions included: one of them can hide another copy too.
 	// Its skills go by the names agents load them under (front matter, else the folder). Its proof makes Apply
 	// refuse a later change, as for Use in.
@@ -365,7 +365,7 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 	const surprises = policy.warnings.filter(warning => !policy.routine.includes(warning));
 	for (const name of before) {
 		if (spheres.includes(name) && after.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
-		else if (!spheres.includes(name) && !after.includes(name)) surprises.push(`${name} loses this source too`);
+		else if (!shown.includes(name) && !after.includes(name)) surprises.push(`${name} loses this source too`);
 	}
 	const kinds = new Map(scan.bundles.map(row => [row.path, row.kind]));
 	for (const sphere of before) {
@@ -378,7 +378,40 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 			surprises.push(`${sphere}: ${name} loads from ${path.basename(other)} instead`);
 		}
 	}
-	return { steps: [proof, ...policy.steps], access: policy.access, warnings: policy.warnings, after, surprises: [...new Set(surprises)] };
+	return { steps: [proof, ...policy.steps], access: policy.access, warnings: policy.warnings, before, after, files, surprises: [...new Set(surprises)] };
+}
+
+/** The files of the installed generation that differ from the accepted commit: edited, added or removed here. */
+function localChanges(ctx: LocalState, record: Record, files: Files) {
+	const accepted = candidate(ctx, record.cache);
+	const upstream = contents(ctx, accepted, selectedSkills(accepted, record.skills));
+	if (fingerprint(files) === fingerprint(upstream)) return [];
+	return [...new Set([...files.keys(), ...upstream.keys()])].filter(key => {
+		const here = files.get(key), there = upstream.get(key);
+		return !here || !there || here.mode !== there.mode || !here.bytes.equals(there.bytes);
+	}).sort();
+}
+
+/**
+ * Remove source: it leaves every sphere that attaches it, and Kit marks it removed; its files stay, so Undo puts it
+ * back as it was. Beyond that gesture: a sphere outside `shown` (the spheres its details showed) that loses it, a
+ * sphere that still gets it, another copy of one of its skills that takes its place, and local edits or additions.
+ */
+function removePlan(ctx: LocalState, scan: Scan, id: string, { bundle, record }: Managed, shown: string[] | undefined) {
+	const direct = directSpheres(scan, bundle);
+	const mark: Step = { type: "patch", path: marker(bundle), format: "json", edits: [{ keys: ["removed"], before: { present: false }, after: value(true) }] };
+	// A damaged source still goes, after its draft says why Kit cannot check it.
+	if (!stat(path.join(generationRoot(bundle, record.generation), "skills"))?.isDirectory()) {
+		const policy = attachments(ctx, scan, id, bundle, direct, false);
+		return { steps: [...policy.steps, mark], access: policy.access, warnings: policy.warnings, before: reachSpheres(scan, bundle),
+			surprises: ["The installed files are missing"] };
+	}
+	const detach = detachPlan(ctx, scan, id, bundle, record.generation, direct, shown ?? direct);
+	const surprises = [...detach.surprises];
+	for (const name of detach.after) if (!direct.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
+	const changed = localChanges(ctx, record, detach.files);
+	if (changed.length) surprises.push(`Local changes in ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}`);
+	return { steps: [...detach.steps, mark], access: detach.access, warnings: detach.warnings, before: detach.before, surprises: [...new Set(surprises)] };
 }
 
 /** What keeps skill `name` off in a sphere's startup plan, from the sphere's `settings` block and its lists alike:
@@ -666,18 +699,27 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		const attached = new Set(reachSpheres(scan, draft.bundle));
 		if (draft.attachSpheres?.some(name => attached.has(name))) refuse("A chosen sphere already uses this source");
 	}
-	if (journal.plan.op === "source-detach") {
-		const direct = new Set(directSpheres(scan, draft.bundle)), chosen = draft.detachSpheres ?? [];
-		if (chosen.some(name => !direct.has(name))) refuse("A chosen sphere no longer uses this source");
-		// Under the lock, against the spheres file as it is now: a sphere linked since, or a copy that takes the
-		// source's place, makes a new draft to review.
+	if (journal.plan.op === "source-detach" || journal.plan.op === "source-remove") {
+		// Under the lock, against the spheres file and the files as they are now: a sphere linked since, a copy that
+		// takes the source's place, or an edit of its files makes a new draft to review.
 		if (!draft.applyGeneration) refuse("The source changed; make a new draft");
-		const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, draft.applyGeneration, chosen);
-		if (!equal(detach.after, draft.spheres) || !equal(detach.surprises, journal.plan.surprises ?? [])) {
+		let fresh;
+		if (journal.plan.op === "source-detach") {
+			const direct = new Set(directSpheres(scan, draft.bundle)), chosen = draft.detachSpheres ?? [];
+			if (chosen.some(name => !direct.has(name))) refuse("A chosen sphere no longer uses this source");
+			const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, draft.applyGeneration, chosen);
+			fresh = { ...detach, spheres: detach.after };
+		} else {
+			const source = managed(ctx, scan).find(source => source.record.id === draft.id);
+			if (!source) refuse("The source changed; make a new draft");
+			const remove = removePlan(ctx, scan, journal.plan.id, source, draft.shown);
+			fresh = { ...remove, spheres: remove.before };
+		}
+		if (!equal(fresh.spheres, draft.spheres) || !equal(fresh.surprises, journal.plan.surprises ?? [])) {
 			// The new draft writes what its review shows: its own policy steps, access and warnings.
-			draft.spheres = detach.after;
-			journal.plan.surprises = detach.surprises;
-			Object.assign(journal.plan, { steps: detach.steps, access: detach.access, warnings: detach.warnings });
+			draft.spheres = fresh.spheres;
+			journal.plan.surprises = fresh.surprises;
+			Object.assign(journal.plan, { steps: fresh.steps, access: fresh.access, warnings: fresh.warnings });
 			journal.effect = hash(JSON.stringify(journal.plan));
 			save(journalPath(ctx, journal.plan.id), journal);
 			throw new SourceReview(journal);
@@ -947,10 +989,11 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		return { draft: bridge.draft(store(ctx, "detach", receipt, view, detach.steps, detach.access, detach.warnings, detach.surprises)) };
 	}
 	if (verb === "remove") {
-		const policy = attachments(ctx, scan, receipt, bundle, directSpheres(scan, bundle), false);
-		const edits = [{ keys: ["removed"], before: { present: false }, after: value(true) }];
-		return { draft: bridge.draft(store(ctx, "remove", receipt, view,
-			[...policy.steps, { type: "patch", path: marker(bundle), format: "json", edits }], policy.access, policy.warnings)) };
+		view.shown = request.spheres === undefined ? undefined : names(request.spheres, "spheres");
+		const remove = removePlan(ctx, scan, receipt, source, view.shown);
+		view.spheres = remove.before;
+		view.applyGeneration = record.generation;
+		return { draft: bridge.draft(store(ctx, "remove", receipt, view, remove.steps, remove.access, remove.warnings, remove.surprises)) };
 	}
 	if (verb === "clash") {
 		const notice = clashes(scan, sources).find(row => row.bundle === bundle && row.sphere === request.sphere && row.name === request.name && row.other === request.winner);

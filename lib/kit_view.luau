@@ -697,8 +697,8 @@ local function row_notice_parts(st, index, item)
 	else
 		title, icon = n.message, "info"
 	end
-	local needs_draft = kind == "learned-skill" or kind == "unused-skill"
-	local ready = not needs_draft or Kit.can_propose(st)
+	local changes = kind == "learned-skill" or kind == "unused-skill"
+	local ready = not changes or Kit.can_propose(st)
 	local key = "proactive-" .. index
 	if kind == "broken-skill" and n.category == "blank-description" and item and Write.can_edit(item) and not st.model.managed_on then
 		return key, title, detail, icon, "Fix", if Write.ready(st) then "kit-w-row-fix=" .. st.stamp .. ":" .. item.index else nil

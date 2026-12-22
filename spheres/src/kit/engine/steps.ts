@@ -47,6 +47,8 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	/** The write adds a project deny (`forward`), or its Undo does (`inverse`): the host needs project-deny-v1 for it. */
 	projectDeny?: { forward: boolean; inverse: boolean };
 	lostReach?: string[]; shadowing?: string[];
+	/** A move or a delete: the spheres that lose named items, with how many, for the draft and the Undo line. */
+	loses?: { sphere: string; items: number }[];
 	/** A change whose gesture names its result (`DIRECT_OPS`): what it does beyond that. Empty: Kit applies at once. */
 	surprises?: string[];
 	restore?: { commit: string; spheres: { name: string; before?: SphereReach; after?: SphereReach }[] };

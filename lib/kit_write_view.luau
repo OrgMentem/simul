@@ -269,10 +269,9 @@ local function review_learned(st, draft, button, overlay)
 	local shadowing = {}
 	for i, path in draft.shadowing do shadowing[i] = Model.short(path, st.model.home) end
 	field("Shadowing", if #shadowing > 0 then table.concat(shadowing, "\n") else "None found", "shadowing")
-	for i, warning in draft.warnings or {} do
-		if warning ~= "This leaves Learned. Every sphere that did not deny it had it." then
-			table.insert(kids, U.text("kit-ro", warning, "warning-" .. i))
-		end
+	-- Why it did not apply at once.
+	for i, line in draft.surprises or {} do
+		table.insert(kids, U.text("kit-ro", home_short(line, st.model.home), "warning-" .. i))
 	end
 	local busy = st.write_busy
 	local cancel = if not busy then "kit-w-clear" else nil
@@ -763,8 +762,10 @@ function V.undo_line(st)
 	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
 	if st.undo_checking and st.write_busy then return "Checking what loads before Keep" end
 	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
-	if (st.undo.op == "delete" or st.undo.op == "remove-link") and st.undo.what then return last end
 	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
+	-- These name their effect themselves (`Write.summary`, the source's `undo_line`).
+	if (st.undo.op == "delete" or st.undo.op == "remove-link" or st.undo.op == "move" or st.undo.op == "file-in"
+		or st.undo.op == "source-remove") and st.undo.what then return last end
 	return "Last change · " .. last
 end
 

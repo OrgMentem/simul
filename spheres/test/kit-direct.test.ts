@@ -276,3 +276,58 @@ test("Turn on counts the home ~/.agents skills in every sphere, a marker-only on
 		expect(on.surprises).toContain(`marked: another skill named docs loads there (${home})`);
 	} finally { f.close(); }
 });
+
+/** Sphere c has no projects folder, so no project is checked for it: it gets `bundle` and b's bundle. */
+function addMarkerSphere(f: ReturnType<typeof fixture>, bundles: string[]) {
+	const raw = JSON.parse(read(f.policy));
+	raw.spheres.push({ name: "c", bundles });
+	json(f.policy, raw);
+}
+
+test("a Delete or a Move that lets another copy take over in a sphere with no project is a surprise", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		const first = skill(f.a, "one"), second = skill(f.a, "two"), copy = skill(f.b, "two", "The other copy");
+		addMarkerSphere(f, [f.a, f.b]);
+		const items = [{ path: first, name: "one", kind: "skill" }, { path: second, name: "two", kind: "skill" }];
+		const surprise = `c: another skill named two loads there (${copy})`;
+		expect(f.plan({ op: "delete", items }).surprises).toEqual([surprise]);
+		expect(f.plan({ op: "delete", ...items[1] }).surprises).toEqual([surprise]);
+		expect(f.plan({ op: "delete", ...items[0] }).surprises).toEqual([]);
+		expect(f.plan({ op: "remove", path: second }).surprises).toContain(surprise);
+	} finally { f.close(); }
+});
+
+test("a Move into a bundle that a list keeps off in a sphere is a surprise, and each losing sphere is named", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		const one = skill(f.a, "one"), two = skill(f.a, "two");
+		addMarkerSphere(f, [f.b]);
+		const raw = JSON.parse(read(f.policy));
+		raw.lists = { quiet: { items: ["skill:two"] } };
+		raw.spheres[2].deny = ["quiet"];
+		json(f.policy, raw);
+		const draft = f.plan({ op: "move", items: [{ path: one, name: "one", kind: "skill" }, { path: two, name: "two", kind: "skill" }], destination: f.b });
+		expect(draft.surprises).toEqual(["c: a list or omp setting keeps two off"]);
+		expect(draft.loses).toEqual([{ sphere: "a", items: 2 }]);
+	} finally { f.close(); }
+});
+
+test("filing a learned skill is a surprise when a same-named skill loads where it went or stayed", () => {
+	const f = fixture();
+	try {
+		fs.mkdirSync(path.join(f.bProject, ".agents"));
+		f.grant(path.join(f.bProject, ".agents"));
+		write(f.rel("omp/managed-skills/csv/SKILL.md"), "---\nname: csv\ndescription: Learned\n---\nBody\n");
+		const plain = f.plan({ op: "file-in", name: "csv", learnedSphere: "b" });
+		expect(plain.surprises).toEqual([]);
+		const copy = skill(f.a, "csv", "A written one");
+		const draft = f.plan({ op: "file-in", name: "csv", learnedSphere: "b" });
+		expect(draft.surprises).toContain(`a: another skill named csv loads there (${copy})`);
+		expect(draft.loses).toEqual([{ sphere: "a", items: 1 }]);
+	} finally { f.close(); }
+});

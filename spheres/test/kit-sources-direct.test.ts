@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { expect, test } from "bun:test";
 import * as path from "node:path";
-import { read } from "./kit-engine-fixture";
+import { manifest, read } from "./kit-engine-fixture";
 import { json, skillName, sourceFixture, type SourceDraft } from "./kit-source-fixture";
 
 type Draft = SourceDraft & { surprises?: string[] };
@@ -243,5 +243,60 @@ test("Stop using finds an installed skill.md that a case-insensitive volume open
 		const line = `a: ${skillName} loads from ${path.basename(f.a)} instead`;
 		if (opens) expect(draft.surprises).toContain(line);
 		else expect(draft.surprises).not.toContain(line);
+	} finally { f.close(); }
+});
+
+test("Remove source with two spheres has no surprise, and Undo restores the source and the spheres file exactly", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a", "b"]);
+		const roots = [installed.bundle, f.policy, f.a, f.b];
+		const before = manifest(roots);
+		const { draft } = f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a", "b"] });
+		expect(draft.surprises).toEqual([]);
+		f.apply(draft);
+		expect(f.list().sources.some(row => row.id === installed.id)).toBe(false);
+		f.undo(draft.id);
+		expect(manifest(roots)).toEqual(before);
+		expect(f.current(installed.id).spheres.slice().sort()).toEqual(["a", "b"]);
+	} finally { f.close(); }
+});
+
+test("Remove source names local edits, a sphere its details did not show, and a copy that takes a skill's place", () => {
+	const f = sourceFixture();
+	try {
+		const first = f.install(plain(f.remote()).url, ["a"]);
+		editPolicy(f.policy, raw => { raw.spheres[1].also_use = ["a"]; });
+		const hidden = f.source<{ draft: Draft }>("remove", { id: first.id, spheres: ["a"] }).draft;
+		expect(hidden.surprises).toEqual(["b loses this source too"]);
+		f.source("close", { draft: hidden.id });
+		editPolicy(f.policy, raw => { delete raw.spheres[1].also_use; });
+		const added = path.join(first.generation, "skills", skillName, "notes.md");
+		fs.writeFileSync(added, "Mine\n");
+		const edited = f.source<{ draft: Draft }>("remove", { id: first.id, spheres: ["a"] }).draft;
+		expect(edited.surprises).toEqual([`Local changes in ${skillName}/notes.md`]);
+		f.source("close", { draft: edited.id });
+		fs.rmSync(added);
+		const second = f.install(plain(f.remote("second")).url, ["a"]);
+		const fallback = f.source<{ draft: Draft }>("remove", { id: first.id, spheres: ["a"] }).draft;
+		expect(fallback.surprises).toEqual([`a: ${skillName} loads from ${path.basename(second.bundle)} instead`]);
+	} finally { f.close(); }
+});
+
+test("Remove source checks again under the Apply lock: a sphere linked since turns it into a draft to review", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const { draft } = f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] });
+		expect(draft.surprises).toEqual([]);
+		editPolicy(f.policy, raw => { raw.spheres[1].also_use = ["a"]; });
+		const policy = read(f.policy);
+		const refused = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(refused.status).toBe(1);
+		expect(read(f.policy)).toBe(policy);
+		const reply = JSON.parse(refused.stdout), fresh = (reply.draft ?? reply) as Draft;
+		expect(fresh.surprises).toEqual(["b loses this source too"]);
+		expect(f.run(["apply", fresh.id, fresh.effect, "--yes", "--json"]).status).toBe(0);
+		expect(f.list().sources.some(row => row.id === installed.id)).toBe(false);
 	} finally { f.close(); }
 });

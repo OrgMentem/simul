@@ -169,3 +169,47 @@ assert(text(many, "4 projects · x: on → not present") and text(many, "Details
 many_st.write.details = true
 assert(text(View.bar(many_st, button), "~/e: 5 → 4 items · ≈50 → ≈40 tokens"))
 print("ok a draft shares lines across projects and compares counts of one kind of check")
+
+-- A draft with no surprise applies at once, and the line beside Undo names who loses the items.
+local function direct_fixture(picked, plan_extra)
+	local st, calls = fixture(picked)
+	st.write_cli = function(cmd, args, input, done)
+		table.insert(calls, { cmd = cmd, args = args, input = input })
+		if cmd == "plan" or cmd == "move-learned" then
+			local raw = { phase = "planned", id = "draft", effect = "hash", op = if cmd == "plan" then input.op else "file-in",
+				selection = if cmd == "plan" then input.items or { input } else { st.model.items[1] },
+				destination = if cmd == "plan" then input.destination else target.path, warnings = {}, steps = {},
+				before = { projects = {} }, after = { projects = {} }, surprises = {} }
+			for key, value in plan_extra do raw[key] = value end
+			done(raw)
+		else done({ phase = "done", id = "draft", op = calls[#calls - 1].input and calls[#calls - 1].input.op or "file-in" }) end
+	end
+	return st, calls
+end
+
+local lose = { loses = { { sphere = "web", items = 2 }, { sphere = "ops", items = 2 } } }
+local moving, moving_calls = direct_fixture({ 3, 6 }, lose)
+Write.act(moving, "kit-w-picks-move")
+Write.act(moving, "kit-w-target", target.path)
+assert(moving_calls[2] and moving_calls[2].cmd == "apply" and moving.write.plan == nil)
+assert(moving.undo.what == "Move · 2 items → Beta · web, ops lose them", moving.undo.what)
+assert(View.undo_line(moving) == moving.undo.what)
+
+local gone, gone_calls = direct_fixture({ 3, 6 }, lose)
+local delete_token = text(View.bar(gone, button), "Delete").p.actions.click:match("=(.*)$")
+Write.act(gone, "kit-w-picks-delete", delete_token)
+assert(gone_calls[2] and gone_calls[2].cmd == "apply")
+assert(gone.undo.what == "Deleted 2 items · web, ops lose them", gone.undo.what)
+print("ok picks Move and Delete with no surprise apply at once and name who loses them")
+
+local filed, filed_calls = direct_fixture({}, { loses = { { sphere = "web", items = 1 } }, lostReach = { "web", "Other" }, shadowing = {} })
+Write.propose_learned(filed, { skill = "skill-1", sphere = "beta" })
+assert(filed_calls[1].cmd == "move-learned" and filed_calls[2] and filed_calls[2].cmd == "apply")
+assert(filed.undo.what == "Move · skill-1 → Beta · web loses it", filed.undo.what)
+print("ok a learned Move with no surprise applies at once")
+
+local held, held_calls = direct_fixture({ 3, 6 }, { surprises = { "c: another skill named skill-3 loads there" } })
+Write.act(held, "kit-w-picks-move")
+Write.act(held, "kit-w-target", target.path)
+assert(#held_calls == 1 and held.write.plan and #held.write.picked == 2)
+print("ok a surprise keeps the picks' draft")

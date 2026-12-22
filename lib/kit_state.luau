@@ -963,7 +963,7 @@ local function cursor(st, dir)
 	end
 end
 
--- A suggestion that drafts a change (move a learned skill, deny an unused one): never on a Kit
+-- A suggestion that makes a change (move a learned skill, deny an unused one): never on a Kit
 -- that another host manages, where the CLI refuses every change.
 function Kit.can_propose(st)
 	return not ((st.model and st.model.managed_on) or st.write_busy or st.recover_id or st.recovery
@@ -1198,7 +1198,7 @@ function Kit.act(st, act, value)
 			local item, col = Kit.unused_target(st, notice)
 			if item and Kit.can_propose(st) then
 				st.selected, st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil, nil
-				Write.act(st, "kit-w-cell-propose", tostring(col.index), item)
+				Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
 			end
 		elseif notice.path:sub(1, 1) ~= "/" then return true
 		elseif notice.kind == "broken-skill" then st.callbacks.open(notice.path)

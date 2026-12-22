@@ -524,10 +524,13 @@ function V.sheet(st, launch)
 		}, { back, button("confirm", "Use my Git login", if not busy then act("resolve-confirm") else nil, "is-primary") }, true)
 	elseif screen == "remove" then
 		local draft = form.draft.source
-		return sheet(st, "Remove source", "trash", {
+		local body = {
 			field("Remove from Also use", table.concat(draft.spheres, ", "), "scope"),
 			field("Remove from Kit", U.plural(#draft.skills, "skill", "skills"), "items"),
-		}, { back, button("remove", "Remove", if not busy then act("apply") else nil, "is-danger ks-remove-apply") }, true, draft.name)
+		}
+		surprise_lines(form.draft, body)
+		return sheet(st, "Remove source", "trash", body,
+			{ back, button("remove", "Remove", if not busy then act("apply") else nil, "is-danger ks-remove-apply") }, true, draft.name)
 	elseif screen == "diff" then return diff(st, form, back)
 	elseif screen == "file" then
 		local file = form.files[form.file]

@@ -2165,16 +2165,16 @@ do
 		not text(View.body(page, nil, cx), "Not read in 30 days") and #requests == 0)
 	click("kit-column=1")
 	notice(5)
-	check("Deny starts a deny draft for the exact skill and sphere, not an apply",
+	check("Deny plans the deny of the exact skill and sphere",
 		#requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "deny"
 			and inputs.request.path == raw.items[1].path and table.concat(inputs.request.spheres, ",") == "alpha")
-	-- No surprise in the plan, but Kit suggested this deny: it still waits for Apply.
 	finish({ version = 1, id = "deny", op = "deny", phase = "planned", effect = "checked", surprises = {},
 		before = { projects = {} }, after = { projects = {} }, selection = { raw.items[1] }, steps = {}, warnings = {},
 		reach = { item = "skill:publish-manual", spheres = { { sphere = "alpha", before = { open = true }, after = { open = false } } }, copies = {} } })
-	check("the reviewed deny names the skill and sphere before Apply",
-		text(View.sheet(page), "Deny · publish-manual in alpha") and text(View.sheet(page), "Apply") and #requests == 0)
-	click("kit-w-clear")
+	check("with no surprise the suggested deny applies at once, as its cell does",
+		#requests == 1 and table.find(requests[1].argv, "apply") and table.find(requests[1].argv, "deny"))
+	finish({ version = 1, id = "deny", op = "deny", phase = "done" })
+	while requests[1] do finish(raw) end
 	click("kit-column=3")
 	-- The Mac's button (the phone's loadout line names the verb on a span; its whole line is the control).
 	local use = node(View.body(page, nil, cx), function(p) return p.title == "Use in gamma" and p.actions ~= nil end)
@@ -4538,13 +4538,31 @@ do
 		and page.sources.form.flip == nil and titled("Use in beta") ~= nil)
 	-- Remove after a chip, in the same details: a refused Apply keeps the Remove source draft.
 	click("kit-s-remove")
+	check("Remove names the spheres its details show", table.concat(inputs.request.spheres, ",") == "alpha,gamma")
 	finish(draft("source-remove", "remove-router", {}, {}))
-	click("kit-s-apply")
+	check("Remove source with no surprise applies from the details", #requests == 1 and table.find(requests[1].argv, "apply")
+		and page.sources.form.screen == "detail")
 	finish({ version = 1, refused = "The source changed; make a new draft", id = "remove-router", op = "source-remove", phase = "planned" })
 	check("a refused Remove stays on Remove source, not on a chip's screen", page.sources.form.screen == "remove"
 		and node(require("../lib/kit_source_view").sheet(page), function(p) return p.head == "Remove source" end) ~= nil)
 	click("kit-s-back")
 	while requests[1] do finish({ version = 1, closed = true }) end
+	click("kit-s-remove")
+	finish(draft("source-remove", "remove-2", { "Local changes in router/SKILL.md" }, {}))
+	sheet = require("../lib/kit_source_view").sheet(page)
+	check("a surprise shows Remove source with its reason and waits", #requests == 0 and node(sheet, function(p) return p.head == "Remove source" end)
+		and node(sheet, function(p) return p.text == "Local changes in router/SKILL.md" end))
+	click("kit-s-back")
+	while requests[1] do finish({ version = 1, closed = true }) end
+	click("kit-s-remove")
+	finish(draft("source-remove", "remove-3", {}, {}))
+	finish({ version = 1, id = "remove-3", op = "source-remove", phase = "done" })
+	check("the Undo line names who loses the skills", node({ c = View.footer(page) }, function(p)
+		return p.text == "Removed Router · alpha, beta lose 1 skill" end) ~= nil)
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		else finish(raw_scan()) end
+	end
 	click("kit-s-close")
 	-- Add source with a remote that Kit has: its details, with a chip for each sphere, not a refusal.
 	click("kit-s-new")

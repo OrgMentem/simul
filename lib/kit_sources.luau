@@ -225,6 +225,13 @@ local function undo_line(draft)
 	local names = {}
 	for _, skill in source.skills or {} do table.insert(names, skill.name) end
 	local skills = if #names > 3 then #names .. " skills" else table.concat(names, ", ")
+	if draft.op == "source-remove" then
+		local lose = source.spheres or {}
+		local line = "Removed " .. source.name
+		if #lose == 0 then return line end
+		return line .. " · " .. table.concat(lose, ", ") .. (if #lose == 1 then " loses " else " lose ")
+			.. (if #names == 1 then "1 skill" else #names .. " skills")
+	end
 	if source.detachSpheres then return source.name .. " out of " .. table.concat(source.detachSpheres, ", ") end
 	return source.name .. " in " .. table.concat(source.attachSpheres or source.spheres or {}, ", ")
 		.. (if skills ~= "" then " · " .. skills else "")
@@ -359,8 +366,9 @@ function apply(st, form)
 				if form.quiet then s.form = nil else show(st, nil) end
 				remember(st, nil)
 			else
-				-- An Add or a Use in that applied at once and failed shows its draft, the cause and Apply.
-				local screen = if form.screen == "skills" then "add" elseif chip_draft(form, draft) then "attach" else form.screen
+				-- An Add, a Use in or a Remove that applied at once and failed shows its draft, the cause and Apply.
+				local screen = if form.screen == "skills" then "add" elseif chip_draft(form, draft) then "attach"
+					elseif draft.op == "source-remove" then "remove" else form.screen
 				form.flip = nil
 				if raw and raw.draft and raw.draft.source then stage(st, form, raw, screen) else form.screen = screen end
 				form.error = why or "Kit could not apply the draft"
@@ -602,8 +610,13 @@ function S.act(st, act, value)
 			pin(st, form, if value == "head" then "HEAD" else nil, "detail", prev)
 		elseif verb == "remove" and form.screen == "detail" then
 			end_chip(form)
-			request(st, "remove", { id = source.id }, function(raw, why)
-				if not why then stage(st, form, raw, "remove") end
+			-- `spheres`: those these details show as using it, so a sphere linked since makes a draft.
+			request(st, "remove", { id = source.id, spheres = source.spheres }, function(raw, why)
+				if why then return end
+				-- With no surprise it applies from the details; a surprise shows the Remove source draft.
+				local now = raw and raw.draft and direct(raw.draft) and available(st)
+				stage(st, form, raw, if now then "detail" else "remove")
+				if now then apply(st, form) end
 			end)
 		end
 	end

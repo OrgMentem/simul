@@ -1529,6 +1529,14 @@ end
 local LIST_FIELDS = { args = true, globs = true }
 local MULTILINE = { description = true, question = true }
 local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-%s.editor"
+
+-- A field Kit opens itself sends no focus event: note the caret here too, so the field stays in view
+-- when a phone's keyboard rises.
+local function caret_to(st, name)
+	st.caret = string.format(FIELD_PATH, name)
+	st.callbacks.reveal(st.caret, "nearest")
+	st.callbacks.focus(st.caret)
+end
 local FIELD_ACTS = { ["kit-w-add-regex"] = true, ["kit-w-drop-regex"] = true, ["kit-w-try"] = true,
 	["kit-w-field-leave"] = true, ["kit-w-field-mine"] = true, ["kit-w-add-field"] = true }
 Write.FIELD_ACTS = FIELD_ACTS
@@ -1982,7 +1990,7 @@ function Write.focus_wanted(st)
 	-- Make conditional: the switch it turned off stays in view beside Globs.
 	if want == "globs" then sheet.shown.alwaysApply = true end
 	sheet.focus = name
-	st.callbacks.focus(string.format(FIELD_PATH, name))
+	caret_to(st, name)
 end
 local focus_wanted = Write.focus_wanted
 
@@ -2077,7 +2085,7 @@ local function field_act(st, act, value)
 		if name == "alwaysApply" then return true end
 		Write.leave_field(st, name)
 		sheet.focus = name
-		st.callbacks.focus(string.format(FIELD_PATH, name))
+		caret_to(st, name)
 	elseif act == "kit-w-field-leave" then
 		if sheet.focus then Write.leave_field(st); st.callbacks.focus("main.app") end
 	elseif act == "kit-w-field-mine" and sheet.mine and sheet.mine.key == "condition" and sheet.rule and sheet.mine.texts then
@@ -2090,7 +2098,7 @@ local function field_act(st, act, value)
 		local key = sheet.conditions[1]
 		if key then
 			sheet.focus = key
-			st.callbacks.focus(string.format(FIELD_PATH, key))
+			caret_to(st, key)
 		end
 	elseif act == "kit-w-field-mine" and sheet.mine and sheet.buffers[sheet.mine.key] then
 		-- The text the reader typed before the file changed: back in the field, saved when they leave it.
@@ -2098,12 +2106,12 @@ local function field_act(st, act, value)
 		Edit.set(sheet.buffers[key], sheet.mine.text)
 		sheet.mine, sheet.errors[key], sheet.focus = nil, nil, key
 		note_draft(st, sheet, key)
-		st.callbacks.focus(string.format(FIELD_PATH, key))
+		caret_to(st, key)
 	elseif act == "kit-w-add-regex" and sheet.rule then
 		add_condition(sheet, "")
 		local key = sheet.conditions[#sheet.conditions]
 		sheet.focus = key
-		st.callbacks.focus(string.format(FIELD_PATH, key))
+		caret_to(st, key)
 	elseif act == "kit-w-drop-regex" and sheet.rule and type(value) == "string" and sheet.buffers[value] and value:match("^regex%-") then
 		-- The × names its result: the condition saves without the row.
 		local i = table.find(sheet.conditions, value)

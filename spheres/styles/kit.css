@@ -137,12 +137,7 @@
 	background: linear-gradient(90deg, transparent, var(--bg-3)), linear-gradient(90deg, transparent, var(--bg-3)), linear-gradient(90deg, transparent, var(--bg-3));
 	animation: kit-kx linear both; animation-timeline: --_kx; }
 @keyframes kit-kx { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
-.kit-mx-b .kit-r > .kit-n { position: sticky; left: 0; z-index: 3; min-width: 240px; }
-/* The names are sticky and have no fill of their own, so a glass window shows no darker block there. A
-   sideways scroll of S px takes S px off the left of each row's cells, which is what passes under the
-   names. 4000 px is past the widest table (40 columns). */
-.kit-mx-b .kit-cells { animation: kit-cut linear both; animation-timeline: --_kx; animation-range: 0px 4000px; }
-@keyframes kit-cut { from { clip-path: inset(-10px 0 0 0); } to { clip-path: inset(-10px 0 0 4000px); } }
+.kit-mx-b .kit-r > .kit-n { position: sticky; left: 0; z-index: 3; min-width: 240px; background: var(--_kf); }
 /* A reveal target (kit_view `reach`): `nearest` ignores scroll-padding, so
    the keyboard's row reaches up past the fixed headings and the sphere's
    heading reaches left past the fixed names. */
@@ -150,6 +145,9 @@
 .kit-n > .kit-reach { top: -52px; bottom: 0; left: 0; width: 1px; }
 .sf-region.sf-region .kit-mx-h .kit-sh { position: relative; }
 .kit-sh > .kit-reach { top: 0; right: 0; left: -240px; height: 1px; }
+.kit-grp > .kit-r:not(.kit-g,.is-other,.is-more):hover > .kit-n { background: linear-gradient(var(--sf-shade), var(--sf-shade)), var(--_kf); }
+.kit-grp > .kit-r.is-sel > .kit-n { background: linear-gradient(var(--_j), var(--_j)), var(--_kf); }
+.kit-r.kit-g > .kit-n { background: linear-gradient(var(--_h), var(--_h)), var(--_kf); }
 .kit-r.is-cur > .kit-n { box-shadow: inset 1px 1px 0 var(--l3), inset 0 -1px 0 var(--l3); }
 /* A notice line is 600 px wide and stays at the left with the names, so a
    sideways scroll never cuts it. A Mac table that scrolls shows at least
@@ -878,7 +876,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
 		& .kit-mx.kit-mx::after { display: none; }
 		& .kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; box-shadow: none; }
+		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
 		& .kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 	}
 }
@@ -887,7 +885,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
 		& .kit-mx.kit-mx::after { display: none; }
 		& .kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; box-shadow: none; }
+		& .kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
 		& .kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 	}
 }
@@ -895,7 +893,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 	.kit-mx.kit-mx > .kit-mx-b { overflow-x: hidden; }
 	.kit-mx.kit-mx::after { display: none; }
 	.kit-mx.kit-mx.kit-mx > .kit-mx-b > * { min-width: 0; }
-	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; box-shadow: none; }
+	.kit-mx-b .kit-r > .kit-n.kit-n.kit-n.kit-n { position: relative; min-width: 0; background: none; box-shadow: none; }
 	.kit-grp.kit-grp :is(.kit-nt, .kit-rvw, .ks-row-notice) { position: static; align-self: stretch; width: auto; max-width: none; }
 }
 

@@ -4483,6 +4483,11 @@ do
 		and not shown("question") and not shown("try") and visible(View.body(page, nil, phone), "Add field"))
 	Kit.act(page, "kit-w-add-field", "question")
 	check("a picked field opens with the caret", shown("question") and page.fields.focus == "question")
+	local seen
+	page.callbacks.reveal = function(path) seen = path end
+	View.body(page, nil, { cols = 48, rows = 26 })
+	check("a keyboard that rises after Add field keeps the new field in view",
+		seen ~= nil and seen:match("%.field%-question%.editor$") ~= nil)
 	local item = require("../lib/kit_write").item(page, page.selected)
 	require("../lib/kit_write").load_fields(page, item)
 	rule_fields[6] = { key = "globs", present = false }

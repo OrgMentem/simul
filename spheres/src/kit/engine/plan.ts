@@ -2004,6 +2004,8 @@ function itemReach(was: SphereView[], now: SphereView[], items: readonly Item[],
 /** An omp setting that the views do not read and that keeps a skill out of a session in this sphere: in the user's
  * config, the project config of the sphere's folder or the sphere's own settings. */
 function skillKeptOut(name: string, agentDir: string, { folder, writes }: SphereView) {
+	// omp merges this file into the project config too, and this proof does not read it.
+	if (folder && exists(path.join(folder, ".omp", "settings.json"))) return true;
 	const configs = [profileConfig(agentDir, []), folder ? profileConfig(path.join(folder, ".omp"), []) : undefined];
 	const values = (id: string) => [writes.find(write => write.id === id)?.value,
 		...configs.map(config => id.split(".").reduce<unknown>((at, key) => isMap(at) ? at[key] : undefined, config))].filter(value => value !== undefined);

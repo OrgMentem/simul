@@ -106,6 +106,10 @@ test.if(!!omp)("a Move into a sphere's own .agents keeps its draft for a server,
 		expect(server.surprises).toContain(`No project that omp checked loads tracker from ${own}`);
 		const request = { op: "move", path: file, name: "review", kind: "skill", destination: own };
 		expect(f.plan(request).surprises).toEqual([]);
+		// omp also reads this file, and the proof does not: the draft stays.
+		const settings = write(path.join(f.aProject, ".omp/settings.json"), "{}\n");
+		expect(f.plan(request).surprises).toEqual([`No project that omp checked loads review from ${own}`]);
+		fs.rmSync(settings);
 		// The config of the sphere's own folder names the only skills its sessions load.
 		write(path.join(f.aProject, ".omp/config.yml"), "skills:\n  includeSkills: [deploy-*]\n");
 		expect(f.plan(request).surprises).toEqual([`No project that omp checked loads review from ${own}`]);

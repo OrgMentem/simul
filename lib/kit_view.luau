@@ -1648,14 +1648,6 @@ end
 -- where the pane beside the table may not be drawn.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
-	-- The open item covers the list on a phone, upright or on its side, and in a very narrow pane.
-	st.covers = cx ~= nil and (cx.cols <= 70 or (cx.rows <= 25 and cx.cols <= 130))
-	-- A keyboard that rises under the field with the caret, or a resize, brings that field back into view.
-	local rows = cx and cx.rows
-	if st.rows_seen ~= rows then
-		st.rows_seen = rows
-		if st.caret and ((st.fields and st.fields.focus) or st.project_focus) then st.callbacks.reveal(st.caret, "center") end
-	end
 	local children, shown = {}, 0
 	if status_text and status_text ~= "ready" then
 		-- Simul's Arena: Spheres is absent, older or newer than this Simul, or
@@ -1768,8 +1760,10 @@ function V.footer(st)
 		local needs_you = not st.review and st.model.columns[st.column] ~= nil
 		bar, slim = Writes.bar(st, button, "foot", needs_you)
 	end
-	-- On a phone the open item covers the list with its own verbs: the chips' foot waits under it.
+	-- On a phone the open item covers the list with its own verbs: the chips' foot waits under it,
+	-- and so does the picks' bar, which the Mac draws beside the item.
 	local chipbar = if writable and not st.selected then chip_bar(st) else nil
+	if bar and st.selected and st.write.picked and not st.write.request then bar.p.class ..= " kit-ch-dk" end
 	if chipbar then
 		-- The phone shows the chips' foot; the Mac keeps today's bar.
 		if bar then bar.p.class ..= " kit-ch-dk" end

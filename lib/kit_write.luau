@@ -2942,8 +2942,8 @@ function Write.key(st, key, item)
 	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
 	if st.local_undo and key.name == "u" then return Write.local_undo(st) end
 	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo", st.undo.receipt or st.undo.id) end
-	-- The bar of the picks names what these keys act on, unless the open item covers it.
-	local picked = st.write.picked and not (st.selected and st.covers)
+	-- The bar of the picks names what these keys act on.
+	local picked = st.write.picked
 	if picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
 	if key.name == "backspace" or key.name == "delete" then

@@ -1397,6 +1397,12 @@ function Kit.event(st, ev)
 	return true
 end
 
+-- A keyboard that rises under the field with the caret, or a resize, brings that field back into view.
+-- The host's resize hook calls it: the drawing must not follow the pane's size (tests/client_size.test.sh).
+function Kit.resized(st)
+	if st.caret and ((st.fields and st.fields.focus) or st.project_focus) then st.callbacks.reveal(st.caret, "center") end
+end
+
 function Kit.key(st, key, bound)
 	if not st or not st.entered and not st.active or type(key) ~= "table" then return false end
 	local name = key.name
@@ -1432,9 +1438,6 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" and not (st.recover_id or st.recovery or st.consent_pending) then Kit.act(st, "kit-w-clear") end
 		return plain and name ~= "tab"
 	end
-	-- Where the open item covers the list (`V.body`), no key moves the cursor or picks behind it.
-	local covered = st.selected ~= nil and st.covers == true and not st.write.form
-	if covered and plain and name == "space" and not (st.find or st.project_focus or (st.fields and st.fields.focus)) then return true end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.display)) then
 		-- A verb key acts on the open item: it is the one the reader sees.
 		local item = Write.item(st, st.selected or st.cursor_key)
@@ -1470,7 +1473,6 @@ function Kit.key(st, key, bound)
 		end
 		return true
 	end
-	if covered then return plain end
 	if bound then return Kit.act(st, bound.act, bound.value) end
 	return false
 end

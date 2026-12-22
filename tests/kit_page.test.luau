@@ -4497,7 +4497,7 @@ do
 	check("a picked field opens with the caret", shown("question") and page.fields.focus == "question")
 	local seen
 	page.callbacks.reveal = function(path) seen = path end
-	View.body(page, nil, { cols = 48, rows = 26 })
+	Kit.resized(page)
 	check("a keyboard that rises after Add field keeps the new field in view",
 		seen ~= nil and seen:match("%.field%-question%.editor$") ~= nil)
 	local item = require("../lib/kit_write").item(page, page.selected)
@@ -5073,7 +5073,7 @@ do
 	Kit.event(page, { ev = "focus", id = field })
 	View.body(page, nil, narrow)
 	table.clear(reveals)
-	View.body(page, nil, { cols = 100, rows = 22 })
+	Kit.resized(page)
 	check("a keyboard that shortens the pane brings the field with the caret back into view",
 		table.find(reveals, field) ~= nil)
 
@@ -5148,12 +5148,20 @@ do
 	page.write.form = nil
 	Kit.key(page, { name = "space", text = " " })
 
-	View.body(page, nil, { cols = 50, rows = 40 })
-	local picks = page.write.picked
+	View.body(page, nil, { cols = 48, rows = 40 })
 	Kit.key(page, { name = "j", text = "j" }, { act = "kit-cursor-down" })
+	local followed = page.selected == page.cursor_key and page.selected ~= shown.key
 	Kit.key(page, { name = "space", text = " " })
-	check("where the open item covers the list, j and space change nothing behind it",
-		page.selected == shown.key and page.cursor_key == shown.key and page.write.picked == picks)
+	check("on any pane size the open item follows the cursor, and space picks it",
+		followed and page.write.picked ~= nil and page.write.picked[1] == page.selected)
+	local bars = {}
+	for _, node in View.footer(page)[1].c do
+		if (node.p.class or ""):find("kit-bar", 1, true) then table.insert(bars, node.p.class) end
+	end
+	check("under an open item a phone draws no picks bar", #bars == 1 and bars[1]:find("kit-ch-dk", 1, true) ~= nil)
+	Kit.act(page, "kit-w-clear")
+	shown = page.visible[1]
+	Kit.act(page, "kit-row", page.stamp .. ":" .. shown.index)
 
 	Kit.event(page, { ev = "focus", id = "main.app.kit-item.project-field.project" })
 	local typed = page.project.text

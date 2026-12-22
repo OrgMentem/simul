@@ -280,6 +280,7 @@ local block = {
 		return { page = ctx.page, active = ctx.active, scope = ctx.scope, checkouts = Mode.get(ctx.ui).checkouts,
 			moved_to = ctx.moved_to, seen_moves = ctx.seen_moves, inventory_selected = ctx.inventory_selected, kit = Kit.save(Kit.get(ctx.ui)) }
 	end,
+	resize = function(ctx) Kit.resized(Kit.get(ctx.ui)) end,
 	view = function(ctx, cx)
 		ctx.cx = cx
 		refresh(ctx)

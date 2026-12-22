@@ -5042,6 +5042,32 @@ do
 	end)
 	check("picking gives the foot one bar: the count, the verbs, then Done, and no sphere row",
 		table.concat(order, " ") == "name move delete done")
+
+	local searched = true
+	for _, i in { 1, 2 } do
+		local act
+		any_node(foot(), function(p)
+			if p.key == "find" and p.actions then act = p.actions.click end
+			return false
+		end)
+		if act then Kit.act(page, act) else searched = false end
+		Kit.key(page, { name = "x", text = page.model.items[i].name })
+		Kit.progress(page)
+		Kit.act(page, "kit-chip-pick", page.stamp .. ":" .. i)
+		Kit.act(page, "kit-find-clear")
+		Kit.act(page, "kit-find-close")
+		Kit.progress(page)
+	end
+	local move
+	any_node(foot(), function(p)
+		if p.key == "move" and p.actions then move = p.actions.click end
+		return false
+	end)
+	Kit.act(page, move or "")
+	check("the Select bar opens Find, picks outlast two searches, and Move to gets them all",
+		searched and page.write.form ~= nil and #page.write.form.items == 2)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
 	Kit.act(page, "kit-chip-clear")
 
 	Kit.act(page, "kit-review", "new")

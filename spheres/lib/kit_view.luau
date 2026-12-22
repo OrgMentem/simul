@@ -1715,6 +1715,13 @@ local function in_view(st, item)
 	return item.shown_at == st.layout_generation
 end
 
+-- A verb of the phone's Select bar: its words, or its glyph on a narrow phone (kit.css).
+local function pick_verb(key, label, name, act, icon, class)
+	return U.el("button", { key = key, class = "ar-btn" .. (class or "") .. (if act then "" else " is-off"), title = label,
+		attrs = { ["aria-label"] = name, ["aria-disabled"] = if not act then "true" else nil },
+		actions = if act then { click = act } else nil }, { U.icon(icon), U.text("ar-btn-l", label) })
+end
+
 local function chip_bar(st)
 	if not chipbar_shows(st) then return nil end
 	local items, extra = Write.picks(st), {}
@@ -1739,13 +1746,14 @@ local function chip_bar(st)
 		table.insert(lines, U.text("kit-chipbar-s", tostring(#extra) .. " cannot move", "state"))
 	end
 	-- The verbs take the picks that can move. They are always there, dim with none, so no target moves.
-	local move = button("move", "Move to…", if #items > 0 then "kit-w-picks-move" else nil)
-	move.p.attrs["aria-label"] = "Move " .. U.plural(#items, "item", "items") .. " to…"
-	table.insert(acts, move)
-	local delete = button("delete", "Delete", if #items > 0 then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "kit-del")
-	delete.p.attrs["aria-label"] = "Delete " .. U.plural(#items, "item", "items")
-	table.insert(acts, delete)
-	return U.div("kit-bar kit-chipbar kit-ch-ph", { U.div("kit-chipbar-t", lines, "t"),
+	table.insert(acts, pick_verb("move", "Move to…", "Move " .. U.plural(#items, "item", "items") .. " to…",
+		if #items > 0 then "kit-w-picks-move" else nil, "arrow-right"))
+	table.insert(acts, pick_verb("delete", "Delete", "Delete " .. U.plural(#items, "item", "items"),
+		if #items > 0 then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "trash", " kit-del"))
+	-- The nav row waits under this bar, so Find opens from here; picks outlast each search.
+	local find = U.el("button", { key = "find", class = "ar-btn kit-chipbar-find" .. (if st.query.text ~= "" then " is-on" else ""),
+		title = "Find", attrs = { ["aria-label"] = "Find" }, actions = { click = "kit-find" } }, { U.icon("search") })
+	return U.div("kit-bar kit-chipbar kit-ch-ph", { U.div("kit-chipbar-t", lines, "t"), find,
 		U.div("kit-chipbar-a", acts, "acts"), button("done", "Done", "kit-chip-clear", "kit-select") }, "chipbar")
 end
 

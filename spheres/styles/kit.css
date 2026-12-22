@@ -936,6 +936,14 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 .kit-chipbar-s { overflow: hidden; color: var(--t2); font: 13px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
 .kit-chipbar-a { display: flex; flex: none; gap: 6px; }
 .kit-chipbar-a > .ar-btn { flex: none; }
+.kit-chipbar-a .sf-icon { display: none; }
+.sf-region.sf-region .kit-chipbar > .kit-chipbar-find.kit-chipbar-find { flex: none; justify-content: center; width: 44px; padding: 0; border-radius: 22px; }
+.sf-region.sf-region .kit-chipbar > .kit-chipbar-find.is-on { color: var(--sf-c-accent); }
+@media (max-width: 379px) {
+	.kit-chipbar-a .ar-btn-l { display: none; }
+	.kit-chipbar-a .sf-icon { display: flex; }
+	.sf-region.sf-region .kit-chipbar > .kit-chipbar-a > .ar-btn.ar-btn { justify-content: center; width: 44px; padding: 0; }
+}
 
 /* The phone's last group: what the sphere in view does not get, folded to its heading. */
 .kit-mx-b .kit-nl { margin-top: 8px; }

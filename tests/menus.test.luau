@@ -581,6 +581,9 @@ do
 	end)
 	check("the response's menu leads with Copy response and offers the turn", response ~= nil
 		and menu_of(response)[2].label == "Copy response" and has(menu_of(response), "copy-turn=7") and has(menu_of(response), "copy-prompt=7"))
+	check("a message's menu holds only the message's entries, not the agent's",
+		response ~= nil and bubble_menu ~= nil and not has(menu_of(response), "dismiss=7") and not has(bubble_menu, "dismiss=7")
+			and not has(menu_of(response), "sheet-new=/work/ledger") and not has(menu_of(response), "copy-path=a7|/work/ledger"))
 	check("the header's menu offers the prompt and the turn in its copy group, its copy row named",
 		has(menu_of(Fake.by_key(held_card, "main")), "copy-prompt=7") and has(menu_of(Fake.by_key(held_card, "main")), "copy-turn=7")
 			and entry(menu_of(Fake.by_key(held_card, "main")), "copy").hidden == nil)
@@ -593,17 +596,11 @@ do
 		end
 	end)
 	check("the text box's own field still sits under no menu", fields_covered == 0)
-	-- A small pane: the lead stays a row of its own, the rest behind Copy….
-	local small = Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true, noun = "card", lead = "response" }) or {}
-	check("a small pane keeps the held part's copy as a row, the others behind Copy…",
-		small[2].id == "copy-text=7" and entry(small, "menu-sheet=copy:copy-path=a7|/work/ledger") ~= nil and not has(small, "copy-turn=7")
-			and entry(small, "copy").hidden == true, table.concat(ids(small), " "))
-	-- No response: no lead, so Tern's copy row stays named.
+	-- No response: the response part has no menu of its own.
 	local quiet = agent(40, "idle", "idle", {})
 	TurnCopy.source.prompt = function(): (string?, boolean) return "go", true end
-	local unled = Menus.agent(quiet, "agents", NOW, nil, nil, { noun = "card", lead = "response" }) or {}
-	check("a part with no copy of its own keeps Tern's named copy row", entry(unled, "copy").label == "Copy card text"
-		and has(unled, "copy-prompt=40") and not has(unled, "copy-turn=40"))
+	check("a part with nothing to copy has no message menu", Menus.message(quiet, "response") == nil
+		and Menus.message(quiet, "prompt") ~= nil and not has(Menus.message(quiet, "prompt") or {}, "copy-turn=40"))
 	TurnCopy.source = saved
 end
 -- An agent's session: its file's path and the command that resumes it.

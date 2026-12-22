@@ -231,7 +231,7 @@ See [Simul keys](keys.md) for lane navigation and
 - On the phone, Simul's fields have no autocorrect, suggestions, dictation, Space bar caret movement, selection handles or Speak.
 - On the phone, you cannot select part of a card's text: Tern's phone
   layout has no text selection in Simul, and a touch and hold on the prompt
-  or the response opens the card menu. Use **Copy prompt**, **Copy response**
+  or the response opens its message menu. Use **Copy prompt**, **Copy response**
   or **Copy turn**. While you reply, touch and hold on the message keeps the
   reply field instead.
 - An **Edit & resend** from a menu puts the message in the reply field, but

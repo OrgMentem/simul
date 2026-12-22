@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.452.1
+
+- On the phone, the prompt and the response on an open card no longer shrink under your thumb when you start a slow scroll. Touch and hold still opens the message menu.
+
 ## Changes in 0.452.0
 
 - Spheres: **Move to…** and **Delete** for picked items, **Move to** for a learned skill, **Deny in** on an unused skill, **Remove** for a Git source and a clean **Move to Kit** apply at once. The line beside **Undo** names the spheres that lose the items. A draft opens only when the change does more than you asked.

@@ -1921,6 +1921,10 @@ do
 	check("the phone's Needs you shows a lone fault as its entry, and the new skills' review",
 		notices ~= nil and visible(notices, "Needs you") and visible(notices, "annotation")
 		and not visible(notices, "1 fault") and visible(notices, "1 new learned skill"))
+	check("the lone fault's hold menu opens the review that holds Dismiss", any_node(notices, function(p)
+		for _, row in (p.key ~= "ny-new" and p.actions and p.actions.hold) or {} do if row.id == "kit-review=fault" then return true end end
+		return false
+	end))
 	local function badge(phone_too)
 		for _, node in View.footer(twin) do
 			if any_node(node, function(p) return p.key == "review-new" and (p.class or ""):find("kit-rc", 1, true) ~= nil
@@ -4509,6 +4513,17 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":2")
 	answer_fields(rule_fields)
 	check("opening the item again shows only the set fields", not shown("globs") and not shown("question"))
+
+	do
+		local raw = two_spheres()
+		raw.columns[1].cells["1"] = { state = "closed", reason = "Off in its source file" }
+		local alone = new_page(raw)
+		Kit.act(alone, "kit-row", alone.stamp .. ":1")
+		Kit.act(alone, "kit-projects")
+		check("an item that no sphere's folder loads can still be checked in a typed project folder",
+			by_key(View.body(alone, nil, phone), "project-field") ~= nil)
+		Kit.leave(alone)
+	end
 
 	Kit.act(page, "kit-projects")
 	table.clear(requests)

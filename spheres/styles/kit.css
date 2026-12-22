@@ -274,32 +274,33 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 .sf-region.sf-region .kit-status .ar-btn { flex: none; min-height: 26px; padding: 0 10px; font-size: 12px; }
 
 /* Where every column fits, the table cannot scroll sideways and nothing passes under the fixed names:
-   they draw no fill, so a glass window shows no dark block and the row's shade has one tone. */
-.kit-mx { container: kitmx / inline-size; }
-@container kitmx (width >= 326px) { .kit-mx.is-c1 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 404px) { .kit-mx.is-c2 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 482px) { .kit-mx.is-c3 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 560px) { .kit-mx.is-c4 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 638px) { .kit-mx.is-c5 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 716px) { .kit-mx.is-c6 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 794px) { .kit-mx.is-c7 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 872px) { .kit-mx.is-c8 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 950px) { .kit-mx.is-c9 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1028px) { .kit-mx.is-c10 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1106px) { .kit-mx.is-c11 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1184px) { .kit-mx.is-c12 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1262px) { .kit-mx.is-c13 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1340px) { .kit-mx.is-c14 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1418px) { .kit-mx.is-c15 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1496px) { .kit-mx.is-c16 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1574px) { .kit-mx.is-c17 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1652px) { .kit-mx.is-c18 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1730px) { .kit-mx.is-c19 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1808px) { .kit-mx.is-c20 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1886px) { .kit-mx.is-c21 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 1964px) { .kit-mx.is-c22 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 2042px) { .kit-mx.is-c23 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
-@container kitmx (width >= 2120px) { .kit-mx.is-c24 .kit-mx-b .kit-r > .kit-n.kit-n { background: transparent; } }
+   they draw no fill, so a glass window shows no dark block and the row's shade has one tone. The widths
+   are the rows' own (`is-cN` above), against the body's, which leaves out a scrollbar that takes room. */
+.kit-mx-b { container: kitmx / inline-size; }
+@container kitmx (width >= 318px) { .kit-mx.is-c1 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 396px) { .kit-mx.is-c2 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 474px) { .kit-mx.is-c3 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 552px) { .kit-mx.is-c4 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 630px) { .kit-mx.is-c5 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 708px) { .kit-mx.is-c6 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 786px) { .kit-mx.is-c7 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 864px) { .kit-mx.is-c8 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 942px) { .kit-mx.is-c9 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1020px) { .kit-mx.is-c10 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1098px) { .kit-mx.is-c11 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1176px) { .kit-mx.is-c12 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1254px) { .kit-mx.is-c13 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1332px) { .kit-mx.is-c14 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1410px) { .kit-mx.is-c15 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1488px) { .kit-mx.is-c16 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1566px) { .kit-mx.is-c17 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1644px) { .kit-mx.is-c18 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1722px) { .kit-mx.is-c19 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1800px) { .kit-mx.is-c20 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1878px) { .kit-mx.is-c21 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 1956px) { .kit-mx.is-c22 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 2034px) { .kit-mx.is-c23 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
+@container kitmx (width >= 2112px) { .kit-mx.is-c24 .kit-r > .kit-n.kit-n.kit-n { background: transparent; } }
 
 /* --------------------------------------------- the pane beside the table */
 

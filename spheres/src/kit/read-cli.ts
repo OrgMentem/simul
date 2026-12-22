@@ -128,18 +128,21 @@ interface ProjectEntry { project: string; list: string }
  */
 type ProjectDenied = KitItem & { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
 /**
- * References to the table in a reply. A list that many entries deny can match every item, so past this total
- * each item names PROJECT_DENY_SHOWN entries and counts the rest, which a check of the folder still lifts.
+ * Entries that every item names in a reply. The others follow while the reply has room for them, at most
+ * PROJECT_DENY_BYTES in all: a list that many entries deny can match every item. An item counts what it leaves
+ * out, which a check of the folder still lifts.
  */
-const PROJECT_REFERENCES_SHOWN = 40_000, PROJECT_DENY_SHOWN = 8;
+const PROJECT_DENY_SHOWN = 8, PROJECT_DENY_BYTES = 160_000;
 /** Entries in a reply's table: only those an item names, and at most this many, so folder paths stay bounded. */
 const PROJECT_ENTRIES_SHOWN = 400;
 
 /**
  * Records on each item the project entries that deny it, and returns the entries; nothing when no entry denies.
- * The sphere columns check the projects folders, not these.
+ * Entries that Kit can lift come first, for all items, since only a named one has its Allow without a check.
+ * `room` is what the reply has left, in bytes, with the entries it gets. The sphere columns check the projects
+ * folders, not these.
  */
-export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): ProjectEntry[] | undefined {
+export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[], room: (table: ProjectEntry[]) => number): ProjectEntry[] | undefined {
 	if (!policy.present) return undefined;
 	const table: ProjectEntry[] = [];
 	const rows: { project: string; list: string; own: boolean; index?: number }[] = Object.entries(policy.projects).flatMap(([project, entry]) => {
@@ -147,24 +150,43 @@ export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): 
 		return entry.deny.map(list => ({ project, list, own: own.includes(list) }));
 	});
 	if (!rows.length) return undefined;
-	const matched = items.map(item => {
-		const target = { kind: item.kind as ItemKind, id: item.name };
-		return rows.filter(row => policy.lists[row.list]?.items.some(text => itemMatches(text, target)));
+	const denied = items.flatMap(item => {
+		const target = { kind: item.kind as ItemKind, id: item.name }, label = `${item.kind}:${item.name}`;
+		const hits = rows.filter(row => policy.lists[row.list]?.items.some(text => itemMatches(text, target)));
+		return hits.length ? [{ item, hits, lifts: hits.filter(row => row.own && policy.lists[row.list].items.includes(label)), shown: new Set<typeof rows[number]>() }] : [];
 	});
-	const limit = matched.reduce((total, hits) => total + hits.length, 0) <= PROJECT_REFERENCES_SHOWN ? Infinity : PROJECT_DENY_SHOWN;
-	for (const [at, item] of items.entries()) {
-		const label = `${item.kind}:${item.name}`;
-		const shown = new Set<string>(), left = new Set<string>();
-		for (const row of matched[at]) {
-			if ((item.projectDeny?.length ?? 0) >= limit
-				|| row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) { left.add(row.project); continue; }
-			row.index ??= table.push({ project: row.project, list: row.list });
-			shown.add(row.project);
-			(item.projectDeny ??= []).push(row.index);
-			if (row.own && policy.lists[row.list].items.includes(label)) (item.projectLift ??= []).push(row.index);
+	type Denied = typeof denied[number];
+	const show = ({ shown }: Denied, row: typeof rows[number]) => {
+		if (row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) return;
+		row.index ??= table.push({ project: row.project, list: row.list });
+		shown.add(row);
+	};
+	const record = () => {
+		for (const { item, hits, lifts, shown } of denied) {
+			const named = hits.filter(row => shown.has(row)), projects = new Set(named.map(row => row.project));
+			const lift = lifts.filter(row => shown.has(row));
+			if (named.length) item.projectDeny = named.map(row => row.index!);
+			if (lift.length) item.projectLift = lift.map(row => row.index!);
+			item.projectDenyMore = new Set(hits.filter(row => !projects.has(row.project)).map(row => row.project)).size || undefined;
 		}
-		for (const project of shown) left.delete(project);
-		if (left.size) item.projectDenyMore = left.size;
+	};
+	for (const each of denied) for (const row of each.lifts.slice(0, PROJECT_DENY_SHOWN)) show(each, row);
+	for (const each of denied) for (const row of each.hits) {
+		if (each.shown.size >= PROJECT_DENY_SHOWN) break;
+		show(each, row);
+	}
+	record();
+	if (denied.some(({ hits, shown }) => shown.size < hits.length)) {
+		let left = Math.min(PROJECT_DENY_BYTES, room(table));
+		for (const wanted of ["lifts", "hits"] as const) for (const each of denied) for (const row of each[wanted]) {
+			if (each.shown.has(row)) continue;
+			// At most: the entry in the table, then `,400` on the item, and for a lift its `projectLift` too.
+			left -= (row.index === undefined ? Buffer.byteLength(JSON.stringify({ project: row.project, list: row.list })) + 1 : 0)
+				+ (wanted === "lifts" ? 24 : 4);
+			if (left < 0) break;
+			show(each, row);
+		}
+		record();
 	}
 	return table.length ? table : undefined;
 }
@@ -290,7 +312,6 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 			estimated: !!estimate, remoteDependent, reason, bundles: report?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
-	const projectEntries = markProjectDenies(policy, items);
 	if (omp && scan.kitFolder && policy.present) {
 		const checked = columns.filter(col => col.checked);
 		if (checked.length) {
@@ -300,12 +321,14 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		}
 	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
-	return { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, reach, ...unverified, ownerSources, closedAdoptions: [...adoptions.closed],
+	const reply = { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, reach, ...unverified, ownerSources, closedAdoptions: [...adoptions.closed],
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
-		lists: otherListChoices(policy), ...(projectEntries && { projectEntries }),
-		omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
+		lists: otherListChoices(policy), omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
+	const projectEntries = markProjectDenies(policy, items, table =>
+		OUTPUT_LIMIT - Buffer.byteLength(JSON.stringify({ ...reply, projectEntries: table })));
+	return projectEntries ? { ...reply, projectEntries } : reply;
 }
 
 function effectiveProjection() {

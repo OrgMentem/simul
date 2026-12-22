@@ -1124,12 +1124,18 @@ local function sphere_fault(st, item, col)
 end
 
 -- A faulted item's line in Needs you: its first notice and fix, else the fix for its state.
+-- The lone fault's line in Needs you. Its hold menu opens the review, which holds Dismiss.
 local function fault_line(st, item, col, name)
+	local review = { label = "Review", act = "kit-review=fault", icon = "chev-r" }
 	for _, index in item.proactive or {} do
 		local kind = st.model.row_notices[index].kind
 		if kind == "learned-skill" or kind == "unused-skill" then continue end
 		local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
-		if key then return notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true, more) end
+		if key then
+			local menu = table.clone(more or {})
+			table.insert(menu, review)
+			return notice_line("ny-" .. key, name, title .. (if detail then " · " .. detail else ""), icon, label, act, true, menu)
+		end
 	end
 	local cell = Model.cell(item, col)
 	local title = Model.tilde(item.notice, st.model.home) or (if cell.fault then cell.label else "Fault")
@@ -1139,7 +1145,7 @@ local function fault_line(st, item, col, name)
 	local fix_label, fix = Writes.fix(st, item)
 	local open = "kit-row=" .. st.stamp .. ":" .. item.index
 	return notice_line("ny-" .. item.index, name, if cell.tone == "lost" then detail or title else title .. (if detail then " · " .. detail else ""),
-		"warn", fix_label or "Open", if fix_label then fix else open, true, if fix then { { label = "Open", act = open, icon = "chev-r" } } else nil)
+		"warn", fix_label or "Open", if fix_label then fix else open, true, nodes(if fix_label then { label = "Open", act = open, icon = "chev-r" } else nil, review))
 end
 
 -- An item's name in a line of Needs you, with its bundle when another bundle has the name.
@@ -1985,14 +1991,15 @@ local function check_line(st, item)
 end
 
 -- Folded to one line. Open: the entries that deny the item in a project, then the project folders of
--- the spheres that get it (the one in view first). A picked folder, or ⏎ in the field, is checked with
+-- the spheres that get it (the one in view first), and a field for any other folder. A picked folder, or ⏎ in the field, is checked with
 -- omp; the verb shows for a project below a sphere's projects folder.
 local function projects_block(st, item)
 	local model = st.model
 	local entries, more = item.project_denies or {}, item.projectDenyMore or 0
-	local spheres = if model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
-		then Model.project_spheres(model, item, st.column) else {}
-	if #spheres == 0 and #entries == 0 and more == 0 then return nil end
+	-- A project can load an item that no sphere's own folder loads, so the check does not need a sphere.
+	local checks = model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
+	local spheres = if checks then Model.project_spheres(model, item, st.column) else {}
+	if not checks and #entries == 0 and more == 0 then return nil end
 	local open = st.projects_open == true
 	local denied = #entries + more
 	local summary = if denied == 0 then nil
@@ -2022,7 +2029,7 @@ local function projects_block(st, item)
 			U.text("kit-pd-l", "Off in " .. more .. " more " .. (if more == 1 then "project" else "projects"), "l") }, "pd-more"))
 	end
 	-- Entries past the reply's table have no row: the folder field still checks and lifts them.
-	if #spheres > 0 or more > 0 then
+	if checks or more > 0 then
 		for _, sphere in spheres do
 			local choices = project_choices(st, sphere)
 			if choices then table.insert(kids, U.div("kit-proj-s", { U.text("kit-fl", sphere.name, "l"), choices }, "s" .. sphere.index)) end

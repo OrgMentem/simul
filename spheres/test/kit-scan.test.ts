@@ -484,21 +484,34 @@ test("full reach reads Git remotes but refresh does not replace that estimate", 
 	expect(scan("--refresh")).toMatchObject({ estimated: false, remoteDependent: true, cells: {} });
 });
 
-test("project denies name every project of a normal Kit, and a huge one stays within the reply limit", () => {
-	const marked = (skills: number, projects: number) => {
-		const policy = spheresFileFrom({ version: 2, spheres: [], lists: { wide: { items: ["skill:s*"] } },
-			projects: Object.fromEntries(Array.from({ length: projects }, (_, i) => [`/h/work/project-${i}`, { deny: ["wide"] }])) }, "/h");
-		const items = Array.from({ length: skills }, (_, i) => ({ kind: "skill" as const, name: `s${i}`, path: `/h/s${i}`, bundle: "/h" }));
-		const projectEntries = markProjectDenies(policy, items);
-		return { items, bytes: Buffer.byteLength(JSON.stringify({ items, projectEntries })) };
+test("project denies name every project of a normal Kit, and a huge one keeps to the room its reply has", () => {
+	type Marked = { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
+	const marked = (skills: number, projects: number, room = Infinity, last?: string) => {
+		const own = last ? { mine: { items: [`skill:${last}`] } } : {};
+		const policy = spheresFileFrom({ version: 2, spheres: [], lists: { wide: { items: ["skill:s*"] }, ...own },
+			projects: { ...Object.fromEntries(Array.from({ length: projects }, (_, i) => [`/h/work/project-${i}`, { deny: ["wide"] }])),
+				...(last && { "/h/work/zz-last": { deny: ["mine"] } }) } }, "/h");
+		const items: (Marked & { kind: "skill"; name: string; path: string; bundle: string })[] = [...Array.from({ length: skills }, (_, i) => `s${i}`), ...(last ? [last] : [])]
+			.map(name => ({ kind: "skill", name, path: `/h/${name}`, bundle: "/h" }));
+		let before = 0;
+		const size = (table?: unknown) => Buffer.byteLength(JSON.stringify({ items, projectEntries: table }));
+		const table = markProjectDenies(policy, items, base => { before = size(base); return room; });
+		return { items, table, grown: size(table) - before };
 	};
-	const normal = marked(200, 40).items[199] as { projectDeny?: number[]; projectDenyMore?: number };
+	const normal = marked(200, 40).items[199];
 	expect([normal.projectDeny?.length, normal.projectDenyMore]).toEqual([40, undefined]);
-	const huge = marked(2800, 400);
-	const last = huge.items[2799] as { projectDeny?: number[]; projectDenyMore?: number };
-	expect([last.projectDeny?.length, last.projectDenyMore]).toEqual([8, 392]);
-	// The reply limit is 4 MiB, and the rest of a scan needs most of it.
-	expect(huge.bytes).toBeLessThan(1024 * 1024);
+	// A reply with no room left still names eight, and one with some room never takes more than it.
+	const full = marked(1250, 30, 0).items[1249];
+	expect([full.projectDeny?.length, full.projectDenyMore]).toEqual([8, 22]);
+	const some = marked(1250, 30, 5000);
+	expect(some.items[0].projectDeny?.length).toBe(30);
+	expect(some.items[1249].projectDenyMore).toBe(22);
+	expect(some.grown).toBeLessThanOrEqual(5000);
+	expect(marked(2800, 400).grown).toBeLessThanOrEqual(160_000);
+	// The one entry that Kit can lift for the last skill keeps its place in a table that other entries fill.
+	const lone = marked(1, 400, Infinity, "zeta");
+	expect(lone.items[1].projectLift?.map(i => lone.table?.[i - 1].project)).toEqual(["/h/work/zz-last"]);
+	expect(lone.items[1].projectDenyMore).toBeUndefined();
 });
 
 test("a scan names the project entries that deny each item and the folders to check, and a new folder changes it", () => {

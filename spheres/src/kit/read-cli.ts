@@ -122,11 +122,16 @@ function startContext(flags: string[]) {
 /** A list that a project entry denies. The reply holds each pair once, in `projectEntries`. */
 interface ProjectEntry { project: string; list: string }
 /**
- * On an item: the `projectEntries` (1-based) that deny it, with `projectDenyMore` projects past the table's
- * end that none of them names. `projectLift`: those Kit can lift here, because only that
- * entry uses the list and the list names the item itself, not a pattern.
+ * On an item: the `projectEntries` (1-based) that deny it, with `projectDenyMore` projects that none of them
+ * names. `projectLift`: those Kit can lift here, because only that entry uses the list and the list names the
+ * item itself, not a pattern.
  */
 type ProjectDenied = KitItem & { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
+/**
+ * References to the table in a reply. A list that many entries deny can match every item, so past this total
+ * each item names PROJECT_DENY_SHOWN entries and counts the rest, which a check of the folder still lifts.
+ */
+const PROJECT_REFERENCES_SHOWN = 40_000, PROJECT_DENY_SHOWN = 8;
 /** Entries in a reply's table: only those an item names, and at most this many, so folder paths stay bounded. */
 const PROJECT_ENTRIES_SHOWN = 400;
 
@@ -134,7 +139,7 @@ const PROJECT_ENTRIES_SHOWN = 400;
  * Records on each item the project entries that deny it, and returns the entries; nothing when no entry denies.
  * The sphere columns check the projects folders, not these.
  */
-function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): ProjectEntry[] | undefined {
+export function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): ProjectEntry[] | undefined {
 	if (!policy.present) return undefined;
 	const table: ProjectEntry[] = [];
 	const rows: { project: string; list: string; own: boolean; index?: number }[] = Object.entries(policy.projects).flatMap(([project, entry]) => {
@@ -142,17 +147,21 @@ function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): Project
 		return entry.deny.map(list => ({ project, list, own: own.includes(list) }));
 	});
 	if (!rows.length) return undefined;
-	for (const item of items) {
-		const target = { kind: item.kind as ItemKind, id: item.name }, label = `${item.kind}:${item.name}`;
+	const matched = items.map(item => {
+		const target = { kind: item.kind as ItemKind, id: item.name };
+		return rows.filter(row => policy.lists[row.list]?.items.some(text => itemMatches(text, target)));
+	});
+	const limit = matched.reduce((total, hits) => total + hits.length, 0) <= PROJECT_REFERENCES_SHOWN ? Infinity : PROJECT_DENY_SHOWN;
+	for (const [at, item] of items.entries()) {
+		const label = `${item.kind}:${item.name}`;
 		const shown = new Set<string>(), left = new Set<string>();
-		for (const row of rows) {
-			const members = policy.lists[row.list]?.items;
-			if (!members?.some(text => itemMatches(text, target))) continue;
-			if (row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) { left.add(row.project); continue; }
+		for (const row of matched[at]) {
+			if ((item.projectDeny?.length ?? 0) >= limit
+				|| row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) { left.add(row.project); continue; }
 			row.index ??= table.push({ project: row.project, list: row.list });
 			shown.add(row.project);
 			(item.projectDeny ??= []).push(row.index);
-			if (row.own && members.includes(label)) (item.projectLift ??= []).push(row.index);
+			if (row.own && policy.lists[row.list].items.includes(label)) (item.projectLift ??= []).push(row.index);
 		}
 		for (const project of shown) left.delete(project);
 		if (left.size) item.projectDenyMore = left.size;

@@ -15,6 +15,7 @@ import type { Plan } from "../src/kit/engine/steps";
 import { installedOmp, runHostedWorker } from "../src/kit/omp-host.ts";
 import "./omp-natives.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
+import { markProjectDenies } from "../src/kit/read-cli.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom, type Raw } from "../src/spheres-file.ts";
 import { basedOn, prepareBasedOn, stageBasedOn } from "../src/based-on.ts";
@@ -481,6 +482,23 @@ test("full reach reads Git remotes but refresh does not replace that estimate", 
 	};
 	expect(scan("--reach")).toMatchObject({ estimated: true, remoteDependent: true, bundles: expect.arrayContaining([remoteBundle]) });
 	expect(scan("--refresh")).toMatchObject({ estimated: false, remoteDependent: true, cells: {} });
+});
+
+test("project denies name every project of a normal Kit, and a huge one stays within the reply limit", () => {
+	const marked = (skills: number, projects: number) => {
+		const policy = spheresFileFrom({ version: 2, spheres: [], lists: { wide: { items: ["skill:s*"] } },
+			projects: Object.fromEntries(Array.from({ length: projects }, (_, i) => [`/h/work/project-${i}`, { deny: ["wide"] }])) }, "/h");
+		const items = Array.from({ length: skills }, (_, i) => ({ kind: "skill" as const, name: `s${i}`, path: `/h/s${i}`, bundle: "/h" }));
+		const projectEntries = markProjectDenies(policy, items);
+		return { items, bytes: Buffer.byteLength(JSON.stringify({ items, projectEntries })) };
+	};
+	const normal = marked(200, 40).items[199] as { projectDeny?: number[]; projectDenyMore?: number };
+	expect([normal.projectDeny?.length, normal.projectDenyMore]).toEqual([40, undefined]);
+	const huge = marked(2800, 400);
+	const last = huge.items[2799] as { projectDeny?: number[]; projectDenyMore?: number };
+	expect([last.projectDeny?.length, last.projectDenyMore]).toEqual([8, 392]);
+	// The reply limit is 4 MiB, and the rest of a scan needs most of it.
+	expect(huge.bytes).toBeLessThan(1024 * 1024);
 });
 
 test("a scan names the project entries that deny each item and the folders to check, and a new folder changes it", () => {

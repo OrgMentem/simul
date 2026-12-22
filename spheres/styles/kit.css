@@ -108,7 +108,7 @@
 /* The fixed parts cover the cells that pass under them. `--bg-3` is
    translucent in a glass window, so three layers of it leave under 1 % of a
    cell showing through. */
-.kit-mx, .kit-insp { --_kf: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--bg-3); }
+.kit-mx { --_kf: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--bg-3); }
 .kit-mx-h { position: sticky; top: 0; z-index: 5; flex: none; align-items: stretch; padding: 6px 0 0; background: var(--_kf); }
 /* The names cell holds the reviews and the check's spinner; it cuts them at
    its edge, so they never run under the sphere headings. */
@@ -276,9 +276,9 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 /* --------------------------------------------- the pane beside the table */
 
 .kit-insp { position: relative; display: flex; flex: 1 0 380px; flex-direction: column; min-width: 0; min-height: 0; box-sizing: border-box; border-left: 1px solid var(--l1); }
-.kit-insp-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding: 0 16px 20px; overflow-y: auto; }
-/* The head with its × stays in view and opaque: the body scrolls under it. */
-.kit-insp .kit-ib-h { position: sticky; top: 0; z-index: 3; margin: 0 -8px; padding: 10px 8px 4px; background: linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), linear-gradient(var(--bg-3), var(--bg-3)), var(--_kf); }
+.kit-insp-b { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; padding: 10px 16px 20px; overflow-y: auto; }
+/* The head with its × is a row of the pane above the body that scrolls, so nothing passes under it. */
+.kit-insp > .kit-ib-h { flex: none; padding: 10px 16px 0; }
 .kit-insp .kit-ib-x { flex: none; }
 .kit-insp-b > .kit-ib { max-width: 560px; }
 .kit-insp-f { flex: none; padding: 10px 16px 4px; border-top: 1px solid var(--l1); }
@@ -1003,7 +1003,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .kit-chipbar .ar-btn { min-height: 44px; padding: 0 10px; font-size: 13.5px; }
 		& .sf-region.sf-region .kit-chipbar > .ar-btn.kit-select.kit-select { padding: 0 10px; }
 		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
-		& .kit-item-panel .kit-ib-h { position: static; margin: 0; padding: 0; background: none; }
+		& .kit-item-panel > .kit-ib-h { padding: 6px 12px 0; }
 		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
 		& .kit-insp-f > * { flex: none; }
 		& .sf-region.sf-region .kit-insp-f .kit-back { justify-content: center; width: 44px; height: 44px; }
@@ -1027,7 +1027,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .sf-region.sf-region .kit-chipbar .ar-btn { min-height: 44px; padding: 0 10px; font-size: 13.5px; }
 		& .sf-region.sf-region .kit-chipbar > .ar-btn.kit-select.kit-select { padding: 0 10px; }
 		& .sf-region.sf-region .kit-item-panel .kit-ib-x { display: none; }
-		& .kit-item-panel .kit-ib-h { position: static; margin: 0; padding: 0; background: none; }
+		& .kit-item-panel > .kit-ib-h { padding: 6px 12px 0; }
 		& .kit-item-panel > .kit-insp-f { display: flex; flex-wrap: nowrap; align-items: center; overflow-x: auto; }
 		& .kit-insp-f > * { flex: none; }
 		& .sf-region.sf-region .kit-insp-f .kit-back { justify-content: center; width: 44px; height: 44px; }
@@ -1068,13 +1068,13 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
    drops the sphere row. Both return with the screen's height, or when a press leaves the field. */
 @media (max-width: 640px) and (max-height: 540px) {
 	:where(html.tn-touch) {
-		& .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-insp-f.kit-insp-f { display: none; }
+		& .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-insp-f.kit-insp-f, & .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-ib-h { display: none; }
 		& .ar-app.ar-app.is-kit:has(.ar-row .sf-input.focused) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 	}
 }
 @media (max-height: 300px) {
 	:where(html.tn-touch) {
-		& .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-insp-f.kit-insp-f { display: none; }
+		& .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-insp-f.kit-insp-f, & .ar-app.ar-app .kit-item-panel:has(.sf-editor.focused) > .kit-ib-h { display: none; }
 		& .ar-app.ar-app.is-kit:has(.ar-row .sf-input.focused) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 	}
 }

@@ -1636,7 +1636,8 @@ local function sphere_inspector(st)
 	end
 	-- `kit-all`, the numbers of every sphere, shows only where it fits beside all the columns (kit.css).
 	-- A sphere in view is the breakdown a heading's tap asked for, which shows at every width.
-	return U.div("kit-insp" .. (if col then "" else " kit-all"), { U.div("kit-insp-b", { U.div("kit-ib", body, "ib") }, "body") }, "inspector")
+	local head = table.remove(body, 1)
+	return U.div("kit-insp" .. (if col then "" else " kit-all"), { head, U.div("kit-insp-b", { U.div("kit-ib", body, "ib") }, "body") }, "inspector")
 end
 
 -- One tree serves every client of the pane, and `cx` has the size of the
@@ -2066,7 +2067,6 @@ item_detail = function(st)
 		elseif item.kind == "mcp" then "Context unknown: no cached tools" else "Context unknown"
 	-- What it is and where it lives, then its file on a line of its own.
 	local children = nodes(
-		pane_head(item.name, ICONS[item.kind] or "file", "kit-close", "Close"),
 		U.div("kit-meta", {
 			U.text("kit-meta-k", (KIND_NAMES[item.kind] or "Item") .. " in " .. item.group.label .. " · " .. context_text, "source"),
 			U.text("kit-meta-p", Model.short(item.path, model.home), "path"),
@@ -2188,6 +2188,7 @@ item_detail = function(st)
 	-- A tap on the details' text or room leaves the field in use, and leaving saves it.
 	local typing = st.project_focus or (st.fields and st.fields.item == item.key and st.fields.focus)
 	return U.div("kit-insp kit-item-panel", {
+		pane_head(item.name, ICONS[item.kind] or "file", "kit-close", "Close"),
 		U.el("div", { key = "body", class = "kit-insp-b", actions = if typing then { click = "kit-w-field-leave" } else nil }, { content }),
 		U.div("kit-acts kit-insp-f" .. (if mac then "" else " kit-touch"), foot, "foot"),
 	}, "kit-item")

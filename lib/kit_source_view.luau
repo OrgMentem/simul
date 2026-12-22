@@ -332,11 +332,11 @@ function V.inspector(st)
 	local source = st.sources.by_id[form.id]
 	if not source then return nil end
 	local body, foot = detail(st, source)
-	table.insert(body, 1, U.div("kit-ib-h", { U.icon("branch"), U.text("kit-ib-t", source.name, "title"),
-		U.ibutton("close", "x", "Close", act("close"), "kit-ib-x ks-detail-close") }, "head"))
+	local head = U.div("kit-ib-h", { U.icon("branch"), U.text("kit-ib-t", source.name, "title"),
+		U.ibutton("close", "x", "Close", act("close"), "kit-ib-x ks-detail-close") }, "head")
 	if form.error then table.insert(body, U.text("kit-write-error", form.error, "error")) end
 	if st.sources.busy then table.insert(foot, U.wait_spinner(source.name)) end
-	return U.div("kit-insp ks-screen-detail", { U.div("kit-insp-b", { U.div("kit-ib", body, "fields") }, "body"),
+	return U.div("kit-insp ks-screen-detail", { head, U.div("kit-insp-b", { U.div("kit-ib", body, "fields") }, "body"),
 		U.div("kit-insp-f kit-acts ks-detail-foot", foot, "foot") }, "inspector")
 end
 

@@ -6,7 +6,7 @@ local STACK_LABELS = { nextjs = "Next.js", tanstack = "TanStack", typescript = "
 	rust = "Rust", go = "Go", python = "Python" }
 
 function S.init(st, lease)
-	st.sources = { by_id = {}, by_bundle = {}, by_sphere = {}, notices = {}, serial = 0,
+	st.sources = { by_id = {}, by_bundle = {}, by_sphere = {}, notices = {}, serial = 0, drawn = {}, draws = 0,
 		lease = if type(lease) == "string" and lease ~= st.recover_id then lease else nil }
 end
 
@@ -72,6 +72,17 @@ function S.refresh(st, lazy)
 			local managed = if st.model and st.model.managed_on then true else nil
 			for _, source in raw.sources do
 				source.managed = managed
+				-- A number for this source in the state its details show: Remove and the sphere chips name it, so a
+				-- click captured from another source, or before the details changed, does nothing.
+				local shown = table.concat({ source.generation or "", table.concat(source.spheres or {}, ","),
+					table.concat(source.attached or {}, ",") }, "\31")
+				local drawn = s.drawn[source.id]
+				if not drawn or drawn.shown ~= shown then
+					s.draws += 1
+					drawn = { shown = shown, version = s.draws }
+					s.drawn[source.id] = drawn
+				end
+				source.version = drawn.version
 				s.by_id[source.id], s.by_bundle[source.bundle] = source, source
 			end
 			for i, notice in raw.notices do
@@ -618,7 +629,9 @@ function S.act(st, act, value)
 		elseif verb == "login" and form.screen == "detail" then
 			if source.login then configure({ login = false }) else form.screen = "login" end
 		elseif verb == "login-confirm" and form.screen == "login" then configure({ login = true })
-		elseif verb == "use" and form.screen == "detail" and value then toggle_use(st, form, source, value)
+		elseif verb == "use" and form.screen == "detail" and value then
+			local version, sphere = value:match("^(%d+)/(.*)$")
+			if version == tostring(source.version) then toggle_use(st, form, source, sphere) end
 		elseif verb == "check" and form.screen == "detail" then
 			request(st, "check", { id = source.id }, function() refresh_after(st) end)
 		elseif verb == "undo" and form.screen == "detail" and source.undo and source.undo == value then
@@ -639,7 +652,7 @@ function S.act(st, act, value)
 			local prev = form.tracking
 			form.tracking = value
 			pin(st, form, if value == "head" then "HEAD" else nil, "detail", prev)
-		elseif verb == "remove" and form.screen == "detail" then
+		elseif verb == "remove" and form.screen == "detail" and value == tostring(source.version) then
 			end_chip(form)
 			-- `spheres`: those these details show as using it, so a sphere linked since makes a draft.
 			request(st, "remove", { id = source.id, spheres = source.spheres }, function(raw, why)

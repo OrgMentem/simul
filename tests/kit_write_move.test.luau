@@ -9,6 +9,14 @@ local target = { kind = "sphere", path = "/beta/.agents", label = "Beta" }
 local shelf = { kind = "shelf", path = "/home/shelf", label = "Shelf" }
 local global = { kind = "global", path = "/omp", label = "Global" }
 
+-- Taps the Move sheet's row for a folder, as drawn now.
+local function move_to(st, path)
+	for _, row in Write.choices(st, st.write.form) do
+		local value = row.act and row.act:match("^kit%-w%-target=(.*)$")
+		if value and value:match("\31(.*)$") == path then Write.act(st, "kit-w-target", value) end
+	end
+end
+
 local function fixture(picked)
 	local items, by_key = {}, {}
 	for i, group in { learned, learned, source, shelf, shelf, source } do
@@ -58,9 +66,9 @@ for _, selection in { { 1, 2 }, { 1, 3 } } do
 	for _, row in Write.choices(st, st.write.form) do choices[row.text] = row.act or "Current" end
 	assert(not choices.Learned and not choices.Shelf and choices.Global and choices.Beta)
 	if selection[2] == 3 then assert(choices.Alpha == "Current") end
-	Write.act(st, "kit-w-target", shelf.path)
+	move_to(st, shelf.path)
 	assert(#calls == 0 and st.write.form.kind == "move")
-	Write.act(st, "kit-w-target", target.path)
+	move_to(st, target.path)
 	local req = calls[1].input
 	assert(req.op == "move" and req.destination == target.path and #req.items == 2)
 	assert(req.items[1].path == st.model.items[selection[1]].path and req.items[2].path == st.model.items[selection[2]].path)
@@ -76,7 +84,7 @@ print("ok Learned and mixed picks share a Move draft and require the reviewed ef
 
 local regular, regular_calls = fixture({ 3, 6 })
 Write.act(regular, "kit-w-picks-move")
-Write.act(regular, "kit-w-target", shelf.path)
+move_to(regular, shelf.path)
 assert(regular_calls[1].input.op == "remove" and regular_calls[1].input.destination == shelf.path)
 print("ok ordinary picks can still move to the Shelf")
 
@@ -105,7 +113,7 @@ Write.act(closing, "kit-w-picks-move")
 Write.act(closing, "kit-w-close")
 assert(closing.write.form == nil and #closing.write.picked == 2 and #closing_calls == 0)
 Write.act(closing, "kit-w-picks-move")
-Write.act(closing, "kit-w-target", target.path)
+move_to(closing, target.path)
 Write.act(closing, "kit-w-apply", "draft:hash")
 assert(closing_calls[2].cmd == "apply" and closing.write.picked == nil)
 print("ok closing the Move sheet keeps the picks, and they go once their move applies")
@@ -190,7 +198,7 @@ end
 local lose = { loses = { { sphere = "web", items = 2 }, { sphere = "ops", items = 2 } } }
 local moving, moving_calls = direct_fixture({ 3, 6 }, lose)
 Write.act(moving, "kit-w-picks-move")
-Write.act(moving, "kit-w-target", target.path)
+move_to(moving, target.path)
 assert(moving_calls[2] and moving_calls[2].cmd == "apply" and moving.write.plan == nil)
 assert(moving.undo.what == "Move · 2 items → Beta · web, ops lose them", moving.undo.what)
 assert(View.undo_line(moving) == moving.undo.what)
@@ -210,7 +218,7 @@ print("ok a learned Move with no surprise applies at once")
 
 local held, held_calls = direct_fixture({ 3, 6 }, { surprises = { "c: another skill named skill-3 loads there" } })
 Write.act(held, "kit-w-picks-move")
-Write.act(held, "kit-w-target", target.path)
+move_to(held, target.path)
 assert(#held_calls == 1 and held.write.plan and #held.write.picked == 2)
 print("ok a surprise keeps the picks' draft")
 
@@ -230,7 +238,7 @@ do
 	local function found() st.model.by_key[Model.key(item)] = 3 end
 	found()
 	Write.act(st, "kit-w-move", nil, item)
-	Write.act(st, "kit-w-target", target.path)
+	move_to(st, target.path)
 	assert(calls[#calls].cmd == "apply" and st.undo.id == "moved")
 	-- The scan after the move finds the item in Beta.
 	item.group = target
@@ -238,7 +246,7 @@ do
 	found()
 	st.write = {}
 	Write.act(st, "kit-w-move", nil, item)
-	Write.act(st, "kit-w-target", source.path)
+	move_to(st, source.path)
 	local last = calls[#calls]
 	assert(last.cmd == "undo" and last.args[1] == "moved" and table.find(last.args, "--if-exact") and st.undo == nil)
 	-- Moving it on to Global is a new change.
@@ -246,7 +254,31 @@ do
 	found()
 	st.write = {}
 	Write.act(st, "kit-w-move", nil, item)
-	Write.act(st, "kit-w-target", global.path)
+	move_to(st, global.path)
 	assert(calls[#calls].cmd == "apply")
 	print("ok Move back to the bundle it came from runs the move's Undo")
+end
+
+-- A destination captured from the sheet of other picks, or before a rescan, moves nothing.
+do
+	local st, calls = fixture({ 3, 6 })
+	local function captured()
+		for _, row in Write.choices(st, st.write.form) do
+			if row.text == "Beta" then return row.act:match("^kit%-w%-target=(.*)$") end
+		end
+	end
+	Write.act(st, "kit-w-picks-move")
+	local old = captured()
+	Write.act(st, "kit-w-close")
+	st.write = { picked = { "skill-3", "skill-6" } }
+	Write.act(st, "kit-w-picks-move")
+	Write.act(st, "kit-w-target", old)
+	assert(#calls == 0, "a stale destination planned a move")
+	old = captured()
+	st.stamp += 1
+	Write.act(st, "kit-w-target", old)
+	assert(#calls == 0, "a destination from before a rescan planned a move")
+	Write.act(st, "kit-w-target", captured())
+	assert(calls[1].input.destination == target.path)
+	print("ok a Move destination is bound to the sheet and scan that drew it")
 end

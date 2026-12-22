@@ -127,11 +127,18 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			checkHostOwners(os.homedir(), [...paths], [...through], entriesOnly);
 		}
 	};
+	// Another host can claim the Kit while this run waits for its lock: the spheres file as it is now says who writes.
+	const owned = () => {
+		if (ownerOnly(journal) || managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) === undefined) return;
+		if (journal.plan.op.replace(/^undo-/, "") === "init-existing") checkHostLocal(ctx, journal);
+		else refuseElsewhere(readSpheresFile(ctx.policy, os.homedir()), os.homedir());
+	};
 	check();
-	if (configParents) { fn(); return; }
+	if (configParents) { owned(); fn(); return; }
 	const policy = journal.plan.access.find(access => access.use === "policy");
 	const change = journal.plan.steps.find(step => (step.type === "file" || step.type === "link") && step.path === ctx.policy);
-	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly) { fn(); return; }
+	// Every write of a spheres file's Kit takes its lock, so the owner it names cannot change under the write.
+	if (!policy && !journal.request && !journal.plan.source && !change && !foldersOnly && !exists(ctx.policy)) { owned(); fn(); return; }
 	const previous = linkTarget(ctx.policy), next = change?.type === "link" && path.resolve(path.dirname(ctx.policy), change.target);
 	const target = next ? linkTarget(next) : previous;
 	const lock = `${target}.lock`;
@@ -148,6 +155,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 			// since the draft, can hold project denies that an older extension would skip.
 			if (journal.plan.projectDeny?.forward || (policy || change) && meetsProjectDenies(ctx, journal)) requireProjectDenySupport(os.homedir(), ompProfile());
 		};
+		owned();
 		verify();
 		fn(policyFd, verify);
 	}));
@@ -320,11 +328,15 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				if (hold?.type === "hold-original" && (exists(hold.from) || !matches(evidence(hold.to), hold.item) || !matches(evidence(hold.copy), hold.item, true)))
 					refuse(`The Shelf changed: kept the original at ${hold.to}`, "Stage again", "Open in editor");
 			}
+			// Remove source proves its files once, before its first write: a later edit must not strand it with the
+			// spheres detached and the source kept (it moves no file, and Undo puts back both writes). The other
+			// source writes prove again before their marker.
 			const sourceMarker = j.plan.source && path.join(j.plan.source.bundle, SOURCE_RECORD);
-			if (sourceMarker && "path" in step && step.path === sourceMarker && (step.type === "patch" && step.format === "json" && !patchHasPublished(j, step, i) ||
-				step.type === "source-marker" && step.create && (!step.created || !sameInode(step.path, step.created)))) {
-				for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
-			}
+			const proveHere = j.plan.op === "source-remove"
+				? i === steps.findIndex(other => other.type !== "source-proof" && other.type !== "mkdir") && !(step.type === "patch" && patchHasPublished(j, step, i))
+				: sourceMarker && "path" in step && step.path === sourceMarker && (step.type === "patch" && step.format === "json" && !patchHasPublished(j, step, i) ||
+					step.type === "source-marker" && step.create && (!step.created || !sameInode(step.path, step.created)));
+			if (proveHere) for (const proof of steps) if (proof.type === "source-proof") runStep(proof, false, "", fds, () => {}, () => {});
 			checkpoint(`intent:${i}`);
 			j.inverse[i] = policyStep(ctx, j, step, () => runStep(step, resumed, tempFor(j, step, i, ctx.dir), fds, next => {
 				j.plan.steps[i] = next;

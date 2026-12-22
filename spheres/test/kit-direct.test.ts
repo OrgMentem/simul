@@ -331,3 +331,73 @@ test("filing a learned skill is a surprise when a same-named skill loads where i
 		expect(draft.loses).toEqual([{ sphere: "a", items: 1 }]);
 	} finally { f.close(); }
 });
+
+test("a move or a delete that adds or removes a file a marker names is a surprise", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		const file = skill(f.a, "notes"), arrived = path.join(path.basename(f.b), "skills/notes");
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres.push({ name: "c", auto_adds: [{ kind: "marker", value: arrived }] });
+		json(f.policy, raw);
+		const request = { path: file, name: "notes", kind: "skill" };
+		const line = `c: this changes which projects its marker ${arrived} matches`;
+		expect(f.plan({ ...request, op: "move", destination: f.b }).surprises).toContain(line);
+		expect(f.plan({ ...request, op: "delete" }).surprises).toEqual([]);
+		raw.spheres.at(-1).auto_adds = [{ kind: "marker", value: path.join(path.basename(f.a), "skills/notes/SKILL.md") }];
+		json(f.policy, raw);
+		expect(f.plan({ ...request, op: "delete" }).surprises).toEqual([`c: this changes which projects its marker ${path.basename(f.a)}/skills/notes/SKILL.md matches`]);
+	} finally { f.close(); }
+});
+
+test("a Delete counts no loss for a skill that the global omp config keeps off", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), "skills:\n  ignoredSkills: [quiet-*]\n");
+		const items = ["quiet-one", "quiet-two"].map(name => ({ name, path: skill(f.a, name), kind: "skill" }));
+		expect(f.plan({ op: "delete", items }).loses).toBeUndefined();
+		const heard = skill(f.a, "heard");
+		expect(f.plan({ op: "delete", path: heard, name: "heard", kind: "skill" }).loses).toEqual([{ sphere: "a", items: 1 }]);
+	} finally { f.close(); }
+});
+
+test("Apply refuses when another host claims the Kit while it waits for the lock", async () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "notes"), lock = `${f.policy}.lock`;
+		const draft = f.plan({ op: "delete", path: file, name: "notes", kind: "skill" });
+		const helper = path.join(import.meta.dir, "../tools/spheres-write.sh");
+		expect(Bun.spawnSync(["/bin/sh", helper, "--lock", lock, String(process.pid), ""]).exitCode).toBe(0);
+		const child = Bun.spawn([process.execPath, "-e", `const { kitWriteCli } = await import(${JSON.stringify(path.join(import.meta.dir, "../src/kit/engine/cli"))}); process.exit(kitWriteCli(process.argv.slice(1), true))`,
+			"--", "apply", draft.id, draft.effect, "--yes"], { env: f.env, stdout: "pipe", stderr: "pipe" });
+		// The apply's own lock helper waits for ours: it has passed every check that runs before the lock.
+		while (Bun.spawnSync(["pgrep", "-f", `spheres-write.sh --lock ${lock} ${child.pid}`]).exitCode !== 0 && child.exitCode === null) await Bun.sleep(20);
+		const raw = JSON.parse(read(f.policy));
+		raw.editors = { simul: { kit_owner: { id: "another-host-id", name: "studio" } } };
+		json(f.policy, raw);
+		fs.rmSync(lock, { recursive: true });
+		const reply = JSON.parse(await new Response(child.stdout).text()) as Refusal;
+		expect(reply.refused).toBe("This Kit is managed on studio");
+		expect(fs.existsSync(file)).toBe(true);
+	} finally { f.close(); }
+}, 30_000);
+
+test.if(process.platform === "darwin")("Move to Kit names an extended attribute and a plaintext secret, which Undo or Git would not keep safe", () => {
+	const f = fixture();
+	try {
+		const own = path.join(f.aProject, ".agents"), file = skill(own, "item");
+		f.grant(own);
+		f.apply(f.plan({ op: "setup-folder" }));
+		expect(f.plan({ op: "adopt-bundle", path: own }).surprises?.join("\n")).not.toMatch(/attributes|secret/);
+		expect(Bun.spawnSync(["xattr", "-w", "com.example.note", "1", file]).exitCode).toBe(0);
+		const token = "ghp_" + "S8kitFixtureT0ken9w8e7r6t5y4u3i2";
+		write(path.join(own, "skills/item/run.sh"), `export GITHUB_TOKEN=${token}\n`);
+		const draft = f.plan({ op: "adopt-bundle", path: own });
+		expect(draft.surprises).toContain("Undo cannot put back extended attributes: skills/item/SKILL.md (com.example.note)");
+		expect(draft.surprises?.join("\n")).toMatch(/Possible plaintext secret moves to the Kit folder: skills\/item\/run\.sh line 1 /);
+		expect(JSON.stringify(draft)).not.toContain(token);
+	} finally { f.close(); }
+});

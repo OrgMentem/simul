@@ -7,7 +7,7 @@ import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, ki
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
-import { absolute, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under } from "./disk";
+import { absolute, attributes, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under } from "./disk";
 import { linkedEntries, linkFolder } from "../../paths";
 import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
@@ -218,6 +218,21 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		...providers.staying.map(({ file, why }) => ({ path: file, why })),
 	];
 	const inputs = adoptedEntries.map(name => path.join(source, name));
+	// Undo puts back the files, not their extended attributes; a secret in them would move into the Kit folder.
+	// Either one keeps the draft (`adoptSurprises` reads the warnings).
+	const attributed: string[] = [], secrets: string[] = [];
+	const inspect = (file: string) => {
+		const info = fs.lstatSync(file), shown = path.relative(source, file), found = attributes(file);
+		if (found.length) attributed.push(`${shown} (${found.join(", ")})`);
+		if (info.isDirectory()) for (const entry of fs.readdirSync(file).sort()) inspect(path.join(file, entry));
+		else if (info.isFile()) {
+			const bytes = fs.readFileSync(file);
+			if (!bytes.includes(0)) for (const hit of scanBlobs([{ path: file, text: bytes.toString() }])) secrets.push(`${shown} line ${hit.line} (${hit.category})`);
+		}
+	};
+	inputs.forEach(inspect);
+	for (const [rows, problem] of [[attributed, "Undo cannot put back extended attributes"], [secrets, "Possible plaintext secret moves to the Kit folder"]] as const)
+		if (rows.length) p.warnings.add(`${problem}: ${rows.slice(0, 2).join(", ")}${rows.length > 2 ? ` and ${rows.length - 2} more` : ""}`);
 	busy(p, [source, dest]);
 	p.owner(ctx.policy, "policy");
 	if (!["kit", "plain", "git"].includes(p.owner(dest, "create").kind)) refuse(`Another tool manages ${dest}`, "Open source");

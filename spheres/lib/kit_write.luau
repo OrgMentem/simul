@@ -399,9 +399,17 @@ local function picks_request(items, op)
 	return { op = op, items = refs }
 end
 
+local sheets = 0
 local function fields_sheet(kind, item)
-	return { kind = kind, item = item and item.key, buffers = {}, order = {}, original = {}, values = {}, presence = {},
+	sheets += 1
+	return { kind = kind, item = item and item.key, serial = sheets, buffers = {}, order = {}, original = {}, values = {}, presence = {},
 		spheres = {}, conditions = {}, original_conditions = {}, condition_id = 0, lists = {}, errors = {} }
+end
+
+-- What a Move destination's button names beside the folder: the sheet and the scan that drew it, so a click
+-- captured from another sheet or before a rescan moves nothing.
+local function move_token(st, sheet)
+	return tostring(sheet.serial) .. ":" .. tostring(st.stamp)
 end
 
 local function add_field(sheet, name, text)
@@ -1312,7 +1320,8 @@ function Write.choices(st, sheet)
 			local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
 				elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
 				elseif bundle.spheres and #bundle.spheres > 0 then table.concat(bundle.spheres, " + ") else "No sphere"
-			choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. bundle.path, if bundle.kind == "global" then "laptop" else "box", who)
+			choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. move_token(st, sheet) .. "\31" .. bundle.path,
+				if bundle.kind == "global" then "laptop" else "box", who)
 		end
 		choice("new", labels["new-bundle"], "kit-w-new-bundle", "plus")
 	elseif kind == "adopt-bundle" and not sheet.target then
@@ -2155,6 +2164,8 @@ function Write.act(st, act, value, row_item)
 		local command = source and Write.owner_command(source)
 		if command and value == tostring(st.stamp) then st.callbacks.copy(command) end
 	elseif act == "kit-w-target" and sheet then
+		local token, destination = (value or ""):match("^(.-)\31(.*)$")
+		if token ~= move_token(st, sheet) then return true end
 		local sources = {}
 		if sheet.items then
 			for _, key in sheet.items do
@@ -2167,7 +2178,7 @@ function Write.act(st, act, value, row_item)
 			if source then sources[1] = source end
 		end
 		local bundle
-		for _, b in st.model.bundles do if b.path == value then bundle = b; break end end
+		for _, b in st.model.bundles do if b.path == destination then bundle = b; break end end
 		if #sources > 0 and bundle then
 			for _, source in sources do
 				if not Write.can_move(source) or bundle.path == source.group.path or not move_target(bundle, source.group.kind == "learned") then return true end

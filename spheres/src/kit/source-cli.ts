@@ -326,13 +326,13 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 			if (before.has(sphere) && !fresh.has(skill.path)) continue;
 			const name = skill.name;
 			if (denied.has(name)) out.push(`${sphere}: ${name} stays off for this source`);
-			const off = skillOff(policy, plan, name);
+			const off = skillOff(policy, plan, name, scan.baseline);
 			if (off) out.push(`${sphere}: ${off}`);
 			const others = new Set<string>();
 			for (const item of scan.items) {
 				if (item.kind !== "skill" || item.name !== name || !item.bundle || leaving && under(item.path, leaving)) continue;
 				const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
-				if (other === bundle || (kind === "sphere" ? !order.has(other) : kind !== "global" && kind !== "external" && kind !== "learned")) continue;
+				if (other === bundle || kind === "shelf" || kind === "sphere" && !order.has(other)) continue;
 				others.add(other);
 			}
 			for (const other of others) out.push(`${sphere}: ${name} also loads from ${path.basename(other)}`);
@@ -352,13 +352,14 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 	// refuse a later change, as for Use in.
 	const live = path.join(generationRoot(bundle, generation), "skills"), files = diskSkills(plainPath(live));
 	const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
-	const names = new Set<string>();
+	// Loaded name to folder: omp matches names, the source's denies match folders.
+	const names = new Map<string, string>();
 	// omp opens <folder>/SKILL.md, which a case-insensitive volume also finds as skill.md: ask the volume.
 	for (const [key, file] of files) {
 		const slash = key.indexOf("/");
 		const folder = key.slice(0, slash);
 		if (slash < 1 || key.slice(slash + 1).toLowerCase() !== "skill.md") continue;
-		if (fs.existsSync(path.join(plainPath(live), folder, "SKILL.md"))) names.add(installedName(file, folder));
+		if (fs.existsSync(path.join(plainPath(live), folder, "SKILL.md"))) names.set(installedName(file, folder), folder);
 	}
 	const policy = attachments(ctx, scan, id, bundle, spheres, false);
 	const next = { ...scan, policy: policy.policy }, before = reachSpheres(scan, bundle), after = reachSpheres(next, bundle);
@@ -371,14 +372,14 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 	for (const sphere of before) {
 		if (after.includes(sphere) || !policy.policy.present) continue;
 		const order = new Set(spherePlan(next, sphere).bundles);
-		for (const name of names) for (const item of scan.items) {
+		for (const name of names.keys()) for (const item of scan.items) {
 			if (item.kind !== "skill" || item.name !== name || !item.bundle) continue;
 			const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
-			if (other === bundle || (kind === "sphere" ? !order.has(other) : kind !== "global" && kind !== "external" && kind !== "learned")) continue;
+			if (other === bundle || kind === "shelf" || kind === "sphere" && !order.has(other)) continue;
 			surprises.push(`${sphere}: ${name} loads from ${path.basename(other)} instead`);
 		}
 	}
-	return { steps: [proof, ...policy.steps], access: policy.access, warnings: policy.warnings, before, after, files, surprises: [...new Set(surprises)] };
+	return { steps: [proof, ...policy.steps], access: policy.access, warnings: policy.warnings, before, after, files, names, surprises: [...new Set(surprises)] };
 }
 
 /** The files of the installed generation that differ from the accepted commit: edited, added or removed here. */
@@ -404,20 +405,26 @@ function removePlan(ctx: LocalState, scan: Scan, id: string, { bundle, record }:
 	if (!stat(path.join(generationRoot(bundle, record.generation), "skills"))?.isDirectory()) {
 		const policy = attachments(ctx, scan, id, bundle, direct, false);
 		return { steps: [...policy.steps, mark], access: policy.access, warnings: policy.warnings, before: reachSpheres(scan, bundle),
-			surprises: ["The installed files are missing"] };
+			surprises: ["The installed files are missing"], loses: [] };
 	}
 	const detach = detachPlan(ctx, scan, id, bundle, record.generation, direct, shown ?? direct);
 	const surprises = [...detach.surprises];
 	for (const name of detach.after) if (!direct.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
 	const changed = localChanges(ctx, record, detach.files);
 	if (changed.length) surprises.push(`Local changes in ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}`);
-	return { steps: [...detach.steps, mark], access: detach.access, warnings: detach.warnings, before: detach.before, surprises: [...new Set(surprises)] };
+	// What each sphere that loses the source had of it: a skill that a list or omp setting keeps off there is no loss.
+	const loses = !scan.policy.present ? [] : detach.before.filter(sphere => !detach.after.includes(sphere)).flatMap(sphere => {
+		const plan = spherePlan(scan, sphere), denied = sourceDenies(scan.policy, id, [sphere]);
+		const items = [...detach.names].filter(([name, folder]) => !denied.has(folder) && !skillOff(scan.policy, plan, name, scan.baseline)).length;
+		return items ? [{ sphere, items }] : [];
+	});
+	return { steps: [...detach.steps, mark], access: detach.access, warnings: detach.warnings, before: detach.before, surprises: [...new Set(surprises)], loses };
 }
 
 /** What keeps skill `name` off in a sphere's startup plan, from the sphere's `settings` block and its lists alike:
- * its omp settings or a list. Undefined when the skill loads. */
-function skillOff(policy: Scan["policy"], plan: StartupPlan, name: string) {
-	const setting = (key: string) => array(plan.writes.find(write => write.id === key)?.value);
+ * its omp settings (the sphere's and, with `baseline`, the user's global config) or a list. Undefined when the skill loads. */
+function skillOff(policy: Scan["policy"], plan: StartupPlan, name: string, baseline?: Scan["baseline"]) {
+	const setting = (key: "skills.ignoredSkills" | "disabledExtensions") => [...array(plan.writes.find(write => write.id === key)?.value), ...baseline?.[key] ?? []];
 	if (setting("skills.ignoredSkills").some(pattern => typeof pattern === "string" && skillMatches(pattern, name))
 		|| setting("disabledExtensions").includes(`skill:${name}`)
 		|| plan.sources.remove.some(remove => startupRemovalApplies(remove, "skill", name))) return `omp settings turn ${name} off`;
@@ -431,7 +438,7 @@ function skillSpheres(scan: Scan, name: string, bundle?: string, id?: string) {
 	if (!policy.present) return [];
 	return policy.spheres.filter(({ name: sphere }) => {
 		const plan = spherePlan(scan, sphere);
-		return (!bundle || plan.bundles.includes(bundle)) && !(id && sourceDenies(policy, id, [sphere]).has(name)) && !skillOff(policy, plan, name);
+		return (!bundle || plan.bundles.includes(bundle)) && !(id && sourceDenies(policy, id, [sphere]).has(name)) && !skillOff(policy, plan, name, scan.baseline);
 	}).map(sphere => sphere.name);
 }
 
@@ -466,9 +473,9 @@ function liveSkills(skills: Skill[], files: Files): Skill[] {
 }
 
 function store(ctx: LocalState, op: string, id: string, source: SourceDraft, steps: Step[], access: Plan["access"] = [], warnings: string[] = [],
-	surprises?: string[]) {
+	surprises?: string[], loses?: Plan["loses"]) {
 	const plan: Plan = { version: 1, id, op: `source-${op}`, access, warnings, steps, before: source.before, after: source.commit, source,
-		...(surprises && { surprises }) };
+		...(surprises && { surprises }), ...(loses?.length && { loses }) };
 	const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [], effect: hash(JSON.stringify(plan)), createdAt: Date.now() };
 	save(journalPath(ctx, id), journal);
 	return journal;
@@ -715,11 +722,13 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 			const remove = removePlan(ctx, scan, journal.plan.id, source, draft.shown);
 			fresh = { ...remove, spheres: remove.before };
 		}
-		if (!equal(fresh.spheres, draft.spheres) || !equal(fresh.surprises, journal.plan.surprises ?? [])) {
+		// A write or a proof that differs (a file edited, a list changed) makes the new draft too, though it reads the same.
+		if (!equal(fresh.spheres, draft.spheres) || !equal(fresh.surprises, journal.plan.surprises ?? [])
+			|| !equal(JSON.parse(JSON.stringify(fresh.steps)), journal.plan.steps)) {
 			// The new draft writes what its review shows: its own policy steps, access and warnings.
 			draft.spheres = fresh.spheres;
 			journal.plan.surprises = fresh.surprises;
-			Object.assign(journal.plan, { steps: fresh.steps, access: fresh.access, warnings: fresh.warnings });
+			Object.assign(journal.plan, { steps: fresh.steps, access: fresh.access, warnings: fresh.warnings, loses: "loses" in fresh && fresh.loses.length ? fresh.loses : undefined });
 			journal.effect = hash(JSON.stringify(journal.plan));
 			save(journalPath(ctx, journal.plan.id), journal);
 			throw new SourceReview(journal);
@@ -993,7 +1002,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		const remove = removePlan(ctx, scan, receipt, source, view.shown);
 		view.spheres = remove.before;
 		view.applyGeneration = record.generation;
-		return { draft: bridge.draft(store(ctx, "remove", receipt, view, remove.steps, remove.access, remove.warnings, remove.surprises)) };
+		return { draft: bridge.draft(store(ctx, "remove", receipt, view, remove.steps, remove.access, remove.warnings, remove.surprises, remove.loses)) };
 	}
 	if (verb === "clash") {
 		const notice = clashes(scan, sources).find(row => row.bundle === bundle && row.sphere === request.sphere && row.name === request.name && row.other === request.winner);

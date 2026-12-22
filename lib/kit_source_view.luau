@@ -265,7 +265,7 @@ local function detail(st, source)
 		local flip = form.flip and form.flip.sphere == name and form.flip.on ~= on
 		local shown = if flip then form.flip.on else on
 		-- While the list does not show a chip's change yet, no chip takes a tap (kit_sources `toggle_use`).
-		local action = if not busy and not linked and not form.flip then act("use", name) else nil
+		local action = if not busy and not linked and not form.flip then act("use", source.version .. "/" .. name) else nil
 		local title = if linked then name .. " gets it through another sphere" elseif shown then "Stop using in " .. name else "Use in " .. name
 		table.insert(spheres, U.el(if action then "button" else "span", { key = "s" .. i,
 			class = "kit-chip is-" .. (if shown then "on" else "none") .. (if flip then " is-pending" else ""), title = title,
@@ -288,7 +288,7 @@ local function detail(st, source)
 	local foot = {
 		button("check", "Check now", if not busy and source.setting ~= "off" then act("check") else nil, "ks-checking"),
 		button("pin", if source.ref.kind == "branch" then "Pin" else "Tracking", if not busy then act("pin") else nil, "ks-pin"),
-		button("remove", "Remove", if not busy then act("remove") else nil, "is-danger ks-remove"),
+		button("remove", "Remove", if not busy then act("remove", tostring(source.version)) else nil, "is-danger ks-remove"),
 	}
 	-- One Undo on screen for one change: Kit's foot has the last change's Undo, which a sheet covers, so there the
 	-- sheet has its own. The Mac's pane leaves that change to the foot (`kit-only-ph`).

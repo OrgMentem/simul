@@ -551,6 +551,12 @@ function V.bar(st, button, place, ny)
 			for _, text in draft.surprises do line(home_short(text, st.model.home), "kit-strong") end
 			holding = true
 		end
+		-- The headline counts more than three spheres that lose items: Details names them.
+		if draft.loses and #draft.loses > 3 then
+			local names = {}
+			for _, row in draft.loses do table.insert(names, row.sphere) end
+			line("Lose items: " .. table.concat(names, ", "))
+		end
 	end
 	if draft and draft.op == "break-link" then line("Keep the current policy without its template.") end
 	-- Restore: the reach of each sphere the restored file changes.

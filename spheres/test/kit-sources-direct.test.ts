@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { expect, test } from "bun:test";
 import * as path from "node:path";
-import { manifest, read } from "./kit-engine-fixture";
+import { manifest, read, skill, write } from "./kit-engine-fixture";
 import { json, skillName, sourceFixture, type SourceDraft } from "./kit-source-fixture";
 
 type Draft = SourceDraft & { surprises?: string[] };
@@ -298,5 +298,61 @@ test("Remove source checks again under the Apply lock: a sphere linked since tur
 		expect(fresh.surprises).toEqual(["b loses this source too"]);
 		expect(f.run(["apply", fresh.id, fresh.effect, "--yes", "--json"]).status).toBe(0);
 		expect(f.list().sources.some(row => row.id === installed.id)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Remove source names a package skill that takes its skill's name back", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const pack = f.rel("pack");
+		write(path.join(pack, "package.json"), '{"name":"fixture-pack","version":"1.0.0","omp":{"skills":["skills"]}}\n');
+		skill(pack, skillName);
+		write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), `extensions: [${JSON.stringify(pack)}]\n`);
+		const { draft } = f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] });
+		expect(draft.surprises).toEqual([`a: ${skillName} loads from pack instead`]);
+	} finally { f.close(); }
+});
+
+test("Remove source counts a loss only where a sphere had the skill", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a", "b"]);
+		editPolicy(f.policy, raw => { raw.spheres[1].settings = { "skills.ignoredSkills": [skillName] }; });
+		const { draft } = f.source<{ draft: Draft & { loses?: unknown } }>("remove", { id: installed.id, spheres: ["a", "b"] });
+		expect(draft.loses).toEqual([{ sphere: "a", items: 1 }]);
+		f.source("close", { draft: draft.id });
+		write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), `skills:\n  ignoredSkills: [${skillName}]\n`);
+		expect(f.source<{ draft: Draft & { loses?: unknown } }>("remove", { id: installed.id, spheres: ["a", "b"] }).draft.loses).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("An interrupted Remove source finishes although a file changed after its first write", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const { draft } = f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] });
+		// The proof is step 0, the spheres file step 1: stop after that write.
+		expect(f.run(["apply", draft.id, draft.effect, "--yes", "--json"], undefined, { SIMUL_KIT_TEST_CRASH: "receipt:1" }).signal).toBe("SIGKILL");
+		fs.writeFileSync(path.join(installed.generation, "skills", skillName, "notes.md"), "Mine\n");
+		const done = f.run(["recover", draft.id, "finish", "--yes", "--json"]);
+		expect(done.status, done.detail).toBe(0);
+		expect(f.list().sources.some(row => row.id === installed.id)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Remove source returns a fresh draft when a file it already listed changes again", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const added = path.join(installed.generation, "skills", skillName, "notes.md");
+		fs.writeFileSync(added, "Mine\n");
+		const { draft } = f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] });
+		fs.writeFileSync(added, "Mine, again\n");
+		const refused = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(refused.status).toBe(1);
+		const fresh = JSON.parse(refused.stdout).draft as Draft | undefined;
+		expect(fresh?.surprises).toEqual([`Local changes in ${skillName}/notes.md`]);
+		expect(f.run(["apply", fresh!.id, fresh!.effect, "--yes", "--json"]).status).toBe(0);
 	} finally { f.close(); }
 });

@@ -212,6 +212,13 @@ check("an omp that Kit cannot run is named apart from a missing omp, with its re
 
 Kit.leave(state)
 table.clear(requests)
+-- Taps the Move sheet's row for a folder, as drawn now.
+local function move_to(st, path)
+	for _, row in require("../lib/kit_write").choices(st, st.write.form) do
+		local value = row.act and row.act:match("^kit%-w%-target=(.*)$")
+		if value and value:match("\31(.*)$") == path then Kit.act(st, "kit-w-target", value) end
+	end
+end
 local pane, timers = {}, {}
 api.timer = function(delay, callback)
 	table.insert(timers, { delay = delay, callback = callback })
@@ -228,7 +235,7 @@ do
 	table.insert(shelves.bundles, { kind = "shelf", path = "/home/config/shelf", localShelf = true })
 	finish(shelves)
 	Kit.act(pick, "kit-w-row-move", pick.stamp .. ":1")
-	Kit.act(pick, "kit-w-target", "/home/config/shelf")
+	move_to(pick, "/home/config/shelf")
 	check("Move to Local Shelf sends that Shelf, not the clone", inputs.request.op == "remove" and inputs.request.destination == "/home/config/shelf")
 	finish({ version = 1, id = "local", effect = "picked", phase = "planned" })
 	Kit.leave(pick)
@@ -258,7 +265,7 @@ do
 end
 Kit.act(writer, "kit-w-pick", writer.stamp .. ":1")
 Kit.act(writer, "kit-w-row-move", writer.stamp .. ":1")
-Kit.act(writer, "kit-w-target", "/home/beta/.agents")
+move_to(writer, "/home/beta/.agents")
 check("Move plans the selected source and destination before it can apply",
 	requests[1].argv[6] == "plan" and inputs.request.path == firstScan.items[1].path and inputs.request.destination == "/home/beta/.agents")
 Kit.act(writer, "kit-w-apply")
@@ -1328,7 +1335,7 @@ do
 	verify_children(layer)
 	local destination = Fake.by_class(layer, "is-cur")[1]
 	check("wrapping past the current bundle reveals the destination Return will use",
-		destination and destination.p.actions.click == "kit-w-target=/home/beta/.agents"
+		destination and destination.p.actions.click:match("^kit%-w%-target=.-\31/home/beta/%.agents$")
 			and choice_path == Fake.event_id(layer, destination, "layer"))
 	Kit.key(page, { name = "enter" })
 	check("the arrows skip the current bundle and Return moves the item to the next",
@@ -4552,6 +4559,20 @@ do
 	end
 	local function titled(value) return node(View.body(page, nil, cx), function(p) return p.title == value end) end
 	local function click(act) Kit.event(page, { ev = "action", act = act }) end
+	-- The drawn control for `verb` (and a sphere's chip): its action names the source state that drew it.
+	local function drawn(verb, sphere)
+		local function match(p)
+			local act = p.actions and p.actions.click
+			local value = act and act:match("^" .. verb:gsub("%-", "%%-") .. "=(.*)$")
+			return value ~= nil and (sphere == nil or value:match("^%d+/(.*)$") == sphere)
+		end
+		local found = node(require("../lib/kit_source_view").sheet(page), match) or node(View.body(page, nil, cx), match)
+		return found and found.actions.click
+	end
+	local function tap(verb, sphere)
+		local act = drawn(verb, sphere)
+		if act then click(act) end
+	end
 	local function listing(spheres, attached)
 		return { version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" }, sources = { {
 			id = id, bundle = bundle, name = "Router", remote = "https://example.org/router.git", ref = { kind = "branch", name = "main" },
@@ -4577,10 +4598,10 @@ do
 	click("kit-s-detail=" .. id)
 	local use = titled("Use in beta")
 	check("a sphere that does not use the source is a chip that uses it there",
-		use and use.actions.click == "kit-s-use=beta" and titled("Stop using in alpha") ~= nil)
+		use and use.actions.click:match("^kit%-s%-use=%d+/beta$") ~= nil and titled("Stop using in alpha") ~= nil)
 	local linked = titled("gamma gets it through another sphere")
 	check("a sphere that gets it through another sphere takes no tap", linked and linked.actions == nil)
-	click("kit-s-use=beta")
+	tap("kit-s-use", "beta")
 	check("the chip asks for Use in that one sphere and shows it on at once",
 		#requests == 1 and table.find(requests[1].argv, "attach") and inputs.request.id == id
 			and table.concat(inputs.request.spheres, ",") == "beta" and (titled("Stop using in beta").class or ""):find("is-pending", 1, true) ~= nil)
@@ -4590,7 +4611,7 @@ do
 	check("the details stay open, and the Undo line names the sphere", page.sources.form and page.sources.form.screen == "detail"
 		and node({ c = View.footer(page) }, function(p) return p.text == "Last change · Router in beta · router" end))
 	check("until the list shows the change, the chip shows it and takes no tap", titled("Stop using in beta").actions == nil)
-	click("kit-s-use=beta")
+	tap("kit-s-use", "beta")
 	local sent = false
 	for _, r in requests do if table.find(r.argv, "attach") or table.find(r.argv, "detach") then sent = true end end
 	check("a tap on it meanwhile sends nothing", not sent)
@@ -4612,7 +4633,7 @@ do
 	end
 	check("and its chips show the source out of that sphere again", titled("Use in beta") ~= nil)
 	-- Undo before the list shows the change: every chip takes a tap again once Undo ends.
-	click("kit-s-use=beta")
+	tap("kit-s-use", "beta")
 	finish(draft("source-attach", "use-beta-2", {}, { attachSpheres = { "beta" } }))
 	finish({ version = 1, id = "use-beta-2", op = "source-attach", phase = "done" })
 	while requests[1] do
@@ -4634,11 +4655,15 @@ do
 			else finish(raw_scan()) end
 		end
 	end
-	click("kit-s-use=beta")
+	local old_chip, old_remove = drawn("kit-s-use", "beta"), drawn("kit-s-remove")
+	tap("kit-s-use", "beta")
 	finish(draft("source-attach", "use-beta-3", {}, { attachSpheres = { "beta" } }))
 	finish({ version = 1, id = "use-beta-3", op = "source-attach", phase = "done", source = { id = id, attachSpheres = { "beta" } } })
 	settle_lists({ "alpha", "beta", "gamma" }, { "alpha", "beta" })
-	click("kit-s-use=beta")
+	click(old_remove)
+	click(old_chip)
+	check("Remove and a chip captured before the source's spheres changed do nothing", #requests == 0)
+	tap("kit-s-use", "beta")
 	check("a chip tap that turns back the last source change runs its Undo, only if exact", #requests == 1
 		and table.find(requests[1].argv, "undo") and table.find(requests[1].argv, "use-beta-3") and table.find(requests[1].argv, "--if-exact"))
 	finish({ version = 1, id = "use-beta-3", phase = "done", refused = "Changed on disk: /x", code = "changed-since" })
@@ -4653,7 +4678,7 @@ do
 	settle_lists({ "alpha", "gamma" }, { "alpha" })
 	-- The rest of this block taps chips as new changes.
 	page.undo = nil
-	click("kit-s-use=alpha")
+	tap("kit-s-use", "alpha")
 	check("a chip of a sphere that uses it stops it there", #requests == 1 and table.find(requests[1].argv, "detach")
 		and table.concat(inputs.request.spheres, ",") == "alpha")
 	finish(draft("source-detach", "stop-alpha", { "gamma loses this source too" }, { detachSpheres = { "alpha" } }))
@@ -4663,12 +4688,12 @@ do
 	click("kit-s-close")
 	finish({ version = 1, closed = true })
 	check("closing that draft goes back to the details", page.sources.form and page.sources.form.screen == "detail" and #requests == 0)
-	click("kit-s-use=beta")
+	tap("kit-s-use", "beta")
 	finish({ version = 1, refused = "beta gets this source through another sphere" })
 	check("a refusal shows under the chips, and the chip shows its state again", page.sources.form.use_error == "beta gets this source through another sphere"
 		and page.sources.form.flip == nil and titled("Use in beta") ~= nil)
 	-- Remove after a chip, in the same details: a refused Apply keeps the Remove source draft.
-	click("kit-s-remove")
+	tap("kit-s-remove")
 	check("Remove names the spheres its details show", table.concat(inputs.request.spheres, ",") == "alpha,gamma")
 	finish(draft("source-remove", "remove-router", {}, {}))
 	check("Remove source with no surprise applies from the details", #requests == 1 and table.find(requests[1].argv, "apply")
@@ -4678,15 +4703,17 @@ do
 		and node(require("../lib/kit_source_view").sheet(page), function(p) return p.head == "Remove source" end) ~= nil)
 	click("kit-s-back")
 	while requests[1] do finish({ version = 1, closed = true }) end
-	click("kit-s-remove")
+	tap("kit-s-remove")
 	finish(draft("source-remove", "remove-2", { "Local changes in router/SKILL.md" }, {}))
 	sheet = require("../lib/kit_source_view").sheet(page)
 	check("a surprise shows Remove source with its reason and waits", #requests == 0 and node(sheet, function(p) return p.head == "Remove source" end)
 		and node(sheet, function(p) return p.text == "Local changes in router/SKILL.md" end))
 	click("kit-s-back")
 	while requests[1] do finish({ version = 1, closed = true }) end
-	click("kit-s-remove")
-	finish(draft("source-remove", "remove-3", {}, {}))
+	tap("kit-s-remove")
+	local removing = draft("source-remove", "remove-3", {}, {})
+	removing.draft.loses = { { sphere = "alpha", items = 1 }, { sphere = "beta", items = 1 } }
+	finish(removing)
 	finish({ version = 1, id = "remove-3", op = "source-remove", phase = "done" })
 	check("the Undo line names who loses the skills", node({ c = View.footer(page) }, function(p)
 		return p.text == "Removed Router · alpha, beta lose 1 skill" end) ~= nil)

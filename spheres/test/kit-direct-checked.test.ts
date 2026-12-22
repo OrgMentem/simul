@@ -76,3 +76,16 @@ test.if(!!omp)("Move to Kit keeps its draft for a sphere omp cannot check", () =
 		expect(f.plan({ op: "adopt-bundle", path: own }).surprises).toContain("c: omp did not check what loads");
 	} finally { f.close(); }
 }, 60_000);
+
+test.if(!!omp)("a Move that arrives under another loaded name is a surprise although the skill stays on", () => {
+	const f = checked();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		// The sphere's own "review" keeps the name: omp loads a namesake whose folder is called otherwise as "a/review".
+		skill(path.join(f.aProject, ".agents"), "review");
+		const file = write(path.join(f.b, "skills/other/SKILL.md"), "---\nname: review\ndescription: A short description\n---\none\n");
+		const draft = f.plan({ op: "move", path: file, name: "review", kind: "skill", destination: f.a });
+		expect(draft.surprises).toEqual([`${f.aProject}: review not present → on as a/review`]);
+	} finally { f.close(); }
+}, 60_000);

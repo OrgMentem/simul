@@ -514,16 +514,16 @@ function V.bar(st, button, place, ny)
 			return U.div("kit-bar", { U.wait_spinner("Kit") }, "kbar")
 		end
 	end
-	local parked, open_undo = st.write.parked, st.write.openUndo
+	local parked = st.write.parked
 	local dk = if ny then " kit-only-dk" else ""
 	local dk_lines, dk_controls = 0, 0
 	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
-	if not (req or parked or open_undo or st.consent_pending or #items > 0 or st.undo or st.local_undo or st.write_busy or st.write.error
+	if not (req or parked or st.consent_pending or #items > 0 or st.undo or st.local_undo or st.write_busy or st.write.error
 		or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
-	-- A change that only waits for Undo or Keep: a phone draws it as one line (kit.css).
+	-- A change that only waits for Undo: a phone draws it as one line (kit.css).
 	local slim = false
 	-- A one-item draft (`surprises` from the plan) shows its headline and its surprises; the
 	-- rest (lists, project rows, counts, paths) waits under Details.
@@ -542,7 +542,7 @@ function V.bar(st, button, place, ny)
 	local owner = Write.owner_result(st)
 	local changed = not owner and draft and st.write.error and st.write.error:find("The draft changed", 1, true)
 	if changed then line(st.write.error, "kit-write-error") end
-	if (req or #items > 0) and place ~= "sheet" and not open_undo then
+	if (req or #items > 0) and place ~= "sheet" then
 		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action then "kit-w-clear" else nil, "kit-bar-x", "x"))
 	end
 	if draft then
@@ -690,14 +690,9 @@ function V.bar(st, button, place, ny)
 		table.insert(controls, button("move", label.move, "kit-w-picks-move"))
 		table.insert(controls, button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del"))
 	end
-	if open_undo then
-		line("An earlier change still has Undo", if ny then "kit-only-dk" else nil)
-		table.insert(controls, button("journal", "Review journal", "kit-w-review-journal", dk))
-		if ny then dk_lines += 1; dk_controls += 1 end
-	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end
-		if not changed and (owner or not st.write.openUndo) then
+		if not changed then
 			local text, path = error_text(st, button, controls)
 			line(text, "kit-write-error")
 			if path then line(path, "kit-folder-path") end
@@ -722,6 +717,10 @@ function V.bar(st, button, place, ny)
 		-- `recover_id` guards every write while it runs; Recover… is for one that a reload or a failure left.
 		table.insert(controls, button("recover", "Recover…", "kit-w-recover"))
 	end
+	-- Recent changes: every change that Kit can still undo, from the line beside the last one.
+	local function history_button()
+		return button("history", "Recent changes", "kit-w-history", "kit-bar-x", "history")
+	end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
 	elseif st.local_undo and not st.recover_id and not draft and #items == 0 and not req then
@@ -729,6 +728,7 @@ function V.bar(st, button, place, ny)
 		slim = #kids == 0 and #lines == dk_lines and #controls == dk_controls and not st.write.error
 		line("Last change · " .. st.local_undo.what)
 		table.insert(controls, button("undo", "Undo", "kit-undo-local", "kit-undo"))
+		if st.undo then table.insert(controls, history_button()) end
 	elseif st.undo and not st.recover_id and not draft and #items == 0 and not (req and owner) then
 		-- While items are picked the bar is theirs; Undo returns when they clear.
 		-- One line only when the bar holds nothing else: a request's Cancel draft must stay in view.
@@ -736,12 +736,8 @@ function V.bar(st, button, place, ny)
 		line(V.undo_line(st))
 		local action = action and not Write.source_end_blocked(st)
 		local undo_id = st.undo.receipt or st.undo.id
-		-- The line names what Undo takes back. Keep says what the other button does: the change stays, and Undo ends.
-		-- A direct change needs no Keep: the next change, or closing its item or Kit, keeps it (kit_write `keep_auto`).
 		table.insert(controls, button("undo", "Undo", if action and undo_id then "kit-w-undo=" .. undo_id else nil, "kit-undo"))
-		if not req and not st.undo.auto then
-			table.insert(controls, button("done", if st.undo.remaining then "Continue checks" else "Keep", if action then "kit-w-done" else nil))
-		end
+		table.insert(controls, history_button())
 	end
 	if place == "sheet" then
 		if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
@@ -760,13 +756,59 @@ end
 -- The line beside Undo names the change.
 function V.undo_line(st)
 	if st.undo.target then return "Folder permission · " .. Model.short(st.undo.target, st.model.home) end
-	if st.undo_checking and st.write_busy then return "Checking what loads before Keep" end
 	local last = st.undo.what or ((label[st.undo.op] or st.undo.op):gsub("…$", ""))
 	if st.undo.op == "file-in" then last = last:gsub("^File ·", "Move ·", 1) end
 	-- These name their effect themselves (`Write.summary`, the source's `undo_line`).
 	if (st.undo.op == "delete" or st.undo.op == "remove-link" or st.undo.op == "move" or st.undo.op == "file-in"
 		or st.undo.op == "source-remove") and st.undo.what then return last end
 	return "Last change · " .. last
+end
+
+-- A change as one line: the verb, what it names, where.
+local function change_line(st, row)
+	local verb = row.verb or ((label[row.op] or row.op):gsub("…$", ""))
+	local text = verb
+	if row.count then text ..= " · " .. row.count .. " items" elseif row.name then text ..= " · " .. row.name end
+	if row.where then text ..= " in " .. table.concat(row.where, ", ") end
+	if row.to then
+		local to = row.to
+		for _, bundle in st.model.bundles do
+			if bundle.path == to then to = bundle.label; break end
+		end
+		text ..= " → " .. Model.short(to, st.model.home)
+	end
+	return text
+end
+
+local function blocked_text(st, row)
+	if row.blocked == "later" and row.by then return "Changed again by " .. change_line(st, row.by) end
+	if row.blocked == "changed" then return "Changed on disk" end
+	if row.blocked == "newest" then return "Undo only as the newest change" end
+	if row.blocked == "managed" then return "Managed on " .. row.host end
+	return "Finish the last change first"
+end
+
+-- Recent changes on this host, newest first, each with its Undo or why it has none.
+function V.history(st, button, overlay)
+	local history = st.history
+	local rows = {}
+	for i, row in history.entries or {} do
+		local line = if st.undo and st.undo.id == row.id and st.undo.what then st.undo.what else change_line(st, row)
+		local text = { U.text("kit-hist-t", line, "t") }
+		local side
+		if row.blocked then table.insert(text, U.text("kit-hist-why", blocked_text(st, row), "why"))
+		elseif history.busy == row.id then side = U.wait_spinner("Undo")
+		else
+			side = button("u" .. i, "Undo", if not (st.write_busy or history.busy) then "kit-w-history-undo=" .. row.id else nil, "kit-hist-undo")
+			side.p.attrs["aria-label"] = "Undo " .. line
+		end
+		table.insert(rows, U.div("kit-hist-row", { U.div("kit-hist-line", text, "line"), side }, "r" .. row.id))
+	end
+	if history.error then table.insert(rows, U.text("kit-write-error", history.error, "error")) end
+	if not history.entries then
+		if history.loading then table.insert(rows, U.wait_spinner("Recent changes")) end
+	elseif #history.entries == 0 then table.insert(rows, U.text("kit-ro", "No change to undo on this host.", "none")) end
+	return overlay("kit-history", "Recent changes", "history", "kit-w-history-close", { U.div("kit-ib", rows, "ib") }, {})
 end
 
 function V.sheet(st, button, overlay, field)
@@ -852,11 +894,6 @@ function V.sheet(st, button, overlay, field)
 	elseif kind == "give" and item then
 		add(item.name, "item", "kit-strong")
 		choices()
-	elseif kind == "journal" then
-		add(label[sheet.entry.op] or sheet.entry.op, "op", "kit-strong")
-		add(sheet.entry.id, "id", "kit-folder-path")
-		table.insert(foot, button("undo", "Undo", if not st.write_busy then "kit-w-old-undo" else nil))
-		table.insert(foot, button("done", if sheet.entry.remaining then "Continue checks" else "Keep", if not st.write_busy then "kit-w-old-done" else nil, "is-primary"))
 	elseif kind == "consent" then
 		local targets = sheet.targets or { sheet.target }
 		add(if #targets > 1 then "Kit changes files in these folders only after you allow it on this host. It asks once."
@@ -914,8 +951,8 @@ function V.sheet(st, button, overlay, field)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	local several = kind == "consent" and sheet.targets and #sheet.targets > 1
-	local title = if kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "journal" then "Open Undo"
-		elseif kind == "cell" then "Who gets it" elseif several then "Let Kit change these folders" else "Let Kit change this folder")
+	local title = if kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "cell" then "Who gets it"
+		elseif several then "Let Kit change these folders" else "Let Kit change this folder")
 	return overlay("kit-write", title, if kind == "move" then "arrow-right" elseif kind == "give" then "plus" else "pen", close, { form }, foot,
 		kind == "move" or kind == "cell" or kind == "give")
 end

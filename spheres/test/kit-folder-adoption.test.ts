@@ -375,7 +375,7 @@ test("An occupied basename attachment blocks adoption without touching the store
 	} finally { f.close(); }
 });
 
-test("An open Undo entry prevents Move to Kit until Done", () => {
+test("Move to Kit goes through with earlier changes open, and their Undo waits for its own", () => {
 	const f = layout();
 	try {
 		const edit = f.plan({ op: "edit", path: f.file, fields: { description: "Edited" } });
@@ -385,11 +385,14 @@ test("An open Undo entry prevents Move to Kit until Done", () => {
 		f.grant(f.b);
 		const b = skill(f.b, "second");
 		f.applyPlan(f.plan({ op: "edit", path: b, fields: { description: "Other edit" } }));
-		const refused = f.cli(["plan", "-"], request);
-		expect(refused.reply).toMatchObject({ openUndo: { id: edit.id, op: "edit" }, actions: ["Review journal"] });
-		f.ok(["done", edit.id, "--yes"]);
-		f.refuse(["undo", edit.id, "--yes"], /not ready for Undo/);
-		expect(f.plan(request).steps.some(step => step.type === "hold-original")).toBe(true);
+		const adopt = f.plan(request);
+		f.applyPlan(adopt);
+		const moved = read(f.file);
+		f.refuse(["undo", edit.id, "--yes"], /Changed again by adopt-bundle/);
+		expect(read(f.file)).toBe(moved);
+		f.ok(["undo", adopt.id, "--yes"]);
+		f.ok(["undo", edit.id, "--yes"]);
+		expect(read(f.file)).not.toContain("Edited");
 	} finally { f.close(); }
 });
 

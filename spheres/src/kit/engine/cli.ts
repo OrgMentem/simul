@@ -20,9 +20,9 @@ import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, 
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
-import { OpenFolderUndo } from "./folder-plan";
+import { ChangedSince, describe, laterChange, NewestOnly, proveUndo, recentChanges, RestoreGone } from "./history";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
-import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
+import { checkSourcePlan, hasPrevious, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
 import { checkSkillInstaller } from "../source-import";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
@@ -380,6 +380,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		for (const [index, step] of steps.entries()) if (step.type === "link" && step.scratch)
 			cleanLinkStage(tempFor(j, step, index, ctx.dir), step.scratch);
 		j.phase = "done";
+		j.appliedAt = Date.now();
 		persist();
 		checkpoint("done");
 		kept = cleanup(ctx, j, persist);
@@ -749,6 +750,7 @@ function keepRecovery(ctx: LocalState, j: Journal) {
 			step.type === "hold-folders" && exists(step.to) ? [step.to]
 				: step.type === "return-folder" && folderStillHeld(step) ? [step.from] : []);
 		j.phase = "kept";
+		j.appliedAt = Date.now();
 		save(journalPath(ctx, j.plan.id), j);
 		if (j.parent && j.plan.op !== "restore-new-sphere-folders") checkpoint("rollback-kept");
 	}
@@ -880,8 +882,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 	let requested: string | undefined;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
-		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view");
-		const [arg, choice] = rest, yes = flags.includes("--yes");
+		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view" && flag !== "--if-exact");
+		const [arg, choice] = rest, yes = flags.includes("--yes"), exact = flags.includes("--if-exact");
 		if (command === "regex") {
 			const { condition, text, validate } = readArgument(arg);
 			const patterns = Array.isArray(condition) ? condition : [condition];
@@ -921,7 +923,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
-				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
+				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID [--if-exact] --yes", "history", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"done PLAN_ID --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				source: "kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
@@ -974,6 +976,20 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const { warnings } = selectRulePolicy(readSpheresFile(ctx.policy, home), home, () => support);
 			print({ version: KIT_PROTOCOL, ...support, policyWarnings: warnings });
 			return support.supported ? 0 : 1;
+		}
+		if (command === "history") {
+			if (rest.length) refuse("Use kit history");
+			const home = os.homedir();
+			const tools = {
+				inverse: (j: Journal) => inverse(ctx, shelfUndo(ctx, j)).plan.steps,
+				check(j: Journal) {
+					if (j.plan.source && !hasPrevious(j)) throw new RestoreGone("Kit no longer has the generation for this Undo");
+					checkBeforeUndo(shelfUndo(ctx, j));
+				},
+			};
+			const rows = () => recentChanges(ctx, tools, managedOn(readSpheresFile(ctx.policy, home), home));
+			print({ version: KIT_PROTOCOL, entries: stat(ctx.dir) ? withJournal(ctx, rows) : [] });
+			return 0;
 		}
 		// Every verb below writes, or drafts a write: another host's Kit is read-only here. The secret reads
 		// above stay open: a host key belongs to this host, and the owner adds its recipient. So does
@@ -1121,7 +1137,20 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (previous.phase === "planned") return execute(ctx, previous, fd);
 				}
 				const source = shelfUndo(ctx, j);
+				const { newest, conflict } = laterChange(ctx, j);
+				if (conflict) {
+					const by = describe(conflict);
+					throw new ChangedSince(`Changed again by ${by.op}${by.name ? ` · ${by.name}` : ""}`);
+				}
 				checkBeforeUndo(source);
+				// An older change, and an Undo asked only if exact, prove every step before the first write.
+				if (!newest || exact) {
+					try { proveUndo(inverse(ctx, source).plan.steps); }
+					catch (error) {
+						if (error instanceof NewestOnly || error instanceof RestoreGone) throw new ChangedSince(error.message);
+						throw error;
+					}
+				}
 				return beginInverse(source);
 			}
 			if (![undefined, "finish", "put-back", "keep", "cancel-put-back"].includes(choice)) refuse("Use recover ID finish|put-back|keep --yes");
@@ -1222,11 +1251,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			missingTemplate: error instanceof MissingTemplate ? error.sphere : undefined,
 			folderClaimedBy: error instanceof ClaimedProjectsFolder ? error.sphere : undefined,
 			nameClaimed: error instanceof ClaimedSphereName ? error.sphere : undefined,
-			openUndo: error instanceof OpenFolderUndo ? error.entry : undefined,
 			field: error instanceof FieldRefusal ? error.field : undefined,
 			fieldChanged: error instanceof FieldRefusal && error.changed || undefined,
 			chezmoiOwner: error instanceof ChezmoiOwnerRefusal ? error.owner : undefined,
-			actions: error instanceof KitRefusal ? error.actions : [], target: error instanceof KitRefusal ? error.target : undefined, code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], target: error instanceof KitRefusal ? error.target : undefined, code: error instanceof SecretRefusal || error instanceof KitManagedElsewhere || error instanceof ClaimInSource || error instanceof ChangedSince ? error.code : undefined, finding: error instanceof PlaintextSecret ? error.finding : undefined,
 			manualEdit: error instanceof CopyListEdit || error instanceof CopyPolicyEdit ? error.manualEdit : undefined,
 			secrets: error instanceof GitRefusal ? error.detail.secrets : undefined, push: error instanceof GitRefusal ? error.detail.push : undefined,
 			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,

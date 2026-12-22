@@ -169,6 +169,7 @@ local function display(st, phone)
 				if sources then option("add-source", "Add source…", "branch", "kit-s-new") else nil,
 				if sources then option("import", "Import from skills CLI…", "terminal", "kit-s-import") else nil,
 				if writable then option("new", "New bundle…", "plus", "kit-w-new-bundle") else nil,
+				if writable then option("history", "Recent changes", "history", "kit-w-history") else nil,
 				-- Simul keeps the Kit folder's host setup in Settings › Projects › Kit
 				-- (lib/kit_settings.luau); the Spheres block has no Settings, so here.
 				if folder_here and model and model.kit_folder then option("kit-folder", "Kit folder", "folder", "kit-w-opens-folder")
@@ -997,9 +998,6 @@ local function review_entries(st, lines, here)
 			node.p.actions.hold = { { id = "kit-w-resume", label = "Resume", icon = "pen" },
 				{ id = "kit-w-discard", label = "Discard", icon = "trash", danger = true } }
 			table.insert(lines, node)
-		end
-		if st.write.openUndo then
-			table.insert(lines, notice_line("ny-journal", "An earlier change still has Undo", nil, "history", "Review journal", "kit-w-review-journal", true))
 		end
 	end
 	if (st.faults or 0) > 0 then
@@ -1981,6 +1979,7 @@ end
 function V.sheet(st)
 	if not st then return nil end
 	if not st.active or not st.model then return kit_hint(st) end
+	if st.history and not st.model.managed_on then return Writes.history(st, button, overlay) end
 	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
 		or (st.write.plan and not st.recover_id and not (st.write.auto and st.write_busy)
 			and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))

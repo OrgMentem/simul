@@ -18,7 +18,7 @@ The columns show spheres, all of them at once. The rows group items by bundle. W
 
 On the phone, tap a chip to open the item. Hold it for **Deny in** or **Allow in** the named sphere, **Move to…**, **Select** and **Delete**. **Allow in** names the list that closes the item, and opens the item in that sphere only. **Change in…** opens the choices when Kit needs more information. If another host manages Kit, a tap opens the item but a hold offers no changes.
 
-**Undo** stays above the sphere name. Drafts, errors and recovery choices open in a sheet. **Needs you** lists earlier changes that still have Undo. Hold a draft there to resume or discard it.
+**Undo** stays above the sphere name, with a history button beside it (see [Take back a change](#take-back-a-change)). Drafts, errors and recovery choices open in a sheet. **Needs you** lists a draft that you set aside. Hold it there to resume or discard it.
 
 In a wide window, the **Spheres** pane shows each sphere on one row, with its skill count and the estimated start of a session. Hover a row to see its description tokens. In a narrow window, select **Spheres** to open the pane. On the phone, tap the sphere's name. The sheet lists every sphere, and a row shows that sphere. In the wide pane, select a sphere to see what each bundle adds. A plus means Kit cannot count the tools for an MCP server.
 
@@ -152,7 +152,16 @@ When only one of these applies, for example for an item on the Shelf, the tap mo
 
 omp cannot check a sphere's own `.agents` in its projects folder as it would be after a move into it. Kit then reads the spheres file: the move applies at once when omp loads the item now, every sphere with that bundle keeps it on and has no other item of its name, and no ignore file hides it there.
 
-Read a draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows the items that change in each. Projects with the same change or the same reason share one line. If Kit cannot check what omp loads for a project, the draft says **Not checked** and gives the reason once. When Kit could check a project before the change but not after it, Kit compares two estimates and marks the project's line **Estimate**. A count of items and tokens shows only when both counts come from the same kind of check. If more than three projects have a count, select **Details** to see them. After the change, select **Undo** to reverse it. **Undo** stays until your next change, until you close the item or until you leave Kit; then Kit keeps the change. You do not need to select **Keep**. **Move to Kit**, a Kit folder set up with a Shelf, a Git source and a restore of the spheres file still show **Keep**, which ends Undo at once. If an older change still has Undo and touches the same files, Kit says **An earlier change still has Undo**: select **Review journal** to undo or keep it. On an upright phone, **Undo** is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
+Read a draft before you select **Apply**. Its first line says what changes. It also names the affected projects and shows the items that change in each. Projects with the same change or the same reason share one line. If Kit cannot check what omp loads for a project, the draft says **Not checked** and gives the reason once. When Kit could check a project before the change but not after it, Kit compares two estimates and marks the project's line **Estimate**. A count of items and tokens shows only when both counts come from the same kind of check. If more than three projects have a count, select **Details** to see them. After the change, select **Undo** to reverse it. On an upright phone, **Undo** is one line above the sphere row. While the keyboard is up for **Find**, the line gives its room to the list. On a phone on its side, the line shares the sphere row's line.
+
+## Take back a change
+
+**Undo** stays until your next change. Closing the item, opening another item, `esc`, leaving Kit and a reload do not end it. No line asks you to keep a change.
+
+- A change that you turn back runs that change's **Undo**, in about a second: allow a cell that you just denied, turn a source chip back, or move an item back to the bundle it came from. Kit does this only when the files still hold what the change wrote. Otherwise it makes a new change.
+- The history button beside **Undo** (**Recent changes** in **Kit display**) lists the last changes on this host, newest first. Each row has its own **Undo**. An older change can be undone when no later change touched the same files or spheres file entries, and the files still hold what it wrote. Otherwise its row says why, for example **Changed again by Move · code-review**. A change whose saved copy is gone, such as a skill that left the Trash, is not listed. Kit does not undo a change on a host that does not manage the Kit, or while a change waits for recovery.
+- **Move to Kit** closes after omp checks a project. Kit does this check by itself once your next change takes its **Undo**. After that, the list no longer offers it.
+- **Dismiss**, **Keep in Learned**, **Not a secret** and **Not now** have their own **Undo** until your next change.
 
 Kit's sheets have no **Cancel** button, and neither do Edit spheres and the folder move. Press `esc`, pull the sheet down on the phone or tap outside it to close the sheet. A sheet with a draft drops the draft. A form that holds text you type keeps it: **Add source**, **New list**, **New bundle**, **Set up Kit folder**, **Use existing Kit folder** and the bundle name in **Move to Kit**. Kit keeps the text for that form and its item. Open the same form again to continue. The form's button ends the draft. A reload drops it.
 
@@ -168,7 +177,7 @@ Kit's sheets have no **Cancel** button, and neither do Edit spheres and the fold
 Kit creates `bundles/` and `shelf/` at once, and **Undo** takes them back. If you have a Shelf, Kit shows a draft first: it moves the Shelf with its dates and Undo history when you select **Apply**.
 The spheres file stays at its current path.
 
-When the Kit folder has Git, select **Git** in the Kit headings to open the Git sheet. Type the remote URL in **Remote**. Kit saves it when you press Return, select **Push** or the spheres file history, or close the sheet, and a check shows beside the label. A URL that holds a sign-in name or a password shows its cause under the field as you type, and Kit does not send it to Git. Git signs in through its credential store or an SSH agent.
+When the Kit folder has Git, select **Git** in the Kit headings to open the Git sheet. Type the remote URL in **Remote**. Kit saves it when you press Return, select **Push** or the spheres file history, or close the sheet, and a check shows beside the label. A commit or a push that succeeds closes its sheet, and the Git state above the table names it. A failure or a possible secret keeps the sheet open. A URL that holds a sign-in name or a password shows its cause under the field as you type, and Kit does not send it to Git. Git signs in through its credential store or an SSH agent.
 
 ## Move a bundle to Kit
 
@@ -181,17 +190,16 @@ When the Kit folder has Git, select **Git** in the Kit headings to open the Git 
 
 **Details** shows the attachment order before and after. When another sphere lists the bundle by its path and omp loads the same items in the same order, Kit drafts the move with **Also use** instead of the path, and **Details** says so. If Kit cannot confirm that, the draft keeps the path.
 
-If an older Undo entry blocks **Move to Kit**, select **Review journal**. You can undo or close that entry.
 Kit keeps a provider at its original path when it cannot move the provider with the files it uses: a file outside the bundle, a package, or a path that the provider builds at run time. A link in the bundle also stays where it is, and **Stays** says where it points.
 
 If a file changes during staging, select **Stage again**. Kit does not overwrite that edit.
 After Kit checks what omp loads, it removes an original only if its contents still match.
 If an editor saved to an original after the swap, Kit keeps the file and shows its path.
 
-After **Move**, select **Keep** to end Undo. Kit then checks what omp loads, one call after another, until omp confirms that a project gets the bundle. **Undo** stays available until then. **Continue checks** shows only if a call checked no further project.
+After **Move**, **Undo** takes the move back until your next change. Then Kit checks what omp loads, one call after another, until omp confirms that a project gets the bundle, and closes the move. If a check cannot pass, Kit tries again on your next visit.
 
-While **Move to Kit** has an open Undo entry, **Move folder** waits before moving the source.
-Select **Keep** to check the moving project first.
+While **Move to Kit** is not closed, **Move folder** waits before moving the source.
+Select **Keep** there to check the moving project first.
 Review the move again after **Keep** or **Undo**.
 At a terminal, use `simul kit done ID --project PATH --yes` to start with a particular project. Repeat the command to continue.
 The Kit folder and the configured spheres file must stay outside the move.

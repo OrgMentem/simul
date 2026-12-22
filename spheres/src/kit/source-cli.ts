@@ -160,7 +160,7 @@ function reachSpheres(scan: Scan, bundle: string) {
 	return scan.policy.spheres.filter(sphere => spherePlan(scan, sphere.name).bundles.includes(bundle)).map(sphere => sphere.name);
 }
 
-function hasPrevious(journal: Journal) {
+export function hasPrevious(journal: Journal) {
 	const draft = journal.plan.source;
 	return !draft?.previousGeneration || stat(path.join(generationRoot(draft.bundle, draft.previousGeneration), "skills"))?.isDirectory();
 }

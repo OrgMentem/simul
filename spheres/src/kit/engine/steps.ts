@@ -326,7 +326,7 @@ function folderIdentity(info: fs.BigIntStats | null, created: NodeEvidence): inf
 	return Boolean(info?.isDirectory() && sameNode(nodeId(info), created));
 }
 
-function folderMode(info: fs.BigIntStats) {
+export function folderMode(info: fs.BigIntStats) {
 	return hash(JSON.stringify([{ name: "", type: "dir", mode: mode(info) }]));
 }
 

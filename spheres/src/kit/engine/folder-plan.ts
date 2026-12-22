@@ -59,19 +59,14 @@ function checkedKitFolder(policy: SpheresFile, home: string) {
 	return kit;
 }
 
-export class OpenFolderUndo extends KitRefusal {
-	constructor(readonly entry: { id: string; op: string; remaining?: number }, root: string) {
-		super(`Open Undo entry ${entry.id} touches ${root}`, ["Review journal"]);
-	}
-}
-
-function busy(p: FolderPlanner, roots: string[], movingShelf = false) {
+/** An unfinished change to these folders is recovered first. Finished ones stay open to Undo: an older one is
+ * refused once this change touches the same files (`laterChange`). */
+function busy(p: FolderPlanner, roots: string[]) {
 	for (const j of journals(p.ctx)) {
-		if (j.phase !== "pending" && (j.phase !== "done" || j.parent || j.closed || movingShelf || j.plan.op === "setup-folder")) continue;
+		if (j.phase !== "pending") continue;
 		const files = j.plan.steps.flatMap(stepPaths);
-		if (!files.some(file => roots.some(root => overlap(file, root)))) continue;
-		if (j.phase === "pending") refuse(`Open recovery entry ${j.plan.id} touches ${roots[0]}`, "Review journal");
-		throw new OpenFolderUndo({ id: j.plan.id, op: j.plan.op, remaining: j.reachProgress?.remaining }, roots[0]);
+		if (files.some(file => roots.some(root => overlap(file, root))))
+			refuse(`Open recovery entry ${j.plan.id} touches ${roots[0]}`, "Review journal");
 	}
 }
 function space(target: string, files: string[]) {
@@ -97,7 +92,7 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	localSafety(ctx, dest);
 	if (!under(dest, ctx.config)) p.owner(path.dirname(dest), "create");
 	const shelf = plainPath(path.join(ctx.config, "shelf")), nextShelf = path.join(dest, "shelf");
-	busy(p, [shelf, dest], true);
+	busy(p, [shelf, dest]);
 	const current = stat(dest);
 	if (current && !current.isDirectory()) refuse(`The Kit folder path is occupied: ${dest}`);
 	p.checkChezmoi([dest, shelf]);

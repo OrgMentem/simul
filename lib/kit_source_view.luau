@@ -289,13 +289,17 @@ local function detail(st, source)
 		button("check", "Check now", if not busy and source.setting ~= "off" then act("check") else nil, "ks-checking"),
 		button("pin", if source.ref.kind == "branch" then "Pin" else "Tracking", if not busy then act("pin") else nil, "ks-pin"),
 		button("remove", "Remove", if not busy then act("remove") else nil, "is-danger ks-remove"),
-		if source.undo then button("undo", "Undo", if not busy then act("undo", source.undo) else nil, nil, "undo") else nil,
 	}
-	-- A sphere chip's change: Undo in Kit's foot, which a sheet covers, so the sheet has its own. The Mac's pane
-	-- leaves it to the foot (`kit-only-ph`).
-	local undo = st.undo
-	if form.applied and undo and undo.id == form.applied and not source.managed then
-		table.insert(foot, button("use-undo", "Undo", if not st.sources.busy then "kit-w-undo=" .. undo.id else nil, "kit-only-ph", "undo"))
+	-- One Undo on screen for one change: Kit's foot has the last change's Undo, which a sheet covers, so there the
+	-- sheet has its own. The Mac's pane leaves that change to the foot (`kit-only-ph`).
+	local shown = st.undo and st.undo.id
+	-- The source's last add or update, which the foot names only while it is the last change.
+	if source.undo then
+		table.insert(foot, button("undo", if source.log then "Undo update" else "Undo add",
+			if not busy then act("undo", source.undo) else nil, if source.undo == shown then "kit-only-ph" else nil, "undo"))
+	end
+	if form.applied and shown == form.applied and form.applied ~= source.undo and not source.managed then
+		table.insert(foot, button("use-undo", "Undo", if not st.sources.busy then "kit-w-undo=" .. shown else nil, "kit-only-ph", "undo"))
 	end
 	return body, foot
 end

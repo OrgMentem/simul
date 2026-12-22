@@ -123,7 +123,7 @@ print("ok the permission receipt does not claim that Kit can change the folder")
 local phone = fixture({})
 phone.undo = { op = "consent", target = "/home/a/b/c/skills", receipt = "permission-receipt" }
 local line, slim = View.bar(phone, button)
-assert(slim == true and text(line, "Folder permission · ~/a/b/c/skills") and text(line, "Keep"))
+assert(slim == true and text(line, "Folder permission · ~/a/b/c/skills") and not text(line, "Keep"))
 -- A request with no plan yet holds Cancel draft: not the line that Find may hide.
 phone.write.request = { op = "move" }
 local busy_line, busy_slim = View.bar(phone, button)
@@ -213,3 +213,40 @@ Write.act(held, "kit-w-picks-move")
 Write.act(held, "kit-w-target", target.path)
 assert(#held_calls == 1 and held.write.plan and #held.write.picked == 2)
 print("ok a surprise keeps the picks' draft")
+
+-- Moving an item back to the bundle it came from takes the move back: its Undo, not a new plan.
+do
+	local st, calls = fixture({})
+	st.active = true
+	st.write_cli = function(cmd, args, input, done)
+		table.insert(calls, { cmd = cmd, args = args, input = input })
+		if cmd == "plan" then
+			done({ phase = "planned", id = "moved", effect = "hash", op = input.op, surprises = {}, selection = { input },
+				destination = input.destination, warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
+		else done({ phase = "done", id = "moved", op = "move" }) end
+	end
+	local Model = require("../spheres/lib/kit_model")
+	local item = st.model.items[3]
+	local function found() st.model.by_key[Model.key(item)] = 3 end
+	found()
+	Write.act(st, "kit-w-move", nil, item)
+	Write.act(st, "kit-w-target", target.path)
+	assert(calls[#calls].cmd == "apply" and st.undo.id == "moved")
+	-- The scan after the move finds the item in Beta.
+	item.group = target
+	item.path = target.path .. "/skills/" .. item.name .. "/SKILL.md"
+	found()
+	st.write = {}
+	Write.act(st, "kit-w-move", nil, item)
+	Write.act(st, "kit-w-target", source.path)
+	local last = calls[#calls]
+	assert(last.cmd == "undo" and last.args[1] == "moved" and table.find(last.args, "--if-exact") and st.undo == nil)
+	-- Moving it on to Global is a new change.
+	item.group, item.path = source, source.path .. "/skills/" .. item.name .. "/SKILL.md"
+	found()
+	st.write = {}
+	Write.act(st, "kit-w-move", nil, item)
+	Write.act(st, "kit-w-target", global.path)
+	assert(calls[#calls].cmd == "apply")
+	print("ok Move back to the bundle it came from runs the move's Undo")
+end

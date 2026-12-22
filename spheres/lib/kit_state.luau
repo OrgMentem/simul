@@ -9,6 +9,7 @@ local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
+local remember
 local SEEN = "kit_reviewed_v1"
 local LEFT = "kit_faults_left_v1"
 local TOUR_SEEN = "kit_tour_seen_v1"
@@ -128,6 +129,14 @@ function Kit.init(ui, api, saved, callbacks)
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
+	-- Changes to close in the background (`Write.close_late`), and a set-aside's Undo.
+	st.closing = if type(saved.closing) == "table" then saved.closing else nil
+	st.close_tried = {}
+	st.local_undo = saved.local_undo
+	st.restore_record = function(record)
+		remember(st, record.fault, record.key, record.previous, { key = record.back, stamp = record.back_stamp })
+		if st.active then st.callbacks.render() end
+	end
 	-- Installing Spheres for Kit reloads every plugin: the asked form survives it.
 	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
@@ -165,11 +174,9 @@ end
 function Kit.save(st)
 	if not st then return nil end
 	local col = st.model and st.model.columns[st.column]
-	local undo = st.undo
-	if undo and type(undo.op) == "string" and undo.op:match("^source%-") then undo = { id = undo.id, op = undo.op } end
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind, phone_bundles = st.phone_bundles,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = undo, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
+		undo = st.undo, local_undo = st.local_undo, closing = st.closing, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
 		field_drafts = if next(st.field_drafts) then st.field_drafts else nil,
 		write = if not st.write.source_only then st.write else nil,
 		source_recovery = if st.write.source_only and st.recover_id then true else nil, source_draft = st.sources.lease }
@@ -339,6 +346,7 @@ local function receive(st, data, mode)
 		if Sources.screen(st) or Git.screen(st) or st.proactive_panel or (st.secrets and st.secrets.form) or st.owner_claim then
 			st.cell_queue = nil
 		else Write.run_cell_queue(st) end
+		Write.close_late(st)
 	end
 end
 
@@ -656,6 +664,7 @@ function Kit.open(st, sphere)
 	st.left = if ok and type(records) == "table" then records else {}
 	st.visit += 1
 	st.opens += 1
+	st.close_tried = {}
 	st.write_scan = function()
 		st.visit += 1
 		st.writes += 1
@@ -683,9 +692,8 @@ end
 
 function Kit.leave(st)
 	if not st then return end
-	-- Leaving Kit keeps the last direct change. Text in a field that did not save waits in its draft
-	-- (kit_write `note_draft`) and is back in the field on the next visit, not saved on the way out.
-	Write.keep_auto(st)
+	-- Text in a field that did not save waits in its draft (kit_write `note_draft`) and is back in the field on
+	-- the next visit, not saved on the way out. Undo stays until the next change.
 	Sources.leave(st)
 	Git.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
@@ -693,9 +701,7 @@ function Kit.leave(st)
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
 	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
 	st.write_focus, st.fields = nil, nil
-	st.secrets = nil
-	-- A set-aside's Undo ends with the visit, as a direct change's does.
-	st.local_undo = nil
+	st.secrets, st.history = nil, nil
 	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
 	st.queued, st.cell_queue = nil, nil
 end
@@ -827,7 +833,7 @@ end
 -- `back`: a record to put back as it was (Undo), which never evicts.
 -- Returns the stamp it replaced and the record it evicted to make room
 -- (key, stamp), which Undo writes back.
-local function remember(st, fault, key, stamp, back)
+function remember(st, fault, key, stamp, back)
 	local name = if fault then LEFT else SEEN
 	local ok, raw = pcall(st.api.kv.get, name)
 	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
@@ -852,10 +858,8 @@ end
 -- record back as it was, and the oldest record that the set-aside evicted to stay within 512.
 local function set_aside(st, fault, key, stamp, what)
 	local previous, evicted, evicted_at = remember(st, fault, key, stamp)
-	Write.local_change(st, what, function()
-		remember(st, fault, key, previous, if evicted then { key = evicted, stamp = evicted_at } else { key = key, stamp = previous })
-		if st.active then st.callbacks.render() end
-	end)
+	Write.local_change(st, what, { fault = fault, key = key, previous = previous,
+		back = evicted or key, back_stamp = if evicted then evicted_at else previous })
 end
 
 local function item_value(st, value)
@@ -863,9 +867,7 @@ local function item_value(st, value)
 	return if tonumber(stamp) == st.stamp then st.model.items[tonumber(index)] else nil
 end
 
--- The open item closes, or another opens: the last direct change keeps (its Undo ends with the item).
 local function close_item(st)
-	if st.selected then Write.keep_auto(st) end
 	st.selected, st.fields = nil, nil
 end
 
@@ -1383,6 +1385,11 @@ function Kit.key(st, key, bound)
 	end
 	-- Manage this Kit here? closes on esc like every Kit sheet; on the phone esc is its pull.
 	if plain and name == "escape" and st.owner_claim then Kit.act(st, "kit-owner-claim-no"); return true end
+	-- Recent changes closes on esc; no key in it undoes.
+	if st.history then
+		if plain and name == "escape" then st.history = nil end
+		return plain and name ~= "tab"
+	end
 	if Git.key(st, key) then return true end
 	if Sources.key(st, key) then return true end
 	if st.proactive_panel then

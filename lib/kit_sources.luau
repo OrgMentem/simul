@@ -249,6 +249,31 @@ local function end_chip(form)
 end
 
 local apply
+
+-- The last change attached or detached this source for this sphere: a tap that turns it back takes that change
+-- back, about 1 s, instead of a new plan.
+local function takes_back(st, id, sphere, on)
+	local last = st.undo and st.undo.gesture
+	return last ~= nil and st.undo.id ~= nil and last.source == id and last.sphere == sphere and last.on ~= on
+end
+
+-- Runs that change's Undo, only if the disk still holds what it wrote. A refusal before any write plans the tap
+-- as usual (`planned`).
+local function take_back(st, form, planned)
+	local s, id = st.sources, st.undo.id
+	s.busy, st.local_undo = "undo", nil
+	Write.undo_source(st, id, function(raw, why)
+		s.busy = nil
+		if why and raw and raw.id == id and not raw.retryable then planned(); return end
+		if s.form == form then
+			if form.quiet then s.form = nil
+			elseif why then form.flip, form.use_error = nil, why
+			else form.applied, form.stay, form.sphere, form.detach = nil, nil, nil, nil end
+		end
+		refresh_after(st)
+	end, true)
+end
+
 local USE_IN_WAITS = "Kit has picks or a change open. Close this, finish them, then tap Use in again"
 
 -- Use in: the existing source joins one more sphere's Also use. With no surprise it
@@ -261,14 +286,17 @@ local function use_in(st, id, sphere, notice)
 	if not available(st) or s.busy or s.form then return end
 	local form = { screen = "attach", id = id, sphere = sphere, stack_notice = notice, quiet = true }
 	s.form = form
-	request(st, "attach", { id = id, spheres = { sphere } }, function(raw, why)
-		if not why then stage(st, form, raw, "attach") end
-		if not why and form.draft and direct(form.draft) and available(st) then apply(st, form)
-		else
-			form.quiet = nil
-			show(st, form)
-		end
-	end)
+	local function planned()
+		request(st, "attach", { id = id, spheres = { sphere } }, function(raw, why)
+			if not why then stage(st, form, raw, "attach") end
+			if not why and form.draft and direct(form.draft) and available(st) then apply(st, form)
+			else
+				form.quiet = nil
+				show(st, form)
+			end
+		end)
+	end
+	if takes_back(st, id, sphere, true) then take_back(st, form, planned) else planned() end
 end
 
 -- Give's Also use for an item of a Git source (kit_write `give_run`): the same Use in.
@@ -390,12 +418,15 @@ local function toggle_use(st, form, source, sphere)
 	local on = table.find(source.spheres, sphere) ~= nil
 	if on and not table.find(source.attached or {}, sphere) then return end
 	form.flip, form.use_error, form.sphere, form.detach, form.stay = { sphere = sphere, on = not on }, nil, sphere, on, true
-	request(st, if on then "detach" else "attach", { id = source.id, spheres = { sphere } }, function(raw, why)
-		if why then form.flip, form.use_error, form.error = nil, why, nil; return end
-		stage(st, form, raw, "detail")
-		if form.draft and direct(form.draft) and available(st) then apply(st, form)
-		else form.flip, form.screen = nil, "attach" end
-	end)
+	local function planned()
+		request(st, if on then "detach" else "attach", { id = source.id, spheres = { sphere } }, function(raw, why)
+			if why then form.flip, form.use_error, form.error = nil, why, nil; return end
+			stage(st, form, raw, "detail")
+			if form.draft and direct(form.draft) and available(st) then apply(st, form)
+			else form.flip, form.screen = nil, "attach" end
+		end)
+	end
+	if takes_back(st, source.id, sphere, not on) and available(st) then take_back(st, form, planned) else planned() end
 end
 
 local function review(st, form, verb, input)
@@ -470,7 +501,7 @@ function S.act(st, act, value)
 	-- A quiet Use in draws nothing, so it takes no act that is not its own.
 	-- A source's details leave Undo and Keep in Kit's foot working: its sphere chips apply at once there.
 	if act:sub(1, 6) ~= "kit-s-" then
-		return form ~= nil and not form.quiet and not (form.screen == "detail" and not s.busy and (act == "kit-w-undo" or act == "kit-w-done"
+		return form ~= nil and not form.quiet and not (form.screen == "detail" and not s.busy and (act == "kit-w-undo" or act:match("^kit%-w%-history")
 			or st.wide and (act == "kit-column" or act == "kit-column-all" or act == "kit-column-step")))
 	end
 	local verb = act:sub(7)

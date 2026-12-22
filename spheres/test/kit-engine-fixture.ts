@@ -7,9 +7,10 @@ import "./omp-natives";
 import type { Plan } from "../src/kit/engine/steps";
 import type { CopyListEdit } from "../src/kit/deny";
 import type { ChezmoiOwner } from "../src/kit/scan-owners";
+export type HistoryRow = { id: string; op: string; name?: string; blocked?: string; by?: { id: string; op: string; name?: string } };
 export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; consentTargets?: string[]; before: unknown;
 	chezmoiOwner?: ChezmoiOwner;
-	keptFolders?: string[]; kept?: string[]; openUndo?: { id: string; op: string };
+	keptFolders?: string[]; kept?: string[]; entries?: HistoryRow[];
 	proposal?: Plan["proposal"]; manualEdit?: CopyListEdit["manualEdit"]; actions?: string[]; target?: string; kitFolder?: Plan["kitFolder"];
 	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; surprises?: string[]; loses?: Plan["loses"]; steps: { type: string; paths: string[]; target?: string }[] };
 const scanner = process.env.SIMUL_KIT_TEST_SCANNER ?? path.join(import.meta.dir, "../src/kit/scan.ts");
@@ -40,6 +41,7 @@ export function manifest(roots: string[]) {
 	return out;
 }
 
+export type Fixture = ReturnType<typeof fixture>;
 export function fixture() {
 	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-engine-")));
 	const rel = (...p: string[]) => path.join(root, ...p);

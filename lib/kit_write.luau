@@ -130,7 +130,6 @@ function Write.hold_sheet(st)
 	local w = st.write
 	if w.form or (st.write_busy and (w.auto or not w.plan)) then return false end
 	if st.recover_id or st.recovery or st.consent_pending then return true end
-	if w.openUndo and not w.plan and not Write.owner_result(st) then return false end
 	return w.request ~= nil or w.plan ~= nil or w.error ~= nil
 end
 
@@ -553,7 +552,7 @@ end
 
 function Write.owner_draft(st)
 	local write, owner = st.write, Write.owner_result(st)
-	return owner and owner.replan and not (st.recover_id or st.recovery or st.consent_pending or write.form or write.plan or write.openUndo)
+	return owner and owner.replan and not (st.recover_id or st.recovery or st.consent_pending or write.form or write.plan)
 		and write.request or nil
 end
 
@@ -644,21 +643,95 @@ local function kept_notice(st, raw)
 	end
 end
 
--- Changes whose gesture names their result: their Undo lasts until the next change, until the item
--- closes or Kit closes, and then Kit keeps the change by itself (`Write.keep_auto`). A Kit folder set up
--- at once is one; a Move to Kit keeps its Keep, which starts its checks.
-local AUTO_KEEP = { deny = true, lift = true, allow = true, remove = true, move = true, ["file-in"] = true, edit = true, rename = true,
-	["other-list"] = true, ["new-list"] = true, ["new-bundle"] = true, delete = true, ["remove-link"] = true, ["attach-bundle"] = true }
+-- Undo stays until the next change. A Move to Kit closes only after omp checks a project, and a Kit folder set
+-- up keeps its old Shelf until it closes: once another change takes their Undo, Kit closes them in the
+-- background (`Write.close_late`). Until then Recent changes still offers them.
+local LATE_CLOSE = { ["adopt-bundle"] = true, ["setup-folder"] = true }
+
+local function same(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+	for key, value in a do
+		if not same(value, b[key]) then return false end
+	end
+	for key in b do
+		if a[key] == nil then return false end
+	end
+	return true
+end
+
+-- What a gesture changes, in a form that says whether another takes it back (`Write.inverse`): a cell's deny or
+-- allow in one sphere, a field's values, one item's move between bundles. Nil for any other change.
+local CELL_OPS = { deny = false, ["other-list"] = false, ["new-list"] = false, lift = true, allow = true }
+local function gesture_of(st, draft)
+	if draft.items or draft.inProjects or not draft.path then return nil end
+	local out = { name = draft.name, kind = draft.kind, path = draft.path }
+	local open = CELL_OPS[draft.op]
+	if open ~= nil then
+		if not draft.spheres or #draft.spheres ~= 1 then return nil end
+		out.cell, out.open = draft.spheres[1], open or draft.action == "remove"
+	elseif draft.op == "edit" and draft.fields and draft.fields.name == nil then
+		out.fields, out.before, out.after = {}, {}, {}
+		for key, value in draft.fields do
+			out.fields[key] = true
+			if value ~= st.api.json.null then out.after[key] = value end
+			if draft.expectedPresent and draft.expectedPresent[key] then out.before[key] = draft.expected[key] end
+		end
+	elseif draft.op == "move" or draft.op == "remove" then
+		local item = Write.item(st, Model.key(draft))
+		local to = draft.destination
+		if not to and draft.op == "remove" then
+			for _, bundle in st.model.bundles do
+				if bundle.kind == "shelf" then to = bundle.path; break end
+			end
+		end
+		if not item or not to then return nil end
+		out.from, out.to, out.path = item.group.path, to, nil
+	else return nil end
+	return out
+end
+
+-- Whether `gesture` takes back exactly the change `last`: the same item and sphere or folder, turned back.
+function Write.inverse(last, gesture)
+	if not last or not gesture or last.name ~= gesture.name or last.kind ~= gesture.kind or last.path ~= gesture.path then return false end
+	if gesture.cell then return last.cell == gesture.cell and last.open ~= gesture.open end
+	if gesture.fields then
+		return last.fields ~= nil and same(last.fields, gesture.fields) and same(last.before, gesture.after) and same(last.after, gesture.before)
+	end
+	return gesture.to ~= nil and last.from == gesture.to and last.to == gesture.from
+end
+
+-- The gesture of the change just applied, for the next one to take back. A lift can open its list's item in more
+-- spheres than the one the gesture named: then only Undo, which names the change, takes it back.
+local function applied_gesture(st, raw, plan)
+	local source = raw.source
+	if source and (raw.op == "source-attach" or raw.op == "source-detach") then
+		local spheres = source.attachSpheres or source.detachSpheres
+		return if spheres and #spheres == 1 then { source = source.id, sphere = spheres[1], on = raw.op == "source-attach" } else nil
+	end
+	local gesture = plan and st.write.gesture
+	if gesture and gesture.cell then
+		for _, row in plan.reach and plan.reach.spheres or {} do
+			local before, after = row.before, row.after
+			if row.sphere ~= gesture.cell and (not before or not after or before.open ~= after.open) then return nil end
+		end
+	end
+	return gesture
+end
 
 local function applied(st, raw)
 	local plan = st.write.plan
 	local mine = plan and plan.id == raw.id
 	-- A change in the journal is the newest: its Undo replaces a set-aside's.
 	st.local_undo = nil
+	local last = st.undo
+	if last and last.id and last.id ~= raw.id and LATE_CLOSE[last.op] and not table.find(st.closing or {}, last.id) then
+		st.closing = st.closing or {}
+		table.insert(st.closing, last.id)
+	end
 	-- A gesture that named its effect (Give) names it again beside Undo.
 	if not raw.closed then st.undo = { id = raw.id, op = raw.op,
 		what = if not st.write.source_only and mine and st.model then st.write.what or Write.summary(st, plan, true) else nil,
-		auto = AUTO_KEEP[raw.op] or (raw.op == "setup-folder" and st.write.auto) or nil }
+		gesture = applied_gesture(st, raw, if mine then plan else nil) }
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	-- A new name is a new item: its details stay open, and Undo opens the old one again.
 	local renamed, from = mine and plan.renamed, mine and plan.selection and plan.selection[1]
@@ -674,6 +747,7 @@ local function applied(st, raw)
 		end
 	end
 	st.write = { source_only = st.write.source_only }
+	if st.git then st.git.result = nil end
 	-- A phone's picks of items that cannot move go with the others: Undo takes the foot.
 	st.chip_extra, st.selecting = nil, nil
 	-- Consent lets this host write the Kit; a host that does not manage it writes nothing there.
@@ -749,25 +823,33 @@ local consent_sheet
 -- the reader had then, and the value it saves. A consent retry plans the same draft again.
 local field_commits = setmetatable({}, { __mode = "k" })
 
--- Applies a planned change. The last direct change keeps first (`keep_auto`): its Undo ends only
--- once the journal closed it, and when it cannot close, the plan waits in the bar with its Apply.
+-- Applies a planned change.
 local function apply_plan(st, id, effect, complete, auto)
-	local write, undo = st.write, st.undo
-	local function run()
-		if auto then write.auto = true end
-		change(st, "apply", id, effect, nil, complete)
-	end
-	if not (undo and undo.auto and undo.id and undo.id ~= id) then run(); return end
-	Write.keep_auto(st, function(kept)
-		if kept and st.write == write and write.plan and write.plan.id == id then run()
-		elseif complete then complete(nil, nil) end
+	if auto then st.write.auto = true end
+	change(st, "apply", id, effect, nil, complete)
+end
+
+-- The gesture takes back the last change: that change's Undo runs (about 1 s, not a new plan), only if the disk
+-- still holds what it wrote. Kit refuses it before any write, and then `fallback` plans the gesture, with no word.
+local function undo_instead(st, flight, fallback)
+	local id = st.undo.id
+	st.write.form, st.write_focus, st.local_undo = nil, nil, nil
+	st.callbacks.focus("main.app")
+	if flight then flight.at = now(st); st.optimistic = flight end
+	change(st, "undo", id, nil, true, function(raw, why)
+		if raw and not why then
+			if flight then flight.done = true end
+			return
+		end
+		if st.optimistic == flight then st.optimistic = nil end
+		if raw and raw.id == id and not raw.retryable then fallback() else st.cell_queue = nil end
 	end)
 end
 
 -- `direct`: the gesture named its result (a cell, Delete, Move to a bundle, a field left). A plan
 -- whose `surprises` list is empty applies at once, and Undo takes it back; one with surprises
--- waits in the bar with those lines and Apply. The last direct change keeps as the new one
--- applies (`apply_plan`); a plan that an open Undo entry blocks offers Review journal.
+-- waits in the bar with those lines and Apply. A direct gesture that takes back the last change runs its Undo
+-- instead (`undo_instead`); `opts.planned` asks for the plan after that Undo was refused.
 -- `opts.what`: the line beside Undo, when the gesture named more than the plan does; `opts.flight`: the cell
 -- that shows its result at once (`Write.pending_cell`) for an op that is no deny or lift.
 local function plan(st, draft, quick_cell, direct, opts)
@@ -791,10 +873,21 @@ local function plan(st, draft, quick_cell, direct, opts)
 			end
 		end
 	end
+	-- A deny or lift that a cell or chip named shows its result there at once (`Write.pending_cell`).
+	local flight = if direct and (draft.op == "deny" or draft.op == "lift" or draft.op == "allow") and type(draft.spheres) == "table"
+		and not draft.inProjects then { path = draft.path, name = draft.name, kind = draft.kind, spheres = draft.spheres,
+			after = if draft.op == "deny" then "deny" else "open", at = now(st) } else opts and opts.flight
+	local gesture = gesture_of(st, draft)
+	if direct and not (opts and opts.planned) and st.undo and st.undo.id and not (st.write_busy or st.recover_id or st.recovery
+		or st.consent_pending or write.request) and Write.inverse(st.undo.gesture, gesture) then
+		undo_instead(st, flight, function()
+			plan(st, draft, quick_cell, direct, { what = opts and opts.what, flight = opts and opts.flight, planned = true })
+		end)
+		return
+	end
 	write.manual = nil
-	write.openUndo = nil
 	write.consentTarget, write.consentTargets = nil, nil
-	write.quick_cell = quick_cell
+	write.quick_cell, write.gesture = quick_cell, gesture
 	write.what = opts and opts.what
 	-- An edit of an item's fields: its refusal goes back to the field it names.
 	local commit = field_commits[draft]
@@ -810,10 +903,6 @@ local function plan(st, draft, quick_cell, direct, opts)
 	if draft.op == "move-learned" then
 		cmd, args, input = "move-learned", { "--skill", draft.name, "--sphere", draft.sphere }, nil
 	end
-	-- A deny or lift that a cell or chip named shows its result there at once (`Write.pending_cell`).
-	local flight = if direct and (draft.op == "deny" or draft.op == "lift" or draft.op == "allow") and type(draft.spheres) == "table"
-		and not draft.inProjects then { path = draft.path, name = draft.name, kind = draft.kind, spheres = draft.spheres,
-			after = if draft.op == "deny" then "deny" else "open", at = now(st) } else opts and opts.flight
 	if flight then flight.at = now(st) end
 	if flight then st.optimistic = flight end
 	request(st, cmd, args, input, function(raw, why)
@@ -824,7 +913,7 @@ local function plan(st, draft, quick_cell, direct, opts)
 		-- the item opens again.
 		if commit then
 			if st.fields and st.fields.item == commit.item then st.fields.saving = nil end
-			if why and raw and type(raw.field) == "string" and not (raw.consentTarget or raw.openUndo or raw.chezmoiOwner) then
+			if why and raw and type(raw.field) == "string" and not (raw.consentTarget or raw.chezmoiOwner) then
 				write.request, write.error = nil, nil
 				Write.field_refused(st, commit, raw.field, why, raw.fieldChanged == true)
 				return
@@ -858,7 +947,7 @@ local function plan(st, draft, quick_cell, direct, opts)
 		-- Also use did not plan: the paths draft stands, as it was. A refusal that needs the reader
 		-- (consent, an open Undo entry, an owner such as chezmoi, a secret) shows as for any draft.
 		if paths and (why or not raw or raw.phase ~= "planned")
-			and not (raw and (raw.consentTarget or raw.openUndo or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
+			and not (raw and (raw.consentTarget or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
 			write.plan, write.request, write.error = paths.plan, paths.request, nil
 			return
 		end
@@ -892,18 +981,17 @@ local function plan(st, draft, quick_cell, direct, opts)
 				plan(st, converted)
 				return
 			end
-		elseif write.pending and why and not (raw and (raw.consentTarget or raw.openUndo)) then
+		elseif write.pending and why and not (raw and raw.consentTarget) then
 			restore_pending(st)
-		elseif name_form and why and not (raw and (raw.consentTarget or raw.openUndo)) then
+		elseif name_form and why and not (raw and raw.consentTarget) then
 			write.form, write.request = name_form, nil
 		elseif form and refusal_sheets[form.kind] and why
-			and not (raw and (raw.consentTarget or raw.openUndo or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
+			and not (raw and (raw.consentTarget or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
 			-- A choice sheet keeps a plain refusal: the reader sees it where they chose.
 			write.form, write.request = form, nil
 		end
 		if Write.owner_result(st) then return end
 		write.consentTarget, write.consentTargets = raw and raw.consentTarget, raw and raw.consentTargets
-		write.openUndo = raw and raw.openUndo
 		if raw and raw.manualEdit then write.manual = raw.manualEdit end
 		if write.plan or write.form or st.write ~= write then return end
 		-- The first change to a plain folder asks once (decision 20.2): the
@@ -912,7 +1000,7 @@ local function plan(st, draft, quick_cell, direct, opts)
 		-- refusal and its button.
 		if write.consentTarget then
 			if not st.recover_id and not st.recovery then consent_sheet(st, draft, direct) end
-		elseif quick_cell and why and not write.openUndo then
+		elseif quick_cell and why then
 			-- A restricted default list sends the original cell back to its choices.
 			local item = Write.item(st, quick_cell.item)
 			if not item then return end
@@ -1034,10 +1122,12 @@ local function consent_change(st, pending)
 	end
 end
 
-function change(st, cmd, id, choice, open_undo, complete)
+-- `exact`: an Undo that Kit runs only if the disk still holds what the change wrote.
+function change(st, cmd, id, choice, exact, complete)
 	local args = { id }
 	if choice then table.insert(args, choice) end
 	table.insert(args, "--yes")
+	if exact then table.insert(args, "--if-exact") end
 	local write, visit = st.write, st.visit
 	local function current()
 		if st.active and st.write == write and st.visit == visit then return true end
@@ -1050,10 +1140,8 @@ function change(st, cmd, id, choice, open_undo, complete)
 		st.writes += 1
 		st.recover_id = id
 		st.recover_op = if cmd == "recover" then st.recover_op else cmd
-		if open_undo then write.openUndo = nil end
 		if not persist(st) then
 			st.recover_id, st.recover_op = nil, nil
-			if open_undo then write.openUndo = open_undo end
 			st.write.error = "Kit cannot save the journal reference"
 			if complete then complete(nil, st.write.error) end
 			st.callbacks.render()
@@ -1090,7 +1178,10 @@ function change(st, cmd, id, choice, open_undo, complete)
 			elseif owner and cmd == "undo" and (raw.phase == "planned" or raw.phase == "done" and raw.id == id) then
 				-- No unfinished write. Keep the original Undo available.
 				st.recover_id, st.recover_op = nil, nil
-				if open_undo then write.openUndo = open_undo end
+			elseif cmd == "undo" and raw and (raw.retryable or raw.id == id and (exact or raw.code == "changed-since")) then
+				-- Refused before any write: there is nothing to recover. An exact Undo's gesture then plans instead.
+				st.recover_id, st.recover_op = nil, nil
+				if exact and not raw.retryable then write.error = nil end
 			elseif cmd == "apply" and raw and raw.actions and table.find(raw.actions, "Review draft") then
 				st.recover_id, st.recover_op = nil, nil
 				st.write.plan, st.write.stale = raw.draft, nil
@@ -1156,9 +1247,9 @@ function Write.apply_source(st, draft, complete)
 	change(st, "apply", draft.id, draft.effect, nil, complete)
 end
 
-function Write.undo_source(st, id, complete)
+function Write.undo_source(st, id, complete, exact)
 	st.write = { source_only = true }
-	change(st, "undo", id, nil, nil, complete)
+	change(st, "undo", id, nil, exact, complete)
 end
 
 function Write.recover_source(st, id)
@@ -1172,13 +1263,15 @@ local function source_op(op)
 	return type(op) == "string" and op:match("^source%-") ~= nil
 end
 
--- Source Undo and Done replace st.write, so they wait while an item draft or picks would be lost.
-function Write.source_end_blocked(st)
-	local write = st.write
-	return st.undo ~= nil and source_op(st.undo.op) and not write.source_only
-		and (write.parked or write.form or write.request or write.plan or write.picked and next(write.picked)) ~= nil
+-- A source Undo replaces st.write, so it waits while an item draft or picks would be lost.
+local function draft_open(write)
+	return not write.source_only and (write.parked or write.form or write.request or write.plan or write.picked and next(write.picked)) ~= nil
 end
-local SOURCE_END_BLOCKED = "Finish or discard the draft and clear the picks before you end the source change"
+
+function Write.source_end_blocked(st)
+	return st.undo ~= nil and source_op(st.undo.op) and draft_open(st.write)
+end
+local SOURCE_END_BLOCKED = "Finish or discard the draft and clear the picks before you undo the source change"
 
 local function move_target(bundle, learned)
 	return not bundle.managedSource and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf" and not learned)
@@ -1271,44 +1364,82 @@ function Write.choices(st, sheet)
 end
 
 -- A record Kit keeps on this host (a fault dismissed, a learned skill kept, a suggestion set aside) has an
--- Undo of its own: no journal, no CLI. The foot names it; `restore` puts the record back. The next change
--- in the journal, another set-aside and leaving Kit end it.
-function Write.local_change(st, what, restore)
-	st.local_undo = { what = what, restore = restore }
+-- Undo of its own: no journal, no CLI. The foot names it; `record` says what to put back (`st.restore_record`).
+-- The next change in the journal or another set-aside ends it.
+function Write.local_change(st, what, record)
+	st.local_undo = { what = what, record = record }
 end
 
 function Write.local_undo(st)
 	local undo = st.local_undo
 	st.local_undo = nil
-	if undo then undo.restore() end
+	if undo then st.restore_record(undo.record) end
 	return true
 end
 
--- Ends the Undo of the last direct change: Kit keeps it, as Keep did (`AUTO_KEEP`). It runs as the next
--- change applies (`apply_plan`), when the item closes and when Kit closes. The Undo goes only once the
--- journal closed its entry; a refusal keeps it and shows why. `after(kept)`: true once nothing waits.
-function Write.keep_auto(st, after)
-	local undo = st.undo
-	if not (undo and undo.auto and undo.id) then
-		if after then after(true) end
-		return
-	end
-	if st.write_busy or st.recover_id then
-		if after then after(false) end
-		return
-	end
-	st.write_busy = true
-	st.write_cli("done", { undo.id, "--yes" }, nil, function(raw, why)
-		st.write_busy = nil
-		local kept = raw ~= nil and not why
-		if kept then
-			if st.undo and st.undo.id == undo.id then st.undo = nil end
-			kept_notice(st, raw)
-		else st.write.error = why or "Kit could not keep the last change" end
-		persist(st)
-		if after then after(kept) end
+-- Recent changes on this host (`kit history`), in a sheet over Kit. Each row undoes its change; one that a later
+-- change touched, or whose files changed on disk, says so instead.
+function Write.open_history(st)
+	local history = st.history or {}
+	st.history = history
+	history.loading = true
+	st.write_cli("history", {}, nil, function(raw, why)
+		if st.history ~= history then return end
+		history.loading = nil
+		if raw and not why and type(raw.entries) == "table" then history.entries = raw.entries
+		else history.error = why or "Update the Simul CLI on this host" end
 		if st.active then st.callbacks.render() end
 	end)
+end
+
+local function undo_entry(st, id)
+	local history = st.history
+	local entry
+	for _, row in history and history.entries or {} do
+		if row.id == id then entry = row; break end
+	end
+	if not entry or entry.blocked or history.busy or st.write_busy or st.recover_id or st.recovery or st.consent_pending then return end
+	if source_op(entry.op) and draft_open(st.write) then history.error = SOURCE_END_BLOCKED; return end
+	if type(entry.op) == "string" and entry.op:match("^secret%-") then st.secrets = st.secrets or {}; st.secrets.stale = true end
+	history.busy, history.error = id, nil
+	local function done(_, why)
+		if st.history ~= history then return end
+		history.busy, history.error = nil, why
+		-- A recovery has the foot: the list would cover it.
+		if st.recover_id or st.recovery then st.history = nil else Write.open_history(st) end
+	end
+	if source_op(entry.op) then Write.undo_source(st, id, done) else change(st, "undo", id, nil, nil, done) end
+end
+
+-- Closes each change in `st.closing` (`LATE_CLOSE`), after a full scan. `done` checks as many projects as fit in
+-- its time and says how many are left: Kit goes on while that number falls. One that cannot pass now is tried
+-- again on the next visit.
+function Write.close_late(st)
+	if st.closing_busy or st.write_busy or st.recover_id or st.recovery or not st.active then return end
+	local id
+	for _, each in st.closing or {} do
+		if not st.close_tried[each] then id = each; break end
+	end
+	if not id then return end
+	st.closing_busy = true
+	local function close(before)
+		st.write_cli("done", { id, "--yes" }, nil, function(raw, why)
+			local remaining = raw and type(raw.remaining) == "number" and raw.remaining or nil
+			if why and remaining and remaining > 0 and (not before or remaining < before) then close(remaining); return end
+			st.closing_busy, st.close_tried[id] = nil, true
+			-- Closed, or an entry that no longer can be: undone, or gone.
+			if not why or raw and (raw.missing or raw.phase == "undone") then
+				table.remove(st.closing, table.find(st.closing, id))
+				if #st.closing == 0 then st.closing = nil end
+				if st.undo and st.undo.id == id then st.undo = nil end
+				if not why then kept_notice(st, raw) end
+			end
+			persist(st)
+			Write.close_late(st)
+			if st.active then st.callbacks.render() end
+		end)
+	end
+	close(nil)
 end
 
 -- In-place fields. An item that `can_edit` shows its fields in its details (`fields` reads them from
@@ -1880,7 +2011,6 @@ local form_actions = {
 	consent = { ["kit-w-grant"] = true },
 	["setup-folder"] = { ["kit-w-review"] = true },
 	["init-existing"] = { ["kit-w-review"] = true },
-	journal = { ["kit-w-old-undo"] = true, ["kit-w-old-done"] = true },
 	["adopt-bundle"] = { ["kit-w-folder-pick"] = true, ["kit-w-review"] = true, ["kit-w-adopt-open"] = true },
 }
 -- The column a cell act names, when the item is absent there (no deny or list changes anything there).
@@ -1901,9 +2031,20 @@ end
 function Write.act(st, act, value, row_item)
 	-- Always never stops at the guards below: it saves now or waits (`always_act`).
 	if act == "kit-w-always" then return always_act(st, value, row_item or Write.item(st, st.selected)) end
-	-- A cell clicked while this page's own change applies waits its turn, as while it plans (`enqueue_cell` needs
-	-- that change's flight, so a recovery after a reload queues nothing).
-	if st.write_busy and st.recover_op == "apply" and act == "kit-w-cell-quick" and row_item then
+	if act == "kit-w-history" then
+		st.history = nil
+		Write.open_history(st)
+		return true
+	end
+	if act == "kit-w-history-close" then st.history = nil; return true end
+	if act == "kit-w-history-undo" then
+		undo_entry(st, value)
+		persist(st)
+		return true
+	end
+	-- A cell clicked while this page's own change applies, or its Undo in place of a plan runs, waits its turn, as
+	-- while it plans (`enqueue_cell` needs that change's flight, so a recovery after a reload queues nothing).
+	if st.write_busy and (st.recover_op == "apply" or st.recover_op == "undo") and act == "kit-w-cell-quick" and row_item then
 		enqueue_cell(st, row_item, value)
 		return true
 	end
@@ -1936,10 +2077,10 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-consent" and act ~= "kit-w-review-stale" and act ~= "kit-w-copy-edit" and act ~= "kit-w-open-edit"
 		and act ~= "kit-w-owner-retry"
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-details"
-		and act ~= "kit-w-review-journal" and act ~= "kit-w-refusal-open" then return true end
+		and act ~= "kit-w-refusal-open" then return true end
 	-- A form with typed text opens over a parked draft: each keeps its own (`reopen`).
 	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
-		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
+		and act ~= "kit-w-undo" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
 		and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing" then return true end
 	if sheet and act ~= "kit-w-close" and act ~= "kit-w-refusal-open" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
@@ -2266,59 +2407,13 @@ function Write.act(st, act, value, row_item)
 		apply_plan(st, write.plan.id, write.plan.effect, if commit then function(done)
 			if done and done.phase == "done" then Write.field_saved(st, commit) end
 		end else nil)
-	elseif act == "kit-w-review-journal" and write.openUndo then
-		write.form = fields_sheet("journal")
-		write.form.entry = write.openUndo
-		write.error = nil
-	elseif act == "kit-w-old-undo" and sheet and sheet.kind == "journal" then
-		write.form = nil
-		change(st, "undo", sheet.entry.id, nil, sheet.entry)
-	elseif act == "kit-w-old-done" and sheet and sheet.kind == "journal" then
-		request(st, "done", { sheet.entry.id, "--yes" }, nil, function(raw, why)
-			if raw then
-				sheet.entry.remaining = raw.remaining
-				if st.undo and st.undo.id == sheet.entry.id then st.undo.remaining = raw.remaining end
-			end
-			if why then return end
-			if st.undo and st.undo.id == sheet.entry.id then st.undo = nil end
-			write.form, write.openUndo = nil, nil
-			if write.request then plan(st, write.request) end
-			kept_notice(st, raw)
-		end)
 	elseif act == "kit-w-review-stale" and write.request then plan(st, write.request)
-	elseif (act == "kit-w-undo" or act == "kit-w-done") and Write.source_end_blocked(st) then write.error = SOURCE_END_BLOCKED
+	elseif act == "kit-w-undo" and Write.source_end_blocked(st) then write.error = SOURCE_END_BLOCKED
 	elseif act == "kit-w-undo" and st.undo and value == (st.undo.receipt or st.undo.id) then
 		if st.undo.receipt then
 			consent_change(st, { action = "undo", receipt = st.undo.receipt })
 		elseif source_op(st.undo.op) then Write.undo_source(st, st.undo.id)
 		else change(st, "undo", st.undo.id) end
-	elseif act == "kit-w-done" then
-		if st.undo and st.undo.id then
-			if source_op(st.undo.op) then st.write = { source_only = true } end
-			local id, known = st.undo.id, st.undo.remaining
-			-- A Move to Kit closes only after omp checks a project. Each call checks what fits in
-			-- its time and says how many projects are left: Kit goes on while that number falls.
-			local function close(before)
-				st.undo_checking = st.undo.op == "adopt-bundle" or nil
-				request(st, "done", { id, "--yes" }, nil, function(raw, why)
-					local remaining = raw and type(raw.remaining) == "number" and raw.remaining or nil
-					if raw and st.undo and st.undo.id == id then st.undo.remaining = remaining end
-					if why and remaining and remaining > 0 and (not before or remaining < before)
-						and st.undo and st.undo.id == id and not st.write_busy then
-						close(remaining)
-						return
-					end
-					st.undo_checking = nil
-					if not why then
-						st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil
-						kept_notice(st, raw)
-					end
-					persist(st)
-				end)
-			end
-			close(known)
-		else st.undo, st.write.error, st.recovery, st.recover_id = nil, nil, nil, nil end
-		persist(st)
 	elseif act == "kit-w-recover" and st.recover_id then
 		request(st, "recover", { st.recover_id }, nil, function(raw)
 			if raw and raw.missing then st.recovery, st.recover_id, st.recover_op = nil, nil, nil

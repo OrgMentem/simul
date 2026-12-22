@@ -367,6 +367,11 @@ button.kit-pick.is-on > .kit-pk-r { border-color: var(--accent-fill); background
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-off-open:hover { background: var(--sf-shade); color: var(--t1); }
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) > :is(.kit-strong, .kit-note-text) { margin-bottom: 8px; }
 [data-role='kit-sheet'] .kit-bar { padding: 8px 0 0; }
+/* Recent changes: one row a change, its line beside its Undo; a blocked one says why under the line. */
+.kit-hist-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; }
+.kit-hist-line { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.kit-hist-t, .kit-hist-why { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kit-hist-why { color: var(--t3); font-size: 12px; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Kit's fields have no line cap: a long path or URL wraps and the field grows,
    so the caret stays in view. A one-line cap (`maxLines = 1`) scrolled inside a

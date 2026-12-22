@@ -875,7 +875,7 @@ local function item_value(st, value)
 end
 
 local function close_item(st)
-	st.selected, st.fields, st.projects_open = nil, nil, nil
+	st.selected, st.fields, st.projects_open, st.why = nil, nil, nil, nil
 end
 
 -- The project field starts at the projects folder of the first sphere that
@@ -934,6 +934,7 @@ local function project_check(st, item, col)
 	local path = path_text
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 	if path:sub(1, 1) ~= "/" then st.project_pending, st.project_error = nil, "Enter an absolute project folder path"; return end
+	path = Model.normal(path)
 	col = Model.folder_sphere(st.model, path) or col
 	local ticket = {}
 	st.project_pending, st.project_focus, st.project_error = ticket, nil, nil
@@ -1063,7 +1064,8 @@ function Kit.act(st, act, value)
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
 	if panel and act ~= "kit-sphere" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
-		and act ~= "kit-heavy" and act ~= "kit-stack-later" and not act:match("^kit%-w%-secret") then return true end
+		and act ~= "kit-heavy" and act ~= "kit-stack-later" and not act:match("^kit%-w%-secret")
+		and not (panel == "suggestions" and act == "kit-proactive") then return true end
 	-- Undo of a set-aside (Dismiss, Keep in Learned, Not a secret, Not now): local, at once.
 	if act == "kit-undo-local" then return Write.local_undo(st) end
 	local learned = st.write.request and st.write.request.op == "move-learned"
@@ -1308,6 +1310,9 @@ function Kit.act(st, act, value)
 	elseif act == "kit-projects" then
 		st.projects_open = not st.projects_open or nil
 		if not st.projects_open and st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end
+	elseif act == "kit-why" then
+		local item = item_value(st, value)
+		if item then st.why = if st.why ~= item.key then item.key else nil end
 	elseif act == "kit-project-pick" then
 		-- A folder from a sphere's projects folder (`folders` of its column): the field takes it and omp checks it.
 		local item = st.selected and st.model.items[st.model.by_key[st.selected]]

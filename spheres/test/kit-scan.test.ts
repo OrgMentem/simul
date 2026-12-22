@@ -488,7 +488,7 @@ test("a scan names the project entries that deny each item and the folders to ch
 	const one = f.p("alpha", "one"), two = f.p("alpha", "two");
 	for (const dir of [one, two]) fs.mkdirSync(dir, { recursive: true });
 	fs.symlinkSync(two, f.p("alpha", "linked"));
-	// Nine more entries deny one list: a reply names eight projects of an item and counts the rest.
+	// Nine more entries deny one list: a reply names every project of an item, so each deny can be lifted.
 	const wide = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`~/far/p${i}`, { deny: ["Wide"] }]));
 	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw,
 		lists: { ...f.raw.lists, "Off in ~/alpha/one": { items: ["skill:publish-*", "skill:publish-ok"] }, Shared: { items: ["skill:publish-ok"] },
@@ -512,10 +512,10 @@ test("a scan names the project entries that deny each item and the folders to ch
 	// A pattern denies publish-no: no exact member to take out. Two lists of one project count as one project.
 	const far = row("publish-no");
 	expect(entries(far.projectDeny)[0]).toEqual({ project: one, list: "Off in ~/alpha/one" });
-	expect([far.projectDeny?.length, far.projectLift, far.projectDenyMore]).toEqual([8, undefined, 2]);
+	expect([far.projectDeny?.length, far.projectLift, far.projectDenyMore]).toEqual([10, undefined, undefined]);
 	expect(row("kit-clash").projectDeny).toBeUndefined();
 	// Each named pair once; the two entries no item names are left out.
-	expect(first.projectEntries).toHaveLength(10);
+	expect(first.projectEntries).toHaveLength(12);
 	const alpha = first.columns.find((col: { name: string }) => col.name === "alpha");
 	// Not .agents: a hidden folder is no project.
 	expect(alpha.folders).toEqual([f.p("alpha", "linked"), one, f.overlap, two]);

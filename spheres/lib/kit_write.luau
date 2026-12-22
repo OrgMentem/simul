@@ -247,11 +247,7 @@ local function project_folder(st)
 	local path = st.project.text
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 	if path:sub(1, 1) ~= "/" then return nil end
-	local parts = {}
-	for part in path:gmatch("[^/]+") do
-		if part == ".." then table.remove(parts) elseif part ~= "." then table.insert(parts, part) end
-	end
-	path = "/" .. table.concat(parts, "/")
+	path = Model.normal(path)
 	local fs = st.api.fs
 	if fs then
 		local ok, found = pcall(fs.exists, path .. "/.")
@@ -279,18 +275,21 @@ end
 -- Projects list already shows offers its Turn on there.
 function Write.project_action(st, item)
 	local path = project_folder(st)
-	if not path or sphere_root(st, path) then return nil end
+	if not path then return nil end
+	-- A sphere's own folder takes no new deny here (its chip does), but a deny it has lifts.
+	local root = sphere_root(st, path)
 	local result = st.project_result
 	if result and result.checked and result.item_path == item.path and result.kind == item.kind and result.name == item.name
 		and st.project.text == result.typed then
 		local cell = result.cell
-		if cell.tone == "open" then return { act = "kit-w-project-off", path = result.path } end
+		if cell.tone == "open" then return if root then nil else { act = "kit-w-project-off", path = result.path } end
 		local list = cell.list
 		if cell.tone == "deny" and not cell.manual and list and table.find(result.own_lists or {}, list) then
 			return { act = "kit-w-project-on", path = result.path, list = list }
 		end
 		return nil
 	end
+	if root then return nil end
 	for _, entry in item.project_denies or {} do
 		if entry.project == path then return nil end
 	end
@@ -877,6 +876,8 @@ local function cell_choices(st, item, col, cell)
 	local form = fields_sheet("cell", item)
 	form.column, form.list, form.tone = col.name, cell.list, cell.tone
 	form.limits = if cell.manual then cell.reason else nil
+	form.why = if cell.label == "Varies by project" then col.name .. " has no projects folder, so it varies by project"
+		elseif cell.tone == "unknown" then cell.reason else nil
 	st.write.form = form
 end
 
@@ -1602,7 +1603,8 @@ function Write.optional_fields(sheet, kind)
 	if sheet.rule then names = { "alwaysApply", "condition", "question", "scope", "globs", "interruptMode" }
 	elseif kind == "mcp" then
 		local server = transport(sheet)
-		names = if server == "http" then { "type", "timeout" } elseif server == "stdio" then { "args", "timeout" }
+		names = if server == "http" then { "command", "args", "type", "timeout" }
+			elseif server == "stdio" then { "args", "url", "type", "timeout" }
 			else { "args", "type", "timeout" }
 	end
 	local out = {}

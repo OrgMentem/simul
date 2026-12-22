@@ -4525,6 +4525,54 @@ do
 	page.project.text = "/home/alpha"
 	check("a sphere's projects folder offers no project verb",
 		by_key(View.body(page, nil, phone), "project-change") == nil)
+	table.clear(requests)
+	Kit.act(page, "kit-project-pick", "/home/beta/app")
+	check("a folder chip takes a second pick while a check runs", any_node(View.body(page, nil, phone), function(p)
+		return p.actions ~= nil and p.actions.click == "kit-project-pick=/home/alpha/web"
+	end))
+	finish({ version = 1, status = "checked", cells = { cell } })
+	table.clear(requests)
+	page.project_focus, page.project.text = true, "/home/alpha/../beta/app"
+	Kit.key(page, { name = "enter" })
+	check("a typed path is checked as the sphere of the folder it names",
+		table.find(requests[1].argv, "beta") ~= nil and table.find(requests[1].argv, "/home/beta/app") ~= nil)
+	finish({ version = 1, status = "checked", cells = { cell } })
+	table.clear(requests)
+	page.project_focus, page.project.text = true, "/home/alpha"
+	Kit.key(page, { name = "enter" })
+	finish({ version = 1, status = "checked", projectLists = { "Off in ~/alpha" }, cells = {
+		{ kind = "rule", name = "review", path = cell.path, state = "closed", list = "Off in ~/alpha" } } })
+	check("a deny on a sphere's own folder keeps its Allow", visible(View.body(page, nil, phone), "Allow in alpha"))
+	Kit.leave(page)
+
+	page = new_page(scan(1))
+	Kit.act(page, "kit-row", page.stamp .. ":5")
+	local function why() return visible(View.body(page, nil, phone), "beta has no projects folder, so it varies by project") end
+	check("a sphere without a projects folder adds no standing line", not why())
+	Kit.act(page, "kit-why", page.stamp .. ":5")
+	check("a tap on a ? chip with no sheet says why", why() and any_node(View.body(page, nil, phone), function(p)
+		return p.actions ~= nil and p.actions.click == "kit-why=" .. page.stamp .. ":5"
+	end))
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
+	check("a ? chip with a sheet says why in it", visible(View.sheet(page), "beta has no projects folder, so it varies by project"))
+	Kit.leave(page)
+
+	local served = two_spheres()
+	table.insert(served.items, { name = "notion", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents" })
+	served.columns[1].cells["6"] = { state = "open" }
+	page = new_page(served)
+	Kit.act(page, "kit-row", page.stamp .. ":6")
+	answer_fields({ { key = "name", value = "notion", present = true }, { key = "command", value = "npx", present = true },
+		{ key = "args", present = false }, { key = "url", present = false }, { key = "type", present = false },
+		{ key = "timeout", present = false } })
+	Kit.act(page, "kit-w-add-field")
+	local offered = View.body(page, nil, phone)
+	check("Add field offers the other endpoint of a stdio server", visible(offered, "URL") and visible(offered, "Type"))
+	Kit.act(page, "kit-w-add-field", "url")
+	check("its pick opens the field beside the command", by_key(View.body(page, nil, phone), "field-url") ~= nil
+		and by_key(View.body(page, nil, phone), "field-command") ~= nil)
 	Kit.leave(page)
 
 	local unused = two_spheres()
@@ -4541,6 +4589,9 @@ do
 	local list = View.sheet(page)
 	check("and its sheet lists each with its verb", visible(list, "publish-manual") and visible(list, "second")
 		and any_node(list, function(p) return p.actions and p.actions.click == "kit-proactive=" .. page.stamp .. ":2" end))
+	table.clear(requests)
+	Kit.act(page, "kit-proactive", page.stamp .. ":2")
+	check("a verb in the suggestions sheet closes it and plans its change", page.proactive_panel == nil and #requests == 1)
 	Kit.leave(page)
 end
 

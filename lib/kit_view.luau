@@ -103,7 +103,7 @@ local function project_choices(st, col)
 		local name = folder:match("([^/]+)$") or folder
 		if part ~= "" and not string.find(string.lower(name), part, 1, true) then continue end
 		local short = shorts[i]
-		local node = button("p" .. i, name, if st.project_pending then nil else "kit-project-pick=" .. folder, "kit-chip", nil, short == typed)
+		local node = button("p" .. i, name, "kit-project-pick=" .. folder, "kit-chip", nil, short == typed)
 		node.p.title = "Check " .. short
 		table.insert(chips, node)
 		if #chips == CHOICES then break end
@@ -1878,7 +1878,10 @@ local function who_chip(st, item, value, sphere)
 	-- A sphere that does not get it: the tap gives it (kit_write `give`), and the chip shows a plus.
 	local give = Write.left_out(item, sphere) and Write.give_count(st, item, sphere) > 0
 	-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
-	local action = if give or (reach.tone ~= "absent" and Write.can_deny(item)) then "kit-w-cell-row=" .. value .. ":" .. sphere.index else nil
+	local action = if give or (reach.tone ~= "absent" and Write.can_deny(item)) then "kit-w-cell-row=" .. value .. ":" .. sphere.index
+		-- A ? with no sheet: a tap says why, as a phone shows no tip.
+		elseif reach.label == "Varies by project" then "kit-why=" .. value
+		else nil
 	local staged, pending = Writes.deny_mark(st, item, sphere)
 	local tone = if pending then (if staged == "open" then "on" else "off")
 		elseif reach.tone == "absent" or give then "none" elseif namespaced then "on" else TONES[reach.tone] or reach.tone
@@ -1916,8 +1919,9 @@ local function causes(st, item)
 			if reach.list ~= "Off in " .. sphere.name then text = reach.list .. " denies " .. (reach.pattern or "it") end
 		elseif reach.tone == "restricted" then text = reach.list .. " does not allow it"
 		elseif reach.tone == "unknown" then
+			-- The ?'s tip and label say that it varies; a chip with no sheet shows the line after a tap.
 			varies = reach.label == "Varies by project"
-			text = if varies then "varies" else reach.reason or "Kit could not check it"
+			text = if not varies then reach.reason or "Kit could not check it" elseif st.why == item.key then "varies" else nil
 		elseif reach.tone == "lost" then text = reach.reason
 		elseif reach.tone == "off" and not reach.file and not reach.plain then
 			text = if reach.reason == "Disabled in omp settings" then "omp settings turn it off" else reach.reason
@@ -2022,7 +2026,8 @@ local function projects_block(st, item)
 		table.insert(kids, U.div("kit-pd", { U.icon(STATE_ICONS.deny),
 			U.text("kit-pd-l", "Off in " .. more .. " more " .. (if more == 1 then "project" else "projects"), "l") }, "pd-more"))
 	end
-	if #spheres > 0 then
+	-- Entries past the reply's table have no row: the folder field still checks and lifts them.
+	if #spheres > 0 or more > 0 then
 		for _, sphere in spheres do
 			local choices = project_choices(st, sphere)
 			if choices then table.insert(kids, U.div("kit-proj-s", { U.text("kit-fl", sphere.name, "l"), choices }, "s" .. sphere.index)) end

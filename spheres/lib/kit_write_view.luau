@@ -935,6 +935,7 @@ function V.sheet(st, button, overlay, field)
 	elseif kind == "cell" and item then
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
 		if sheet.limits then add(sheet.limits, "restriction") end
+		if sheet.why then add(sheet.why, "why") end
 		choices()
 	elseif kind == "give" and item then
 		add(item.name, "item", "kit-strong")

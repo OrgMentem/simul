@@ -122,13 +122,11 @@ function startContext(flags: string[]) {
 /** A list that a project entry denies. The reply holds each pair once, in `projectEntries`. */
 interface ProjectEntry { project: string; list: string }
 /**
- * On an item: the `projectEntries` (1-based) that deny it, at most PROJECT_DENY_SHOWN of them, with
- * `projectDenyMore` projects that none of them names. `projectLift`: those Kit can lift here, because only that
+ * On an item: the `projectEntries` (1-based) that deny it, with `projectDenyMore` projects past the table's
+ * end that none of them names. `projectLift`: those Kit can lift here, because only that
  * entry uses the list and the list names the item itself, not a pattern.
  */
 type ProjectDenied = KitItem & { projectDeny?: number[]; projectLift?: number[]; projectDenyMore?: number };
-/** Entries per item in a reply: every item can match lists that many entries deny. */
-const PROJECT_DENY_SHOWN = 8;
 /** Entries in a reply's table: only those an item names, and at most this many, so folder paths stay bounded. */
 const PROJECT_ENTRIES_SHOWN = 400;
 
@@ -150,8 +148,7 @@ function markProjectDenies(policy: SpheresFile, items: ProjectDenied[]): Project
 		for (const row of rows) {
 			const members = policy.lists[row.list]?.items;
 			if (!members?.some(text => itemMatches(text, target))) continue;
-			if ((item.projectDeny?.length ?? 0) === PROJECT_DENY_SHOWN
-				|| row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) { left.add(row.project); continue; }
+			if (row.index === undefined && table.length === PROJECT_ENTRIES_SHOWN) { left.add(row.project); continue; }
 			row.index ??= table.push({ project: row.project, list: row.list });
 			shown.add(row.project);
 			(item.projectDeny ??= []).push(row.index);

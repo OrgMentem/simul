@@ -340,6 +340,15 @@ function Model.project_spheres(model, item, current)
 	return out
 end
 
+-- An absolute path without `.`, `..` or repeated slashes, so two spellings of a folder match.
+function Model.normal(path)
+	local parts = {}
+	for part in path:gmatch("[^/]+") do
+		if part == ".." then table.remove(parts) elseif part ~= "." then table.insert(parts, part) end
+	end
+	return "/" .. table.concat(parts, "/")
+end
+
 -- The sphere whose projects folder holds `path`: the longest one.
 function Model.folder_sphere(model, path)
 	local key, found, length = Model.short(path, model.home), nil, 0

@@ -946,7 +946,10 @@ pane_store = function(op, record, done)
 	end
 	Kv.shared(tern, request_key, request)
 	local deadline = clock() + 12000
-	local wake = not standalone
+	-- "discover" runs at each window load and leaves the host to its own poll:
+	-- Tern 1.0.2 crashes the window when a plugin reloads while another one has
+	-- a message to the host open, and a release reloads them in quick succession.
+	local wake = not standalone and op ~= "discover"
 	local poll
 	poll = Window.protect_job(done, function(cx)
 		if not stop and not owns() then return done(false, "The window that runs this move changed") end

@@ -430,7 +430,8 @@ test.each(["a", "b", "clients"])("Kit Undo preserves a later deny attached to %s
 			expect(refused.reply?.refused).toContain("First");
 			expect(read(f.policy)).toBe(bytes);
 			json(f.policy, changed);
-			f.ok(["recover", refused.reply!.id, "finish", "--yes"]);
+			// The refusal wrote nothing and left nothing to recover: Undo runs again.
+			f.undo(a);
 		} else f.undo(a);
 		const parsed = readSpheresFile(f.policy, f.root);
 		if (!parsed.present) throw Error("Missing policy");
@@ -887,7 +888,8 @@ test("A subsequent placement protects a created sphere during Undo and recovery"
 		expect(undo.reply?.refused).toContain("new reference");
 		expect(read(f.policy)).toBe(before);
 		write(f.policy, applied);
-		f.ok(["recover", undo.reply!.id, "finish", "--yes"]);
+		// The refusal wrote nothing and left nothing to recover: Undo runs again once the reference is gone.
+		f.ok(["undo", draft.id, "--yes"]);
 		expect(JSON.parse(read(f.policy)).spheres).toEqual(f.spheres);
 	} finally { f.close(); }
 });

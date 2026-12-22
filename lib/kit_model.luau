@@ -124,7 +124,8 @@ function Model.key(item)
 	return item.kind .. "\0" .. item.path .. "\0" .. item.name
 end
 
--- The start context: its budget, each sphere's start cost and its warning. A probe changes it alone.
+-- The start context: its budget, each sphere's start cost and its warning. A probe changes it alone. A
+-- warning's `heavy` names the heaviest items that put the sphere over its budget (by kind, path and name).
 function Model.set_context(model, raw)
 	model.start_budget, model.cost_by_sphere, model.cost_warnings = raw.startBudget, {}, {}
 	for _, cost in raw.contextCosts or {} do
@@ -160,7 +161,9 @@ function Model.load(raw)
 			local stack = if notice.dependency == "next" then "Next.js" elseif notice.dependency:sub(1, 10) == "@tanstack/" then "TanStack Intent" else notice.dependency
 			local entry = { kind = notice.kind, sphere = notice.sphere, stack = stack, project = notice.project,
 				input = input, source_hint = hint, stack_key = stack_key, existing_source = notice.existingSource,
-				skills = notice.skills, message = notice.message, action = { label = notice.action.label } }
+				skills = notice.skills, message = notice.message, action = { label = notice.action.label }, index = i,
+				-- Not now sets this suggestion aside in its sphere until the package's version changes.
+				left_key = "stack\t" .. notice.sphere .. "\t" .. notice.dependency .. "@" .. tostring(notice.packageVersion) }
 			model.row_notices[i] = entry
 			local bundle = model.stack_by_bundle[notice.bundle]
 			if not bundle then bundle = {}; model.stack_by_bundle[notice.bundle] = bundle end
@@ -258,6 +261,8 @@ function Model.load(raw)
 		if not col.own then
 			for _, bundle in model.bundles do if bundle.ownSphere == col.name then col.own = bundle; break end end
 		end
+		-- Where Give moves an item: the sphere's own bundle, which a first move makes when it does not exist yet.
+		col.home = if col.own and not col.own.managedSource then col.own else nil
 		if col.own and col.own.exists == false then col.own = nil end
 		col.raw_cells, col.cells = col.cells, {}
 		for index, raw_cell in col.raw_cells do
@@ -279,6 +284,40 @@ function Model.load(raw)
 	end
 	for _, item in model.items do item.notice = model.notices_by_path[item.path] end
 	return model
+end
+
+-- A Lost cell's reason names the file whose item took the name ("Shadowed by /…/review/agents/test-runner.md").
+-- Said as that item: "Lost to review's test-runner"; a file Kit does not list keeps its short path.
+function Model.lost_to(model, item, reason)
+	local path = type(reason) == "string" and reason:match("^Shadowed by (.+)$")
+	if not path then return reason end
+	for _, other in model.by_name[item.kind .. "\0" .. item.name] or {} do
+		if other ~= item and other.path == path then return "Lost to " .. other.group.label .. "'s " .. other.name end
+	end
+	return "Lost to " .. Model.short(path, model.home)
+end
+
+-- A possible secret that the reader called not a secret: the record names the rule's file and line and
+-- holds the file's mtime, so the notice comes back once the file changes.
+function Model.notice_key(notice)
+	return "secret\t" .. notice.path .. "\t" .. tostring(notice.line)
+end
+
+-- An item's notices that are faults, without the ones the reader set aside (`left`).
+function Model.apply_left(model, left)
+	for _, item in model.items do
+		if item.proactive then
+			local fault = nil
+			for _, index in item.proactive do
+				local n = model.row_notices[index]
+				if n.kind == "rule-secret" then
+					n.left = (item.mtime ~= nil and left ~= nil and left[Model.notice_key(n)] == item.mtime) or nil
+				end
+				if n.kind ~= "unused-skill" and n.kind ~= "learned-skill" and not n.left then fault = true end
+			end
+			item.proactive_fault = fault
+		end
+	end
 end
 
 function Model.reach(item, column)
@@ -337,6 +376,7 @@ end
 -- Each fault has one row: an item or a scan notice with no item.
 function Model.review(model, seen, left)
 	local st = { seen = seen, left = left }
+	Model.apply_left(model, left)
 	local new, faults, paths = 0, 0, {}
 	for _, item in model.items do
 		paths[item.path] = true
@@ -402,7 +442,8 @@ function Model.groups(st)
 		local stack_notice = false
 		if not st.by_kind and not st.review and query == "" then
 			for _, index in model.stack_by_bundle[source.path] or {} do
-				if not selected_sphere or model.row_notices[index].sphere == selected_sphere then stack_notice = true; break end
+				local notice = model.row_notices[index]
+				if (not selected_sphere or notice.sphere == selected_sphere) and not (st.left and st.left[notice.left_key]) then stack_notice = true; break end
 			end
 		end
 		if #rows > 0 or stack_notice or (not st.by_kind and not st.review and query == "" and (source.kind == "shelf"

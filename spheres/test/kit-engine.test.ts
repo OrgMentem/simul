@@ -741,7 +741,7 @@ test("Delete uses the Trash and Undo refuses a missing or reused Trash name", ()
 		const next = f.plan({ op: "delete", path: shelved }); f.apply(next);
 		const target = next.steps.find(s => s.type === "move")!.paths[1];
 		fs.rmSync(target, { recursive: true });
-		f.refuse(["undo", next.id, "--yes"], /does not match/);
+		f.refuse(["undo", next.id, "--yes"], /The Trash no longer holds item/);
 		write(path.join(target, "SKILL.md"), "not the item");
 		f.refuse(["undo", next.id, "--yes"], /does not match/);
 		expect(read(path.join(target, "SKILL.md"))).toBe("not the item");

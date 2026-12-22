@@ -94,9 +94,10 @@ end
 
 local OWNERS = { tools = "Kit writes it", chezmoi = "chezmoi writes it", stow = "Stow links it", git = "A Git link writes it", hand = "You edit it by hand" }
 
--- One state for the headings row: the most urgent one first.
+-- One state for the headings row: the most urgent one first. After a commit or push, the chip names that
+-- result beside the next step (`settle`).
 -- Returns { text, label?, act?, title }.
-function G.state(st)
+local function state_of(st)
 	local s = st.git and st.git.status
 	if not s or not st.model or not st.model.kit_folder or st.model.managed_on then return nil end
 	if not s.repo then
@@ -131,6 +132,14 @@ function G.state(st)
 	return { text = (s.branch or "Detached") .. " · " .. (if s.head then G.short(s.head) else "No commits"),
 		label = "Git", act = "kit-g-open", quiet = true,
 		title = if s.remote then "Remote: " .. s.remote.url else "No remote" }
+end
+
+function G.state(st)
+	local state = state_of(st)
+	local result = st.git and st.git.result
+	-- A new problem (outside changes, a commit that failed) speaks first.
+	if state and result and (state.quiet or state.act == "kit-g-push") then state.text = result end
+	return state
 end
 
 local function available(st)
@@ -270,11 +279,17 @@ local function policy_log(st, form, older)
 	end)
 end
 
+-- A commit or push that succeeded closes its sheet: the state chip names the result until the next change or
+-- until Kit closes (`G.state`).
+local function settle(st, form, result)
+	st.git.result = result
+	if st.git.form == form then show(st, nil) end
+end
+
 local function push(st, form)
 	form.screen = "push"
-	form.result = nil
 	request(st, form, { "push" }, true, function(raw)
-		form.result = raw
+		if raw.pushed then settle(st, form, "Pushed " .. (raw.branch or "") .. " · " .. G.short(raw.commit)) end
 	end)
 end
 
@@ -320,7 +335,10 @@ function G.act(st, act, value)
 		show(st, f)
 		request(st, f, { "policy" }, true, function(raw)
 			f.swept = raw.commits or {}
-			policy_log(st, f)
+			-- The chip's Commit is done; Spheres file history stays open where it was asked from there, or where
+			-- the file holds a secret that Kit did not commit.
+			if form or raw.policy and raw.policy.secret then policy_log(st, f)
+			else settle(st, f, "Committed " .. plural(#f.swept, "change", "changes")) end
 		end)
 	elseif verb == "history" and s and s.repo then
 		local f = { screen = "policy" }
@@ -353,11 +371,11 @@ function G.act(st, act, value)
 			if git.state == "not-committed" then
 				form.reason, form.secrets = git.reason, git.secrets
 				form.error = git.reason or "Kit could not commit the change"
-			else form.screen, form.done = "retried", git end
+			else settle(st, form, if git.state == "unchanged" then "Already committed" else "Committed · " .. G.short(git.commit)) end
 		end)
 	elseif verb == "commit" and form.screen == "outside" and form.token then
 		request(st, form, { "outside", form.token }, true, function(raw)
-			form.screen, form.committed = "committed", raw
+			settle(st, form, "Committed " .. plural(#(raw.files or {}), "file", "files") .. " · " .. G.short(raw.commit))
 		end)
 	elseif verb == "review" and form.screen == "outside" then list_outside(st, form)
 	elseif verb == "keep" and form.screen == "policy" and s and s.policy and not s.policy.enabled then
@@ -415,7 +433,10 @@ function G.key(st, key)
 end
 
 function G.leave(st)
-	if st.git and not st.git.busy then st.git.form = nil end
+	if st.git then
+		st.git.result = nil
+		if not st.git.busy then st.git.form = nil end
+	end
 end
 
 -- View ----------------------------------------------------------------
@@ -561,75 +582,60 @@ function G.sheet(st, button, overlay)
 				table.insert(body, U.div("kit-acts kit-links", { button("older", "Show older", if busy then nil else "kit-g-older", "kit-link") }, "older"))
 			end
 		elseif form.log then table.insert(body, line("No spheres file commits yet.", "log-none")) end
-	elseif form.screen == "retry" or form.screen == "retried" then
+	elseif form.screen == "retry" then
 		title = "Applied, not committed"
-		if form.screen == "retried" then
-			local done = form.done or {}
-			table.insert(body, line(if done.state == "unchanged" then "The files already match the last commit. Nothing to commit."
-				else "Committed · " .. G.short(done.commit), "result"))
-		else
-			table.insert(body, line("Kit applied this change, but the commit failed. Retry commits it without applying it again.", "why"))
-			if form.reason then table.insert(body, field("Reason", form.reason, "reason")) end
-			foot = { button("retry", "Retry commit", if busy then nil else "kit-g-do-retry", "is-primary") }
-		end
-	elseif form.screen == "outside" or form.screen == "committed" then
+		table.insert(body, line("Kit applied this change, but the commit failed. Retry commits it without applying it again.", "why"))
+		if form.reason then table.insert(body, field("Reason", form.reason, "reason")) end
+		foot = { button("retry", "Retry commit", if busy then nil else "kit-g-do-retry", "is-primary") }
+	elseif form.screen == "outside" then
 		title = "Commit outside changes"
-		if form.screen == "committed" then
-			local c = form.committed or {}
-			table.insert(body, line("Committed " .. plural(#(c.files or {}), "file", "files") .. " · " .. G.short(c.commit), "result"))
-		else
-			table.insert(body, line("These files in the Kit folder changed outside Kit. The commit holds them as they are now.", "why"))
-			local blocked = false
-			for i, file in form.files or {} do
-				if file.policy then
-					local cells = {
-						U.text("kit-fl", "Spheres file: changed outside Kit" .. (if file.intent then " (includes " .. file.intent .. ")" else ""), "label"),
-						button("path", if st.model.policy_path then Model.short(st.model.policy_path, st.model.home) else "Spheres file",
-							if st.model.policy_path then "kit-g-live" else nil, "kit-link"),
-					}
-					if file.secret then
-						blocked = true
-						table.insert(cells, U.text("kit-ro", "It holds a plaintext secret. Remove the value from the file, then review again.", "secret"))
-					elseif file.diffWithheld then
-						table.insert(cells, U.text("kit-ro", "Kit does not show the changes: the committed version holds a plaintext secret. The commit holds the file as it is now; a push still refuses the older commit.", "withheld"))
-					elseif file.diff then
-						table.insert(cells, U.div("kit-field", G.diff_lines(file.diff), "diff"))
-					end
-					-- Commit discards the writes Kit could not finish: say so, and name each one.
-					if type(file.discard) == "string" then
-						local names = {}
-						for _, write in file.interrupted or {} do table.insert(names, write.intent) end
-						table.insert(cells, U.text("kit-ro", "Commit: " .. file.discard
-							.. (if #names > 0 then " (" .. table.concat(names, "; ") .. ")" else ""), "discard"))
-					end
-					table.insert(body, U.div("kit-field", cells, "file-" .. i))
-				else
-					table.insert(body, U.div("kit-field", {
-						U.text("kit-fl", (CHANGE[file.change] or file.change) .. (if file.kit then " · applied, not committed" else ""), "label"),
-						button("path", file.path, if file.change ~= "removed" then "kit-g-file=" .. file.path else nil, "kit-link"),
-					}, "file-" .. i))
+		table.insert(body, line("These files in the Kit folder changed outside Kit. The commit holds them as they are now.", "why"))
+		local blocked = false
+		for i, file in form.files or {} do
+			if file.policy then
+				local cells = {
+					U.text("kit-fl", "Spheres file: changed outside Kit" .. (if file.intent then " (includes " .. file.intent .. ")" else ""), "label"),
+					button("path", if st.model.policy_path then Model.short(st.model.policy_path, st.model.home) else "Spheres file",
+						if st.model.policy_path then "kit-g-live" else nil, "kit-link"),
+				}
+				if file.secret then
+					blocked = true
+					table.insert(cells, U.text("kit-ro", "It holds a plaintext secret. Remove the value from the file, then review again.", "secret"))
+				elseif file.diffWithheld then
+					table.insert(cells, U.text("kit-ro", "Kit does not show the changes: the committed version holds a plaintext secret. The commit holds the file as it is now; a push still refuses the older commit.", "withheld"))
+				elseif file.diff then
+					table.insert(cells, U.div("kit-field", G.diff_lines(file.diff), "diff"))
 				end
+				-- Commit discards the writes Kit could not finish: say so, and name each one.
+				if type(file.discard) == "string" then
+					local names = {}
+					for _, write in file.interrupted or {} do table.insert(names, write.intent) end
+					table.insert(cells, U.text("kit-ro", "Commit: " .. file.discard
+						.. (if #names > 0 then " (" .. table.concat(names, "; ") .. ")" else ""), "discard"))
+				end
+				table.insert(body, U.div("kit-field", cells, "file-" .. i))
+			else
+				table.insert(body, U.div("kit-field", {
+					U.text("kit-fl", (CHANGE[file.change] or file.change) .. (if file.kit then " · applied, not committed" else ""), "label"),
+					button("path", file.path, if file.change ~= "removed" then "kit-g-file=" .. file.path else nil, "kit-link"),
+				}, "file-" .. i))
 			end
-			if form.files and #form.files == 0 then table.insert(body, line("Nothing changed outside Kit.", "none")) end
-			foot = {
-				if blocked or (form.error and not form.secrets) then button("review", "Review again", if busy then nil else "kit-g-review") else nil,
-				-- An empty list has nothing to commit: no foot, as on the committed screen.
-				if form.files and #form.files == 0 then nil
-				else button("commit", "Commit", if busy or blocked or not form.token then nil else "kit-g-commit", "is-primary") }
 		end
+		if form.files and #form.files == 0 then table.insert(body, line("Nothing changed outside Kit.", "none")) end
+		foot = {
+			if blocked or (form.error and not form.secrets) then button("review", "Review again", if busy then nil else "kit-g-review") else nil,
+			-- An empty list has nothing to commit: no foot.
+			if form.files and #form.files == 0 then nil
+			else button("commit", "Commit", if busy or blocked or not form.token then nil else "kit-g-commit", "is-primary") }
 	elseif form.screen == "push" then
 		title = "Push"
-		local r = form.result
 		if busy then table.insert(body, line("Pushing to " .. (if s.remote then s.remote.url else "origin") .. "…", "busy"))
-		elseif r and r.pushed then
-			table.insert(body, line("Pushed " .. (r.branch or "") .. " to " .. r.remote.name .. " · " .. G.short(r.commit), "result"))
-			table.insert(body, field("Remote", r.remote.url, "remote", true))
 		elseif form.push then
 			table.insert(body, line("Push rejected: " .. (form.push.reason or "Git refused"), "result", "kit-write-error"))
 			if form.push.detail then table.insert(body, field("Git says", form.push.detail, "detail", true)) end
 			table.insert(body, line("Nothing changed in the Kit folder.", "local"))
 		end
-		foot = { if not busy and not (r and r.pushed) then button("push", "Push again", "kit-g-push", "is-primary") else nil }
+		foot = { if not busy then button("push", "Push again", "kit-g-push", "is-primary") else nil }
 	end
 	if form.secrets and #form.secrets > 0 then
 		table.insert(body, line("A plaintext secret blocks this. Move it to secrets, or remove it, then try again.", "secret-why"))

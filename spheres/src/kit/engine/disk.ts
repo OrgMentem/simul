@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
-import { dlopen } from "bun:ffi";
+import { CString, dlopen } from "bun:ffi";
 import { linkTarget } from "../../paths";
 
 export class KitRefusal extends Error {
@@ -124,8 +124,47 @@ const relative = {
 	unlinkat: { args: ["i32", "ptr", "i32"], returns: "i32" },
 } as const;
 const renameAt = { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } as const;
-const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx_np: renameAt, renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" } })
-	: dlopen("libc.so.6", { ...relative, renameat2: renameAt });
+const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx_np: renameAt, renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" },
+	listxattr: { args: ["ptr", "ptr", "usize", "i32"], returns: "i64" },
+	acl_get_link_np: { args: ["ptr", "i32"], returns: "ptr" }, acl_to_text: { args: ["ptr", "ptr"], returns: "ptr" }, acl_free: { args: ["ptr"], returns: "i32" } })
+	: dlopen("libc.so.6", { ...relative, renameat2: renameAt, llistxattr: { args: ["ptr", "ptr", "usize"], returns: "i64" } });
+
+/** One entry of a macOS access control list: who and what (`rule`), and its flags, such as `inherited`. */
+export interface AccessEntry { rule: string; flags: string[] }
+
+/** The access control list of `file` itself; empty without one, and on Linux, where it is an attribute. */
+export function accessList(file: string): AccessEntry[] {
+	if (!mac) return [];
+	const sys = libc.symbols;
+	// 0x100 is ACL_TYPE_EXTENDED; no list reads as no pointer.
+	const acl = sys.acl_get_link_np!(Buffer.from(`${file}\0`), 0x100);
+	if (!acl) return [];
+	const text = sys.acl_to_text!(acl, null);
+	// A list that cannot be written out reads as one no folder gives.
+	const lines = text ? new CString(text).toString().split("\n").slice(1).filter(Boolean) : ["::::unreadable:"];
+	if (text) sys.acl_free!(text);
+	sys.acl_free!(acl);
+	// `tag:uuid:name:id:allow[,flags]:permissions`
+	return lines.map(line => {
+		const [, uuid, , , flags, permissions] = line.split(":");
+		const [kind, ...rest] = flags!.split(",");
+		return { rule: `${uuid} ${kind} ${permissions}`, flags: rest };
+	});
+}
+
+/** The extended attributes of `file` itself (a link's own, never its target's), which a copy of it does not keep.
+ * `com.apple.provenance` is macOS's own note on every file it writes. */
+export function attributes(file: string): string[] {
+	const sys = libc.symbols, name = Buffer.from(`${file}\0`);
+	const list = (buffer: Buffer | null) => Number(mac
+		? sys.listxattr!(name, buffer, buffer?.length ?? 0, 0x0001)
+		: sys.llistxattr!(name, buffer, buffer?.length ?? 0));
+	const size = list(null);
+	if (size === 0) return [];
+	const buffer = Buffer.alloc(Math.max(size, 0));
+	if (size < 0 || list(buffer) !== size) return ["unreadable attributes"];
+	return buffer.toString().split("\0").filter(found => found && found !== "com.apple.provenance");
+}
 
 export interface LinkEntries {
 	identity(staged: boolean): Required<NodeId> | null;

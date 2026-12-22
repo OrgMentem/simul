@@ -31,6 +31,18 @@ function front(file?: File) {
 	return /^(?:\uFEFF)?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text(file) ?? "")?.[1];
 }
 
+/** The name a skill's SKILL.md gives in its front matter, else its folder's: the name agents load it under. */
+export function installedName(file: File | undefined, folder: string) {
+	const text = front(file);
+	if (text) {
+		try {
+			const parsed = Bun.YAML.parse(text);
+			if (parsed && typeof parsed === "object" && "name" in parsed && typeof parsed.name === "string" && parsed.name.trim()) return parsed.name.trim();
+		} catch { /* The folder name is the fallback for invalid metadata. */ }
+	}
+	return folder;
+}
+
 export function discover(repo: string, commit: string) {
 	const files = gitFiles(repo, commit);
 	const entries = files.filter(row => path.posix.basename(row.path) === "SKILL.md" && row.mode.startsWith("100"));

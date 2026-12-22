@@ -189,7 +189,7 @@ function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number
 	}
 }
 
-function profileConfig(agentDir: string, notices: KitNotice[]) {
+export function profileConfig(agentDir: string, notices: KitNotice[]) {
 	const text = metadata(path.join(agentDir, "config.yml"), notices) ?? metadata(path.join(agentDir, "config.yaml"), notices);
 	if (text === undefined) return;
 	try {

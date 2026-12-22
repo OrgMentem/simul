@@ -6,6 +6,7 @@ import { kitSourceCli, sourceFixture } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
 import type { Journal } from "../src/kit/journal";
 import { ruleSecrets } from "../src/kit/rule-secrets";
+import { heaviest } from "../src/kit/proactive";
 import { installedOmp } from "../src/kit/omp-host";
 import { isolatedCommand } from "../src/kit/discovery-isolation";
 
@@ -162,7 +163,8 @@ for (const undo of [false, true]) test(`Legacy rule ${undo ? "Undo" : "recovery"
 		expect(read(file)).toBe(guarded);
 		expectNoStoredSecret(f.root, secret);
 		write(file, before);
-		expect(run(f, recovery).status).toBe(0);
+		// A refused Undo wrote nothing and left nothing to recover: it runs again as it was asked.
+		expect(run(f, undo ? ["undo", draft.id, "--yes"] : recovery).status).toBe(0);
 		if (undo) expect(read(file)).toBe(clean);
 		else {
 			const fields = run(f, ["fields", "-"], { path: file, name: "local", kind: "rule" });
@@ -257,8 +259,10 @@ test("Start cost uses the requested budget and labels an estimate with no probe"
 			{ sphere: "b", skills: 2, descriptionTokens: 1, startTokens: 3, estimateOnly: true },
 		]);
 		expect(warnings(plain)).toEqual([]);
+		// The warning names the item that puts the sphere over the budget, not the rule that is not needed to get under it.
 		expect(warnings(scan("--start-budget", "16000"))).toEqual([
-			expect.objectContaining({ sphere: "a", bundle: f.a, startTokens: 16005, startBudget: 16000, message: expect.stringContaining("items only, no probe") }),
+			expect.objectContaining({ sphere: "a", bundle: f.a, startTokens: 16005, startBudget: 16000, message: expect.stringContaining("items only, no probe"),
+				heavy: [{ kind: "skill", name: "large", path: f.rel("a/skills/large/SKILL.md"), tokens: 16002 }] }),
 		]);
 		skill(f.rel("omp"), "shared", "tiny");
 		const probes = ["--start-probes", JSON.stringify({ a: { baseTokens: 20_000, startTokens: 28_000 }, b: { startTokens: 32_000 } })];
@@ -273,6 +277,14 @@ test("Start cost uses the requested budget and labels an estimate with no probe"
 		expect(warnings(off)).toEqual([]);
 		expect(warnings(scan("--start-budget", "48000", ...probes))).toEqual([]);
 	} finally { f.close(); }
+});
+
+test("The heavy items are the fewest heaviest that bring a session under the budget, at most three", () => {
+	const weights = [{ kind: "skill", name: "a", path: "/a", tokens: 10 }, { kind: "rule", name: "b", path: "/b", tokens: 30 },
+		{ kind: "skill", name: "c", path: "/c", tokens: 5 }, { kind: "skill", name: "d", path: "/d", tokens: 20 }];
+	expect(heaviest(weights, 65, 20).map(w => w.name)).toEqual(["b", "d"]);
+	expect(heaviest(weights, 65, 0).map(w => w.name)).toEqual(["b", "d", "a"]);
+	expect(heaviest(weights, 65, 65)).toEqual([]);
 });
 
 test("Waiting updates follow the actual launch attachments, and the check changes no candidate", () => {

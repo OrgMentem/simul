@@ -47,6 +47,8 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 	/** The write adds a project deny (`forward`), or its Undo does (`inverse`): the host needs project-deny-v1 for it. */
 	projectDeny?: { forward: boolean; inverse: boolean };
 	lostReach?: string[]; shadowing?: string[];
+	/** A move or a delete: the spheres that lose named items, with how many, for the draft and the Undo line. */
+	loses?: { sphere: string; items: number }[];
 	/** A change whose gesture names its result (`DIRECT_OPS`): what it does beyond that. Empty: Kit applies at once. */
 	surprises?: string[];
 	restore?: { commit: string; spheres: { name: string; before?: SphereReach; after?: SphereReach }[] };
@@ -59,7 +61,9 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		estimate?: { skills: number; mcp: string[]; tokens: number };
 		gitEstimate?: { skills: number; mcp: string[]; tokens: number };
 		gitDifference?: { withGit: string[]; withoutGit: string[]; patterns: PatternChange[] } };
-	changes?: { project: string; estimate?: true; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string }[] }[] }
+	changes?: { project: string; estimate?: true; items: { kind: string; name: string; path: string; before: string; after: string; shadowedBy?: string;
+		/** The names omp loads the item under, before and after, when the change renames it (a namespace such as `b/docs`). */
+		loadedBefore?: string; loadedAfter?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
 
@@ -322,7 +326,7 @@ function folderIdentity(info: fs.BigIntStats | null, created: NodeEvidence): inf
 	return Boolean(info?.isDirectory() && sameNode(nodeId(info), created));
 }
 
-function folderMode(info: fs.BigIntStats) {
+export function folderMode(info: fs.BigIntStats) {
 	return hash(JSON.stringify([{ name: "", type: "dir", mode: mode(info) }]));
 }
 

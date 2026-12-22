@@ -1,4 +1,4 @@
-import { itemDecision, type ItemDecision } from "../plan.ts";
+import { itemDecision, itemMatches, startOnlyItems, type ItemDecision } from "../plan.ts";
 import { normalize } from "../paths.ts";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { which } from "../which.ts";
@@ -22,6 +22,12 @@ export interface ListReach {
 	list: string;
 	item: string;
 	copies: string[];
+	/** An allow (`allowEdits`): the sphere it opens the item in. */
+	allowIn?: string;
+	/** An allow: the other holders of the list that keep the deny, sphere names, then project folders. */
+	kept?: string[];
+	/** An allow past a restriction: the restricted entries that the sphere's own allow list now names. */
+	opens?: string[];
 	attachments?: string[];
 	/** The project folders whose entry starts to deny the list. */
 	projectAttachments?: string[];
@@ -201,6 +207,146 @@ export function listEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item:
 	return { list, kind, id, adding, edits, touchesReferences };
 }
 
+export interface AllowChange extends ListChange {
+	allowIn: string;
+	kept?: string[];
+	opens?: string[];
+	/** What the write does beyond the asked cell: the planner reports each line as a surprise. */
+	notes: string[];
+}
+
+/** The spheres, other than `except`, and the project entries that use a list. */
+function listUsers(policy: Extract<SpheresFile, { present: true }>, list: string, except: string): string[] {
+	return [...policy.spheres.filter(s => s.name !== except && (s.deny.includes(list) || s.allow.includes(list))).map(s => s.name),
+		...Object.entries(policy.projects).filter(([, entry]) => entry.deny.includes(list)).map(([dir]) => dir)];
+}
+
+/**
+ * Allow in one sphere (`allow`): opens the item there and leaves every other sphere and project entry as it was.
+ * - A deny list of the sphere: the list loses the item's own entry, and each other holder of the list (a sphere or a
+ *   project entry that denies it) gets the item in its own Off list, made if needed, so its deny holds.
+ * - A restricted list: the sphere's own restricted `Allow in <sphere>` list names each restricted entry that closes
+ *   the item, by its exact text, since startup opens a restricted skill pattern only for an allowed list with the same
+ *   text. The entries are restricted already, so the new list closes nothing anywhere else.
+ * A case these edits cannot express exactly (a pattern entry, a restricted deny list, a list that a sphere allows, an
+ * own list that another sphere or project uses) refuses with the reason.
+ */
+export function allowEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item: DenyItem, home: string): AllowChange {
+	if (!policy.present) refuse("Configure spheres before editing a list");
+	const asked = [...new Set(req.spheres ?? [])];
+	if (asked.length !== 1 || req.inProjects?.length) refuse("Select one sphere to allow in");
+	const name = asked[0], sphere = policy.spheres.find(s => s.name === name);
+	if (!sphere) refuse(`No such sphere: ${name}`);
+	const label = `${item.kind}:${item.name}`, parsed = splitItem(label);
+	if (!parsed || item.name.includes("*")) refuse(`Kit cannot write an allow for ${label}`);
+	const [kind, id] = parsed;
+	// What startup removes, not the name-level decision: a restricted skill pattern stays closed unless an allowed
+	// list names the same pattern, even when another allowed list names the skill itself.
+	const closes = startupCloses(policy, sphere.allow, sphere.deny, kind, id);
+	if (!closes.length) refuse("The policy already has this value");
+	const { list, text: blocking } = closes[0];
+	if (req.list !== undefined && req.list !== list) refuse(`List ${list} closes ${item.name} in ${name} now. Check again.`);
+	const notes: string[] = [];
+	if (sphere.deny.includes(list)) {
+		const def = policy.lists[list];
+		if (def.restricted) refuse(`List ${list} is restricted. Edit it in spheres.`);
+		if (blocking !== label) refuse(`List ${list} denies ${item.name} through the pattern ${blocking}. Edit the list in spheres.`);
+		const allowing = policy.spheres.filter(s => s.allow.includes(list)).map(s => s.name);
+		if (allowing.length) refuse(`List ${list} is also an allowed list in ${allowing.join(", ")}. Edit it in spheres.`);
+		// A sphere based on a template takes every deny the template adds: a template that keeps the deny by its own
+		// list would pass it back. A sphere that bases another one on it passes its new list down as an override.
+		const seen = new Set([name]);
+		for (let link = policy.links[name]; link?.state === "linked" && !seen.has(link.sphere); link = policy.links[link.sphere]) {
+			seen.add(link.sphere);
+			if (policy.spheres.find(s => s.name === link!.sphere)?.deny.includes(list))
+				refuse(`${name} takes its denies from ${link.sphere}, which also denies list ${list}. Allow it in ${link.sphere}, or edit the lists in spheres.`);
+		}
+		const edits = [...listEdits(raw, policy, { op: "lift", list, spheres: [name] }, item, home).edits];
+		const kept: string[] = [];
+		for (const other of policy.spheres) {
+			if (other.name === name || !other.deny.includes(list)) continue;
+			const own = `Off in ${other.name}`, existing = policy.lists[own];
+			const users = listUsers(policy, own, other.name);
+			if (existing?.restricted || users.length)
+				refuse(`List ${own} also applies ${users.length ? `in ${users.join(", ")}` : "as a restricted list"}. Edit the lists in spheres.`);
+			const extra = existing && !other.deny.includes(own) ? existing.items.filter(member => member !== label) : [];
+			if (extra.length) notes.push(`${other.name}: list ${own} also denies ${extra.join(", ")}`);
+			edits.push(...listEdits(raw, policy, { op: "deny", spheres: [other.name] }, item, home).edits);
+			kept.push(other.name);
+		}
+		for (const [folder, entry] of Object.entries(policy.projects)) {
+			if (!entry.deny.includes(list)) continue;
+			edits.push(...listEdits(raw, policy, { op: "deny", inProjects: [folder] }, item, home).edits);
+			kept.push(folder);
+		}
+		return { list, kind, id, adding: false, edits, touchesReferences: true, allowIn: name, kept, notes };
+	}
+	// A restricted list: every restricted entry that startup still closes the item by, with its exact text.
+	const opens = closes.map(close => close.text);
+	// A sphere allows only restricted lists. Each entry is restricted already, so the list closes nothing new.
+	const own = `Allow in ${name}`, existing = policy.lists[own];
+	const users = listUsers(policy, own, name);
+	if (existing && !existing.restricted) refuse(`List ${own} is not restricted, so ${name} cannot allow it. Edit it in spheres.`);
+	if (users.length || sphere.deny.includes(own))
+		refuse(`List ${own} also applies ${users.length ? `in ${users.join(", ")}` : `as a deny in ${name}`}. Edit it in spheres.`);
+	const edits: Edit[] = [];
+	if (!existing) edits.push({ keys: ["lists", own], before: { present: false },
+		after: value({ restricted: true, items: kind === "rule" ? [] : opens }), parents: mappingParents(raw, ["lists"]) });
+	else if (kind !== "rule") for (const entry of opens) {
+		const edit = membership(raw, ["lists", own, "items"], entry, true);
+		if (edit) edits.push(edit);
+	}
+	if (kind === "rule") {
+		const container = ["editors", "simul", RULE_ITEMS], parents = mappingParents(raw, container);
+		for (const entry of opens) {
+			const edit = membership(raw, [...container, own], entry, true, parents);
+			if (edit) edits.push(edit);
+		}
+	}
+	const extra = existing && !sphere.allow.includes(own) ? existing.items.filter(member => !opens.includes(member)) : [];
+	if (extra.length) notes.push(`${name}: list ${own} also allows ${extra.join(", ")}`);
+	const attach = membership(raw, ["spheres", { sphere: name }, "allow"], own, true);
+	if (attach) edits.push(attach);
+	return { list: own, kind, id, adding: true, edits, touchesReferences: true, allowIn: name, opens, notes };
+}
+
+/**
+ * The entries that close an item at startup for these allow and deny lists, from the startup removals: the deny
+ * lists' entries first, then each restricted entry that no allowed list opens (a skill pattern needs its own text).
+ */
+export function startupCloses(file: SpheresFile, allow: readonly string[], deny: readonly string[], kind: ItemKind, id: string) {
+	const out: { text: string; list: string }[] = [];
+	for (const [text, close] of startOnlyItems(file, allow, deny)) if (itemMatches(text, { kind, id })) out.push({ text, list: close.list });
+	return out;
+}
+
+/**
+ * What an allow does at startup, templates resolved, for each item it can turn (`labels`: the asked item first, then
+ * the other items that a copied pattern matches): the asked item when it stays closed in the asked sphere, and every
+ * other pair of sphere (or the sessions outside spheres) and item whose access turns. A template's change reaches the
+ * spheres based on it, and their own exceptions decide whether it holds there.
+ */
+export function allowEffects(before: SpheresFile, after: SpheresFile, asked: string, labels: readonly string[]): string[] {
+	if (!before.present || !after.present) return [];
+	const closed = (file: SpheresFile & { present: true }, name: string | null, kind: ItemKind, id: string) => {
+		const row = name === null ? { allow: [], deny: [] } : file.spheres.find(s => s.name === name);
+		return row ? startupCloses(file, row.allow, row.deny, kind, id)[0] : undefined;
+	};
+	const out: string[] = [];
+	const names = new Set<string | null>([null, ...before.spheres.map(s => s.name), ...after.spheres.map(s => s.name)]);
+	for (const [i, label] of labels.entries()) {
+		const [kind, id] = splitItem(label)!;
+		for (const name of names) {
+			const was = closed(before, name, kind, id), now = closed(after, name, kind, id);
+			const scope = name ?? "Outside spheres";
+			if (i === 0 && name === asked) {
+				if (now) out.push(`${scope}: another list still closes ${label} (${now.list})`);
+			} else if (Boolean(was) !== Boolean(now)) out.push(`${scope}: ${now ? "denies" : "allows"} ${label}`);
+		}
+	}
+	return out;
+}
+
 export function listReach(before: SpheresFile, after: SpheresFile, draft: ListChange, copies: string[], home: string): ListReach {
 	const list = draft.list;
 	const names = new Set<string | null>();
@@ -254,6 +400,7 @@ export function listReach(before: SpheresFile, after: SpheresFile, draft: ListCh
 	});
 	const projectAttachments = draft.edits.flatMap(edit => edit.keys[0] === "projects" && typeof edit.keys[1] === "string" && edit.keys[2] === "deny" && edit.after.value === true
 		? [normalize(edit.keys[1], home) ?? edit.keys[1]] : []);
-	return { list, item: `${draft.kind}:${draft.id}`, copies, attachments, ...(projectAttachments.length && { projectAttachments }), policyChanges,
-		spheres: [...names].map(sphere => ({ sphere })) };
+	const { allowIn, kept, opens } = draft as Partial<AllowChange>;
+	return { list, item: `${draft.kind}:${draft.id}`, copies, ...(allowIn && { allowIn }), ...(kept?.length && { kept }), ...(opens && { opens }), attachments,
+		...(projectAttachments.length && { projectAttachments }), policyChanges, spheres: [...names].map(sphere => ({ sphere })) };
 }

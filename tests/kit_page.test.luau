@@ -4781,6 +4781,11 @@ do
 	sheet = require("../lib/kit_source_view").sheet(page)
 	check("a surprise shows Remove source with its reason and waits", #requests == 0 and node(sheet, function(p) return p.head == "Remove source" end)
 		and node(sheet, function(p) return p.text == "Local changes in router/SKILL.md" end))
+	-- A newer draft took this one's place: the Apply captured from it does nothing, the drawn one applies.
+	local stale = drawn("kit-s-apply")
+	page.sources.form.draft.effect = "rebuilt"
+	click(stale)
+	check("an Apply captured before the draft changed does nothing", #requests == 0 and drawn("kit-s-apply") ~= stale)
 	click("kit-s-back")
 	while requests[1] do finish({ version = 1, closed = true }) end
 	tap("kit-s-remove")

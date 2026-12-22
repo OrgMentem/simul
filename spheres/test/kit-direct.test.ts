@@ -396,8 +396,46 @@ test.if(process.platform === "darwin")("Move to Kit names an extended attribute 
 		const token = "ghp_" + "S8kitFixtureT0ken9w8e7r6t5y4u3i2";
 		write(path.join(own, "skills/item/run.sh"), `export GITHUB_TOKEN=${token}\n`);
 		const draft = f.plan({ op: "adopt-bundle", path: own });
-		expect(draft.surprises).toContain("Undo cannot put back extended attributes: skills/item/SKILL.md (com.example.note)");
+		expect(draft.surprises).toContain("Undo cannot put back extended attributes or access lists: skills/item/SKILL.md (com.example.note)");
 		expect(draft.surprises?.join("\n")).toMatch(/Possible plaintext secret moves to the Kit folder: skills\/item\/run\.sh line 1 /);
 		expect(JSON.stringify(draft)).not.toContain(token);
+	} finally { f.close(); }
+});
+
+test.if(process.platform === "darwin")("Move to Kit keeps its draft for an access control list and for a secret in text it has to decode or cannot read", () => {
+	const f = fixture();
+	try {
+		const own = path.join(f.aProject, ".agents"), file = skill(own, "item"), dir = path.dirname(file);
+		f.grant(own);
+		f.apply(f.plan({ op: "setup-folder" }));
+		const warned = () => (f.plan({ op: "adopt-bundle", path: own }).surprises ?? []).filter(line => /put back|secret/.test(line));
+		// An image holds zero bytes and no text to check.
+		fs.writeFileSync(path.join(dir, "logo.png"), Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", "latin1"));
+		expect(warned()).toEqual([]);
+		expect(Bun.spawnSync(["/bin/chmod", "+a", "everyone allow read", file]).exitCode).toBe(0);
+		const token = "ghp_" + "S8kitFixtureT0ken9w8e7r6t5y4u3i2";
+		fs.writeFileSync(path.join(dir, "run.ps1"), Buffer.from(`\ufeff$env:GITHUB_TOKEN = "${token}"\n`, "utf16le"));
+		// The same text with no byte-order mark: the scan cannot tell what it reads.
+		fs.writeFileSync(path.join(dir, "notes.txt"), Buffer.from(token, "utf16le"));
+		expect(warned()).toEqual([
+			"Undo cannot put back extended attributes or access lists: skills/item/SKILL.md (an access control list)",
+			expect.stringMatching(/^Possible plaintext secret moves to the Kit folder: skills\/item\/run\.ps1 line 1 /),
+			"Kit cannot check for a secret in: skills/item/notes.txt",
+		]);
+	} finally { f.close(); }
+});
+
+test("a Delete sees the namesake that a sphere's own allow list keeps on", () => {
+	const f = fixture();
+	try {
+		const other = f.rel("other");
+		const file = skill(f.a, "review-note"), copy = skill(other, "review-note");
+		f.grant(f.a);
+		const raw = JSON.parse(read(f.policy));
+		raw.lists = { reviews: { restricted: true, items: ["skill:review-*"] } };
+		raw.spheres.push({ name: "c", auto_adds: [{ kind: "marker", value: ".reviews" }], bundles: [f.a, other], allow: ["reviews"] });
+		json(f.policy, raw);
+		expect(f.plan({ op: "delete", path: file, name: "review-note", kind: "skill" }).surprises)
+			.toContain(`c: another skill named review-note loads there (${copy})`);
 	} finally { f.close(); }
 });

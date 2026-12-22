@@ -554,7 +554,9 @@ function S.act(st, act, value)
 			for _, name in item.spheres or {} do spheres[name] = true end
 			show(st, { screen = "spheres", install = item, spheres = spheres })
 		end
-	elseif verb == "apply" then apply(st, form)
+	elseif verb == "apply" then
+		local draft = form.draft
+		if draft and value == tostring(draft.id) .. "/" .. tostring(draft.effect) then apply(st, form) end
 	elseif verb == "file" and form.screen == "diff" and form.files[value] then
 		form.file, form.screen, form.preview = value, "file", {}
 		local file = form.files[value]

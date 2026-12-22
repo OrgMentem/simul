@@ -150,6 +150,9 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	return { path: dest, ...(current && { identity: { dev: String(current.dev), ino: String(current.ino), birth: String(current.birthtimeNs) } }) };
 }
 
+/** The first bytes of an image or a font: a binary file that holds no text to check for secrets. */
+const MEDIA = /^(\x89PNG|\xff\xd8\xff|GIF8|RIFF[^]{4}WEBP|[^]{4}ftyp(avif|heic|heix|mif1)|\0\0\x01\0|\0\x01\0\0|OTTO|true|ttcf|wOFF|wOF2)/;
+
 export function adoptFolder(p: FolderPlanner, request: Request) {
 	const { ctx, scan, builder } = p;
 	const kit = checkedKitFolder(scan.policy, scan.home);
@@ -218,20 +221,25 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		...providers.staying.map(({ file, why }) => ({ path: file, why })),
 	];
 	const inputs = adoptedEntries.map(name => path.join(source, name));
-	// Undo puts back the files, not their extended attributes; a secret in them would move into the Kit folder.
-	// Either one keeps the draft (`adoptSurprises` reads the warnings).
-	const attributed: string[] = [], secrets: string[] = [];
+	// Undo puts back the files, not their attributes or access lists; a secret in them would move into the Kit folder.
+	// Each keeps the draft (`adoptSurprises` reads the warnings), and so does text the secret scan cannot read.
+	const attributed: string[] = [], secrets: string[] = [], unread: string[] = [];
 	const inspect = (file: string) => {
 		const info = fs.lstatSync(file), shown = path.relative(source, file), found = attributes(file);
 		if (found.length) attributed.push(`${shown} (${found.join(", ")})`);
 		if (info.isDirectory()) for (const entry of fs.readdirSync(file).sort()) inspect(path.join(file, entry));
 		else if (info.isFile()) {
-			const bytes = fs.readFileSync(file);
-			if (!bytes.includes(0)) for (const hit of scanBlobs([{ path: file, text: bytes.toString() }])) secrets.push(`${shown} line ${hit.line} (${hit.category})`);
+			const bytes = fs.readFileSync(file), head = bytes.toString("latin1", 0, 12);
+			// UTF-16 says so in its first bytes (UTF-32 starts alike). Other zero bytes mean a binary file or unmarked text.
+			const encoding = head.startsWith("\xff\xfe\0\0") ? undefined : head.startsWith("\xff\xfe") ? "utf-16le"
+				: head.startsWith("\xfe\xff") ? "utf-16be" : bytes.includes(0) ? undefined : "utf-8";
+			if (encoding) for (const hit of scanBlobs([{ path: file, text: new TextDecoder(encoding).decode(bytes) }])) secrets.push(`${shown} line ${hit.line} (${hit.category})`);
+			else if (!MEDIA.test(head)) unread.push(shown);
 		}
 	};
 	inputs.forEach(inspect);
-	for (const [rows, problem] of [[attributed, "Undo cannot put back extended attributes"], [secrets, "Possible plaintext secret moves to the Kit folder"]] as const)
+	for (const [rows, problem] of [[attributed, "Undo cannot put back extended attributes or access lists"],
+		[secrets, "Possible plaintext secret moves to the Kit folder"], [unread, "Kit cannot check for a secret in"]] as const)
 		if (rows.length) p.warnings.add(`${problem}: ${rows.slice(0, 2).join(", ")}${rows.length > 2 ? ` and ${rows.length - 2} more` : ""}`);
 	busy(p, [source, dest]);
 	p.owner(ctx.policy, "policy");

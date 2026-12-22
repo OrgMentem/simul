@@ -16,6 +16,11 @@ local function act(verb, value)
 	return "kit-s-" .. verb .. (if value then "=" .. value else "")
 end
 
+-- Apply names the draft it shows and what that draft writes: a click captured before a newer draft does nothing.
+local function apply_act(draft)
+	return act("apply", tostring(draft.id) .. "/" .. tostring(draft.effect))
+end
+
 local function button(key, label, action, class, icon, pressed)
 	local node = U.button(key, label, action, { title = label, class = (class or "") .. (if action then "" else " is-off")
 		.. (if pressed then " is-on" else "") })
@@ -381,7 +386,7 @@ local function diff(st, form, back)
 			button("resolve", if unresolved then "Review choices" else "Review changes",
 				if not busy and (selected or form.additions_dirty) then act("resolve-conflicts") else nil, "is-primary")
 		else button("apply", if source.renames and #source.renames > 0 then "Follow rename" else "Apply",
-			if not busy then act("apply") else nil, "is-primary ks-update-apply") }, false, source.name)
+			if not busy then apply_act(form.draft) else nil, "is-primary ks-update-apply") }, false, source.name)
 end
 
 local function imports(st, form)
@@ -492,7 +497,7 @@ function V.sheet(st, launch)
 		if draft and not form.detach then table.insert(body, section("load", "What agents get", skill_body(draft.source.skills))) end
 		return sheet(st, (if form.detach then "Stop using in " else "Use in ") .. sphere, "branch", body,
 			{ local_review,
-			if draft then button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") else nil }, true)
+			if draft then button("apply", "Apply", if not busy then apply_act(draft) else nil, "is-primary ks-apply") else nil }, true)
 	elseif screen == "add" then
 		local draft = form.draft.source
 		local body = {}
@@ -506,7 +511,7 @@ function V.sheet(st, launch)
 			section("load", "What agents get", skill_body(draft.skills)),
 		} do if row then table.insert(body, row) end end
 		return sheet(st, if form.install then "Move to Kit" else "Add source draft", "pen", body,
-			{ back, button("apply", "Apply", if not busy then act("apply") else nil, "is-primary ks-apply") }, false, draft.name .. " · " .. short(draft.commit))
+			{ back, button("apply", "Apply", if not busy then apply_act(form.draft) else nil, "is-primary ks-apply") }, false, draft.name .. " · " .. short(draft.commit))
 	elseif screen == "import" then return imports(st, form)
 	elseif screen == "pin" and source then
 		-- A choice applies on its tap; the field applies on ⏎ or when Back or a close leaves it.
@@ -534,7 +539,7 @@ function V.sheet(st, launch)
 		}
 		surprise_lines(form.draft, body)
 		return sheet(st, "Remove source", "trash", body,
-			{ back, button("remove", "Remove", if not busy then act("apply") else nil, "is-danger ks-remove-apply") }, true, draft.name)
+			{ back, button("remove", "Remove", if not busy then apply_act(form.draft) else nil, "is-danger ks-remove-apply") }, true, draft.name)
 	elseif screen == "diff" then return diff(st, form, back)
 	elseif screen == "file" then
 		local file = form.files[form.file]

@@ -1780,8 +1780,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 		const destination = learnedMove.destination, name = learnedMove.name;
 		const lostReach: string[] = [], shadowing = new Set<string>();
 		for (const sphere of scan.policy.spheres) {
-			const startup = planStartup({ spheresFile: scan.policy, home: scan.home, anchors: [], envSpheres: `none,+${sphere.name}`,
-				isDir: () => true, pathKey: canonicalPath, read: () => ({ kind: "array", value: [] }), refuse: () => null });
+			const startup = sphereStartup(scan.policy, scan.home, sphere.name, () => true);
 			if (!itemDecision(scan.policy, startup.allow, startup.deny, { kind: "skill", id: name }).open) continue;
 			if (!startup.bundles.includes(canonicalPath(destination))) { lostReach.push(sphere.name); continue; }
 			for (const item of scan.items) {
@@ -1872,6 +1871,14 @@ export function enableSurprises(plan: Pick<Plan, "changes">, request: Pick<Reque
 /** What one sphere loads, read from the spheres file alone, so a sphere with no project to check counts too. */
 interface SphereView { name: string; roots: ReadonlySet<string>; loads(item: Item): boolean }
 
+/** The startup plan of a session that is in sphere `name` alone, by its folder: its allow lists hold, as they do not
+ * for a sphere that `SPHERES` only adds. */
+export function sphereStartup(policy: SpheresFile, home: string, name: string, isDir: (file: string) => boolean) {
+	return planStartup({ spheresFile: policy.present ? { ...policy, placements: { [home]: name } } : policy, home, anchors: [],
+		project: { anchors: [], project_keys: [home], remotes: [], kata_project: null, markerExists: () => false },
+		isDir, pathKey: canonicalPath, read: () => ({ kind: "array", value: [] }), refuse: () => null });
+}
+
 /** A sphere's bundle reaches the spheres that attach it (the startup plan); every other kind (Global, Learned, the
  * home `~/.agents`, packages, Spheres' own) reaches every sphere. The Shelf reaches none. A package's reach can be
  * narrower: counting it everywhere errs toward a draft, never toward a silent change. Then the sphere's lists and
@@ -1880,8 +1887,7 @@ function sphereViews(policy: SpheresFile, home: string, bundles: readonly Bundle
 	if (!policy.present) return [];
 	const kinds = new Map(bundles.map(bundle => [canonicalPath(bundle.path), bundle.kind]));
 	return policy.spheres.map(({ name }) => {
-		const plan = planStartup({ spheresFile: policy, home, anchors: [], envSpheres: `none,+${name}`,
-			isDir: () => true, pathKey: canonicalPath, read: () => ({ kind: "array", value: [] }), refuse: () => null });
+		const plan = sphereStartup(policy, home, name, () => true);
 		const roots = new Set(plan.bundles.map(root => canonicalPath(root)));
 		// The sphere's own settings and the user's global omp config, as a session in it reads them.
 		const setting = (id: keyof NonNullable<Scan["baseline"]>) =>

@@ -125,21 +125,27 @@ const relative = {
 } as const;
 const renameAt = { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } as const;
 const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx_np: renameAt, renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" },
-	listxattr: { args: ["ptr", "ptr", "usize", "i32"], returns: "i64" } })
+	listxattr: { args: ["ptr", "ptr", "usize", "i32"], returns: "i64" },
+	acl_get_link_np: { args: ["ptr", "i32"], returns: "ptr" }, acl_free: { args: ["ptr"], returns: "i32" } })
 	: dlopen("libc.so.6", { ...relative, renameat2: renameAt, llistxattr: { args: ["ptr", "ptr", "usize"], returns: "i64" } });
 
-/** The extended attributes of `file` itself (a link's own, never its target's) that a copy of it does not keep.
- * `com.apple.provenance` is macOS's own note on every file it writes. */
+/** What `file` itself (a link's own, never its target's) holds that a copy of it does not keep: its extended
+ * attributes and, on macOS, its access control list (on Linux that is an attribute). `com.apple.provenance` is
+ * macOS's own note on every file it writes. */
 export function attributes(file: string): string[] {
 	const sys = libc.symbols, name = Buffer.from(`${file}\0`);
+	// 0x100 is ACL_TYPE_EXTENDED; no list reads as no pointer.
+	const acl = mac ? sys.acl_get_link_np!(name, 0x100) : null;
+	if (acl) sys.acl_free!(acl);
+	const lists = acl ? ["an access control list"] : [];
 	const list = (buffer: Buffer | null) => Number(mac
 		? sys.listxattr!(name, buffer, buffer?.length ?? 0, 0x0001)
 		: sys.llistxattr!(name, buffer, buffer?.length ?? 0));
 	const size = list(null);
-	if (size === 0) return [];
+	if (size === 0) return lists;
 	const buffer = Buffer.alloc(Math.max(size, 0));
-	if (size < 0 || list(buffer) !== size) return ["unreadable attributes"];
-	return buffer.toString().split("\0").filter(found => found && found !== "com.apple.provenance");
+	if (size < 0 || list(buffer) !== size) return ["unreadable attributes", ...lists];
+	return [...buffer.toString().split("\0").filter(found => found && found !== "com.apple.provenance"), ...lists];
 }
 
 export interface LinkEntries {

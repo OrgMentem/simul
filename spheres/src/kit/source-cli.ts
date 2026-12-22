@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../anchors";
 import { normalize, portablePath } from "../paths";
-import { itemDecision, planStartup, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../plan";
+import { itemDecision, skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../plan";
 import { array, isMap, kitFolderOf, type Raw } from "../spheres-file";
 import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MARKER, SOURCE_RECORD, sourceDenies } from "../source-generation";
 import { membership } from "./deny";
@@ -17,7 +17,7 @@ import { authorize } from "./owners/index";
 import { commitRemoved } from "./kit-git";
 import { absolute, equal, evidence, exists, hash, KitRefusal, matches, plainPath, readText, real, refuse, stat, sync, under } from "./engine/disk";
 import { compare, get, parseKitJson, value, type Edit, type Key } from "./engine/fields";
-import { sourcePolicySteps, trash, type Scan } from "./engine/plan";
+import { sourcePolicySteps, sphereStartup, trash, type Scan } from "./engine/plan";
 import { checkedPatch, checkSourceMarker, StepBuilder, type Plan, type Step } from "./engine/steps";
 import { suggestedSpheres } from "./stack";
 
@@ -150,9 +150,7 @@ function directSpheres(scan: Scan, bundle: string) {
 }
 
 function spherePlan(scan: Scan, name: string) {
-	return planStartup({ spheresFile: scan.policy, envSpheres: `none,+${name}`, anchors: [], home: scan.home,
-		read: () => ({ kind: "array", value: [] }), refuse: () => null, isDir: file => fs.existsSync(file), pathKey: canonicalPath,
-	});
+	return sphereStartup(scan.policy, scan.home, name, file => fs.existsSync(file));
 }
 
 function reachSpheres(scan: Scan, bundle: string) {

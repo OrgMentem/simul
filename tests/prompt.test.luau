@@ -146,6 +146,10 @@ do
 	check("a copy from the card's menu leaves the button alone", #button_of(5, "Fix it.", function(ctx) ctx.copied = { a5 = 100 } end).c == 1)
 	local typing = Fake.by_key(button_of(5, "Fix it.", function(ctx) ctx.ui.editing = 5 end), "b")
 	check("while you type it keeps the typing", Fake.has_class(typing, "ar-keep-control") and Fake.act(typing) == "none")
+	-- Your answers stand in the prompt's place: the button copies them.
+	TurnCopy.source.answers = function(pane: number): { C.Answer }? return if pane == 5 then { { question = "Ship?", answer = "Yes" } } else nil end
+	local answered = button_of(5, "Fix it.", function(ctx) ctx.detail.stream.answers, ctx.detail.stream.answers_at = { { question = "Ship?", answer = "Yes" } }, NOW - 60 end)
+	check("your answers have a copy button for themselves", answered ~= nil and Fake.act(Fake.by_key(answered, "b")) == "copy-answers=q5|5")
 	TurnCopy.source = saved
 end
 

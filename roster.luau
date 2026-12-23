@@ -6451,9 +6451,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	local typing = if ui.search_open then C.open_pane(ui) else ui.editing or left_pane
-	-- The copy button under a prompt (lib/v_prompt.luau) keeps the field, find's
-	-- too; the menu's Copy prompt, a bare pane, leaves it as any menu pick.
-	local copies_beside = act == "copy-prompt" and string.match(value or "", "^q%d+|") ~= nil
+	-- The copy button under a prompt or your answers (lib/v_prompt.luau) keeps
+	-- the field, find's too; the menu's entry, a bare pane, leaves it as any
+	-- menu pick.
+	local copies_beside = (act == "copy-prompt" or act == "copy-answers") and string.match(value or "", "^q%d+|") ~= nil
 	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" and not copies_beside then
 		close_search(roster, false)
 	end
@@ -7766,7 +7767,7 @@ local function on_focus(roster: Roster, id: string)
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
 			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil or string.match(keep, "^info=") ~= nil
-			or string.match(keep, "^copy%-prompt=") ~= nil or keep == "closed-toggle")
+			or string.match(keep, "^copy%-prompt=") ~= nil or string.match(keep, "^copy%-answers=") ~= nil or keep == "closed-toggle")
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
 			if act == "new-here" and not Projects.has_plus(ctx_of(roster), value) then return end

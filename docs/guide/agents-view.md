@@ -30,7 +30,8 @@ for **Snooze** and **Wake: back to needs you**.
 
 An open card can show the reply, with omp's prompt above it. You can expand
 a shortened prompt. The copy button beside the time under the prompt copies
-it as its sender wrote it. See [Known limits](../reference/limits.md#display-and-alerts)
+it as its sender wrote it; under your answers to a question, it copies them.
+See [Known limits](../reference/limits.md#display-and-alerts)
 for when Simul remembers your place, and [Reply to an agent](replying.md)
 for delivery choices, quick replies and pastes.
 

@@ -712,24 +712,33 @@ do
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	check("asleep again under the open rewind: Rewind here wakes it and keeps the pick", sent[2].act == "rewind-read" and (ui.sheet :: any).pick == 1)
-	log.store.req = sent[2].id
-	RewindPage.absorb(ui, sent[2], { status = "done" }, true, log.hooks)
+	RewindPage.absorb(ui, sent[2], { status = "failed", detail = "the agent did not wake: no" }, true, log.hooks)
+	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, asleep, { main }) })
+	check("asleep: a refused wake keeps the rows and says why at the pick", string.find(text, "agent did not wake", 1, true) ~= nil
+		and string.find(text, "fix it", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	log.store.req = sent[3].id
+	RewindPage.absorb(ui, sent[3], { status = "done" }, true, log.hooks)
 	log.agent = agent()
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
-	check("awake: Rewind here goes to that pick", sent[3].act == "rewind-to" and sent[3].payload.target == "u1")
+	check("awake: Rewind here goes to that pick", sent[4].act == "rewind-to" and sent[4].payload.target == "u1")
 	RC.goings[7] = nil
 
 	local back, saves = false, 0
 	local function save() saves += 1; return back, nil end
-	local check_of = { req = "w1", at = 1000 }
-	RC.wakes.w1 = { finished = false }
+	local check_of = { req = "w1", key = "k", at = 1000 }
+	RC.wakes.k = { req = "w1", finished = false }
 	check("wake: nothing is read before Tern took the wake", RC.poll_wake(check_of, 1001, save) == nil and saves == 0)
-	RC.wakes.w1.finished = true
+	RC.wakes.k.finished = true
 	check("wake: it waits while omp starts", RC.poll_wake(check_of, 1002, save) == nil and saves == 1)
 	back = true
-	check("wake: the outline ends it", RC.poll_wake(check_of, 1003, save) == "done" and RC.wakes.w1 == nil)
+	check("wake: the outline ends it", RC.poll_wake(check_of, 1003, save) == "done" and RC.wakes.k == nil)
+	RC.wakes.k = { req = "w2", finished = true }
+	saves = 0
+	check("wake: a read the card asked again never writes over the newer one", RC.poll_wake(check_of, 1003, save) == "failed" and saves == 0
+		and RC.poll_wake({ req = "w2", key = "k", at = 1000 }, 1003, save) == "done")
 	back = false
-	RC.wakes.w1 = { finished = true, why = "Session file was moved or deleted" }
+	RC.wakes.k = { req = "w1", finished = true, why = "Session file was moved or deleted" }
 	local status, why = RC.poll_wake(check_of, 1004, save)
 	check("wake: Tern's refusal ends it with the reason", status == "failed" and string.find(why, "Session file was moved", 1, true) ~= nil)
 	check("wake: an omp that never comes back ends it", RC.poll_wake(check_of, 1000 + RC.WAKE_S + 1, save) == "failed")

@@ -81,9 +81,9 @@ export type Verbs = {
 	-- is its request's nonce.
 	card_read: (cx: any, pane: number, key: string, req: string, gen: string, session: string?) -> (boolean, string?),
 	card_to: (cx: any, pane: number, ask: any, session: string?) -> (boolean, string?, string?),
-	-- Wakes a pane Tern hibernated for the read `req`; `rewind_poll` reads
-	-- the outline once omp is back (RC.poll_wake).
-	card_wake: (cx: any, pane: number, req: string) -> (boolean, string?),
+	-- Wakes a pane Tern hibernated for the read `req` under `key`;
+	-- `rewind_poll` reads the outline once omp is back (RC.poll_wake).
+	card_wake: (cx: any, pane: number, key: string, req: string) -> (boolean, string?),
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -1546,7 +1546,7 @@ local function act_card_read(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local agent, refused = rewind_agent(record, ctx)
 	if refused ~= nil then return refused end
 	if agent.sleep == "asleep" then
-		local waking, why = ctx.verbs.card_wake(cx, record.pane, record.id)
+		local waking, why = ctx.verbs.card_wake(cx, record.pane, C.rewind_key(ctx.roster_pane), record.id)
 		if not waking then return verb_ack(ctx, false, why) end
 		return rewind_wait(ctx, record, "wake", 1, nil, nil, nil, { card = true })
 	end

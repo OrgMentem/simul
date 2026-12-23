@@ -4060,12 +4060,12 @@ local real_verbs = {
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return require("./lib/rewind_card").save(tern, pane, key, req, gen, session)
 	end,
-	card_wake = function(cx: any, pane: number, req: string): (boolean, string?)
+	card_wake = function(cx: any, pane: number, key: string, req: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
 		if cli == nil then return false, "the host half has not found the Tern CLI" end
-		local wake: { finished: boolean, why: string? } = { finished = false }
-		require("./lib/rewind_card").wakes[req] = wake
+		local wake: { req: string, finished: boolean, why: string? } = { req = req, finished = false }
+		require("./lib/rewind_card").wakes[key] = wake
 		return attempt(function()
 			Cross.Hibernate.wake(tern, cx, cli, pane, function(why: string?) wake.finished, wake.why = true, why end)
 		end)
@@ -4794,7 +4794,7 @@ local fixture_verbs = {
 		require("./lib/store").set(tern, key, data)
 		return true, nil
 	end,
-	card_wake = function(_cx: any, _pane: number, _req: string): (boolean, string?)
+	card_wake = function(_cx: any, _pane: number, _key: string, _req: string): (boolean, string?)
 		return false, "no pane of the fixture sleeps"
 	end,
 	-- The fixture rewinds at once and answers at the check (by nonce).

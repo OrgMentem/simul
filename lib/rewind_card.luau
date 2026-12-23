@@ -142,9 +142,10 @@ function RC.save(api: any, pane: number, key: string, req: string, gen: string, 
 	return true, nil
 end
 
--- A read of a pane Tern hibernated wakes it first. By record id: whether
--- Tern answered the wake, and why it refused.
-RC.wakes = {} :: { [string]: { finished: boolean, why: string? } }
+-- A read of a pane Tern hibernated wakes it first. By the roster's rewind
+-- key, its newest such read: whether Tern answered the wake, and why it
+-- refused.
+RC.wakes = {} :: { [string]: { req: string, finished: boolean, why: string? } }
 -- How long the read waits for omp to come back: Tern gives a woken program
 -- 30 s to start.
 RC.WAKE_S = 45
@@ -153,7 +154,9 @@ RC.WAKE_S = 45
 -- outline when its session stops and writes it again once omp runs, so an
 -- outline that reads (`save`) means omp is back.
 function RC.poll_wake(check: any, now_s: number, save: () -> (boolean, string?)): (string?, string?)
-	local wake = RC.wakes[check.req]
+	local wake = RC.wakes[check.key]
+	-- The card asked again meanwhile: only its newest read writes the key.
+	if wake ~= nil and wake.req ~= check.req then return "failed", "the card read it again" end
 	local status: string?, detail: string? = nil, nil
 	if wake ~= nil and wake.why ~= nil then
 		status, detail = "failed", "the agent did not wake: " .. (wake.why :: string)
@@ -162,7 +165,7 @@ function RC.poll_wake(check: any, now_s: number, save: () -> (boolean, string?))
 	elseif now_s - check.at > RC.WAKE_S then
 		status, detail = "failed", "omp did not come back: open its pane"
 	end
-	if status ~= nil then RC.wakes[check.req] = nil end
+	if status ~= nil then RC.wakes[check.key] = nil end
 	return status, detail
 end
 
@@ -664,6 +667,7 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 		end
 		-- The pane went to sleep under the open rewind: the read wakes it.
 		if agent.sleep == "asleep" then
+			x.cause = nil
 			read(sheet, x, h)
 			return
 		end
@@ -735,7 +739,14 @@ function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h
 	if x.req ~= record.id or not final then return end
 	x.req = nil
 	if ack.status ~= "done" then
-		x.error, x.error_at = detail or "nothing came back", h.now()
+		local why = detail or "nothing came back"
+		if datas[sheet] ~= nil then
+			-- The rows stay: the line at the pick says it.
+			x.cause, x.cause_at = why, h.now()
+			reveal(sheet, x, h, nil)
+		else
+			x.error, x.error_at = why, h.now()
+		end
 		return
 	end
 	local stored = h.store(C.rewind_key(h.roster_pane))

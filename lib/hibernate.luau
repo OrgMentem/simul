@@ -37,7 +37,8 @@ function Hibernate.publish(api: any, window: string, rows: { any }, owns: (numbe
 end
 
 -- Panes whose omp came back after Simul woke them, and when (epoch s): the
--- host's look can still say asleep until its next one (10 s).
+-- host's look can still say asleep until its next one (10 s). A look that
+-- has the pane awake ends it, so a new sleep shows.
 local woken: { [number]: number } = {}
 local WOKEN_S = 20
 
@@ -59,11 +60,13 @@ end
 function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: boolean }?)
 	if locals == nil or #list == 0 then return end
 	local ok, states = pcall(api.kv.get, key(cx:window_key()))
-	if not ok or type(states) ~= "table" or next(states) == nil then return end
+	if not ok then return end
+	if type(states) ~= "table" then states = {} end
 	local now = os.time()
 	for pane, at in woken do
-		if now - at > WOKEN_S then woken[pane] = nil end
+		if now - at > WOKEN_S or states[tostring(pane)] ~= "asleep" then woken[pane] = nil end
 	end
+	if next(states) == nil then return end
 	for _, agent in list do
 		-- A sleeping pane's frozen dock can still show its model: only the
 		-- host's look tells. It can lag a wake by one look (10 s).

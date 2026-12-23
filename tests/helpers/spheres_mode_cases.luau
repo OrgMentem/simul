@@ -388,6 +388,83 @@ function Cases.run(R)
 	persist()
 	check("Undo of the first logo leaves none", read().spheres[6].logo == nil and read().spheres[6].name == "notes")
 
+	-- The sheet offers images from the sphere's projects; one tap applies.
+	local run_process, searched = H.tern.process.run, nil
+	H.tern.process.run = function(argv, opts, done)
+		if argv[1] == "/usr/bin/find" then searched = { argv = argv, done = done } else run_process(argv, opts, done) end
+	end
+	H.files["/test/work/app/logo.png"], H.files["/test/work/app/docs/icon.png"] = art, string.sub(art, 1, -5)
+	act("sph:edit", "work")
+	local function logos()
+		H.block.view(roster, H.cx)
+		local ctx = R.ctx(roster)
+		ctx.png = function(path) return if H.files[path] == art then "blob-" .. path else nil end
+		return View.layer(st, ctx)
+	end
+	check("the sheet looks for images in the sphere's projects folder", searched ~= nil and table.find(searched.argv, "/test/work") ~= nil
+		and #Fake.by_class(logos(), "ar-wait-spinner") == 1)
+	searched.done({ status = 0, stdout = "/test/work/app/docs/icon.png\0/test/work/app/logo.png\0", stderr = "" })
+	local picks = Fake.by_class(logos(), "sph-logo")
+	check("only images that load are offered", #picks == 1 and Fake.act(picks[1]) == "sph:logo=~/work/app/logo.png")
+	act("sph:logo", "~/work/app/logo.png")
+	persist()
+	picks = Fake.by_class(logos(), "sph-logo")
+	check("a picked image is the logo at once, and it shows lit", read().spheres[3].logo == "~/work/app/logo.png" and st.sheet.logo.text == "~/work/app/logo.png"
+		and picks[1].p.attrs["aria-pressed"] == "true" and Fake.act(picks[1]) == nil)
+	type_in("logo", "~/typed.png")
+	act("sph:logo", "~/work/app/docs/icon.png")
+	check("a tile whose file has gone says so and keeps the typed path",
+		pending == nil and st.error and st.error.control == "logo" and st.sheet.logo.text == "~/typed.png")
+	type_in("logo", "~/work/app/logo.png")
+	act("sph:logo", "")
+	persist()
+	check("× removes the logo", read().spheres[3].logo == nil and st.sheet.logo.text == "")
+	key("escape")
+	-- Six images load over two renders.
+	act("sph:edit", "work")
+	local many = {}
+	for i = 1, 6 do
+		H.files["/test/work/p" .. i .. "/logo.png"] = string.gsub(art, "x", tostring(i))
+		many[i] = "/test/work/p" .. i .. "/logo.png\0"
+	end
+	H.cx.render = function() end
+	local reads = 0
+	local function draw_sheet()
+		local ctx = R.ctx(roster)
+		ctx.png = function(path) reads += 1; return "blob-" .. path end
+		return View.layer(st, ctx)
+	end
+	searched.done({ status = 0, stdout = table.concat(many), stderr = "" })
+	local first = #Fake.by_class(draw_sheet(), "sph-logo")
+	local second = draw_sheet()
+	check("a render reads four images; the next one reads the rest, once",
+		first == 4 and #Fake.by_class(second, "sph-logo") == 6 and #Fake.by_class(second, "ar-wait-spinner") == 0
+			and #Fake.by_class(draw_sheet(), "sph-logo") == 6 and reads == 6)
+	H.cx.render = function() draw() end
+	key("escape")
+	local late = searched.done
+	act("sph:edit", "work")
+	late({ status = 0, stdout = "/test/work/app/logo.png\0", stderr = "" })
+	check("a search that ends after its sheet closed changes no other sheet", st.sheet.finding == true and #st.sheet.found == 0)
+	key("escape")
+	key("u", "u")
+	persist()
+	key("u", "u")
+	persist()
+	searched = nil
+	act("sph:edit", "notes")
+	local before_folder = searched
+	type_in("folder", "~/jots")
+	key("enter")
+	persist()
+	check("a new projects folder starts the search again there", before_folder == nil and searched ~= nil
+		and table.find(searched.argv, "/test/jots") ~= nil and st.sheet.finding == true)
+	key("escape")
+	key("u", "u")
+	persist()
+	H.tern.process.run = run_process
+	check("Undo takes both logo changes back", read().spheres[3].logo == nil)
+
 	-- Tab out of the name starts its write; the folder keeps taking keys
 	-- meanwhile, and a tap on a third field queues the folder's commit.
 	act("sph:edit", "notes")

@@ -1065,7 +1065,10 @@ local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key
 end
 
 -- The whole message of the open card, from the detail the block read for it.
--- With no detail yet the list's own text (at most LIMIT.text) stands in. An
+-- With no detail yet the list's own text (at most LIMIT.text) stands in, also
+-- while the whole message loads or when it cannot be read (user, 2026-12-23:
+-- "stuck with loading spinners and no content": each reload of the host half
+-- reads the transcripts again, one at a time). An
 -- agent Tern no longer draws has a blank pane: the notes never send you there.
 -- A turn of several replies (a rule check or an advisor made omp go on) shows
 -- them all in order, each later one led by what made omp write it; the
@@ -1115,12 +1118,20 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 			table.insert(out, box)
 		end
 		return out
-	elseif detail.unavailable then
-		return if blank then {} else { U.text("ar-card-note", "Message unavailable · open the pane", "text") }
-	elseif detail.pending then
-		return { U.div("ar-card-note", { U.wait_spinner("Loading the message") }, "text") }
 	end
-	return {}
+	local out: { any } = {}
+	local short = agent.text ~= nil and agent.text ~= ""
+	if short and (detail.pending or detail.unavailable) then
+		table.insert(out, U.text("ar-card-text", agent.text, "text"))
+	end
+	if detail.unavailable then
+		if not blank then
+			table.insert(out, U.text("ar-card-note", if short then "Whole message unavailable · open the pane" else "Message unavailable · open the pane", "note"))
+		end
+	elseif detail.pending then
+		table.insert(out, U.div("ar-card-note", { U.wait_spinner("Loading the message") }, "note"))
+	end
+	return out
 end
 
 -- The message an agent that waits on a dialog wrote with its question (the

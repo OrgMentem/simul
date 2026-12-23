@@ -1039,8 +1039,8 @@ end
 
 -- The text the open card draws as its reply, by v_card.luau open_text's
 -- rule: the detail the block read for this agent (none while it loads or
--- when it is unavailable: the card shows a note then), else the list's
--- message.
+-- when it is unavailable: the card then shows the list's short text without
+-- marks, and a note), else the list's message.
 function Asks.text(detail: any, agent: C.Agent): string?
 	if detail ~= nil and detail.pane == agent.pane then
 		return if type(detail.text) == "string" and detail.text ~= "" then detail.text else nil

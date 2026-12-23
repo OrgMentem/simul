@@ -163,7 +163,8 @@ do
 	roster.ui.settings_cols = 40
 	local phone = Sheet.layer({ ui = roster.ui, list = roster.list, now = NOW }, a)
 	local drawer = if phone ~= nil then Fake.find(phone, function(n) return n.k == "overlay" end) else nil
-	check("a bottom drawer on a phone", drawer ~= nil and drawer.p.side == "bottom")
+	check("a centred card at the phone's size too: a Mac shares the view, and Tern makes it the phone's sheet",
+		drawer ~= nil and drawer.p.anchor == "center" and drawer.p.side == nil)
 	roster.ui.settings_cols = 120
 	local text_only = agent({ model_images = false })
 	local plain, plain_roster = drawn(text_only, "now", true)

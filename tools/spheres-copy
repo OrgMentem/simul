@@ -12,7 +12,7 @@ OWNER = (
     "lib/ojson.luau", "lib/spheres.luau", "lib/spheres_file.luau",
     "lib/v_spheres_edit.luau", "lib/spheres_mode.luau", "lib/sphere_access.luau",
     "lib/sphere_edits.luau", "lib/sphere_signals.luau", "lib/sphere_suggest.luau",
-    "lib/sphere_choices.luau", "lib/view_ui.luau",
+    "lib/sphere_choices.luau", "lib/logo_files.luau", "lib/view_ui.luau",
     "lib/inventory.luau", "lib/inventory_host.luau", "tools/project-inventory.ts",
     "lib/inventory_window.luau",
     "lib/spheres_presence.luau",

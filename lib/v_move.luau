@@ -1025,15 +1025,14 @@ local function grouped_followups(r, short, folds, out, warnings)
 	return stop_runs
 end
 
--- `foot` nil: no foot (a tap outside, esc and the phone's pull run `cancel`).
+-- A centred card on every client; Tern draws it on the phone as a bottom
+-- sheet (`.ph`, move.css). `foot` nil: no foot (a tap outside, esc and the phone's pull run `cancel`).
 local function move_panel(ctx, title, route, cancel, body, foot, variant)
-	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
 	local panel = U.node("overlay", {
 		key = "sheet", role = "ar.move-folder", head = title, meta = route, icon = "folder-open",
-		modal = true, actions = { outside = cancel }, anchor = if bottom then nil else "center",
-		side = if bottom then "bottom" else nil, size = "sm", foot = if foot then "layer.scrim.sheet.foot" else nil,
+		modal = true, actions = { outside = cancel }, anchor = "center", size = "sm", foot = if foot then "layer.scrim.sheet.foot" else nil,
 	}, { U.div("ar-sheet-b ar-mv-body", body, "body"), foot })
-	local class = "ar-sheet-layer is-move-folder" .. (if bottom then " is-mv-drawer" else "")
+	local class = "ar-sheet-layer is-move-folder"
 	if variant then class ..= " " .. variant end
 	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
 end

@@ -712,6 +712,9 @@ do
 	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	check("asleep again under the open rewind: Rewind here wakes it and keeps the pick", sent[2].act == "rewind-read" and (ui.sheet :: any).pick == 1)
+	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, asleep, { main }) })
+	check("asleep: the pick says the agent wakes while the rows stay", string.find(text, "Waking the agent", 1, true) ~= nil
+		and string.find(text, "fix it", 1, true) ~= nil)
 	RewindPage.absorb(ui, sent[2], { status = "failed", detail = "the agent did not wake: no" }, true, log.hooks)
 	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, asleep, { main }) })
 	check("asleep: a refused wake keeps the rows and says why at the pick", string.find(text, "agent did not wake", 1, true) ~= nil
@@ -732,16 +735,53 @@ do
 	RC.wakes.k.finished = true
 	check("wake: it waits while omp starts", RC.poll_wake(check_of, 1002, save) == nil and saves == 1)
 	back = true
-	check("wake: the outline ends it", RC.poll_wake(check_of, 1003, save) == "done" and RC.wakes.k == nil)
+	check("wake: the outline ends it", RC.poll_wake(check_of, 1003, save) == "done")
 	RC.wakes.k = { req = "w2", finished = true }
 	saves = 0
-	check("wake: a read the card asked again never writes over the newer one", RC.poll_wake(check_of, 1003, save) == "failed" and saves == 0
-		and RC.poll_wake({ req = "w2", key = "k", at = 1000 }, 1003, save) == "done")
+	check("wake: a read the card asked again never writes over the newer one, also once that one is done",
+		RC.poll_wake({ req = "w2", key = "k", at = 1000 }, 1003, save) == "done" and saves == 1
+			and RC.poll_wake(check_of, 1003, save) == "failed" and saves == 1)
 	back = false
 	RC.wakes.k = { req = "w1", finished = true, why = "Session file was moved or deleted" }
 	local status, why = RC.poll_wake(check_of, 1004, save)
 	check("wake: Tern's refusal ends it with the reason", status == "failed" and string.find(why, "Session file was moved", 1, true) ~= nil)
 	check("wake: an omp that never comes back ends it", RC.poll_wake(check_of, 1000 + RC.WAKE_S + 1, save) == "failed")
+	-- An outline a killed omp left is not the woken one's; a live omp's is.
+	local function wake_with(pid: number?, alive: boolean, at: number): (string?, { string })
+		local ran, stored = {}, {}
+		local api = {
+			getenv = function(name) return if name == "SIMUL_FEED_DIR" then "/feed" else nil end,
+			fs = { read = function(file)
+				if file == "/feed/s1.json" and pid ~= nil then return "feed" end
+				if file == "/feed/s1.outline" then return "outline" end
+				error("no file")
+			end },
+			json = { decode = function(raw)
+				if raw == "feed" then return { pid = pid } end
+				return if raw == "outline" then { schema = 1, session_id = "s1", rows = {}, at = at } else nil
+			end, encode = function() return "{}" end },
+			kv = { get = function(k) return stored[k] end, set = function(k, v) stored[k] = v end },
+			process = { run = function(argv, _, done) table.insert(ran, argv[1]); done({ status = if alive then 0 else 1 }) end },
+		}
+		RC.wake(api, "k2", "w9", "s1", function(done) table.insert(ran, "wake"); done(nil) end)
+		local since = nil
+		local got = RC.poll_wake({ req = "w9", key = "k2", at = os.time() }, os.time(), function(from)
+			since = from
+			local data = RC.read_outline(api, "s1")
+			return data ~= nil and (from == nil or data.at >= from), nil
+		end)
+		if since ~= nil then
+			check("save refuses an outline from before the wake", at >= since or not RC.save(api, 7, "k2", "w9", "g", "s1", since))
+		end
+		return got, ran
+	end
+	local old, new = os.time() - 500, os.time() + 1
+	local got, ran = wake_with(41, false, old)
+	check("wake: a killed omp's outline does not end the wait", got == nil and table.concat(ran, " ") == "/bin/ps wake")
+	check("wake: the woken omp's outline does", (wake_with(41, false, new)) == "done")
+	check("wake: a live omp's older outline ends it", (wake_with(41, true, old)) == "done")
+	got, ran = wake_with(nil, false, new)
+	check("wake: with no feed file it asks no process list", got == "done" and table.concat(ran, " ") == "wake")
 	check("the session of a pane with no feed is its file's", RC.session_of({ omp_session_file = "/s/2026-12-23T01-02-03-004Z_01a2-b3.jsonl" }) == "01a2-b3"
 		and RC.session_of({ omp_session = "s1", omp_session_file = "/s/x_y.jsonl" }) == "s1")
 end

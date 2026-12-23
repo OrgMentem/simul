@@ -14,7 +14,7 @@
 /* The compaction sheet's frame, in the roster's layer (lib/compact_sheet.luau;
    its rows: compact.css; user, 2026-11-17, prototype cold-sep C): Tern's
    modal backdrop dims and blurs the whole block, the dock too, and closes
-   on a tap. A bottom drawer on a phone, in the middle elsewhere. */
+   on a tap. A centred card, on the phone a bottom sheet. */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-cold-layer {
 		position: absolute; inset: 0; font-family: var(--sans); color: var(--t1);

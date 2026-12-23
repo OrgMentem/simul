@@ -3265,7 +3265,7 @@ html.tn-touch .ar-card.is-open {
 }
 .ar-mk-pop{
 	display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px;
-	/* On a touch screen the pop-out is a bottom drawer (lib/v_asks.luau): the drawer's width. */
+	/* On a touch screen the pop-out is a bottom sheet (lib/v_asks.luau): the sheet's width. */
 	&.is-drawer{min-width:0}
 }
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--t3)}

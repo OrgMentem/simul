@@ -414,6 +414,7 @@ local function read_settings(raw: any): C.Settings
 		ask_marks = base.ask_marks,
 		update_check = base.update_check,
 		update_auto = base.update_auto,
+		keep_awake = base.keep_awake,
 		bar_hide = base.bar_hide,
 		follow_focus = base.follow_focus,
 		arrival_banner = base.arrival_banner,
@@ -458,7 +459,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.other_lanes), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
-		tostring(s.update_auto),
+		tostring(s.update_auto), tostring(s.keep_awake),
 		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
@@ -801,6 +802,9 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 		if path ~= edit.checkedPath then
 			edit.checkedPath, edit.blob = path, Png.load(cx, path, tern.getenv("HOME"))
 		end
+	end
+	ctx.png = function(path: string): string?
+		return Png.load(cx, path, tern.getenv("HOME"))
 	end
 	ctx.logos, ctx.sphere_logos, ctx.sphere_marks = out, roster.sphere_logo_ids, if state then state.projects else nil
 end
@@ -2600,10 +2604,12 @@ local function full_moved(roster: Roster, now: number): boolean
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, C.open_pane(roster.ui))
 	if agent == nil or not shows_full(agent) then
 		roster.full_local = nil
+		Transcript.wait_for(roster.pane, nil)
 		return false
 	end
 	local key = tostring(agent.pane) .. ":" .. tostring(agent.since)
 	local has = local_text(agent.pane, if agent.state == "waiting_input" then agent else nil) ~= nil
+	Transcript.wait_for(roster.pane, if has then nil else agent.pane)
 	local was = roster.full_local
 	roster.full_local = { key = key, has = has }
 	if has then
@@ -2863,6 +2869,7 @@ local function publish_blocks()
 		else
 			tern.log.warn("simul roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
 			rosters[pane] = nil
+			Transcript.wait_for(pane, nil)
 			roster.pivot_hold = nil
 			require("./lib/model_pick").unwatch((roster :: any).mp_api)
 			require("./lib/health_layers").close(roster.ui)

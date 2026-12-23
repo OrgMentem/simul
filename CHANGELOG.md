@@ -1,5 +1,30 @@
 # Simul and Spheres changelog
 
+## Changes in 0.458.0
+
+- **Keep Needs you awake** (Settings › Alerts) is now on by default. It does nothing while Tern's **Hibernate idle panes** is off. To let agents in **Needs you** sleep and free their memory, turn it off.
+
+## Changes in 0.457.0
+
+- Pick a sphere's logo from images: its Edit spheres sheet offers the logos you already use and the logo and icon files in the sphere's projects. The path field stays for any other PNG, and × removes the logo.
+- On the Mac, sheets stay centred cards while the iPhone shows the same pane, and in small panes. They stretched across the whole window. This covers a sphere's sheet, moving a project folder, compaction, effort, Keys, past sessions and every confirmation.
+- A sphere's sheet is wider on the Mac, so its buttons fit.
+
+## Changes in 0.456.2
+
+- When the rewind wakes an agent (`asleep`) whose omp was killed, the card waits for omp's new list of messages. It could show an old list before omp was back.
+- If you cancel a rewind while its agent wakes, and open the rewind of another agent, the first one no longer replaces the messages of the second.
+- **Rewind here** on an agent that Tern hibernated in the meantime says **Waking the agent** at your pick.
+
+## Changes in 0.456.1
+
+- An open card shows the start of its message while the whole message loads, and when Simul cannot read the whole message. It showed only a spinner or a note.
+- After Simul reloads, the message of the open card loads before the messages of other agents. This helps most with agents that Tern hibernated (`asleep`).
+
+## Changes in 0.456.0
+
+- **Keep Needs you awake**, a new switch in Settings › Alerts, stops Tern from hibernating agents while their cards are in **Needs you**. It is off by default, because each of these agents stays in memory. Simul leaves panes alone that you keep awake yourself.
+
 ## Changes in 0.455.4
 
 - A copy button under the prompt on an open card copies the prompt, whoever sent it. Under your answers to a question, it copies the answers.

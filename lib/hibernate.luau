@@ -46,11 +46,11 @@ function Hibernate.woke(pane: number, now: number)
 	woken[pane] = now
 end
 
--- Asks Tern to wake `pane` of this window. `done` gets nil once Tern took it
+-- Asks Tern to wake `pane` of window `window` (its key). `done` gets nil once Tern took it
 -- (its program is still starting then), or why it did not. Tern's palette
 -- action wakes the focused pane only, so this goes through the CLI.
-function Hibernate.wake(api: any, cx: any, cli: string, pane: number, done: (string?) -> ())
-	api.process.run({ cli, "wake", tostring(pane), "--window", cx:window_key(), "--json" }, { timeout_ms = 5000 }, function(result: any)
+function Hibernate.wake(api: any, window: string, cli: string, pane: number, done: (string?) -> ())
+	api.process.run({ cli, "wake", tostring(pane), "--window", window, "--json" }, { timeout_ms = 5000 }, function(result: any)
 		if result.status == 0 then return done(nil) end
 		local reason = if type(result.stderr) == "string" then string.match(result.stderr, "[^\r\n]+") else nil
 		done(if result.timed_out then "Tern did not answer" else reason or "Tern could not wake the pane")

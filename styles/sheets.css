@@ -49,8 +49,8 @@
 
 /* Every blocking sheet (user, 2026-11-25, popups prototype): Tern's own
    overlay over a dim, blurred scrim. Settings is a right side sheet on a
-   wide pane; the others are centred; all are a bottom drawer on a touch
-   screen (lib/v_sheets.luau `Sheets.panel`). */
+   wide pane, the others are centred cards, and Tern draws them all on the
+   phone as bottom sheets, `.ph` (lib/v_sheets.luau `Sheets.panel`). */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-sheet-layer .ar-sheet-note { margin-left: 0; }
 	& .ar-pref-content { display: flex; flex-direction: column; flex: auto; min-height: 0; overflow: hidden; }
@@ -102,7 +102,8 @@
    clients apart, so a desktop window draws that drawer as the Mac's 560 px
    sheet on the right. Tern has no `min-width` media feature: the phone and
    short blocks below give the drawer back (Tern's own `.side-bottom`
-   values). The other sheets keep their drawer there: they are short.
+   values). The other sheets are centred cards on every client, so they need
+   none of this (lib/v_sheets.luau `Sheets.panel`).
    `:not(.ph)`: Tern 0.9.50 marks a sheet opened in its phone shell with
    `.ph` and draws it as a real phone sheet (fits its content, all corners
    round, the handle pulls it to full height). These rules would undo that,
@@ -115,7 +116,7 @@
 	& .sf-ov-head { min-height: 0; }
 }
 @media (max-width: 520px) {
-	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role]:not(.ph) {
+	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role='ar.settings']:not(.ph) {
 		flex-direction: column;
 		justify-content: flex-end;
 		& > .sf-ov-card { flex: 0 0 var(--ov-size); width: auto; padding-top: 10px; border-radius: var(--r-panel) var(--r-panel) 0 0; animation-name: sf-sheet-b; }
@@ -124,7 +125,7 @@
 	}
 }
 @media (max-height: 500px) {
-	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role]:not(.ph) {
+	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role='ar.settings']:not(.ph) {
 		flex-direction: column;
 		justify-content: flex-end;
 		& > .sf-ov-card { flex: 0 0 var(--ov-size); width: auto; padding-top: 10px; border-radius: var(--r-panel) var(--r-panel) 0 0; animation-name: sf-sheet-b; }

@@ -36,7 +36,8 @@ for when Simul remembers your place, and [Reply to an agent](replying.md)
 for delivery choices, quick replies and pastes.
 
 Press `⏎` to jump to the pane. Use the pane when
-the card says **The rest is in the pane** or **Message unavailable · open the pane**.
+the card says **The rest is in the pane**, **Message unavailable · open the pane**
+or **Whole message unavailable · open the pane**.
 For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 
 The open card stays with its agent when the agent moves to another lane by

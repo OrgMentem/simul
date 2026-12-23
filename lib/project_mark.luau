@@ -41,6 +41,25 @@ function M.kind(settings: any, name: string): string
 	return if type(path) == "string" and path ~= "" then "file" else "sphere"
 end
 
+-- The projects' own logo files that loaded, each path once, by project name.
+function M.files(ctx: any): { { project: string, path: string, blob: string } }
+	local blobs, paths = ctx.logos, ctx.settings.logos
+	local names: { string } = {}
+	for project in if blobs and paths then blobs else {} do
+		if paths[project] and M.kind(ctx.settings, project) == "file" then table.insert(names, project) end
+	end
+	table.sort(names)
+	local seen, out = {}, {}
+	for _, project in names do
+		local path = paths[project]
+		if not seen[path] then
+			seen[path] = true
+			table.insert(out, { project = project, path = path, blob = blobs[project] })
+		end
+	end
+	return out
+end
+
 function M.glyph(U: any, id: string?): any
 	if id == "flask" then
 		return U.el("span", { class = "ar-mark-glyph ar-mark-flask" }, { U.el("span", { class = "ar-mark-stroke" }) })

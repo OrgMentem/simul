@@ -118,7 +118,7 @@ function RC.read_outline(api: any, session: string?): (Data?, string?)
 	end
 	local rows, last = RC.rows(value.rows)
 	return {
-		schema = C.SCHEMA, at = 0, pane = 0, req = "", gen = "", card = true,
+		schema = C.SCHEMA, at = tonumber(value.at) or 0, pane = 0, req = "", gen = "", card = true,
 		rows = rows, users = tonumber(value.users) or 0, earlier = tonumber(value.earlier) or 0, last = last,
 	}, nil
 end
@@ -132,10 +132,12 @@ function RC.session_of(agent: any): string?
 end
 
 -- Reads the outline and stores it under the roster's rewind key `key` for
--- its record `req`. False and why when it cannot.
-function RC.save(api: any, pane: number, key: string, req: string, gen: string, session: string?): (boolean, string?)
+-- its record `req`; only one written from `since` (epoch s) on, when given.
+-- False and why when it cannot.
+function RC.save(api: any, pane: number, key: string, req: string, gen: string, session: string?, since: number?): (boolean, string?)
 	local data, why = RC.read_outline(api, session)
 	if data == nil then return false, why end
+	if since ~= nil and data.at < since then return false, RC.NO_OUTLINE end
 	data.at, data.pane, data.req, data.gen = os.time(), pane, req, gen
 	local stored, err = pcall(require("./store").set, api, key, data)
 	if not stored then return false, "Simul could not keep the outline: " .. tostring(err) end
@@ -143,30 +145,51 @@ function RC.save(api: any, pane: number, key: string, req: string, gen: string, 
 end
 
 -- A read of a pane Tern hibernated wakes it first. By the roster's rewind
--- key, its newest such read: whether Tern answered the wake, and why it
--- refused.
-RC.wakes = {} :: { [string]: { req: string, finished: boolean, why: string? } }
+-- key, its newest card read: whether Tern answered the wake, and why it
+-- refused. The entry stays once that read is over, so an older read that
+-- still waits never writes over it. `since`: an older outline is a dead
+-- omp's.
+RC.wakes = {} :: { [string]: { req: string, finished: boolean, why: string?, since: number? } }
 -- How long the read waits for omp to come back: Tern gives a woken program
 -- 30 s to start.
 RC.WAKE_S = 45
 
+-- Starts the wake of a read (`run` asks Tern, then calls back). An omp that
+-- was killed leaves its files: only when the feed's omp still runs (the
+-- pane woke outside Simul since the host's last look) is an outline from
+-- before the wake good.
+function RC.wake(api: any, key: string, req: string, session: string?, run: (done: (string?) -> ()) -> ())
+	local wake: { req: string, finished: boolean, why: string?, since: number? } = { req = req, finished = false }
+	RC.wakes[key] = wake
+	local function go(live: boolean)
+		wake.since = if live then nil else os.time()
+		run(function(why: string?) wake.finished, wake.why = true, why end)
+	end
+	local file = RC.side(api, session, "json")
+	local ok, raw = pcall(api.fs.read, file, 1024 * 1024)
+	local decoded, feed = pcall(api.json.decode, if ok and type(raw) == "string" then raw else "null")
+	local pid = if decoded and type(feed) == "table" then tonumber(feed.pid) else nil
+	if pid == nil then return go(false) end
+	api.process.run({ "/bin/ps", "-p", string.format("%d", pid), "-o", "pid=" }, { timeout_ms = 2000 }, function(result: any)
+		go(result.status == 0)
+	end)
+end
+
 -- One look at a read that waits for the wake. omp's extension removes the
 -- outline when its session stops and writes it again once omp runs, so an
 -- outline that reads (`save`) means omp is back.
-function RC.poll_wake(check: any, now_s: number, save: () -> (boolean, string?)): (string?, string?)
+function RC.poll_wake(check: any, now_s: number, save: (since: number?) -> (boolean, string?)): (string?, string?)
 	local wake = RC.wakes[check.key]
 	-- The card asked again meanwhile: only its newest read writes the key.
 	if wake ~= nil and wake.req ~= check.req then return "failed", "the card read it again" end
-	local status: string?, detail: string? = nil, nil
 	if wake ~= nil and wake.why ~= nil then
-		status, detail = "failed", "the agent did not wake: " .. (wake.why :: string)
-	elseif (wake == nil or wake.finished) and save() then
-		status = "done"
+		return "failed", "the agent did not wake: " .. (wake.why :: string)
+	elseif (wake == nil or wake.finished) and save(if wake ~= nil then wake.since else nil) then
+		return "done", nil
 	elseif now_s - check.at > RC.WAKE_S then
-		status, detail = "failed", "omp did not come back: open its pane"
+		return "failed", "omp did not come back: open its pane"
 	end
-	if status ~= nil then RC.wakes[check.key] = nil end
-	return status, detail
+	return nil, nil
 end
 
 -- The card's rows from an outline's (omp/simul-feed.ts OutlineRow): a
@@ -382,6 +405,9 @@ end
 -- The line at the pick: what Rewind here takes out, that a working turn
 -- stops, and the file edits that stay; the last failure instead.
 local function cut_node(x: X, data: Data, agent: C.Agent): any
+	if x.req ~= nil and agent.sleep == "asleep" then
+		return U.div("ar-rwc-takes", { U.wait_spinner("Waking the agent"), U.text("", "Waking the agent", "t") }, "cut")
+	end
 	if x.cause ~= nil then
 		return U.div("ar-rwc-takes is-bad", { U.text("", U.sentence(x.cause), "t") }, "cut")
 	end

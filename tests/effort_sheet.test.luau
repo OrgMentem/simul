@@ -42,7 +42,7 @@ do
 	check("the session's level is ticked and takes no tap; the others set theirs",
 		table.concat(on, " ") == "r-high" and high.p.actions == nil and all[3].p.actions.click == "effort-go=7:low", table.concat(on, " "))
 	local overlay = Fake.all(layer, function(n: any): boolean return n.k == "overlay" end)[1]
-	check("a bottom drawer on a phone; a tap outside closes it", overlay ~= nil and overlay.p.side == "bottom" and overlay.p.actions.outside == "effort-close=7")
+	check("a centred card at the phone's size too; a tap outside closes it", overlay ~= nil and overlay.p.anchor == "center" and overlay.p.side == nil and overlay.p.actions.outside == "effort-close=7")
 end
 Sheet.act(ui, "effort-go", "7:low", run)
 check("a level's row runs effort-set and closes the sheet",

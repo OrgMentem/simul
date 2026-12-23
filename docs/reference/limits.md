@@ -8,7 +8,7 @@ data, delayed updates and actions that can lose state. See
 
 See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pane.
 
-- While the phone holds the pane, the Mac can also show phone menus and drawers.
+- While the phone holds the pane, the Mac can also show the phone's menus.
 - If Simul starts while the phone holds the pane and Simul has never had the
   Mac's size, the Mac shows two columns. A Mac key press or click in Simul
   restores the Mac layout; scrolling does not.
@@ -221,7 +221,8 @@ See [Simul keys](keys.md) for lane navigation and
   is missing locally, Simul can ask the agent's home window for it. The
   successive retries become due 2, 5 and 10 seconds after each failed read.
   Another pending text request or a busy outbox can delay a retry. If all
-  retries fail, the card reports that the message is unavailable.
+  retries fail, the card reports that the message is unavailable. Until the
+  whole message arrives, an idle card shows its first 600 characters at most.
 - Simul remembers your place only in long omp replies, separately on each client and on each crew tab.
 - Working cards, dialogs and parked cards keep no reading position.
 - A new reply clears the position. So does a move to another lane or a change to the agent's crew.

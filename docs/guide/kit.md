@@ -30,7 +30,7 @@ Under the warning, Kit names the heaviest items that put the sphere over its bud
 
 A rule's details show **Always** as a switch when it is on, or when you add it with **Add field**. Press it to save the change. While **Always** is on, every session loads the rule, so its globs and conditions do nothing. If you add a glob or a condition while **Always** is on, Kit asks under **Globs**, or under the conditions, if you want to **Turn off Always**.
 
-Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, the box button in the bottom row holds **Add source…** and **Import from skills CLI…**. The key hints beside it drop out as the window narrows. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…** while no pick or draft waits. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor.
+Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, the box button in the bottom row holds **Add source…** and **Import from skills CLI…**. The key hints beside it drop out as the window narrows. On the phone, **Kit display** also holds **Add source…** and **Import from skills CLI…** while no pick or draft waits. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item. While the pane shows an item, it follows the cursor. See [Use the keyboard](#use-the-keyboard).
 
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
 ![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-dark.webp#only-dark)
@@ -126,6 +126,36 @@ In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow d
 You can dismiss a notice about a disabled item or a name clash. The entry returns when its file changes. **Undo** in the foot takes back **Dismiss** and **Not a secret**. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file. On the phone, a single fault shows in **Needs you** with its fix. Touch and hold the line for its other actions. The details of an item also show its notices, such as **Open line** for a possible secret.
 
 On the Mac, select a review control above the table. A control shows while its list has entries or is open. Select the lit control again, or press `esc`, to return to all items. On the phone, select **Review** on a line of **Needs you**. The review opens under a heading with its name and count. Tap × in the heading to return to all items.
+
+## Use the keyboard
+
+On the Mac, you can do each change in Kit without the pointer. In Simul, two things still need the pointer: the buttons that install or check Spheres for Kit, and the Kit folder's setup in **Settings**. The hints in the bottom row show the keys for where you are: the table, an open item, a sheet or a field with more than one line. `?` lists all keys. In Kit, no key acts while you type in a field.
+
+**The table.** `j` and `k` move the cursor. `h` and `l` choose a sphere. The marked cell is the cursor's row in that sphere.
+
+- `x` does what a click on that cell does: it denies, allows or gives the item. Where a click opens choices, `x` opens them.
+- `o` opens the choices for that cell and changes nothing.
+- With no sphere chosen, `x` and `o` only choose the marked sphere.
+- `r` shows the faults, then the new learned skills, then all items. It skips an empty list, also one that **Find** empties.
+- `a` opens **Add source…** and **Import from skills CLI…**. The arrows or Tab choose one, and Return takes it.
+- `v` opens **Kit display**: grouping, the Shelf, **New bundle…** and **Recent changes**. The arrows or Tab choose, and Return presses. The Kit folder's setup is here only on the standalone Spheres page. In Simul it is in **Settings › Projects › Kit**, and takes the pointer.
+- `x` and `o` do nothing while the list does not show the row, for example when **Find** matches nothing.
+
+**Find.** Press `/`, type, and press Return. The cursor goes to the first match. When only one item matches, Kit opens it. An open item follows the cursor to that match.
+
+**Controls.** Tab goes to the next control, and Shift-Tab to the one before. A ring shows the control. Tab walks the open item: its chips, fields, **Projects** and buttons. With no item open, Tab walks the buttons under the cursor's row, then the controls over the table (**Commit**, **Push**, **Git** and the reviews), the bundle headings with **Update**, the notices under them, the chosen sphere's pane and the bottom bar. Press `esc` to close an item before you use those. Return or Space presses the control, and a field takes the caret. Tab in a field saves it and goes on. `esc` removes the ring first. `j` and `k` also remove it. The ring stays on its control when Kit reads the files again, and goes when the control goes.
+
+**Sheets.** Tab stays inside the sheet.
+
+- Return presses the sheet's main button, which shows `⏎`.
+- Command-Return presses a red button, which shows `⌘⏎`.
+- In a sheet of choices, the arrows move and Return takes a choice. The digits 1 to 9 take the row with that number. The own bundle of the sphere and the Shelf come first.
+- Return does nothing in the first moment after a sheet shows, and a key that you hold down does not press twice.
+- A key that closes a sheet does nothing more when it repeats at once.
+
+`esc` closes the top layer, then clears a filter. It does not leave Kit.
+
+On a Kit that another host manages, no key changes what agents get. Return alone does not press **Manage here**: press Tab to put the ring on it, then press Return.
 
 ## Change a bundle
 

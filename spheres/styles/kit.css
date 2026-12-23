@@ -23,7 +23,12 @@
 .kit-budget-options { flex-wrap: wrap; padding: 2px; }
 .kit-budget-options > .ar-vm-gl { margin-inline: 4px; }
 .sf-region.sf-region .kit-vm.is-phone .kit-budget-options .ar-btn { min-width: 44px; min-height: 44px; padding-inline: 6px; }
-[data-surface^='plugin.spheres.page'] :is(.ar-row,.kit-hints) .kbd { text-transform: lowercase; }
+[data-surface^='plugin.spheres.page'] :is(.ar-row,.kit-hints,.kit-keys) .kbd { text-transform: lowercase; }
+/* The keyboard's focus (lib/kit_walk.luau): one ring for every control, drawn by Kit, as Tab never reaches a
+   plugin's buttons. */
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .is-kbd.is-kbd { outline: 2px solid var(--sf-c-accent); outline-offset: 1px; border-radius: var(--_4); }
+/* The states' line cuts at its edge, and the headings lie over it: its ring goes inside. */
+:is(.sf-region.sf-region) .kit-stl .is-kbd.is-kbd { outline-offset: -2px; }
 
 .kit-a { position: relative; display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 
@@ -376,11 +381,15 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 	0%, 100% { transform: translateY(0); opacity: 1; }
 	50% { transform: translateY(-3px); opacity: 0.55; }
 }
-/* A cell or chip that a click changed shows the result at once; its mark breathes until the scan after the change (C11). */
-:is(.kit-c, .kit-st, .kit-chip, .kit-chip-i).is-pending :is(.sf-icon, .kit-dot) { animation: kit-y 900ms ease-in-out infinite; }
+/* A cell or chip that a click changed shows the result at once; its mark breathes until the scan after the change (C11).
+   So does the row, the open item's head, the field and the verb of any other change that Kit has taken. */
+:is(.kit-c, .kit-st, .kit-chip, .kit-chip-i, .kit-n).is-pending :is(.sf-icon, .kit-dot, .kit-pk-r), .kit-ib-h.is-pending > .sf-icon,
+.kit-field.is-pending > .kit-fl, .kit-taken > :is(.ar-btn-l, .sf-icon) { animation: kit-y 900ms ease-in-out infinite; }
+.kit-taken.is-flying { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
 	.kit-pc.is-flying .sf-icon, .kit-pc.is-flying.is-off > .ar-btn-l { animation: none; opacity: 0.45; }
-	:is(.kit-c, .kit-st, .kit-chip, .kit-chip-i).is-pending :is(.sf-icon, .kit-dot) { animation: none; opacity: 0.55; }
+	:is(.kit-c, .kit-st, .kit-chip, .kit-chip-i, .kit-n).is-pending :is(.sf-icon, .kit-dot, .kit-pk-r), .kit-ib-h.is-pending > .sf-icon,
+	.kit-field.is-pending > .kit-fl, .kit-taken > :is(.ar-btn-l, .sf-icon) { animation: none; opacity: 0.55; }
 }
 /* A project entry that denies the item, under the sphere chips: where, then Turn on. */
 .kit-pd { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; color: var(--t2); font: 12.5px/1.35 var(--sans); }
@@ -458,6 +467,16 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 .kit-hist-t { overflow-wrap: anywhere; }
 .kit-hist-why { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t3); font-size: 12px; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The caps of the keys that press a sheet's buttons and take its rows. */
+.kit-layer .kbds { flex: none; margin-left: 6px; color: inherit; }
+.kit-layer .is-primary .kbd, .kit-layer .is-danger .kbd { border-color: currentColor; background: none; color: inherit; }
+/* `?` on the Spheres block (kit_view `keys_sheet`): each key with what it does. */
+.kit-keys { display: flex; flex-direction: column; gap: 6px; }
+.kit-key { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.kit-key > .kbds { justify-content: flex-start; min-width: 72px; margin-left: 0; }
+.kit-key-l { flex: 1 1 0; min-width: 0; color: var(--t2); }
+/* A phone has no keys to show. By the client, not the size: a narrow or short Mac window keeps them. */
+html.tn-touch .kit-layer .kbds { display: none; }
 /* Kit's fields have no line cap: a long path or URL wraps and the field grows,
    so the caret stays in view. A one-line cap (`maxLines = 1`) scrolled inside a
    scroller that Tern sizes with its own 16.5px line, not the field's, and the
@@ -739,11 +758,17 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
    list's width the phone's one-sphere list, with the Mac's sizes. Narrower
    than the open item and a readable list, the item covers it. A short window
    keeps the table. A client without container queries (the iPhone app on
-   0.9.50) drops those blocks. */
+   0.9.50) drops those blocks. A Mac keeps on screen all that Tab walks: the
+   states' line, the reviews and each notice's buttons, so the phone's copies
+   of those hide, and the chosen sphere's pane shows over the list while it
+   holds the ring. */
 @container kitpane (width <= 640px) {
 	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel) { display: none; }
+	html:not(.tn-touch) .ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel):has(.is-kbd) { display: flex; position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
-	.ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells) { display: none; }
+	.ar-app.is-kit .kit-r > .kit-cells { display: none; }
+	html.tn-touch .ar-app.is-kit :is(.kit-only-dk, .kit-mx-h) { display: none; }
+	html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit :is(.kit-nt-pair > .kit-only-ph, .kit-ph-status, .kit-srow > .kit-rc.kit-ch-dk) { display: none; }
 	.kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
 	.kit-mx-b { padding: 0 10px 24px; }
 	.kit-r.is-out > .kit-n { opacity: 0.55; }

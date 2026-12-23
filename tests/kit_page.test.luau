@@ -746,7 +746,8 @@ do
 	cell(4)
 	finish({ version = 1, id = "d2", phase = "done", refused = "Changed on disk: /x", code = "undo-refused" })
 	check("a changed disk plans the gesture instead, with no word of it", sent("plan") and inputs.request.op == "allow"
-		and page.write.error == nil and page.recover_id == nil and page.undo.id == "d2")
+		and page.write.error == nil and page.recover_id ~= "d2" and table.find(requests[1].argv, "--direct=" .. tostring(page.recover_id)) ~= nil
+		and page.undo.id == "d2")
 	finish({ version = 1, refused = "stop" })
 	Kit.act(page, "kit-w-close")
 
@@ -852,6 +853,26 @@ do
 		and page.history.error == "Changed again by edit · x" and sent("history"))
 	finish({ version = 1, entries = {} })
 	finish(open_scan(true, false))
+
+	-- A sheet drawn during a write takes the page: the click that waited behind the write goes.
+	for _, sheet in { "Recent changes", "the keys sheet" } do
+		reopen()
+		cell(3)
+		finish(deny_reply("q", "rule:review"))
+		cell(4)
+		check("a click waits while the write runs", page.cell_queue ~= nil)
+		page.fields = { item = page.model.items[4].key, unsaved = { "description" }, always_queued = true }
+		if sheet == "the keys sheet" then page.keys = true else Kit.act(page, "kit-w-history") end
+		View.sheet(page)
+		check(sheet .. " drops it, and the field saves that wait",
+			page.cell_queue == nil and page.fields.unsaved == nil and page.fields.always_queued == nil)
+		page.fields = nil
+		finish(done_reply("q"))
+		if sheet == "Recent changes" then finish({ version = 1, entries = {} }) end
+		finish(open_scan(true, true))
+		check("and no write runs behind " .. sheet, not sent("plan") and not sent("undo"))
+		page.keys, page.history = nil, nil
+	end
 	Kit.leave(page)
 end
 
@@ -1632,6 +1653,9 @@ do
 		local ready
 		page.callbacks.check_write = function(done) ready = done end
 		Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
+		check("a direct gesture asks the host before its one call", #requests == 0)
+		ready("ready")
+		finish({ version = 1 }) -- the CLI's version
 		finish({ version = 1, id = "left", effect = "hash", phase = "planned" })
 		Kit.act(page, "kit-w-apply", "left:hash")
 		check("Apply waits for the host with no journal call, and the last Undo stays", #requests == 0 and page.undo.id == "partial")
@@ -2138,8 +2162,8 @@ do
 	check("a broken item stays beside its attached bundle even when omp does not load it",
 		has(View.body(page, nil, cx), "kit-w-row-fix=" .. page.stamp .. ":1"))
 	Kit.act(page, "kit-proactive", page.stamp .. ":3")
-	local argv = requests[1].argv
-	check("Review move asks Kit for the suggested destination", table.find(argv, "move-learned") and argv[#argv] == "alpha")
+	check("Review move asks Kit for the suggested destination", table.find(requests[1].argv, "plan")
+		and inputs.request.op == "file-in" and inputs.request.learnedSphere == "alpha")
 	finish({ version = 1, phase = "planned", id = "learned-draft", effect = "preview", op = "move", selection = { raw.items[4] },
 		destination = "/home/alpha/.agents", lostReach = { "beta", "Other" }, shadowing = { "/home/alpha/other/annotation/SKILL.md" } })
 	local move = sheet_or_item(page, cx)
@@ -4656,7 +4680,7 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	local nowhere = sheet_or_item(page, phone)
 	check("an item that no sphere gets says so once, and each chip names its state", visible(nowhere, "Who gets it · No sphere")
-		and any_node(nowhere, function(p) return p.attrs and p.attrs["aria-label"] == "beta: does not get it" end)
+		and any_node(nowhere, function(p) return p.attrs and p.attrs["aria-label"] ~= nil and p.attrs["aria-label"]:find(" in beta: does not load", 1, true) ~= nil end)
 		and not any_node(nowhere, function(p) return p.class == "kit-reason" end))
 	Kit.act(page, "kit-close")
 	Kit.act(page, "kit-row", page.stamp .. ":3")

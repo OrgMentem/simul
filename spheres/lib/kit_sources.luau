@@ -466,13 +466,15 @@ end
 -- `prev`: the choice a tapped one replaced, shown again if Kit refuses it.
 local function pin(st, form, ref, after, prev)
 	form.error_at = if ref and ref ~= "HEAD" then "ref" else nil
+	local typed = form.input.text
 	request(st, "pin", { id = form.id, ref = ref }, function(_, why)
 		if why then
 			form.ref_dirty = nil
 			if prev then form.tracking = prev end
 			return
 		end
-		form.ref_dirty, form.error_at = nil, nil
+		-- A ref typed since this save started still waits.
+		form.ref_dirty, form.error_at = if form.input.text ~= typed then true else nil, nil
 		if after then form.screen = after else show(st, nil) end
 		refresh_after(st)
 	end)
@@ -487,6 +489,14 @@ local function leave_pin(st, form, after)
 	if form.ref_dirty and ref ~= "" then pin(st, form, ref, after)
 	elseif after then form.screen, form.error_at = after, nil
 	else show(st, nil) end
+end
+
+-- Tab left the ref field: a typed ref applies, as when Back leaves it, and the sheet stays.
+function S.leave_ref(st)
+	local form = st.sources.form
+	if form and form.screen == "pin" and form.ref_dirty and not st.sources.busy and typed_ref(form) ~= "" then
+		pin(st, form, typed_ref(form), "pin")
+	end
 end
 
 function S.act(st, act, value)

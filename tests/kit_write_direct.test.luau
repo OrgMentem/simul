@@ -1,0 +1,555 @@
+--!nonstrict
+-- A direct gesture as one call: the ID saved before it, a CLI that does not know it, a call with no answer, and
+-- the presses that wait behind a write.
+local Edit = require("../spheres/lib/textedit")
+local Model = require("../spheres/lib/kit_model")
+local Write = require("../spheres/lib/kit_write")
+
+local bundle = { kind = "sphere", path = "/alpha/.agents", label = "Alpha" }
+
+local function fixture(count)
+	local items, by_key = {}, {}
+	for i = 1, count do
+		local item = { index = i, kind = "skill", name = "skill-" .. i, group = bundle, path = `{bundle.path}/skills/skill-{i}/SKILL.md` }
+		item.key = Model.key(item)
+		items[i], by_key[item.key] = item, i
+	end
+	local calls, saved, clock = {}, {}, { at = 0 }
+	local st
+	st = {
+		stamp = 3, visit = 0, writes = 0, active = true, field_drafts = {},
+		model = { columns = {}, bundles = { bundle }, home = "/home", items = items, by_key = by_key },
+		api = { now = function() return clock.at end, json = { null = {} } },
+		callbacks = { focus = function() end, render = function() end,
+			save = function() table.insert(saved, st.recover_id or false); return true end },
+		write = {}, write_scan = function() end,
+		write_cli = function(cmd, args, input, done)
+			table.insert(calls, { cmd = cmd, args = args, input = input, done = done, saved = saved[#saved] })
+		end,
+	}
+	return st, calls, clock
+end
+
+local function direct_id(call)
+	for _, arg in call.args do
+		local id = arg:match("^%-%-direct=(.+)$")
+		if id then return id end
+	end
+	return nil
+end
+local function written(call, id)
+	call.done({ phase = "done", id = id, op = "delete", effect = "hash", surprises = {}, selection = { call.input }, warnings = {},
+		steps = {}, before = { projects = {} }, after = { projects = {} } })
+end
+local function delete(st, i) Write.act(st, "kit-w-delete", nil, st.model.items[i]) end
+
+do
+	local st, calls = fixture(1)
+	delete(st, 1)
+	local id = direct_id(calls[1])
+	assert(#calls == 1 and calls[1].cmd == "plan" and calls[1].input.op == "delete")
+	assert(id and id:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$") and id == id:lower())
+	assert(calls[1].saved == id and st.recover_id == id, "the ID is saved before the call that writes")
+	assert(Write.pending_item(st, st.model.items[1]) == "delete")
+	written(calls[1], id)
+	assert(#calls == 1 and st.undo.id == id and st.recover_id == nil and st.write.plan == nil)
+	print("ok one call plans and writes a direct gesture")
+end
+
+do
+	local st, calls = fixture(1)
+	delete(st, 1)
+	-- An older CLI ignores `--direct` and answers with a draft of its own.
+	calls[1].done({ phase = "planned", id = "older", effect = "hash", op = "delete", surprises = {}, selection = { calls[1].input },
+		warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
+	assert(#calls == 2 and calls[2].cmd == "apply" and calls[2].args[1] == "older" and calls[2].args[2] == "hash")
+	assert(st.recover_id == "older")
+	calls[2].done({ phase = "done", id = "older", op = "delete" })
+	assert(st.undo.id == "older" and st.recover_id == nil)
+	print("ok a CLI without --direct plans, and the draft applies")
+end
+
+do
+	local st, calls = fixture(1)
+	delete(st, 1)
+	calls[1].done({ phase = "planned", id = direct_id(calls[1]), effect = "hash", op = "delete", surprises = { "Codex loses it" },
+		selection = { calls[1].input }, warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
+	assert(#calls == 1 and st.recover_id == nil and st.write.plan ~= nil and not st.write.auto)
+	assert(Write.pending_item(st, st.model.items[1]) == nil, "the mark goes when the change waits for the reader")
+	print("ok a surprise waits in a draft with nothing to recover")
+end
+
+do
+	local st, calls = fixture(1)
+	delete(st, 1)
+	local id = direct_id(calls[1])
+	calls[1].done(nil, "The check took too long")
+	assert(calls[2].cmd == "recover" and calls[2].args[1] == id)
+	calls[2].done({ missing = true, refused = "No Kit operation" }, "No Kit operation")
+	assert(st.recover_id == nil and st.write.request == nil and st.write.error == "The check took too long")
+	assert(Write.pending_item(st, st.model.items[1]) == nil)
+	print("ok a call with no answer that wrote nothing leaves no Recover")
+end
+
+do
+	local st, calls, clock = fixture(4)
+	delete(st, 1)
+	local id = direct_id(calls[1])
+	delete(st, 2)
+	delete(st, 3)
+	delete(st, 4)
+	delete(st, 4) -- A second press takes it back.
+	assert(#calls == 1 and select(2, Write.pending_item(st, st.model.items[2])) == true)
+	assert(Write.pending_item(st, st.model.items[4]) == nil)
+	written(calls[1], id)
+	st.optimistic = nil -- the scan that shows the change
+	Write.run_cell_queue(st)
+	assert(#calls == 2 and calls[2].input.op == "delete" and calls[2].input.path == st.model.items[2].path)
+	-- The second write removes the third item from the page: its waiting press goes with it.
+	written(calls[2], direct_id(calls[2]))
+	st.optimistic = nil
+	st.model.by_key[st.model.items[3].key] = nil
+	Write.run_cell_queue(st)
+	assert(#calls == 2 and st.cell_queue == nil)
+	-- A press that waited too long is dropped.
+	delete(st, 1)
+	delete(st, 2)
+	written(calls[3], direct_id(calls[3]))
+	st.optimistic = nil
+	clock.at = 61000
+	Write.run_cell_queue(st)
+	assert(#calls == 3 and st.cell_queue == nil)
+	print("ok a verb pressed during a write waits its turn")
+end
+
+do
+	local st, calls = fixture(1)
+	delete(st, 1)
+	local function buffer(text)
+		local buf = { text = "", cursor = 0 }
+		Edit.set(buf, text)
+		return buf
+	end
+	st.fields = { item = st.model.items[1].key, order = { "name", "description" }, conditions = {}, errors = {}, lists = {},
+		buffers = { name = buffer("renamed"), description = buffer("Newer text") },
+		original = { name = "skill-1", description = "Old text" }, values = { name = "skill-1", description = "Old text" },
+		presence = { name = true, description = true }, writes = 0 }
+	for _, field in { "name", "description" } do
+		st.fields.focus = field
+		Write.leave_field(st)
+	end
+	assert(#calls == 1)
+	written(calls[1], direct_id(calls[1]))
+	st.selected = st.model.items[1].key
+	Write.sync_fields(st)
+	assert(#calls == 2 and calls[2].input.fields.name == "renamed")
+	written(calls[2], direct_id(calls[2]))
+	Write.sync_fields(st)
+	assert(#calls == 3 and calls[3].input.fields.description == "Newer text", "each field left during a write saves")
+	print("ok two fields left during a write both save")
+end
+
+local function typed(text)
+	local buf = { text = "", cursor = 0 }
+	Edit.set(buf, text)
+	return buf
+end
+
+-- The open item's fields, with a new name and a new description typed.
+local function open_fields(st)
+	st.selected = st.model.items[1].key
+	st.fields = { item = st.selected, order = { "name", "description" }, conditions = {}, errors = {}, lists = {},
+		buffers = { name = typed("renamed"), description = typed("Newer text") },
+		original = { name = "skill-1", description = "Old text" }, values = { name = "skill-1", description = "Old text" },
+		presence = { name = true, description = true }, writes = 0 }
+end
+
+local function leave(st, field)
+	st.fields.focus = field
+	Write.leave_field(st)
+end
+
+-- The reply of a rename, with what the journal keeps of it.
+local function renamed_reply(st, id)
+	local old = st.model.items[1]
+	return { phase = "done", id = id, op = "edit", effect = "hash", surprises = {}, warnings = {}, steps = {},
+		before = { projects = {} }, after = { projects = {} }, selection = { { kind = old.kind, path = old.path, name = old.name } },
+		renamed = { path = `{bundle.path}/skills/renamed/SKILL.md`, name = "renamed" } }
+end
+
+local function renamed_key(st)
+	return Model.key({ kind = "skill", path = `{bundle.path}/skills/renamed/SKILL.md`, name = "renamed" })
+end
+
+do
+	local st, calls = fixture(1)
+	local old = st.model.items[1].key
+	open_fields(st)
+	st.field_drafts[old] = { description = { text = "Typed and not saved" } }
+	leave(st, "name")
+	local id = direct_id(calls[1])
+	-- The CLI wrote, and its reply was lost.
+	calls[1].done(nil, "The command ended")
+	assert(calls[2].cmd == "recover")
+	calls[2].done(renamed_reply(st, id))
+	local new = renamed_key(st)
+	assert(st.selected == new and st.field_drafts[old] == nil and st.field_drafts[new].description.text == "Typed and not saved",
+		"the typed text goes with the item under its new name")
+	assert(st.undo.id == id)
+	print("ok a rename recovered from the journal keeps the item open with its typed text")
+end
+
+do
+	local st, calls = fixture(2)
+	open_fields(st)
+	delete(st, 2)
+	leave(st, "name")
+	leave(st, "description")
+	assert(#calls == 1)
+	written(calls[1], direct_id(calls[1]))
+	Write.sync_fields(st)
+	assert(#calls == 2 and calls[2].input.fields.name == "renamed")
+	calls[2].done(renamed_reply(st, direct_id(calls[2])))
+	-- The scan shows the item under its new name.
+	local item = st.model.items[1]
+	st.model.by_key[item.key] = nil
+	item.name, item.path = "renamed", `{bundle.path}/skills/renamed/SKILL.md`
+	item.key = renamed_key(st)
+	st.model.by_key[item.key] = 1
+	st.optimistic = nil
+	Write.sync_fields(st)
+	assert(#calls == 3 and calls[3].cmd == "plan" and calls[3].input.path == item.path
+		and calls[3].input.fields.description == "Newer text", "the description left before the rename saves after it")
+	print("ok a field waiting to save goes with a renamed item")
+end
+
+do
+	local st, calls = fixture(3)
+	delete(st, 1)
+	delete(st, 3)
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	-- The scan drops the first row, so the waiting item moves up.
+	local waiting = st.model.items[3]
+	st.model.items = { st.model.items[2], waiting }
+	st.model.by_key = {}
+	for i, item in st.model.items do item.index, st.model.by_key[item.key] = i, i end
+	Write.run_cell_queue(st)
+	assert(#calls == 2 and calls[2].input.op == "delete" and calls[2].input.path == waiting.path)
+	print("ok a waiting Delete takes its own item after a scan moves the rows")
+end
+
+do
+	local st, calls = fixture(2)
+	st.undo = { id = "last", op = "delete" }
+	Write.act(st, "kit-w-undo", "last")
+	assert(#calls == 1 and calls[1].cmd == "undo")
+	delete(st, 2)
+	assert(st.cell_queue ~= nil, "a press during Undo waits")
+	calls[1].done({ id = "last", phase = "done", refused = "Changed again by edit", code = "undo-refused" }, "Changed again by edit")
+	assert(st.cell_queue == nil)
+	print("ok a refused Undo drops what waited behind it")
+end
+
+do
+	local st, calls = fixture(1)
+	local draft = { op = "delete", kind = "skill", path = st.model.items[1].path, name = "skill-1" }
+	st.write = { consent_retry = draft, consent_direct = true }
+	st.recover_id, st.recover_op = "started", "apply"
+	Write.restore(st)
+	assert(#calls == 1 and calls[1].cmd == "recover" and calls[1].args[1] == "started", "the journal answers before a retry")
+	written({ input = draft, done = calls[1].done }, "started")
+	assert(#calls == 1 and st.write.consent_retry == nil and st.undo.id == "started")
+
+	st, calls = fixture(1)
+	st.write = { consent_retry = draft, consent_direct = true }
+	st.recover_id, st.recover_op = "never", "apply"
+	Write.restore(st)
+	calls[1].done({ missing = true, refused = "No Kit operation" }, "No Kit operation")
+	assert(#calls == 2 and calls[2].cmd == "plan" and direct_id(calls[2]) ~= nil and calls[2].input == draft)
+	print("ok a consent retry runs again only when the journal holds no write")
+end
+
+do
+	local st, calls = fixture(2)
+	local item = st.model.items[1]
+	item.project_denies = { { lift = true, project = "/alpha/one", list = "One" }, { lift = true, project = "/alpha/two", list = "Two" } }
+	local function allow(i)
+		local value = Write.project_value(st, item, Write.project_lift_value(item.project_denies[i]))
+		Write.act(st, "kit-w-project-lift", value, item)
+	end
+	delete(st, 2)
+	allow(1)
+	allow(2)
+	assert(#st.cell_queue == 2, "each project's Allow waits on its own")
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.run_cell_queue(st)
+	assert(calls[2].input.inProjects[1] == "/alpha/one")
+	-- A second project's Allow while the first runs is no repeat of it.
+	st.cell_queue = nil
+	allow(2)
+	assert(#st.cell_queue == 1 and st.cell_queue[1].draft.inProjects[1] == "/alpha/two")
+	print("ok two projects' Allow of one item both wait")
+end
+
+do
+	local st, calls = fixture(2)
+	local function save_description()
+		open_fields(st)
+		leave(st, "description")
+		return calls[#calls]
+	end
+	assert(save_description().input.checkLoads == nil)
+	calls[1].done(nil, "stop")
+	calls[2].done({ missing = true, refused = "No Kit operation" }, "No Kit operation")
+	-- omp found a second skill of this name, which Kit's CLI may not see.
+	st.model.items[2].name = st.model.items[1].name
+	assert(save_description().input.checkLoads == true, "a namesake asks for the full check")
+	print("ok a skill with a namesake asks omp to check a new description")
+end
+
+do
+	-- A refusal ends the field saves that wait too: the text stays in its field, not saved.
+	local st, calls = fixture(1)
+	open_fields(st)
+	st.undo = { id = "last", op = "delete" }
+	Write.act(st, "kit-w-undo", "last")
+	leave(st, "description")
+	calls[1].done({ id = "last", phase = "done", refused = "Changed again by edit", code = "undo-refused" }, "Changed again by edit")
+	Write.sync_fields(st)
+	-- Kit reads the fields again after the Undo; no save plans.
+	assert((calls[2] == nil or calls[2].cmd == "fields") and st.fields.unsaved == nil and st.fields.buffers.description.text == "Newer text",
+		"no field saves behind a refusal")
+	print("ok a refusal drops a waiting field save and keeps its text")
+end
+
+do
+	-- The first rename writes `name` into the file: the second rename, typed meanwhile, expects it there.
+	local st, calls = fixture(1)
+	open_fields(st)
+	st.fields.presence.name = false
+	leave(st, "name")
+	st.fields.buffers.name = typed("again")
+	leave(st, "name")
+	calls[1].done(renamed_reply(st, direct_id(calls[1])))
+	local item = st.model.items[1]
+	st.model.by_key[item.key] = nil
+	item.name, item.path = "renamed", `{bundle.path}/skills/renamed/SKILL.md`
+	item.key = renamed_key(st)
+	st.model.by_key[item.key], st.optimistic = 1, nil
+	Write.sync_fields(st)
+	assert(calls[2].input.fields.name == "again" and calls[2].input.expectedPresent.name == true
+		and calls[2].input.expected.name == "renamed")
+	print("ok a rename waiting behind a rename expects the name the first one wrote")
+end
+
+do
+	-- Turn on and a description save are two gestures: the save's flight neither takes the button nor drops the press.
+	local WriteView = require("../spheres/lib/kit_write_view")
+	local st, calls = fixture(1)
+	local item = st.model.items[1]
+	item.disabled = true
+	open_fields(st)
+	leave(st, "description")
+	local function button(key, _, act)
+		return { p = { key = key, class = "", attrs = {}, actions = if act then { click = act } else nil }, c = {} }
+	end
+	local turn_on = WriteView.verbs(st, item, button, false, false)[1]
+	assert(turn_on.p.key == "fix" and turn_on.p.actions ~= nil and turn_on.p.attrs["aria-disabled"] == nil, "Turn on stays a button")
+	Write.act(st, "kit-w-on", nil, item)
+	assert(st.cell_queue and #st.cell_queue == 1, "Turn on waits behind the save")
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.run_cell_queue(st)
+	assert(#calls == 2 and calls[2].input.fields.enabled ~= nil)
+	-- While Turn on itself runs, its button takes no second press.
+	assert(WriteView.verbs(st, item, button, false, false)[1].p.actions == nil)
+	print("ok Turn on waits behind another edit of the same item")
+end
+
+-- A name typed while a rename runs follows the item through every end of the rename and of its Undo: it sits
+-- under the name the file has, and its save expects that name.
+do
+	local function reply(st, extra)
+		local out = renamed_reply(st, extra.id)
+		out.selection = { { kind = "skill", path = `{bundle.path}/skills/skill-1/SKILL.md`, name = "skill-1" } }
+		for key, value in extra do out[key] = value end
+		return out
+	end
+	-- The inverse's journal names the rename that it takes back (`op` counts how often).
+	local function undone(st, id, parent) return reply(st, { id = id, parent = parent, op = "undo-edit" }) end
+	local function renaming()
+		local st, calls = fixture(1)
+		st.project_drafts = {}
+		open_fields(st)
+		leave(st, "name")
+		local old = st.model.items[1].key
+		st.field_drafts[old] = { name = { text = "go-again", value = "skill-1", present = true } }
+		st.project_drafts[old] = "/typed"
+		return st, calls, direct_id(calls[1]), old
+	end
+	local function renamed()
+		local st, calls, id, old = renaming()
+		calls[#calls].done(reply(st, { id = id }))
+		return st, calls, id, old
+	end
+	local function reload(st) st.write, st.write_busy, st.fields, st.optimistic, st.recovery = {}, nil, nil, nil, nil end
+	local function last(calls, cmd)
+		assert(calls[#calls].cmd == cmd, `expected {cmd}, got {calls[#calls].cmd}`)
+		return calls[#calls]
+	end
+	local function pending(st, id, extra)
+		local out = reply(st, { id = id, phase = "pending", actions = { "finish", "put-back" } })
+		for key, value in extra or {} do out[key] = value end
+		return out
+	end
+	local function recovered_undo(st, calls, id, choice)
+		last(calls, "recover").done(reply(st, { id = id, undo = "u1" }))
+		last(calls, "recover").done(pending(st, "u1", { parent = id, op = "undo-edit" }))
+		Write.act(st, "kit-w-recover-choice", choice)
+	end
+
+	local cases = {
+		{ "the direct reply", "new", function()
+			return renamed()
+		end },
+		{ "Apply", "new", function()
+			local st, calls, id, old = renaming()
+			calls[1].done(reply(st, { id = id, phase = "planned", effect = "hash", surprises = { "Loses one" } }))
+			Write.act(st, "kit-w-apply", id .. ":hash")
+			last(calls, "apply").done(reply(st, { id = id }))
+			return st, calls, id, old
+		end },
+		{ "Recover, finish", "new", function()
+			local st, calls, id, old = renaming()
+			calls[1].done(nil, "The command ended")
+			last(calls, "recover").done(pending(st, id))
+			Write.act(st, "kit-w-recover-choice", "finish")
+			last(calls, "recover").done(reply(st, { id = id }))
+			return st, calls, id, old
+		end },
+		{ "Recover, put back", "old", function()
+			local st, calls, id, old = renaming()
+			calls[1].done(nil, "The command ended")
+			last(calls, "recover").done(pending(st, id))
+			Write.act(st, "kit-w-recover-choice", "put-back")
+			last(calls, "recover").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "a reload during the rename", "new", function()
+			local st, calls, id, old = renaming()
+			reload(st)
+			Write.restore(st)
+			last(calls, "recover").done(reply(st, { id = id }))
+			return st, calls, id, old
+		end },
+		{ "Undo", "old", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			last(calls, "undo").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "an exact Undo", "old", function()
+			local st, calls, id, old = renamed()
+			Write.undo_source(st, id, nil, true)
+			last(calls, "undo").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "Undo from Recent changes, after a later change", "old", function()
+			local st, calls, id, old = renamed()
+			st.undo = { id = "later", op = "delete" }
+			st.history = { entries = { { id = id, op = "edit", at = 1 } } }
+			Write.act(st, "kit-w-history-undo", id)
+			last(calls, "undo").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "a recovered Undo, finish", "old", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			last(calls, "undo").done(nil, "The command ended")
+			Write.restore(st)
+			recovered_undo(st, calls, id, "finish")
+			last(calls, "recover").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "a recovered Undo, put back", "new", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			last(calls, "undo").done(nil, "The command ended")
+			Write.restore(st)
+			recovered_undo(st, calls, id, "put-back")
+			last(calls, "recover").done(reply(st, { id = "r1", parent = "u1", op = "undo-undo-edit" }))
+			return st, calls, id, old
+		end },
+		{ "a reload during the Undo", "old", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			reload(st)
+			Write.restore(st)
+			last(calls, "recover").done(reply(st, { id = id, undo = "u1" }))
+			last(calls, "recover").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+	}
+
+	for _, case in cases do
+		local label, expected, run = case[1], case[2], case[3]
+		local st, calls, _, old = run()
+		local new = renamed_key(st)
+		local key, other = if expected == "new" then new else old, if expected == "new" then old else new
+		local typed = st.field_drafts[key] and st.field_drafts[key].name
+		assert(typed and typed.text == "go-again" and st.field_drafts[other] == nil, `{label}: the typed name follows the item`)
+		assert(st.project_drafts[key] == "/typed" and st.project_drafts[other] == nil, `{label}: the typed folder follows it`)
+		-- The scan shows what is on disk; the item opens, and the typed name saves.
+		local disk = if expected == "new" then "renamed" else "skill-1"
+		local item = st.model.items[1]
+		item.name, item.path, item.key = disk, `{bundle.path}/skills/{disk}/SKILL.md`, key
+		table.clear(st.model.by_key)
+		st.model.by_key[key] = 1
+		reload(st)
+		st.recover_id, st.recover_op, st.selected = nil, nil, key
+		Write.sync_fields(st)
+		last(calls, "fields").done({ fields = { { key = "name", value = disk, present = true },
+			{ key = "description", value = "Old text", present = true } } })
+		assert(st.fields.buffers.name.text == "go-again", `{label}: the field shows the typed name`)
+		st.fields.focus = "name"
+		Write.leave_field(st)
+		local save = last(calls, "plan").input
+		assert(save.expected.name == disk and save.expectedPresent.name == true and save.fields.name == "go-again",
+			`{label}: the save expects {disk}, got {save.expected.name}`)
+		print(`ok a typed name after {label}`)
+	end
+
+	-- Another window undid the rename, and other items have both names now: this Undo changes nothing.
+	do
+		local st, calls, id, old = renamed()
+		local new = renamed_key(st)
+		st.project_drafts[old] = "/first"
+		Write.act(st, "kit-w-undo", id)
+		last(calls, "undo").done(reply(st, { id = id, phase = "undone", undo = "u1" }))
+		assert(st.project_drafts[old] == "/first" and st.project_drafts[new] == "/typed" and st.field_drafts[new].name.text == "go-again",
+			"an Undo that changes nothing moves no typed text")
+		print("ok an Undo that another window ran moves no typed text")
+	end
+
+	-- An MCP server's name is its key: the text typed for it after a rename stays, and the next read gives what it expects.
+	do
+		local st = fixture(1)
+		st.project_drafts = {}
+		st.field_drafts = { a = { name = { text = "c", value = nil, present = false } } }
+		Write.moved(st, "a", "b", "b", "mcp")
+		local draft = st.field_drafts.b and st.field_drafts.b.name
+		assert(draft and draft.text == "c" and draft.rebase and st.field_drafts.a == nil, "a second MCP name stays after the first one saves")
+		Write.moved(st, "b", "c", "c", "mcp")
+		assert(st.field_drafts.c == nil and st.field_drafts.b == nil, "a saved MCP name leaves no draft")
+		print("ok a second name for an MCP server stays")
+		st.field_drafts = { a = { name = { text = "one", value = "a", present = true } }, b = { name = { text = "two", value = "b", present = true } } }
+		st.project_drafts = { a = "/one", b = "/two" }
+		Write.moved(st, "b", "a", "a", "skill")
+		assert(st.field_drafts.a.name.text == "one" and st.field_drafts.a.name.value == "a" and st.field_drafts.b.name.text == "two"
+			and st.project_drafts.a == "/one" and st.project_drafts.b == "/two", "typed text never replaces what waits for another item")
+		print("ok typed text never replaces another item's")
+	end
+end
+

@@ -183,10 +183,11 @@ local function direct_fixture(picked, plan_extra)
 	local st, calls = fixture(picked)
 	st.write_cli = function(cmd, args, input, done)
 		table.insert(calls, { cmd = cmd, args = args, input = input })
-		if cmd == "plan" or cmd == "move-learned" then
-			local raw = { phase = "planned", id = "draft", effect = "hash", op = if cmd == "plan" then input.op else "file-in",
-				selection = if cmd == "plan" then input.items or { input } else { st.model.items[1] },
-				destination = if cmd == "plan" then input.destination else target.path, warnings = {}, steps = {},
+		if cmd == "plan" then
+			local learned = input.learnedSphere ~= nil
+			local raw = { phase = "planned", id = "draft", effect = "hash", op = input.op,
+				selection = if learned then { st.model.items[1] } else input.items or { input },
+				destination = if learned then target.path else input.destination, warnings = {}, steps = {},
 				before = { projects = {} }, after = { projects = {} }, surprises = {} }
 			for key, value in plan_extra do raw[key] = value end
 			done(raw)
@@ -212,7 +213,7 @@ print("ok picks Move and Delete with no surprise apply at once and name who lose
 
 local filed, filed_calls = direct_fixture({}, { loses = { { sphere = "web", items = 1 } }, lostReach = { "web", "Other" }, shadowing = {} })
 Write.propose_learned(filed, { skill = "skill-1", sphere = "beta" })
-assert(filed_calls[1].cmd == "move-learned" and filed_calls[2] and filed_calls[2].cmd == "apply")
+assert(filed_calls[1].input.learnedSphere == "beta" and filed_calls[2] and filed_calls[2].cmd == "apply")
 assert(filed.undo.what == "Move skill-1 → Beta · web loses it", filed.undo.what)
 print("ok a learned Move with no surprise applies at once")
 

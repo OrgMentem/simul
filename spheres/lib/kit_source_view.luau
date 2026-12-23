@@ -99,6 +99,7 @@ local function notice_line(entry, key, compact)
 	return U.el(if compact and action then "button" else "div", { key = key,
 		class = if compact then "ks-clash" else "kit-nt ks-notice",
 		title = if compact and action then n.message .. " · " .. action.label else n.message,
+		attrs = if compact and action then { ["aria-label"] = n.message .. " · " .. action.label } else nil,
 		actions = if compact and action then { click = act("notice", entry.key) } else nil }, {
 		U.icon(if n.urgency == "info" then "info" else "warn"),
 		U.text(if compact then "ks-clash-t" else "kit-nt-t", if compact then winner or "Clash" else n.message, "message"),

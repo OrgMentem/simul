@@ -228,6 +228,31 @@ local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole:
 	return pen, if going then nil else act, label
 end
 
+-- Copies the prompt as its sender wrote it, whoever sent it, or your answers
+-- where they stand in its place: the hold menu's Copy prompt and Copy
+-- answers, one tap away. Its check pops on the button (C11), by
+-- the origin its act names (`q<pane>`, lib/fx.luau). While you type it is a
+-- keep-typing tap, as the pen (U.keep_tap). Nil when this Mac does not read
+-- the agent's turn, or the prompt has no words.
+local function copy_button(ctx: C.ViewCtx, agent: C.Agent, part: string): any?
+	if (if part == "answers" then TurnCopy.answers(agent.pane) else TurnCopy.prompt(agent.pane)) == nil then
+		return nil
+	end
+	local origin = "q" .. tostring(agent.pane)
+	local stamp = if ctx.copied ~= nil then ctx.copied[origin] else nil
+	local act = "copy-" .. part .. "=" .. origin .. "|" .. tostring(agent.pane)
+	local button = U.ibutton("b", "copy", if part == "answers" then "Copy your answers" else "Copy this message", act, "ar-qbtn")
+	if ctx.ui.editing ~= nil or ctx.ui.search_open == true then
+		button = U.keep_tap(button, act)
+		button.p.actions = { click = "none" }
+	end
+	local kids: { any } = { button }
+	if stamp ~= nil then
+		table.insert(kids, U.copied_mark(stamp))
+	end
+	return U.el("span", { key = "copy", class = "ar-copy-at" }, kids)
+end
+
 -- The rewind page's button beside the pen (lib/rewind_page.luau): omp's own
 -- turns of this agent, to rewind to before any message of yours. Under the
 -- prompt whoever sent it, and under your answers or a cancelled question in
@@ -329,6 +354,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local thumbs_node: any = nil
 	local pen: any = nil
 	local rewind: any = nil
+	local copy: any = nil
 	local pen_act: string?, pen_label: string? = nil, nil
 	local edited = false
 	local resend: C.Resend? = nil
@@ -340,6 +366,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		cuttable = false
 	elseif answers ~= nil and #answers > 0 then
 		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
+		copy = copy_button(ctx, agent, "answers")
 		cuttable = long and lines_of(bubble.c[1].c, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 	else
 		answered = false
@@ -372,6 +399,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 		thumbs_node = thumbs
+		copy = copy_button(ctx, agent, "prompt")
 		if from == nil and irc == nil then
 			pen, pen_act, pen_label = edit_pen(ctx, agent, stream.started, not clipped)
 			local drafts = ctx.ui.drafts
@@ -386,7 +414,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	-- A tap opens or cuts a long response's bubble of more than CLAMP_LINES
 	-- lines; a chevron after its time says which. The pen follows; a message
 	-- a resend sent reads "edited".
-	if cuttable or pen ~= nil or rewind ~= nil or edited then
+	if cuttable or pen ~= nil or rewind ~= nil or copy ~= nil or edited then
 		local meta = bubble.c[2]
 		local foot: { any } = { U.text("ar-prompt-when", meta.p.text, "t") }
 		if cuttable then
@@ -404,6 +432,9 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo", title = "Go back to the first version" }))
 			end
 			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it on omp's rewind page (Esc Esc)" }, badge))
+		end
+		if copy ~= nil then
+			table.insert(foot, copy)
 		end
 		if rewind ~= nil then
 			table.insert(foot, rewind)

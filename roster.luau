@@ -85,7 +85,7 @@ local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, ["paste-mode"] = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 	["stream-toggle"] = true, ["stream-pick"] = true, ["resend-cancel"] = true,
-	["guess-take"] = true, ["guess-next"] = true,
+	["copy-prompt"] = true, ["guess-take"] = true, ["guess-next"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -7053,12 +7053,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "copy-prompt" or act == "copy-answers" then
-		-- A hold menu's entry (lib/menus.luau): the prompt that began the
-		-- agent's turn as its sender wrote it, or your answers to its newest
-		-- ask (lib/turn_copy.luau). A check pops on the card; a prompt the
-		-- read cut says so, as a cut message does.
+		-- A hold menu's entry (lib/menus.luau) or the button under the prompt
+		-- (lib/v_prompt.luau): the prompt that began the agent's turn as its
+		-- sender wrote it, or your answers to its newest ask
+		-- (lib/turn_copy.luau). A check pops on the card, or on the button its
+		-- value names; a prompt the read cut says so, as a cut message does.
 		local TurnCopy = require("./lib/turn_copy")
-		local pane = tonumber(value)
+		local origin, of = require("./lib/fx").origin(value or "")
+		local pane = tonumber(of)
 		if pane ~= nil then
 			local text: string?, whole = nil, true
 			if act == "copy-prompt" then
@@ -7069,7 +7071,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if text ~= nil and text ~= "" then
 				copy_text(roster, text)
 				if whole then
-					require("./lib/fx").copied(roster, "a" .. tostring(pane))
+					require("./lib/fx").copied(roster, origin or "a" .. tostring(pane))
 				else
 					notice(roster, "Prompt copied (shortened)")
 				end
@@ -7761,7 +7763,7 @@ local function on_focus(roster: Roster, id: string)
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
 			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil or string.match(keep, "^info=") ~= nil
-			or keep == "closed-toggle")
+			or string.match(keep, "^copy%-prompt=") ~= nil or keep == "closed-toggle")
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
 			if act == "new-here" and not Projects.has_plus(ctx_of(roster), value) then return end

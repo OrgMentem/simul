@@ -33,7 +33,8 @@ function Fx.render_later(roster: any, ms: number)
 end
 
 -- A copy came from the row `origin` ("a<pane>" card or line, "g<pane>"
--- background row, "p<box>" project card, "s<box>" its past session line).
+-- background row, "p<box>" project card, "s<box>" its past session line,
+-- "q<pane>" the copy button under a card's prompt).
 function Fx.copied(roster: any, origin: string)
 	roster.copied_at[origin] = tern.now()
 	Fx.render_later(roster, Fx.COPIED_MS + 100)

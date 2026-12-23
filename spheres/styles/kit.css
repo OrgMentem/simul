@@ -23,7 +23,10 @@
 .kit-budget-options { flex-wrap: wrap; padding: 2px; }
 .kit-budget-options > .ar-vm-gl { margin-inline: 4px; }
 .sf-region.sf-region .kit-vm.is-phone .kit-budget-options .ar-btn { min-width: 44px; min-height: 44px; padding-inline: 6px; }
-[data-surface^='plugin.spheres.page'] :is(.ar-row,.kit-hints) .kbd { text-transform: lowercase; }
+[data-surface^='plugin.spheres.page'] :is(.ar-row,.kit-hints,.kit-keys) .kbd { text-transform: lowercase; }
+/* The keyboard's focus (lib/kit_walk.luau): one ring for every control, drawn by Kit, as Tab never reaches a
+   plugin's buttons. */
+:is(.sf-region.sf-region, .sf-layer.sf-layer) .is-kbd.is-kbd { outline: 2px solid var(--sf-c-accent); outline-offset: 1px; border-radius: var(--_4); }
 
 .kit-a { position: relative; display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 
@@ -462,6 +465,17 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 .kit-hist-t { overflow-wrap: anywhere; }
 .kit-hist-why { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t3); font-size: 12px; }
 .kit-to-w { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The caps of the keys that press a sheet's buttons and take its rows. */
+.kit-layer .kbds { flex: none; margin-left: 6px; color: inherit; }
+.kit-layer .is-primary .kbd, .kit-layer .is-danger .kbd { border-color: currentColor; background: none; color: inherit; }
+/* `?` on the Spheres block (kit_view `keys_sheet`): each key with what it does. */
+.kit-keys { display: flex; flex-direction: column; gap: 6px; }
+.kit-key { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.kit-key > .kbds { justify-content: flex-start; min-width: 72px; margin-left: 0; }
+.kit-key-l { flex: 1 1 0; min-width: 0; color: var(--t2); }
+/* A phone has no keys to show (a phone on its side included). */
+@media (max-width: 640px) { .kit-layer .kbds { display: none; } }
+@media (max-height: 500px) { .kit-layer .kbds { display: none; } }
 /* Kit's fields have no line cap: a long path or URL wraps and the field grows,
    so the caret stays in view. A one-line cap (`maxLines = 1`) scrolled inside a
    scroller that Tern sizes with its own 16.5px line, not the field's, and the

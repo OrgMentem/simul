@@ -1,0 +1,454 @@
+--!nonstrict
+-- Kit with the keyboard alone: the marked cell, Tab's ring, the reviews, Find, esc and the sheets' keys.
+local Kit = require("../lib/kit_state")
+local View = require("../lib/kit_view")
+local Keys = require("../lib/kit_keys")
+
+local function check(label, ok)
+	assert(ok, label)
+	print("ok " .. label)
+end
+
+local requests, inputs, kv, captured = {}, {}, {}, nil
+local clock = 0
+local api = {
+	plugin = { id = "spheres", dir = "/spheres" }, getenv = function() return nil end, now = function() return clock end,
+	timer = function() end,
+	kv = { get = function(k) return kv[k] end, set = function(k, v) kv[k] = v end },
+	json = { decode = function(k) return inputs[k] end, encode = function(value) captured = value; return "request" end },
+	process = { run = function(argv, opts, done)
+		table.insert(requests, { argv = argv, input = opts.stdin and captured, done = done })
+	end },
+}
+local function reply(request, raw)
+	inputs.reply = raw
+	request.done({ status = 0, stdout = "reply" })
+end
+-- The newest request of command `cmd`, taken out of the queue.
+local function take(cmd)
+	for i = #requests, 1, -1 do
+		if table.concat(requests[i].argv, " "):find(" " .. cmd .. " ", 1, true) then return table.remove(requests, i) end
+	end
+	return nil
+end
+local function wrote()
+	return take("plan") or take("apply") or take("owner")
+end
+
+-- Answers a plan with a refusal and drops what it left on the page.
+local function refuse(st, request, render)
+	reply(request, { version = 1, refused = "not now" })
+	st.write, st.optimistic, st.write_busy, st.recover_id, st.recover_op = {}, nil, false, nil, nil
+	render(st)
+end
+
+local function scan(opts)
+	opts = opts or {}
+	local columns = {
+		{ name = "alpha", project = "/home/alpha", checked = true, cells = {
+			["1"] = { state = "open", tokens = 70 }, ["2"] = { state = "open", tokens = 70 },
+			["3"] = { state = "open", tokens = 70 }, ["4"] = { state = "open", tokens = 70 } } },
+		{ name = "beta", project = "/home/beta", checked = true, cells = {
+			["1"] = { state = "closed", list = "Publishing", reason = "Closed by list Publishing" }, ["2"] = { state = "open", tokens = 70 },
+			["3"] = { state = "open", tokens = 70 }, ["4"] = { state = "open", tokens = 70 } } },
+	}
+	if opts.swap then columns[1], columns[2] = columns[2], columns[1] end
+	return {
+		version = 1, home = "/home", notices = {}, managedOn = opts.managed, omp = { status = "ready", version = "19.6.1" },
+		bundles = {
+			{ kind = "global", path = "/g", owner = { kind = "consented" } },
+			{ kind = "shelf", path = "/shelf", owner = { kind = "consented" } },
+			{ kind = "sphere", path = "/home/alpha/.agents", owner = { kind = "consented" }, spheres = { "alpha" } },
+			{ kind = "learned", path = "/learned", owner = { kind = "unmanaged", reason = "omp owns Learned" } },
+		},
+		items = {
+			{ name = "code-review", kind = "skill", path = "/g/skills/code-review/SKILL.md", bundle = "/g" },
+			{ name = "deploy", kind = "skill", path = "/g/skills/deploy/SKILL.md", bundle = "/g" },
+			{ name = "old-jest", kind = "skill", path = "/g/skills/old-jest/SKILL.md", bundle = "/g", disabled = true, mtime = 5 },
+			{ name = "annotation", kind = "skill", path = "/learned/annotation/SKILL.md", bundle = "/learned", mtime = 7 },
+		},
+		columns = columns,
+	}
+end
+
+local function body(st)
+	local tree = View.body(st, nil, { cols = 140, rows = 45 })
+	return tree, View.sheet(st)
+end
+
+local function open(opts, extra)
+	table.clear(requests); table.clear(kv)
+	kv.kit_tour_seen_v1 = 1
+	local callbacks = { render = function() end, focus = function() end, reveal = function() end, open = function() end, copy = function() end }
+	for name, value in extra or {} do callbacks[name] = value end
+	local st = Kit.init({}, api, nil, callbacks)
+	Kit.enter(st)
+	Kit.open(st)
+	while #requests > 0 do
+		local request = table.remove(requests, 1)
+		reply(request, scan(opts))
+	end
+	body(st)
+	return st
+end
+
+local function rescan(st, opts)
+	Kit.act(st, "kit-refresh")
+	reply(assert(take("scan"), "no scan"), scan(opts))
+	body(st)
+end
+
+-- A key, a second after the one before unless `after` says otherwise; then the render a host does.
+local function press(st, name, mods, after)
+	clock += after or 1000
+	local key = { name = name, text = if #name == 1 then name elseif name == "space" then " " else nil }
+	for mod, on in mods or {} do key[mod] = on end
+	local handled = Kit.key(st, key, Keys.command(key))
+	body(st)
+	return handled
+end
+
+local function walk(node, fn)
+	if not node then return end
+	fn(node)
+	for _, child in node.c or {} do walk(child, fn) end
+end
+
+local function ringed(st)
+	local tree, sheet = body(st)
+	local found = {}
+	for _, root in { tree, sheet } do
+		walk(root, function(node)
+			if node.p and node.p.class and string.find(" " .. node.p.class .. " ", " is-kbd ", 1, true) then table.insert(found, node) end
+		end)
+	end
+	assert(#found <= 1, "two rings")
+	local node = found[1]
+	if not node then return nil end
+	local words = {}
+	walk(node, function(each) if each.p and type(each.p.text) == "string" then table.insert(words, each.p.text) end end)
+	return (node.p.attrs and node.p.attrs["aria-label"]) or node.p.title or table.concat(words, " ")
+end
+
+-- Tabs until the ringed control's name holds `words`.
+local function tab_to(st, words)
+	for _ = 1, 60 do
+		press(st, "tab")
+		local name = ringed(st)
+		if name and name:find(words, 1, true) then return name end
+	end
+	error("Tab does not reach " .. words)
+end
+
+local function labels(tree)
+	local out = {}
+	walk(tree, function(node) local label = node.p and node.p.attrs and node.p.attrs["aria-label"]; if label then out[label] = node end end)
+	return out
+end
+
+local function item_of(st, name)
+	for _, item in st.model.items do if item.name == name then return item end end
+	error("no item " .. name)
+end
+
+local function cursor_to(st, name)
+	st.cursor_key = nil
+	for _ = 1, 12 do
+		press(st, "j")
+		if st.cursor_key == item_of(st, name).key then return end
+	end
+	error("j does not reach " .. name)
+end
+
+-- Names for a screen reader.
+do
+	local st = open()
+	local tree = body(st)
+	local names = labels(tree)
+	check("a cell names the item, the sphere, the state and what a press does", names["code-review in alpha: loads. Press to deny"] ~= nil
+		and names["code-review in beta: denied by list Publishing. Press to allow"] ~= nil)
+	check("a row has a role and a name", names["code-review"] ~= nil and names["code-review"].p.attrs.role == "button")
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	local pane = labels(body(st))
+	local chip = pane["code-review in alpha: loads. Press to deny"]
+	check("an item's chip is a pressed toggle with the same words", chip ~= nil and chip.p.attrs["aria-pressed"] ~= nil)
+	Kit.leave(st)
+end
+
+-- x and o on the marked cell.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "x")
+	check("x with no sphere chosen only marks the current one", st.only == true and st.column == 1 and wrote() == nil)
+	press(st, "x")
+	local request = take("plan")
+	check("x denies the cell of the cursor's row in the chosen sphere",
+		request ~= nil and request.input.op == "deny" and request.input.name == "code-review" and request.input.spheres[1] == "alpha")
+	refuse(st, request, body)
+	press(st, "l")
+	press(st, "x")
+	request = take("plan")
+	check("x allows a denied cell", request ~= nil and request.input.op == "allow" and request.input.spheres[1] == "beta"
+		and request.input.list == "Publishing")
+	refuse(st, request, body)
+	press(st, "h")
+	press(st, "o")
+	check("o opens the cell's choices and writes nothing", st.write.form ~= nil and st.write.form.kind == "cell" and wrote() == nil)
+	press(st, "1")
+	request = take("plan")
+	check("a digit takes that row of the choices", request ~= nil and request.input.op == "deny" and request.input.spheres[1] == "alpha")
+	refuse(st, request, body)
+	press(st, "x")
+	refuse(st, assert(take("plan")), body)
+	press(st, "x", nil, 50)
+	check("a held x does not press the cell again", wrote() == nil)
+	press(st, "/")
+	press(st, "x")
+	press(st, "r")
+	check("no key fires while Find has the caret", st.query.text == "xr" and st.review == nil and wrote() == nil)
+	Kit.leave(st)
+end
+
+-- A key pressed while Kit writes waits its turn, as the click does.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "x")
+	press(st, "x")
+	check("x starts a change", take("plan") ~= nil and st.write_busy == true)
+	cursor_to(st, "deploy")
+	press(st, "x")
+	local names = labels(body(st))
+	check("x during a write waits with the cells", st.cell_queue ~= nil and st.cell_queue[1].name == "deploy"
+		and take("plan") == nil and names["deploy in alpha: denied after this change"] ~= nil)
+	press(st, "backspace")
+	check("⌫ during a write waits its turn too", #st.cell_queue == 2 and st.cell_queue[2].op == "delete")
+	Kit.leave(st)
+end
+
+-- The tour takes the keys.
+do
+	local st = open()
+	kv.kit_tour_seen_v1 = nil
+	st.tour_pending = true
+	cursor_to(st, "code-review")
+	st.cursor_key, st.only = item_of(st, "code-review").key, true
+	st.tour = 1
+	press(st, "x")
+	press(st, "r")
+	press(st, "tab")
+	check("no key fires during the tour", wrote() == nil and st.review == nil and ringed(st) == nil)
+	Kit.leave(st)
+end
+
+-- Tab keeps its control by what it does.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	local name = tab_to(st, " in beta:")
+	check("Tab walks the chips of the open item", name:find("code-review in beta", 1, true) ~= nil)
+	rescan(st, { swap = true })
+	check("the ring stays on its sphere when a scan reorders the columns", (ringed(st) or ""):find(" in beta:", 1, true) ~= nil)
+	press(st, "enter")
+	local request = take("plan")
+	check("enter presses the ringed chip, not the one now in its place", request ~= nil and request.input.spheres[1] == "beta")
+	refuse(st, request, body)
+	press(st, "tab")
+	check("tab again rings a control", ringed(st) ~= nil)
+	press(st, "escape")
+	check("esc leaves the ring first and the item open", ringed(st) == nil and st.selected ~= nil)
+	press(st, "tab", { shift = true })
+	check("shift tab walks back from the end", (ringed(st) or ""):find("Delete", 1, true) ~= nil)
+	press(st, "j")
+	check("j drops the ring", ringed(st) == nil and st.focus == nil)
+	Kit.leave(st)
+end
+
+-- A control that goes takes the focus with it: the next enter presses nothing.
+do
+	local st = open()
+	press(st, "r")
+	cursor_to(st, "old-jest")
+	tab_to(st, "Turn on")
+	check("Tab walks the verbs under the cursor's row", st.selected == nil)
+	-- The bundle turns out to be a source's: Kit cannot edit it, so Turn on goes. Dismiss takes its place.
+	local raw = scan()
+	raw.bundles[1].managedSource = true
+	Kit.act(st, "kit-refresh")
+	reply(assert(take("scan")), raw)
+	body(st)
+	check("the ring does not fall to a neighbour", ringed(st) == nil and st.cursor_key == item_of(st, "old-jest").key)
+	press(st, "enter")
+	check("enter after the control went presses nothing", wrote() == nil and st.selected == nil and st.local_undo == nil)
+	press(st, "enter")
+	check("the enter after that opens the cursor's row", st.selected ~= nil)
+	Kit.leave(st)
+end
+
+-- Dismiss by keyboard, and r goes through the reviews.
+do
+	local st = open()
+	press(st, "r")
+	check("r shows the faults first", st.review == "fault")
+	press(st, "r")
+	check("then the new skills", st.review == "new")
+	press(st, "r")
+	check("then all items", st.review == nil)
+	press(st, "r")
+	cursor_to(st, "old-jest")
+	tab_to(st, "Dismiss")
+	press(st, "space")
+	check("space presses the ringed verb", st.local_undo ~= nil and st.faults == 0)
+	press(st, "r")
+	check("an empty review is skipped", st.review == "new")
+	press(st, "r")
+	press(st, "r")
+	check("with no fault r starts at the new skills", st.review == "new")
+	Kit.leave(st)
+end
+
+-- Find and esc.
+do
+	local st = open()
+	press(st, "/")
+	for char in string.gmatch("deploy", ".") do press(st, char) end
+	press(st, "enter")
+	check("enter in Find opens the only match", st.find == nil and st.selected == item_of(st, "deploy").key
+		and st.cursor_key == st.selected)
+	press(st, "escape")
+	press(st, "escape")
+	press(st, "/")
+	press(st, "d")
+	press(st, "enter")
+	check("enter in Find puts the cursor on the first of several matches", st.selected == nil and st.cursor_key == st.visible[1].key)
+	press(st, "escape")
+	press(st, "l")
+	press(st, "l")
+	local cursor = st.cursor_key
+	press(st, "escape")
+	check("esc clears the sphere before the cursor's row", st.only == false and st.cursor_key == cursor)
+	press(st, "escape")
+	check("esc at Kit's base state stays in Kit", press(st, "escape") == true and press(st, "escape") == true)
+	Kit.leave(st)
+end
+
+-- A sheet: a digit moves, enter applies a surprise, after the sheet showed.
+do
+	local st = open()
+	cursor_to(st, "deploy")
+	press(st, "m")
+	local _, sheet = body(st)
+	local rows = {}
+	walk(sheet, function(node) if node.p and node.p.class and node.p.class:find("sph-choice-row", 1, true) then table.insert(rows, node) end end)
+	check("the sphere's own bundle and the Shelf lead the choices, with their digits",
+		rows[1].p.title == "alpha" and rows[2].p.title == "Shelf" and rows[1].c[#rows[1].c].p.keys[1] == "1")
+	press(st, "1")
+	local request = take("plan")
+	check("a digit moves the item", request ~= nil and request.input.op == "move" and request.input.destination == "/home/alpha/.agents")
+	reply(request, { version = 1, id = "move", effect = "e1", phase = "planned", op = "move", surprises = { "Shadows another skill" },
+		warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
+	body(st)
+	local _, draft = body(st)
+	local capped = nil
+	walk(draft, function(node)
+		if node.p and node.p.class and node.p.class:find("is-primary", 1, true) then capped = node.c[#node.c].p.keys end
+	end)
+	check("the sheet's main button carries the ⏎ cap", capped ~= nil and capped[1] == "⏎")
+	press(st, "enter", nil, 100)
+	check("an enter as the sheet shows does nothing", take("apply") == nil)
+	press(st, "enter", nil, 400)
+	check("a held enter does nothing", take("apply") == nil)
+	press(st, "enter", nil, 1000)
+	check("enter applies the draft", take("apply") ~= nil)
+	Kit.leave(st)
+end
+
+-- A danger button takes cmd enter, not enter.
+do
+	local st = open()
+	cursor_to(st, "deploy")
+	press(st, "backspace")
+	local request = take("plan")
+	reply(request, { version = 1, id = "delete", effect = "e2", phase = "planned", op = "delete", surprises = { "Takes it from two spheres" },
+		warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} },
+		selection = { { name = "deploy", kind = "skill", path = "/g/skills/deploy/SKILL.md" } } })
+	body(st)
+	press(st, "enter")
+	check("enter does not press a danger button", take("apply") == nil and st.write.plan ~= nil)
+	press(st, "tab")
+	check("Tab stays inside the sheet", ringed(st) ~= nil and st.selected == nil)
+	press(st, "escape")
+	check("esc leaves the ring and keeps the sheet", st.write.plan ~= nil and ringed(st) == nil)
+	press(st, "enter", { meta = true })
+	check("cmd enter presses it", take("apply") ~= nil)
+	Kit.leave(st)
+end
+
+-- Another host manages this Kit: no key writes.
+do
+	local st = open({ managed = "studio" })
+	cursor_to(st, "code-review")
+	press(st, "x"); press(st, "x"); press(st, "o"); press(st, "m"); press(st, "backspace"); press(st, "space"); press(st, "u")
+	check("no key writes to a Kit that another host manages", wrote() == nil and st.write.form == nil and st.write.picked == nil)
+	press(st, "enter")
+	for _ = 1, 12 do
+		press(st, "tab")
+		press(st, "space")
+		check("no ringed control writes there", wrote() == nil)
+	end
+	press(st, "escape"); press(st, "escape")
+	Kit.act(st, "kit-owner-claim")
+	body(st)
+	press(st, "enter")
+	check("enter does not take the Kit over", wrote() == nil and st.owner_claim == true)
+	Kit.leave(st)
+end
+
+-- A field in use: Tab saves it and moves on.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "description", value = "Old words", present = true },
+		{ key = "name", value = "code-review", present = true } } }
+	local read = assert(take("fields"), "no fields read")
+	read.done({ status = 0, stdout = "fields" })
+	body(st)
+	tab_to(st, "Description")
+	press(st, "enter")
+	check("enter gives the ringed field the caret", st.fields.focus == "description")
+	press(st, "x")
+	press(st, "tab")
+	check("Tab saves the field and leaves it", st.fields.focus == nil and take("plan") ~= nil and ringed(st) ~= nil)
+	Kit.leave(st)
+end
+
+-- The hints follow the focus, and `?` lists all on a host with no keys sheet.
+do
+	local st = open(nil, { own_keys = { { keys = { "2" }, label = "Projects" } } })
+	local function hints()
+		local box = View.hints(st)
+		View.sheet(st)
+		local out = {}
+		walk(box, function(node) if node.p and node.p.class == "ar-hint-t" then table.insert(out, node.p.text) end end)
+		return table.concat(out, ",")
+	end
+	check("the table's hints", hints() == "Items,Spheres,Deny/allow,Pick,Move")
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	check("an open item's hints", hints() == "Items,Controls,Deny/allow,Close")
+	press(st, "m")
+	check("a sheet of choices' hints", hints() == "Take,Choose,Close")
+	press(st, "escape")
+	press(st, "?")
+	local _, sheet = body(st)
+	local found = {}
+	walk(sheet, function(node) if node.p and node.p.text then found[node.p.text] = true end end)
+	check("? lists every key", found["Deny or allow in the sphere"] and found["Projects"])
+	press(st, "escape")
+	check("esc closes the keys", st.keys == nil and st.selected ~= nil)
+	Kit.leave(st)
+end

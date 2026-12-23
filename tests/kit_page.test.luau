@@ -4660,7 +4660,7 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	local nowhere = sheet_or_item(page, phone)
 	check("an item that no sphere gets says so once, and each chip names its state", visible(nowhere, "Who gets it · No sphere")
-		and any_node(nowhere, function(p) return p.attrs and p.attrs["aria-label"] == "beta: does not get it" end)
+		and any_node(nowhere, function(p) return p.attrs and p.attrs["aria-label"] ~= nil and p.attrs["aria-label"]:find(" in beta: does not load", 1, true) ~= nil end)
 		and not any_node(nowhere, function(p) return p.class == "kit-reason" end))
 	Kit.act(page, "kit-close")
 	Kit.act(page, "kit-row", page.stamp .. ":3")

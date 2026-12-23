@@ -111,7 +111,11 @@ end
 function Waiting.layer(ui)
 	local state = states[ui]
 	if not state or not state.show then return nil end
-	if state.source_review then return SourceView.sheet(state.kit, true) end
+	if state.source_review then
+		local tree = SourceView.sheet(state.kit, true)
+		View.walk(state.kit, tree)
+		return tree
+	end
 	local rows = {}
 	for i, n in state.notices do
 		local action = n.action
@@ -183,8 +187,12 @@ end
 function Waiting.key(roster, key, frame)
 	local state = states[roster.ui]
 	if not state or not state.show or not current(roster.ui, state) then return false end
-	if key.name == "tab" then return false end
-	if state.source_review then Sources.key(state.kit, key)
+	if state.source_review then
+		-- The review's sheet is a Kit sheet: Tab walks it, ⏎ presses its button.
+		if Kit.walk_key(state.kit, key) then return true end
+		if key.name == "tab" then return false end
+		Sources.key(state.kit, key)
+	elseif key.name == "tab" then return false
 	elseif key.name == "escape" and not key.ctrl and not key.meta and not key.alt then close(roster, state, frame) end
 	return true
 end

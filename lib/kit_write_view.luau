@@ -893,11 +893,15 @@ function V.sheet(st, button, overlay, field)
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choices()
 		local rows = Write.choices(st, sheet)
+		local digits = Write.digit_rows(rows)
 		for _, row in rows do
+			local digit = table.find(digits, row)
 			table.insert(kids, U.el("button", { key = row.key, title = row.text,
 				class = "sph-choice-row" .. (if row.act then "" else " is-current") .. (if row.act and row.act == sheet.choice then " is-cur" else ""),
-				actions = row.act and { click = row.act } or nil }, { U.icon(row.icon), U.text("sph-value", row.text, "title"),
-					U.text("kit-o kit-to-w", row.hint or "", "hint") }))
+				actions = row.act and { click = row.act } or nil }, nodes(U.icon(row.icon), U.text("sph-value", row.text, "title"),
+					U.text("kit-o kit-to-w", row.hint or "", "hint"),
+					-- The digit that takes the row.
+					if digit then U.keycap({ keys = { tostring(digit) } }) else nil)))
 		end
 		return #rows
 	end

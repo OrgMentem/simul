@@ -69,6 +69,15 @@ local function quick_result(st, item, col)
 	return nil
 end
 
+Write.quick_result = quick_result
+
+-- Whether the cell or chip takes a click: it gives the item to a sphere that does not get it (the second
+-- result), or denies or lifts there.
+function Write.cell_takes(st, item, col)
+	local give = Write.left_out(item, col) and Write.give_count(st, item, col) > 0
+	return give or (Model.cell(item, col).tone ~= "absent" and Write.can_deny(item)), give
+end
+
 -- Kit's own write runs: a direct change, an Apply or an Undo. A gesture made meanwhile waits its turn.
 function Write.queues(st)
 	local flight = st.optimistic
@@ -1570,14 +1579,22 @@ function Write.choices(st, sheet)
 				learned = learned or source.group.kind == "learned"
 			end
 		end
-		for i, bundle in st.model.bundles do
-			if not move_target(bundle, learned) then continue end
-			local current = sources[bundle.path]
-			local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
-				elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
-				elseif bundle.spheres and #bundle.spheres > 0 then table.concat(bundle.spheres, " + ") else "No sphere"
-			choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. move_token(st, sheet) .. "\31" .. bundle.path,
-				if bundle.kind == "global" then "laptop" else "box", who)
+		-- The sphere in view's own bundle and the Shelf lead: the digits take the first rows.
+		local column = st.model.columns[st.column]
+		local own = column and (column.own or column.home)
+		local function rank(bundle)
+			return if own and bundle.path == own.path then 1 elseif bundle.kind == "shelf" then 2 else 3
+		end
+		for place = 1, 3 do
+			for i, bundle in st.model.bundles do
+				if rank(bundle) ~= place or not move_target(bundle, learned) then continue end
+				local current = sources[bundle.path]
+				local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
+					elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
+					elseif bundle.spheres and #bundle.spheres > 0 then table.concat(bundle.spheres, " + ") else "No sphere"
+				choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. move_token(st, sheet) .. "\31" .. bundle.path,
+					if bundle.kind == "global" then "laptop" else "box", who)
+			end
 		end
 		choice("new", labels["new-bundle"], "kit-w-new-bundle", "plus")
 	elseif kind == "adopt-bundle" and not sheet.target then
@@ -1624,6 +1641,18 @@ function Write.choices(st, sheet)
 		local item, col = Write.item(st, sheet.item), nil
 		for _, each in st.model.columns do if each.name == sheet.column then col = each; break end end
 		if item and col then return Write.give_choices(st, item, col) end
+	end
+	return out
+end
+
+-- The choices that take a digit, in order: those a press can take, up to nine.
+function Write.digit_rows(rows)
+	local out = {}
+	for _, row in rows do
+		if row.act then
+			table.insert(out, row)
+			if #out == 9 then break end
+		end
 	end
 	return out
 end
@@ -2650,6 +2679,19 @@ function Write.act(st, act, value, row_item)
 		add_field(form, "name", "")
 		add_field(form, "path", "")
 		reopen(st, form)
+	elseif act == "kit-w-cell-choices" and item then
+		-- The cell's choices, without a change (`o`): a sphere that does not get the item shows Give's, also
+		-- where a click would take the only one.
+		local col = st.model.columns[tonumber(value) or 0]
+		if col and Write.left_out(item, col) then
+			if Write.give_count(st, item, col) > 0 then
+				local form = fields_sheet("give", item)
+				form.column = col.name
+				st.write.form = form
+			end
+		elseif col and Write.can_deny(item) then
+			cell_choices(st, item, col, Model.cell(item, col))
+		end
 	elseif (act == "kit-w-cell" or act == "kit-w-cell-quick") and item and absent_column(st, item, value) then
 		-- A sphere that does not get the item: a deny would change nothing there, so the tap gives it instead.
 		-- A cell that already shows a change in flight takes no second tap.
@@ -3113,11 +3155,21 @@ function Write.key(st, key, item)
 				persist(st)
 			end
 		end
-		-- A sheet of choices has no field: the arrows walk its rows and Return takes one.
+		-- A sheet of choices has no field: the arrows walk its rows and Return takes one; a digit takes the
+		-- row with that cap (`Write.digit_rows`).
 		if not buf and plain then
 			local form = st.write.form
 			local rows = Write.choices(st, form)
 			local name = key.name or key.text
+			local digit = not key.shift and string.match(name, "^[1-9]$")
+			if digit then
+				local row = Write.digit_rows(rows)[tonumber(digit)]
+				if row and not st.held then
+					local act, value = row.act:match("^([^=]+)=(.*)$")
+					return Write.act(st, act or row.act, value)
+				end
+				return true
+			end
 			local step = if name == "down" or name == "j" then 1 elseif name == "up" or name == "k" then -1 else nil
 			-- The cursor is the choice itself (`form.choice`, its act), not its
 			-- place: a scan can add a bundle above it between two keys.

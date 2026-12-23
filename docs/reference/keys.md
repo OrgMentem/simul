@@ -248,11 +248,19 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `l` `→` | Next sphere |
 | `g` | Group by bundle or kind |
 | `⏎` | Open item details |
-| `/` | Find items |
-| `esc` | Close the sheet or clear the filter |
+| `x` | Deny or allow in the sphere |
+| `o` | Choices for that sphere |
+| `r` | Reviews: faults, new skills, off |
+| `/` | Find items (⏎ goes to the first match) |
+| `⇥` | Next control (⇧⇥ the one before) |
+| `⏎` `space` | Press the ringed control |
+| `esc` | Leave the ring, close, or clear a filter |
 | `space` | Pick item |
 | `m` | Move to another bundle |
 | `↑` `↓` `⏎` | Choose in a sheet of choices |
+| `1–9` | Take that row in a sheet of choices |
+| `⏎` | Press the sheet's main button |
+| `⌘⏎` | Press the sheet's danger button |
 | `⌫` | Delete item or picks |
 | `u` | Undo last change |
 

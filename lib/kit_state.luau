@@ -7,6 +7,7 @@ local Write = require("./kit_write")
 local Sources = require("./kit_sources")
 local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
+local Walk = require("./kit_walk")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
 local remember
@@ -711,6 +712,7 @@ function Kit.leave(st)
 	st.secrets, st.history = nil, nil
 	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
 	st.queued, st.cell_queue = nil, nil
+	st.keys, st.focus, st.walk, st.body_walk, st.shown = nil, nil, nil, nil, nil
 end
 
 -- The phone groups by kind (its loadout) unless its own choice is Bundle and
@@ -955,6 +957,16 @@ local function change_column(st, i, only, top)
 	mark(st)
 end
 
+-- Brings the row of `item` into view.
+local function reveal_row(st, item)
+	for _, row in st.rows do
+		if row.item == item then
+			st.callbacks.reveal(ROWS .. ".g" .. row.group .. ".r" .. item.index .. ".n.reach")
+			break
+		end
+	end
+end
+
 local function cursor(st, dir)
 	Kit.progress(st)
 	local i = 0
@@ -975,12 +987,7 @@ local function cursor(st, dir)
 		default_project(st, item)
 		Write.sync_fields(st)
 	end
-	for _, row in st.rows do
-		if row.item == item then
-			st.callbacks.reveal(ROWS .. ".g" .. row.group .. ".r" .. item.index .. ".n.reach")
-			break
-		end
-	end
+	reveal_row(st, item)
 end
 
 -- A suggestion that makes a change (move a learned skill, deny an unused one): never on a Kit
@@ -1015,6 +1022,7 @@ function Kit.act(st, act, value)
 		end
 		return true
 	end
+	if act == "kit-keys-close" then st.keys = nil; return true end
 	if st.tip then
 		if act == "kit-info-close" then st.tip = nil
 		elseif act == "kit-tour-show" and not tour_blocked(st) then
@@ -1362,12 +1370,34 @@ function Kit.act(st, act, value)
 	elseif act == "kit-cursor-open" then
 		Kit.progress(st)
 		for _, item in st.visible do if item.key == st.cursor_key then select_item(st, item); break end end
+	elseif act == "kit-review-next" then
+		-- Faults, new learned skills, all items. An empty review is skipped.
+		Kit.progress(st)
+		local on = st.review
+		local to = if not on and st.faults > 0 then "fault" elseif on ~= "new" and st.new > 0 then "new" else on
+		if to then return Kit.act(st, "kit-review", to) end
+	elseif act == "kit-x" or act == "kit-o" then
+		-- The marked cell: the cursor's row (the open item) in the chosen sphere. With no sphere chosen, the
+		-- key only chooses the one that is marked.
+		Kit.progress(st)
+		local item = Write.item(st, st.selected or st.cursor_key)
+		if not st.only then change_column(st, st.column, true); return true end
+		local col = st.model.columns[st.column]
+		if not (item and col) then return true end
+		if act == "kit-o" then return Write.act(st, "kit-w-cell-choices", tostring(col.index), item) end
+		-- The same path as a click on the cell, which does nothing where the cell takes none.
+		if Write.cell_takes(st, item, col) then
+			return Kit.act(st, "kit-w-cell-row", st.stamp .. ":" .. item.index .. ":" .. col.index)
+		end
 	end
 	return true
 end
 
 function Kit.event(st, ev)
 	if not st or not st.entered and not st.active then return false end
+	-- A press or a tap elsewhere takes the keyboard's focus with it (`kbd`: Kit's own press).
+	if st.focus and not ev.kbd and (ev.ev == "action" and ev.act ~= "kit-undo-fold"
+		or ev.ev == "focus" and ev.id ~= (Walk.find(st.walk, st.focus.id) or {}).path) then st.focus = nil end
 	if ev.ev == "action" and type(ev.act) == "string" then
 		local act, value = ev.act:match("^([^=]+)=(.*)$")
 		if act then return Kit.act(st, act, value) end
@@ -1405,14 +1435,111 @@ function Kit.resized(st)
 	if st.caret and ((st.fields and st.fields.focus) or st.project_focus) then st.callbacks.reveal(st.caret, "center") end
 end
 
+-- An Enter, space, x, o or digit that follows the same key within this is a held key; a sheet takes no ⏎
+-- for this long after it shows.
+local HELD_MS, SHOWN_MS = 600, 300
+
+local function now_ms(st)
+	return if st.api.now then st.api.now() else nil
+end
+
+-- Whether this key repeats the one before it. A key held down sends a stream of them.
+local function held_key(st, name)
+	local at = now_ms(st)
+	local held = at ~= nil and st.last_key == name and at - st.last_key_at < HELD_MS
+	st.last_key, st.last_key_at = name, at
+	return held
+end
+
+-- A sheet that just showed takes no ⏎: the press was meant for what it covers.
+local function just_shown(st)
+	local walk, at = st.walk, now_ms(st)
+	return walk ~= nil and walk.sheet and at ~= nil and walk.since ~= nil and at - walk.since < SHOWN_MS
+end
+
+-- Presses a control as a click does; a field takes the caret.
+local function press(st, entry)
+	if entry.field then Kit.event(st, { ev = "focus", id = entry.path, kbd = true })
+	else Kit.event(st, { ev = "action", act = entry.act, kbd = true }) end
+end
+
+-- Tab leaves the field that has the caret, which saves it as a click elsewhere does. Returns where it was.
+local function leave_caret(st)
+	local caret = Walk.caret(st)
+	if not caret then return nil end
+	if st.find then Kit.act(st, "kit-find-close"); return nil end
+	if st.project_focus then st.project_focus = nil
+	elseif st.write.form and st.write_focus then st.write_focus = nil
+	elseif st.secrets and st.secrets.form and st.secrets.form.focus then st.secrets.form.focus = nil
+	elseif st.fields and st.fields.focus then Write.leave_field(st)
+	elseif st.sources.form and st.sources.form.focus then st.sources.form.focus = nil
+	elseif st.git.form then st.git.form.focus = nil end
+	st.callbacks.focus("main.app")
+	return caret
+end
+
+-- The keyboard's focus: Tab and ⇧Tab walk the controls of what the reader is on (`st.walk`, from the last
+-- render), ⏎ or space presses the one with the ring, ⏎ presses a sheet's main button and ⌘⏎ its danger
+-- button. Returns true when the key was the focus's.
+function Kit.walk_key(st, key)
+	local name = key.name
+	local held = held_key(st, name)
+	st.held = held
+	if key.ctrl or key.alt then return false end
+	local walk, focus = st.walk, st.focus
+	if name == "tab" then
+		if key.meta or not walk or st.display or st.add_menu then return false end
+		-- A sheet holds the walk, also while it has no control.
+		if #walk.list == 0 then return walk.sheet == true end
+		local entry = Walk.move(st, key.shift == true, leave_caret(st))
+		if st.write.form then st.write.form.choice = nil end
+		st.callbacks.reveal(entry.path, "nearest")
+		return true
+	end
+	local caret = Walk.caret(st)
+	if name == "escape" and focus and not focus.gone and not caret and not key.meta and not key.shift then
+		st.focus = nil
+		return true
+	end
+	if (name == "enter" or name == "space") and not key.shift then
+		local enter = name == "enter"
+		if enter and walk and walk.sheet and (held or just_shown(st)) then return true end
+		if caret then return false end
+		if key.meta then
+			if not (enter and walk and walk.danger) then return false end
+			press(st, walk.danger)
+			return true
+		end
+		if focus then
+			-- Its control went: this press takes no other one.
+			if focus.gone then st.focus = nil; return true end
+			local entry = Walk.find(walk, focus.id)
+			if entry and not held then press(st, entry) end
+			return true
+		end
+		if enter and walk and walk.main and not Walk.typed_remote(st) then press(st, walk.main); return true end
+		return false
+	end
+	if focus and (focus.gone or not caret and (name == "j" or name == "k" or name == "up" or name == "down")) then
+		st.focus = nil
+	end
+	return false
+end
+
 function Kit.key(st, key, bound)
 	if not st or not st.entered and not st.active or type(key) ~= "table" then return false end
 	local name = key.name
 	local plain = not key.alt and not key.meta and not key.ctrl
 	if st.tour and not tour_blocked(st) then
+		if plain and name == "enter" and (held_key(st, name) or just_shown(st)) then return true end
 		if plain and name == "escape" then Kit.act(st, "kit-tour-dismiss")
 		elseif plain and (name == "right" or name == "enter") then Kit.act(st, "kit-tour-next")
 		elseif plain and name == "left" then Kit.act(st, "kit-tour-back") end
+		return plain
+	end
+	if st.active and Kit.walk_key(st, key) then return true end
+	if st.keys then
+		if plain and (name == "escape" or key.text == "?") then st.keys = nil end
 		return plain
 	end
 	if st.tip then
@@ -1455,12 +1582,24 @@ function Kit.key(st, key, bound)
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)
 		elseif st.only then Kit.act(st, "kit-column-all")
-		elseif st.cursor_key then st.cursor_key = nil
-		else return false end
+		elseif st.cursor_key then st.cursor_key = nil end
+		-- At Kit's base state esc stays in Kit: only the page's own controls leave it.
 		return true
 	end
 	if st.project_focus or st.find then
-		if plain and name == "enter" and st.find then return Kit.act(st, "kit-find-close") end
+		if plain and name == "enter" and st.find then
+			Kit.act(st, "kit-find-close")
+			if st.query.text == "" then return true end
+			-- The cursor goes to the first match, and the only match opens.
+			Kit.progress(st)
+			local first = st.visible[1]
+			if first then
+				st.cursor_key = first.key
+				reveal_row(st, first)
+				if #st.visible == 1 and st.hidden_rows == 0 then select_item(st, first) end
+			end
+			return true
+		end
 		if plain and name == "enter" then
 			local item = st.selected and st.model.items[st.model.by_key[st.selected]]
 			local col = st.model.columns[st.column]
@@ -1475,7 +1614,13 @@ function Kit.key(st, key, bound)
 		end
 		return true
 	end
-	if bound then return Kit.act(st, bound.act, bound.value) end
+	-- A host with no keys sheet of its own (`own_keys`: its other keys) gets Kit's.
+	if st.callbacks.own_keys and plain and key.text == "?" then st.keys = true; return true end
+	if bound then
+		-- A held x or o would turn the cell off and on again (`walk_key` saw the key).
+		if st.held and (bound.act == "kit-x" or bound.act == "kit-o") then return true end
+		return Kit.act(st, bound.act, bound.value)
+	end
 	return false
 end
 

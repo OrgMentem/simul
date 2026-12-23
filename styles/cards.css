@@ -2271,7 +2271,7 @@ html.tn-touch .ar-card.is-open {
 }
 /* end short copy */
 
-@media (max-width: 520px) {
+@media (max-width: 520px) and (max-height: 640px) {
 	/* Carousel sizes the open card between neighbour headers. Replying on the phone, it takes the lane but the next header (user, 2026-11-04). */
 	.ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) .ar-lane {
 		& .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
@@ -2281,6 +2281,8 @@ html.tn-touch .ar-card.is-open {
 			height: calc(100% - 36px);
 		}
 	}
+}
+@media (max-width: 520px) {
 	/* The text box takes what is left. */
 	.ar-card.is-open {
 		& > * {
@@ -2521,10 +2523,17 @@ html.tn-touch .ar-card.is-open {
    So the layout also holds while Tern's phone shell says the user types
    (`#panel.ph-typing`, set on the phone itself) into this pane (a pane
    beside it has the class too) and the open card can take a reply
-   (`is-ready`, lib/text_leave.luau). The lane keeps its resting
+   (`is-ready`, lib/text_leave.luau).
+   Only in a window at most 640px high: Tern says the user types as the
+   finger lifts, and shrinks the window when iOS announces the keyboard, a
+   frame or more later. Without the height the composer first dropped to the
+   foot of the whole screen, then jumped over the keyboard (user, 2026-12-23:
+   "the composer moves in 2-3 steps"). An upright iPhone is 667px or more
+   at rest and about 620px or less with its keyboard; top.css has the other
+   half ("The room the row leaves"). The lane keeps its resting
    `scroll-padding-top`, so a "start" reveal puts the card where it rests
    once the keyboard is down; aimed at the top, it jumped past it. */
-@media (max-width: 640px) {
+@media (max-width: 640px) and (max-height: 640px) {
 	.sf-region.sf-region .ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) {
 		& .ar-lane .ar-lane-body {
 			padding-bottom: 0;

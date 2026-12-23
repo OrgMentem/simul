@@ -661,6 +661,8 @@
 	}
 	[data-surface^='plugin.simul.'] :is(.ar-set-r,.ar-pg-f) .sf-editor { padding-top: 9px; padding-bottom: 9px; }
 
+}
+@media (max-width: 640px) and (max-height: 640px) {
 	/* Replying hides lane facts too (user, 2026-11-04: "see more of the card as they respond"). */
 	.sf-region.sf-region .ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) .ar-lhead {
 		display: none;

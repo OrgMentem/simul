@@ -243,7 +243,7 @@ This step requires the maintainer's tern-plugin-kit and ImageMagick.
 `tools/shots.sh` captures the screenshots for the documentation in `docs/assets/screenshots/`.
 `tools/shots.sh --help` lists its modes. The script reads its argument first:
 an unknown mode starts no sandbox and writes no screenshot.
-After a new `agents-lean.png` capture, update the README crop with ImageMagick:
+After a new `agents-lean.png` capture, update the crop on the documentation's home page with ImageMagick:
 
 ```sh
 magick docs/assets/screenshots/agents-lean.png -crop 3456x1050+0+83 +repage \
@@ -251,6 +251,18 @@ magick docs/assets/screenshots/agents-lean.png -crop 3456x1050+0+83 +repage \
 ```
 
 Keep all three lane headings visible. Adjust the crop if the capture size changes.
+
+The README has its own images in `docs/assets/readme/`. Capture them again when
+the views that they show change:
+
+```sh
+tools/shots.sh readme
+tools/readme-art
+```
+
+The first command captures the `showcase` scenario into a temporary folder. The
+second one frames those captures and writes the WebP files. Look at each file,
+and keep the README's alt text true to what it shows.
 
 ## Try it without touching your Tern (maintainer only)
 
@@ -299,6 +311,7 @@ To switch the open sandbox, run `prototype/run scenario NAME` or choose
 | `idle-lapse` | `idle-compact` with “Split the importer” going from 17 minutes of cache time through compaction to cold in 45 seconds. Run the scenario again to replay it. |
 | `tiers` | `baseline` with two warm idle agents before the cold agents. The rail has a gap before the first cold pip. |
 | `midturn` | `pair` and two working agents in Needs you that wait for you to act outside the chat: NAS asked in its text, SIGN called the `needs_you` tool. |
+| `showcase` | The README's images: four agents need you, four cards work (one is a crew) and five agents are idle, over eight projects in three spheres. |
 
 Use the palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unconfirmed`, `fixture-send-changed`, and `fixture-send-unreadable`

@@ -3,6 +3,7 @@
 # With no argument, capture projects, roster layouts, dialogs, the composer and replies.
 # Select asks, dialog, rail, active, idle, cold, crews, new-agent, settings, stream,
 # native, widget, case, code, layers, tour or spheres to capture that group.
+# `readme` captures the README's raw images, not the docs'.
 # The settings checks keep their images in a temporary directory.
 # `tools/shots.sh --help` lists the modes and where each writes. The argument is
 # read first: an unknown mode, an empty one or a second argument is an error that
@@ -38,6 +39,9 @@ there. With no MODE it captures the full set the docs use. Modes:
              With that directory set, SIMUL_SPHERES_SIZE can select
              wide-dark, wide-light, narrow, phone or phone-side.
   moves      Move folder flow at five sizes (SIMUL_MOVE_SHOTS or /tmp/simul-move-shots)
+  readme     the README's raw captures of the showcase scenario, opaque, in
+             ${SIMUL_README_RAW:-${TMPDIR:-/tmp}/simul-readme-raw}: desk,
+             projects, focus and phone-*.png (needs ImageMagick)
   -h, --help this text; nothing is started
 USAGE
 }
@@ -49,7 +53,7 @@ if [ $# -gt 0 ]; then
 		usage
 		exit 0
 		;;
-	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | rewind | case | code | layers | tour | spheres | moves) ;;
+	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | rewind | case | code | layers | tour | spheres | moves | readme) ;;
 	*)
 		echo "shots.sh: unknown mode '$1'" >&2
 		usage >&2
@@ -844,6 +848,182 @@ if [ "${1:-}" = case ]; then
 	t key 1
 	t ctl phone on
 	shot phone-needs
+	t log
+	exit
+fi
+
+# The README's raw captures: the showcase scenario over a private spheres file
+# and focus file (never the Mac's Focus). Each frame is opaque; the desktop
+# ones and phone-side are cut to Simul, without Tern's tab bar, frame and grip.
+if [ "$MODE" = readme ]; then
+	command -v magick >/dev/null || { echo "shots.sh: readme needs ImageMagick (magick)" >&2; exit 1; }
+	OUT=${SIMUL_README_RAW:-${TMPDIR:-/tmp}/simul-readme-raw}
+	mkdir -p "$OUT"
+	scratch=$(mktemp -d /tmp/simul-readme-shots.XXXXXX)
+	scratch=$(cd "$scratch" && pwd -P)
+	trap 'if [ "$?" -ne 0 ]; then t log >&2 || true; fi; t stop >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+	export SIMUL_FIXTURE_SCENARIO=showcase XDG_CONFIG_HOME=$scratch/config XDG_STATE_HOME=$scratch/state
+	export XDG_DATA_HOME=$scratch/data XDG_CACHE_HOME=$scratch/cache SIMUL_FIXTURE_ROOT=$scratch/work
+	mkdir -p "$XDG_CONFIG_HOME/simul" "$XDG_STATE_HOME/simul" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+	for project in ledger-app harbor-ci atlas-docs pixel-forge raven-kit papyrus quill-notes mailroom; do
+		mkdir -p "$SIMUL_FIXTURE_ROOT/$project"
+	done
+	# Folders are absolute: the poll that sorts agents into spheres reads `~`
+	# as the person's home.
+	jq -n --arg root "$SIMUL_FIXTURE_ROOT" '
+		def folders: split(" ") | map({kind: "folder", value: "\($root)/\(.)"});
+		{version: 2, owner: "tools", spheres: [
+			{name: "work", modes: ["Work"], auto_adds: ("ledger-app harbor-ci atlas-docs pixel-forge" | folders)},
+			{name: "open-source", auto_adds: ("raven-kit papyrus" | folders)},
+			{name: "home", modes: ["Personal"], auto_adds: ("quill-notes mailroom" | folders)}
+		], editors: {simul: {seeded: 1}}}' >"$XDG_CONFIG_HOME/simul/spheres.json"
+	# Wait up to 10 s until SELECTOR matches N nodes.
+	wait_count() {
+		local i
+		for ((i = 0; i < 50; i++)); do
+			if t ctl tree "$1" | jq -e --argjson n "$2" '.count == $n' >/dev/null; then return 0; fi
+			sleep 0.2
+		done
+		echo "shots.sh: expected $2 of $1" >&2
+		return 1
+	}
+	# Open the needs-you card that SELECTOR names, and check that it is TITLE's.
+	open_needs() {
+		tap_title "$1"
+		sleep 1.5
+		t ctl tree '.ar-card.is-open .ar-card-title' | jq -e --arg title "$2" 'any(.nodes[]?; .text == $title)' >/dev/null || {
+			echo "shots.sh: \"$2\" did not open" >&2
+			return 1
+		}
+	}
+	# A fresh scenario: no open card, and ages and caches count from now.
+	showcase() {
+		t key escape
+		scenario showcase
+	}
+	# `readme_shot NAME [simul]`: an opaque frame in $OUT; `simul` cuts it to
+	# Simul's own surface (the frame is at the display's scale). The working
+	# spinner's smallest frame is a lone dot: a frame that caught it is taken
+	# again, a few times at most.
+	readme_shot() {
+		local frame=$scratch/$1.png cut band px view try
+		sleep 3
+		for try in 1 2 3 4 5 6 7 8; do
+			t shot "$frame" >/dev/null
+			px=$(magick "$frame" -format '%w' info:)
+			view=$(t ctl state | jq -c '.viewport')
+			# A band over the first spinner in view, where every frame but
+			# the dot has ink.
+			band=$(t ctl tree '.sf-spinner' | jq -r --argjson px "$px" --argjson view "$view" '
+				($px / $view[0]) as $s
+				| [.nodes[]?.rect | select(.[0] >= 0 and .[1] >= 0 and .[0] + .[2] <= $view[0] and .[1] + .[3] <= $view[1])][0]
+				| if . == null then empty else
+					"\(.[2] * $s | round)x\(.[3] * $s / 4 | round)+\(.[0] * $s | round)+\((.[1] + .[3] * 0.14) * $s | round)" end')
+			if [ -z "$band" ] || magick "$frame" -crop "$band" +repage -format '%[fx:standard_deviation]' info: |
+				awk '{ exit !($1 > 0.02) }'; then
+				break
+			fi
+			sleep 0.13
+		done
+		if [ "${2:-}" = simul ]; then
+			cut=$(t ctl tree "[data-surface^='plugin.simul.']" | jq -er --argjson px "$px" --argjson view "$view" '
+				($px / $view[0]) as $s | [.nodes[].rect] | max_by(.[2] * .[3]) | map(. * $s | round) | "\(.[2])x\(.[3])+\(.[0])+\(.[1])"')
+			magick "$frame" -crop "$cut" +repage "$frame"
+		fi
+		[ "$(magick "$frame" -format '%[opaque]' info:)" = True ] || { echo "shots.sh: $1.png is not opaque" >&2; return 1; }
+		mv "$frame" "$OUT/$1.png"
+		printf '%s\n' "$OUT/$1.png"
+	}
+	# Both themes of the window as it stands.
+	both_themes() {
+		readme_shot "$1-dark" simul
+		t theme light
+		readme_shot "$1-light" simul
+		t theme dark
+	}
+	start
+	# The sandbox window is glass; a web page shows that as washed out.
+	t ctl glass 100
+	t theme dark
+	t size 1490 860
+	# Projects lists each agent under its project.
+	t key 2
+	t click '.ar-vm-eye.is-layers'
+	t click '.ar-vm-b[title^="Agents"]'
+	for lane in 'needs you' working idle; do t click "[title=\"Show $lane in the row\"]"; done
+	t key escape
+	t key 1
+
+	showcase
+	open_needs '.ar-lane.is-needs .ar-card' 'Move exports to the new schema'
+	both_themes desk
+
+	showcase
+	t size 1280 820
+	t key 2
+	wait_count '.ar-pbox .ar-pname' 8
+	both_themes projects
+	# The same page, following a Focus named Work: a shorter window, which the
+	# one sphere fills.
+	t size 1280 580
+	printf '{"version":2,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill","tint":"systemBlueColor"}},"at":%s,"by":"fixture"}\n' \
+		"$(date +%s)" >"$XDG_STATE_HOME/simul/focus.json"
+	wait_count '.ar-pbox .ar-pname' 4
+	both_themes focus
+	rm "$XDG_STATE_HOME/simul/focus.json"
+	wait_count '.ar-pbox .ar-pname' 8
+
+	# --- The phone shell ---
+	t key 1
+	showcase
+	t ctl phone on
+	t size 390 844
+	t ctl home-indicator 34
+	readme_shot phone-queue
+	open_needs '.ar-lane.is-needs .ar-card' 'Move exports to the new schema'
+	readme_shot phone-answer
+	t theme light
+	readme_shot phone-answer-light
+	t theme dark
+	showcase
+	open_needs '.ar-lane.is-needs .ar-card:nth-child(2)' 'Triage the security audit'
+	# The question under the card's header, over the deck and its buttons.
+	delta=$(jq -n \
+		--argjson head "$(t ctl tree '.ar-card.is-open .ar-card-main' | jq -c '.nodes[0].rect')" \
+		--argjson ask "$(t ctl tree '.ar-card.is-open [data-role="omp.ask.intro"]' | jq -c '.nodes[0].rect')" \
+		'$ask[1] - $head[1] - $head[3] - 8 | round')
+	t ctl move 190 520
+	t ctl wheel 0 "$delta"
+	# The pointer leaves the card, so no button shows its hover.
+	t ctl move 380 830
+	readme_shot phone-deck
+	# A reply with the keyboard up: the window keeps the height above it.
+	showcase
+	t ctl home-indicator 0
+	open_needs '.ar-lane.is-needs .ar-card' 'Move exports to the new schema'
+	t click '.ar-card.is-open .ar-reply .sf-editor'
+	t size 390 464
+	sleep 0.5
+	t click '.ar-card.is-open .ar-reply .sf-editor'
+	wait_count '.ar-card.is-open .ar-reply .sf-editor.focused' 1
+	t ctl commit '"Tonight works. Snapshot the old table first."' | jq -e '.ok' >/dev/null
+	readme_shot phone-reply
+	t key cmd+a
+	t key backspace
+	t key escape
+	t size 390 844
+	t ctl home-indicator 34
+	showcase
+	t key 2
+	wait_count '.ar-pbox .ar-pname' 8
+	readme_shot phone-projects
+	t key 1
+	showcase
+	t size 874 402
+	t ctl home-indicator 21
+	# The failed turn: the whole card fits this height.
+	open_needs '.ar-lane.is-needs .ar-card:nth-child(3)' 'Cut the nightly build time'
+	readme_shot phone-side simul
 	t log
 	exit
 fi

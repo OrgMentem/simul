@@ -80,16 +80,16 @@ do
 	agent = {}
 	tick()
 	check("nor does an awake agent whose feed is not in yet", #sent == 0 and RoleSwitch.waking(31))
-	agent = { current_model = GLM, model_role = "smol" }
+	agent = { current_model = GLM, model_role = "smol", omp_session = "a" }
 	tick()
 	check("the first press goes by the live feed", #sent == 1 and sent[1] == "alt+p" and not RoleSwitch.waking(31), table.concat(sent, " "))
-	agent = { current_model = OPUS, model_role = "slow" }
+	agent = { current_model = OPUS, model_role = "slow", omp_session = "a" }
 	tick()
 	check("the switch ends on the role", not RoleSwitch.busy(31) and #sent == 1 and #notes == 0)
 
 	start(32, "low", { effort = "low" })
 	done(nil)
-	agent = { current_model = OPUS, model_role = "default", effort_configured = "low" }
+	agent = { current_model = OPUS, model_role = "default", effort_configured = "low", omp_session = "a" }
 	tick()
 	check("an agent that wakes on the level needs no press", #sent == 0 and #notes == 0 and not RoleSwitch.busy(32))
 
@@ -118,6 +118,28 @@ do
 	tick()
 	late[1]()
 	check("another session opened in the pane meanwhile gets no press", #sent == 0 and #notes == 1 and notes[1] == "Role not switched: its session changed" and not RoleSwitch.busy(33), notes[1])
+	-- Between two presses too: the first moved the role, then a /resume.
+	start(34, "slow")
+	done(nil)
+	agent = { current_model = GLM, model_role = "default", omp_session = "a" }
+	tick()
+	local first = #sent
+	agent = { current_model = GLM, model_role = "smol", omp_session = "b" }
+	tick()
+	check("a session opened between two presses gets no press", first == 1 and #sent == 1 and notes[1] == "Role not switched: its session changed" and not RoleSwitch.busy(34), first .. " " .. #sent .. " " .. tostring(notes[1]))
+	-- The old feed goes before the pane's new session is known.
+	start(36, "slow")
+	done(nil)
+	agent = { current_model = GLM, model_role = "default", omp_session = "a" }
+	tick()
+	agent = { omp_session = "a" }
+	tick()
+	check("a feed that ends between two presses gets no press", #sent == 1 and RoleSwitch.busy(36), tostring(#sent))
+	tick(RoleSwitch.STEP_S + 1)
+	check("and the switch ends in time", #sent == 1 and notes[1] == "Could not confirm the role switch" and not RoleSwitch.busy(36), notes[1])
+	local before = asked
+	start(35, "slow", { agent = function() return { sleep = "asleep", current_model = OPUS, model_role = "default" } end })
+	check("an agent whose session is not known does not wake for a switch", asked == before and #sent == 0 and #notes == 1 and not RoleSwitch.busy(35) and not RoleSwitch.waking(35), notes[1])
 end
 
 -- The steps: one press, then wait for the feed to show the change.

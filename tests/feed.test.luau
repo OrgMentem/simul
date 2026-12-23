@@ -131,6 +131,12 @@ check("session suffix", Feed.session_id(PATH) == "alpha")
 check("last underscore wins", Feed.session_id("/sessions/time_with_underscores_alpha.jsonl") == "alpha")
 check("invalid suffix rejects", Feed.session_id("/sessions/time_bad id.jsonl") == nil)
 check("missing suffix rejects", Feed.session_id("/sessions/alpha.jsonl") == nil)
+do
+	local facts: any = { omp_session = "alpha", turn = "t", last = { model = "m" } }
+	local other = Feed.kept(facts, "/sessions/time_beta.jsonl")
+	check("what a session last ran on does not show for the next one in its pane", other.last == nil and other.turn == "t" and facts.last ~= nil)
+	check("and stays for its own, or while the transcript is not known", Feed.kept(facts, PATH) == facts and Feed.kept(facts, nil) == facts)
+end
 check("different session path rejects", Feed.validate(sample(), OTHER) == nil)
 do
 	local value = sample()

@@ -243,17 +243,10 @@ This step requires the maintainer's tern-plugin-kit and ImageMagick.
 `tools/shots.sh` captures the screenshots for the documentation in `docs/assets/screenshots/`.
 `tools/shots.sh --help` lists its modes. The script reads its argument first:
 an unknown mode starts no sandbox and writes no screenshot.
-After a new `agents-lean.png` capture, update the crop on the documentation's home page with ImageMagick:
 
-```sh
-magick docs/assets/screenshots/agents-lean.png -crop 3456x1050+0+83 +repage \
-  -resize 1440x -strip -quality 88 docs/assets/screenshots/roster-overview.webp
-```
-
-Keep all three lane headings visible. Adjust the crop if the capture size changes.
-
-The README has its own images in `docs/assets/readme/`. Capture them again when
-the views that they show change:
+The README has its own images in `docs/assets/readme/`. The documentation's home
+page uses the hero from there too. Capture them again when the views that they
+show change:
 
 ```sh
 tools/shots.sh readme

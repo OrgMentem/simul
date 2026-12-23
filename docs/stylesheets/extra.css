@@ -115,12 +115,15 @@
   color: var(--md-default-fg-color);
 }
 
+[data-md-color-scheme="default"] .mdx-hero__art--dark,
+[data-md-color-scheme="slate"] .mdx-hero__art--light {
+  display: none;
+}
+
 .mdx-hero__image {
   display: block;
   width: 100%;
   height: auto;
-  border: 0.05rem solid var(--md-default-fg-color--lightest);
-  border-radius: 0.35rem;
 }
 
 @media screen and (max-width: 44.9375em) {

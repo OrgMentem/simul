@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.473.6
+
+- Simul no longer stops when a working agent streams a very long reply. Before, cards in **Needs you** did not close, load or send a message, and a new agent did not start, for up to 5 minutes at a time.
+
 ## Changes in 0.473.5
 
 - Simul's description in Tern's plugin settings now says what Simul does for you: it brings you one coding agent at a time, the most urgent first. Nothing else changes in the app.

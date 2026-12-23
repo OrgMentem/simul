@@ -77,6 +77,11 @@ end
 -- without Simul's extension never does.
 Hibernate.FEED_S = 4
 
+-- Longer than Tern takes to stop the program of a pane it hibernates: 4 s after
+-- it asks and 4 s after SIGTERM; then it kills it or leaves the pane awake. So
+-- one that ran this long ago and still runs is awake.
+Hibernate.STOP_S = 10
+
 -- Whether `pane` still sleeps or wakes in a `tern inspect --json` answer; nil
 -- when the answer does not hold the pane.
 function Hibernate.asleep(info: any, pane: number): boolean?
@@ -93,20 +98,28 @@ end
 -- of Simul's extension too, so its feed can confirm a command. A refused wake
 -- fails only while the pane still sleeps: it may have woken by itself. A pane
 -- the list does not call asleep (`listed` false) is looked at first, and
--- woken only when it sleeps.
-function Hibernate.step(api: any, window: string, cli: string, pane: number, session: string?, wake: any, now: number, listed: boolean): (string?, string?)
+-- woken unless it is awake. When Tern's CLI is missing (`cli` nil) or does not
+-- answer the look after the wake either, the omp of the extension's feed
+-- decides: Tern stops the program of a pane it hibernates, so the pane where
+-- the same one runs for STOP_S is awake (the session can run in another pane).
+function Hibernate.step(api: any, window: string, cli: string?, pane: number, session: string?, wake: any, now: number, listed: boolean): (string?, string?)
 	local RC = require("./rewind_card")
 	local function look(done: (asleep: boolean?) -> ())
-		api.process.run({ cli, "inspect", "--window", window, "--json" }, { timeout_ms = 5000 }, function(result: any)
+		local started = cli ~= nil and pcall(api.process.run, { cli, "inspect", "--window", window, "--json" }, { timeout_ms = 5000 }, function(result: any)
 			local ok, info = pcall(api.json.decode, if result.status == 0 then result.stdout else "null")
 			done(if ok then Hibernate.asleep(info, pane) else nil)
 		end)
+		if not started then done(nil) end
 	end
 	if wake.at == nil then
 		wake.at = now
 		local function begin()
 			RC.begin_wake(api, wake, session, function(done: (string?) -> ())
-				Hibernate.wake(api, window, cli, pane, done)
+				if cli == nil then
+					done("the host half has not found the Tern CLI")
+				elseif not pcall(Hibernate.wake, api, window, cli, pane, done) then
+					done("Tern's CLI did not run")
+				end
 			end)
 		end
 		if listed then
@@ -141,12 +154,21 @@ function Hibernate.step(api: any, window: string, cli: string, pane: number, ses
 		wake.looking = true
 		local why = wake.why
 		look(function(asleep: boolean?)
-			wake.looking = false
 			if asleep == false then
-				wake.drew = os.time()
-			elseif why ~= nil then
-				wake.refused = why
+				wake.looking, wake.drew = false, os.time()
+				return
+			elseif asleep or wake.omp == nil then
+				wake.looking, wake.refused = false, why
+				return
 			end
+			RC.running(api, session, function(pid: number?, at: number?)
+				wake.looking = false
+				if pid ~= wake.omp or at ~= pane then
+					wake.refused = why
+				elseif os.time() - wake.ran >= Hibernate.STOP_S then
+					wake.awake = true
+				end
+			end)
 		end)
 	end
 	return nil, nil

@@ -164,19 +164,26 @@ function RC.wake(api: any, key: string, req: string, session: string?, run: (don
 	RC.begin_wake(api, wake, session, run)
 end
 
--- The same for any record of a wake (lib/hibernate.luau `step`).
-function RC.begin_wake(api: any, wake: { finished: boolean?, why: string?, since: number? }, session: string?, run: (done: (string?) -> ()) -> ())
-	local function go(live: boolean)
-		wake.since = if live then nil else os.time()
-		run(function(why: string?) wake.finished, wake.why = true, why end)
-	end
+-- The omp of `session`'s feed while its process runs: its pid and the pane it
+-- names, else nothing.
+function RC.running(api: any, session: string?, done: (pid: number?, pane: number?) -> ())
 	local file = RC.side(api, session, "json")
 	local ok, raw = pcall(api.fs.read, file, 1024 * 1024)
 	local decoded, feed = pcall(api.json.decode, if ok and type(raw) == "string" then raw else "null")
 	local pid = if decoded and type(feed) == "table" then tonumber(feed.pid) else nil
-	if pid == nil then return go(false) end
+	if pid == nil then return done(nil, nil) end
 	api.process.run({ "/bin/ps", "-p", string.format("%d", pid), "-o", "pid=" }, { timeout_ms = 2000 }, function(result: any)
-		go(result.status == 0)
+		if result.status == 0 then done(pid, tonumber(feed.pane)) else done(nil, nil) end
+	end)
+end
+
+-- The same for any record of a wake (lib/hibernate.luau `step`): `omp` is the
+-- pid that ran before it, and `ran` when.
+function RC.begin_wake(api: any, wake: { finished: boolean?, why: string?, since: number?, omp: number?, ran: number? }, session: string?, run: (done: (string?) -> ()) -> ())
+	RC.running(api, session, function(pid: number?)
+		wake.omp, wake.ran = pid, os.time()
+		wake.since = if pid ~= nil then nil else os.time()
+		run(function(why: string?) wake.finished, wake.why = true, why end)
 	end)
 end
 

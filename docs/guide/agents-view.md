@@ -73,7 +73,8 @@ or a [whole crew](crews.md). Other closes, from a
 card, a crew tab, Arena or a closed window's row, happen at once.
 **Undo** `u` cancels a pending close within six seconds. `⌘Z` also works if
 no field or sheet takes the keys. Each eligible close or undo restarts the
-clock.
+clock. On the phone, **Undo** takes the place of the
+[active toggle's label](phone.md#use-the-bottom-bar).
 
 A closed agent then shows in one line at the foot of **Idle**, for example
 "3 closed · 4m". A close you make in Simul joins the line at once: the line

@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.464.0
+
+- On the phone, **Undo** for a close now shows in the lit half of the bottom bar's toggle, with the time left as a ring around it. The other half still switches the view, and **＋** stays in its place.
+- The time left to undo a close shows again after Simul comes back on screen. Before, the ring or line could look used up at once.
+
 ## Changes in 0.463.2
 
 - Spheres: In Kit, **Undo** of a rename puts the old name back in the open field. Before, the field kept the new name and said that it was not saved.

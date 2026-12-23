@@ -257,6 +257,7 @@
 		& .is-working:not(.is-zero) > .ar-row-n { background: var(--sf-c-accent); }
 		& .is-idle.is-due > .ar-row-n { background: var(--sf-c-error); }
 		& .is-zero > .ar-row-n { display: none; }
+		& .ar-row-lane > .is-undo > .ar-row-n { opacity: 1; z-index: 3; }
 		& .ar-row-lt:not(.ar-row-pt) { overflow: visible; }
 	}
 }

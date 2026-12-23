@@ -92,6 +92,10 @@ do
 	check("u takes the newest back", CloseUndo.undo(r, nil, h) == 3 and r.leaving_at[3] == nil)
 	check("a held card is out of the keyboard order until its undo", CloseUndo.held(r, 1) and not CloseUndo.held(r, 3))
 	check("a hold refreshes the lanes' order", opened[1] == "refresh")
+	local since = clock
+	clock += 1200
+	check("the row's Undo knows how long the clock has run", (CloseUndo.newest(r) :: any).age == 1200)
+	clock = since
 	advance(CloseUndo.MS + 1)
 	check("the first clock ran out after an undo: nothing goes yet", #sent == 0)
 	advance(4000 + CloseUndo.MS)

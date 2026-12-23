@@ -26,6 +26,11 @@ open card’s header to fold it and see the whole lane at normal brightness.
   **Needs you**. See [Read the Working count](crews.md#read-the-working-count).
 - **＋** opens the project picker for a [new agent](#new-agent).
 
+After you [close an agent](agents-view.md#open-a-card), the active half of the
+toggle becomes **Undo** for six seconds. The ring around it shows the time
+left, and a number shows how many closes wait. The other half still switches
+the view.
+
 Hold the lane toggle for recent agents and **Idle**. When **Idle: warm** or
 **Idle: cold** appears, it opens the first card of that kind. The menu offers
 [**Restart older omp**](../reference/troubleshooting.md#an-agent-still-uses-an-older-omp)

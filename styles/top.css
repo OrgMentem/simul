@@ -542,22 +542,15 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 }
 /* end short copy */
 
-/* ＋ and the Undo (lib/v_row.luau `plus_box`, 0.163.0): a close in its undo
+/* ＋ and the Undo (lib/v_row.luau `plus_box`, `undo_half`): a close in its undo
    time. The Mac: a pill before ＋, Undo and the title, over a draining line.
-   The phone, by the room the row leaves, with flex-basis switches: a basis
-   of (N − 100%) × 999 is huge in a box narrower than N, so that item takes
-   the visible first line alone and the next wraps under it, out of sight;
-   in a wider box it is 0. The plus box (96 px = a 44 px gap, 8 and ＋)
-   shows the ring in ＋'s place below that, else the gap and ＋; the
-   gap shows the pill (`↶ Undo`) from 72 px, else the ring. Find holding a
-   search leaves the box 44 px: the ring in ＋'s place. The ring runs out
-   clockwise from the top: two half discs in the spent colour, the left one
-   turning, and a mask until it passes the bottom (no animatable conic
-   angle). */
+   The phone (0.464.0): the lit half of the lit toggle, inside a ring that runs
+   out clockwise from the top: two half discs in the spent colour, the left
+   one turning, and a mask until it passes the bottom (no animatable conic
+   angle). The discs reach past the longest half, the half's capsule clips
+   them, and the face leaves 2.5 px of them. */
 .ar-row-plus { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; }
 .ar-row-plus:has(> .ar-row-find) { flex: 1 1 0; }
-.ar-row-undo { display: flex; flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
-.ar-row-undo3 { display: none; }
 .ar-app .ar-row .ar-un-pill {
 	position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 34px;
 	box-sizing: border-box; padding: 0 13px 0 11px; overflow: hidden; border: 1px solid var(--accent); border-radius: 22px;
@@ -567,70 +560,57 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .ar-un-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); font-weight: 400; }
 .ar-un-n { position: absolute; top: 0; right: 10px; z-index: 5; min-width: 14px; padding: 0 3px; border: 1.5px solid var(--_a); border-radius: 8px; background: var(--accent); color: var(--_a); font: 700 10px/11px var(--sans); text-align: center; }
 .ar-un-drain { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: ar-ac 6s linear both; }
-.ar-app .ar-row .ar-un-ring { position: relative; display: none; justify-content: center; min-width: 0; height: 44px; padding: 0; overflow: hidden; border: 0; background: none; }
-.ar-un-dial, .ar-un-face { position: absolute; left: 50%; width: 44px; height: 44px; margin-left: -22px; overflow: hidden; border-radius: 22px; background: var(--accent); }
-/* Each part is a whole disc, half of it filled by a gradient: Tern rounds a
-   corner by at most half the box's shorter side, so a 22 × 44 half disc came
-   out a rounded rectangle, and on the iPhone (0.163.0) the dial did not clip
-   its corners to its round edge. */
-.ar-un-dial > * { position: absolute; top: 0; left: 0; width: 44px; height: 44px; border-radius: 22px; background: linear-gradient(90deg, var(--_uc) 50%, transparent 50%); animation: ar-bc 6s linear both; }
-.ar-un-dial { --_uc: color-mix(in srgb, var(--accent) 16%, var(--_a)); }
-.ar-un-rs { z-index: 2; animation-name: ar-be; }
-.ar-un-rf { background: linear-gradient(90deg, transparent 50%, var(--_uc) 50%); }
-.ar-un-rm { z-index: 3; --_uc: var(--accent); animation-direction: reverse; }
-.ar-un-face { top: 3px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; margin-left: -19px; background: var(--_a); color: var(--sf-c-accent); }
-.ar-un-ring > .ar-un-n { right: auto; left: calc(50% + 8px); }
+/* The countdown's own delays: Tern ends every animation under a page it
+   brought back (`.sf-back *`, a delay of -60s !important), and this one tells
+   the time left (0.464.0). */
+.ar-app .ar-un-drain, .ar-app .ar-un-dial > * { animation-delay: 0s !important; }
+.ar-app.ar-app .ar-row .ar-row-half.is-undo {
+	cursor: pointer;
+	/* Its own word and an inline count keep their room, unseen; the phone's
+	   corner badge stays (view-menu.css). */
+	& > :is(.ar-row-fit, .ar-arena-label, .ar-arena-icon, .ar-row-n) { opacity: 0; }
+	& > .ar-un-face { position: absolute; }
+}
+.ar-un-dial, .ar-un-face { position: absolute; overflow: hidden; border-radius: 18px; }
+.ar-un-dial {
+	inset: 0; z-index: 1; background: var(--accent); --_uc: color-mix(in srgb, var(--accent) 22%, var(--_a));
+	& > * { position: absolute; top: 50%; left: 50%; width: 280px; height: 280px; margin: -140px 0 0 -140px; background: linear-gradient(90deg, var(--_uc) 50%, transparent 50%); animation: ar-bc 6s linear both; }
+	& > .ar-un-rs { animation-name: ar-be; }
+	& > .ar-un-rf { background: linear-gradient(90deg, transparent 50%, var(--_uc) 50%); }
+	& > .ar-un-rm { --_uc: var(--accent); animation-direction: reverse; }
+}
+.ar-un-face { inset: 2.5px; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 0 3px; border-radius: 16px; background: linear-gradient(var(--_j), var(--_j)), var(--_a); color: var(--sf-c-accent); font: 600 13px/1 var(--sans); }
+.ar-app .ar-row .ar-row-half .ar-un-w { display: flex; align-items: center; justify-content: center; gap: 4px; height: 17px; & .sf-icon { width: 14px; height: 14px; } }
+.ar-un-c { font-variant-numeric: tabular-nums; }
+/* A half that takes over a running clock, half a second a step. */
+.ar-app .ar-un-dial.is-s1 > * { animation-delay: -0.5s !important; }
+.ar-app .ar-un-dial.is-s2 > * { animation-delay: -1s !important; }
+.ar-app .ar-un-dial.is-s3 > * { animation-delay: -1.5s !important; }
+.ar-app .ar-un-dial.is-s4 > * { animation-delay: -2s !important; }
+.ar-app .ar-un-dial.is-s5 > * { animation-delay: -2.5s !important; }
+.ar-app .ar-un-dial.is-s6 > * { animation-delay: -3s !important; }
+.ar-app .ar-un-dial.is-s7 > * { animation-delay: -3.5s !important; }
+.ar-app .ar-un-dial.is-s8 > * { animation-delay: -4s !important; }
+.ar-app .ar-un-dial.is-s9 > * { animation-delay: -4.5s !important; }
+.ar-app .ar-un-dial.is-s10 > * { animation-delay: -5s !important; }
+.ar-app .ar-un-dial.is-s11 > * { animation-delay: -5.5s !important; }
 @keyframes ar-bd { 0% { opacity: 0; transform: scale(0.6); } }
 @keyframes ar-ac { to { transform: scaleX(0); } }
 @keyframes ar-be { to { transform: rotate(360deg); } }
 @keyframes ar-bc { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	/* The box never gives the ring less than its 44 px (user, 2026-11-23:
-	   the ring was cut with `Needs 2/2` or `Working 1/3` beside it): the lane
-	   toggle shrinks its halves' side padding instead (above). */
-	.ar-app .ar-row {
-		& .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
-		&.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
-		&:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
-		& .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
-		& .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
-	}
-	.ar-app.is-thumb-left .ar-row:not(.is-open) {
-		& :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
-		& .ar-row-undo { margin: 0 0 0 8px; }
-	}
-	.ar-app {
-		& .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
-		& .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
-		& .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
-	}
+	/* With the toggles in the row, the Undo is in one of them. */
+	.ar-app:where(html.tn-touch *, :not(.is-kit)) .ar-row .ar-un-pill { display: none; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	/* The box never gives the ring less than its 44 px (user, 2026-11-23:
-	   the ring was cut with `Needs 2/2` or `Working 1/3` beside it): the lane
-	   toggle shrinks its halves' side padding instead (above). */
-	.ar-app .ar-row {
-		& .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
-		&.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
-		&:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
-		& .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
-		& .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
-	}
-	.ar-app.is-thumb-left .ar-row:not(.is-open) {
-		& :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
-		& .ar-row-undo { margin: 0 0 0 8px; }
-	}
-	.ar-app {
-		& .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
-		& .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
-		& .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
-	}
+	/* With the toggles in the row, the Undo is in one of them. */
+	.ar-app:where(html.tn-touch *, :not(.is-kit)) .ar-row .ar-un-pill { display: none; }
 }
 /* end short copy */
 
-/* Upright, the pill has room for `↶ Undo` alone; on its side, the title too. */
+/* A narrow Mac window in Kit: the pill has room for `↶ Undo` alone. */
 @media (max-width: 640px) {
 	.ar-app .ar-row .ar-un-t { display: none; }
 }

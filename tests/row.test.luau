@@ -260,4 +260,35 @@ do
 	check("a field in the row keeps the row shown at any width", shown(ctx.ui) and shown(search) and not shown(message.ui) and not shown(wide_ctx.ui) and not shown(ctx_of().ui))
 end
 
+-- Undo while a close waits (0.464.0): the lit half of the lit toggle takes
+-- the close back, the rest of the toggle still switches, and ＋ stays.
+do
+	local function waiting(over, age, dial)
+		local ctx = ctx_of(over)
+		ctx.undo = { pane = 101, title = "SHIP", gen = 1, count = (over or {}).count or 1, age = age or 0, dial = dial or { age = 0 } }
+		return ctx
+	end
+	local function dial_of(half)
+		return Fake.find(half, function(n) return n.p ~= nil and Fake.has_class(n, "ar-un-dial") end)
+	end
+	for _, case in { { lane = "needs", other = "lane=working" }, { lane = "working", other = "lane=needs" }, { lane = "idle", other = "lane=needs" } } do
+		local lane = Fake.by_key(Row.render(waiting({ lane = case.lane })), "lane")
+		local half = Fake.by_key(lane, case.lane)
+		check(case.lane .. ": the lit half undoes, the toggle still switches", Fake.act(half) == "close-undo=101" and dial_of(half) ~= nil and Fake.act(lane) == case.other)
+	end
+	local ctx = waiting({ view = "projects" })
+	local row = Row.render(ctx)
+	check("in Arena the lit half of its toggle undoes, not a lane", Fake.act(Fake.by_key(Fake.by_key(row, "views"), "projects")) == "close-undo=101" and dial_of(Fake.by_key(row, "lane")) == nil)
+	ctx.ui.arena_kit = true
+	row = Row.render(ctx)
+	check("in Kit, Kit's half", Fake.act(Fake.by_key(Fake.by_key(row, "views"), "kit")) == "close-undo=101")
+	local dial = { age = 0 }
+	Row.render(waiting({ lane = "needs" }, 0, dial))
+	local kept = dial_of(Fake.by_key(Row.render(waiting({ lane = "needs" }, 3000, dial)), "lane"))
+	check("a render in between leaves the running ring alone", not string.find(kept.p.class, "is-s", 1, true), kept.p.class)
+	local moved = dial_of(Fake.by_key(Row.render(waiting({ lane = "working" }, 3000, dial)), "lane"))
+	check("the other half takes the ring over where the clock is", Fake.has_class(moved, "is-s6"), moved.p.class)
+	check("no close waits: no Undo", Fake.act(Fake.by_key(Fake.by_key(Row.render(ctx_of()), "lane"), "needs")) == nil)
+end
+
 T.done()

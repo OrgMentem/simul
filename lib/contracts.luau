@@ -2919,7 +2919,7 @@ export type ViewCtx = {
 	-- lanes leave these cards out. `undo`: the newest, for the row's Undo
 	-- (lib/v_row.luau); `gen` keys its draining parts, `count` the closes.
 	held: { [number]: { title: string, gen: number } }?,
-	undo: { pane: number, title: string, gen: number, count: number }?,
+	undo: { pane: number, title: string, gen: number, count: number, age: number, dial: { place: string?, age: number } }?,
 	-- The idle lane's closed sessions (lib/recent_closed.luau, newest first),
 	-- whether one came after the last open fold, whether their fold line is
 	-- open and whether it shows them all (lib/v_recent_closed.luau).

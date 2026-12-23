@@ -27,12 +27,18 @@ function M.valid_icon(value: any): boolean
 	return type(value) == "string" and known[value] == true
 end
 
--- A remembered path predates explicit kinds.
+function M.valid_kind(kind: any): boolean
+	return kind == "sphere" or kind == "initial" or kind == "icon" or kind == "file"
+end
+
+-- With no choice of its own a project has the kind "sphere": the logo of its
+-- sphere, or the initial while that has none. A remembered path predates
+-- explicit kinds.
 function M.kind(settings: any, name: string): string
 	local kind = settings and settings.mark_kinds and settings.mark_kinds[name]
-	if kind == "initial" or kind == "icon" or kind == "file" then return kind end
+	if M.valid_kind(kind) then return kind end
 	local path = settings and settings.logos and settings.logos[name]
-	return if type(path) == "string" and path ~= "" then "file" else "initial"
+	return if type(path) == "string" and path ~= "" then "file" else "sphere"
 end
 
 function M.glyph(U: any, id: string?): any

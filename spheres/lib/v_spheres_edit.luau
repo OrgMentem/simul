@@ -221,6 +221,12 @@ local function grid(st, ctx, cards, key, path, draw)
 	return U.el("div", { key = key, class = "sph-grid", drag = if st.reason then nil else "sph:card-drag" }, children)
 end
 
+-- A sphere's own logo (`ctx.sphere_logos`: image blob ids by sphere name).
+local function sphere_logo(ctx, name)
+	local blob = ctx.sphere_logos and ctx.sphere_logos[name]
+	return if blob then U.logo(blob) else nil
+end
+
 local function group(st, ctx, name, cards, sphere, suggestions, path, draw)
 	local other = name == Mode.OTHER
 	local key = "g-" .. name
@@ -231,7 +237,8 @@ local function group(st, ctx, name, cards, sphere, suggestions, path, draw)
 	local title = (if folded then "Show " else "Fold ") .. label
 	local head_kids = {
 		action("div", "fold", "sph-fold", title, "sph:fold=" .. name,
-			{ U.div("sph-fold-title", { U.text("ar-pgname", label, "name"), U.icon(if folded then "chev-r" else "chev") }, "title"),
+			{ U.div("sph-fold-title", labeled(U.text("ar-pgname", label, "name"), if sphere then sphere_logo(ctx, name) else nil,
+				U.icon(if folded then "chev-r" else "chev")), "title"),
 				U.text("ar-pgcount", U.plural(count, "project", "projects"), "count") },
 			{ role = "button", ["aria-expanded"] = tostring(not folded) }),
 	}
@@ -514,7 +521,7 @@ local function list_items(st, sheet, name, list, live, kids)
 	if e then table.insert(kids, e) end
 end
 
-local function edit_body(st, sheet, body)
+local function edit_body(st, ctx, sheet, body)
 	local s, ro = sheet.base, st.reason ~= nil
 	-- The sphere in the file applies each control at once; the new-project
 	-- step's sheet (save_draft) keeps its choices until Save.
@@ -528,7 +535,7 @@ local function edit_body(st, sheet, body)
 	end
 	local e = error_node(st, "name")
 	if e then table.insert(body, e) end
-	for _, control in { "name", "folder" } do
+	for _, control in { "name", "folder", "logo" } do
 		local wait = checking(st, control)
 		if wait then table.insert(body, U.div("sph-wait", { wait }, "wait-" .. control)) end
 	end
@@ -540,6 +547,18 @@ local function edit_body(st, sheet, body)
 		else input("folder", sheet.folder, "No projects folder", "sph-path", if live then "Projects folder (⏎ applies)" else "Projects folder"))
 	e = error_node(st, "folder")
 	if e then table.insert(body, e) end
+	if not st.save_draft then
+		-- The picture itself stands in for the label's icon once it loads.
+		table.insert(body, U.div("sph-label", labeled(U.text("", "Logo", "label"), sphere_logo(ctx, s.name) or U.icon("image"),
+			Info.mark(st.ui, "spheres-logo", "Logo", {
+				"Projects in this sphere that have no mark of their own show this logo.",
+				"Use a PNG file of at most 256 KiB on the host computer.",
+			}, { below = true, align = "start" })), "logo-label"))
+		table.insert(body, if ro then row("logo", s.logo or "No logo", "image")
+			else input("logo", sheet.logo, "/path/to/logo.png", "sph-path", "Logo, a PNG file (⏎ applies)"))
+		e = error_node(st, "logo")
+		if e then table.insert(body, e) end
+	end
 	if not st.save_draft then
 		-- Auto-adds: each × and a typed one apply when they move no project;
 		-- one that moves projects goes to the board's draft with its count.
@@ -685,7 +704,7 @@ function V.layer(st, ctx)
 	end
 	if sheet.kind == "edit" then
 		title, icon = sheet.name, ""
-		edit_body(st, sheet, body)
+		edit_body(st, ctx, sheet, body)
 		if st.reason then controls = {}
 		elseif st.save_draft then controls = { commit("save", "Save") }
 		else

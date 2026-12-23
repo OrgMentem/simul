@@ -23,6 +23,9 @@ export type Sphere = {
 	-- Cards without an agent (`discover`): "none", "git" or "folders"; nil
 	-- follows Settings › Discovery.
 	discover: string?,
+	-- The sphere's PNG, as the file spells it. Its projects without a mark of
+	-- their own show it too (Simul's lib/sphere_logos.luau).
+	logo: string?,
 }
 export type Problem = { code: string, at: string }
 export type List = { restricted: boolean, items: { string } }
@@ -291,12 +294,15 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 			-- reads as absent (the default) instead of a problem.
 			local discover = J.get(node, "discover")
 			if discover ~= "none" and discover ~= "git" and discover ~= "folders" then discover = nil end
+			-- So is `logo`: a path that is not absolute or `~/…` reads as none.
+			local logo = J.get(node, "logo")
+			if folder_path(logo, base) == nil or string.find(logo, "%c") then logo = nil end
 			local sphere: Sphere = {
 				name = name, projects_folder = folder, auto_adds = {}, modes = strings(J.get(node, "modes")),
 				also_use = {}, bundles = {}, allow = {}, deny = {},
 				settings = if J.is_obj(settings) then settings else J.obj(),
 				from = if from == "seed" or from == "pattern" then from else nil,
-				discover = discover,
+				discover = discover, logo = logo,
 			}
 			for k, add in items(J.get(node, "auto_adds")) do
 				local kind = J.get(add, "kind")

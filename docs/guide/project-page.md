@@ -13,6 +13,9 @@ keyboard. A tap on a mark type, colour, symbol or image saves it at once.
 The name saves with `⏎` or when you leave the field. **Use folder name** or
 an empty name uses the folder name. The mark can use:
 
+- **Sphere:** the [logo of the project's sphere](spheres-and-focus.md#give-a-sphere-a-logo).
+  A project without a mark of its own uses it. The choice shows only while
+  the sphere has a logo.
 - **Initial:** the first letter or digit of the name in your chosen colour.
 - **Icon:** your chosen symbol and colour.
 - **File:** a PNG of at most 256 KiB from the host computer. Enter its path

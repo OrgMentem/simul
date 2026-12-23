@@ -61,14 +61,14 @@ suggestion; **Undo** brings it back.
 
 ### Change a sphere's settings
 
-The pen on a sphere's header opens its sheet: name, projects folder,
+The pen on a sphere's header opens its sheet: name, projects folder, logo,
 auto-adds, cards without agents, bundles and lists. Each control applies
 when you use it, and **Undo** in the sheet's foot takes back the last edit.
 The sheet has no **Save**. The projects folder takes matching projects and
 holds new projects. It also supplies the sphere's own bundle if it contains
 `.agents`. **Also use** adds or removes bundles from other spheres.
 
-- The name and the projects folder apply on ⏎, when you move to another
+- The name, the projects folder and the logo apply on ⏎, when you move to another
   field, or when you close the sheet. A value that is not valid shows why
   under its field and stays there; close the sheet again to drop it. This
   also holds for a value the spheres file refuses, such as a projects folder
@@ -110,6 +110,24 @@ holds new projects. It also supplies the sphere's own bundle if it contains
   them. A finished folder move ends the steps made before it. Undo refuses a
   step when the spheres file has changed the same values since, or when it
   would put back a projects folder that another sphere holds now.
+
+### Give a sphere a logo
+
+Type the path of a PNG under **Logo** in the sphere's sheet and press ⏎. Use
+a file of at most 256 KiB on the host computer, with a path that starts with
+`/` or `~/`. Simul does not accept symbolic links. A path that does not load
+shows an error under the field and saves nothing. An empty field removes the
+logo.
+
+The logo shows beside the sphere's name in Projects and Edit spheres. Each
+project in the sphere shows it too, unless the project has a mark of its own:
+an initial, an icon or a file that you chose on the
+[project page](project-page.md#change-the-name-or-mark). A colour alone is
+not a mark. If several spheres hold a project, its display sphere gives the
+logo. A sphere based on another does not get that sphere's logo.
+
+The separate Spheres window shows the logo beside the sphere's name only. It
+does not show project marks.
 
 On the [phone](phone.md#projects-on-the-phone), the Edit spheres bar
 replaces the usual bottom bar.

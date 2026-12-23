@@ -144,7 +144,7 @@
 .sph-sheet [data-role='sph-path'], .sph-sheet .is-path .sph-value, .sph-item-text { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .sph-label, .sph-sheet-row, .sph-choices, .sf-region.sf-region button.sph-choice-row, .sph-also-row { display: flex; align-items: center; gap: 8px; }
 .sph-label { position: relative; padding: 6px 9px 0; color: var(--t2); font-size: 12px; }
-.sph-label > :not(.sf-icon,.ar-info), .sph-sheet-row .sph-value, .sph-choice-row .sph-value { flex: 1; min-width: 0; }
+.sph-label > :not(.sf-icon,.ar-info,.ar-ptile), .sph-sheet-row .sph-value, .sph-choice-row .sph-value { flex: 1; min-width: 0; }
 .sph-label {
 	& > .ar-info { position: static; }
 	& .ar-info-pop { left: 0; right: 0; width: auto; max-width: none; }

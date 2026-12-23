@@ -76,8 +76,10 @@
 .ar-pg-kinds{flex:none;gap:2px;height:40px;margin-top:auto;padding:2px;box-sizing:border-box;border-radius:var(--_b);background:var(--bg-1, var(--well))}
 .ar-pg-grid,.ar-pg-tiles{flex-wrap:wrap}
 .ar-pg-tiles{flex:1;align-content:center}
+.ar-pg-sphere{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.ar-pg-sphere .ar-ptile{width:72px;height:72px;border-radius:16px}
 .ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo{display:flex;align-items:center;justify-content:center;border-radius:var(--_b)}
-.ar-pg .ar-pg-kind{flex:1 1 0;min-width:0;height:100%;padding:0 10px;border-radius:8px;color:var(--t2);font:500 13px/1 var(--sans)}
+.ar-pg .ar-pg-kind{flex:1 1 0;min-width:0;height:100%;padding:0 4px;border-radius:8px;color:var(--t2);font:500 13px/1 var(--sans)}
 .ar-pg-kind-in{display:flex;align-items:center;gap:7px}
 .ar-pg-sws{flex:1;min-width:0}
 .ar-pg-sw{flex:1 1 0;min-width:0;height:32px}

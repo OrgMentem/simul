@@ -17,6 +17,7 @@
 
 local Cold = require("./cold")
 local Mark = require("./project_mark")
+local Png = require("./png_file")
 local StartBudget = require("./start_budget")
 
 local Contracts = {}
@@ -530,8 +531,7 @@ Contracts.LIMIT = {
 	marks = 64, -- projects in each project settings map
 	project_key = 1024, -- bytes in a canonical project name in the settings
 	display_name = 80, -- Unicode code points in a project display name
-	logo_path = 1024, -- bytes in a logo path
-	logo_bytes = 262144, -- a logo PNG read from disk
+	logo_path = Png.PATH_BYTES,
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
 	past = 10, -- past sessions per project directory: the last closed one and the nine before it
 	past_head = 4096, -- bytes read from the start of a session file for its title (omp's picker reads as many)
@@ -2118,7 +2118,7 @@ export type Settings = {
 	actions: { QuickAction },
 	-- The original PNG path stays even when the project uses an initial or icon.
 	logos: { [string]: string }?,
-	mark_kinds: { [string]: string }?, -- initial, icon or file; absent: a legacy logo, else the initial
+	mark_kinds: { [string]: string }?, -- sphere, initial, icon or file; absent: a legacy logo, else the sphere's logo or the initial
 	mark_icons: { [string]: string }?, -- selected glyph, including while another mark is active
 	-- The new projects folder (0.92.0; lib/new_folder.luau `read_setting`):
 	-- `~`, `~/…` or `/…`; nil: SIMUL_ROOTS, else the home folder.
@@ -2518,7 +2518,7 @@ end
 export type Appearance = { project: string, label: string?, kind: string?, icon: string?, path: string?, color: number?, keep_path: boolean? }
 
 local function mark_kind(value: any): string?
-	return if value == "initial" or value == "icon" or value == "file" then value else nil
+	return if Mark.valid_kind(value) then value else nil
 end
 
 local function mark_icon(value: any): string?
@@ -2560,7 +2560,7 @@ function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
 	end
 	if value.kind ~= nil then
 		change.kind = mark_kind(value.kind)
-		if not change.kind then return nil, "Choose Initial, Icon or File" end
+		if not change.kind then return nil, "Choose Sphere, Initial, Icon or File" end
 	end
 	if value.icon ~= nil then
 		change.icon = mark_icon(value.icon)
@@ -2833,7 +2833,11 @@ export type CarouselView = {
 
 -- The context every view module receives.
 -- `logos`: the projects' logo PNGs as image blob ids by project name, made by
--- the roster (BlockCx:blob) from Settings.logos for the projects view.
+-- the roster (BlockCx:blob) from Settings.logos for the projects view, and
+-- the sphere's PNG for a project without a mark of its own.
+-- `sphere_logos`: the spheres' logo PNGs that load, as blob ids by sphere
+-- name. `sphere_marks`: the logo each project's sphere has, whatever mark the
+-- project shows (lib/sphere_logos.luau).
 -- `past`: the past sessions by project directory, newest first, without the
 -- ones being resumed (lib/past.luau `Past.view`).
 -- `summaries`: what the session explorer says of the past sessions it lists,
@@ -2843,6 +2847,8 @@ export type CarouselView = {
 -- the text fields hold (lib/images.luau), made by the roster (BlockCx:blob).
 -- `layers`: the layer chips' facts (lib/layers.luau `Layers.view`).
 export type ProjectSpheres = { reg: any, agents: { [number]: { string } }, folders: { [string]: { string } } }
+
+export type SphereMark = { sphere: string, path: string }
 
 export type ViewCtx = {
 	list: List?,
@@ -2872,6 +2878,8 @@ export type ViewCtx = {
 	now_ms: number?,
 	detail: Detail?,
 	logos: { [string]: string }?,
+	sphere_logos: { [string]: string }?,
+	sphere_marks: { [string]: SphereMark }?,
 	-- Apple's Focus symbols as image blob ids by SF Symbol name, made by the
 	-- roster (lib/focus_symbols.luau) for the looks the focus file names.
 	focus_symbols: { [string]: string }?,

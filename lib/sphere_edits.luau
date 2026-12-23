@@ -26,6 +26,7 @@ export type Op =
 	| { kind: "list_item", list: string, item: string, on: boolean }
 	| { kind: "order", name: string, target: string, seen: { string } }
 	| { kind: "discover", sphere: string, value: string?, reviewed: LinkIds? }
+	| { kind: "logo", sphere: string, path: string? }
 	| { kind: "hide", path: string, on: boolean }
 	| Restore
 	| Batch
@@ -996,6 +997,17 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 		if value ~= nil and value ~= "none" and value ~= "git" and value ~= "folders" then return nil, "Choose None, Git or Folders." end
 		if J.get(node, "discover") == value then return nil, nil end
 		return field_undo({ fields(node, locate, { { key = "discover", value = value } }) }), nil
+	end
+	if op.kind == "logo" then
+		-- As the name, a logo is the sphere's own: a template does not give it.
+		local value = nil
+		if op.path ~= nil then
+			local normal = Spheres.norm(op.path, home)
+			if normal == nil then return nil, "Use an absolute or ~/ path to a PNG file." end
+			value = short_path(normal, home)
+		end
+		if J.get(node, "logo") == value then return nil, nil end
+		return field_undo({ fields(node, locate, { { key = "logo", value = value } }) }), nil
 	end
 	if op.kind == "folder" then
 		local before = slot(node, "projects_folder")

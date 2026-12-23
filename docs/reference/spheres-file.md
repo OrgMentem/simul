@@ -84,6 +84,7 @@ Use these keys for each sphere:
 | `settings` | omp setting IDs and values. omp skips unknown settings and settings that can select models, change credentials or send text to another service. |
 | `from` | `"seed"` or `"pattern"` if an editor creates the entry that way. Omit otherwise. |
 | `discover` | Simul's cards without agents for this sphere: `"none"`, `"git"` or `"folders"`. Omit for the default from Settings › Discovery. Simul reads another value as omitted; other readers ignore the key. See [Discovery](#discovery). |
+| `logo` | Path of a PNG that Simul shows for the sphere and for its projects without a mark of their own. Simul reads a value that is not an absolute or `~/` path as omitted; other readers ignore the key. A folder move updates the path. |
 
 Use absolute or `~/` paths for folders and placements. Missing arrays
 and `settings` mean no entries. Readers ignore unknown keys. Writers
@@ -107,7 +108,7 @@ keep them unless you edit the whole file.
 The child gets the template's own bundle first, followed by the template's
 extra bundles and the bundles from its **Also use** list. The child gets these
 as ordered paths. It also gets `allow`, `deny`, `modes`, `settings` and `discover`.
-Its projects folder, auto-adds and name stay its own. It can add its own **Also use**
+Its projects folder, auto-adds, name and logo stay its own. It can add its own **Also use**
 links.
 List exceptions use `add` and `remove`. Use `order` to put named entries first.
 Bundle exceptions match the resolved path, not its spelling. Moving a folder

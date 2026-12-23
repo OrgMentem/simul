@@ -14,6 +14,7 @@ local Projects = require("./lib/standalone_projects")
 local Store = require("./lib/spheres_file")
 local Setup = require("./lib/project_setup")
 local Text = require("./lib/textedit")
+local Png = require("./lib/png_file")
 local Edits = require("./lib/sphere_edits")
 local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
@@ -68,6 +69,19 @@ function Source.tile(_, name)
 	return U.el("span", { class = "ar-ptile", key = "tile" }, { U.text("ar-ptile-letter", U.initial(name)) })
 end
 function Source.color() return 1 end
+
+-- The spheres' logos as image blob ids by sphere name, read again when the
+-- spheres file changes.
+local function sphere_logos(ctx, st, cx)
+	local reg = st.snap.reg
+	if ctx.logos_reg ~= reg then
+		local ids = {}
+		for _, sphere in reg.spheres do
+			if sphere.logo then ids[sphere.name] = Png.load(cx, sphere.logo, st.home) end
+		end
+		ctx.logos_reg, ctx.sphere_logos = reg, ids
+	end
+end
 function Source.label(_, name) return name end
 
 local function sort(cards)
@@ -291,6 +305,7 @@ local block = {
 		local content, bar
 		local nav = Projects.nav(ctx)
 		if ctx.page == "edit" then
+			sphere_logos(ctx, st, cx)
 			local scope
 			if ctx.scope then
 				scope = { spheres = {} }

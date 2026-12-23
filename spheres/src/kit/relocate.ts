@@ -147,6 +147,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		if (!isMap(sphere)) return;
 		if (typeof sphere.projects_folder === "string") sphere.projects_folder = folder(sphere.projects_folder);
 		paths(sphere, "bundles");
+		fields(sphere, "logo");
 		folderRules(sphere.auto_adds);
 	};
 	// The live policy refuses a collision before the rename (move/spheres.ts). An older record, such as a Restore's

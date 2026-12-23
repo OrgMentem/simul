@@ -4063,16 +4063,21 @@ local real_verbs = {
 	-- outline of omp's session, stored for the roster at once.
 	card_read = function(cx: any, pane: number, key: string, req: string, gen: string, session: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		return require("./lib/rewind_card").save(tern, pane, key, req, gen, session)
+		local RC = require("./lib/rewind_card")
+		-- A wake an earlier read of this roster still waits for writes no more.
+		RC.wakes[key] = { req = req, finished = true }
+		return RC.save(tern, pane, key, req, gen, session)
 	end,
 	card_wake = function(cx: any, pane: number, key: string, req: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
 		if cli == nil then return false, "the host half has not found the Tern CLI" end
-		local wake: { req: string, finished: boolean, why: string? } = { req = req, finished = false }
-		require("./lib/rewind_card").wakes[key] = wake
 		return attempt(function()
-			Cross.Hibernate.wake(tern, cx, cli, pane, function(why: string?) wake.finished, wake.why = true, why end)
+			local RC = require("./lib/rewind_card")
+			local window = cx:window_key()
+			RC.wake(tern, key, req, RC.session_of(Model.by_pane(agents, pane)), function(done: (string?) -> ())
+				Cross.Hibernate.wake(tern, window, cli, pane, done)
+			end)
 		end)
 	end,
 	-- The rewind on the card's Rewind here or Undo: a request file and the
@@ -4093,8 +4098,8 @@ local real_verbs = {
 		local function set(k: string, v: any) require("./lib/store").set(tern, k, v) end
 		if check.kind == "wake" then
 			local RC = require("./lib/rewind_card")
-			local status, detail = RC.poll_wake(check, now_s, function(): (boolean, string?)
-				return RC.save(tern, pane, check.key, check.req, check.gen, RC.session_of(Model.by_pane(agents, pane)))
+			local status, detail = RC.poll_wake(check, now_s, function(since: number?): (boolean, string?)
+				return RC.save(tern, pane, check.key, check.req, check.gen, RC.session_of(Model.by_pane(agents, pane)), since)
 			end)
 			if status == "done" then
 				-- The host's next look is up to 10 s away: Rewind here goes now.

@@ -87,7 +87,7 @@ do
 	check("inspect: a later look counts again", woken[1].sleep == "asleep")
 	local why
 	local waker = fake({ answer = { status = 1, stderr = "Nothing resumes its program\n" } })
-	Hibernate.wake(waker, { window_key = function() return "w2" end }, "/bin/tern", 9, function(reason) why = reason end)
+	Hibernate.wake(waker, "w2", "/bin/tern", 9, function(reason) why = reason end)
 	check("inspect: a wake names the pane and its window, and gives Tern's reason", table.concat(waker.ran[1].argv, " ") == "/bin/tern wake 9 --window w2 --json"
 		and why == "Nothing resumes its program")
 end

@@ -2249,7 +2249,7 @@ end
 do
 	local Arena = require("../lib/kit_arena")
 	local probes, argv
-	local reg = [[{"version":2,"owner":"tools","spheres":[{"name":"alpha","projects_folder":"/tmp/a"},{"name":"beta","projects_folder":"/tmp/b"}]}]]
+	local reg = [[{"version":2,"owner":"tools","spheres":[{"name":"alpha","projects_folder":"/tmp/a"},{"name":"beta","projects_folder":"/tmp/b"},{"name":"delta","projects_folder":"/tmp/d"},{"name":"epsilon","projects_folder":"/tmp/e"}]}]]
 	local entries = {
 		["/tmp/a/one"] = { at = 2, ok = true, total = 33000, baseline = 15000 },
 		["/private/tmp/a/one"] = { at = 1, ok = true, total = 55000, baseline = 14000 },
@@ -2258,6 +2258,11 @@ do
 		["/tmp/a/busy"] = { at = 3, ok = true, total = 70000, busy = true },
 		["/tmp/b/one"] = { at = 1, ok = true, total = 36000, baseline = 42000 },
 		["/tmp/c/one"] = { at = 1, ok = true, total = 44000 },
+		["/tmp/d/old"] = { at = 1, ok = true, total = 33700, baseline = 29500, omp = "19.4.9" },
+		["/tmp/d/none"] = { at = 9, ok = true, total = 50000 },
+		["/tmp/d/small"] = { at = 2, ok = true, total = 23000, baseline = 21700, omp = "19.10.0" },
+		["/tmp/d/large"] = { at = 2, ok = true, total = 26500, baseline = 21700, omp = "19.10.0" },
+		["/tmp/e/old"] = { at = 1, ok = true, total = 34000, baseline = 29500, omp = "19.4.9" },
 	}
 	getfenv(Arena.init).tern = {
 		plugin = { id = "simul", dir = "/simul" },
@@ -2275,6 +2280,9 @@ do
 		table.find(argv, "--start-probes") and probes.alpha.startTokens == 39000 and probes.alpha.baseTokens == 13000
 			and probes.beta.startTokens == 36000 and probes.beta.baseTokens == nil
 			and probes.Other == nil)
+	check("a start from an older omp does not count beside a newer one, however large",
+		probes.delta.startTokens == 26500 and probes.delta.baseTokens == 21700)
+	check("a sphere measured only with an older omp keeps that start", probes.epsilon.startTokens == 34000)
 end
 
 do
@@ -4709,6 +4717,57 @@ do
 	table.clear(requests)
 	Kit.act(page, "kit-proactive", page.stamp .. ":2")
 	check("a verb in the suggestions sheet closes it and plans its change", page.proactive_panel == nil and #requests == 1)
+	Kit.leave(page)
+
+	-- Two heavy items: the picker has the numbers only, and the phone's Review opens the sphere's own sheet.
+	local over = two_spheres()
+	table.insert(over.items, { name = "second", kind = "skill", path = "/home/alpha/.agents/skills/second/SKILL.md", bundle = "/home/alpha/.agents" })
+	over.columns[1].cells["6"] = { state = "open" }
+	over.startBudget = 32000
+	over.contextCosts = { { sphere = "alpha", skills = 2, descriptionTokens = 400, startTokens = 33000 } }
+	local heavy = {}
+	for _, n in { 1, 6 } do
+		table.insert(heavy, { kind = "skill", name = over.items[n].name, path = over.items[n].path, tokens = 200 })
+	end
+	table.insert(over.notices, { kind = "high-context-cost", sphere = "alpha", startTokens = 33000, startBudget = 32000, heavy = heavy,
+		action = { label = "View in Kit" } })
+	page = new_page(over)
+	local function has_heavy(tree)
+		return any_node(tree, function(p) return p.actions and type(p.actions.click) == "string" and p.actions.click:find("kit-heavy=", 1, true) ~= nil end)
+	end
+	Kit.act(page, "kit-cost")
+	local picker = View.sheet(page)
+	check("the sphere picker shows a costly sphere's numbers and no items or verbs",
+		visible(picker, "2 skills · ≈33k / 32k") and not visible(picker, "second") and not has_heavy(picker))
+	Kit.act(page, "kit-proactive-close")
+	check("two items over budget share one line that opens the sphere's own sheet",
+		any_node(by_key(View.body(page, nil, phone), "notice-list"), function(p) return p.actions and p.actions.click == "kit-budget" end))
+	Kit.act(page, "kit-budget")
+	local own = View.sheet(page)
+	check("that sheet names each item with its verbs", visible(own, "second") and visible(own, over.items[1].name)
+		and visible(own, "Deny in alpha") and has_heavy(own))
+	check("a narrow Mac pane, with no Needs you, has its own way to that sheet",
+		any_node({ c = View.footer(page) }, function(p) return p.key == "budget" and p.actions and p.actions.click == "kit-budget"
+			and (p.class or ""):find("kit-ch-dk", 1, true) ~= nil end))
+	local function again(raw)
+		table.clear(requests)
+		Kit.act(page, "kit-proactive-close")
+		Kit.act(page, "kit-refresh")
+		Kit.act(page, "kit-budget")
+		while #requests > 0 do finish(raw) end
+	end
+	again(over)
+	check("a scan keeps the budget sheet on its sphere", View.sheet(page) and visible(View.sheet(page), "alpha · Start budget"))
+	local gone = table.clone(over)
+	gone.columns, gone.notices, gone.contextCosts = { over.columns[2] }, {}, {}
+	again(gone)
+	check("the budget sheet closes when its sphere is gone, and never shows another's items",
+		page.proactive_panel == nil and page.model.columns[page.column].name == "beta")
+	page.column_name = "alpha"
+	again(over)
+	Kit.act(page, "kit-budget")
+	Kit.act(page, "kit-heavy", "open:" .. page.stamp .. ":6")
+	check("an item in it closes the sheet and opens the item", page.proactive_panel == nil and page.selected ~= nil)
 	Kit.leave(page)
 end
 

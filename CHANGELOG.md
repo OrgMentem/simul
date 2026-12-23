@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.468.0
+
+- Spheres: The list of spheres shows one row for each sphere again. A sphere over its start budget has the warning mark and its numbers there, without its heaviest items and their buttons.
+- Spheres: On the phone, **Review** beside **items over budget** opens a sheet with that sphere's heaviest items and their changes. In a very narrow Mac pane, the warning button beside the sphere's name opens it. The sphere's pane on the Mac keeps them too.
+- Spheres: The start budget warning no longer comes from an old measurement. Kit leaves out a project that Simul measured with an older omp when the sphere has a newer measurement.
+
 ## Changes in 0.467.1
 
 - **Restart older omp** now shows every agent that its count includes. Agents that work or wait for an answer are under **Cannot restart now**, each with the reason. Before, a count of 2 could open a sheet that said that no idle agents run an older omp.

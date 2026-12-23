@@ -1405,13 +1405,6 @@ local function grid(st, cols, head)
 		local list = needs_you(st, col, false)
 		if list then table.insert(groups, list) end
 	end
-	local base = #groups
-	if not st.review then
-		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
-	end
-	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
-	-- Set again below while "Not loaded" or the loadout draws its chips.
-	st.not_loaded_shown, st.loadout_shown = nil, nil
 	-- The lines under the cursor's row, whose verbs Tab walks (`V.body`), and after the controls over the
 	-- table, what it walks of the table itself: every line that is not an item's.
 	local under
@@ -1419,6 +1412,16 @@ local function grid(st, cols, head)
 	local function walked(node, at)
 		table.insert(table_lines, { node = node, path = ".matrix.grid.rows." .. at })
 	end
+	local base = #groups
+	if not st.review then
+		for _, entry in SourceView.index(st) do
+			table.insert(groups, entry)
+			walked(entry, entry.p.key)
+		end
+	end
+	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
+	-- Set again below while "Not loaded" or the loadout draws its chips.
+	st.not_loaded_shown, st.loadout_shown = nil, nil
 	local prev, rows
 	-- The phone's kinds of the group being drawn, put in at `at` when it ends. A review keeps its rows.
 	local chips = not st.review

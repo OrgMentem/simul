@@ -466,13 +466,15 @@ end
 -- `prev`: the choice a tapped one replaced, shown again if Kit refuses it.
 local function pin(st, form, ref, after, prev)
 	form.error_at = if ref and ref ~= "HEAD" then "ref" else nil
+	local typed = form.input.text
 	request(st, "pin", { id = form.id, ref = ref }, function(_, why)
 		if why then
 			form.ref_dirty = nil
 			if prev then form.tracking = prev end
 			return
 		end
-		form.ref_dirty, form.error_at = nil, nil
+		-- A ref typed since this save started still waits.
+		form.ref_dirty, form.error_at = if form.input.text ~= typed then true else nil, nil
 		if after then form.screen = after else show(st, nil) end
 		refresh_after(st)
 	end)

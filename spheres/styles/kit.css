@@ -758,11 +758,17 @@ html.tn-touch .kit-layer .kbds { display: none; }
    list's width the phone's one-sphere list, with the Mac's sizes. Narrower
    than the open item and a readable list, the item covers it. A short window
    keeps the table. A client without container queries (the iPhone app on
-   0.9.50) drops those blocks. */
+   0.9.50) drops those blocks. A Mac keeps on screen all that Tab walks: the
+   states' line, the reviews and each notice's buttons, so the phone's copies
+   of those hide, and the chosen sphere's pane shows over the list while it
+   holds the ring. */
 @container kitpane (width <= 640px) {
 	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel) { display: none; }
+	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel):has(.is-kbd) { display: flex; position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
-	.ar-app.is-kit :is(.kit-only-dk, .kit-mx-h, .kit-r > .kit-cells) { display: none; }
+	.ar-app.is-kit .kit-r > .kit-cells { display: none; }
+	html.tn-touch .ar-app.is-kit :is(.kit-only-dk, .kit-mx-h) { display: none; }
+	html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit :is(.kit-nt-pair > .kit-only-ph, .kit-ph-status, .kit-srow > .kit-rc.kit-ch-dk) { display: none; }
 	.kit-mx.kit-mx { flex: 1 1 0; padding: 0; }
 	.kit-mx-b { padding: 0 10px 24px; }
 	.kit-r.is-out > .kit-n { opacity: 0.55; }

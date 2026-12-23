@@ -171,6 +171,8 @@ function Kit.init(ui, api, saved, callbacks)
 			st.release_check()
 		end)
 	end
+	-- `kit_write` opens an item for a verb (a queued Make conditional) by the same path as a press.
+	st.open_item = function(item) Kit.open_item(st, item) end
 	Sources.init(st, saved.source_draft)
 	Git.init(st)
 	states[ui] = st
@@ -922,6 +924,7 @@ local function select_item(st, item)
 	st.callbacks.focus("main.app")
 	Write.sync_fields(st)
 end
+Kit.open_item = select_item
 
 -- Runs one check `job`. One runs at a time: a pick while it runs waits (`project_next`, the last pick
 -- only) and drops its answer.

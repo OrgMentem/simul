@@ -3,6 +3,7 @@
 local Kit = require("../lib/kit_state")
 local View = require("../lib/kit_view")
 local Keys = require("../lib/kit_keys")
+local Write = require("../lib/kit_write")
 
 local function check(label, ok)
 	assert(ok, label)
@@ -778,6 +779,138 @@ do
 	press(st, "v")
 	press(st, "escape")
 	check("one esc closes Kit display", st.display == nil and ringed(st) == nil)
+	Kit.leave(st)
+end
+
+-- Answers the write in flight as done, as `--direct` does.
+local function written(request, raw)
+	local id = assert(table.concat(request.argv, " "):match("%-%-direct=(%S+)"), "not a direct write")
+	local done = { version = 1, id = id, phase = "done", op = "edit", effect = "hash", surprises = {}, warnings = {},
+		steps = {}, before = { projects = {} }, after = { projects = {} } }
+	for key, value in raw or {} do done[key] = value end
+	reply(request, done)
+end
+
+local function open_rule(extra)
+	local st = open({ rule = true }, extra)
+	cursor_to(st, "lint")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "alwaysApply", value = false, present = false },
+		{ key = "condition", value = { "x" }, present = true }, { key = "name", value = "lint", present = true },
+		{ key = "description", value = "Lint", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	body(st)
+	return st
+end
+
+local function field(st, name)
+	Kit.event(st, { ev = "focus", id = "main.app.body.kit.inspector.body.ib.kit-fields.field-" .. name .. ".editor" })
+end
+
+-- The click acts of the drawn pane, and its texts.
+local function drawn(st)
+	local acts, texts = {}, {}
+	walk(body(st), function(node)
+		if node.p and node.p.actions and node.p.actions.click then acts[node.p.actions.click] = true end
+		if node.p and node.p.text then texts[node.p.text] = true end
+	end)
+	return acts, texts
+end
+
+-- Text typed after a rename started is the renamed item's, and expects the new name.
+do
+	local st = open(nil, { own_keys = { { keys = { "2" }, label = "Projects" } } })
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "name", value = "code-review", present = true },
+		{ key = "description", value = "Old words", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	body(st)
+	field(st, "name")
+	press(st, "x")
+	press(st, "tab")
+	local rename = assert(take("plan"), "no rename")
+	field(st, "name")
+	press(st, "y")
+	press(st, "tab")
+	press(st, "?")
+	press(st, "escape")
+	written(rename, { selection = { { kind = "skill", path = "/g/skills/code-review/SKILL.md", name = "code-review" } },
+		renamed = { path = "/g/skills/code-reviewx/SKILL.md", name = "code-reviewx" } })
+	local kept
+	for key, drafts in st.field_drafts do if key:find("code-reviewx", 1, true) then kept = drafts.name end end
+	check("the name typed since stays with the renamed item and expects its new name",
+		kept ~= nil and kept.text == "code-reviewxy" and kept.value == "code-reviewx")
+	Kit.leave(st)
+end
+
+-- A verb that opens an item opens it with its own project folder.
+do
+	local st = open({ rule = true })
+	cursor_to(st, "deploy")
+	press(st, "enter")
+	st.project_drafts[item_of(st, "lint").key] = "/saved/lint"
+	Write.act(st, "kit-w-conditional", nil, item_of(st, "lint"))
+	check("Make conditional opens its rule by the normal path", st.selected == item_of(st, "lint").key and st.project.text == "/saved/lint")
+	Kit.leave(st)
+end
+
+-- A dropped save says so at every kind of field, with the way to save it.
+do
+	local st = open_rule({ own_keys = { { keys = { "2" }, label = "Projects" } } })
+	st.write_busy = true
+	field(st, "regex-1")
+	press(st, "y")
+	press(st, "tab")
+	Kit.act(st, "kit-w-always", "on")
+	press(st, "?")
+	press(st, "escape")
+	st.write_busy = nil
+	Write.sync_fields(st)
+	table.clear(requests)
+	local acts, texts = drawn(st)
+	check("a dropped condition shows Not saved yet with Save", texts["Not saved yet"] and acts["kit-w-field-save=condition"])
+	check("a dropped switch press shows it with the verb", acts["kit-w-always=on"] == true and texts["Turn on"] == true)
+	Kit.act(st, "kit-w-field-save", "condition")
+	local saved = take("plan")
+	check("Save writes the condition", saved ~= nil and saved.input.fields.condition ~= nil)
+	Kit.leave(st)
+end
+
+-- A heading of a source with no row is in the walk.
+do
+	local st = open()
+	st.sources.by_id.s1 = { id = "s1", bundle = "/nowhere", name = "Docs skills", remote = "https://example.org/docs.git",
+		ref = { kind = "branch", name = "main" }, commit = "abcdef1234", skills = {}, spheres = {}, setting = "text" }
+	st.sources.order = { "s1" }
+	body(st)
+	local reached = false
+	for _ = 1, 60 do
+		press(st, "tab")
+		if (ringed(st) or ""):find("Docs skills", 1, true) then reached = true; break end
+	end
+	check("Tab reaches a source heading with no row", reached)
+	Kit.leave(st)
+end
+
+-- A ref typed while its save runs still waits.
+do
+	local st = open()
+	st.sources.by_id.s1 = { id = "s1", bundle = "/home/kit/bundles/docs", name = "Docs skills", remote = "https://example.org/docs.git",
+		ref = { kind = "branch", name = "main" }, commit = "abcdef1234", skills = {}, spheres = {}, setting = "text" }
+	st.sources.form = { screen = "detail", id = "s1" }
+	Kit.act(st, "kit-s-pin")
+	body(st)
+	table.clear(requests)
+	local ref = "layer.scrim.kit-source.body.tracking-ref.editor"
+	Kit.event(st, { ev = "focus", id = ref })
+	press(st, "x")
+	press(st, "tab")
+	local first = assert(take("pin"), "no pin")
+	-- A phone's keyboard edits the field itself, also while the save runs.
+	Kit.event(st, { ev = "edit", id = ref, from = 0, to = 5, text = "mainxy", cursor = 6, len = 5 })
+	reply(first, { version = 1, source = {} })
+	check("the ref typed since the save started still waits", st.sources.form.ref_dirty == true)
 	Kit.leave(st)
 end
 

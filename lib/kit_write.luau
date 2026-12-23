@@ -109,7 +109,16 @@ end
 -- as not saved.
 function Write.drop_waiting(st)
 	st.cell_queue = nil
-	if st.fields then st.fields.unsaved, st.fields.always_queued = nil, nil end
+	local sheet = st.fields
+	if not sheet then return end
+	-- A switch holds no text: its press stays as a draft, so the field says that it did not save.
+	if sheet.always_queued ~= nil then
+		st.field_drafts = st.field_drafts or {}
+		local drafts = st.field_drafts[sheet.item] or {}
+		drafts.alwaysApply = { on = sheet.always_queued }
+		st.field_drafts[sheet.item] = drafts
+	end
+	sheet.unsaved, sheet.always_queued = nil, nil
 end
 
 -- A click on a cell while a change runs waits its turn instead of being lost; a second click on a waiting cell
@@ -918,6 +927,17 @@ local function close_later(st, next_id)
 	end
 end
 
+-- What the reader typed for an item goes with it to its new key.
+local function move_drafts(st, from, to)
+	for _, drafts in { st.field_drafts or {}, st.project_drafts or {} } do
+		local typed = drafts[from]
+		if typed ~= nil then
+			drafts[from] = nil
+			if type(typed) ~= "table" or next(typed) then drafts[to] = typed end
+		end
+	end
+end
+
 local function applied(st, raw)
 	local plan = st.write.plan
 	local mine = plan and plan.id == raw.id
@@ -936,16 +956,18 @@ local function applied(st, raw)
 	local renamed, from = raw.renamed, raw.selection and raw.selection[1]
 	if renamed and from and type(renamed.path) == "string" and type(renamed.name) == "string" then
 		local key = Model.key({ kind = from.kind, path = renamed.path, name = renamed.name })
-		if st.undo and st.undo.id == raw.id then st.undo.reselect = Model.key(from) end
+		if st.undo and st.undo.id == raw.id then st.undo.reselect, st.undo.renamed = Model.key(from), key end
 		if st.selected == Model.key(from) then st.selected, st.cursor_key = key, key end
-		-- Text typed in its other fields goes with it; the name field shows the new name.
+		-- Text typed in its fields goes with it. A name typed since the rename started still waits to save,
+		-- and expects the name that it now has. An MCP server's name is its key, and no field.
 		local drafts = st.field_drafts and st.field_drafts[Model.key(from)]
-		if drafts then
-			st.field_drafts[Model.key(from)], drafts.name = nil, nil
-			if next(drafts) then st.field_drafts[key] = drafts end
+		local name = drafts and drafts.name
+		if name then
+			if from.kind ~= "mcp" and name.text:match("^%s*(.-)%s*$") ~= renamed.name then
+				name.value, name.present, name.error, name.conflict = renamed.name, true, nil, nil
+			else drafts.name = nil end
 		end
-		local folder = st.project_drafts and st.project_drafts[Model.key(from)]
-		if folder then st.project_drafts[Model.key(from)], st.project_drafts[key] = nil, folder end
+		move_drafts(st, Model.key(from), key)
 		-- The open fields go with it, with what waits to save (`unsaved`, `always_queued`).
 		local sheet = st.fields
 		if sheet and sheet.item == Model.key(from) then
@@ -1490,7 +1512,10 @@ function settled(st, cmd, id, choice, exact, complete)
 				and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id)) then
 				-- Undo of a rename opens the item under its old name again.
 				local reselect = st.undo.reselect
-				if reselect and cmd == "undo" and st.selected then st.selected, st.cursor_key = reselect, reselect end
+				if reselect and cmd == "undo" then
+					if st.undo.renamed then move_drafts(st, st.undo.renamed, reselect) end
+					if st.selected then st.selected, st.cursor_key = reselect, reselect end
+				end
 				st.undo = nil
 			end
 			if from_apply and choice == "put-back" then st.write = { source_only = write.source_only } end
@@ -1796,7 +1821,7 @@ local function caret_to(st, name)
 	st.callbacks.focus(st.caret)
 end
 local FIELD_ACTS = { ["kit-w-add-regex"] = true, ["kit-w-drop-regex"] = true, ["kit-w-try"] = true,
-	["kit-w-field-leave"] = true, ["kit-w-field-mine"] = true, ["kit-w-add-field"] = true }
+	["kit-w-field-leave"] = true, ["kit-w-field-mine"] = true, ["kit-w-add-field"] = true, ["kit-w-field-save"] = true }
 Write.FIELD_ACTS = FIELD_ACTS
 
 function Write.fields(st, item)
@@ -2083,7 +2108,10 @@ function Write.load_fields(st, item)
 			local drafts = item_drafts(st, item.key)
 			for key, draft in drafts or {} do
 				local buf = sheet.buffers[key]
-				if key == "condition" and sheet.rule and type(draft.texts) == "table" then
+				if key == "alwaysApply" and sheet.rule then
+					if draft.on == (sheet.values.alwaysApply == true) then drafts[key] = nil
+					else sheet.shown.alwaysApply = true end
+				elseif key == "condition" and sheet.rule and type(draft.texts) == "table" then
 					if not texts_changed(condition_texts(sheet), draft.texts) then drafts[key] = nil
 					elseif draft.conflict then
 						sheet.errors[sheet.conditions[1] or "try"], sheet.mine = CHANGED, { key = key, texts = draft.texts }
@@ -2182,6 +2210,7 @@ local function set_always(st, item, on, expected, present)
 	draft.fields = { alwaysApply = if on then true else st.api.json.null }
 	draft.expected, draft.expectedPresent = { alwaysApply = expected }, { alwaysApply = present }
 	local sheet = st.fields
+	drop_draft(st, item.key, "alwaysApply")
 	if sheet and sheet.item == item.key and not sheet.loading then
 		field_commits[draft] = { item = item.key, key = "alwaysApply", value = draft.fields.alwaysApply }
 		sheet.always_want, sheet.errors.alwaysApply = on, nil
@@ -2214,6 +2243,7 @@ end
 local function always_act(st, value, item)
 	local sheet = st.fields
 	if not (item and sheet and sheet.item == item.key and sheet.rule and not sheet.loading) then return true end
+	drop_draft(st, item.key, "alwaysApply")
 	local current = if sheet.saving == "alwaysApply" and sheet.always_want ~= nil then sheet.always_want else sheet.values.alwaysApply == true
 	local on = if value == "on" then true elseif value == "off" then false else not Write.always(sheet)
 	if st.write_busy or st.recover_id or sheet.saving ~= nil or sheet.reload then
@@ -2360,6 +2390,9 @@ local function field_act(st, act, value)
 		Write.leave_field(st, name)
 		sheet.focus = name
 		caret_to(st, name)
+	elseif act == "kit-w-field-save" and value then
+		-- Save beside "Not saved yet": the field's text, or the rule's conditions (`try` stands for them).
+		Write.commit_field(st, if value == "condition" then "try" else value)
 	elseif act == "kit-w-field-leave" then
 		if sheet.focus then Write.leave_field(st); st.callbacks.focus("main.app") end
 	elseif act == "kit-w-field-mine" and sheet.mine and sheet.mine.key == "condition" and sheet.rule and sheet.mine.texts then
@@ -2656,8 +2689,7 @@ function Write.act(st, act, value, row_item)
 	elseif (act == "kit-w-fix" or act == "kit-w-rename") and item and Write.can_edit(item) then
 		-- A review row's Fix: the item's details, with the caret in the field at fault. Rename (a Lost
 		-- item): the caret in its name.
-		st.selected, st.cursor_key = item.key, item.key
-		Write.sync_fields(st)
+		st.open_item(item)
 		if st.fields then
 			st.fields.want = if act == "kit-w-rename" then "name" else fault_field(st, item)
 			focus_wanted(st)
@@ -2672,8 +2704,7 @@ function Write.act(st, act, value, row_item)
 	elseif act == "kit-w-conditional" and item and item.kind == "rule" and Write.can_edit(item) then
 		-- Make conditional (a rule that puts its sphere over budget): Always goes off at once, and the caret
 		-- waits in Globs for the files that should load it.
-		st.selected, st.cursor_key = item.key, item.key
-		Write.sync_fields(st)
+		st.open_item(item)
 		local fields = st.fields
 		if fields then
 			fields.shown = fields.shown or {}

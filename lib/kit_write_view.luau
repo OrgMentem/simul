@@ -140,6 +140,12 @@ function V.fields(st, item, button, editor, read_only)
 		return sheet.errors[name] or Write.field_problem(sheet, name)
 	end
 	local visible = sheet.shown or {}
+	-- A save that was dropped (a sheet opened over it, a refusal), or text kept from before: the field says so,
+	-- with the button that saves it.
+	local function unsaved(name, label, act)
+		table.insert(kids, U.div("kit-acts kit-links", { U.text("kit-note-text", "Not saved yet", "t"),
+			button("save", label, act, "kit-link") }, "unsaved-" .. name))
+	end
 	-- A glob or a condition does nothing while Always is on: the question waits under Globs, or
 	-- under the conditions of a rule that shows no globs.
 	local function always_question()
@@ -148,7 +154,9 @@ function V.fields(st, item, button, editor, read_only)
 			button("always-off", "Turn off Always", "kit-w-always=off", "kit-link") }, "always-q"))
 	end
 	for _, name in sheet.order do
-		if name == "try" and (visible.alwaysApply or sheet.errors.alwaysApply) then
+		local typed = st.field_drafts and st.field_drafts[sheet.item]
+		local dropped = typed and typed.alwaysApply
+		if name == "try" and (visible.alwaysApply or sheet.errors.alwaysApply or dropped) then
 			-- Always leads a rule's own fields: a switch that saves when pressed.
 			local on = Write.always(sheet)
 			local saving = sheet.saving == "alwaysApply" or sheet.always_queued ~= nil
@@ -158,7 +166,10 @@ function V.fields(st, item, button, editor, read_only)
 				attrs = { role = "switch", ["aria-checked"] = tostring(on), ["aria-label"] = "Always" },
 				actions = { click = "kit-w-always=" .. (if on then "off" else "on") } }, {
 				U.text("kit-fl", "Always", "label"), U.node("switch", { key = "sw", on = on, aria = "Always" }) }))
-			if sheet.errors.alwaysApply then under("error-always", sheet.errors.alwaysApply) end
+			if sheet.errors.alwaysApply then under("error-always", sheet.errors.alwaysApply)
+			elseif dropped and not saving and dropped.on ~= on then
+				unsaved("always", if dropped.on then "Turn on" else "Turn off", "kit-w-always=" .. (if dropped.on then "on" else "off"))
+			end
 		end
 		if name ~= "try" then
 			if not visible[name] then continue end
@@ -174,7 +185,7 @@ function V.fields(st, item, button, editor, read_only)
 			if why then under("error-" .. name, why)
 			elseif sheet.focus ~= name and not saving and sheet.buffers[name].text ~= sheet.original[name] then
 				-- Text kept from before (another item, a visit, a reload): it saves when the reader leaves the field.
-				under("unsaved-" .. name, "Not saved yet", "kit-note-text")
+				unsaved(name, "Save", "kit-w-field-save=" .. name)
 			end
 			if sheet.mine and sheet.mine.key == name then
 				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-" .. name))
@@ -195,6 +206,15 @@ function V.fields(st, item, button, editor, read_only)
 				if bad then under("bad-" .. key, "This regular expression does not compile.") end
 				if sheet.errors[key] then under("error-" .. key, sheet.errors[key]) end
 				if path_filter then under("path-filter-" .. key, "Path filter for edits and writes", "kit-note-text") end
+			end
+			local waits, part, failed = sheet.saving == "condition", false, sheet.errors.try ~= nil
+			for _, key in sheet.conditions do
+				part = part or sheet.focus == key
+				failed = failed or sheet.errors[key] ~= nil or (sheet.bad_regex and sheet.bad_regex[key]) == true
+			end
+			for _, name in sheet.unsaved or {} do waits = waits or name == "try" or name:match("^regex%-") ~= nil end
+			if not (waits or part or failed) and Write.conditions_changed(sheet) then
+				unsaved("condition", "Save", "kit-w-field-save=condition")
 			end
 			-- The tester needs a regex to test; once it shows, it stays.
 			local tester = visible.try == true or sheet.buffers.try.text ~= ""

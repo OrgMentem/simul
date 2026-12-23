@@ -76,15 +76,17 @@ function U.clipped(text: string, limit: number): boolean
 end
 
 -- Keep the text in one Markdown node so references, lists and fences share
--- one parser. Never let Run fall back to the roster pane's folder. Relative
--- link and image paths resolve under `cwd` even in a cut text (Code.paths).
--- omp's `:::` blocks take Tern's syntax (Directives.tern).
+-- one parser. Path spans resolve under the node's `cwd`, a cut text's too; link
+-- and image destinations are written in full (Code.paths). Run never falls back
+-- to the roster pane's folder and never runs a cut text. omp's `:::` blocks take
+-- Tern's syntax (Directives.tern).
 function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
-	local folder = if not cut and Code.folder(cwd) then cwd else nil
+	local folder = if Code.folder(cwd) then cwd else nil
+	local runs = folder ~= nil and not cut
 	local md = Code.paths(Directives.tern(text), cwd)
-	return U.div("ar-md", { U.builders().md(if folder then Code.path_runs(md) else md, {
+	return U.div("ar-md", { U.builders().md(if runs then Code.path_runs(md) else md, {
 		cwd = folder,
-		run = if folder == nil then false else nil,
+		run = if runs then nil else false,
 		icons = true,
 		head = "always",
 	}) }, key)

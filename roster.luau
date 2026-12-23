@@ -85,7 +85,7 @@ local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, ["paste-mode"] = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 	["stream-toggle"] = true, ["stream-pick"] = true, ["resend-cancel"] = true,
-	["copy-prompt"] = true, ["guess-take"] = true, ["guess-next"] = true,
+	["guess-take"] = true, ["guess-next"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -6451,10 +6451,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	local typing = if ui.search_open then C.open_pane(ui) else ui.editing or left_pane
-	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" then
+	-- The copy button under a prompt (lib/v_prompt.luau) keeps the field, find's
+	-- too; the menu's Copy prompt, a bare pane, leaves it as any menu pick.
+	local copies_beside = act == "copy-prompt" and string.match(value or "", "^q%d+|") ~= nil
+	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" and not copies_beside then
 		close_search(roster, false)
 	end
-	if ui.editing ~= nil and not KEEPS_EDITOR[act] then
+	if ui.editing ~= nil and not KEEPS_EDITOR[act] and not copies_beside then
 		leave_editor(roster)
 	end
 	if act == "none" then

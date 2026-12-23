@@ -71,8 +71,11 @@ local function button(key, label, act, class, icon, pressed)
 	return node
 end
 
-local function selecting(st)
-	return not st.write.parked and (st.selecting == true or (st.write.picked ~= nil and #st.write.picked > 0) or st.chip_extra ~= nil)
+local selecting = Write.selecting
+
+local function picked(st, item)
+	return (st.write.picked and table.find(st.write.picked, item.key) ~= nil)
+		or (st.chip_extra and table.find(st.chip_extra, item.key) ~= nil) or false
 end
 
 -- A change to one project's deny: an ordinary button with its glyph, a verb and not a link, and not
@@ -116,7 +119,9 @@ end
 
 local function textfield(buf, key, placeholder, mono)
 	return U.node("editor", { key = key, role = if mono then "kit-in-m" else "kit-in", text = buf.text,
-		cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf), placeholder = placeholder })
+		cursor = Edit.cursor16(buf), anchor = Edit.anchor16(buf), placeholder = placeholder,
+		-- The details around a field leave the one in use on a click (`kit-w-field-leave`): a click in a field is no such click.
+		actions = { click = "kit-field-stay" } })
 end
 
 local function display(st, phone)
@@ -443,6 +448,18 @@ local function chipbar_shows(st)
 		and not (write.form or write.request or st.write_busy or write.error or st.recover_id or st.recovery)
 end
 
+-- The items that put a sphere over its start budget (`heavy`, from the scan) and that Kit lists. Counts live
+-- in Spheres (decision 30); these items are the one exception.
+local function heavy_items(st, sphere)
+	local n = st.model.cost_warnings[sphere]
+	local out = {}
+	for _, ref in (n and n.heavy) or {} do
+		local item = Write.item(st, Model.key(ref))
+		if item then table.insert(out, { item = item, tokens = ref.tokens }) end
+	end
+	return out
+end
+
 -- The phone's sphere row: the sphere in view, whose name opens the list of
 -- spheres (with their numbers); a narrow Mac pane adds the reviews. The
 -- space between says only "Unknown" when Kit could not check the sphere.
@@ -466,19 +483,20 @@ sphere_row = function(st, class)
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
 	-- A narrow Mac pane has neither the phone's Needs you nor the sphere's pane: its way to what is over the budget.
-	local warning = st.model.cost_warnings[col.name]
-	local heavy = if warning and warning.heavy then #warning.heavy else 0
-	if heavy > 0 then
-		local title = U.plural(heavy, "item", "items") .. " over budget in " .. col.name
+	-- Its number is what the sheet lists: none when Kit lists the heavy item by another link.
+	if over then
+		local heavy = #heavy_items(st, col.name)
+		local title = if heavy > 0 then U.plural(heavy, "item", "items") .. " over budget in " .. col.name
+			else col.name .. " is over its start budget"
 		table.insert(kids, U.el("button", { key = "budget", class = "kit-rc kit-ch-dk is-budget", title = title,
-			attrs = { ["aria-label"] = title }, actions = { click = "kit-budget" } }, { U.icon("warn"), U.text("kit-rc-n", tostring(heavy), "n") }))
+			attrs = { ["aria-label"] = title }, actions = { click = "kit-budget" } }, nodes(U.icon("warn"),
+				if heavy > 0 then U.text("kit-rc-n", tostring(heavy), "n") else nil)))
 	end
 	-- The Undo line folded into this button (V.footer): Recent changes holds that change's Undo first.
-	if st.undo_folded and (st.undo or st.local_undo) then
+	if st.undo_folded and not st.model.managed_on and (st.undo or st.local_undo) then
 		table.insert(kids, button("history", "Recent changes", "kit-w-history", "kit-rc kit-hist kit-touch", "history"))
 	end
-	-- The faults have a fix of their own each; several new skills go together.
-	if not st.model.managed_on and not st.write.parked and (not st.review or (st.review == "new" and #st.visible > 1))
+	if not st.model.managed_on and not st.write.parked and (not st.review or #st.visible > 1)
 		and not st.selected and not selecting(st) then
 		table.insert(kids, button("select", "Select", "kit-chip-select", "kit-select"))
 	end
@@ -597,9 +615,9 @@ local function cell_node(st, item, col, phone, bare)
 		-- A plain "gets it" has no mark, and a row the sphere does not get stays
 		-- in its bundle, dim (kit.css), and says so. A fault can keep an item
 		-- in the sphere's list that omp does not load: that row has its words.
-		-- The faults list the whole kit: there the dot says that this sphere gets the item. Every sphere
-		-- gets a new learned skill, so that review marks only a sphere that does not.
-		if cell.tone == "open" and st.review ~= "fault" then return nil end
+		-- Every sphere gets a new learned skill, so that review marks only a sphere that does not. A
+		-- fault's row says its reason and its bundle (`kit-rw`).
+		if cell.tone == "open" or st.review == "fault" then return nil end
 		if cell.tone == "absent" then
 			if st.review then return nil end
 			if not Model.attached_fault(st.model, item, col) then
@@ -691,38 +709,44 @@ end
 -- A verb in a phone's row: short words in view, the full ones in its label.
 local function row_verb(key, label, act, class)
 	local node = button(key, label, act, class)
-	local short = if key == "move" then "Move…" elseif key == "seen" then "Keep"
-		elseif key == "suggested" then "To " .. label:sub(#"Move to " + 1) else label
+	local short = if key == "move" then "Move…" elseif label == "Keep in Learned" then "Keep"
+		elseif key == "suggested" then "To " .. label:sub(#"Move to " + 1) else (label:gsub("^(Open line) %d+$", "%1"))
 	node.c = { U.text("ar-btn-l", short) }
 	return node
 end
 
--- A phone's row in the review of new skills holds the two usual verbs: the one that leads the Mac's line
--- (`review_line`), then Keep. The row's hold menu and details have the others. While the reader selects,
--- the whole row is the pick's target and the bar has the verbs (`chip_bar`).
-local function phone_verbs(st, item)
-	if st.review ~= "new" or st.model.managed_on then return nil end
+-- A phone's row in a review holds the two usual verbs: the one that leads the Mac's lines (a notice's
+-- `fault`, `phone_fault`, or `review_line`), then Keep or Dismiss. The row's hold menu and details have the
+-- others. While the reader selects, the whole row is the pick's target and the bar has the verbs (`chip_bar`).
+local function phone_verbs(st, item, fault)
+	if not st.review then return nil end
 	local value = st.stamp .. ":" .. item.index
-	if selecting(st) then
-		if not Write.can_move(item) then return nil end
-		local on = st.write.picked ~= nil and table.find(st.write.picked, item.key) ~= nil
+	if selecting(st) and not st.model.managed_on then
+		local on = picked(st, item)
 		return U.el("button", { key = "cover", class = "kit-rp kit-ch-ph", attrs = { ["aria-label"] = (if on then "Unpick " else "Pick ") .. item.name,
 			["aria-pressed"] = tostring(on) }, actions = { click = "kit-chip-pick=" .. value } })
 	end
-	return U.div("kit-ra kit-ch-ph", nodes(suggested_move(st, item, row_verb) or Writes.verbs(st, item, row_verb, true, true)[1],
-		if item.mtime then row_verb("seen", "Keep in Learned", "kit-seen=" .. value, "kit-quiet") else nil), "verbs")
+	local lead = if fault and fault.key then row_verb("notice", fault.label, fault.act)
+		else (st.review == "new" and not st.model.managed_on and suggested_move(st, item, row_verb))
+			or Writes.verbs(st, item, row_verb, true, true)[1]
+	local seen = if fault then Model.can_dismiss(st, item) else item.mtime ~= nil
+	return U.div("kit-ra kit-ch-ph", nodes(lead,
+		if seen then row_verb("seen", if fault then "Dismiss" else "Keep in Learned", "kit-seen=" .. value, "kit-quiet") else nil), "verbs")
 end
 
 -- A row: its name, the phone's cell for the sphere in view, then the Mac's
 -- cells. `is-out`: the sphere in view does not get it (a phone dims it);
 -- `is-dim`: the same while the Mac shows that one sphere. A Shelf row has no
--- marks: its heading says No sphere for every column.
-local function row(st, item, cols)
+-- marks: its heading says No sphere for every column. `fault`: in the faults list, what the phone's row says
+-- and does (`phone_fault`).
+local function row(st, item, cols, fault)
 	local value = st.stamp .. ":" .. item.index
 	-- A phone draws its items as chips (outside a review), so the row is the Mac's.
 	local chips = not st.review
 	local kids = nodes(Writes.pick(st, item, ICONS[item.kind] or "file"), U.text("kit-nm", item.name, "name"),
-		if st.review == "fault" or (st.by_kind and not st.review) then U.text("kit-o kit-bl", item.group.label, "bundle") else nil,
+		-- In the faults list a phone sets the bundle on a line under the name, after the reason (kit.css).
+		if fault then U.div("kit-rw", { U.text("kit-rw-t kit-ch-ph", fault.reason, "t"), U.text("kit-o kit-bl", item.group.label, "bundle") }, "reason")
+			elseif st.by_kind and not st.review then U.text("kit-o kit-bl", item.group.label, "bundle") else nil,
 		-- A phone's row keeps the mark alone, so the name has the width (kit.css).
 		if st.review ~= "new" and Model.is_new(st, item) then U.el("span", { key = "new", class = "kit-tag is-new",
 			title = "New learned skill", attrs = { ["aria-label"] = "New learned skill" } }, { U.icon("flame"), U.text("kit-new-t", "New", "t") }) else nil,
@@ -747,10 +771,18 @@ local function row(st, item, cols)
 	-- The keyboard's row holds the target of the cursor's reveal: it reaches past the fixed headings (kit.css).
 	if cur then table.insert(kids, U.el("span", { key = "reach", class = "kit-reach" })) end
 	local name = item.name .. (if Model.is_new(st, item) then ", new learned skill" else "")
-		.. (if item.notice then ", fault" else "")
-	-- The phone's review of new skills has the hold menu of the chips (a Mac draws no hold menu).
-	local hold = if st.review == "new" and col and not st.model.managed_on and not selecting(st) and not st.write.parked
+		.. (if fault then ", " .. fault.reason elseif item.notice then ", fault" else "")
+	-- A phone's row in a review has the hold menu of the chips (a Mac draws no hold menu), after the fault's
+	-- verbs that the row has no room for.
+	local hold = if st.review and col and not st.model.managed_on and not selecting(st) and not st.write.parked
 		then hold_rows(st, item, col, Model.cell(item, col), value) else nil
+	if hold and fault and fault.key then
+		local fix_label, fix = Writes.fix(st, item)
+		if fix and fix ~= fault.act then table.insert(hold, 1, { id = fix, label = fix_label, icon = "pen" }) end
+		for i, verb in fault.more or {} do
+			if verb.act then table.insert(hold, i, { id = verb.act, label = verb.label, icon = verb.icon or "x" }) end
+		end
+	end
 	return U.div("kit-r" .. (if cur then " is-cur" else "") .. (if st.selected == item.key then " is-sel" else "")
 		.. (if out then " is-out" .. (if st.only then " is-dim" else "") elseif shelf then " is-dim" else "") .. (if chips then " kit-ch-dk" else ""), nodes(
 		U.el("div", { class = "kit-n" .. (if taken then " is-pending" else ""), key = "n", title = item.name,
@@ -758,7 +790,7 @@ local function row(st, item, cols)
 			actions = { click = "kit-row=" .. value, hold = hold } }, kids),
 		if col then cell_node(st, item, col, true) else nil,
 		U.div("kit-cells", entries, "cells"),
-		phone_verbs(st, item)
+		phone_verbs(st, item, fault)
 	), "r" .. item.index)
 end
 
@@ -891,6 +923,28 @@ local function row_notice_parts(st, index, item)
 	return key, title, detail, icon, label, if ready then "kit-proactive=" .. st.stamp .. ":" .. index else nil
 end
 
+-- Why a fault is in the review, when no notice of its own says it. A loss names the item that took the name,
+-- not its path (the details keep the path).
+local function fault_reason(st, item)
+	return U.sentence(Model.tilde(item.notice, st.model.home) or (if item.disabled then "Off in its file"
+		elseif item.fault_label == "Lost" then Model.lost_to(st.model, item, item.fault) else item.fault or item.fault_label or "Review"))
+end
+
+-- What a phone's row in the faults list says and does: the item's first notice (`key`, whose own line the
+-- phone then leaves out) with its verbs, else the item's state, whose verbs `Writes.verbs` has.
+local function phone_fault(st, item)
+	for _, index in item.proactive or {} do
+		local kind = st.model.row_notices[index].kind
+		if kind == "learned-skill" or kind == "unused-skill" then continue end
+		local key, title, detail, _, label, act, more = row_notice_parts(st, index, item)
+		if key then
+			return { key = key, label = label, act = act, more = more,
+				reason = if kind == "broken-skill" then detail else title .. (if detail then " · " .. detail else "") }
+		end
+	end
+	return { reason = fault_reason(st, item) }
+end
+
 -- A phone's item is a chip in a paragraph under its
 -- kind's heading. A chip has one tone and at most one mark: picked, a staged
 -- change, a move, a fault, a new skill, or how the sphere in view closes it.
@@ -909,11 +963,6 @@ local function twins(item, col)
 		if other == "open" or other == "namespace" then table.insert(out, twin) end
 	end
 	return out
-end
-
-local function picked(st, item)
-	return (st.write.picked and table.find(st.write.picked, item.key) ~= nil)
-		or (st.chip_extra and table.find(st.chip_extra, item.key) ~= nil) or false
 end
 
 -- What the sphere in view does with the item, and why when it does not get it.
@@ -1078,7 +1127,7 @@ local function bundle_notices(st, path, shown, phone)
 end
 -- Under a row of a review: why the item is there, then what to do with it.
 -- The row itself opens the details, so no verb repeats that. A phone's row
--- of a new skill holds its verbs itself (`phone_verbs`).
+-- holds both itself (`phone_fault`, `phone_verbs`).
 local function review_line(st, item)
 	if st.review == "fault" and item.proactive_fault and not item.notice then return nil end
 	local picking = st.write.picked and #st.write.picked > 0
@@ -1093,18 +1142,15 @@ local function review_line(st, item)
 	local why
 	if st.review == "fault" and (item.notice or not item.proactive_fault) then
 		local icon = if item.notice then "warn" elseif item.disabled then STATE_ICONS.off else "info"
-		-- A loss names the item that took the name, not its path (the details keep the path).
-		local reason = item.notice or (if item.disabled then "Off in its file"
-			elseif item.fault_label == "Lost" then Model.lost_to(st.model, item, item.fault) else item.fault or item.fault_label or "Review")
-		why = U.div("kit-why", { U.icon(icon), U.text("", U.sentence(reason), "t") }, "why")
+		why = U.div("kit-why", { U.icon(icon), U.text("", fault_reason(st, item), "t") }, "why")
 		if item.fault_label == "Lost" and item.fault then why.p.title = item.fault end
 	end
-	if not picking and item.mtime and (st.review ~= "fault" or not (item.notice or item.proactive_fault)) then
+	if not picking and (if st.review == "fault" then Model.can_dismiss(st, item) else item.mtime ~= nil) then
 		-- For a new skill the button says where it stays.
 		table.insert(acts, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value, "kit-quiet"))
 	end
 	if not picking then Writes.add_delete(st, item, button, acts) end
-	return U.div("kit-rvw" .. (if item.notice then " is-warn" else "") .. (if st.review == "new" then " kit-ch-dk" else ""), nodes(why, if #acts > 0 then U.div("kit-acts", acts, "acts") else nil), "review-" .. item.index)
+	return U.div("kit-rvw kit-ch-dk" .. (if item.notice then " is-warn" else ""), nodes(why, if #acts > 0 then U.div("kit-acts", acts, "acts") else nil), "review-" .. item.index)
 end
 
 -- The phone's last group: what the sphere in view does not get, by bundle,
@@ -1177,19 +1223,8 @@ local function review_head(st)
 	return nil
 end
 
--- The items that put a sphere over its start budget (`heavy`, from the scan), each with what brings it down:
--- Shelf, Deny in the sphere, and for a rule that always loads, Make conditional. Each applies at once with
--- Undo (decision 35). Counts live in Spheres (decision 30); these items are the one exception.
-local function heavy_items(st, sphere)
-	local n = st.model.cost_warnings[sphere]
-	local out = {}
-	for _, ref in (n and n.heavy) or {} do
-		local item = Write.item(st, Model.key(ref))
-		if item then table.insert(out, { item = item, tokens = ref.tokens }) end
-	end
-	return out
-end
-
+-- What brings a heavy item down: Shelf, Deny in the sphere, and for a rule that always loads, Make
+-- conditional. Each applies at once with Undo (decision 35).
 local function heavy_verbs(st, item, col)
 	if st.model.managed_on then return {} end
 	local value = st.stamp .. ":" .. item.index
@@ -1541,7 +1576,8 @@ local function grid(st, cols, head)
 		end
 		local item = entry.item
 		if item then
-			local item_row = row(st, item, cols)
+			local fault = if st.review == "fault" then phone_fault(st, item) else nil
+			local item_row = row(st, item, cols, fault)
 			table.insert(rows, item_row)
 			local lines_at = #rows + 1
 			-- An item the sphere in view does not get goes under "Not loaded" on the phone.
@@ -1551,7 +1587,7 @@ local function grid(st, cols, head)
 			local function notice(key, title, detail, icon, label, act, more)
 				local pair = notice_pair(key, title, detail, icon, label, act, more)
 				table.insert(rows, pair)
-				if pending then pair.p.class ..= " kit-ch-dk" end
+				if pending or (fault and fault.key == key) then pair.p.class ..= " kit-ch-dk" end
 			end
 			for _, index in item.proactive or {} do
 				local key, title, detail, icon, label, act, more = row_notice_parts(st, index, item)
@@ -1572,7 +1608,7 @@ local function grid(st, cols, head)
 			end
 			-- Where the rows run in two columns (kit.css), a row with lines of its
 			-- own takes the whole width, so its lines stay under it.
-			if #rows >= lines_at then item_row.p.class ..= " has-nt" end
+			if #rows >= lines_at + (if fault and fault.key then 1 else 0) then item_row.p.class ..= " has-nt" end
 			if st.review then table.insert(rows, review_line(st, item)) end
 			if item.key == st.cursor_key then
 				under = { path = ".matrix.grid.rows.g" .. prev, nodes = table.move(rows, lines_at, #rows, 1, {}) }
@@ -1839,8 +1875,8 @@ function V.body(st, status_text, cx)
 		walk = { scope = "table", list = list }
 	end
 	st.body_walk = walk
-	-- A phone's Select in the review of new skills shows the rings before the first pick.
-	local picking = (st.write.picked ~= nil and #st.write.picked > 0) or (st.review == "new" and selecting(st))
+	-- A phone's Select in a review shows the rings before the first pick.
+	local picking = (st.write.picked ~= nil and #st.write.picked > 0) or (st.review ~= nil and selecting(st))
 	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
 		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
 		actions = if st.display or st.add_menu then { click = "kit-outside" } else nil },
@@ -1876,7 +1912,7 @@ local function chip_bar(st)
 	end
 	local count = #items + #extra
 	local lines, acts = {}, {}
-	local review = st.review == "new"
+	local review = st.review
 	-- Find can hide a pick; a verb for the picks still takes it.
 	local hidden = 0
 	for _, list in { items, extra } do
@@ -1884,7 +1920,7 @@ local function chip_bar(st)
 	end
 	-- Short, so the one bar holds it beside its verbs.
 	local outside = if hidden == 0 then nil else tostring(hidden) .. " not shown"
-	-- Three verbs leave no room for "Select items" in the review of new skills.
+	-- Three verbs leave no room for "Select items" in a review.
 	table.insert(lines, U.text("kit-chipbar-n", if count == 0 and not review then "Select items" else tostring(count) .. " selected", "name"))
 	-- One line under the count at most, so the bar keeps its height with any picks.
 	if outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside"))
@@ -1893,21 +1929,22 @@ local function chip_bar(st)
 		table.insert(lines, U.text("kit-chipbar-s", tostring(#extra) .. " cannot move", "state"))
 	end
 	-- The verbs take the picks that can move. They are always there, dim with none, so no target moves.
-	table.insert(acts, pick_verb("move", "Move to…", "Move " .. U.plural(#items, "item", "items") .. " to…",
+	table.insert(acts, pick_verb("move", if review then "Move…" else "Move to…", "Move " .. U.plural(#items, "item", "items") .. " to…",
 		if #items > 0 then "kit-w-picks-move" else nil, "arrow-right"))
 	if review then
-		local new = Write.new_picks(st)
-		table.insert(acts, pick_verb("keep", "Keep", "Keep " .. U.plural(#new, "skill", "skills") .. " in Learned",
-			if #new > 0 then "kit-seen-picks=" .. Write.pick_token(st, new) else nil, "check", " kit-quiet"))
+		local seen, new = Write.seen_picks(st), review == "new"
+		table.insert(acts, pick_verb("seen", if new then "Keep" else "Dismiss",
+			if new then "Keep " .. U.plural(#seen, "skill", "skills") .. " in Learned" else "Dismiss " .. U.plural(#seen, "fault", "faults"),
+			if #seen > 0 then "kit-seen-picks=" .. Write.pick_token(st, seen) else nil, "check", " kit-quiet"))
 	end
 	table.insert(acts, pick_verb("delete", "Delete", "Delete " .. U.plural(#items, "item", "items"),
 		if #items > 0 then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "trash", " kit-del"))
 	-- The nav row waits under this bar, so Find opens from here; picks outlast each search.
-	-- The review of new skills is short, and Keep has the room of Find there.
+	-- A review is short, and Keep or Dismiss has the room of Find there.
 	local find = if review then nil else U.el("div", { key = "find", class = "ar-btn kit-chipbar-find" .. (if st.query.text ~= "" then " is-on" else ""),
 		title = "Find", attrs = { ["aria-label"] = "Find" }, actions = { click = "kit-find" } },
 		{ U.icon("search"), Nav.field(st.query.text, Edit.cursor16(st.query), "", true) })
-	return U.div("kit-bar kit-chipbar kit-ch-ph", nodes(U.div("kit-chipbar-t", lines, "t"), find,
+	return U.div("kit-bar kit-chipbar kit-ch-ph" .. (if review then " is-review" else ""), nodes(U.div("kit-chipbar-t", lines, "t"), find,
 		U.div("kit-chipbar-a", acts, "acts"), button("done", "Done", "kit-chip-clear", "kit-select")), "chipbar")
 end
 
@@ -1919,11 +1956,14 @@ function V.footer(st)
 	if writable then
 		local needs_you = not st.review and st.model.columns[st.column] ~= nil
 		bar, slim = Writes.bar(st, button, "foot", needs_you)
+	else
+		-- It never folds (`slim`): Recent changes, which holds a folded Undo, is not open to this host.
+		bar = Writes.local_bar(st, button)
 	end
 	-- On a phone the open item covers the list with its own verbs: the chips' foot waits under it,
 	-- and so does the picks' bar, which the Mac draws beside the item.
 	local chipbar = if writable and not st.selected then chip_bar(st) else nil
-	if bar and st.selected and st.write.picked and not st.write.request then bar.p.class ..= " kit-ch-dk" end
+	if bar and st.selected and (st.write.picked or st.chip_extra) and not st.write.request then bar.p.class ..= " kit-ch-dk" end
 	if chipbar then
 		-- The phone shows the chips' foot; the Mac keeps today's bar.
 		if bar then bar.p.class ..= " kit-ch-dk" end
@@ -2350,7 +2390,7 @@ item_detail = function(st)
 	table.insert(notices, 1, who)
 	children[at] = U.div("kit-cols", { U.div("kit-col", notices, "who"), U.div("kit-col", rest, "rest") }, "cols")
 	local foot = Writes.verbs(st, item, button, false)
-	if st.review and item.mtime and (if st.review == "fault" then not item.notice and not item.proactive_fault and Model.is_fault(st, item) else Model.is_new(st, item)) then
+	if st.review and (if st.review == "fault" then Model.can_dismiss(st, item) else Model.is_new(st, item)) then
 		table.insert(foot, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value))
 	end
 	Writes.add_delete(st, item, button, foot)

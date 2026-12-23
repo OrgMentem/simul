@@ -95,7 +95,7 @@ end
 -- to Settings (the user: "there's space there").
 local function dim_reason(view: any): string?
 	if follow_present(view) then return nil end
-	if view.file.source ~= nil then return "No Focus is on, so every agent shows until one comes on." end
+	if view.file.source ~= nil then return "No Focus is on, so every agent shows." end
 	if view.file.blocked == "denied" then
 		return "Simul cannot read your Mac's Focus, so every agent shows. " .. Identity.FDA
 	end

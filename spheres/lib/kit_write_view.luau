@@ -18,13 +18,17 @@ local mono = { folder = true, path = true, scope = true, globs = true, command =
 -- source skill cannot move independently of its source draft.
 function V.pick(st, item, icon)
 	local glyph = U.el("span", { key = "k", class = "kit-pk-k" }, { U.icon(icon) })
-	if st.sources.by_bundle[item.group.path] or not Write.can_move(item) then
+	local act, keys = "kit-w-pick=", st.write.picked
+	if not Write.can_move(item) and st.review and st.selecting then
+		-- A phone's Select in a review also takes an item that cannot move, for Keep or Dismiss.
+		act, keys = "kit-chip-pick=", st.chip_extra
+	elseif st.sources.by_bundle[item.group.path] or not Write.can_move(item) then
 		return U.el("span", { key = "kind", class = "kit-pk-k" }, { U.icon(icon) })
 	end
-	local on = st.write.picked and table.find(st.write.picked, item.key) ~= nil or false
+	local on = keys ~= nil and table.find(keys, item.key) ~= nil
 	local label = (if on then "Unpick " else "Pick ") .. item.name
 	return U.el("button", { key = "pick", class = "kit-pick" .. (if on then " is-on" else ""), title = label,
-		attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on) }, actions = { click = "kit-w-pick=" .. st.stamp .. ":" .. item.index },
+		attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on) }, actions = { click = act .. st.stamp .. ":" .. item.index },
 	}, { U.el("span", { key = "r", class = "kit-pk-r" }, { U.icon("check") }), glyph })
 end
 
@@ -121,6 +125,14 @@ local function nodes(...)
 		if node ~= nil then table.insert(out, node) end
 	end
 	return out
+end
+
+-- A button that opens a field: its tap keeps a phone's keyboard up, and its click is its own, or the details around
+-- it would leave the field that just opened (`kit-w-field-leave`).
+local function field_tap(node, act)
+	node = U.keep_tap(node, act)
+	node.p.actions = { click = "kit-field-stay" }
+	return node
 end
 
 -- The item's fields in its details that have a value or are required (kit_write `show_fields`), each one
@@ -220,7 +232,7 @@ function V.fields(st, item, button, editor, read_only)
 			local tester = visible.try == true or sheet.buffers.try.text ~= ""
 			for _, key in sheet.conditions do tester = tester or sheet.buffers[key].text ~= "" end
 			table.insert(kids, U.div("kit-seg", nodes(
-				U.keep_tap(button("add-regex", "Add a regex", "kit-w-add-regex", "kit-quiet"), "kit-w-add-regex"),
+				field_tap(button("add-regex", "Add a regex", "kit-w-add-regex", "kit-quiet"), "kit-w-add-regex"),
 				if tester then button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil) else nil
 			), "regex-actions"))
 			if tester then
@@ -244,7 +256,7 @@ function V.fields(st, item, button, editor, read_only)
 					else field_labels[name] or name
 				local choice = button(name, text, act, "kit-chip")
 				-- A text field opens with the caret: its pick is a field, so a phone's keyboard comes up.
-				table.insert(choices, if name == "alwaysApply" then choice else U.keep_tap(choice, act))
+				table.insert(choices, if name == "alwaysApply" then choice else field_tap(choice, act))
 			end
 			table.insert(kids, U.div("kit-chips", choices, "add-choices"))
 		end
@@ -599,7 +611,9 @@ function V.bar(st, button, place, ny)
 	if st.write.form or folder_draft(st) or learned_draft(st) or Write.secret_draft(st) then return nil end
 	local draft, req = st.write.plan, st.write.request
 	local items = if st.write.picked then Write.picks(st) else {}
-	if not (req or parked or st.consent_pending or #items > 0 or st.undo or st.local_undo or st.write_busy or st.write.error
+	-- A selection with no pick that can move: a Mac pane has no Done of the phone's bar, so its bar ends it.
+	local empty = place == "foot" and #items == 0 and not req and (st.chip_extra ~= nil or not st.selected) and Write.selecting(st)
+	if not (req or parked or empty or st.consent_pending or #items > 0 or st.undo or st.local_undo or st.write_busy or st.write.error
 		or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
 	-- A change that only waits for Undo: a phone draws it as one line (kit.css).
@@ -621,6 +635,11 @@ function V.bar(st, button, place, ny)
 	local owner = Write.owner_result(st)
 	local changed = not owner and draft and st.write.error and st.write.error:find("The draft changed", 1, true)
 	if changed then line(st.write.error, "kit-write-error") end
+	if empty then
+		table.insert(kids, button("clear", "Done", "kit-chip-clear", "kit-bar-x", "x"))
+		local extra = #(st.chip_extra or {})
+		line(if extra > 0 then extra .. " picked · cannot move" else "Pick items")
+	end
 	if (req or #items > 0) and place ~= "sheet" then
 		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action then "kit-w-clear" else nil, "kit-bar-x", "x"))
 	end
@@ -773,8 +792,11 @@ function V.bar(st, button, place, ny)
 		if hidden > 0 then line(tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")) end
 		line(tostring(#items) .. " picked")
 		table.insert(controls, button("move", label.move, "kit-w-picks-move"))
-		local new = if st.review == "new" then Write.new_picks(st) else {}
-		if #new > 0 then table.insert(controls, button("seen", "Keep in Learned", "kit-seen-picks=" .. Write.pick_token(st, new), "kit-quiet")) end
+		local seen = Write.seen_picks(st)
+		if #seen > 0 then
+			table.insert(controls, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss",
+				"kit-seen-picks=" .. Write.pick_token(st, seen), "kit-quiet"))
+		end
 		table.insert(controls, button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del"))
 	end
 	if st.write.error then
@@ -844,6 +866,13 @@ function V.bar(st, button, place, ny)
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
 	for _, control in controls do table.insert(kids, control) end
 	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else "") .. (if mac_only then " kit-only-dk" else ""), kids, "kbar"), slim
+end
+
+-- The one bar of a host that does not manage the Kit: a set-aside is this host's own record, so its Undo works there.
+function V.local_bar(st, button)
+	if not st.local_undo then return nil end
+	return U.div("kit-bar is-slim", { U.div("kit-draft", { U.div("kit-draft-lines", { U.text("kit-draft-t", st.local_undo.what, "line0") }, "lines") }, "draft"),
+		button("undo", "Undo", "kit-undo-local", "kit-undo") }, "kbar")
 end
 
 -- The line beside Undo names the change.

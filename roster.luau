@@ -4741,11 +4741,13 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 				-- its turn, which no rewind can follow.
 				draft.state, draft.detail, draft.failed_at = "failed", "Only a message can be resent; send a command or code as a reply", os.time()
 			else
-				record = make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt })
+				record = make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt, wake = if agent.sleep == "asleep" then true else nil })
 			end
 			if record ~= nil then
 				-- What the field holds now is what goes; later typing stays.
-				resend.going, resend.record, resend.text, draft.rewinding = os.time(), record.id, draft.buf.text, os.time()
+				-- The wait for omp's answer counts from the end of a wake.
+				local from = os.time() + (if agent.sleep == "asleep" then require("./lib/rewind_card").WAKE_S else 0)
+				resend.going, resend.record, resend.text, draft.rewinding = from, record.id, draft.buf.text, from
 				draft.state, draft.detail = "draft", nil
 				if ui.choosing == pane then
 					ui.choosing = nil

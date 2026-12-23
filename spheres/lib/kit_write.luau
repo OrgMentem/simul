@@ -318,11 +318,37 @@ function Write.picks(st)
 	return items
 end
 
--- The picks that Keep takes in the review of new skills.
-function Write.new_picks(st)
+-- A selection is open: a phone's Select, also with no pick yet, or picks of either kind.
+function Write.selecting(st)
+	return not st.write.parked and (st.selecting == true or (st.write.picked ~= nil and #st.write.picked > 0) or st.chip_extra ~= nil)
+end
+
+-- After a scan: `picked` holds the picks that can move and `chip_extra` the ones that cannot, and an item's
+-- owner can change between scans. A pick that the scan no longer finds stays only in `picked`, whose verbs say so.
+function Write.sort_picks(st)
+	if not (st.write.picked or st.chip_extra) then return end
+	local picked, extra = {}, {}
+	for _, keys in { st.write.picked or {}, st.chip_extra or {} } do
+		for _, key in keys do
+			local item = Write.item(st, key)
+			local to = if item then (if Write.can_move(item) then picked else extra) elseif keys == st.write.picked then picked else nil
+			if to and not table.find(to, key) then table.insert(to, key) end
+		end
+	end
+	st.write.picked, st.chip_extra = if #picked > 0 then picked else nil, if #extra > 0 then extra else nil
+end
+
+-- The picks that the open review can set aside: Keep takes new skills, Dismiss takes faults. Neither moves
+-- the item, so a phone's picks that cannot move (`chip_extra`) count too.
+function Write.seen_picks(st)
 	local items = {}
-	for _, item in Write.picks(st) do
-		if Model.is_new(st, item) then table.insert(items, item) end
+	local takes = if st.review == "new" then Model.is_new elseif st.review == "fault" then Model.can_dismiss else nil
+	if not takes then return items end
+	for _, keys in { st.write.picked or {}, st.chip_extra or {} } do
+		for _, key in keys do
+			local item = Write.item(st, key)
+			if item and takes(st, item) then table.insert(items, item) end
+		end
 	end
 	return items
 end
@@ -999,7 +1025,23 @@ end
 -- A rename, or its Undo, gave the item at key `from` the key `to` and on disk the name `name`: what the reader
 -- typed for it goes along, never over what waits for another item there. A typed name that differs still waits, and expects what the file now holds, which
 -- the next read gives (`rebase`): for an MCP server none, since its name is its key.
-function Write.moved(st, from, to, name, kind)
+-- `path`: where the item is now, when the rows do not have it yet.
+function Write.moved(st, from, to, name, kind, path)
+	if path and st.model then Model.rename(st.model, from, path, name) end
+	-- So do the picks.
+	for _, keys in { st.write.picked or {}, st.chip_extra or {} } do
+		local at = table.find(keys, from)
+		if at then
+			if table.find(keys, to) then table.remove(keys, at) else keys[at] = to end
+		end
+	end
+	-- So does a press that waits (`cell_queue`).
+	for _, row in if path then st.cell_queue or {} else {} do
+		if row.key == from then
+			row.key, row.path, row.name = to, path, name
+			if row.draft then row.draft.path, row.draft.name = path, name end
+		end
+	end
 	local went = st.field_drafts and st.field_drafts[from] ~= nil and st.field_drafts[to] == nil
 	for _, drafts in { st.field_drafts or {}, st.project_drafts or {} } do
 		if drafts[from] ~= nil and drafts[to] == nil then drafts[to], drafts[from] = drafts[from], nil end
@@ -1022,6 +1064,10 @@ function Write.moved(st, from, to, name, kind)
 	elseif sheet then
 		if other then absorb(st, sheet, other) end
 		sheet.item = to
+		-- A refusal of a name spoke of the place the item had.
+		sheet.errors.name = nil
+		-- Fields read at the old place are read again at the new one.
+		if sheet == st.fields and (sheet.loading or sheet.load_error) then st.fields = nil end
 		if kind ~= "mcp" then
 			-- A field that holds the name it had follows it; what the reader typed over it stays, the old name included.
 			local buf = sheet.buffers.name
@@ -1046,8 +1092,8 @@ local function follow_rename(st, raw)
 	if raw.phase ~= "undone" and (raw.phase ~= "done" or type(raw.undo) == "string") then return end
 	local op, undos = tostring(raw.op), 0
 	while op:sub(1, 5) == "undo-" do op, undos = op:sub(6), undos + 1 end
-	if (undos % 2 == 1) ~= (raw.phase == "undone") then Write.moved(st, new, old, from.name, from.kind)
-	else Write.moved(st, old, new, renamed.name, from.kind) end
+	if (undos % 2 == 1) ~= (raw.phase == "undone") then Write.moved(st, new, old, from.name, from.kind, from.path)
+	else Write.moved(st, old, new, renamed.name, from.kind, renamed.path) end
 end
 
 local function applied(st, raw)
@@ -1833,8 +1879,12 @@ end
 
 function Write.local_undo(st)
 	local undo = st.local_undo
-	st.local_undo = nil
-	if undo then st.restore_record(undo.record) end
+	if undo then
+		-- A write that fails raises here, and the Undo stays.
+		st.restore_record(undo.record)
+		st.local_undo = nil
+		if st.active then st.callbacks.render() end
+	end
 	return true
 end
 
@@ -1917,6 +1967,7 @@ local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.fiel
 -- when a phone's keyboard rises.
 local function caret_to(st, name)
 	st.caret = string.format(FIELD_PATH, name)
+	st.project_focus, st.find = nil, nil
 	st.callbacks.reveal(st.caret, "nearest")
 	st.callbacks.focus(st.caret)
 end
@@ -2575,6 +2626,7 @@ local function field_act(st, act, value)
 	elseif act == "kit-w-add-regex" and sheet.rule then
 		add_condition(sheet, "")
 		local key = sheet.conditions[#sheet.conditions]
+		Write.leave_field(st, key)
 		sheet.focus = key
 		caret_to(st, key)
 	elseif act == "kit-w-drop-regex" and sheet.rule and type(value) == "string" and sheet.buffers[value] and value:match("^regex%-") then
@@ -3333,6 +3385,8 @@ function Write.event(st, ev)
 		if ev.ev == "focus" then
 			if fields.focus ~= in_place then Write.leave_field(st, in_place) end
 			fields.focus, st.caret = in_place, ev.id
+			-- One field has the keys: not the project folder's or Find's too.
+			st.project_focus, st.find = nil, nil
 			st.callbacks.reveal(ev.id, "nearest")
 			st.callbacks.focus(ev.id)
 		elseif ev.ev == "edit" and Edit.native(buf, ev, not Write.multiline(fields, in_place)) == "changed" then
@@ -3433,15 +3487,20 @@ function Write.key(st, key, item)
 		end
 		return plain
 	end
+	-- A set-aside is this host's own record, also where another host manages the Kit.
+	if plain and st.local_undo and key.name == "u" then return Write.local_undo(st) end
 	if not plain or st.model.managed_on then return false end
 	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
-	if st.local_undo and key.name == "u" then return Write.local_undo(st) end
 	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo", st.undo.receipt or st.undo.id) end
 	-- The bar of the picks names what these keys act on.
 	local picked = st.write.picked
+	local delete = key.name == "backspace" or key.name == "delete"
+	-- With no pick that can move, the bar's Move and Delete are off, and so are the keys: they never take an
+	-- item beside the selection. A Select with no pick at all leaves them to an open item.
+	if not picked and (st.chip_extra or (not st.selected and Write.selecting(st))) and (delete or key.name == "m") then return true end
 	if picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
-	if key.name == "backspace" or key.name == "delete" then
+	if delete then
 		if picked then return Write.act(st, "kit-w-picks-delete", Write.pick_token(st, Write.picks(st))) end
 		if item then return Write.act(st, "kit-w-delete", nil, item) end
 	end

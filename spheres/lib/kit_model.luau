@@ -157,6 +157,23 @@ function Model.set_context(model, raw)
 	end
 end
 
+-- A rename is on disk: its row takes the new name and path at once, not only with the scan after the write.
+function Model.rename(model, from, path, name)
+	local index = model.by_key[from]
+	local item = index and model.items[index]
+	local to = item and Model.key({ kind = item.kind, path = path, name = name })
+	if not to or model.by_key[to] then return end
+	local same = item.same_name
+	table.remove(same, table.find(same, item))
+	item.name, item.path, item.key = name, path, to
+	model.by_key[from], model.by_key[to] = nil, index
+	local k = item.kind .. "\0" .. name
+	item.same_name = model.by_name[k] or {}
+	model.by_name[k] = item.same_name
+	table.insert(item.same_name, item)
+	item.find = string.lower(name .. " " .. (item.description or "") .. " " .. item.group.label)
+end
+
 function Model.load(raw)
 	local model = { home = raw.home, omp = raw.omp, columns = raw.columns, notices = {}, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {},
@@ -438,6 +455,11 @@ function Model.is_fault(st, item)
 	if item.notice or item.proactive_fault then return true end
 	if not (item.fault or item.disabled) then return false end
 	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)
+end
+
+-- A fault that the reader can leave as it is (Dismiss): a state its file sets on purpose, not a notice.
+function Model.can_dismiss(st, item)
+	return item.mtime ~= nil and not item.notice and not item.proactive_fault and Model.is_fault(st, item)
 end
 
 -- Each fault has one row: an item or a scan notice with no item.

@@ -2448,7 +2448,7 @@ function simul.restart_blocker(agent: Agent): string?
 	local launch = agent.launch
 	local undrawn = agent.undrawn == true
 	if agent.sleep == "asleep" then
-		return "choose Wake pane in Tern first"
+		return "Tern hibernated it, so no omp runs in it"
 	elseif launch == nil then
 		return "not a local omp"
 	elseif agent.state == "working" and not undrawn then

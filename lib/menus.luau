@@ -346,11 +346,18 @@ local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
 	end
 end
 
+-- Whether the pane's agent is omp. A pane Tern hibernated runs none, so the
+-- list has no `omp` for it; the session it resumes names it.
+function Menus.runs_omp(agent: C.Agent): boolean
+	return agent.omp ~= nil or (agent.sleep == "asleep" and (agent.omp_session ~= nil or agent.program == "omp"))
+end
+
 -- Whether the agent's menu offers omp's commands: an omp at its prompt,
 -- working, or on a dialog that a pick can wait for (lib/after_dialog.luau).
+-- One Tern hibernated wakes for the command (lib/actions.luau `needs_wake`).
 function Menus.takes_compact(agent: C.Agent): boolean
 	local after = require("./after_dialog").waits(agent, "cmd")
-	return agent.omp ~= nil and agent.sleep ~= "asleep" and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true
+	return Menus.runs_omp(agent) and (agent.state == "idle" or agent.state == "working" or after) and agent.undrawn ~= true
 end
 
 -- One row opens Simul's compaction sheet (lib/compact_sheet.luau) on every
@@ -369,9 +376,10 @@ Menus.EFFORTS = table.freeze({ "auto", "off", "low", "medium", "high", "xhigh", 
 -- Whether the agent's menu offers Effort: omp's commands (takes_compact), a
 -- feed that says what the session is set to (`effort_configured`), and a
 -- thinking chord a terminal can type (`bindings`: the agent's own chords or
--- omp's, OmpKeys.read).
+-- omp's, OmpKeys.read). Not on a pane Tern hibernated: each press is planned
+-- from what the running omp's feed shows (lib/role_switch.luau).
 function Menus.takes_effort(agent: C.Agent, bindings: OmpKeys.Bindings): boolean
-	return agent.effort_configured ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil and Menus.takes_compact(agent)
+	return agent.sleep ~= "asleep" and agent.effort_configured ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil and Menus.takes_compact(agent)
 end
 
 -- The session's thinking level (user, 2026-12-16): an Effort submenu at
@@ -601,7 +609,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
 		local bindings = OmpKeys.read(agent.omp_keys or keys)
 		add_effort(out, agent, bindings)
-		local own = ModelRole.session_roles(roles, agent.role_overrides)
+		local own = if agent.sleep ~= "asleep" then ModelRole.session_roles(roles, agent.role_overrides) else nil
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
 		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil
 		local gap = if now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil

@@ -154,15 +154,6 @@ local function draft_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	return U.el("span", { class = "ar-draft", key = "draft", title = "Draft", attrs = { ["aria-label"] = "Draft" } }, { U.icon("pen") })
 end
 
--- The idle icon with a label, not Snooze's moon: Tern stopped the process.
-local function sleep_mark(trail: { any }, agent: C.Agent)
-	if agent.sleep == "asleep" then
-		table.insert(trail, U.el("span", { class = "ar-card-asleep", key = "asleep", title = "Tern hibernated this pane" }, {
-			U.icon("pause"), U.text("ar-hd-age", "asleep", "label"),
-		}))
-	end
-end
-
 local function title_node(agent: C.Agent): any
 	return U.text("ar-card-title", agent.title, "title")
 end
@@ -1373,8 +1364,14 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	-- The field's arrow carries a plain typed send (and the stop before it).
 	local carried = if draft.stopping then filled else (typed_send or chips)
 	local stack = queue_rows(agent, draft, ctx.now)
-	for _, row in outcome_rows(draft, carried, ctx.now, VCold.held(ctx.ui, agent.pane)) do
-		table.insert(stack, row)
+	-- A send or a resend to a pane Tern hibernated first waits for omp to
+	-- start (lib/actions.luau `needs_wake`), longer than a glyph explains.
+	if agent.sleep == "asleep" and (flying or (resend ~= nil and resend.going ~= nil)) then
+		table.insert(stack, U.div("ar-draft-state is-pending", { U.wait_spinner("Waking the agent"), U.text("", "Waking the agent", "t") }, "state"))
+	else
+		for _, row in outcome_rows(draft, carried, ctx.now, VCold.held(ctx.ui, agent.pane)) do
+			table.insert(stack, row)
+		end
 	end
 	-- A role switch from this card's menu that ended before its role (C17).
 	local refused = ctx.ui.role_refused
@@ -1725,7 +1722,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 	local main_kids: { any } = {}
 	if tab == nil then
 		local trail = if parts ~= nil then parts.trail else {}
-		sleep_mark(trail, agent)
 		local mark = draft_mark(ctx, agent)
 		if mark ~= nil then table.insert(trail, 1, mark) end
 		for _, icon in Snooze.corner(ctx, agent, { close_icon(agent) }) do
@@ -2070,7 +2066,6 @@ local function idle_row(ctx: C.ViewCtx, agent: C.Agent, open: boolean): any
 	local parts = Card.head_parts(ctx, agent)
 	local lead = if parts ~= nil then parts.lead else { U.lamp("idle") }
 	local trail: { any } = {}
-	sleep_mark(trail, agent)
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then
 		table.insert(trail, mark)
@@ -2489,7 +2484,6 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 	if tab ~= nil then
 		local mark = draft_mark(ctx, agent)
 		if mark ~= nil then table.insert(tab, mark) end
-		sleep_mark(tab, agent)
 		local policy = Marks.policy(agent)
 		if policy ~= nil then table.insert(tab, policy) end
 		local window = U.window_tag(agent.window)

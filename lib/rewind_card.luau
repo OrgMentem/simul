@@ -161,6 +161,11 @@ RC.WAKE_S = 45
 function RC.wake(api: any, key: string, req: string, session: string?, run: (done: (string?) -> ()) -> ())
 	local wake: { req: string, finished: boolean, why: string?, since: number? } = { req = req, finished = false }
 	RC.wakes[key] = wake
+	RC.begin_wake(api, wake, session, run)
+end
+
+-- The same for any record of a wake (lib/hibernate.luau `step`).
+function RC.begin_wake(api: any, wake: { finished: boolean?, why: string?, since: number? }, session: string?, run: (done: (string?) -> ()) -> ())
 	local function go(live: boolean)
 		wake.since = if live then nil else os.time()
 		run(function(why: string?) wake.finished, wake.why = true, why end)

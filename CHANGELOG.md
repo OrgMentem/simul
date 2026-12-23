@@ -1,5 +1,36 @@
 # Simul and Spheres changelog
 
+## Changes in 0.470.2
+
+- Logos keep their own look in the dark and the light theme. Since 0.466.1, a logo with a clear background, such as a red letter or a grey drawing, could get a light tile and paler colours in the dark theme. Now only a logo that would nearly disappear gets a light or dark ground.
+- Spheres: The start budget sheet closes when a new measurement brings its sphere under the budget.
+- Spheres: In a narrow pane, the number on the budget button is the number of items that its sheet lists. Without such items, the button has no number and its sheet shows the cost and the budget.
+
+## Changes in 0.470.1
+
+- Spheres: In Kit, a click from one field of an item to the next, **Add field** and **Add a regex** put the caret in the new field. Before, no field had it, and the next keys ran as shortcuts, such as `Backspace` for **Delete**.
+- Spheres: The details of an item no longer go blank for a moment after you rename it.
+- Spheres: Text that is not saved, and the open details, now go along when you move an item to another bundle.
+- Spheres: A press such as **Move to…** while Kit renames the same item is no longer lost.
+
+## Changes in 0.470.0
+
+- On the phone, each item in **Faults** takes one row, with its reason and its bundle under the name. The row has the fix (**Turn on**, **Rename**, **Fix** or **Open line**) and, where you can leave the fault as it is, **Dismiss**. Hold the row for the other actions, such as **Not a secret**, **Move to…** and **Delete**.
+- To handle several faults together on the phone, tap **Select**, then tap the rows. The bar at the bottom has **Move…**, **Dismiss** and **Delete**. On the Mac, the bar for picked faults has **Dismiss** too. One **Undo** brings all of them back.
+- In **New learned skills** on the phone, **Keep** shows again when another host manages the Kit, and the count in the bar fits beside the buttons on smaller phones.
+
+## Changes in 0.469.1
+
+- A tap on the number or size beside an attached image opens the image, as a tap on its thumbnail does. On the phone, a drag that starts there now closes the keyboard; start it between the tiles to keep the keyboard open.
+- When no Focus is on, the note in the view menu is shorter: **No Focus is on, so every agent shows.**
+
+## Changes in 0.469.0
+
+- Card headers no longer show a pause icon and `asleep` for an agent that Tern hibernated. You can use its card as usual.
+- A slash command, a quick action that runs one, **Compact context…** and **Edit & resend** now wake a hibernated agent first. Before, a slash command failed with "Choose Wake pane in Tern first", and the other controls were hidden. A plain reply and the rewind already woke it.
+- While omp starts, the card shows **Waking the agent** above the reply field. When the agent does not wake, your text stays in the field, with the reason above it.
+- The size of the context is not known while an agent is hibernated, so **Compact context…** shows no estimate then. The menu entries that change the role or the effort come back when the agent is awake.
+
 ## Changes in 0.468.1
 
 - In a card that shows only part of a long message, a file path shown as code, such as `lib/a.luau:3`, opens the file in the agent's folder. Before, Tern looked for it in the folder of Simul's own tab.

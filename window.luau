@@ -1342,6 +1342,7 @@ end
 -- If a row has no command, use the pane's program when Tern calls it an
 -- agent pane (`infos`, from `pane_infos`). This keeps omp panes whose surface
 -- Tern lost and excludes other programs, such as full-screen dashboards.
+-- An omp that only shows one of its screens over Simul is no agent of yours.
 local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
 	for _, item in Perf.native(perf, function() return cx.agents:list() end) do
@@ -1351,7 +1352,7 @@ local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentB
 		-- tells it better (pane_program).
 		local program = if str(item.command) ~= nil then simul.program(str(item.command))
 			else (if info ~= nil then pane_program(info) else nil) or simul.program(str((item :: any).program))
-		if simul.is_agent(str(item.model), str(item.last_message), program) then
+		if simul.is_agent(str(item.model), str(item.last_message), program) and not require("./lib/omp_card").hides(tern, item.pane) then
 			table.insert(out, item)
 		end
 	end
@@ -4493,12 +4494,9 @@ local real_verbs = {
 			return true, nil
 		end)
 	end,
-	-- One of omp's own screens (/extensions, /context, /model, /settings) in a
-	-- new tab in `cwd`, shown. `cx.agents:start` holds the prompt until omp's
-	-- composer can send, and omp runs a sent built-in slash command as if
-	-- typed, so no model turn starts (sandbox, 2026-11-09, a real omp:
-	-- /extensions and /context opened in a new full-width tab).
-	omp_screen = function(cx: any, cwd: string, screen: string): (number?, string?)
+	-- One of omp's own screens (/extensions, /context, /model, /settings) in
+	-- `cwd`, as a card over the roster in pane `home` (lib/omp_card.luau).
+	omp_screen = function(cx: any, cwd: string, screen: string, home: number): (number?, string?)
 		if Cross.FolderMove.fenced(cwd) then return nil, "This folder is moving" end
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
@@ -4507,22 +4505,20 @@ local real_verbs = {
 		if string.match(screen, "^[a-z]+$") == nil then
 			return nil, "no such screen: " .. screen
 		end
-		local ok, pane = pcall(function()
-			return cx.agents:start({ prompt = "/" .. screen, cwd = cwd, how = "tab" })
-		end)
-		if not ok then
-			return nil, plain_error(pane)
-		end
-		return pane, nil
+		local pane, err = require("./lib/omp_card").open(tern, cx, home, cwd, screen)
+		return pane, if err ~= nil then plain_error(err) else nil
 	end,
-	-- A file in Tern's editor, beside the roster (`cx.docs:open`).
+	close_omp_screen = function(cx: any, home: number)
+		require("./lib/omp_card").dismiss(tern, cx, home)
+	end,
+	-- A file in Tern's editor, in a new tab (`cx.docs:open`).
 	open_file = function(cx: any, path: string): (boolean, string?)
 		local found, exists = pcall(tern.fs.exists, path)
 		if not found or exists ~= true then
 			return false, "no such file: " .. path
 		end
 		local ok, err = pcall(function()
-			return cx.docs:open(path, { how = "beside" })
+			return cx.docs:open(path, { how = "tab" })
 		end)
 		if not ok then
 			return false, plain_error(err)
@@ -4920,8 +4916,11 @@ local fixture_verbs = {
 	init_repo = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		return real_verbs.init_repo(cx, cwd, done)
 	end,
-	omp_screen = function(cx: any, cwd: string, screen: string): (number?, string?)
-		return real_verbs.omp_screen(cx, cwd, screen) -- a real folder only: the fixture's are not on disk
+	omp_screen = function(cx: any, cwd: string, screen: string, home: number): (number?, string?)
+		return real_verbs.omp_screen(cx, cwd, screen, home) -- a real folder only: the fixture's are not on disk
+	end,
+	close_omp_screen = function(cx: any, home: number)
+		real_verbs.close_omp_screen(cx, home)
 	end,
 	open_file = function(cx: any, path: string): (boolean, string?)
 		return real_verbs.open_file(cx, path)
@@ -5028,8 +5027,9 @@ tern.route.link(function(link, cx)
 	if string.sub(link.url, 1, #"tern-simul-tern://") == "tern-simul-tern://" then
 		return require("./lib/tern_prefs").route(link, cx)
 	end
-	return nil
+	return require("./lib/own_tab").link(link, cx)
 end)
+tern.route.open(function(req, cx) return require("./lib/own_tab").file(req, cx) end)
 
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
 -- snoozed goes back into the queue), "alert" (a snoozed agent's own wake

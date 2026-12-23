@@ -305,7 +305,7 @@ do
 	local docs_line = "builtin cd -q -- '/p' && {\nzensical serve\n}"
 	local cx: any = {
 		window_key = function() return "main" end,
-		open = function(_self: any, url: string, where: string) table.insert(opened, url .. " " .. where) end,
+		open = function(_self: any, url: string) table.insert(opened, url) end,
 		toast = function(_self: any, level: string, text: string) table.insert(toasts, level .. ": " .. text) end,
 		run = function(_self: any, _pane: number, text: string) table.insert(typed, text) end,
 		layout = {
@@ -313,6 +313,8 @@ do
 			park = function() end,
 		},
 		session = {
+			panes = function(): { any } return {} end,
+			focused = function(): number return 1 end,
 			pane = function(_self: any, pane: number): any
 				return { program = "zsh", parked = true, running = if pane == 7 then { line = docs_line } else nil }
 			end,
@@ -337,14 +339,14 @@ do
 	tick(res(0, "200 http://localhost:8000/simul/"))
 	check("address: once the page loads, the address is where the redirects lead", run_url() == "http://localhost:8000/simul/", tostring(run_url()))
 	Runs.act(cx, { op = "open", run = "7-docs" })
-	check("open: opens that address beside Simul", opened[1] == "http://localhost:8000/simul/ beside" and #calls == 2, tostring(opened[1]))
+	check("open: opens that address in a new tab", opened[1] == "http://localhost:8000/simul/" and #calls == 2, tostring(opened[1]))
 
 	-- Run docs while the address answers: open it, start nothing.
 	table.clear(opened)
 	local p = { op = "run", cwd = "/q", key = "docs", label = "docs", cmd = "zensical serve" }
 	answers = { res(0, "200 http://localhost:8000/simul/") }
 	check("start: a site server whose address answers is not started again; Simul opens it",
-		Runs.act(cx, p) == true and tabs == 0 and opened[1] == "http://localhost:8000/simul/ beside" and #toasts == 1, tostring(opened[1]) .. " tabs " .. tabs)
+		Runs.act(cx, p) == true and tabs == 0 and opened[1] == "http://localhost:8000/simul/" and #toasts == 1, tostring(opened[1]) .. " tabs " .. tabs)
 	answers = { res(0, "404 http://localhost:8000/simul/") }
 	check("start: an address that answers with a 404 is a server too", Runs.act(cx, p) == true and tabs == 0, "tabs " .. tabs)
 	answers = { res(28, "302 http://localhost:8000/simul") }

@@ -142,6 +142,9 @@ end
 -- The action a home window sends a roster block (`cx.session:event`) when
 -- its list or its acks changed: the block looks at its keys at once.
 Contracts.WAKE_ACT = "simul-wake"
+-- The window half tells a roster what became of the omp screen over it
+-- (lib/omp_card.luau `mark`). Not input either.
+Contracts.OMP_CARD_ACT = "omp-card"
 
 -- A roster block's outbox of actions. Writer: that block (`Kv.set`). The
 -- window that served it deletes it (`Kv.set`) once the roster closed: its
@@ -1462,8 +1465,9 @@ export type ActKind =
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
-	| "omp-screen" -- omp's own screen payload.screen (/extensions …) in payload.cwd: a new tab, shown, no model turn
-	| "open-file" -- the file payload.path in Tern's editor, beside the roster's pane
+	| "omp-screen" -- omp's own screen payload.screen (/extensions …) in payload.cwd: a card over the roster, no model turn
+	| "omp-card-close" -- a click on the dim round that card: it goes
+	| "open-file" -- the file payload.path in Tern's editor, in a new tab
 	| "terminal" -- open a shell tab in payload.cwd and focus it
 	| "git" -- Tern's git block for payload.cwd (an open one shown, else a new one; beside agent payload.pane's pane when given)
 	| "files" -- Tern's Files pane (the file tree) for agent payload.pane's folder: its tab comes forward, it takes the focus and the pane shows

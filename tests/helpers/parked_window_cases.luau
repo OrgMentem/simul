@@ -12,7 +12,7 @@ T.tern = {
 	getenv = function() return nil end, now = function() return 10000 end,
 	kv = { get = function(k) return T.store[k] end, set = function(k, v) T.store[k] = v end },
 	json = { null = newproxy(), array = function(t) return t or {} end, encode = function() return "{}" end },
-	command = noop, on = noop, route = { link = noop }, chrome = { status = noop, widget = noop, refresh = noop },
+	command = noop, on = noop, route = { link = noop, open = noop }, chrome = { status = noop, widget = noop, refresh = noop },
 	timer = function() return { cancel = noop } end, sleep = function() return { next = noop } end,
 	process = { run = noop }, log = { warn = noop, info = noop },
 	fs = { exists = function() return false end },

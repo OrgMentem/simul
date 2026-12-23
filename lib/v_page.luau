@@ -8,7 +8,7 @@
 --   the start    what a new agent starts with, its parts, what changed
 --   in Simul     pin to the top; the header (at the foot) edits the name and mark
 --   folders      the primary one is where the plus on the card starts omp
---   in omp       buttons that open omp's own screens in a new tab
+--   in omp       buttons that open omp's own screens in a card over Simul
 -- Two columns on a wide window (3:2, capped), one under 900 px.
 --
 -- The probe (host.luau, lib/probe.luau) fills `ctx.probes` by folder; the
@@ -16,7 +16,7 @@
 -- probe of the project's primary folder when there is none or it is a day
 -- old; the probe button always asks. Nothing in the page writes a file.
 -- The page also changes project settings, requests worktree removals through
--- `probe_actions` and asks the window to open an omp tab or a file.
+-- `probe_actions` and asks the window to open an omp screen or a file.
 --
 -- Node keys: `pg` > `head`, `scroll` > `cols` > `main` (`checks`, `start`)
 -- and `side` (`look`, `folders`, `omp`).
@@ -441,12 +441,7 @@ local function folders_card(folders: { string }): any
 end
 
 local function omp_card(cwd: string?): any
-	-- Show this hint only in a phone-sized window (page.css). A tap on the
-	-- phone opens the tab on the Mac. The phone adds it to its sidebar,
-	-- but Tern cannot switch the phone's view from the Mac.
-	local rows: { any } = {
-		U.div("ar-pg-phone", { U.icon("info"), U.text("ar-pg-phone-t", "Each opens in a new omp tab; on the phone, pick it in the sidebar", "t") }, "phone"),
-	}
+	local rows: { any } = {}
 	for i, screen in Page.SCREENS do
 		table.insert(rows, setting(
 			"s" .. i, "/" .. screen.cmd, screen.hint,

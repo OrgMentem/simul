@@ -2270,8 +2270,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				require("./lib/fx").started(roster, tonumber(detail) :: number)
 			end
 		elseif record.act == "omp-screen" or record.act == "open-file" then
-			-- The new tab or the opened file is the feedback.
+			-- omp's card or the opened file is the feedback.
 			if status ~= "done" then
+				if record.act == "omp-screen" then (roster :: any).omp_card = nil end
 				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "The file did not open: ") .. (detail or status))
 			end
 		elseif record.act == "terminal" then
@@ -7157,11 +7158,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "omp-screen" then
 		-- `<screen>:<folder>` from a project page's "in omp" buttons: omp opens
-		-- on that screen in a new tab (the window starts it).
+		-- on that screen in a card over Simul (the window starts it). The mark
+		-- goes up now: the card must not show before its style (omp-card.css).
 		local screen, cwd = string.match(value or "", "^([a-z]+):(.+)$")
-		if screen ~= nil then
-			make_action(roster, "omp-screen", nil, nil, { cwd = cwd, screen = screen })
+		if screen ~= nil and make_action(roster, "omp-screen", nil, nil, { cwd = cwd, screen = screen }) ~= nil then
+			(roster :: any).omp_card = true
 		end
+	elseif act == "omp-card-close" then
+		-- The dim round an omp screen, or ⎋ on Simul: the card goes, then the
+		-- window says so (`OMP_CARD_ACT`).
+		make_action(roster, "omp-card-close", nil, nil, nil, true)
 	elseif act == "terminal" then
 		-- A right-click entry: a shell tab in the folder (the window opens it).
 		if value ~= nil and value ~= "" then
@@ -8662,6 +8668,15 @@ tern.block.define("roster", {
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		require("./lib/roster_commands").decorate(roster, view)
+		-- An omp screen floats over Simul (lib/omp_card.luau): the mark turns on
+		-- its styles, and the dim takes the clicks beside it.
+		local omp_card, omp_old = (roster :: any).omp_card, (roster :: any).omp_old
+		if omp_card or omp_old then
+			table.insert(main.c, U.div("ar-omp-card" .. (if omp_card then " is-up" else "") .. (if omp_old then " is-ending" else ""), nil, "omp-card"))
+			if omp_card and view.layer == nil then
+				view.layer = U.node("col", nil, { U.el("div", { key = "omp-back", class = "ar-omp-back", actions = { click = "omp-card-close" } }) })
+			end
+		end
 		local scroll = extra.composer_scroll
 		roster.composer_scroll = if scroll and scroll.seen then scroll else nil
 		if roster.view_state.pending then
@@ -8783,6 +8798,12 @@ tern.block.define("roster", {
 			queue_frame(roster, nil, (require("./lib/v_drawer").field_base(roster.ui, back) or (card_path(roster, back) .. Model.editor_suffix(roster.ui, back))) .. ".editor")
 		elseif leave_how == "esc" and not require("./lib/pop").open_kind(roster.ui) then
 			cx:render()
+			return true
+		end
+		-- An omp screen floats over Simul, which has the focus (Tern's "Focus
+		-- follows mouse"): esc is the card's.
+		if (roster :: any).omp_card and type(key) == "table" and key.name == "escape" and not key.meta and not key.ctrl and not key.alt then
+			make_action(roster, "omp-card-close", nil, nil, nil, true)
 			return true
 		end
 		-- Esc closes the open popover (lib/pop.luau) before anything else.
@@ -8952,6 +8973,18 @@ tern.block.define("roster", {
 					cx:render()
 				end
 			end
+			return
+		end
+		-- What became of the omp screen over Simul (lib/omp_card.luau): not input either.
+		if ev.ev == "action" and ev.act == C.OMP_CARD_ACT then
+			-- `omp_card`: a card is up; `omp_old`: a closed one's omp runs on.
+			if ev.value == "ending" or ev.value == "gone" then (roster :: any).omp_card = nil end
+			if ev.value == "ending" or ev.value == "settling" then
+				(roster :: any).omp_old = true
+			elseif ev.value == "settled" then
+				(roster :: any).omp_old = nil
+			end
+			cx:render()
 			return
 		end
 		-- Hyper+A asked for a card, or ⌃⌥⌘n for a dismissal of the open one

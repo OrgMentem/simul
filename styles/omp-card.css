@@ -1,0 +1,52 @@
+/* An omp screen over Simul (lib/omp_card.luau), drawn as one centered card:
+   Tern's floating pane is the card (face, corner, rim, shadow) and omp's
+   dialog fills it without a frame, a dim or a radius of its own. These rules
+   reach Tern's and omp's own nodes, so they apply only while the roster shows
+   its mark; without them the card is a dialog in a framed float, and works.
+   Checked with Tern 1.0.2 and omp 19.8.11. */
+.ar-omp-card{position:absolute;width:0;height:0;pointer-events:none}
+.ar-omp-back{position:absolute;inset:0;pointer-events:auto}
+
+/* `.off`: Tern keeps a hidden tab's panes, and another tab's floats are not ours. */
+.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up) {
+	/* Not drawn while omp starts. One that shows no dialog comes up after 3 s.
+	   Not opacity: Tern fades a new float in with an animation of its own. */
+	.tn-pane.pip:is(.pip-focus,.agent):not(.tn-surface-modal){animation:ar-omp-wait 3s step-end}
+	.tn-pane.pip.agent:is(.pip-focus,.tn-surface-modal) {
+		left:6% !important;
+		top:6% !important;
+		width:88% !important;
+		height:84% !important;
+		transform:none !important;
+		&.tn-surface-modal {
+			animation:ar-omp-in .18s ease-out;
+			.tn-head,.tn-pip-grip,.pk-dim,.sf-ov-dim{display:none}
+			.tv-blocks,.tv-rows,.tv-dock,.tv-pbars{visibility:hidden}
+			.sf-overlay{padding:0}
+			.pk-sheet,.sf-ov-card,.sf-prefs > .pf {
+				position:absolute;
+				inset:0;
+				width:auto;
+				height:auto;
+				max-width:none;
+				max-height:none;
+				margin:0;
+				animation:none;
+				border-radius:0;
+				box-shadow:none;
+				background:transparent;
+				backdrop-filter:none;
+				-stencil-rim:none;
+				&::after{display:none}
+			}
+		}
+	}
+	.tn-pane:has(.ar-omp-card.is-up){--tn-dim:45%}
+}
+/* A closed card: its omp runs on for 6 s to save (SETTLE_MS), not drawn. */
+.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-ending) .tn-pane.pip.agent:not(.pip-focus){visibility:hidden;animation:none;pointer-events:none}
+@keyframes ar-omp-wait{from{visibility:hidden}to{visibility:visible}}
+@keyframes ar-omp-in{from{opacity:0;scale:.98}to{opacity:1;scale:1}}
+@media (prefers-reduced-motion:reduce) {
+	.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up) .tn-pane.pip.agent.tn-surface-modal{animation:none}
+}

@@ -200,8 +200,14 @@ A wait mark in the card's head shows a reading in progress.
 ### In omp
 
 **Open** beside `/extensions`, `/context`, `/model` or `/settings` opens
-that omp screen in a new tab in the primary folder. On the phone, Simul
-stays open and the new tab appears in Tern's sidebar.
+that omp screen as a card over Simul, for the primary folder. Changes that
+you make there are omp's own: `/extensions`, for example, can save a switch
+in its settings for every project, not in this one.
+
+To close the card, press `Esc`, use the screen's own close button, or click
+beside the card. Simul then ends that omp. It does not list it as an agent.
+
+If omp opens in a tab instead, close Simul's tab and open Simul again.
 
 ## Health and Context
 

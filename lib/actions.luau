@@ -135,10 +135,12 @@ export type Verbs = {
 	-- Open a shell tab in `cwd` and focus it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
 	-- One of omp's own screens (`screen`: "extensions", "context", "model" or
-	-- "settings") in a new tab in `cwd`, shown. Fails when `cwd` is not a
-	-- folder or `screen` is not a lowercase word.
-	omp_screen: (cx: any, cwd: string, screen: string) -> (number?, string?),
-	-- The file at `path` (a full path) in Tern's editor, beside the roster.
+	-- "settings") in `cwd`, as a card over the roster in pane `home`. Fails
+	-- when `cwd` is not a folder or `screen` is not a lowercase word.
+	omp_screen: (cx: any, cwd: string, screen: string, home: number) -> (number?, string?),
+	-- Puts the card over the roster in pane `home` away (lib/omp_card.luau).
+	close_omp_screen: (cx: any, home: number) -> (),
+	-- The file at `path` (a full path) in Tern's editor, in a new tab.
 	-- Fails when it is not a file.
 	open_file: (cx: any, path: string) -> (boolean, string?),
 	-- Tern's git block for the repo that holds `cwd` (a full path), shown: a
@@ -977,7 +979,7 @@ local function act_omp_screen(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if type(cwd) ~= "string" or type(screen) ~= "string" then
 		return make_ack(ctx, "failed", "needs a directory and a screen")
 	end
-	local pane, err = ctx.verbs.omp_screen(cx, cwd, screen)
+	local pane, err = ctx.verbs.omp_screen(cx, cwd, screen, ctx.roster_pane)
 	if pane == nil then
 		if ctx.toast ~= nil then
 			ctx.toast(cx, "Simul could not open omp's /" .. screen, err or "could not start")
@@ -1795,6 +1797,9 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_resume(cx, record, ctx)
 	elseif kind == "omp-screen" then
 		return act_omp_screen(cx, record, ctx)
+	elseif kind == "omp-card-close" then
+		ctx.verbs.close_omp_screen(cx, ctx.roster_pane)
+		return make_ack(ctx, "done", nil)
 	elseif kind == "open-file" then
 		return act_open_file(cx, record, ctx)
 	elseif kind == "terminal" then

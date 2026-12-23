@@ -1,5 +1,22 @@
 # Simul and Spheres changelog
 
+## Changes in 0.461.0
+
+- **Open** beside `/extensions`, `/context`, `/model` or `/settings` on a project's page now shows omp's screen as a card over Simul, not in a new tab. `Esc`, the screen's own close button or a click beside the card closes it and ends that omp. While it only shows its screen, Simul does not list it as an agent.
+- Close Simul's tab and open Simul again once after this update. Until then, omp's screens open in a tab.
+- Simul's tab can now hold other panes, because Tern floats nothing over a block that keeps its tab to itself. Files, web links, run addresses and shells that you open from Simul still get a tab of their own. A pane that you split or move there, or that another program opens there, stays beside Simul.
+
+## Changes in 0.460.0
+
+- On a phone on its side, a card's menu always fits the screen. Before, its last rows could be out of reach. When there are too many rows, the models go under **Switch model** and other entries under **More**.
+- On the phone, **Effort** opens as a submenu beside the menu, as **Run** and **Copy** do.
+- On the phone, a long **Run** submenu ends with **All runs…**. It opens the project page at **Commands**, which now lists each active run with **Open** and **Stop**.
+- **Copy card text** on a closed card copies the whole card, wherever you hold or right-click it.
+- After you tap the message to put the phone's keyboard away, the next tap on the card's header folds the card.
+- On the Mac, a press on the copy button that you drag off the button no longer copies.
+- Spheres: On a Mac where Simul came as a copy of another Mac's release folder, the Spheres links also move on the first start of a new version and in named omp profiles. If one cannot move after an update, Simul says so.
+- A failed automatic update also expires when the Mac's clock was wrong or the update did not start.
+
 ## Changes in 0.459.0
 
 - Spheres: A change in Kit is written in less than half the time. Most edits of a description no longer wait for a check by omp.

@@ -15,6 +15,11 @@
 -- The last check lives in kv `update_v1` (Kv.shared: every block VM may write
 -- it): `{ at, dir, kind, reason, source, current, latest, answer }`. `latest` stays
 -- from an earlier check when the remote gives no answer.
+--
+-- A copy Tern installed also runs tools/spheres-links.sh once per version: the
+-- script that runs an update is the old version's, so a link move that a version
+-- adds would otherwise wait for the next update. kv `update_links_v1` is
+-- `{ version, retry_at }`; no `retry_at` means the links are done.
 local Auto = require("./update_auto")
 local Kv = require("./kv")
 local Model = require("./model")
@@ -26,10 +31,13 @@ Update.KEY = "update_v1"
 local SKIP_KEY = "update_skip_v1"
 local NOTES_KEY = "update_notes_v1"
 local NOTES_RETRY_S = 6 * 3600
+local LINKS_KEY = "update_links_v1"
 Update.CLAIM_KEY = "update_claim_v1" -- a VM's daily check in flight (epoch s)
 Update.CLAIM_S = 60
 Update.DAY_S = 86400
 Update.STALE_S = 600 -- a run file still `running` after this long has stopped
+Update.CLEAR_RETRY_S = 600 -- between automatic attempts to clear one run
+Update.CLEAR_LOCKED_S = 10 -- the same while another process holds the lock
 Update.CHECK_MS = 30000
 Update.RUN_MS = 300000
 Update.RUN_FILE = "update-run.txt"
@@ -106,7 +114,7 @@ end
 local S: {
 	checking: boolean, asked: boolean, run_after_check: boolean, retry_record: Record?,
 	run: Run?, current: string?, current_read: boolean, release_managed: boolean?, dirty: boolean, seen: string?,
-	clearing: boolean, completion: string?, stopped_id: string?, auto_declined: string?, notes_seen: { string }?,
+	clearing: boolean, clear_try: { id: string, at: number, wait: number }?, completion: string?, stopped_id: string?, auto_declined: string?, notes_seen: { string }?,
 } = {
 	checking = false, asked = false, run_after_check = false, current_read = false, dirty = false,
 	clearing = false,
@@ -116,7 +124,7 @@ local S: {
 function Update.reset()
 	S.checking, S.asked, S.run, S.current, S.current_read, S.dirty, S.seen = false, false, nil, nil, false, false, nil
 	S.run_after_check, S.retry_record, S.release_managed = false, nil, nil
-	S.clearing, S.completion, S.stopped_id, S.auto_declined, S.notes_seen = false, nil, nil, nil, nil
+	S.clearing, S.clear_try, S.completion, S.stopped_id, S.auto_declined, S.notes_seen = false, nil, nil, nil, nil, nil
 end
 
 function Update.record(api: any): Record?
@@ -236,7 +244,15 @@ end
 local function clear_run(api: any, run: Run, cleared: () -> ())
 	if S.clearing then return end
 	if run.id == nil then
-		if read_run(api) == nil then cleared() end
+		-- Only this VM holds it. A file that appeared since is another run,
+		-- which the next poll shows.
+		if read_run(api) == nil then
+			-- The script may not have claimed the version in `update-auto`:
+			-- it still does not start again by itself.
+			if run.automatic then S.auto_declined = run.version end
+			S.run, S.dirty = nil, true
+			cleared()
+		end
 		return
 	end
 	S.clearing = true
@@ -246,6 +262,19 @@ local function clear_run(api: any, run: Run, cleared: () -> ())
 			if result.status == 0 then cleared() end
 		end)
 	if not started then S.clearing = false end
+end
+
+-- The clear nobody clicked for. One that fails (a read-only data folder) would
+-- otherwise start again each second.
+local function auto_clear(api: any, run: Run, now: number, cleared: () -> ())
+	local last = S.clear_try
+	if last ~= nil and last.id == run.id and now >= last.at and now - last.at < last.wait then return end
+	-- A held lock is a run that finishes or another window's clear: it passes
+	-- by itself, so it costs a short wait only.
+	local asked, locked = pcall(api.fs.exists, api.plugin.data .. "/update.lock")
+	local id = run.id
+	S.clear_try = if id ~= nil then { id = id, at = now, wait = if asked and locked then Update.CLEAR_LOCKED_S else Update.CLEAR_RETRY_S } else nil
+	clear_run(api, run, cleared)
 end
 
 local function mark_stopped(run: Run)
@@ -375,6 +404,33 @@ local function release_dir(api: any): string?
 	return if found and type(home) == "string" and home ~= "" then home .. "/.local/share/simul-release" else nil
 end
 
+-- Moves Spheres' links into this version's copy. Every VM may tick at once:
+-- the claim keeps it to one, and the script itself is safe in parallel.
+local function move_links(api: any, record: Record?, now: number)
+	if record == nil or record.dir ~= api.plugin.dir or not (record.kind == "install" or by_hand(record.kind))
+		or release_managed(api) then return end
+	local version = Update.current(api)
+	if version == nil then return end
+	local ok, last = pcall(api.kv.get, LINKS_KEY)
+	if ok and type(last) == "table" and last.version == version then
+		local retry_at = last.retry_at
+		-- A time over a day ahead is from a clock that was wrong.
+		if retry_at == nil or (now < retry_at and retry_at - now <= Update.DAY_S) then return end
+	end
+	if not pcall(Kv.shared, api, LINKS_KEY, { version = version, retry_at = now + Update.CLAIM_S }) then return end
+	local function finish(result: any)
+		if result.status == 0 then
+			pcall(Kv.shared, api, LINKS_KEY, { version = version })
+			return
+		end
+		pcall(Kv.shared, api, LINKS_KEY, { version = version, retry_at = now + Update.DAY_S })
+		pcall(api.log.warn, "simul: cannot move a Spheres link", tostring(result.status), string.sub(result.stderr or "", 1, 200))
+	end
+	local dir = api.plugin.dir
+	local started, err = pcall(api.process.run, { "/bin/sh", dir .. "/tools/spheres-links.sh", dir }, { timeout_ms = 30000 }, finish)
+	if not started then finish({ status = -1, stderr = tostring(err) }) end
+end
+
 -- Starts Update for the version the last check found.
 local function start_run(api: any, now: number, record: Record?, automatic: boolean, expected: string?): boolean
 	if record == nil or record.dir ~= api.plugin.dir or not Update.can_run(record.kind)
@@ -394,7 +450,7 @@ local function start_run(api: any, now: number, record: Record?, automatic: bool
 		or version == skipped_version(api) or auto_attempted(api, version)) then return false end
 	local cli = cli_path(api)
 	if cli == nil then
-		S.run = { state = "failed", step = "start", version = version, feed = false, message = "Simul cannot find the Tern command", at = now }
+		S.run = { state = "failed", step = "start", version = version, feed = false, automatic = automatic, message = "Simul cannot find the Tern command", at = now }
 		return true
 	end
 	local dir = api.plugin.dir
@@ -418,10 +474,10 @@ local function start_run(api: any, now: number, record: Record?, automatic: bool
 		end
 		-- Another VM can clear the file before this process reports its exit.
 		S.run = if run ~= nil or result.status == 0 or (fields ~= nil and fields.id ~= nil) then run
-			else { state = "failed", step = "start", version = version, feed = false, message = "The update did not start", at = now }
+			else { state = "failed", step = "start", version = version, feed = false, automatic = automatic, message = "The update did not start", at = now }
 	end)
 	if not started then
-		S.run = { state = "failed", step = "start", version = version, feed = false, message = "The update did not start: " .. tostring(err), at = now }
+		S.run = { state = "failed", step = "start", version = version, feed = false, automatic = automatic, message = "The update did not start: " .. tostring(err), at = now }
 	end
 	return true
 end
@@ -438,17 +494,21 @@ function Update.tick(api: any, now: number, enabled: boolean, auto: boolean?, bu
 	local changed = poll_run(api, now)
 	local run = S.run
 	if run ~= nil and run.state == "done" and not run.feed then
-		clear_run(api, run, function()
+		auto_clear(api, run, now, function()
 			S.completion = "Updated to Simul " .. tostring(run.version) .. (if run.automatic then " automatically" else "")
+				.. (if run.message ~= "" then "; " .. run.message else "")
 		end)
-	elseif run ~= nil and run.state == "failed" and run.automatic and enabled and auto == true and now - run.at >= Update.DAY_S then
-		-- Nobody dismissed it for a day: clear it so the daily check goes on.
-		-- `update-auto` still keeps this version from installing itself again.
-		clear_run(api, run, function() end)
+	elseif run ~= nil and run.state == "failed" and run.automatic and enabled and auto == true
+		and (now - run.at >= Update.DAY_S or now < run.at) then
+		-- Nobody dismissed it for a day (or the clock was ahead when it ran):
+		-- clear it so the daily check goes on. This version still does not
+		-- install itself again.
+		auto_clear(api, run, now, function() end)
 	end
 	local completion = S.completion
 	S.completion = nil
 	local record = Update.record(api)
+	move_links(api, record, now)
 	local retry = S.retry_record
 	S.retry_record = nil
 	if retry ~= nil and S.run == nil then
@@ -627,6 +687,8 @@ function Update.settings_row(view: View, sessions: { string }, now: number): any
 		table.insert(buttons, U.wait_spinner("Updating"))
 	elseif phase == "done" then
 		if view.feed then
+			-- This row stands in for the completion notice, which waits for no feed.
+			if view.message ~= nil and view.message ~= "" then line(view.message, "warn", true) end
 			local names = table.concat(sessions, ", ", 1, math.min(#sessions, 3)) .. (if #sessions > 3 then string.format(" and %d more", #sessions - 3) else "")
 			line(if #sessions > 0 then "Restart these omp sessions to load the new feed: " .. names else "Restart omp sessions to load the new feed", "feed")
 			table.insert(buttons, U.button("ok", "OK", "update-ok"))

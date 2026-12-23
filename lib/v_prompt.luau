@@ -243,8 +243,10 @@ local function copy_button(ctx: C.ViewCtx, agent: C.Agent, part: string): any?
 	local act = "copy-" .. part .. "=" .. origin .. "|" .. tostring(agent.pane)
 	local button = U.ibutton("b", "copy", if part == "answers" then "Copy your answers" else "Copy this message", act, "ar-qbtn")
 	if ctx.ui.editing ~= nil or ctx.ui.search_open == true then
-		button = U.keep_tap(button, act)
-		button.p.actions = { click = "none" }
+		-- The field over it only keeps the typing; the copy is the click, so a
+		-- press dragged off the button copies nothing.
+		button = U.keep_tap(button, "stay")
+		button.p.actions = { click = act }
 	end
 	local kids: { any } = { button }
 	if stamp ~= nil then

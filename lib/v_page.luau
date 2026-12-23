@@ -8,7 +8,7 @@
 --   the start    what a new agent starts with, its parts, what changed
 --   in Simul     pin to the top; the header (at the foot) edits the name and mark
 --   folders      the primary one is where the plus on the card starts omp
---   in omp       buttons that open omp's own screens in a new tab
+--   in omp       buttons that open omp's own screens in a card over Simul
 -- Two columns on a wide window (3:2, capped), one under 900 px.
 --
 -- The probe (host.luau, lib/probe.luau) fills `ctx.probes` by folder; the
@@ -16,7 +16,7 @@
 -- probe of the project's primary folder when there is none or it is a day
 -- old; the probe button always asks. Nothing in the page writes a file.
 -- The page also changes project settings, requests worktree removals through
--- `probe_actions` and asks the window to open an omp tab or a file.
+-- `probe_actions` and asks the window to open an omp screen or a file.
 --
 -- Node keys: `pg` > `head`, `scroll` > `cols` > `main` (`checks`, `start`)
 -- and `side` (`look`, `folders`, `omp`).
@@ -441,12 +441,7 @@ local function folders_card(folders: { string }): any
 end
 
 local function omp_card(cwd: string?): any
-	-- Show this hint only in a phone-sized window (page.css). A tap on the
-	-- phone opens the tab on the Mac. The phone adds it to its sidebar,
-	-- but Tern cannot switch the phone's view from the Mac.
-	local rows: { any } = {
-		U.div("ar-pg-phone", { U.icon("info"), U.text("ar-pg-phone-t", "Each opens in a new omp tab; on the phone, pick it in the sidebar", "t") }, "phone"),
-	}
+	local rows: { any } = {}
 	for i, screen in Page.SCREENS do
 		table.insert(rows, setting(
 			"s" .. i, "/" .. screen.cmd, screen.hint,
@@ -482,7 +477,8 @@ function Page.render(ctx: C.ViewCtx): any?
 	-- reads them (lib/run_layer.luau), else the primary one.
 	local run_cwd = if project ~= nil and project.cwd ~= nil then Move.page_path(page, Probe.canon(project.cwd)) else cwd
 	if run_cwd ~= nil then
-		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button }))
+		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button,
+			folders = folders, window = if ctx.list ~= nil then ctx.list.window else nil, now = ctx.now }))
 	end
 	table.insert(side, omp_card(cwd))
 	local moves, move_info = Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, ctx.ui)
@@ -662,10 +658,12 @@ end
 -- lib/health_layers.luau, lib/v_layer_shapes.luau).
 local SECTIONS: { [string]: boolean } = { checks = true, start = true, top = true }
 
--- The page's acts. True when `act` was one of them.
+-- The page's acts. True when `act` was one of them. `page-runs=<name>` opens
+-- it at its Commands card, whose first lines are the runs that go
+-- (lib/run_layer.luau, a small pane's "All runs…").
 function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boolean
 	local ui = roster.ui
-	if act == "page-open" or act == "page-at" or act == "page-move-at" then
+	if act == "page-open" or act == "page-runs" or act == "page-at" or act == "page-move-at" then
 		local name, section = value or "", nil
 		local target: string? = nil
 		if act == "page-move-at" then
@@ -690,6 +688,8 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		if target and ui.page then require("./v_move").bind(ui.page, target, true) end
 		if section ~= nil and section ~= "top" and ui.page ~= nil then
 			hooks.reveal("main.app.body.pg.scroll.cols.main." .. section)
+		elseif act == "page-runs" and ui.page ~= nil then
+			hooks.reveal("main.app.body.pg.scroll.cols.side.run")
 		end
 		return true
 	elseif string.sub(act, 1, 5) ~= "page-" then

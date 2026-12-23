@@ -85,6 +85,15 @@ function Write.queues(st)
 		or st.recover_id ~= nil and (st.recover_op == "apply" or st.recover_op == "undo"))
 end
 
+-- What a direct change does, as its button names it: its op, but Turn on and Make conditional apart from the
+-- other edits, which have no button of their own.
+local function verb_of(st, draft)
+	local fields = draft.op == "edit" and draft.fields
+	if fields and fields.enabled ~= nil then return "on" end
+	if fields and fields.alwaysApply == st.api.json.null then return "conditional" end
+	return draft.op
+end
+
 -- The verb of a direct change that takes this item, in flight or queued (`queued` second): its row, pane and
 -- buttons show it at once.
 function Write.pending_item(st, item)
@@ -94,6 +103,13 @@ function Write.pending_item(st, item)
 		if row.op and row.key == item.key and now(st) - row.at < OPTIMISTIC_MS then return row.op, true end
 	end
 	return nil
+end
+
+-- What waits behind a write goes: the presses, and the fields left meanwhile. Their typed text stays, and shows
+-- as not saved.
+function Write.drop_waiting(st)
+	st.cell_queue = nil
+	if st.fields then st.fields.unsaved, st.fields.always_queued = nil, nil end
 end
 
 -- A click on a cell while a change runs waits its turn instead of being lost; a second click on a waiting cell
@@ -129,8 +145,8 @@ local QUEUED = {
 	["kit-w-delete"] = { op = "delete", offered = function(item) return Write.can_item(item) end },
 	["kit-w-move"] = { op = "move", offered = function(item) return Write.can_move(item) or Write.handoff_reason(item) ~= nil end },
 	["kit-w-shelf"] = { op = "remove", offered = function(item) return Write.can_move(item) and item.group.kind ~= "shelf" end },
-	["kit-w-on"] = { op = "edit", offered = function(item) return item.disabled == true and Write.can_edit(item) end },
-	["kit-w-conditional"] = { op = "edit", offered = function(item) return item.kind == "rule" and Write.can_edit(item) end },
+	["kit-w-on"] = { op = "on", offered = function(item) return item.disabled == true and Write.can_edit(item) end },
+	["kit-w-conditional"] = { op = "conditional", offered = function(item) return item.kind == "rule" and Write.can_edit(item) end },
 }
 local PROJECT_ACTS = { ["kit-w-project-off"] = true, ["kit-w-project-on"] = true, ["kit-w-project-lift"] = true }
 
@@ -767,7 +783,7 @@ local function request(st, cmd, args, input, done)
 		if st.write ~= write then return end
 		write.error = why
 		-- A refusal needs the reader: nothing that waits runs after it. An exact Undo's only sends its gesture to a plan.
-		if why and not table.find(args, "--if-exact") then st.cell_queue = nil end
+		if why and not table.find(args, "--if-exact") then Write.drop_waiting(st) end
 		-- A refusal that names where the reader can fix it gets a button that opens that place.
 		local actions = why and raw and type(raw.target) == "string" and raw.target:match("^/") and raw.actions or {}
 		for _, action in actions do
@@ -933,7 +949,10 @@ local function applied(st, raw)
 		-- The open fields go with it, with what waits to save (`unsaved`, `always_queued`).
 		local sheet = st.fields
 		if sheet and sheet.item == Model.key(from) then
-			sheet.item, sheet.values.name, sheet.original.name = key, renamed.name, renamed.name
+			sheet.item, sheet.original.name = key, renamed.name
+			-- The rename wrote `name` into the file, so a waiting name save expects it there. An MCP server's name
+			-- is its key, and no field.
+			if from.kind ~= "mcp" then sheet.values.name, sheet.presence.name = renamed.name, true end
 		end
 	end
 	st.write = { source_only = st.write.source_only }
@@ -1070,7 +1089,7 @@ local function undo_instead(st, flight, fallback)
 			return
 		end
 		if st.optimistic == flight then st.optimistic = nil end
-		if raw and raw.id == id and not raw.retryable then fallback() else st.cell_queue = nil end
+		if raw and raw.id == id and not raw.retryable then fallback() else Write.drop_waiting(st) end
 	end)
 end
 
@@ -1117,7 +1136,7 @@ function plan(st, draft, quick_cell, direct, opts)
 		for _, ref in draft.items or { draft } do
 			if ref.kind and ref.path then table.insert(items, Model.key(ref)) end
 		end
-		flight = { op = draft.op, items = items, spheres = {}, at = now(st), project = draft.inProjects and draft.inProjects[1],
+		flight = { op = verb_of(st, draft), items = items, spheres = {}, at = now(st), project = draft.inProjects and draft.inProjects[1],
 			list = draft.list }
 	end
 	local gesture = gesture_of(st, draft)
@@ -1154,7 +1173,7 @@ function plan(st, draft, quick_cell, direct, opts)
 		if done and done.phase == "done" then
 			if commit then Write.field_saved(st, commit) end
 			if flight then flight.done = true end
-		elseif flight and st.optimistic == flight then st.optimistic, st.cell_queue = nil, nil end
+		elseif flight and st.optimistic == flight then st.optimistic = nil; Write.drop_waiting(st) end
 	end
 	local function replied(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry, write.consent_direct = nil, nil end
@@ -1184,7 +1203,8 @@ function plan(st, draft, quick_cell, direct, opts)
 				end
 			end
 			if not turned then
-				write.request, write.plan, st.cell_queue = nil, nil, nil
+				write.request, write.plan = nil, nil
+				Write.drop_waiting(st)
 				st.project_error = "omp shows no change for " .. draft.name .. " in " .. Model.short(project, st.model.home)
 				return
 			end
@@ -1213,8 +1233,8 @@ function plan(st, draft, quick_cell, direct, opts)
 				apply_plan(st, raw.id, raw.effect, landed, true)
 				return
 			end
-			-- A draft or a refusal needs the reader: cells clicked meanwhile do not apply behind it.
-			st.cell_queue = nil
+			-- A draft or a refusal needs the reader: nothing that waits applies behind it.
+			Write.drop_waiting(st)
 			-- Kit proved that Also use loads the same items in the same order: it drafts that
 			-- instead, with a command of its own, and keeps this draft if that one refuses.
 			local folder = raw.kitFolder
@@ -1284,7 +1304,7 @@ function plan(st, draft, quick_cell, direct, opts)
 			else
 				-- No answer: the journal says whether Kit wrote.
 				if saving and saving.saving == commit.key then saving.saving = nil end
-				if flight and st.optimistic == flight then st.optimistic, st.cell_queue = nil, nil end
+				if flight and st.optimistic == flight then st.optimistic = nil; Write.drop_waiting(st) end
 				Write.restore(st, why)
 			end
 		end)

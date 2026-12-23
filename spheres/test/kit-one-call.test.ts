@@ -87,19 +87,48 @@ test("a rename during the check refuses the one call: it takes no item by its in
 	} finally { f.close(); }
 });
 
+/** The rule `owned` of bundle `a`, deployed by chezmoi with its exact owner enrolled. */
+function owned(f: Fixture) {
+	const dest = f.rel("a"), source = f.rel("chez-source");
+	const config = { binary: chez, source, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
+		state: f.rel("state.db"), cache: f.rel("chez-cache") };
+	const origin = write(path.join(source, "rules", "owned.md"), "---\ndescription: A short description\n---\nContent\n");
+	const file = path.join(dest, "rules", "owned.md");
+	const init = Bun.spawnSync([chez!, "-S", source, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+		"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+	expect(init.stderr.toString()).toBe("");
+	f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: file, source: origin, exact: true, config });
+	return { origin, file, text: read(origin) };
+}
+
+test.skipIf(!chez)("a batch checks each owner's step before its first write, and writes all when nothing changed", () => {
+	const f = fixture();
+	try {
+		const { origin, file, text } = owned(f);
+		f.grant(f.a);
+		const plain = skill(f.a, "plain");
+		const request = { op: "delete", items: [{ path: plain, name: "plain", kind: "skill" }, { path: file, name: "owned", kind: "rule" }] };
+		const stopped = direct(f, request, { KIT_TEST_CHECK: JSON.stringify([origin, text.replace("A short description", "Changed by hand")]) });
+		expect(stopped.reply?.refused).toBeDefined();
+		expect([fs.existsSync(plain), fs.existsSync(file)]).toEqual([true, true]);
+		expect(fs.readdirSync(f.rel(".Trash"))).toEqual([]);
+		expect(f.ok(["recover", stopped.id])).toMatchObject({ phase: "planned", actions: [] });
+
+		write(origin, text);
+		const done = direct(f, request);
+		expect(done.reply).toMatchObject({ phase: "done" });
+		expect([fs.existsSync(plain), fs.existsSync(file), fs.existsSync(origin)]).toEqual([false, false, false]);
+		f.undo(done.reply!);
+		expect([fs.existsSync(plain), read(file), read(origin)]).toEqual([true, text, text]);
+	} finally { f.close(); }
+}, 120_000);
+
 test.skipIf(!chez)("a deployed file changed during the check refuses the one call before it starts to write", () => {
 	const f = fixture();
 	try {
-		const dest = f.rel("a"), source = f.rel("chez-source");
-		const config = { binary: chez, source, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
-			state: f.rel("state.db"), cache: f.rel("chez-cache") };
-		const origin = skill(source, "owned"), file = path.join(dest, "skills", "owned", "SKILL.md"), text = read(origin);
-		const init = Bun.spawnSync([chez!, "-S", source, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
-			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
-		expect(init.stderr.toString()).toBe("");
-		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: file, source: origin, exact: true, config });
+		const { origin, file, text } = owned(f);
 		const byHand = text.replace("A short description", "Changed by hand");
-		const changed = direct(f, edit(file, "owned", "Mine"), { KIT_TEST_CHECK: JSON.stringify([file, byHand]) });
+		const changed = direct(f, { ...edit(file, "owned", "Mine"), kind: "rule" }, { KIT_TEST_CHECK: JSON.stringify([file, byHand]) });
 		expect(changed.reply?.refused).toBeDefined();
 		expect([read(file), read(origin)]).toEqual([byHand, text]);
 		expect(f.ok(["recover", changed.id])).toMatchObject({ phase: "planned", actions: [] });

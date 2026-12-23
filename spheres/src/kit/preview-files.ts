@@ -29,13 +29,32 @@ function repository(dir: string): string | undefined {
 	}
 }
 
+/** The path a git pointer file holds after `prefix`, against `base`; none when `file` is no such file. */
+function pointer(file: string, prefix: string, base: string) {
+	if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return;
+	const text = fs.readFileSync(file, "utf8").replace(/[\r\n]+$/, "");
+	if (text.startsWith(prefix) && text.length > prefix.length) return path.resolve(base, text.slice(prefix.length));
+}
+
+/**
+ * The excludes file omp reads for the repository at `dir`, as git does: below `.git`, or, where `.git` is a file (a
+ * linked worktree, a submodule), below the git folder it names, or that folder's `commondir`.
+ */
+function excludes(dir: string) {
+	const dot = path.join(dir, ".git");
+	if (!fs.statSync(dot, { throwIfNoEntry: false })?.isFile()) return path.join(dot, "info", "exclude");
+	const own = pointer(dot, "gitdir: ", dir);
+	if (!own) return;
+	const common = fs.existsSync(path.join(own, "commondir")) ? pointer(path.join(own, "commondir"), "", own) : own;
+	return common && path.join(common, "info", "exclude");
+}
+
 /** `from`'s repository mark and excludes, in the mirror's `to`. The mark also turns the global excludes on. */
 function markRepository(from: string, to: string) {
 	if (!marked(from)) return;
 	fs.mkdirSync(path.join(to, ".git", "info"), { recursive: true, mode: 0o700 });
-	const exclude = path.join(from, ".git", "info", "exclude");
-	// A worktree's or a submodule's `.git` is a file, with no excludes below it.
-	if (fs.existsSync(exclude)) fs.copyFileSync(exclude, path.join(to, ".git", "info", "exclude"));
+	const exclude = excludes(from);
+	if (exclude && fs.statSync(exclude, { throwIfNoEntry: false })?.isFile()) fs.copyFileSync(exclude, path.join(to, ".git", "info", "exclude"));
 }
 
 /** The ignore rules of `dir` and each folder above it up to `top`, in the mirror's `preview` and above. */
@@ -141,6 +160,8 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			else throw new Error("A bundle contains a special file");
 		}
 		const ordered = [...roots].sort((a, b) => a.length - b.length);
+		// The ignore rules above each root go in after the copies: a folder made for them would read as copied.
+		const rules: [top: string, original: string, preview: string][] = [];
 		for (const original of ordered) {
 			const info = fs.lstatSync(original, { throwIfNoEntry: false });
 			if (info && fs.realpathSync(original) !== original) throw new Error("A bundle root crosses a symbolic link; its moved target is unchecked");
@@ -148,7 +169,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			const top = parent?.[0] ?? repository(original) ?? original;
 			const preview = parent ? path.join(parent[1], path.relative(parent[0], original))
 				: path.join(root, String(aliases.length), path.basename(top), path.relative(top, original));
-			ignoreRules(top, original, preview);
+			rules.push([top, original, preview]);
 			if (["package.json", "plugin.json"].some(name => fs.existsSync(path.join(original, name))))
 				throw new Error("The bundle declares a package layout that Kit cannot mirror");
 			aliases.push([original, preview]);
@@ -156,6 +177,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 		}
 		longest(reached);
 		for (const [original, preview] of aliases) {
+			fs.mkdirSync(preview, { recursive: true, mode: 0o700 });
 			for (const entry of discoveryEntries) {
 				const dest = path.join(preview, entry), source = path.join(original, entry);
 				if (fs.lstatSync(dest, { throwIfNoEntry: false })) continue;
@@ -167,7 +189,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 					if ((top || repository(original)) && !reached.some(([base, at]) => under(target, base) && fs.existsSync(at))) {
 						const from = top ?? target;
 						const place = path.join(fs.mkdtempSync(path.join(root, "link-")), path.basename(from), path.relative(from, target));
-						ignoreRules(from, target, place);
+						rules.push([from, target, place]);
 						reached.push([target, place]);
 						longest(reached);
 						aliases.push([target, place]);
@@ -180,6 +202,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 				clone(source, dest);
 			}
 		}
+		for (const [top, original, preview] of rules) ignoreRules(top, original, preview);
 		const sources = [...ordered, ...copies.map(([original]) => original)];
 		aliases.sort((a, b) => b[0].length - a[0].length);
 		// After adoption a sphere still names the old source path, and omp loads

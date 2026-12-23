@@ -1,13 +1,13 @@
 /**
  * Recent changes on this host, from the journal. A change stays open to Undo until something closes it (`done`).
  * An older one can be undone only when no later change touched what it touched; in a list, that is the same member.
- * `proveUndo` checks every step of any Undo against the disk before the first write, so an Undo is exact or changes
- * nothing.
+ * `proveSteps` checks every step of a change or of its Undo against the disk before the first write, so it runs whole
+ * or changes nothing.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { hasBasedOnPolicy, prepareBasedOn, resolveBasedOn } from "../../based-on";
-import { isMap, parseSpheresFile, type Raw } from "../../spheres-file";
+import { isMap, kitItemName, parseSpheresFile, type Raw } from "../../spheres-file";
 import { itemMatches } from "../../plan";
 import { RULE_ITEMS } from "../deny-policy";
 import { entries, type Journal } from "../journal";
@@ -15,7 +15,7 @@ import type { LocalState } from "../owners/index";
 import { installedOmpVersion } from "../omp-host";
 import { projectFolders, projectSources } from "../project-sources";
 import type { KitScan } from "../scan";
-import { checkHeldFolders, checkSourceMarker, checkedPatch, folderMode, located, policyFootprint, stepPaths, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkReturnedFolder, checkSourceMarker, checkedPatch, folderMode, located, policyFootprint, stepPaths, type Plan, type Step } from "./steps";
 import { isLink, sameInode } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import { equal, evidence, exists, hash, KitRefusal, matches, nodeId, readBytes, readText, real, sameNode, stat, under } from "./disk";
@@ -274,11 +274,12 @@ function checkAccess(step: Step, now: (file: string) => string) {
 }
 
 /**
- * Checks each step of an Undo against the disk, in order, without writing: a later step sees what the earlier
- * ones would leave. Throws `ChangedSince`, `RestoreGone`, `NoAccess` or, for an older change, `NewestOnly`.
+ * Checks each step against the disk, in order, without writing: a later step sees what the earlier ones would
+ * leave. Throws `ChangedSince`, `RestoreGone`, `NoAccess` or, for an older change, `NewestOnly`.
  * `strict`: a file other than the spheres file must hold exactly what the change wrote, so its old bytes return.
+ * `forward`: a change's first write takes each item where its plan saw it; Undo also finds one renamed beside it.
  */
-export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks: () => ReadonlySet<string>) {
+export function proveSteps(steps: Step[], newest: boolean, strict: boolean, locks: () => ReadonlySet<string>, forward = false) {
 	const moved: [string, string][] = [], added = new Set<string>(), removed = new Set<string>(), patched = new Set<string>();
 	const changed = (file: string): never => { throw new ChangedSince(`Changed on disk: ${file}`); };
 	/** Where the content that will be at `file` is now; null: nothing will be there. */
@@ -292,6 +293,11 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks
 		return file;
 	};
 	const present = (file: string) => { if (added.has(file)) return true; const now = at(file); return now !== null && exists(now); };
+	// Content that an earlier step of the change writes or creates is not on the disk yet; its own step checks it.
+	const written = (file: string) => {
+		const now = at(file);
+		return forward && now !== null && (patched.has(file) || patched.has(now) || added.has(file) && !exists(now));
+	};
 	const add = (file: string) => { removed.delete(file); added.add(file); };
 	const drop = (file: string) => { added.delete(file); removed.add(file); };
 	for (const step of steps) {
@@ -311,9 +317,9 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks
 			case "move": case "copy": {
 				// A folder renamed beside its place is still this item (`located`, which Undo uses too).
 				const now = at(step.from);
-				const found = now === null ? null : matches(evidence(now), step.item) ? now : located(now, step.to, step.item);
+				const found = now === null ? null : matches(evidence(now), step.item) ? now : forward ? null : located(now, step.to, step.item);
 				if (!found) {
-					if (now === null || !exists(now)) throw new RestoreGone(`Kit no longer has ${step.from}`);
+					if (!forward && (now === null || !exists(now))) throw new RestoreGone(`Kit no longer has ${step.from}`);
 					changed(step.from);
 				}
 				if (present(step.to)) changed(step.to);
@@ -322,7 +328,12 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks
 				break;
 			}
 			case "publish": break;
-			case "retire": drop(step.from); break;
+			case "retire": {
+				const now = at(step.from);
+				if (forward && (now === null || !matches(evidence(now), step.item))) changed(step.from);
+				drop(step.from);
+				break;
+			}
 			case "file": {
 				const now = at(step.path);
 				if (step.create) { if (present(step.path)) changed(step.path); add(step.path); break; }
@@ -360,8 +371,8 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks
 				drop(step.path);
 				break;
 			}
-			// The patch before it proves the source, and the deployment proves itself before it writes. Secret
-			// values are proven recoverable before any secret Undo (`checkSecretUndo`).
+			// The patch before a deployment proves its source and the deployed file. `execute` checks Stow's links and a
+			// secret draft's values before either writes (`checkSecretPlan`, `checkSecretUndo`).
 			case "deploy": case "stow-check": case "secret-file": case "secret-ref": break;
 			default: {
 				if (!newest) throw new NewestOnly("Undo only as the newest change");
@@ -385,6 +396,23 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks
 						drop(step.from); add(step.to);
 						break;
 					}
+					case "publish-bundle": if (present(step.to)) changed(step.to); add(step.to); break;
+					case "return-folder": checkReturnedFolder(step); drop(step.from); add(step.to); break;
+					case "hold-original": {
+						const now = at(step.from);
+						if (now === null || !matches(evidence(now), step.item)) changed(step.from);
+						if (present(step.to)) changed(step.to);
+						if (step.link === undefined) drop(step.from);
+						add(step.to);
+						break;
+					}
+					// The staged copies come from the steps before; the originals are there to check.
+					case "check-staged": {
+						const names = step.sourceNames ? fs.readdirSync(step.root) : fs.readdirSync(step.root).filter(kitItemName);
+						if (!equal(names.sort(), step.sourceNames ?? step.names)) changed(step.root);
+						for (const { source, item } of step.entries) if (!matches(evidence(at(source) ?? source), item)) changed(source);
+						break;
+					}
 					case "stage-tree": {
 						const now = at(step.from);
 						if (now === null || !matches(evidence(now), step.item)) changed(step.from);
@@ -392,10 +420,16 @@ export function proveUndo(steps: Step[], newest: boolean, strict: boolean, locks
 						add(step.to);
 						break;
 					}
-					case "backup": if (!matches(evidence(at(step.source) ?? step.source), step.item)) changed(step.source); add(step.target); break;
-					case "chez-add": if (evidence(at(step.target) ?? step.target)?.digest !== step.targetDigest) changed(step.target); add(step.source); break;
+					case "backup":
+						if (!written(step.source) && !matches(evidence(at(step.source) ?? step.source), step.item)) changed(step.source);
+						add(step.target);
+						break;
+					case "chez-add":
+						if (!written(step.target) && evidence(at(step.target) ?? step.target)?.digest !== step.targetDigest) changed(step.target);
+						add(step.source);
+						break;
 					case "chez-forget":
-						if (evidence(at(step.source) ?? step.source)?.digest !== step.manifest) changed(step.source);
+						if (!written(step.source) && evidence(at(step.source) ?? step.source)?.digest !== step.manifest) changed(step.source);
 						if (present(step.target)) changed(step.target);
 						drop(step.source);
 						break;
@@ -526,7 +560,7 @@ export function recentChanges(ctx: LocalState, tools: Tools, managed?: string) {
 		try {
 			// The steps first: an item that is gone reads as such, not as a changed one.
 			const steps = rebaseListUndo(tools.inverse(j), tools.home);
-			proveUndo(steps, newest, !newest, () => tools.locks(steps));
+			proveSteps(steps, newest, !newest, () => tools.locks(steps));
 			tools.check(j);
 			rows.push(row);
 		} catch (error) {

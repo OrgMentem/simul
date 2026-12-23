@@ -95,7 +95,7 @@ function V.verbs(st, item, button, row, review)
 	-- put the caret in, so only Turn on leads their foot.
 	local fix_label, fix = V.fix(st, item)
 	if fix_label and (review or (not row and fix_label == "Turn on")) then
-		table.insert(out, taken(st, item, button("fix", fix_label, fix), "edit"))
+		table.insert(out, taken(st, item, button("fix", fix_label, fix), "on"))
 	end
 	-- It names its item, as Delete does: a press that lands after the cursor moved on still takes this one.
 	local move = button("move", label.move, "kit-w-row-move=" .. st.stamp .. ":" .. item.index)

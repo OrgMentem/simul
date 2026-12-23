@@ -21,7 +21,7 @@ import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, 
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
-import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveUndo, rebaseListUndo, recentChanges, RestoreGone, reverseRefusal } from "./history";
+import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveSteps, rebaseListUndo, recentChanges, RestoreGone, reverseRefusal } from "./history";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
 import { checkSourcePlan, hasPrevious, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
 import { checkSkillInstaller } from "../source-import";
@@ -296,14 +296,11 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		if (j.plan.source && j.phase === "planned" && j.parent) requireSourceUndo(load(ctx, j.parent));
 		if (j.phase === "planned") recheck?.();
-		if (forward && j.phase === "planned") {
-			const made: string[] = [];
-			for (const step of steps) {
-				if ((step.type === "move" || step.type === "copy" || step.type === "retire") &&
-					!made.some(to => under(step.from, to)) && !matches(evidence(step.from), step.item)) refuse(`Changed on disk: ${step.from}`);
-				if ("to" in step) made.push(step.to);
-			}
-		}
+		// Every step of a change is checked before its first write: one that no longer fits the disk refuses it whole.
+		if (forward && j.phase === "planned") proveSteps(j.plan.steps, true, false, () => {
+			const { target, entry } = policyTargets(ctx, j.plan.steps);
+			return new Set([`${target}.lock`, `${entry}.lock`]);
+		}, true);
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		const folderWrite = folderOwnerChecks(j.plan.op);
 		if (folderWrite) checkFolderOwners(ctx, j.plan.op, j.plan.steps.slice(j.cursor));
@@ -479,11 +476,6 @@ function appliesAtOnce(plan: Plan, request: Request) {
 	return (plan.changes ?? []).some(change => folder(change.project) === wanted && change.items.some(item =>
 		item.path === request.path && item.kind === request.kind && item.name === request.name && (item.after === "on") === (request.op === "lift")));
 }
-
-/** The steps whose disk conditions `proveUndo` can check ahead. Owner steps check themselves as they run; a deployment's
- * source patch checks the deployed file too. */
-const PROVABLE: Partial<Record<Step["type"], true>> = { mkdir: true, patch: true, move: true, copy: true, publish: true, retire: true, file: true, link: true,
-	deploy: true };
 
 const folderOperation = (j: Journal) => !j.plan.op.startsWith("undo-") && folderOwnerChecks(j.plan.op);
 
@@ -1135,11 +1127,6 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				active = direct;
 				return execute(ctx, j, fd, () => {
 					if (policyText(ctx) !== policy) refuse("The spheres file changed during the check. Try again");
-					// Every step is checked before the first write, so an edit made during the check refuses the whole change.
-					if (j.plan.steps.every(step => PROVABLE[step.type])) proveUndo(j.plan.steps, true, false, () => {
-						const { target, entry } = policyTargets(ctx, j.plan.steps);
-						return new Set([`${target}.lock`, `${entry}.lock`]);
-					});
 				});
 			}
 			if (command === "owner" && arg === "claim" && rest.length === 1) {
@@ -1242,7 +1229,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					checkBeforeUndo(source);
 					if (source.plan.source) requireSourceUndo(source);
 					const steps = rebaseListUndo(inverse(ctx, source).plan.steps, os.homedir());
-					proveUndo(steps, newest, !newest || gesture, () => {
+					proveSteps(steps, newest, !newest || gesture, () => {
 						const { target, entry } = policyTargets(ctx, steps);
 						return new Set([`${target}.lock`, `${entry}.lock`]);
 					});

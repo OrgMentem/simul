@@ -305,7 +305,8 @@ local function receive(st, data, mode)
 	-- old owner does not run under the new one. Queued cells, a pending mark and a draft or refusal
 	-- go; typed text stays parked. The source verbs follow the owner (kit_sources `managed`).
 	if owner_before ~= nil and owner_before ~= (st.model.managed_on or false) then
-		st.cell_queue, st.optimistic = nil, nil
+		st.optimistic = nil
+		Write.drop_waiting(st)
 		local write = st.write
 		if not st.recover_id and not st.recovery and not st.consent_pending and (write.request or write.plan or write.error or write.form) then
 			st.write = { parked = write.parked or (if Write.has_input(write.form) then write.form else nil) }
@@ -591,7 +592,7 @@ function scan(st, mode)
 			else
 				st.error = why or "Update the Simul CLI on this host"
 				-- The check after a change failed: its pending marks and the cells clicked behind it go.
-				if mode == "full" then st.cell_queue, st.optimistic = nil, nil end
+				if mode == "full" then st.optimistic = nil; Write.drop_waiting(st) end
 			end
 		end
 		-- A hidden Kit keeps what waits for the next open.

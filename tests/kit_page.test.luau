@@ -861,9 +861,12 @@ do
 		finish(deny_reply("q", "rule:review"))
 		cell(4)
 		check("a click waits while the write runs", page.cell_queue ~= nil)
+		page.fields = { item = page.model.items[4].key, unsaved = { "description" }, always_queued = true }
 		if sheet == "the keys sheet" then page.keys = true else Kit.act(page, "kit-w-history") end
 		View.sheet(page)
-		check(sheet .. " drops it", page.cell_queue == nil)
+		check(sheet .. " drops it, and the field saves that wait",
+			page.cell_queue == nil and page.fields.unsaved == nil and page.fields.always_queued == nil)
+		page.fields = nil
 		finish(done_reply("q"))
 		if sheet == "Recent changes" then finish({ version = 1, entries = {} }) end
 		finish(open_scan(true, true))

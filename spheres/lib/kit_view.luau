@@ -2412,7 +2412,7 @@ function V.walk(st, tree)
 	if tree then
 		local panel = tree.c[1].c[1]
 		-- A sheet owns the page, whichever it is: the presses that waited go, as a press behind it would.
-		st.cell_queue = nil
+		Write.drop_waiting(st)
 		local form = st.write.form
 		walk = { sheet = true, scope = table.concat({ "s", panel.p.key, tostring(panel.p.head),
 			tostring(form and form.serial or st.write.request or ""), st.recovery and st.recovery.id or "" }, ":"),

@@ -308,3 +308,62 @@ do
 	assert(save_description().input.checkLoads == true, "a namesake asks for the full check")
 	print("ok a skill with a namesake asks omp to check a new description")
 end
+
+do
+	-- A refusal ends the field saves that wait too: the text stays in its field, not saved.
+	local st, calls = fixture(1)
+	open_fields(st)
+	st.undo = { id = "last", op = "delete" }
+	Write.act(st, "kit-w-undo", "last")
+	leave(st, "description")
+	calls[1].done({ id = "last", phase = "done", refused = "Changed again by edit", code = "undo-refused" }, "Changed again by edit")
+	Write.sync_fields(st)
+	-- Kit reads the fields again after the Undo; no save plans.
+	assert((calls[2] == nil or calls[2].cmd == "fields") and st.fields.unsaved == nil and st.fields.buffers.description.text == "Newer text",
+		"no field saves behind a refusal")
+	print("ok a refusal drops a waiting field save and keeps its text")
+end
+
+do
+	-- The first rename writes `name` into the file: the second rename, typed meanwhile, expects it there.
+	local st, calls = fixture(1)
+	open_fields(st)
+	st.fields.presence.name = false
+	leave(st, "name")
+	st.fields.buffers.name = typed("again")
+	leave(st, "name")
+	calls[1].done(renamed_reply(st, direct_id(calls[1])))
+	local item = st.model.items[1]
+	st.model.by_key[item.key] = nil
+	item.name, item.path = "renamed", `{bundle.path}/skills/renamed/SKILL.md`
+	item.key = renamed_key(st)
+	st.model.by_key[item.key], st.optimistic = 1, nil
+	Write.sync_fields(st)
+	assert(calls[2].input.fields.name == "again" and calls[2].input.expectedPresent.name == true
+		and calls[2].input.expected.name == "renamed")
+	print("ok a rename waiting behind a rename expects the name the first one wrote")
+end
+
+do
+	-- Turn on and a description save are two gestures: the save's flight neither takes the button nor drops the press.
+	local WriteView = require("../spheres/lib/kit_write_view")
+	local st, calls = fixture(1)
+	local item = st.model.items[1]
+	item.disabled = true
+	open_fields(st)
+	leave(st, "description")
+	local function button(key, _, act)
+		return { p = { key = key, class = "", attrs = {}, actions = if act then { click = act } else nil }, c = {} }
+	end
+	local turn_on = WriteView.verbs(st, item, button, false, false)[1]
+	assert(turn_on.p.key == "fix" and turn_on.p.actions ~= nil and turn_on.p.attrs["aria-disabled"] == nil, "Turn on stays a button")
+	Write.act(st, "kit-w-on", nil, item)
+	assert(st.cell_queue and #st.cell_queue == 1, "Turn on waits behind the save")
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.run_cell_queue(st)
+	assert(#calls == 2 and calls[2].input.fields.enabled ~= nil)
+	-- While Turn on itself runs, its button takes no second press.
+	assert(WriteView.verbs(st, item, button, false, false)[1].p.actions == nil)
+	print("ok Turn on waits behind another edit of the same item")
+end

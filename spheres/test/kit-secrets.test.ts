@@ -207,12 +207,11 @@ test.skipIf(!tools)(`A changed item and a failed write leave one of the two stat
 		fs.chmodSync(h.kit, 0o500);
 		let failed;
 		try { failed = h.run(["apply", draft.id, draft.effect, "--yes"]); } finally { fs.chmodSync(h.kit, 0o700); }
+		// Kit checks every step before the first write: a folder it cannot write refuses the whole change.
 		expect(failed.status).toBe(1);
 		expect(h.moveState()).toBe("before");
-		const view = h.ok(["recover", draft.id]);
-		expect(view.phase).toBe("pending");
-		expect(view.actions).toContain("finish");
-		h.ok(["recover", draft.id, "finish", "--yes"]);
+		expect(h.ok(["recover", draft.id])).toMatchObject({ phase: "planned", actions: [] });
+		h.ok(["apply", draft.id, draft.effect, "--yes"]);
 		expect(h.moveState()).toBe("after");
 		expect(h.scratchFiles()).toEqual([]);
 		expect(h.leaks([])).toEqual([]);

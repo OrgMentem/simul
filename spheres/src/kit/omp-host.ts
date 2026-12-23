@@ -100,7 +100,7 @@ function sweepScratch() {
  * profile goes in the request, not the environment.
  */
 export async function runHostedWorker<T>(omp: OmpHost, request: WorkerRequest,
-	options: { env: Record<string, string>; profile?: string; read?: readonly string[]; ms: number; bytes: number }): Promise<T> {
+	options: { env: Record<string, string>; profile?: string; read?: readonly string[]; ms: number; bytes: number; signal?: AbortSignal }): Promise<T> {
 	sweepScratch();
 	const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), SCRATCH)));
 	try {
@@ -117,7 +117,7 @@ export async function runHostedWorker<T>(omp: OmpHost, request: WorkerRequest,
 		const command = isolatedCommand([omp.executable, "--no-extensions", "-e", WORKER, "--no-session", "--mode", "rpc", "--allow-home"], read, scratch);
 		if (!command) throw new Error(NO_SANDBOX);
 		Object.assign(env, { PI_CODING_AGENT_DIR: scratch, TMPDIR: scratch, PI_NATIVES_DIR: natives, SIMUL_KIT_REQUEST: file });
-		return await workerReply(command, { cwd: scratch, env, ms: options.ms, bytes: options.bytes }) as T;
+		return await workerReply(command, { cwd: scratch, env, ms: options.ms, bytes: options.bytes, signal: options.signal }) as T;
 	} finally {
 		fs.rmSync(scratch, { recursive: true, force: true });
 	}

@@ -77,7 +77,8 @@ end
 -- the primary fill, because it only opens a draft that Apply commits. The title names the item and
 -- the whole folder. While Kit plans the draft, the glyph breathes (C11).
 local function project_button(key, label, icon, act, title, flying)
-	local node = button(key, label, act, "kit-pc" .. (if flying then " is-flying" else ""))
+	-- "queued": it waits behind another write, and a press takes it back.
+	local node = button(key, label, act, "kit-pc" .. (if flying == "queued" then " kit-taken" elseif flying then " is-flying" else ""))
 	table.insert(node.c, 1, U.icon(icon))
 	node.p.title, node.p.attrs["aria-label"] = title, title
 	return node
@@ -643,11 +644,13 @@ local function row(st, item, cols)
 	end
 	local out = not st.review and col and Model.cell(item, col).tone == "absent"
 	local cur = st.cursor_key == item.key
+	local taken = Write.pending_item(st, item) ~= nil
 	-- The keyboard's row holds the target of the cursor's reveal: it reaches past the fixed headings (kit.css).
 	if cur then table.insert(kids, U.el("span", { key = "reach", class = "kit-reach" })) end
 	return U.div("kit-r" .. (if cur then " is-cur" else "") .. (if st.selected == item.key then " is-sel" else "")
 		.. (if out then " is-out" .. (if st.only then " is-dim" else "") elseif shelf then " is-dim" else "") .. (if chips then " kit-ch-dk" else ""), nodes(
-		U.el("div", { class = "kit-n", key = "n", title = item.name, attrs = { role = "button" }, actions = { click = "kit-row=" .. value } }, kids),
+		U.el("div", { class = "kit-n" .. (if taken then " is-pending" else ""), key = "n", title = item.name, attrs = { role = "button" },
+			actions = { click = "kit-row=" .. value } }, kids),
 		if col then cell_node(st, item, col, true) else nil,
 		U.div("kit-cells", entries, "cells")
 	), "r" .. item.index)
@@ -769,7 +772,7 @@ local function row_notice_parts(st, index, item)
 	local ready = not changes or Kit.can_propose(st)
 	local key = "proactive-" .. index
 	if kind == "broken-skill" and n.category == "blank-description" and item and Write.can_edit(item) and not st.model.managed_on then
-		return key, title, detail, icon, "Fix", if Write.ready(st) then "kit-w-row-fix=" .. st.stamp .. ":" .. item.index else nil
+		return key, title, detail, icon, "Fix", if Write.takes(st) then "kit-w-row-fix=" .. st.stamp .. ":" .. item.index else nil
 	end
 	if kind == "rule-secret" and n.line and item then
 		local more = if st.model.managed_on then nil
@@ -875,14 +878,17 @@ local function chip(st, item, col, mixed)
 	local fault = (item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)) and Model.is_fault(st, item)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
+	-- A Delete or a Move that Kit has taken (`Write.pending_item`): its mark breathes.
+	local taken = Write.pending_item(st, item)
 	-- A fault keeps its state's mark where it has one (off in file). A namesake needs no mark: its
 	-- bundle's name tells the two apart.
-	local glyph = if blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
+	local glyph = if taken == "delete" then "trash" elseif taken == "move" or taken == "remove" then "arrow-right"
+		elseif blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
 		elseif staged == "open" then "plus" elseif staged then "minus"
 		elseif Writes.mark(st, item) then "arrow-right" elseif fault then (cell and state_icon(cell)) or "warn"
 		elseif new then "flame" elseif out then "circle-dashed" elseif closed then closed_icon(cell) else nil
 	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if blocked then " is-blocked" else "")
-		.. (if pending then " is-pending" elseif staged then " is-staged" else "")
+		.. (if pending or taken then " is-pending" elseif staged then " is-staged" else "")
 		.. (if fault then " is-fault" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
 	local state = if col then where_state(st, item, col, cell) else nil
@@ -1096,7 +1102,7 @@ local function heavy_verbs(st, item, col)
 	if st.model.managed_on then return {} end
 	local value = st.stamp .. ":" .. item.index
 	-- Off while Kit cannot take a write, so no press is lost.
-	local ready = Write.ready(st)
+	local ready = Write.takes(st)
 	local verbs = {}
 	if item.kind == "rule" and Write.can_edit(item) then
 		table.insert(verbs, { label = "Make conditional", act = if ready then "kit-heavy=conditional:" .. value else nil, icon = "pen" })
@@ -2016,6 +2022,14 @@ local function projects_block(st, item)
 	if not open then return U.div("kit-field kit-proj", { head }, "projects-box") end
 	local request = st.write.request
 	local kids = { head }
+	-- A project verb that waits behind another write (`Write.act`).
+	local function waits(folder)
+		for _, row in st.cell_queue or {} do
+			if row.draft and row.key == item.key and row.draft.inProjects[1] == folder then return "queued" end
+		end
+		return nil
+	end
+	local takes = Write.takes(st)
 	for i, entry in entries do
 		local where = Model.short(entry.project, model.home)
 		local lift = entry.lift and Write.can_deny(item)
@@ -2023,9 +2037,9 @@ local function projects_block(st, item)
 			and request.inProjects and request.inProjects[1] == entry.project
 		table.insert(kids, U.div("kit-pd", nodes(U.icon(STATE_ICONS.deny),
 			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
-			if lift then project_button("on", "Allow", "check", if st.write_busy then nil
+			if lift then project_button("on", "Allow", "check", if flying or not takes then nil
 				else "kit-w-project-lift=" .. Write.project_value(st, item, Write.project_lift_value(entry)),
-				"Allow " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
+				"Allow " .. item.name .. " in " .. where, flying or waits(entry.project)) else nil), "pd" .. i))
 	end
 	if more > 0 then
 		table.insert(kids, U.div("kit-pd", { U.icon(STATE_ICONS.deny),
@@ -2056,8 +2070,8 @@ local function projects_block(st, item)
 				and request.inProjects[1] == change.path
 			table.insert(kids, U.div("kit-seg", { project_button("project",
 				(if off then "Deny in " else "Allow in ") .. leaf(change.path), if off then STATE_ICONS.deny else "check",
-				if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
-				(if off then "Deny " else "Allow ") .. item.name .. " in " .. where, flying) }, "project-change"))
+				if flying or not takes then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
+				(if off then "Deny " else "Allow ") .. item.name .. " in " .. where, flying or waits(change.path)) }, "project-change"))
 		end
 		-- A check that failed, or a project verb whose check shows no change there: at the control.
 		if st.project_error then table.insert(kids, U.text("kit-write-error", st.project_error, "check-error")) end
@@ -2200,6 +2214,7 @@ item_detail = function(st)
 	local leave = if typing then { click = "kit-w-field-leave" } else nil
 	local head = pane_head(item.name, ICONS[item.kind] or "file", "kit-close", "Close")
 	head.p.actions = leave
+	if Write.pending_item(st, item) then head.p.class ..= " is-pending" end
 	return U.div("kit-insp kit-item-panel", {
 		head,
 		U.el("div", { key = "body", class = "kit-insp-b", actions = leave }, { content }),

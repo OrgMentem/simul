@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
-import { linkTarget } from "../../paths";
+import { linkTarget, normalize } from "../../paths";
+import { canonicalPath } from "../../anchors";
 import { isMap, kitFolderOf, kitItemName, parseSpheresFile, readSpheresFile, type Raw } from "../../spheres-file";
 import { ClaimedSphereName, MissingTemplate } from "../../based-on";
 import { checkpoint, entries, JournalBusy, JournalMissing, journalPath, load, recordAdoptionRefusal, save, withJournal, withPolicyLease, type Journal } from "../journal";
@@ -453,6 +454,24 @@ function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, i
 	if (!step.staged || matches(evidence(tempFor(j, step, index)), step.staged)) return false;
 	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
 }
+
+/** The spheres file as a change reads it: nothing when there is none. */
+const policyText = (ctx: LocalState) => exists(ctx.policy) ? readText(real(ctx.policy)) : undefined;
+
+/** A gesture's change writes at once when its plan names nothing beyond the gesture. A project verb also needs omp's
+ * check of that folder to show the item turned the way it asked: the page reports the change otherwise. */
+function appliesAtOnce(plan: Plan, request: Request) {
+	if (plan.surprises?.length !== 0) return false;
+	const dir = request.inProjects?.[0];
+	if (dir === undefined) return true;
+	const folder = (file: string) => canonicalPath(normalize(file, os.homedir()) ?? file);
+	const wanted = folder(dir);
+	return (plan.changes ?? []).some(change => folder(change.project) === wanted && change.items.some(item =>
+		item.path === request.path && item.kind === request.kind && item.name === request.name && (item.after === "on") === (request.op === "lift")));
+}
+
+/** The steps whose disk conditions `proveUndo` can check ahead. Owner and deployment steps check themselves as they run. */
+const PROVABLE: Partial<Record<Step["type"], true>> = { mkdir: true, patch: true, move: true, copy: true, publish: true, retire: true, file: true, link: true };
 
 const folderOperation = (j: Journal) => !j.plan.op.startsWith("undo-") && folderOwnerChecks(j.plan.op);
 
@@ -906,7 +925,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 	let unstarted = false;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
-		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view" && flag !== "--if-exact");
+		const direct = flags.find(flag => flag.startsWith("--direct="))?.slice("--direct=".length);
+		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view" && flag !== "--if-exact" && !flag.startsWith("--direct="));
 		const arg = rest[0], yes = flags.includes("--yes"), exact = flags.includes("--if-exact");
 		let choice = rest[1];
 		if (command === "regex") {
@@ -948,7 +968,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
-				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID [--if-exact] --yes", "history", "recover PLAN_ID [finish|put-back|keep] --yes",
+				usage: ["plan REQUEST.json|-", "plan REQUEST.json|- --direct=NEW_PLAN_ID --yes", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID [--if-exact] --yes", "history", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"done PLAN_ID --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
 				source: "kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
@@ -1062,8 +1082,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return journal;
 			};
 			const scanForPlan = (request: Request) => scanKit({ chezmoi: false, items: request.op === "remove-link" ? [] : undefined });
-			const record = (request: Request) => {
-				const id = randomUUID(), createdAt = Date.now();
+			const record = (request: Request, id: string = randomUUID()) => {
+				const createdAt = Date.now();
 				const scan = scanForPlan(request);
 				let plan;
 				try { plan = warnBlocked(buildPlan(ctx, request, scan, scanKit, project, id, createdAt)); }
@@ -1088,7 +1108,27 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
 					refuse("Pick two to twenty-four items for a batch move, removal or deletion");
-				return show(record(raw as Request));
+				if (direct === undefined) return show(record(raw as Request));
+				// One gesture, one call: plan, and write that plan under this journal lock when nothing surprises. Nobody
+				// saw a draft, so there is no second build. The caller saved the ID before the call, so a crash or a reload
+				// finds the change. Apply holds the spheres file's lock from its scan to its write; this plan did not, so
+				// its write refuses a spheres file that changed since before the scan.
+				if (!yes) refuse("Confirm a direct change with --yes");
+				if (stat(journalPath(ctx, direct))) refuse("Kit already has a change with this ID");
+				const policy = policyText(ctx);
+				const j = record(raw as Request, direct);
+				if (!appliesAtOnce(j.plan, raw as Request)) return show(j);
+				if (hostLocal && !ownerOnly(j)) checkHostLocal(ctx, j);
+				operation = j;
+				active = direct;
+				return execute(ctx, j, fd, () => {
+					if (policyText(ctx) !== policy) refuse("The spheres file changed during the check. Try again");
+					// Every step is checked before the first write, so an edit made during the check refuses the whole change.
+					if (j.plan.steps.every(step => PROVABLE[step.type])) proveUndo(j.plan.steps, true, false, () => {
+						const { target, entry } = policyTargets(ctx, j.plan.steps);
+						return new Set([`${target}.lock`, `${entry}.lock`]);
+					});
+				});
 			}
 			if (command === "owner" && arg === "claim" && rest.length === 1) {
 				if (!yes) refuse("Confirm kit owner claim with --yes");

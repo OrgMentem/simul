@@ -82,7 +82,7 @@ function Kit.command(api, cmd, args, input, done)
 	local argv = if cmd == "source" or cmd == "secret" then { cmd, args[1], "-", "--json" } elseif cmd == "git" then args else { cmd, "--json", "--view" }
 	if cmd ~= "source" and cmd ~= "secret" and cmd ~= "git" then for _, arg in args do table.insert(argv, arg) end end
 	local timeout = if cmd == "regex" then 2000
-		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "secret" or cmd == "git" or cmd == "move-learned" then 60000 else 30000
+		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "secret" or cmd == "git" then 60000 else 30000
 	local st = { api = api }
 	cli(st, argv, timeout, function(res)
 		local ok, raw = pcall(api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
@@ -1120,7 +1120,9 @@ function Kit.act(st, act, value)
 	end
 	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-allow"
 		or act == "kit-chip-pick") then
-		if st.model.managed_on or st.write.request or st.write.parked then return true end
+		-- A held chip's Deny or Allow is a cell's gesture: it waits behind a write that runs, as a cell does.
+		local cell = (act == "kit-chip-cell" or act == "kit-chip-allow") and Write.queues(st)
+		if st.model.managed_on or (st.write.request and not cell) or st.write.parked then return true end
 		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
 			st.chip_extra, st.selecting, st.write.picked = nil, nil, nil

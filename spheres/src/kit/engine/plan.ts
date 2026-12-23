@@ -1300,6 +1300,8 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	const editSurprises: string[] = [];
 	// Each item a move or a delete takes, as it is and as it then is (none once deleted).
 	const moved: [Item, Item | undefined][] = [];
+	// An edit that cannot change what loads (`loadsTheSame`).
+	let inert = false;
 	let learnedMove: { name: string; path: string; destination: string } | undefined;
 	if (request.learnedSphere !== undefined) {
 		if (op !== "file-in" || request.items || request.replace || typeof request.learnedSphere !== "string")
@@ -1426,6 +1428,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 						}
 						if (!compare(before, after)) edits.push({ keys, before, after });
 					}
+					inert = op === "edit" && !request.items && name === item.name && loadsTheSame(scan, item, edits);
 					let next = { ...item, name };
 					if (name !== item.name && scan.items.some(other => other.bundle === item.bundle && other.kind === item.kind && other.name === name))
 						throw new FieldRefusal(`An item with the new name is already in ${from.path}`, "name");
@@ -1590,13 +1593,15 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	const projectOrders: SourceOrder[] = [];
 	const planned: FileProjection = { scan, access: p.access, steps: p.builder.steps };
 	const afterUncertain = uncertain && unchecked ? { folder: uncertain.folder, reason: unchecked } : undefined;
+	// An edit that cannot change what loads needs no omp: Kit compares no folder, and `changes` stays empty.
+	const checks = inert ? [] : paths;
 	// omp checks the folders before and after the change at the same time; `summarize` then reuses each result.
-	project.prepareAll?.([{ scan, folders: lockForecast ? paths.filter(dir => dir !== lockForecast.folder) : paths },
-		{ scan: after, folders: afterUncertain ? paths.filter(dir => dir !== afterUncertain.folder) : paths, files: planned }]);
-	const before = summarize(scan, paths, project, undefined, undefined,
+	project.prepareAll?.([{ scan, folders: lockForecast ? checks.filter(dir => dir !== lockForecast.folder) : checks },
+		{ scan: after, folders: afterUncertain ? checks.filter(dir => dir !== afterUncertain.folder) : checks, files: planned }]);
+	const before = summarize(scan, checks, project, undefined, undefined,
 		scopes ? (dir, scope, checked) => { scopes.set(dir, { scope, checked }); } : undefined, lockForecast);
 	let setupScope: RuntimeScope | undefined;
-	const projected = summarize(after, paths, project, p.builder.made, planned,
+	const projected = summarize(after, checks, project, p.builder.made, planned,
 		scopes ? (dir, scope, checked) => {
 			if (op === "new-sphere" && dir === sampleFolder) { setupScope = scope; return; }
 			const old = scopes.get(dir);
@@ -1851,6 +1856,26 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	}
 	refusePlaintextWrites(plan.steps);
 	return plan;
+}
+
+/**
+ * An edit of these fields cannot change what omp or Kit loads, so its plan needs no omp check. From omp's loading
+ * code (19.8): a skill or an agent loads only while its description is not blank (discovery/helpers.ts
+ * `scanSkillsFromDir`, `parseAgentFields`), and a rule's description only places it in the rulebook while it is not
+ * blank (capability/rule-buckets.ts); a rule's globs and interrupt mode never decide whether it loads. omp merges two
+ * skills of one name only while their text and front matter are equal (extensibility/skills.ts `resolveCollision`),
+ * so a skill with a namesake is checked. A blank value, or any other field, is checked.
+ */
+function loadsTheSame(scan: Scan, item: Item, edits: readonly Edit[]) {
+	const filled = ({ present, value }: Value) => present && typeof value === "string" && value.trim() !== "";
+	return edits.every(({ keys, before, after }) => {
+		const key = keys.at(-1);
+		if (item.kind === "rule" && (key === "globs" || key === "interruptMode")) return true;
+		if (key !== "description" || !filled(before) || !filled(after)) return false;
+		if (item.kind === "rule" || item.kind === "agent") return true;
+		const file = canonicalPath(item.path);
+		return item.kind === "skill" && !scan.items.some(other => other.kind === "skill" && other.name === item.name && canonicalPath(other.path) !== file);
+	});
 }
 
 /** Turn on: the changes to items other than the one turned on (another loads under a new name, is shadowed or goes),

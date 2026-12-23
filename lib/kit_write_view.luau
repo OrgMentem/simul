@@ -66,12 +66,26 @@ end
 function V.fix(st, item)
 	if st.model.managed_on or not Write.can_edit(item) then return nil end
 	local value = "=" .. st.stamp .. ":" .. item.index
-	local ready = Write.ready(st)
-	local function verb(label, act) return label, if ready then act .. value else nil end
+	local takes = Write.takes(st)
+	local function verb(label, act) return label, if takes then act .. value else nil end
 	if item.disabled and item.kind ~= "agent" then return verb("Turn on", "kit-w-row-on") end
 	if item.notice or Write.fault_field(st, item) == "description" then return verb("Fix", "kit-w-row-fix") end
 	if item.fault_label == "Lost" then return verb("Rename", "kit-w-row-rename") end
 	return nil
+end
+
+-- A verb that Kit has taken for this item breathes until the change shows (C11): while it runs it takes no second
+-- press, and while it waits a press takes it back.
+local function taken(st, item, node, ...)
+	local op, queued = Write.pending_item(st, item)
+	if not op or not table.find({ ... }, op) then return node end
+	node.p.class ..= " kit-taken"
+	if not queued then
+		node.p.class ..= " is-flying"
+		node.p.actions = nil
+		node.p.attrs["aria-disabled"] = "true"
+	end
+	return node
 end
 
 function V.verbs(st, item, button, row, review)
@@ -81,18 +95,13 @@ function V.verbs(st, item, button, row, review)
 	-- put the caret in, so only Turn on leads their foot.
 	local fix_label, fix = V.fix(st, item)
 	if fix_label and (review or (not row and fix_label == "Turn on")) then
-		-- While its write runs, the pressed verb breathes and takes no second press (C11).
-		local req = st.write.request
-		local flying = st.write_busy and req and req.op == "edit" and req.path == item.path and req.name == item.name
-		local node = button("fix", fix_label, if flying then nil else fix)
-		if flying then node.p.class ..= " kit-pc is-flying" end
-		table.insert(out, node)
+		table.insert(out, taken(st, item, button("fix", fix_label, fix), "edit"))
 	end
 	-- It names its item, as Delete does: a press that lands after the cursor moved on still takes this one.
 	local move = button("move", label.move, "kit-w-row-move=" .. st.stamp .. ":" .. item.index)
 	local reason = Write.handoff_reason(item)
 	if reason then move.p.title = label.move .. " · " .. reason end
-	table.insert(out, move)
+	table.insert(out, taken(st, item, move, "move", "remove"))
 	return out
 end
 
@@ -102,7 +111,7 @@ function V.add_delete(st, item, button, acts)
 	local node = button("delete", verb, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index, "kit-del")
 	node.p.attrs["aria-label"] = verb .. " " .. item.name
 	node.p.title = node.p.attrs["aria-label"] .. " (⌫)" .. (if reason then " · " .. reason else "")
-	table.insert(acts, node)
+	table.insert(acts, taken(st, item, node, "delete"))
 end
 
 local function nodes(...)
@@ -142,7 +151,9 @@ function V.fields(st, item, button, editor, read_only)
 		if name == "try" and (visible.alwaysApply or sheet.errors.alwaysApply) then
 			-- Always leads a rule's own fields: a switch that saves when pressed.
 			local on = Write.always(sheet)
-			table.insert(kids, U.el("div", { key = "field-always", class = "kit-field kit-always" .. (if sheet.errors.alwaysApply then " is-bad" else ""),
+			local saving = sheet.saving == "alwaysApply" or sheet.always_queued ~= nil
+			table.insert(kids, U.el("div", { key = "field-always", class = "kit-field kit-always" .. (if sheet.errors.alwaysApply then " is-bad" else "")
+				.. (if saving then " is-pending" else ""),
 				title = if on then "omp loads this rule in every session" else "omp loads this rule when a glob or condition matches",
 				attrs = { role = "switch", ["aria-checked"] = tostring(on), ["aria-label"] = "Always" },
 				actions = { click = "kit-w-always=" .. (if on then "off" else "on") } }, {
@@ -154,10 +165,14 @@ function V.fields(st, item, button, editor, read_only)
 			local why = problem(name)
 			local node = editor(sheet.buffers[name], "editor", list_hint[name] and sheet.lists[name] and list_hint[name]
 				or field_labels[name] or name, mono[name] == true)
-			table.insert(kids, U.div("kit-field" .. (if why then " is-bad" else "") .. (if sheet.focus == name then " is-on" else ""), {
+			-- A field that saves, or waits to, breathes on its label.
+			local saving = sheet.saving == name or sheet.unsaved ~= nil and table.find(sheet.unsaved, name) ~= nil
+				and sheet.buffers[name].text ~= sheet.original[name]
+			table.insert(kids, U.div("kit-field" .. (if why then " is-bad" else "") .. (if sheet.focus == name then " is-on" else "")
+				.. (if saving then " is-pending" else ""), {
 				U.text("kit-fl", field_labels[name] or name, "label"), node }, "field-" .. name))
 			if why then under("error-" .. name, why)
-			elseif sheet.focus ~= name and sheet.saving ~= name and sheet.buffers[name].text ~= sheet.original[name] then
+			elseif sheet.focus ~= name and not saving and sheet.buffers[name].text ~= sheet.original[name] then
 				-- Text kept from before (another item, a visit, a reload): it saves when the reader leaves the field.
 				under("unsaved-" .. name, "Not saved yet", "kit-note-text")
 			end

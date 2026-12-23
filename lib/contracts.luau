@@ -2052,6 +2052,9 @@ export type Settings = {
 	update_check: boolean?,
 	-- Installs minor and patch releases when update checks are on. Off by default.
 	update_auto: boolean?,
+	-- Pins the panes of Needs you so Tern does not hibernate them
+	-- (lib/keep_awake.luau). On by default.
+	keep_awake: boolean?,
 	return_key: string?,
 	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector
 	-- the classifier asks, or `off`: phrase rules only (Contracts.read_model,
@@ -2879,6 +2882,7 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	sphere_logos: { [string]: string }?,
+	png: ((path: string) -> string?)?, -- reads a PNG file, gives its blob id (roster.luau `logo_ids`)
 	sphere_marks: { [string]: SphereMark }?,
 	-- Apple's Focus symbols as image blob ids by SF Symbol name, made by the
 	-- roster (lib/focus_symbols.luau) for the looks the focus file names.

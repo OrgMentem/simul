@@ -41,8 +41,8 @@
 -- Simul never recommends it: it carries "omp default" only when the user's
 -- own idle order puts it first.
 --
--- A bottom drawer on a phone (≤ 60 columns or ≤ 22 rows), in the middle
--- elsewhere. Tern's modal backdrop takes a tap outside it, so that tap only
+-- A centred card, which Tern draws on the phone as a bottom sheet
+-- (lib/v_sheets.luau `Sheets.panel`). Tern's modal backdrop takes a tap outside it, so that tap only
 -- closes it (user, 2026-12-12).
 --
 -- Numbers: lib/compact_estimate.luau's, on the model's catalogue rates. A
@@ -730,9 +730,7 @@ function M.layer(ctx: any, open: any): any?
 		return nil
 	end
 	local view, known = v :: View, f :: Facts
-	local touch = (ui.settings_cols or 100) <= 60 or (ui.settings_rows or 40) <= 22
-	local props: any = { key = "compactsheet", role = "ar.coldpop", size = "md", head = "", modal = true, actions = { outside = "compact-close=" .. sheet.pane } }
-	if touch then props.side = "bottom" else props.anchor = "center" end
+	local props: any = { key = "compactsheet", role = "ar.coldpop", anchor = "center", size = "md", head = "", modal = true, actions = { outside = "compact-close=" .. sheet.pane } }
 	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") })
 end
 

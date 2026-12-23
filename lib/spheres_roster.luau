@@ -64,6 +64,16 @@ function Source.tile(ctx, name, label)
 	return U.tile(name, ctx.logos, label, ctx.settings)
 end
 
+-- The logos the projects use now: at most the six the project page offers.
+function Source.logos(ctx)
+	local out = {}
+	for i, file in require("./project_mark").files(ctx) do
+		if i > 6 then break end
+		out[i] = { path = file.path, blob = file.blob, label = Source.label(ctx, file.project) }
+	end
+	return out
+end
+
 function Source.color(ctx, project)
 	return U.tile_color(project.name, ctx.settings, project.color)
 end

@@ -94,8 +94,10 @@ You can use the card as usual. A reply, a slash command, a quick action, **Edit
 & resend** and the rewind wake the agent first. The card shows **Waking the
 agent** while omp starts. When the agent does not wake, your text stays in the
 field, with the reason above it. Cards do not show which agents are hibernated.
-The menu entries that change the role or the effort come back when the agent is
-awake.
+
+**Compact context…**, **Effort** and **Switch to** in the menu wake the agent
+too. They show what the session ran on when Tern stopped it. When Simul does not
+know that, the entries have no **Now**, and the sheet has no size.
 
 **Keep Needs you awake** prevents that. Simul turns on Tern's **Keep pane
 awake** for each agent that needs you, and for the lead of a crew whose card

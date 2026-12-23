@@ -1364,9 +1364,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	-- The field's arrow carries a plain typed send (and the stop before it).
 	local carried = if draft.stopping then filled else (typed_send or chips)
 	local stack = queue_rows(agent, draft, ctx.now)
-	-- A send or a resend to a pane Tern hibernated first waits for omp to
+	-- A send, a resend or a role switch to a pane Tern hibernated first waits for omp to
 	-- start (lib/actions.luau `needs_wake`), longer than a glyph explains.
-	if agent.sleep == "asleep" and (flying or (resend ~= nil and resend.going ~= nil)) then
+	if (agent.sleep == "asleep" and (flying or (resend ~= nil and resend.going ~= nil))) or require("./role_switch").waking(agent.pane) then
 		table.insert(stack, U.div("ar-draft-state is-pending", { U.wait_spinner("Waking the agent"), U.text("", "Waking the agent", "t") }, "state"))
 	else
 		for _, row in outcome_rows(draft, carried, ctx.now, VCold.held(ctx.ui, agent.pane)) do

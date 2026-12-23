@@ -1783,6 +1783,13 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_rewind_do(cx, record, ctx)
 	elseif kind == "rewind-to" then
 		return act_rewind_to(cx, record, ctx)
+	elseif kind == "wake-omp" then
+		-- `needs_wake` woke it, or it was awake.
+		local ok, reason = false, "no agent named"
+		local agent = Model.by_pane(ctx.agents, pane)
+		if record.identity ~= nil then ok, reason = Actions.identity_ok(agent, record.identity) end
+		if ok and agent.sleep == "asleep" then ok, reason = false, "it waited too long" end
+		return make_ack(ctx, if ok then "done" else "refused", if ok then nil else reason)
 	elseif kind == "undo-rewind" then
 		return act_undo_rewind(cx, record, ctx)
 	elseif kind == "text" then
@@ -1920,7 +1927,8 @@ end
 
 -- Acts that only a live omp takes, on a pane Tern hibernated: a slash command,
 -- code or omp's continue shortcut (Tern would send it as a prompt), and what
--- goes to omp's transcript or composer. The record waits, unacked, while the
+-- goes to omp's transcript or composer; and `wake-omp`, which is the wake
+-- alone. The record waits, unacked, while the
 -- pane wakes (`verbs.wake`), and the pane's later records wait behind it. A
 -- plain prompt does not wait: `ask` wakes the pane by itself.
 local function needs_wake(cx: any, record: C.Action, ctx: Ctx): boolean
@@ -1939,6 +1947,9 @@ local function needs_wake(cx: any, record: C.Action, ctx: Ctx): boolean
 		if type(text) ~= "string" or not omp_runs(ctx, agent.pane, C.reply_text(agent.program, text), nil) then
 			return false
 		end
+	elseif record.act == "wake-omp" then
+		-- The switch that asked gave up by then: no wake for nothing.
+		if ctx.now - record.at > require("./role_switch").WAKE_S then return false end
 	elseif record.act ~= "undo-rewind" then
 		return false
 	end

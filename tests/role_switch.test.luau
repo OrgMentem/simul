@@ -47,6 +47,79 @@ do
 		and ModelRole.target(roles, "default", "max", "max", nil) == "default · d:max")
 end
 
+-- A pane Tern hibernated wakes first, and no press goes by what the list
+-- showed before its omp is back.
+do
+	local agent: any
+	local sent, notes, queue, late, clock, asked = {}, {}, {}, {}, 0, 0
+	local function done(why: string?) RoleSwitch.answer("w" .. asked, why) end
+	local function start(pane: number, target: string, extra: { [string]: any }?)
+		agent = { sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "a" }
+		sent, notes, queue, late, clock = {}, {}, {}, {}, 0
+		local deps: any = {
+			roles = user, keys = keys, agent = function() return agent end,
+			press = function(chord: string) table.insert(sent, chord); return true end,
+			wake = function() asked += 1; return "w" .. asked end,
+			refuse = function(text: string) table.insert(notes, text) end,
+			now = function() return clock end,
+			after = function(ms: number, fn: () -> ()) table.insert(if ms > 1000 then late else queue, fn) end,
+		}
+		for k, v in extra or {} do deps[k] = v end
+		RoleSwitch.start(pane, target, deps)
+	end
+	local function tick(s: number?)
+		clock += s or 0.3
+		local fn = table.remove(queue, 1)
+		if fn ~= nil then fn() end
+	end
+	start(31, "slow")
+	check("a switch on a hibernated agent wakes it and presses nothing", #sent == 0 and asked == 1 and RoleSwitch.waking(31) and RoleSwitch.busy(31))
+	done(nil)
+	tick()
+	check("the list from before the wake moves nothing", #sent == 0 and RoleSwitch.waking(31))
+	agent = {}
+	tick()
+	check("nor does an awake agent whose feed is not in yet", #sent == 0 and RoleSwitch.waking(31))
+	agent = { current_model = GLM, model_role = "smol" }
+	tick()
+	check("the first press goes by the live feed", #sent == 1 and sent[1] == "alt+p" and not RoleSwitch.waking(31), table.concat(sent, " "))
+	agent = { current_model = OPUS, model_role = "slow" }
+	tick()
+	check("the switch ends on the role", not RoleSwitch.busy(31) and #sent == 1 and #notes == 0)
+
+	start(32, "low", { effort = "low" })
+	done(nil)
+	agent = { current_model = OPUS, model_role = "default", effort_configured = "low" }
+	tick()
+	check("an agent that wakes on the level needs no press", #sent == 0 and #notes == 0 and not RoleSwitch.busy(32))
+
+	start(33, "slow")
+	done("the agent did not wake: Session file was moved or deleted")
+	check("a wake that fails ends the switch, with why", notes[1] == "Role not switched: the agent did not wake: Session file was moved or deleted" and #sent == 0
+		and not RoleSwitch.busy(33) and not RoleSwitch.waking(33), notes[1])
+	start(33, "low", { effort = "low" })
+	done(nil)
+	agent = {}
+	tick()
+	tick(RoleSwitch.STEP_S + 1)
+	check("an omp that never reports ends it too", string.find(notes[1] or "", "^Level not set: ") ~= nil and #sent == 0 and not RoleSwitch.busy(33), notes[1])
+	start(33, "slow", { wake = function() return nil end })
+	check("a wake that cannot go leaves no switch behind", not RoleSwitch.busy(33) and not RoleSwitch.waking(33))
+
+	-- The roster that asked can go before it reads the answer.
+	start(33, "slow")
+	late[1]()
+	check("a wake with no answer ends the switch in time", notes[1] == "Role not switched: the agent did not wake in time" and not RoleSwitch.busy(33) and not RoleSwitch.waking(33), notes[1])
+	done(nil)
+	check("and its late answer starts nothing", #queue == 0 and #sent == 0 and not RoleSwitch.busy(33))
+	start(33, "slow")
+	done(nil)
+	agent = { current_model = OPUS, model_role = "default", omp_session = "b" }
+	tick()
+	late[1]()
+	check("another session opened in the pane meanwhile gets no press", #sent == 0 and #notes == 1 and notes[1] == "Role not switched: its session changed" and not RoleSwitch.busy(33), notes[1])
+end
+
 -- The steps: one press, then wait for the feed to show the change.
 do
 	local agent = { current_model = OPUS, model_role = "slow", cycle_role = "fallback" :: string? }

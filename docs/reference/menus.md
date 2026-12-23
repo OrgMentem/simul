@@ -164,6 +164,9 @@ change to another session.
 | **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
+On an agent that Tern hibernated, a pick wakes the agent first. The role or the
+effort then changes from what the running session reports.
+
 When **Now on** appears, it names the current role, model and thinking level.
 It shows `temporary` for a model you chose for this session alone. With
 `omp --model`, `default` names the session's own model.

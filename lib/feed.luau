@@ -678,6 +678,20 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	return facts
 end
 
+-- What the session ran on, kept when its feed ends (C.TurnFacts.last).
+function Feed.last(value: any): C.LastRun
+	local context = if type(value.context) == "table" then value.context else {}
+	local settings = require("./idle").read(value.idle_compaction)
+	local plan = if settings ~= nil then settings.plan else nil
+	return {
+		model = value.model, model_role = value.model_role, cycle_role = value.cycle_role, role_overrides = value.role_overrides,
+		effort = value.effort, effort_configured = value.effort_configured, keys = value.keys,
+		tokens = if number(context.tokens) then context.tokens else nil, window = if number(context.window) then context.window else nil,
+		images = value.images, spotlight = value.spotlight,
+		compaction = value.compaction, compact_server = if plan ~= nil then plan.server else nil,
+	}
+end
+
 -- A token count the way omp writes its context window (pi-utils formatNumber):
 -- "999", "1.5K", "200K", "1M", "1.5M". The feed sends the bare number
 -- (1000000), which ran wide on the context line (user, 2026-11-06: "the
@@ -852,7 +866,9 @@ function Feed.new(io: IO)
 		if entry.writer ~= writer then
 			entry.writer = writer
 			entry.generation += 1
-			entry.live, entry.alive_at = nil, nil
+			-- Another process: checked at the next poll, not a minute after the
+			-- last one's check. A pane that wakes shows its feed at once.
+			entry.live, entry.alive_at, entry.checked = nil, nil, nil
 		end
 		entry.good, entry.key, entry.candidate = value, Feed.identity(value), value
 		return entry

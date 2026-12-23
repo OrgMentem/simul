@@ -319,8 +319,23 @@ do
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
 local hibernated = Menus.agent(agent(23, "idle", "idle", { sleep = "asleep", omp_session = "s1", effort_configured = "high" }), "agents", NOW, roles) or {}
-check("an omp Tern hibernated offers the compaction, which wakes it, and no restart, role or effort", has(hibernated, "compact-open=23:now") and not has(hibernated, "restart=23")
-	and string.find(table.concat(ids(hibernated), " "), "role-", 1, true) == nil and string.find(table.concat(ids(hibernated), " "), "effort-set", 1, true) == nil, table.concat(ids(hibernated), " "))
+local function labels_of(menu: { any }, label: string): string
+	for _, entry in menu do
+		if type(entry) == "table" and entry.label == label and entry.items ~= nil then
+			local out = {}
+			for _, sub in entry.items do table.insert(out, sub.header or sub.label) end
+			return table.concat(out, " ")
+		end
+	end
+	return ""
+end
+check("an omp Tern hibernated offers the compaction and the effort, which wake it, and no restart", has(hibernated, "compact-open=23:now") and not has(hibernated, "restart=23")
+	and labels_of(hibernated, "Effort") == "Now high auto off low medium xhigh max", labels_of(hibernated, "Effort"))
+check("and the roles, with nothing known of the session yet", string.find(table.concat(ids(hibernated), " "), "role-switch=23:", 1, true) ~= nil, table.concat(ids(hibernated), " "))
+do
+	local blank = Menus.agent(agent(23, "idle", "idle", { sleep = "asleep", omp_session = "s1" }), "agents", NOW, roles) or {}
+	check("an effort not known gets no Now line, and every level", labels_of(blank, "Effort") == "auto off low medium high xhigh max", labels_of(blank, "Effort"))
+end
 check("another agent Tern hibernated offers none", not has(Menus.agent(agent(24, "idle", "idle", { sleep = "asleep", program = "claude" }), "agents", NOW, roles) or {}, "compact-open=24:now"))
 check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "compact-open=21:now")
 	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "compact-open=22:now"))

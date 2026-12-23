@@ -1035,6 +1035,7 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 	if level >= 3 then
 		out.tool = nil
 		out.step = nil
+		out.last = nil
 	end
 	if level >= 4 and out.progress ~= nil then
 		out.progress = { done = out.progress.done, total = out.progress.total, unavailable = out.progress.unavailable }
@@ -1919,14 +1920,15 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 			if link.feed_fresh then link.feed_value else nil)
 		-- The session's id is in its file name; its lineage and the sessions
 		-- it continues only the feed gives (the lineage entry sits before a
-		-- tail read), so a read that starts over keeps the ones the last facts
-		-- of the same session had.
+		-- tail read), and so does what it last ran on: a read that starts over
+		-- keeps the ones the last facts of the same session had.
 		local sid = if link.path ~= nil then Feed.session_id(link.path :: string) else nil
 		if sid ~= nil then
 			local held = link.facts or carried_turns[pane]
 			if held ~= nil and held.omp_session == sid then
 				if facts.lineage == nil then facts.lineage = held.lineage end
 				if facts.forked_from == nil then facts.forked_from = held.forked_from end
+				if facts.last == nil then facts.last = held.last end
 			end
 			facts.omp_session = sid
 		end
@@ -3904,10 +3906,14 @@ local function poll_feeds(now: number)
 			link.feed_key, link.feed_seq, link.feed_value = nil, nil, nil
 			link.size, link.mtime, link.xseen, link.read = nil, nil, nil, nil
 			link.read_gen = (link.read_gen or 0) + 1
+			-- The pane can run another session by now: its card must not show
+			-- what the old one ran on.
+			local session = if link.path ~= nil then Feed.session_id(link.path) else nil
 			Transcript.hold(pane, nil)
 			Transcript.clear_feed(pane)
 			if link.facts ~= nil then
 				local facts = require("./lib/kv").shallow(link.facts)
+				if facts.feed ~= nil and facts.omp_session == session then facts.last = Feed.last(facts.feed) end
 				facts.feed = nil
 				link.facts = facts
 				turns_dirty = true
@@ -3915,6 +3921,7 @@ local function poll_feeds(now: number)
 			local carried = carried_turns[pane]
 			if carried ~= nil and carried.feed ~= nil then
 				carried = require("./lib/kv").shallow(carried)
+				if carried.omp_session == session then carried.last = Feed.last(carried.feed) end
 				carried.feed = nil
 				carried_turns[pane] = carried
 				turns_dirty = true

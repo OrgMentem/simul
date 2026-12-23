@@ -1481,6 +1481,7 @@ export type ActKind =
 	| "rewind-to" -- Rewind here on omp's rewind page, payload { pick = omp's picked node, sf = its page }, or { cancel = true } (lib/rewind_page.luau); the card's, payload { card = true, target = an outline entry } or { card = true, undo = true } (lib/rewind_card.luau)
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
+	| "wake-omp" -- wakes a pane Tern hibernated, done once omp is back; done at once on a live one (lib/role_switch.luau)
 	| "cold-skip" -- cancels omp's own compaction before the next send of an idle omp by its composer chip (lib/v_cold.luau run_choice)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
 	| "read" -- you read the needs-you card of agent `pane` in Simul (lib/read.luau): its spell payload.at (the card's `since`) counts as seen; no feedback
@@ -1650,6 +1651,18 @@ export type TurnFacts = {
 	-- With stop "error": why, as lib/failure.luau puts it (nil when omp gave
 	-- no words).
 	error: string?,
+	-- What the session ran on when its feed ended (Feed.last), for the card of
+	-- an agent Tern hibernated; nil while a feed runs, and unknown before one did.
+	last: LastRun?,
+}
+
+-- The feed's own words for the session's model, role, thinking level, chords
+-- and context size (omp/FEED.md). Only for showing: an act reads the live feed.
+export type LastRun = {
+	model: string?, model_role: string?, cycle_role: string?, role_overrides: { [string]: string }?,
+	effort: string?, effort_configured: string?, keys: any?,
+	tokens: number?, window: number?, images: boolean?, spotlight: boolean?,
+	compaction: any?, compact_server: boolean?,
 }
 
 -- `sessions`: a window's view of `turns_v2` adds every omp session it names,

@@ -806,8 +806,13 @@ local nextWriter = sample(PATH, 44)
 nextWriter.bound_at, nextWriter.updated_at = NOW + 1, NOW + 1
 restoredWriterIO.values["/feeds/alpha.json"] = nextWriter
 restoredWriter:poll({ PATH }, NOW + 2)
-check("restored new writer keeps cadence but clears live", #restoredWriterIO.calls == 0
+check("a new writer is checked at once and not trusted before", #restoredWriterIO.calls == 1
 	and restoredWriter:read(PATH, NOW + 2) == nil)
+restoredWriter:poll({ PATH }, NOW + 3)
+check("and only once a minute after that", #restoredWriterIO.calls == 1)
+restoredWriterIO.callbacks[1]({ status = 0, stdout = "44", timed_out = false })
+check("its feed reads as soon as its process is known to run", restoredWriter:read(PATH, NOW + 3) ~= nil)
+writeCount = persisted.writes
 adoptedIO.values["/feeds/alpha.json"] = sample()
 adoptedIO.values["/feeds/alpha.json"].updated_at = NOW + 60
 adoptedIO.values["/feeds/alpha.json"].seq = 6

@@ -709,6 +709,26 @@ do
 	acks = cycle(box({ far }), nil, ctx)
 	ctx.now += C.TIME.list_stale_s - 4
 	acks = cycle(box({ far }), acks, ctx)
+	-- The wake alone, for a role switch: done once omp is back, at once on a
+	-- live one, never on another agent.
+	do
+		local bare = new_world()
+		local there = make_ctx(bare, { row(81, "idle", 100, { sleep = "asleep", program = "omp" }), row(82, "idle", 100, { program = "omp" }) })
+		local records = box({ rec("900.w3.1", "wake-omp", { pane = 81, identity = identity(81) }), rec("900.w3.2", "wake-omp", { pane = 82, identity = identity(82) }) })
+		local got = cycle(records, nil, there)
+		check("wake-omp waits for the pane, and a live one is done at once", ack_of(got, "900.w3.1") == nil and ack_of(got, "900.w3.2").status == "done" and count(bare, "wake", 82) == 0, show(got))
+		bare.wake = "ready"
+		got = cycle(records, got, there)
+		check("wake-omp is done once omp is back", ack_of(got, "900.w3.1").status == "done", show(got))
+		local other = make_ctx(bare, { row(81, "idle", 300, { sleep = "asleep", program = "omp" }) })
+		got = cycle(box({ rec("900.w3.3", "wake-omp", { pane = 81, identity = identity(81) }) }), nil, other)
+		local old = rec("900.w3.4", "wake-omp", { pane = 81, identity = identity(81) })
+		old.at -= 61
+		local wakes = count(bare, "wake")
+		local late = cycle(box({ old }), nil, make_ctx(bare, { row(81, "idle", 100, { sleep = "asleep", program = "omp" }) }))
+		check("wake-omp wakes nothing once its switch gave up", ack_of(late, "900.w3.4").status == "refused" and count(bare, "wake") == wakes, show(late))
+		check("wake-omp refuses an agent that changed", ack_of(got, "900.w3.3").status == "refused", show(got))
+	end
 	-- An edit has its own block's limit there too: that block saw the pane
 	-- awake and waits 15 s, not TIME.list_stale_s.
 	do

@@ -229,6 +229,19 @@ do
 	check("every parked row keeps its mark", find(list, 21).parked and find(list, 22).parked and find(list, 23).parked)
 end
 
+-- An agent Tern hibernated shows what its session last ran on; an awake one
+-- without a fresh feed does not: that can have changed in its pane.
+do
+	local value = { model = "a/m", model_role = "slow", effort = "high", effort_configured = "auto", context = { tokens = 12000, window = 200000 },
+		idle_compaction = { enabled = true, threshold = 1, timeout_s = 60, order = { "remote" }, warm = {}, plan = { timer = {}, cold = {}, persistent = false, server = true } } }
+	local facts = { [8] = tf({ last = require("../lib/feed").last(value) }), [9] = tf({ last = require("../lib/feed").last(value) }) }
+	local list = build({ mk(8, "idle", NOW - 100, { sleep = "asleep" }), mk(9, "idle", NOW - 100) }, facts)
+	local asleep, awake = find(list, 8), find(list, 9)
+	check("a hibernated agent keeps its model, role, level and context size", asleep.current_model == "a/m" and asleep.model_role == "slow"
+		and asleep.effort_configured == "auto" and asleep.context_tokens == 12000 and asleep.context_window == 200000 and asleep.compact_server == true)
+	check("an awake one without its feed shows none", awake.current_model == nil and awake.effort_configured == nil and awake.context_tokens == nil)
+end
+
 -- A finished turn stays in needs whatever its reason (plan acceptance 16).
 do
 	local kinds: { C.ReasonKind } = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "awaits", "not_taken", "unanswered" }

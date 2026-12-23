@@ -42,7 +42,7 @@ local function shape(key: string, value: any): boolean
 			for _, field in { "turn", "text", "prompt_from" } do
 				if facts[field] ~= nil and type(facts[field]) ~= "string" then return false end
 			end
-			for _, field in { "progress", "tool", "step", "handoff", "handoffs", "dialog", "reason", "feed" } do
+			for _, field in { "progress", "tool", "step", "handoff", "handoffs", "dialog", "reason", "feed", "last" } do
 				if facts[field] ~= nil and type(facts[field]) ~= "table" then return false end
 			end
 		end

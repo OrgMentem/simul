@@ -72,6 +72,9 @@
 --   omp.overlay.hook-confirm  (`ctx.ui.confirm`) the same head, and no list:
 --       row role omp.actions of buttons, `actions.click` "pick:<i>", drawn
 --       from the last option to the first. That action answers it.
+--   A select with `selectionMarker` puts omp's radio or checkbox mark before
+--       the label, in a span of its own (19.8.12: "accent icon", "dim icon",
+--       "success icon"); the radio only follows the pane's cursor.
 -- Its prompt for a pasted secret is a hook-select with a row role
 -- omp.hook-select.field: it takes a typed name, so the card does not read it.
 --
@@ -241,7 +244,8 @@ local function trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or text
 end
 
--- The live dialog roots are an ask card, a timed selector, or a picker.
+-- The live dialog roots are an ask card, a selector or confirm card, or a
+-- picker.
 -- omp's selector without a timeout: a picker in the composer's place. A
 -- picker the user opened (/model) has another id.
 local function is_picker(node: any): boolean
@@ -762,6 +766,17 @@ local function read_deck(root: any, budget: { n: number }): Read?
 	return read
 end
 
+-- A selector row's label without omp's radio or checkbox mark, and the mark's
+-- style: "success" is a checked box.
+local function unmarked(label: any): (any, string?)
+	local first = if type(label) == "table" and #label > 1 then label[1] else nil
+	local style = if type(first) == "table" and type(first.s) == "string" then string.match(first.s, "^%l+") else nil
+	if style ~= "accent" and style ~= "success" and style ~= "dim" then
+		return label, nil
+	end
+	return table.move(label, 2, #label, 1, {}), style
+end
+
 -- omp's selector (see the header): one question, a row per option that is
 -- not disabled, numbered in order; a pick answers it.
 local function read_selector(root: any): Read?
@@ -775,10 +790,12 @@ local function read_selector(root: any): Read?
 		end
 	end
 	local function option(row: any, id: any, act: string?)
-		if type(row) ~= "table" or row.disabled == true or type(id) ~= "string" then
+		-- omp disables a button with the reason, a text.
+		if type(row) ~= "table" or (row.disabled ~= nil and row.disabled ~= false) or type(id) ~= "string" then
 			return
 		end
-		local label = trim(spans_text(row.label))
+		local spans, mark = unmarked(row.label)
+		local label = trim(spans_text(spans))
 		if label == "" then
 			return
 		end
@@ -788,7 +805,7 @@ local function read_selector(root: any): Read?
 			kind = "option" :: "option" | "other",
 			n = #read.items + 1,
 			label = label,
-			picked = false,
+			picked = mark == "success",
 			recommended = false,
 			detail = if detail ~= "" then detail else nil,
 			act = act,
@@ -803,6 +820,10 @@ local function read_selector(root: any): Read?
 			option(item, if type(item) == "table" then item.id else nil)
 		end
 	else
+		-- A read that left nodes out may lack an option, and must not look whole.
+		if simul.cut({ main = root }) then
+			return nil
+		end
 		read.selector = "card"
 		-- `head`: the id of the row that holds the question's first line (a
 		-- timeout's countdown beside it), else that line itself.
@@ -1062,6 +1083,34 @@ function Ask.read_layer(surface: (opts: { [string]: any }) -> any): Read?
 		return nil
 	end
 	return Ask.read(tree)
+end
+
+-- The composer's slot of the dock, which holds omp's selector while one is
+-- open (25 nodes, omp 19.8.12). The whole dock is no safe read for it: omp
+-- draws its subagent tray first, and 42 subagents fill MAX_NODES (lib/simul.luau
+-- `COMPOSER_READ`).
+Ask.SLOT_READ = { as = "table", root = "dock/composer", nodes = Ask.MAX_NODES } :: { [string]: any }
+Ask.DOCK_READ = { as = "table", root = "dock", nodes = Ask.MAX_NODES } :: { [string]: any }
+
+-- The dialog a pane shows, through `surface` as for `Ask.read_card`: a selector
+-- in the composer's slot, an ask card in the transcript, an older omp's untimed
+-- selector or omp's console in the layer, and last a console omp minimized into
+-- the dock's jobs row. `tree`: a SLOT_READ or DOCK_READ the caller already has.
+function Ask.read_pane(surface: (opts: { [string]: any }) -> any, tree: any?): Read?
+	local function get(opts: { [string]: any }): any
+		local ok, got = pcall(surface, opts)
+		return if ok then got else nil
+	end
+	if tree == nil then
+		tree = get(Ask.SLOT_READ)
+	end
+	local read = Ask.read_dock(tree) or Ask.read_card(surface) or Ask.read_layer(surface)
+	if read ~= nil then
+		return read
+	end
+	local main = if type(tree) == "table" then tree.main else nil
+	local dock = if type(main) == "table" and main.id == "dock" then tree else get(Ask.DOCK_READ)
+	return Ask.read_dock(dock) or Ask.read_minimized(dock)
 end
 
 -- Copy the card's nodes for lib/v_drawer.luau. Past TREE_NODES, the list

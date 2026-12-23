@@ -1465,9 +1465,8 @@ export type ActKind =
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
-	| "omp-screen" -- omp's own screen payload.screen (/extensions …) in payload.cwd: a card over the roster, no model turn
+	| "omp-screen" -- omp's own screen payload.screen (/extensions …) in payload.cwd: a card over the roster, no model turn; payload.renew: a new roster may replace one nothing floats over
 	| "omp-card-close" -- a click on the dim round that card: it goes
-	| "open-file" -- the file payload.path in Tern's editor, in a new tab
 	| "terminal" -- open a shell tab in payload.cwd and focus it
 	| "git" -- Tern's git block for payload.cwd (an open one shown, else a new one; beside agent payload.pane's pane when given)
 	| "files" -- Tern's Files pane (the file tree) for agent payload.pane's folder: its tab comes forward, it takes the focus and the pane shows

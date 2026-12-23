@@ -2275,12 +2275,17 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if status == "done" and tonumber(detail) ~= nil then
 				require("./lib/fx").started(roster, tonumber(detail) :: number)
 			end
-		elseif record.act == "omp-screen" or record.act == "open-file" then
-			-- omp's card or the opened file is the feedback.
+		elseif record.act == "omp-screen" then
+			-- omp's card is the feedback.
 			if status ~= "done" then
-				if record.act == "omp-screen" then (roster :: any).omp_card = nil end
-				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "The file did not open: ") .. (detail or status))
+				(roster :: any).omp_card = nil
+				notice(roster, "omp did not open: " .. (detail or status))
 			end
+		elseif status == "done" and (record.act == "terminal" or record.act == "git" or record.act == "files") then
+			-- Tern shows it in the Mac's window, never on the phone, which still
+			-- shows Simul.
+			-- (`files` also closes a Files pane that is up.)
+			notice(roster, if record.act == "files" then "Files is on the Mac" else "Opened on the Mac")
 		elseif record.act == "terminal" then
 			if status ~= "done" then
 				notice(roster, "No terminal: " .. (detail or status))
@@ -6221,7 +6226,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				open_sheet(roster, "new", cwd, prompt)
 				if deferred then roster.cx:render() end
 			end,
-			open_file = function(path: string) make_action(roster, "open-file" :: C.ActKind, nil, nil, { path = path }) end,
+			open_file = function(path: string) require("./lib/own_tab").here(tern, roster, path) end,
 			open_url = function(url: string) perform(roster, "open-url", url, nil, nil) end,
 			-- The cards this roster shows (its sphere focus applied).
 			shown = function(cwd: string): boolean
@@ -6237,6 +6242,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			run = function(a: any, cwd: string?, item: string?)
 				Projects.runs_changed()
 				require("./lib/run_layer").act(a, cwd, item, {
+					open = function(url: string) require("./lib/own_tab").here(tern, roster, url) end,
 					send = function(payload: { [string]: any })
 						make_action(roster, "run" :: C.ActKind, nil, nil, payload)
 					end,
@@ -6438,6 +6444,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				return commit_map(roster, name, value)
 			end,
 			action = function(kind: string, payload: { [string]: any })
+				if kind == "open-file" then return require("./lib/own_tab").here(tern, roster, payload.path) end
 				make_action(roster, kind :: C.ActKind, nil, nil, payload)
 			end,
 			open_new = function(cwd: string, brief: string?)
@@ -7172,7 +7179,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- on that screen in a card over Simul (the window starts it). The mark
 		-- goes up now: the card must not show before its style (omp-card.css).
 		local screen, cwd = string.match(value or "", "^([a-z]+):(.+)$")
-		if screen ~= nil and make_action(roster, "omp-screen", nil, nil, { cwd = cwd, screen = screen }) ~= nil then
+		-- `renew`: nothing here waits for this pane or is not in `dump`: a send
+		-- on its way or held for the turn's end, an unsent form answer, an
+		-- image still being pasted
+		-- (lib/omp_card.luau).
+		local renew = #roster.outbox == 0 and next(roster.forms) == nil and next(roster.pasting) == nil
+		for _, draft in ui.drafts do
+			renew = renew and not (Reply.in_flight(draft) or draft.after_turn or draft.stopping or draft.held_source ~= nil)
+		end
+		if screen ~= nil and make_action(roster, "omp-screen", nil, nil, { cwd = cwd, screen = screen, renew = renew }) ~= nil then
 			(roster :: any).omp_card = true
 		end
 	elseif act == "omp-card-close" then
@@ -7194,6 +7209,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if type(value) == "string" then
 			Projects.runs_changed()
 			require("./lib/run_layer").page_act(value, {
+				open = function(url: string) require("./lib/own_tab").here(tern, roster, url) end,
 				send = function(payload: { [string]: any })
 					make_action(roster, "run" :: C.ActKind, nil, nil, payload)
 				end,
@@ -8288,6 +8304,12 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. (if rewinding ~= nil then " has-rewind" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
 	if page == nil and not kit and not new_form then class ..= require("./lib/text_leave").root_class(ui, ctx.list) end
+	-- The phone's keyboard goes down after the field let go (lib/text_leave.luau).
+	local closing, began = require("./lib/text_leave").closing_class(roster, page == nil and not kit and not new_form, tern.now())
+	class ..= closing
+	if began then
+		tern.timer(require("./lib/text_leave").CLOSE_MS + 10, function() roster.cx:render() end)
+	end
 	-- The open card whose omp swipe deck you entered takes its lane on a
 	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).
 	class ..= require("./lib/deck_fill").root_class(roster, ui, ctx.list)
@@ -8396,7 +8418,12 @@ tern.block.define("roster", {
 	-- a selection arrives as an `edit` event. Not "undo": ⌘Z stays a key.
 	features = { "edit" },
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
+		-- In place of an older block of this host (lib/omp_card.luau `renew`):
+		-- its state, before it closes.
+		local taken = if saved == nil and _args and _args[1] == "take" then rosters[tonumber(_args[2]) or -1] else nil
+		if taken ~= nil then saved = dump(taken) end
 		local roster = new_roster(cx, saved)
+		if taken ~= nil and taken.ui.page ~= nil then roster.ui.page = { name = taken.ui.page.name } end
 		local pane = cx.pane
 		if _args and _args[1] == "move-checkout" and _args[2] then
 			tern.timer(0, function()
@@ -8684,9 +8711,11 @@ tern.block.define("roster", {
 		-- its styles, and the dim takes the clicks beside it.
 		local omp_card, omp_old = (roster :: any).omp_card, (roster :: any).omp_old
 		if omp_card or omp_old then
-			table.insert(main.c, U.div("ar-omp-card" .. (if omp_card then " is-up" else "") .. (if omp_old then " is-ending" else ""), nil, "omp-card"))
-			if omp_card and view.layer == nil then
-				view.layer = U.node("col", nil, { U.el("div", { key = "omp-back", class = "ar-omp-back", actions = { click = "omp-card-close" } }) })
+			table.insert(main.c, U.div("ar-omp-card" .. (if omp_card then " is-up" else "") .. (if omp_card == "shown" then " is-shown" else "") .. (if omp_old then " is-ending" else ""), nil, "omp-card"))
+			-- It blurs Simul, and stays for the way back while the old omp saves.
+			if view.layer == nil then
+				view.layer = U.node("col", nil, { U.el("div", { key = "omp-back", class = if omp_card then "ar-omp-back" else "ar-omp-back is-out",
+					actions = if omp_card then { click = "omp-card-close" } else nil }) })
 			end
 		end
 		local scroll = extra.composer_scroll
@@ -8989,8 +9018,12 @@ tern.block.define("roster", {
 		end
 		-- What became of the omp screen over Simul (lib/omp_card.luau): not input either.
 		if ev.ev == "action" and ev.act == C.OMP_CARD_ACT then
-			-- `omp_card`: a card is up; `omp_old`: a closed one's omp runs on.
-			if ev.value == "ending" or ev.value == "gone" then (roster :: any).omp_card = nil end
+			-- `omp_card`: a card is up ("shown": with its dialog); `omp_old`: a
+			-- closed one's omp runs on.
+			if ev.value == "shown" and (roster :: any).omp_card then (roster :: any).omp_card = "shown" end
+			if ev.value == "up" then (roster :: any).omp_card = true end
+			if ev.value == "tab" then notice(roster, "omp opened in a tab on the Mac. Close Simul and open it again: then it opens here.") end
+			if ev.value == "ending" or ev.value == "gone" or ev.value == "tab" then (roster :: any).omp_card = nil end
 			if ev.value == "ending" or ev.value == "settling" then
 				(roster :: any).omp_old = true
 			elseif ev.value == "settled" then

@@ -52,6 +52,9 @@ local cards: { [number]: Card } = {} -- by roster pane
 local settling: { [number]: Card } = {} -- closed ones whose omp still runs, by its pane
 local ending: { [number]: number } = {} -- closed cards' omps, until when they stay unlisted (tern.now)
 
+-- Old roster -> its omp, while a new roster comes up to take its place.
+local renewing: { [number]: { pane: number, fresh: number } } = {}
+
 -- Whether `pane` is an omp that only shows a screen, or did: no agent of yours.
 function OmpCard.hides(api: any, pane: number): boolean
 	for _, card in cards do
@@ -61,7 +64,8 @@ function OmpCard.hides(api: any, pane: number): boolean
 	return till ~= nil and api.now() < till
 end
 
--- Tells the roster what floats over it: the card is "ending" (its omp runs on,
+-- Tells the roster what floats over it: the card's dialog is up ("shown"; until
+-- then the card draws as one that loads); the card is "ending" (its omp runs on,
 -- not to be drawn) or "gone" (or an ordinary float); an older card's omp is
 -- "settling" under a new card; none runs on ("settled").
 local function mark(cx: any, home: number, state: string)
@@ -162,7 +166,10 @@ local function look(api: any, cx: any, card: Card): boolean
 		return false
 	end
 	local now = state(cx, card.pane)
-	if now == "dialog" then card.seen = true end
+	if now == "dialog" and not card.seen then
+		card.seen = true
+		mark(cx, card.home, "shown")
+	end
 	card.closed = if now == "closed" then card.closed + 1 else 0
 	card.lost = if now == "lost" then card.lost + 1 else 0
 	if card.lost >= OmpCard.LOST_POLLS then
@@ -198,16 +205,123 @@ end
 -- A click on the dim round the card over the roster in pane `home`. An omp
 -- that shows no dialog is one you may be using: it stays, as an agent.
 function OmpCard.dismiss(api: any, cx: any, home: number)
+	local job = renewing[home]
+	if job ~= nil then
+		renewing[home] = nil
+		cx.layout:close(job.pane)
+	end
 	local card = cards[home]
 	if card == nil then return mark(cx, home, "gone") end
 	if not card.seen and card.closed >= OmpCard.PLAIN_POLLS then return release(cx, card) end
 	close(api, cx, card)
 end
 
+-- A tab of its own for omp, shown: nothing floats over this roster.
+local function in_tab(api: any, cx: any, pane: number, home: number, why: string)
+	cx.layout:focus(pane)
+	mark(cx, home, "tab") -- the roster says so: a phone shows neither the tab nor the toast
+	api.log.warn("simul: an omp screen opens in a tab", why)
+	pcall(function()
+		cx:toast("info", "omp opened in a tab", "Close Simul’s tab and open Simul again: omp’s screens then open over it.")
+	end)
+end
+
+local RENEW_TRIES = 40 -- of 100 ms: how long a new roster may take to draw
+
+local function float(api: any, cx: any, pane: number, home: number): (boolean, string?)
+	local called, floats, why = pcall(function() return cx.layout:float(pane, home) end)
+	if not called or floats ~= true then return false, tostring(if called then why else floats) end
+	cx.layout:focus(pane)
+	local last = cards[home]
+	local card: Card = { pane = pane, home = home, seen = false, closed = 0, lost = 0 }
+	cards[home] = card
+	-- A second tap before the first card came up: that one goes.
+	if last ~= nil then close(api, cx, last) end
+	watch(api, card)
+	return true, nil
+end
+
+-- Whether the roster in `home` waits for an answer to anything but its omp
+-- screen: the answer comes to that pane alone.
+local function waits(api: any, home: number): boolean
+	local ok, out = pcall(api.kv.get, C.out_key(home))
+	if not ok then return true end
+	for _, record in if type(out) == "table" and type(out.records) == "table" then out.records else {} do
+		if record.act ~= "omp-screen" then return true end
+	end
+	return false
+end
+
+-- The session that holds `tab`, and the tab's place in it.
+local function place_of(cx: any, tab: number?): (number?, number?)
+	for _, info in cx.session:sessions() do
+		local at = table.find(info.tabs, tab)
+		if at ~= nil then return info.id, at end
+	end
+	return nil, nil
+end
+
+-- A roster opened before 0.461.0 is a `fullscreen` block, and Tern keeps that
+-- with the pane: nothing floats over it. A new roster takes its state and its
+-- tab's place, then the card floats over that one. A client that shows the old
+-- tab (the phone) goes to the session's first tab when it closes, so the new
+-- one is first until each client has followed.
+local function renew(api: any, cx: any, pane: number, home: number, session: number?, at: number?): boolean
+	local old = cx.session:pane(home)
+	if old == nil or old.block ~= "simul.roster" or session == nil or at == nil then return false end
+	local fresh = cx:new_block("simul.roster", { "take", tostring(home) }, "tab", { focus = false })
+	if fresh == nil then return false end
+	-- Tern opens it in the session that the Mac shows, which can be another
+	-- one, or another host's: that one cannot come over.
+	if place_of(cx, cx.session:tab_of(fresh)) ~= session then
+		pcall(function() cx.layout:move_to_new_tab(fresh, session, { focus = false }) end)
+	end
+	if place_of(cx, cx.session:tab_of(fresh)) ~= session then
+		cx.layout:close(fresh)
+		return false
+	end
+	local job = { pane = pane, fresh = fresh }
+	renewing[home] = job
+	local tries = 0
+	local function step(now_cx: any?)
+		tries += 1
+		if now_cx == nil then return api.timer(100, step) end
+		if renewing[home] ~= job then return now_cx.layout:close(fresh) end -- dismissed
+		local main = read(now_cx, fresh, { as = "table", root = "main", depth = 1, nodes = 4 })
+		local up = main ~= nil and type(main.c) == "table" and #main.c > 0
+		if not up and tries < RENEW_TRIES then return api.timer(100, step) end
+		renewing[home] = nil
+		local tab = now_cx.session:tab_of(fresh)
+		if not up or tab == nil or waits(api, home) then
+			pcall(function() now_cx.layout:close(fresh) end)
+			return in_tab(api, now_cx, job.pane, home, "no new Simul took its place")
+		end
+		now_cx.layout:order_tab(tab, 1)
+		mark(now_cx, fresh, "up")
+		local ok, why = float(api, now_cx, job.pane, fresh)
+		if not ok then
+			now_cx.layout:close(fresh)
+			if now_cx.session:pane(job.pane) == nil then return mark(now_cx, home, "gone") end -- you closed that omp
+			return in_tab(api, now_cx, job.pane, home, why :: string)
+		end
+		now_cx.layout:close(home)
+		api.timer(2000, function(last_cx: any?)
+			if last_cx == nil then return end
+			local now_in, now_at = place_of(last_cx, tab)
+			if now_in == session and now_at == 1 then pcall(function() last_cx.layout:order_tab(tab, at) end) end
+		end)
+	end
+	api.timer(100, step)
+	return true
+end
+
 -- Opens omp in `cwd` on `screen` over the roster in pane `home`. When it
--- cannot float there, omp keeps a tab of its own, shown.
+-- cannot float there, a new roster takes its place (`may_renew`), else omp
+-- keeps a tab of its own, shown.
 -- Returns its pane, or nil and why.
-function OmpCard.open(api: any, cx: any, home: number, cwd: string, screen: string): (number?, string?)
+function OmpCard.open(api: any, cx: any, home: number, cwd: string, screen: string, may_renew: boolean?): (number?, string?)
+	local info = cx.session:pane(home)
+	local session, at = place_of(cx, if info ~= nil then info.tab else nil) -- before omp's own tab shifts it
 	local ok, pane = pcall(function() return cx.layout:new_tab({ cwd = cwd, command = "omp" }, { focus = false }) end)
 	if not ok then return nil, tostring(pane) end
 	if pane == nil then return nil, "Tern did not open omp" end
@@ -216,25 +330,27 @@ function OmpCard.open(api: any, cx: any, home: number, cwd: string, screen: stri
 		pcall(function() cx.layout:close(pane) end)
 		return nil, tostring(err)
 	end
-	local called, floats, why = pcall(function() return cx.layout:float(pane, home) end)
-	cx.layout:focus(pane)
-	if not called or floats ~= true then
-		mark(cx, home, "gone")
-		api.log.warn("simul: an omp screen opens in a tab", tostring(if called then why else floats))
-		-- A roster opened before 0.461.0 was a `fullscreen` block, and Tern
-		-- keeps that with the pane: nothing floats over it until it is reopened.
-		pcall(function()
-			cx:toast("info", "omp opened in a tab", "Close Simul’s tab and open Simul again: omp’s screens then open over it.")
-		end)
+	local job = renewing[home]
+	if job ~= nil then -- a second tap before the new roster is up: its omp goes over it
+		cx.layout:close(job.pane)
+		job.pane = pane
 		return pane, nil
 	end
-	local last = cards[home]
-	local card: Card = { pane = pane, home = home, seen = false, closed = 0, lost = 0 }
-	cards[home] = card
-	-- A second tap before the first card came up: that one goes.
-	if last ~= nil then close(api, cx, last) end
-	watch(api, card)
+	local ok_float, why = float(api, cx, pane, home)
+	if ok_float then return pane, nil end
+	local ok_new, renewed = true, false
+	if may_renew then ok_new, renewed = pcall(renew, api, cx, pane, home, session, at) end
+	if not renewed or not ok_new then in_tab(api, cx, pane, home, if ok_new then why :: string else tostring(renewed)) end
 	return pane, nil
+end
+
+-- The window half goes: no timer is left to finish a replacement.
+function OmpCard.unload(api: any, cx: any)
+	for home, job in renewing do
+		pcall(function() cx.layout:close(job.fresh) end)
+		in_tab(api, cx, job.pane, home, "Simul reloaded")
+	end
+	table.clear(renewing)
 end
 
 return OmpCard

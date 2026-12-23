@@ -136,13 +136,11 @@ export type Verbs = {
 	shell: (cx: any, cwd: string) -> (number?, string?),
 	-- One of omp's own screens (`screen`: "extensions", "context", "model" or
 	-- "settings") in `cwd`, as a card over the roster in pane `home`. Fails
-	-- when `cwd` is not a folder or `screen` is not a lowercase word.
-	omp_screen: (cx: any, cwd: string, screen: string, home: number) -> (number?, string?),
+	-- when `cwd` is not a folder or `screen` is not a lowercase word. `renew`:
+	-- a new roster may take the place of one that Tern floats nothing over.
+	omp_screen: (cx: any, cwd: string, screen: string, home: number, renew: boolean?) -> (number?, string?),
 	-- Puts the card over the roster in pane `home` away (lib/omp_card.luau).
 	close_omp_screen: (cx: any, home: number) -> (),
-	-- The file at `path` (a full path) in Tern's editor, in a new tab.
-	-- Fails when it is not a file.
-	open_file: (cx: any, path: string) -> (boolean, string?),
 	-- Tern's git block for the repo that holds `cwd` (a full path), shown: a
 	-- git block of this window whose root holds `cwd` comes forward, else a
 	-- new one opens, beside agent pane `beside` (its session and tab shown
@@ -979,7 +977,7 @@ local function act_omp_screen(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if type(cwd) ~= "string" or type(screen) ~= "string" then
 		return make_ack(ctx, "failed", "needs a directory and a screen")
 	end
-	local pane, err = ctx.verbs.omp_screen(cx, cwd, screen, ctx.roster_pane)
+	local pane, err = ctx.verbs.omp_screen(cx, cwd, screen, ctx.roster_pane, (payload :: any).renew == true)
 	if pane == nil then
 		if ctx.toast ~= nil then
 			ctx.toast(cx, "Simul could not open omp's /" .. screen, err or "could not start")
@@ -987,23 +985,6 @@ local function act_omp_screen(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "failed", err or "could not start")
 	end
 	return make_ack(ctx, "done", tostring(pane))
-end
-
--- A file a project page's check names (payload.path), in Tern's editor.
-local function act_open_file(cx: any, record: C.Action, ctx: Ctx): C.Ack
-	local payload = record.payload
-	local path = if payload ~= nil then payload.path else nil
-	if type(path) ~= "string" or string.sub(path, 1, 1) ~= "/" or string.find(path, "[\r\n]") ~= nil then
-		return make_ack(ctx, "failed", "needs a file")
-	end
-	local ok, err = ctx.verbs.open_file(cx, path)
-	if not ok then
-		if ctx.toast ~= nil then
-			ctx.toast(cx, "Simul could not open the file", err)
-		end
-		return make_ack(ctx, "failed", err)
-	end
-	return make_ack(ctx, "done", nil)
 end
 
 -- Open a terminal in the folder from the context menu.
@@ -1800,8 +1781,6 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "omp-card-close" then
 		ctx.verbs.close_omp_screen(cx, ctx.roster_pane)
 		return make_ack(ctx, "done", nil)
-	elseif kind == "open-file" then
-		return act_open_file(cx, record, ctx)
 	elseif kind == "terminal" then
 		return act_terminal(cx, record, ctx)
 	elseif kind == "run" then

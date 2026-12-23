@@ -2939,6 +2939,11 @@ local function jump_attention(cx: WindowCx)
 	reveal(cx, target.pane, target.session)
 end
 
+-- A new Simul on its way to replace an old one (lib/omp_card.luau) is called off.
+tern.on("unload", function(cx: WindowCx)
+	require("./lib/omp_card").unload(tern, cx)
+end)
+
 -- The widget card's Go to button (lib/widget.luau): focuses that row's
 -- pane, like the widget's click focuses the head. A pane that is gone
 -- (closed since the view was built) does nothing, quietly.
@@ -4496,7 +4501,7 @@ local real_verbs = {
 	end,
 	-- One of omp's own screens (/extensions, /context, /model, /settings) in
 	-- `cwd`, as a card over the roster in pane `home` (lib/omp_card.luau).
-	omp_screen = function(cx: any, cwd: string, screen: string, home: number): (number?, string?)
+	omp_screen = function(cx: any, cwd: string, screen: string, home: number, renew: boolean?): (number?, string?)
 		if Cross.FolderMove.fenced(cwd) then return nil, "This folder is moving" end
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
@@ -4505,25 +4510,11 @@ local real_verbs = {
 		if string.match(screen, "^[a-z]+$") == nil then
 			return nil, "no such screen: " .. screen
 		end
-		local pane, err = require("./lib/omp_card").open(tern, cx, home, cwd, screen)
+		local pane, err = require("./lib/omp_card").open(tern, cx, home, cwd, screen, renew)
 		return pane, if err ~= nil then plain_error(err) else nil
 	end,
 	close_omp_screen = function(cx: any, home: number)
 		require("./lib/omp_card").dismiss(tern, cx, home)
-	end,
-	-- A file in Tern's editor, in a new tab (`cx.docs:open`).
-	open_file = function(cx: any, path: string): (boolean, string?)
-		local found, exists = pcall(tern.fs.exists, path)
-		if not found or exists ~= true then
-			return false, "no such file: " .. path
-		end
-		local ok, err = pcall(function()
-			return cx.docs:open(path, { how = "tab" })
-		end)
-		if not ok then
-			return false, plain_error(err)
-		end
-		return true, nil
 	end,
 	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
 	-- for the terminal, so the focus moves to it).
@@ -4916,14 +4907,11 @@ local fixture_verbs = {
 	init_repo = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		return real_verbs.init_repo(cx, cwd, done)
 	end,
-	omp_screen = function(cx: any, cwd: string, screen: string, home: number): (number?, string?)
-		return real_verbs.omp_screen(cx, cwd, screen, home) -- a real folder only: the fixture's are not on disk
+	omp_screen = function(cx: any, cwd: string, screen: string, home: number, renew: boolean?): (number?, string?)
+		return real_verbs.omp_screen(cx, cwd, screen, home, renew) -- a real folder only: the fixture's are not on disk
 	end,
 	close_omp_screen = function(cx: any, home: number)
 		real_verbs.close_omp_screen(cx, home)
-	end,
-	open_file = function(cx: any, path: string): (boolean, string?)
-		return real_verbs.open_file(cx, path)
 	end,
 	shell = function(_cx: any, cwd: string): (number?, string?)
 		return fixture.verbs.shell(cwd)

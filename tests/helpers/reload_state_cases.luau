@@ -97,5 +97,21 @@ return { run = function(R)
 	local hidden, record = roster.ui.arena_kit, roster.restored_kit_view
 	T.check("reload in Projects keeps the Undo from a write that finished off-page",
 		not hidden and record and record.undo and record.undo.id == "applied-off-page" and not record.recover_id)
+
+	-- A new block in place of an old one of this host (lib/omp_card.luau `renew`).
+	Reply.replace(Reply.draft(roster.ui, list.agents[2], now), "Not sent yet.")
+	roster.ui.page = { name = "ledger-app" }
+	local function block(id, args, saved)
+		local cx = table.clone(H.cx)
+		cx.pane = id
+		return H.block.init(cx, args, saved)
+	end
+	local fresh = block(950, { "take", "900" })
+	T.check("a new roster takes the old one's reply, view and project page",
+		Reply.draft(fresh.ui, list.agents[2], now).buf.text == "Not sent yet." and fresh.ui.view == roster.ui.view and fresh.ui.page.name == "ledger-app")
+	Reply.replace(Reply.draft(fresh.ui, list.agents[2], now), "Later.")
+	local again = block(950, { "take", "900" }, copy(H.block.save(fresh)))
+	T.check("its own saved state wins on the next reload", Reply.draft(again.ui, list.agents[2], now).buf.text == "Later.")
+	T.check("an old roster that is gone gives a plain new one", block(951, { "take", "77777" }).ui.page == nil)
 	T.done()
 end }

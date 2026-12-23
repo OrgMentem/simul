@@ -319,7 +319,7 @@ end
 local function run_actions(r: Run): { C.LayerAction }
 	local out: { C.LayerAction } = {}
 	if live(r) then
-		if r.url ~= nil then table.insert(out, a("open", "Open", "globe", "open", "Open " .. r.url .. " beside Simul")) end
+		if r.url ~= nil then table.insert(out, a("open", "Open", "globe", "open", "Open " .. r.url)) end
 		table.insert(out, if r.parked == false then a("hide", "Hide", "eye-off", "log", "Put its terminal back in the deck")
 			else a("log", "Log", "terminal", "log", "Show its terminal beside Simul"))
 		table.insert(out, a("stop", "", "stop", "stop", "Stop it (⌃C)"))
@@ -555,8 +555,8 @@ end
 
 -- What a roster hands in: `send(payload)` puts a `run` record in its outbox
 -- for its home window, `window` (Contracts.window_name), whose runs alone
--- it shows and acts on; `ui` holds `run_open`.
-export type Hooks = { send: (payload: { [string]: any }) -> (), ui: any, window: string? }
+-- it shows and acts on; `open(url)` opens an address where the tap was; `ui` holds `run_open`.
+export type Hooks = { send: (payload: { [string]: any }) -> (), open: (url: string) -> (), ui: any, window: string? }
 
 -- A pin, unpin or move up: the window writes it (lib/runs.luau), in the
 -- same place as a folder move's rekey, so a pin never builds on a value
@@ -613,7 +613,9 @@ function RunLayer.act(a: C.LayerAction, cwd: string?, item: string?, hooks: Hook
 		if c == nil and r ~= nil then c = { key = r.key, label = r.label, cmd = r.cmd, yours = false } end
 		if c == nil then return end
 		hooks.send({ op = "run", cwd = cwd, key = c.key, label = c.label, cmd = c.cmd })
-	elseif r ~= nil and (kind == "stop" or kind == "log" or kind == "hide" or kind == "open" or kind == "close") then
+	elseif r ~= nil and kind == "open" then
+		if r.url ~= nil then hooks.open(r.url) end
+	elseif r ~= nil and (kind == "stop" or kind == "log" or kind == "hide" or kind == "close") then
 		hooks.send({ op = kind, run = r.id })
 	end
 end

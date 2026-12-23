@@ -24,6 +24,26 @@ function OwnTab.url(cx: any, url: string)
 	end
 end
 
+-- The block half: opens a file or a web address where the tap was. While the
+-- block handles an event, Tern gives the open to the client that sent it
+-- alone, so a tap on the phone opens it on the phone; the window half would
+-- open it on the Mac, behind the phone's back.
+function OwnTab.here(api: any, roster: any, target: string)
+	local is_path = string.sub(target, 1, 1) == "/"
+	if is_path and not api.fs.exists(target) then
+		roster.ui.notice = { text = "No such file: " .. target, expires = os.time() + 6 }
+		return
+	end
+	-- A path goes as a URL: Tern reads a `#` in a plain one as a link's anchor.
+	local url = if is_path
+		then "file://" .. string.gsub(target, "[^%w/._~-]", function(ch: string): string return string.format("%%%02X", string.byte(ch)) end)
+		else target
+	local ok, err = pcall(function() roster.cx:open(url) end)
+	if not ok then
+		roster.ui.notice = { text = "Cannot open " .. target .. ": " .. tostring(err), expires = os.time() + 6 }
+	end
+end
+
 local function is_roster(cx: any, pane: number?): boolean
 	local info = if pane ~= nil then cx.session:pane(pane) else nil
 	return info ~= nil and info.block == "simul.roster"

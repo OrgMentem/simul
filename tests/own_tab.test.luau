@@ -62,4 +62,21 @@ check("file: ⌥-click on an open one still gets a tab", again ~= nil and again.
 check("file: a glimpse stays a glimpse", file("glimpse") == nil)
 check("file: from another pane, or a program's `tern open`, as Tern does it", file("beside", nil, SHELL) == nil and file("beside", nil, nil, "cli") == nil)
 
+-- The block half hands the open to Tern, whose event it handles: the client that tapped.
+local here, missing = {}, false
+local api = { fs = { exists = function() return not missing end } }
+local roster = { ui = {}, cx = { open = function(_, target) table.insert(here, target) end } }
+OwnTab.here(api, roster, "/p/new.md")
+OwnTab.here(api, roster, "/p/app#1 é/a.md")
+OwnTab.here(api, roster, "http://localhost:1/#a")
+check("here: a path keeps its odd characters, a web address is left alone", here[2] == "file:///p/app%231%20%C3%A9/a.md" and here[3] == "http://localhost:1/#a")
+check("here: the block opens it", here[1] == "file:///p/new.md" and roster.ui.notice == nil)
+missing = true
+OwnTab.here(api, roster, "/p/gone.md")
+check("here: a file that is gone says so and opens nothing", #here == 3 and string.find(roster.ui.notice.text, "No such file", 1, true) ~= nil)
+missing = false
+roster.cx.open = function() error("refused") end
+OwnTab.here(api, roster, "/p/new.md")
+check("here: a refusal shows in the roster", string.find(roster.ui.notice.text, "refused", 1, true) ~= nil)
+
 T.done()

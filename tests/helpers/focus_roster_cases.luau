@@ -45,6 +45,7 @@ local function scene(mode)
 	list.facts.others={{window="other",needs=8,working=7,idle=6,bar=false,focus_agents={{spheres={"dev"},lane="needs"},{spheres={"pim"},lane="needs"}}}}
 	return list
 end
+for _, path in {"/tmp/report", "/tmp/new-report", "/tmp/a", "/tmp/b", "/tmp/layer-report"} do H.files[path] = "" end
 local function count(list) return #list.agents end
 local function contains(list,pane)
 	for _,a in list.agents do if a.pane==pane then return true end end
@@ -320,8 +321,7 @@ function Cases.layer_taps(R)
 		local root = Projects.render(R.ctx(r))
 		local item = Fake.by_key(root, "i-report")
 		click(item)
-		local record = r.outbox[#r.outbox]
-		check(pivot .. ": item tap requests its file", record.act == "open-file" and record.payload.path == "/tmp/report")
+		check(pivot .. ": item tap opens its file where the tap was", table.remove(H.opened) == "file:///tmp/report" and #r.outbox == 0)
 		local details = Fake.by_key(Fake.by_key(root, "i-Details"), "b")
 		check(pivot .. ": item without tap does not inherit folder tap", Fake.act(details) == nil)
 		r.ui.cursor_file = "layer:" .. id .. ":" .. cwd
@@ -330,16 +330,15 @@ function Cases.layer_taps(R)
 	end
 	local stale_item = Fake.by_key(project, "i-report")
 	local revision = Layers.rev()
-	local before = #r.outbox
 	Layers.provider_take(id, answer, true)
 	click(stale_item)
-	local opened = r.outbox[#r.outbox]
 	check("an identical answer keeps the old unkeyed tap usable without a redraw",
-		Layers.rev() == revision and #r.outbox == before + 1 and opened.act == "open-file" and opened.payload.path == "/tmp/report")
+		Layers.rev() == revision and table.remove(H.opened) == "file:///tmp/report")
 	folder.items[1].tap.path = "/tmp/new-report"
+	local opens = #H.opened
 	Layers.provider_take(id, answer, true)
 	click(stale_item)
-	check("a changed path rejects the old unkeyed open tap", #r.outbox == before + 1)
+	check("a changed path rejects the old unkeyed open tap", #H.opened == opens)
 	folder.items[1].tap = {kind = "draft", prompt = "Wrong draft"}
 	Layers.provider_take(id, answer, true)
 	click(stale_item)
@@ -366,9 +365,9 @@ function Cases.layer_taps(R)
 	folder.tap = {kind = "refresh", key = "new"}
 	Layers.provider_take(id, answer, true)
 	r.ui.cursor_file = nil
-	local outbox = #r.outbox
+	local outbox, files = #r.outbox, #H.opened
 	H.block.event(r, old, H.cx)
-	check("an old native table row cannot refresh or open its former file", not Layers.kicked(id) and #r.outbox == outbox and r.ui.cursor_file == nil)
+	check("an old native table row cannot refresh or open its former file", not Layers.kicked(id) and #r.outbox == outbox and #H.opened == files and r.ui.cursor_file == nil)
 	local current = table_row()
 	H.block.event(r, current, H.cx)
 	local _, selected = table_row()
@@ -445,10 +444,9 @@ function Cases.layer_review(R)
 		r.ui.cursor_file, r.ui.cursor_keys = order[1].file, true
 		step(r)
 		H.block.key(r, {name = "enter"}, H.cx)
-		local sent = r.outbox[#r.outbox]
 		local second = string.match(order[2].file, "([^/]+)$")
 		review.check("layer navigation: j then Enter opens the next file during the pivot hold",
-			sent ~= nil and sent.act == "open-file" and sent.payload.path == "/tmp/" .. second)
+			table.remove(H.opened) == "file:///tmp/" .. second)
 
 		local cold = setup(nil)
 		for _ = 1, 9 do step(cold) end
@@ -554,14 +552,13 @@ function Cases.layer_review(R)
 		check("layer review fixture draws the table while retaining the hidden page", node ~= nil and r.ui.page.name == "papyrus")
 		local event = {ev = "select", id = Fake.event_id(root, node, "main"), item = node.p.rows[1].id}
 		H.block.event(r, event, H.cx)
-		local sent = r.outbox[#r.outbox]
 		review.check("layer table: a retained hidden page does not block a visible row",
-			sent ~= nil and sent.act == "open-file" and sent.payload.path == "/tmp/layer-report")
-		local count = #r.outbox
+			table.remove(H.opened) == "file:///tmp/layer-report")
+		local opens = #H.opened
 		r.ui.page = {name = "ledger-app"}
 		check("layer review fixture draws the visible page instead of the table", Fake.by_key(draw(r), "pg") ~= nil)
 		H.block.event(r, event, H.cx)
-		review.check("layer table: a page replacing the table rejects its old row event", #r.outbox == count)
+		review.check("layer table: a page replacing the table rejects its old row event", #H.opened == opens)
 		H.tern.ui.table = old_table
 	end
 	do

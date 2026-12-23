@@ -15,7 +15,7 @@ local LayerAct = {}
 -- columns() the fact table's columns now (Projects.columns; a hook, as
 -- lib/v_projects.luau requires lib/layer_sources.luau, which requires the
 -- sources) · open_new(cwd, prompt) opens the new-agent
--- sheet with the prompt · open_file(path) asks the window to open a file ·
+-- sheet with the prompt · open_file(path) opens a file where the tap was ·
 -- open_url(url) opens a link · shown(cwd) whether the
 -- roster still shows that folder's card (a draft that waits on its run is
 -- dropped when the card went, e.g. after a focus change) · run(a, cwd,

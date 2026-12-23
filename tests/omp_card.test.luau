@@ -17,13 +17,18 @@ local ids = 20 -- pane ids never repeat, as in Tern
 local function window(opts)
 	opts = opts or {}
 	HOME, OTHER, ids = ids + 1, ids + 2, ids + 2
-	local w = { now = 0, timers = {}, focus = HOME, shows = {}, talk = {}, stopped = {}, told = {}, toasts = {},
-		panes = { [HOME] = { pane = HOME, tab = 1 }, [OTHER] = { pane = OTHER, tab = 2 } } }
+	local w = { now = 0, timers = {}, focus = HOME, shows = {}, talk = {}, stopped = {}, told = {}, heard = {}, toasts = {},
+		panes = { [HOME] = { pane = HOME, tab = 1, block = "simul.roster" }, [OTHER] = { pane = OTHER, tab = 2 } } }
 	local cx = { session = {}, layout = {}, agents = {} }
 	function cx.session:pane(id) return w.panes[id] end
 	function cx.session:focused() return w.focus end
 	function cx.session:event(id, ev)
-		if ev.act == C.OMP_CARD_ACT then w.told[id] = (w.told[id] or "") .. ev.value .. " " end
+		if ev.act ~= C.OMP_CARD_ACT then return end
+		if ev.value == "shown" then
+			w.heard[id] = (w.heard[id] or 0) + 1
+		else
+			w.told[id] = (w.told[id] or "") .. ev.value .. " "
+		end
 	end
 	function cx.session:surface(id, o)
 		local shows = w.shows[id]
@@ -36,15 +41,24 @@ local function window(opts)
 		if opts.no_tab then return nil end
 		ids += 1
 		w.panes[ids] = { pane = ids, tab = 100 + ids }
+		table.insert(w.order, 2, 100 + ids) -- after the tab the Mac shows
 		return ids
 	end
+	-- `stale`: HOME was opened as a `fullscreen` block, so nothing floats over it.
 	function cx.layout:float(id, over)
-		if opts.no_float then return false, "refused" end
+		if w.panes[id] == nil then return false, "no pane" end
+		if opts.no_float or opts.stale and over == HOME then return false, "refused" end
+		table.remove(w.order, table.find(w.order, w.panes[id].tab))
 		w.panes[id].floating, w.panes[id].tab = true, w.panes[over].tab
 		return true
 	end
 	function cx.layout:focus(id) w.focus = id end
-	function cx.layout:close(id) w.panes[id] = nil end
+	function cx.layout:close(id)
+		local info = w.panes[id]
+		w.panes[id] = nil
+		if info ~= nil and table.find(w.order, info.tab) then table.remove(w.order, table.find(w.order, info.tab)) end
+		table.insert(w.steps, "close " .. (if id == HOME then "home" else "other"))
+	end
 	function cx.agents:ask(id, text)
 		if opts.no_ask then error("no composer") end
 		w.asked = { pane = id, text = text }
@@ -58,8 +72,28 @@ local function window(opts)
 		return if w.talk[id] then { {} } else {}
 	end
 	function cx:toast(_level, text) table.insert(w.toasts, text) end
+	w.order = { 5, 1, 2 } -- the tabs of session 1; you may look at session 2
+	w.steps = {}
+	function cx.session:sessions() return { { id = 1, tabs = table.clone(w.order) }, { id = 2, tabs = { 900 } } } end
+	function cx.session:tab_of(id) return w.panes[id] and w.panes[id].tab end
+	function cx:new_block(block, args, how, o)
+		if opts.no_block then return nil end
+		ids += 1
+		w.fresh, w.args, w.fresh_reveal = ids, args, o
+		w.panes[ids] = { pane = ids, tab = 100 + ids, block = block }
+		if not opts.blank then w.shows[ids] = "prompt" end
+		if not opts.elsewhere then table.insert(w.order, 100 + ids) end
+		return ids
+	end
+	function cx.layout:move_to_new_tab(id, session) if opts.other_host then error("another host") end
+		if session == 1 then table.insert(w.order, w.panes[id].tab) end end
+	function cx.layout:order_tab(tab, at)
+		table.remove(w.order, table.find(w.order, tab))
+		table.insert(w.order, at, tab)
+		table.insert(w.steps, "order " .. at)
+	end
 	w.cx = cx
-	w.api = { log = { warn = function() end }, now = function() return w.now end,
+	w.api = { kv = { get = function() return w.out end }, log = { warn = function() end }, now = function() return w.now end,
 		timer = function(ms, fn) table.insert(w.timers, { at = w.now + ms, fn = fn }) end }
 	function w:run(ms)
 		local till = self.now + ms
@@ -73,8 +107,8 @@ local function window(opts)
 		end
 	end
 	function w:polls(n) self:run(n * Card.POLL_MS) end
-	function w:open(home)
-		local pane, why = Card.open(self.api, cx, home, "/p", "extensions")
+	function w:open(home, renew)
+		local pane, why = Card.open(self.api, cx, home, "/p", "extensions", renew)
 		return pane, why
 	end
 	-- Opens a card and lets its dialog show.
@@ -101,6 +135,7 @@ do
 	w:polls(3)
 	w.shows[pane] = "dialog"
 	w:polls(100)
+	check("open: the roster hears once that the dialog is up", w.heard[HOME] == 1)
 	check("open: it stays while its dialog shows", w.told[HOME] == nil and w.panes[pane].floating == true)
 	w.shows[pane] = "prompt"
 	w:polls(1)
@@ -255,7 +290,7 @@ do
 	local w = window({ no_float = true })
 	local pane = w:open(HOME)
 	check("no float: omp keeps a tab, shown, listed, and Simul says why",
-		pane ~= nil and w.focus == pane and w:listed(pane) and w.told[HOME] == "gone " and #w.toasts == 1)
+		pane ~= nil and w.focus == pane and w:listed(pane) and w.told[HOME] == "tab " and #w.toasts == 1)
 	w:run(Card.SETTLE_MS * 2)
 	check("no float: it is never ended", #w.stopped == 0)
 end
@@ -267,6 +302,74 @@ do
 	w = window({ no_ask = true })
 	pane, why = w:open(HOME)
 	check("no prompt: fails and leaves no pane behind", pane == nil and string.find(why, "no composer", 1, true) ~= nil and w.panes[ids] == nil)
+end
+
+for name, opts in { ["same session"] = {}, ["you look at another session"] = { elsewhere = true } } do
+	opts.stale = true
+	local w = window(opts)
+	w.out = { records = { { act = "omp-screen" } } }
+	local pane = w:open(HOME, true)
+	check("renew, " .. name .. ": nothing closes before the new roster draws", w.panes[HOME] ~= nil and w.fresh_reveal.focus == false and w.args[2] == tostring(HOME))
+	w.shows[pane] = "dialog"
+	w:polls(3)
+	check("renew, " .. name .. ": first in its session when the old one closes (a phone lands there), the card over it",
+		w.steps[1] == "order 1" and w.steps[2] == "close home" and w.order[1] == w.panes[w.fresh].tab
+		and w.panes[pane].floating == true and w.panes[pane].tab == w.panes[w.fresh].tab and w.focus == pane and w.told[w.fresh] == "up " and #w.toasts == 0)
+	w:run(3000)
+	check("renew, " .. name .. ": then in the old one's place", w.order[2] == w.panes[w.fresh].tab and #w.order == 3 and w.order[1] == 5)
+end
+
+for name, opts in {
+	["a send still waits for its answer"] = { out = { records = { { act = "omp-screen" }, { act = "send" } } } },
+	["the new one draws nothing"] = { blank = true },
+	["the Mac shows another host"] = { elsewhere = true, other_host = true },
+	["Tern opens none"] = { no_block = true },
+	["the roster did not allow it"] = { never = true },
+} do
+	opts.stale = true
+	local w = window(opts)
+	w.out = opts.out
+	local pane = w:open(HOME, not opts.never)
+	w:run(6000)
+	check("renew, " .. name .. ": the old roster stays and says so, omp has a tab",
+		w.panes[HOME] ~= nil and (w.fresh == nil or w.panes[w.fresh] == nil) and w.focus == pane and w.told[HOME] == "tab " and #w.toasts == 1)
+end
+
+do
+	local w = window({ stale = true })
+	local pane = w:open(HOME, true)
+	Card.dismiss(w.api, w.cx, HOME)
+	w:run(6000)
+	check("renew, dismissed before it is up: the old roster stays alone", w.panes[HOME] ~= nil and w.panes[w.fresh] == nil and w.panes[pane] == nil and w.told[HOME] == "gone ")
+	w = window({ stale = true })
+	local first = w:open(HOME, true)
+	local second = w:open(HOME, true)
+	local fresh = w.fresh
+	w.shows[second] = "dialog"
+	w:polls(3)
+	check("renew, a second tap: one new roster, the second omp over it",
+		w.fresh == fresh and w.panes[first] == nil and w.panes[HOME] == nil and w.panes[second].floating == true and w.focus == second)
+end
+
+do
+	local w = window({ stale = true })
+	local pane = w:open(HOME, true)
+	w.panes[pane] = nil
+	w:run(6000)
+	check("renew, omp closed before the new roster is up: the old roster stays, no word of a tab",
+		w.panes[HOME] ~= nil and w.panes[w.fresh] == nil and w.told[HOME] == "gone " and #w.toasts == 0, tostring(w.told[HOME]))
+	w = window({ stale = true })
+	pane = w:open(HOME, true)
+	Card.unload(w.api, w.cx)
+	w:run(6000)
+	check("renew, Simul reloads: the old roster and omp's tab stay", w.panes[HOME] ~= nil and w.panes[w.fresh] == nil and w.panes[pane] ~= nil and w.told[HOME] == "tab ")
+	w = window({ stale = true })
+	pane = w:open(HOME, true)
+	w.shows[pane] = "dialog"
+	w:polls(3)
+	w.cx.layout:order_tab(w.panes[w.fresh].tab, 3)
+	w:run(3000)
+	check("renew, you move the new tab first: it stays there", w.order[3] == w.panes[w.fresh].tab)
 end
 
 T.done()

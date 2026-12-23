@@ -211,7 +211,9 @@ in its settings for every project, not in this one.
 To close the card, press `Esc`, use the screen's own close button, or click
 beside the card. Simul then ends that omp. It does not list it as an agent.
 
-If omp opens in a tab instead, close Simul's tab and open Simul again.
+If Tern cannot put a card over an old Simul tab, Simul replaces that tab with a
+new one in the same place and keeps your unsent replies. If omp opens in a tab
+instead, close Simul's tab and open Simul again.
 
 ## Health and Context
 

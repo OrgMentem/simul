@@ -1,5 +1,16 @@
 # Simul and Spheres changelog
 
+## Changes in 0.465.0
+
+- On the phone, **Open** beside `/extensions`, `/context`, `/model` or `/settings` no longer seems to do nothing when Simul's tab was open before 0.461.0. Simul replaces that tab with a new one in the same place, keeps your unsent replies, and shows omp's screen over it. You no longer need to close and open Simul yourself.
+- On the phone, a file or a run's web address that you open from Simul opens on the phone. Before, it opened only on the Mac.
+- On the phone, Simul says so when a terminal, git block or Files pane opens on the Mac.
+- Simul blurs behind omp's screens. The card comes up at once with a ring while omp starts, then the screen appears in it.
+
+## Changes in 0.464.1
+
+- On the phone, the reply field goes back to its place in one step when the keyboard goes down. Before, it could jump up first.
+
 ## Changes in 0.464.0
 
 - On the phone, **Undo** for a close now shows in the lit half of the bottom bar's toggle, with the time left as a ring around it. The other half still switches the view, and **＋** stays in its place.

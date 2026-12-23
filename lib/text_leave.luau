@@ -49,6 +49,44 @@ function TextLeave.root_class(ui: any, list: C.List?): string
 	return if agent ~= nil and Model.takes_text(ui, agent) then " is-ready" else ""
 end
 
+-- A field that lost the keys on a phone keeps the typing layout for a moment
+-- (" is-replying"): the Mac's answer that ends the typing reaches the phone a
+-- few frames before iOS gives back the keyboard's room, and the layout at rest
+-- in the short window threw the field 113px up, then down to its place (user's
+-- recording, 2026-12-23). The CSS holds that layout in a short window alone,
+-- so it ends in the pass that makes the window tall. Where the keyboard stays
+-- up, it ends after CLOSE_MS. Not by the window's height alone: a small
+-- iPhone with Display Zoom is that short at rest and would never show the row.
+TextLeave.CLOSE_MS = 300
+
+-- By roster: the pane whose field had the keys at the last render, and the
+-- one whose typing layout still holds, until `till` (tern.now() ms).
+local typed_in: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+local closing: { [any]: { pane: number, till: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- The root's class for it, once a render. `shown`: the roster itself is on
+-- screen (no page, form or Kit). The second result: the hold began now, so
+-- the caller renders again after CLOSE_MS.
+function TextLeave.closing_class(roster: any, shown: boolean, now: number): (string, boolean)
+	local ui = roster.ui
+	local was = typed_in[roster]
+	typed_in[roster] = ui.editing
+	if not shown or ui.editing ~= nil or ui.search_open or ui.sheet ~= nil then
+		closing[roster] = nil
+		return "", false
+	end
+	local began = was ~= nil and ui.return_touch == true
+	if began then
+		closing[roster] = { pane = was, till = now + TextLeave.CLOSE_MS }
+	end
+	local hold = closing[roster]
+	if hold == nil or now >= hold.till or C.open_pane(ui) ~= hold.pane then
+		closing[roster] = nil
+		return "", false
+	end
+	return " is-replying", began
+end
+
 -- Whether the open card's own reply field surely shows while you type: an
 -- upright phone pins the card over its lane in the agents view (cards.css,
 -- `position: sticky`), the field at its foot. Tern's reveal of the field

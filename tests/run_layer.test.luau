@@ -151,7 +151,7 @@ do
 		local hooks = {
 			columns = function() return {} end, open_new = function() end, open_file = function() end, open_url = function() end,
 			run = function(a: any, at: string?, item: string?)
-				RunLayer.act(a, at, item, { send = function(p: any) table.insert(sent, p) end, ui = {}, window = "main" })
+				RunLayer.act(a, at, item, { send = function(p: any) table.insert(sent, p) end, open = function(url: string) table.insert(sent, { url = url }) end, ui = {}, window = "main" })
 			end,
 		}
 		local function choose(label: string)
@@ -166,9 +166,9 @@ do
 		choose("Open dev")
 		choose("Stop dev")
 		choose("Add command…")
-		check("Run menu: each choice sends its record: run the command, open and stop the run, add",
+		check("Run menu: run the command, stop the run and add send a record; open opens the address where the tap was",
 			#sent == 4 and sent[1].op == "run" and sent[1].key == "npm:e2e" and sent[1].cmd == "npm run e2e" and sent[1].cwd == cwd
-				and sent[2].op == "open" and sent[2].run == "7-npm:dev" and sent[3].op == "stop" and sent[3].run == "7-npm:dev"
+				and sent[2].url ~= nil and string.find(sent[2].url, "^http") ~= nil and sent[3].op == "stop" and sent[3].run == "7-npm:dev"
 				and sent[4].op == "add" and sent[4].cwd == cwd, tostring(#sent))
 	end
 	RunLayer.set({}, {}, {})
@@ -241,11 +241,11 @@ do
 			local act, value = string.match(b.act, "^([^=]+)=(.*)$")
 			LayerAct.run(act :: string, value, { columns = function() return {} end,
 				run = function(a: any, at: string?, item: string?)
-					RunLayer.act(a, at, item, { send = function(p: any) table.insert(sent, p) end, ui = {}, window = "main" })
+					RunLayer.act(a, at, item, { send = function(p: any) table.insert(sent, p) end, open = function(url: string) table.insert(sent, { url = url }) end, ui = {}, window = "main" })
 				end } :: any)
 		end
 		check("page card: Stop and Open act on that run",
-			#sent == 2 and sent[1].op == "stop" and sent[1].run == "sub" and sent[2].op == "open" and sent[2].run == "old", tostring(#sent))
+			#sent == 2 and sent[1].op == "stop" and sent[1].run == "sub" and sent[2].url == "http://localhost:5001/", tostring(#sent))
 		RunLayer.set({}, {}, {})
 		check("page card: no run line with no run that goes", #(card()) == 0)
 	end

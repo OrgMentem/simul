@@ -81,6 +81,35 @@ local sheet = roster()
 sheet.ui.sheet = { kind = "settings" }
 check("a sheet's fields leave the roster behind it alone", TextLeave.root_class(sheet.ui, sheet.list) == "")
 
+-- The typing layout outlasts the field on a phone, until its keyboard is down.
+local function closes(over: any?, touch: boolean?): any
+	local at = roster({ editing = 101 })
+	at.ui.return_touch = touch ~= false
+	TextLeave.closing_class(at, true, 1000)
+	at.ui.editing = nil
+	for k, v in over or {} do at.ui[k] = v end
+	return at
+end
+local HOLD = TextLeave.CLOSE_MS
+local at = closes()
+local class, began = TextLeave.closing_class(at, true, 1100)
+check("a field that let go keeps the phone's typing layout", class == " is-replying" and began)
+class, began = TextLeave.closing_class(at, true, 1100 + HOLD - 1)
+check("through the renders that follow, with one timer", class == " is-replying" and not began)
+check("and no longer than the hold", TextLeave.closing_class(at, true, 1100 + HOLD) == "")
+check("a roster that never had the field holds nothing", TextLeave.closing_class(roster(), true, 1000) == "")
+check("a Mac pane needs no hold", TextLeave.closing_class(closes(nil, false), true, 1100) == "")
+check("a card folded meanwhile ends it", TextLeave.closing_class(closes({ open = 102 }), true, 1100) == "")
+check("find takes the row's place at once", TextLeave.closing_class(closes({ search_open = true }), true, 1100) == "")
+check("so does a page or a form", TextLeave.closing_class(closes(), false, 1100) == "")
+at = closes()
+TextLeave.closing_class(at, true, 1100)
+at.ui.editing = 101
+check("typing again ends the hold: the field has the class", TextLeave.closing_class(at, true, 1150) == "")
+at.ui.editing = nil
+class, began = TextLeave.closing_class(at, true, 1200)
+check("and the next close holds anew", class == " is-replying" and began)
+
 -- An upright phone pins the card you type in, so its field needs no reveal.
 local ReturnKey = require("../lib/return_key")
 local function shows(over: any?): boolean

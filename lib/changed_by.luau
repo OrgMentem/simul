@@ -41,6 +41,7 @@ type Repo = {
 	runs: number, -- the number of the newest run: an older one's answer is ignored
 	due: boolean, -- a run waits out GAP_MS
 	again: boolean,
+	missed: boolean, -- an agent finished while its git view was in a hidden tab
 	waiting: { (cx: any, answered: boolean) -> () }, -- menus
 	badged: { [number]: boolean }, -- panes that hold this plugin's badges
 	retrying: { [number]: boolean }, -- panes with a timer to try them again
@@ -234,7 +235,7 @@ function ChangedBy.register(api: any, hooks: Hooks)
 	local function state(root: string): Repo
 		local repo = repos[root]
 		if repo == nil then
-			repo = { changes = {}, files = {}, running = false, runs = 0, due = false, again = false, waiting = {}, badged = {}, retrying = {} }
+			repo = { changes = {}, files = {}, running = false, runs = 0, due = false, again = false, missed = false, waiting = {}, badged = {}, retrying = {} }
 			repos[root] = repo
 		end
 		return repo :: Repo
@@ -329,7 +330,7 @@ function ChangedBy.register(api: any, hooks: Hooks)
 	local request: (cx: any, root: string, repo: Repo) -> ()
 
 	local function run(cx: any, root: string, repo: Repo)
-		repo.running, repo.again = true, false
+		repo.running, repo.again, repo.missed = true, false, false
 		repo.started = api.now()
 		repo.runs += 1
 		local number = repo.runs
@@ -468,7 +469,7 @@ function ChangedBy.register(api: any, hooks: Hooks)
 			return
 		end
 		local repo = state(info.path)
-		if stale(repo) then
+		if repo.missed or stale(repo) then
 			request(cx, info.path, repo)
 		else
 			badge(cx, info.path, repo, pane)
@@ -622,6 +623,14 @@ function ChangedBy.register(api: any, hooks: Hooks)
 		end)
 	end)
 	api.on("focus", function(ev: any, cx: any)
+		if next(repos) ~= nil then
+			for _, info in git_views(cx) do
+				local repo = repos[info.path]
+				if repo and repo.missed and info.tab == ev.tab and info.pane ~= ev.pane then
+					look(cx, info.pane)
+				end
+			end
+		end
 		look(cx, ev.pane)
 	end)
 	-- omp logs what a shell command changed only when the command ends.
@@ -633,7 +642,9 @@ function ChangedBy.register(api: any, hooks: Hooks)
 		end
 		local asked: { [string]: boolean } = {}
 		for _, info in git_views(cx) do
-			if info.tab == tab and not asked[info.path] then
+			if info.tab ~= tab then
+				state(info.path).missed = true
+			elseif not asked[info.path] then
 				asked[info.path] = true
 				request(cx, info.path, state(info.path))
 			end

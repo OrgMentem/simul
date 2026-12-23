@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mkdir -p "$HOME"
-printf '[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n' >"$GIT_CONFIG_GLOBAL"
+printf '[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n[log]\n\tshowRoot = false\n' >"$GIT_CONFIG_GLOBAL"
 
 fail() { echo "FAIL $*"; exit 1; }
 now=$(date +%s)
@@ -47,6 +47,7 @@ change "$one" 300 "$root/d.txt" 999
 change "$one" 400 "$root/e.txt"
 change "$one" 450 "$root/e.txt"
 change "$two" 200 "$root/e.txt"
+change "$one" 2000 "$root/o.txt" # in the first commit
 change "$one" 500 "$tmp/elsewhere/o.txt"
 change "$one" 500 "${root}2/o.txt"
 change "$one" 500 "$root/unasked.txt"

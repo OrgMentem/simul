@@ -75,7 +75,7 @@ END {
 	# As rgit in tools/layers.sh: no lock, and no program that the repository
 	# names. A failed log of a repository with a commit prints "/", which no
 	# file is named.
-	git = "git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false -c core.quotePath=false -C \"$CHANGED_BY_ROOT\""
+	git = "git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false -c log.showRoot=true -c core.quotePath=false -C \"$CHANGED_BY_ROOT\""
 	log_command = git " log --no-renames --diff-merges=first-parent --no-ext-diff --no-textconv --name-only --format=%x01%ct --since=\"@$CHANGED_BY_SINCE +0000\" 2>/dev/null || ! " git " rev-parse -q --verify HEAD >/dev/null 2>&1 || echo /"
 	while ((log_command | getline line) > 0) {
 		if (line == "/") exit 1

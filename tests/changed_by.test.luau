@@ -78,7 +78,7 @@ local function window(old: boolean?)
 			panes = function() return panes end,
 			pane = function(_, id) return if id == 5 then panes[1] else nil end,
 			focused = function() return h.focused end,
-			tab_of = function() return 1 end,
+			tab_of = function() return h.tab or 1 end,
 			layout = function() return { root = h.leaves, floats = {} } end,
 		},
 		hosts = { list = function() return h.hosts end },
@@ -343,6 +343,17 @@ h.handlers.git_changed({ repo = "/r" }, h.cx)
 h.close(5)
 h.advance(3000)
 check("a waiting run of a closed block does not start", #h.statuses == 0)
+
+h = window()
+h.load(BOTH)
+h.advance(3000)
+h.tab = 2
+h.handlers.agent_finished({ pane = 3 }, h.cx)
+check("an agent that finishes starts no run for a hidden review", #h.statuses == 0)
+h.tab = nil
+h.handlers.focus({ pane = 1, tab = 1 }, h.cx)
+h.handlers.focus({ pane = 2, tab = 1 }, h.cx)
+check("its tab reads the review again when it shows, once", #h.statuses == 1)
 
 h = window()
 h.load(BOTH)

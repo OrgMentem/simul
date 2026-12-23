@@ -8398,13 +8398,18 @@ require("./lib/drawer").wire({
 -- What a quote does in this roster (lib/quote.luau).
 require("./lib/quote").wire({
 	rosters = rosters,
-	insert = function(roster: Roster, agent: C.Agent, text: string, stay: boolean)
+	insert = function(roster: Roster, agent: C.Agent, text: string, stay: boolean): boolean
 		if not stay then select_pane(roster, agent.pane) end
-		Reply.insert(Reply.draft(roster.ui, agent, os.time()), text)
-		if stay then return end
+		local draft = Reply.draft(roster.ui, agent, os.time())
+		-- `send_stopped` sends the whole field once the turn ends: a quote in it
+		-- would go without your words, or behind a command.
+		if draft.stopping or draft.after_turn then return false end
+		Reply.insert(draft, text)
+		if stay then return true end
 		roster.ui.editing = agent.pane
 		local editor = card_path(roster, agent) .. ".reply.editor"
 		queue_frame(roster, { editor }, editor)
+		return true
 	end,
 	reply = do_reply,
 	notice = notice,

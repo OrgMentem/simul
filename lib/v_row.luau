@@ -25,15 +25,13 @@
 --           find's does (user, 2026-11-11: "pop the keyboard to filter on
 --           first press ... the input row should replace the menu row, as it
 --           does on the find"). No hold: it is a field
---   undo    while a close waits for its undo time (lib/close_undo.luau), its
---           Undo, before ＋ (0.161.0; user, 2026-11-18, of the undo-nav
---           prototype: "A1 ... we'll need to contract to A2 then A3 as space
---           decreases"). The Mac: a pill with Undo and the title. The phone,
---           by the room the row leaves it (top.css, `plus_box`): in the gap
---           between find and ＋ a pill, `↶ Undo`; a narrower gap, a round
---           button whose ring runs out over the undo time; no room for that
---           (find holds a search, a wide lane toggle, a narrow screen), that
---           button in ＋'s place
+--   undo    while a close waits for its undo time (lib/close_undo.luau). The
+--           Mac: a pill before ＋ with Undo and the title (0.161.0). The
+--           phone: the lit half of the lit toggle (the lanes', or Arena's) is
+--           the Undo, the ring running out round it; the rest of the toggle
+--           still switches, and ＋ keeps its place (0.464.0; user,
+--           2026-12-23: "the undo spinner should be around the toggle of the
+--           active view. the alt view ... should still be a hit target")
 --   lane    the lane toggle: the lane shown (lit, its word and count) and the
 --           one a tap goes to (its glyph and count): needs ⇄ working, from
 --           idle back to needs; a hold lists the agents you left, then idle
@@ -153,6 +151,56 @@ function Row.left(ctx: C.ViewCtx): { any }
 	return rows
 end
 
+-- Undo on the phone ---------------------------------------------------------------------
+
+-- The Undo's name: the close it takes back, and how many wait.
+local function undo_label(u: any): string
+	return "Undo close: " .. u.title .. (if u.count > 1 then string.format(" (%d waiting)", u.count) else "") .. " (u)"
+end
+
+-- `toggle` with its lit half `id` as the Undo while a close waits (ctx.undo);
+-- CSS shows it on the phone's set alone, whose toggles these are. The half
+-- keeps its word, out of sight, so its width stays and nothing in the row
+-- moves under the thumb. Its own click wins over the toggle's; a hold still
+-- finds the toggle's menu. The ring is two half discs in the spent colour,
+-- one turning, and a mask that hides it until it passes the bottom (Tern's
+-- CSS animates no conic angle). A half that takes the ring over (you switched
+-- meanwhile) starts it as far along as the clock is, in half seconds
+-- (`is-s1` to `is-s11`).
+local function undo_half(ctx: C.ViewCtx, toggle: any, id: string): any
+	local u = ctx.undo
+	if u == nil then
+		return toggle
+	end
+	local place = toggle.p.key .. "." .. id
+	local dial = u.dial
+	if dial.place ~= place then
+		dial.place, dial.age = place, u.age
+	end
+	local step = math.clamp(math.floor(dial.age / 500 + 0.5), 0, 11)
+	for _, half in toggle.c do
+		if half.p.key == id then
+			local label = undo_label(u)
+			local parts: { any } = { U.icon("undo"), U.text("ar-un-l", "Undo", "l") }
+			if u.count > 1 then
+				table.insert(parts, U.text("ar-un-c", tostring(u.count), "n"))
+			end
+			half.p.class ..= " is-undo"
+			half.p.title, half.p.attrs = label, { role = "button", ["aria-label"] = label }
+			half.p.actions = { click = "close-undo=" .. u.pane }
+			-- After the lit pill, which slides under it.
+			table.insert(half.c, 2, U.el("span", { key = "dial" .. u.gen, class = "ar-un-dial" .. (if step > 0 then " is-s" .. step else "") }, {
+				U.el("span", { key = "s", class = "ar-un-rs" }),
+				U.el("span", { key = "f", class = "ar-un-rf" }),
+				U.el("span", { key = "m", class = "ar-un-rm" }),
+			}))
+			table.insert(half.c, 3, U.div("ar-un-face", { Top.fit({ U.div("ar-row-l ar-un-w", parts, "w") }, U.icon("undo")) }, "face"))
+			break
+		end
+	end
+	return toggle
+end
+
 -- The lane toggle ------------------------------------------------------------------
 
 -- Its hold: what no tap reaches. Needs and working are a tap away (from idle
@@ -253,13 +301,14 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	for _, row in lanes do
 		table.insert(hold, row)
 	end
-	return U.el("button", U.slide({
+	local toggle = U.el("button", U.slide({
 		key = "lane",
 		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else ""),
 		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for more" else ""),
 		attrs = { ["aria-label"] = if agents then "Lanes: show " .. (if next_lane == "working" then "working" else "needs you") else "Agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
 	}), kids)
+	return if cur ~= nil then undo_half(ctx, toggle, cur) else toggle
 end
 
 -- The restart review of agents on an older omp, for the lane toggle's hold.
@@ -306,8 +355,10 @@ end
 -- same control switches Projects and Kit.
 -- A hold opens the view menu.
 local function projects_toggle(ctx: C.ViewCtx): any
-	return Nav.arena_button(if (ctx.ui :: any).arena_kit then "kit" else "projects", ctx.ui.view == "projects", true,
+	local page, lit = if (ctx.ui :: any).arena_kit then "kit" else "projects", ctx.ui.view == "projects"
+	local toggle = Nav.arena_button(page, lit, true,
 		Top.arena_act, Row.view_rows(ctx), Top.note(ctx) ~= nil or Row.update_notice(ctx) ~= nil)
+	return if lit then undo_half(ctx, toggle, page) else toggle
 end
 
 -- Find ---------------------------------------------------------------------------------
@@ -385,51 +436,23 @@ local function plus(): any
 	}, kids)
 end
 
--- Undo ---------------------------------------------------------------------------------
-
--- The ring that runs out over the undo time, clockwise from the top: two half
--- discs in the spent colour, the left one turning, and a mask that hides it
--- until it passes the bottom (Tern's CSS animates no conic angle).
-local function ring_button(key: string, act: string, label: string, u: any): any
-	local kids: { any } = {
-		U.el("span", { key = "dial" .. u.gen, class = "ar-un-dial" }, {
-			U.el("span", { key = "s", class = "ar-un-rs" }),
-			U.el("span", { key = "f", class = "ar-un-rf" }),
-			U.el("span", { key = "m", class = "ar-un-rm" }),
-		}),
-		U.el("span", { key = "face", class = "ar-un-face" }, { U.icon("undo") }),
-	}
-	if u.count > 1 then
-		table.insert(kids, U.text("ar-un-n", tostring(u.count), "n"))
-	end
-	return U.el("button", { key = key, class = "ar-un-ring", title = label, attrs = { ["aria-label"] = label }, actions = { click = act } }, kids)
-end
-
--- ＋ and, while a close waits (ctx.undo), its Undo, in one box (`plus`;
--- top.css): the ring in ＋'s place (`undo3`), then the gap (`undo`: the ring
--- or the pill), then ＋. The box shows the first or the other two by its
--- own width, and the gap the ring or the pill by its own, so the step
--- follows the room the row leaves, however wide the lane toggle is. The
--- form's field at step 1 takes ＋'s place in the same box (`new_row`), so
--- the field keeps its path (NewAgent.ROW) and the keyboard stays up.
+-- ＋ and, on the Mac while a close waits (ctx.undo), the Undo pill before it,
+-- in one box (`plus`; top.css). The form's field at step 1 takes ＋'s place in
+-- the same box (`new_row`), so the field keeps its path (NewAgent.ROW) and
+-- the keyboard stays up.
 local function plus_box(ctx: C.ViewCtx): any
 	local u = ctx.undo
 	if u == nil then
 		return U.div("ar-row-plus", { plus() }, "plus")
 	end
-	local act = "close-undo=" .. u.pane
-	local label = "Undo close: " .. u.title .. (if u.count > 1 then string.format(" (%d waiting)", u.count) else "") .. " (u)"
+	local label = undo_label(u)
 	local pill: { any } = { U.icon("undo"), U.text("ar-un-l", "Undo", "l"), U.text("ar-un-t", u.title, "t") }
 	if u.count > 1 then
 		table.insert(pill, U.text("ar-un-n", tostring(u.count), "n"))
 	end
 	table.insert(pill, U.el("span", { key = "drain" .. u.gen, class = "ar-un-drain" }))
-	return U.div("ar-row-plus has-undo", {
-		U.div("ar-row-undo3", { ring_button("ring", act, label, u) }, "undo3"),
-		U.div("ar-row-undo", {
-			ring_button("ring", act, label, u),
-			U.el("button", { key = "pill", class = "ar-un-pill", title = label, attrs = { ["aria-label"] = label }, actions = { click = act } }, pill),
-		}, "undo"),
+	return U.div("ar-row-plus", {
+		U.el("button", { key = "undo", class = "ar-un-pill", title = label, attrs = { ["aria-label"] = label }, actions = { click = "close-undo=" .. u.pane } }, pill),
 		plus(),
 	}, "plus")
 end

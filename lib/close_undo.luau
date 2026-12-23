@@ -48,7 +48,10 @@ type Held = { sheet: any, title: string, gen: number }
 -- `hooks`: the last caller's (a hold's), for `claim`, which roster.luau's
 -- select_pane calls before its hooks exist in the file. `sent`: the panes
 -- whose close went at the clock's end, each to the time it shows again.
-export type State = { held: { [number]: Held }, order: { number }, gen: number, hooks: any?, sent: { [number]: number }? }
+-- `dial`: where the row draws the ring now, and how far along it started there
+-- (lib/v_row.luau `undo_half`); each start of the clock begins a new one.
+export type Dial = { place: string?, age: number }
+export type State = { held: { [number]: Held }, order: { number }, gen: number, hooks: any?, sent: { [number]: number }?, at: number?, dial: Dial? }
 
 -- What a held close needs from its caller (roster.luau is at Luau's local
 -- limit, so it comes in as arguments): `api` is `tern` (a test's fake: now
@@ -164,6 +167,7 @@ local function restart(roster: any, hooks: Hooks)
 	end
 	local now = hooks.api.now() :: number
 	s.gen += 1
+	s.at, s.dial = now, { age = 0 }
 	local gen = s.gen
 	for _, pane in s.order do
 		local h = s.held[pane]
@@ -307,16 +311,17 @@ function CloseUndo.view(roster: any): { [number]: { title: string, gen: number }
 end
 
 -- What the row's Undo shows (ctx.undo): the newest held close, which a tap
--- takes back, the clock's gen (it keys the draining parts) and how many
--- closes wait; nil with none.
-function CloseUndo.newest(roster: any): { pane: number, title: string, gen: number, count: number }?
+-- takes back, the clock's gen (it keys the draining parts), how many closes
+-- wait, the clock's age in ms and its dial; nil with none.
+function CloseUndo.newest(roster: any): { pane: number, title: string, gen: number, count: number, age: number, dial: Dial }?
 	local s = roster.close_undo
 	local pane = if s ~= nil then s.order[#s.order] else nil
 	local h = if pane ~= nil then s.held[pane] else nil
 	if h == nil then
 		return nil
 	end
-	return { pane = pane :: number, title = h.title, gen = h.gen, count = #s.order }
+	return { pane = pane :: number, title = h.title, gen = h.gen, count = #s.order,
+		age = s.hooks.api.now() - s.at, dial = s.dial :: Dial }
 end
 
 return CloseUndo

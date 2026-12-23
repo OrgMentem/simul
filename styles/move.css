@@ -101,7 +101,6 @@
 	& button { min-height: 40px; }
 }
 .ar-mv-command { font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ar-mv-clipboard, .ar-copy-at { position: relative; }
-.ar-copy-at { display: inline-flex; }
-.sf-region.sf-region :is(.ar-mv-clipboard, .ar-copy-at) > .ar-copied { top: calc(50% - 10px); right: calc(50% - 10px); }
+.ar-mv-clipboard { position: relative; }
+.sf-region.sf-region .ar-mv-clipboard .ar-copied { top: calc(50% - 10px); right: calc(50% - 10px); }
 .ar-mv-bulb { flex: none; }

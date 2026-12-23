@@ -790,12 +790,11 @@ function V.layer(st, ctx)
 		end
 		for _, child in body do keep(child) end
 	end
-	local bottom = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
+	-- A centred card on every client; Tern draws it on the phone as a bottom sheet.
 	local panel = U.node("overlay", {
 		key = "sheet", role = "ar.sphere-edit", head = title, meta = sub, icon = icon,
 		modal = true, actions = { outside = "sph:cancel" },
-		anchor = if bottom then nil else "center", side = if bottom then "bottom" else nil,
-		size = if bottom then (if sheet.kind == "new" then "md" else 0.85) else "sm",
+		anchor = "center", size = "sm",
 		foot = if #controls > 0 then "layer.scrim.sheet.foot" else nil,
 	}, { U.keep_scroll("ar-sheet-b sph-sheet", body, "body", typing), if #controls > 0 then U.div("ar-sheet-f", controls, "foot") else nil })
 	return U.node("col", nil, { U.div("ar-sheet-layer is-sphere-edit sph-view" .. (if st.source.standalone then " sph-standalone" else ""), { panel }, "scrim") })

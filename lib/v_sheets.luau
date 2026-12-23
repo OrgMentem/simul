@@ -273,18 +273,20 @@ local function touch(ctx: C.ViewCtx): boolean
 end
 
 -- Every blocking sheet but Settings (user, 2026-11-25, popups prototype):
--- Tern's modal overlay, centred on the Mac, a bottom drawer on a touch
--- screen (the settings rule), with its buttons in the foot (none: no foot;
--- a tap outside, esc and the phone's pull close it). The restart review
--- lists agent titles, so it takes Tern's middle width on the Mac.
+-- Tern's modal overlay, with its buttons in the foot (none: no foot; a tap
+-- outside, esc and the phone's pull close it). Every sheet is a centred card
+-- on every client. One view serves them all, and the pane has the size of the
+-- client that used it last, so a drawer chosen from that size stretched over
+-- the Mac's window while the phone held the pane (user, 2026-12-23). Tern
+-- itself draws every overlay on the phone as a bottom sheet
+-- (`.sf-overlay.ph`), at its large detent for the size `lg`: no sheet here
+-- asks for that. The restart review lists agent titles, so it takes Tern's
+-- middle width; Keys and the past sessions have their own (sheets.css).
 function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string, sub: string, body: any, foot: any?): any
-	local bottom = touch(ctx)
-	local large = kind == "keys" or kind == "sessions"
 	return U.node("overlay", {
 		key = "sheet", role = "ar." .. kind, head = title, meta = sub, icon = icon,
 		modal = true, actions = { outside = "sheet-cancel" },
-		anchor = if bottom then nil else "center", side = if bottom then "bottom" else nil,
-		size = if bottom and large then 0.85 elseif large then "lg" elseif not bottom and kind == "restart" then "md" else "sm",
+		anchor = "center", size = if kind == "keys" or kind == "sessions" or kind == "restart" then "md" else "sm",
 		foot = if foot ~= nil then "layer.scrim.sheet.foot" else nil,
 	}, { body, foot })
 end

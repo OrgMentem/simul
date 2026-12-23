@@ -8,7 +8,7 @@ data, delayed updates and actions that can lose state. See
 
 See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pane.
 
-- While the phone holds the pane, the Mac can also show phone menus and drawers.
+- While the phone holds the pane, the Mac can also show the phone's menus.
 - If Simul starts while the phone holds the pane and Simul has never had the
   Mac's size, the Mac shows two columns. A Mac key press or click in Simul
   restores the Mac layout; scrolling does not.

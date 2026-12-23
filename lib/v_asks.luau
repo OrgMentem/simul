@@ -676,12 +676,14 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 		table.insert(kids, nav)
 	end
 	local pop = U.div("ar-mk-pop is-t-" .. Palette.tone(ctx.settings.palette, "asks", it.group), kids, "pop")
-	-- On a touch screen (the settings sheet's rule) a bottom drawer with no
+	-- On a touch screen (the settings sheet's rule) a bottom sheet with no
 	-- scrim, so the card behind it keeps its scroll (user, 2026-11-25: "no
-	-- blur/dim behind the Marked-request pop-out").
+	-- blur/dim behind the Marked-request pop-out"). Tern draws no node-anchored
+	-- overlay as a phone sheet, so the size decides here; a Mac beside a phone
+	-- that holds the pane shows a small card at the foot, not a drawer.
 	if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then
 		pop.p.class ..= " is-drawer"
-		return U.node("col", nil, { U.node("overlay", { key = "askpop", side = "bottom", size = "sm", head = "" }, { pop }) })
+		return U.node("col", nil, { U.node("overlay", { key = "askpop", anchor = "bottom", size = "sm", head = "" }, { pop }) })
 	end
 	return U.node("col", nil, {
 		U.node("overlay", {

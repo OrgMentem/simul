@@ -93,7 +93,7 @@ div:where(.sf-region[data-surface^='plugin.spheres.page'] .is-kit, .sf-layer[dat
 	& .ar-mv-body { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
 	& .ar-mv-body > * { flex: none; }
 	& .ar-sheet-f { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-	&.is-mv-drawer .ar-sheet-f .ar-btn { min-height: 44px; }
+	& .ph .ar-sheet-f .ar-btn, html.tn-touch & .ar-sheet-f .ar-btn { min-height: 44px; }
 	& .ar-sheet-f .is-primary { background: var(--accent-fill); color: var(--on-accent, white); }
 	& .ar-btn.is-off { opacity: .55; }
 	& .ar-lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--t3); }

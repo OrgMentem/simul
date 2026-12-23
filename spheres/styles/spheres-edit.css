@@ -128,25 +128,13 @@
 }
 .sf-layer {
 	& .is-sphere-edit {
-		/* `.at-center`: Tern's own 320px for the `sm` size won over a plain rule. */
-		& .at-center .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
+		/* `.at-center`: Tern's own 320px for the `sm` size won over a plain rule. The phone's sheet (`.ph`) has its own width. */
+		& .at-center:not(.ph) .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
 		& .ar-sheet-f { justify-content: flex-end; gap: 6px; }
 		/* Each control applies on its own: Undo leads the foot, Delete ends it. */
 		& .ar-sheet-f .sph-undo { margin-right: auto; }
 	}
 	& .ar-sheet-layer.is-sphere-edit .sf-ov-body { overflow-y: auto; }
-	/* One view serves every client of the pane, and the drawer follows the
-	   pane's size: the phone's while the iPhone holds the pane. The Mac then
-	   drew this sheet as a full-width drawer (user, 2026-12-23: "this pane is
-	   stretched on desktop"). A desktop client draws that drawer as the centred
-	   card; Tern marks the phone's own sheets `.ph`. The doubled class outranks
-	   the drawer that Simul's sheets.css gives back to small windows. */
-	& .ar-sheet-layer.is-sphere-edit.is-sphere-edit .side-bottom[data-role]:not(.ph) {
-		flex-direction: column; justify-content: center; align-items: center; padding: 12px;
-		& > .sf-ov-card { flex: 0 1 auto; width: 480px; padding-top: 0; border-radius: 12px; box-shadow: var(--modal-shadow); animation-name: sf-pop; }
-		& > .sf-ov-card::before { content: none; }
-		& .sf-ov-head { min-height: 0; }
-	}
 }
 .sph-sheet {
 	gap: 5px; overflow: visible; font: 13px/1.35 var(--sans);

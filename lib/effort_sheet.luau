@@ -10,8 +10,8 @@
 -- A row a level (Menus.EFFORTS), the level the session is set to ticked; a
 -- tap on another runs `effort-set` (lib/role_switch.luau presses omp's
 -- thinking chord until the feed shows it) and closes the sheet. It wears
--- the compaction sheet's frame and rows (cold.css, compact.css): a bottom
--- drawer on a phone, in the middle elsewhere; a tap outside or Esc closes it.
+-- the compaction sheet's frame and rows (cold.css, compact.css): a centred
+-- card, on the phone a bottom sheet; a tap outside or Esc closes it.
 --
 -- State per roster ui: the pane whose sheet is open. Not saved.
 local Menus = require("./menus")
@@ -48,9 +48,7 @@ function M.layer(ctx: any): any?
 			actions = if on then nil else { click = "effort-go=" .. at .. ":" .. level } },
 			{ U.div("cpx-top", { U.text("cpx-l", level, "l") }, "top"), U.div("cpx-tick", if on then { U.icon("check") } else {}, "tick") }))
 	end
-	local touch = (ui.settings_cols or 100) <= 60 or (ui.settings_rows or 40) <= 22
-	local props: any = { key = "effortsheet", role = "ar.coldpop", size = "sm", head = "", modal = true, actions = { outside = "effort-close=" .. at } }
-	if touch then props.side = "bottom" else props.anchor = "center" end
+	local props: any = { key = "effortsheet", role = "ar.coldpop", anchor = "center", size = "sm", head = "", modal = true, actions = { outside = "effort-close=" .. at } }
 	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", {
 		U.div("ar-cold-head", { U.text("ar-cold-title", "Effort", "t") }, "head"),
 		U.div("cpx-scroll", { U.div("cpx-rows", rows, "rows") }, "scroll"),

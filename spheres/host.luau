@@ -159,11 +159,9 @@ local function setup_layer(ctx)
 	if not s then return nil end
 	local adjusted = Setup.layer(s, ctx)
 	if adjusted then return adjusted end
-	local phone = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
 	return U.node("col", nil, { U.div("ar-sheet-layer sph-view sph-standalone", {
 		U.node("overlay", { key = "sheet", role = "ar.project-setup", head = "Set up project", modal = true,
-			actions = { outside = "bx-back" }, anchor = if phone then nil else "center", side = if phone then "bottom" else nil,
-			size = if phone then 0.85 else "sm", foot = "layer.scrim.sheet.foot" }, {
+			actions = { outside = "bx-back" }, anchor = "center", size = "sm", foot = "layer.scrim.sheet.foot" }, {
 			U.div("ar-sheet-b sph-sheet", { Setup.body(s, false),
 				U.node("input", { key = "field", text = s.buffer.text, cursor = Text.cursor16(s.buffer),
 					placeholder = if s.phase == "folder" then "Folder, like ~/clients" else "Sphere name" }) }, "body"),

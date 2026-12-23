@@ -10,7 +10,7 @@
 # site.
 
 site_name: Simul
-site_description: A Tern plugin that tells you which agent needs you, and how much waiting costs.
+site_description: Busy agents. Clear head. A Tern plugin that brings you one coding agent at a time, the most urgent first.
 site_author: enieuwy
 copyright: Released under the <a href="https://github.com/OrgMentem/simul/blob/main/LICENSE">MIT licence</a>.
 # Canonical URL (required for the sitemap that instant navigation relies on) + repo links.

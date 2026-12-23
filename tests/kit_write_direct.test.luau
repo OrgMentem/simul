@@ -520,5 +520,30 @@ do
 			`{label}: the save expects {disk}, got {save.expected.name}`)
 		print(`ok a typed name after {label}`)
 	end
+
+	-- Another window undid the rename, and other items have both names now: this Undo changes nothing.
+	do
+		local st, calls, id, old = renamed()
+		local new = renamed_key(st)
+		st.project_drafts[old] = "/first"
+		Write.act(st, "kit-w-undo", id)
+		last(calls, "undo").done(reply(st, { id = id, phase = "undone", undo = "u1" }))
+		assert(st.project_drafts[old] == "/first" and st.project_drafts[new] == "/typed" and st.field_drafts[new].name.text == "go-again",
+			"an Undo that changes nothing moves no typed text")
+		print("ok an Undo that another window ran moves no typed text")
+	end
+
+	-- An MCP server's name is its key: the text typed for it after a rename stays, and the next read gives what it expects.
+	do
+		local st = fixture(1)
+		st.project_drafts = {}
+		st.field_drafts = { a = { name = { text = "c", value = nil, present = false } } }
+		Write.moved(st, "a", "b", "b", "mcp")
+		local draft = st.field_drafts.b and st.field_drafts.b.name
+		assert(draft and draft.text == "c" and draft.rebase and st.field_drafts.a == nil, "a second MCP name stays after the first one saves")
+		Write.moved(st, "b", "c", "c", "mcp")
+		assert(st.field_drafts.c == nil and st.field_drafts.b == nil, "a saved MCP name leaves no draft")
+		print("ok a second name for an MCP server stays")
+	end
 end
 

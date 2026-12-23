@@ -929,7 +929,7 @@ end
 
 -- A rename, or its Undo, gave the item at key `from` the key `to` and on disk the name `name`: what the reader
 -- typed for it goes along. A typed name that differs still waits, and expects what the file now holds, which
--- the next read gives (`rebase`). An MCP server's name is its key, and no field.
+-- the next read gives (`rebase`): for an MCP server none, since its name is its key.
 function Write.moved(st, from, to, name, kind)
 	for _, drafts in { st.field_drafts or {}, st.project_drafts or {} } do
 		if drafts[from] ~= nil then drafts[to], drafts[from] = drafts[from], nil end
@@ -937,7 +937,7 @@ function Write.moved(st, from, to, name, kind)
 	local typed = st.field_drafts and st.field_drafts[to]
 	local draft = typed and typed.name
 	if draft then
-		if kind ~= "mcp" and draft.text:match("^%s*(.-)%s*$") ~= name then
+		if draft.text:match("^%s*(.-)%s*$") ~= name then
 			draft.value, draft.present, draft.error, draft.conflict, draft.rebase = nil, nil, nil, nil, true
 		else
 			typed.name = nil
@@ -1511,7 +1511,9 @@ function settled(st, cmd, id, choice, exact, complete)
 		st.project_result, st.project_pending, st.project_error = nil, nil, nil
 		local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
 		local owner = Write.owner_result(st)
-		if not why and raw then follow_rename(st, raw) end
+		-- An Undo of a change that another window undid already changed nothing now.
+		local idle = cmd == "undo" and raw and raw.id == id and raw.phase == "undone"
+		if not why and raw and not idle then follow_rename(st, raw) end
 		if not why and raw and raw.phase == "pending" then
 			st.recovery, st.recover_id = raw, raw.id
 		elseif not why and raw then

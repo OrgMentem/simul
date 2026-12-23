@@ -247,11 +247,7 @@ local function project_folder(st)
 	local path = st.project.text
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 	if path:sub(1, 1) ~= "/" then return nil end
-	local parts = {}
-	for part in path:gmatch("[^/]+") do
-		if part == ".." then table.remove(parts) elseif part ~= "." then table.insert(parts, part) end
-	end
-	path = "/" .. table.concat(parts, "/")
+	path = Model.normal(path)
 	local fs = st.api.fs
 	if fs then
 		local ok, found = pcall(fs.exists, path .. "/.")
@@ -260,25 +256,40 @@ local function project_folder(st)
 	return path
 end
 
+-- A sphere's projects folder, or a folder above one: not a project of its
+-- own, and the sphere's chip is where that deny is.
+local function sphere_root(st, path)
+	local key = Model.short(path, st.model.home)
+	for _, col in st.model.columns do
+		if not col.project then continue end
+		local root = Model.short(col.project, st.model.home):gsub("/+$", "")
+		if key == root or root:sub(1, #key + 1) == key .. "/" then return true end
+	end
+	return false
+end
+
 -- The project change for the folder the field names, as soon as it names a folder: Off by default,
 -- and Kit checks that folder as it plans (`inProjects`). A check of this folder decides instead: Off
 -- where omp loads the item, On where a list that only this project's entry uses denies it
--- (`projectLists` of the check), none where it is off for another reason. A folder whose entry Who gets
--- it already lists offers its Turn on there.
+-- (`projectLists` of the check), none where it is off for another reason. A folder whose entry the
+-- Projects list already shows offers its Turn on there.
 function Write.project_action(st, item)
 	local path = project_folder(st)
 	if not path then return nil end
+	-- A sphere's own folder takes no new deny here (its chip does), but a deny it has lifts.
+	local root = sphere_root(st, path)
 	local result = st.project_result
 	if result and result.checked and result.item_path == item.path and result.kind == item.kind and result.name == item.name
 		and st.project.text == result.typed then
 		local cell = result.cell
-		if cell.tone == "open" then return { act = "kit-w-project-off", path = result.path } end
+		if cell.tone == "open" then return if root then nil else { act = "kit-w-project-off", path = result.path } end
 		local list = cell.list
 		if cell.tone == "deny" and not cell.manual and list and table.find(result.own_lists or {}, list) then
 			return { act = "kit-w-project-on", path = result.path, list = list }
 		end
 		return nil
 	end
+	if root then return nil end
 	for _, entry in item.project_denies or {} do
 		if entry.project == path then return nil end
 	end
@@ -865,6 +876,8 @@ local function cell_choices(st, item, col, cell)
 	local form = fields_sheet("cell", item)
 	form.column, form.list, form.tone = col.name, cell.list, cell.tone
 	form.limits = if cell.manual then cell.reason else nil
+	form.why = if cell.label == "Varies by project" then col.name .. " has no projects folder, so it varies by project"
+		elseif cell.tone == "unknown" then cell.reason else nil
 	st.write.form = form
 end
 
@@ -1516,9 +1529,17 @@ end
 -- are one field: moving between them saves nothing.
 local LIST_FIELDS = { args = true, globs = true }
 local MULTILINE = { description = true, question = true }
-local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.kit-fields.field-%s.editor"
+local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-%s.editor"
+
+-- A field Kit opens itself sends no focus event: note the caret here too, so the field stays in view
+-- when a phone's keyboard rises.
+local function caret_to(st, name)
+	st.caret = string.format(FIELD_PATH, name)
+	st.callbacks.reveal(st.caret, "nearest")
+	st.callbacks.focus(st.caret)
+end
 local FIELD_ACTS = { ["kit-w-add-regex"] = true, ["kit-w-drop-regex"] = true, ["kit-w-try"] = true,
-	["kit-w-field-leave"] = true, ["kit-w-field-mine"] = true }
+	["kit-w-field-leave"] = true, ["kit-w-field-mine"] = true, ["kit-w-add-field"] = true }
 Write.FIELD_ACTS = FIELD_ACTS
 
 function Write.fields(st, item)
@@ -1528,6 +1549,70 @@ end
 
 local function condition_part(name)
 	return name == "try" or name:match("^regex%-") ~= nil
+end
+
+local function field_text(sheet, name)
+	local buf = sheet.buffers[name]
+	return if buf then buf.text else ""
+end
+
+-- An MCP server's kind: `http` with a URL or an HTTP type, `stdio` with a
+-- command, else neither yet.
+local function transport(sheet)
+	local kind = string.lower(field_text(sheet, "type"))
+	if field_text(sheet, "url") ~= "" or kind == "http" or kind == "sse" or kind == "streamable-http" then return "http" end
+	return if field_text(sheet, "command") ~= "" then "stdio" else nil
+end
+
+-- A field that shows even when blank: an item's name and description, and
+-- what starts an MCP server (both, while neither is set).
+local function required_field(sheet, kind, name)
+	if kind ~= "mcp" then return name == "name" or name == "description" end
+	local server = transport(sheet)
+	return (name == "command" and server ~= "http") or (name == "url" and server ~= "stdio")
+end
+
+local function field_set(sheet, name)
+	if name == "alwaysApply" then return Write.always(sheet) end
+	if name == "condition" then return #sheet.conditions > 0 or sheet.errors.try ~= nil end
+	local buf = sheet.buffers[name]
+	if not buf then return false end
+	return buf.text ~= "" or buf.text ~= (sheet.original[name] or "") or sheet.errors[name] ~= nil
+		or (sheet.mine ~= nil and sheet.mine.key == name)
+end
+
+-- The fields the details show: the required ones and those with a value. A
+-- shown field stays until the item opens again (`sheet.shown` carries over a
+-- read), so a cleared field never leaves while the reader is at it.
+local function show_fields(sheet, kind)
+	local names = { "alwaysApply", "condition" }
+	for _, name in sheet.order do table.insert(names, name) end
+	for _, name in names do
+		if name == "try" or (not sheet.rule and (name == "alwaysApply" or name == "condition")) then continue end
+		if required_field(sheet, kind, name) or field_set(sheet, name) then sheet.shown[name] = true end
+	end
+	for _, key in sheet.conditions do
+		if sheet.buffers[key].text ~= "" then sheet.shown.try = true; break end
+	end
+end
+
+-- The optional fields Add field offers: those of this kind (and, for an MCP
+-- server, of its transport) that do not show.
+function Write.optional_fields(sheet, kind)
+	local names = {}
+	if sheet.rule then names = { "alwaysApply", "condition", "question", "scope", "globs", "interruptMode" }
+	elseif kind == "mcp" then
+		local server = transport(sheet)
+		names = if server == "http" then { "command", "args", "type", "timeout" }
+			elseif server == "stdio" then { "args", "url", "type", "timeout" }
+			else { "args", "type", "timeout" }
+	end
+	local out = {}
+	for _, name in names do
+		local exists = sheet.buffers[name] ~= nil or (sheet.rule and (name == "alwaysApply" or name == "condition"))
+		if exists and not (sheet.shown and sheet.shown[name]) then table.insert(out, name) end
+	end
+	return out
 end
 
 -- Lists take a line for each entry; a description or a question takes ⇧⏎ for a line.
@@ -1692,6 +1777,7 @@ function Write.load_fields(st, item)
 	local shown = if previous and not previous.loading and not previous.load_error then previous else nil
 	local sheet = fields_sheet("fields", item)
 	sheet.writes = st.writes
+	sheet.shown = if previous and previous.shown then table.clone(previous.shown) else {}
 	if shown then shown.reload = sheet
 	else
 		sheet.loading = true
@@ -1704,6 +1790,9 @@ function Write.load_fields(st, item)
 			-- What the reader did while Kit read: the field in use, a caret asked for, a field left.
 			shown.reload = nil
 			sheet.focus, sheet.want, sheet.unsaved = shown.focus, shown.want, shown.unsaved
+			-- What the reader opened while Kit read.
+			sheet.adding = shown.adding
+			for name in shown.shown or {} do sheet.shown[name] = true end
 			st.fields = sheet
 		elseif st.fields ~= sheet then return end
 		sheet.loading = nil
@@ -1785,6 +1874,7 @@ function Write.load_fields(st, item)
 			end
 			if sheet.focus and not sheet.buffers[sheet.focus] then sheet.focus = nil end
 			if sheet.rule then validate_regex(st, sheet) end
+			show_fields(sheet, item.kind)
 		end
 		if sheet.want then Write.focus_wanted(st) end
 		-- A field left while Kit read saves now; a write since the read starts another.
@@ -1897,8 +1987,12 @@ function Write.focus_wanted(st)
 	local name = if want == "condition" then sheet.conditions[1] elseif type(want) == "string" and sheet.buffers[want] then want
 		else sheet.order[1]
 	if not name or name == "try" then return end
+	sheet.shown = sheet.shown or {}
+	sheet.shown[if condition_part(name) then "condition" else name] = true
+	-- Make conditional: the switch it turned off stays in view beside Globs.
+	if want == "globs" then sheet.shown.alwaysApply = true end
 	sheet.focus = name
-	st.callbacks.focus(string.format(FIELD_PATH, name))
+	caret_to(st, name)
 end
 local focus_wanted = Write.focus_wanted
 
@@ -1980,7 +2074,21 @@ end
 local function field_act(st, act, value)
 	local sheet = st.fields
 	if not sheet or sheet.loading then return true end
-	if act == "kit-w-field-leave" then
+	if act == "kit-w-add-field" then
+		if not value then sheet.adding = not sheet.adding or nil; return true end
+		local name = value
+		if name == "condition" and sheet.rule then
+			if #sheet.conditions == 0 then add_condition(sheet, "") end
+			name = sheet.conditions[1]
+		elseif name ~= "alwaysApply" and not sheet.buffers[name] then return true end
+		sheet.adding, sheet.shown = nil, sheet.shown or {}
+		sheet.shown[value] = true
+		-- The switch opens off; a text field opens with the caret.
+		if name == "alwaysApply" then return true end
+		Write.leave_field(st, name)
+		sheet.focus = name
+		caret_to(st, name)
+	elseif act == "kit-w-field-leave" then
 		if sheet.focus then Write.leave_field(st); st.callbacks.focus("main.app") end
 	elseif act == "kit-w-field-mine" and sheet.mine and sheet.mine.key == "condition" and sheet.rule and sheet.mine.texts then
 		-- The rule's rows the reader had before the file changed: back in place, saved when they leave them.
@@ -1992,7 +2100,7 @@ local function field_act(st, act, value)
 		local key = sheet.conditions[1]
 		if key then
 			sheet.focus = key
-			st.callbacks.focus(string.format(FIELD_PATH, key))
+			caret_to(st, key)
 		end
 	elseif act == "kit-w-field-mine" and sheet.mine and sheet.buffers[sheet.mine.key] then
 		-- The text the reader typed before the file changed: back in the field, saved when they leave it.
@@ -2000,12 +2108,12 @@ local function field_act(st, act, value)
 		Edit.set(sheet.buffers[key], sheet.mine.text)
 		sheet.mine, sheet.errors[key], sheet.focus = nil, nil, key
 		note_draft(st, sheet, key)
-		st.callbacks.focus(string.format(FIELD_PATH, key))
+		caret_to(st, key)
 	elseif act == "kit-w-add-regex" and sheet.rule then
 		add_condition(sheet, "")
 		local key = sheet.conditions[#sheet.conditions]
 		sheet.focus = key
-		st.callbacks.focus(string.format(FIELD_PATH, key))
+		caret_to(st, key)
 	elseif act == "kit-w-drop-regex" and sheet.rule and type(value) == "string" and sheet.buffers[value] and value:match("^regex%-") then
 		-- The × names its result: the condition saves without the row.
 		local i = table.find(sheet.conditions, value)
@@ -2270,6 +2378,10 @@ function Write.act(st, act, value, row_item)
 		st.selected, st.cursor_key = item.key, item.key
 		Write.sync_fields(st)
 		local sheet = st.fields
+		if sheet then
+			sheet.shown = sheet.shown or {}
+			sheet.shown.alwaysApply = true
+		end
 		local value = if sheet and not sheet.loading then sheet.values.alwaysApply else true
 		set_always(st, item, false, value, if sheet and not sheet.loading then sheet.presence.alwaysApply == true else true)
 		if st.fields then
@@ -2735,18 +2847,24 @@ function Write.event(st, ev)
 		if not buf or fields.loading then return true end
 		if ev.ev == "focus" then
 			if fields.focus ~= in_place then Write.leave_field(st, in_place) end
-			fields.focus = in_place
+			fields.focus, st.caret = in_place, ev.id
+			st.callbacks.reveal(ev.id, "nearest")
 			st.callbacks.focus(ev.id)
 		elseif ev.ev == "edit" and Edit.native(buf, ev, not Write.multiline(fields, in_place)) == "changed" then
 			fields.errors[in_place], fields.test = nil, nil
 			if in_place:match("^regex%-") then validate_regex(st, fields) end
 			note_draft(st, fields, in_place)
+			-- A field that grew by a line stays above the keyboard.
+			st.callbacks.reveal(ev.id, "nearest")
 		end
 		return true
 	end
-	-- Add a regex keeps the keyboard up on a phone: its button is a field (`U.keep_tap`).
-	if fields and ev.ev == "focus" and type(ev.id) == "string" and ev.id:match("%.keep%-kit%-w%-add%-regex%.editor$") then
-		return field_act(st, "kit-w-add-regex")
+	-- Add a regex and Add field's picks keep the keyboard up on a phone: each
+	-- button is a field (`U.keep_tap`).
+	if fields and ev.ev == "focus" and type(ev.id) == "string" then
+		if ev.id:match("%.keep%-kit%-w%-add%-regex%.editor$") then return field_act(st, "kit-w-add-regex") end
+		local added = ev.id:match("%.keep%-kit%-w%-add%-field=([%w%-]+)%.editor$")
+		if added then return field_act(st, "kit-w-add-field", added) end
 	end
 	local sheet = st.write.form
 	if not sheet or not ev.id then return false end
@@ -2824,10 +2942,12 @@ function Write.key(st, key, item)
 	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
 	if st.local_undo and key.name == "u" then return Write.local_undo(st) end
 	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo", st.undo.receipt or st.undo.id) end
-	if st.write.picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
+	-- The bar of the picks names what these keys act on.
+	local picked = st.write.picked
+	if picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
 	if key.name == "backspace" or key.name == "delete" then
-		if st.write.picked then return Write.act(st, "kit-w-picks-delete", Write.pick_token(st, Write.picks(st))) end
+		if picked then return Write.act(st, "kit-w-picks-delete", Write.pick_token(st, Write.picks(st))) end
 		if item then return Write.act(st, "kit-w-delete", nil, item) end
 	end
 	return false

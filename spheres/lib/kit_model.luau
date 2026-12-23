@@ -22,6 +22,24 @@ function Model.short(path, home)
 	return path
 end
 
+-- Free text that names a path below home (an omp or CLI reason) says it as ~/…
+function Model.tilde(text, home)
+	if type(text) ~= "string" or not home then return text end
+	local key = home:gsub("^/private/tmp/", "/tmp/")
+	local roots = if key:sub(1, 5) == "/tmp/" then { "/private" .. key, key } else { key }
+	for _, root in roots do
+		text = text:gsub((root:gsub("%p", "%%%0")) .. "/", "~/")
+	end
+	return text
+end
+
+-- A path as a heading or a notice may show it: below home as ~/…, else none
+-- (the bundle's name stands for it; the details and the tip keep it whole).
+function Model.home_path(path, home)
+	local short = Model.short(path, home)
+	return if short:sub(1, 1) == "~" then short else nil
+end
+
 function Model.pattern_change(change)
 	return (if change.added then "Add " else "Remove ") .. change.mode .. " pattern " .. change.member .. " · " .. change.list .. " · Not checked"
 end
@@ -98,7 +116,8 @@ local function display(item, raw)
 		end
 		local detail = if pattern then "List " .. raw.list .. " denies every skill that matches " .. member .. "."
 			else "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. "."
-		return { label = "Denied", reason = detail, tone = "deny", list = raw.list, manual = pattern }
+		return { label = "Denied", reason = detail, tone = "deny", list = raw.list, manual = pattern,
+			pattern = if pattern then member:match("^[^:]+:(.+)$") or member else nil }
 	end
 	if item.disabled or reason == "Off in its source file" then
 		return { label = "Off in file", reason = "The source file turns this item off", tone = "off", fault = true, file = true }
@@ -116,7 +135,7 @@ local function name(bundle, home)
 	if bundle.kind == "learned" then return "Learned" end
 	if bundle.kind == "spheres" then return "Spheres" end
 	if bundle.kind == "shelf" then return if bundle.localShelf then "Local Shelf" else "Shelf" end
-	if bundle.kind == "external" then return Model.short(bundle.path, home) end
+	if bundle.kind == "external" then return Model.home_path(bundle.path, home) or bundle.path:match("([^/]+)/*$") or bundle.path end
 	return bundle.path:match("/([^/]+)/%.agents$") or bundle.path:match("/([^/]+)$") or bundle.path
 end
 
@@ -269,7 +288,9 @@ function Model.load(raw)
 			local item = model.items[tonumber(index)]
 			local cell = display(item, raw_cell)
 			col.cells[index] = cell
+			-- The item's fault keeps the full reason; the cell says it in short.
 			if cell.fault and not item.fault then item.fault, item.fault_label = cell.reason, cell.label end
+			Model.say(model, item, cell)
 			if cell.tone == "deny" then col.deny_lists[cell.list] = true end
 			if cell.received and cell.tone ~= "unknown" then
 				col.count += 1
@@ -295,6 +316,48 @@ function Model.lost_to(model, item, reason)
 		if other ~= item and other.path == path then return "Lost to " .. other.group.label .. "'s " .. other.name end
 	end
 	return "Lost to " .. Model.short(path, model.home)
+end
+
+-- A cell's reason as the page says it: no absolute path. A Lost cell keeps the
+-- file that took the name in `full`, for the tip.
+function Model.say(model, item, cell)
+	if cell.tone == "lost" then
+		cell.full = cell.reason
+		cell.reason = Model.lost_to(model, item, cell.reason)
+	elseif cell.reason then cell.reason = Model.tilde(cell.reason, model.home) end
+end
+
+-- The spheres that get the item and have a projects folder, the one in view
+-- first: where a project can turn it off.
+function Model.project_spheres(model, item, current)
+	local out = {}
+	for _, col in model.columns do
+		local tone = Model.cell(item, col).tone
+		if (tone == "open" or tone == "namespace") and col.project then
+			table.insert(out, if col.index == current then 1 else #out + 1, col)
+		end
+	end
+	return out
+end
+
+-- An absolute path without `.`, `..` or repeated slashes, so two spellings of a folder match.
+function Model.normal(path)
+	local parts = {}
+	for part in path:gmatch("[^/]+") do
+		if part == ".." then table.remove(parts) elseif part ~= "." then table.insert(parts, part) end
+	end
+	return "/" .. table.concat(parts, "/")
+end
+
+-- The sphere whose projects folder holds `path`: the longest one.
+function Model.folder_sphere(model, path)
+	local key, found, length = Model.short(path, model.home), nil, 0
+	for _, col in model.columns do
+		if not col.project then continue end
+		local root = Model.short(col.project, model.home):gsub("/+$", "")
+		if (key == root or key:sub(1, #root + 1) == root .. "/") and #root > length then found, length = col, #root end
+	end
+	return found
 end
 
 -- A possible secret that the reader called not a secret: the record names the rule's file and line and
@@ -334,11 +397,15 @@ end
 
 function Model.project_cell(model, item, result)
 	for _, raw in result.cells do
-		if Model.key(raw) == item.key then return display(item, raw) end
+		if Model.key(raw) == item.key then
+			local cell = display(item, raw)
+			Model.say(model, item, cell)
+			return cell
+		end
 	end
 	if result.status == "checked" then return CLOSED end
 	local notice = result.notices[#result.notices]
-	return { label = "Unknown", reason = notice and notice.message, tone = "unknown" }
+	return { label = "Unknown", reason = notice and Model.tilde(notice.message, model.home), tone = "unknown" }
 end
 
 -- Keep a dismissal for each server, since one MCP file can hold several.

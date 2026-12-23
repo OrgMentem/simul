@@ -8682,6 +8682,7 @@ tern.block.define("roster", {
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
 		roster.view_state.prompt_shown = nil
+		if (roster.ui :: any).arena_kit then require("./lib/kit_arena").resized(roster.ui) end
 		C.note_size(roster.ui, cols, rows, tern.now())
 		-- The new-agent form's search sits in the one row on a narrow pane.
 		local narrow = C.narrow(cols, rows)

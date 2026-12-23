@@ -371,7 +371,11 @@ function settle(st)
 		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
 	end
 	local current = st.model.columns[st.column]
-	if restoring and st.selected then Edit.set(st.project, current and Model.short(current.project or "", st.model.home) or "") end
+	if restoring and st.selected then
+		local item = st.model.items[st.model.by_key[st.selected]]
+		local first = item and Model.project_spheres(st.model, item, st.column)[1] or current
+		Edit.set(st.project, first and Model.short(first.project or "", st.model.home) or "")
+	end
 	-- The open item's fields: read once it opens, and again after a write.
 	Write.sync_fields(st)
 	mark(st)
@@ -700,7 +704,7 @@ function Kit.leave(st)
 	Sources.leave(st)
 	Git.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
-	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
+	st.active, st.display, st.tip, st.find, st.project_focus, st.add_menu = nil, nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
 	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
 	st.write_focus, st.fields = nil, nil
@@ -820,7 +824,7 @@ function Kit.progress(st)
 	end
 	st.hidden_rows = #flattened - #st.rows
 	-- Rows from disk or estimates can lack the cursor's row: the full scan finds it.
-	if st.cursor_key and not st.provisional then
+	if st.cursor_key and not st.provisional and st.cursor_key ~= st.selected then
 		for _, item in st.visible do if item.key == st.cursor_key then return end end
 		-- Its item left the view (deleted, or a change the view hides): the
 		-- cursor keeps its place, so the next key acts on the row now there.
@@ -871,7 +875,14 @@ local function item_value(st, value)
 end
 
 local function close_item(st)
-	st.selected, st.fields = nil, nil
+	st.selected, st.fields, st.projects_open, st.why = nil, nil, nil, nil
+end
+
+-- The project field starts at the projects folder of the first sphere that
+-- gets the item (the one in view first).
+local function default_project(st, item)
+	local first = Model.project_spheres(st.model, item, st.column)[1] or st.model.columns[st.column]
+	Edit.set(st.project, first and Model.short(first.project or "", st.model.home) or "")
 end
 
 -- Find's words changed: the list starts again at its top, where the first match is.
@@ -881,38 +892,27 @@ local function query_changed(st)
 	mark(st)
 end
 
--- On a narrow pane the open item covers the table (kit_view `V.body`, `is-narrow`):
--- what the table holds waits under it, while the controls around it work over
--- the item: Kit display, Find, Spheres and the reviews, and the item's own verbs.
-local OVER_ITEM = {
-	["kit-close"] = true, ["kit-seen"] = true, ["kit-open"] = true, ["kit-source"] = true, ["kit-copy-command"] = true,
-	["kit-ask"] = true, ["kit-check"] = true, ["kit-project-pick"] = true, ["kit-refresh"] = true,
-	["kit-display"] = true, ["kit-info"] = true, ["kit-group"] = true, ["kit-group-phone"] = true, ["kit-shelf"] = true,
-	["kit-start-budget"] = true, ["kit-find"] = true, ["kit-find-close"] = true, ["kit-find-clear"] = true,
-	["kit-cost"] = true, ["kit-sphere"] = true, ["kit-cost-view"] = true, ["kit-review"] = true,
-	["kit-undo-local"] = true, ["kit-secret-no"] = true, ["kit-proactive-line"] = true, ["kit-heavy"] = true, ["kit-stack-later"] = true,
-}
-
 local function select_item(st, item)
-	if st.selected ~= item.key then close_item(st) end
-	st.selected, st.cursor_key, st.project_result, st.project_error, st.project_pending = item.key, item.key, nil, nil, nil
-	st.project_focus, st.tip, st.display, st.find = nil, nil, nil, nil
-	local col = st.model.columns[st.column]
-	Edit.set(st.project, col and Model.short(col.project or "", st.model.home) or "")
+	st.cursor_key, st.project_focus, st.tip, st.display, st.find = item.key, nil, nil, nil, nil
+	-- A tap on the open item, in the table beside it, keeps what is typed in its details.
+	if st.selected ~= item.key then
+		close_item(st)
+		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
+		default_project(st, item)
+	end
 	st.callbacks.focus("main.app")
 	Write.sync_fields(st)
 end
 
-local function project_check(st, item, col)
-	if st.project_pending then return end
-	local path_text = st.project.text
-	local path = path_text
-	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
-	if path:sub(1, 1) ~= "/" then st.project_error = "Enter an absolute project folder path"; return end
-	local ticket = {}
-	st.project_pending, st.project_focus, st.project_error = ticket, nil, nil
-	st.callbacks.focus("main.app")
-	cli(st, { "discover", "--sphere", col.name, "--project", path, "--json" }, 12000, function(res)
+-- Runs one check `job`. One runs at a time: a pick while it runs waits (`project_next`, the last pick
+-- only) and drops its answer.
+local function run_check(st, job)
+	local item, ticket, path, path_text = job.item, job.ticket, job.path, job.typed
+	st.project_running = true
+	cli(st, { "discover", "--sphere", job.sphere, "--project", path, "--json" }, 12000, function(res)
+		local queued = st.project_next
+		st.project_running, st.project_next = nil, nil
+		if queued and st.active and st.project_pending == queued.ticket then run_check(st, queued) end
 		if not st.active or st.project_pending ~= ticket then return end
 		st.project_pending = nil
 		local data, why = result(st, res)
@@ -925,6 +925,22 @@ local function project_check(st, item, col)
 		else st.project_error = why end
 		st.callbacks.render()
 	end)
+end
+
+-- omp's check of the folder the field names, as the sphere whose projects folder holds it (else `col`).
+-- A new check drops the answer of an earlier one.
+local function project_check(st, item, col)
+	local path_text = st.project.text
+	local path = path_text
+	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
+	if path:sub(1, 1) ~= "/" then st.project_pending, st.project_error = nil, "Enter an absolute project folder path"; return end
+	path = Model.normal(path)
+	col = Model.folder_sphere(st.model, path) or col
+	local ticket = {}
+	st.project_pending, st.project_focus, st.project_error = ticket, nil, nil
+	st.callbacks.focus("main.app")
+	local job = { item = item, ticket = ticket, path = path, typed = path_text, sphere = col.name }
+	if st.project_running then st.project_next = job else run_check(st, job) end
 end
 
 -- `top`: the phone's list of spheres, whose list starts again at its top. The
@@ -952,12 +968,11 @@ local function cursor(st, dir)
 	if not item then return end
 	st.cursor_key = item.key
 	-- Beside the matrix, the open item follows the cursor: one highlight, one item.
-	if st.wide and st.selected and st.selected ~= item.key and not st.write.form then
+	if st.selected and st.selected ~= item.key and not st.write.form then
 		Write.leave_field(st)
 		close_item(st)
 		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
-		local col = st.model.columns[st.column]
-		Edit.set(st.project, col and Model.short(col.project or "", st.model.home) or "")
+		default_project(st, item)
 		Write.sync_fields(st)
 	end
 	for _, row in st.rows do
@@ -989,6 +1004,9 @@ function Kit.unused_target(st, notice)
 end
 
 function Kit.act(st, act, value)
+	-- A press outside the phone's Undo line folds it into the history button (kit_write `outside`).
+	-- It comes with every such press, so nothing else follows it.
+	if act == "kit-undo-fold" then st.undo_folded = true; return true end
 	if st.tour and not tour_blocked(st) then
 		if act == "kit-tour-dismiss" then end_tour(st)
 		elseif act == "kit-tour-back" and st.tour > 1 then st.tour -= 1
@@ -1008,6 +1026,13 @@ function Kit.act(st, act, value)
 		return false
 	end
 	if act == "kit-display-stay" then return true end
+	-- The + menu goes with any other tap.
+	if act == "kit-add" then
+		st.add_menu, st.display = not st.add_menu or nil, nil
+		if st.find then st.find = nil; st.callbacks.focus("main.app") end
+		return true
+	end
+	st.add_menu = nil
 	-- Any other tap leaves the item's field in use, and leaving saves it (kit_write `leave_field`).
 	if not Write.FIELD_ACTS[act] then Write.leave_field(st) end
 	-- Manage this Kit on this host: a confirm, then `kit owner claim`, then a new scan.
@@ -1038,8 +1063,9 @@ function Kit.act(st, act, value)
 	if st.model and Git.act(st, act, value) then return true end
 	if st.model and Sources.act(st, act, value) then return true end
 	local panel = st.proactive_panel
-	if panel and act ~= "kit-cost-view" and act ~= "kit-sphere" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
-		and act ~= "kit-heavy" and act ~= "kit-stack-later" and not act:match("^kit%-w%-secret") then return true end
+	if panel and act ~= "kit-sphere" and act ~= "kit-proactive-close" and act ~= "kit-proactive-file" and act ~= "kit-proactive-skill"
+		and act ~= "kit-heavy" and act ~= "kit-stack-later" and not act:match("^kit%-w%-secret")
+		and not (panel == "suggestions" and act == "kit-proactive") then return true end
 	-- Undo of a set-aside (Dismiss, Keep in Learned, Not a secret, Not now): local, at once.
 	if act == "kit-undo-local" then return Write.local_undo(st) end
 	local learned = st.write.request and st.write.request.op == "move-learned"
@@ -1080,7 +1106,6 @@ function Kit.act(st, act, value)
 		return Write.act(st, act, value)
 	end
 	if st.write.form then return true end
-	if st.selected and not st.wide and not OVER_ITEM[act] then return true end
 	-- Tern feedback 68: the press that chooses a hold row also sends outside to
 	-- a sheet it opens. Wait for that press to finish before opening the sheet.
 	if act == "kit-chip-hold" and value then
@@ -1142,6 +1167,7 @@ function Kit.act(st, act, value)
 		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
 		local notice = if value == "sheet" and type(panel) == "table" then panel
 			else tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
+		if st.proactive_panel == "suggestions" then st.proactive_panel = nil end
 		if notice and notice.kind == "stack-skills" then
 			if type(panel) == "table" and panel.kind == "stack-skills" then st.proactive_panel = nil end
 			set_aside(st, true, notice.left_key, if st.api.now then st.api.now() else os.time() * 1000,
@@ -1166,29 +1192,22 @@ function Kit.act(st, act, value)
 		local skill = type(panel) == "table" and panel.kind == "stack-skills" and panel.skills[tonumber(value) or 0]
 		if skill and skill.path:sub(1, 1) == "/" and skill.path:sub(-9) == "/SKILL.md" then st.callbacks.open(skill.path) end
 	elseif act == "kit-cost" and st.model then
-		-- The phone's sphere row (`kit-cost=pick`) opens the list it picks a sphere from.
-		st.proactive_panel, st.cost_pick = "cost", value == "pick"
+		-- The sphere row's name opens the list it picks a sphere from.
+		st.proactive_panel = "cost"
 	elseif act == "kit-sphere" and st.model then
-		-- A row of the phone's list of spheres: that sphere, with Find and the review as they are.
+		-- A row of that list: that sphere, with Find and the review as they are.
 		-- By name: a scan can reorder the spheres while the sheet is open.
 		st.proactive_panel = nil
 		for _, col in st.model.columns do
 			-- The Mac, which draws the same tree, keeps all its columns.
 			if col.name == value then change_column(st, col.index, false, true); break end
 		end
-	elseif act == "kit-cost-view" and st.model then
-		for _, col in st.model.columns do
-			if col.name == value then
-				st.selected, st.project_focus, st.project_pending, st.review, st.proactive_panel = nil, nil, nil, nil, nil
-				Edit.set(st.query, "")
-				change_column(st, col.index, true)
-				break
-			end
-		end
 	elseif act == "kit-proactive" and st.model then
 		local stamp, index = (value or ""):match("^(%d+):(%d+)$")
 		local notice = tonumber(stamp) == st.stamp and st.model.row_notices[tonumber(index)]
 		if not notice then return true end
+		-- A verb of the phone's list of suggestions closes the list for its result.
+		if st.proactive_panel == "suggestions" then st.proactive_panel = nil end
 		if notice.kind == "stack-skills" then
 			local col = st.only and st.model.columns[st.column]
 			if col and col.name ~= notice.sphere then return true end
@@ -1202,7 +1221,9 @@ function Kit.act(st, act, value)
 		elseif notice.kind == "unused-skill" then
 			local item, col = Kit.unused_target(st, notice)
 			if item and Kit.can_propose(st) then
-				st.selected, st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil, nil
+				-- From the item's own details, it stays open for the result.
+				if st.selected ~= item.key then st.selected = nil end
+				st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil
 				Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
 			end
 		elseif notice.path:sub(1, 1) ~= "/" then return true
@@ -1219,9 +1240,8 @@ function Kit.act(st, act, value)
 		if StartBudget.valid(value) and value ~= st.callbacks.budget() then st.callbacks.set_budget(value); scan(st) end
 	elseif act == "kit-refresh" then scan(st)
 	elseif act == "kit-find" then
-		-- An item that covers the table would hide what Find finds.
-		if st.selected and not st.wide then close_item(st); st.project_focus, st.project_pending = nil, nil end
-		st.find = true; st.display = nil; st.callbacks.focus(FIND)
+		-- Find alone takes the typing: the Projects path keeps its text and lets go of the keys.
+		st.find, st.display, st.project_focus = true, nil, nil; st.callbacks.focus(FIND)
 	elseif act == "kit-find-close" then st.find = nil; st.callbacks.focus("main.app")
 	elseif act == "kit-find-clear" then Edit.set(st.query, ""); query_changed(st); st.callbacks.focus(if st.find then FIND else "main.app")
 	elseif act == "kit-display" then
@@ -1286,17 +1306,22 @@ function Kit.act(st, act, value)
 				if path:sub(1, 1) == "/" then st.callbacks.open(path) end
 			end
 		end
-	elseif act == "kit-check" then
-		local item = st.selected and st.model.items[st.model.by_key[st.selected]]
-		local col = st.model.columns[st.column]
-		if item and col and st.model.omp.status == "ready" then project_check(st, item, col) end
+	elseif act == "kit-suggest" then st.proactive_panel = "suggestions"; st.callbacks.focus("main.app")
+	elseif act == "kit-projects" then
+		st.projects_open = not st.projects_open or nil
+		if not st.projects_open and st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end
+	elseif act == "kit-why" then
+		local item = item_value(st, value)
+		if item then st.why = if st.why ~= item.key then item.key else nil end
 	elseif act == "kit-project-pick" then
-		-- A folder from the projects folder (`folders` of the column): the field takes it and omp checks it.
+		-- A folder from a sphere's projects folder (`folders` of its column): the field takes it and omp checks it.
 		local item = st.selected and st.model.items[st.model.by_key[st.selected]]
-		local col = st.model.columns[st.column]
-		local folder = col and col.folders and table.find(col.folders, value) and value
-		if item and folder and not st.project_pending and st.model.omp.status == "ready" then
-			Edit.set(st.project, Model.short(folder, st.model.home))
+		local col = nil
+		for _, column in st.model.columns do
+			if column.folders and table.find(column.folders, value) then col = column; break end
+		end
+		if item and col and st.model.omp.status == "ready" then
+			Edit.set(st.project, Model.short(value, st.model.home))
 			project_check(st, item, col)
 		end
 	elseif act == "kit-column" then
@@ -1347,7 +1372,8 @@ function Kit.event(st, ev)
 		return Kit.act(st, ev.act, ev.value)
 	end
 	if not st.active then return false end
-	if ev.ev == "focus" and ev.id == FIND then return Kit.act(st, "kit-find") end
+	-- The Select bar's Find is a field too, so a phone's keyboard opens on its first tap.
+	if ev.ev == "focus" and (ev.id == FIND or ev.id:match("%.chipbar%.find%.field%.editor$")) then return Kit.act(st, "kit-find") end
 	if ev.ev == "focus" and ev.id == "main.app.row.kit-find.x.keep-kit-find-clear.editor" then return Kit.act(st, "kit-find-clear") end
 	if type(ev.id) ~= "string" then return false end
 	if Git.event(st, ev) then return true end
@@ -1356,7 +1382,10 @@ function Kit.event(st, ev)
 	local project = ev.id:match("%.project%-field%.project$") ~= nil
 	if project and ev.ev == "focus" then
 		Write.leave_field(st)
-		st.project_focus = true
+		st.project_focus, st.caret = true, ev.id
+		-- With the focus, so no reveal-only frame drops the caret.
+		st.callbacks.reveal(ev.id, "nearest")
+		st.callbacks.focus(ev.id)
 		return true
 	end
 	if ev.ev ~= "edit" or (not project and ev.id ~= FIND) then return false end
@@ -1366,6 +1395,12 @@ function Kit.event(st, ev)
 		if project then st.project_error = nil else query_changed(st) end
 	end
 	return true
+end
+
+-- A keyboard that rises under the field with the caret, or a resize, brings that field back into view.
+-- The host's resize hook calls it: the drawing must not follow the pane's size (tests/client_size.test.sh).
+function Kit.resized(st)
+	if st.caret and ((st.fields and st.fields.focus) or st.project_focus) then st.callbacks.reveal(st.caret, "center") end
 end
 
 function Kit.key(st, key, bound)
@@ -1404,14 +1439,16 @@ function Kit.key(st, key, bound)
 		return plain and name ~= "tab"
 	end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.display)) then
-		local item = Write.item(st, st.cursor_key or st.selected)
+		-- A verb key acts on the open item: it is the one the reader sees.
+		local item = Write.item(st, st.selected or st.cursor_key)
 		if Write.key(st, key, item) then return true end
 	end
 	if plain and name == "escape" then
-		-- Kit display opens over the open item: esc closes the top one first.
-		if st.display then st.display = nil
-		elseif st.selected then Kit.act(st, "kit-close")
+		-- The + menu, Kit display and Find open over the open item: esc closes the top one first.
+		if st.add_menu then st.add_menu = nil
+		elseif st.display then st.display = nil
 		elseif st.find then Kit.act(st, "kit-find-close")
+		elseif st.selected then Kit.act(st, "kit-close")
 		elseif st.selecting or st.chip_extra then Kit.act(st, "kit-chip-clear")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)
@@ -1422,7 +1459,12 @@ function Kit.key(st, key, bound)
 	end
 	if st.project_focus or st.find then
 		if plain and name == "enter" and st.find then return Kit.act(st, "kit-find-close") end
-		-- The check always needs the button, not Return from its path field.
+		if plain and name == "enter" then
+			local item = st.selected and st.model.items[st.model.by_key[st.selected]]
+			local col = st.model.columns[st.column]
+			if item and col and st.model.omp.status == "ready" then project_check(st, item, col) end
+			return true
+		end
 		if name ~= "enter" and #(key.text or "") <= 2048 then
 			local buf = if st.project_focus then st.project else st.query
 			if Edit.key(buf, key) == "changed" then
@@ -1431,7 +1473,6 @@ function Kit.key(st, key, bound)
 		end
 		return true
 	end
-	if st.selected and not st.wide then return plain end
 	if bound then return Kit.act(st, bound.act, bound.value) end
 	return false
 end

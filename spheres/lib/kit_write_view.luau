@@ -77,8 +77,6 @@ end
 function V.verbs(st, item, button, row, review)
 	local out = {}
 	if st.model.managed_on or item.read_only then return out end
-	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
-	local prefix = if row then "kit-w-row-" else "kit-w-"
 	-- The verb that fixes a fault comes first in a review row. The details show the fields that Fix and Rename
 	-- put the caret in, so only Turn on leads their foot.
 	local fix_label, fix = V.fix(st, item)
@@ -90,7 +88,8 @@ function V.verbs(st, item, button, row, review)
 		if flying then node.p.class ..= " kit-pc is-flying" end
 		table.insert(out, node)
 	end
-	local move = button("move", label.move, prefix .. "move" .. suffix)
+	-- It names its item, as Delete does: a press that lands after the cursor moved on still takes this one.
+	local move = button("move", label.move, "kit-w-row-move=" .. st.stamp .. ":" .. item.index)
 	local reason = Write.handoff_reason(item)
 	if reason then move.p.title = label.move .. " · " .. reason end
 	table.insert(out, move)
@@ -106,8 +105,18 @@ function V.add_delete(st, item, button, acts)
 	table.insert(acts, node)
 end
 
--- The item's fields in its details, each one a field that saves when the reader leaves it (kit_write
--- `commit_field`). While Kit reads them, the description shows as text. Errors sit under their field.
+local function nodes(...)
+	local out = {}
+	for i = 1, select("#", ...) do
+		local node = select(i, ...)
+		if node ~= nil then table.insert(out, node) end
+	end
+	return out
+end
+
+-- The item's fields in its details that have a value or are required (kit_write `show_fields`), each one
+-- a field that saves when the reader leaves it (`commit_field`), then Add field for the rest. While Kit
+-- reads them, the description shows as text. Errors sit under their field.
 function V.fields(st, item, button, editor, read_only)
 	local sheet = Write.fields(st, item)
 	if not sheet or sheet.loading then
@@ -121,8 +130,16 @@ function V.fields(st, item, button, editor, read_only)
 	local function problem(name)
 		return sheet.errors[name] or Write.field_problem(sheet, name)
 	end
+	local visible = sheet.shown or {}
+	-- A glob or a condition does nothing while Always is on: the question waits under Globs, or
+	-- under the conditions of a rule that shows no globs.
+	local function always_question()
+		if not Write.always_conflict(sheet) then return end
+		table.insert(kids, U.div("kit-always-q", { U.text("kit-note-text", "Always is on: every session loads this rule, so its globs and conditions do nothing.", "t"),
+			button("always-off", "Turn off Always", "kit-w-always=off", "kit-link") }, "always-q"))
+	end
 	for _, name in sheet.order do
-		if name == "try" then
+		if name == "try" and (visible.alwaysApply or sheet.errors.alwaysApply) then
 			-- Always leads a rule's own fields: a switch that saves when pressed.
 			local on = Write.always(sheet)
 			table.insert(kids, U.el("div", { key = "field-always", class = "kit-field kit-always" .. (if sheet.errors.alwaysApply then " is-bad" else ""),
@@ -133,6 +150,7 @@ function V.fields(st, item, button, editor, read_only)
 			if sheet.errors.alwaysApply then under("error-always", sheet.errors.alwaysApply) end
 		end
 		if name ~= "try" then
+			if not visible[name] then continue end
 			local why = problem(name)
 			local node = editor(sheet.buffers[name], "editor", list_hint[name] and sheet.lists[name] and list_hint[name]
 				or field_labels[name] or name, mono[name] == true)
@@ -146,12 +164,8 @@ function V.fields(st, item, button, editor, read_only)
 			if sheet.mine and sheet.mine.key == name then
 				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-" .. name))
 			end
-			-- A glob or a condition does nothing while Always is on: the question waits under Globs.
-			if name == "globs" and Write.always_conflict(sheet) then
-				table.insert(kids, U.div("kit-always-q", { U.text("kit-note-text", "Always is on: every session loads this rule, so its globs and conditions do nothing.", "t"),
-					button("always-off", "Turn off Always", "kit-w-always=off", "kit-link") }, "always-q"))
-			end
-		else
+			if name == "globs" then always_question() end
+		elseif visible.condition then
 			table.insert(kids, U.text("kit-fl", "Condition", "condition"))
 			if sheet.mine and sheet.mine.key == "condition" then
 				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-condition"))
@@ -167,12 +181,37 @@ function V.fields(st, item, button, editor, read_only)
 				if sheet.errors[key] then under("error-" .. key, sheet.errors[key]) end
 				if path_filter then under("path-filter-" .. key, "Path filter for edits and writes", "kit-note-text") end
 			end
-			table.insert(kids, U.div("kit-seg", {
+			-- The tester needs a regex to test; once it shows, it stays.
+			local tester = visible.try == true or sheet.buffers.try.text ~= ""
+			for _, key in sheet.conditions do tester = tester or sheet.buffers[key].text ~= "" end
+			table.insert(kids, U.div("kit-seg", nodes(
 				U.keep_tap(button("add-regex", "Add a regex", "kit-w-add-regex", "kit-quiet"), "kit-w-add-regex"),
-				button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil),
-			}, "regex-actions"))
-			table.insert(kids, U.div("kit-field", { editor(sheet.buffers.try, "editor", "Text to check") }, "field-try"))
-			if sheet.test then under("match", sheet.test, "kit-note-text") end
+				if tester then button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil) else nil
+			), "regex-actions"))
+			if tester then
+				table.insert(kids, U.div("kit-field", { editor(sheet.buffers.try, "editor", "Text to check") }, "field-try"))
+				if sheet.test then under("match", sheet.test, "kit-note-text") end
+			end
+			if not visible.globs then always_question() end
+		end
+	end
+	local missing = Write.optional_fields(sheet, item.kind)
+	if #missing > 0 then
+		local add = button("add-field", "Add field", "kit-w-add-field", "kit-quiet kit-add")
+		add.p.attrs["aria-expanded"] = tostring(sheet.adding == true)
+		table.insert(add.c, 1, U.icon("plus"))
+		table.insert(kids, U.div("kit-seg", { add }, "add-field"))
+		if sheet.adding then
+			local choices = {}
+			for _, name in missing do
+				local act = "kit-w-add-field=" .. name
+				local text = if name == "alwaysApply" then "Always" elseif name == "condition" then "Condition"
+					else field_labels[name] or name
+				local choice = button(name, text, act, "kit-chip")
+				-- A text field opens with the caret: its pick is a field, so a phone's keyboard comes up.
+				table.insert(choices, if name == "alwaysApply" then choice else U.keep_tap(choice, act))
+			end
+			table.insert(kids, U.div("kit-chips", choices, "add-choices"))
 		end
 	end
 	return U.div("kit-ib kit-fields", kids, "kit-fields")
@@ -785,31 +824,34 @@ local function blocked_text(st, row)
 	return "Finish the last change first"
 end
 
--- Recent changes on this host, newest first, each with its Undo or why it has none.
+-- Recent changes on this host, newest first, each with its Undo or why it has none. A phone has no tooltip, so
+-- a row names every sphere that loses an item, also when the line beside Undo only counted them.
 function V.history(st, button, overlay)
 	local history = st.history
 	local rows = {}
+	-- A set-aside (Dismiss, Keep in Learned, Not a secret, Not now) is the newest change and is not in the journal.
+	if st.local_undo then
+		table.insert(rows, U.div("kit-hist-row", { U.div("kit-hist-line", { U.text("kit-hist-t", st.local_undo.what, "t") }, "line"),
+			button("local", "Undo", "kit-undo-local", "kit-hist-undo") }, "local"))
+	end
 	for i, row in history.entries or {} do
 		local mine = st.undo and st.undo.id == row.id
-		local line = if mine and st.undo.what then st.undo.what else Write.summary(st, row.draft, row.request or {})
-		local title = U.text("kit-hist-t", line, "t")
-		local lost = row.draft.loses
-		local full = if mine then st.undo.full elseif lost and #lost > 3 then Write.summary(st, row.draft, row.request or {}, true) else nil
-		if full then title.p.title = full end
-		local text = { title }
+		local line = if mine and st.undo.what then st.undo.full or st.undo.what
+			else Write.summary(st, row.draft, row.request or {}, true)
+		local text = { U.text("kit-hist-t", line, "t") }
 		local side
 		if row.blocked then table.insert(text, U.text("kit-hist-why", blocked_text(st, row), "why"))
 		elseif history.busy == row.id then side = U.wait_spinner("Undo")
 		else
 			side = button("u" .. i, "Undo", if not (st.write_busy or history.busy) then "kit-w-history-undo=" .. row.id else nil, "kit-hist-undo")
-			side.p.attrs["aria-label"] = "Undo " .. (full or line)
+			side.p.attrs["aria-label"] = "Undo " .. line
 		end
 		table.insert(rows, U.div("kit-hist-row", { U.div("kit-hist-line", text, "line"), side }, "r" .. row.id))
 	end
 	if history.error then table.insert(rows, U.text("kit-write-error", history.error, "error")) end
 	if not history.entries then
 		if history.loading then table.insert(rows, U.wait_spinner("Recent changes")) end
-	elseif #history.entries == 0 then table.insert(rows, U.text("kit-ro", "No change to undo on this host.", "none")) end
+	elseif #history.entries == 0 and not st.local_undo then table.insert(rows, U.text("kit-ro", "No change to undo on this host.", "none")) end
 	return overlay("kit-history", "Recent changes", "history", "kit-w-history-close", { U.div("kit-ib", rows, "ib") }, {})
 end
 
@@ -892,6 +934,7 @@ function V.sheet(st, button, overlay, field)
 	elseif kind == "cell" and item then
 		add(item.name .. " · " .. sheet.column, "item", "kit-strong")
 		if sheet.limits then add(sheet.limits, "restriction") end
+		if sheet.why then add(sheet.why, "why") end
 		choices()
 	elseif kind == "give" and item then
 		add(item.name, "item", "kit-strong")

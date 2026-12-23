@@ -36,6 +36,37 @@ function TextLeave.stop(roster: any)
 	left[roster] = nil
 end
 
+-- " is-ready" on the root while nothing takes text and the open card could:
+-- the phone then takes the typing layout with its keyboard, up and down,
+-- without waiting for the Mac (cards.css, "A phone width while a reply is
+-- typed"). A tap on find's pill or the plus also counts until the Mac answers;
+-- both take the row's place above the keyboard anyway.
+function TextLeave.root_class(ui: any, list: C.List?): string
+	if ui.editing ~= nil or ui.search_open or ui.sheet ~= nil or require("./pop").open_kind(ui) ~= nil then
+		return ""
+	end
+	local agent = Model.by_pane(if list ~= nil then list.agents else nil, C.open_pane(ui))
+	return if agent ~= nil and Model.takes_text(ui, agent) then " is-ready" else ""
+end
+
+-- Whether the open card's own reply field surely shows while you type: an
+-- upright phone pins the card over its lane in the agents view (cards.css,
+-- `position: sticky`), the field at its foot. Tern's reveal of the field
+-- ignores the pin and scrolls the lane under the card, which then jumps as
+-- the keyboard goes down (user, 2026-12-23). A long queue, images or the send
+-- modes can push the field out of the card, so there the reveal stays.
+-- `typed`: a key came in. A phone that shows its keyboard is short then; a
+-- narrow Mac pane, whose lane a wheel may have moved, is not.
+function TextLeave.field_shows(ui: any, pane: number, draft: any?, typed: boolean?): boolean
+	if ui.view ~= "agents" or (ui.settings_cols or 999) >= 65 or (typed and (ui.settings_rows or 999) > 36)
+		or ui.choosing == pane or not require("./return_key").key_touch(ui) then
+		return false
+	end
+	local flights = if draft ~= nil then draft.flights else nil
+	local images = if draft ~= nil and draft.buf ~= nil then draft.buf.images else nil
+	return (flights == nil or #flights <= 2) and (images == nil or next(images) == nil)
+end
+
 -- Whether `key` edits text.
 function TextLeave.typing(key: any): boolean
 	if type(key) ~= "table" or key.ctrl or key.meta or key.alt then

@@ -956,7 +956,13 @@ local function reveal_reply(roster: Roster, agent: C.Agent, place: boolean?)
 		queue_frame(roster, { C.path_card(agent.lane, agent.pane) }, nil, "start")
 	end
 	-- A field omp's drawer in the card draws has the drawer's path.
-	local path = require("./lib/v_drawer").field_base(roster.ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(roster.ui, agent))
+	local drawer, suffix = require("./lib/v_drawer").field_base(roster.ui, agent), Model.editor_suffix(roster.ui, agent)
+	-- A dialog's field may be scrolled out of its box, so it keeps its reveal.
+	if drawer == nil and suffix == ".reply"
+		and require("./lib/text_leave").field_shows(roster.ui, agent.pane, roster.ui.drafts[tostring(agent.pane)], not place) then
+		return
+	end
+	local path = drawer or (card_path(roster, agent) .. suffix)
 	-- A working agent's send shows its modes in the send button's place.
 	local last = if roster.ui.choosing == agent.pane then ".modes" else ".send"
 	queue_frame(roster, { path .. ".editor", path .. last }, nil, "nearest")
@@ -8281,6 +8287,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- rail.css); `bar_hide` hides Tern's phone top bar (base.css).
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. (if rewinding ~= nil then " has-rewind" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
+	if page == nil and not kit and not new_form then class ..= require("./lib/text_leave").root_class(ui, ctx.list) end
 	-- The open card whose omp swipe deck you entered takes its lane on a
 	-- phone; once its deck ended, it goes back to its place (lib/deck_fill.luau).
 	class ..= require("./lib/deck_fill").root_class(roster, ui, ctx.list)

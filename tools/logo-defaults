@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Writes lib/logo_defaults.luau: the logo files that project templates put in
+every new project (Vite's, Flutter's, Tauri's, ...). Simul never shows one as a
+project's own logo (lib/auto_logos.luau).
+
+usage: tools/logo-defaults     needs the network and a signed-in `gh`
+
+Run it when a template gets a new picture, or add a template to TEMPLATES. A
+file is known by its size and its CRC-32: `python3 -c 'import sys, zlib;
+b = open(sys.argv[1], "rb").read(); print(len(b), zlib.crc32(b))' FILE`.
+"""
+
+import concurrent.futures
+import json
+import re
+import subprocess
+import zlib
+from pathlib import Path
+from urllib.parse import quote
+from urllib.request import urlopen
+
+LIMIT = 262144  # lib/logo_image.luau BYTES
+# Repository, the refs whose files count, and the templates' folders in it.
+TEMPLATES = [
+    ("facebook/create-react-app", ["HEAD", "v3.4.1", "v2.1.8"], r"^packages/(cra-template[^/]*|react-scripts)/template/"),
+    ("vitejs/vite", ["HEAD", "v5.0.0", "v4.0.0", "v3.0.0", "v2.9.0"], r"^packages/create-vite/template-"),
+    ("vuejs/create-vue", ["HEAD"], r"^template/"),
+    ("vuejs/vue-cli", ["HEAD"], r"/generator/template/"),
+    ("tauri-apps/tauri", ["HEAD", "tauri-v1.6.0"], r"/templates/app/(src-tauri/)?icons/"),
+    ("tauri-apps/create-tauri-app", ["HEAD"], r"/?templates/"),
+    # The template takes its icons from a Dart package; these apps were made from it.
+    ("flutter/flutter", ["HEAD"], r"^packages/(flutter_tools/templates|flutter/examples/api|integration_test/example)/"),
+    ("flutter/samples", ["HEAD"], r"/web/icons/Icon-"),
+    ("expo/expo", ["HEAD", "sdk-52", "sdk-50"], r"^templates/"),
+    ("react-native-community/template", ["HEAD"], r"^template/"),
+    ("withastro/astro", ["HEAD", "astro@4.0.0", "astro@2.0.0"], r"^examples/"),
+    ("withastro/starlight", ["HEAD"], r"^examples/"),
+    ("sveltejs/cli", ["HEAD"], r"/templates?/|/assets/"),
+    ("sveltejs/kit", ["@sveltejs/kit@2.0.0"], r"^packages/create-svelte/"),
+    ("facebook/docusaurus", ["HEAD", "v2.4.3"], r"^packages/create-docusaurus/templates/"),
+    ("squidfunk/mkdocs-material", ["HEAD"], r"^material/templates/assets/images/"),
+    ("zensical/ui", ["HEAD"], r"favicon"),
+    ("solidjs/templates", ["HEAD"], r""),
+    ("remix-run/react-router-templates", ["HEAD"], r""),
+    ("ionic-team/starters", ["HEAD"], r""),
+    ("ionic-team/capacitor", ["HEAD"], r"template/"),
+    ("NativeScript/nativescript-app-templates", ["HEAD"], r"^packages/template-blank/"),
+    ("quasarframework/quasar", ["HEAD"], r"^(create-quasar|app-)[^/]*/.*(template|icon)"),
+    ("alex8088/quick-start", ["HEAD"], r""),
+    ("electron-vite/electron-vite-vue", ["HEAD"], r""),
+    ("wailsapp/wails", ["HEAD"], r"^v2/(pkg/templates|pkg/buildassets|internal)/"),
+    ("wxt-dev/wxt", ["HEAD"], r"^templates/"),
+    ("PlasmoHQ/plasmo", ["HEAD"], r"templates?/|cli/"),
+    ("rails/rails", ["HEAD", "v8.0.0"], r"^railties/lib/rails/generators/rails/app/templates/public/"),
+    ("QwikDev/qwik", ["HEAD"], r"^(packages/qwik/|starters/)"),
+    ("godotengine/godot", ["HEAD", "4.0-stable", "3.5-stable"], r"^(main/app_icon|misc/logo/icon|icon)\."),
+]
+
+
+def tree(job):
+    repo, ref = job
+    done = subprocess.run(["gh", "api", f"repos/{repo}/git/trees/{quote(ref, safe='')}?recursive=1"], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise SystemExit(f"cannot read {repo} at {ref}, so the list stays as it is: {done.stderr.strip()[:80]}")
+    found = json.loads(done.stdout)
+    if found.get("truncated"):
+        raise SystemExit(f"GitHub cut the file list of {repo} at {ref}, so the list stays as it is")
+    return job, found
+
+
+def main():
+    jobs = [(repo, ref) for repo, refs, _ in TEMPLATES for ref in refs]
+    folders = {repo: re.compile(folder) for repo, _, folder in TEMPLATES}
+    wanted = {}  # by content: templates share pictures
+    full = set()
+    with concurrent.futures.ThreadPoolExecutor(12) as pool:
+        for (repo, _), found in pool.map(tree, jobs):
+            for item in found["tree"]:
+                path = item["path"]
+                name = path.rsplit("/", 1)[-1]
+                # Whatever its name: people rename vite.svg to logo.svg.
+                if (item["type"] == "blob" and 150 < item["size"] <= LIMIT and re.search(r"\.(png|svg|jpe?g|webp)$", name, re.I)
+                        and folders[repo].search(path)):
+                    wanted.setdefault(item["sha"], (repo, found["sha"], path))
+                    full.add(repo)
+
+        empty = [repo for repo, _, _ in TEMPLATES if repo not in full]
+        if empty:
+            raise SystemExit(f"no pictures in {', '.join(empty)}, so the list stays as it is")
+
+        def fetch(entry):
+            repo, commit, path = entry
+            with urlopen(f"https://raw.githubusercontent.com/{repo}/{commit}/{quote(path)}", timeout=30) as reply:
+                data = reply.read()
+            return repo, len(data), zlib.crc32(data)
+
+        by_repo = {}
+        for repo, size, crc in pool.map(fetch, wanted.values()):
+            by_repo.setdefault(repo, set()).add((size, crc))
+    lines = ["--!strict", "-- Written by tools/logo-defaults: the logos of project templates, as \"size:crc32\".", "return {"]
+    seen = set()
+    for repo, _, _ in TEMPLATES:
+        fresh = sorted(by_repo.get(repo, set()) - seen)
+        seen |= set(fresh)
+        if fresh:
+            lines.append(f"\t-- {repo}")
+            row = "\t"
+            for size, crc in fresh:
+                word = f'["{size}:{crc}"] = true, '
+                if len(row) + len(word) > 120:
+                    lines.append(row.rstrip())
+                    row = "\t"
+                row += word
+            lines.append(row.rstrip())
+    lines.append("} :: { [string]: boolean }")
+    target = Path(__file__).resolve().parent.parent / "lib/logo_defaults.luau"
+    target.write_text("\n".join(lines) + "\n")
+    print(f"{target.name}: {len(seen)} files of {len(by_repo)} templates")
+
+
+main()

@@ -12,6 +12,7 @@
 local C = require("./contracts")
 local FormDrafts = require("./form_drafts")
 local LogoFiles = require("./logo_files")
+local LogoImage = require("./logo_image")
 local Mark = require("./project_mark")
 local Spheres = require("./spheres")
 local TextEdit = require("./textedit")
@@ -49,6 +50,17 @@ local function sphere_logo(ctx: C.ViewCtx, name: string): (string?, string?)
 	local id = if mark and ctx.sphere_logos then ctx.sphere_logos[mark.sphere] else nil
 	if mark and id then return mark.sphere, id end
 	return nil, nil
+end
+
+-- The logo that Auto shows and the words for where it is from; nil for the
+-- initial.
+local function auto_logo(ctx: C.ViewCtx, name: string, cwd: string?): (string?, string?)
+	local path = if ctx.found_logos then ctx.found_logos[name] else nil
+	if path and ctx.logos then
+		return ctx.logos[name], if cwd and string.sub(path, 1, #cwd + 1) == cwd .. "/" then string.sub(path, #cwd + 2) else path
+	end
+	local sphere, id = sphere_logo(ctx, name)
+	return id, if sphere then "The logo of " .. sphere else nil
 end
 
 -- The kind the mark shows: Initial stands in while the sphere has no logo.
@@ -93,6 +105,7 @@ end
 -- checked, else the roster's.
 local function blob(ctx: C.ViewCtx, edit: any, name: string, kind: string): string?
 	if kind == "sphere" then return select(2, sphere_logo(ctx, name)) end
+	if kind == "auto" then return (auto_logo(ctx, name)) end
 	if edit.checkedPath and edit.checkedPath == saved_path(ctx.settings, name) then return edit.blob end
 	return if ctx.logos then ctx.logos[name] else nil
 end
@@ -143,7 +156,7 @@ local function commit_path(page: C.PageUi, settings: C.Settings, hooks: any, for
 	if C.logo_path(path) and not checked then
 		-- Its tile goes.
 		if picked and edit.search then edit.search.blobs[Spheres.norm(picked, require("./spheres_editor").home()) or ""] = false end
-		edit.issue, edit.issue_field = if picked then "Cannot load " .. picked .. "." else "Cannot load this file. Use a PNG, JPEG or SVG image of at most 256 KiB.", "path"
+		edit.issue, edit.issue_field = if picked then "Cannot load " .. picked .. "." else "Cannot load this file. Use " .. LogoImage.FORMATS .. ".", "path"
 		return
 	end
 	-- Before the write: one that a full outbox refuses goes when the field is left.
@@ -200,8 +213,9 @@ local function choice(key: string, label: string, class: string, selected: boole
 	}, { child })
 end
 
--- Sphere is a choice only while the project's sphere has a logo.
-local KINDS = { { "sphere", "Sphere", "globe" }, { "initial", "Initial", "type" }, { "icon", "Icon", "grid" }, { "file", "File", "image" } }
+-- Sphere is a choice only while the project's sphere has a logo, and not while
+-- Auto shows that one.
+local KINDS = { { "auto", "Auto", "wand" }, { "sphere", "Sphere", "globe" }, { "initial", "Initial", "type" }, { "icon", "Icon", "grid" }, { "file", "File", "image" } }
 
 -- The images to pick: the logos other projects use, those found in this
 -- project's folder, and its own. Real files that loaded, never placeholders or sample art.
@@ -235,8 +249,9 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx): any
 	local kind, color = Mark.kind(settings, name), U.tile_color(name, settings)
 	local kinds = {}
 	local sphere, logo = sphere_logo(ctx, name)
+	local found, from = auto_logo(ctx, name, page.cwd)
 	for _, k in KINDS do
-		if k[1] == "sphere" and sphere == nil then continue end
+		if k[1] == "sphere" and (sphere == nil or kind == "auto" and found == logo) then continue end
 		table.insert(kinds, choice(k[1], k[2], "ar-pg-kind", k[1] == edit.tab, "page-kind=" .. k[1],
 			U.div("ar-pg-kind-in", { U.icon(k[3]), U.text("ar-btn-l", k[2], "l") }, "in")))
 	end
@@ -248,8 +263,10 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx): any
 			.. (if edit.issue_field == "path" then " is-error" else ""), {
 			editor(edit.path, edit.path.text, "/path/to/logo.png", "Image file path", 4),
 		}, "path"))
-	elseif edit.tab == "sphere" and sphere ~= nil then
-		table.insert(rows, U.div("ar-pg-sphere", { U.mark(name, nil, "sphere", nil, logo), U.text("ar-pg-m", "The logo of " .. sphere, "t") }, "sphere"))
+	elseif edit.tab == "sphere" and sphere ~= nil or edit.tab == "auto" and found ~= nil then
+		local auto = edit.tab == "auto"
+		table.insert(rows, U.div("ar-pg-sphere", { U.mark(name, nil, edit.tab, nil, if auto then found else logo),
+			U.text("ar-pg-m", if auto then from :: string else "The logo of " .. sphere :: string, "t") }, "sphere"))
 	elseif edit.tab ~= "icon" then
 		-- The mark itself in each colour, three rows of four: the room Icon's symbols take.
 		local tiles = {}
@@ -420,7 +437,7 @@ local function act_on(page: C.PageUi, act: string, value: string?, ctx: C.ViewCt
 			end
 		elseif act == "page-colour" then
 			local n = tonumber(value)
-			if (edit.tab == "initial" or edit.tab == "icon") and n and n % 1 == 0 and n >= 1 and n <= Mark.COLOURS then
+			if (edit.tab == "auto" or edit.tab == "initial" or edit.tab == "icon") and n and n % 1 == 0 and n >= 1 and n <= Mark.COLOURS then
 				A.flush(page, settings, hooks)
 				blur(edit, hooks)
 				write(page, settings, hooks, { color = n })
@@ -443,10 +460,13 @@ local function act_on(page: C.PageUi, act: string, value: string?, ctx: C.ViewCt
 end
 
 -- The menu's acts. True when `act` was one of them. The File tab looks for
--- images in the project's folder once per opening of the menu.
+-- images in the project's folder once per opening of the menu, and Auto looks
+-- again when the menu opens: a logo added today shows at once.
 function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hooks: any): boolean
+	local before = page.edit
 	local handled = act_on(page, act, value, ctx, hooks)
 	local edit = page.edit
+	if edit and not before then hooks.find_logo(page.name) end
 	if edit and edit.tab == "file" and not edit.search and page.cwd then edit.search = hooks.look(page.cwd) end
 	return handled
 end

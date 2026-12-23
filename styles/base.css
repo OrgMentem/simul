@@ -326,9 +326,11 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) {
 	& .ar-naf-field.is-message.is-active {
 		border-color: var(--_fo);
 	}
-	/* The editor always draws a caret: only the active field shows it. */
+	/* The editor always draws a caret: only the active field shows it. Never set
+	   `visibility: visible` here: Tern hides its caret in a `.hosted` field, where
+	   iOS draws its own (user, 2026-12-23: two carets, one blue, one white), and
+	   in a `.selecting` one. */
 	& :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
-		visibility: visible;
 		opacity: 1;
 		background: var(--t1);
 		animation: sf-blink 1.06s steps(2) infinite;

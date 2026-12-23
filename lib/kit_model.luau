@@ -165,7 +165,7 @@ function Model.rename(model, from, path, name)
 	if not to or model.by_key[to] then return end
 	local same = item.same_name
 	table.remove(same, table.find(same, item))
-	item.name, item.path, item.key = name, path, to
+	item.name, item.path, item.key, item.rewritten = name, path, to, true
 	model.by_key[from], model.by_key[to] = nil, index
 	local k = item.kind .. "\0" .. name
 	item.same_name = model.by_name[k] or {}
@@ -457,9 +457,13 @@ function Model.is_fault(st, item)
 	return not (item.mtime ~= nil and st.left ~= nil and st.left[Model.seen_key(item)] == item.mtime)
 end
 
--- A fault that the reader can leave as it is (Dismiss): a state its file sets on purpose, not a notice.
-function Model.can_dismiss(st, item)
-	return item.mtime ~= nil and not item.notice and not item.proactive_fault and Model.is_fault(st, item)
+-- What the open review can set aside: a new skill (Keep), or a fault that is a state its file sets on purpose,
+-- not a notice (Dismiss). The record holds the file's mtime, so an item that a rename just wrote waits for the
+-- scan that reads its new one (`rewritten`): a record of the old one would bring it back.
+function Model.can_leave(st, item)
+	if item.mtime == nil or item.rewritten then return false end
+	if st.review == "new" then return Model.is_new(st, item) end
+	return st.review == "fault" and not item.notice and not item.proactive_fault and Model.is_fault(st, item)
 end
 
 -- Each fault has one row: an item or a scan notice with no item.

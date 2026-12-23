@@ -318,9 +318,18 @@ function Write.picks(st)
 	return items
 end
 
+-- One change moves or deletes this many items at most (engine/cli.ts `plan`).
+Write.MOST_PICKS = 24
+
 -- A selection is open: a phone's Select, also with no pick yet, or picks of either kind.
 function Write.selecting(st)
 	return not st.write.parked and (st.selecting == true or (st.write.picked ~= nil and #st.write.picked > 0) or st.chip_extra ~= nil)
+end
+
+-- The keys of a change stay with the selection: they never take the item under the cursor, or the open one,
+-- beside a pick. A Select with no pick yet leaves them to an open item.
+function Write.selection_first(st)
+	return st.write.picked ~= nil or st.chip_extra ~= nil or (not st.selected and Write.selecting(st))
 end
 
 -- After a scan: `picked` holds the picks that can move and `chip_extra` the ones that cannot, and an item's
@@ -342,12 +351,10 @@ end
 -- the item, so a phone's picks that cannot move (`chip_extra`) count too.
 function Write.seen_picks(st)
 	local items = {}
-	local takes = if st.review == "new" then Model.is_new elseif st.review == "fault" then Model.can_dismiss else nil
-	if not takes then return items end
 	for _, keys in { st.write.picked or {}, st.chip_extra or {} } do
 		for _, key in keys do
 			local item = Write.item(st, key)
-			if item and takes(st, item) then table.insert(items, item) end
+			if item and Model.can_leave(st, item) then table.insert(items, item) end
 		end
 	end
 	return items
@@ -2810,8 +2817,8 @@ function Write.act(st, act, value, row_item)
 		end
 	elseif act == "kit-w-clear" then
 		-- Cancel draft takes back the draft alone: its picks stay for another verb (esc, the phone's
-		-- pull). With no draft it is Clear picks.
-		local draft = write.request ~= nil or write.plan ~= nil
+		-- pull), and so does closing a refusal. With neither it is Clear picks.
+		local draft = write.request ~= nil or write.plan ~= nil or write.error ~= nil
 		st.write = { form = write.pending, picked = if draft then write.picked else nil }
 		if not draft then st.selecting, st.chip_extra = nil, nil end
 		st.write_focus = nil
@@ -2841,13 +2848,24 @@ function Write.act(st, act, value, row_item)
 		local picks = st.write.picked or {}
 		local index = table.find(picks, row_item.key)
 		if index then table.remove(picks, index)
-		elseif #picks < 24 then table.insert(picks, row_item.key)
-		else st.write.error = "Pick no more than 24 items"; return true end
+		elseif #picks < Write.MOST_PICKS then table.insert(picks, row_item.key)
+		else st.write.error = "Pick no more than " .. Write.MOST_PICKS .. " items"; return true end
 		st.write.picked = if #picks > 0 then picks else nil
 	elseif act:match("^kit%-w%-picks%-") then
 		local items = Write.picks(st)
 		if #items == 0 then return true end
-		if #items ~= #st.write.picked then st.write.error = "A picked item is no longer in Kit"; return true end
+		if #items ~= #st.write.picked then
+			-- The others stay picked: the next press takes them.
+			st.write.picked = {}
+			for i, picked in items do st.write.picked[i] = picked.key end
+			st.write.error = "A picked item is no longer in Kit"
+			return true
+		end
+		-- A scan can bring more: an owner that let an item go makes its pick one that can move (`sort_picks`).
+		if #items > Write.MOST_PICKS then
+			st.write.error = "Pick no more than " .. Write.MOST_PICKS .. " items to move or delete"
+			return true
+		end
 		-- The picks stay until their change applies (`applied`): closing the sheet or the draft keeps them.
 		if act == "kit-w-picks-move" then
 			st.write.form = fields_sheet("move")
@@ -3495,9 +3513,8 @@ function Write.key(st, key, item)
 	-- The bar of the picks names what these keys act on.
 	local picked = st.write.picked
 	local delete = key.name == "backspace" or key.name == "delete"
-	-- With no pick that can move, the bar's Move and Delete are off, and so are the keys: they never take an
-	-- item beside the selection. A Select with no pick at all leaves them to an open item.
-	if not picked and (st.chip_extra or (not st.selected and Write.selecting(st))) and (delete or key.name == "m") then return true end
+	-- With no pick that can move, the bar's Move and Delete are off, and so are the keys.
+	if not picked and (delete or key.name == "m") and Write.selection_first(st) then return true end
 	if picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
 	if delete then

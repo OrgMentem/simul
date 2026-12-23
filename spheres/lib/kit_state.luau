@@ -301,10 +301,9 @@ function Kit.queue(st, act)
 end
 
 -- The item that `key` names after a change moved it (Move to…, Move to Kit):
--- the one of its kind and name that the rows before this reply did not have. None when two moved, or two came:
+-- the one of its kind and name that the rows `prior` did not have. None when two moved, or two came:
 -- which is which is a guess.
-local function moved_to(st, key)
-	local prior = st.prior_keys
+local function moved_from(st, key, prior)
 	if not prior or prior[key] == nil or st.model.by_key[key] ~= nil then return nil end
 	local parts = string.split(key, "\0")
 	local kind, name = parts[1], parts[#parts]
@@ -324,6 +323,12 @@ local function moved_to(st, key)
 	return found
 end
 
+-- Since the rows before this reply; else since the last full scan, because a light scan can show the new row
+-- beside the old one before the full scan drops the old.
+local function moved_to(st, key)
+	return moved_from(st, key, st.prior_keys) or moved_from(st, key, st.full_keys)
+end
+
 -- `mode`: "full" or "light" for a scan; "cache" for the last full reply from
 -- disk and "paint" for a light reply before the first full one. Those two only
 -- show rows: they start no other check and change no state of their own.
@@ -332,8 +337,11 @@ local function receive(st, data, mode)
 	local light, shown = mode == "light", mode == "cache" or mode == "paint"
 	-- A hidden page starts no reads of its own: the next open does.
 	local quiet = shown or not st.active
-	-- The rows before this reply, so the cursor can follow an item that a change moved (`moved_to`).
+	-- The rows before this reply and those of the last full scan, so the cursor and typed text can follow an item
+	-- that a change moved (`moved_to`).
 	st.prior_keys = st.model and st.model.by_key
+	if not st.light_rows then st.full_keys = st.prior_keys end
+	st.light_rows = light or nil
 	local owner_before = st.model and (st.model.managed_on or false)
 	st.model = Model.load(data)
 	-- The Kit changed hands (Manage here, or another host took it): a change asked for under the
@@ -356,12 +364,12 @@ local function receive(st, data, mode)
 		st.undo = nil
 		if st.callbacks.save then st.callbacks.save() end
 	end
-	-- Drafts of items that a full scan no longer finds go with them.
+	-- What the reader typed follows a move; drafts of items that a full scan no longer finds go with them.
 	-- While a write or a recovery runs, the scan can show a new name before the reply has moved the text to it.
-	if mode == "full" and not (st.write_busy or st.recover_id) then
-		local either = st.either
-		st.either = nil
+	if not shown and not (st.write_busy or st.recover_id) then
+		local either = mode == "full" and st.either
 		if either then
+			st.either = nil
 			local old, new = either[1], either[2]
 			if not st.model.by_key[old] then old, new = new, old end
 			local item = st.model.by_key[old] and st.model.items[st.model.by_key[old]]
@@ -378,7 +386,7 @@ local function receive(st, data, mode)
 			local item = to and st.model.items[st.model.by_key[to]]
 			if item then Write.moved(st, key, to, item.name, item.kind) end
 		end
-		for _, drafts in { st.field_drafts, st.project_drafts } do
+		for _, drafts in if mode == "full" then { st.field_drafts, st.project_drafts } else {} do
 			for key in drafts do
 				if not st.model.by_key[key] then drafts[key] = nil end
 			end
@@ -1398,11 +1406,11 @@ function Kit.act(st, act, value)
 		local item = item_value(st, value)
 		if item and item.mtime then
 			if st.review == "fault" then
-				if Model.can_dismiss(st, item) then
+				if Model.can_leave(st, item) then
 					set_aside(st, true, { { key = Model.seen_key(item), stamp = item.mtime } }, "Dismiss " .. item.name)
 					st.selected = nil
 				end
-			elseif st.review and item.group.kind == "learned" then
+			elseif Model.can_leave(st, item) then
 				set_aside(st, false, { { key = item.path, stamp = item.mtime } }, "Keep " .. item.name .. " in Learned")
 				st.selected = nil
 			end
@@ -1511,7 +1519,8 @@ function Kit.act(st, act, value)
 	elseif act == "kit-x" or act == "kit-o" then
 		-- The marked cell: the cursor's row (the open item) in the chosen sphere. With no sphere chosen, the
 		-- key only chooses the one that is marked. A row that the list does not draw (Find, a review, a fold,
-		-- the hidden Shelf) has no cell to see, so the key does nothing.
+		-- the hidden Shelf) has no cell to see, so the key does nothing. Nor does it beside a selection.
+		if Write.selection_first(st) then return true end
 		Kit.progress(st)
 		local item = Write.item(st, st.selected or st.cursor_key)
 		local drawn = false

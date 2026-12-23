@@ -790,14 +790,15 @@ function V.bar(st, button, place, ny)
 		local hidden = 0
 		for _, item in items do if item.shown_at ~= st.layout_generation then hidden += 1 end end
 		if hidden > 0 then line(tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")) end
-		line(tostring(#items) .. " picked")
-		table.insert(controls, button("move", label.move, "kit-w-picks-move"))
+		local fits = #items <= Write.MOST_PICKS
+		line(tostring(#items) .. " picked" .. (if fits then "" else " · move or delete " .. Write.MOST_PICKS .. " at most"))
+		table.insert(controls, button("move", label.move, if fits then "kit-w-picks-move" else nil))
 		local seen = Write.seen_picks(st)
 		if #seen > 0 then
 			table.insert(controls, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss",
 				"kit-seen-picks=" .. Write.pick_token(st, seen), "kit-quiet"))
 		end
-		table.insert(controls, button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del"))
+		table.insert(controls, button("delete", "Delete", if fits then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "kit-del"))
 	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end

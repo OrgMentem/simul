@@ -63,6 +63,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_alert", label = "Snooze alert", hint = "Wakes snoozed cards this long before their cache goes cold", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
 	{ name = "tern_banners", label = "Agent banners", hint = "Tern's banners and cards for agents while Simul has focus", default = "hide", page = 1, head = "Tern" },
+	{ name = "keep_awake", label = "Keep Needs you awake", hint = "Stops Tern from hibernating agents in Needs you; each one stays in memory", default = false, page = 1 },
 	{ name = "update_check", label = "Check for updates", hint = "Asks GitHub once a day for the newest Simul version; sends no data about you", default = true, page = 1, head = "Updates" },
 	{ name = "update_auto", label = "Install updates automatically", hint = "Installs newer minor and patch versions when update checks are on; a new major version waits for you", default = false, page = 1 },
 	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },

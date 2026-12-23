@@ -975,6 +975,11 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	end
 
 	Cross.publish(list, window, now, ms)
+	-- The panes the host keeps awake (lib/keep_awake.luau).
+	local keep_ok, keep_err = pcall(require("./lib/keep_awake").publish, tern, window, list, settings.keep_awake)
+	if not keep_ok then
+		tern.log.warn("simul: cannot store the panes in Needs you: " .. tostring(keep_err))
+	end
 	if superseded() then
 		return
 	end

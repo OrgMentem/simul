@@ -255,7 +255,8 @@ local Proc = {
 	-- windows' inspect runs.
 	note_closed = function(_now: number, _panes: { any }, _settled: boolean, _inspected: { [string]: boolean }) end,
 	fixture_closed = function(_now: number) end,
-	look_closed = function(_info: any) end,
+	look_closed = function(_info: any, _started: number) end,
+	keep_awake = function(_window: string, _rows: { any }, _started: number) end,
 	closed_busy = false,
 	closed_windows = "", -- the open windows of the last look, encoded
 	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
@@ -610,6 +611,7 @@ local function run_inspect()
 	inspect_busy = true
 	Proc.look_due = false
 	local started = tern.now()
+	local started_s = os.time()
 	inspect(function(info: any?)
 		inspect_busy = false
 		inspect_at = tern.now()
@@ -643,7 +645,7 @@ local function run_inspect()
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
 			end
-			local ok_closed, failure_closed = pcall(Proc.look_closed, info)
+			local ok_closed, failure_closed = pcall(Proc.look_closed, info, started_s)
 			if not ok_closed then
 				warn_once("recent-closed", "cannot keep the closed sessions", tostring(failure_closed))
 			end
@@ -2579,21 +2581,32 @@ done
 rm -f "$err"
 ]==]
 
+-- Pins one window's panes in Needs you against hibernation
+-- (lib/keep_awake.luau). `rows`: the window's panes in a look that started at
+-- `started`, epoch s.
+function Proc.keep_awake(window: string, rows: { any }, started: number)
+	local ok, why = pcall(function()
+		require("./lib/keep_awake").look(tern, host_api, tern_cli(), window, rows, started, primary.owns, warn_once)
+	end)
+	if not ok then warn_once("keep-awake-look", "cannot keep the agents in Needs you awake", tostring(why)) end
+end
+
 -- The idle lane's closed sessions (lib/recent_closed.luau): every pane of an
 -- inspect answer (the first window's), the closed windows' running omps (the
 -- background look's `background`) and, when other windows are open, their
 -- panes from one `tern inspect --window` each (BACKGROUND_SCRIPT, one `sh`).
 -- An open window that gives no answer leaves its panes unknown, so the look
--- infers nothing then.
-function Proc.look_closed(info: any)
+-- infers nothing then. `started_s`: when the inspect started, epoch s.
+function Proc.look_closed(info: any, started_s: number)
 	if not primary.owns() or type(info) ~= "table" or type(info.panes) ~= "table" then
 		return
 	end
 	local panes: { any } = {}
-	local function add(rows: any, window: string)
+	local function add(rows: any, window: string, looked_at: number)
 		if primary.owns() then
 			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows, primary.owns)
 			if not ok then warn_once("hibernate", "cannot store sleeping panes", tostring(why)) end
+			Proc.keep_awake(window, rows, looked_at)
 		end
 		for _, p in rows do
 			if type(p) == "table" and type(p.pane) == "number" then
@@ -2608,7 +2621,7 @@ function Proc.look_closed(info: any)
 			end
 		end
 	end
-	add(info.panes, "")
+	add(info.panes, "", started_s)
 	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
 	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
 		for key, row in bg.panes do
@@ -2677,6 +2690,7 @@ function Proc.look_closed(info: any)
 		table.insert(args, key)
 	end
 	Proc.closed_busy = true
+	local others_at = os.time()
 	local started = pcall(function()
 		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
@@ -2694,7 +2708,7 @@ function Proc.look_closed(info: any)
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
-					add(other.panes, window :: string)
+					add(other.panes, window :: string, others_at)
 					got += 1
 				end
 			end
@@ -2744,7 +2758,7 @@ local function run_background(asked: boolean)
 	background_busy = true
 	-- The closed sessions trust a look only for the open windows it started
 	-- under: one that started before they changed leaves the next look due.
-	local launched = tern.now()
+	local launched, launched_s = tern.now(), os.time()
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			background_busy = false
@@ -2781,6 +2795,9 @@ local function run_background(asked: boolean)
 					table.insert(closed, key :: string)
 					looked[key :: string] = true
 					answered[key :: string] = true
+					if type(info) == "table" and type(info.panes) == "table" then
+						Proc.keep_awake(key :: string, info.panes, launched_s)
+					end
 					local n = tonumber(key)
 					if n ~= nil and n + BACKGROUND_PAST > background_high then
 						background_high = n + BACKGROUND_PAST
@@ -4689,6 +4706,8 @@ local function elect_primary()
 		past_at, versions_at, background_at = -math.huge, -math.huge, -math.huge
 		-- The closed sessions start again from what the other tenure stored.
 		require("./lib/recent_closed").unload()
+		local ok_keep, why_keep = pcall(require("./lib/keep_awake").claim, host_api)
+		if not ok_keep then warn_once("keep-awake-claim", "cannot take over the panes kept awake", tostring(why_keep)) end
 	end
 	was_primary = owns
 end
@@ -4984,6 +5003,9 @@ end
 tern.on("unload", function(_cx: any)
 	pcall(function()
 		require("./lib/gateway").unload()
+	end)
+	pcall(function()
+		require("./lib/keep_awake").unload(tern, host_api, tern_cli(), primary.owns)
 	end)
 end)
 

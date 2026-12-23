@@ -1381,6 +1381,9 @@ export type Settings = {
 	update_check: boolean,
 	-- Installs minor and patch releases when update checks are on; off by default.
 	update_auto: boolean,
+	-- Tern does not hibernate the agents in Needs you (lib/keep_awake.luau);
+	-- off by default.
+	keep_awake: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
 	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
@@ -1419,7 +1422,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = false, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1459,6 +1462,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.update_auto) == "boolean" then
 		out.update_auto = raw.update_auto
 	end
+	if type(raw.keep_awake) == "boolean" then
+		out.keep_awake = raw.keep_awake
+	end
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
@@ -1484,6 +1490,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.update_check = not settings.update_check
 	elseif name == "update_auto" then
 		out.update_auto = not settings.update_auto
+	elseif name == "keep_awake" then
+		out.keep_awake = not settings.keep_awake
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
 	elseif name == "follow_focus" then

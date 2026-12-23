@@ -11,7 +11,7 @@ local ChangedBy = {}
 
 local FRESH_MS = 5000
 local GAP_MS = 3000 -- at most one start of a root's run in this time
-local SETTLE_MS = 250 -- a new git block learns its root, and a closed pane leaves the lists, a moment later
+local SETTLE_MS = 250 -- a new git block learns its root a moment later
 local AGENTS_MS = 2000 -- the first poll of the agents has run by then
 local RETRY_MS = 1000 -- for a git block that refused its badges
 local RUN_MS = 10000
@@ -643,11 +643,9 @@ function ChangedBy.register(api: any, hooks: Hooks)
 		if next(repos) == nil then
 			return
 		end
-		local open: { [string]: boolean } = {}
-		for _, info in git_views(cx) do
-			if info.pane ~= ev.pane then
-				open[info.path] = true
-			end
+		local views, open = git_views(cx), {} :: { [string]: boolean }
+		for _, info in views do
+			open[info.path] = true
 		end
 		for root, repo in repos do
 			repo.badged[ev.pane] = nil
@@ -655,19 +653,13 @@ function ChangedBy.register(api: any, hooks: Hooks)
 				repos[root] = nil
 			end
 		end
-		if next(repos) == nil then
-			return
-		end
-		-- The closed pane may be an agent's: its name comes off the files. The
-		-- host still lists the pane now.
-		api.timer(SETTLE_MS, function(now_cx: any)
-			for _, info in git_views(now_cx) do
-				local repo = repos[info.path]
-				if repo then
-					badge(now_cx, info.path, repo, info.pane)
-				end
+		-- The closed pane may be an agent's: its name comes off the files.
+		for _, info in views do
+			local repo = repos[info.path]
+			if repo then
+				badge(cx, info.path, repo, info.pane)
 			end
-		end)
+		end
 	end)
 
 	-- The git views a reload finds open: a reload drops their badges. The agents

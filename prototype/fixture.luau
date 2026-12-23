@@ -205,6 +205,9 @@ fixture.SCENARIOS = {
 	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers
 	"interrupted", -- baseline; LEDGER's turn was interrupted before it replied (Esc): its card says so
 	"midturn", -- pair and two working agents that wait for you to act outside the chat (mid-turn requests): NAS by its text, SIGN by its needs_you call
+	-- The README's captures (tools/shots.sh readme): four cards that need you,
+	-- a crew and three agents at work, five idle, over eight projects.
+	"showcase",
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1145,6 +1148,8 @@ function fixture.sessions(): { Places.Session }
 		return {}
 	end
 	if fixture.scenario() == "focus" then return require("./focus/cases").sessions() end
+	-- `showcase` shows its agents' eight projects alone.
+	if fixture.scenario() == "showcase" then return {} end
 	return {
 		{ id = 4, name = "Default", cwds = { FIXTURE_HOME } },
 		{ id = 5, name = "ledger-app", cwds = { "/work/ledger-app", "/work/ledger-app" } },
@@ -2578,6 +2583,121 @@ local function askposts(): { Spec }
 	return specs
 end
 
+-- The `showcase` scenario: what the README shows (tools/shots.sh readme),
+-- over the eight projects its spheres file sorts into work (ledger-app,
+-- harbor-ci, atlas-docs, pixel-forge), open-source (raven-kit, papyrus) and
+-- home (quill-notes, mailroom). Needs you: a question with options whose
+-- cache is in its last quarter, a deck of audit findings, a failed turn and a
+-- finished report. Working: a crew and three agents, each at its own to-do.
+-- Idle: five. All run the newest omp.
+local function showcase(): { Spec }
+	local ask = "When should I run the migration?"
+	local specs: { Spec } = {
+		{
+			pane = 9801, state = "idle", title = "Move exports to the new schema", project = "ledger-app", age = 420,
+			model = "Opus 5.5", from = "working", alert = true, session = 1, result = "done", context = 0.34, version = LATEST,
+			cache = { age = 2880, ttl = 3600 },
+			prompt = "Move the exports to the new ledger schema. Ask me before you touch production.",
+			text = "The dry run on staging moved all 412,000 rows in 1\u{a0}min\u{a0}52\u{a0}s, and the rollback worked.\n\n"
+				.. "The switch needs a short read-only window:\n\n"
+				.. "- **Tonight at 02:00** (recommended): nobody is at work then.\n"
+				.. "- **Now:** it delays the month-end export.\n"
+				.. "- **Dual-write:** no pause, but two schemas for a week.\n\n"
+				.. ask,
+			reason = request_reason(ask, { { quote = ask, kind = "decide", need = "Choose when to run the ledger migration", required = true,
+				only_user = true, answer = "choice", options = { "Tonight at 02:00", "Migrate now", "Dual-write" },
+				recommended = "Tonight at 02:00" } }),
+		},
+		{
+			pane = 9802, state = "waiting_input", title = "Triage the security audit", project = "papyrus", age = 300,
+			model = "Opus 5.5", alert = true, session = 2, context = 0.27, version = LATEST,
+			cache = { age = 1800, ttl = 3600 },
+			prompt = "Audit the PDF parser before the 3.0 release.",
+			text = "The audit found three issues. Swipe each one: fix it now or defer it.",
+			turn_text = "The audit found three issues. Swipe each one: fix it now or defer it.",
+			deck = {
+				intro = "Which findings should I fix before 3.0?",
+				yes = "Fix",
+				no = "Defer",
+				cards = {
+					{ title = "Path traversal in the font loader", text = "A font name with ../ reads files outside the font folder." },
+					{ title = "Huge images exhaust memory", text = "A 40,000 px image takes 6 GB before the size check runs." },
+					{ title = "Debug log prints user paths", text = "Verbose mode writes each full input path to the log." },
+				},
+			},
+		},
+		{
+			pane = 9803, state = "idle", title = "Cut the nightly build time", project = "harbor-ci", age = 660,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 3, result = "failed", context = 0.46, version = LATEST,
+			cache = { age = 1500, ttl = 3600 },
+			prompt = "Get the nightly build under 20 minutes.",
+			text = "I split the test job into four shards. The first shard run stopped before it reported. The pipeline change is not merged yet.",
+			stop = "error", error = "529: Overloaded",
+		},
+		{
+			pane = 9804, state = "idle", title = "Import the old notes", project = "quill-notes", age = 900,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 4, result = "done", context = 0.18, version = LATEST,
+			cache = { age = 900, ttl = 3600 },
+			prompt = "Import the notes from the old app and keep the folders.",
+			text = "I imported all 1,240 notes and kept their folders. Three had broken image links; `import-report.md` lists them. The old app's copy is unchanged.",
+			reason = { kind = "done", source = "rules" },
+		},
+		-- The crew: its lead waits for three workers.
+		{
+			pane = 9811, state = "working", title = "LEAD: Add offline mode", project = "raven-kit", age = 1500,
+			model = "Opus 5.5", session = 5, version = LATEST, context = 0.38, turn_age = 1500,
+			text = "I gave the cache, the sync and the docs to three workers.",
+			reason = { kind = "awaits", source = "rules" },
+			progress = { phase = "build", phase_i = 2, phase_n = 3, done = 2, total = 6, current = "Review the workers' changes" },
+			hands = { { to = 9812, ago = 1300 }, { to = 9813, ago = 1300 }, { to = 9814, ago = 1300 } },
+		},
+		{
+			pane = 9812, state = "working", title = "W1: Build the offline cache", project = "raven-kit", age = 1300,
+			model = "Sonnet 5.5", session = 5, version = LATEST, context = 0.31, turn_age = 1300, prompt_from = "LEAD",
+			progress = { phase = "build", done = 3, total = 6, current = "Write the eviction tests" },
+		},
+		{
+			pane = 9813, state = "working", title = "W2: Sync queued edits", project = "raven-kit", age = 1280,
+			model = "Sonnet 5.5", session = 5, version = LATEST, context = 0.42, turn_age = 1280, prompt_from = "LEAD",
+			progress = { phase = "sync", done = 4, total = 5, current = "Replay edits after reconnect" },
+		},
+		{
+			pane = 9814, state = "working", title = "W3: Write the offline guide", project = "raven-kit", age = 1260,
+			model = "Sonnet 5.5", session = 5, version = LATEST, context = 0.16, turn_age = 1260, prompt_from = "LEAD",
+			progress = { phase = "docs", done = 1, total = 3, current = "Draft the conflict rules" },
+		},
+		{
+			pane = 9815, state = "working", title = "Render the sprite atlas", project = "pixel-forge", age = 960,
+			model = "Sonnet 5.5", session = 6, version = LATEST, context = 0.29,
+			progress = { phase = "build", phase_i = 2, phase_n = 3, done = 5, total = 8, current = "Pack the sprite sheets" },
+			tool = { name = "bash", target = "make atlas" },
+		},
+		{
+			pane = 9816, state = "working", title = "Translate the setup guide", project = "atlas-docs", age = 540,
+			model = "Sonnet 5.5", session = 7, version = LATEST, context = 0.22,
+			progress = { phase = "translate", phase_i = 1, phase_n = 2, done = 2, total = 7, current = "Check the code samples" },
+			tool = { name = "read", target = "docs/setup.md" },
+		},
+		{
+			pane = 9817, state = "working", title = "Filter the newsletter spam", project = "mailroom", age = 240,
+			model = "Opus 5.5", session = 8, version = LATEST, context = 0.19,
+			progress = { phase = "verify", phase_i = 2, phase_n = 2, done = 3, total = 4, current = "Test the rules on last month's mail" },
+			tool = { name = "bash", target = "python -m rules.check" },
+		},
+	}
+	for _, spec in {
+		idle_agent(9821, "Fix the rounding in exports", "ledger-app", 7200, "The export totals now match the ledger to the cent."),
+		idle_agent(9822, "Tidy the settings screen", "raven-kit", 10800, "The settings screen has two sections now."),
+		idle_agent(9823, "Fix the broken anchors", "atlas-docs", 18000, "All anchors resolve; the link check passes."),
+		idle_agent(9824, "Pin the runner image", "harbor-ci", 32400, "The runner image is pinned to its digest."),
+		idle_agent(9825, "Draft the 3.0 changelog", "papyrus", 86400, "The changelog draft is in CHANGELOG.md."),
+	} do
+		spec.version = LATEST
+		table.insert(specs, spec)
+	end
+	return specs
+end
+
 local memo: { [string]: { Spec } } = {}
 
 local function specs_of(name: string): { Spec }
@@ -2774,6 +2894,8 @@ local function specs_of(name: string): { Spec }
 		built = midturn()
 	elseif name == "deck" then
 		built = deck()
+	elseif name == "showcase" then
+		built = showcase()
 	else
 		built = baseline()
 	end

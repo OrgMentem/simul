@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.473.1
+
+- In Kit, **Installation help** opens the steps to install Spheres. Before, the page did not exist.
+- In Tern's review and Git blocks, a closed agent's name leaves the changed files at once.
+
 ## Changes in 0.473.0
 
 - **Tern's review and Git blocks now say which agent changed a file.** Each changed file carries the short name of the open omp agent whose newest change of it is not committed yet, with `+1` or more when others changed it too. This needs Tern 1.0.3.

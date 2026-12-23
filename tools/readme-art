@@ -1,0 +1,259 @@
+#!/bin/bash
+# Makes the README's art, docs/assets/readme/*.webp, from raw captures of the
+# synthetic fixture: it puts each capture in a frame (a rounded window with a
+# hairline, or one plain dark phone for all the phone captures) with a soft
+# shadow, on transparency, so it sits on a light page and on a dark one. The
+# hero is the wide capture with the phone standing in front at its lower right.
+# The same captures give the same files.
+#
+# `tools/readme-art --help` lists what it reads. Needs ImageMagick (`magick`);
+# encodes with cwebp when it is there, with magick when it is not. Every raw
+# file is looked for before anything is written, and the old art stays until
+# every new file is made and is within the budget.
+set -euo pipefail
+usage() {
+	cat <<'USAGE'
+usage: tools/readme-art [RAW_DIR]
+Writes docs/assets/readme/*.webp from the raw captures in RAW_DIR
+(default: $SIMUL_README_RAW, else ${TMPDIR:-/tmp}/simul-readme-raw):
+  desk-dark.png desk-light.png phone-answer.png phone-answer-light.png
+                                  hero-dark.webp hero-light.webp
+  projects-dark.png projects-light.png
+                                  projects-dark.webp projects-light.webp
+  focus-dark.png focus-light.png  focus-dark.webp focus-light.webp
+  phone-queue.png phone-deck.png phone-projects.png phone-reply.png
+  phone-side.png                  the same names as .webp
+  -h, --help this text; nothing is written
+USAGE
+}
+case ${1:-} in
+-h | --help)
+	usage
+	exit 0
+	;;
+-*)
+	echo "readme-art: unknown option '$1'" >&2
+	usage >&2
+	exit 2
+	;;
+esac
+if [ $# -gt 1 ]; then
+	echo "readme-art: at most one folder" >&2
+	usage >&2
+	exit 2
+fi
+tmpdir=${TMPDIR:-/tmp}
+RAW=${1:-${SIMUL_README_RAW:-${tmpdir%/}/simul-readme-raw}}
+here=$(cd "$(dirname "$0")/.." && pwd)
+OUT=$here/docs/assets/readme
+
+missing=()
+for name in desk-dark desk-light projects-dark projects-light focus-dark focus-light \
+	phone-answer phone-answer-light phone-queue phone-deck phone-reply phone-projects phone-side; do
+	[ -f "$RAW/$name.png" ] || missing+=("$name.png")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+	echo "readme-art: missing in $RAW:" >&2
+	printf '  %s\n' "${missing[@]}" >&2
+	exit 1
+fi
+command -v magick >/dev/null || {
+	echo "readme-art: needs ImageMagick (magick)" >&2
+	exit 1
+}
+
+T=$(mktemp -d "${tmpdir%/}/simul-readme-art.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+mkdir "$T/out"
+
+# Art widths in pixels; the README shows them at half or less.
+WIDE=1760 PHONE=560 SIDE=1200
+# The window: room for its shadow at each side, corner radius and hairline.
+MARGIN=48 CORNER=16 HAIRLINE='#80858f' HAIRLINE_ALPHA=0.6
+# The phone, in thousandths of its screen's short side, so that every phone,
+# upright or on its side, has the same proportions.
+BEZEL=33 SCREEN_CORNER=105
+# The rim is the outer edge that keeps the dark bezel apart from a dark page.
+BEZEL_COLOUR='#0a0a0c' RIM_COLOUR='#565a62' RIM=2
+PHONE_MARGIN=32
+# The hero: the window's width and the phone's screen width. The phone stands
+# at the right edge, and the two widths leave the lines of the Idle lane clear
+# of it. Its frame hangs HERO_HANG below the window, or more where the window
+# is too low to keep its top HERO_DROP under the window's.
+HERO_DESK=1410 HERO_PHONE=416 HERO_HANG=104 HERO_DROP=40
+# Bytes for one file and for all of them.
+FILE_BUDGET=250000 TOTAL_BUDGET=1500000
+
+size_of() { magick identify -format '%w %h' "$1"; }
+
+# mask W H RADIUS OUT: a white rounded rectangle on black, drawn at twice the
+# size and averaged down for a smooth edge.
+mask() {
+	magick -size "$(($1 * 2))x$(($2 * 2))" xc:black -fill white \
+		-draw "roundrectangle 0,0 $(($1 * 2 - 1)),$(($2 * 2 - 1)) $(($3 * 2)),$(($3 * 2))" \
+		-filter Box -resize "$1x$2!" -depth 8 "$4"
+}
+
+# shape W H RADIUS COLOUR ALPHA OUT: a filled rounded rectangle.
+shape() {
+	mask "$1" "$2" "$3" "$T/mask.png"
+	magick -size "$1x$2" "xc:$4" \( "$T/mask.png" -evaluate multiply "$5" \) \
+		-alpha off -compose CopyOpacity -composite "PNG32:$6"
+}
+
+# screen RAW W H RADIUS OUT TAIL: the capture at W x H with rounded corners;
+# a TAIL puts the lower two that far below the capture, so it ends straight.
+# The light sharpening gives back the edge that scaling takes from small text.
+screen() {
+	mask "$2" "$(($3 + $6))" "$4" "$T/mask.png"
+	magick "$1" -alpha off -colorspace sRGB -filter Lanczos -resize "$2x$3!" \
+		-unsharp 0x0.6+0.5+0.008 "$T/mask.png" -alpha off -compose CopyOpacity -composite "PNG32:$5"
+}
+
+# window RAW WIDTH OUT: a capture in a rounded window with a hairline round it.
+window() {
+	local rw rh h
+	read -r rw rh <<<"$(size_of "$1")"
+	h=$(((($2 - 2) * rh + rw / 2) / rw + 2))
+	shape "$2" "$h" "$CORNER" "$HAIRLINE" "$HAIRLINE_ALPHA" "$T/line.png"
+	screen "$1" "$(($2 - 2))" "$((h - 2))" "$((CORNER - 1))" "$T/screen.png" 0
+	magick "$T/line.png" "$T/screen.png" -geometry +1+1 -composite "PNG32:$3"
+}
+
+# phone RAW SCREEN_WIDTH OUT [cut]: a capture in the phone's frame. With cut the
+# frame runs on below the capture, and screen_end is where framed is to end it.
+phone() {
+	local rw rh w h short bezel corner tail=0
+	read -r rw rh <<<"$(size_of "$1")"
+	w=$2
+	h=$(((w * rh + rw / 2) / rw))
+	short=$((w < h ? w : h))
+	bezel=$(((short * BEZEL + 500) / 1000))
+	corner=$(((short * SCREEN_CORNER + 500) / 1000))
+	[ -z "${4:-}" ] || tail=$((corner + bezel))
+	screen_end=$((bezel + h))
+	local bw=$((w + 2 * bezel)) bh=$((h + 2 * bezel + tail)) outer=$((corner + bezel))
+	shape "$bw" "$bh" "$outer" "$RIM_COLOUR" 1 "$T/rim.png"
+	shape "$((bw - 2 * RIM))" "$((bh - 2 * RIM))" "$((outer - RIM))" "$BEZEL_COLOUR" 1 "$T/bezel.png"
+	screen "$1" "$w" "$h" "$corner" "$T/screen.png" "$tail"
+	magick "$T/rim.png" "$T/bezel.png" -geometry "+$RIM+$RIM" -composite \
+		"$T/screen.png" -geometry "+$bezel+$bezel" -composite "PNG32:$3"
+}
+
+# layer W H BODY X Y OUT: BODY alone on a transparent canvas.
+layer() {
+	magick -size "$1x$2" xc:none "$3" -geometry "+$4+$5" -composite "PNG32:$6"
+}
+
+# shadow LAYER DY SIGMA OPACITY OUT: the black blurred shadow of a layer,
+# blurred at a quarter of the size: as soft, and much quicker.
+shadow() {
+	local w h hundredths=$(($3 * 25))
+	read -r w h <<<"$(size_of "$1")"
+	magick "$1" -alpha extract -background black -splice "0x$2" -crop "${w}x$h+0+0" +repage \
+		-filter Box -resize 25% -virtual-pixel black -blur "0x$((hundredths / 100)).$((hundredths % 100))" \
+		-filter Triangle -resize "${w}x$h!" -evaluate multiply "$4" "$T/fall.png"
+	magick -size "${w}x$h" xc:black "$T/fall.png" -alpha off -compose CopyOpacity -composite "PNG32:$5"
+}
+
+# encode PNG NAME: lossy WebP with lossless alpha, at the best quality in budget.
+encode() {
+	local q file=$T/out/$2.webp
+	for q in 92 88 84 80 74; do
+		if command -v cwebp >/dev/null; then
+			cwebp -quiet -q "$q" -alpha_q 100 -m 6 -sharp_yuv "$1" -o "$file"
+		else
+			magick "$1" -strip -quality "$q" -define webp:alpha-quality=100 \
+				-define webp:method=6 -define webp:use-sharp-yuv=true "$file"
+		fi
+		[ "$(($(wc -c <"$file")))" -gt "$FILE_BUDGET" ] || return 0
+	done
+	echo "readme-art: $2.webp is over $FILE_BUDGET bytes at quality $q" >&2
+	exit 1
+}
+
+# framed BODY ART_WIDTH MARGIN DY SIGMA NAME [END]: one framed capture, centred,
+# over a wide soft shadow and a tight one that seats it. The art stops END
+# pixels down the body when END is given: a straight cut, shadow and all.
+framed() {
+	local bw bh x y h
+	read -r bw bh <<<"$(size_of "$1")"
+	x=$((($2 - bw) / 2))
+	y=$(($3 - $4 / 2))
+	h=$((y + bh + $3 + $4 / 2))
+	layer "$2" "$h" "$1" "$x" "$y" "$T/body.png"
+	shadow "$T/body.png" "$4" "$5" 0.22 "$T/soft.png"
+	shadow "$T/body.png" 3 4 0.14 "$T/tight.png"
+	magick "$T/soft.png" "$T/tight.png" -composite "$T/body.png" -composite "PNG32:$T/art.png"
+	[ -z "${7:-}" ] || magick "$T/art.png" -crop "$2x$((y + $7))+0+0" +repage "PNG32:$T/art.png"
+	encode "$T/art.png" "$6"
+}
+
+# hero DESK PHONE NAME: the window with the phone in front at its lower right,
+# where the desk capture is empty.
+hero() {
+	window "$1" "$HERO_DESK" "$T/desk.png"
+	phone "$2" "$HERO_PHONE" "$T/phone.png"
+	local dh pw ph dx dy px py bottom h
+	read -r _ dh <<<"$(size_of "$T/desk.png")"
+	read -r pw ph <<<"$(size_of "$T/phone.png")"
+	dx=$MARGIN
+	dy=$((MARGIN - 14))
+	px=$((WIDE - MARGIN - pw))
+	py=$((dy + dh + HERO_HANG - ph))
+	[ "$py" -ge $((dy + HERO_DROP)) ] || py=$((dy + HERO_DROP))
+	bottom=$((dy + dh > py + ph ? dy + dh : py + ph))
+	h=$((bottom + MARGIN + 14))
+	layer "$WIDE" "$h" "$T/desk.png" "$dx" "$dy" "$T/back.png"
+	layer "$WIDE" "$h" "$T/phone.png" "$px" "$py" "$T/front.png"
+	magick "$T/back.png" "$T/front.png" -composite "PNG32:$T/both.png"
+	shadow "$T/both.png" 14 16 0.22 "$T/soft.png"
+	shadow "$T/both.png" 3 4 0.14 "$T/tight.png"
+	# The phone's own shadow falls on the window only: on the page it would be
+	# a darker patch than the window's.
+	shadow "$T/front.png" 14 24 0.6 "$T/cast.png"
+	magick "$T/cast.png" "$T/back.png" -compose DstIn -composite "PNG32:$T/cast.png"
+	magick "$T/soft.png" "$T/tight.png" -composite "$T/back.png" -composite \
+		"$T/cast.png" -composite "$T/front.png" -composite "PNG32:$T/art.png"
+	encode "$T/art.png" "$3"
+}
+
+hero "$RAW/desk-dark.png" "$RAW/phone-answer.png" hero-dark
+hero "$RAW/desk-light.png" "$RAW/phone-answer-light.png" hero-light
+
+for name in projects-dark projects-light focus-dark focus-light; do
+	window "$RAW/$name.png" "$((WIDE - 2 * MARGIN))" "$T/window.png"
+	framed "$T/window.png" "$WIDE" "$MARGIN" 14 16 "$name"
+done
+
+# The screen width that makes the frame fill the art between its margins.
+upright=$(((PHONE - 2 * PHONE_MARGIN) * 1000 / (1000 + 2 * BEZEL)))
+for name in phone-queue phone-deck phone-projects; do
+	phone "$RAW/$name.png" "$upright" "$T/frame.png"
+	framed "$T/frame.png" "$PHONE" "$PHONE_MARGIN" 8 10 "$name"
+done
+
+# The reply capture stops where the keyboard begins, so it is the upper part of
+# the same phone, cut there.
+phone "$RAW/phone-reply.png" "$upright" "$T/frame.png" cut
+framed "$T/frame.png" "$PHONE" "$PHONE_MARGIN" 8 10 phone-reply "$screen_end"
+
+read -r rw rh <<<"$(size_of "$RAW/phone-side.png")"
+on_side=$(((SIDE - 2 * PHONE_MARGIN) * 1000 * rw / (1000 * rw + 2 * BEZEL * rh)))
+phone "$RAW/phone-side.png" "$on_side" "$T/frame.png"
+framed "$T/frame.png" "$SIDE" "$PHONE_MARGIN" 8 10 phone-side
+
+total=0
+for file in "$T"/out/*.webp; do
+	total=$((total + $(wc -c <"$file")))
+done
+if [ "$total" -gt "$TOTAL_BUDGET" ]; then
+	echo "readme-art: the art is $total bytes in all, over $TOTAL_BUDGET" >&2
+	exit 1
+fi
+mkdir -p "$OUT"
+mv "$T"/out/*.webp "$OUT/"
+for file in "$OUT"/*.webp; do
+	printf '%7d  %-11s %s\n' "$(wc -c <"$file")" "$(magick identify -format '%wx%h' "$file")" "${file#"$here"/}"
+done
+printf '%7d  in all\n' "$total"

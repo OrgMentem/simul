@@ -15,16 +15,20 @@
           <a href="{{ 'guide/basics/' | url }}" class="md-button">Get started</a>
         </div>
       </div>
-      <a class="mdx-hero__art" href="{{ 'assets/screenshots/roster-overview.webp' | url }}">
+      {# The README's hero, one image for each colour scheme; extra.css shows one. #}
+      {% for scheme in ["light", "dark"] %}
+      <a class="mdx-hero__art mdx-hero__art--{{ scheme }}" href="{{ ('assets/readme/hero-' ~ scheme ~ '.webp') | url }}">
         <img
           class="mdx-hero__image"
-          src="{{ 'assets/screenshots/roster-overview.webp' | url }}"
-          alt="In Needs you, the selected card asks for feedback on a change to the inbox rules. Two more cards show a failed index build and a finished changelog turn. Working shows a redesign in progress. Idle lists two agents."
-          width="1440"
-          height="438"
+          src="{{ ('assets/readme/hero-' ~ scheme ~ '.webp') | url }}"
+          alt="Simul on the Mac with the lanes Needs you, Working and Idle. The open card, Move exports to the new schema, asks When should I run the migration? with the answers Tonight at 02:00, Migrate now and Dual-write. An iPhone in front shows the same card and answers."
+          width="1760"
+          height="1064"
+          loading="lazy"
         >
         <span class="mdx-hero__art-label">Open the screenshot at full size</span>
       </a>
+      {% endfor %}
     </div>
   </section>
 {% endblock %}

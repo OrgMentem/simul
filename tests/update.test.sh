@@ -393,6 +393,28 @@ rm "$copy/.tern-release.json"
 out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$fdata")
 check "after it, the copy updates from its new clone" has "$out" "kind=install"
 
+# Spheres links into another Mac's tern-release folder never move with an
+# update: a finished install points them at the installed copy. Other links stay.
+store=$HOME/.local/share/tern-plugins/simul/current
+ext_link=$PI_CODING_AGENT_DIR/extensions/simul-spheres.ts
+bin_link=$HOME/.local/bin/simul
+mkdir -p "$store/spheres/extension" "$store/bin" "$HOME/.local/bin" "$copy/spheres/extension" "$copy/bin"
+touch "$copy/spheres/extension/simul-spheres.ts" "$copy/bin/simul"
+ln -s "$store/spheres/extension/simul-spheres.ts" "$ext_link"
+ln -s "$store/spheres/../bin/simul" "$bin_link"
+publish 1.6.2
+STUB_BROKEN=1.6.2 sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.2 >/dev/null
+check "a failed update leaves the Spheres link" test "$(readlink "$ext_link")" = "$store/spheres/extension/simul-spheres.ts"
+sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.2 >/dev/null
+check "the update with old Spheres links finishes" test "$(field "$fdata/update-run.txt" state)" = done
+check "the Spheres extension follows the installed copy" test "$(readlink "$ext_link")" = "$copy/spheres/extension/simul-spheres.ts"
+check "the simul command follows the installed copy" test "$(readlink "$bin_link")" = "$copy/bin/simul"
+ln -sf "$tmp/own/simul-spheres.ts" "$ext_link"
+publish 1.6.3
+sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.3 >/dev/null
+check "a Spheres link elsewhere stays" test "$(readlink "$ext_link")" = "$tmp/own/simul-spheres.ts"
+rm "$ext_link" "$bin_link"
+
 # A run stopped after the clone moved, before the install, must leave a copy
 # that still checks as an install, so a second run finishes the update. The
 # retry's clone is already ahead: when the new version does not start, the

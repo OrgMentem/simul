@@ -441,6 +441,10 @@ function Update.tick(api: any, now: number, enabled: boolean, auto: boolean?, bu
 		clear_run(api, run, function()
 			S.completion = "Updated to Simul " .. tostring(run.version) .. (if run.automatic then " automatically" else "")
 		end)
+	elseif run ~= nil and run.state == "failed" and run.automatic and enabled and auto == true and now - run.at >= Update.DAY_S then
+		-- Nobody dismissed it for a day: clear it so the daily check goes on.
+		-- `update-auto` still keeps this version from installing itself again.
+		clear_run(api, run, function() end)
 	end
 	local completion = S.completion
 	S.completion = nil

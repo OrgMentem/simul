@@ -302,6 +302,13 @@ run() {
 		return 1
 	}
 	last() { tr '\n' ' ' <"$1" | sed 's/[[:space:]]*$//' | cut -c1-200; }
+	# Point LINK at TARGET, in one step, if it leads into a tern-release folder.
+	follow_copy() { # LINK TARGET
+		case $(readlink "$1" 2>/dev/null) in "$HOME/.local/share/tern-plugins/simul/"*) ;; *) return 0 ;; esac
+		[ -f "$2" ] || return 0
+		ln -s "$2" "$1.new.$$" 2>/dev/null &&
+			perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$1.new.$$" "$1" || rm -f "$1.new.$$"
+	}
 	take_lock || exit $?
 	trap '
 		if [ "$run_state" = running ]; then
@@ -457,6 +464,14 @@ run() {
 	if [ -n "$plugins" ] && [ -d "$plugins/spheres" ] && [ ! -e "$plugins/spheres.path" ] && [ -f "$spheres_src/plugin.toml" ] &&
 		! above "$(version_of "$plugins/spheres/plugin.toml" 2>/dev/null)" "$(version_of "$spheres_src/plugin.toml")"; then
 		"$cli" plugin install "$spheres_src" --force >/dev/null 2>&1 || :
+	fi
+	# spheres/install.sh run from a tern-release folder of another Mac links
+	# into that folder, which no update moves: link the installed copy instead.
+	if [ "$kind" = install ] && [ -n "$plugins" ]; then
+		if omp_dir=$(. "$here/omp-agent-dir.sh" 2>/dev/null && omp_agent_dir 2>/dev/null); then
+			follow_copy "$omp_dir/extensions/simul-spheres.ts" "$plugins/simul/spheres/extension/simul-spheres.ts"
+		fi
+		follow_copy "${SIMUL_BIN_DIR:-$HOME/.local/bin}/simul" "$plugins/simul/bin/simul"
 	fi
 	status done done ""
 }

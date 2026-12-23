@@ -34,7 +34,8 @@ window delays installation. A new-agent prompt counts as an open sheet.
 Simul checks activity about once a second. It reports a change on the next
 check or renews an unchanged report once it is 5 seconds old. A busy
 report counts for up to 15 seconds after its last renewal.
-If an automatic install fails, Simul does not retry it on its own.
+If an automatic install fails, Simul does not retry that version on its own.
+After a day it clears the failure and checks for a newer one.
 
 **Arrival sound** plays Glass on the Mac and the freedesktop `message`
 sound on Linux. On Linux, Simul uses `paplay` only if it cannot find

@@ -115,16 +115,17 @@ holds new projects. It also supplies the sphere's own bundle if it contains
 
 Pick an image under **Logo** in the sphere's sheet. It applies at once. The
 sheet offers up to 12 images: first the logos that your projects and other
-spheres use, then PNG files in this sphere's projects whose names contain
-`logo` or `icon`, or end in `-mark`. It looks up to four folders deep in each
-project and skips hidden folders, installed packages and build output. It
-never searches your home folder itself.
+spheres use, then PNG, JPEG and SVG files in this sphere's projects whose
+names contain `logo` or `icon`, or end in `-mark`. Of one image in several
+sizes and types, it offers one. It looks up to four folders deep in each
+project and skips hidden folders, installed packages, apps and build output.
+It never searches your home folder itself.
 
 For another image, type its path in the field under the images and press ⏎.
-Use a PNG file of at most 256 KiB on the host computer, with a path that
-starts with `/` or `~/`. Simul does not accept symbolic links. A path that
-does not load shows an error under the field and saves nothing. The × beside
-**Logo** removes the logo, and so does an empty field.
+Use a PNG, JPEG or SVG file of at most 256 KiB on the host computer, with a
+path that starts with `/` or `~/`. Simul does not accept symbolic links. A
+path that does not load shows an error under the field and saves nothing. The
+× beside **Logo** removes the logo, and so does an empty field.
 
 The logo shows beside the sphere's name in Projects and Edit spheres. Each
 project in the sphere shows it too, unless the project has a mark of its own:

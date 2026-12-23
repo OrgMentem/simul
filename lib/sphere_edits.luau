@@ -1003,7 +1003,7 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 		local value = nil
 		if op.path ~= nil then
 			local normal = Spheres.norm(op.path, home)
-			if normal == nil then return nil, "Use an absolute or ~/ path to a PNG file." end
+			if normal == nil then return nil, "Use an absolute or ~/ path to an image file." end
 			value = short_path(normal, home)
 		end
 		if J.get(node, "logo") == value then return nil, nil end

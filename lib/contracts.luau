@@ -17,7 +17,7 @@
 
 local Cold = require("./cold")
 local Mark = require("./project_mark")
-local Png = require("./png_file")
+local LogoImage = require("./logo_image")
 local StartBudget = require("./start_budget")
 
 local Contracts = {}
@@ -534,7 +534,7 @@ Contracts.LIMIT = {
 	marks = 64, -- projects in each project settings map
 	project_key = 1024, -- bytes in a canonical project name in the settings
 	display_name = 80, -- Unicode code points in a project display name
-	logo_path = Png.PATH_BYTES,
+	logo_path = LogoImage.PATH_BYTES,
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
 	past = 10, -- past sessions per project directory: the last closed one and the nine before it
 	past_head = 4096, -- bytes read from the start of a session file for its title (omp's picker reads as many)
@@ -2123,7 +2123,7 @@ export type Settings = {
 	discovery: string?, -- "7", "30" or "off" (default)
 	-- The quick actions, in card order (Contracts.read_actions); defaults: ACTIONS.
 	actions: { QuickAction },
-	-- The original PNG path stays even when the project uses an initial or icon.
+	-- The original image path stays even when the project uses an initial or icon.
 	logos: { [string]: string }?,
 	mark_kinds: { [string]: string }?, -- sphere, initial, icon or file; absent: a legacy logo, else the sphere's logo or the initial
 	mark_icons: { [string]: string }?, -- selected glyph, including while another mark is active
@@ -2468,7 +2468,7 @@ local function read_marks(raw: any, keep: (value: any) -> any?, limit: number?):
 end
 
 -- Keep the user's spelling (including ~/ and relative paths). The page reads
--- the file to check its PNG contents; neither a suffix nor an absolute path is required.
+-- the file to check its contents; neither a suffix nor an absolute path is required.
 function Contracts.logo_path(value: any): string?
 	if type(value) ~= "string" or string.find(value, "%c") then return nil end
 	local path = trim(value)
@@ -2520,7 +2520,7 @@ end
 
 -- Only fields the person changed travel with the project key.
 -- `keep_path` (with kind "file" and no path): the File mark comes back on the
--- PNG path stored now, which the patch never replaces (the appearance menu's
+-- image path stored now, which the patch never replaces (the appearance menu's
 -- Undo of a kind it changed, lib/page_appearance.luau); there must be one.
 export type Appearance = { project: string, label: string?, kind: string?, icon: string?, path: string?, color: number?, keep_path: boolean? }
 
@@ -2538,7 +2538,7 @@ local APPEARANCE_FIELDS: { { field: string, map: string, title: string, read: (a
 	{ field = "label", map = "display_names", title = "display names", read = Contracts.read_display_names },
 	{ field = "kind", map = "mark_kinds", title = "mark choices", read = function(raw: any) return read_marks(raw, mark_kind) end },
 	{ field = "icon", map = "mark_icons", title = "icons", read = function(raw: any) return read_marks(raw, mark_icon) end },
-	{ field = "path", map = "logos", title = "PNG paths", read = Contracts.read_logos, limit = Contracts.LIMIT.logos },
+	{ field = "path", map = "logos", title = "image paths", read = Contracts.read_logos, limit = Contracts.LIMIT.logos },
 	{ field = "color", map = "colors", title = "tile colours", read = Contracts.read_colors },
 }
 
@@ -2580,21 +2580,21 @@ function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
 	if value.path ~= nil then
 		local path = Contracts.logo_path(value.path)
 		if not path and value.path ~= "" then
-			return nil, "Use a PNG path of up to " .. Contracts.LIMIT.logo_path .. " bytes"
+			return nil, "Use an image path of up to " .. Contracts.LIMIT.logo_path .. " bytes"
 		end
 		change.path = path or ""
 	end
 	if change.kind == "file" and change.path == nil and value.keep_path == true then
 		-- The stored path, whichever window wrote it, stays as it is.
 		local stored = if settings.logos then settings.logos[change.project] else nil
-		if type(stored) ~= "string" or stored == "" then return nil, "Choose a PNG file" end
+		if type(stored) ~= "string" or stored == "" then return nil, "Choose an image file" end
 		change.keep_path = true
 	elseif change.kind == "file" and (not change.path or change.path == "") then
 		-- The path must be the one the editor actually opened. Using a later
 		-- stored path here could select a different file than the preview.
-		return nil, "Choose a PNG file"
+		return nil, "Choose an image file"
 	elseif change.path == "" and (change.kind or (settings.mark_kinds and settings.mark_kinds[change.project])) == "file" then
-		return nil, "Choose another mark before clearing its PNG path"
+		return nil, "Choose another mark before clearing its image path"
 	end
 	for _, f in APPEARANCE_FIELDS do
 		local map = settings[f.map]
@@ -2839,10 +2839,10 @@ export type CarouselView = {
 }
 
 -- The context every view module receives.
--- `logos`: the projects' logo PNGs as image blob ids by project name, made by
+-- `logos`: the projects' logos as image blob ids by project name, made by
 -- the roster (BlockCx:blob) from Settings.logos for the projects view, and
--- the sphere's PNG for a project without a mark of its own.
--- `sphere_logos`: the spheres' logo PNGs that load, as blob ids by sphere
+-- the sphere's logo for a project without a mark of its own.
+-- `sphere_logos`: the spheres' logos that load, as blob ids by sphere
 -- name. `sphere_marks`: the logo each project's sphere has, whatever mark the
 -- project shows (lib/sphere_logos.luau).
 -- `past`: the past sessions by project directory, newest first, without the
@@ -2886,7 +2886,7 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	sphere_logos: { [string]: string }?,
-	png: ((path: string) -> string?)?, -- reads a PNG file, gives its blob id (roster.luau `logo_ids`)
+	logo_image: ((path: string) -> string?)?, -- reads an image file, gives its blob id (roster.luau `logo_ids`)
 	sphere_marks: { [string]: SphereMark }?,
 	-- Apple's Focus symbols as image blob ids by SF Symbol name, made by the
 	-- roster (lib/focus_symbols.luau) for the looks the focus file names.

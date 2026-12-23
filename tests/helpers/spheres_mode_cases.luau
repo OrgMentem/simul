@@ -398,7 +398,7 @@ function Cases.run(R)
 	local function logos()
 		H.block.view(roster, H.cx)
 		local ctx = R.ctx(roster)
-		ctx.png = function(path) return if H.files[path] == art then "blob-" .. path else nil end
+		ctx.logo_image = function(path) return if H.files[path] == art then "blob-" .. path else nil end
 		return View.layer(st, ctx)
 	end
 	check("the sheet looks for images in the sphere's projects folder", searched ~= nil and table.find(searched.argv, "/test/work") ~= nil
@@ -431,7 +431,7 @@ function Cases.run(R)
 	local reads = 0
 	local function draw_sheet()
 		local ctx = R.ctx(roster)
-		ctx.png = function(path) reads += 1; return "blob-" .. path end
+		ctx.logo_image = function(path) reads += 1; return "blob-" .. path end
 		return View.layer(st, ctx)
 	end
 	searched.done({ status = 0, stdout = table.concat(many), stderr = "" })

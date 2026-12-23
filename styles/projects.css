@@ -203,7 +203,7 @@
 }
 /* A logo passes the tap to its control, not Tern's zoom. */
 .ar-ptile {
-	& .sf-image, & .sf-img-frame {
+	& .sf-image, & .sf-img-frame, & .sf-img-svg {
 		width: 100%;
 		height: 100%;
 		border-radius: inherit;

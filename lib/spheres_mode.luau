@@ -13,7 +13,7 @@ local Suggest = require("./sphere_suggest")
 local Text = require("./textedit")
 local Kv = require("./kv")
 local LogoFiles = require("./logo_files")
-local Png = require("./png_file")
+local LogoImage = require("./logo_image")
 
 local Mode = {}
 local states = setmetatable({}, { __mode = "k" })
@@ -1459,7 +1459,7 @@ local function discover_op(sheet, sphere, value)
 end
 
 -- The logo field's path as the file spells it: nil for none, or nil and why
--- the PNG cannot show. `before` needs no new check: a saved PNG that has
+-- the image cannot show. `before` needs no new check: a saved file that has
 -- gone since must not keep the sheet open.
 local function typed_logo(st, sheet, before)
 	local typed = trim(sheet.logo.text)
@@ -1467,7 +1467,7 @@ local function typed_logo(st, sheet, before)
 	local normal = Spheres.norm(typed, st.home)
 	if normal == nil then return nil, "Use a path that starts with / or ~/." end
 	local path = Spheres.short(normal, st.home)
-	if path ~= before and Png.read(st.io.fs, normal) == nil then return nil, "Cannot load this PNG. Check the path." end
+	if path ~= before and LogoImage.read(st.io.fs, normal) == nil then return nil, "Cannot load this file. Use a PNG, JPEG or SVG image of at most 256 KiB." end
 	return path, nil
 end
 
@@ -1512,7 +1512,7 @@ function Mode.logo_choices(st, ctx, sheet)
 	end
 	local own = if sheet.base.logo then { path = sheet.base.logo, blob = ctx.sphere_logos and ctx.sphere_logos[sheet.name],
 		label = "Logo of " .. sheet.name } else nil
-	return LogoFiles.choices(sheet.search, used, own, st.home, ctx.png)
+	return LogoFiles.choices(sheet.search, used, own, st.home, ctx.logo_image)
 end
 
 -- The sheet's fields that apply when you leave them.
@@ -1887,7 +1887,7 @@ function Mode.act(st, act, value, ev)
 		-- A picked image, or none: it applies as the typed path does. One that
 		-- has gone since leaves the typed path alone.
 		local path = Spheres.norm(v, st.home)
-		if v ~= "" and (path == nil or Png.read(st.io.fs, path) == nil) then
+		if v ~= "" and (path == nil or LogoImage.read(st.io.fs, path) == nil) then
 			if path and sheet.search then sheet.search.blobs[path] = false end
 			err(st, "logo", "Cannot load " .. v .. ".")
 			return

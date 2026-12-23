@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.463.0
+
+- A project's or a sphere's logo can be an SVG or a JPEG, not only a PNG. The images to pick from include them, and show one tile for an image that a folder holds in several sizes and types.
+
 ## Changes in 0.462.2
 
 - On the phone, the next card's header and the bar at the foot no longer flash above the keyboard when you tap a reply field.
@@ -1028,7 +1032,7 @@
 - **A Kit draft names each change once.** The draft bar gave each project
   twice: first with its item names, then with one line for each item. Now
   each project has one line, with its items grouped by how they change, as
-  in "~/@life · redbark: on → not present".
+  in "~/@life · acme: on → not present".
 
 ## Changes in 0.415.8
 
@@ -1223,7 +1227,7 @@
   Now they take the bar's whole width, with **Cancel draft** and **Apply**
   under them.
 - In a draft, each bold line starts on its own line. Two of them ran
-  together, as in "→ Shelf~/@life · redbark".
+  together, as in "→ Shelf~/@life · acme".
 - **Move to the Shelf** no longer ends with "→ Shelf".
 - A draft's notes show folders from `~`, such as
   "Git: ~/.local/share/chezmoi".

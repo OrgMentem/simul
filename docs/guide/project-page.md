@@ -20,10 +20,10 @@ an empty name uses the folder name. The mark can use:
   the sphere has a logo.
 - **Initial:** the first letter or digit of the name in your chosen colour.
 - **Icon:** your chosen symbol and colour.
-- **File:** a PNG of at most 256 KiB from the host computer. Pick one of up to
-  12 images: first the logos that other projects use, then images from this
-  project's folder. Simul finds them by name, as it does for
-  [a sphere's logo](spheres-and-focus.md#give-a-sphere-a-logo). For another
+- **File:** a PNG, JPEG or SVG of at most 256 KiB from the host computer. Pick
+  one of up to 12 images: first the logos that other projects use, then images
+  from this project's folder. Simul finds them by name, as it does for [a
+  sphere's logo](spheres-and-focus.md#give-a-sphere-a-logo). For another
   image, type its path and press `⏎`. Simul does not accept symbolic links. A
   path that does not load shows an error under the field and saves nothing. If
   you move the project's folder, pick an image from that folder again.

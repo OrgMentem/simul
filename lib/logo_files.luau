@@ -1,7 +1,7 @@
 --!strict
 -- The images to pick a logo from, for a sphere (lib/spheres_mode.luau) and a
--- project (lib/page_appearance.luau): the logos in use, then PNG files in the
--- projects whose names say logo, icon or mark.
+-- project (lib/page_appearance.luau): the logos in use, then PNG,
+-- JPEG and SVG files in the projects whose names say logo, icon or mark.
 local Spheres = require("./spheres")
 
 local Files = {}
@@ -13,8 +13,9 @@ local SCAN = 4000 -- found paths looked at
 local LOADS = 4 -- files read in one render, 256 KiB at most each
 local FOLDERS = 4 -- how deep in a project
 local DEPTH = tostring(FOLDERS + 2) -- the project's folder in the projects folder, and the file
-local NAMES = { "*logo*.png", "*icon*.png", "mark.png", "*-mark.png" }
-local SKIP = { ".?*", "node_modules", "vendor", "target", "dist", "*-dist", "build", "DerivedData", "venv", "__pycache__" }
+local NAMES = { "*logo*", "*icon*", "mark", "*-mark" }
+local ENDINGS = { "png", "svg", "jpg", "jpeg" }
+local SKIP = { ".?*", "*.app", "node_modules", "vendor", "target", "dist", "*-dist", "build", "DerivedData", "venv", "__pycache__" }
 
 local function names_of(argv: { string }, test: string, names: { string })
 	table.insert(argv, "(")
@@ -33,11 +34,15 @@ function Files.argv(roots: { string }): { string }
 	for _, root in roots do table.insert(argv, root) end
 	for _, word in { "-mindepth", "1", "-maxdepth", DEPTH } do table.insert(argv, word) end
 	names_of(argv, "-name", SKIP)
-	-- At most Png.BYTES, and more than a Git LFS pointer (about 130 bytes), so
+	-- At most LogoImage.BYTES, and more than a Git LFS pointer (about 130 bytes), so
 	-- a pointer never hides the smaller sizes beside it. Both in bytes: macOS's
 	-- find matches nothing when one search mixes size units.
-	for _, word in { "-prune", "-o", "-type", "f", "-size", "-262145c", "-size", "+200c" } do table.insert(argv, word) end
-	names_of(argv, "-iname", NAMES)
+	for _, word in { "-prune", "-o", "-type", "f", "-size", "-262145c", "-size", "+150c" } do table.insert(argv, word) end
+	local names: { string } = {}
+	for _, name in NAMES do
+		for _, ending in ENDINGS do table.insert(names, name .. "." .. ending) end
+	end
+	names_of(argv, "-iname", names)
 	table.insert(argv, "-print0")
 	return argv
 end
@@ -55,7 +60,24 @@ local function holder(path: string, folders: { string }): string?
 	return best
 end
 
-type Found = { path: string, project: string, score: number, size: number, place: number }
+type Found = { path: string, project: string, score: number, detail: number, place: number }
+
+-- One picture often lies in a folder in several sizes and types (icon16.png,
+-- icon128.png, icon.svg). Gives its name without them, and how much detail
+-- this file has: the pixels its name says, else a guess. An SVG has most: it
+-- is sharp at any size, and Tern gives one drawn for a light or a dark page
+-- that ground. Nil for one under 48 px, too coarse here.
+local function picture(name: string): (string?, number)
+	local stem, ending = string.match(name, "^(.*)%.(%w+)$")
+	local size = tonumber(string.match(stem :: string, "(%d+)$")) or 0
+	if size >= 16 and size <= 1024 then -- above that a year or a serial number
+		if size < 48 then return nil, 0 end
+		stem = string.gsub(stem :: string, "%d*x?%d+$", "")
+	else
+		size = 128
+	end
+	return string.gsub(stem :: string, "[-_ .@]+$", ""), if ending == "svg" then math.huge elseif ending == "png" then size else size - 1
+end
 
 -- The search's paths, best first: each project's best image before any
 -- project's second. `projects_folder` holds one project per folder; a path
@@ -77,18 +99,16 @@ function Files.rank(stdout: string, roots: { string }, projects_folder: string?,
 		local folder, name = string.match(path, "^(.*)/([^/]+)$")
 		if folder == nil or name == nil then continue end
 		name = string.lower(name)
-		-- One picture in several sizes (icon16, icon48, icon128): the largest
-		-- one; a favicon under 48 px is too coarse for a tile.
-		local size = tonumber(string.match(name, "(%d+)%.png$")) or 0
-		if size >= 16 and size < 48 then continue end
+		local stem, detail = picture(name)
+		if stem == nil then continue end
 		local _, depth = string.gsub(string.sub(path, #project + 2), "/", "")
 		if depth > FOLDERS then continue end
-		local kind = if name == "logo.png" then 0 elseif string.find(name, "logo", 1, true) then 1
-			elseif string.find(name, "favicon", 1, true) then 3 else 2
-		local key = folder .. "/" .. (if size >= 16 then string.gsub(name, "%d*x?%d+%.png$", "") else name)
+		local kind = if stem == "logo" then 0 elseif string.find(stem, "logo", 1, true) then 1
+			elseif string.find(stem, "favicon", 1, true) then 3 else 2
+		local key = folder .. "/" .. stem
 		local old = best[key]
-		if old == nil or size > old.size then
-			best[key] = { path = path, project = project, score = depth * 2 + kind, size = size, place = 0 }
+		if old == nil or detail > old.detail or detail == old.detail and path < old.path then
+			best[key] = { path = path, project = project, score = depth * 2 + kind, detail = detail, place = 0 }
 		end
 	end
 	local list: { Found } = {}
@@ -115,7 +135,7 @@ function Files.rank(stdout: string, roots: { string }, projects_folder: string?,
 end
 
 -- One search. `finding`: it runs. `cut`: it took too long. `blobs`: the
--- images read for it (false: no whole PNG), so a new search reads files that
+-- images read for it (false: no whole image), so a new search reads files that
 -- changed since. `later` draws again once this render is over.
 export type Search = {
 	finding: boolean?, cut: boolean?, found: { string }, blobs: { [string]: string | false },
@@ -163,9 +183,9 @@ export type Choice = { path: string, blob: string, label: string } -- `path`: it
 
 -- The images to offer, each once: `used`, then what `search` found, then the
 -- saved logo (`current`) if it is neither, so a pick never moves a tile.
--- `png` gives a PNG's blob id. One render reads LOADS files; `true` as the
+-- `load` gives an image file's blob id. One render reads LOADS files; `true` as the
 -- second value: more follow in the next one.
-function Files.choices(search: Search?, used: { Used }, current: Used?, home: string, png: ((string) -> string?)?): ({ Choice }, boolean)
+function Files.choices(search: Search?, used: { Used }, current: Used?, home: string, load: ((string) -> string?)?): ({ Choice }, boolean)
 	local lit = if current then Files.key(current.path, home) else nil
 	local out: { Choice } = {}
 	local seen: { [string]: Choice } = {}
@@ -183,14 +203,14 @@ function Files.choices(search: Search?, used: { Used }, current: Used?, home: st
 	end
 	for _, logo in used do add(Files.key(logo.path, home), logo.blob, logo.label) end
 	local left, more = LOADS, false
-	for _, path in if search and png then search.found else {} do
+	for _, path in if search and load then search.found else {} do
 		if #out >= Files.CHOICES then break end
 		if seen[path] then continue end
 		local blob = (search :: Search).blobs[path]
 		if blob == nil then
 			if left == 0 then more = true; break end
 			left -= 1
-			blob = (png :: any)(path) or false
+			blob = (load :: any)(path) or false
 			;(search :: Search).blobs[path] = blob
 		end
 		add(path, blob, Spheres.short(path, home))

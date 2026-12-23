@@ -200,7 +200,7 @@ local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { a
 				C.apply_appearance(ctx.settings, change)
 			end
 		end,
-		png = function(path: string): string? return if path == "/logos/new" then "new-blob" else nil end,
+		logo_image = function(path: string): string? return if path == "/logos/new" then "new-blob" else nil end,
 		look = function(folder: string): any
 			local search = { folder = folder, finding = true, found = {}, blobs = {}, later = function() end }
 			table.insert(looks, search)
@@ -303,7 +303,7 @@ do
 	edit.path.text = "/not/a/png"
 	act("page-field-done")
 	check("file: a PNG that does not load shows its error at the field and writes nothing", #writes == 5 and edit.field == "path"
-		and string.find(Fake.text(tree(ctx)), "Cannot load this PNG", 1, true) ~= nil
+		and string.find(Fake.text(tree(ctx)), "Cannot load this file", 1, true) ~= nil
 		and Fake.has_class(Fake.by_key(Fake.by_key(tree(ctx), "appearance"), "path"), "is-error"))
 	edit.path.text = "  /logos/new  "
 	act("page-field-done")
@@ -366,7 +366,7 @@ do
 	check("search: File looks once, in the page's folder", #looks == 1 and looks[1].folder == ctx.ui.page.cwd and looks[1].folder ~= nil)
 	check("search: a spinner follows the logos in use", #options() == 2 and #Fake.by_class(tree(ctx), "ar-wait-spinner") == 1)
 	local folder, blobs = looks[1].folder, { [looks[1].folder .. "/logo.png"] = "own-blob", ["/logos/new"] = "used-blob" }
-	ctx.png = function(path) return blobs[path] end
+	ctx.logo_image = function(path) return blobs[path] end
 	looks[1].finding, looks[1].found = nil, { folder .. "/logo.png", folder .. "/cut-logo.png" }
 	local found = options()
 	check("search: the found image that loads follows", #found == 2 and Fake.act(found[2]) == "page-file-pick=" .. folder .. "/logo.png")
@@ -522,7 +522,7 @@ do
 	local held = Fake.by_key(tree(ctx), "held")
 	check("cross-window: Undo of a PNG pick keeps the kind of another window's PNG and names the Mark as kept",
 		#writes == 1 and ctx.settings.mark_kinds[name] == "file" and ctx.settings.logos[name] == "/logos/phone"
-			and held ~= nil and string.find(Fake.text(held), "Mark, PNG changed elsewhere; Undo kept them", 1, true) ~= nil)
+			and held ~= nil and string.find(Fake.text(held), "Image, Mark changed elsewhere; Undo kept them", 1, true) ~= nil)
 end
 
 -- The Mac taps a colour, the phone then sets another, the Mac taps Undo: the

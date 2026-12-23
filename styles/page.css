@@ -14,7 +14,7 @@
 	& > .sf-icon {color:var(--t3)}
 }
 .ar-pg-back{flex:none}
-.ar-pg-mark .ar-ptile,.ar-pg-mark .sf-image,.ar-pg-mark .sf-img-frame,.ar-pg-tile .ar-ptile{width:30px;height:30px;border-radius:8px;font:600 15px var(--sans)}
+.ar-pg-mark .ar-ptile,.ar-pg-mark .sf-image,.ar-pg-mark .sf-img-frame,.ar-pg-mark .sf-img-svg,.ar-pg-tile .ar-ptile{width:30px;height:30px;border-radius:8px;font:600 15px var(--sans)}
 .ar-pg-title {
 	display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;max-width:100%;
 	& .ar-pg-title-field {flex:1 1 180px;width:180px;min-width:0}
@@ -93,7 +93,7 @@
 	& .ar-pg-symbol .sf-icon {width:18px;height:18px}
 }
 .ar-pg-logo {
-	& .sf-image,& .sf-img-frame {width:26px;height:26px;border-radius:5px;pointer-events:none}
+	& .sf-image,& .sf-img-frame,& .sf-img-svg {width:26px;height:26px;border-radius:5px;pointer-events:none}
 }
 .ar-pg-error{padding:2px 4px;font:12px var(--sans);color:var(--sf-c-error)}
 .ar-pg-f .ar-set-preview{min-height:0}

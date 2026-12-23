@@ -16,7 +16,7 @@ export type State = {
 	view: C.ProjectSpheres?,
 	repos: { C.LayerRepo }?,
 	home: string,
-	paths: { [string]: string }, -- absolute PNG path by sphere name
+	paths: { [string]: string }, -- absolute image path by sphere name
 	held: { [string]: boolean }, -- the names that projects have
 	projects: { [string]: C.SphereMark }, -- by project name
 }

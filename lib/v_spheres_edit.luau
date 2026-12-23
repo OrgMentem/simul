@@ -571,7 +571,7 @@ local function edit_body(st, ctx, sheet, body)
 		local label = labeled(U.text("", "Logo", "label"), sphere_logo(ctx, s.name) or U.icon("image"),
 			Info.mark(st.ui, "spheres-logo", "Logo", {
 				"Projects in this sphere that have no mark of their own show this logo.",
-				"Pick an image from your projects, or type the path of a PNG file of at most 256 KiB on the host computer.",
+				"Pick an image from your projects, or type the path of a PNG, JPEG or SVG file of at most 256 KiB on the host computer.",
 			}, { below = true, align = "start" }))
 		if live and s.logo then
 			table.insert(label, #label, U.ibutton("remove", "x", "Remove the logo", if st.busy then nil else "sph:logo="))
@@ -579,7 +579,7 @@ local function edit_body(st, ctx, sheet, body)
 		table.insert(body, U.div("sph-label", label, "logo-label"))
 		if live then table.insert(body, logo_choices(st, ctx, sheet)) end
 		table.insert(body, if ro then row("logo", s.logo or "No logo", "image")
-			else input("logo", sheet.logo, "/path/to/logo.png", "sph-path", "Logo, a PNG file (⏎ applies)"))
+			else input("logo", sheet.logo, "/path/to/logo.png", "sph-path", "Logo, an image file (⏎ applies)"))
 		e = error_node(st, "logo")
 		if e then table.insert(body, e) end
 	end

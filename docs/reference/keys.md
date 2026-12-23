@@ -104,7 +104,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | --- | --- |
 | `esc` | Back to the projects |
 | `e` | Edit project appearance |
-| `⏎` | Save the name or PNG path |
+| `⏎` | Save the name or image path |
 | `esc` | Close the appearance menu |
 
 ## Cards (both views)

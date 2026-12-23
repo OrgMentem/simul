@@ -78,11 +78,11 @@ do
 		check("read: facts keep their numbers and others", list.facts.context_warm == 1 and list.facts.latest == "0.70.0" and #list.facts.others == 1 and list.facts.others[1].window == "2")
 		check("read: window, gen, rev and at survive", list.window == "main" and list.gen == "6ae2c000.0.1a2b3c" and list.rev == 42 and list.at == NOW)
 		local previewed: any = clone(sample.list)
-		previewed.agents[2].preview = "Centrelink accepted it. Receipt saved."
+		previewed.agents[2].preview = "The server accepted it. Receipt saved."
 		previewed.agents[3].preview = 5
 		local read_preview = Model.read(previewed)
 		check("read: a closed card's preview survives, a wrong type drops it", read_preview ~= nil
-			and read_preview.agents[2].preview == "Centrelink accepted it. Receipt saved." and read_preview.agents[3].preview == nil)
+			and read_preview.agents[2].preview == "The server accepted it. Receipt saved." and read_preview.agents[3].preview == nil)
 		local windowed: any = clone(sample.list)
 		windowed.agents[1].context_window = 200000
 		windowed.agents[2].context_window = 0

@@ -66,12 +66,26 @@ end
 function V.fix(st, item)
 	if st.model.managed_on or not Write.can_edit(item) then return nil end
 	local value = "=" .. st.stamp .. ":" .. item.index
-	local ready = Write.ready(st)
-	local function verb(label, act) return label, if ready then act .. value else nil end
+	local takes = Write.takes(st)
+	local function verb(label, act) return label, if takes then act .. value else nil end
 	if item.disabled and item.kind ~= "agent" then return verb("Turn on", "kit-w-row-on") end
 	if item.notice or Write.fault_field(st, item) == "description" then return verb("Fix", "kit-w-row-fix") end
 	if item.fault_label == "Lost" then return verb("Rename", "kit-w-row-rename") end
 	return nil
+end
+
+-- A verb that Kit has taken for this item breathes until the change shows (C11): while it runs it takes no second
+-- press, and while it waits a press takes it back.
+local function taken(st, item, node, ...)
+	local op, queued = Write.pending_item(st, item)
+	if not op or not table.find({ ... }, op) then return node end
+	node.p.class ..= " kit-taken"
+	if not queued then
+		node.p.class ..= " is-flying"
+		node.p.actions = nil
+		node.p.attrs["aria-disabled"] = "true"
+	end
+	return node
 end
 
 function V.verbs(st, item, button, row, review)
@@ -81,18 +95,13 @@ function V.verbs(st, item, button, row, review)
 	-- put the caret in, so only Turn on leads their foot.
 	local fix_label, fix = V.fix(st, item)
 	if fix_label and (review or (not row and fix_label == "Turn on")) then
-		-- While its write runs, the pressed verb breathes and takes no second press (C11).
-		local req = st.write.request
-		local flying = st.write_busy and req and req.op == "edit" and req.path == item.path and req.name == item.name
-		local node = button("fix", fix_label, if flying then nil else fix)
-		if flying then node.p.class ..= " kit-pc is-flying" end
-		table.insert(out, node)
+		table.insert(out, taken(st, item, button("fix", fix_label, fix), "on"))
 	end
 	-- It names its item, as Delete does: a press that lands after the cursor moved on still takes this one.
 	local move = button("move", label.move, "kit-w-row-move=" .. st.stamp .. ":" .. item.index)
 	local reason = Write.handoff_reason(item)
 	if reason then move.p.title = label.move .. " · " .. reason end
-	table.insert(out, move)
+	table.insert(out, taken(st, item, move, "move", "remove"))
 	return out
 end
 
@@ -102,7 +111,7 @@ function V.add_delete(st, item, button, acts)
 	local node = button("delete", verb, "kit-w-row-delete=" .. st.stamp .. ":" .. item.index, "kit-del")
 	node.p.attrs["aria-label"] = verb .. " " .. item.name
 	node.p.title = node.p.attrs["aria-label"] .. " (⌫)" .. (if reason then " · " .. reason else "")
-	table.insert(acts, node)
+	table.insert(acts, taken(st, item, node, "delete"))
 end
 
 local function nodes(...)
@@ -131,6 +140,12 @@ function V.fields(st, item, button, editor, read_only)
 		return sheet.errors[name] or Write.field_problem(sheet, name)
 	end
 	local visible = sheet.shown or {}
+	-- A save that was dropped (a sheet opened over it, a refusal), or text kept from before: the field says so,
+	-- with the button that saves it.
+	local function unsaved(name, label, act)
+		table.insert(kids, U.div("kit-acts kit-links", { U.text("kit-note-text", "Not saved yet", "t"),
+			button("save", label, act, "kit-link") }, "unsaved-" .. name))
+	end
 	-- A glob or a condition does nothing while Always is on: the question waits under Globs, or
 	-- under the conditions of a rule that shows no globs.
 	local function always_question()
@@ -139,27 +154,38 @@ function V.fields(st, item, button, editor, read_only)
 			button("always-off", "Turn off Always", "kit-w-always=off", "kit-link") }, "always-q"))
 	end
 	for _, name in sheet.order do
-		if name == "try" and (visible.alwaysApply or sheet.errors.alwaysApply) then
+		local typed = st.field_drafts and st.field_drafts[sheet.item]
+		local dropped = typed and typed.alwaysApply
+		if name == "try" and (visible.alwaysApply or sheet.errors.alwaysApply or dropped) then
 			-- Always leads a rule's own fields: a switch that saves when pressed.
 			local on = Write.always(sheet)
-			table.insert(kids, U.el("div", { key = "field-always", class = "kit-field kit-always" .. (if sheet.errors.alwaysApply then " is-bad" else ""),
+			local saving = sheet.saving == "alwaysApply" or sheet.always_queued ~= nil
+			table.insert(kids, U.el("div", { key = "field-always", class = "kit-field kit-always" .. (if sheet.errors.alwaysApply then " is-bad" else "")
+				.. (if saving then " is-pending" else ""),
 				title = if on then "omp loads this rule in every session" else "omp loads this rule when a glob or condition matches",
 				attrs = { role = "switch", ["aria-checked"] = tostring(on), ["aria-label"] = "Always" },
 				actions = { click = "kit-w-always=" .. (if on then "off" else "on") } }, {
 				U.text("kit-fl", "Always", "label"), U.node("switch", { key = "sw", on = on, aria = "Always" }) }))
-			if sheet.errors.alwaysApply then under("error-always", sheet.errors.alwaysApply) end
+			if sheet.errors.alwaysApply then under("error-always", sheet.errors.alwaysApply)
+			elseif dropped and not saving and dropped.on ~= on then
+				unsaved("always", if dropped.on then "Turn on" else "Turn off", "kit-w-always=" .. (if dropped.on then "on" else "off"))
+			end
 		end
 		if name ~= "try" then
 			if not visible[name] then continue end
 			local why = problem(name)
 			local node = editor(sheet.buffers[name], "editor", list_hint[name] and sheet.lists[name] and list_hint[name]
 				or field_labels[name] or name, mono[name] == true)
-			table.insert(kids, U.div("kit-field" .. (if why then " is-bad" else "") .. (if sheet.focus == name then " is-on" else ""), {
+			-- A field that saves, or waits to, breathes on its label.
+			local saving = sheet.saving == name or sheet.unsaved ~= nil and table.find(sheet.unsaved, name) ~= nil
+				and sheet.buffers[name].text ~= sheet.original[name]
+			table.insert(kids, U.div("kit-field" .. (if why then " is-bad" else "") .. (if sheet.focus == name then " is-on" else "")
+				.. (if saving then " is-pending" else ""), {
 				U.text("kit-fl", field_labels[name] or name, "label"), node }, "field-" .. name))
 			if why then under("error-" .. name, why)
-			elseif sheet.focus ~= name and sheet.saving ~= name and sheet.buffers[name].text ~= sheet.original[name] then
+			elseif sheet.focus ~= name and not saving and sheet.buffers[name].text ~= sheet.original[name] then
 				-- Text kept from before (another item, a visit, a reload): it saves when the reader leaves the field.
-				under("unsaved-" .. name, "Not saved yet", "kit-note-text")
+				unsaved(name, "Save", "kit-w-field-save=" .. name)
 			end
 			if sheet.mine and sheet.mine.key == name then
 				table.insert(kids, U.div("kit-acts kit-links", { button("mine", "Use my text", "kit-w-field-mine", "kit-link") }, "mine-" .. name))
@@ -180,6 +206,15 @@ function V.fields(st, item, button, editor, read_only)
 				if bad then under("bad-" .. key, "This regular expression does not compile.") end
 				if sheet.errors[key] then under("error-" .. key, sheet.errors[key]) end
 				if path_filter then under("path-filter-" .. key, "Path filter for edits and writes", "kit-note-text") end
+			end
+			local waits, part, failed = sheet.saving == "condition", false, sheet.errors.try ~= nil
+			for _, key in sheet.conditions do
+				part = part or sheet.focus == key
+				failed = failed or sheet.errors[key] ~= nil or (sheet.bad_regex and sheet.bad_regex[key]) == true
+			end
+			for _, name in sheet.unsaved or {} do waits = waits or name == "try" or name:match("^regex%-") ~= nil end
+			if not (waits or part or failed) and Write.conditions_changed(sheet) then
+				unsaved("condition", "Save", "kit-w-field-save=condition")
 			end
 			-- The tester needs a regex to test; once it shows, it stays.
 			local tester = visible.try == true or sheet.buffers.try.text ~= ""
@@ -878,11 +913,15 @@ function V.sheet(st, button, overlay, field)
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
 	local function choices()
 		local rows = Write.choices(st, sheet)
+		local digits = Write.digit_rows(rows)
 		for _, row in rows do
+			local digit = table.find(digits, row)
 			table.insert(kids, U.el("button", { key = row.key, title = row.text,
 				class = "sph-choice-row" .. (if row.act then "" else " is-current") .. (if row.act and row.act == sheet.choice then " is-cur" else ""),
-				actions = row.act and { click = row.act } or nil }, { U.icon(row.icon), U.text("sph-value", row.text, "title"),
-					U.text("kit-o kit-to-w", row.hint or "", "hint") }))
+				actions = row.act and { click = row.act } or nil }, nodes(U.icon(row.icon), U.text("sph-value", row.text, "title"),
+					U.text("kit-o kit-to-w", row.hint or "", "hint"),
+					-- The digit that takes the row.
+					if digit then U.keycap({ keys = { tostring(digit) } }) else nil)))
 		end
 		return #rows
 	end

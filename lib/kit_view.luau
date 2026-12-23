@@ -10,6 +10,7 @@ local Writes = require("./kit_write_view")
 local SourceView = require("./kit_source_view")
 local Sources = require("./kit_sources")
 local Git = require("./kit_git")
+local Walk = require("./kit_walk")
 local StartBudget = require("./start_budget")
 local V = {}
 local INFO = "Kit shows what a new omp session can use in each sphere's projects folder. Unknown means Kit cannot check what loads there."
@@ -77,7 +78,8 @@ end
 -- the primary fill, because it only opens a draft that Apply commits. The title names the item and
 -- the whole folder. While Kit plans the draft, the glyph breathes (C11).
 local function project_button(key, label, icon, act, title, flying)
-	local node = button(key, label, act, "kit-pc" .. (if flying then " is-flying" else ""))
+	-- "queued": it waits behind another write, and a press takes it back.
+	local node = button(key, label, act, "kit-pc" .. (if flying == "queued" then " kit-taken" elseif flying then " is-flying" else ""))
 	table.insert(node.c, 1, U.icon(icon))
 	node.p.title, node.p.attrs["aria-label"] = title, title
 	return node
@@ -194,6 +196,8 @@ local function display(st, phone)
 end
 
 function V.find(st, cap)
+	local panel = if st.display then display(st, false) else nil
+	st.display_walk = if panel then { scope = "display", menu = true, list = Walk.collect(st, panel, "", {}) } else nil
 	local clear
 	if st.query.text ~= "" then
 		clear = U.ibutton("x", "x", "Clear Find", "kit-find-clear", "ar-row-x")
@@ -205,7 +209,7 @@ function V.find(st, cap)
 		-- Not the layers mark or the eye: in Projects they mean the layers and
 		-- the shown spheres (C13). Kit's control arranges its table.
 		first = Nav.display("display", "Kit display", "kit-display", st.display == true, nil, "table"),
-		panel = if st.display then display(st, false) else nil,
+		panel = panel,
 	})
 end
 
@@ -215,12 +219,18 @@ end
 function V.hints(st, mode)
 	local hide = mode == "off" or st.find or st.project_focus
 	local writable = st.model and not st.model.managed_on
-	local keys = Keys.hints()
-	-- Pick and Move change Kit; another host's Kit keeps the moving keys only.
-	if st.model and not writable then keys = { keys[1], keys[2] } end
+	-- What the keys go to: the field of more than one line, the open item, else the table. A sheet's hints
+	-- replace these once it draws (`V.walk`).
+	local fields = st.fields
+	local focus = if fields and fields.focus and fields.lists and Write.multiline(fields, fields.focus)
+		then (if fields.lists[fields.focus] then "list" else "lines") elseif st.selected then "item" else "table"
+	local box = if not hide then U.div("ar-hints kit-hints", Keys.hints(focus, not st.model or writable), "hints") else nil
+	st.hints_box = box
 	local side = if st.model and not st.selected then sphere_row(st, " kit-land") else nil
-	return U.div("ks-footer", nodes(side, if not hide then U.div("ar-hints kit-hints", keys, "hints") else nil,
-		if writable and not st.write.form then SourceView.add(st) else nil), "kit-controls")
+	local add = if writable and not st.write.form then SourceView.add(st) else nil
+	local menu = add and add.c[2]
+	st.menu_walk = if menu then { scope = "menu", menu = true, list = Walk.collect(st, menu, "", {}) } else nil
+	return U.div("ks-footer", nodes(side, box, add), "kit-controls")
 end
 
 local tokens = Model.tokens
@@ -500,6 +510,42 @@ local function mark(cell)
 	return nil
 end
 
+-- A cell's state in words, for a screen reader.
+local function said_words(cell)
+	if cell.loaded_as then return "loads as " .. cell.loaded_as
+	elseif cell.tone == "open" then return "loads"
+	elseif cell.tone == "deny" then return if cell.list then "denied by list " .. cell.list else "denied"
+	elseif cell.tone == "restricted" then return if cell.list then "not allowed by list " .. cell.list else "not allowed"
+	elseif cell.tone == "off" and cell.file then return "off in its file"
+	elseif cell.tone == "absent" then return "does not load" end
+	return string.lower(cell.label)
+end
+
+-- What a press on the cell or chip does now (kit_write `kit-w-cell-quick`, `give`); with `phone`, on the
+-- phone's cell, which opens the choices.
+local function press_words(st, item, col, give, phone)
+	local request = st.write.request
+	if give then
+		return if (not request or Write.queues(st)) and Write.give_count(st, item, col) == 1 then "Press to give"
+			else "Press for choices"
+	end
+	if phone then return "Press for choices" end
+	-- While Kit writes, a click waits its turn and still does what it names (`Write.queues`).
+	if request and not Write.queues(st) then
+		local same = (request.op == "deny" or request.op == "lift" or request.op == "allow") and request.path == item.path
+			and request.name == item.name and request.kind == item.kind and request.spheres and request.spheres[1] == col.name
+		return if same then "Press to take the draft back" else "Press for choices"
+	end
+	local after = Write.quick_result(st, item, col)
+	return if after == "deny" then "Press to deny" elseif after == "open" then "Press to allow" else "Press for choices"
+end
+
+-- What a press does on a cell or chip that already shows a change: one that waits its turn is taken back.
+local function waiting_words(st, item, col)
+	local _, queued = Write.pending_cell(st, item, col)
+	return if queued then ". Press to take it back" else ""
+end
+
 -- A Mac cell, or with `phone` the phone's one cell for the sphere in view,
 -- which the row draws beside the Mac's cells (kit.css shows one of them).
 -- `bare`: a Mac cell without its mark, where the row says the state once.
@@ -514,27 +560,28 @@ local function cell_node(st, item, col, phone, bare)
 	end
 	-- An empty cell has nothing to turn off: its tap gives the item to the sphere (kit_write `give`).
 	-- A phone's tap opens the choices; a Mac's click drafts at once (kit_state).
-	local give = Write.left_out(item, col) and Write.give_count(st, item, col) > 0
-	local action = if give or (cell.tone ~= "absent" and Write.can_deny(item))
+	local takes, give = Write.cell_takes(st, item, col)
+	local action = if takes
 		then (if phone then "kit-w-cell-pick=" else "kit-w-cell-row=") .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
 	local staged, pending = Writes.deny_mark(st, item, col)
 	local tone = " is-" .. (TONES[cell.tone] or cell.tone)
 	local title = col.name .. ": " .. (cell.reason or cell.label)
-	local label = col.name .. ": " .. cell.label
+	local said = said_words(cell)
 	local kids
 	if pending then
 		-- The click's result, breathing until the scan after the change shows it (C11).
 		local open = staged == "open"
 		class ..= " is-pending"
 		tone = if open then " is-on" else " is-off"
-		label = col.name .. (if open then ": gets it" else ": Denied")
-		title = label
+		title = col.name .. (if open then ": gets it" else ": Denied")
+		said = if open then "loads after this change" else "denied after this change"
 		local glyph = if open then U.el("span", { key = "m", class = "kit-dot" }) else U.icon(STATE_ICONS.deny)
 		kids = if phone then nodes(glyph, if open then nil else U.text("kit-st-t", "Denied", "state")) else { glyph }
 	elseif staged then
 		class ..= if staged == "open" then " is-gain" else " is-lose"
-		label = col.name .. (if staged == "open" then " gets it after Apply" else " loses it after Apply")
-		title, kids = label, { U.icon(if staged == "open" then "plus" else "minus") }
+		title = col.name .. (if staged == "open" then " gets it after Apply" else " loses it after Apply")
+		said = if staged == "open" then "loads after Apply" else "does not load after Apply"
+		kids = { U.icon(if staged == "open" then "plus" else "minus") }
 	elseif phone then
 		-- A plain "gets it" has no mark, and a row the sphere does not get stays
 		-- in its bundle, dim (kit.css), and says so. A fault can keep an item
@@ -547,7 +594,7 @@ local function cell_node(st, item, col, phone, bare)
 				return U.el("span", { key = key, class = class .. tone, title = col.name .. " does not get it" },
 					{ U.text("kit-st-t", "Does not get", "state") })
 			end
-			label, title = col.name .. ": Not loaded", col.name .. ": " .. cell.reason
+			said, title = "not loaded", col.name .. ": " .. cell.reason
 		end
 		-- The Mac's marks, and words for the state.
 		-- A review covers the whole kit, so its rows keep only the mark.
@@ -558,7 +605,7 @@ local function cell_node(st, item, col, phone, bare)
 		-- The plus shows on hover: the click gives the item (kit.css).
 		class ..= " is-give"
 		kids = { U.icon("plus") }
-		title, label = "Give to " .. col.name, "Give to " .. col.name
+		title, said = "Give to " .. col.name, "does not load"
 	elseif bare then
 		kids = nil
 	elseif not col.checked and cell.tone == "unknown" then
@@ -567,6 +614,10 @@ local function cell_node(st, item, col, phone, bare)
 	else
 		kids = nodes(mark(cell))
 	end
+	-- "code-review in clients: loads. Press to deny"
+	local label = item.name .. " in " .. col.name .. ": " .. said
+		.. (if not action then "" elseif not pending then ". " .. press_words(st, item, col, give, phone)
+			elseif phone then "" else waiting_words(st, item, col))
 	return U.el(if action then "button" else "span", { key = key, class = class .. tone,
 		title = title, attrs = { ["aria-label"] = label }, actions = if action then { click = action } else nil,
 	}, kids)
@@ -643,11 +694,16 @@ local function row(st, item, cols)
 	end
 	local out = not st.review and col and Model.cell(item, col).tone == "absent"
 	local cur = st.cursor_key == item.key
+	local taken = Write.pending_item(st, item) ~= nil
 	-- The keyboard's row holds the target of the cursor's reveal: it reaches past the fixed headings (kit.css).
 	if cur then table.insert(kids, U.el("span", { key = "reach", class = "kit-reach" })) end
+	local name = item.name .. (if Model.is_new(st, item) then ", new learned skill" else "")
+		.. (if item.notice then ", fault" else "")
 	return U.div("kit-r" .. (if cur then " is-cur" else "") .. (if st.selected == item.key then " is-sel" else "")
 		.. (if out then " is-out" .. (if st.only then " is-dim" else "") elseif shelf then " is-dim" else "") .. (if chips then " kit-ch-dk" else ""), nodes(
-		U.el("div", { class = "kit-n", key = "n", title = item.name, attrs = { role = "button" }, actions = { click = "kit-row=" .. value } }, kids),
+		U.el("div", { class = "kit-n" .. (if taken then " is-pending" else ""), key = "n", title = item.name,
+			attrs = { role = "button", ["aria-label"] = name },
+			actions = { click = "kit-row=" .. value } }, kids),
 		if col then cell_node(st, item, col, true) else nil,
 		U.div("kit-cells", entries, "cells")
 	), "r" .. item.index)
@@ -666,7 +722,7 @@ local function group_head(st, group, index, cols)
 	local label = span or (if col and col.own == source then "Own bundle" elseif col and path and col.bundles_by_path[path] then "Also use" else nil)
 	local git = st.sources.by_bundle[source.path]
 	local fold = "kit-fold-group=" .. index
-	local attrs = { role = "button", ["aria-expanded"] = tostring(not folded) }
+	local attrs = { role = "button", ["aria-label"] = source.label, ["aria-expanded"] = tostring(not folded) }
 	local icon = if kind == "review" then (if st.review == "fault" then "warn" else "flame")
 		elseif kind ~= "rest" then GROUP_ICONS[kind] or KIND_ICONS[source.label] or "box" else nil
 	local source_nodes = if git then nodes(
@@ -769,7 +825,7 @@ local function row_notice_parts(st, index, item)
 	local ready = not changes or Kit.can_propose(st)
 	local key = "proactive-" .. index
 	if kind == "broken-skill" and n.category == "blank-description" and item and Write.can_edit(item) and not st.model.managed_on then
-		return key, title, detail, icon, "Fix", if Write.ready(st) then "kit-w-row-fix=" .. st.stamp .. ":" .. item.index else nil
+		return key, title, detail, icon, "Fix", if Write.takes(st) then "kit-w-row-fix=" .. st.stamp .. ":" .. item.index else nil
 	end
 	if kind == "rule-secret" and n.line and item then
 		local more = if st.model.managed_on then nil
@@ -875,17 +931,22 @@ local function chip(st, item, col, mixed)
 	local fault = (item.notice ~= nil or item.proactive_fault == true or (cell and cell.fault == true)) and Model.is_fault(st, item)
 	local twin = col and #twins(item, col) > 0
 	local new = Model.is_new(st, item)
+	-- A Delete or a Move that Kit has taken (`Write.pending_item`): its mark breathes.
+	local taken = Write.pending_item(st, item)
 	-- A fault keeps its state's mark where it has one (off in file). A namesake needs no mark: its
 	-- bundle's name tells the two apart.
-	local glyph = if blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
+	local glyph = if taken == "delete" then "trash" elseif taken == "move" or taken == "remove" then "arrow-right"
+		elseif blocked then "circle-stop" elseif on then "check" elseif pending then (if staged == "deny" then STATE_ICONS.deny else nil)
 		elseif staged == "open" then "plus" elseif staged then "minus"
 		elseif Writes.mark(st, item) then "arrow-right" elseif fault then (cell and state_icon(cell)) or "warn"
 		elseif new then "flame" elseif out then "circle-dashed" elseif closed then closed_icon(cell) else nil
 	local class = "kit-chip-i" .. (if on then " is-on" else "") .. (if blocked then " is-blocked" else "")
-		.. (if pending then " is-pending" elseif staged then " is-staged" else "")
+		.. (if pending or taken then " is-pending" elseif staged then " is-staged" else "")
 		.. (if fault then " is-fault" else "") .. (if new then " is-new" else "")
 		.. (if out then " is-out" elseif closed then " is-off" else "")
 	local state = if col then where_state(st, item, col, cell) else nil
+	if pending then state = (if staged == "open" then "Allowing in " else "Denying in ") .. col.name
+	elseif staged then state = state .. " · " .. (if staged == "open" then "gets it after Apply" else "loses it after Apply") end
 	if state and twin then state ..= " · another item has this name" end
 	if blocked then state = (if state then state .. " · " else "") .. "Cannot move: " .. (Write.handoff_reason(item) or "Kit cannot change it") end
 	-- Grouped by kind, a kind's paragraph mixes bundles: the label names the
@@ -893,6 +954,8 @@ local function chip(st, item, col, mixed)
 	local by_kind = st.by_kind or mixed
 	local bundle = if by_kind and #item.same_name > 1 then item.group.label else nil
 	local label = item.name .. (if by_kind then " · " .. item.group.label else "") .. (if state then " · " .. state else "")
+		.. (if fault then " · Fault" .. (if item.notice then ": " .. item.notice else "") else "")
+		.. (if new then " · New learned skill" else "")
 	-- A Kit that another host manages picks nothing: a tap opens the item.
 	local value = st.stamp .. ":" .. item.index
 	local picking = not st.model.managed_on and selecting(st)
@@ -1021,7 +1084,8 @@ local function not_loaded(st, col, shelf)
 	-- Find shows its matches without another tap.
 	local open = st.not_loaded_open == true or st.query.text ~= ""
 	local title = "Not loaded in " .. col.name
-	local kids = { U.el("div", { key = "head", class = "kit-r kit-g kit-nl-h", attrs = { role = "button", ["aria-expanded"] = tostring(open) },
+	local kids = { U.el("div", { key = "head", class = "kit-r kit-g kit-nl-h",
+		attrs = { role = "button", ["aria-label"] = title, ["aria-expanded"] = tostring(open) },
 		actions = { click = "kit-not-loaded" } }, { U.div("kit-n", { U.icon(if open then "chev" else "chev-r"), U.text("kit-g-t", title, "t"),
 			U.text("kit-g-w", tostring(total), "n") }, "n") }) }
 	if open then
@@ -1040,20 +1104,6 @@ local function not_loaded(st, col, shelf)
 	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
 end
 
--- A scan notice that names no item (a file Kit cannot read, a check that
--- did not run) has no row: the faults review lists each one Find matches.
--- Find reads a notice's words and its path, as it reads an item's.
-local function matching_orphans(st)
-	local orphans = {}
-	local query = string.lower(st.query.text)
-	for i, notice in (st.review == "fault" and st.model.orphans) or {} do
-		if query == "" or string.find(string.lower(notice.message .. " " .. (notice.path or "")), query, 1, true) then
-			table.insert(orphans, { index = i, notice = notice })
-		end
-	end
-	return orphans
-end
-
 -- The phone's open review leads with its name and ×, back to the loadout or
 -- the bundles: the Notices line that opened it is gone, and a phone has no
 -- esc. The Mac keeps its lit control above the table. During Find it counts
@@ -1064,7 +1114,7 @@ local function review_head(st)
 			local total = st[r.count] or 0
 			local count = tostring(total)
 			if st.query.text ~= "" then
-				local shown = #matching_orphans(st)
+				local shown = #Model.orphans_matching(st)
 				for _, group in st.groups do
 					if group.source.kind == "review" then shown += #group.rows end
 				end
@@ -1096,7 +1146,7 @@ local function heavy_verbs(st, item, col)
 	if st.model.managed_on then return {} end
 	local value = st.stamp .. ":" .. item.index
 	-- Off while Kit cannot take a write, so no press is lost.
-	local ready = Write.ready(st)
+	local ready = Write.takes(st)
 	local verbs = {}
 	if item.kind == "rule" and Write.can_edit(item) then
 		table.insert(verbs, { label = "Make conditional", act = if ready then "kit-heavy=conditional:" .. value else nil, icon = "pen" })
@@ -1355,9 +1405,19 @@ local function grid(st, cols, head)
 		local list = needs_you(st, col, false)
 		if list then table.insert(groups, list) end
 	end
+	-- The lines under the cursor's row, whose verbs Tab walks (`V.body`), and after the controls over the
+	-- table, what it walks of the table itself: every line that is not an item's.
+	local under
+	local table_lines = {}
+	local function walked(node, at)
+		table.insert(table_lines, { node = node, path = ".matrix.grid.rows." .. at })
+	end
 	local base = #groups
 	if not st.review then
-		for _, entry in SourceView.index(st) do table.insert(groups, entry) end
+		for _, entry in SourceView.index(st) do
+			table.insert(groups, entry)
+			walked(entry, entry.p.key)
+		end
 	end
 	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
 	-- Set again below while "Not loaded" or the loadout draws its chips.
@@ -1404,8 +1464,10 @@ local function grid(st, cols, head)
 		if not prev or Kit.folded(st, st.groups[prev].source) or st.query.text ~= "" then return end
 		local source = st.groups[prev].source
 		if source.other then
-			table.insert(rows, auxiliary_row(st, cols, "other", "is-other", { U.text("kit-o", "Other files", "t"),
-				button("open", "Open bundle folder", "kit-other=" .. source.path, "kit-o-b", "folder-open") }))
+			local other = auxiliary_row(st, cols, "other", "is-other", { U.text("kit-o", "Other files", "t"),
+				button("open", "Open bundle folder", "kit-other=" .. source.path, "kit-o-b", "folder-open") })
+			table.insert(rows, other)
+			walked(other, "g" .. prev .. ".other")
 		end
 	end
 	for _, entry in st.rows do
@@ -1424,6 +1486,7 @@ local function grid(st, cols, head)
 			end
 			local above = #rows
 			if source then for _, line in SourceView.lines(source) do table.insert(rows, line) end end
+			for _, line in rows do walked(line, "g" .. prev .. "." .. line.p.key) end
 			local node = U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), rows, "g" .. prev)
 			table.insert(groups, node)
 			if chips then pending = { at = #rows + 1, kinds = {}, node = node, lines = #rows > above or nil } end
@@ -1463,6 +1526,9 @@ local function grid(st, cols, head)
 			-- own takes the whole width, so its lines stay under it.
 			if #rows >= lines_at then item_row.p.class ..= " has-nt" end
 			if st.review then table.insert(rows, review_line(st, item)) end
+			if item.key == st.cursor_key then
+				under = { path = ".matrix.grid.rows.g" .. prev, nodes = table.move(rows, lines_at, #rows, 1, {}) }
+			end
 		elseif entry.more then
 			local label = if entry.full then "Show fewer" else "… " .. tostring(entry.more) .. " more"
 			local more = auxiliary_row(st, cols, "more", "is-more", { button("fold", label, "kit-fold=" .. prev, "kit-more") })
@@ -1478,8 +1544,10 @@ local function grid(st, cols, head)
 				end
 			end
 			table.insert(rows, more)
+			walked(more, "g" .. prev .. ".more")
 		end
 	end
+	st.row_lines, st.table_lines = under, table_lines
 	finish_group()
 	if chips and col then
 		local section = not_loaded(st, col)
@@ -1495,12 +1563,14 @@ local function grid(st, cols, head)
 		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
 			else "… Show " .. Kit.ROW_STEP .. " of " .. st.hidden_rows .. " more rows"
 		-- The loadout draws every match itself: the Mac's next rows are not the phone's.
-		table.insert(groups, U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more"))
+		local more = U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more")
+		table.insert(groups, more)
+		walked(more, "rows-more")
 	end
 	-- A scan notice that names no item (a file Kit cannot read, a check that
 	-- did not run) has no row above: the faults list shows each one, or the
 	-- count would promise rows that never show.
-	local orphans = matching_orphans(st)
+	local orphans = Model.orphans_matching(st)
 	if #orphans > 0 then
 		local lines = { U.div("kit-r kit-g is-flat", { U.div("kit-n", { U.icon("file"), U.text("kit-g-t", "Scan notices", "t"),
 			U.text("kit-g-w", tostring(#orphans), "n") }, "n") }, "head") }
@@ -1509,12 +1579,14 @@ local function grid(st, cols, head)
 			local notice = entry.notice
 			local path = notice.path and notice.path:sub(1, 1) == "/" and notice.path
 			table.insert(lines, U.el("div", { key = "n" .. entry.index, class = "kit-nt" .. (if path then " is-tap" else ""), title = if path then "Open in editor" else nil,
-				attrs = if path then { role = "button" } else nil,
+				attrs = if path then { role = "button", ["aria-label"] = "Open in editor: " .. notice.message } else nil,
 				actions = if path then { click = "kit-notice-open=" .. st.stamp .. ":" .. entry.index } else nil }, nodes(
 				U.icon("warn"), U.text("kit-nt-t", U.sentence(notice.message), "t"),
 				if notice.path then U.text("kit-nt-p", Model.short(notice.path, st.model.home), "p") else nil)))
 		end
-		table.insert(groups, U.div("kit-grp", lines, "notices"))
+		local notices = U.div("kit-grp", lines, "notices")
+		table.insert(groups, notices)
+		walked(notices, "notices")
 	end
 	-- `base` counts the loadout's nodes too: "No matches" shows on the phone under its review lines.
 	local empty = if #groups == base then U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
@@ -1655,7 +1727,8 @@ end
 -- where the pane beside the table may not be drawn.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
-	local children, shown = {}, 0
+	st.row_lines, st.table_lines = nil, nil
+	local children, shown, head, matrix_body = {}, 0, nil, nil
 	if status_text and status_text ~= "ready" then
 		-- Simul's Arena: Spheres is absent, older or newer than this Simul, or
 		-- not loaded. Simul draws this without Spheres' kit.css, so the
@@ -1688,14 +1761,41 @@ function V.body(st, status_text, cx)
 		-- Every sphere has its column; past the room the table gets, the body scrolls sideways.
 		local cols = model.columns
 		shown = #cols
-		table.insert(children, grid(st, cols, headings(st, cols, busy)))
+		head = headings(st, cols, busy)
+		matrix_body = grid(st, cols, head)
+		table.insert(children, matrix_body)
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end
 	-- The pane beside the table: the open item, a source's details or the spheres (kit.css says which
 	-- fit). An open item is at least 380 px at the right edge, and the table gives it the room.
-	local panel = if st.model then (if st.selected then item_detail(st)
-		else (st.wide and SourceView.inspector(st)) or sphere_inspector(st)) else nil
+	local source = if st.model and not st.selected and st.wide then SourceView.inspector(st) else nil
+	local panel = if st.model then (if st.selected then item_detail(st) else source or sphere_inspector(st)) else nil
+	-- What Tab walks in this body: the open item, or a source's pane (which holds the keys, as a sheet does).
+	-- Else the table: the verbs under the cursor's row, then the controls over it (the states with their verbs,
+	-- the reviews), its bundle heads and lines, and the pane of the chosen sphere.
+	local walk
+	if panel and st.selected then
+		walk = { scope = "i:" .. st.selected, list = Walk.collect(st, panel, "main.app.body.kit." .. panel.p.key, {}) }
+	elseif source then
+		walk = { scope = "p:" .. st.sources.form.id, sheet = true,
+			list = Walk.collect(st, source, "main.app.body.kit." .. source.p.key, {}) }
+	else
+		local list = {}
+		local function add(node, path) Walk.collect(st, node, "main.app.body.kit" .. path, list) end
+		if st.cursor_key and st.row_lines then
+			for _, node in st.row_lines.nodes do add(node, st.row_lines.path .. "." .. node.p.key) end
+		end
+		for _, node in children do
+			if node ~= matrix_body then add(node, ".matrix." .. node.p.key) end
+		end
+		-- The reviews; a sphere's heading has `h` and `l`.
+		if head then add(head.c[1], ".matrix.grid.rows.headings.n") end
+		for _, line in st.table_lines or {} do add(line.node, line.path) end
+		if st.only and panel then add(panel, "." .. panel.p.key) end
+		walk = { scope = "table", list = list }
+	end
+	st.body_walk = walk
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
 	return U.el("div", { key = "kit", class = "kit-a" .. (if st.write.form then " is-editing" else "")
 		.. (if status_text and status_text ~= "ready" then " ar-kit-out" else ""),
@@ -1760,6 +1860,7 @@ local function chip_bar(st)
 end
 
 function V.footer(st)
+	st.foot_walk = nil
 	if not st.model then return {} end
 	local writable = not st.model.managed_on
 	local bar, slim
@@ -1797,6 +1898,11 @@ function V.footer(st)
 	-- is-find: with the keyboard up, the Undo line gives its room to the list.
 	-- The Mac shows the bar alone.
 	local srow = sphere_row(st)
+	-- Tab walks the bar's buttons after the body's (`V.walk`).
+	if bar then
+		st.foot_walk = Walk.collect(st, bar, "", {})
+		for _, entry in st.foot_walk do entry.fixed = true end
+	end
 	return { U.div("kit-foot" .. (if chipbar then " is-chip" else "") .. (if st.find then " is-find" else ""),
 		nodes(bar, chipbar, srow), "kit-foot") }
 end
@@ -1877,19 +1983,18 @@ local function who_chip(st, item, value, sphere)
 	-- A namespace gets it under another name.
 	local namespaced = reach.loaded_as ~= nil
 	-- A sphere that does not get it: the tap gives it (kit_write `give`), and the chip shows a plus.
-	local give = Write.left_out(item, sphere) and Write.give_count(st, item, sphere) > 0
+	local takes, give = Write.cell_takes(st, item, sphere)
 	-- Stamped with the item and the column, as a cell is: a scan that reorders them drops a late tap.
-	local action = if give or (reach.tone ~= "absent" and Write.can_deny(item)) then "kit-w-cell-row=" .. value .. ":" .. sphere.index
+	local action = if takes then "kit-w-cell-row=" .. value .. ":" .. sphere.index
 		-- A ? with no sheet: a tap says why, as a phone shows no tip.
 		elseif reach.label == "Varies by project" then "kit-why=" .. value
 		else nil
 	local staged, pending = Writes.deny_mark(st, item, sphere)
 	local tone = if pending then (if staged == "open" then "on" else "off")
 		elseif reach.tone == "absent" or give then "none" elseif namespaced then "on" else TONES[reach.tone] or reach.tone
-	local said = if pending then (if staged == "open" then "gets it" else "Denied")
-		elseif give or reach.tone == "absent" or (reach.plain and reach.tone == "off") then "does not get it"
-		elseif reach.tone == "open" then "gets it" elseif namespaced then "gets it as " .. reach.loaded_as
-		else reach.label
+	local said = if pending then (if staged == "open" then "loads after this change" else "denied after this change")
+		elseif give or (reach.plain and reach.tone == "off") then "does not load"
+		else said_words(reach)
 	local icon = if pending then (if staged == "open" then "check" else STATE_ICONS.deny)
 		elseif give then "plus" elseif reach.tone == "open" then "check" else closed_icon(reach)
 	-- omp skips a broken item's file: a fault, not a plain "does not get it".
@@ -1897,10 +2002,17 @@ local function who_chip(st, item, value, sphere)
 	local mark = if namespaced and not pending then U.el("span", { key = "ns", class = "kit-half" }) else U.icon(icon)
 	local title = if give and not pending then "Give to " .. sphere.name
 		else sphere.name .. ": " .. (if pending then said else reach.reason or reach.label)
-	local name = sphere.name .. ": " .. said
+	-- The chip is a toggle: pressed while the sphere gets the item.
+	local cell_act = takes and action
+	local name = item.name .. " in " .. sphere.name .. ": " .. said
+		.. (if cell_act and pending then waiting_words(st, item, sphere)
+			elseif cell_act then ". " .. press_words(st, item, sphere, give, false)
+			elseif action then ". Press for the reason" else "")
+	local pressed = if pending then staged == "open" else reach.tone == "open" or reach.tone == "namespace"
 	return U.el(if action then "button" else "span", { key = "c" .. sphere.index,
 		class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
-		title = title, attrs = { ["aria-label"] = name }, actions = if action then { click = action } else nil,
+		title = title, attrs = { ["aria-label"] = name, ["aria-pressed"] = if cell_act then tostring(pressed) else nil },
+		actions = if action then { click = action } else nil,
 	}, { mark, U.text("", sphere.name, "name") })
 end
 
@@ -2016,6 +2128,14 @@ local function projects_block(st, item)
 	if not open then return U.div("kit-field kit-proj", { head }, "projects-box") end
 	local request = st.write.request
 	local kids = { head }
+	-- A project verb that waits behind another write (`Write.act`).
+	local function waits(folder)
+		for _, row in st.cell_queue or {} do
+			if row.draft and row.key == item.key and row.draft.inProjects[1] == folder then return "queued" end
+		end
+		return nil
+	end
+	local takes = Write.takes(st)
 	for i, entry in entries do
 		local where = Model.short(entry.project, model.home)
 		local lift = entry.lift and Write.can_deny(item)
@@ -2023,9 +2143,9 @@ local function projects_block(st, item)
 			and request.inProjects and request.inProjects[1] == entry.project
 		table.insert(kids, U.div("kit-pd", nodes(U.icon(STATE_ICONS.deny),
 			U.text("kit-pd-l", "Off in " .. where .. (if entry.lift then "" else " · list " .. entry.list), "l"),
-			if lift then project_button("on", "Allow", "check", if st.write_busy then nil
+			if lift then project_button("on", "Allow", "check", if flying or not takes then nil
 				else "kit-w-project-lift=" .. Write.project_value(st, item, Write.project_lift_value(entry)),
-				"Allow " .. item.name .. " in " .. where, flying) else nil), "pd" .. i))
+				"Allow " .. item.name .. " in " .. where, flying or waits(entry.project)) else nil), "pd" .. i))
 	end
 	if more > 0 then
 		table.insert(kids, U.div("kit-pd", { U.icon(STATE_ICONS.deny),
@@ -2056,8 +2176,8 @@ local function projects_block(st, item)
 				and request.inProjects[1] == change.path
 			table.insert(kids, U.div("kit-seg", { project_button("project",
 				(if off then "Deny in " else "Allow in ") .. leaf(change.path), if off then STATE_ICONS.deny else "check",
-				if st.write_busy then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
-				(if off then "Deny " else "Allow ") .. item.name .. " in " .. where, flying) }, "project-change"))
+				if flying or not takes then nil else change.act .. "=" .. Write.project_value(st, item, change.path),
+				(if off then "Deny " else "Allow ") .. item.name .. " in " .. where, flying or waits(change.path)) }, "project-change"))
 		end
 		-- A check that failed, or a project verb whose check shows no change there: at the control.
 		if st.project_error then table.insert(kids, U.text("kit-write-error", st.project_error, "check-error")) end
@@ -2200,6 +2320,7 @@ item_detail = function(st)
 	local leave = if typing then { click = "kit-w-field-leave" } else nil
 	local head = pane_head(item.name, ICONS[item.kind] or "file", "kit-close", "Close")
 	head.p.actions = leave
+	if Write.pending_item(st, item) then head.p.class ..= " is-pending" end
 	return U.div("kit-insp kit-item-panel", {
 		head,
 		U.el("div", { key = "body", class = "kit-insp-b", actions = leave }, { content }),
@@ -2207,9 +2328,20 @@ item_detail = function(st)
 	}, "kit-item")
 end
 
-function V.sheet(st)
-	if not st then return nil end
+-- Every key of Kit, on a host with no keys sheet of its own (`own_keys`, its other keys).
+local function keys_sheet(st)
+	local rows = {}
+	for _, list in { Keys.rows, st.callbacks.own_keys } do
+		for _, row in list do
+			table.insert(rows, U.div("kit-key", { U.keycap({ keys = row.keys }), U.text("kit-key-l", row.label) }, "k" .. #rows))
+		end
+	end
+	return overlay("kit-keys", "Keys", "keyboard", "kit-keys-close", { U.div("kit-keys", rows, "keys") }, {})
+end
+
+local function sheet_tree(st)
 	if not st.active or not st.model then return kit_hint(st) end
+	if st.keys then return keys_sheet(st) end
 	if st.history and not st.model.managed_on then return Writes.history(st, button, overlay) end
 	if (st.secrets and st.secrets.form) or Write.secret_draft(st)
 		or (st.write.plan and not st.recover_id and not (st.write.auto and st.write_busy)
@@ -2271,6 +2403,35 @@ function V.sheet(st)
 	local guide = kit_hint(st)
 	if guide then return guide end
 	return nil
+end
+
+-- Ends a render's walk, once the sheet of this render is known (`tree`, a `V.overlay`): a sheet holds the walk
+-- and its own hints, else the body's walk stands.
+function V.walk(st, tree)
+	local walk = st.add_menu and st.menu_walk or st.display and st.display_walk or st.body_walk
+	if not tree and walk and walk == st.body_walk and not walk.sheet and st.foot_walk then
+		walk = { scope = walk.scope, list = table.move(st.foot_walk, 1, #st.foot_walk, #walk.list + 1, table.clone(walk.list)) }
+	end
+	if tree then
+		local panel = tree.c[1].c[1]
+		-- A sheet owns the page, whichever it is: the presses that waited go, as a press behind it would.
+		Write.drop_waiting(st)
+		local form = st.write.form
+		walk = { sheet = true, scope = table.concat({ "s", panel.p.key, tostring(panel.p.head),
+			tostring(form and form.serial or st.write.request or ""), st.recovery and st.recovery.id or "" }, ":"),
+			list = Walk.collect(st, tree, "layer", {}) }
+		if st.hints_box then
+			st.hints_box.c = Keys.hints(if form and next(form.buffers) == nil and #Write.choices(st, form) > 0 then "choices" else "sheet")
+		end
+	end
+	Walk.draw(st, walk, if st.api.now then st.api.now() else nil)
+end
+
+function V.sheet(st)
+	if not st then return nil end
+	local tree = sheet_tree(st)
+	V.walk(st, tree)
+	return tree
 end
 
 return V

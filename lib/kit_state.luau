@@ -7,6 +7,7 @@ local Write = require("./kit_write")
 local Sources = require("./kit_sources")
 local Git = require("./kit_git")
 local StartBudget = require("./start_budget")
+local Walk = require("./kit_walk")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
 local remember
@@ -82,7 +83,7 @@ function Kit.command(api, cmd, args, input, done)
 	local argv = if cmd == "source" or cmd == "secret" then { cmd, args[1], "-", "--json" } elseif cmd == "git" then args else { cmd, "--json", "--view" }
 	if cmd ~= "source" and cmd ~= "secret" and cmd ~= "git" then for _, arg in args do table.insert(argv, arg) end end
 	local timeout = if cmd == "regex" then 2000
-		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "secret" or cmd == "git" or cmd == "move-learned" then 60000 else 30000
+		elseif cmd == "plan" or cmd == "apply" or cmd == "source" or cmd == "secret" or cmd == "git" then 60000 else 30000
 	local st = { api = api }
 	cli(st, argv, timeout, function(res)
 		local ok, raw = pcall(api.json.decode, if #(res.stdout or "") <= MAX_OUTPUT then res.stdout or "" else "")
@@ -125,7 +126,9 @@ function Kit.init(ui, api, saved, callbacks)
 		drafts = {},
 		-- Text typed in an item's fields that did not save, with the value each field held then
 		-- (kit_write `note_draft`). Kit.save keeps it, so a reload brings it back in the field.
-		field_drafts = if type(saved.field_drafts) == "table" then saved.field_drafts else {} }
+		field_drafts = if type(saved.field_drafts) == "table" then saved.field_drafts else {},
+		-- A project folder that the reader typed or picked for an item and that is not its default, by item key.
+		project_drafts = if type(saved.project_drafts) == "table" then saved.project_drafts else {} }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
 	st.consent_pending = saved.consent_pending
@@ -168,6 +171,8 @@ function Kit.init(ui, api, saved, callbacks)
 			st.release_check()
 		end)
 	end
+	-- `kit_write` opens an item for a verb (a queued Make conditional) by the same path as a press.
+	st.open_item = function(item) Kit.open_item(st, item) end
 	Sources.init(st, saved.source_draft)
 	Git.init(st)
 	states[ui] = st
@@ -181,6 +186,7 @@ function Kit.save(st)
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
 		undo = st.undo, local_undo = st.local_undo, closing = st.closing, recover_id = st.recover_id, recover_op = st.recover_op, consent_pending = st.consent_pending, queued = st.queued,
 		field_drafts = if next(st.field_drafts) then st.field_drafts else nil,
+		project_drafts = if next(st.project_drafts) then st.project_drafts else nil,
 		write = if not st.write.source_only then st.write else nil,
 		source_recovery = if st.write.source_only and st.recover_id then true else nil, source_draft = st.sources.lease }
 end
@@ -301,7 +307,8 @@ local function receive(st, data, mode)
 	-- old owner does not run under the new one. Queued cells, a pending mark and a draft or refusal
 	-- go; typed text stays parked. The source verbs follow the owner (kit_sources `managed`).
 	if owner_before ~= nil and owner_before ~= (st.model.managed_on or false) then
-		st.cell_queue, st.optimistic = nil, nil
+		st.optimistic = nil
+		Write.drop_waiting(st)
 		local write = st.write
 		if not st.recover_id and not st.recovery and not st.consent_pending and (write.request or write.plan or write.error or write.form) then
 			st.write = { parked = write.parked or (if Write.has_input(write.form) then write.form else nil) }
@@ -316,9 +323,20 @@ local function receive(st, data, mode)
 		if st.callbacks.save then st.callbacks.save() end
 	end
 	-- Drafts of items that a full scan no longer finds go with them.
-	if mode == "full" then
-		for key in st.field_drafts do
-			if not st.model.by_key[key] then st.field_drafts[key] = nil end
+	-- While a write or a recovery runs, the scan can show a new name before the reply has moved the text to it.
+	if mode == "full" and not (st.write_busy or st.recover_id) then
+		local either = st.either
+		st.either = nil
+		if either then
+			local old, new = either[1], either[2]
+			if not st.model.by_key[old] then old, new = new, old end
+			local item = st.model.by_key[old] and st.model.items[st.model.by_key[old]]
+			if item and not st.model.by_key[new] then Write.moved(st, new, old, item.name, item.kind) end
+		end
+		for _, drafts in { st.field_drafts, st.project_drafts } do
+			for key in drafts do
+				if not st.model.by_key[key] then drafts[key] = nil end
+			end
 		end
 	end
 	st.fingerprint, st.reach, st.lists = data.fingerprint, data.reach, data.lists or {}
@@ -345,10 +363,8 @@ local function receive(st, data, mode)
 	run_queued(st)
 	-- Cells clicked during a change apply only after a full check: a light reply can keep old cells.
 	if mode == "full" and not quiet then
-		-- A sheet the reader opened meanwhile owns the page: the waiting clicks go, as a click behind it would.
-		if Sources.screen(st) or Git.screen(st) or st.proactive_panel or (st.secrets and st.secrets.form) or st.owner_claim then
-			st.cell_queue = nil
-		else Write.run_cell_queue(st) end
+		-- A sheet drawn meanwhile dropped them (`V.walk`).
+		Write.run_cell_queue(st)
 		Write.close_late(st)
 	end
 end
@@ -374,7 +390,8 @@ function settle(st)
 	if restoring and st.selected then
 		local item = st.model.items[st.model.by_key[st.selected]]
 		local first = item and Model.project_spheres(st.model, item, st.column)[1] or current
-		Edit.set(st.project, first and Model.short(first.project or "", st.model.home) or "")
+		Edit.set(st.project, item and st.project_drafts[item.key]
+			or first and Model.short(first.project or "", st.model.home) or "")
 	end
 	-- The open item's fields: read once it opens, and again after a write.
 	Write.sync_fields(st)
@@ -586,7 +603,7 @@ function scan(st, mode)
 			else
 				st.error = why or "Update the Simul CLI on this host"
 				-- The check after a change failed: its pending marks and the cells clicked behind it go.
-				if mode == "full" then st.cell_queue, st.optimistic = nil, nil end
+				if mode == "full" then st.optimistic = nil; Write.drop_waiting(st) end
 			end
 		end
 		-- A hidden Kit keeps what waits for the next open.
@@ -711,6 +728,7 @@ function Kit.leave(st)
 	st.secrets, st.history = nil, nil
 	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
 	st.queued, st.cell_queue = nil, nil
+	st.keys, st.focus, st.walk, st.body_walk, st.shown = nil, nil, nil, nil, nil
 end
 
 -- The phone groups by kind (its loadout) unless its own choice is Bundle and
@@ -879,10 +897,22 @@ local function close_item(st)
 end
 
 -- The project field starts at the projects folder of the first sphere that
--- gets the item (the one in view first).
-local function default_project(st, item)
+-- gets the item (the one in view first), unless the reader typed another one.
+local function starting_project(st, item)
 	local first = Model.project_spheres(st.model, item, st.column)[1] or st.model.columns[st.column]
-	Edit.set(st.project, first and Model.short(first.project or "", st.model.home) or "")
+	return first and Model.short(first.project or "", st.model.home) or ""
+end
+
+local function default_project(st, item)
+	Edit.set(st.project, st.project_drafts[item.key] or starting_project(st, item))
+end
+
+-- The folder field changed by the reader's hand: what differs from its start stays with the item.
+local function note_project(st)
+	local item = st.selected and st.model and st.model.items[st.model.by_key[st.selected]]
+	if not item then return end
+	local text = st.project.text
+	st.project_drafts[item.key] = if text ~= starting_project(st, item) then text else nil
 end
 
 -- Find's words changed: the list starts again at its top, where the first match is.
@@ -903,6 +933,7 @@ local function select_item(st, item)
 	st.callbacks.focus("main.app")
 	Write.sync_fields(st)
 end
+Kit.open_item = select_item
 
 -- Runs one check `job`. One runs at a time: a pick while it runs waits (`project_next`, the last pick
 -- only) and drops its answer.
@@ -955,6 +986,16 @@ local function change_column(st, i, only, top)
 	mark(st)
 end
 
+-- Brings the row of `item` into view.
+local function reveal_row(st, item)
+	for _, row in st.rows do
+		if row.item == item then
+			st.callbacks.reveal(ROWS .. ".g" .. row.group .. ".r" .. item.index .. ".n.reach")
+			break
+		end
+	end
+end
+
 local function cursor(st, dir)
 	Kit.progress(st)
 	local i = 0
@@ -975,12 +1016,7 @@ local function cursor(st, dir)
 		default_project(st, item)
 		Write.sync_fields(st)
 	end
-	for _, row in st.rows do
-		if row.item == item then
-			st.callbacks.reveal(ROWS .. ".g" .. row.group .. ".r" .. item.index .. ".n.reach")
-			break
-		end
-	end
+	reveal_row(st, item)
 end
 
 -- A suggestion that makes a change (move a learned skill, deny an unused one): never on a Kit
@@ -1015,6 +1051,7 @@ function Kit.act(st, act, value)
 		end
 		return true
 	end
+	if act == "kit-keys-close" then st.keys = nil; return true end
 	if st.tip then
 		if act == "kit-info-close" then st.tip = nil
 		elseif act == "kit-tour-show" and not tour_blocked(st) then
@@ -1120,7 +1157,9 @@ function Kit.act(st, act, value)
 	end
 	if st.model and (act == "kit-chip-select" or act == "kit-chip-clear" or act == "kit-chip-cell" or act == "kit-chip-allow"
 		or act == "kit-chip-pick") then
-		if st.model.managed_on or st.write.request or st.write.parked then return true end
+		-- A held chip's Deny or Allow is a cell's gesture: it waits behind a write that runs, as a cell does.
+		local cell = (act == "kit-chip-cell" or act == "kit-chip-allow") and Write.queues(st)
+		if st.model.managed_on or (st.write.request and not cell) or st.write.parked then return true end
 		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
 			st.chip_extra, st.selecting, st.write.picked = nil, nil, nil
@@ -1322,6 +1361,7 @@ function Kit.act(st, act, value)
 		end
 		if item and col and st.model.omp.status == "ready" then
 			Edit.set(st.project, Model.short(value, st.model.home))
+			note_project(st)
 			project_check(st, item, col)
 		end
 	elseif act == "kit-column" then
@@ -1360,12 +1400,42 @@ function Kit.act(st, act, value)
 	elseif act == "kit-cursor-open" then
 		Kit.progress(st)
 		for _, item in st.visible do if item.key == st.cursor_key then select_item(st, item); break end end
+	elseif act == "kit-review-next" then
+		-- Faults, new learned skills, all items. A review with no row is skipped, as Find leaves some.
+		Kit.progress(st)
+		local on = st.review
+		local function shows(review)
+			local as = setmetatable({ review = review }, { __index = st })
+			return #Model.groups(as) > 0 or #Model.orphans_matching(as) > 0
+		end
+		local to = if not on and shows("fault") then "fault" elseif on ~= "new" and shows("new") then "new" else on
+		if to then return Kit.act(st, "kit-review", to) end
+	elseif act == "kit-x" or act == "kit-o" then
+		-- The marked cell: the cursor's row (the open item) in the chosen sphere. With no sphere chosen, the
+		-- key only chooses the one that is marked. A row that the list does not draw (Find, a review, a fold,
+		-- the hidden Shelf) has no cell to see, so the key does nothing.
+		Kit.progress(st)
+		local item = Write.item(st, st.selected or st.cursor_key)
+		local drawn = false
+		for _, row in st.visible or {} do if item and row.key == item.key then drawn = true; break end end
+		if not drawn then return true end
+		if not st.only then change_column(st, st.column, true); return true end
+		local col = st.model.columns[st.column]
+		if not col then return true end
+		if act == "kit-o" then return Write.act(st, "kit-w-cell-choices", tostring(col.index), item) end
+		-- The same path as a click on the cell, which does nothing where the cell takes none.
+		if Write.cell_takes(st, item, col) then
+			return Kit.act(st, "kit-w-cell-row", st.stamp .. ":" .. item.index .. ":" .. col.index)
+		end
 	end
 	return true
 end
 
 function Kit.event(st, ev)
 	if not st or not st.entered and not st.active then return false end
+	-- A press or a tap elsewhere takes the keyboard's focus with it (`kbd`: Kit's own press).
+	if st.focus and not ev.kbd and (ev.ev == "action" and ev.act ~= "kit-undo-fold"
+		or ev.ev == "focus" and ev.id ~= (Walk.find(st.walk, st.focus.id) or {}).path) then st.focus = nil end
 	if ev.ev == "action" and type(ev.act) == "string" then
 		local act, value = ev.act:match("^([^=]+)=(.*)$")
 		if act then return Kit.act(st, act, value) end
@@ -1392,7 +1462,7 @@ function Kit.event(st, ev)
 	local buf = if project then st.project else st.query
 	if Edit.native(buf, ev, true) == "changed" then
 		-- A new folder: the verb follows it, and an earlier answer for another folder goes.
-		if project then st.project_error = nil else query_changed(st) end
+		if project then st.project_error = nil; note_project(st) else query_changed(st) end
 	end
 	return true
 end
@@ -1403,14 +1473,131 @@ function Kit.resized(st)
 	if st.caret and ((st.fields and st.fields.focus) or st.project_focus) then st.callbacks.reveal(st.caret, "center") end
 end
 
+-- An Enter, space, x, o or digit that follows the same key within this is a held key; a sheet takes no ⏎
+-- for this long after it shows.
+local HELD_MS, SHOWN_MS = 600, 300
+
+local function now_ms(st)
+	return if st.api.now then st.api.now() else nil
+end
+
+-- Whether this key repeats the one before it. A key held down sends a stream of them.
+local function held_key(st, name)
+	local at = now_ms(st)
+	local held = at ~= nil and st.last_key == name and at - st.last_key_at < HELD_MS
+	st.last_key, st.last_key_at = name, at
+	return held
+end
+
+-- Notes the key (`st.held`: it repeats the one before, as a key held down does). True when it repeats a key that
+-- a sheet took and that sheet has gone: the repeat reaches neither the host nor the page below.
+function Kit.repeats(st, key)
+	local held = held_key(st, key.name)
+	st.held = held
+	local sheet = st.walk ~= nil and st.walk.sheet == true
+	if held and not sheet and st.sheet_key == key.name then return true end
+	st.sheet_key = if sheet then key.name else nil
+	return false
+end
+
+-- A sheet that just showed takes no ⏎: the press was meant for what it covers.
+local function just_shown(st)
+	local walk, at = st.walk, now_ms(st)
+	return walk ~= nil and walk.sheet and at ~= nil and walk.since ~= nil and at - walk.since < SHOWN_MS
+end
+
+-- Presses a control as a click does; a field takes the caret.
+local function press(st, entry)
+	if entry.field then Kit.event(st, { ev = "focus", id = entry.path, kbd = true })
+	else Kit.event(st, { ev = "action", act = entry.act, kbd = true }) end
+end
+
+-- Tab leaves the field that has the caret, which saves it as a click elsewhere does. Returns where it was.
+local function leave_caret(st)
+	local git = st.git.form
+	-- The Git remote takes the typing with or without a caret: left, it saves as on a click elsewhere.
+	if git and git.screen == "repo" and git.remote_dirty then Kit.act(st, "kit-g-remote") end
+	Sources.leave_ref(st)
+	local caret = Walk.caret(st)
+	if not caret then return nil end
+	if st.find then Kit.act(st, "kit-find-close"); return nil end
+	if st.project_focus then st.project_focus = nil
+	elseif st.write.form and st.write_focus then st.write_focus = nil
+	elseif st.secrets and st.secrets.form and st.secrets.form.focus then st.secrets.form.focus = nil
+	elseif st.fields and st.fields.focus then Write.leave_field(st)
+	elseif st.sources.form and st.sources.form.focus then st.sources.form.focus = nil
+	elseif st.git.form then st.git.form.focus = nil end
+	st.callbacks.focus("main.app")
+	return caret
+end
+
+-- The keyboard's focus: Tab and ⇧Tab walk the controls of what the reader is on (`st.walk`, from the last
+-- render), ⏎ or space presses the one with the ring, ⏎ presses a sheet's main button and ⌘⏎ its danger
+-- button. The arrows also walk an open menu (the + menu, Kit display). Returns true when the key was the focus's. `Kit.repeats` saw the
+-- key first.
+function Kit.walk_key(st, key)
+	local name, held = key.name, st.held
+	if key.ctrl or key.alt then return false end
+	local walk, focus = st.walk, st.focus
+	local menu = walk ~= nil and walk.menu == true
+	local arrow = menu and not key.meta and (name == "j" or name == "k" or name == "up" or name == "down")
+	if name == "tab" or arrow then
+		if key.meta or not walk or (st.display or st.add_menu) and not menu then return false end
+		-- A sheet holds the walk, also while it has no control.
+		if #walk.list == 0 then return walk.sheet == true end
+		local back = if arrow then name == "k" or name == "up" else key.shift == true
+		local entry = Walk.move(st, back, leave_caret(st))
+		if st.write.form then st.write.form.choice = nil end
+		-- A menu's rows and the foot's buttons are always in view.
+		if not (menu or entry.fixed) then st.callbacks.reveal(entry.path, "nearest") end
+		return true
+	end
+	local caret = Walk.caret(st)
+	-- A menu closes with its ring at once.
+	if name == "escape" and focus and not focus.gone and not caret and not menu and not key.meta and not key.shift then
+		st.focus = nil
+		return true
+	end
+	if name == "enter" and walk and walk.sheet and (held or just_shown(st)) then return true end
+	if (name == "enter" or name == "space") and not key.shift then
+		local enter = name == "enter"
+		if caret then return false end
+		if key.meta then
+			if not (enter and walk and walk.danger) then return false end
+			press(st, walk.danger)
+			return true
+		end
+		if focus then
+			-- Its control went: this press takes no other one.
+			if focus.gone then st.focus = nil; return true end
+			local entry = Walk.find(walk, focus.id)
+			if entry and not held then press(st, entry) end
+			return true
+		end
+		if enter and walk and walk.main and not Walk.typed_remote(st) then press(st, walk.main); return true end
+		return false
+	end
+	if focus and (focus.gone or not caret and (name == "j" or name == "k" or name == "up" or name == "down")) then
+		st.focus = nil
+	end
+	return false
+end
+
 function Kit.key(st, key, bound)
 	if not st or not st.entered and not st.active or type(key) ~= "table" then return false end
 	local name = key.name
 	local plain = not key.alt and not key.meta and not key.ctrl
+	if Kit.repeats(st, key) then return true end
 	if st.tour and not tour_blocked(st) then
+		if plain and name == "enter" and (st.held or just_shown(st)) then return true end
 		if plain and name == "escape" then Kit.act(st, "kit-tour-dismiss")
 		elseif plain and (name == "right" or name == "enter") then Kit.act(st, "kit-tour-next")
 		elseif plain and name == "left" then Kit.act(st, "kit-tour-back") end
+		return plain
+	end
+	if st.active and Kit.walk_key(st, key) then return true end
+	if st.keys then
+		if plain and (name == "escape" or key.text == "?") then st.keys = nil end
 		return plain
 	end
 	if st.tip then
@@ -1438,27 +1625,39 @@ function Kit.key(st, key, bound)
 		if plain and name == "escape" and not (st.recover_id or st.recovery or st.consent_pending) then Kit.act(st, "kit-w-clear") end
 		return plain and name ~= "tab"
 	end
+	if plain and name == "escape" and st.add_menu then st.add_menu = nil; return true end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.display)) then
 		-- A verb key acts on the open item: it is the one the reader sees.
 		local item = Write.item(st, st.selected or st.cursor_key)
 		if Write.key(st, key, item) then return true end
 	end
 	if plain and name == "escape" then
-		-- The + menu, Kit display and Find open over the open item: esc closes the top one first.
-		if st.add_menu then st.add_menu = nil
-		elseif st.display then st.display = nil
+		-- Kit display and Find open over the open item: esc closes the top one first.
+		if st.display then st.display = nil
 		elseif st.find then Kit.act(st, "kit-find-close")
 		elseif st.selected then Kit.act(st, "kit-close")
 		elseif st.selecting or st.chip_extra then Kit.act(st, "kit-chip-clear")
 		elseif st.query.text ~= "" then Kit.act(st, "kit-find-clear")
 		elseif st.review then Kit.act(st, "kit-review", st.review)
 		elseif st.only then Kit.act(st, "kit-column-all")
-		elseif st.cursor_key then st.cursor_key = nil
-		else return false end
+		elseif st.cursor_key then st.cursor_key = nil end
+		-- At Kit's base state esc stays in Kit: only the page's own controls leave it.
 		return true
 	end
 	if st.project_focus or st.find then
-		if plain and name == "enter" and st.find then return Kit.act(st, "kit-find-close") end
+		if plain and name == "enter" and st.find then
+			Kit.act(st, "kit-find-close")
+			if st.query.text == "" then return true end
+			-- The cursor goes to the first match. The only match opens, and an open item follows the cursor.
+			Kit.progress(st)
+			local first = st.visible[1]
+			if first then
+				st.cursor_key = first.key
+				reveal_row(st, first)
+				if st.selected or #st.visible == 1 and st.hidden_rows == 0 then select_item(st, first) end
+			end
+			return true
+		end
 		if plain and name == "enter" then
 			local item = st.selected and st.model.items[st.model.by_key[st.selected]]
 			local col = st.model.columns[st.column]
@@ -1468,12 +1667,31 @@ function Kit.key(st, key, bound)
 		if name ~= "enter" and #(key.text or "") <= 2048 then
 			local buf = if st.project_focus then st.project else st.query
 			if Edit.key(buf, key) == "changed" then
-				if st.project_focus then st.project_error = nil else query_changed(st) end
+				if st.project_focus then st.project_error = nil; note_project(st) else query_changed(st) end
 			end
 		end
 		return true
 	end
-	if bound then return Kit.act(st, bound.act, bound.value) end
+	-- A host with no keys sheet of its own (`own_keys`: its other keys) gets Kit's.
+	if st.callbacks.own_keys and plain and key.text == "?" then st.keys = true; return true end
+	if bound then
+		-- A held x or o would turn the cell off and on again (`walk_key` saw the key).
+		if st.held and (bound.act == "kit-x" or bound.act == "kit-o") then return true end
+		if bound.act == "kit-display" then
+			if st.held then return true end
+			Kit.act(st, "kit-display")
+			if st.display then st.focus = { id = "kit-group", scope = "display", stamp = st.stamp } end
+			return true
+		end
+		if bound.act == "kit-add" then
+			-- The + menu, where it can open (`V.add`); a held key would close it again.
+			if st.held or not st.model or st.model.managed_on or st.review or not Sources.idle(st) then return true end
+			Kit.act(st, "kit-add")
+			if st.add_menu then st.focus = { id = "kit-s-new", scope = "menu", stamp = st.stamp } end
+			return true
+		end
+		return Kit.act(st, bound.act, bound.value)
+	end
 	return false
 end
 

@@ -411,7 +411,7 @@ end
 function G.event(st, ev)
 	local form = st.git and st.git.form
 	if not form or not form.remote or not ev.id:match("%.kit%-git%..-%.remote%.editor$") then return false end
-	if ev.ev == "focus" then st.callbacks.focus(ev.id); return true end
+	if ev.ev == "focus" then form.focus = true; st.callbacks.focus(ev.id); return true end
 	if ev.ev == "edit" then
 		if Edit.native(form.remote, ev, true) == "changed" then remote_edited(form) end
 		return true

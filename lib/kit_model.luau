@@ -476,6 +476,19 @@ function Model.out(model, item, col)
 	return col ~= nil and Model.cell(item, col).tone == "absent" and not Model.attached_fault(model, item, col)
 end
 
+-- A scan notice that names no item has no row: the faults review lists each one that Find matches, by its words
+-- and its path, as it reads an item's.
+function Model.orphans_matching(st)
+	local out = {}
+	local query = string.lower(st.query.text)
+	for i, notice in (st.review == "fault" and st.model.orphans) or {} do
+		if query == "" or string.find(string.lower(notice.message .. " " .. (notice.path or "")), query, 1, true) then
+			table.insert(out, { index = i, notice = notice })
+		end
+	end
+	return out
+end
+
 function Model.groups(st)
 	local model = st.model
 	local sources = model.bundles

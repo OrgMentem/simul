@@ -75,16 +75,26 @@ export function ompNativesDir(version: string): string | undefined {
 }
 
 const SCRATCH = "simul-kit-omp-";
+/** A planned-file mirror (`previewFiles`): `kit-preview-<process ID>-…`. */
+export const MIRROR = "kit-preview-";
 let swept = false;
 
-/** A killed Kit process leaves its scratch folders; no check runs for a minute. */
-function sweepScratch() {
+/**
+ * A killed Kit process leaves its scratch folders and mirrors; no check runs for a minute. A mirror names its process,
+ * which keeps it while it runs. A name without a process ID may not be Kit's: it stays.
+ */
+export function sweepScratch() {
 	if (swept) return;
 	swept = true;
 	const now = Date.now();
 	for (const name of fs.readdirSync(os.tmpdir())) {
-		if (!name.startsWith(SCRATCH)) continue;
+		const owner = name.startsWith(MIRROR) ? Number(/^\d+(?=-)/.exec(name.slice(MIRROR.length))?.[0]) : 0;
+		if (!owner && !name.startsWith(SCRATCH)) continue;
 		const dir = path.join(os.tmpdir(), name);
+		if (owner) {
+			try { process.kill(owner, 0); continue; }
+			catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") continue; }
+		}
 		try { if (now - fs.statSync(dir).mtimeMs > 60_000) fs.rmSync(dir, { recursive: true, force: true }); } catch {}
 	}
 }
@@ -100,7 +110,7 @@ function sweepScratch() {
  * profile goes in the request, not the environment.
  */
 export async function runHostedWorker<T>(omp: OmpHost, request: WorkerRequest,
-	options: { env: Record<string, string>; profile?: string; read?: readonly string[]; ms: number; bytes: number }): Promise<T> {
+	options: { env: Record<string, string>; profile?: string; read?: readonly string[]; ms: number; bytes: number; signal?: AbortSignal }): Promise<T> {
 	sweepScratch();
 	const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), SCRATCH)));
 	try {
@@ -117,7 +127,7 @@ export async function runHostedWorker<T>(omp: OmpHost, request: WorkerRequest,
 		const command = isolatedCommand([omp.executable, "--no-extensions", "-e", WORKER, "--no-session", "--mode", "rpc", "--allow-home"], read, scratch);
 		if (!command) throw new Error(NO_SANDBOX);
 		Object.assign(env, { PI_CODING_AGENT_DIR: scratch, TMPDIR: scratch, PI_NATIVES_DIR: natives, SIMUL_KIT_REQUEST: file });
-		return await workerReply(command, { cwd: scratch, env, ms: options.ms, bytes: options.bytes }) as T;
+		return await workerReply(command, { cwd: scratch, env, ms: options.ms, bytes: options.bytes, signal: options.signal }) as T;
 	} finally {
 		fs.rmSync(scratch, { recursive: true, force: true });
 	}

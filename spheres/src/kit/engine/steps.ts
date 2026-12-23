@@ -199,8 +199,10 @@ function changed(...paths: string[]): never {
 	refuse(`The disk does not match the operation at ${paths.join(", ")}`, "Keep the disk as it is", "Open in editor");
 }
 
-export function located(from: string, to: string, item: NodeEvidence): string | null {
+/** The item's path: `from`, or with `sibling` the name it has now beside `from` or `to`, found by its inode. */
+export function located(from: string, to: string, item: NodeEvidence, sibling = true): string | null {
 	if (matches(evidence(from), item)) return from;
+	if (!sibling) return null;
 	for (const dir of new Set([path.dirname(from), path.dirname(to)])) {
 		if (!exists(dir)) continue;
 		for (const name of fs.readdirSync(dir)) {
@@ -509,7 +511,7 @@ export function completedMove(step: Step): Step | undefined {
 }
 
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
-	staged: (point?: "scratch-allocated" | "scratch-written") => void, beforeMove?: (source: string) => void): Step | null {
+	staged: (point?: "scratch-allocated" | "scratch-written") => void, beforeMove?: (source: string) => void, sibling = true): Step | null {
 	if (resumed) {
 		const receipt = completedMove(step);
 		if (receipt) return receipt;
@@ -519,7 +521,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 		const copied = evidence(plainPath(to));
 		if (!copied || !step.published || !matches(copied, step.published)) changed(from, to);
 		if (exists(plainPath(tomb))) changed(from, tomb);
-		const at = located(plainPath(from), to, item);
+		const at = located(plainPath(from), to, item, sibling);
 		if (!at) changed(from, to);
 		beforeMove?.(at);
 		renameNew(at, tomb);
@@ -535,7 +537,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			return null;
 		case "move": {
 			const { from, to, item } = step;
-			const at = located(from, to, item);
+			const at = located(from, to, item, sibling);
 			if (!at) changed(from, to);
 			if (at === to) { if (!resumed) changed(from, to); return inverseMove(step, item); }
 			if (exists(to)) changed(at, to);
@@ -545,7 +547,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 		}
 		case "copy": {
 			const { from, to, stage, item } = step;
-			const at = located(from, to, item);
+			const at = located(from, to, item, sibling);
 			if (!at || exists(to)) changed(from, to);
 			if (!exists(stage)) { fs.mkdirSync(stage, { mode: 0o700 }); sync(path.dirname(stage)); }
 			else if (!resumed || !stat(stage)?.isDirectory() || real(stage) !== stage) changed(stage);

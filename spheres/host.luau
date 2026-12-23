@@ -279,6 +279,8 @@ local block = {
 			end,
 			set_budget = function(value) Kv.shared(tern, START_BUDGET_KEY, value) end,
 			save = function() return pcall(function() ctx.cx:save() end) end,
+			-- This block has no keys sheet, so `?` opens Kit's, with the block's own keys.
+			own_keys = { { keys = { "2" }, label = "Projects" }, { keys = { "?" }, label = "Keys" } },
 		})
 		if ctx.page == "kit" then Kit.enter(kit); Kit.open(kit) end
 		local st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()

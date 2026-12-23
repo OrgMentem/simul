@@ -65,11 +65,11 @@ export const WORKER_MARK = "\u001esimul-kit ";
  * Read the worker's reply and stop its process. The worker runs inside omp,
  * which does not let it exit, so the reply line, not the exit, ends the run.
  */
-export async function workerReply(command: string[], options: { cwd: string; env: Record<string, string>; ms: number; bytes: number }): Promise<unknown> {
+export async function workerReply(command: string[], options: { cwd: string; env: Record<string, string>; ms: number; bytes: number; signal?: AbortSignal }): Promise<unknown> {
 	const label = command.find(arg => arg.endsWith("/discovery-worker.ts")) ?? command[0];
 	const started = performance.now();
 	const proc = Bun.spawn(command, { cwd: options.cwd, env: options.env, stdin: "ignore",
-		stdout: "pipe", stderr: "pipe", timeout: options.ms, killSignal: "SIGKILL" });
+		stdout: "pipe", stderr: "pipe", timeout: options.ms, killSignal: "SIGKILL", signal: options.signal });
 	// A start that fails before the worker runs leaves its cause only on stderr; keep the end of it.
 	let stderr = "";
 	const drained = (async () => {

@@ -16,7 +16,7 @@ OWNER = (
     "lib/inventory.luau", "lib/inventory_host.luau", "tools/project-inventory.ts",
     "lib/inventory_window.luau",
     "lib/spheres_presence.luau",
-    "lib/kit_keys.luau", "lib/kit_model.luau", "lib/kit_state.luau", "lib/kit_view.luau",
+    "lib/kit_keys.luau", "lib/kit_walk.luau", "lib/kit_model.luau", "lib/kit_state.luau", "lib/kit_view.luau",
     "lib/kit_write.luau", "lib/kit_write_view.luau",
     "lib/kit_sources.luau", "lib/kit_source_view.luau", "lib/kit_git.luau",
     "lib/start_budget.luau",
@@ -38,7 +38,7 @@ SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit
 # its writer changes in a way an older Spheres cannot read or lock. An older
 # Spheres with the same contract still works; Simul installs its own copy of
 # Spheres when the contract differs (lib/spheres_presence.luau).
-CONTRACT = 6
+CONTRACT = 7
 
 
 def stripped_css(tool, path, data):

@@ -16,33 +16,57 @@ const JOB_BYTES = 2 * 1024 * 1024;
 const deadline = performance.now() + Math.min(20_000, budget);
 const HUNG = `${DISCOVERY_TIMEOUT}: the check reached its deadline before this project`;
 
-// One omp start checks several folders in turn, as the scan does: starting omp takes about 2 s. A group's
-// folders split into up to four batches, as many as the four checks that ran side by side before; each
-// folder in a batch gets the time of a check of its own, and every batch runs in its own omp, so omp's
-// caches never mix two policies or two mirrors.
+type Job = { folder: string; input: DeclarativeInput };
+type Reply = WorkerResult | string;
+
+// One omp start checks several folders in turn, as the scan does: starting omp takes about 2 s, and more omps at
+// once mostly slow each other. So one omp checks a group's folders. When it has not answered after `LATE` ms, a
+// folder may hang: the group also splits into up to four batches, as many as the four checks that ran side by
+// side before, each folder with the time of a check of its own, and each folder takes the first result. So a
+// folder that hangs cannot push healthy folders out unchecked. Every batch runs in its own omp, so omp's caches
+// never mix two policies or two mirrors. A budget under 10 s leaves no time to wait first: the group splits at once.
 const BATCHES = 4;
-async function group(jobs: { folder: string; input: DeclarativeInput }[]): Promise<(WorkerResult | string)[]> {
+const LATE = budget < 10_000 ? 0 : Math.min(5_000, budget / 4);
+async function group(jobs: Job[]): Promise<Reply[]> {
+	const whole = new AbortController(), first = check(jobs, whole.signal);
+	if (jobs.length < 2) return first;
+	const late = Promise.withResolvers<null>(), timer = setTimeout(late.resolve, LATE, null);
+	const early = await Promise.race([first, late.promise]);
+	clearTimeout(timer);
+	if (early) return early;
+	const parts = new AbortController(), second = split(jobs, parts.signal);
+	const winner = await Promise.race([first.then(replies => ({ replies, other: second, stop: parts })),
+		second.then(replies => ({ replies, other: first, stop: whole }))]);
+	if (winner.replies.every(reply => typeof reply !== "string")) {
+		winner.stop.abort();
+		return winner.replies;
+	}
+	const rest = await winner.other;
+	return winner.replies.map((reply, i) => typeof reply !== "string" ? reply : typeof rest[i] !== "string" || reply === HUNG ? rest[i] : reply);
+}
+
+async function split(jobs: Job[], signal: AbortSignal): Promise<Reply[]> {
 	const parts = Array.from({ length: Math.min(BATCHES, jobs.length) }, (_, part) => jobs.flatMap((job, i) => i % BATCHES === part ? [{ job, i }] : []));
-	const results = new Array<WorkerResult | string>(jobs.length);
+	const results = new Array<Reply>(jobs.length);
 	await Promise.all(parts.map(async part => {
-		const replies = await check(part.map(({ job }) => job));
+		const replies = await check(part.map(({ job }) => job), signal);
 		for (const [n, { i }] of part.entries()) results[i] = replies[n];
 	}));
 	return results;
 }
 
-async function check(jobs: { folder: string; input: DeclarativeInput }[]): Promise<(WorkerResult | string)[]> {
-	const results: (WorkerResult | string | null)[] = jobs.map(() => null);
+async function check(jobs: Job[], signal: AbortSignal): Promise<Reply[]> {
+	const results: (Reply | null)[] = jobs.map(() => null);
 	let first = 0;
-	while (first < jobs.length) {
+	while (first < jobs.length && !signal.aborted) {
 		const ms = Math.min(discoveryLimit(14_000 * (jobs.length - first)), Math.floor(deadline - performance.now()));
 		if (ms <= 0) break;
 		const rest = jobs.slice(first);
-		let replies: (WorkerResult | string | null)[];
+		let replies: (Reply | null)[];
 		try {
-			replies = await runHostedWorker<(WorkerResult | string | null)[]>(omp,
+			replies = await runHostedWorker<(Reply | null)[]>(omp,
 				{ mode: "declarative-batch", agentDir, home, jobBytes: JOB_BYTES, jobs: rest.map(({ folder, input }) => ({ project: folder, input })) },
-				{ env, profile, ms, bytes: JOB_BYTES * rest.length + 64 * 1024 });
+				{ env, profile, ms, bytes: JOB_BYTES * rest.length + 64 * 1024, signal });
 		} catch (error) {
 			// Carry the child's own reason to the CLI and the Kit page.
 			const reason = error instanceof Error ? error.message : "The isolated omp discovery check failed";

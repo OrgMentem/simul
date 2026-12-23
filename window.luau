@@ -4058,12 +4058,17 @@ local real_verbs = {
 	-- outline of omp's session, stored for the roster at once.
 	card_read = function(cx: any, pane: number, key: string, req: string, gen: string, session: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		local data, why = require("./lib/rewind_card").read_outline(tern, session)
-		if data == nil then return false, why end
-		data.at, data.pane, data.req, data.gen = os.time(), pane, req, gen
-		local stored, err = pcall(require("./lib/store").set, tern, key, data)
-		if not stored then return false, "Simul could not keep the outline: " .. tostring(err) end
-		return true, nil
+		return require("./lib/rewind_card").save(tern, pane, key, req, gen, session)
+	end,
+	card_wake = function(cx: any, pane: number, req: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local cli = tern_cli()
+		if cli == nil then return false, "the host half has not found the Tern CLI" end
+		local wake: { finished: boolean, why: string? } = { finished = false }
+		require("./lib/rewind_card").wakes[req] = wake
+		return attempt(function()
+			Cross.Hibernate.wake(tern, cx, cli, pane, function(why: string?) wake.finished, wake.why = true, why end)
+		end)
 	end,
 	-- The rewind on the card's Rewind here or Undo: a request file and the
 	-- extension's shortcut (lib/rewind_card.luau `RC.ask`). The third value
@@ -4081,6 +4086,20 @@ local real_verbs = {
 			return cx.session:surface(pane, opts)
 		end
 		local function set(k: string, v: any) require("./lib/store").set(tern, k, v) end
+		if check.kind == "wake" then
+			local RC = require("./lib/rewind_card")
+			local status, detail = RC.poll_wake(check, now_s, function(): (boolean, string?)
+				return RC.save(tern, pane, check.key, check.req, check.gen, RC.session_of(Model.by_pane(agents, pane)))
+			end)
+			if status == "done" then
+				-- The host's next look is up to 10 s away: Rewind here goes now.
+				Cross.Hibernate.woke(pane, now_s)
+				local agent = Model.by_pane(agents, pane)
+				if agent ~= nil then agent.sleep = nil end
+				Cross.poll_soon(0)
+			end
+			return status, detail
+		end
 		if check.card == true then
 			local status, detail, answer = require("./lib/rewind_card").poll_go(tern, check, now_s, now_ms)
 			if status ~= "done" or answer == nil then return status, detail end
@@ -4774,6 +4793,9 @@ local fixture_verbs = {
 		data.schema, data.at, data.pane, data.req, data.gen = Contracts.SCHEMA, os.time(), pane, req, gen
 		require("./lib/store").set(tern, key, data)
 		return true, nil
+	end,
+	card_wake = function(_cx: any, _pane: number, _req: string): (boolean, string?)
+		return false, "no pane of the fixture sleeps"
 	end,
 	-- The fixture rewinds at once and answers at the check (by nonce).
 	card_to = function(_cx: any, pane: number, ask: any, _session: string?): (boolean, string?, string?)

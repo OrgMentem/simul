@@ -70,6 +70,18 @@ do
 	local remote = { { pane = 1, state = "idle" } }
 	Hibernate.attach(api, { window_key = function() return "" end }, remote, { [2] = true })
 	check("inspect: another window's pane is not marked", remote[1].sleep == nil)
+	Hibernate.woke(1, os.time())
+	local woken = { { pane = 1, state = "idle" } }
+	Hibernate.attach(api, { window_key = function() return "" end }, woken, { [1] = true })
+	check("inspect: a pane Simul woke is awake before the host's next look", woken[1].sleep == nil)
+	Hibernate.woke(1, os.time() - 60)
+	Hibernate.attach(api, { window_key = function() return "" end }, woken, { [1] = true })
+	check("inspect: a later look counts again", woken[1].sleep == "asleep")
+	local why
+	local waker = fake({ answer = { status = 1, stderr = "Nothing resumes its program\n" } })
+	Hibernate.wake(waker, { window_key = function() return "w2" end }, "/bin/tern", 9, function(reason) why = reason end)
+	check("inspect: a wake names the pane and its window, and gives Tern's reason", table.concat(waker.ran[1].argv, " ") == "/bin/tern wake 9 --window w2 --json"
+		and why == "Nothing resumes its program")
 end
 
 do

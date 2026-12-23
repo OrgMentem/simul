@@ -219,4 +219,25 @@ do
 	check("short answers between replies that fit stay whole", bubble_node ~= nil and not Fake.has_class(bubble_node, "is-cut"))
 end
 
+-- The rewind button stands under whatever bubble opens the turn.
+do
+	local function offers(stream: any, a: any): boolean
+		Prompt.begin()
+		local ctx = ctx_for(1, "Fix it.")
+		ctx.ui.drafts = {}
+		for k, v in stream do ctx.detail.stream[k] = v end
+		local body = body_of(MID)
+		Prompt.decorate(ctx, a, body)
+		return Fake.find(body, function(n) return Fake.act(n) == "rwp-open=1" end) ~= nil and Prompt.held(1) ~= nil
+	end
+	local function omp(state: string, sleep: string?): any
+		return { pane = 1, lane = "idle", cwd = "/repo", program = "omp", state = state, sleep = sleep }
+	end
+	local answered = { answers = { { question = "Go on?", answer = "Yes" } }, answers_at = NOW - 60 }
+	check("your prompt has the rewind button, asleep too", offers({}, omp("idle")) and offers({}, omp("idle", "asleep")))
+	check("your answers have it", offers(answered, omp("working")))
+	check("a cancelled question has it", offers({ answers = {}, answers_cancelled = true, answers_at = NOW - 60 }, omp("idle")))
+	check("an open question has none", not offers(answered, omp("waiting_input")))
+end
+
 T.done()

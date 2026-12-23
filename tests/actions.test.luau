@@ -223,6 +223,14 @@ local function make_verbs(world)
 			log("rewind_to", pane, { key = key, pick = pick, sf = sf, cancel = cancel })
 			return true, nil
 		end,
+		card_read = function(_cx, pane)
+			log("card_read", pane)
+			return true, nil
+		end,
+		card_wake = function(_cx, pane)
+			log("card_wake", pane)
+			return true, nil
+		end,
 		rewind_poll = function(_cx, check, now_s, now_ms)
 			log("rewind_poll", check.pane, { check = check })
 			return world.rewind_poll, nil
@@ -3860,6 +3868,22 @@ do
 	world.rewind_poll = "done"
 	acks = tick(acks, ctx)
 	check("an ack is done once omp answered", ack_of(acks, "900.r1.1").status == "done" and ack_of(acks, "900.r1.5").status == "done")
+end
+
+-- The card's rewind read: a live omp's outline at once; a pane Tern
+-- hibernated wakes first, and the read waits for omp.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(6, "idle", 100, { program = "omp", sleep = "asleep" }) })
+	local acks = cycle(box({
+		rec("900.r2.1", "rewind-read", { pane = 5, payload = { card = true } }),
+		rec("900.r2.2", "rewind-read", { pane = 6, payload = { card = true } }),
+	}), nil, ctx)
+	check("card read: a live omp's outline is read at once", ack_of(acks, "900.r2.1").status == "done" and count(world, "card_read", 5) == 1)
+	local waking = ack_of(acks, "900.r2.2")
+	check("card read: a hibernated pane wakes once and the read waits", waking.status == "confirming" and waking.rewind.kind == "wake"
+		and waking.rewind.card == true and count(world, "card_wake", 6) == 1 and count(world, "card_read", 6) == 0, show(waking))
 end
 
 -- Undo on the mark of a rewind made in omp's pane: only an omp the block

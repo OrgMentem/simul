@@ -420,6 +420,7 @@ do
 	check("an agent of another window offers no page", not RewindPage.can({ pane = 1, program = "omp", state = "idle", window = "w2" } :: any, nil))
 	check("a send on its way offers no page", not RewindPage.can(agent(), { state = "sending" } :: any))
 	check("an idle omp offers it", RewindPage.can(agent(), nil))
+	check("a hibernated omp offers it", RewindPage.can({ pane = 1, program = "omp", state = "idle", sleep = "asleep" } :: any, nil))
 end
 
 -- Review fixes: the commit's own pick, late pages, earlier receipts, layouts.
@@ -688,6 +689,52 @@ do
 	check("card: a rewind whose card closed closes with it", ui.sheet == nil)
 	check("card: switching to another agent clears the old underline", log.notes[#log.notes] == "tern-simul://rewind-note-clear/3/7")
 	RC.undos[7] = nil
+end
+
+-- The rewind of a pane Tern hibernated: its read wakes the pane.
+do
+	local RC = require("../lib/rewind_card")
+	local ui, sent, log = harness()
+	local asleep = agent()
+	asleep.sleep = "asleep"
+	log.agent = asleep
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	local ctx: any = { ui = ui, now = 100, list = { agents = { asleep } } }
+	local main = { k = "div", p = { key = "main" }, c = {} }
+	local text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, asleep, { main }) })
+	check("asleep: the button opens the rewind, which says it wakes the agent", RC.is(ui.sheet) and #sent == 1
+		and sent[1].act == "rewind-read" and string.find(text, "Waking the agent", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-full", nil, nil, log.hooks)
+	check("asleep: omp's own page waits for the wake", #sent == 1 and RC.is(ui.sheet))
+	log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[1].id, gen = "", card = true, last = "u1", users = 1, earlier = 0,
+		rows = { { id = "u1", k = "user", text = "fix it" }, { id = "a1", k = "answer", text = "Fixed.", steps = 1, edits = 0 } } }
+	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
+	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	check("asleep again under the open rewind: Rewind here wakes it and keeps the pick", sent[2].act == "rewind-read" and (ui.sheet :: any).pick == 1)
+	log.store.req = sent[2].id
+	RewindPage.absorb(ui, sent[2], { status = "done" }, true, log.hooks)
+	log.agent = agent()
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	check("awake: Rewind here goes to that pick", sent[3].act == "rewind-to" and sent[3].payload.target == "u1")
+	RC.goings[7] = nil
+
+	local back, saves = false, 0
+	local function save() saves += 1; return back, nil end
+	local check_of = { req = "w1", at = 1000 }
+	RC.wakes.w1 = { finished = false }
+	check("wake: nothing is read before Tern took the wake", RC.poll_wake(check_of, 1001, save) == nil and saves == 0)
+	RC.wakes.w1.finished = true
+	check("wake: it waits while omp starts", RC.poll_wake(check_of, 1002, save) == nil and saves == 1)
+	back = true
+	check("wake: the outline ends it", RC.poll_wake(check_of, 1003, save) == "done" and RC.wakes.w1 == nil)
+	back = false
+	RC.wakes.w1 = { finished = true, why = "Session file was moved or deleted" }
+	local status, why = RC.poll_wake(check_of, 1004, save)
+	check("wake: Tern's refusal ends it with the reason", status == "failed" and string.find(why, "Session file was moved", 1, true) ~= nil)
+	check("wake: an omp that never comes back ends it", RC.poll_wake(check_of, 1000 + RC.WAKE_S + 1, save) == "failed")
+	check("the session of a pane with no feed is its file's", RC.session_of({ omp_session_file = "/s/2026-12-23T01-02-03-004Z_01a2-b3.jsonl" }) == "01a2-b3"
+		and RC.session_of({ omp_session = "s1", omp_session_file = "/s/x_y.jsonl" }) == "s1")
 end
 
 -- A compaction on the card: two rewind points, before it and after it.

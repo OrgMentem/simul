@@ -230,7 +230,8 @@ end
 
 -- The rewind page's button beside the pen (lib/rewind_page.luau): omp's own
 -- turns of this agent, to rewind to before any message of yours. Under the
--- prompt whoever sent it: the page lists your own messages.
+-- prompt whoever sent it, and under your answers or a cancelled question in
+-- its place: the page lists your own messages.
 local function rewind_button(ctx: C.ViewCtx, agent: C.Agent): any?
 	local drafts = ctx.ui.drafts
 	if not RewindPage.can(agent, if drafts ~= nil then drafts[tostring(agent.pane)] else nil) then
@@ -371,7 +372,6 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 		thumbs_node = thumbs
-		rewind = rewind_button(ctx, agent)
 		if from == nil and irc == nil then
 			pen, pen_act, pen_label = edit_pen(ctx, agent, stream.started, not clipped)
 			local drafts = ctx.ui.drafts
@@ -382,6 +382,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			bubble.p.class ..= " is-resend"
 		end
 	end
+	rewind = rewind_button(ctx, agent)
 	-- A tap opens or cuts a long response's bubble of more than CLAMP_LINES
 	-- lines; a chevron after its time says which. The pen follows; a message
 	-- a resend sent reads "edited".

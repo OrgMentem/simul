@@ -76,7 +76,11 @@ answer of each turn, with how many steps and file edits each turn took; no
 thinking and no tool cards, so it opens at once on a long session. It holds
 the newest 60 turns, the ones from before a compaction too. One row of
 controls takes the place of the reply field. While the rewind is open, the
-card stays in its lane, also when a crew's workers start or stop.
+card stays in its lane, also when a crew's workers start or stop. After you
+answer or cancel a question, the button is beside the time under your answers.
+
+When Tern has hibernated the agent, the rewind wakes it first and shows your
+messages when omp is back.
 
 The pick starts on the most recent message, at the end of the card's text:
 omp's last answer, or your message of the turn that works. **Rewind here** is

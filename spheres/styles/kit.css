@@ -1038,10 +1038,10 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 		& .kit-lgs.is-ph { display: flex; }
 	}
 }
-/* On its side a phone's kind headings and chips take the whole width. */
+/* On its side a phone's kind headings, chips and review head take the whole width. */
 @media (max-height: 500px) {
 	:where(html.tn-touch) {
-		& .kit-mx-b .kit-grp > :is(.kit-kh, .kit-chp) { flex: 1 1 100%; max-width: none; }
+		& .kit-mx-b .kit-grp > :is(.kit-kh, .kit-chp, .kit-ib-h) { flex: 1 1 100%; max-width: none; }
 	}
 }
 

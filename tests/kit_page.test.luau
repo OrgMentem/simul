@@ -1373,6 +1373,7 @@ do
 			table.insert(raw.items, item)
 		end
 		raw.columns[1].cells[tostring(base + 3)] = { state = "closed", reason = "Shadowed by /review/skills/lost-one/SKILL.md" }
+		raw.columns[1].cells[tostring(base + 4)] = { state = "open" }
 		raw.notices = { { kind = "rule-secret", path = dir .. "/deploy/SKILL.md", line = 17, action = { label = "Review rule" } } }
 		local many = page_with(raw)
 		local at = {}
@@ -1485,6 +1486,16 @@ do
 			Write.act = act
 			return sent
 		end
+		local function runs(name)
+			local act, sent = Write.act, nil
+			Write.act = function(_, verb, _, item) sent = verb .. (if item then " " .. item.name else ""); return true end
+			-- x needs a cell that takes a click: the rule loads in alpha.
+			local cursor = many.cursor_key
+			if name == "x" then many.cursor_key = many.model.items[base + 4].key end
+			Kit.act(many, "kit-" .. name)
+			Write.act, many.cursor_key = act, cursor
+			return sent
+		end
 		local function done()
 			local bar = by_key({ c = View.footer(many) }, "kbar")
 			return bar ~= nil and any_node(bar, function(p) return p.actions and p.actions.click == "kit-chip-clear" end)
@@ -1493,6 +1504,8 @@ do
 		many.cursor_key = many.model.items[base + 1].key
 		check("with only a pick that cannot move, Backspace, Delete and m leave the item under the cursor",
 			not sends("backspace") and not sends("delete") and not sends("m") and many.chip_extra ~= nil)
+		many.only = true
+		check("nor do x and o", not runs("x") and not runs("o"))
 		check("a Mac pane's bar ends that selection", done())
 		many.selected = many.cursor_key
 		check("nor do they take an open item that is not picked", not sends("backspace") and not sends("m") and done())
@@ -1500,29 +1513,51 @@ do
 		Kit.act(many, "kit-chip-clear")
 		Kit.act(many, "kit-chip-select")
 		check("Select with no pick yet does the same", not sends("backspace") and not sends("m") and done())
+		check("x and o stay off then too", not runs("x") and not runs("o"))
 		many.selected = many.cursor_key
-		check("an open item keeps its keys while nothing is picked", sends("backspace") == "kit-w-delete off-one")
+		check("an open item keeps its keys while nothing is picked", sends("backspace") == "kit-w-delete off-one"
+			and runs("o") == "kit-w-cell-choices off-one")
 		many.selected = nil
 		Kit.act(many, "kit-chip-pick", at["off-two"])
 		check("a pick that can move has the keys", sends("backspace") == "kit-w-picks-delete" and sends("m") == "kit-w-picks-move")
+		check("x and o leave the row beside that pick", not runs("x") and not runs("o"))
+		local function hint(label) return visible(View.hints(many), label) end
+		check("the hints leave out x beside a selection", not hint("Deny/allow") and hint("Pick") and hint("Move"))
 		Kit.act(many, "kit-chip-clear")
 		check("with no selection the keys take the item under the cursor", sends("backspace") == "kit-w-delete off-one"
 			and sends("m") == "kit-w-move off-one" and not done())
+		check("and x and o have the marked cell again", runs("o") == "kit-w-cell-choices off-one"
+			and runs("x") == "kit-w-cell-quick deploy" and hint("Deny/allow"))
+		many.only = nil
 
 		-- An item's owner, or its name, changes under a pick.
 		pick({ "off-one", "off-two" })
 		local renamed = many.model.items[base + 2]
 		local new_path = dir .. "/off-new/SKILL.md"
 		Write.moved(many, renamed.key, Model.key({ kind = "skill", name = "off-new", path = new_path }), "off-new", "skill", new_path)
-		check("a rename keeps its pick", #Write.seen_picks(many) == 2 and many.model.items[base + 2].name == "off-new")
+		check("a rename keeps its pick", #many.write.picked == 2 and many.model.items[base + 2].name == "off-new")
+		check("a renamed fault leaves a batch Dismiss until a scan reads its new file", #Write.seen_picks(many) == 1)
+		local picks = many.write.picked
+		many.write.picked, many.selecting = nil, nil
+		local body = View.body(many, nil, phone)
+		local function offers(i)
+			return any_node(body, function(p) return p.actions and p.actions.click == "kit-seen=" .. many.stamp .. ":" .. i end)
+				and any_node(by_key(body, "r" .. i), function(p) return p.actions and p.actions.click == "kit-seen=" .. many.stamp .. ":" .. i end)
+		end
+		check("nor has its row Dismiss, on the phone or the Mac", offers(base + 1) and not any_node(body, function(p)
+			return p.actions and p.actions.click == "kit-seen=" .. at["off-two"] end))
+		many.write.picked, many.selecting = picks, true
+		before = copy(kv[LEFT])
+		Kit.act(many, "kit-seen", at["off-two"])
+		check("nor does an old press of it record the old file", same(copy(kv[LEFT]), before))
 		raw.items[base + 1].owner = { kind = "package" }
-		raw.items[base + 2].name, raw.items[base + 2].path = "off-new", new_path
+		raw.items[base + 2] = { name = "off-new", kind = "skill", path = new_path, bundle = dir, disabled = true, mtime = 60 }
 		Kit.act(many, "kit-refresh")
 		finish(raw)
 		drain_secrets()
 		Kit.progress(many)
 		at["off-one"] = many.stamp .. ":" .. (base + 1)
-		check("a pick that a scan finds with another owner stays one pick", #Write.seen_picks(many) == 2
+		check("a pick that a scan finds with another owner stays one pick, and the renamed fault has Dismiss again", #Write.seen_picks(many) == 2
 			and table.find(many.chip_extra or {}, many.model.items[base + 1].key) ~= nil)
 		Kit.act(many, "kit-chip-pick", many.stamp .. ":" .. (base + 2))
 		many.cursor_key = many.model.items[base + 2].key
@@ -1573,6 +1608,51 @@ do
 		dismiss(513)
 		check("a batch over the limit is refused and changes nothing", many.write.error == "Pick no more than 512 items"
 			and next(kv.kit_faults_left_v1 or {}) == nil and many.local_undo == nil and #many.chip_extra == 513)
+		Kit.key(many, { name = "escape" })
+		check("closing that message keeps the picks", many.write.error == nil and many.selecting and #many.chip_extra == 513)
+
+		-- The owner lets 25 of the picked items go: more than one change takes.
+		local keys = {}
+		for _, item in many.model.items do if #keys < 25 and item.name:match("^plug%d") then table.insert(keys, item.key) end end
+		many.chip_extra = keys
+		local free = table.clone(raw)
+		free.items = {}
+		for i, item in raw.items do
+			free.items[i] = table.clone(item)
+			if table.find(keys, item.key) then free.items[i].owner = nil end
+		end
+		Kit.act(many, "kit-refresh")
+		finish(free)
+		drain_secrets()
+		Kit.progress(many)
+		local function verbs(act)
+			return any_node({ c = View.footer(many) }, function(p) return p.actions and (p.actions.click or ""):find(act, 1, true) == 1 end)
+		end
+		local foot = View.footer(many)[1]
+		check("25 picks that can move turn Move and Delete off and say why, and Dismiss stays", #many.write.picked == 25
+			and not verbs("kit-w-picks-") and verbs("kit-seen-picks=")
+			and visible(foot, "24 at most") and visible(foot, "25 picked · move or delete 24 at most"))
+		table.clear(requests)
+		Kit.key(many, { name = "backspace" })
+		check("the key says so too, and asks Kit nothing", many.write.error == "Pick no more than 24 items to move or delete" and #requests == 0)
+		Kit.key(many, { name = "escape" })
+		check("closing it keeps the 25 picks", many.write.error == nil and #many.write.picked == 25)
+		local extra_item = Write.item(many, many.write.picked[25])
+		Kit.act(many, "kit-chip-pick", many.stamp .. ":" .. extra_item.index)
+		check("with one fewer the verbs are back", #many.write.picked == 24 and verbs("kit-w-picks-move") and verbs("kit-w-picks-delete="))
+		local last = {}
+		for _, item in many.model.items do if item.name:match("^plug%d") and Write.can_move(item) and not table.find(many.write.picked, item.key) then table.insert(last, item) end end
+		Kit.act(many, "kit-w-pick", many.stamp .. ":" .. last[1].index)
+		check("a 25th pick is refused", many.write.error == "Pick no more than 24 items")
+		Kit.act(many, "kit-w-clear")
+		check("and closing that keeps the 24", many.write.error == nil and #many.write.picked == 24)
+		table.insert(many.write.picked, "gone")
+		Kit.act(many, "kit-w-picks-move")
+		check("a pick that Kit no longer has goes with its message, and the others stay", many.write.error == "A picked item is no longer in Kit"
+			and #many.write.picked == 24 and not table.find(many.write.picked, "gone"))
+		Kit.act(many, "kit-w-clear")
+		Kit.act(many, "kit-w-clear")
+		check("with no message left, Clear picks clears them", many.write.picked == nil)
 		Kit.leave(many)
 		kv.kit_faults_left_v1 = nil
 	end

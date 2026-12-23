@@ -103,7 +103,10 @@ local function open(opts, extra)
 	kv.kit_tour_seen_v1 = 1
 	local callbacks = { render = function() end, focus = function() end, reveal = function() end, open = function() end, copy = function() end }
 	for name, value in extra or {} do callbacks[name] = value end
-	local st = Kit.init({}, api, nil, callbacks)
+	-- The timer finds a page by its `ui`, which the host holds.
+	local ui = {}
+	local st = Kit.init(ui, api, nil, callbacks)
+	st.held_ui = ui
 	Kit.enter(st)
 	Kit.open(st)
 	while #requests > 0 do
@@ -946,6 +949,71 @@ do
 	show(st, moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md" }))
 	check("the name goes along with a move, without the old refusal", st.fields.buffers.name.text == "code-reviewx" and st.fields.errors.name == nil)
 	Kit.leave(st)
+end
+
+-- A light scan sees the move first, with or without the old row still in it: the text goes along all the same.
+for _, old_row in { false, true } do
+	-- The page's timer asks for the light scan.
+	local tick
+	local timer = api.timer
+	api.timer = function(ms, fn) if ms > 1000 then tick = fn end end
+	clock += 60 * 1000
+	local st = open()
+	local key = item_of(st, "code-review").key
+	if not old_row then
+		cursor_to(st, "code-review")
+		press(st, "enter")
+		inputs.fields = { version = 1, fields = { { key = "name", value = "code-review", present = true } } }
+		assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	end
+	st.field_drafts = { [key] = { name = { text = "Taken", value = "code-review", present = true, error = "Already there" } } }
+	local place = "/home/alpha/.agents/skills/code-review/SKILL.md"
+	local light = moved_scan({ place })
+	if old_row then
+		table.insert(light.items, { name = "code-review", kind = "skill", path = "/g/skills/code-review/SKILL.md", bundle = "/g" })
+	end
+	light.fingerprint, light.reach = "moved", "moved"
+	assert(tick, "no timer")()
+	reply(assert(take("scan"), "no light scan"), light)
+	body(st)
+	if not old_row then check("the open item stays open at a light scan", st.selected == item_of(st, "code-review").key and st.selected ~= key) end
+	while true do
+		local full = take("scan")
+		if not full then break end
+		reply(full, moved_scan({ place }))
+	end
+	local now = item_of(st, "code-review").key
+	check("text follows a move that a light scan saw first" .. (if old_row then ", beside its old row" else ""),
+		now ~= key and st.field_drafts[key] == nil and st.field_drafts[now] ~= nil and st.field_drafts[now].name.text == "Taken")
+	Kit.leave(st)
+	api.timer = timer
+end
+
+-- A second move before the full scan: back to the old place, or on to a third.
+for _, back in { true, false } do
+	local tick
+	local timer = api.timer
+	api.timer = function(ms, fn) if ms > 1000 then tick = fn end end
+	clock += 60 * 1000
+	local st = open()
+	local key = item_of(st, "code-review").key
+	st.field_drafts = { [key] = { name = { text = "Taken", value = "code-review", present = true } } }
+	local light = moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md" })
+	light.fingerprint, light.reach = "moved", "moved"
+	assert(tick, "no timer")()
+	reply(assert(take("scan"), "no light scan"), light)
+	local last = if back then scan() else moved_scan({ "/shelf/skills/code-review/SKILL.md" })
+	if not back then last.items[1].bundle = "/shelf" end
+	while true do
+		local full = take("scan")
+		if not full then break end
+		reply(full, last)
+	end
+	local now = item_of(st, "code-review").key
+	check(if back then "text follows an item back to its old place" else "text follows a second move",
+		(now == key) == back and st.field_drafts[now] ~= nil and st.field_drafts[now].name.text == "Taken")
+	Kit.leave(st)
+	api.timer = timer
 end
 
 -- What waits to save in an item the reader left follows the item to another bundle.

@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.471.2
+
+- In Kit, `x` and `o` do nothing while items are selected. Before, they changed the item under the cursor, also when you had not selected it.
+- Kit moves or deletes at most 24 items together. With more selected, **Move** and **Delete** are off and the bar says so.
+- When Kit refuses a change to the selected items, closing the message keeps your selection.
+- A fault that you dismiss just after you rename its item no longer comes back. **Dismiss** and **Keep** show again as soon as Kit has read the renamed file.
+- With the phone on its side, the × of **Faults** and **New learned skills** is at the right edge.
+
+## Changes in 0.471.1
+
+- Spheres: In Kit, text that is not saved stays with an item also when another window or the command line moves it to another bundle.
+
 ## Changes in 0.471.0
 
 - **A restart now tells you what it stops.** The restart sheet names the background jobs and subagents that still run in each agent. An idle agent with running work opens this sheet first. Before, `r` and **Restart on omp** restarted it at once.

@@ -230,7 +230,7 @@ function V.hints(st, mode)
 	local fields = st.fields
 	local focus = if fields and fields.focus and fields.lists and Write.multiline(fields, fields.focus)
 		then (if fields.lists[fields.focus] then "list" else "lines") elseif st.selected then "item" else "table"
-	local box = if not hide then U.div("ar-hints kit-hints", Keys.hints(focus, not st.model or writable), "hints") else nil
+	local box = if not hide then U.div("ar-hints kit-hints", Keys.hints(focus, not st.model or writable, st.model ~= nil and Write.selection_first(st)), "hints") else nil
 	st.hints_box = box
 	local side = if st.model and not st.selected then sphere_row(st, " kit-land") else nil
 	local add = if writable and not st.write.form then SourceView.add(st) else nil
@@ -729,7 +729,7 @@ local function phone_verbs(st, item, fault)
 	local lead = if fault and fault.key then row_verb("notice", fault.label, fault.act)
 		else (st.review == "new" and not st.model.managed_on and suggested_move(st, item, row_verb))
 			or Writes.verbs(st, item, row_verb, true, true)[1]
-	local seen = if fault then Model.can_dismiss(st, item) else item.mtime ~= nil
+	local seen = Model.can_leave(st, item)
 	return U.div("kit-ra kit-ch-ph", nodes(lead,
 		if seen then row_verb("seen", if fault then "Dismiss" else "Keep in Learned", "kit-seen=" .. value, "kit-quiet") else nil), "verbs")
 end
@@ -1145,7 +1145,7 @@ local function review_line(st, item)
 		why = U.div("kit-why", { U.icon(icon), U.text("", fault_reason(st, item), "t") }, "why")
 		if item.fault_label == "Lost" and item.fault then why.p.title = item.fault end
 	end
-	if not picking and (if st.review == "fault" then Model.can_dismiss(st, item) else item.mtime ~= nil) then
+	if not picking and Model.can_leave(st, item) then
 		-- For a new skill the button says where it stays.
 		table.insert(acts, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value, "kit-quiet"))
 	end
@@ -1923,14 +1923,16 @@ local function chip_bar(st)
 	-- Three verbs leave no room for "Select items" in a review.
 	table.insert(lines, U.text("kit-chipbar-n", if count == 0 and not review then "Select items" else tostring(count) .. " selected", "name"))
 	-- One line under the count at most, so the bar keeps its height with any picks.
-	if outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside"))
+	local fits = #items <= Write.MOST_PICKS
+	if not fits then table.insert(lines, U.text("kit-chipbar-s", Write.MOST_PICKS .. " at most", "most"))
+	elseif outside then table.insert(lines, U.text("kit-chipbar-s", outside, "outside"))
 	elseif #extra > 0 then
 		-- A pick that cannot move keeps its stop mark on its chip and stays out of the verbs.
 		table.insert(lines, U.text("kit-chipbar-s", tostring(#extra) .. " cannot move", "state"))
 	end
-	-- The verbs take the picks that can move. They are always there, dim with none, so no target moves.
+	-- The verbs take the picks that can move. They are always there, dim with none or too many, so no target moves.
 	table.insert(acts, pick_verb("move", if review then "Move…" else "Move to…", "Move " .. U.plural(#items, "item", "items") .. " to…",
-		if #items > 0 then "kit-w-picks-move" else nil, "arrow-right"))
+		if #items > 0 and fits then "kit-w-picks-move" else nil, "arrow-right"))
 	if review then
 		local seen, new = Write.seen_picks(st), review == "new"
 		table.insert(acts, pick_verb("seen", if new then "Keep" else "Dismiss",
@@ -1938,7 +1940,7 @@ local function chip_bar(st)
 			if #seen > 0 then "kit-seen-picks=" .. Write.pick_token(st, seen) else nil, "check", " kit-quiet"))
 	end
 	table.insert(acts, pick_verb("delete", "Delete", "Delete " .. U.plural(#items, "item", "items"),
-		if #items > 0 then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "trash", " kit-del"))
+		if #items > 0 and fits then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "trash", " kit-del"))
 	-- The nav row waits under this bar, so Find opens from here; picks outlast each search.
 	-- A review is short, and Keep or Dismiss has the room of Find there.
 	local find = if review then nil else U.el("div", { key = "find", class = "ar-btn kit-chipbar-find" .. (if st.query.text ~= "" then " is-on" else ""),
@@ -2390,7 +2392,7 @@ item_detail = function(st)
 	table.insert(notices, 1, who)
 	children[at] = U.div("kit-cols", { U.div("kit-col", notices, "who"), U.div("kit-col", rest, "rest") }, "cols")
 	local foot = Writes.verbs(st, item, button, false)
-	if st.review and (if st.review == "fault" then Model.can_dismiss(st, item) else Model.is_new(st, item)) then
+	if Model.can_leave(st, item) then
 		table.insert(foot, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss", "kit-seen=" .. value))
 	end
 	Writes.add_delete(st, item, button, foot)

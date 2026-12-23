@@ -11,6 +11,45 @@ import { KIT_ITEMS, kitAttachmentPath, kitFolderOf } from "../spheres-file";
 export interface PreviewFiles { root: string; aliases: [original: string, preview: string][]; sources: string[] }
 
 export const discoveryEntries: readonly string[] = KIT_ITEMS;
+/** The entries omp lists with its ignore-aware walk. It reads the others' folders and files directly. */
+const WALKED: readonly string[] = ["rules", "commands", "prompts"];
+
+/*
+ * omp's walk of a rules or commands folder starts at its real path and skips what an ignore file hides (pi-walker):
+ * `.gitignore` and `.ignore` there and below, and, inside a repository, those of each folder up to the repository
+ * root, the repository's `info/exclude` and the global excludes file. So the mirror holds each folder at the same
+ * place below a repository mark, with the same ignore files.
+ */
+const marked = (dir: string) => [".git", ".jj"].some(name => fs.existsSync(path.join(dir, name)));
+
+function repository(dir: string): string | undefined {
+	for (; ; dir = path.dirname(dir)) {
+		if (marked(dir)) return dir;
+		if (path.dirname(dir) === dir) return;
+	}
+}
+
+/** `from`'s repository mark and excludes, in the mirror's `to`. The mark also turns the global excludes on. */
+function markRepository(from: string, to: string) {
+	if (!marked(from)) return;
+	fs.mkdirSync(path.join(to, ".git", "info"), { recursive: true, mode: 0o700 });
+	const exclude = path.join(from, ".git", "info", "exclude");
+	// A worktree's or a submodule's `.git` is a file, with no excludes below it.
+	if (fs.existsSync(exclude)) fs.copyFileSync(exclude, path.join(to, ".git", "info", "exclude"));
+}
+
+/** The ignore rules of `dir` and each folder above it up to `top`, in the mirror's `preview` and above. */
+function ignoreRules(top: string, dir: string, preview: string) {
+	for (; ; dir = path.dirname(dir), preview = path.dirname(preview)) {
+		fs.mkdirSync(preview, { recursive: true, mode: 0o700 });
+		markRepository(dir, preview);
+		for (const name of [".gitignore", ".ignore"]) {
+			const file = path.join(dir, name);
+			if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) fs.copyFileSync(file, path.join(preview, name));
+		}
+		if (dir === top) return;
+	}
+}
 
 /** The folders omp reads as a project's own sources, in the project and each folder above it. */
 export const nativeSources: readonly string[] = [".agents", ".agent", ".omp", ".claude", ".cursor", ".codex"];
@@ -71,6 +110,8 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 		const reached: [original: string, preview: string][] = [];
 		// The link targets the mirror copied. A planned write may name the target's own path.
 		const copies: [original: string, preview: string][] = [];
+		// The mirror's own links to a walked folder's copy, which a planned write may cross.
+		const walked = new Set<string>();
 		const longest = (pairs: [string, string][]) => pairs.sort((a, b) => b[0].length - a[0].length);
 		let files = 12000, bytes = 32 * 1024 * 1024;
 		function clone(source: string, dest: string) {
@@ -79,7 +120,8 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			if (--files < 0 || (bytes -= info.size) < 0) throw new Error("The files exceed the discovery mirror limit");
 			if (info.isDirectory()) {
 				fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
-				for (const name of fs.readdirSync(source)) if (name !== ".git") clone(path.join(source, name), path.join(dest, name));
+				markRepository(source, dest);
+				for (const name of fs.readdirSync(source)) if (name !== ".git" && name !== ".jj") clone(path.join(source, name), path.join(dest, name));
 			} else if (info.isSymbolicLink()) {
 				// omp follows the link, so the mirror holds what it reaches. A dangling link loads nothing.
 				let target: string;
@@ -103,8 +145,10 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			const info = fs.lstatSync(original, { throwIfNoEntry: false });
 			if (info && fs.realpathSync(original) !== original) throw new Error("A bundle root crosses a symbolic link; its moved target is unchecked");
 			const parent = aliases.find(([base]) => under(original, base));
+			const top = parent?.[0] ?? repository(original) ?? original;
 			const preview = parent ? path.join(parent[1], path.relative(parent[0], original))
-				: path.join(root, String(aliases.length), path.basename(original));
+				: path.join(root, String(aliases.length), path.basename(top), path.relative(top, original));
+			ignoreRules(top, original, preview);
 			if (["package.json", "plugin.json"].some(name => fs.existsSync(path.join(original, name))))
 				throw new Error("The bundle declares a package layout that Kit cannot mirror");
 			aliases.push([original, preview]);
@@ -112,10 +156,28 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 		}
 		longest(reached);
 		for (const [original, preview] of aliases) {
-			fs.mkdirSync(preview, { recursive: true, mode: 0o700 });
 			for (const entry of discoveryEntries) {
-				const dest = path.join(preview, entry);
-				if (!fs.lstatSync(dest, { throwIfNoEntry: false })) clone(path.join(original, entry), dest);
+				const dest = path.join(preview, entry), source = path.join(original, entry);
+				if (fs.lstatSync(dest, { throwIfNoEntry: false })) continue;
+				// A linked rules or commands folder is walked where it really is, under that place's ignore rules and
+				// not the bundle's: its copy goes there in the mirror.
+				if (WALKED.includes(entry) && fs.lstatSync(source, { throwIfNoEntry: false })?.isSymbolicLink() &&
+					fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) {
+					const target = fs.realpathSync(source), top = repository(target);
+					if ((top || repository(original)) && !reached.some(([base, at]) => under(target, base) && fs.existsSync(at))) {
+						const from = top ?? target;
+						const place = path.join(fs.mkdtempSync(path.join(root, "link-")), path.basename(from), path.relative(from, target));
+						ignoreRules(from, target, place);
+						reached.push([target, place]);
+						longest(reached);
+						aliases.push([target, place]);
+						clone(target, place);
+						fs.symlinkSync(place, dest);
+						walked.add(dest);
+						continue;
+					}
+				}
+				clone(source, dest);
 			}
 		}
 		const sources = [...ordered, ...copies.map(([original]) => original)];
@@ -146,7 +208,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 			if (!alias) return;
 			const dest = path.join(alias[1], path.relative(alias[0], file));
 			for (let p = dest; under(p, alias[1]); p = path.dirname(p))
-				if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("A planned write crosses a bundle link");
+				if (!walked.has(p) && fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error("A planned write crosses a bundle link");
 			return dest;
 		};
 		for (const step of change.steps) {

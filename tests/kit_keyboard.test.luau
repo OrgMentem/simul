@@ -90,7 +90,9 @@ end
 local foot
 local function body(st)
 	local tree = View.body(st, nil, { cols = 140, rows = 45 })
-	foot = View.hints(st)
+	local find = View.find(st)
+	local hints = View.hints(st)
+	foot = { c = { find, hints, table.unpack(View.footer(st)) } }
 	return tree, View.sheet(st)
 end
 
@@ -580,6 +582,203 @@ do
 	press(managed, "a")
 	check("a does nothing where another host manages the Kit", managed.add_menu == nil and managed.sources.form == nil)
 	Kit.leave(managed)
+end
+
+-- x and o do nothing where the table draws no marked cell.
+do
+	local st = open()
+	cursor_to(st, "deploy")
+	press(st, "l")
+	press(st, "enter")
+	press(st, "/")
+	for char in string.gmatch("zzz", ".") do press(st, char) end
+	press(st, "enter")
+	press(st, "x")
+	press(st, "o")
+	check("x and o do nothing when Find matches no row", wrote() == nil and st.write.form == nil and st.selected ~= nil)
+	Kit.leave(st)
+
+	st = open()
+	cursor_to(st, "deploy")
+	press(st, "l")
+	press(st, "enter")
+	Kit.act(st, "kit-fold-group", "1")
+	body(st)
+	press(st, "x")
+	check("x does nothing when the open item's bundle is folded", wrote() == nil and st.selected ~= nil)
+	Kit.leave(st)
+end
+
+-- A typed project folder stays with its item.
+do
+	local st = open()
+	cursor_to(st, "deploy")
+	press(st, "enter")
+	local default = st.project.text
+	Kit.event(st, { ev = "focus", id = "main.app.body.kit.inspector.body.ib.project-field.project" })
+	press(st, "a")
+	local typed = st.project.text
+	check("the folder takes typed text", typed ~= default)
+	Kit.act(st, "kit-find")
+	press(st, "e")
+	press(st, "enter")
+	check("Find's move shows the next item's own folder", st.selected == item_of(st, "code-review").key and st.project.text == default)
+	press(st, "j")
+	check("the typed folder shows again with its item", st.selected == item_of(st, "deploy").key and st.project.text == typed)
+	press(st, "k")
+	press(st, "escape")
+	cursor_to(st, "deploy")
+	press(st, "enter")
+	check("also after the item closed", st.project.text == typed)
+	check("and after a reload", Kit.save(st).project_drafts[item_of(st, "deploy").key] == typed)
+	Kit.leave(st)
+end
+
+-- Tab leaves each kind of field as a click elsewhere does: the source ref saves.
+do
+	local st = open()
+	local source = { id = "s1", bundle = "/home/kit/bundles/docs", name = "Docs skills", remote = "https://example.org/docs.git",
+		ref = { kind = "branch", name = "main" }, commit = "abcdef1234", skills = {}, spheres = {}, setting = "text" }
+	st.sources.by_id.s1 = source
+	st.sources.form = { screen = "detail", id = "s1" }
+	Kit.act(st, "kit-s-pin")
+	body(st)
+	table.clear(requests)
+	Kit.event(st, { ev = "focus", id = "layer.scrim.kit-source.body.tracking-ref.editor" })
+	press(st, "x")
+	press(st, "tab")
+	local pin = take("pin")
+	check("Tab saves a ref typed in the source sheet", pin ~= nil and pin.input.ref == "mainx")
+	check("and the sheet stays", st.sources.form ~= nil and st.sources.form.screen == "pin")
+	Kit.leave(st)
+end
+
+do
+	-- Find closes with its words, and Tab goes on to the walk.
+	local st = open()
+	press(st, "/")
+	press(st, "e")
+	press(st, "tab")
+	check("Tab keeps Find's words", st.find == nil and st.query.text == "e")
+	Kit.leave(st)
+	-- The project folder keeps its text and checks nothing.
+	st = open()
+	cursor_to(st, "deploy")
+	press(st, "enter")
+	Kit.event(st, { ev = "focus", id = "main.app.body.kit.inspector.body.ib.project-field.project" })
+	press(st, "a")
+	local folder = st.project.text
+	press(st, "tab")
+	check("Tab keeps the project folder's text", st.project_focus == nil and st.project.text == folder and take("discover") == nil)
+	Kit.leave(st)
+	-- A sheet's field and a secret sheet's field keep their text and write nothing.
+	for _, case in { { act = "kit-w-new-bundle", layer = "kit-write", read = function(state) return state.write.form end },
+		{ act = "kit-w-secret-host", layer = "kit-secret", read = function(state) return state.secrets.form end } } do
+		st = open()
+		st.secrets = { status = { findings = {} } }
+		Kit.act(st, case.act)
+		body(st)
+		table.clear(requests)
+		local form = case.read(st)
+		local name = next(form.buffers)
+		Kit.event(st, { ev = "focus", id = "layer.scrim." .. case.layer .. ".field-" .. name .. ".editor" })
+		press(st, "x")
+		local typed = form.buffers[name].text
+		press(st, "tab")
+		check("Tab keeps the text of a field in " .. case.layer,
+			typed:sub(-1) == "x" and case.read(st) == form and form.buffers[name].text == typed and wrote() == nil and take("secret") == nil)
+		Kit.leave(st)
+	end
+
+	st = open()
+	st.git.status = { repo = false }
+	Kit.act(st, "kit-g-setup")
+	body(st)
+	table.clear(requests)
+	Kit.event(st, { ev = "focus", id = "layer.scrim.kit-git.body.ib.remote.editor" })
+	press(st, "x")
+	press(st, "tab")
+	check("Tab keeps the setup remote and runs nothing", st.git.form.remote.text == "x" and take("remote") == nil and take("init") == nil)
+	Kit.leave(st)
+
+	st = open()
+	press(st, "a")
+	press(st, "enter")
+	table.clear(requests)
+	body(st)
+	press(st, "a")
+	press(st, "tab")
+	check("Tab keeps a typed source address and resolves nothing", st.sources.form.input.text == "a" and take("resolve") == nil)
+	Kit.leave(st)
+end
+
+-- With no item open, Tab reaches the controls over the table and in its heads.
+do
+	local function tab_until(st, word)
+		for _ = 1, 80 do
+			press(st, "tab")
+			if (ringed(st) or ""):find(word, 1, true) then return true end
+		end
+		return false
+	end
+	local st = open()
+	st.git.status = { repo = true, branch = "main", head = "abc1234", remote = { url = "/old.git" }, ahead = 1 }
+	body(st)
+	cursor_to(st, "deploy")
+	check("Tab reaches Push over the table", tab_until(st, "Push"))
+	press(st, "enter")
+	check("and Return pushes", take("push") ~= nil)
+	Kit.leave(st)
+
+	st = open()
+	st.git.status = { repo = true, branch = "main", head = "abc1234" }
+	st.cursor_key = nil
+	body(st)
+	check("with no cursor row Tab reaches Git", tab_until(st, "Git"))
+	press(st, "enter")
+	check("and Return opens its sheet", st.git.form ~= nil and st.git.form.screen == "repo")
+	Kit.leave(st)
+
+	st = open()
+	check("Tab reaches a bundle's head", tab_until(st, "Global"))
+	local head = st.focus.id
+	press(st, "enter")
+	check("Return folds it and the ring stays", st.folds["/g"] == 0 and st.focus.id == head and ringed(st) ~= nil)
+	Kit.leave(st)
+
+	st = open()
+	check("Tab reaches the last bundle's head", tab_until(st, "Learned"))
+	press(st, "/")
+	for char in string.gmatch("annot", ".") do press(st, char) end
+	press(st, "escape")
+	check("the ring stays with its bundle as Find hides the ones before it", (ringed(st) or ""):find("Learned", 1, true) ~= nil)
+	Kit.leave(st)
+
+	st = open()
+	st.undo = { id = "u1", what = "Deny deploy" }
+	body(st)
+	check("Tab reaches Undo in the bar", tab_until(st, "Undo"))
+	press(st, "enter")
+	check("and Return undoes", take("undo") ~= nil)
+	Kit.leave(st)
+end
+
+-- `v` opens Kit display with the ring, and the keys reach Recent changes.
+do
+	local st = open()
+	press(st, "v")
+	check("v opens Kit display with a ring", st.display == true and ringed(st) ~= nil)
+	for _ = 1, 20 do
+		if (ringed(st) or ""):find("Recent changes", 1, true) then break end
+		press(st, "down")
+	end
+	press(st, "enter")
+	check("Return opens Recent changes", st.history ~= nil and st.display == nil)
+	press(st, "escape")
+	press(st, "v")
+	press(st, "escape")
+	check("one esc closes Kit display", st.display == nil and ringed(st) == nil)
+	Kit.leave(st)
 end
 
 -- A queued chip says that a press takes it back.

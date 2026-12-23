@@ -62,6 +62,10 @@ function Walk.identity(st, act)
 		local install = st.sources.imports and st.sources.imports[tonumber(string.match(value, ":(%d+)$")) or 0]
 		return name .. "=" .. (if install then install.lock .. "\t" .. install.name else value)
 	end
+	if name == "kit-fold" or name == "kit-fold-group" then
+		local group = st.groups and st.groups[tonumber(value) or 0]
+		return name .. "=" .. (if group then group.source.path or group.source.label else value)
+	end
 	local model = st.model
 	if not model then return act end
 	if NOTICE_ACTS[name] then

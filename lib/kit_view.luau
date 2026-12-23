@@ -196,6 +196,8 @@ local function display(st, phone)
 end
 
 function V.find(st, cap)
+	local panel = if st.display then display(st, false) else nil
+	st.display_walk = if panel then { scope = "display", menu = true, list = Walk.collect(st, panel, "", {}) } else nil
 	local clear
 	if st.query.text ~= "" then
 		clear = U.ibutton("x", "x", "Clear Find", "kit-find-clear", "ar-row-x")
@@ -207,7 +209,7 @@ function V.find(st, cap)
 		-- Not the layers mark or the eye: in Projects they mean the layers and
 		-- the shown spheres (C13). Kit's control arranges its table.
 		first = Nav.display("display", "Kit display", "kit-display", st.display == true, nil, "table"),
-		panel = if st.display then display(st, false) else nil,
+		panel = panel,
 	})
 end
 
@@ -1410,8 +1412,13 @@ local function grid(st, cols, head)
 	local shown_stack = if not st.review and st.query.text == "" and next(st.model.stack_by_bundle) then {} else nil
 	-- Set again below while "Not loaded" or the loadout draws its chips.
 	st.not_loaded_shown, st.loadout_shown = nil, nil
-	-- The lines under the cursor's row, whose verbs Tab walks (`V.body`).
+	-- The lines under the cursor's row, whose verbs Tab walks (`V.body`), and after the controls over the
+	-- table, what it walks of the table itself: every line that is not an item's.
 	local under
+	local table_lines = {}
+	local function walked(node, at)
+		table.insert(table_lines, { node = node, path = ".matrix.grid.rows." .. at })
+	end
 	local prev, rows
 	-- The phone's kinds of the group being drawn, put in at `at` when it ends. A review keeps its rows.
 	local chips = not st.review
@@ -1454,8 +1461,10 @@ local function grid(st, cols, head)
 		if not prev or Kit.folded(st, st.groups[prev].source) or st.query.text ~= "" then return end
 		local source = st.groups[prev].source
 		if source.other then
-			table.insert(rows, auxiliary_row(st, cols, "other", "is-other", { U.text("kit-o", "Other files", "t"),
-				button("open", "Open bundle folder", "kit-other=" .. source.path, "kit-o-b", "folder-open") }))
+			local other = auxiliary_row(st, cols, "other", "is-other", { U.text("kit-o", "Other files", "t"),
+				button("open", "Open bundle folder", "kit-other=" .. source.path, "kit-o-b", "folder-open") })
+			table.insert(rows, other)
+			walked(other, "g" .. prev .. ".other")
 		end
 	end
 	for _, entry in st.rows do
@@ -1474,6 +1483,7 @@ local function grid(st, cols, head)
 			end
 			local above = #rows
 			if source then for _, line in SourceView.lines(source) do table.insert(rows, line) end end
+			for _, line in rows do walked(line, "g" .. prev .. "." .. line.p.key) end
 			local node = U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), rows, "g" .. prev)
 			table.insert(groups, node)
 			if chips then pending = { at = #rows + 1, kinds = {}, node = node, lines = #rows > above or nil } end
@@ -1531,9 +1541,10 @@ local function grid(st, cols, head)
 				end
 			end
 			table.insert(rows, more)
+			walked(more, "g" .. prev .. ".more")
 		end
 	end
-	st.row_lines = under
+	st.row_lines, st.table_lines = under, table_lines
 	finish_group()
 	if chips and col then
 		local section = not_loaded(st, col)
@@ -1549,7 +1560,9 @@ local function grid(st, cols, head)
 		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
 			else "… Show " .. Kit.ROW_STEP .. " of " .. st.hidden_rows .. " more rows"
 		-- The loadout draws every match itself: the Mac's next rows are not the phone's.
-		table.insert(groups, U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more"))
+		local more = U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more")
+		table.insert(groups, more)
+		walked(more, "rows-more")
 	end
 	-- A scan notice that names no item (a file Kit cannot read, a check that
 	-- did not run) has no row above: the faults list shows each one, or the
@@ -1568,7 +1581,9 @@ local function grid(st, cols, head)
 				U.icon("warn"), U.text("kit-nt-t", U.sentence(notice.message), "t"),
 				if notice.path then U.text("kit-nt-p", Model.short(notice.path, st.model.home), "p") else nil)))
 		end
-		table.insert(groups, U.div("kit-grp", lines, "notices"))
+		local notices = U.div("kit-grp", lines, "notices")
+		table.insert(groups, notices)
+		walked(notices, "notices")
 	end
 	-- `base` counts the loadout's nodes too: "No matches" shows on the phone under its review lines.
 	local empty = if #groups == base then U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
@@ -1709,8 +1724,8 @@ end
 -- where the pane beside the table may not be drawn.
 function V.body(st, status_text, cx)
 	st.wide = cx ~= nil and cx.cols > 136 and cx.rows > 25
-	st.row_lines = nil
-	local children, shown = {}, 0
+	st.row_lines, st.table_lines = nil, nil
+	local children, shown, head, matrix_body = {}, 0, nil, nil
 	if status_text and status_text ~= "ready" then
 		-- Simul's Arena: Spheres is absent, older or newer than this Simul, or
 		-- not loaded. Simul draws this without Spheres' kit.css, so the
@@ -1743,7 +1758,9 @@ function V.body(st, status_text, cx)
 		-- Every sphere has its column; past the room the table gets, the body scrolls sideways.
 		local cols = model.columns
 		shown = #cols
-		table.insert(children, grid(st, cols, headings(st, cols, busy)))
+		head = headings(st, cols, busy)
+		matrix_body = grid(st, cols, head)
+		table.insert(children, matrix_body)
 		local link = not st.review and based_on(st, model.columns[st.column])
 		if link then table.insert(children, link) end
 	end
@@ -1751,20 +1768,29 @@ function V.body(st, status_text, cx)
 	-- fit). An open item is at least 380 px at the right edge, and the table gives it the room.
 	local source = if st.model and not st.selected and st.wide then SourceView.inspector(st) else nil
 	local panel = if st.model then (if st.selected then item_detail(st) else source or sphere_inspector(st)) else nil
-	-- What Tab walks in this body: the open item, a source's pane (which holds the keys, as a sheet does),
-	-- else the verbs under the cursor's row.
+	-- What Tab walks in this body: the open item, or a source's pane (which holds the keys, as a sheet does).
+	-- Else the table: the verbs under the cursor's row, then the controls over it (the states with their verbs,
+	-- the reviews), its bundle heads and lines, and the pane of the chosen sphere.
 	local walk
 	if panel and st.selected then
 		walk = { scope = "i:" .. st.selected, list = Walk.collect(st, panel, "main.app.body.kit." .. panel.p.key, {}) }
 	elseif source then
 		walk = { scope = "p:" .. st.sources.form.id, sheet = true,
 			list = Walk.collect(st, source, "main.app.body.kit." .. source.p.key, {}) }
-	elseif st.cursor_key and st.row_lines then
+	else
 		local list = {}
-		for _, node in st.row_lines.nodes do
-			Walk.collect(st, node, "main.app.body.kit" .. st.row_lines.path .. "." .. node.p.key, list)
+		local function add(node, path) Walk.collect(st, node, "main.app.body.kit" .. path, list) end
+		if st.cursor_key and st.row_lines then
+			for _, node in st.row_lines.nodes do add(node, st.row_lines.path .. "." .. node.p.key) end
 		end
-		walk = { scope = "r:" .. st.cursor_key, list = list }
+		for _, node in children do
+			if node ~= matrix_body then add(node, ".matrix." .. node.p.key) end
+		end
+		-- The reviews; a sphere's heading has `h` and `l`.
+		if head then add(head.c[1], ".matrix.grid.rows.headings.n") end
+		for _, line in st.table_lines or {} do add(line.node, line.path) end
+		if st.only and panel then add(panel, "." .. panel.p.key) end
+		walk = { scope = "table", list = list }
 	end
 	st.body_walk = walk
 	local picking = st.write.picked ~= nil and #st.write.picked > 0
@@ -1831,6 +1857,7 @@ local function chip_bar(st)
 end
 
 function V.footer(st)
+	st.foot_walk = nil
 	if not st.model then return {} end
 	local writable = not st.model.managed_on
 	local bar, slim
@@ -1868,6 +1895,11 @@ function V.footer(st)
 	-- is-find: with the keyboard up, the Undo line gives its room to the list.
 	-- The Mac shows the bar alone.
 	local srow = sphere_row(st)
+	-- Tab walks the bar's buttons after the body's (`V.walk`).
+	if bar then
+		st.foot_walk = Walk.collect(st, bar, "", {})
+		for _, entry in st.foot_walk do entry.fixed = true end
+	end
 	return { U.div("kit-foot" .. (if chipbar then " is-chip" else "") .. (if st.find then " is-find" else ""),
 		nodes(bar, chipbar, srow), "kit-foot") }
 end
@@ -2373,7 +2405,10 @@ end
 -- Ends a render's walk, once the sheet of this render is known (`tree`, a `V.overlay`): a sheet holds the walk
 -- and its own hints, else the body's walk stands.
 function V.walk(st, tree)
-	local walk = st.add_menu and st.menu_walk or st.body_walk
+	local walk = st.add_menu and st.menu_walk or st.display and st.display_walk or st.body_walk
+	if not tree and walk and walk == st.body_walk and not walk.sheet and st.foot_walk then
+		walk = { scope = walk.scope, list = table.move(st.foot_walk, 1, #st.foot_walk, #walk.list + 1, table.clone(walk.list)) }
+	end
 	if tree then
 		local panel = tree.c[1].c[1]
 		-- A sheet owns the page, whichever it is: the presses that waited go, as a press behind it would.

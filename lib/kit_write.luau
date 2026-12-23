@@ -928,6 +928,8 @@ local function applied(st, raw)
 			st.field_drafts[Model.key(from)], drafts.name = nil, nil
 			if next(drafts) then st.field_drafts[key] = drafts end
 		end
+		local folder = st.project_drafts and st.project_drafts[Model.key(from)]
+		if folder then st.project_drafts[Model.key(from)], st.project_drafts[key] = nil, folder end
 		-- The open fields go with it, with what waits to save (`unsaved`, `always_queued`).
 		local sheet = st.fields
 		if sheet and sheet.item == Model.key(from) then

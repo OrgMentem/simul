@@ -129,7 +129,7 @@ On the Mac, select a review control above the table. A control shows while its l
 
 ## Use the keyboard
 
-On the Mac, you can do each change in Kit without the pointer. The hints in the bottom row show the keys for where you are: the table, an open item, a sheet or a field with more than one line. `?` lists all keys. In Kit, no key acts while you type in a field.
+On the Mac, you can do each change in Kit without the pointer. In Simul, the buttons that install or check Spheres for Kit still need the pointer. The hints in the bottom row show the keys for where you are: the table, an open item, a sheet or a field with more than one line. `?` lists all keys. In Kit, no key acts while you type in a field.
 
 **The table.** `j` and `k` move the cursor. `h` and `l` choose a sphere. The marked cell is the cursor's row in that sphere.
 
@@ -138,10 +138,12 @@ On the Mac, you can do each change in Kit without the pointer. The hints in the 
 - With no sphere chosen, `x` and `o` only choose the marked sphere.
 - `r` shows the faults, then the new learned skills, then all items. It skips an empty list, also one that **Find** empties.
 - `a` opens **Add source…** and **Import from skills CLI…**. The arrows or Tab choose one, and Return takes it.
+- `v` opens **Kit display**: grouping, the Shelf, **Recent changes** and the Kit folder's setup. The arrows or Tab choose, and Return presses.
+- `x` and `o` do nothing while the list does not show the row, for example when **Find** matches nothing.
 
 **Find.** Press `/`, type, and press Return. The cursor goes to the first match. When only one item matches, Kit opens it. An open item follows the cursor to that match.
 
-**Controls.** Tab goes to the next control, and Shift-Tab to the one before. A ring shows the control. Tab walks the open item: its chips, fields, **Projects** and buttons. With no item open, Tab walks the buttons under the cursor's row. Return or Space presses the control, and a field takes the caret. Tab in a field saves it and goes on. `esc` removes the ring first. `j` and `k` also remove it. The ring stays on its control when Kit reads the files again, and goes when the control goes.
+**Controls.** Tab goes to the next control, and Shift-Tab to the one before. A ring shows the control. Tab walks the open item: its chips, fields, **Projects** and buttons. With no item open, Tab walks the buttons under the cursor's row, then the controls over the table (**Commit**, **Push**, **Git** and the reviews), the bundle headings with **Update**, the notices under them, the chosen sphere's pane and the bottom bar. Press `esc` to close an item before you use those. Return or Space presses the control, and a field takes the caret. Tab in a field saves it and goes on. `esc` removes the ring first. `j` and `k` also remove it. The ring stays on its control when Kit reads the files again, and goes when the control goes.
 
 **Sheets.** Tab stays inside the sheet.
 

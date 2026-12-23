@@ -489,6 +489,14 @@ local function leave_pin(st, form, after)
 	else show(st, nil) end
 end
 
+-- Tab left the ref field: a typed ref applies, as when Back leaves it, and the sheet stays.
+function S.leave_ref(st)
+	local form = st.sources.form
+	if form and form.screen == "pin" and form.ref_dirty and not st.sources.busy and typed_ref(form) ~= "" then
+		pin(st, form, typed_ref(form), "pin")
+	end
+end
+
 function S.act(st, act, value)
 	local s = st.sources
 	local form = s.form

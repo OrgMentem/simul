@@ -7,7 +7,8 @@ Files.TIMEOUT_MS = 5000
 Files.MAX = 24 -- paths handed to the sheet, which draws those that load
 local SCAN = 4000 -- found paths looked at
 local PER_PROJECT = 3
-local DEPTH = "5" -- below a root: a projects folder's projects, four folders deep
+local FOLDERS = 4 -- how deep in a project
+local DEPTH = tostring(FOLDERS + 2) -- the project's folder in the projects folder, and the file
 local NAMES = { "*logo*.png", "*icon*.png", "mark.png", "*-mark.png" }
 local SKIP = { ".?*", "node_modules", "vendor", "target", "dist", "*-dist", "build", "DerivedData", "venv", "__pycache__" }
 
@@ -28,8 +29,10 @@ function Files.argv(roots: { string }): { string }
 	for _, root in roots do table.insert(argv, root) end
 	for _, word in { "-mindepth", "1", "-maxdepth", DEPTH } do table.insert(argv, word) end
 	names_of(argv, "-name", SKIP)
-	-- 512-byte blocks: at most Png.BYTES.
-	for _, word in { "-prune", "-o", "-type", "f", "-size", "-513" } do table.insert(argv, word) end
+	-- At most Png.BYTES, and more than a Git LFS pointer (about 130 bytes), so
+	-- a pointer never hides the smaller sizes beside it. Both in bytes: macOS's
+	-- find matches nothing when one search mixes size units.
+	for _, word in { "-prune", "-o", "-type", "f", "-size", "-262145c", "-size", "+200c" } do table.insert(argv, word) end
 	names_of(argv, "-iname", NAMES)
 	table.insert(argv, "-print0")
 	return argv
@@ -74,9 +77,10 @@ function Files.rank(stdout: string, roots: { string }, projects_folder: string?,
 		local size = tonumber(string.match(name, "(%d+)%.png$")) or 0
 		if size >= 16 and size < 48 then continue end
 		local _, depth = string.gsub(string.sub(path, #project + 2), "/", "")
+		if depth > FOLDERS then continue end
 		local kind = if name == "logo.png" then 0 elseif string.find(name, "logo", 1, true) then 1
 			elseif string.find(name, "favicon", 1, true) then 3 else 2
-		local key = folder .. "/" .. (if size >= 16 then string.gsub(name, "%d+", "") else name)
+		local key = folder .. "/" .. (if size >= 16 then string.gsub(name, "%d*x?%d+%.png$", "") else name)
 		local old = best[key]
 		if old == nil or size > old.size then
 			best[key] = { path = path, project = project, score = depth * 2 + kind, size = size, place = 0 }

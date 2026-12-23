@@ -15,6 +15,14 @@ check("each project's best image comes before any project's second",
 	rank({ "/w/a/x/logo.png", "/w/a/logo.png", "/w/b/docs/assets/icon.png" }, { "/w" }, "/w") == "/w/a/logo.png /w/b/docs/assets/icon.png /w/a/x/logo.png")
 check("of one icon in several sizes only the largest stays",
 	rank({ "/w/a/icon16.png", "/w/a/icon128.png", "/w/a/icon48.png" }, { "/w" }, "/w") == "/w/a/icon128.png")
+check("two marks with numbers of their own both stay",
+	rank({ "/w/a/team1-logo64.png", "/w/a/team2-logo128.png" }, { "/w" }, "/w") == "/w/a/team1-logo64.png /w/a/team2-logo128.png")
+check("width by height is a size", rank({ "/w/a/favicon-192x192.png", "/w/a/favicon-512x512.png" }, { "/w" }, "/w") == "/w/a/favicon-512x512.png")
+check("four folders deep in a project counts, five do not, with and without a projects folder",
+	rank({ "/w/a/1/2/3/4/logo.png", "/w/b/1/2/3/4/5/logo.png" }, { "/w" }, "/w") == "/w/a/1/2/3/4/logo.png"
+		and rank({ "/p/1/2/3/4/5/logo.png" }, { "/p" }, nil) == "")
+check("a project placed by hand from another sphere's folder keeps its images",
+	rank({ "/w/forks/app/logo.png", "/w/forks/x/logo.png" }, { "/w", "/w/forks/app" }, "/w", { "/w/forks" }) == "/w/forks/app/logo.png")
 check("a small favicon is left out; a version number is no size",
 	rank({ "/w/a/favicon-32.png", "/w/a/logo-2.png" }, { "/w" }, "/w") == "/w/a/logo-2.png")
 check("one project gives at most three images",

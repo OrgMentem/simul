@@ -525,13 +525,16 @@ end
 local function logo_choices(st, ctx, sheet)
 	local current = Spheres.norm(sheet.base.logo or "", st.home)
 	local tiles = {}
-	for i, choice in Mode.logo_choices(st, ctx, sheet) do
+	local choices, more = Mode.logo_choices(st, ctx, sheet)
+	for i, choice in choices do
 		local on = choice.path == current
 		table.insert(tiles, action("button", "logo-" .. i, "sph-logo" .. (if on then " is-on" else ""), choice.label,
 			if on or st.busy then nil else "sph:logo=" .. Spheres.short(choice.path, st.home), { U.logo(choice.blob) }, { ["aria-pressed"] = tostring(on) }))
 	end
-	if sheet.finding then table.insert(tiles, U.wait_spinner("Looking for images in its projects")) end
-	if #tiles == 0 then return U.text("sph-item-text is-prose", "No logo or icon images in its projects", "logos") end
+	if sheet.finding or more then table.insert(tiles, U.wait_spinner("Looking for images in its projects")) end
+	if #tiles == 0 then
+		return U.text("sph-item-text is-prose", if sheet.cut then "The search for images took too long" else "No logo or icon images in its projects", "logos")
+	end
 	return U.div("sph-logos", tiles, "logos")
 end
 

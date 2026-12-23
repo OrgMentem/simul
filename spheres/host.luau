@@ -81,15 +81,7 @@ local function sphere_logos(ctx, st, cx)
 		end
 		ctx.logos_reg, ctx.sphere_logos = reg, ids
 	end
-	ctx.png_ids = ctx.png_ids or {}
-	ctx.png = function(path)
-		local id = ctx.png_ids[path]
-		if id == nil then
-			id = Png.load(cx, path, st.home) or false
-			ctx.png_ids[path] = id
-		end
-		return id or nil
-	end
+	ctx.png = function(path) return Png.load(cx, path, st.home) end
 end
 function Source.label(_, name) return name end
 

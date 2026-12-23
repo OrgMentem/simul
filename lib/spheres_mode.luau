@@ -40,6 +40,7 @@ Mode.OTHER, Mode.NEW, Mode.AUTO, Mode.TARGETS = "-", "+", "~", "*"
 Mode.STRIP = 6
 Mode.INLINE = 2
 local LOGO_CHOICES = 12 -- images the sheet offers as the logo
+local LOGO_LOADS = 4 -- of them read in one render, 256 KiB at most each
 Mode.FIND_PATH = BAR .. "find.field"
 
 function Mode.get(ui)
@@ -1058,6 +1059,7 @@ end
 
 -- Runs the commits that leaves queued while a write ran (set below).
 local flush_leaves
+local find_logos
 
 -- Recompute access for every CAS attempt, including after an approval.
 local function apply(st, job, confirmed)
@@ -1364,6 +1366,7 @@ function Mode.rebase(st, sheet)
 	sheet.also, sheet.bundles = table.clone(fresh.also_use), table.clone(fresh.bundles)
 	sheet.modes, sheet.discover = list_modes(fresh), fresh.discover or "default"
 	link_sheet(st, sheet)
+	if not st.reason and (sheet.search == nil or fresh.projects_folder ~= sheet.searched) then find_logos(st, sheet) end
 end
 
 -- The typing buffer of a sheet field: `field`, `logo`, `folder`, `auto` or `item:LIST`.
@@ -1471,25 +1474,37 @@ local function typed_logo(st, sheet, before)
 end
 
 -- Looks for images the logo could be in the sphere's projects; the sheet
--- shows them when the search ends (`sheet.found`, absolute paths).
-local function find_logos(st, sheet)
-	sheet.found = {}
+-- shows them when the search ends (`sheet.found`, absolute paths). The
+-- images it loads stay with that search (`sheet.blobs`), so the next one
+-- reads files that changed.
+function find_logos(st, sheet)
+	local search = {}
+	sheet.search, sheet.searched = search, sheet.base.projects_folder
+	sheet.finding, sheet.cut, sheet.found, sheet.blobs = nil, nil, {}, {}
 	if tern == nil or tern.process == nil or tern.runtime.os == "ios" or tern.runtime.os == "windows" then return end
 	local own = Spheres.projects_folder(sheet.base, st.home)
 	local roots, others = {}, {}
 	if own then table.insert(roots, own) end
-	for _, card in st.snap.cards do
-		if card.group == sheet.name and card.path and not (own and string.sub(card.path, 1, #own + 1) == own .. "/")
-			and not table.find(roots, card.path) then table.insert(roots, card.path) end
-	end
-	if #roots == 0 then return end
 	for _, other in st.snap.reg.spheres do
 		local folder = if other.name ~= sheet.name then Spheres.projects_folder(other, st.home) else nil
 		if folder then table.insert(others, folder) end
 	end
+	local function within(path, folder) return path == folder or string.sub(path, 1, #folder + 1) == folder .. "/" end
+	for _, card in st.snap.cards do
+		if card.group ~= sheet.name or not card.path or table.find(roots, card.path) then continue end
+		-- The projects folder covers its own projects, but not one placed
+		-- here by hand from another sphere's folder inside it.
+		local covered = own ~= nil and within(card.path, own)
+		for _, folder in if covered then others else {} do
+			if #folder > #own and within(card.path, folder) then covered = false end
+		end
+		if not covered then table.insert(roots, card.path) end
+	end
+	if #roots == 0 then return end
 	sheet.finding = true
 	local started = pcall(tern.process.run, LogoFiles.argv(roots), { timeout_ms = LogoFiles.TIMEOUT_MS }, function(result)
-		sheet.finding = nil
+		if sheet.search ~= search then return end
+		sheet.finding, sheet.cut = nil, result.status == -1
 		sheet.found = LogoFiles.rank(result.stdout, roots, own, others)
 		if states[st.ui] == st and st.sheet == sheet then st.render() end
 	end)
@@ -1497,13 +1512,23 @@ local function find_logos(st, sheet)
 end
 
 -- Images to pick as the logo, each once: what projects and other spheres
--- use, then what the search found. `ctx.png` gives a PNG's blob id.
+-- use, then what the search found. `ctx.png` gives a PNG's blob id. One
+-- render loads LOGO_LOADS files; `true` as the second value: more follow in
+-- the next one.
 function Mode.logo_choices(st, ctx, sheet)
+	local current = Spheres.norm(sheet.base.logo, st.home)
 	local out, seen = {}, {}
 	local function add(path, blob, label)
-		if #out >= LOGO_CHOICES or path == nil or blob == nil or seen[path] or seen[blob] then return end
-		seen[path], seen[blob] = true, true
-		table.insert(out, { path = path, blob = blob, label = label })
+		if not path or not blob then return end
+		local same = seen[blob]
+		if same then
+			-- Copies of one image share a tile: the path in use names it.
+			if path == current then same.path, same.label = path, label end
+		elseif not seen[path] and #out < LOGO_CHOICES then
+			local choice = { path = path, blob = blob, label = label }
+			seen[path], seen[blob] = choice, choice
+			table.insert(out, choice)
+		end
 	end
 	if st.source.logos then
 		for _, used in st.source.logos(ctx) do add(Spheres.norm(used.path, st.home), used.blob, "Logo of " .. used.label) end
@@ -1513,11 +1538,27 @@ function Mode.logo_choices(st, ctx, sheet)
 			add(Spheres.norm(other.logo, st.home), ctx.sphere_logos and ctx.sphere_logos[other.name], "Logo of " .. other.name)
 		end
 	end
-	for _, path in sheet.found or {} do
+	local left, more = LOGO_LOADS, false
+	for _, path in if ctx.png then sheet.found or {} else {} do
 		if #out >= LOGO_CHOICES then break end
-		if not seen[path] then add(path, ctx.png and ctx.png(path), Spheres.short(path, st.home)) end
+		if seen[path] then continue end
+		local blob = sheet.blobs[path]
+		if blob == nil then
+			if left == 0 then more = true; break end
+			left -= 1
+			blob = ctx.png(path) or false
+			sheet.blobs[path] = blob
+		end
+		add(path, blob, Spheres.short(path, st.home))
 	end
-	return out
+	if more and not sheet.loading then
+		sheet.loading = true
+		tern.timer(0, function()
+			sheet.loading = nil
+			if states[st.ui] == st and st.sheet == sheet then st.render() end
+		end)
+	end
+	return out, more
 end
 
 -- The sheet's fields that apply when you leave them.
@@ -1889,7 +1930,14 @@ function Mode.act(st, act, value, ev)
 		if st.save_draft then sheet.discover = v
 		else edit_write(st, sheet, discover_op(sheet, sheet.name, v), "discover", "Discovery of " .. sheet.name) end
 	elseif act == "sph:logo" and sheet and sheet.kind == "edit" and not st.save_draft then
-		-- A picked image, or none: it applies as the typed path does.
+		-- A picked image, or none: it applies as the typed path does. One that
+		-- has gone since leaves the typed path alone.
+		local path = Spheres.norm(v, st.home)
+		if v ~= "" and (path == nil or Png.read(st.io.fs, path) == nil) then
+			if path and sheet.blobs then sheet.blobs[path] = false end
+			err(st, "logo", "Cannot load " .. v .. ".")
+			return
+		end
 		Text.set(sheet.logo, v)
 		commit_typed(st, sheet, "logo")
 	elseif act == "sph:confirm" and sheet and sheet.kind == "confirm" then write(st, sheet.job, sheet)

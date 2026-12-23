@@ -757,11 +757,11 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	-- Each saved PNG has one cached id. An inactive file needs no disk read.
 	local Mark = require("./lib/project_mark")
 	local out: { [string]: string } = {}
-	local function id_of(name: string?, path: string): string?
+	local function id_of(name: string, path: string): string?
 		local id = roster.logo_blobs[path]
 		if id == nil then
 			id = Png.load(cx, path, tern.getenv("HOME")) or false
-			if id == false and name ~= nil then
+			if id == false then
 				warn_once("logo:" .. path, "no PNG logo for", name, "at", path)
 			end
 			roster.logo_blobs[path] = id
@@ -804,7 +804,7 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 		end
 	end
 	ctx.png = function(path: string): string?
-		return id_of(nil, path)
+		return Png.load(cx, path, tern.getenv("HOME"))
 	end
 	ctx.logos, ctx.sphere_logos, ctx.sphere_marks = out, roster.sphere_logo_ids, if state then state.projects else nil
 end

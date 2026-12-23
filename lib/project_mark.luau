@@ -41,8 +41,9 @@ function M.kind(settings: any, name: string): string
 	return if type(path) == "string" and path ~= "" then "file" else "sphere"
 end
 
--- The projects' own logo files that loaded, each path once, by project name.
-function M.files(ctx: any): { { project: string, path: string, blob: string } }
+-- The projects' own logo files that loaded, by project name, each path once;
+-- `apart`: a project that never stands for another's path.
+function M.files(ctx: any, apart: string?): { { project: string, path: string, blob: string } }
 	local blobs, paths = ctx.logos, ctx.settings.logos
 	local names: { string } = {}
 	for project in if blobs and paths then blobs else {} do
@@ -52,8 +53,8 @@ function M.files(ctx: any): { { project: string, path: string, blob: string } }
 	local seen, out = {}, {}
 	for _, project in names do
 		local path = paths[project]
-		if not seen[path] then
-			seen[path] = true
+		if project == apart or not seen[path] then
+			if project ~= apart then seen[path] = true end
 			table.insert(out, { project = project, path = path, blob = blobs[project] })
 		end
 	end

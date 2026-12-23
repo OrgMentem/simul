@@ -494,13 +494,15 @@ end
 
 -- What the roster hands in (roster.luau is at Luau's local limit):
 --   ctx() the view context · commit(name, value) queues one settings change ·
---   png(path) resolves the PNG for Save · action(act, payload) asks the window ·
+--   png(path) resolves the PNG for Save · look(folder) starts the search for logo images there ·
+--   action(act, payload) asks the window ·
 --   open_new(cwd, brief) opens step 2 · focus(path) selects an editor · notice(text) ·
 --   reveal(path) scrolls a node of the page into view, at the top
 export type Hooks = {
 	ctx: () -> C.ViewCtx,
 	commit: (name: string, value: any) -> boolean?,
 	png: (path: string) -> string?,
+	look: (folder: string) -> any, -- lib/logo_files.luau Search
 	action: (act: string, payload: { [string]: any }) -> (),
 	open_new: (cwd: string, brief: string?) -> (),
 	focus: (path: string?) -> (),

@@ -34,7 +34,7 @@
 .ar-pg-main,.ar-pg-side{display:flex;flex-direction:column;gap:14px;min-width:0}
 .ar-pg-main{flex:3 1 0}
 .ar-pg-side{flex:2 1 0}
-.ar-pg-card{padding:10px 14px 12px;border-radius:10px;background:var(--fill-2,var(--l1))}
+.ar-pg-card{padding:10px 14px 12px;border-radius:10px;background:var(--fill-2)}
 .ar-pg-bh{display:flex;align-items:center;gap:8px;min-height:28px}
 .ar-pg-bt{flex:auto;font:600 12.5px var(--sans);color:var(--t2)}
 .ar-pg-br{display:flex;gap:6px;flex:none}
@@ -73,7 +73,7 @@
 /* The header sits at the foot (like every other screen); the palette rises from it, outside the page scroller. It takes the view menu's look (view-menu.css, whose popover rule also gives its fill, border and radius): its padding, its tab strip at the foot, the accent tint for what is chosen. One height for every kind (Icon's: its swatches and four rows of symbols), so the tabs never move. */
 .ar-pg-appearance{position:absolute;bottom:100%;left:4px;right:4px;max-width:340px;min-height:254px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px}
 .ar-pg-kinds,.ar-pg-colours,.ar-pg-sws,.ar-pg-logos,.ar-pg-grid{display:flex;align-items:center}
-.ar-pg-kinds{flex:none;gap:2px;height:40px;margin-top:auto;padding:2px;box-sizing:border-box;border-radius:var(--_b);background:var(--bg-1, var(--well))}
+.ar-pg-kinds{flex:none;gap:2px;height:40px;margin-top:auto;padding:2px;box-sizing:border-box;border-radius:var(--_b);background:var(--bg-1)}
 .ar-pg-grid,.ar-pg-tiles,.ar-pg-logos{flex-wrap:wrap}
 .ar-pg-tiles{flex:1;align-content:center}
 .ar-pg-sphere{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:10px}
@@ -132,8 +132,8 @@
 @media(max-height:500px){
 	/* The page scrolls as one block here (no scroller to mask): the bar sticks to its foot, blurred, under an edge that fades the page out above it. Tern draws no masked backdrop blur, so the edge fades a tint. */
 	.ar-pg-head {
-		height:48px;position:sticky;bottom:0;z-index:2;background:rgb(from var(--bg-2, var(--page)) r g b / 72%);backdrop-filter:blur(12px);
-		&::before {content:'';position:absolute;left:0;right:0;bottom:100%;height:24px;background:linear-gradient(180deg,transparent,rgb(from var(--bg-2, var(--page)) r g b / 72%));pointer-events:none}
+		height:48px;position:sticky;bottom:0;z-index:2;background:rgb(from var(--bg-2) r g b / 72%);backdrop-filter:blur(12px);
+		&::before {content:'';position:absolute;left:0;right:0;bottom:100%;height:24px;background:linear-gradient(180deg,transparent,rgb(from var(--bg-2) r g b / 72%));pointer-events:none}
 	}
 	.ar-pg-scroll{mask-image:none}
 	.ar-pg-appearance{min-height:min(254px,calc(100vh - 150px));max-height:calc(100vh - 150px);overflow-y:auto}

@@ -29,7 +29,7 @@
 	& .ar-mv-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; min-width: 0; gap: 5px; }
 	& .ar-mv-chip {
 		display: flex; flex: none; align-items: center; gap: 5px; padding: 0 8px;
-		min-height: 26px; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); font: 12px/1 var(--sans);
+		min-height: 26px; border-radius: var(--_f); background: var(--fill-2); font: 12px/1 var(--sans);
 		& .ar-lamp { flex: none; }
 	}
 	& .ar-mv-fold {

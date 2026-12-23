@@ -2333,7 +2333,7 @@ do
 		local btw = Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw")
 		local md = Fake.find(btw, function(n) return n.k == "md" end)
 		check("a side answer only offers Run when complete: " .. status, (md.p.run ~= false) == (status == "complete")
-			and md.p.cwd == (if status == "complete" then by_pane(c6.list, 101).cwd else nil))
+			and md.p.cwd == by_pane(c6.list, 101).cwd)
 	end
 end
 

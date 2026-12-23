@@ -9,12 +9,12 @@
 	height: 30px;
 	padding: 0 2px;
 	box-sizing: border-box;
-	border: 1px dashed var(--accent-ring, rgb(from var(--accent) r g b / 60%));
+	border: 1px dashed var(--accent-ring);
 	border-radius: 8px;
-	background: var(--accent-tint, rgb(from var(--accent) r g b / 8%));
+	background: var(--accent-tint);
 	cursor: pointer;
 	&.has-n { padding-right: 7px; }
-	&:hover { background: var(--accent-tint-strong, rgb(from var(--accent) r g b / 14%)); }
+	&:hover { background: var(--accent-tint-strong); }
 	& :is(.sf-image, .sf-img-frame) {
 		width: 20px;
 		height: 26px;

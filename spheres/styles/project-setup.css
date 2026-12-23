@@ -26,11 +26,11 @@
 		height: 30px;
 		padding: 0 10px;
 		border: none;
-		background: var(--fill-2, var(--chip-bg));
+		background: var(--fill-2);
 		color: var(--t2);
 	}
 	& .ar-pnp-templates .ar-pnp-chip.is-on {
-		background: var(--accent-tint-strong, rgb(from var(--accent) r g b / 18%));
+		background: var(--accent-tint-strong);
 		color: var(--sf-c-accent);
 	}
 	& .ar-pnp-link { padding: 0 4px; border: none; background: transparent; color: var(--accent); }

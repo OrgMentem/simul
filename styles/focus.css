@@ -11,7 +11,7 @@
 .ar-ft-ansi12 { --_k: var(--ansi12); }
 .ar-ft-ansi13 { --_k: var(--ansi13); }
 .ar-ft-ansi14 { --_k: var(--ansi14); }
-.ar-fbadge { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--_k); color: var(--bg-2, var(--page)); }
+.ar-fbadge { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--_k); color: var(--bg-2); }
 .ar-fbadge .sf-icon { width: 60%; height: 60%; color: inherit; }
 /* base.css draws every roster svg.ico at 14px; a smaller badge icon box would
    leave its glyph 14px wide from the box's top-left, so it sat low and right. */
@@ -42,7 +42,7 @@
 .ar-fmap-marks { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; color: var(--t3); }
 .ar-fmap-marks .sf-icon, .ar-fmap-check .sf-icon { width: 14px; height: 14px; }
 .ar-fmap-col .ar-fmap-cell.ar-fmap-cell { display: flex; align-items: center; justify-content: center; width: 100%; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; }
-.ar-fmap-check { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--t3); color: var(--bg-2, var(--page)); }
+.ar-fmap-check { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--t3); color: var(--bg-2); }
 .ar-fmap-cell {
 	&.is-on .ar-fmap-check { background: var(--accent); box-shadow: none; }
 	&:not(.is-readonly):hover .ar-fmap-check { box-shadow: inset 0 0 0 1.5px var(--t3); }
@@ -102,7 +102,7 @@
 
 /* The spheres' parts, over find (view-menu.css places them). */
 .ar-fc-top { display: flex; flex: none; align-items: center; gap: 4px; padding-bottom: 6px; }
-.ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--_b); background: var(--bg-1, var(--well)); }
+.ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--_b); background: var(--bg-1); }
 .ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
 .ar-fc-label { overflow: hidden; text-overflow: ellipsis; }
 .ar-app {

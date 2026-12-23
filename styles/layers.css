@@ -42,7 +42,7 @@
 /* Composite the card's well on its theme surface once. The pinned cells
    need the same opaque fill or scrolling text can show through them. */
 .ar-lcard.is-table {
-	--_tb: linear-gradient(var(--bg-1, var(--well)) 0 0), linear-gradient(rgb(from var(--_a) r g b / 100%) 0 0);
+	--_tb: linear-gradient(var(--bg-1) 0 0), linear-gradient(rgb(from var(--_a) r g b / 100%) 0 0);
 	background-image: var(--_tb);
 }
 /* Pin the project names over the scrolling readings. Long names must leave
@@ -126,7 +126,7 @@
 	gap: 8px;
 	& > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
 }
-.ar-lseg { display: flex; flex: none; padding: 2px; border-radius: 13px; background: var(--fill-2, var(--chip-bg)); }
+.ar-lseg { display: flex; flex: none; padding: 2px; border-radius: 13px; background: var(--fill-2); }
 .ar-app .ar-lseg-b.ar-lseg-b { flex: 1 1 0; justify-content: center; height: 22px; padding: 0 10px; border-radius: 11px; color: var(--t2); font: 500 12px/1 var(--sans); text-align: center; white-space: nowrap; }
 /* A phone's sheet (`ar-lsheet` on the menu): the thumb's sizes; its segments share the width. */
 .ar-lsheet {
@@ -178,7 +178,7 @@
    `.ar-app .ar-litem.ar-litem` matches `.ar-app .ar-prow.ar-prow` (projects.css) and comes later. */
 .ar-lacts { display: flex; max-width: 100%; flex-wrap: wrap; gap: 4px; }
 .ar-lrow, .ar-lline:not(.ar-lbar), .ar-litem { flex-wrap: wrap; }
-.ar-lacts .ar-lact.ar-lact { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; min-width: 24px; padding: 0 8px; border: 0; border-radius: var(--_f); background: var(--fill-2, var(--chip-bg)); color: var(--t2); font-size: 11.5px; }
+.ar-lacts .ar-lact.ar-lact { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; min-width: 24px; padding: 0 8px; border: 0; border-radius: var(--_f); background: var(--fill-2); color: var(--t2); font-size: 11.5px; }
 .ar-lact { max-width: 100%; }
 .ar-lacts .ar-lact {
 	&.is-icon { padding: 0; }
@@ -214,7 +214,7 @@
 .ar-ltrack { position: relative; flex: 1 1 0; min-width: 60px; height: 10px; }
 .ar-lbars, .ar-lmark { display: flex; height: 100%; gap: 1px; border-radius: 3px; overflow: hidden; }
 .ar-lmark { position: absolute; inset: -3px 0; height: auto; overflow: visible; }
-.ar-lmark-l { border: 1px solid var(--bg-1, var(--well)); border-width: 0 1px; }
+.ar-lmark-l { border: 1px solid var(--bg-1); border-width: 0 1px; }
 .ar-lsphere { display: flex; gap: 8px; margin: 0 12px; padding: 9px 0 3px; border-top: 1px solid var(--l1); }
 .ar-lsphere-n { font-size: 11.5px; font-weight: 600; color: var(--t2); }
 /* Only the title sticks. Layer actions and the legend scroll with the rows. */

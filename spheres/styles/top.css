@@ -9,7 +9,7 @@
 		padding: 0 10px;
 		border: 0;
 		border-radius: var(--_f);
-		background: var(--fill-2, var(--chip-bg));
+		background: var(--fill-2);
 		white-space: nowrap;
 		&.is-on { background: var(--_n); color: var(--sf-c-accent); }
 		&.is-danger { color: var(--sf-c-error); }
@@ -18,7 +18,7 @@
 		&.is-primary {
 			border: 0; background: var(--accent-fill); color: var(--on-accent, white);
 			&:hover { background: rgb(from var(--accent-fill) r g b / 85%); }
-			&.is-off { background: var(--fill-2, var(--chip-bg)); color: inherit; }
+			&.is-off { background: var(--fill-2); color: inherit; }
 			& .kbds { color: inherit; }
 			& .kbd { border-color: rgb(from var(--on-accent, white) r g b / 45%); background: rgb(from var(--on-accent, white) r g b / 16%); color: inherit; }
 		}
@@ -31,7 +31,7 @@
 	position: absolute;
 	inset: 0 0 56px;
 	font-family: var(--sans);
-	& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--bg-2, var(--page)) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
+	& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--bg-2) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
 	& .sf-ov-card { font-family: var(--sans); color: var(--t1); }
 	& .sf-ov-head { flex-wrap: wrap; padding: 12px 16px; gap: 8px; }
 	& .sf-ov-meta { flex-basis: 100%; white-space: normal; }
@@ -135,7 +135,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	gap: 2px;
 	padding: 6px 14px;
 	border-bottom: 1px solid var(--l1);
-	background: var(--fill-2, var(--chip-bg));
+	background: var(--fill-2);
 	color: var(--t2);
 	font-size: 12px;
 }
@@ -554,7 +554,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .ar-app .ar-row .ar-un-pill {
 	position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 34px;
 	box-sizing: border-box; padding: 0 13px 0 11px; overflow: hidden; border: 1px solid var(--accent); border-radius: 22px;
-	background: var(--accent-tint-strong, rgb(from var(--accent) r g b / 14%)); color: var(--sf-c-accent); font: 600 13px/1 var(--sans); white-space: nowrap;
+	background: var(--accent-tint-strong); color: var(--sf-c-accent); font: 600 13px/1 var(--sans); white-space: nowrap;
 	animation: ar-bd .3s ease-out both;
 }
 .ar-un-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); font-weight: 400; }

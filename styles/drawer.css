@@ -44,7 +44,7 @@
 		&[data-role='ar.dw.ask'] {
 			margin: 0 12px 8px;
 			padding-top: 20px;
-			background: light-dark(var(--bg-6, var(--pop-face, var(--pop-bg))), var(--bg-5, var(--raise)));
+			background: light-dark(var(--bg-6), var(--bg-5));
 		}
 
 		/* What Tern gives a form under `omp.editor.ask` (omp 18.22's HTML forms). */

@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.468.1
+
+- In a card that shows only part of a long message, a file path shown as code, such as `lib/a.luau:3`, opens the file in the agent's folder. Before, Tern looked for it in the folder of Simul's own tab.
+- The bar at the foot of a card's rewind has its background again.
+- Simul and Spheres need Tern 0.9.57 or later on every device. An older Tern app shows them without some of their colours.
+
 ## Changes in 0.468.0
 
 - Spheres: The list of spheres shows one row for each sphere again. A sphere over its start budget has the warning mark and its numbers there, without its heaviest items and their buttons.

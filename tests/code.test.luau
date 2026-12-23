@@ -42,7 +42,7 @@ local no_cwd = U.md(text).c[1].p
 check("no folder keeps the native copy head but disables Run",
 	no_cwd.run == false and no_cwd.cwd == nil and no_cwd.icons == true and no_cwd.head == "always")
 local cut = U.md(text, nil, "/repo", true).c[1].p
-check("a cut keeps the native copy head but disables Run", cut.run == false and cut.cwd == nil and cut.icons == true and cut.head == "always")
+check("a cut keeps the native copy head and its folder but disables Run", cut.run == false and cut.cwd == "/repo" and cut.icons == true and cut.head == "always")
 
 local path = "~/.omp/wt/simul-kit-sources/prototype/kit-sources/run"
 local plain = "```text\n" .. path .. "\n```"

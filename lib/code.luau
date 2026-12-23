@@ -54,11 +54,10 @@ function Code.folder(cwd: string?): boolean
 end
 
 -- A link or image destination made a full path under `cwd` when it is
--- relative: Tern resolves an `md` node's relative image sources and link
--- paths beside the pane that draws it (Simul's, not the agent's), so an
--- agent's `![a](docs/x.png)` showed only its chip and `[b](docs/b.md)`
--- opened beside Simul. A full path, `~`, a `#` anchor or any scheme
--- (`https:`, `data:`, `mailto:`) stays.
+-- relative. The node's `cwd` resolves images, path spans and most links, but
+-- Tern 1.0.2 draws `[b](docs/b.md)` (one name under `docs/` or `diagrams/`)
+-- as `span.ilink`, which it resolves beside Simul's pane. A full path, `~`, a
+-- `#` anchor or any scheme (`https:`, `data:`, `mailto:`) stays.
 local function full_path(src: string, base: string): string
 	if src == "" or string.find(src, "^[/~#]") ~= nil or string.find(src, "^%a[%w+.%-]*:") ~= nil then
 		return src

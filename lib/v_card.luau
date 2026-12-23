@@ -2210,6 +2210,11 @@ function Card.kept_box(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail, key: st
 	Prompt.decorate(text_ctx, agent, child)
 	local box = text_box(child, typing, nil)
 	box.p.hidden = true
+	-- Tern's copy takes hidden nodes too, but a node other than an `el` that
+	-- has a `text` as that text alone (view/acts.rs copy_text, Tern 1.0.2). A
+	-- newline on the scroller, which draws no text of its own, keeps the reply
+	-- you do not see out of the card's "Copy card text".
+	box.c[1].p.text = "\n"
 	return box
 end
 
@@ -2358,23 +2363,81 @@ function Card.hold_text(agent: C.Agent, box: any)
 	end
 end
 
+-- Whether Tern's copy of `node` takes any text (view/acts.rs copy_text).
+local function has_text(node: any): boolean
+	local p = node.p
+	if p.spans ~= nil or (p.text ~= nil and p.text ~= "") then return true end
+	for _, child in node.c or {} do
+		if has_text(child) then return true end
+	end
+	return false
+end
+
+-- `menu` without Tern's copy row, its submenus included.
+local function hide_copy(menu: { any }): { any }
+	local own = table.clone(menu)
+	for i, entry in own do
+		if type(entry) == "table" and entry.id == "copy" then
+			own[i] = { id = "copy", hidden = true }
+		elseif type(entry) == "table" and entry.items ~= nil then
+			local sub = table.clone(entry)
+			sub.items = hide_copy(entry.items)
+			own[i] = sub
+		end
+	end
+	return own
+end
+
+-- A closed card's menu sits on its outer node, so Tern's copy, which takes
+-- the node that carries the menu, takes the whole card wherever you hold it:
+-- its top edge has no text of its own. A card that shows a text field (a
+-- dialog's, a search's tap field) keeps the menu on each part that holds
+-- none, so the field keeps its own (Paste); Tern's copy then takes the held
+-- part, so each names it, and one with no text has no copy row. Returns the
+-- outer node's menu: nil when the parts carry it.
+function Card.closed_menu(kids: { any }, menu: { any }?): { any }?
+	if menu == nil then return nil end
+	-- A kept box is hidden: nothing holds its field.
+	local shown = {}
+	for _, child in kids do
+		if child.p.hidden ~= true then table.insert(shown, child) end
+	end
+	-- One node over all of them takes the menu only when none holds a field.
+	local whole: any = { k = "el", p = {}, c = shown }
+	U.menu_around_fields({ whole }, menu)
+	if whole.p.actions ~= nil then return menu end
+	U.menu_around_fields(shown, menu)
+	for _, child in shown do
+		local actions = child.p.actions
+		if actions ~= nil and actions.menu == menu and not has_text(child) then
+			actions.menu = hide_copy(menu)
+		end
+	end
+	Menus.label_parts(shown, menu)
+	return nil
+end
+
 -- The outer node of every card, plain or crew. `kids` are its parts, `main`
 -- its tap area and `head` the header row in it (nil: `main` is the row).
 -- `owner`: the agent whose menu and copy the card carries; nil: the caller
--- gave the parts their menus and the check (a crew card, Crew.card). In
--- order: the menu on each part that holds no field (menus.luau), the check
--- of a copy from it (C11), then in a lane a snoozed open card's wake row
--- right under `main` (`wake`) and the arrival (Arrival.decorate).
-function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: string, place: Place, owner: C.Agent?, main: any?, head: any?, wake: any?): any
+-- gave the menus and the check (a crew card, Crew.card), and `whole` is a
+-- closed one's menu (Card.closed_menu). In order: the menu (menus.luau), the
+-- check of a copy from it (C11), then in a lane a snoozed open card's wake
+-- row right under `main` (`wake`) and the arrival (Arrival.decorate).
+function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: string, place: Place, owner: C.Agent?, main: any?, head: any?, wake: any?, whole: { any }?): any
 	local children = kids
+	local card_menu = whole
 	if owner ~= nil then
 		-- A right-click (or a touch and hold) on the card (menus.luau) opens
 		-- its menu, except over its text fields, which keep their own (Paste).
-		-- Tern's copy takes the held part: all of a closed card, one part of
-		-- an open one (its header, cache line, context line, quick replies).
+		-- Tern's copy takes the node that carries it: all of a closed card
+		-- (Card.closed_menu), one part of an open one (its header, cache line,
+		-- context line, quick replies).
 		local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner), ctx.list)
-		children = U.menu_around_fields(kids, menu)
-		if ctx.ui.open == agent.pane then
+		if ctx.ui.open ~= agent.pane then
+			card_menu = Card.closed_menu(kids, menu)
+		else
+			children = U.menu_around_fields(kids, menu)
 			Menus.label_parts(children, menu)
 			for _, child in children do
 				local p = if type(child) == "table" then child.p else nil
@@ -2403,6 +2466,7 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 		class = class .. (if place.tier_start then " is-tier-start" else ""),
 		key = "a" .. agent.pane,
 		motionKey = "agent:" .. agent.pane,
+		actions = if card_menu ~= nil then { menu = card_menu } else nil,
 	}, children)
 end
 

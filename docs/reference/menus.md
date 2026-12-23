@@ -92,6 +92,15 @@ Pane size controls which entries appear:
   directly in the menu. The Run row's **⋯ N more**
   lists the other commands when the row is visible. If the row is hidden,
   the project page's [**Commands**](../guide/run-commands.md) lists them.
+- In the same small panes, the **Run** submenu holds at most eight rows,
+  the separator included. With more runs than fit, it keeps the newest ones
+  and ends with **All runs…**. This entry opens the project page, where
+  **Commands** lists each active run with **Open** and **Stop**.
+- At 26 rows or fewer, such as a phone on its side, a menu with a submenu
+  fits the screen. If it is too tall, Simul omits its dim lines, such as the
+  name and **After you answer**, and its separators. With more than eight
+  entries left, the **Switch to** entries go under **Switch model**. If there
+  are still more than eight, the last plain entries go under **More**.
 
 On the phone, use a desktop window for the terminal, git block and Files
 pane actions.
@@ -152,7 +161,7 @@ change to another session.
 | Command | Does |
 | --- | --- |
 | **Compact context…** | Opens the compaction sheet. It says what the next send costs as is and gives one button for the recommended method. **Other choices** lists **Summary** (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact**, **Shake** and **Leave as is**, each with the context after it and its cost through the next send. A tap on a choice runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. |
-| **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. In small panes, one **Effort…** row opens a sheet with a row for each level, the current one ticked. A tap or Esc outside the sheet closes it. |
+| **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
 When **Now on** appears, it names the current role, model and thinking level.

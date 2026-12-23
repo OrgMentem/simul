@@ -29,10 +29,10 @@
 .ar-lane.ar-tour-at { overflow: visible; }
 
 .ar-tour-card {
-	--f: var(--bg-6, var(--pop-face, var(--pop-bg))); position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--_m); background: var(--pop-fill, var(--f)); backdrop-filter: var(--pop-filter); color: var(--t2); font: 13px/1.5 var(--sans);
+	position: absolute; z-index: 90; width: 360px; padding: 18px; border-radius: var(--_m); background: var(--pop-fill); backdrop-filter: var(--pop-filter); color: var(--t2); font: 13px/1.5 var(--sans);
 	/* The arrow is glass like the card; its clip keeps only the half outside
 	   the card, so no solid tab or doubled glass shows. */
-	&::before { content: ''; position: absolute; width: 14px; height: 14px; background: var(--pop-fill, var(--f)); backdrop-filter: var(--pop-filter); transform: rotate(45deg); }
+	&::before { content: ''; position: absolute; width: 14px; height: 14px; background: var(--pop-fill); backdrop-filter: var(--pop-filter); transform: rotate(45deg); }
 }
 .ar-tour-top, .ar-tour-foot { display: flex; align-items: center; gap: 8px; }
 .ar-tour-title { flex: 1; color: var(--t1); font-size: 16px; font-weight: 650; }

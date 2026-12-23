@@ -23,6 +23,8 @@ has() { printf '%s\n' "$1" | grep -qx -- "$2"; }
 field() { sed -n "s/^$2=//p" "$1"; }
 
 export GIT_CONFIG_GLOBAL=$tmp/gitconfig GIT_CONFIG_NOSYSTEM=1 HOME=$tmp/home
+# The caller's omp and Simul folders never reach a run.
+unset OMP_PROFILE PI_PROFILE PI_CONFIG_DIR OMP_EXTENSIONS_DIR SIMUL_BIN_DIR SIMUL_RELEASE_DIR
 mkdir -p "$HOME"
 git config --global user.name test && git config --global user.email test@example.invalid
 git config --global init.defaultBranch main
@@ -394,26 +396,101 @@ out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$fdata")
 check "after it, the copy updates from its new clone" has "$out" "kind=install"
 
 # Spheres links into another Mac's tern-release folder never move with an
-# update: a finished install points them at the installed copy. Other links stay.
+# update: a finished install points them at the installed copy.
 store=$HOME/.local/share/tern-plugins/simul/current
 ext_link=$PI_CODING_AGENT_DIR/extensions/simul-spheres.ts
 bin_link=$HOME/.local/bin/simul
-mkdir -p "$store/spheres/extension" "$store/bin" "$HOME/.local/bin" "$copy/spheres/extension" "$copy/bin"
+mkdir -p "$HOME/.local/bin" "$copy/spheres/extension" "$copy/bin"
 touch "$copy/spheres/extension/simul-spheres.ts" "$copy/bin/simul"
 ln -s "$store/spheres/extension/simul-spheres.ts" "$ext_link"
 ln -s "$store/spheres/../bin/simul" "$bin_link"
 publish 1.6.2
-STUB_BROKEN=1.6.2 sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.2 >/dev/null
+links_run() { sh "$script" run install "$fresh_rel" "$fdata" "$cli" "$1" >/dev/null; }
+STUB_BROKEN=1.6.2 links_run 1.6.2
 check "a failed update leaves the Spheres link" test "$(readlink "$ext_link")" = "$store/spheres/extension/simul-spheres.ts"
-sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.2 >/dev/null
-check "the update with old Spheres links finishes" test "$(field "$fdata/update-run.txt" state)" = done
+links_run 1.6.2
+check "the update with old Spheres links finishes without a message" \
+	test "$(field "$fdata/update-run.txt" state):$(field "$fdata/update-run.txt" message)" = done:
 check "the Spheres extension follows the installed copy" test "$(readlink "$ext_link")" = "$copy/spheres/extension/simul-spheres.ts"
 check "the simul command follows the installed copy" test "$(readlink "$bin_link")" = "$copy/bin/simul"
-ln -sf "$tmp/own/simul-spheres.ts" "$ext_link"
 publish 1.6.3
-sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.3 >/dev/null
-check "a Spheres link elsewhere stays" test "$(readlink "$ext_link")" = "$tmp/own/simul-spheres.ts"
+STUB_BROKEN=1.6.3 links_run 1.6.3
+check "an update that rolls back fails at the verify" test "$(field "$fdata/update-run.txt" state):$(field "$fdata/update-run.txt" step)" = failed:verify
+check "and leaves the link on the installed copy, which is back" \
+	test "$(readlink "$ext_link"):$(sed -n 's/^version = //p' "$copy/plugin.toml")" = "$copy/spheres/extension/simul-spheres.ts:\"1.6.2\""
+ln -sfn "$store/spheres/extension/simul-spheres.ts" "$ext_link"
+ln -sfn "$store/spheres/../bin/simul" "$bin_link"
+chmod a-w "$HOME/.local/bin"
+links_run 1.6.3
+chmod u+w "$HOME/.local/bin"
+check "an update that cannot move a link still ends done, with the reason" \
+	test "$(field "$fdata/update-run.txt" state):$(field "$fdata/update-run.txt" message)" = "done:Simul cannot move the link ~/.local/bin/simul to its installed copy"
+check "and moves the other link" test "$(readlink "$ext_link")" = "$copy/spheres/extension/simul-spheres.ts"
 rm "$ext_link" "$bin_link"
+
+# tools/spheres-links.sh alone, in a HOME with a space.
+links=$PWD/tools/spheres-links.sh
+lhome="$tmp/links home"
+lstore="$lhome/.local/share/tern-plugins/simul"
+# Tern's plugin folder is a symlink here: the links keep the path as given.
+lcopy="$tmp/tern plugins/simul"
+mkdir -p "$tmp/real plugins" && ln -s "real plugins" "$tmp/tern plugins"
+for d in "$lcopy" "$lstore/releases/a1"; do
+	mkdir -p "$d/bin" "$d/spheres/extension"
+	touch "$d/bin/simul" "$d/spheres/extension/simul-spheres.ts"
+done
+ln -s releases/a1 "$lstore/current"
+ext=spheres/extension/simul-spheres.ts
+def="$lhome/.omp/agent/extensions/simul-spheres.ts"
+prof="$lhome/.omp/profiles/work/agent/extensions/simul-spheres.ts"
+picked="$lhome/my extensions/simul-spheres.ts"
+lbin="$lhome/.local/bin/simul"
+mkdir -p "$(dirname "$def")" "$(dirname "$prof")" "$(dirname "$picked")" "$(dirname "$lbin")"
+old_links() {
+	ln -sfn "$lstore/current/$ext" "$def"
+	ln -sfn "../../../../../.local/share/tern-plugins/simul/current/$ext" "$prof"
+	ln -sfn "$lstore/releases/gone/$ext" "$picked"
+	ln -sfn "$lstore/current/spheres/../bin/simul" "$lbin"
+}
+relink() { # [SIMUL_DIR]
+	HOME=$lhome PI_CODING_AGENT_DIR= OMP_EXTENSIONS_DIR="$lhome/my extensions" sh "$links" "${1:-$lcopy}" 2>"$tmp/links-err"
+}
+leads() { test "$(readlink "$1")" = "$2"; }
+
+old_links
+relink "$lstore/current"
+check "a release folder as the installed copy moves nothing" leads "$picked" "$lstore/releases/gone/$ext"
+touch "$tmp/tern plugins/simul.path"
+relink
+check "a linked Simul moves nothing" leads "$def" "$lstore/current/$ext"
+rm "$tmp/tern plugins/simul.path"
+check "the links move" relink
+check "in omp's agent folder" leads "$def" "$lcopy/$ext"
+check "in a named profile, from a relative link" leads "$prof" "$lcopy/$ext"
+check "in OMP_EXTENSIONS_DIR, from a dangling release link" leads "$picked" "$lcopy/$ext"
+check "and the simul command, from the installer's spheres/.. form" leads "$lbin" "$lcopy/bin/simul"
+out=$(relink 2>&1; echo "$?"; cat "$tmp/links-err")
+check "a second run does nothing" test "$out" = 0
+check "and the links stay" leads "$lbin" "$lcopy/bin/simul"
+check "no temporary link is left" test -z "$(find "$lhome" -name '*.new.*')"
+
+own="$lstore/../../../../own checkout/bin/simul"
+ln -sfn "$own" "$lbin"
+rm "$def" && echo mine >"$def"
+relink
+check "a link that leaves the release folder through .. stays" leads "$lbin" "$own"
+check "a regular file stays" test ! -L "$def" -a "$(cat "$def")" = mine
+rm "$def"
+
+old_links
+chmod a-w "$(dirname "$lbin")"
+relink
+status=$?
+chmod u+w "$(dirname "$lbin")"
+check "a link that cannot move exits 1" test "$status" -eq 1
+check "with one line for the user" test "$(cat "$tmp/links-err")" = "Simul cannot move the link ~/.local/bin/simul to its installed copy"
+check "and the other links still move" leads "$def" "$lcopy/$ext"
+check "and the stuck link stays" leads "$lbin" "$lstore/current/spheres/../bin/simul"
 
 # A run stopped after the clone moved, before the install, must leave a copy
 # that still checks as an install, so a second run finishes the update. The

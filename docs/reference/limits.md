@@ -27,14 +27,9 @@ See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pa
 - Editing a field or saving a sphere change blocks dragging quick actions
   and spheres.
 - If Simul cannot save a new sphere order, the row returns to its previous place.
-- While you reply, Tern keeps the phone's keyboard up when your finger lands
-  on the message, so the message can scroll while you type. A tap on the
-  message leaves the reply field, but in Tern 0.9.43 the keyboard can stay
-  up. What you type then goes back into the field. A tap on the card's
-  header puts the keyboard away and keeps the card open.
 - On a Mac, a click on the message while you reply leaves the field. A
-  letter you type next goes back into the field; arrows and other keys act
-  as Simul keys.
+  letter you type next goes back into the field, and `esc` does nothing the
+  first time; arrows and other keys act as Simul keys.
 
 ## Cache, compaction, and cold returns
 

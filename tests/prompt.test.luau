@@ -145,7 +145,8 @@ do
 	check("its check pops on the button", #done.c == 2 and Fake.has_class(done.c[2], "ar-copied"))
 	check("a copy from the card's menu leaves the button alone", #button_of(5, "Fix it.", function(ctx) ctx.copied = { a5 = 100 } end).c == 1)
 	local typing = Fake.by_key(button_of(5, "Fix it.", function(ctx) ctx.ui.editing = 5 end), "b")
-	check("while you type it keeps the typing", Fake.has_class(typing, "ar-keep-control") and Fake.act(typing) == "none")
+	check("while you type it keeps the typing, and only a click copies", Fake.has_class(typing, "ar-keep-control")
+		and Fake.act(typing) == "copy-prompt=q5|5" and Fake.by_key(typing, "keep-stay") ~= nil)
 	-- Your answers stand in the prompt's place: the button copies them.
 	TurnCopy.source.answers = function(pane: number): { C.Answer }? return if pane == 5 then { { question = "Ship?", answer = "Yes" } } else nil end
 	local answered = button_of(5, "Fix it.", function(ctx) ctx.detail.stream.answers, ctx.detail.stream.answers_at = { { question = "Ship?", answer = "Yes" } }, NOW - 60 end)

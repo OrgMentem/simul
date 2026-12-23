@@ -3,7 +3,9 @@
 A project's page sets its name and mark in [Projects](projects-view.md).
 When Simul knows the project's folders, the page lets you set the primary
 folder for **New agent**. With omp, it checks that folder and measures what
-a new agent loads there. **Commands** uses the folder of the card instead.
+a new agent loads there. **Commands** uses the folder of the card instead,
+and also lists the [active runs](run-commands.md#manage-the-command-list) of
+the project's folders.
 See [Project page keys](../reference/keys.md#project-page).
 
 ## Change the name or mark

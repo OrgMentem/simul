@@ -38,7 +38,7 @@
 		overflow-y: auto;
 		border: 1px solid var(--l2);
 		border-radius: 14px;
-		background: var(--pop-fill, var(--pop-bg));
+		background: var(--pop-fill);
 		backdrop-filter: glass(frosted, var(--glass-tint));
 		box-shadow: 0 14px 34px -12px rgb(0 0 0 / 50%);
 		color: var(--t2);
@@ -93,7 +93,7 @@
 	height: 10px;
 	border-top: 1px solid var(--l2);
 	border-left: 1px solid var(--l2);
-	background: var(--pop-fill, var(--pop-bg));
+	background: var(--pop-fill);
 	backdrop-filter: glass(frosted, var(--glass-tint));
 	clip-path: polygon(0 0, 100% 0, 0 100%);
 	transform: rotate(45deg);

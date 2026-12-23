@@ -392,9 +392,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		end
 	end
 	-- A closed crew card is one part: the crew's menu sits on all of it.
-	if not (open and picked ~= nil) and crew_menu ~= nil then
-		U.menu_around_fields(kids, crew_menu)
-	end
+	local whole = if not (open and picked ~= nil) then Card.closed_menu(kids, crew_menu) else nil
 	-- One check for a copy from any of its menus (C11): the newest of its
 	-- members' (the header's copies name the lead's pane).
 	local stamp: number? = nil
@@ -410,7 +408,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	-- An open snoozed crew's wake row sets the wake time of all its snoozed
 	-- members (roster `snooze-alert`).
 	local wake = if place.lane and open and sleeper ~= nil then require("./snooze").row(ctx, sleeper) else nil
-	return Card.finish(ctx, root, kids, class, place, nil, main, heading, wake)
+	return Card.finish(ctx, root, kids, class, place, nil, main, heading, wake, whole)
 end
 
 -- The crew header's right end: a mark per worker (U.lane_mark: its lane's

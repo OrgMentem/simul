@@ -5960,9 +5960,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if act == "text-leave" and ui.editing ~= tonumber(value) then
 		return
 	end
-	-- Every other act ends the wait after a tap on the card's text; while it
-	-- lasted, the field counts as in use (lib/text_leave.luau).
-	local left_pane = require("./lib/text_leave").take(roster)
+	-- Every other act ends the wait for keys after a click on the card's text
+	-- (lib/text_leave.luau).
+	require("./lib/text_leave").stop(roster)
 	-- Taps outside a popover are filtered at the event boundary
 	-- (lib/pop.luau `outside`); here a trigger may replace the open one.
 	-- `pop-stay` (a tap inside a popover) and `pop-close` (the app root
@@ -6249,8 +6249,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
-	-- A small pane's thinking level sheet (lib/effort_sheet.luau).
-	if require("./lib/effort_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "cold-skip" then
 		-- omp's own compaction before the next send stays out, by its
@@ -6397,7 +6395,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A project's page (lib/v_page.luau): what it needs of this file comes in
 		-- as hooks (roster.luau is at Luau's local limit).
 		local Page = require("./lib/v_page")
-		if act == "page-open" or act == "page-at" or act == "page-move-at" then
+		if act == "page-open" or act == "page-runs" or act == "page-at" or act == "page-move-at" then
 			leave_editor(roster)
 		end
 		if act == "page-key" then
@@ -6457,7 +6455,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		roster.cx:open(require("./lib/glimpse").url(value))
 		return
 	end
-	local typing = if ui.search_open then C.open_pane(ui) else ui.editing or left_pane
+	local typing = if ui.search_open then C.open_pane(ui) else ui.editing
 	-- The copy button under a prompt or your answers (lib/v_prompt.luau) keeps
 	-- the field, find's too; the menu's entry, a bare pane, leaves it as any
 	-- menu pick.
@@ -7358,8 +7356,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		place_open(roster)
 	elseif act == "text-leave" then
 		-- A tap on the open card's text (lib/text_leave.luau): the field was
-		-- left above; Tern is asked for no focus, and a key the phone's
-		-- keyboard still sends goes back into the field.
+		-- left above. Tern is asked for no focus, which puts a phone's keyboard
+		-- away; what a Mac's keys type next goes back into the field.
 		local TextLeave = require("./lib/text_leave")
 		TextLeave.left(roster, tonumber(value))
 		queue_frame(roster, nil, TextLeave.NO_FOCUS)
@@ -7774,7 +7772,7 @@ local function on_focus(roster: Roster, id: string)
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
 			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil or string.match(keep, "^info=") ~= nil
-			or string.match(keep, "^copy%-prompt=") ~= nil or string.match(keep, "^copy%-answers=") ~= nil or keep == "closed-toggle")
+			or keep == "closed-toggle")
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
 			if act == "new-here" and not Projects.has_plus(ctx_of(roster), value) then return end
@@ -7790,7 +7788,10 @@ local function on_focus(roster: Roster, id: string)
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.editing)
 			if agent ~= nil then queue_frame(roster, nil, (require("./lib/v_drawer").field_base(ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor") end
 		else
-			queue_frame(roster, nil, "main.app")
+			-- A `keep-stay` field with nothing to type into asks for no focus, as
+			-- a tap on the card's text does (lib/text_leave.luau): its focus
+			-- event must not replace that op if it comes after the click.
+			queue_frame(roster, nil, if keep == "stay" then require("./lib/text_leave").NO_FOCUS else "main.app")
 		end
 		return
 	end
@@ -8659,10 +8660,6 @@ tern.block.define("roster", {
 		if layer == nil and ui.sheet == nil then
 			layer = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
-		-- The thinking level sheet (lib/effort_sheet.luau), likewise.
-		if layer == nil and ui.sheet == nil then
-			layer = require("./lib/effort_sheet").layer(ctx)
-		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		require("./lib/roster_commands").decorate(roster, view)
 		local scroll = extra.composer_scroll
@@ -8776,8 +8773,8 @@ tern.block.define("roster", {
 		require("./lib/own_moves").touched(roster.acted_at) -- a prompt in a pane you jumped to is no longer yours
 		require("./lib/read").touch(roster.read, tern.now()) -- input for a card's read
 		check_editing(roster)
-		-- A tap on the open card's text left its field; what the phone's
-		-- keyboard still types goes back into it, and esc only ends the wait
+		-- A click on the open card's text left its field; what a Mac's keys type
+		-- next goes back into it, and esc only ends the wait
 		-- (lib/text_leave.luau).
 		local leave_how, back = require("./lib/text_leave").key(roster, key)
 		if back ~= nil then
@@ -8809,11 +8806,6 @@ tern.block.define("roster", {
 		end
 		-- Esc closes the compaction sheet (lib/compact_sheet.luau).
 		if require("./lib/compact_sheet").key(roster, key, function(a, v) perform(roster, a, v, nil, nil) end) then
-			cx:render()
-			return true
-		end
-		-- Esc closes the thinking level sheet (lib/effort_sheet.luau).
-		if require("./lib/effort_sheet").key(roster.ui, key) then
 			cx:render()
 			return true
 		end

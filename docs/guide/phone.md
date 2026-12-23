@@ -69,12 +69,9 @@ and below it open the previous and next cards. Its own header folds the
 card. On some cards, a tap on the message opens the pane on the Mac.
 
 - While the card's reply field has focus, a tap on its header only puts the
-  keyboard away. A tap on the message leaves the field too. A drag on the
+  keyboard away. A tap on the message puts it away too. A drag on the
   message scrolls it and keeps the keyboard. A touch and hold there keeps
-  the field. If the keyboard stays up after a tap on the message, what you
-  type goes back into the field, and a tap on the header puts the keyboard
-  away without folding the card. See
-  [Known limits](../reference/limits.md#phone-layout-and-motion).
+  the field.
 - Tap a nearby header to switch cards. A double tap does not open a pane.
   You can copy text as soon as the card opens.
 

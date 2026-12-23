@@ -482,7 +482,8 @@ function Page.render(ctx: C.ViewCtx): any?
 	-- reads them (lib/run_layer.luau), else the primary one.
 	local run_cwd = if project ~= nil and project.cwd ~= nil then Move.page_path(page, Probe.canon(project.cwd)) else cwd
 	if run_cwd ~= nil then
-		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button }))
+		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button,
+			folders = folders, window = if ctx.list ~= nil then ctx.list.window else nil, now = ctx.now }))
 	end
 	table.insert(side, omp_card(cwd))
 	local moves, move_info = Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, ctx.ui)
@@ -662,10 +663,12 @@ end
 -- lib/health_layers.luau, lib/v_layer_shapes.luau).
 local SECTIONS: { [string]: boolean } = { checks = true, start = true, top = true }
 
--- The page's acts. True when `act` was one of them.
+-- The page's acts. True when `act` was one of them. `page-runs=<name>` opens
+-- it at its Commands card, whose first lines are the runs that go
+-- (lib/run_layer.luau, a small pane's "All runs…").
 function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boolean
 	local ui = roster.ui
-	if act == "page-open" or act == "page-at" or act == "page-move-at" then
+	if act == "page-open" or act == "page-runs" or act == "page-at" or act == "page-move-at" then
 		local name, section = value or "", nil
 		local target: string? = nil
 		if act == "page-move-at" then
@@ -690,6 +693,8 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		if target and ui.page then require("./v_move").bind(ui.page, target, true) end
 		if section ~= nil and section ~= "top" and ui.page ~= nil then
 			hooks.reveal("main.app.body.pg.scroll.cols.main." .. section)
+		elseif act == "page-runs" and ui.page ~= nil then
+			hooks.reveal("main.app.body.pg.scroll.cols.side.run")
 		end
 		return true
 	elseif string.sub(act, 1, 5) ~= "page-" then

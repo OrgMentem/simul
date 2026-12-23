@@ -32,15 +32,19 @@ fewer, or 26 rows or fewer, gets the compact menu, on the phone or Mac. It
 lists only the Run row's commands, puts entries such as **Run docs**,
 **Open docs** and **Stop docs** directly in the menu, and omits
 **Add command…**. The other commands are under **⋯ N more** on the Run row.
+The submenu holds at most eight rows. With more runs than fit, it keeps the
+newest ones and ends with **All runs…**, which opens the project page.
 Tern can cut off the last entries of a long agent menu on the phone if it is
 taller than the screen.
 
 ## Manage the command list
 
-**Commands** on the [project page](project-page.md) puts the Run row's
-commands first. It shows each command's source and alternatives with the
-same name. The up arrow moves a pin up one place. **Forget** removes a
-command you added.
+**Commands** on the [project page](project-page.md) first lists the active
+runs from this Tern window in the project's folders, the newest first. Each
+has **Stop**, and a run with a URL also has **Open**. The Run row's commands
+come next, then the rest. It shows each command's source and alternatives
+with the same name. The up arrow moves a pin up one place. **Forget** removes
+a command you added.
 
 **Add** on the project page and the plus on the Run row take one line, such
 as `docs: zensical serve`. If you supply only the command, Simul uses its

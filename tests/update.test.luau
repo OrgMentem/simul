@@ -686,6 +686,33 @@ do
 	check("a later manual run for that patch does not say it ran automatically", manual_notice == "Updated to Simul 1.2.5")
 end
 
+-- A failed run nobody dismissed must not stop the daily check for good.
+for _, case in {
+	{ name = "an automatic failure", auto = "1", on = true, age = DAY, clears = 1 },
+	{ name = "an automatic failure younger than a day", auto = "1", on = true, age = DAY - 1, clears = 0 },
+	{ name = "a manual failure", auto = "0", on = true, age = DAY, clears = 0 },
+	{ name = "an automatic failure with automatic updates off", auto = "1", on = false, age = DAY, clears = 0 },
+} do
+	local api = with_update("1.2.5")
+	local path = DATA .. "/update-run.txt"
+	api.files[DATA .. "/update-auto"] = "1.2.5\n"
+	api.files[path] = "id=61-1001\nstate=failed\nstep=verify\nversion=1.2.5\nfeed=0\nat=1001\nmessage=Simul 1.2.5 did not start\nauto=" .. case.auto .. "\n"
+	local later = 1001 + case.age
+	Update.tick(api, later, true, case.on, false)
+	check(case.name .. " clears after a day only when it blocks automatic updates", #api.clears == case.clears)
+	if case.clears == 1 then
+		finish_clear(api)
+		Update.tick(api, later + 1, true, true, false)
+		check("the daily check runs again after the failure expires", api.runs[#api.runs].argv[3] == "check")
+		answer(api, "kind=install\nsource=/rel\ntag=v1.2.5\nanswer=yes\n")
+		local _, _, same = Update.tick(api, later + 2, true, true, false)
+		check("the version that failed does not install itself again", same == nil)
+		api.store[Update.KEY].latest = "1.2.6"
+		local _, _, next_version = Update.tick(api, later + 3, true, true, false)
+		check("a newer version installs itself after the failure expires", next_version == "1.2.6")
+	end
+end
+
 do
 	local api = with_update("1.2.5")
 	api.files[DATA .. "/update-auto"] = "1.2.4\n1.2.50\n"

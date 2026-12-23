@@ -61,7 +61,7 @@ local function world(kv)
 end
 -- A look after commands that never answered have timed out.
 local LATE = Keep.TIMEOUT_S + 1
-local function row(pane, on) return { pane = pane, keep_awake = on == true } end
+local function row(pane, on) return { pane = pane, keep_awake = on == true, can_sleep = true } end
 local function needing(...)
 	local panes = {}
 	for _, pane in { ... } do panes[tostring(pane)] = true end
@@ -70,9 +70,9 @@ end
 
 -- The setting.
 do
-	check("off by default, and only a boolean turns it on", not simul.settings(nil).keep_awake and not simul.settings({ keep_awake = 1 }).keep_awake)
-	local on = simul.toggle(simul.settings(nil), "keep_awake")
-	check("the switch turns it on and off", simul.settings(on).keep_awake and not simul.toggle(on, "keep_awake").keep_awake)
+	check("on by default, and only a boolean turns it off", simul.settings(nil).keep_awake and simul.settings({ keep_awake = 0 }).keep_awake)
+	local off = simul.toggle(simul.settings(nil), "keep_awake")
+	check("the switch turns it off and on", not simul.settings(off).keep_awake and simul.toggle(off, "keep_awake").keep_awake)
 end
 
 -- What a window stores.
@@ -208,8 +208,18 @@ end
 
 -- What is left alone.
 do
+	local w = world(needing(1))
+	local awake = { pane = 1, keep_awake = false, can_sleep = false }
+	check("a pane that cannot sleep, as with Tern's hibernation off", w.look({ awake }) == "" and w.pin(1) == nil)
+	check("until it can", w.look({ row(1) }, 1) == "on:1")
+	check("a pin that is on goes with its card, also when the pane cannot sleep now", (function()
+		w.kv["needs_panes_v1:main"] = nil
+		return w.look({ { pane = 1, keep_awake = true, can_sleep = false } }, 2) == "off:1"
+	end)())
+end
+do
 	local old = world(needing(1, 2))
-	check("a Tern without pins and an ended program", old.look({ { pane = 1 }, { pane = 2, keep_awake = false, exited = 0 } }) == "")
+	check("a Tern without pins and an ended program", old.look({ { pane = 1 }, { pane = 2, keep_awake = false, can_sleep = true, exited = 0 } }) == "")
 	local second = world(needing(1))
 	second.owner = false
 	check("a host that is not the primary does nothing", second.look({ row(1) }) == "" and second.files[PINS] == nil)

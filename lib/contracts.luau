@@ -2053,7 +2053,7 @@ export type Settings = {
 	-- Installs minor and patch releases when update checks are on. Off by default.
 	update_auto: boolean?,
 	-- Pins the panes of Needs you so Tern does not hibernate them
-	-- (lib/keep_awake.luau). Off by default: each keeps its omp in memory.
+	-- (lib/keep_awake.luau). On by default.
 	keep_awake: boolean?,
 	return_key: string?,
 	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector

@@ -136,8 +136,9 @@ function Keep.look(rt: any, api: any, cli: string?, window: string, rows: { any 
 		local pin = pins[id]
 		local wanted = needs[id] == true
 		if pin == nil then
-			-- A pin that is on already is the user's.
-			if wanted and not row.keep_awake then put(id, "on") end
+			-- A pin that is on already is the user's. While Tern's hibernation
+			-- is off, no pane can sleep, and none needs a pin.
+			if wanted and row.can_sleep == true and not row.keep_awake then put(id, "on") end
 			continue
 		end
 		if pin.gone ~= nil or pin.window ~= window then

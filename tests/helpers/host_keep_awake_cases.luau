@@ -1,6 +1,6 @@
 --!nonstrict
 -- The host half pins the panes of Needs you against Tern's hibernation
--- (lib/keep_awake.luau): each `tern inspect` look reaches it, the setting and
+-- (lib/keep_awake.luau) by default: each `tern inspect` look reaches it, the setting and
 -- the window's stored panes decide, and the unload hands the pins over.
 local H = require("./focus_runtime")
 local json = require("./json")
@@ -19,7 +19,6 @@ function Cases.run()
 	H.tern.pane = { list = function() return {} end }
 	H.tern.json.decode = json.decode
 	H.values.tern = "/opt/tern"
-	H.values.settings = { keep_awake = true }
 	H.values["needs_panes_v1:main"] = { ["5"] = true }
 	-- A stub Tern: the pins it holds, and the commands it got.
 	local pins, sent, released = { ["5"] = false, ["6"] = false }, {}, nil
@@ -27,8 +26,8 @@ function Cases.run()
 	local run = H.tern.process.run
 	H.tern.process.run = function(argv, opts, callback)
 		if argv[2] == "inspect" then
-			callback({ status = 0, stderr = "", stdout = '{"panes":[{"pane":5,"keep_awake":' .. tostring(pins["5"])
-				.. '},{"pane":6,"keep_awake":' .. tostring(pins["6"]) .. "}]}" }, H.cx)
+			callback({ status = 0, stderr = "", stdout = '{"panes":[{"pane":5,"can_sleep":true,"keep_awake":' .. tostring(pins["5"])
+				.. '},{"pane":6,"can_sleep":true,"keep_awake":' .. tostring(pins["6"]) .. "}]}" }, H.cx)
 		elseif argv[3] == Keep.SCRIPT then
 			local took = {}
 			for i = 7, #argv do

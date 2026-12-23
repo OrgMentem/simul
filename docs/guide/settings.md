@@ -68,7 +68,7 @@ Simul never changes Tern's settings.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Agent banners | Hide | **Hide** suppresses Tern's banners for finished, failed or waiting agents, and Tern's needs-you cards for agents that wait on you. **Show** allows them. |
-| Keep Needs you awake | Off | Stops Tern from hibernating an agent while its card is in **Needs you**. See [Hibernation](#hibernation). |
+| Keep Needs you awake | On | Stops Tern from hibernating an agent while its card is in **Needs you**. See [Hibernation](#hibernation). |
 
 While Tern's **Bring to the middle** is on, a row says so: Tern moves an
 agent that starts to wait over Simul and gives it the keys, so Simul is not
@@ -92,11 +92,13 @@ counts as idle, also while its card waits in **Needs you**. You can still
 reply from the card, because Tern wakes the agent first, but you wait for omp
 to start, and slash commands need an awake agent.
 
-With **Keep Needs you awake** on, Simul turns on Tern's **Keep pane awake** for
-each agent that needs you, and for the lead of a crew whose card is in
-**Needs you**, unless the lead runs in another Tern window. It turns it off again when the card leaves the lane, when you
-turn the setting off, and about a minute after you turn off or remove Simul.
-Either change can take about 20 seconds.
+**Keep Needs you awake** prevents that. Simul turns on Tern's **Keep pane
+awake** for each agent that needs you, and for the lead of a crew whose card
+is in **Needs you**, unless the lead runs in another Tern window. It turns it
+off again when the card leaves the lane, when you turn the setting off, and
+about a minute after you turn off or remove Simul. Either change can take
+about 20 seconds. While **Hibernate idle panes** is off in Tern, the setting
+does nothing.
 
 - Each of these agents keeps its memory for as long as its card stays in
   **Needs you**. There is no time limit.

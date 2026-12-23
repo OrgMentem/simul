@@ -1382,7 +1382,7 @@ export type Settings = {
 	-- Installs minor and patch releases when update checks are on; off by default.
 	update_auto: boolean,
 	-- Tern does not hibernate the agents in Needs you (lib/keep_awake.luau);
-	-- off by default.
+	-- on by default.
 	keep_awake: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
@@ -1422,7 +1422,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = false, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end

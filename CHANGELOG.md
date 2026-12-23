@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.455.1
+
+- A failed automatic update no longer stops later ones. After a day Simul clears the failure and checks again, and a newer version installs itself.
+- Spheres: On a Mac where Simul came as a copy of another Mac's release folder, an update now also moves the Spheres extension and the `simul` command to the new version. Restart omp sessions to load it.
+
 ## Changes in 0.455.0
 
 - A sphere can have a logo: type the path of a PNG under **Logo** in its Edit spheres sheet. It shows beside the sphere's name.

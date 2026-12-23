@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.473.0
+
+- **Tern's review and Git blocks now say which agent changed a file.** Each changed file carries the short name of the open omp agent whose newest change of it is not committed yet, with `+1` or more when others changed it too. This needs Tern 1.0.3.
+- Right-click a changed file and choose **Show the agent that changed this** to go to that agent.
+- Pick lines in a review and choose **Quote into the agent’s reply** to put them into that agent's reply field, with the file and line numbers. A review that covers its tab moves to a tab of its own, so it stays open.
+- **Quote selection into reply** is now **Quote into reply**. In a review, it quotes the picked lines, or the line the cursor is on.
+- A quote now arrives when Simul was not open yet. Before, Simul opened and the reply field stayed empty.
+- When an agent cannot take a quote, Simul now says why, for example that you must answer its question first.
+
 ## Changes in 0.472.0
 
 - The card menu of a hibernated agent has **Effort** and **Switch to** again. A pick wakes the agent, then changes the thinking level or the role. The card shows **Waking the agent** during the wait, and says why when it does not work.

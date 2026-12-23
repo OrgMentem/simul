@@ -366,10 +366,7 @@
 		padding: 0;
 		scrollbar-width: none;
 	}
-	/* While replying the card's header is the lane's top. */
-	.ar-app.is-replying {
-		& .ar-lane-body, & .ar-lane.is-idle .ar-lane-body { scroll-padding-top: 0; }
-	}
+
 	/* The header follows the lane body's padding (see .ar-lhead). */
 	.sf-region.sf-region .ar-lhead {
 		margin: 0;

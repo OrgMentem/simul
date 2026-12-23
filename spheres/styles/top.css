@@ -196,6 +196,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
    is in its block below. Same selectors as the hiding rule. */
 @media (max-height: 500px) {
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-body,
+	.ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-body,
 	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-body { mask-image: none; }
 }
 .ar-app > .ar-body > .ar-lanes { padding-bottom: 0; }
@@ -231,8 +232,8 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		/* The same weight as the 14px fade above, so this one wins (user, 2026-12-05: the iPhone still faded the card's foot while typing). */
 		& > .ar-body { mask-image: none; }
 	}
-	.ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(.is-kit):not(:has(.ar-card .sf-editor.focused)) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 58px), transparent calc(100% - 34px)); }
-	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) {
+	.ar-app.ar-app:not(:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready)):not(.has-page):not(.has-new-form):not(.is-kit):not(:has(.ar-card .sf-editor.focused)) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 58px), transparent calc(100% - 34px)); }
+	.sf-region.sf-region .ar-app.ar-app:not(:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready)):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) {
 		& .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
 		& .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }
 	}
@@ -335,6 +336,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
 		&:has(.ar-card .sf-editor.focused) > .ar-row,
+		&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-row,
 		&:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
 		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 		/* "By project" needs about 400 px of phone; "Project" fits down to 360
@@ -370,6 +372,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
 		&:has(.ar-card .sf-editor.focused) > .ar-row,
+		&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-row,
 		&:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
 		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 		/* "By project" needs about 400 px of phone; "Project" fits down to 360

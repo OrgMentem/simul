@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.462.2
+
+- On the phone, the next card's header and the bar at the foot no longer flash above the keyboard when you tap a reply field.
+- On the phone, the open card no longer jumps past the top of the screen when the keyboard goes down.
+
 ## Changes in 0.462.0
 
 - On a project's page, **File** in the mark menu also offers the logo and icon images from the project's own folder. The logos that other projects use still come first.

@@ -2273,7 +2273,7 @@ html.tn-touch .ar-card.is-open {
 
 @media (max-width: 520px) {
 	/* Carousel sizes the open card between neighbour headers. Replying on the phone, it takes the lane but the next header (user, 2026-11-04). */
-	.ar-app.is-replying .ar-lane {
+	.ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) .ar-lane {
 		& .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
 			height: calc(100% - 56px);
 		}
@@ -2514,12 +2514,20 @@ html.tn-touch .ar-card.is-open {
    `.sf-region.sf-region` outweighs carousel.css's heights, which load later. The lane
    holds still while a reply is typed: a drag on text that does not scroll
    moved the lane and took the open card's header, the way out of the
-   field, off the screen (0.105.2). The text keeps its own scroll. */
+   field, off the screen (0.105.2). The text keeps its own scroll.
+   `is-replying` comes from the Mac, a round trip after the tap, while the
+   iPhone app shrinks the pane at once: the next card's header and the one
+   row flashed over the keyboard, on its way up and down (user, 2026-12-23).
+   So the layout also holds while Tern's phone shell says the user types
+   (`#panel.ph-typing`, set on the phone itself) into this pane (a pane
+   beside it has the class too) and the open card can take a reply
+   (`is-ready`, lib/text_leave.luau). The lane keeps its resting
+   `scroll-padding-top`, so a "start" reveal puts the card where it rests
+   once the keyboard is down; aimed at the top, it jumped past it. */
 @media (max-width: 640px) {
-	.sf-region.sf-region .ar-app.is-replying {
+	.sf-region.sf-region .ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) {
 		& .ar-lane .ar-lane-body {
 			padding-bottom: 0;
-			scroll-padding-top: 0;
 			scroll-padding-bottom: 0;
 			overflow-y: hidden;
 		}
@@ -2544,6 +2552,8 @@ html.tn-touch .ar-card.is-open {
 			min-height: 0;
 			max-height: none;
 		}
+		/* The Mac draws none while a reply is typed (lib/v_card.luau). */
+		& .ar-card.is-open .ar-quicks { display: none; }
 	}
 }
 
@@ -2562,7 +2572,7 @@ html.tn-touch .ar-card.is-open {
    meanwhile: the card's header and the rail are the ways out. The typing
    layout wins while a field takes the keys. */
 @media (max-width: 640px) {
-	.sf-region.sf-region .ar-app.is-deck-fill:not(.is-replying) {
+	.sf-region.sf-region .ar-app.ar-app.is-deck-fill:not(:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready)) {
 		& .ar-lane .ar-lane-body {
 			overflow-y: hidden;
 			scroll-snap-type: none;

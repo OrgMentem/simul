@@ -479,7 +479,7 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
    it, the lane's scroll-padding-top), a longer one rests with a card's header
    at the top. Only a lane with an open card has snap spheres; not while a reply
    is typed, so the reveal of the field above the phone's keyboard stays. */
-.ar-app:not(.is-replying) .ar-lane-body {{
+.ar-app.ar-app:not(:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready)) .ar-lane-body {{
 	scroll-snap-type: y proximity;
 	& > .ar-keep-inner > .ar-card.cs {{
 		scroll-snap-align: start;

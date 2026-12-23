@@ -63,7 +63,8 @@ The custom types `tern-radar-crew`, `tern-radar-workers` and
    - `session_id` differs from the id in the file name;
    - `session_file` is missing or differs from Tern's exact session file;
    - the `pid` is dead or its liveness is unknown. The host batches due pids
-     into one `ps` call, at most once per 60 s per session; failed checks
+     into one `ps` call, at most once per 60 s per writer (`pid`,
+     `bound_at`) of a session, and a new writer at once; failed checks
      cannot prove liveness. A successful answer holds for 90 s, so it covers
      the next check while that one runs;
    - `now - updated_at >= 90` (1.5 heartbeats), including files older than

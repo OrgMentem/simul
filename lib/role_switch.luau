@@ -23,6 +23,9 @@ local RoleSwitch = {}
 -- window's poll), the most model-cycle presses one switch sends, and the
 -- most thinking presses (omp cycles off, auto, then the model's levels).
 RoleSwitch.STEP_S = 15
+-- How long the answer to a wake may take: longer than the window waits for one
+-- (RC.WAKE_S), and it can get lost with the roster that asked.
+RoleSwitch.WAKE_S = 60
 RoleSwitch.MAX_PRESSES = 6
 RoleSwitch.MAX_LEVEL_PRESSES = 9
 
@@ -101,6 +104,10 @@ export type Deps = {
 	agent: () -> any,
 	-- Sends one chord to the agent's pane; false when the action could not go.
 	press: (chord: string) -> boolean,
+	-- Wakes the agent's pane when Tern hibernated it: the id of its `wake-omp`
+	-- record, whose answer comes through RoleSwitch.answer; nil when the
+	-- action could not go.
+	wake: (() -> string?)?,
 	-- Says why the switch ended before the role: on the agent's open card,
 	-- else in a short notice (PRODUCT.md, What to Show 9).
 	refuse: (text: string) -> (),
@@ -109,6 +116,22 @@ export type Deps = {
 }
 
 local running: { [number]: boolean } = {}
+-- The panes whose switch waits for its omp to come back, and what the
+-- answers to their `wake-omp` records run, by record id.
+local waking: { [number]: boolean } = {}
+local answers: { [string]: (why: string?) -> () } = {}
+
+-- Whether a switch of `pane` waits for the agent to wake (the card says so).
+function RoleSwitch.waking(pane: number): boolean
+	return waking[pane] == true
+end
+
+-- The final answer to `wake-omp` record `id`: nil, or why the pane did not wake.
+function RoleSwitch.answer(id: string, why: string?)
+	local done = answers[id]
+	answers[id] = nil
+	if done ~= nil then done(why) end
+end
 
 -- Whether a switch of `pane` still runs: its presses and their waits. A
 -- cold choice's step waits on it (lib/v_cold.luau), so it ends when the
@@ -158,6 +181,9 @@ end
 -- (RoleSwitch.level_gap). Not after model-cycle presses: Ctrl+P into a role
 -- sets its level (omp 19.2.1), and a feed can show the new role a write
 -- before its level, which would read as a gap.
+-- A pane Tern hibernated wakes first. No press goes before the feed of the
+-- omp that came back is in: what the list showed until then is what the
+-- session last ran on.
 function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	if running[pane] then return end
 	local pressed, leveled = 0, 0
@@ -249,7 +275,48 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		deps.after(300, wait)
 	end
 	running[pane] = true
-	step()
+	local first = deps.agent()
+	if first == nil or first.sleep ~= "asleep" or deps.wake == nil then
+		return step()
+	end
+	local id = deps.wake()
+	if id == nil then
+		running[pane] = nil
+		return
+	end
+	waking[pane] = true
+	local session = first.omp_session
+	local function give_up(why: string)
+		running[pane], waking[pane] = nil, nil
+		deps.refuse((if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: ") .. why)
+	end
+	deps.after(RoleSwitch.WAKE_S * 1000, function()
+		if answers[id] ~= nil then
+			answers[id] = nil
+			give_up("the agent did not wake in time")
+		end
+	end)
+	answers[id] = function(why: string?)
+		if why ~= nil then return give_up(why) end
+		local since = deps.now()
+		local function live()
+			local agent = deps.agent()
+			if agent == nil then
+				running[pane], waking[pane] = nil, nil
+			elseif session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= session then
+				-- You opened another session in the pane meanwhile.
+				give_up("its session changed")
+			elseif agent.sleep ~= "asleep" and agent.current_model ~= nil then
+				waking[pane] = nil
+				step()
+			elseif deps.now() - since > RoleSwitch.STEP_S then
+				give_up("the agent woke, but its omp has not reported yet: try again")
+			else
+				deps.after(300, live)
+			end
+		end
+		live()
+	end
 end
 
 return RoleSwitch

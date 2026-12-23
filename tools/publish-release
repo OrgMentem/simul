@@ -6,8 +6,9 @@
 # The package comes from the commit that the release folder names, so the checks
 # read the bytes that go out. It is scanned with Gitleaks and the private lists
 # (tools/public_policy.py), installed in a scratch Tern, held to the style size
-# limit, and the public tests run in a copy of the commit. CHANGELOG.md holds
-# public notes only and needs an entry for the version.
+# limit, and the public tests run in a copy of the commit, without the spheres
+# Bun tests if tools/release-gate passed them on the same tree with the same
+# omp. CHANGELOG.md holds public notes only and needs an entry for the version.
 #
 # A commit that public main does not have yet goes there through tools/push.
 # Then release and the tag go out in one atomic push, only if both are still
@@ -35,6 +36,9 @@
 # CSS_STRIP   tern-plugin-kit's tools/css-strip
 #             (default: $HOME/@dev/tern-plugins/tools/css-strip)
 # PATH        must hold tern, gitleaks, jq, python3 and git
+# SIMUL_RELEASE_GATE_STATE
+#             the record of tools/release-gate
+#             (default: ~/.local/state/simul/release-gate.last)
 # SIMUL_PUBLIC_REMOTE, SIMUL_PRIVATE_DIR: see tools/public_policy.py
 #
 # Install from the public release branch:
@@ -206,7 +210,16 @@ else
 
 	if [ "$run_tests" = 1 ]; then
 		policy export "$commit" "$tmp/test-source"
-		if ! (cd "$tmp/test-source" && bash tests/run.sh) >"$tmp/tests.log" 2>&1; then
+		# The gate's record: the tree it tested, the omp version and, on the last line, a digest of the omp config.
+		gate_state=${SIMUL_RELEASE_GATE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul/release-gate.last}
+		record=$(cat "$gate_state" 2>/dev/null || true)
+		tested=$(g rev-parse "$commit^{tree}")
+		skip=()
+		if omp=$(omp --version 2>/dev/null) && [ -n "$omp" ] && [ "${record%$'\n'*}" = "$tested"$'\n'"$omp" ]; then
+			skip=(--skip tests/spheres.test.sh)
+			echo "not running the spheres Bun tests again: the release gate passed them on this tree"
+		fi
+		if ! (cd "$tmp/test-source" && bash tests/run.sh ${skip[@]+"${skip[@]}"}) >"$tmp/tests.log" 2>&1; then
 			cat "$tmp/tests.log" >&2
 			fail "public tests failed"
 		fi

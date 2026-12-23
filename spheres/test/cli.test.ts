@@ -220,19 +220,18 @@ test("the release gate checks the previous Simul reader", () => scratch(async (d
 		path.resolve(import.meta.dir, "../tools/release-version.py"),
 		path.join(release, "spheres/tools/release-version.py"),
 	);
-	write(path.join(release, "tools/spheres-copy"), 'import sys\nassert sys.argv[1:] == ["--check"]\n');
+	write(path.join(release, ".tern-release.json"), '{"tree":"0123abc"}\n');
+	write(path.join(release, "tools/spheres-copy"), 'import sys\nassert sys.argv[1:3] == ["--check", "--staged-css-strip"]\n');
 	write(path.join(release, "tests/fixtures/spheres/wrap.sh"), "");
 	write(path.join(release, "tests/fixtures/spheres/fixtures.luau"), "");
 	write(path.join(release, "bin/simul"), '#!/bin/sh\n[ "$1" = doctor ] || printf \'%s\\n\' \'{"spheres_file":{"present":true}}\'\n', 0o755);
 	write(path.join(tools, "luau"), "#!/bin/sh\nexit 0\n", 0o755);
 	write(path.join(tools, "omp"), '#!/bin/sh\nprintf "stub\\n"\n', 0o755);
 	write(path.join(previous, "bin/simul"), '#!/bin/sh\n[ "$*" = "list --json" ] && printf \'%s\\n\' "$PREVIOUS_RESULT"\n', 0o755);
-	const hash = Bun.spawnSync(["bash", "-c", "find spheres tests/fixtures/spheres bin/simul -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256"], { cwd: release });
-	expect(hash.exitCode).toBe(0);
-	fs.writeFileSync(state, `${hash.stdout.toString().split(" ")[0]} stub missing\n`);
+	fs.writeFileSync(state, "0123abc\nstub\nmissing\n");
 	// The caller's own omp settings would put its config digest into the key.
 	const env: Record<string, string | undefined> = { ...process.env, HOME: dir, PATH: `${tools}:${process.env.PATH}`, TERN_RELEASE_DIR: release,
-		TERN_RELEASE_PREVIOUS: previous, SIMUL_RELEASE_GATE_STATE: state };
+		TERN_RELEASE_ID: "simul", TERN_RELEASE_PREVIOUS: previous, SIMUL_RELEASE_GATE_STATE: state };
 	for (const key of ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE"]) delete env[key];
 	const run = (result: object) => Bun.spawnSync(["bash", path.resolve(import.meta.dir, "../../tools/release-gate")], {
 		env: { ...env, PREVIOUS_RESULT: JSON.stringify(result) },

@@ -376,10 +376,10 @@ Menus.EFFORTS = table.freeze({ "auto", "off", "low", "medium", "high", "xhigh", 
 -- Whether the agent's menu offers Effort: omp's commands (takes_compact), a
 -- feed that says what the session is set to (`effort_configured`), and a
 -- thinking chord a terminal can type (`bindings`: the agent's own chords or
--- omp's, OmpKeys.read). Not on a pane Tern hibernated: each press is planned
--- from what the running omp's feed shows (lib/role_switch.luau).
+-- omp's, OmpKeys.read). A pane Tern hibernated wakes first and then presses
+-- from what its feed says (lib/role_switch.luau), so it needs no set level.
 function Menus.takes_effort(agent: C.Agent, bindings: OmpKeys.Bindings): boolean
-	return agent.sleep ~= "asleep" and agent.effort_configured ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil and Menus.takes_compact(agent)
+	return (agent.effort_configured ~= nil or agent.sleep == "asleep") and OmpKeys.typeable(bindings.thinking) ~= nil and Menus.takes_compact(agent)
 end
 
 -- The session's thinking level (user, 2026-12-16): an Effort submenu at
@@ -391,8 +391,9 @@ local function add_effort(out: { Entry }, agent: C.Agent, bindings: OmpKeys.Bind
 		return
 	end
 	local pane = tostring(agent.pane)
-	local configured = agent.effort_configured :: string
-	local levels: { Entry } = { { header = "Now " .. configured } }
+	-- Unknown for an agent hibernated before Simul kept it (C.LastRun).
+	local configured = agent.effort_configured
+	local levels: { Entry } = if configured ~= nil then { { header = "Now " .. configured } } else {}
 	for _, level in Menus.EFFORTS do
 		if level ~= configured then
 			table.insert(levels, { id = "effort-set=" .. pane .. ":" .. level, label = level })
@@ -609,7 +610,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
 		local bindings = OmpKeys.read(agent.omp_keys or keys)
 		add_effort(out, agent, bindings)
-		local own = if agent.sleep ~= "asleep" then ModelRole.session_roles(roles, agent.role_overrides) else nil
+		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
 		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil
 		local gap = if now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil

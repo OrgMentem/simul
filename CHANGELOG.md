@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.472.0
+
+- The card menu of a hibernated agent has **Effort** and **Switch to** again. A pick wakes the agent, then changes the thinking level or the role. The card shows **Waking the agent** during the wait, and says why when it does not work.
+- **Compact context…** shows the size of the context and the costs for a hibernated agent too. Simul keeps what an agent ran on when Tern hibernates it. For an agent that was hibernated before this version, the menu has no **Now** and the sheet has no size until the agent wakes once.
+- A card shows what a new omp reports within a few seconds after the agent wakes or restarts. Before, it could take up to a minute.
+
 ## Changes in 0.471.6
 
 - Cards show and answer omp's selectors again with omp 19.8: the approval of a settings change, and an extension's question or Yes and No. omp 19.8 draws them in a new way, and the card said **Answer in its pane**.

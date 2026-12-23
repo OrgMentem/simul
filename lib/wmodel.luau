@@ -638,6 +638,16 @@ function WModel.build(input: Input): C.List?
 				local plan = if settings ~= nil then settings.plan else nil
 				cached.compacts_with = if cached.compacts_at ~= nil and plan ~= nil then plan.timer[1] else nil
 			end
+		elseif agent.sleep == "asleep" and facts ~= nil and type(facts.last) == "table" then
+			-- Tern stopped its omp: the menu and the compaction sheet show what
+			-- the session last ran on, which it resumes with.
+			local last = facts.last
+			row.current_model, row.model_role, row.cycle_role, row.role_overrides = last.model, last.model_role, last.cycle_role, last.role_overrides
+			row.effort, row.effort_configured, row.omp_keys = last.effort, last.effort_configured, last.keys
+			row.model_images, row.spotlight = last.images, last.spotlight
+			row.context_tokens, row.context_window = last.tokens, last.window
+			row.compaction, row.compact_server = last.compaction, last.compact_server
+			row.model_key = last.model or row.model_key
 		end
 		-- The context from before any compaction stays cached until its own
 		-- deadline (cache.State `undo_until`), but Simul restores it only behind

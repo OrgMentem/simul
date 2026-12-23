@@ -2066,7 +2066,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		if record.act == "read" and (status == "refused" or status == "failed") then
 			require("./lib/read").settle(roster.read, record.pane, if record.payload ~= nil then record.payload.at else nil)
 		end
-		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" and record.act ~= "read" then
+		if record.act == "wake-omp" then
+			require("./lib/role_switch").answer(id, if status == "done" then nil else detail or status)
+		elseif record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" and record.act ~= "read" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "Not done: " .. (detail or status))
 			end
@@ -5919,8 +5921,11 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
 				roster.ui.role_refused = nil
 			end
-			local started = current()
-			local session = if started ~= nil then started.session_file else nil
+			-- The omp session: a hibernated agent has no `session_file`.
+			local function session_of(agent: any): string?
+				return if agent ~= nil then agent.omp_session or agent.session_file else nil
+			end
+			local session = session_of(current())
 			RoleSwitch.start(pane, role, {
 				roles = roles,
 				order = require("./lib/model_role").order(if ok_cycle then cycle else nil),
@@ -5932,13 +5937,18 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					local agent = current()
 					return agent ~= nil and make_action(roster, "model-cycle", pane, identity_of(agent), { chord = chord }) ~= nil
 				end,
+				wake = function(): string?
+					local agent = current()
+					local record = if agent ~= nil then make_action(roster, "wake-omp", pane, identity_of(agent)) else nil
+					return if record ~= nil then record.id else nil
+				end,
 				-- On the card above its reply field (C17), while the pane runs
 				-- the session the switch began in; a short notice too when that
 				-- field is not in sight: another card is open, or this one draws
 				-- a dialog or no field (lib/v_card.luau answer_area).
 				refuse = function(text: string)
 					local agent = current()
-					local same = agent ~= nil and session ~= nil and agent.session_file == session
+					local same = agent ~= nil and session ~= nil and session_of(agent) == session
 					if same then
 						roster.ui.role_refused = { pane = pane, text = text, at = os.time(), seen = RoleSwitch.seen(agent) }
 					end

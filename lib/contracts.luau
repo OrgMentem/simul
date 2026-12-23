@@ -1138,7 +1138,8 @@ export type Ledger = { schema: number, panes: { [string]: { Edge } } }
 -- place in the needs-you queue, its first such member's (Links.crews).
 export type Crew = { root: number, members: { number }, edges: { Edge }, lane: Lane, needs: { number }, queue: number? }
 
-export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean? }
+-- `stops`: what a restart stops in an idle or undrawn agent (Feed.stops).
+export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean?, stops: string? }
 
 -- What the block saw; the window checks it again right before an action.
 export type Identity = { pane: number, cwd: string, session: number?, state: State, since: number }
@@ -1461,7 +1462,7 @@ export type ActKind =
 	| "close" -- with payload.window: a background agent's pane, closed in that window
 	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
-	| "restart" -- payload { targets, reason? = "feed", idle? }: with `idle` (one tap, no review) or "feed", a target that started working is left out
+	| "restart" -- payload { targets, reason? = "feed", idle? }: with `idle` (all were idle) or "feed", a target that started working is left out; so is one whose running work is not its `stops` (what the review named)
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"

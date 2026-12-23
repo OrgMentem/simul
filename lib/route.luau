@@ -60,7 +60,7 @@ export type Form = { cwd: string, prompt: any, fresh: Fresh? }
 --             saw it (its window and session file go with the action)
 -- A restart target. `undrawn`: Tern no longer draws it, and it restarts in any
 -- live state (its sheet says what stops with it).
-export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, latest: string?, undrawn: boolean? }
+export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, latest: string?, undrawn: boolean?, stops: string? }
 export type Extra = {
 	page: number?,
 	field: string?,
@@ -290,6 +290,7 @@ local function target_of(agent: C.Agent): Target
 		versions = Route.versions(agent),
 		latest = if agent.omp ~= nil then agent.omp.latest else nil,
 		undrawn = if agent.undrawn == true then true else nil,
+		stops = if agent.omp ~= nil then agent.omp.stops else nil,
 	}
 end
 
@@ -318,9 +319,10 @@ end
 -- the Restart of a card Tern no longer draws) applies at once when that one
 -- target is idle: no turn stops, no question closes, and its session resumes
 -- in its pane (dev/kit-decisions.md decision 35). Several targets, none, or
--- one that works or waits (an undrawn agent) keep the review.
+-- one that works or waits (an undrawn agent) keep the review, and so does one
+-- whose background jobs or subagents the restart would stop.
 function Route.restart_at_once(targets: { Target }): boolean
-	return #targets == 1 and targets[1].identity.state == "idle"
+	return #targets == 1 and targets[1].identity.state == "idle" and targets[1].stops == nil
 end
 
 -- Count idle restart targets from other windows in a merged roster, but
@@ -1358,14 +1360,19 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file, idle = if row.working then nil else true } }
 	elseif sheet.kind == "restart" then
 		-- The targets frozen when the sheet opened, not the list as it is now.
-		local targets: { { pane: number, identity: C.Identity } } = {}
+		-- When all were idle, the window reads each once more just before omp
+		-- stops, as for one tap's restart (`idle`). `stops` is the work the
+		-- sheet named: the window leaves an agent with other work alone.
+		local targets: { { pane: number, identity: C.Identity, stops: string? } } = {}
+		local idle = true
 		for _, target in extra.targets or {} do
-			table.insert(targets, { pane = target.pane, identity = target.identity })
+			table.insert(targets, { pane = target.pane, identity = target.identity, stops = target.stops })
+			idle = idle and target.identity.state == "idle"
 		end
 		if #targets == 0 then
 			return nil
 		end
-		return { act = "restart", payload = { targets = targets, reason = extra.restart_reason } }
+		return { act = "restart", payload = { targets = targets, reason = extra.restart_reason, idle = if idle then true else nil } }
 	elseif sheet.kind == "new" then
 		local form = extra.form
 		-- A start in flight is not asked for twice.

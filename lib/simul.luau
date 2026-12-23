@@ -88,6 +88,8 @@ export type Agent = {
 	-- All of omp's guesses, the first being `prediction`, from its feed
 	-- (lib/feed.luau `Feed.guesses`); nil for one guess.
 	guesses: { string }?,
+	-- What a restart would stop in it (lib/feed.luau `Feed.stops`).
+	stops: string?,
 	-- The prompt a rewind gave back to omp's composer, while the composer
 	-- holds it (lib/rewound.luau); the card's field shows it too. With the
 	-- session it showed in, its identity (Rewound.key), and whether a card's
@@ -2483,19 +2485,22 @@ end
 
 -- The agents that run an older omp (`outdated`), and those of them that can be
 -- restarted now, in roster order: idle ones only, also when Tern no longer
--- draws one (a working or waiting one restarts from its own card).
-function simul.restart_plan(agents: { Agent }): ({ Agent }, { Agent })
+-- draws one (a working or waiting one restarts from its own card). Third, the
+-- idle ones left out because background jobs or subagents run in them: the
+-- palette's restart asks nothing, so only the review may stop those.
+function simul.restart_plan(agents: { Agent }): ({ Agent }, { Agent }, { Agent })
 	local outdated: { Agent } = {}
 	local ready: { Agent } = {}
+	local held: { Agent } = {}
 	for _, agent in agents do
 		if simul.outdated(agent) then
 			table.insert(outdated, agent)
 			if agent.state == "idle" and simul.restart_blocker(agent) == nil then
-				table.insert(ready, agent)
+				table.insert(if agent.stops ~= nil then held else ready, agent)
 			end
 		end
 	end
-	return outdated, ready
+	return outdated, ready, held
 end
 
 -- The restart row's hint when none of the `outdated` agents can restart now:

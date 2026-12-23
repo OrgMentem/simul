@@ -236,7 +236,7 @@ export type Ctx = {
 	mark_read: (cx: any, pane: number, at: number, state: string?, request: number?) -> boolean,
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	-- `idle`: one tap's restart, which stops no turn (as a feed update).
-	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?, idle: boolean?) -> (),
+	restart: (cx: any, targets: { { pane: number, identity: C.Identity, stops: string? } }, reason: "feed"?, idle: boolean?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
 	-- One error toast (text, then the cause as the sub line); optional.
@@ -1437,7 +1437,7 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if type(targets) ~= "table" or #targets == 0 then
 		return make_ack(ctx, "failed", "no agents named")
 	end
-	local ready: { { pane: number, identity: C.Identity } } = {}
+	local ready: { { pane: number, identity: C.Identity, stops: string? } } = {}
 	for _, target in targets do
 		local identity = if type(target) == "table" then target.identity else nil
 		if type(identity) == "table" and type(target.pane) == "number" and identity.pane == target.pane then
@@ -1446,7 +1446,7 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 				ok = fresh_ok(cx, ctx, target.pane, identity, false)
 			end
 			if ok then
-				table.insert(ready, { pane = target.pane, identity = identity })
+				table.insert(ready, { pane = target.pane, identity = identity, stops = if type(target.stops) == "string" then target.stops else nil })
 			end
 		end
 	end

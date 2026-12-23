@@ -23,7 +23,7 @@ export type Sphere = {
 	-- Cards without an agent (`discover`): "none", "git" or "folders"; nil
 	-- follows Settings › Discovery.
 	discover: string?,
-	-- The sphere's PNG, as the file spells it. Its projects without a mark of
+	-- The sphere's logo, as the file spells it. Its projects without a mark of
 	-- their own show it too (Simul's lib/sphere_logos.luau).
 	logo: string?,
 }

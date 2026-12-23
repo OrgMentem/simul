@@ -14,7 +14,7 @@ local Projects = require("./lib/standalone_projects")
 local Store = require("./lib/spheres_file")
 local Setup = require("./lib/project_setup")
 local Text = require("./lib/textedit")
-local Png = require("./lib/png_file")
+local LogoImage = require("./lib/logo_image")
 local Edits = require("./lib/sphere_edits")
 local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
@@ -77,11 +77,11 @@ local function sphere_logos(ctx, st, cx)
 	if ctx.logos_reg ~= reg then
 		local ids = {}
 		for _, sphere in reg.spheres do
-			if sphere.logo then ids[sphere.name] = Png.load(cx, sphere.logo, st.home) end
+			if sphere.logo then ids[sphere.name] = LogoImage.load(cx, sphere.logo, st.home) end
 		end
 		ctx.logos_reg, ctx.sphere_logos = reg, ids
 	end
-	ctx.png = function(path) return Png.load(cx, path, st.home) end
+	ctx.logo_image = function(path) return LogoImage.load(cx, path, st.home) end
 end
 function Source.label(_, name) return name end
 

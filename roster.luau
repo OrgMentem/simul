@@ -159,7 +159,7 @@ type Roster = {
 	-- text requests wait under, since when, and the last look that saw it
 	-- (os.time; sync_acks).
 	lost_seen: { key: string, at: number, last: number }?,
-	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
+	logo_blobs: { [string]: string | false }, -- logo path -> its image blob id; false: it could not be read
 	sphere_logos: any?, -- lib/sphere_logos.luau State at the last render
 	sphere_logo_ids: { [string]: string }?, -- the spheres' logos that load, by sphere name
 	focus_symbol_blobs: { [string]: string | false }, -- SF Symbol name -> its image blob id (lib/focus_symbols.luau); false: no image
@@ -749,20 +749,20 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	}
 end
 
-local Png = require("./lib/png_file")
+local LogoImage = require("./lib/logo_image")
 local FocusSymbols = require("./lib/focus_symbols")
 
 -- Sets the context's logos: the projects' own, then what their spheres give.
 local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
-	-- Each saved PNG has one cached id. An inactive file needs no disk read.
+	-- Each saved logo has one cached id. An inactive file needs no disk read.
 	local Mark = require("./lib/project_mark")
 	local out: { [string]: string } = {}
 	local function id_of(name: string, path: string): string?
 		local id = roster.logo_blobs[path]
 		if id == nil then
-			id = Png.load(cx, path, tern.getenv("HOME")) or false
+			id = LogoImage.load(cx, path, tern.getenv("HOME")) or false
 			if id == false then
-				warn_once("logo:" .. path, "no PNG logo for", name, "at", path)
+				warn_once("logo:" .. path, "no logo image for", name, "at", path)
 			end
 			roster.logo_blobs[path] = id
 		end
@@ -778,7 +778,7 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	if state == nil then
 		roster.sphere_logo_ids = nil
 	else
-		-- A changed spheres file reads a PNG that did not load again.
+		-- A changed spheres file reads a logo that did not load again.
 		if old == nil or old.reg ~= state.reg then
 			for _, path in state.paths do
 				if roster.logo_blobs[path] == false then roster.logo_blobs[path] = nil end
@@ -800,11 +800,11 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	if edit and edit.kind == "file" then
 		local path = string.match(edit.path.text, "^%s*(.-)%s*$") or ""
 		if path ~= edit.checkedPath then
-			edit.checkedPath, edit.blob = path, Png.load(cx, path, tern.getenv("HOME"))
+			edit.checkedPath, edit.blob = path, LogoImage.load(cx, path, tern.getenv("HOME"))
 		end
 	end
-	ctx.png = function(path: string): string?
-		return Png.load(cx, path, tern.getenv("HOME"))
+	ctx.logo_image = function(path: string): string?
+		return LogoImage.load(cx, path, tern.getenv("HOME"))
 	end
 	ctx.logos, ctx.sphere_logos, ctx.sphere_marks = out, roster.sphere_logo_ids, if state then state.projects else nil
 end
@@ -6423,9 +6423,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			ctx = function(): C.ViewCtx
 				return ctx_of(roster)
 			end,
-			png = function(path: string): string?
+			logo_image = function(path: string): string?
 				-- Recheck on Save even when the path has not changed since the preview.
-				local id = Png.load(roster.cx, path, tern.getenv("HOME"))
+				local id = LogoImage.load(roster.cx, path, tern.getenv("HOME"))
 				if id then roster.logo_blobs[path] = id end
 				return id
 			end,

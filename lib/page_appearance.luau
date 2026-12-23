@@ -2,7 +2,7 @@
 -- The project header's appearance menu. Its mark opens the menu without a field;
 -- the pencil is the title editor itself, so a phone tap can open the keyboard.
 -- A tap on a kind, colour, icon or file writes that one setting at once; the
--- name and the PNG path write on ⏎ or when the field is left. Undo puts back
+-- name and the image path write on ⏎ or when the field is left. Undo puts back
 -- what the menu changed since it opened, but only in fields that still hold
 -- what it wrote: a newer value from another window stays, and the title row
 -- names it. Nothing here blocks another page act.
@@ -64,7 +64,7 @@ end
 -- Each patch field's settings map (Contracts.apply_appearance) and its name in
 -- the note Undo leaves when another window changed it since.
 local MAPS = { label = "display_names", kind = "mark_kinds", icon = "mark_icons", path = "logos", color = "colors" }
-local NAMES = { label = "Name", kind = "Mark", icon = "Icon", path = "PNG", color = "Colour" }
+local NAMES = { label = "Name", kind = "Mark", icon = "Icon", path = "Image", color = "Colour" }
 
 local function begin(page: C.PageUi, ctx: C.ViewCtx, hooks: any): any
 	if not page.edit then
@@ -89,7 +89,7 @@ local function begin(page: C.PageUi, ctx: C.ViewCtx, hooks: any): any
 	return page.edit
 end
 
--- The blob for a mark of `kind`: the sphere's logo, a PNG this menu just
+-- The blob for a mark of `kind`: the sphere's logo, an image this menu just
 -- checked, else the roster's.
 local function blob(ctx: C.ViewCtx, edit: any, name: string, kind: string): string?
 	if kind == "sphere" then return select(2, sphere_logo(ctx, name)) end
@@ -128,22 +128,22 @@ local function commit_title(page: C.PageUi, settings: C.Settings, hooks: any)
 	if write(page, settings, hooks, { label = label }, "title") then edit.label = label end
 end
 
--- A path writes only with a PNG that loads, and makes the mark a File.
+-- A path writes only with an image that loads, and makes the mark a File.
 -- `picked`: an image's path in place of the field's text, which it replaces
--- only when that PNG loads.
+-- only when that image loads.
 local function commit_path(page: C.PageUi, settings: C.Settings, hooks: any, force: boolean?, picked: string?)
 	local edit = page.edit
 	local path = picked or trim(edit.path.text)
 	if not force and path == edit.path_seen then return end
 	if path == "" then
-		edit.issue, edit.issue_field = "Enter the path to a PNG file", "path"
+		edit.issue, edit.issue_field = "Enter the path to an image file", "path"
 		return
 	end
-	local checked = if C.logo_path(path) then hooks.png(path) else nil
+	local checked = if C.logo_path(path) then hooks.logo_image(path) else nil
 	if C.logo_path(path) and not checked then
 		-- Its tile goes.
 		if picked and edit.search then edit.search.blobs[Spheres.norm(picked, require("./spheres_editor").home()) or ""] = false end
-		edit.issue, edit.issue_field = if picked then "Cannot load " .. picked .. "." else "Cannot load this PNG. Check the path.", "path"
+		edit.issue, edit.issue_field = if picked then "Cannot load " .. picked .. "." else "Cannot load this file. Use a PNG, JPEG or SVG image of at most 256 KiB.", "path"
 		return
 	end
 	-- Before the write: one that a full outbox refuses goes when the field is left.
@@ -214,7 +214,7 @@ local function file_choices(ctx: C.ViewCtx, page: C.PageUi, current: string): an
 	end
 	local home = require("./spheres_editor").home()
 	local lit, search = LogoFiles.key(current, home), page.edit.search
-	local choices, more = LogoFiles.choices(search, used, own, home, ctx.png)
+	local choices, more = LogoFiles.choices(search, used, own, home, ctx.logo_image)
 	local items = {}
 	for i, image in choices do
 		table.insert(items, choice("l" .. i, image.label, "ar-pg-logo", image.path == lit,
@@ -246,7 +246,7 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx): any
 		if logos then table.insert(rows, logos) end
 		table.insert(rows, U.div("ar-field ar-pg-f ar-pg-path" .. (if edit.field == "path" then " is-active" else " ar-pg-no-caret")
 			.. (if edit.issue_field == "path" then " is-error" else ""), {
-			editor(edit.path, edit.path.text, "/path/to/logo.png", "PNG file path", 4),
+			editor(edit.path, edit.path.text, "/path/to/logo.png", "Image file path", 4),
 		}, "path"))
 	elseif edit.tab == "sphere" and sphere ~= nil then
 		table.insert(rows, U.div("ar-pg-sphere", { U.mark(name, nil, "sphere", nil, logo), U.text("ar-pg-m", "The logo of " .. sphere, "t") }, "sphere"))
@@ -353,8 +353,8 @@ local function undo(page: C.PageUi, ctx: C.ViewCtx, hooks: any)
 			table.insert(held, NAMES[key])
 		end
 	end
-	-- A PNG another window chose since went with kind File too: the kind
-	-- stays with it, or that PNG would no longer show.
+	-- An image another window chose since went with kind File too: the kind
+	-- stays with it, or that image would no longer show.
 	if touched.kind == "file" and patch.kind ~= nil and table.find(held, NAMES.path) then
 		patch.kind = nil
 		table.insert(held, NAMES.kind)
@@ -409,7 +409,7 @@ local function act_on(page: C.PageUi, act: string, value: string?, ctx: C.ViewCt
 			if value ~= "file" then
 				write(page, settings, hooks, { kind = value })
 			elseif trim(edit.path.text) ~= "" then
-				-- File with a remembered path: check that PNG and show it at once.
+				-- File with a remembered path: check that file and show it at once.
 				commit_path(page, settings, hooks, true)
 			end
 		elseif act == "page-icon" then

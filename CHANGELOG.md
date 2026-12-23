@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.473.5
+
+- Simul's description in Tern's plugin settings now says what Simul does for you: it brings you one coding agent at a time, the most urgent first. Nothing else changes in the app.
+
 ## Changes in 0.473.4
 
 - **Quote into reply** no longer adds to a reply that waits to be sent after **Interrupt and send**, or to a command that waits for the turn to end. Before, the quote went out with it. Simul now says why it did not quote.

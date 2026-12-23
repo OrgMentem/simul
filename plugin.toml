@@ -1,8 +1,8 @@
 schema = 1
 id = "simul"
 name = "Simul"
-version = "0.473.4"
-description = "Simul shows which coding agents need you and whose cache goes cold first. Reply from a card, open a new agent, or resume a session. Projects shows cards by project or by layer: agents, Git changes and other project facts."
+version = "0.473.5"
+description = "Busy agents. Clear head. Simul brings you one coding agent at a time, the most urgent first. Reply from a card, open a new agent, or resume a session. Projects shows cards by project or by layer: agents, Git changes and other project facts."
 icon = "simul"
 host = "host.luau"
 window = "window.luau"

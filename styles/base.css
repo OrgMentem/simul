@@ -641,6 +641,13 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .sf-layer[data-surface='plugin.simul.roster'] :is(.ar-keep-tap, .ar-keep-back) > .sf-editor {
 	max-height: none; margin: 0; flex: none;
 }
+/* A touch and hold over selectable text selects it, and the iPhone then
+   shows only its own Copy, never the node's menu (Tern 1.0.2,
+   dev/limits-evidence.md). So on touch only the open card's message is
+   selectable; its time line and all else on a card or a project line open
+   their menu. Tern makes each `md` selectable itself. */
+html.tn-touch .ar-app :is(.ar-projects, .ar-card, .ar-card:not(.is-open) .sf-md, .ar-prompt-meta) { user-select: none; }
+html.tn-touch .ar-app .ar-card.is-open > :is(.ar-card-body, .ar-card-scroll) { user-select: text; }
 .ar-keep-inner { position: relative; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; gap: inherit; }
 .ar-keep-back { display: none; z-index: 0; }
 .ar-keep-active > .ar-keep-inner > .ar-keep-back { display: block; }

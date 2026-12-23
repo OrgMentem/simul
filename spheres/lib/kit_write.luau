@@ -143,6 +143,7 @@ local function enqueue_verb(st, act, value, item)
 		local draft = project_draft(st, item, act, value)
 		if not draft then return end
 		row.draft, row.op, row.verb = draft, draft.op, act ~= "kit-w-project-lift"
+		row.project, row.list = draft.inProjects[1], draft.list
 	elseif act == "kit-w-cell-allow" then
 		-- The hold menu's Allow on a restricted cell: a cell's gesture, which the cell shows while it waits.
 		local col = st.model.columns[tonumber(value) or 0]
@@ -154,10 +155,12 @@ local function enqueue_verb(st, act, value, item)
 		row.op = verb.op
 	end
 	local flight = st.optimistic
-	if flight and not flight.done and row.op and flight.op == row.op and table.find(flight.items or {}, item.key) then return end
+	if flight and not flight.done and row.op and flight.op == row.op and flight.project == row.project and flight.list == row.list
+		and table.find(flight.items or {}, item.key) then return end
 	local queue = st.cell_queue or {}
 	for i, other in queue do
-		if other.key == item.key and other.act == act and other.column == row.column then
+		if other.key == item.key and other.act == act and other.column == row.column and other.project == row.project
+			and other.list == row.list then
 			table.remove(queue, i)
 			st.cell_queue = if #queue > 0 then queue else nil
 			return
@@ -763,6 +766,8 @@ local function request(st, cmd, args, input, done)
 		st.write_busy = nil
 		if st.write ~= write then return end
 		write.error = why
+		-- A refusal needs the reader: nothing that waits runs after it. An exact Undo's only sends its gesture to a plan.
+		if why and not table.find(args, "--if-exact") then st.cell_queue = nil end
 		-- A refusal that names where the reader can fix it gets a button that opens that place.
 		local actions = why and raw and type(raw.target) == "string" and raw.target:match("^/") and raw.actions or {}
 		for _, action in actions do
@@ -911,8 +916,9 @@ local function applied(st, raw)
 		end
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
 	-- A new name is a new item: its details stay open, and Undo opens the old one again.
-	local renamed, from = mine and plan.renamed, mine and plan.selection and plan.selection[1]
-	if renamed and from and st.model and type(renamed.path) == "string" and type(renamed.name) == "string" then
+	-- The reply says so itself, also one read back from the journal (`Write.restore`), which left no draft here.
+	local renamed, from = raw.renamed, raw.selection and raw.selection[1]
+	if renamed and from and type(renamed.path) == "string" and type(renamed.name) == "string" then
 		local key = Model.key({ kind = from.kind, path = renamed.path, name = renamed.name })
 		if st.undo and st.undo.id == raw.id then st.undo.reselect = Model.key(from) end
 		if st.selected == Model.key(from) then st.selected, st.cursor_key = key, key end
@@ -921,6 +927,11 @@ local function applied(st, raw)
 		if drafts then
 			st.field_drafts[Model.key(from)], drafts.name = nil, nil
 			if next(drafts) then st.field_drafts[key] = drafts end
+		end
+		-- The open fields go with it, with what waits to save (`unsaved`, `always_queued`).
+		local sheet = st.fields
+		if sheet and sheet.item == Model.key(from) then
+			sheet.item, sheet.values.name, sheet.original.name = key, renamed.name, renamed.name
 		end
 	end
 	st.write = { source_only = st.write.source_only }
@@ -948,9 +959,16 @@ end
 -- `failed`: why the call that would have written did not answer. The journal says whether it wrote.
 function Write.restore(st, failed)
 	if st.consent_pending and not st.write_busy then Write.restore_consent(st); return true end
-	if st.write.consent_retry and not st.write_busy then Write.resume_consent_draft(st); return true end
-	if not st.recover_id or st.write_busy then return false end
+	-- A consent retry runs again only after the journal says that its write never started.
+	if not st.recover_id then
+		if st.write.consent_retry and not st.write_busy then Write.resume_consent_draft(st); return true end
+		return false
+	end
+	if st.write_busy then return false end
 	request(st, "recover", { st.recover_id }, nil, function(raw, why)
+		-- A call that just gave no answer (`failed`) shows why instead of running again.
+		local started = raw ~= nil and raw.phase ~= nil and raw.phase ~= "planned" and not (raw.missing or raw.retryable)
+		if started or failed and not (raw and raw.retryable) then st.write.consent_retry, st.write.consent_direct = nil, nil end
 		if not why and raw then
 			if raw.phase == "pending" or raw.actions and #raw.actions > 0 then st.recovery = raw
 			elseif st.recover_op == "undo" and raw.phase == "done" and type(raw.undo) == "string" and not raw.parent then
@@ -972,6 +990,7 @@ function Write.restore(st, failed)
 			st.recovery, st.recover_id, st.recover_op = nil, nil, nil
 			if drop_unwritten(st) or failed then st.write.error = failed end
 			persist(st)
+			if st.write.consent_retry then Write.resume_consent_draft(st); return end
 		elseif raw and raw.retryable and st.api and st.api.timer then
 			-- The call that writes still holds the journal: ask again once it ends.
 			st.write.error = nil
@@ -984,6 +1003,7 @@ function Write.restore(st, failed)
 		if raw and not why and raw.phase == "planned" and not st.recover_id then
 			if drop_unwritten(st) or failed then st.write.error = failed end
 			persist(st)
+			if st.write.consent_retry then Write.resume_consent_draft(st); return end
 		end
 		st.write_scan()
 	end)
@@ -1095,7 +1115,8 @@ function plan(st, draft, quick_cell, direct, opts)
 		for _, ref in draft.items or { draft } do
 			if ref.kind and ref.path then table.insert(items, Model.key(ref)) end
 		end
-		flight = { op = draft.op, items = items, spheres = {}, at = now(st) }
+		flight = { op = draft.op, items = items, spheres = {}, at = now(st), project = draft.inProjects and draft.inProjects[1],
+			list = draft.list }
 	end
 	local gesture = gesture_of(st, draft)
 	if direct and not (opts and opts.planned) and st.undo and st.undo.id and not (st.write_busy or st.recover_id or st.recovery
@@ -1136,7 +1157,6 @@ function plan(st, draft, quick_cell, direct, opts)
 	local function replied(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry, write.consent_direct = nil, nil end
 		if flight and st.optimistic == flight then st.optimistic = nil end
-		if why then st.cell_queue = nil end
 		-- A field left in the item's details: its own refusal shows at that field (C17), now or when
 		-- the item opens again.
 		if commit then
@@ -2274,6 +2294,13 @@ function Write.commit_field(st, name)
 	end
 	commit.value = draft.fields[key]
 	draft.expected[key], draft.expectedPresent[key] = sheet.values[key], sheet.presence[key]
+	-- The CLI asks omp nothing about a new description of a skill with no namesake, and it knows only its own
+	-- inventory. The page holds what omp found too: it says when there is one.
+	if item.kind == "skill" then
+		for _, other in st.model.items do
+			if other.kind == "skill" and other.name == item.name and other.path ~= item.path then draft.checkLoads = true; break end
+		end
+	end
 	-- A draft in the foot waits for Apply or Cancel; a field's earlier draft gives way to this one.
 	local waiting = st.write.request
 	if waiting and not (waiting.op == "edit" and waiting.path == item.path and waiting.name == item.name) then

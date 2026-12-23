@@ -2,15 +2,17 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "bun:test";
-import { fixture, manifest, read, skill, write, type Fixture, type Reply } from "./kit-engine-fixture";
+import { fixture, json, manifest, read, skill, write, type Fixture, type Reply } from "./kit-engine-fixture";
 import { isolatedCommand } from "../src/kit/discovery-isolation";
 
 const src = path.join(import.meta.dir, "../src/kit");
-// The CLI with a check that runs `KIT_TEST_CHECK` while it is under way, where omp's check of the folders sits.
+const chez = Bun.which("chezmoi");
+// The CLI with a check that runs `KIT_TEST_CHECK` while it is under way, where omp's check of the folders sits:
+// it writes `[file, text]`, or renames `[file, null, to]`.
 const code = `import {kitWriteCli} from ${JSON.stringify(`${src}/engine/cli.ts`)}; import {scanKit,projectKit} from ${JSON.stringify(`${src}/scan.ts`)}; import * as fs from "node:fs";
 const project = (scan,dir,planned,files,forecast) => projectKit(scan,dir,planned,undefined,forecast==="init");
 project.prepareAll = () => { const run = process.env.KIT_TEST_CHECK; if (!run) return; if (run === "die") process.kill(process.pid, "SIGKILL");
-	const [file, text] = JSON.parse(run); fs.writeFileSync(file, text); };
+	const [file, text, to] = JSON.parse(run); if (to) fs.renameSync(file, to); else fs.writeFileSync(file, text); };
 process.exit(kitWriteCli(process.argv.slice(1), scanKit, project));`;
 
 function direct(f: Fixture, request: unknown, env: Record<string, string> = {}, id = randomUUID()) {
@@ -71,6 +73,50 @@ test("an edit of the changed file or of the spheres file during the check refuse
 	} finally { f.close(); }
 });
 
+test("a rename during the check refuses the one call: it takes no item by its inode", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "rules", "old.md"), "---\nalwaysApply: true\n---\nFixture rule.\n");
+		const kept = path.join(f.a, "rules", "keep.md"), text = read(file);
+		const removed = direct(f, { op: "delete", path: file, name: "old", kind: "rule" }, { KIT_TEST_CHECK: JSON.stringify([file, null, kept]) });
+		expect(removed.reply?.refused).toMatch(/Changed on disk/);
+		expect(read(kept)).toBe(text);
+		expect(fs.readdirSync(f.rel(".Trash"))).toEqual([]);
+		expect(f.ok(["recover", removed.id])).toMatchObject({ phase: "planned", actions: [] });
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("a deployed file changed during the check refuses the one call before it starts to write", () => {
+	const f = fixture();
+	try {
+		const dest = f.rel("a"), source = f.rel("chez-source");
+		const config = { binary: chez, source, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const origin = skill(source, "owned"), file = path.join(dest, "skills", "owned", "SKILL.md"), text = read(origin);
+		const init = Bun.spawnSync([chez!, "-S", source, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+		expect(init.stderr.toString()).toBe("");
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: file, source: origin, exact: true, config });
+		const byHand = text.replace("A short description", "Changed by hand");
+		const changed = direct(f, edit(file, "owned", "Mine"), { KIT_TEST_CHECK: JSON.stringify([file, byHand]) });
+		expect(changed.reply?.refused).toBeDefined();
+		expect([read(file), read(origin)]).toEqual([byHand, text]);
+		expect(f.ok(["recover", changed.id])).toMatchObject({ phase: "planned", actions: [] });
+	} finally { f.close(); }
+}, 120_000);
+
+test("a caller that saw a namesake gets a new description checked in every folder", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "notes");
+		const request = edit(file, "notes", "A new one");
+		expect((f.plan(request).before as { projects: unknown[] }).projects).toEqual([]);
+		expect((f.plan({ ...request, checkLoads: true }).before as { projects: unknown[] }).projects.length).toBeGreaterThan(0);
+	} finally { f.close(); }
+});
+
 test("a one call killed during its write recovers by the saved ID; killed during its check it leaves no journal", () => {
 	const f = fixture();
 	try {
@@ -100,6 +146,7 @@ const request = JSON.parse(fs.readFileSync(process.env.SIMUL_KIT_REQUEST, "utf8"
 const result = request.jobs.map(() => null);
 for (const [i, job] of request.jobs.entries()) {
 	if (job.project.endsWith("hang")) { await Bun.sleep(request.ms - 300); break; }
+	if (job.project.endsWith("slow")) await Bun.sleep(4_600);
 	result[i] = { folder: job.project, batch: request.jobs.length };
 }
 await Bun.write(Bun.stdout, "\\u001esimul-kit " + JSON.stringify({ result }) + "\\n");
@@ -108,18 +155,21 @@ await Bun.write(Bun.stdout, "\\u001esimul-kit " + JSON.stringify({ result }) + "
 		const built = Bun.spawnSync([process.execPath, "build", "--compile", fake, "--outfile", executable], { cwd: f.root, stdout: "ignore", stderr: "pipe" });
 		if (!built.success) throw new Error(built.stderr.toString());
 		fs.mkdirSync(f.rel("natives", "9.9.9"), { recursive: true });
-		const check = async (folders: string[]) => {
+		const check = async (folders: string[], budget = 4_000) => {
 			const jobs = folders.map(folder => ({ folder: f.rel(folder), input: { policy: null, remotes: [] } }));
 			const run = Bun.spawn([process.execPath, `${src}/preview-runner.ts`], {
 				env: { ...f.env, PI_NATIVES_DIR: f.rel("natives") }, stdout: "pipe",
 				stdin: Buffer.from(JSON.stringify({ omp: { executable, version: "9.9.9" }, agentDir: f.env.PI_CODING_AGENT_DIR, home: f.root,
-					profile: "", groups: [jobs], budget: 4_000 })) });
+					profile: "", groups: [jobs], budget })) });
 			return (await new Response(run.stdout).json() as (string | { folder: string; batch: number })[][])[0];
 		};
-		expect((await check(["one", "two", "three", "four", "five"])).map(reply => typeof reply === "string" ? reply : reply.batch))
+		expect((await check(["one", "two", "three", "four", "five"], 12_000)).map(reply => typeof reply === "string" ? reply : reply.batch))
 			.toEqual([5, 5, 5, 5, 5]);
 		const [hung, ...healthy] = await check(["hang", "one", "two", "three"]);
 		expect(hung).toMatch(/reached its deadline/);
 		expect(healthy.map(reply => typeof reply === "string" ? reply : reply.folder)).toEqual(["one", "two", "three"].map(folder => f.rel(folder)));
+		// A short budget leaves no time to wait for the whole batch first: a folder that needs most of it is checked.
+		const [, slow] = await check(["hang", "slow"], 6_000);
+		expect(slow).toMatchObject({ folder: f.rel("slow") });
 	} finally { f.close(); }
 }, 30_000);

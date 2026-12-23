@@ -346,10 +346,8 @@ local function receive(st, data, mode)
 	run_queued(st)
 	-- Cells clicked during a change apply only after a full check: a light reply can keep old cells.
 	if mode == "full" and not quiet then
-		-- A sheet the reader opened meanwhile owns the page: the waiting clicks go, as a click behind it would.
-		if Sources.screen(st) or Git.screen(st) or st.proactive_panel or (st.secrets and st.secrets.form) or st.owner_claim then
-			st.cell_queue = nil
-		else Write.run_cell_queue(st) end
+		-- A sheet drawn meanwhile dropped them (`V.walk`).
+		Write.run_cell_queue(st)
 		Write.close_late(st)
 	end
 end

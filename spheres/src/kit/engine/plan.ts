@@ -61,6 +61,8 @@ export interface Request extends Raw, DenyRequest, ItemRef {
 	destination?: string; projectFolder?: string; createFolder?: true; fields?: Raw; expected?: Raw; expectedPresent?: Raw; projects?: string[]; items?: ItemRef[]; replace?: true;
 	alsoUse?: boolean;
 	learnedSphere?: string;
+	/** The page saw another skill of this name where omp looked: compare what loads, whatever the edit. */
+	checkLoads?: true;
 }
 
 export class ClaimedProjectsFolder extends Error {
@@ -1428,7 +1430,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 						}
 						if (!compare(before, after)) edits.push({ keys, before, after });
 					}
-					inert = op === "edit" && !request.items && name === item.name && loadsTheSame(scan, item, edits);
+					inert = op === "edit" && !request.items && !request.checkLoads && name === item.name && loadsTheSame(scan, item, edits);
 					let next = { ...item, name };
 					if (name !== item.name && scan.items.some(other => other.bundle === item.bundle && other.kind === item.kind && other.name === name))
 						throw new FieldRefusal(`An item with the new name is already in ${from.path}`, "name");

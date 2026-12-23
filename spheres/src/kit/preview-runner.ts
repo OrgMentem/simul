@@ -24,9 +24,9 @@ type Reply = WorkerResult | string;
 // folder may hang: the group also splits into up to four batches, as many as the four checks that ran side by
 // side before, each folder with the time of a check of its own, and each folder takes the first result. So a
 // folder that hangs cannot push healthy folders out unchecked. Every batch runs in its own omp, so omp's caches
-// never mix two policies or two mirrors.
+// never mix two policies or two mirrors. A budget under 10 s leaves no time to wait first: the group splits at once.
 const BATCHES = 4;
-const LATE = Math.min(5_000, budget / 4);
+const LATE = budget < 10_000 ? 0 : Math.min(5_000, budget / 4);
 async function group(jobs: Job[]): Promise<Reply[]> {
 	const whole = new AbortController(), first = check(jobs, whole.signal);
 	if (jobs.length < 2) return first;

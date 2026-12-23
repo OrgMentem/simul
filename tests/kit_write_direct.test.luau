@@ -148,3 +148,163 @@ do
 	assert(#calls == 3 and calls[3].input.fields.description == "Newer text", "each field left during a write saves")
 	print("ok two fields left during a write both save")
 end
+
+local function typed(text)
+	local buf = { text = "", cursor = 0 }
+	Edit.set(buf, text)
+	return buf
+end
+
+-- The open item's fields, with a new name and a new description typed.
+local function open_fields(st)
+	st.selected = st.model.items[1].key
+	st.fields = { item = st.selected, order = { "name", "description" }, conditions = {}, errors = {}, lists = {},
+		buffers = { name = typed("renamed"), description = typed("Newer text") },
+		original = { name = "skill-1", description = "Old text" }, values = { name = "skill-1", description = "Old text" },
+		presence = { name = true, description = true }, writes = 0 }
+end
+
+local function leave(st, field)
+	st.fields.focus = field
+	Write.leave_field(st)
+end
+
+-- The reply of a rename, with what the journal keeps of it.
+local function renamed_reply(st, id)
+	local old = st.model.items[1]
+	return { phase = "done", id = id, op = "edit", effect = "hash", surprises = {}, warnings = {}, steps = {},
+		before = { projects = {} }, after = { projects = {} }, selection = { { kind = old.kind, path = old.path, name = old.name } },
+		renamed = { path = `{bundle.path}/skills/renamed/SKILL.md`, name = "renamed" } }
+end
+
+local function renamed_key(st)
+	return Model.key({ kind = "skill", path = `{bundle.path}/skills/renamed/SKILL.md`, name = "renamed" })
+end
+
+do
+	local st, calls = fixture(1)
+	local old = st.model.items[1].key
+	open_fields(st)
+	st.field_drafts[old] = { description = { text = "Typed and not saved" } }
+	leave(st, "name")
+	local id = direct_id(calls[1])
+	-- The CLI wrote, and its reply was lost.
+	calls[1].done(nil, "The command ended")
+	assert(calls[2].cmd == "recover")
+	calls[2].done(renamed_reply(st, id))
+	local new = renamed_key(st)
+	assert(st.selected == new and st.field_drafts[old] == nil and st.field_drafts[new].description.text == "Typed and not saved",
+		"the typed text goes with the item under its new name")
+	assert(st.undo.id == id and st.undo.reselect == old, "Undo opens the old name again")
+	print("ok a rename recovered from the journal keeps the item open with its typed text")
+end
+
+do
+	local st, calls = fixture(2)
+	open_fields(st)
+	delete(st, 2)
+	leave(st, "name")
+	leave(st, "description")
+	assert(#calls == 1)
+	written(calls[1], direct_id(calls[1]))
+	Write.sync_fields(st)
+	assert(#calls == 2 and calls[2].input.fields.name == "renamed")
+	calls[2].done(renamed_reply(st, direct_id(calls[2])))
+	-- The scan shows the item under its new name.
+	local item = st.model.items[1]
+	st.model.by_key[item.key] = nil
+	item.name, item.path = "renamed", `{bundle.path}/skills/renamed/SKILL.md`
+	item.key = renamed_key(st)
+	st.model.by_key[item.key] = 1
+	st.optimistic = nil
+	Write.sync_fields(st)
+	assert(#calls == 3 and calls[3].cmd == "plan" and calls[3].input.path == item.path
+		and calls[3].input.fields.description == "Newer text", "the description left before the rename saves after it")
+	print("ok a field waiting to save goes with a renamed item")
+end
+
+do
+	local st, calls = fixture(3)
+	delete(st, 1)
+	delete(st, 3)
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	-- The scan drops the first row, so the waiting item moves up.
+	local waiting = st.model.items[3]
+	st.model.items = { st.model.items[2], waiting }
+	st.model.by_key = {}
+	for i, item in st.model.items do item.index, st.model.by_key[item.key] = i, i end
+	Write.run_cell_queue(st)
+	assert(#calls == 2 and calls[2].input.op == "delete" and calls[2].input.path == waiting.path)
+	print("ok a waiting Delete takes its own item after a scan moves the rows")
+end
+
+do
+	local st, calls = fixture(2)
+	st.undo = { id = "last", op = "delete" }
+	Write.act(st, "kit-w-undo", "last")
+	assert(#calls == 1 and calls[1].cmd == "undo")
+	delete(st, 2)
+	assert(st.cell_queue ~= nil, "a press during Undo waits")
+	calls[1].done({ id = "last", phase = "done", refused = "Changed again by edit", code = "undo-refused" }, "Changed again by edit")
+	assert(st.cell_queue == nil)
+	print("ok a refused Undo drops what waited behind it")
+end
+
+do
+	local st, calls = fixture(1)
+	local draft = { op = "delete", kind = "skill", path = st.model.items[1].path, name = "skill-1" }
+	st.write = { consent_retry = draft, consent_direct = true }
+	st.recover_id, st.recover_op = "started", "apply"
+	Write.restore(st)
+	assert(#calls == 1 and calls[1].cmd == "recover" and calls[1].args[1] == "started", "the journal answers before a retry")
+	written({ input = draft, done = calls[1].done }, "started")
+	assert(#calls == 1 and st.write.consent_retry == nil and st.undo.id == "started")
+
+	st, calls = fixture(1)
+	st.write = { consent_retry = draft, consent_direct = true }
+	st.recover_id, st.recover_op = "never", "apply"
+	Write.restore(st)
+	calls[1].done({ missing = true, refused = "No Kit operation" }, "No Kit operation")
+	assert(#calls == 2 and calls[2].cmd == "plan" and direct_id(calls[2]) ~= nil and calls[2].input == draft)
+	print("ok a consent retry runs again only when the journal holds no write")
+end
+
+do
+	local st, calls = fixture(2)
+	local item = st.model.items[1]
+	item.project_denies = { { lift = true, project = "/alpha/one", list = "One" }, { lift = true, project = "/alpha/two", list = "Two" } }
+	local function allow(i)
+		local value = Write.project_value(st, item, Write.project_lift_value(item.project_denies[i]))
+		Write.act(st, "kit-w-project-lift", value, item)
+	end
+	delete(st, 2)
+	allow(1)
+	allow(2)
+	assert(#st.cell_queue == 2, "each project's Allow waits on its own")
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.run_cell_queue(st)
+	assert(calls[2].input.inProjects[1] == "/alpha/one")
+	-- A second project's Allow while the first runs is no repeat of it.
+	st.cell_queue = nil
+	allow(2)
+	assert(#st.cell_queue == 1 and st.cell_queue[1].draft.inProjects[1] == "/alpha/two")
+	print("ok two projects' Allow of one item both wait")
+end
+
+do
+	local st, calls = fixture(2)
+	local function save_description()
+		open_fields(st)
+		leave(st, "description")
+		return calls[#calls]
+	end
+	assert(save_description().input.checkLoads == nil)
+	calls[1].done(nil, "stop")
+	calls[2].done({ missing = true, refused = "No Kit operation" }, "No Kit operation")
+	-- omp found a second skill of this name, which Kit's CLI may not see.
+	st.model.items[2].name = st.model.items[1].name
+	assert(save_description().input.checkLoads == true, "a namesake asks for the full check")
+	print("ok a skill with a namesake asks omp to check a new description")
+end

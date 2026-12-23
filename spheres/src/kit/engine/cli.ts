@@ -255,6 +255,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	let kept: string[] = [];
 	const steps = j.plan.steps;
+	// A change takes each item where its plan saw it. Recover and Undo also find one renamed beside its place.
+	const forward = !j.parent && j.phase === "planned";
 	const recordReceipt = (resumed: boolean) => {
 		const i = j.cursor++;
 		delete j.intent;
@@ -294,6 +296,14 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		}
 		if (j.plan.source && j.phase === "planned" && j.parent) requireSourceUndo(load(ctx, j.parent));
 		if (j.phase === "planned") recheck?.();
+		if (forward && j.phase === "planned") {
+			const made: string[] = [];
+			for (const step of steps) {
+				if ((step.type === "move" || step.type === "copy" || step.type === "retire") &&
+					!made.some(to => under(step.from, to)) && !matches(evidence(step.from), step.item)) refuse(`Changed on disk: ${step.from}`);
+				if ("to" in step) made.push(step.to);
+			}
+		}
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		const folderWrite = folderOwnerChecks(j.plan.op);
 		if (folderWrite) checkFolderOwners(ctx, j.plan.op, j.plan.steps.slice(j.cursor));
@@ -353,7 +363,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				const scratch = (next.type === "file" || next.type === "source-marker") && !next.created
 					|| (next.type === "patch" || next.type === "link") && !next.staged;
 				checkpoint(`${scratch ? "scratch" : "prepared"}:${i}`);
-			}, point => checkpoint(`${point ?? "staged"}:${i}`), j.plan.source ? undefined : checkSkillInstaller));
+			}, point => checkpoint(`${point ?? "staged"}:${i}`), j.plan.source ? undefined : checkSkillInstaller, !forward));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
 			const shelf = j.plan.shelfRelocation;
@@ -470,8 +480,10 @@ function appliesAtOnce(plan: Plan, request: Request) {
 		item.path === request.path && item.kind === request.kind && item.name === request.name && (item.after === "on") === (request.op === "lift")));
 }
 
-/** The steps whose disk conditions `proveUndo` can check ahead. Owner and deployment steps check themselves as they run. */
-const PROVABLE: Partial<Record<Step["type"], true>> = { mkdir: true, patch: true, move: true, copy: true, publish: true, retire: true, file: true, link: true };
+/** The steps whose disk conditions `proveUndo` can check ahead. Owner steps check themselves as they run; a deployment's
+ * source patch checks the deployed file too. */
+const PROVABLE: Partial<Record<Step["type"], true>> = { mkdir: true, patch: true, move: true, copy: true, publish: true, retire: true, file: true, link: true,
+	deploy: true };
 
 const folderOperation = (j: Journal) => !j.plan.op.startsWith("undo-") && folderOwnerChecks(j.plan.op);
 

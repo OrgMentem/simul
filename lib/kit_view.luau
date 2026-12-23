@@ -2379,6 +2379,8 @@ function V.walk(st, tree)
 	local walk = st.body_walk
 	if tree then
 		local panel = tree.c[1].c[1]
+		-- A sheet owns the page, whichever it is: the presses that waited go, as a press behind it would.
+		st.cell_queue = nil
 		walk = { sheet = true, scope = "s:" .. panel.p.key .. ":" .. tostring(panel.p.head),
 			list = Walk.collect(st, tree, "layer", {}) }
 		local form = st.write.form

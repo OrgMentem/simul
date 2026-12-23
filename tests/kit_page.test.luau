@@ -853,6 +853,23 @@ do
 		and page.history.error == "Changed again by edit · x" and sent("history"))
 	finish({ version = 1, entries = {} })
 	finish(open_scan(true, false))
+
+	-- A sheet drawn during a write takes the page: the click that waited behind the write goes.
+	for _, sheet in { "Recent changes", "the keys sheet" } do
+		reopen()
+		cell(3)
+		finish(deny_reply("q", "rule:review"))
+		cell(4)
+		check("a click waits while the write runs", page.cell_queue ~= nil)
+		if sheet == "the keys sheet" then page.keys = true else Kit.act(page, "kit-w-history") end
+		View.sheet(page)
+		check(sheet .. " drops it", page.cell_queue == nil)
+		finish(done_reply("q"))
+		if sheet == "Recent changes" then finish({ version = 1, entries = {} }) end
+		finish(open_scan(true, true))
+		check("and no write runs behind " .. sheet, not sent("plan") and not sent("undo"))
+		page.keys, page.history = nil, nil
+	end
 	Kit.leave(page)
 end
 

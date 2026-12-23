@@ -319,10 +319,12 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk) { display: none; }
 /* end pane copy */
 
-/* Narrow: the phone's set at the foot. */
+/* Narrow: the phone's set at the foot. Kit's row keeps the Mac's set on a Mac of any size: only a touch
+   client draws Kit's phone layout, so a narrow or short Mac window keeps its tabs, + menu and Settings. The
+   other views keep this set in a narrow Mac window, with Settings, which a pointer must reach by a click. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app {
+	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
 		& > .ar-note { display: none; }
 		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 		/* The eye's cell fills find's 44 px pill, its border included. It
@@ -332,32 +334,32 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   start alignment beat this rule in focus.css. The eye sat 4 px low
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-	}
-	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
-	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
-	.ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
-	/* "By project" needs about 400 px of phone; "Project" fits down to 360
-	   (the long word carries .ar-row-wl, hidden below). The short word is a
-	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
-	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
-	.ar-app .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
-	.ar-pv-s { display: block; }
-	.ar-row-fill, .ar-row-fill > .ar-hints, .ar-row-wl, .ar-row-wk,
-	.ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
-	.ar-app .ar-row {
-		& :is(.ar-row-tabs, .ar-layers, .ar-row-cfg) { display: none; }
-		& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
-		& .ar-row-btn { width: 44px; }
-		& .ar-row-new { width: 44px; padding: 0; }
-		& .ar-row-find { max-width: none; }
-		& .ar-row-look { font-size: 14.5px; }
-		& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
-		& .ar-row-x { width: 40px; height: 40px; }
+		&:has(.ar-card .sf-editor.focused) > .ar-row,
+		&:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
+		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
+		/* "By project" needs about 400 px of phone; "Project" fits down to 360
+		   (the long word carries .ar-row-wl, hidden below). The short word is a
+		   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
+		   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
+		& .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
+		& .ar-pv-s { display: block; }
+		& .ar-row-fill, & .ar-row-fill > .ar-hints, & .ar-row-wl, & .ar-row-wk,
+		& .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), & .ar-row.is-open > .ar-row-lt { display: none; }
+		& .ar-row {
+			& :is(.ar-row-tabs, .ar-layers), & .ar-row-cfg:where(html.tn-touch *) { display: none; }
+			& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
+			& .ar-row-btn { width: 44px; }
+			& .ar-row-new { width: 44px; padding: 0; }
+			& .ar-row-find { max-width: none; }
+			& .ar-row-look { font-size: 14.5px; }
+			& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
+			& .ar-row-x { width: 40px; height: 40px; }
+		}
 	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app {
+	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
 		& > .ar-note { display: none; }
 		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 		/* The eye's cell fills find's 44 px pill, its border included. It
@@ -367,27 +369,27 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   start alignment beat this rule in focus.css. The eye sat 4 px low
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-	}
-	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
-	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
-	.ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
-	/* "By project" needs about 400 px of phone; "Project" fits down to 360
-	   (the long word carries .ar-row-wl, hidden below). The short word is a
-	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
-	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
-	.ar-app .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
-	.ar-pv-s { display: block; }
-	.ar-row-fill, .ar-row-fill > .ar-hints, .ar-row-wl, .ar-row-wk,
-	.ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
-	.ar-app .ar-row {
-		& :is(.ar-row-tabs, .ar-layers, .ar-row-cfg) { display: none; }
-		& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
-		& .ar-row-btn { width: 44px; }
-		& .ar-row-new { width: 44px; padding: 0; }
-		& .ar-row-find { max-width: none; }
-		& .ar-row-look { font-size: 14.5px; }
-		& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
-		& .ar-row-x { width: 40px; height: 40px; }
+		&:has(.ar-card .sf-editor.focused) > .ar-row,
+		&:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
+		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
+		/* "By project" needs about 400 px of phone; "Project" fits down to 360
+		   (the long word carries .ar-row-wl, hidden below). The short word is a
+		   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
+		   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
+		& .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
+		& .ar-pv-s { display: block; }
+		& .ar-row-fill, & .ar-row-fill > .ar-hints, & .ar-row-wl, & .ar-row-wk,
+		& .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), & .ar-row.is-open > .ar-row-lt { display: none; }
+		& .ar-row {
+			& :is(.ar-row-tabs, .ar-layers), & .ar-row-cfg:where(html.tn-touch *) { display: none; }
+			& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
+			& .ar-row-btn { width: 44px; }
+			& .ar-row-new { width: 44px; padding: 0; }
+			& .ar-row-find { max-width: none; }
+			& .ar-row-look { font-size: 14.5px; }
+			& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
+			& .ar-row-x { width: 40px; height: 40px; }
+		}
 	}
 }
 /* end short copy */
@@ -395,7 +397,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 /* Narrow, nothing found: find is a round magnifier like ＋. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app {
+	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
 		& .ar-row.is-find-idle {
 			& > .ar-row-find { flex: none; width: 44px; }
 			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
@@ -417,7 +419,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app {
+	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
 		& .ar-row.is-find-idle {
 			& > .ar-row-find { flex: none; width: 44px; }
 			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }

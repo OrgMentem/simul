@@ -77,11 +77,11 @@ div:where(.sf-region[data-surface^='plugin.spheres.page'] .is-kit, .sf-layer[dat
 	.sph-standalone .sph-nav .ar-btn, .sph-standalone .sph-tools .ar-btn { min-height: 44px; }
 }
 @media (max-width: 640px) {
-	.sph-standalone .ar-sheet-f .ar-btn { min-height: 44px; }
+	html.tn-touch .sph-standalone .ar-sheet-f .ar-btn { min-height: 44px; }
 	.sph-standalone .sph-bar.is-live .sph-create { display: none; }
 }
 @media (max-height: 500px) {
-	.sph-standalone .ar-sheet-f .ar-btn { min-height: 44px; }
+	html.tn-touch .sph-standalone .ar-sheet-f .ar-btn { min-height: 44px; }
 	.sph-standalone .sph-bar.is-live .sph-create { display: none; }
 }
 .sf-layer[data-surface^='plugin.spheres.page'] .is-move-folder {

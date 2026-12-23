@@ -855,9 +855,14 @@ do
 	Kit.leave(page)
 end
 
+-- ⏎ in the folder field checks the folder it names.
+local function check_folder(page)
+	page.project_focus = true
+	Kit.key(page, { name = "enter" })
+end
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
 after_undo.project.text = "/home/alpha/nested"
-Kit.act(after_undo, "kit-check")
+check_folder(after_undo)
 finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
 Kit.act(after_undo, "kit-w-cell-row", after_undo.stamp .. ":2:1")
 Kit.act(after_undo, "kit-w-deny")
@@ -870,10 +875,10 @@ finish({ version = 1, phase = "done", id = "checked", op = "deny" })
 finish(pattern_scan())
 check("Apply clears the wide project result but keeps the checked path",
 	after_undo.project_result == nil and after_undo.project.text == "/home/alpha/nested")
-Kit.act(after_undo, "kit-check")
+check_folder(after_undo)
 finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
 Kit.act(after_undo, "kit-w-undo", "checked")
-Kit.act(after_undo, "kit-check")
+check_folder(after_undo)
 check("a project check can still be waiting when Undo completes", after_undo.project_pending ~= nil)
 finish({ version = 1, phase = "done", id = "checked", op = "deny" })
 finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
@@ -901,7 +906,16 @@ end
 -- A project check offers Deny where omp loads the item, and Allow where the project's own Off list denies it.
 local phone = { cols = 48, rows = 45 }
 after_undo.wide = false
+-- Project controls belong to the spheres that get the item.
+local function getting_scan()
+	local data = pattern_scan()
+	data.columns[1].cells["2"] = { state = "open" }
+	return data
+end
+Kit.act(after_undo, "kit-refresh")
+finish(getting_scan())
 Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
+Kit.act(after_undo, "kit-projects")
 local review = { kind = "rule", name = "review", path = "/home/alpha/.agents/rules/review.md" }
 -- A project control carries the scan stamp, the open item and the folder or list it names.
 local function project_value(target)
@@ -909,7 +923,7 @@ local function project_value(target)
 	return W.project_value(after_undo, W.item(after_undo, after_undo.selected), target)
 end
 local function project_check(cell, own)
-	Kit.act(after_undo, "kit-check")
+	check_folder(after_undo)
 	finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = { cell }, projectLists = own })
 end
 project_check({ kind = review.kind, name = review.name, path = review.path, state = "open" })
@@ -979,7 +993,7 @@ check("a deny from a list the project does not own alone offers no project chang
 	and visible(sheet, "~/alpha/nested: List Off in ~/alpha denies every attached item of this kind with the name review."))
 
 -- The scan names each project entry that denies the item (Who gets it) and the folders to check.
-local entries = pattern_scan()
+local entries = getting_scan()
 entries.projectEntries = { { project = "/home/alpha/nested", list = "Off in ~/alpha/nested" }, { project = "/home/alpha/shared", list = "Team" } }
 entries.items[2].projectDeny, entries.items[2].projectLift, entries.items[2].projectDenyMore = { 1, 2 }, { 1 }, 3
 local Write = require("../lib/kit_write")
@@ -1253,11 +1267,11 @@ do
 	Kit.act(page, "kit-find")
 	Kit.key(page, { name = "x", text = "missing" })
 	Kit.progress(page)
-	check("Find warns when a pick is no longer visible", visible(View.footer(page)[1], "1 pick outside this view"))
+	check("Find warns when a pick is no longer visible", visible(View.footer(page)[1], "1 not shown"))
 	Kit.act(page, "kit-find-clear")
 	Kit.act(page, "kit-find-close")
 	Kit.progress(page)
-	check("the warning goes away when the pick is visible", not visible(View.footer(page)[1], "1 pick outside this view"))
+	check("the warning goes away when the pick is visible", not visible(View.footer(page)[1], "1 not shown"))
 	Kit.act(page, "kit-w-clear")
 	Kit.key(page, { name = "escape" })
 	check("Escape leaves the review", page.review == nil)
@@ -1541,10 +1555,10 @@ do
 		local extra_project = "/home/alpha/nested"
 		Kit.act(page, "kit-row", page.stamp .. ":1")
 		page.project.text = extra_project
-		Kit.act(page, "kit-check")
+		check_folder(page)
 		finish({ version = 1, status = "checked", project = extra_project, cells = {} })
 		answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = "Before", present = true } })
-		local description = "main.app.body.kit.kit-item.body.ib.kit-fields.field-description.editor"
+		local description = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-description.editor"
 		local function save_field(text)
 			Kit.event(page, { ev = "focus", id = description })
 			Edit.set(page.fields.buffers.description, text)
@@ -1631,7 +1645,7 @@ do
 		Kit.act(page, "kit-w-clear")
 	end
 
-	page.wide = true
+	View.body(page, nil, { cols = 160, rows = 45 })
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	Kit.key(page, { name = "j" }, Keys.command({ name = "j" }))
 	check("beside the matrix the open item follows the cursor",
@@ -1904,9 +1918,13 @@ do
 	check("a lost learned skill is in both lists", twin.new == 1 and twin.faults == 1)
 	local twin_phone = { cols = 46, rows = 40 }
 	local notices = by_key(View.body(twin, nil, twin_phone), "notice-list")
-	check("the phone's Needs you names the fault and keeps both reviews within reach",
+	check("the phone's Needs you shows a lone fault as its entry, and the new skills' review",
 		notices ~= nil and visible(notices, "Needs you") and visible(notices, "annotation")
-		and visible(notices, "Faults · 1") and visible(notices, "1 new learned skill"))
+		and not visible(notices, "1 fault") and visible(notices, "1 new learned skill"))
+	check("the lone fault's hold menu opens the review that holds Dismiss", any_node(notices, function(p)
+		for _, row in (p.key ~= "ny-new" and p.actions and p.actions.hold) or {} do if row.id == "kit-review=fault" then return true end end
+		return false
+	end))
 	local function badge(phone_too)
 		for _, node in View.footer(twin) do
 			if any_node(node, function(p) return p.key == "review-new" and (p.class or ""):find("kit-rc", 1, true) ~= nil
@@ -1917,9 +1935,13 @@ do
 	check("the sphere row keeps its review marks for a narrow Mac pane only", badge(false) and not badge(true))
 	Kit.act(twin, "kit-group-phone")
 	local bundles = by_key(View.body(twin, nil, twin_phone), "notice-list")
-	check("grouped by bundle, Needs you keeps the reviews and leaves each item's notice in its bundle",
-		bundles ~= nil and visible(bundles, "Faults · 1") and visible(bundles, "1 new learned skill")
-		and not visible(bundles, "annotation"))
+	local lines = 0
+	local function count_lines(node)
+		if node.p and (node.p.class or ""):find("is-line", 1, true) and visible(node, "annotation") then lines += 1 end
+		for _, child in node.c or {} do count_lines(child) end
+	end
+	count_lines(View.body(twin, nil, twin_phone))
+	check("grouped by bundle, the fault still shows once", bundles ~= nil and visible(bundles, "annotation") and lines == 1)
 	Kit.act(twin, "kit-review", "fault")
 	local review = View.body(twin, nil, twin_phone)
 	local head = by_key(review, "review-head")
@@ -2091,13 +2113,28 @@ do
 	check("the Spheres panel compares estimated start tokens with the budget",
 		has(body, "4 skills · ≈32.8k / 32k") and has(body, "4 skills · ≈896 description tokens · ≈32.8k / 32k budget")
 		and has(body, "Items only, no probe") and not has(body, "View in Kit"))
+	local function marked(node, pred)
+		if not node then return false end
+		if pred(node) then
+			return string.find(node.p.attrs["aria-label"], "High context cost, ≈32.8k / 32k budget", 1, true) ~= nil
+				and any_node(node, function(p) return p.name == "warn" end)
+		end
+		for _, child in node.c or {} do if marked(child, pred) then return true end end
+		return false
+	end
+	check("a sphere over its budget is marked on its table heading and on the list's sphere name, with its numbers",
+		marked(View.body(page, nil, cx), function(n) return n.p.actions ~= nil and n.p.actions.click == "kit-column=1" end)
+			and marked({ p = {}, c = View.footer(page) }, function(n) return n.p.actions ~= nil and n.p.actions.click == "kit-cost=pick" end))
 	Kit.act(page, "kit-cost")
 	local sheet = sheet_or_item(page, cx)
 	check("the Spheres sheet gives the costly sphere one row and no separate warning line",
 		has(sheet, "4 skills · ≈32.8k / 32k") and not has(sheet, "View in Kit"))
 	Kit.act(page, "kit-proactive-close")
-	Kit.act(page, "kit-cost-view", "alpha")
-	check("a costly sphere's row selects that sphere", page.only and page.column_name == "alpha")
+	Kit.act(page, "kit-cost")
+	Kit.act(page, "kit-sphere", "alpha")
+	check("a costly sphere's row shows that sphere", page.column_name == "alpha" and page.proactive_panel == nil)
+	Kit.act(page, "kit-column", "1")
+	check("a sphere's heading shows its breakdown", page.only and page.column_name == "alpha")
 	check("a broken item stays beside its attached bundle even when omp does not load it",
 		has(View.body(page, nil, cx), "kit-w-row-fix=" .. page.stamp .. ":1"))
 	Kit.act(page, "kit-proactive", page.stamp .. ":3")
@@ -3458,7 +3495,7 @@ do
 	table.clear(field_reads)
 	open_page(page)
 	finish(pattern_scan())
-	local path = "main.app.body.kit.kit-item.body.ib.kit-fields.field-%s.editor"
+	local path = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-%s.editor"
 	local function fields(description)
 		answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = description, present = true },
 			{ key = "args", value = { "--one", "--two" }, present = true } })
@@ -3624,10 +3661,10 @@ do
 	answer_fields({ { key = "name", value = "publish-manual", present = true }, { key = "description", value = "", present = true } })
 	check("Fix opens the item and puts the caret in its description",
 		page.selected == page.model.items[1].key and page.fields.focus == "description"
-			and focused == "main.app.body.kit.kit-item.body.ib.kit-fields.field-description.editor")
+			and focused == "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-description.editor")
 	Kit.leave(page)
 end
-local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.kit-fields.field-%s.editor"
+local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-%s.editor"
 local function type_field(st, name, text)
 	local id = string.format(FIELD_PATH, name)
 	Kit.event(st, { ev = "focus", id = id })
@@ -4418,7 +4455,182 @@ do
 	Kit.leave(picker_page)
 end
 
--- Who gets it: spheres with the same state and reason share one line, and a line with no cause names the folders omp checked.
+-- Needs you, shown fields and Projects: one line for each group, a field that stays once shown, and a check
+-- that runs for the folder picked last.
+do
+	local function two_spheres()
+		local raw = scan(1)
+		raw.columns = {
+			{ name = "alpha", project = "/home/alpha", folders = { "/home/alpha/web" }, checked = true,
+				cells = { ["1"] = { state = "open" }, ["2"] = { state = "open" } } },
+			{ name = "beta", project = "/home/beta", folders = { "/home/beta/app" }, checked = true,
+				cells = { ["2"] = { state = "open" } } },
+		}
+		return raw
+	end
+	local function new_page(raw)
+		table.clear(requests)
+		local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end })
+		open_page(page)
+		while #requests > 0 do finish(raw) end
+		page.wide = false
+		return page
+	end
+	local phone = { cols = 48, rows = 45 }
+
+	local lost = two_spheres()
+	lost.columns[1].cells["1"] = { state = "closed", reason = "Shadowed by /home/elsewhere/SKILL.md" }
+	lost.notices = { { kind = "unreadable", path = "/home/x/SKILL.md", message = "Cannot read frontmatter" } }
+	local page = new_page(lost)
+	local needs = by_key(View.body(page, nil, phone), "notice-list")
+	check("faults here and elsewhere share one line that opens the review",
+		visible(needs, "Faults") and visible(needs, "1 here, 1 elsewhere")
+		and any_node(needs, function(p) return p.actions and p.actions.click == "kit-review=fault" end))
+	Kit.leave(page)
+
+	page = new_page(two_spheres())
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	local rule_fields = { { key = "name", value = "review", present = true }, { key = "description", value = "Review", present = true },
+		{ key = "alwaysApply", value = false, present = false }, { key = "condition", present = false },
+		{ key = "question", present = false }, { key = "globs", value = { "*.md" }, present = true } }
+	answer_fields(rule_fields)
+	local function shown(name) return by_key(View.body(page, nil, phone), "field-" .. name) ~= nil end
+	check("a rule shows its set fields and offers the rest", shown("description") and shown("globs")
+		and not shown("question") and not shown("try") and visible(View.body(page, nil, phone), "Add field"))
+	Kit.act(page, "kit-w-add-field", "question")
+	check("a picked field opens with the caret", shown("question") and page.fields.focus == "question")
+	local seen
+	page.callbacks.reveal = function(path) seen = path end
+	Kit.resized(page)
+	check("a keyboard that rises after Add field keeps the new field in view",
+		seen ~= nil and seen:match("%.field%-question%.editor$") ~= nil)
+	local item = require("../lib/kit_write").item(page, page.selected)
+	require("../lib/kit_write").load_fields(page, item)
+	rule_fields[6] = { key = "globs", present = false }
+	answer_fields(rule_fields)
+	check("a cleared field and a picked one stay while the item is open", shown("globs") and shown("question"))
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	answer_fields(rule_fields)
+	check("opening the item again shows only the set fields", not shown("globs") and not shown("question"))
+
+	do
+		local raw = two_spheres()
+		raw.columns[1].cells["1"] = { state = "closed", reason = "Off in its source file" }
+		local alone = new_page(raw)
+		Kit.act(alone, "kit-row", alone.stamp .. ":1")
+		Kit.act(alone, "kit-projects")
+		check("an item that no sphere's folder loads can still be checked in a typed project folder",
+			by_key(View.body(alone, nil, phone), "project-field") ~= nil)
+		Kit.leave(alone)
+		raw = two_spheres()
+		raw.columns = {}
+		local bare = new_page(raw)
+		Kit.act(bare, "kit-row", bare.stamp .. ":1")
+		check("a Kit without spheres offers no project check, since omp checks a folder as a sphere",
+			by_key(View.body(bare, nil, phone), "kit-item") ~= nil and by_key(View.body(bare, nil, phone), "projects-box") == nil)
+		Kit.leave(bare)
+		raw = two_spheres()
+		raw.projectEntries = { { project = "/home/alpha/web", list = "One" }, { project = "/home/alpha/web", list = "Two" }, { project = "/home/alpha/web", list = "Three" } }
+		raw.items[1].projectDeny = { 1, 2, 3 }
+		raw.columns = {}
+		raw.items[2].projectDenyMore = 1
+		local lists = new_page(raw)
+		Kit.act(lists, "kit-row", lists.stamp .. ":1")
+		check("three lists of one project count as one project", visible(View.body(lists, nil, phone), "off in web"))
+		Kit.act(lists, "kit-row", lists.stamp .. ":2")
+		if not lists.projects_open then Kit.act(lists, "kit-projects") end
+		check("without a sphere, an entry that is only counted shows no field that could not check it",
+			visible(View.body(lists, nil, phone), "Off in 1 more project") and by_key(View.body(lists, nil, phone), "project-field") == nil)
+		Kit.leave(lists)
+	end
+
+	Kit.act(page, "kit-projects")
+	table.clear(requests)
+	Kit.act(page, "kit-project-pick", "/home/beta/app")
+	Kit.act(page, "kit-project-pick", "/home/alpha/web")
+	check("a pick while a check runs waits: one omp runs, as the sphere of the folder",
+		#requests == 1 and table.find(requests[1].argv, "beta") ~= nil)
+	local cell = { kind = "rule", name = "review", path = "/home/alpha/.agents/rules/review.md", state = "open" }
+	finish({ version = 1, status = "checked", cells = { cell } })
+	check("then the last pick runs, and the earlier answer is dropped", page.project_result == nil
+		and page.project_pending ~= nil and #requests == 1 and table.find(requests[1].argv, "alpha") ~= nil)
+	finish({ version = 1, status = "checked", cells = { cell } })
+	check("the last pick offers its deny", visible(View.body(page, nil, phone), "Deny in web"))
+	page.project.text = "/home/alpha"
+	check("a sphere's projects folder offers no project verb",
+		by_key(View.body(page, nil, phone), "project-change") == nil)
+	table.clear(requests)
+	Kit.act(page, "kit-project-pick", "/home/beta/app")
+	check("a folder chip takes a second pick while a check runs", any_node(View.body(page, nil, phone), function(p)
+		return p.actions ~= nil and p.actions.click == "kit-project-pick=/home/alpha/web"
+	end))
+	finish({ version = 1, status = "checked", cells = { cell } })
+	table.clear(requests)
+	page.project_focus, page.project.text = true, "/home/alpha/../beta/app"
+	Kit.key(page, { name = "enter" })
+	check("a typed path is checked as the sphere of the folder it names",
+		table.find(requests[1].argv, "beta") ~= nil and table.find(requests[1].argv, "/home/beta/app") ~= nil)
+	finish({ version = 1, status = "checked", cells = { cell } })
+	table.clear(requests)
+	page.project_focus, page.project.text = true, "/home/alpha"
+	Kit.key(page, { name = "enter" })
+	finish({ version = 1, status = "checked", projectLists = { "Off in ~/alpha" }, cells = {
+		{ kind = "rule", name = "review", path = cell.path, state = "closed", list = "Off in ~/alpha" } } })
+	check("a deny on a sphere's own folder keeps its Allow", visible(View.body(page, nil, phone), "Allow in alpha"))
+	Kit.leave(page)
+
+	page = new_page(scan(1))
+	Kit.act(page, "kit-row", page.stamp .. ":5")
+	local function why() return visible(View.body(page, nil, phone), "beta has no projects folder, so it varies by project") end
+	check("a sphere without a projects folder adds no standing line", not why())
+	Kit.act(page, "kit-why", page.stamp .. ":5")
+	check("a tap on a ? chip with no sheet says why", why() and any_node(View.body(page, nil, phone), function(p)
+		return p.actions ~= nil and p.actions.click == "kit-why=" .. page.stamp .. ":5"
+	end))
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
+	check("a ? chip with a sheet says why in it", visible(View.sheet(page), "beta has no projects folder, so it varies by project"))
+	Kit.leave(page)
+
+	local served = two_spheres()
+	table.insert(served.items, { name = "notion", kind = "mcp", path = "/home/alpha/.agents/mcp.json", bundle = "/home/alpha/.agents" })
+	served.columns[1].cells["6"] = { state = "open" }
+	page = new_page(served)
+	Kit.act(page, "kit-row", page.stamp .. ":6")
+	answer_fields({ { key = "name", value = "notion", present = true }, { key = "command", value = "npx", present = true },
+		{ key = "args", present = false }, { key = "url", present = false }, { key = "type", present = false },
+		{ key = "timeout", present = false } })
+	Kit.act(page, "kit-w-add-field")
+	local offered = View.body(page, nil, phone)
+	check("Add field offers the other endpoint of a stdio server", visible(offered, "URL") and visible(offered, "Type"))
+	Kit.act(page, "kit-w-add-field", "url")
+	check("its pick opens the field beside the command", by_key(View.body(page, nil, phone), "field-url") ~= nil
+		and by_key(View.body(page, nil, phone), "field-command") ~= nil)
+	Kit.leave(page)
+
+	local unused = two_spheres()
+	table.insert(unused.items, { name = "second", kind = "skill", path = "/home/alpha/.agents/skills/second/SKILL.md", bundle = "/home/alpha/.agents" })
+	unused.columns[1].cells["6"] = { state = "open" }
+	for _, n in { 1, 6 } do
+		table.insert(unused.notices, { kind = "unused-skill", path = unused.items[n].path, sphere = "alpha",
+			message = "Not read in 30 days", action = { label = "Deny" } })
+	end
+	page = new_page(unused)
+	needs = by_key(View.body(page, nil, phone), "notice-list")
+	check("two suggestions share one line", visible(needs, "2 skill suggestions") and not visible(needs, "second"))
+	Kit.act(page, "kit-suggest")
+	local list = View.sheet(page)
+	check("and its sheet lists each with its verb", visible(list, "publish-manual") and visible(list, "second")
+		and any_node(list, function(p) return p.actions and p.actions.click == "kit-proactive=" .. page.stamp .. ":2" end))
+	table.clear(requests)
+	Kit.act(page, "kit-proactive", page.stamp .. ":2")
+	check("a verb in the suggestions sheet closes it and plans its change", page.proactive_panel == nil and #requests == 1)
+	Kit.leave(page)
+end
+
+-- Who gets it: spheres with the same cause share one line, and a state the chip's mark says alone has none.
 do
 	local raw = scan(1)
 	raw.columns = {
@@ -4443,14 +4655,14 @@ do
 	page.wide = false
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	local nowhere = sheet_or_item(page, phone)
-	check("an item that no sphere gets says so once, for every sphere", visible(nowhere, "Who gets it · No sphere")
-		and visible(nowhere, "Every sphere · Not loaded") and visible(nowhere, "omp does not load it in the projects folder of any sphere.")
-		and by_key(nowhere, "why-2") == nil)
+	check("an item that no sphere gets says so once, and each chip names its state", visible(nowhere, "Who gets it · No sphere")
+		and any_node(nowhere, function(p) return p.attrs and p.attrs["aria-label"] == "beta: does not get it" end)
+		and not any_node(nowhere, function(p) return p.class == "kit-reason" end))
 	Kit.act(page, "kit-close")
-	Kit.act(page, "kit-row", page.stamp .. ":2")
-	local some = sheet_or_item(page, phone)
-	check("spheres with the same reason share one line that names their folders", visible(some, "Who gets it")
-		and visible(some, "alpha, gamma · Not loaded") and visible(some, "omp does not load it in ~/alpha or ~/gamma."))
+	Kit.act(page, "kit-row", page.stamp .. ":3")
+	local ignored = sheet_or_item(page, phone)
+	check("a cause shows once, under the chips, and names the spheres it covers",
+		visible(ignored, "omp skips this file because Git ignores it in alpha"))
 	local skipped = Model.cell(page.model.items[3], page.model.columns[1])
 	check("a file that omp skips for its own cause is a fault that keeps the cause", skipped.label == "Not loaded" and skipped.fault
 		and skipped.reason == "omp skips this file because Git ignores it" and page.model.items[3].fault == skipped.reason)
@@ -4853,5 +5065,192 @@ do
 	check("Give opens its sheet: Also use says why it waits and takes no tap, and no source call starts",
 		rows and #rows == 1 and rows[1].act == nil and rows[1].hint == "Clear the picks first" and #requests == 0
 		and page.write.picked and #page.write.picked == 1)
+	Kit.leave(page)
+end
+
+-- The foot row and the pane (the layout itself is checked in a sandbox).
+do
+	local reveals = {}
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, open = function() end,
+		reveal = function(path) table.insert(reveals, path) end, save = function() return true end })
+	table.clear(requests)
+	open_page(page)
+	finish(scan(61))
+	drain_secrets()
+	Kit.progress(page)
+	local function acts(node, act)
+		return any_node(node, function(p) return p.actions ~= nil and p.actions.click == act end)
+	end
+	local function foot() return { p = {}, c = View.footer(page) } end
+
+	check("the + menu is closed at first", not acts(View.hints(page), "kit-s-new"))
+	Kit.act(page, "kit-add")
+	check("the + menu holds both ways to add", acts(View.hints(page), "kit-s-new") and acts(View.hints(page), "kit-s-import"))
+	Kit.key(page, { name = "escape" })
+	check("esc closes the + menu", not acts(View.hints(page), "kit-s-new"))
+	Kit.act(page, "kit-add")
+	Kit.act(page, "kit-s-new")
+	check("a choice in the + menu opens its form and closes the menu",
+		page.sources.form ~= nil and not acts(View.hints(page), "kit-s-new"))
+	Kit.key(page, { name = "escape" })
+
+	local narrow = { cols = 100, rows = 45 }
+	View.body(page, nil, narrow)
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	check("with an item open in a narrow pane, a row beside it opens that item",
+		page.selected == page.model.items[2].key)
+	Edit.set(page.project, "/home/alpha/typed")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	check("a tap on the open item's row keeps the typed folder", page.project.text == "/home/alpha/typed")
+
+	local field = "main.app.body.kit.kit-item.body.ib.cols.rest.projects-box.project-field.project"
+	Kit.event(page, { ev = "focus", id = field })
+	View.body(page, nil, narrow)
+	table.clear(reveals)
+	Kit.resized(page)
+	check("a keyboard that shortens the pane brings the field with the caret back into view",
+		table.find(reveals, field) ~= nil)
+
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-chip-select")
+	local verbs = {}
+	any_node(foot(), function(p)
+		if p.key == "move" or p.key == "delete" then verbs[p.key] = p.actions and p.actions.click or "off" end
+		return false
+	end)
+	check("with no pick the chips' verbs are there and take no tap, so a pick moves nothing",
+		verbs.move == "off" and verbs.delete == "off")
+	local order = {}
+	any_node(foot(), function(p)
+		if p.key == "name" or p.key == "move" or p.key == "delete" or p.key == "done" or p.key == "sphere" then table.insert(order, p.key) end
+		return false
+	end)
+	check("picking gives the foot one bar: the count, the verbs, then Done, and no sphere row",
+		table.concat(order, " ") == "name move delete done")
+
+	local searched = true
+	for _, i in { 1, 2 } do
+		local act
+		any_node(foot(), function(p)
+			if p.key == "find" and p.actions then act = p.actions.click end
+			return false
+		end)
+		if act then Kit.act(page, act) else searched = false end
+		Kit.key(page, { name = "x", text = page.model.items[i].name })
+		Kit.progress(page)
+		Kit.act(page, "kit-chip-pick", page.stamp .. ":" .. i)
+		Kit.act(page, "kit-find-clear")
+		Kit.act(page, "kit-find-close")
+		Kit.progress(page)
+	end
+	local move
+	any_node(foot(), function(p)
+		if p.key == "move" and p.actions then move = p.actions.click end
+		return false
+	end)
+	Kit.act(page, move or "")
+	check("the Select bar opens Find, picks outlast two searches, and Move to gets them all",
+		searched and page.write.form ~= nil and #page.write.form.items == 2)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
+	Kit.act(page, "kit-chip-clear")
+
+	Kit.act(page, "kit-chip-select")
+	local typer = any_node(foot(), function(p) return p.key == "editor" end)
+	Kit.event(page, { ev = "focus", id = "main.app.kit-controls.chipbar.find.field.editor" })
+	check("the Select bar's Find is a typing target that opens Find on its first focus", typer and page.find == true)
+	Kit.act(page, "kit-find-close")
+	Kit.act(page, "kit-chip-clear")
+
+	local shown = page.visible[1]
+	Kit.act(page, "kit-row", page.stamp .. ":" .. shown.index)
+	page.active = true
+	local drawn_move
+	any_node(View.body(page), function(p) drawn_move = drawn_move or (p.key == "move" and p.actions and p.actions.click); return false end)
+	Kit.key(page, { name = "j", text = "j" }, { act = "kit-cursor-down" })
+	Kit.progress(page)
+	local stepped = page.selected
+	Kit.act(page, drawn_move:match("^[^=]+"), drawn_move:match("=(.*)$"))
+	check("a press on Move that lands after a cursor step still takes the item it was drawn for",
+		stepped ~= shown.key and page.write.form ~= nil and page.write.form.item == shown.key)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
+	Kit.act(page, "kit-row", page.stamp .. ":" .. shown.index)
+	page.project_focus = true
+	check("a tap on the item's heading leaves the field in use, as one on its text does",
+		any_node(View.body(page), function(p) return p.key == "head" and p.actions ~= nil and p.actions.click == "kit-w-field-leave" end))
+	page.project_focus = nil
+	Kit.key(page, { name = "l", text = "l" }, { act = "kit-column-next" })
+	Kit.progress(page)
+	Kit.key(page, { name = "m", text = "m" })
+	check("after a sphere step, a verb key still takes the open item",
+		page.selected == shown.key and page.cursor_key == shown.key and page.write.form ~= nil and page.write.form.item == shown.key)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
+
+	View.body(page, nil, { cols = 160, rows = 45 })
+	Kit.key(page, { name = "space", text = " " })
+	Kit.key(page, { name = "m", text = "m" })
+	check("beside the table, m takes the picks that the bar names",
+		page.selected == shown.key and page.write.form ~= nil and page.write.form.items ~= nil)
+	Kit.act(page, "kit-w-discard")
+	page.write.form = nil
+	Kit.key(page, { name = "space", text = " " })
+
+	View.body(page, nil, { cols = 48, rows = 40 })
+	Kit.key(page, { name = "j", text = "j" }, { act = "kit-cursor-down" })
+	local followed = page.selected == page.cursor_key and page.selected ~= shown.key
+	Kit.key(page, { name = "space", text = " " })
+	check("on any pane size the open item follows the cursor, and space picks it",
+		followed and page.write.picked ~= nil and page.write.picked[1] == page.selected)
+	local bars = {}
+	for _, node in View.footer(page)[1].c do
+		if (node.p.class or ""):find("kit-bar", 1, true) then table.insert(bars, node.p.class) end
+	end
+	check("under an open item a phone draws no picks bar", #bars == 1 and bars[1]:find("kit-ch-dk", 1, true) ~= nil)
+	Kit.act(page, "kit-w-clear")
+	shown = page.visible[1]
+	Kit.act(page, "kit-row", page.stamp .. ":" .. shown.index)
+
+	Kit.event(page, { ev = "focus", id = "main.app.kit-item.project-field.project" })
+	local typed = page.project.text
+	Kit.act(page, "kit-find")
+	Kit.key(page, { name = "p", text = "pi" })
+	local took = page.query.text == "pi" and page.project.text == typed
+	Kit.key(page, { name = "escape" })
+	check("Find takes the typing from the Projects path and closes before the item",
+		took and page.find == nil and page.selected == shown.key)
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-find-clear")
+
+	Kit.act(page, "kit-review", "new")
+	Kit.act(page, "kit-seen", page.stamp .. ":4")
+	Kit.act(page, "kit-review", "new")
+	check("a change shows its line, which a press elsewhere folds",
+		any_node(foot(), function(p) return p.actions ~= nil and p.actions.outside == "kit-undo-fold" end)
+			and not acts(foot(), "kit-w-history"))
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	local open_item = View.body(page, nil, narrow)
+	check("an open item's bar holds the way back and the change's Undo",
+		acts(open_item, "kit-close") and acts(open_item, "kit-undo-local"))
+	Kit.act(page, "kit-close")
+	Kit.act(page, "kit-undo-fold")
+	check("the folded line is the history button in the sphere row", acts(foot(), "kit-w-history"))
+	table.clear(requests)
+	Kit.act(page, "kit-w-history")
+	finish({ version = 1, entries = { { id = "d1", request = {}, draft = { op = "delete", selection = { { name = "review" } },
+		loses = { { sphere = "a", items = 1 }, { sphere = "b", items = 1 }, { sphere = "c", items = 1 }, { sphere = "d", items = 1 } } } } } })
+	local sheet = View.sheet(page)
+	local lines = {}
+	any_node(sheet, function(p)
+		if p.text then table.insert(lines, p.text) end
+		return false
+	end)
+	local first, second = table.find(lines, "Keep annotation in Learned"), table.find(lines, "Delete review · a, b, c, d lose it")
+	check("Recent changes lists the folded change first, then names every sphere that loses the item",
+		first ~= nil and second ~= nil and first < second and acts(sheet, "kit-undo-local"))
+	Kit.act(page, "kit-undo-local")
+	check("its Undo works from the sheet", page.local_undo == nil)
 	Kit.leave(page)
 end

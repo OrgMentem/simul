@@ -136,6 +136,11 @@ end
 
 function Arena.save(ui) return Kit.save(Kit.get(ui)) end
 
+function Arena.resized(ui)
+	local st = Kit.get(ui)
+	if st then Kit.resized(st) end
+end
+
 function Arena.body(ui, cx)
 	local st = Kit.get(ui)
 	return if st then View.body(st, st.status, cx) else nil

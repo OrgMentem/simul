@@ -1174,8 +1174,8 @@ end
 -- another program, no surface), and says whether the pane has a surface at
 -- all (`drawn`): Tern answers nil for a pane it draws no surface for (proven
 -- in a sandbox, 2026-11-04). An agent that waits for input is read at every
--- poll, outside the budget, with the dialog read's size: its dock also holds
--- the ask dialog (`read_dialogs` takes the tree, returned by pane).
+-- poll, outside the budget, with the dialog read's size: the slot also holds
+-- omp's selector (`read_dialogs` takes the tree, returned by pane).
 local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.Turns?): { [number]: any }
 	local started = tern.now()
 	local live: { [number]: boolean } = {}
@@ -1203,25 +1203,26 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				local got: boolean, slot: any = false, nil
 				if omp then
 					got, slot = pcall(Perf.native, perf, function()
-						return cx.session:surface(agent.pane, simul.COMPOSER_READ)
+						return cx.session:surface(agent.pane, if waiting then Ask.SLOT_READ else simul.COMPOSER_READ)
 					end)
 				end
 				local composer = if got then simul.composer(slot) else nil
 				local context = if composer ~= nil then simul.context(slot) else nil
 				local drawn: boolean? = if composer ~= nil then true else nil
-				if waiting or composer == nil then
+				if waiting and got and type(slot) == "table" then
+					docks[agent.pane] = slot
+				end
+				if composer == nil then
 					local ok, tree = pcall(Perf.native, perf, function()
 						if waiting then
-							return cx.session:surface(agent.pane, { as = "table", root = "dock", nodes = Ask.MAX_NODES })
+							return cx.session:surface(agent.pane, Ask.DOCK_READ)
 						end
 						return cx.session:surface(agent.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
 					end)
-					if composer == nil then
-						composer = if ok then simul.composer(tree) else nil
-						context = if ok then simul.context(tree) else nil
-						drawn = if ok then type(tree) == "table" else nil
-					end
-					if waiting then
+					composer = if ok then simul.composer(tree) else nil
+					context = if ok then simul.context(tree) else nil
+					drawn = if ok then type(tree) == "table" else nil
+					if waiting and docks[agent.pane] == nil then
 						docks[agent.pane] = if ok and type(tree) == "table" then tree else false
 					end
 				end
@@ -1692,32 +1693,19 @@ local function fixture_turns(now: number): Contracts.Turns
 	return { schema = Contracts.SCHEMA, at = now, panes = panes }
 end
 
--- Look for a selector in the dock first (reuse the caller's read), then an
--- ask card in the transcript, an older omp's untimed selector or omp's console
--- in the layer, and last a console omp minimized into the dock's jobs row
--- (lib/ask.luau). The fixture supplies the dialog surface directly.
+-- The dialog a pane shows (lib/ask.luau `Ask.read_pane`), from the caller's
+-- read when it has one. The fixture supplies the dialog surface directly.
 local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	if fixture.enabled then
 		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
 	end
-	if tree == nil then
-		local ok, got = pcall(Perf.native, perf, function()
-			return cx.session:surface(pane, { root = "dock", nodes = Ask.MAX_NODES })
-		end)
-		tree = if ok then got else nil
-	end
-	local read = Ask.read_dock(tree)
-	if read ~= nil then
-		return read
-	end
-	local function surface(opts: { [string]: any }): any
+	return Ask.read_pane(function(opts: { [string]: any }): any
 		return Perf.native(perf, function() return cx.session:surface(pane, opts) end)
-	end
-	return Ask.read_card(surface) or Ask.read_layer(surface) or Ask.read_minimized(tree)
+	end, tree)
 end
 
--- Read each waiting agent's dialog at every poll. Reuse its dock read from
--- refresh_contexts (false means the pane did not supply a dock).
+-- Read each waiting agent's dialog at every poll. Reuse its slot or dock read
+-- from refresh_contexts (false means the pane did not supply a dock).
 local function read_dialogs(cx: WindowCx, list: { Agent }, docks: { [number]: any }?): { [number]: Contracts.Dialog }
 	local out: { [number]: Contracts.Dialog } = {}
 	for _, agent in list do

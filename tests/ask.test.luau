@@ -508,6 +508,71 @@ do
 	end
 	table.insert(find(secret.main).c, 2, { id = "field", k = "row", p = { role = "omp.hook-select.field" } })
 	check("a selector with a field is not read", Ask.read_dock(secret) == nil)
+
+	local function by_id(node: any, id: string): any?
+		if node.id == id then
+			return node
+		end
+		for _, kid in node.c or {} do
+			local hit = by_id(kid, id)
+			if hit ~= nil then
+				return hit
+			end
+		end
+		return nil
+	end
+	local DIALOG = "dock/composer/dialog/0"
+
+	-- omp draws its subagent tray before the composer: with many subagents, a
+	-- read of the whole dock ends inside the tray.
+	for _, name in { "select_198", "confirm_198" } do
+		local crowded = sample(name)
+		local tray = by_id(crowded.main, "dock/3~1")
+		tray.c = {}
+		for i = 1, 60 do
+			local kids = {}
+			for k = 1, 14 do
+				kids[k] = { id = `tray/{i}/{k}`, k = "text", p = { text = "x" } }
+			end
+			tray.c[i] = { id = `tray/{i}`, k = "col", c = kids }
+		end
+		check(name .. ": a full tray hides the selector from a dock read", Ask.read_dock(crowded) == nil)
+		local function surface(opts: { [string]: any }): any
+			local node = if opts.root == "dock" then crowded.main else by_id(crowded.main, opts.root)
+			return if node ~= nil then { main = node, surface = crowded.surface } else nil
+		end
+		local read = Ask.read_pane(surface)
+		check(name .. ": the pane's read finds it past the tray", read ~= nil and read.selector == "card" and read.sf == "s:1")
+	end
+
+	-- A read that left out some of the dialog may lack an option.
+	for name, part in { select_198 = "/list", confirm_198 = "/actions" } do
+		local cut = sample(name)
+		local node = by_id(cut.main, DIALOG .. part)
+		table.remove(node.c)
+		node.more = 1
+		check(name .. ": a cut dialog is not read", Ask.read_dock(cut) == nil)
+	end
+
+	-- `selectionMarker`: omp's mark is no part of the label, and a checked box
+	-- is a picked option (spans of omp 19.8.12).
+	local marked = sample("select_198")
+	local rows = by_id(marked.main, DIALOG .. "/list").c
+	for i, style in { "accent icon", "dim icon", "success icon" } do
+		table.insert(rows[i].p.label, 1, { s = style, t = "\u{f192}" })
+	end
+	local marks = Ask.read_dock(marked) :: Ask.Read
+	local shown = Ask.dialog(marks)
+	check("a selector's marks are not in its labels", table.concat(shown.options, "|") == CFG, table.concat(shown.options, "|"))
+	local on = (shown.live :: C.Live).picked
+	check("only a checked box is picked", on[1] == false and on[2] == false and on[3] == true)
+	ev = plan(marks, asked(marks, { pick = 3, label = "Deny" }))
+	check("a marked option sends its row", ev == `select {DIALOG}/list {DIALOG}/list/2`, ev)
+
+	-- omp disables a button with the reason, a text.
+	local off = sample("confirm_198")
+	by_id(off.main, DIALOG .. "/actions/pick:1").p.disabled = "Not available"
+	check("a disabled button is left out", table.concat(Ask.dialog(Ask.read_dock(off) :: Ask.Read).options, "|") == "Yes")
 end
 
 -- omp's console (tests/samples/consoles.luau): a bash call's program that

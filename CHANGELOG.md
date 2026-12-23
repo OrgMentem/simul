@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.473.2
+
+- A card shows and answers omp's selector also when the agent has many subagents. With about 40 or more, the card still said **Answer in its pane**.
+- A selector that Simul can read only in part is no longer shown with options missing.
+- An option's text no longer starts with omp's radio or checkbox symbol, and a checked box shows as selected. An option that omp disabled is left out.
+
 ## Changes in 0.473.1
 
 - In Kit, **Installation help** opens the steps to install Spheres. Before, the page did not exist.

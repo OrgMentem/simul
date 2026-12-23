@@ -64,6 +64,16 @@
 --       first line (a text) and its countdown, text <card>/detail the rest,
 --       list <card>/list of items <list>/<i>. select { id = list, item }
 --       answers it.
+-- omp 19.8 (probed with 19.8.11 in Tern 1.0.3 on 2026-12-23) draws both in
+-- the dock, with or without a timeout:
+--   omp.overlay.hook-select   col role omp.hook-select.head > texts role
+--       omp.hook-select.title (the first line) and omp.hook-select.detail
+--       (the rest), then the list as before.
+--   omp.overlay.hook-confirm  (`ctx.ui.confirm`) the same head, and no list:
+--       row role omp.actions of buttons, `actions.click` "pick:<i>", drawn
+--       from the last option to the first. That action answers it.
+-- Its prompt for a pasted secret is a hook-select with a row role
+-- omp.hook-select.field: it takes a typed name, so the card does not read it.
 --
 -- omp's console (omp 19.7.0, Tern 0.9.58; probed from a plugin with a real
 -- omp on 2026-12-16; tests/samples/consoles.luau): a bash call with
@@ -117,7 +127,9 @@ export type Item = {
 	recommended: boolean,
 	detail: string?, -- the description, or the answer of your own given
 	note: string?, -- the question's note, on this row
-	act: string?, -- omp 19's pill: the action that picks it ("pick:<i>:<o>")
+	-- The action that picks it: omp 19's pill ("pick:<i>:<o>") or a confirm's
+	-- button ("pick:<i>").
+	act: string?,
 }
 
 -- One field of an ask card: a choice or a text field. The open field has a
@@ -175,7 +187,7 @@ export type Read = {
 	-- and `done` once every card has its verdict.
 	deck: C.Deck?,
 	-- omp's selector (`read_selector`): "picker" (answered by activate) or
-	-- "card" (answered by select).
+	-- "card" (answered by select, or by a confirm button's own action).
 	selector: ("picker" | "card")?,
 	-- omp's console (`read_console`, `Ask.read_minimized`).
 	console: Console?,
@@ -281,7 +293,8 @@ local function find_root(tree: any, budget: { n: number }, dock: boolean?, conso
 		each(region, budget, function(node: any): boolean?
 			local p = node.p
 			local hit = if console then type(p) == "table" and p.role == "omp.overlay.console"
-				else type(p) == "table" and (p.role == "omp.overlay.hook-select" or (not dock and (p.role == "omp.ask.card" or is_picker(node))))
+				else type(p) == "table" and (p.role == "omp.overlay.hook-select" or p.role == "omp.overlay.hook-confirm"
+					or (not dock and (p.role == "omp.ask.card" or is_picker(node))))
 			if hit then
 				found = node
 				return true
@@ -761,7 +774,7 @@ local function read_selector(root: any): Read?
 			table.insert(lines, text)
 		end
 	end
-	local function option(row: any, id: any)
+	local function option(row: any, id: any, act: string?)
 		if type(row) ~= "table" or row.disabled == true or type(id) ~= "string" then
 			return
 		end
@@ -778,6 +791,7 @@ local function read_selector(root: any): Read?
 			picked = false,
 			recommended = false,
 			detail = if detail ~= "" then detail else nil,
+			act = act,
 		})
 	end
 	if root.k == "picker" then
@@ -806,7 +820,28 @@ local function read_selector(root: any): Read?
 				continue
 			end
 			local np = if type(node.p) == "table" then node.p else {}
-			if head_row and node.id == p.head then
+			if np.role == "omp.hook-select.field" then
+				return nil
+			elseif np.role == "omp.hook-select.head" then
+				each(node, { n = Ask.MAX_NODES }, function(kid: any): boolean?
+					local kp = kid.p
+					if type(kp) == "table" and (kp.role == "omp.hook-select.title" or kp.role == "omp.hook-select.detail") then
+						line(kp.spans or kp.text)
+					end
+					return nil
+				end)
+			elseif np.role == "omp.actions" and p.role == "omp.overlay.hook-confirm" then
+				-- The buttons run from the last option to the first.
+				local buttons = children(node)
+				for i = #buttons, 1, -1 do
+					local kid = buttons[i]
+					local kp = if type(kid) == "table" then kid.p else nil
+					local act = if type(kp) == "table" and type(kp.actions) == "table" then str(kp.actions.click) else nil
+					if act ~= nil and string.match(act, "^pick:%d+$") ~= nil then
+						option({ label = kp.text, disabled = kp.disabled }, kid.id, act)
+					end
+				end
+			elseif head_row and node.id == p.head then
 				for _, kid in children(node) do
 					if type(kid) == "table" and kid.k == "text" and type(kid.p) == "table" then
 						line(kid.p.spans or kid.p.text)
@@ -825,7 +860,7 @@ local function read_selector(root: any): Read?
 		end
 	end
 	read.question = table.concat(lines, "\n")
-	if read.list == nil or #read.items == 0 or read.question == "" then
+	if #read.items == 0 or read.question == "" or (read.list == nil and read.items[1].act == nil) then
 		return nil
 	end
 	return read
@@ -950,7 +985,7 @@ function Ask.read(tree: any): Read?
 	return read
 end
 
--- A timed selector is the only ask dialog in the dock.
+-- A selector is the only ask dialog in the dock (see the header).
 function Ask.read_dock(tree: any): Read?
 	local root = find_root(tree, { n = Ask.MAX_NODES }, true)
 	local read = if root ~= nil then read_selector(root) else nil
@@ -1234,6 +1269,8 @@ end
 local function select(read: Read, item: Item): Event
 	if read.selector == "picker" then
 		return { ev = "activate", id = read.list, item = item.id }
+	elseif item.act ~= nil then
+		return { ev = "action", id = item.id, act = item.act }
 	end
 	return { ev = "select", id = read.list, item = item.id }
 end

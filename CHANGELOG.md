@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.471.6
+
+- Cards show and answer omp's selectors again with omp 19.8: the approval of a settings change, and an extension's question or Yes and No. omp 19.8 draws them in a new way, and the card said **Answer in its pane**.
+
 ## Changes in 0.471.5
 
 - In Kit, an item that lost its name to another item now says **Name taken by** and that item's bundle, for example "Name taken by review". The shorter text leaves room for the item's own bundle on the phone.

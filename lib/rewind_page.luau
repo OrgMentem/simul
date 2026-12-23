@@ -739,12 +739,13 @@ end
 
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
--- Whether the agent's card offers the page: an omp of this window at its
+-- Whether the agent's card offers the rewind: an omp of this window at its
 -- prompt or working, with no send of the card's on its way or in omp's
 -- queue (omp drops its queue when it rewinds), as the prompt's pen
--- (lib/v_prompt.luau).
+-- (lib/v_prompt.luau). A pane Tern hibernated offers it too: the rewind's
+-- read wakes it (lib/rewind_card.luau `poll_wake`).
 function RewindPage.can(agent: C.Agent?, draft: C.Draft?): boolean
-	if agent == nil or agent.window ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or agent.sleep == "asleep"
+	if agent == nil or agent.window ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked
 		or (agent.state ~= "idle" and agent.state ~= "working") then
 		return false
 	end
@@ -1059,7 +1060,7 @@ function RewindPage.act(ui: any, act: string, value: string?, n: number?, h: Hoo
 	if require("./rewind_card").is(sheet) then
 		if act == "rwp-full" or act == "rwp-mode" then
 			local agent = h.agent(sheet.pane)
-			if agent ~= nil and RewindPage.can(agent, h.draft(agent.pane)) then open_page(ui, agent, h) end
+			if agent ~= nil and agent.sleep ~= "asleep" and RewindPage.can(agent, h.draft(agent.pane)) then open_page(ui, agent, h) end
 		else
 			require("./rewind_card").act(sheet, act, value, n, h)
 		end

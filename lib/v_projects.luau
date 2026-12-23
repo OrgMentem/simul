@@ -991,8 +991,6 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 		class = class,
 		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "line"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, agent), ctx.list) },
 	}, U.text("ar-ptitle", agent.title), agent.window, { lamp }, trail, "button")
-	local actions = node.p.actions
-	if actions.menu ~= nil then actions.menu = Menus.held(actions.menu, { node }, "Copy line text", "line") end
 	return if ctx.ui.search_open then U.keep_tap(node, "card=" .. agent.pane) else node
 end
 
@@ -1043,7 +1041,7 @@ local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?
 		key = "past",
 		class = class,
 		title = "Resume this session",
-		actions = { click = "resume=" .. session.file, menu = Menus.held(Menus.past(session, facts, Menus.place(ctx.ui, "line")), kids, "Copy line text", "line") },
+		actions = { click = "resume=" .. session.file, menu = Menus.past(session, facts, Menus.place(ctx.ui, "line")) },
 	}, kids)
 	return if ctx.ui.search_open then U.keep_tap(node, "resume=" .. session.file) else node
 end

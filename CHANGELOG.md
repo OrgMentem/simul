@@ -1,5 +1,18 @@
 # Simul and Spheres changelog
 
+## Changes in 0.455.4
+
+- A copy button under the prompt on an open card copies the prompt, whoever sent it. Under your answers to a question, it copies the answers.
+
+## Changes in 0.455.3
+
+- The rewind button shows on the card of an agent that Tern hibernated (`asleep`). It wakes the agent, then shows your messages when omp is back. `w` does the same.
+- After you answer or cancel a question, the rewind button shows under your answers too.
+
+## Changes in 0.455.2
+
+- On the phone, **Run** and **Copy** open as submenus beside the menu, as on the Mac, in place of a sheet from the bottom. Two copy entries stay in the menu itself.
+
 ## Changes in 0.455.1
 
 - A failed automatic update no longer stops later ones. After a day Simul clears the failure and checks again, and a newer version installs itself.

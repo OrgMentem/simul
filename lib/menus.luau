@@ -13,7 +13,6 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
-local MenuSheet = require("./menu_sheet")
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
 local RoleSwitch = require("./role_switch")
@@ -152,32 +151,10 @@ local function finish(out: { Entry }, place: Place?): { Entry }?
 		end
 	end
 	-- Two or more copy entries go under one Copy submenu, as Run's do (user,
-	-- 2026-12-16). A small pane gets a Copy… row for two or more of Simul's
-	-- own copies, which opens lib/menu_sheet.luau's sheet (add_run). Tern's
-	-- copy row stays in the menu: Tern copies the held part itself, and a
-	-- sheet can run only the plugin's acts.
-	if first == nil or #copies < 2 then
+	-- 2026-12-16). A small pane keeps two in the menu, where one tap reaches
+	-- them.
+	if first == nil or #copies < (if mac_window(place) then 2 else 3) then
 		return out
-	end
-	if place ~= nil and place.narrow == true then
-		local own: { Entry } = {}
-		for _, entry in copies do
-			if (entry :: any).id ~= "copy" then table.insert(own, entry) end
-		end
-		if #own < 2 then
-			return out
-		end
-		local sheet: { Entry } = {}
-		local placed = false
-		for _, entry in out do
-			if not is_copy(entry) or (entry :: any).id == "copy" then
-				table.insert(sheet, entry)
-			elseif not placed then
-				placed = true
-				table.insert(sheet, MenuSheet.row("copy:" .. (own[1] :: any).id, "Copy…", "Copy", own))
-			end
-		end
-		return sheet
 	end
 	local grouped: { Entry } = {}
 	for i, entry in out do
@@ -203,42 +180,6 @@ local function relabel(menu: { Entry }, label: string): { Entry }
 		end
 	end
 	return own
-end
-
--- The text a node shows, its parts' in order, one space between them (an
--- icon has none).
-local function shown(node: any, out: { string })
-	if type(node) ~= "table" then return end
-	local p = node.p
-	if type(p) == "table" and type(p.text) == "string" and p.text ~= "" then table.insert(out, p.text) end
-	for _, child in if type(node.c) == "table" then node.c else {} do shown(child, out) end
-end
-
--- A small pane's Copy… sheet takes the held part's copy too (user,
--- 2026-12-16: "the copy sheet should include the header text copy too"):
--- a sheet runs only the plugin's acts, so Simul copies the text the part
--- shows (`copy-raw`) under `label`, and Tern's row stays in the menu hidden,
--- so Tern adds no bare Copy. `part` names the group for the part (one sheet
--- each). The menu as is when it has no Copy… row.
-function Menus.held(menu: { Entry }, nodes: { any }, label: string, part: string): { Entry }
-	for i, entry in menu do
-		local id = if type(entry) == "table" and type(entry.id) == "string" then entry.id else ""
-		local key = string.match(id, "^menu%-sheet=(copy:.*)$")
-		local group = if key ~= nil then MenuSheet.group(key) else nil
-		if key ~= nil and group ~= nil then
-			local words: { string } = {}
-			for _, node in nodes do shown(node, words) end
-			local own = table.clone(menu)
-			local items = table.clone(group.items)
-			if #words > 0 then table.insert(items, { id = "copy-raw=" .. table.concat(words, " "), label = label }) end
-			own[i] = MenuSheet.row(key .. "|" .. part, (entry :: any).label, group.title, items)
-			for j, other in own do
-				if type(other) == "table" and other.id == "copy" then own[j] = { id = "copy", hidden = true } end
-			end
-			return own
-		end
-	end
-	return menu
 end
 
 -- The parts of an open card that hold no field, so carry its menu
@@ -268,7 +209,7 @@ function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string
 		local p = if type(child) == "table" then child.p else nil
 		local noun = if p ~= nil then (map[p.key] or other) else nil
 		if noun ~= nil and p.actions ~= nil and p.actions.menu == menu then
-			local own = Menus.held(relabel(menu, "Copy " .. noun .. " text"), { child }, "Copy " .. noun .. " text", p.key)
+			local own = relabel(menu, "Copy " .. noun .. " text")
 			if map == PART and p.key == "quick" then
 				table.insert(own, 2, item("sheet-settings=replies.quick-actions", "Edit quick actions"))
 				if own[3] ~= nil and own[3] ~= "-" then table.insert(own, 3, "-") end
@@ -278,26 +219,17 @@ function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string
 	end
 end
 
--- A project's Run entries (RunLayer.menu): a submenu on the Mac, whose
+-- A project's Run entries (RunLayer.menu) under one Run submenu, whose
 -- parent row's id does nothing if Tern sends it (an empty layer act). A
--- small pane gets one Run… row that opens lib/menu_sheet.luau's sheet of
--- them, each with its verb ("Run docs", RunLayer.menu), as Effort… does
--- (user, 2026-12-16); a single entry stays in the menu. Tern 0.9.42's phone
--- shell opened the submenu to the right of a 390 px screen, off it (x 378
--- to 598), and 0.9.58's over the menu's own rows.
+-- small pane's single entry, which names its verb, stays in the menu.
 local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
 	if run == nil or #run == 0 then
 		return
 	end
-	if place ~= nil and place.narrow == true then
-		local first = run[1]
-		if #run == 1 then
-			table.insert(out, first)
-		else
-			table.insert(out, MenuSheet.row("run:" .. tostring((first :: any).id), "Run…", "Run", run))
-		end
+	if #run == 1 and not mac_window(place) then
+		table.insert(out, run[1])
 	else
-		table.insert(out, item("layer-act", "Run", nil, { items = run }))
+		table.insert(out, item(GROUP, "Run", nil, { items = run }))
 	end
 end
 

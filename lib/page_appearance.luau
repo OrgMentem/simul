@@ -11,7 +11,9 @@
 -- roster's page hooks) and fills the fields when the menu opens again.
 local C = require("./contracts")
 local FormDrafts = require("./form_drafts")
+local LogoFiles = require("./logo_files")
 local Mark = require("./project_mark")
+local Spheres = require("./spheres")
 local TextEdit = require("./textedit")
 local U = require("./ui")
 
@@ -127,9 +129,11 @@ local function commit_title(page: C.PageUi, settings: C.Settings, hooks: any)
 end
 
 -- A path writes only with a PNG that loads, and makes the mark a File.
-local function commit_path(page: C.PageUi, settings: C.Settings, hooks: any, force: boolean?)
+-- `picked`: an image's path in place of the field's text, which it replaces
+-- only when that PNG loads.
+local function commit_path(page: C.PageUi, settings: C.Settings, hooks: any, force: boolean?, picked: string?)
 	local edit = page.edit
-	local path = trim(edit.path.text)
+	local path = picked or trim(edit.path.text)
 	if not force and path == edit.path_seen then return end
 	if path == "" then
 		edit.issue, edit.issue_field = "Enter the path to a PNG file", "path"
@@ -137,9 +141,13 @@ local function commit_path(page: C.PageUi, settings: C.Settings, hooks: any, for
 	end
 	local checked = if C.logo_path(path) then hooks.png(path) else nil
 	if C.logo_path(path) and not checked then
-		edit.issue, edit.issue_field = "Cannot load this PNG. Check the path.", "path"
+		-- Its tile goes.
+		if picked and edit.search then edit.search.blobs[Spheres.norm(picked, require("./spheres_editor").home()) or ""] = false end
+		edit.issue, edit.issue_field = if picked then "Cannot load " .. picked .. "." else "Cannot load this PNG. Check the path.", "path"
 		return
 	end
+	-- Before the write: one that a full outbox refuses goes when the field is left.
+	if picked then TextEdit.set(edit.path, picked) end
 	if write(page, settings, hooks, { path = path, kind = "file" }, "path") then
 		edit.path_seen, edit.checkedPath, edit.blob = path, path, checked
 	end
@@ -195,15 +203,28 @@ end
 -- Sphere is a choice only while the project's sphere has a logo.
 local KINDS = { { "sphere", "Sphere", "globe" }, { "initial", "Initial", "type" }, { "icon", "Icon", "grid" }, { "file", "File", "image" } }
 
--- Offer files the roster has actually loaded, never placeholders or sample art.
-local function file_choices(ctx: C.ViewCtx, current: string): any?
-	local items = {}
-	for i, file in Mark.files(ctx) do
-		if i > 6 then break end
-		table.insert(items, choice("l" .. #items, C.project_label(ctx.settings, file.project) .. " logo", "ar-pg-logo", current == file.path,
-			"page-file-pick=" .. file.project, U.node("image", { blob = file.blob })))
+-- The images to pick: the logos other projects use, those found in this
+-- project's folder, and its own. Real files that loaded, never placeholders or sample art.
+local function file_choices(ctx: C.ViewCtx, page: C.PageUi, current: string): any?
+	local used: { LogoFiles.Used } = {}
+	local own: LogoFiles.Used? = nil
+	for _, file in Mark.files(ctx, page.name) do
+		local logo = { path = file.path, blob = file.blob, label = C.project_label(ctx.settings, file.project) .. " logo" }
+		if file.project == page.name then own = logo elseif #used < 6 then table.insert(used, logo) end
 	end
-	return if #items > 0 then U.div("ar-pg-logos", items, "logos") else nil
+	local home = require("./spheres_editor").home()
+	local lit, search = LogoFiles.key(current, home), page.edit.search
+	local choices, more = LogoFiles.choices(search, used, own, home, ctx.png)
+	local items = {}
+	for i, image in choices do
+		table.insert(items, choice("l" .. i, image.label, "ar-pg-logo", image.path == lit,
+			"page-file-pick=" .. Spheres.short(image.path, home), U.node("image", { blob = image.blob })))
+	end
+	if search and search.finding or more then
+		table.insert(items, U.div("ar-pg-logo", { U.wait_spinner("Looking for images in the project") }, "wait"))
+	end
+	if #items > 0 then return U.div("ar-pg-logos", items, "logos") end
+	return if search then U.text("ar-pg-m", if search.cut then "The search for images took too long" else "No logo or icon images in this project", "logos") else nil
 end
 
 -- The view menu's look (0.235.0; user, 2026-11-25, design B of the palette
@@ -221,7 +242,7 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx): any
 	end
 	local rows = {}
 	if edit.tab == "file" then
-		local logos = file_choices(ctx, if kind == "file" then saved_path(settings, name) else "")
+		local logos = file_choices(ctx, page, if kind == "file" then saved_path(settings, name) else "")
 		if logos then table.insert(rows, logos) end
 		table.insert(rows, U.div("ar-field ar-pg-f ar-pg-path" .. (if edit.field == "path" then " is-active" else " ar-pg-no-caret")
 			.. (if edit.issue_field == "path" then " is-error" else ""), {
@@ -358,7 +379,7 @@ local function undo(page: C.PageUi, ctx: C.ViewCtx, hooks: any)
 	blur(edit, hooks)
 end
 
-function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hooks: any): boolean
+local function act_on(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hooks: any): boolean
 	local edit = page.edit
 	local settings = ctx.settings
 	if act == "page-appearance" then
@@ -405,12 +426,10 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 				write(page, settings, hooks, { color = n })
 			end
 		elseif act == "page-file-pick" then
-			local path = if value and settings.logos and Mark.kind(settings, value) == "file" then settings.logos[value] else nil
-			if edit.tab == "file" and path then
+			if edit.tab == "file" and value then
 				commit_title(page, settings, hooks)
-				TextEdit.set(edit.path, path)
 				blur(edit, hooks)
-				commit_path(page, settings, hooks, true)
+				commit_path(page, settings, hooks, true, value)
 			end
 		elseif act == "page-title-reset" then
 			TextEdit.set(edit.title, "")
@@ -421,6 +440,15 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 		end
 	end
 	return true
+end
+
+-- The menu's acts. True when `act` was one of them. The File tab looks for
+-- images in the project's folder once per opening of the menu.
+function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hooks: any): boolean
+	local handled = act_on(page, act, value, ctx, hooks)
+	local edit = page.edit
+	if edit and edit.tab == "file" and not edit.search and page.cwd then edit.search = hooks.look(page.cwd) end
+	return handled
 end
 
 return A

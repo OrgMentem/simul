@@ -74,7 +74,7 @@
 .ar-pg-appearance{position:absolute;bottom:100%;left:4px;right:4px;max-width:340px;min-height:254px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px}
 .ar-pg-kinds,.ar-pg-colours,.ar-pg-sws,.ar-pg-logos,.ar-pg-grid{display:flex;align-items:center}
 .ar-pg-kinds{flex:none;gap:2px;height:40px;margin-top:auto;padding:2px;box-sizing:border-box;border-radius:var(--_b);background:var(--bg-1, var(--well))}
-.ar-pg-grid,.ar-pg-tiles{flex-wrap:wrap}
+.ar-pg-grid,.ar-pg-tiles,.ar-pg-logos{flex-wrap:wrap}
 .ar-pg-tiles{flex:1;align-content:center}
 .ar-pg-sphere{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 .ar-pg-sphere .ar-ptile{width:72px;height:72px;border-radius:16px}

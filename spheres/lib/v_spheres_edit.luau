@@ -531,9 +531,11 @@ local function logo_choices(st, ctx, sheet)
 		table.insert(tiles, action("button", "logo-" .. i, "sph-logo" .. (if on then " is-on" else ""), choice.label,
 			if on or st.busy then nil else "sph:logo=" .. Spheres.short(choice.path, st.home), { U.logo(choice.blob) }, { ["aria-pressed"] = tostring(on) }))
 	end
-	if sheet.finding or more then table.insert(tiles, U.wait_spinner("Looking for images in its projects")) end
+	-- Nil while the sheet was read only (the owner of the file changed).
+	local search = sheet.search
+	if search and search.finding or more then table.insert(tiles, U.wait_spinner("Looking for images in its projects")) end
 	if #tiles == 0 then
-		return U.text("sph-item-text is-prose", if sheet.cut then "The search for images took too long" else "No logo or icon images in its projects", "logos")
+		return U.text("sph-item-text is-prose", if search and search.cut then "The search for images took too long" else "No logo or icon images in its projects", "logos")
 	end
 	return U.div("sph-logos", tiles, "logos")
 end

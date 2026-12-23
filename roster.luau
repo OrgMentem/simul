@@ -6423,6 +6423,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				if id then roster.logo_blobs[path] = id end
 				return id
 			end,
+			look = function(folder: string): any
+				return require("./lib/logo_files").search(tern, { folder }, nil, {}, 12, function()
+					pcall(function() roster.cx:render() end)
+				end)
+			end,
 			commit = function(name: string, value: any): boolean
 				return commit_map(roster, name, value)
 			end,

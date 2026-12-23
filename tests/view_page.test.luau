@@ -178,6 +178,7 @@ end
 
 -- Acts ----------------------------------------------------------------------------------------------------
 
+local looks: { any } = {} -- each search for logo images the page started: its folder and state
 local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { any })
 	local log: { string } = {}
 	local writes = {}
@@ -200,6 +201,11 @@ local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { a
 			end
 		end,
 		png = function(path: string): string? return if path == "/logos/new" then "new-blob" else nil end,
+		look = function(folder: string): any
+			local search = { folder = folder, finding = true, found = {}, blobs = {}, later = function() end }
+			table.insert(looks, search)
+			return search
+		end,
 		action = function(kind: string, payload: any)
 			local parts: { string } = {}
 			for k, v in payload do table.insert(parts, k .. "=" .. tostring(v)) end
@@ -292,7 +298,7 @@ do
 	check("file: with no saved PNG the tab shows a native path field and writes nothing",
 		#writes == 5 and #Fake.by_class(empty, "ar-pg-sw") == 0 and Fake.path(empty, Page.PATH).k == "editor"
 		and Fake.path(empty, Page.PATH).p.maxLines == 4 and Fake.event_id(empty, Fake.path(empty, Page.PATH), "main") == Page.PATH
-		and not Fake.by_key(empty, "logos"))
+		and #Fake.by_class(empty, "ar-pg-logo") == 1 and #Fake.by_class(empty, "ar-wait-spinner") == 1)
 	act("page-logo")
 	edit.path.text = "/not/a/png"
 	act("page-field-done")
@@ -320,9 +326,8 @@ do
 	local edit = ctx.ui.page.edit
 	local options = Fake.by_class(tree(ctx), "ar-pg-logo")
 	check("legacy: a saved logo opens in File even if it cannot load", edit.tab == "file" and edit.path.text == "/logos/old")
-	check("file: only real loaded logos have quick picks", #options == 1 and Fake.act(options[1]) == "page-file-pick=other")
-	ctx.logos = nil -- Only render has blob IDs. The act reads the path from settings.
-	act("page-file-pick", "other")
+	check("file: only real loaded logos have quick picks", #options == 1 and Fake.act(options[1]) == "page-file-pick=/logos/new")
+	act("page-file-pick", "/logos/new")
 	check("file: a pick saves that PNG at once", #writes == 1 and writes[1].value.path == "/logos/new" and writes[1].value.kind == "file"
 		and writes[1].value.label == nil)
 	act("page-title-reset")
@@ -342,6 +347,54 @@ do
 	act("page-title")
 	act("page-close")
 	check("navigation: back closes the menu and the page with no write", ctx.ui.page == nil and #writes == 4 and log[#log] == "focus nil")
+end
+
+-- File: images found in the project's own folder.
+do
+	local ctx = ctx_of("raven-kit", { logos = { other = "/logos/new" } })
+	ctx.logos = { other = "used-blob" }
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	local function options() return Fake.by_class(tree(ctx), "ar-pg-logo") end
+	table.clear(looks)
+	tree(ctx) -- the page is on screen before its menu opens
+	act("page-appearance")
+	check("search: the other tabs start none", #looks == 0)
+	act("page-kind", "file")
+	act("page-kind", "initial")
+	act("page-kind", "file")
+	check("search: File looks once, in the page's folder", #looks == 1 and looks[1].folder == ctx.ui.page.cwd and looks[1].folder ~= nil)
+	check("search: a spinner follows the logos in use", #options() == 2 and #Fake.by_class(tree(ctx), "ar-wait-spinner") == 1)
+	local folder, blobs = looks[1].folder, { [looks[1].folder .. "/logo.png"] = "own-blob", ["/logos/new"] = "used-blob" }
+	ctx.png = function(path) return blobs[path] end
+	looks[1].finding, looks[1].found = nil, { folder .. "/logo.png", folder .. "/cut-logo.png" }
+	local found = options()
+	check("search: the found image that loads follows", #found == 2 and Fake.act(found[2]) == "page-file-pick=" .. folder .. "/logo.png")
+	ctx.ui.page.edit.path.text = "/typed.png"
+	act("page-file-pick", folder .. "/logo.png")
+	check("pick: an image that has gone says so, keeps the typed path and loses its tile", #writes == 0
+		and ctx.ui.page.edit.issue == "Cannot load " .. folder .. "/logo.png." and ctx.ui.page.edit.path.text == "/typed.png" and #options() == 1)
+	local commit = hooks.commit
+	hooks.commit = function() return false end
+	ctx.ui.page.edit.path.text = "/typed.png"
+	act("page-file-pick", "/logos/new")
+	check("pick: one that a full outbox refuses stays in the field", ctx.ui.page.edit.path.text == "/logos/new" and ctx.ui.page.edit.path_seen ~= "/logos/new")
+	hooks.commit = commit
+	act("page-file-pick", "/logos/new")
+	check("pick: a tap saves the image, and it shows lit", #writes == 1 and writes[1].value.path == "/logos/new" and writes[1].value.kind == "file"
+		and ctx.ui.page.edit.path.text == "/logos/new" and options()[1].p.attrs["aria-pressed"] == "true")
+end
+
+do
+	local ctx = ctx_of("raven-kit")
+	local roster, hooks = harness(ctx)
+	table.clear(looks)
+	tree(ctx)
+	Page.act(roster, "page-logo", nil, hooks)
+	looks[1].finding = nil
+	check("search: nothing found says so", string.find(Fake.text(tree(ctx)), "No logo or icon images in this project", 1, true) ~= nil)
+	looks[1].cut = true
+	check("search: one that took too long says so", string.find(Fake.text(tree(ctx)), "The search for images took too long", 1, true) ~= nil)
 end
 
 do
@@ -462,7 +515,7 @@ do
 	local function act(action, value) Page.act(roster, action, value, hooks) end
 	act("page-appearance")
 	act("page-kind", "file")
-	act("page-file-pick", "other")
+	act("page-file-pick", "/logos/new")
 	check("cross-window: a PNG pick writes the path with kind File", #writes == 1 and writes[1].value.kind == "file")
 	ctx.settings.logos[name] = "/logos/phone"
 	act("page-undo")

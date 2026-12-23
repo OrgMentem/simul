@@ -1,6 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/logo_files.test.luau
--- Which images a sphere's sheet offers for its logo (lib/logo_files.luau).
+-- Which images a sphere's sheet and a project's page offer for a logo
+-- (lib/logo_files.luau).
 local Files = require("../lib/logo_files")
 
 local function check(message, condition)
@@ -8,7 +9,7 @@ local function check(message, condition)
 	print("ok " .. message)
 end
 local function rank(paths, roots, own, others)
-	return table.concat(Files.rank(table.concat(paths, "\0") .. "\0", roots, own, others or {}), " ")
+	return table.concat(Files.rank(table.concat(paths, "\0") .. "\0", roots, own, others or {}, 3), " ")
 end
 
 check("each project's best image comes before any project's second",
@@ -31,5 +32,39 @@ check("a folder of another sphere inside this one is left out",
 	rank({ "/w/forks/x/logo.png", "/w/a/logo.png" }, { "/w" }, "/w", { "/w/forks" }) == "/w/a/logo.png")
 check("a project of this sphere inside another's folder stays",
 	rank({ "/o/p/logo.png" }, { "/o/p" }, nil, { "/o" }) == "/o/p/logo.png")
-check("no output gives no images", #Files.rank("", { "/w" }, "/w", {}) == 0)
+check("no output gives no images", #Files.rank("", { "/w" }, "/w", {}, 3) == 0)
+
+-- A search of `roots` with HOME /home/me: its argv, or nil when it does not run.
+local function searched(roots)
+	local got = nil
+	local api = { runtime = { os = "macos" }, getenv = function() return "/home/me" end,
+		process = { run = function(argv) got = argv end } }
+	local search = Files.search(api, roots, nil, {}, 3, function() end)
+	return got, search
+end
+local home_argv, home_search = searched({ "/home/me", "/home", "/" })
+check("the home folder and the folders above it are never searched", home_argv == nil and home_search.finding == nil)
+local used = Files.choices(nil, { { path = "art/a.png", blob = "a", label = "a" }, { path = "~/b.png", blob = "b", label = "b" } }, nil, "/home/me", nil)
+check("a logo in use with a relative path stays on offer as it is", #used == 2 and used[1].path == "art/a.png" and used[2].path == "/home/me/b.png")
+-- The labels offered for `found` (each its own blob), after one logo in use.
+local function offered(found, current)
+	local got = {}
+	local search = { found = found, blobs = {}, later = function() end }
+	for _ = 1, 4 do
+		got = Files.choices(search, { { path = "/u.png", blob = "u", label = "/u.png" } }, current, "", function(path) return path end)
+	end
+	local out = {}
+	for _, choice in got do table.insert(out, choice.path) end
+	return table.concat(out, " ")
+end
+check("a pick leaves its tile in place", offered({ "/a.png", "/b.png" }, nil) == "/u.png /a.png /b.png"
+	and offered({ "/a.png", "/b.png" }, { path = "/b.png", blob = "/b.png", label = "own" }) == "/u.png /a.png /b.png")
+check("a saved logo from elsewhere comes last", offered({ "/a.png" }, { path = "/x.png", blob = "x", label = "own" }) == "/u.png /a.png /x.png")
+local many = {}
+for i = 1, 20 do many[i] = "/" .. i .. ".png" end
+check("a full list still shows it", select(2, string.gsub(offered(many, { path = "/x.png", blob = "x", label = "own" }), "%.png", "")) == 12
+	and string.sub(offered(many, { path = "/x.png", blob = "x", label = "own" }), -6) == "/x.png")
+check("a copy of the saved logo shows as it", offered({ "/a.png" }, { path = "/x.png", blob = "u", label = "own" }) == "/x.png /a.png")
+local mixed = searched({ "/home/me", "/home/me/app" })
+check("a project beside a home root is still searched", mixed ~= nil and mixed[3] == "/home/me/app" and mixed[4] == "-mindepth")
 print("all checks passed")

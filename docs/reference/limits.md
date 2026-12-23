@@ -343,6 +343,16 @@ for history outside the project's folder.
   through a symlink can still show in a **None** sphere, and a `repo-out:`
   entry that names a symlink stays when you show the folder's own path.
 
+## Changed files and their agents
+
+- [Names on changed files](../guide/agents-view.md#see-which-agent-changed-a-file)
+  and quoting picked lines need Tern 1.0.3 and omp's log of changed files.
+- Simul names agents only for uncommitted changes in a repository on this
+  machine.
+- A commit of only part of a file removes the name, although the rest is still
+  uncommitted.
+- A change older than 14 days has no name.
+
 ## Tern runtime and background updates
 
 If the agent list stops changing, see [Troubleshooting](troubleshooting.md#simul-the-bar-and-notices-all-stop-updating).

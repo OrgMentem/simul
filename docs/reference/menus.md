@@ -217,3 +217,14 @@ window size, the session's role, model and thinking level, or a cache note.
 
 Simul omits a menu when only its header and the visible-text copy entry
 would remain. For other ways to act on an agent, see [Simul keys](keys.md).
+
+## Tern's Git menus
+
+Simul adds two entries to Tern's own menus in a review or a Git block. Both
+work for a repository on this machine and act on the open agent that
+[changed the file](../guide/agents-view.md#see-which-agent-changed-a-file).
+
+| Where | Entry |
+| --- | --- |
+| Changed file, also in the Files pane's **Changes** tab | **Show the agent that changed this** goes to that agent's pane. |
+| Picked lines of a diff | **Quote into the agent’s reply** puts them into that agent's [reply field](../guide/replying.md#quote-into-a-reply). From a Git block that is not a review, the quote has only the file and the line numbers. |

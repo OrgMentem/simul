@@ -13,9 +13,31 @@ card; requests in a finished turn have [quick replies](reply-actions.md).
 
 ![A card with a draft in its reply field](../assets/screenshots/reply-draft.png)
 
-## Quote a chat selection into a reply
+## Quote into a reply
 
-Select up to 4,000 characters of text in an omp chat and use **Quote selection into reply** (`⌃⌥⌘q` in the global keys). The text goes into that agent's own reply field as a Markdown quote, and the field takes the focus. With no chat selection, the command opens Simul and inserts nothing. A selection from a surface Simul does not recognise opens Simul and inserts nothing too. A selection outside an omp chat does the same. Each agent keeps its own draft, so this never writes into another agent's field.
+**Quote into reply** (`⌃⌥⌘q` in the global keys) puts text you are looking at
+into an agent's own reply field as a Markdown quote, and the field takes the
+focus. It takes the text from a review or from an omp chat.
+
+In Tern's review, pick lines of the diff, then use the command, or right-click
+them and choose **Quote into the agent’s reply**. Without picked lines, the
+command quotes the line the review's cursor is on. The reply belongs to the
+agent that [changed the file](agents-view.md#see-which-agent-changed-a-file);
+Simul asks you when several did. The quote starts with the file and the line
+numbers, followed by the lines in a code block of at most 4,000 characters. A
+review that covers its tab moves to a tab of its own, so it stays open. Simul
+reads the lines from the file only for unstaged changes. For staged changes, a
+commit, a range or a branch, and when the file no longer matches the diff, the
+quote has only the last picked line. Removed lines are named by their old
+numbers. A Git block that is not a review gives Simul no text, so its quote has
+only the file and the line numbers.
+
+Outside a review, select up to 4,000 characters of text in an omp chat, then
+use the command. With no chat selection, it opens Simul and inserts nothing.
+A selection outside an omp chat does the same, and so does one from a surface
+Simul does not recognise. Each agent keeps its own draft, so this never writes
+into another agent's field. An agent that waits for an answer takes no quote
+until you answer it, and a parked or exited agent takes none; Simul says so.
 
 The quote stays in the field as a draft. It follows the same send rules as any other draft text.
 

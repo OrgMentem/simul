@@ -3484,19 +3484,23 @@ tern.command({
 	run = Cross.queue_head,
 })
 
--- Quote a chat selection into a reply: the window reads it before it
--- shows Simul, then hands it to the block in an action event, not a store.
+-- Quote a chat selection or a review's picked lines into a reply: the window
+-- reads them before it shows Simul, then hands them to the block in an action
+-- event, not a store. Tern's git views also name the agent that changed each
+-- file (lib/changed_by.luau).
 do
-	local loaded, quote_mod = pcall(require, "./lib/quote")
-	if loaded then
-		local ok, err = pcall(function()
-			quote_mod.register(tern, function(): { any } return agents end, function(cx: WindowCx): number? return show(cx) end)
-		end)
-		if not ok then
-			tern.log.warn("simul: quote command did not register", tostring(err))
-		end
-	else
-		tern.log.warn("simul: quote command did not register", tostring(quote_mod))
+	local ok, err = pcall(function()
+		local Quote = require("./lib/quote")
+		local ChangedBy = require("./lib/changed_by")
+		local function list(): { any } return agents end
+		ChangedBy.register(tern, {
+			agents = list,
+			jump = reveal,
+			quote = Quote.register(tern, list, function(cx: WindowCx): number? return show(cx) end, ChangedBy.picked),
+		})
+	end)
+	if not ok then
+		tern.log.warn("simul: the quote command or the git menus did not register", tostring(err))
 	end
 end
 

@@ -230,3 +230,23 @@ menu entry needs a wide pane. A project's Git facts can open the block too.
 Simul brings forward an existing block for that repository in this window.
 Otherwise, it opens one beside a local agent or in a tab. A folder outside
 a repository gives an error.
+
+## See which agent changed a file
+
+In Tern's review and Git blocks, each changed file carries the short name of
+the open omp agent that changed it, so you know whom to ask. Simul takes the
+name from the log that omp keeps of the files each session changes.
+
+- An agent gets the name while its newest change of the file is not committed.
+  A commit of the file removes it.
+- When several open agents changed a file, the name is the newest one's, with
+  `+1` or more for the others.
+- A file that only you or a closed agent changed has no name.
+
+Right-click a changed file and choose **Show the agent that changed this** to
+go to that agent's pane. Simul asks which one when several changed it. A review
+that covers its tab moves to a tab of its own, so it stays open. To send picked
+lines to the agent instead, see [Quote into a reply](replying.md#quote-into-a-reply).
+
+This needs omp and a repository on this machine. See
+[Known limits](../reference/limits.md#changed-files-and-their-agents).

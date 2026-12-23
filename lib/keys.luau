@@ -58,7 +58,7 @@ local KEYS: { Key } = {
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "u" }, label = "Previous agent in the queue", act = "prev-attention" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "h" }, label = "Recently focused agent", act = "previous-agent" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "s" }, label = "Show Simul", act = "open-roster" },
-	{ scope = "global", keys = { "⌃", "⌥", "⌘", "q" }, label = "Quote selection into reply", act = "quote-selection", chord = "ctrl+cmd+alt+q", when = "always" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "q" }, label = "Quote into reply", act = "quote-selection", chord = "ctrl+cmd+alt+q", when = "always" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "1–5" }, label = "Jump to marker 1 to 5" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "n" }, label = "Dismiss the focused agent or open card", act = "dismiss-focused" },
 	{ scope = "global", keys = { "⌥", "⌘", "J" }, label = "Back to the pane before the jump", act = "back", upper = true },

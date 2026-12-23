@@ -3288,6 +3288,11 @@ local function tick()
 	if not ok_queue then
 		warn_once("queue_open", "cannot read the queue request", tostring(err_queue))
 	end
+	-- A quote that waits for its agent to reach the list (lib/quote.luau).
+	local ok_quote, err_quote = pcall(require("./lib/quote").consume)
+	if not ok_quote then
+		warn_once("quote", "cannot place the quote", tostring(err_quote))
+	end
 	-- The runs the windows report and your own commands (lib/run_layer.luau),
 	-- once a second.
 	local runs_due = false
@@ -6014,22 +6019,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local ok, payload = pcall(tern.json.decode, value or "")
 		payload = if ok then payload else nil
 		local pane = if payload then tonumber(payload.pane) else nil
-		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
-		if agent ~= nil and Model.can_send(agent) and type(payload.text) == "string" then
-			select_pane(roster, pane)
-			local draft = Reply.draft(ui, agent, os.time())
-			Reply.insert(draft, payload.text)
-			ui.editing = agent.pane
-			local editor = card_path(roster, agent) .. ".reply.editor"
-			queue_frame(roster, { editor }, editor)
+		if pane ~= nil and type(payload.text) == "string" then
+			require("./lib/quote").take(roster, pane, payload.text)
 		else
 			notice(roster, "Select text in an omp chat first")
 		end
 		return
 	elseif act == "quote-open" then
 		local pane = tonumber(value)
-		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
-		if agent ~= nil and Model.can_send(agent) then do_reply(roster, agent.pane) end
+		if pane ~= nil then require("./lib/quote").take(roster, pane, nil) end
 		return
 	elseif act == "quote-status" then
 		notice(roster, value or "Cannot reach Simul's reply field")
@@ -8387,6 +8385,31 @@ require("./lib/drawer").wire({
 	find_agent = find_agent,
 	drop_form = function(roster: any, pane: number, agent: any?)
 		require("./lib/form_answers").drop(roster.forms, pane, agent)
+	end,
+})
+
+-- What a quote does in this roster (lib/quote.luau).
+require("./lib/quote").wire({
+	rosters = rosters,
+	insert = function(roster: Roster, agent: C.Agent, text: string, stay: boolean)
+		if not stay then select_pane(roster, agent.pane) end
+		Reply.insert(Reply.draft(roster.ui, agent, os.time()), text)
+		if stay then return end
+		roster.ui.editing = agent.pane
+		local editor = card_path(roster, agent) .. ".reply.editor"
+		queue_frame(roster, { editor }, editor)
+	end,
+	reply = do_reply,
+	notice = notice,
+	show = function(roster: Roster)
+		require("./lib/drawer").after(roster)
+		pcall(function()
+			roster.cx:render()
+			roster.cx:save()
+		end)
+	end,
+	now = function(): number
+		return os.time()
 	end,
 })
 

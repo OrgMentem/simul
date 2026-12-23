@@ -10,7 +10,7 @@ A jump can switch Tern sessions.
 | --- | --- |
 | Show Simul | Open Simul or return to its pane. |
 | Simul settings | Open Simul and show **Settings** unless another sheet is open. |
-| Quote selection into reply | Quote up to 4,000 characters of text selected in an omp chat into that agent's reply field, and focus it. Without a chat selection, open Simul without inserting text. |
+| Quote into reply | In a review, quote the picked lines, or the cursor's line, into the reply of the agent that changed the file. Elsewhere, quote up to 4,000 characters of text selected in an omp chat into that agent's reply field, and focus it. Without either, open Simul without inserting text. See [Quote into a reply](../guide/replying.md#quote-into-a-reply). |
 | Jump to next agent that needs you | Cycle forward through the **Needs you** queue. From outside the queue, go to the first agent. |
 | Jump to the agent that needs you most | Go to the first agent in the queue. |
 | Open Simul at the agent that needs you most | Open the first card in **Needs you** instead of going to the agent's pane. If the queue is empty, stay where you are. |

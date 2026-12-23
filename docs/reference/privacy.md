@@ -66,6 +66,10 @@ Check these files to see what Simul keeps or reads on your device.
   dialog waits, the feed can save its full form to `<session>.ask` in the same folder.
   The file permissions give the owner read and write access only (`0600`).
   The feed removes the file when the dialog ends.
+- While a Git view shows a repository, Simul reads the times and file paths in
+  `changes.jsonl`, the change log omp keeps for each open session, to
+  [name the agent that changed each file](../guide/agents-view.md#see-which-agent-changed-a-file).
+  It does not read the text of the changes, and it keeps nothing on disk.
 - Find for closed sessions reads local omp session files. See
   [Find and resume sessions](../guide/find-sessions.md) for what it matches
   and [Known limits](limits.md#find-and-project-history) for what it indexes.

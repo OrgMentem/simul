@@ -8,7 +8,7 @@ local Spheres = require("./spheres")
 local Store = require("./spheres_file")
 local Simul = require("./simul")
 local Arena = {}
-local HELP = "https://orgmentem.github.io/simul/install/#spheres"
+local HELP = "https://orgmentem.github.io/simul/install/#install-spheres"
 -- Spheres answered "ready" in this VM. An install or update of Spheres
 -- reloads every plugin, so the answer holds until the VM ends: later visits
 -- open Kit at once and check Spheres beside it.

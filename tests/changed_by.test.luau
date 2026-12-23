@@ -146,6 +146,12 @@ local function window(old: boolean?)
 		h.flush()
 		h.reply(stdout)
 	end
+	-- As Tern does: the pane is out of the lists when the event comes.
+	function h.close(pane: number)
+		if pane == 5 then table.clear(panes) end
+		table.remove(h.hosts[1].panes, table.find(h.hosts[1].panes, pane))
+		h.handlers.pane_closed({ pane = pane }, cx)
+	end
 	function h.menu(id: string, info: any)
 		h.menus[id].run(info, cx)
 		h.advance(0)
@@ -271,7 +277,7 @@ h.handlers.focus({ pane = 5 }, h.cx)
 local tries = #h.badges
 h.advance(1000)
 check("a pane has one timer at most", #h.badges == tries + 1)
-h.handlers.pane_closed({ pane = 5 }, h.cx)
+h.close(5)
 h.advance(1000)
 h.advance(1000)
 check("the tries stop when the pane closes", #h.badges == tries + 1)
@@ -334,16 +340,14 @@ check("a menu that waited too long does nothing", #h.jumped == 0 and #h.moved ==
 h = window()
 h.load(BOTH)
 h.handlers.git_changed({ repo = "/r" }, h.cx)
-h.handlers.pane_closed({ pane = 5 }, h.cx)
+h.close(5)
 h.advance(3000)
 check("a waiting run of a closed block does not start", #h.statuses == 0)
 
 h = window()
 h.load(BOTH)
-h.handlers.pane_closed({ pane = 3 }, h.cx)
-h.hosts[1].panes = { 1, 2, 5 }
-h.advance(250)
-check("a closed agent's name comes off, without a run",
+h.close(3)
+check("a closed agent's name comes off at once, without a run",
 	#h.badges == 2 and h.badges[2].set.files["a.txt"].badge == "ALPHA" and #h.runs == 1 and #h.statuses == 0)
 
 h = window(true)

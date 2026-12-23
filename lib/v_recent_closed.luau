@@ -40,7 +40,11 @@ local function row(ctx: C.ViewCtx, entry: any): any
 	if busy then
 		table.insert(lead, U.wait_spinner(if entry.landing == "sent" then "Closing" else "Resuming", "icon"))
 	else
-		local tile = U.tile(project, ctx.logos, C.project_label(ctx.settings, project), ctx.settings)
+		-- The logo in this folder. One found in another folder of the same
+		-- name is not this one's.
+		local own = if ctx.closed_logos then ctx.closed_logos[entry.cwd] else nil
+		local logos = if own then { [project] = own } elseif ctx.found_logos and ctx.found_logos[project] then nil else ctx.logos
+		local tile = U.tile(project, logos, C.project_label(ctx.settings, project), ctx.settings)
 		if tile ~= nil then
 			table.insert(lead, U.el("span", { key = "mark", class = "ar-rc-tile", title = "Project: " .. project }, { tile }))
 		end

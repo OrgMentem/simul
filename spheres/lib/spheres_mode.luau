@@ -1467,7 +1467,7 @@ local function typed_logo(st, sheet, before)
 	local normal = Spheres.norm(typed, st.home)
 	if normal == nil then return nil, "Use a path that starts with / or ~/." end
 	local path = Spheres.short(normal, st.home)
-	if path ~= before and LogoImage.read(st.io.fs, normal) == nil then return nil, "Cannot load this file. Use a PNG, JPEG or SVG image of at most 256 KiB." end
+	if path ~= before and LogoImage.read(st.io.fs, normal) == nil then return nil, "Cannot load this file. Use " .. LogoImage.FORMATS .. "." end
 	return path, nil
 end
 

@@ -115,22 +115,23 @@ holds new projects. It also supplies the sphere's own bundle if it contains
 
 Pick an image under **Logo** in the sphere's sheet. It applies at once. The
 sheet offers up to 12 images: first the logos that your projects and other
-spheres use, then PNG, JPEG and SVG files in this sphere's projects whose
+spheres use, then PNG, JPEG, WebP and SVG files in this sphere's projects whose
 names contain `logo` or `icon`, or end in `-mark`. Of one image in several
-sizes and types, it offers one. It looks up to four folders deep in each
-project and skips hidden folders, installed packages, apps and build output.
-It never searches your home folder itself.
+sizes and types, it offers one. It looks up to five folders deep in each
+project and skips installed packages, apps, build output and hidden folders
+other than `.github` and `.idea`. It never searches your home folder itself.
 
 For another image, type its path in the field under the images and press ⏎.
-Use a PNG, JPEG or SVG file of at most 256 KiB on the host computer, with a
+Use a PNG, JPEG, WebP or SVG file of at most 256 KiB on the host computer, with a
 path that starts with `/` or `~/`. Simul does not accept symbolic links. A
 path that does not load shows an error under the field and saves nothing. The
 × beside **Logo** removes the logo, and so does an empty field.
 
 The logo shows beside the sphere's name in Projects and Edit spheres. Each
-project in the sphere shows it too, unless the project has a mark of its own:
-an initial, an icon or a file that you chose on the
-[project page](project-page.md#change-the-name-or-mark). A colour alone is
+project in the sphere shows it too, unless Simul finds
+[a logo in the project's folder](project-page.md#the-logo-that-simul-finds) or
+the project has a mark of its own: an initial, an icon or a file that you chose
+on the [project page](project-page.md#change-the-name-or-mark). A colour alone is
 not a mark. If several spheres hold a project, its display sphere gives the
 logo. A sphere based on another does not get that sphere's logo.
 

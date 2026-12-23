@@ -28,17 +28,18 @@ function M.valid_icon(value: any): boolean
 end
 
 function M.valid_kind(kind: any): boolean
-	return kind == "sphere" or kind == "initial" or kind == "icon" or kind == "file"
+	return kind == "auto" or kind == "sphere" or kind == "initial" or kind == "icon" or kind == "file"
 end
 
--- With no choice of its own a project has the kind "sphere": the logo of its
--- sphere, or the initial while that has none. A remembered path predates
--- explicit kinds.
+-- With no choice of its own a project has the kind "auto": the logo in its
+-- folder (lib/auto_logos.luau), else the logo of its sphere, else the
+-- initial. "sphere" is the choice of the sphere's logo over its own. A
+-- remembered path predates explicit kinds.
 function M.kind(settings: any, name: string): string
 	local kind = settings and settings.mark_kinds and settings.mark_kinds[name]
 	if M.valid_kind(kind) then return kind end
 	local path = settings and settings.logos and settings.logos[name]
-	return if type(path) == "string" and path ~= "" then "file" else "sphere"
+	return if type(path) == "string" and path ~= "" then "file" else "auto"
 end
 
 -- The projects' own logo files that loaded, by project name, each path once;

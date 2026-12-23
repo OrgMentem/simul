@@ -15,15 +15,18 @@ keyboard. A tap on a mark type, colour, symbol or image saves it at once.
 The name saves with `⏎` or when you leave the field. **Use folder name** or
 an empty name uses the folder name. The mark can use:
 
-- **Sphere:** the [logo of the project's sphere](spheres-and-focus.md#give-a-sphere-a-logo).
-  A project without a mark of its own uses it. The choice shows only while
-  the sphere has a logo.
+- **Auto:** the [logo that Simul finds](#the-logo-that-simul-finds) in the
+  project's folder. Without one, the logo of the project's sphere shows, and
+  without that, the first letter of the name. Every project starts with Auto.
+- **Sphere:** the [logo of the project's sphere](spheres-and-focus.md#give-a-sphere-a-logo)
+  in place of the project's own. The choice shows while the sphere has a logo,
+  but not while Auto shows that logo.
 - **Initial:** the first letter or digit of the name in your chosen colour.
 - **Icon:** your chosen symbol and colour.
-- **File:** a PNG, JPEG or SVG of at most 256 KiB from the host computer. Pick
-  one of up to 12 images: first the logos that other projects use, then images
-  from this project's folder. Simul finds them by name, as it does for [a
-  sphere's logo](spheres-and-focus.md#give-a-sphere-a-logo). For another
+- **File:** a PNG, JPEG, WebP or SVG of at most 256 KiB from the host computer.
+  Pick one of up to 12 images: first the logos that other projects use, then
+  images from this project's folder. Simul finds them by name, as it does for
+  [a sphere's logo](spheres-and-focus.md#give-a-sphere-a-logo). For another
   image, type its path and press `⏎`. Simul does not accept symbolic links. A
   path that does not load shows an error under the field and saves nothing. If
   you move the project's folder, pick an image from that folder again.
@@ -37,6 +40,26 @@ actions on the page work while the menu is open.
 Neither the folder nor the Tern session changes name.
 
 ![The project page with the display name and mark editor open](../assets/screenshots/page-display-name.png)
+
+### The logo that Simul finds
+
+Simul looks in each project's folder once a day, and again when you open the
+mark menu. It takes a PNG, JPEG, WebP or SVG of at most 256 KiB whose name is
+only a word such as `logo`, `icon`, `mark` or `favicon`, with or without the
+project's name, a size or a theme: `docs/logo.svg`, `acme-icon-128.png`. App
+icon sets of Xcode and Android and `.idea/icon.svg` count too.
+
+Simul leaves out an image that can be of something else:
+
+- one with another name in it, such as a sponsor's logo;
+- one in an example, a test, a plugin or a folder with an unknown name, unless
+  the image has the project's name;
+- one in another Git repository inside the project;
+- the logo that a project template put there, such as Vite's or Flutter's;
+- a wide logo with text, which is too small to read as a mark.
+
+For a logo that Simul does not take, use **File**. For no logo, use
+**Initial**.
 
 ## Review the project
 

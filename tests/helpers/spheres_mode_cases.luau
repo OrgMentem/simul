@@ -346,7 +346,7 @@ function Cases.run(R)
 	check("Undo on the board reverses the rename, then the auto-add", read().spheres[6].name == "notes" and #read().spheres[6].auto_adds == 0)
 
 	-- The logo field takes only a PNG that loads; the sheet and the board show it.
-	local art = "\137PNG\r\n\26\n\0\0\0\13IHDR" .. string.rep("x", 40) .. "\0\0\0\0IEND\174\66\96\130"
+	local art = "\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\0\200\0\0\0\200\8\2" .. string.rep("x", 30) .. "\0\0\0\0IEND\174\66\96\130"
 	H.files["/test/art/notes.png"], H.files["/test/art/cut.png"] = art, string.sub(art, 1, -5)
 	act("sph:edit", "notes")
 	for _, bad in { "art/notes.png", "~/art/none.png", "~/art/cut.png" } do

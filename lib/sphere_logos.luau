@@ -1,6 +1,7 @@
 --!strict
 -- The logo each project gets from its sphere (`logo` in the spheres file).
--- It shows only where the project has no mark of its own (Mark.kind "sphere").
+-- It shows for the kind "sphere", and for "auto" where the project's folder
+-- has no logo (Mark.kind, lib/auto_logos.luau).
 local C = require("./contracts")
 local Model = require("./model")
 local NewAgent = require("./new_agent")

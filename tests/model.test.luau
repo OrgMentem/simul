@@ -1041,7 +1041,7 @@ do
 		mark_icons = { chosen = "terminal", invalid = "Terminal", number = 7 },
 	})
 	check("appearance: a legacy path means File; no choice means the sphere's logo",
-		Mark.kind(settings, "legacy") == "file" and Mark.kind(settings, "new") == "sphere")
+		Mark.kind(settings, "legacy") == "file" and Mark.kind(settings, "new") == "auto")
 	check("appearance: an explicit Initial keeps an inactive icon and path",
 		Mark.kind(settings, "chosen") == "initial" and settings.mark_icons.chosen == "terminal" and settings.logos.chosen == "relative/asset")
 	check("appearance: invalid stored values do not become mark choices",

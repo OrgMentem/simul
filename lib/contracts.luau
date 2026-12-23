@@ -2124,7 +2124,7 @@ export type Settings = {
 	actions: { QuickAction },
 	-- The original image path stays even when the project uses an initial or icon.
 	logos: { [string]: string }?,
-	mark_kinds: { [string]: string }?, -- sphere, initial, icon or file; absent: a legacy logo, else the sphere's logo or the initial
+	mark_kinds: { [string]: string }?, -- Mark.kind; absent: a legacy logo, else "auto"
 	mark_icons: { [string]: string }?, -- selected glyph, including while another mark is active
 	-- The new projects folder (0.92.0; lib/new_folder.luau `read_setting`):
 	-- `~`, `~/…` or `/…`; nil: SIMUL_ROOTS, else the home folder.
@@ -2566,7 +2566,7 @@ function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
 	end
 	if value.kind ~= nil then
 		change.kind = mark_kind(value.kind)
-		if not change.kind then return nil, "Choose Sphere, Initial, Icon or File" end
+		if not change.kind then return nil, "Choose Auto, Sphere, Initial, Icon or File" end
 	end
 	if value.icon ~= nil then
 		change.icon = mark_icon(value.icon)
@@ -2840,7 +2840,8 @@ export type CarouselView = {
 -- The context every view module receives.
 -- `logos`: the projects' logos as image blob ids by project name, made by
 -- the roster (BlockCx:blob) from Settings.logos for the projects view, and
--- the sphere's logo for a project without a mark of its own.
+-- for a project without a mark of its own the logo found in its folder
+-- (`found_logos`: its path by project name), else its sphere's.
 -- `sphere_logos`: the spheres' logos that load, as blob ids by sphere
 -- name. `sphere_marks`: the logo each project's sphere has, whatever mark the
 -- project shows (lib/sphere_logos.luau).
@@ -2884,6 +2885,8 @@ export type ViewCtx = {
 	now_ms: number?,
 	detail: Detail?,
 	logos: { [string]: string }?,
+	found_logos: { [string]: string }?,
+	closed_logos: { [string]: string }?, -- the logos found in closed sessions' folders, blob ids by folder
 	sphere_logos: { [string]: string }?,
 	logo_image: ((path: string) -> string?)?, -- reads an image file, gives its blob id (roster.luau `logo_ids`)
 	sphere_marks: { [string]: SphereMark }?,

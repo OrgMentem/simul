@@ -571,7 +571,7 @@ local function edit_body(st, ctx, sheet, body)
 		local label = labeled(U.text("", "Logo", "label"), sphere_logo(ctx, s.name) or U.icon("image"),
 			Info.mark(st.ui, "spheres-logo", "Logo", {
 				"Projects in this sphere that have no mark of their own show this logo.",
-				"Pick an image from your projects, or type the path of a PNG, JPEG or SVG file of at most 256 KiB on the host computer.",
+				"Pick an image from your projects, or type the path of a PNG, JPEG, WebP or SVG file of at most 256 KiB on the host computer.",
 			}, { below = true, align = "start" }))
 		if live and s.logo then
 			table.insert(label, #label, U.ibutton("remove", "x", "Remove the logo", if st.busy then nil else "sph:logo="))

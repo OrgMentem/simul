@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.466.1
+
+- **Projects show their own logo without any setup.** Simul finds the logo or app icon in each project's folder and shows it in place of the first letter. It leaves out sponsors' logos, the default icons of project templates and wide logos with text. A mark that you chose stays. **Auto** in a project's mark menu shows where the logo is from, and **Initial** brings the letter back.
+- A project's own logo now comes before the logo of its sphere. To show the sphere's logo, choose **Sphere** in the mark menu.
+- A black logo stays readable in a dark theme, and a white one in a light theme: a transparent PNG or WebP of up to about 190 KB gets a light or dark ground, as an SVG does.
+- A logo can be a WebP too.
+- A damaged SVG no longer hides a good PNG of the same image, and Simul refuses a JPEG that was cut off.
+
 ## Changes in 0.465.0
 
 - On the phone, **Open** beside `/extensions`, `/context`, `/model` or `/settings` no longer seems to do nothing when Simul's tab was open before 0.461.0. Simul replaces that tab with a new one in the same place, keeps your unsent replies, and shows omp's screen over it. You no longer need to close and open Simul yourself.

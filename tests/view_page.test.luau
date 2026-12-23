@@ -179,6 +179,7 @@ end
 -- Acts ----------------------------------------------------------------------------------------------------
 
 local looks: { any } = {} -- each search for logo images the page started: its folder and state
+local finds: { string } = {} -- each new look for the logo that Auto shows
 local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { any })
 	local log: { string } = {}
 	local writes = {}
@@ -206,6 +207,7 @@ local function harness(ctx: C.ViewCtx, probes: any?): (any, any, { string }, { a
 			table.insert(looks, search)
 			return search
 		end,
+		find_logo = function(name: string) table.insert(finds, name) end,
 		action = function(kind: string, payload: any)
 			local parts: { string } = {}
 			for k, v in payload do table.insert(parts, k .. "=" .. tostring(v)) end
@@ -251,8 +253,8 @@ do
 	local initial = tree(ctx)
 	check("mark: opening it leaves the keyboard down", edit.field == nil and #log == 0)
 	local outside = { page = { edit = {} } }
-	check("mark: the menu has three sources, defaults to Initial; an outside tap closes it and still acts",
-		#Fake.by_class(initial, "ar-pg-kind") == 3 and Fake.has_class(Fake.by_key(initial, "initial"), "is-on")
+	check("mark: the menu has four sources, defaults to Auto; an outside tap closes it and still acts",
+		#Fake.by_class(initial, "ar-pg-kind") == 4 and Fake.has_class(Fake.by_key(initial, "auto"), "is-on")
 		and Fake.act(Fake.by_key(initial, "appearance")) == "pop-stay"
 		and not require("../lib/pop").outside(outside, { ev = "action", act = "page-pin", id = "main.app.pg.scroll.cols" }) and outside.page.edit == nil)
 	check("mark: no Save, Cancel or Undo before a change", not Fake.by_key(initial, "save") and not Fake.by_key(initial, "cancel")
@@ -290,9 +292,9 @@ do
 	act("page-undo")
 	local undone = writes[5].value
 	check("undo: one write puts back what the menu changed since it opened", #writes == 5 and undone.label == "🐦 Raven"
-		and undone.color == 5 and undone.kind == "sphere" and undone.icon == "folder"
+		and undone.color == 5 and undone.kind == "auto" and undone.icon == "folder"
 		and ctx.settings.display_names["raven-kit"] == "🐦 Raven" and ctx.settings.colors["raven-kit"] == 5
-		and edit.title.text == "🐦 Raven" and edit.tab == "initial" and not Fake.by_key(tree(ctx), "undo"))
+		and edit.title.text == "🐦 Raven" and edit.tab == "auto" and not Fake.by_key(tree(ctx), "undo"))
 	act("page-kind", "file")
 	local empty = tree(ctx)
 	check("file: with no saved PNG the tab shows a native path field and writes nothing",
@@ -361,15 +363,15 @@ do
 	act("page-appearance")
 	check("search: the other tabs start none", #looks == 0)
 	act("page-kind", "file")
-	act("page-kind", "initial")
+	act("page-kind", "auto")
 	act("page-kind", "file")
 	check("search: File looks once, in the page's folder", #looks == 1 and looks[1].folder == ctx.ui.page.cwd and looks[1].folder ~= nil)
 	check("search: a spinner follows the logos in use", #options() == 2 and #Fake.by_class(tree(ctx), "ar-wait-spinner") == 1)
 	local folder, blobs = looks[1].folder, { [looks[1].folder .. "/logo.png"] = "own-blob", ["/logos/new"] = "used-blob" }
 	ctx.logo_image = function(path) return blobs[path] end
-	looks[1].finding, looks[1].found = nil, { folder .. "/logo.png", folder .. "/cut-logo.png" }
+	looks[1].finding, looks[1].found = nil, { { folder .. "/cut.svg", folder .. "/logo.png" }, { folder .. "/cut-logo.png" } }
 	local found = options()
-	check("search: the found image that loads follows", #found == 2 and Fake.act(found[2]) == "page-file-pick=" .. folder .. "/logo.png")
+	check("search: the found image follows, by its first file that loads", #found == 2 and Fake.act(found[2]) == "page-file-pick=" .. folder .. "/logo.png")
 	ctx.ui.page.edit.path.text = "/typed.png"
 	act("page-file-pick", folder .. "/logo.png")
 	check("pick: an image that has gone says so, keeps the typed path and loses its tile", #writes == 0
@@ -419,7 +421,44 @@ do
 	check("write: a refused write marks nothing for Undo", next(edit.touched) == nil and not Fake.by_key(tree(ctx), "undo"))
 end
 
--- A project without a mark of its own shows its sphere's logo.
+-- Auto: the logo found in the project's folder shows, before its sphere's.
+do
+	local name = "raven-kit"
+	local ctx = ctx_of(name)
+	ctx.sphere_marks, ctx.sphere_logos, ctx.logos = { [name] = { sphere = "work", path = "/work.png" } }, { work = "work-blob" }, { [name] = "found-blob" }
+	ctx.found_logos = { [name] = CWD .. "/docs/logo.svg" }
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	local function drawn(blob)
+		return Fake.find(Fake.by_key(tree(ctx), "mark"), function(n) return n.k == "image" and n.p.blob == blob end) ~= nil
+	end
+	check("auto: the closed header shows the found logo", drawn("found-blob"))
+	table.clear(finds)
+	act("page-appearance")
+	local menu = Fake.by_key(tree(ctx), "appearance")
+	check("auto: the menu opens on Auto, says where the logo is and looks again once", ctx.ui.page.edit.tab == "auto" and drawn("found-blob")
+		and string.find(Fake.text(menu), "docs/logo.svg", 1, true) ~= nil and #Fake.by_class(menu, "ar-pg-kind") == 5 and #Fake.by_class(menu, "ar-pg-colours") == 0
+		and #finds == 1 and finds[1] == name)
+	act("page-kind", "sphere")
+	check("auto: Sphere takes the sphere's logo instead", #writes == 1 and writes[1].value.kind == "sphere" and drawn("work-blob") and #finds == 1)
+	act("page-kind", "auto")
+	ctx.found_logos, ctx.logos = {}, {}
+	act("page-kind", "initial")
+	check("auto: Sphere stays on offer while another mark is chosen", #Fake.by_class(Fake.by_key(tree(ctx), "appearance"), "ar-pg-kind") == 5)
+	table.remove(writes)
+	ctx.settings.mark_kinds[name] = "auto"
+	ctx.found_logos, ctx.logos = { [name] = CWD .. "/docs/logo.svg" }, { [name] = "found-blob" }
+	check("auto: Auto goes back to its own", #writes == 2 and writes[2].value.kind == "auto" and drawn("found-blob"))
+	-- Nothing found and no sphere's logo: the initial and its colours.
+	ctx.sphere_marks, ctx.sphere_logos, ctx.logos, ctx.found_logos = {}, {}, {}, {}
+	local bare = Fake.by_key(tree(ctx), "appearance")
+	act("page-colour", "3")
+	check("auto: with no logo it shows the initial, whose colour can change", #Fake.by_class(bare, "ar-pg-tile") == 12
+		and Fake.find(Fake.by_key(tree(ctx), "mark"), function(n) return n.k == "image" end) == nil
+		and #writes == 3 and writes[3].value.color == 3 and writes[3].value.kind == nil)
+end
+
+-- A project without a mark of its own or a logo in its folder shows its sphere's logo.
 do
 	local name = "raven-kit"
 	local ctx = ctx_of(name)
@@ -432,16 +471,15 @@ do
 	check("sphere logo: the closed header shows it", drawn("work-blob"))
 	act("page-appearance")
 	local menu = Fake.by_key(tree(ctx), "appearance")
-	check("sphere logo: the menu opens on Sphere, names the sphere and offers four kinds", #Fake.by_class(menu, "ar-pg-kind") == 4
-		and Fake.has_class(Fake.by_key(Fake.by_key(menu, "kinds"), "sphere"), "is-on") and string.find(Fake.text(menu), "The logo of work", 1, true) ~= nil
+	check("sphere logo: the menu opens on Auto, names the sphere and offers no second way to it", #Fake.by_class(menu, "ar-pg-kind") == 4
+		and Fake.has_class(Fake.by_key(Fake.by_key(menu, "kinds"), "auto"), "is-on") and string.find(Fake.text(menu), "The logo of work", 1, true) ~= nil
 		and drawn("work-blob"))
-	act("page-kind", "sphere")
-	act("page-colour", "3")
-	check("sphere logo: a tap on the kind it has, or a colour, writes nothing", #writes == 0)
+	act("page-kind", "auto")
+	check("sphere logo: a tap on the kind it has writes nothing", #writes == 0)
 	act("page-kind", "initial")
 	check("sphere logo: Initial opts the project out", #writes == 1 and writes[1].value.kind == "initial" and not drawn("work-blob"))
 	act("page-undo")
-	check("sphere logo: Undo goes back to the sphere's logo", ctx.ui.page.edit.tab == "sphere" and drawn("work-blob"))
+	check("sphere logo: Undo goes back to the sphere's logo", ctx.ui.page.edit.tab == "auto" and drawn("work-blob"))
 	act("page-logo")
 	ctx.ui.page.edit.path.text = "/logos/new"
 	act("page-field-done")
@@ -458,7 +496,7 @@ do
 	act("page-kind", "sphere")
 	act("page-kind", "initial")
 	check("sphere logo: without one the menu shows Initial, and a tap on it writes nothing", ctx.ui.page.edit.tab == "initial"
-		and #Fake.by_class(bare, "ar-pg-kind") == 3 and #writes == count
+		and #Fake.by_class(bare, "ar-pg-kind") == 4 and #writes == count
 		and not Fake.find(Fake.by_key(bare, "mark"), function(n) return n.k == "image" end))
 end
 

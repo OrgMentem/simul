@@ -160,6 +160,7 @@ type Roster = {
 	-- (os.time; sync_acks).
 	lost_seen: { key: string, at: number, last: number }?,
 	logo_blobs: { [string]: string | false }, -- logo path -> its image blob id; false: it could not be read
+	auto_logos: any?, -- lib/auto_logos.luau State: the logos found in the projects' folders
 	sphere_logos: any?, -- lib/sphere_logos.luau State at the last render
 	sphere_logo_ids: { [string]: string }?, -- the spheres' logos that load, by sphere name
 	focus_symbol_blobs: { [string]: string | false }, -- SF Symbol name -> its image blob id (lib/focus_symbols.luau); false: no image
@@ -752,7 +753,8 @@ end
 local LogoImage = require("./lib/logo_image")
 local FocusSymbols = require("./lib/focus_symbols")
 
--- Sets the context's logos: the projects' own, then what their spheres give.
+-- Sets the context's logos: those chosen for the projects, then those found in
+-- their folders, then what their spheres give.
 local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	-- Each saved logo has one cached id. An inactive file needs no disk read.
 	local Mark = require("./lib/project_mark")
@@ -771,6 +773,11 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	for name, path in roster.settings.logos or {} do
 		if Mark.kind(roster.settings, name) == "file" then out[name] = id_of(name, path) end
 	end
+	local found, closed = require("./lib/auto_logos").fill(roster, cx, ctx, out)
+	-- The logo of a project's sphere shows where its own does not.
+	local function takes_sphere(name: string): boolean
+		return out[name] == nil and (Mark.kind(roster.settings, name) == "sphere" or Mark.kind(roster.settings, name) == "auto")
+	end
 	local SphereLogos = require("./lib/sphere_logos")
 	local old = roster.sphere_logos
 	local state = SphereLogos.read(old, ctx, if roster.repo_names then roster.repo_names.named else nil, require("./lib/spheres_editor").home())
@@ -788,11 +795,11 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 		for sphere, path in state.paths do ids[sphere] = id_of(sphere, path) end
 		roster.sphere_logo_ids = ids
 		for name, mark in state.projects do
-			if Mark.kind(roster.settings, name) == "sphere" then out[name] = ids[mark.sphere] end
+			if takes_sphere(name) then out[name] = ids[mark.sphere] end
 		end
 		for _, entry in if ctx.recent_closed then ctx.recent_closed.rows else {} do
 			local name, mark = SphereLogos.closed(state, entry.cwd)
-			if mark ~= nil and out[name] == nil and Mark.kind(roster.settings, name) == "sphere" then out[name] = ids[mark.sphere] end
+			if mark ~= nil and takes_sphere(name) then out[name] = ids[mark.sphere] end
 		end
 	end
 	local page = roster.ui.page
@@ -806,7 +813,8 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	ctx.logo_image = function(path: string): string?
 		return LogoImage.load(cx, path, tern.getenv("HOME"))
 	end
-	ctx.logos, ctx.sphere_logos, ctx.sphere_marks = out, roster.sphere_logo_ids, if state then state.projects else nil
+	ctx.logos, ctx.found_logos, ctx.closed_logos = out, found, closed
+	ctx.sphere_logos, ctx.sphere_marks = roster.sphere_logo_ids, if state then state.projects else nil
 end
 
 -- The blob for an image file, read once (false when it does not read).
@@ -6439,6 +6447,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				return require("./lib/logo_files").search(tern, { folder }, nil, {}, 12, function()
 					pcall(function() roster.cx:render() end)
 				end)
+			end,
+			find_logo = function(name: string)
+				require("./lib/auto_logos").again(roster.auto_logos, name)
 			end,
 			commit = function(name: string, value: any): boolean
 				return commit_map(roster, name, value)

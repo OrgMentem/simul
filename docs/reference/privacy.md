@@ -78,3 +78,7 @@ Check these files to see what Simul keeps or reads on your device.
   in **New agent**. A record can include the project's position in the list,
   the number of projects shown and whether the form highlighted the first project.
   It stores no folder paths or message text.
+- To show a project's [own logo](../guide/project-page.md#the-logo-that-simul-finds),
+  Simul looks for image files in the project's folder. It keeps the folder's
+  path and the image's path in `found-logos.json` in its plugin data folder.
+  Nothing leaves your computer.

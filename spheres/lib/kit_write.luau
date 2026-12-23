@@ -109,16 +109,68 @@ end
 -- as not saved.
 function Write.drop_waiting(st)
 	st.cell_queue = nil
-	local sheet = st.fields
-	if not sheet then return end
-	-- A switch holds no text: its press stays as a draft, so the field says that it did not save.
-	if sheet.always_queued ~= nil then
-		st.field_drafts = st.field_drafts or {}
-		local drafts = st.field_drafts[sheet.item] or {}
-		drafts.alwaysApply = { on = sheet.always_queued }
-		st.field_drafts[sheet.item] = drafts
+	local function drop(sheet)
+		if sheet.always_queued ~= nil then Write.keep_always(st, sheet.item, sheet.always_queued) end
+		sheet.unsaved, sheet.always_queued = nil, nil
 	end
-	sheet.unsaved, sheet.always_queued = nil, nil
+	if st.fields then drop(st.fields) end
+	-- Fields that save now stay for the answer.
+	local saving = {}
+	for _, sheet in st.left_fields or {} do
+		drop(sheet)
+		if sheet.saving then table.insert(saving, sheet) end
+	end
+	st.left_fields = if #saving > 0 then saving else nil
+end
+
+-- A switch holds no text: its press that did not save stays as a draft, so the field says so.
+function Write.keep_always(st, key, on)
+	st.field_drafts = st.field_drafts or {}
+	local drafts = st.field_drafts[key] or {}
+	drafts.alwaysApply = { on = on }
+	st.field_drafts[key] = drafts
+end
+
+-- The fields of the item `key`, open or left with something that still saves (`Write.leave_fields`).
+local function sheet_of(st, key)
+	if st.fields and st.fields.item == key then return st.fields end
+	for _, sheet in st.left_fields or {} do if sheet.item == key then return sheet end end
+	return nil
+end
+
+local function waits(sheet)
+	return sheet.unsaved ~= nil or sheet.always_queued ~= nil or sheet.saving ~= nil
+end
+
+local function forget_left(st, sheet)
+	local at = table.find(st.left_fields or {}, sheet)
+	if at then table.remove(st.left_fields, at) end
+	if st.left_fields and #st.left_fields == 0 then st.left_fields = nil end
+end
+
+-- An item has one sheet: what `old`, a sheet left before, waits to save saves from `sheet`, with its newer text
+-- (`field_drafts`). A row opened by its old name just after a rename gives a second sheet.
+local function absorb(st, sheet, old)
+	forget_left(st, old)
+	for _, name in old.unsaved or {} do
+		if name:match("^regex%-") then name = "try" end
+		sheet.unsaved = sheet.unsaved or {}
+		if not table.find(sheet.unsaved, name) then table.insert(sheet.unsaved, name) end
+	end
+	if sheet.always_queued == nil then sheet.always_queued = old.always_queued end
+end
+
+-- The reader leaves the open item. What its fields save, or wait to, goes on behind the next item: the sheet
+-- stays in `left_fields` until that ends (`run_left`), and comes back when the item opens again.
+function Write.leave_fields(st)
+	local sheet = st.fields
+	st.fields = nil
+	if not sheet or sheet.loading or not waits(sheet) then return end
+	local old = sheet_of(st, sheet.item)
+	if old then absorb(st, sheet, old) end
+	sheet.focus, sheet.want, sheet.reload = nil, nil, nil
+	st.left_fields = st.left_fields or {}
+	table.insert(st.left_fields, sheet)
 end
 
 -- A click on a cell while a change runs waits its turn instead of being lost; a second click on a waiting cell
@@ -229,6 +281,14 @@ local function queued_run(st, item, row)
 	return function() Write.act(st, "kit-w-cell-quick", tostring(col.index), item) end
 end
 
+-- Runs a change that waited. It starts by itself, so it leaves the caret where the reader types by then.
+local function unattended(st, run, ...)
+	st.unattended = true
+	local started = run(...)
+	st.unattended = nil
+	return started
+end
+
 -- The next waiting press, once no change, draft or sheet needs the page. One whose target no longer offers it,
 -- or that waited too long, is dropped.
 function Write.run_cell_queue(st)
@@ -242,7 +302,7 @@ function Write.run_cell_queue(st)
 		local run = item and now(st) - row.at < OPTIMISTIC_MS and queued_run(st, item, row)
 		if run then
 			if #queue == 0 then st.cell_queue = nil end
-			run()
+			unattended(st, run)
 			return
 		end
 	end
@@ -948,10 +1008,18 @@ function Write.moved(st, from, to, name, kind)
 	if st.selected == from then st.selected, st.cursor_key = to, to
 	elseif st.cursor_key == from then st.cursor_key = to end
 	-- The open fields go along, with what waits to save (`unsaved`, `always_queued`).
-	local sheet = st.fields
-	if sheet and sheet.item == from then
+	local sheet, other = sheet_of(st, from), sheet_of(st, to)
+	if sheet and other == st.fields and other then absorb(st, other, sheet)
+	elseif sheet then
+		if other then absorb(st, sheet, other) end
 		sheet.item = to
-		if kind ~= "mcp" then sheet.original.name, sheet.values.name, sheet.presence.name = name, name, true end
+		if kind ~= "mcp" then
+			-- A field that holds the name it had follows it; what the reader typed over it stays, the old name included.
+			local buf = sheet.buffers.name
+			local typed_back = sheet.focus == "name" or sheet.saving == "name" or sheet.unsaved and table.find(sheet.unsaved, "name")
+			if buf and buf.text == sheet.original.name and not typed_back then Edit.set(buf, name) end
+			sheet.original.name, sheet.values.name, sheet.presence.name = name, name, true
+		end
 	end
 end
 
@@ -1109,19 +1177,25 @@ end
 
 -- The gesture takes back the last change: that change's Undo runs (about 1 s, not a new plan), only if the disk
 -- still holds what it wrote. Kit refuses it before any write, and then `fallback` plans the gesture, with no word.
-local function undo_instead(st, flight, fallback)
+-- `ended` hears whether the Undo ran when no plan follows.
+local function undo_instead(st, flight, ended, fallback)
 	local id = st.undo.id
 	st.write.form, st.write_focus = nil, nil
-	st.callbacks.focus("main.app")
+	if not st.unattended then st.callbacks.focus("main.app") end
 	if flight then flight.at = now(st); st.optimistic = flight end
 	change(st, "undo", id, nil, true, function(raw, why)
 		if raw and not why then
+			ended(true)
 			st.local_undo = nil
 			if flight then flight.done = true end
 			return
 		end
 		if st.optimistic == flight then st.optimistic = nil end
-		if raw and raw.id == id and not raw.retryable then fallback() else Write.drop_waiting(st) end
+		if raw and raw.id == id and not raw.retryable then fallback()
+		else
+			ended(false)
+			Write.drop_waiting(st)
+		end
 	end)
 end
 
@@ -1171,10 +1245,23 @@ function plan(st, draft, quick_cell, direct, opts)
 		flight = { op = verb_of(st, draft), items = items, spheres = {}, at = now(st), project = draft.inProjects and draft.inProjects[1],
 			list = draft.list }
 	end
+	-- An edit of an item's fields: its field shows that it saves, and its refusal goes back to the field it names.
+	local commit = field_commits[draft]
+	local saving = commit and sheet_of(st, commit.item)
+	if saving then saving.saving = commit.key end
+	-- The field no longer saves; a sheet left before goes once nothing in it waits.
+	local function unmark()
+		if not saving then return end
+		saving.saving = nil
+		if not waits(saving) then forget_left(st, saving) end
+	end
 	local gesture = gesture_of(st, draft)
 	if direct and not (opts and opts.planned) and st.undo and st.undo.id and not (st.write_busy or st.recover_id or st.recovery
 		or st.consent_pending or write.request) and Write.inverse(st.undo.gesture, gesture) then
-		undo_instead(st, flight, function()
+		undo_instead(st, flight, function(undone)
+			if undone and commit then Write.field_saved(st, commit) end
+			unmark()
+		end, function()
 			plan(st, draft, quick_cell, direct, { what = opts and opts.what, flight = opts and opts.flight, planned = true })
 		end)
 		return
@@ -1183,29 +1270,24 @@ function plan(st, draft, quick_cell, direct, opts)
 	write.consentTarget, write.consentTargets = nil, nil
 	write.quick_cell, write.gesture = quick_cell, gesture
 	write.what = opts and opts.what
-	-- An edit of an item's fields: its refusal goes back to the field it names.
-	local commit = field_commits[draft]
-	local fields = st.fields
-	if commit and fields and fields.item == commit.item then fields.saving = commit.key end
 	if Write.has_input(form) then
 		form.projects, write.pending = draft.projects, form
 	end
 	write.request, write.plan, write.form, write.stale, st.write_focus = draft, nil, nil, nil, nil
 	persist(st)
-	st.callbacks.focus("main.app")
+	-- The plan after a refused Undo starts by itself too.
+	if not (st.unattended or opts and opts.planned) then st.callbacks.focus("main.app") end
 	-- A learned skill's move is this plan request: the CLI's `move-learned` verb takes no `--direct`.
 	local input = if draft.op == "move-learned" then { op = "file-in", name = draft.name, learnedSphere = draft.sphere } else draft
 	if flight then flight.at = now(st) end
 	if flight then st.optimistic = flight end
-	-- The open field that waits on this change.
-	local saving = commit and st.fields and st.fields.item == commit.item and st.fields or nil
 	-- The end of the write: the field and the marks follow it.
 	local function landed(done)
-		if saving and saving.saving == commit.key then saving.saving = nil end
 		if done and done.phase == "done" then
 			if commit then Write.field_saved(st, commit) end
 			if flight then flight.done = true end
 		elseif flight and st.optimistic == flight then st.optimistic = nil; Write.drop_waiting(st) end
+		unmark()
 	end
 	local function replied(raw, why)
 		if raw and write.consent_retry == draft then write.consent_retry, write.consent_direct = nil, nil end
@@ -1213,7 +1295,7 @@ function plan(st, draft, quick_cell, direct, opts)
 		-- A field left in the item's details: its own refusal shows at that field (C17), now or when
 		-- the item opens again.
 		if commit then
-			if st.fields and st.fields.item == commit.item then st.fields.saving = nil end
+			unmark()
 			if why and raw and type(raw.field) == "string" and not (raw.consentTarget or raw.chezmoiOwner) then
 				write.request, write.error = nil, nil
 				Write.field_refused(st, commit, raw.field, why, raw.fieldChanged == true)
@@ -1333,9 +1415,11 @@ function plan(st, draft, quick_cell, direct, opts)
 				if st.recover_id == id then st.recover_id, st.recover_op = nil, nil end
 				write.auto = nil
 				replied(raw, why)
+				-- The scan whose reply came during the call was dropped as old: it runs again.
+				if st.next_scan and not st.write_busy then st.write_scan(true) end
 			else
 				-- No answer: the journal says whether Kit wrote.
-				if saving and saving.saving == commit.key then saving.saving = nil end
+				unmark()
 				if flight and st.optimistic == flight then st.optimistic = nil; Write.drop_waiting(st) end
 				Write.restore(st, why)
 			end
@@ -1994,8 +2078,9 @@ function Write.field_saved(st, commit)
 	local drafts = item_drafts(st, commit.item)
 	local draft = drafts and drafts[commit.key]
 	if draft then draft.value, draft.present, draft.error, draft.conflict, draft.rebase = value, present, nil, nil, nil end
-	local sheet = st.fields
-	if not sheet or sheet.item ~= commit.item then return end
+	local sheet = sheet_of(st, commit.item)
+	-- Fields that Kit still reads, or could not read, show the draft against the file once they are read.
+	if not sheet or sheet.loading or sheet.load_error then persist(st); return end
 	sheet.values[commit.key], sheet.presence[commit.key] = value, present
 	if commit.key ~= "condition" then sheet.original[commit.key] = commit.text
 	else
@@ -2019,6 +2104,10 @@ function Write.field_refused(st, commit, field, why, changed)
 	-- The text in the field now, which may have grown since the save started, is the draft to keep.
 	if open then note_draft(st, sheet, commit.key) end
 	local drafts = item_drafts(st, commit.item)
+	-- A switch whose refusal has no place to show, unless a newer press waits as not saved.
+	if commit.key == "alwaysApply" and (changed or not open) and not (drafts and drafts.alwaysApply) then
+		Write.keep_always(st, commit.item, commit.value == true)
+	end
 	local key = if field == "condition" then "condition" else field
 	local draft = drafts and drafts[key]
 	if changed then
@@ -2083,7 +2172,7 @@ function Write.load_fields(st, item)
 			if st.fields ~= shown or shown.reload ~= sheet then return end
 			-- What the reader did while Kit read: the field in use, a caret asked for, a field left.
 			shown.reload = nil
-			sheet.focus, sheet.want, sheet.unsaved = shown.focus, shown.want, shown.unsaved
+			sheet.focus, sheet.want, sheet.unsaved, sheet.always_queued = shown.focus, shown.want, shown.unsaved, shown.always_queued
 			-- What the reader opened while Kit read.
 			sheet.adding = shown.adding
 			for name in shown.shown or {} do sheet.shown[name] = true end
@@ -2092,7 +2181,8 @@ function Write.load_fields(st, item)
 		sheet.loading = nil
 		if why or not raw or type(raw.fields) ~= "table" then
 			sheet.load_error = why or "Kit cannot read the fields of this item"
-			sheet.focus, sheet.unsaved = nil, nil
+			if sheet.always_queued ~= nil then Write.keep_always(st, sheet.item, sheet.always_queued) end
+			sheet.focus, sheet.unsaved, sheet.always_queued = nil, nil, nil
 		else
 			for _, field in raw.fields do
 				local key = field.key
@@ -2176,28 +2266,72 @@ function Write.load_fields(st, item)
 		end
 		if sheet.want then Write.focus_wanted(st) end
 		-- A field left while Kit read saves now; a write since the read starts another.
-		if shown then Write.sync_fields(st) end
+		if shown or waits(sheet) then Write.sync_fields(st) end
 		if st.active then st.callbacks.render() end
 	end)
 end
 
+-- Defined below: they save what the reader left.
+local set_always: any
+
+-- Saves the next thing that waits in the fields of an item the reader left; true when a write starts. What
+-- cannot save stays a draft, which the field shows when the item opens again.
+local function run_left(st)
+	local write = st.write
+	if not st.left_fields or not st.model or st.provisional or not Write.ready(st) or write.form or write.request or write.plan then return false end
+	while st.left_fields do
+		local sheet = st.left_fields[1]
+		local item = Write.item(st, sheet.item)
+		-- After a rename the rows still hold the old name: the scan on its way brings the item.
+		if not item and (st.pending or st.next_scan) then return false end
+		if item and Write.can_edit(item) and sheet.unsaved then
+			local name = table.remove(sheet.unsaved, 1)
+			if #sheet.unsaved == 0 then sheet.unsaved = nil end
+			if unattended(st, Write.commit_field, st, name, sheet) then return true end
+		elseif item and Write.can_edit(item) and sheet.always_queued ~= nil and not write.parked and not (write.picked and #write.picked > 0) then
+			local on = sheet.always_queued
+			sheet.always_queued = nil
+			if on ~= Write.always(sheet) then
+				unattended(st, set_always, st, item, on, sheet.values.alwaysApply, sheet.presence.alwaysApply == true, sheet)
+				return true
+			end
+		else
+			if sheet.always_queued ~= nil then Write.keep_always(st, sheet.item, sheet.always_queued) end
+			forget_left(st, sheet)
+		end
+	end
+	return false
+end
+
 -- The open item's fields, read again after a write (`st.writes`) and dropped when no editable item is open.
+-- What waits in the fields of an item the reader left saves first.
 function Write.sync_fields(st)
 	local item = st.model and not st.model.managed_on and Write.item(st, st.selected)
-	if not item or not Write.can_edit(item) then st.fields = nil; return end
+	if item and not Write.can_edit(item) then item = nil end
+	if st.fields and not (item and st.fields.item == item.key) then Write.leave_fields(st) end
+	if item then
+		for _, left in st.left_fields or {} do
+			if left.item == item.key then
+				if st.fields then absorb(st, st.fields, left) else st.fields = left; forget_left(st, left) end
+				break
+			end
+		end
+	end
+	run_left(st)
+	if not item then return end
 	local sheet = st.fields
-	if not sheet or sheet.item ~= item.key then Write.load_fields(st, item)
+	if not sheet then Write.load_fields(st, item)
 	elseif sheet.loading or sheet.reload or sheet.saving or st.write_busy or st.recover_id then return
 	elseif sheet.unsaved and not st.write.form then
 		-- A field left while another write ran saves now; one that starts no write gives way to the next.
 		local name = table.remove(sheet.unsaved, 1)
 		if #sheet.unsaved == 0 then sheet.unsaved = nil end
-		if not Write.commit_field(st, name) then Write.sync_fields(st) end
+		if not unattended(st, Write.commit_field, st, name) then Write.sync_fields(st) end
 	elseif sheet.always_queued ~= nil then
 		-- Always pressed while that write ran: saved now, if it still changes the switch.
 		local on = sheet.always_queued
 		sheet.always_queued = nil
-		if on ~= Write.always(sheet) then Write.act(st, "kit-w-always", if on then "on" else "off", item) end
+		if on ~= Write.always(sheet) then unattended(st, Write.act, st, "kit-w-always", if on then "on" else "off", item) end
 	elseif sheet.writes ~= st.writes then Write.load_fields(st, item) end
 end
 
@@ -2218,11 +2352,12 @@ Write.fault_field = fault_field
 -- Always (a rule's `alwaysApply`) saves when it is pressed, through the direct path: on, or off, which takes
 -- the key out of the file. `expected`/`present`: the value the file holds now. With the item's fields open,
 -- the switch shows the new state at once and a refusal shows under it (`field_commits`).
-local function set_always(st, item, on, expected, present)
+-- `left`: the fields of an item the reader left.
+function set_always(st, item, on, expected, present, left)
 	local draft = item_request(item, "edit")
 	draft.fields = { alwaysApply = if on then true else st.api.json.null }
 	draft.expected, draft.expectedPresent = { alwaysApply = expected }, { alwaysApply = present }
-	local sheet = st.fields
+	local sheet = left or st.fields
 	drop_draft(st, item.key, "alwaysApply")
 	if sheet and sheet.item == item.key and not sheet.loading then
 		field_commits[draft] = { item = item.key, key = "alwaysApply", value = draft.fields.alwaysApply }
@@ -2327,8 +2462,9 @@ local function field_value(st, sheet, name, text)
 end
 
 -- Saves one field when it changed; false when nothing starts (no change, a problem, a write running).
-function Write.commit_field(st, name)
-	local sheet = st.fields
+-- `left`: the fields of an item the reader left.
+function Write.commit_field(st, name, left)
+	local sheet = left or st.fields
 	local item = sheet and Write.item(st, sheet.item)
 	if not item or sheet.loading or sheet.load_error or st.write.form then return false end
 	-- While a write runs or Kit reads the fields again, the save waits: for its turn, and the values it must expect.

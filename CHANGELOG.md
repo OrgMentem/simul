@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.471.5
+
+- In Kit, an item that lost its name to another item now says **Name taken by** and that item's bundle, for example "Name taken by review". The shorter text leaves room for the item's own bundle on the phone.
+
 ## Changes in 0.471.4
 
 - A slash command works again for an awake omp with Simul's extension when Simul cannot run Tern's command-line tool; it can take about ten seconds. Since 0.470.2, Simul refused it when the agent had been idle for about a minute.

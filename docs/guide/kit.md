@@ -120,7 +120,7 @@ In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow d
 
 - **Turn on** removes `enabled: false` from a skill, a rule or an MCP server that its file turns off. It applies at once, with **Undo**.
 - **Fix** opens a skill with a blank description, with the caret in **Description**.
-- **Rename** opens a Lost item, with the caret in **Name**. The fault names the item that took the name, for example "Lost to review's test-runner".
+- **Rename** opens a Lost item, with the caret in **Name**. The fault names the bundle whose item took the name, for example "Name taken by review".
 - **Open line** opens a rule with a possible secret in the editor at that line. **Not a secret** hides the notice until the file changes.
 
 You can dismiss a notice about a disabled item or a name clash. The entry returns when its file changes. **Undo** in the foot takes back **Dismiss** and **Not a secret**. On the phone, each item has one row with its reason, its fix and **Dismiss**. Hold the row for its other actions. To dismiss several faults together, tap **Select**, tap the rows, then select **Dismiss**. A fault that you cannot dismiss stays in the list. If Kit cannot read a file, select the notice to open it. That notice stays until you fix the file. On the phone, a single fault shows in **Needs you** with its fix. Touch and hold the line for its other actions. The details of an item also show its notices, such as **Open line** for a possible secret.

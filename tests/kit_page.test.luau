@@ -1392,8 +1392,17 @@ do
 		local count = many.faults
 		check("a phone's row of an item off in its file says so, with Turn on and Dismiss",
 			says("off-one") == "Off in its file · " .. label .. ", Turn on kit-w-row-on=" .. at["off-one"] .. ", Dismiss kit-seen=" .. at["off-one"])
-		check("a Lost row names the item that took the name, with Rename", says("lost-one"):find("^Lost to ") ~= nil
+		check("a Lost row names what took the name, with Rename", says("lost-one"):find("^Name taken by /review/skills/lost%-one/SKILL%.md · ") ~= nil
 			and says("lost-one"):find("Rename kit-w-row-rename=" .. at["lost-one"] .. ", Dismiss", 1, true) ~= nil)
+		do
+			local loser = { kind = "skill", name = "x", path = "/a/x" }
+			local winner = { kind = "skill", name = "x", path = "/b/x", group = { label = "review" } }
+			local model = { home = "/home/u", by_name = { ["skill\0x"] = { loser, winner } } }
+			check("a Lost reason names the winner's bundle, or a file that Kit does not list",
+				Model.lost_to(model, loser, "Shadowed by /b/x") == "Name taken by review"
+				and Model.lost_to(model, loser, "Shadowed by /home/u/c/x") == "Name taken by ~/c/x"
+				and Model.lost_to(model, loser, "Another cause") == "Another cause")
+		end
 		check("a possible secret's row opens its line and has no Dismiss",
 			says("deploy") == "Possible secret · Line 17 · " .. label .. ", Open line kit-proactive-line=" .. many.stamp .. ":1")
 		local hold = by_key(row_of("deploy"), "n").p.actions.hold

@@ -325,14 +325,14 @@ function Model.load(raw)
 end
 
 -- A Lost cell's reason names the file whose item took the name ("Shadowed by /…/review/agents/test-runner.md").
--- Said as that item: "Lost to review's test-runner"; a file Kit does not list keeps its short path.
+-- Said as that item's bundle, since both have one name: "Name taken by review"; a file Kit does not list keeps its short path.
 function Model.lost_to(model, item, reason)
 	local path = type(reason) == "string" and reason:match("^Shadowed by (.+)$")
 	if not path then return reason end
 	for _, other in model.by_name[item.kind .. "\0" .. item.name] or {} do
-		if other ~= item and other.path == path then return "Lost to " .. other.group.label .. "'s " .. other.name end
+		if other ~= item and other.path == path then return "Name taken by " .. other.group.label end
 	end
-	return "Lost to " .. Model.short(path, model.home)
+	return "Name taken by " .. Model.short(path, model.home)
 end
 
 -- A cell's reason as the page says it: no absolute path. A Lost cell keeps the

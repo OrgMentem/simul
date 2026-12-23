@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Git commit-msg hook: the message check of tools/push, before the commit exists.
+
+For the maintainer: it needs the private lists (tools/public_policy.py). Turn it
+on in a checkout with: ln -s ../../tools/commit-msg .git/hooks/commit-msg
+"""
+
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from public_policy import Policy, Stop, private_dir, text_of  # noqa: E402
+
+# Git cuts the message here; lines that start with # may stay in it, so they count.
+SCISSORS = "# ------------------------ >8 ------------------------\n"
+
+
+def main():
+    message = text_of(Path(sys.argv[1]).read_bytes()).split(SCISSORS, 1)[0]
+    try:
+        policy = Policy(private_dir(push=False))
+    except Stop as error:
+        sys.exit(f"commit-msg: {error}")
+    rules = sorted({rule for _, rule in policy.hits(message)})
+    for rule in rules:
+        print(f"commit-msg: the message matches private-patterns.txt line {rule}", file=sys.stderr)
+    return 1 if rules else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

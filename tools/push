@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Check every commit that public main does not have yet, then push one commit to it.
+
+usage: tools/push COMMIT [--check] [--seen PATH]...
+
+The check fetches public main and needs it to be an ancestor of COMMIT, with
+one root. It reads every commit in between, merges included, not only the end
+state: message, author and committer, every path of each tree, submodules, link
+targets, every new file against the private lists, and gitleaks. A new image or
+other binary file stops it until --seen names the file: open it first.
+
+--check does everything except the push. The push sends COMMIT to main without
+force or tags, and fails if main moved after the check.
+
+This stops accidents. It is no wall against a deliberate way around it. Only
+the maintainer publishes: the private lists are in dev/publish/.
+tools/public_policy.py names the environment variables.
+
+Exit: 0 done or nothing new; 1 a check or the push failed; 2 usage.
+"""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from public_policy import (  # noqa: E402
+    REPO, Policy, Scan, Stop, git, guarded_push, needs_a_look, private_dir, public_root, public_url,
+    read_blobs, read_remote, setup, tree_entries)
+
+
+def is_ancestor(older, newer):
+    code = subprocess.run(["git", "-C", str(REPO), "merge-base", "--is-ancestor", older, newer]).returncode
+    if code > 1:
+        raise Stop(f"cannot compare {older} and {newer}")
+    return code == 0
+
+
+def oids(*args):
+    return git("rev-list", *args).decode("utf-8", "surrogateescape").splitlines()
+
+
+def check(policy, base, commit, commits, seen):
+    """Findings in the commits above base."""
+    scan = Scan(policy)
+    new = {line.split(" ", 1)[0] for line in oids("--objects", commit, f"^{base}")}
+    checked, wanted = set(), []
+    for sha in commits:
+        scan.commit(sha)
+        for mode, kind, oid, path in tree_entries(sha):
+            if (path, mode, oid) in checked:
+                continue
+            checked.add((path, mode, oid))
+            scan.path(path, sha)
+            if kind == "commit":
+                scan.add(path, sha, "submodule entry")
+            # Link targets are read even when the blob is already public.
+            elif kind == "blob" and (oid in new or mode == "120000"):
+                wanted.append((sha, mode, oid, path))
+    blobs = read_blobs(oid for _, _, oid, _ in wanted)
+    for sha, mode, oid, path in wanted:
+        scan.content(path, sha, blobs[oid], path=path, oid=oid if oid in new else None)
+        if mode != "120000" and path not in seen and needs_a_look(path, blobs[oid]):
+            scan.add(path, sha, "new binary file: open it, then pass --seen with its path", key=(path, oid))
+    return scan.report()
+
+
+def run(args):
+    setup()
+    policy = Policy(private_dir(push=not args.check))
+    url = public_url()
+    commit = git("rev-parse", "--verify", "--end-of-options", f"{args.commit}^{{commit}}").decode().strip()
+    grafts = Path(git("rev-parse", "--path-format=absolute", "--git-path", "info/grafts").decode().strip())
+    if git("rev-parse", "--is-shallow-repository").strip() == b"true" or grafts.exists():
+        raise Stop("cannot check a shallow or grafted history")
+    base = read_remote(url, "refs/heads/main").get("refs/heads/main")
+    if not base:
+        raise Stop("the public repository has no main")
+    git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", url, base)
+    if is_ancestor(commit, base):
+        print(f"push: {commit[:12]} is already in public main; nothing to push")
+        return 0
+    if oids("--max-parents=0", commit) != [public_root()]:
+        raise Stop(f"{commit[:12]} does not have the public root as its only root")
+    if not is_ancestor(base, commit):
+        raise Stop(f"public main {base[:12]} is not in {commit[:12]}; fetch and integrate it first")
+    commits = oids("--reverse", "--topo-order", commit, f"^{base}")
+    findings = check(policy, base, commit, commits, {path.removeprefix("./") for path in args.seen})
+    for line in findings:
+        print(line, file=sys.stderr)
+    if findings:
+        print(f"push: {len(findings)} finding(s) in {len(commits)} commit(s); nothing was pushed", file=sys.stderr)
+        return 1
+    print(f"push: {len(commits)} commit(s) above public main {base[:12]} pass")
+    if not args.check:
+        guarded_push(url, [(commit, "refs/heads/main", base)])
+        print(f"push: public main is {commit[:12]}")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="tools/push", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("commit", metavar="COMMIT")
+    parser.add_argument("--check", action="store_true", help="check, do not push")
+    parser.add_argument("--seen", action="append", default=[], metavar="PATH",
+                        help="a new binary file that someone has looked at")
+    try:
+        return run(parser.parse_args())
+    except Stop as error:
+        print(f"push: {error}", file=sys.stderr)
+    except OSError as error:
+        print(f"push: {error.strerror}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

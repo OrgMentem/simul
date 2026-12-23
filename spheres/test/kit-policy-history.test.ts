@@ -19,7 +19,7 @@ const EDIT = path.join(import.meta.dir, "../src/edit.ts");
 const SHELL = path.join(import.meta.dir, "../tools/spheres-write.sh");
 const SNAPSHOT = "policy/spheres.json";
 // The old-writer cases read Kit 0.382.0 from git; a release folder has no .git.
-const OLD_KIT = Bun.spawnSync(["git", "-C", import.meta.dir, "cat-file", "-e", "8ec54060^{commit}"], { stderr: "ignore" }).exitCode === 0;
+const OLD_KIT = Bun.spawnSync(["git", "-C", import.meta.dir, "cat-file", "-e", "2067d443^{commit}"], { stderr: "ignore" }).exitCode === 0;
 
 function history(start = true) {
 	const f = fixture();
@@ -273,7 +273,7 @@ test("a hand edit, chezmoi apply and an older writer between two images stop the
 		// The pre-slice-15 shell writer (0.382.0) records nothing.
 		// It checks Kit consent with the package's own owners module, so it sits in a package layout.
 		if (OLD_KIT) {
-			const older = write(f.rel("old/tools/spheres-write.sh"), f.sh(["-C", path.join(import.meta.dir, ".."), "show", "8ec54060:tools/spheres-write.sh"]));
+			const older = write(f.rel("old/tools/spheres-write.sh"), f.sh(["-C", path.join(import.meta.dir, ".."), "show", "2067d443:tools/spheres-write.sh"]));
 			fs.symlinkSync(path.join(import.meta.dir, "../src"), f.rel("old/src"));
 			f.tsWrite(withDeny(f.raw(), "before-old"));
 			f.shellWrite(withDeny(f.raw(), "old"), undefined, older);
@@ -568,14 +568,14 @@ test("a second host copies a clone's policy/spheres.json as a plain file", () =>
 	} finally { f.close(); }
 }, 120_000);
 
-test.skipIf(!OLD_KIT)("Kit 0.382.0 (8ec54060) with policy-images present: recover and entries work, and its Apply still commits items", () => {
+test.skipIf(!OLD_KIT)("Kit 0.382.0 (2067d443) with policy-images present: recover and entries work, and its Apply still commits items", () => {
 	const f = history();
 	try {
 		f.tsWrite(withDeny(f.raw(), "pending"));
 		expect(f.images()).toHaveLength(1);
 		const old = f.rel("old-simul");
 		fs.mkdirSync(old);
-		const archive = Bun.spawnSync(["sh", "-c", `git -C "$1" archive 8ec54060 spheres | tar -x -C "$2"`, "sh", path.join(import.meta.dir, "../.."), old], { stderr: "pipe" });
+		const archive = Bun.spawnSync(["sh", "-c", `git -C "$1" archive 2067d443 spheres | tar -x -C "$2"`, "sh", path.join(import.meta.dir, "../.."), old], { stderr: "pipe" });
 		expect(archive.stderr.toString()).toBe("");
 		const engine = path.join(old, "spheres/src/kit/engine/cli.ts"), scanner = path.join(old, "spheres/src/kit/scan.ts");
 		const code = `import {kitWriteCli} from ${JSON.stringify(engine)}; import {scanKit,projectKit} from ${JSON.stringify(scanner)}; process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,forecast)=>projectKit(scan,dir,planned,undefined,forecast==="init")));`;

@@ -47,7 +47,7 @@ You can also read the guide on the [documentation site](https://orgmentem.github
 
 - Read the [guide](https://github.com/OrgMentem/simul/blob/main/docs/index.md) for Agents, Arena, replies and phone use.
 - Look up [Simul keys](https://github.com/OrgMentem/simul/blob/main/docs/reference/keys.md) or see the other reference pages in the [documentation](https://github.com/OrgMentem/simul/blob/main/docs/index.md#where-to-go-next).
-- See [Contributing](https://github.com/OrgMentem/simul/blob/main/CONTRIBUTING.md) for the documentation rules, tests and site build.
+- See [Contributing](https://github.com/OrgMentem/simul/blob/main/CONTRIBUTING.md) to send a change, and for the tests, documentation rules and site build.
 
 ## Licence
 

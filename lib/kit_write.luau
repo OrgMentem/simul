@@ -927,15 +927,49 @@ local function close_later(st, next_id)
 	end
 end
 
--- What the reader typed for an item goes with it to its new key.
-local function move_drafts(st, from, to)
+-- A rename, or its Undo, gave the item at key `from` the key `to` and on disk the name `name`: what the reader
+-- typed for it goes along. A typed name that differs still waits, and expects what the file now holds, which
+-- the next read gives (`rebase`). An MCP server's name is its key, and no field.
+function Write.moved(st, from, to, name, kind)
 	for _, drafts in { st.field_drafts or {}, st.project_drafts or {} } do
-		local typed = drafts[from]
-		if typed ~= nil then
-			drafts[from] = nil
-			if type(typed) ~= "table" or next(typed) then drafts[to] = typed end
+		if drafts[from] ~= nil then drafts[to], drafts[from] = drafts[from], nil end
+	end
+	local typed = st.field_drafts and st.field_drafts[to]
+	local draft = typed and typed.name
+	if draft then
+		if kind ~= "mcp" and draft.text:match("^%s*(.-)%s*$") ~= name then
+			draft.value, draft.present, draft.error, draft.conflict, draft.rebase = nil, nil, nil, nil, true
+		else
+			typed.name = nil
+			if not next(typed) then st.field_drafts[to] = nil end
 		end
 	end
+	if st.selected == from then st.selected, st.cursor_key = to, to
+	elseif st.cursor_key == from then st.cursor_key = to end
+	-- The open fields go along, with what waits to save (`unsaved`, `always_queued`).
+	local sheet = st.fields
+	if sheet and sheet.item == from then
+		sheet.item = to
+		if kind ~= "mcp" then sheet.original.name, sheet.values.name, sheet.presence.name = name, name, true end
+	end
+end
+
+-- Every reply of a change, its Undo or a recovery of either passes here: when it says that a rename is now on
+-- disk, or gone from it, the item's typed text follows. An Undo's journal names the rename that it takes back,
+-- so the count of `undo-` on its `op` says which way the disk went.
+local function follow_rename(st, raw)
+	local renamed, from = raw.renamed, raw.selection and raw.selection[1]
+	if not (renamed and from and type(renamed.path) == "string" and type(renamed.name) == "string") then return end
+	local old = Model.key(from)
+	local new = Model.key({ kind = from.kind, path = renamed.path, name = renamed.name })
+	-- Recovery kept the disk as it is: the next full scan says which of the two names the item has.
+	if raw.phase == "kept" then st.either = { old, new }; return end
+	-- A journal with an Undo of its own is not the last word: that Undo's reply is.
+	if raw.phase ~= "undone" and (raw.phase ~= "done" or type(raw.undo) == "string") then return end
+	local op, undos = tostring(raw.op), 0
+	while op:sub(1, 5) == "undo-" do op, undos = op:sub(6), undos + 1 end
+	if (undos % 2 == 1) ~= (raw.phase == "undone") then Write.moved(st, new, old, from.name, from.kind)
+	else Write.moved(st, old, new, renamed.name, from.kind) end
 end
 
 local function applied(st, raw)
@@ -951,32 +985,6 @@ local function applied(st, raw)
 			if st.write.what then st.undo.what = st.write.what else Write.name_undo(st, plan) end
 		end
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
-	-- A new name is a new item: its details stay open, and Undo opens the old one again.
-	-- The reply says so itself, also one read back from the journal (`Write.restore`), which left no draft here.
-	local renamed, from = raw.renamed, raw.selection and raw.selection[1]
-	if renamed and from and type(renamed.path) == "string" and type(renamed.name) == "string" then
-		local key = Model.key({ kind = from.kind, path = renamed.path, name = renamed.name })
-		if st.undo and st.undo.id == raw.id then st.undo.reselect, st.undo.renamed = Model.key(from), key end
-		if st.selected == Model.key(from) then st.selected, st.cursor_key = key, key end
-		-- Text typed in its fields goes with it. A name typed since the rename started still waits to save,
-		-- and expects the name that it now has. An MCP server's name is its key, and no field.
-		local drafts = st.field_drafts and st.field_drafts[Model.key(from)]
-		local name = drafts and drafts.name
-		if name then
-			if from.kind ~= "mcp" and name.text:match("^%s*(.-)%s*$") ~= renamed.name then
-				name.value, name.present, name.error, name.conflict = renamed.name, true, nil, nil
-			else drafts.name = nil end
-		end
-		move_drafts(st, Model.key(from), key)
-		-- The open fields go with it, with what waits to save (`unsaved`, `always_queued`).
-		local sheet = st.fields
-		if sheet and sheet.item == Model.key(from) then
-			sheet.item, sheet.original.name = key, renamed.name
-			-- The rename wrote `name` into the file, so a waiting name save expects it there. An MCP server's name
-			-- is its key, and no field.
-			if from.kind ~= "mcp" then sheet.values.name, sheet.presence.name = renamed.name, true end
-		end
-	end
 	st.write = { source_only = st.write.source_only }
 	if st.git then st.git.result = nil end
 	-- A phone's picks of items that cannot move go with the others: Undo takes the foot.
@@ -1013,6 +1021,7 @@ function Write.restore(st, failed)
 		local started = raw ~= nil and raw.phase ~= nil and raw.phase ~= "planned" and not (raw.missing or raw.retryable)
 		if started or failed and not (raw and raw.retryable) then st.write.consent_retry, st.write.consent_direct = nil, nil end
 		if not why and raw then
+			follow_rename(st, raw)
 			if raw.phase == "pending" or raw.actions and #raw.actions > 0 then st.recovery = raw
 			elseif st.recover_op == "undo" and raw.phase == "done" and type(raw.undo) == "string" and not raw.parent then
 				st.recover_id = raw.undo
@@ -1502,6 +1511,7 @@ function settled(st, cmd, id, choice, exact, complete)
 		st.project_result, st.project_pending, st.project_error = nil, nil, nil
 		local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
 		local owner = Write.owner_result(st)
+		if not why and raw then follow_rename(st, raw) end
 		if not why and raw and raw.phase == "pending" then
 			st.recovery, st.recover_id = raw, raw.id
 		elseif not why and raw then
@@ -1510,12 +1520,6 @@ function settled(st, cmd, id, choice, exact, complete)
 				applied(st, raw)
 			elseif st.undo and (kept_closes_undo(raw, st.undo.id) or raw.op ~= "restore-new-sphere-folders"
 				and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id)) then
-				-- Undo of a rename opens the item under its old name again.
-				local reselect = st.undo.reselect
-				if reselect and cmd == "undo" then
-					if st.undo.renamed then move_drafts(st, st.undo.renamed, reselect) end
-					if st.selected then st.selected, st.cursor_key = reselect, reselect end
-				end
 				st.undo = nil
 			end
 			if from_apply and choice == "put-back" then st.write = { source_only = write.source_only } end
@@ -1967,7 +1971,8 @@ end
 
 -- Records the field's text as a draft while it differs from the file, else drops its draft.
 local function note_draft(st, sheet, name)
-	if name == "try" then return end
+	-- `try` holds no field's text, and the Always switch holds none at all: its draft is the press that waits.
+	if name == "try" or name == "alwaysApply" then return end
 	local key = if name == "condition" or name:match("^regex%-") then "condition" else name
 	local dirty = if key == "condition" then Write.conditions_changed(sheet)
 		else sheet.buffers[key] ~= nil and sheet.buffers[key].text ~= sheet.original[key]
@@ -1985,7 +1990,7 @@ function Write.field_saved(st, commit)
 	if not present then value = nil end
 	local drafts = item_drafts(st, commit.item)
 	local draft = drafts and drafts[commit.key]
-	if draft then draft.value, draft.present, draft.error, draft.conflict = value, present, nil, nil end
+	if draft then draft.value, draft.present, draft.error, draft.conflict, draft.rebase = value, present, nil, nil, nil end
 	local sheet = st.fields
 	if not sheet or sheet.item ~= commit.item then return end
 	sheet.values[commit.key], sheet.presence[commit.key] = value, present
@@ -1994,8 +1999,12 @@ function Write.field_saved(st, commit)
 		table.clear(sheet.original_conditions)
 		for i, text in commit.texts do sheet.original_conditions[sheet.conditions[i] or "saved-" .. i] = text end
 	end
-	if draft and not (if commit.key == "condition" then Write.conditions_changed(sheet) else sheet.buffers[commit.key].text ~= commit.text) then
-		drop_draft(st, commit.item, commit.key)
+	local waits = false
+	if draft then
+		if commit.key == "alwaysApply" then waits = draft.on ~= (value == true)
+		elseif commit.key == "condition" then waits = Write.conditions_changed(sheet)
+		else waits = sheet.buffers[commit.key].text ~= commit.text end
+		if not waits then drop_draft(st, commit.item, commit.key) end
 	end
 	persist(st)
 end
@@ -2108,6 +2117,7 @@ function Write.load_fields(st, item)
 			local drafts = item_drafts(st, item.key)
 			for key, draft in drafts or {} do
 				local buf = sheet.buffers[key]
+				if draft.rebase then draft.value, draft.present, draft.rebase = sheet.values[key], sheet.presence[key] == true, nil end
 				if key == "alwaysApply" and sheet.rule then
 					if draft.on == (sheet.values.alwaysApply == true) then drafts[key] = nil
 					else sheet.shown.alwaysApply = true end

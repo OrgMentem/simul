@@ -195,7 +195,7 @@ do
 	local new = renamed_key(st)
 	assert(st.selected == new and st.field_drafts[old] == nil and st.field_drafts[new].description.text == "Typed and not saved",
 		"the typed text goes with the item under its new name")
-	assert(st.undo.id == id and st.undo.reselect == old, "Undo opens the old name again")
+	assert(st.undo.id == id)
 	print("ok a rename recovered from the journal keeps the item open with its typed text")
 end
 
@@ -367,3 +367,158 @@ do
 	assert(WriteView.verbs(st, item, button, false, false)[1].p.actions == nil)
 	print("ok Turn on waits behind another edit of the same item")
 end
+
+-- A name typed while a rename runs follows the item through every end of the rename and of its Undo: it sits
+-- under the name the file has, and its save expects that name.
+do
+	local function reply(st, extra)
+		local out = renamed_reply(st, extra.id)
+		out.selection = { { kind = "skill", path = `{bundle.path}/skills/skill-1/SKILL.md`, name = "skill-1" } }
+		for key, value in extra do out[key] = value end
+		return out
+	end
+	-- The inverse's journal names the rename that it takes back (`op` counts how often).
+	local function undone(st, id, parent) return reply(st, { id = id, parent = parent, op = "undo-edit" }) end
+	local function renaming()
+		local st, calls = fixture(1)
+		st.project_drafts = {}
+		open_fields(st)
+		leave(st, "name")
+		local old = st.model.items[1].key
+		st.field_drafts[old] = { name = { text = "go-again", value = "skill-1", present = true } }
+		st.project_drafts[old] = "/typed"
+		return st, calls, direct_id(calls[1]), old
+	end
+	local function renamed()
+		local st, calls, id, old = renaming()
+		calls[#calls].done(reply(st, { id = id }))
+		return st, calls, id, old
+	end
+	local function reload(st) st.write, st.write_busy, st.fields, st.optimistic, st.recovery = {}, nil, nil, nil, nil end
+	local function last(calls, cmd)
+		assert(calls[#calls].cmd == cmd, `expected {cmd}, got {calls[#calls].cmd}`)
+		return calls[#calls]
+	end
+	local function pending(st, id, extra)
+		local out = reply(st, { id = id, phase = "pending", actions = { "finish", "put-back" } })
+		for key, value in extra or {} do out[key] = value end
+		return out
+	end
+	local function recovered_undo(st, calls, id, choice)
+		last(calls, "recover").done(reply(st, { id = id, undo = "u1" }))
+		last(calls, "recover").done(pending(st, "u1", { parent = id, op = "undo-edit" }))
+		Write.act(st, "kit-w-recover-choice", choice)
+	end
+
+	local cases = {
+		{ "the direct reply", "new", function()
+			return renamed()
+		end },
+		{ "Apply", "new", function()
+			local st, calls, id, old = renaming()
+			calls[1].done(reply(st, { id = id, phase = "planned", effect = "hash", surprises = { "Loses one" } }))
+			Write.act(st, "kit-w-apply", id .. ":hash")
+			last(calls, "apply").done(reply(st, { id = id }))
+			return st, calls, id, old
+		end },
+		{ "Recover, finish", "new", function()
+			local st, calls, id, old = renaming()
+			calls[1].done(nil, "The command ended")
+			last(calls, "recover").done(pending(st, id))
+			Write.act(st, "kit-w-recover-choice", "finish")
+			last(calls, "recover").done(reply(st, { id = id }))
+			return st, calls, id, old
+		end },
+		{ "Recover, put back", "old", function()
+			local st, calls, id, old = renaming()
+			calls[1].done(nil, "The command ended")
+			last(calls, "recover").done(pending(st, id))
+			Write.act(st, "kit-w-recover-choice", "put-back")
+			last(calls, "recover").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "a reload during the rename", "new", function()
+			local st, calls, id, old = renaming()
+			reload(st)
+			Write.restore(st)
+			last(calls, "recover").done(reply(st, { id = id }))
+			return st, calls, id, old
+		end },
+		{ "Undo", "old", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			last(calls, "undo").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "an exact Undo", "old", function()
+			local st, calls, id, old = renamed()
+			Write.undo_source(st, id, nil, true)
+			last(calls, "undo").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "Undo from Recent changes, after a later change", "old", function()
+			local st, calls, id, old = renamed()
+			st.undo = { id = "later", op = "delete" }
+			st.history = { entries = { { id = id, op = "edit", at = 1 } } }
+			Write.act(st, "kit-w-history-undo", id)
+			last(calls, "undo").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "a recovered Undo, finish", "old", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			last(calls, "undo").done(nil, "The command ended")
+			Write.restore(st)
+			recovered_undo(st, calls, id, "finish")
+			last(calls, "recover").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+		{ "a recovered Undo, put back", "new", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			last(calls, "undo").done(nil, "The command ended")
+			Write.restore(st)
+			recovered_undo(st, calls, id, "put-back")
+			last(calls, "recover").done(reply(st, { id = "r1", parent = "u1", op = "undo-undo-edit" }))
+			return st, calls, id, old
+		end },
+		{ "a reload during the Undo", "old", function()
+			local st, calls, id, old = renamed()
+			Write.act(st, "kit-w-undo", id)
+			reload(st)
+			Write.restore(st)
+			last(calls, "recover").done(reply(st, { id = id, undo = "u1" }))
+			last(calls, "recover").done(undone(st, "u1", id))
+			return st, calls, id, old
+		end },
+	}
+
+	for _, case in cases do
+		local label, expected, run = case[1], case[2], case[3]
+		local st, calls, _, old = run()
+		local new = renamed_key(st)
+		local key, other = if expected == "new" then new else old, if expected == "new" then old else new
+		local typed = st.field_drafts[key] and st.field_drafts[key].name
+		assert(typed and typed.text == "go-again" and st.field_drafts[other] == nil, `{label}: the typed name follows the item`)
+		assert(st.project_drafts[key] == "/typed" and st.project_drafts[other] == nil, `{label}: the typed folder follows it`)
+		-- The scan shows what is on disk; the item opens, and the typed name saves.
+		local disk = if expected == "new" then "renamed" else "skill-1"
+		local item = st.model.items[1]
+		item.name, item.path, item.key = disk, `{bundle.path}/skills/{disk}/SKILL.md`, key
+		table.clear(st.model.by_key)
+		st.model.by_key[key] = 1
+		reload(st)
+		st.recover_id, st.recover_op, st.selected = nil, nil, key
+		Write.sync_fields(st)
+		last(calls, "fields").done({ fields = { { key = "name", value = disk, present = true },
+			{ key = "description", value = "Old text", present = true } } })
+		assert(st.fields.buffers.name.text == "go-again", `{label}: the field shows the typed name`)
+		st.fields.focus = "name"
+		Write.leave_field(st)
+		local save = last(calls, "plan").input
+		assert(save.expected.name == disk and save.expectedPresent.name == true and save.fields.name == "go-again",
+			`{label}: the save expects {disk}, got {save.expected.name}`)
+		print(`ok a typed name after {label}`)
+	end
+end
+

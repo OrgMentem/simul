@@ -12,6 +12,12 @@ if ! grep -Fqx '.ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 auto; al
 	echo 'FAIL the sphere options must retain content-based widths'
 	fail=1
 fi
+# The keyboard's ring is a Mac's, and a phone draws the same tree: a rule that lays a Kit part out for the
+# ring must not reach a touch client (lib/kit_walk.luau).
+if grep -n ':has(\.is-kbd)' styles/*.css spheres/styles/*.css | grep -v ':[[:space:]]*html:not(\.tn-touch) '; then
+	echo 'FAIL a rule that shows a part for the ring must start with html:not(.tn-touch)'
+	fail=1
+fi
 if ! python3 tools/carousel-css.py --check; then
 	fail=1
 fi

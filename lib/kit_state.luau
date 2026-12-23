@@ -323,7 +323,16 @@ local function receive(st, data, mode)
 		if st.callbacks.save then st.callbacks.save() end
 	end
 	-- Drafts of items that a full scan no longer finds go with them.
-	if mode == "full" then
+	-- While a write or a recovery runs, the scan can show a new name before the reply has moved the text to it.
+	if mode == "full" and not (st.write_busy or st.recover_id) then
+		local either = st.either
+		st.either = nil
+		if either then
+			local old, new = either[1], either[2]
+			if not st.model.by_key[old] then old, new = new, old end
+			local item = st.model.by_key[old] and st.model.items[st.model.by_key[old]]
+			if item and not st.model.by_key[new] then Write.moved(st, new, old, item.name, item.kind) end
+		end
 		for _, drafts in { st.field_drafts, st.project_drafts } do
 			for key in drafts do
 				if not st.model.by_key[key] then drafts[key] = nil end

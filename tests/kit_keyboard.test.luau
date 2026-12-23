@@ -3,6 +3,7 @@
 local Kit = require("../lib/kit_state")
 local View = require("../lib/kit_view")
 local Keys = require("../lib/kit_keys")
+local Model = require("../lib/kit_model")
 local Write = require("../lib/kit_write")
 
 local function check(label, ok)
@@ -839,8 +840,7 @@ do
 		renamed = { path = "/g/skills/code-reviewx/SKILL.md", name = "code-reviewx" } })
 	local kept
 	for key, drafts in st.field_drafts do if key:find("code-reviewx", 1, true) then kept = drafts.name end end
-	check("the name typed since stays with the renamed item and expects its new name",
-		kept ~= nil and kept.text == "code-reviewxy" and kept.value == "code-reviewx")
+	check("the name typed since stays with the renamed item", kept ~= nil and kept.text == "code-reviewxy")
 	Kit.leave(st)
 end
 
@@ -874,6 +874,47 @@ do
 	Kit.act(st, "kit-w-field-save", "condition")
 	local saved = take("plan")
 	check("Save writes the condition", saved ~= nil and saved.input.fields.condition ~= nil)
+	Kit.leave(st)
+end
+
+-- The switch holds no text: a save that ends while its dropped press waits ends like any other.
+do
+	local st = open_rule({ own_keys = { { keys = { "2" }, label = "Projects" } } })
+	table.clear(requests)
+	Kit.act(st, "kit-w-always", "on")
+	local first = assert(take("plan"), "no plan")
+	Kit.act(st, "kit-w-always", "off")
+	press(st, "?")
+	press(st, "escape")
+	written(first)
+	check("the first write ends and Kit reads the files again", take("scan") ~= nil)
+	Kit.leave(st)
+end
+
+-- A scan can show an item's new name before the reply moves its typed text: nothing is dropped meanwhile,
+-- and where recovery kept the disk, the scan says which name the text goes to.
+do
+	local ghost = { kind = "skill", path = "/g/skills/ghost/SKILL.md", name = "ghost" }
+	local function setup()
+		local st = open()
+		st.field_drafts[Model.key(ghost)] = { description = { text = "Typed" } }
+		st.recover_id, st.recover_op = "x", "apply"
+		return st
+	end
+	local st = setup()
+	rescan(st)
+	check("a scan during a recovery keeps the typed text", st.field_drafts[Model.key(ghost)] ~= nil)
+	Kit.leave(st)
+
+	st = setup()
+	table.clear(requests)
+	Write.restore(st)
+	reply(assert(take("recover"), "no recover"), { version = 1, id = "x", phase = "kept", op = "edit", selection = { ghost },
+		renamed = { path = "/g/skills/code-review/SKILL.md", name = "code-review" } })
+	reply(assert(take("scan"), "no scan"), scan())
+	local drafts = st.field_drafts[item_of(st, "code-review").key]
+	check("after a kept recovery the text goes to the name on disk",
+		drafts ~= nil and drafts.description.text == "Typed" and st.field_drafts[Model.key(ghost)] == nil)
 	Kit.leave(st)
 end
 

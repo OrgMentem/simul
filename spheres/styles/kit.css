@@ -764,7 +764,7 @@ html.tn-touch .kit-layer .kbds { display: none; }
    holds the ring. */
 @container kitpane (width <= 640px) {
 	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel) { display: none; }
-	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel):has(.is-kbd) { display: flex; position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+	html:not(.tn-touch) .ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel):has(.is-kbd) { display: flex; position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
 	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
 	.ar-app.is-kit .kit-r > .kit-cells { display: none; }
 	html.tn-touch .ar-app.is-kit :is(.kit-only-dk, .kit-mx-h) { display: none; }

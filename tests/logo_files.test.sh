@@ -14,9 +14,9 @@ file app/lfs/logo.png 130
 file app/node_modules/x/logo.png 1853
 file app/.git/logo.png 1853
 file app/bookmark.png 1853
-cp lib/logo_files.luau "$tmp/logo_files.luau"
+cp -R lib "$tmp/lib"
 cat >"$tmp/argv.luau" <<LUA
-for _, word in require("./logo_files").argv({ "$root", "$root/none" }) do print(word) end
+for _, word in require("./lib/logo_files").argv({ "$root", "$root/none" }) do print(word) end
 LUA
 argv=()
 while IFS= read -r word; do argv+=("$word"); done < <(luau "$tmp/argv.luau")

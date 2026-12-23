@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.462.0
+
+- On a project's page, **File** in the mark menu also offers the logo and icon images from the project's own folder. The logos that other projects use still come first.
+- The search for logo images no longer looks through your whole home folder when a project or a sphere has its folder there.
+
 ## Changes in 0.461.0
 
 - **Open** beside `/extensions`, `/context`, `/model` or `/settings` on a project's page now shows omp's screen as a card over Simul, not in a new tab. `Esc`, the screen's own close button or a click beside the card closes it and ends that omp. While it only shows its screen, Simul does not list it as an agent.

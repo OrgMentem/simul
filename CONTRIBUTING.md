@@ -1,8 +1,26 @@
 # Contributing
 
-Send proposed changes as pull requests. The maintainer ports accepted
-changes to the source repository. The release tool updates public `main`.
-The maintainer updates dependencies in the source repository.
+Simul is developed in this repository. Send a change as a pull request.
+
+## Send a change
+
+1. Fork the repository and make a branch from `main`.
+2. Make the change, with a test where it changes behaviour. If it changes what
+   people see, update the page in `docs/` that describes it (see
+   [Documentation](#documentation)).
+3. Run the test file that covers your change. This one needs only Luau:
+
+   ```sh
+   luau tests/model.test.luau
+   ```
+
+4. Run every test with `bash tests/run.sh`. [Tests](#tests) lists what it needs.
+5. Open a pull request against `main`, and say what people will see change.
+
+Leave the version in the manifests and `CHANGELOG.md` as they are: the
+maintainer picks the version, writes the release note and releases. The
+maintainer also updates dependencies. Everything in a commit is public, the
+message and author line included.
 
 ## Documentation
 
@@ -72,38 +90,73 @@ word that the test has no rule or reason for. Add one of the two with the entry.
 
 ## Release notes
 
-Simul and Spheres share one version and one `CHANGELOG.md`. Add one
-`## Changes in VERSION` heading per release. Start notes that concern the
-Spheres plugin with `Spheres:` in the title.
+Simul and Spheres share one version and one `CHANGELOG.md`, with one
+`## Changes in VERSION` heading per release, newest first. Start notes that
+concern the Spheres plugin with `Spheres:`. Every note is public, and Simul
+shows the newest ones to people who can update.
 
-For a public release, put `<!-- public-release -->` on the line after the
-version heading. End the public notes with `<!-- end-public-release -->`.
-The publisher exports only notes between these markers. Keep private notes
-outside them.
+## Land and release (maintainer only)
 
-Run `tools/publish-release --bump VERSION --dry-run` to preview a version
-bump. Omit `--dry-run` to change both manifests without publishing. Commit
-both manifests and the release notes together. Run
-`tools/publish-release --preflight REV` on that commit. For local Tern
-releases, pass the same commit to `tern-release` for each plugin.
+These steps need the maintainer's private lists in `dev/publish/` and
+tern-plugin-kit.
 
-Release only from main. Merge your branch into main, take the next version
-above both main and the live release, then run `tern-release simul`.
-Without a REF, `tern-release` releases HEAD of the recorded source
-checkout, which is the primary checkout of the repository since 0.415.6.
-That checkout must be on main; otherwise pass a REF on main, as in
-`tern-release simul REF`. `tools/release-branch` names `main`, and
-`tern-release` refuses a commit that is not on it. If another release runs,
-`tern-release` waits for it. Do not wrap it in a wait loop.
+### Send commits to GitHub
 
-Each `tern-release` of Simul also publishes it. When the new release is
-live, `tern-release` runs `tools/release-publish` from the release folder.
-The hook runs `tools/publish-release RELEASE_DIR --push` from the source
-checkout, which pushes main, the release branch and the version tag. If
-the push fails, `tern-release` prints "release is live but publishing
-failed" and exits with status 1. The release stays live. Fix the cause,
-then run the hook again by hand with the same `TERN_RELEASE_DIR` and
-`TERN_RELEASE_SOURCE`, or run `tools/publish-release RELEASE_DIR --push`.
+Send the maintainer's commits to public `main` with `tools/push`, never with
+`git push`.
+
+1. Before you land, fetch public `main`, integrate it and run
+   `tools/push --check HEAD`.
+2. Land on `main`, then run `tools/push COMMIT` at once.
+
+`tools/push` checks every commit above public `main`, its message, author,
+paths, link targets and new files, against the private lists and Gitleaks.
+Then it pushes that one commit to `main`. It stops at a new image or other
+binary file until you have opened the file and name it with `--seen PATH`. It
+stops without the private lists. It guards against accidents, not against a
+deliberate workaround.
+
+To check each commit message as you write it, link the hook once in the
+checkout:
+
+```sh
+ln -s ../../tools/commit-msg .git/hooks/commit-msg
+```
+
+For a pull request, push landed work first, then merge it on GitHub; the next
+fetch brings the merge back. Before you merge, read every change to the release
+tools and to the ignore rules. If `tools/push` refuses commits that have
+already landed, stop landing and rewrite only the commits that are not public.
+Never change a public commit.
+
+### Release
+
+Release only from `main`: `tools/release-branch` names it, and `tern-release`
+refuses a commit that is not on it.
+
+1. Take the next version above both `main` and the live release.
+   `tools/publish-release --bump VERSION --dry-run` previews the change to both
+   manifests; without `--dry-run` it writes them.
+2. Commit both manifests and the release note together.
+   `tools/publish-release --preflight REV` builds and checks the package of
+   that commit.
+3. Land and send the commit, then run `tern-release simul`.
+
+Without a REF, `tern-release` releases HEAD of the recorded source checkout,
+which is the primary checkout of the repository. That checkout must be on
+`main`; otherwise pass a REF on `main`, as in `tern-release simul REF`. If
+another release runs, `tern-release` waits for it. Do not wrap it in a wait
+loop.
+
+Each `tern-release` of Simul also publishes it. When the new release is live,
+`tern-release` runs `tools/release-publish` from the release folder. The hook
+runs `tools/publish-release RELEASE_DIR --push` from the source checkout. That
+sends the release commit to `main` if it is not there yet, checks the package,
+and pushes the `release` branch and the version tag together. If publishing
+fails, `tern-release` prints "release is live but publishing failed" and exits
+with status 1. The release stays live. Fix the cause, then run
+`tools/publish-release RELEASE_DIR --push` again with the same folder; it skips
+what is already public.
 
 ## Tests
 

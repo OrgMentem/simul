@@ -5,3 +5,15 @@ site/
 .kata.local.toml
 # Tern API types: `tern plugin types .` writes them
 tern.d.luau
+# Tool caches
+__pycache__/
+.playwright-cli/
+# Files that only the maintainer's checkout holds; they can be links. A rule
+# that ends in a slash does not match a link.
+/dev
+/PRODUCT.md
+/DESIGN.md
+/.kata.toml
+/.impeccable/
+/assets/focus-symbols
+/tools/focus-symbols

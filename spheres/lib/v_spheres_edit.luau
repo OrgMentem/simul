@@ -521,6 +521,20 @@ local function list_items(st, sheet, name, list, live, kids)
 	if e then table.insert(kids, e) end
 end
 
+-- The images to pick as the logo, the current one lit.
+local function logo_choices(st, ctx, sheet)
+	local current = Spheres.norm(sheet.base.logo or "", st.home)
+	local tiles = {}
+	for i, choice in Mode.logo_choices(st, ctx, sheet) do
+		local on = choice.path == current
+		table.insert(tiles, action("button", "logo-" .. i, "sph-logo" .. (if on then " is-on" else ""), choice.label,
+			if on or st.busy then nil else "sph:logo=" .. Spheres.short(choice.path, st.home), { U.logo(choice.blob) }, { ["aria-pressed"] = tostring(on) }))
+	end
+	if sheet.finding then table.insert(tiles, U.wait_spinner("Looking for images in its projects")) end
+	if #tiles == 0 then return U.text("sph-item-text is-prose", "No logo or icon images in its projects", "logos") end
+	return U.div("sph-logos", tiles, "logos")
+end
+
 local function edit_body(st, ctx, sheet, body)
 	local s, ro = sheet.base, st.reason ~= nil
 	-- The sphere in the file applies each control at once; the new-project
@@ -549,11 +563,16 @@ local function edit_body(st, ctx, sheet, body)
 	if e then table.insert(body, e) end
 	if not st.save_draft then
 		-- The picture itself stands in for the label's icon once it loads.
-		table.insert(body, U.div("sph-label", labeled(U.text("", "Logo", "label"), sphere_logo(ctx, s.name) or U.icon("image"),
+		local label = labeled(U.text("", "Logo", "label"), sphere_logo(ctx, s.name) or U.icon("image"),
 			Info.mark(st.ui, "spheres-logo", "Logo", {
 				"Projects in this sphere that have no mark of their own show this logo.",
-				"Use a PNG file of at most 256 KiB on the host computer.",
-			}, { below = true, align = "start" })), "logo-label"))
+				"Pick an image from your projects, or type the path of a PNG file of at most 256 KiB on the host computer.",
+			}, { below = true, align = "start" }))
+		if live and s.logo then
+			table.insert(label, #label, U.ibutton("remove", "x", "Remove the logo", if st.busy then nil else "sph:logo="))
+		end
+		table.insert(body, U.div("sph-label", label, "logo-label"))
+		if live then table.insert(body, logo_choices(st, ctx, sheet)) end
 		table.insert(body, if ro then row("logo", s.logo or "No logo", "image")
 			else input("logo", sheet.logo, "/path/to/logo.png", "sph-path", "Logo, a PNG file (⏎ applies)"))
 		e = error_node(st, "logo")

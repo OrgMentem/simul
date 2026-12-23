@@ -128,12 +128,25 @@
 }
 .sf-layer {
 	& .is-sphere-edit {
-		& .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
+		/* `.at-center`: Tern's own 320px for the `sm` size won over a plain rule. */
+		& .at-center .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
 		& .ar-sheet-f { justify-content: flex-end; gap: 6px; }
 		/* Each control applies on its own: Undo leads the foot, Delete ends it. */
 		& .ar-sheet-f .sph-undo { margin-right: auto; }
 	}
 	& .ar-sheet-layer.is-sphere-edit .sf-ov-body { overflow-y: auto; }
+	/* One view serves every client of the pane, and the drawer follows the
+	   pane's size: the phone's while the iPhone holds the pane. The Mac then
+	   drew this sheet as a full-width drawer (user, 2026-12-23: "this pane is
+	   stretched on desktop"). A desktop client draws that drawer as the centred
+	   card; Tern marks the phone's own sheets `.ph`. The doubled class outranks
+	   the drawer that Simul's sheets.css gives back to small windows. */
+	& .ar-sheet-layer.is-sphere-edit.is-sphere-edit .side-bottom[data-role]:not(.ph) {
+		flex-direction: column; justify-content: center; align-items: center; padding: 12px;
+		& > .sf-ov-card { flex: 0 1 auto; width: 480px; padding-top: 0; border-radius: 12px; box-shadow: var(--modal-shadow); animation-name: sf-pop; }
+		& > .sf-ov-card::before { content: none; }
+		& .sf-ov-head { min-height: 0; }
+	}
 }
 .sph-sheet {
 	gap: 5px; overflow: visible; font: 13px/1.35 var(--sans);
@@ -144,13 +157,22 @@
 .sph-sheet [data-role='sph-path'], .sph-sheet .is-path .sph-value, .sph-item-text { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .sph-label, .sph-sheet-row, .sph-choices, .sf-region.sf-region button.sph-choice-row, .sph-also-row { display: flex; align-items: center; gap: 8px; }
 .sph-label { position: relative; padding: 6px 9px 0; color: var(--t2); font-size: 12px; }
-.sph-label > :not(.sf-icon,.ar-info,.ar-ptile), .sph-sheet-row .sph-value, .sph-choice-row .sph-value { flex: 1; min-width: 0; }
+.sph-label > :not(.sf-icon,.ar-info,.ar-ptile,.ar-ibtn), .sph-sheet-row .sph-value, .sph-choice-row .sph-value { flex: 1; min-width: 0; }
 .sph-label {
 	& > .ar-info { position: static; }
 	& .ar-info-pop { left: 0; right: 0; width: auto; max-width: none; }
 	& .ar-info:not(.is-below) .ar-info-pop { top: auto; bottom: calc(100% + 8px); --_iy: 4px; }
 	& .ar-info.is-open:not(.is-below) > .ar-info-b::after { top: auto; bottom: calc(100% + 3px); transform: rotate(225deg); }
 }
+/* The images to pick as the logo; one row's height holds the search's spinner. */
+.sph-logos { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 40px; padding: 0 5px; }
+.sf-region.sf-region button.sph-logo {
+	display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: var(--_b); background: none;
+	&:hover { background: var(--sf-shade); }
+	&.is-on { background: var(--accent-tint-strong, rgb(from var(--accent) r g b / 14%)); }
+	& .ar-ptile, & .sf-image, & .sf-img-frame { width: 28px; height: 28px; pointer-events: none; }
+}
+.sf-region.sf-region .sph-label > .ar-ibtn { flex: none; width: 26px; height: 26px; }
 .sph-sheet-row { min-height: 34px; padding: 0 9px; }
 .sph-also-row {
 	justify-content: space-between; flex-wrap: wrap; padding-right: 9px;
@@ -242,6 +264,7 @@
 	.sph-app:has(.sph-card.sf-lifted) .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
 	.ar-app .ar-fc-row.ar-fc-row,
 	.sf-region.sf-region button.sph-choice-row { min-height: 44px; }
+	.sf-region.sf-region button.sph-logo { width: 44px; height: 44px; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
@@ -266,6 +289,7 @@
 	.sph-app:has(.sph-card.sf-lifted) .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
 	.ar-app .ar-fc-row.ar-fc-row,
 	.sf-region.sf-region button.sph-choice-row { min-height: 44px; }
+	.sf-region.sf-region button.sph-logo { width: 44px; height: 44px; }
 }
 /* end short copy */
 

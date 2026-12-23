@@ -197,22 +197,11 @@ local KINDS = { { "sphere", "Sphere", "globe" }, { "initial", "Initial", "type" 
 
 -- Offer files the roster has actually loaded, never placeholders or sample art.
 local function file_choices(ctx: C.ViewCtx, current: string): any?
-	local blobs, paths = ctx.logos, ctx.settings.logos
-	if not blobs or not paths then return nil end
-	local keys: { string } = {}
-	for project in blobs do
-		if paths[project] and Mark.kind(ctx.settings, project) == "file" then table.insert(keys, project) end
-	end
-	table.sort(keys)
-	local seen, items = {}, {}
-	for _, project in keys do
-		local path = paths[project]
-		if not seen[path] then
-			seen[path] = true
-			table.insert(items, choice("l" .. #items, C.project_label(ctx.settings, project) .. " logo", "ar-pg-logo", current == path,
-				"page-file-pick=" .. project, U.node("image", { blob = blobs[project] })))
-			if #items == 6 then break end
-		end
+	local items = {}
+	for i, file in Mark.files(ctx) do
+		if i > 6 then break end
+		table.insert(items, choice("l" .. #items, C.project_label(ctx.settings, file.project) .. " logo", "ar-pg-logo", current == file.path,
+			"page-file-pick=" .. file.project, U.node("image", { blob = file.blob })))
 	end
 	return if #items > 0 then U.div("ar-pg-logos", items, "logos") else nil
 end

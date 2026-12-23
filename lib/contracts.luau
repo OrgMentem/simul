@@ -2882,6 +2882,7 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	sphere_logos: { [string]: string }?,
+	png: ((path: string) -> string?)?, -- a PNG file's blob id, read once (roster.luau `logo_ids`)
 	sphere_marks: { [string]: SphereMark }?,
 	-- Apple's Focus symbols as image blob ids by SF Symbol name, made by the
 	-- roster (lib/focus_symbols.luau) for the looks the focus file names.

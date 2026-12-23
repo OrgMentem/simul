@@ -537,6 +537,8 @@ local function not_now(agent: C.Agent?): string
 		return "It is working: it can restart once it is idle"
 	elseif agent.state == "waiting_input" then
 		return "It waits for an answer: it can restart once it is idle"
+	elseif agent.state == "idle" then
+		return "It is idle now: open this again to restart it"
 	end
 	return "It can restart once it is idle"
 end
@@ -558,12 +560,26 @@ end
 -- card, the view switch's hold on a phone), or the one agent a gesture named
 -- when it cannot restart at once (Route.restart_at_once): one Tern no longer
 -- draws that works or waits, or one that cannot restart now (`not_now`).
+-- Below its targets the review of all names the other agents on an older omp
+-- and why each stays, so it accounts for every agent its entry's count holds.
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local feed = extra.restart_reason == "feed"
 	local targets = extra.targets or {}
 	local one = sheet.pane ~= nil
 	local body: { any } = {}
+	local later: { C.Agent } = {}
+	if not one and not feed and ctx.list ~= nil then
+		local listed: { [number]: boolean } = {}
+		for _, target in targets do
+			listed[target.pane] = true
+		end
+		for _, agent in ctx.list.agents do
+			if agent.omp ~= nil and agent.omp.outdated and not listed[agent.pane] then
+				table.insert(later, agent)
+			end
+		end
+	end
 	if #targets == 0 and one then
 		local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane)
 		if agent ~= nil then
@@ -574,8 +590,8 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			}, "agent"))
 		end
 		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
-	elseif #targets == 0 then
-		table.insert(body, U.text("ar-sheet-p", if feed then "No omp agents can restart in this window right now" else "No idle agents run an older omp right now", "none"))
+	elseif #targets == 0 and #later == 0 then
+		table.insert(body, U.text("ar-sheet-p", if feed then "No omp agents can restart in this window right now" else "No agents run an older omp right now", "none"))
 	end
 	local undrawn = false
 	local latest = if #targets > 0 then targets[1].latest else nil
@@ -597,6 +613,17 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		if stops ~= nil then
 			table.insert(body, U.text("ar-sheet-p", stops, "stops-" .. i))
 		end
+	end
+	if #later > 0 then
+		table.insert(body, U.text("ar-sheet-group", "Cannot restart now", "g-later"))
+	end
+	for _, agent in later do
+		table.insert(body, U.div("ar-sheet-agent", {
+			U.lamp(agent.state),
+			U.text("ar-sheet-agent-t", agent.title),
+			U.text("ar-faint", Route.versions(agent)),
+		}, "later-" .. agent.pane))
+		table.insert(body, U.text("ar-sheet-p", not_now(agent), "why-" .. agent.pane))
 	end
 	local elsewhere = extra.restart_elsewhere or 0
 	if feed and elsewhere > 0 then

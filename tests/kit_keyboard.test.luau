@@ -53,7 +53,7 @@ local function scan(opts)
 			["3"] = { state = "open", tokens = 70 }, ["4"] = { state = "open", tokens = 70 } } },
 	}
 	if opts.swap then columns[1], columns[2] = columns[2], columns[1] end
-	return {
+	local raw = {
 		version = 1, home = "/home", notices = {}, managedOn = opts.managed, omp = { status = "ready", version = "19.6.1" },
 		bundles = {
 			{ kind = "global", path = "/g", owner = { kind = "consented" } },
@@ -67,12 +67,30 @@ local function scan(opts)
 			{ name = "old-jest", kind = "skill", path = "/g/skills/old-jest/SKILL.md", bundle = "/g", disabled = true, mtime = 5 },
 			{ name = "annotation", kind = "skill", path = "/learned/annotation/SKILL.md", bundle = "/learned", mtime = 7 },
 		},
-		columns = columns,
+		columns = columns, kitFolder = "/kit",
 	}
+	if opts.rule then
+		table.insert(raw.items, { name = "lint", kind = "rule", path = "/g/rules/lint.md", bundle = "/g" })
+		for _, column in columns do column.cells["5"] = { state = "open" } end
+	end
+	if opts.without then
+		for i, item in raw.items do
+			if item.name ~= opts.without then continue end
+			local count = #raw.items
+			table.remove(raw.items, i)
+			for _, column in columns do
+				for j = i, count do column.cells[tostring(j)] = column.cells[tostring(j + 1)] end
+			end
+			break
+		end
+	end
+	return raw
 end
 
+local foot
 local function body(st)
 	local tree = View.body(st, nil, { cols = 140, rows = 45 })
+	foot = View.hints(st)
 	return tree, View.sheet(st)
 end
 
@@ -117,7 +135,7 @@ end
 local function ringed(st)
 	local tree, sheet = body(st)
 	local found = {}
-	for _, root in { tree, sheet } do
+	for _, root in { tree, sheet, foot } do
 		walk(root, function(node)
 			if node.p and node.p.class and string.find(" " .. node.p.class .. " ", " is-kbd ", 1, true) then table.insert(found, node) end
 		end)
@@ -384,6 +402,198 @@ do
 	check("esc leaves the ring and keeps the sheet", st.write.plan ~= nil and ringed(st) == nil)
 	press(st, "enter", { meta = true })
 	check("cmd enter presses it", take("apply") ~= nil)
+	Kit.leave(st)
+end
+
+-- Find with an item open: the pane follows the cursor, so a key writes to the item in view.
+do
+	local st = open()
+	cursor_to(st, "deploy")
+	press(st, "enter")
+	press(st, "/")
+	for char in string.gmatch("zzz", ".") do press(st, char) end
+	press(st, "enter")
+	check("with no match the open item stays", st.selected == item_of(st, "deploy").key)
+	press(st, "/")
+	for _ = 1, 3 do press(st, "backspace") end
+	press(st, "e")
+	press(st, "enter")
+	check("Return in Find moves the open item with the cursor",
+		#st.visible > 1 and st.cursor_key == item_of(st, "code-review").key and st.selected == st.cursor_key)
+	Kit.leave(st)
+end
+
+-- Manage here: Return alone does not press it, Tab and then Return do.
+do
+	local st = open({ managed = "studio" })
+	Kit.act(st, "kit-owner-claim")
+	body(st)
+	press(st, "enter")
+	check("Return alone does not press Manage here", wrote() == nil)
+	press(st, "tab")
+	check("Tab rings Manage here", (ringed(st) or ""):find("Manage here", 1, true) ~= nil)
+	press(st, "enter")
+	check("Return then presses it", take("owner") ~= nil)
+	Kit.leave(st)
+end
+
+-- A key that a sheet took does not repeat into the page or the host.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	press(st, "m")
+	press(st, "escape")
+	check("a quick second esc after a sheet stays", press(st, "escape", nil, 100) == true and st.selected ~= nil)
+	press(st, "escape")
+	check("a later esc closes the item", st.selected == nil)
+	press(st, "m")
+	press(st, "2")
+	check("a digit takes the Shelf", take("plan") ~= nil)
+	check("its quick repeat does not reach the host", press(st, "2", nil, 100) == true)
+	Kit.leave(st)
+end
+
+-- Shift-Return waits for a sheet as Return does.
+do
+	local st = open()
+	cursor_to(st, "deploy")
+	press(st, "m")
+	press(st, "down", nil, 100)
+	press(st, "enter", { shift = true }, 100)
+	check("Shift-Return takes no choice as the sheet shows", wrote() == nil and st.write.form ~= nil)
+	Kit.leave(st)
+end
+
+-- A scan that takes the ring's item holds one Return back.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	tab_to(st, "Delete")
+	rescan(st, { without = "code-review" })
+	press(st, "enter")
+	check("Return after a scan took the item presses nothing", st.selected == nil and wrote() == nil)
+	press(st, "enter")
+	check("the next Return opens the cursor's row", st.selected ~= nil)
+	Kit.leave(st)
+end
+
+-- Find can empty a review: r skips it.
+do
+	local st = open()
+	press(st, "/")
+	for char in string.gmatch("deploy", ".") do press(st, char) end
+	press(st, "enter")
+	press(st, "r")
+	check("r skips a review that Find leaves empty", st.review == nil)
+	Kit.leave(st)
+end
+
+-- Two controls with one name that do different things are both reached.
+do
+	local st = open({ rule = true })
+	cursor_to(st, "lint")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "condition", value = { "x", "x" }, present = true },
+		{ key = "name", value = "lint", present = true }, { key = "description", value = "Lint", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	body(st)
+	tab_to(st, "Remove regular expression")
+	local first = st.focus.id
+	tab_to(st, "Remove regular expression")
+	check("both equal rows have a reachable remove", st.focus.id ~= first)
+	press(st, "enter")
+	check("and the second removes the second", table.concat(st.fields.conditions, ",") == "regex-1")
+	Kit.leave(st)
+end
+
+do
+	local st = open()
+	st.secrets = { status = { findings = {} } }
+	local secrets = {}
+	for _, key in { "TOKEN", "PASSWORD" } do
+		table.insert(st.secrets.status.findings, { path = "/kit/mcp.json", line = 1, server = "s", ["in"] = "env", key = key })
+		table.insert(secrets, { path = "mcp.json", line = 1, server = "s", ["in"] = "env", key = key })
+	end
+	st.git.status = { repo = true }
+	st.git.form = { screen = "outside", files = {}, secrets = secrets }
+	body(st)
+	local function moves()
+		for _ = 1, 20 do
+			press(st, "tab")
+			if ringed(st) == "Move to secrets" then return st.focus.id end
+		end
+		error("Tab does not reach Move to secrets")
+	end
+	local first = moves()
+	check("two secrets on one line both have a reachable Move", moves() ~= first)
+	press(st, "enter")
+	local request = take("secret")
+	check("and it moves its own field", request ~= nil and request.input.item.key == "PASSWORD")
+	Kit.leave(st)
+end
+
+-- The Git sheet's remote.
+do
+	local function sheet(st)
+		st.git.status = { repo = true, branch = "main", head = "abc1234", remote = { url = "/old.git" }, ahead = 1 }
+		Kit.act(st, "kit-g-open")
+		body(st)
+		table.clear(requests)
+	end
+	local st = open()
+	sheet(st)
+	press(st, "x")
+	press(st, "tab")
+	local saved = take("remote")
+	check("Tab saves the remote typed in the Git sheet",
+		saved ~= nil and table.concat(saved.argv, " "):find("remote set /old.gitx", 1, true) ~= nil)
+	Kit.leave(st)
+
+	st = open()
+	sheet(st)
+	Kit.event(st, { ev = "focus", id = "layer.scrim.kit-git.body.ib.remote.editor" })
+	Kit.act(st, "kit-g-push")
+	reply(assert(take("push")), { version = 1, refused = "rejected", push = { reason = "rejected" } })
+	table.clear(requests)
+	body(st)
+	press(st, "enter")
+	check("Return on the push result pushes again", take("push") ~= nil)
+	Kit.leave(st)
+end
+
+-- `a` opens the box menu with the ring on it.
+do
+	local st = open()
+	press(st, "a")
+	check("a opens the menu with its first row ringed", st.add_menu == true and (ringed(st) or ""):find("Add source", 1, true) ~= nil)
+	press(st, "down")
+	check("the arrows walk the menu", (ringed(st) or ""):find("skills CLI", 1, true) ~= nil and st.cursor_key == nil)
+	press(st, "escape")
+	check("one esc closes it", st.add_menu == nil and ringed(st) == nil)
+	press(st, "a")
+	press(st, "enter")
+	check("Return takes the row", st.add_menu == nil and st.sources.form ~= nil)
+	Kit.leave(st)
+	local managed = open({ managed = "studio" })
+	press(managed, "a")
+	check("a does nothing where another host manages the Kit", managed.add_menu == nil and managed.sources.form == nil)
+	Kit.leave(managed)
+end
+
+-- A queued chip says that a press takes it back.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "x")
+	press(st, "x")
+	assert(take("plan"), "no plan")
+	cursor_to(st, "deploy")
+	press(st, "enter")
+	press(st, "x")
+	check("a queued chip and cell name the press that takes them back",
+		labels(body(st))["deploy in alpha: denied after this change. Press to take it back"] ~= nil)
 	Kit.leave(st)
 end
 

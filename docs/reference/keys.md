@@ -252,6 +252,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `o` | Choices for that sphere |
 | `r` | Reviews: faults, new skills, off |
 | `/` | Find items (⏎ goes to the first match) |
+| `a` | Add source or import skills |
 | `⇥` | Next control (⇧⇥ the one before) |
 | `⏎` `space` | Press the ringed control |
 | `esc` | Leave the ring, close, or clear a filter |

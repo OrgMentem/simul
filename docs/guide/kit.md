@@ -136,9 +136,10 @@ On the Mac, you can do each change in Kit without the pointer. The hints in the 
 - `x` does what a click on that cell does: it denies, allows or gives the item. Where a click opens choices, `x` opens them.
 - `o` opens the choices for that cell and changes nothing.
 - With no sphere chosen, `x` and `o` only choose the marked sphere.
-- `r` shows the faults, then the new learned skills, then all items. It skips an empty list.
+- `r` shows the faults, then the new learned skills, then all items. It skips an empty list, also one that **Find** empties.
+- `a` opens **Add source…** and **Import from skills CLI…**. The arrows or Tab choose one, and Return takes it.
 
-**Find.** Press `/`, type, and press Return. The cursor goes to the first match. When only one item matches, Kit opens it.
+**Find.** Press `/`, type, and press Return. The cursor goes to the first match. When only one item matches, Kit opens it. An open item follows the cursor to that match.
 
 **Controls.** Tab goes to the next control, and Shift-Tab to the one before. A ring shows the control. Tab walks the open item: its chips, fields, **Projects** and buttons. With no item open, Tab walks the buttons under the cursor's row. Return or Space presses the control, and a field takes the caret. Tab in a field saves it and goes on. `esc` removes the ring first. `j` and `k` also remove it. The ring stays on its control when Kit reads the files again, and goes when the control goes.
 
@@ -148,10 +149,11 @@ On the Mac, you can do each change in Kit without the pointer. The hints in the 
 - Command-Return presses a red button, which shows `⌘⏎`.
 - In a sheet of choices, the arrows move and Return takes a choice. The digits 1 to 9 take the row with that number. The own bundle of the sphere and the Shelf come first.
 - Return does nothing in the first moment after a sheet shows, and a key that you hold down does not press twice.
+- A key that closes a sheet does nothing more when it repeats at once.
 
 `esc` closes the top layer, then clears a filter. It does not leave Kit.
 
-On a Kit that another host manages, no key makes a change.
+On a Kit that another host manages, no key changes what agents get. Return alone does not press **Manage here**: press Tab to put the ring on it, then press Return.
 
 ## Change a bundle
 

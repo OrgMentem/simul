@@ -2652,13 +2652,14 @@ function Write.act(st, act, value, row_item)
 		-- waits in Globs for the files that should load it.
 		st.selected, st.cursor_key = item.key, item.key
 		Write.sync_fields(st)
-		local sheet = st.fields
-		if sheet then
-			sheet.shown = sheet.shown or {}
-			sheet.shown.alwaysApply = true
+		local fields = st.fields
+		if fields then
+			fields.shown = fields.shown or {}
+			fields.shown.alwaysApply = true
 		end
-		local value = if sheet and not sheet.loading then sheet.values.alwaysApply else true
-		set_always(st, item, false, value, if sheet and not sheet.loading then sheet.presence.alwaysApply == true else true)
+		local loaded = fields ~= nil and not fields.loading
+		set_always(st, item, false, if loaded then fields.values.alwaysApply else true,
+			if loaded then fields.presence.alwaysApply == true else true)
 		if st.fields then
 			st.fields.want = "globs"
 			focus_wanted(st)

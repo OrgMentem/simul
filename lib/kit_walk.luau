@@ -54,7 +54,9 @@ function Walk.identity(st, act)
 	if name == "kit-g-move" then
 		local form = st.git and st.git.form
 		local secret = form and form.secrets and form.secrets[tonumber(value) or 0]
-		return name .. "=" .. (if secret then secret.path .. ":" .. tostring(secret.line) else value)
+		-- One line can hold two secrets: the field names which.
+		return name .. "=" .. (if secret then table.concat({ secret.path, tostring(secret.line), secret.server or "",
+			secret["in"] or "", secret.key or "" }, "\t") else value)
 	end
 	if name == "kit-s-move-to-kit" then
 		local install = st.sources.imports and st.sources.imports[tonumber(string.match(value, ":(%d+)$")) or 0]
@@ -134,7 +136,9 @@ function Walk.caret(st)
 	if secret and secret.focus then return ".field-" .. secret.focus .. ".editor" end
 	if st.fields and st.fields.focus and not form then return ".field-" .. st.fields.focus .. ".editor" end
 	if st.sources.form and st.sources.form.focus then return ".editor" end
-	if st.git.form and st.git.form.focus then return ".remote.editor" end
+	local git = st.git.form
+	-- The push result keeps the form: it has no remote field.
+	if git and git.focus and (git.screen == "repo" or git.screen == "setup") then return ".remote.editor" end
 	return nil
 end
 
@@ -153,17 +157,26 @@ function Walk.move(st, back, from)
 	end
 	at = if at then (at - 1 + (if back then -1 else 1)) % n + 1 elseif back then n else 1
 	local entry = walk.list[at]
-	st.focus = { id = entry.id, scope = walk.scope }
+	st.focus = { id = entry.id, scope = walk.scope, stamp = st.stamp }
 	return entry
 end
 
--- Keeps the first control of each identity: two with one identity do one thing.
-local function unique(list)
-	local seen, out = {}, {}
+-- Gives each control its own identity and drops none. Controls that `identity` joins and whose acts differ do
+-- different things: each then keeps its act as it is, so a scan ends its focus. Controls with one act do one
+-- thing, and count up.
+local function number(list)
+	local first, apart, count = {}, {}, {}
 	for _, entry in list do
-		if not seen[entry.id] then seen[entry.id] = true; table.insert(out, entry) end
+		local other = first[entry.id]
+		if not other then first[entry.id] = entry
+		elseif other.act ~= entry.act then apart[entry.id] = true end
 	end
-	return out
+	for _, entry in list do
+		local id = entry.id
+		if apart[id] then id ..= "\31" .. (entry.act or "") end
+		count[id] = (count[id] or 0) + 1
+		entry.id = if count[id] > 1 then id .. "\31" .. count[id] else id
+	end
 end
 
 local function add_cap(node, keys)
@@ -172,20 +185,24 @@ local function add_cap(node, keys)
 	node.c = kids
 end
 
--- A render's walk is `walk` ({ scope, list, sheet? }), or nil: nothing to walk. The focus stays on its control
--- while that control is drawn in the same place; when it goes, the focus goes, and it never takes a neighbour
--- (`gone` then holds one ⏎ back). Draws the ring, and on a sheet the caps of the button that ⏎ presses and of
--- the one that ⌘⏎ presses.
+-- A render's walk is `walk` ({ scope, list, sheet?, menu? }), or nil: nothing to walk. The focus stays on its
+-- control while that control is drawn in the same place; when it goes, the focus goes, and it never takes a
+-- neighbour. When the control goes under the reader (also with its whole place, after a scan), `gone` holds one
+-- ⏎ back. Draws the ring, and on a sheet the caps of the button that ⏎ presses and of the one that ⌘⏎ presses.
 function Walk.draw(st, walk, now)
-	if walk then walk.list = unique(walk.list) end
+	if walk then number(walk.list) end
 	st.walk = walk
 	local focus = st.focus
 	local on
 	if focus then
-		if not walk or focus.scope ~= walk.scope then st.focus = nil
+		if not walk or focus.scope ~= walk.scope then
+			-- With no scan since the ring was drawn, the reader went elsewhere.
+			st.focus = if focus.gone or focus.stamp ~= st.stamp then { gone = true, scope = walk and walk.scope, stamp = st.stamp }
+				else nil
 		elseif not focus.gone then
 			on = Walk.find(walk, focus.id)
-			if not on then st.focus = { gone = true, scope = focus.scope } end
+			if on then focus.stamp = st.stamp
+			else st.focus = { gone = true, scope = focus.scope, stamp = st.stamp } end
 		end
 	end
 	local caret = Walk.caret(st)

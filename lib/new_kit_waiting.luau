@@ -189,7 +189,7 @@ function Waiting.key(roster, key, frame)
 	if not state or not state.show or not current(roster.ui, state) then return false end
 	if state.source_review then
 		-- The review's sheet is a Kit sheet: Tab walks it, ⏎ presses its button.
-		if Kit.walk_key(state.kit, key) then return true end
+		if Kit.repeats(state.kit, key) or Kit.walk_key(state.kit, key) then return true end
 		if key.name == "tab" then return false end
 		Sources.key(state.kit, key)
 	elseif key.name == "tab" then return false

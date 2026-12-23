@@ -473,9 +473,8 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 .kit-key { display: flex; align-items: center; gap: 10px; min-height: 22px; }
 .kit-key > .kbds { justify-content: flex-start; min-width: 72px; margin-left: 0; }
 .kit-key-l { flex: 1 1 0; min-width: 0; color: var(--t2); }
-/* A phone has no keys to show (a phone on its side included). */
-@media (max-width: 640px) { .kit-layer .kbds { display: none; } }
-@media (max-height: 500px) { .kit-layer .kbds { display: none; } }
+/* A phone has no keys to show. By the client, not the size: a narrow or short Mac window keeps them. */
+html.tn-touch .kit-layer .kbds { display: none; }
 /* Kit's fields have no line cap: a long path or URL wraps and the field grows,
    so the caret stays in view. A one-line cap (`maxLines = 1`) scrolled inside a
    scroller that Tern sizes with its own 16.5px line, not the field's, and the

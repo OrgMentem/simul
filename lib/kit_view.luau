@@ -225,8 +225,10 @@ function V.hints(st, mode)
 	local box = if not hide then U.div("ar-hints kit-hints", Keys.hints(focus, not st.model or writable), "hints") else nil
 	st.hints_box = box
 	local side = if st.model and not st.selected then sphere_row(st, " kit-land") else nil
-	return U.div("ks-footer", nodes(side, box,
-		if writable and not st.write.form then SourceView.add(st) else nil), "kit-controls")
+	local add = if writable and not st.write.form then SourceView.add(st) else nil
+	local menu = add and add.c[2]
+	st.menu_walk = if menu then { scope = "menu", menu = true, list = Walk.collect(st, menu, "", {}) } else nil
+	return U.div("ks-footer", nodes(side, box, add), "kit-controls")
 end
 
 local tokens = Model.tokens
@@ -536,6 +538,12 @@ local function press_words(st, item, col, give, phone)
 	return if after == "deny" then "Press to deny" elseif after == "open" then "Press to allow" else "Press for choices"
 end
 
+-- What a press does on a cell or chip that already shows a change: one that waits its turn is taken back.
+local function waiting_words(st, item, col)
+	local _, queued = Write.pending_cell(st, item, col)
+	return if queued then ". Press to take it back" else ""
+end
+
 -- A Mac cell, or with `phone` the phone's one cell for the sphere in view,
 -- which the row draws beside the Mac's cells (kit.css shows one of them).
 -- `bare`: a Mac cell without its mark, where the row says the state once.
@@ -606,7 +614,8 @@ local function cell_node(st, item, col, phone, bare)
 	end
 	-- "code-review in clients: loads. Press to deny"
 	local label = item.name .. " in " .. col.name .. ": " .. said
-		.. (if action and not pending then ". " .. press_words(st, item, col, give, phone) else "")
+		.. (if not action then "" elseif not pending then ". " .. press_words(st, item, col, give, phone)
+			elseif phone then "" else waiting_words(st, item, col))
 	return U.el(if action then "button" else "span", { key = key, class = class .. tone,
 		title = title, attrs = { ["aria-label"] = label }, actions = if action then { click = action } else nil,
 	}, kids)
@@ -1093,20 +1102,6 @@ local function not_loaded(st, col, shelf)
 	return U.div("kit-grp kit-nl kit-ch-ph", kids, "not-loaded")
 end
 
--- A scan notice that names no item (a file Kit cannot read, a check that
--- did not run) has no row: the faults review lists each one Find matches.
--- Find reads a notice's words and its path, as it reads an item's.
-local function matching_orphans(st)
-	local orphans = {}
-	local query = string.lower(st.query.text)
-	for i, notice in (st.review == "fault" and st.model.orphans) or {} do
-		if query == "" or string.find(string.lower(notice.message .. " " .. (notice.path or "")), query, 1, true) then
-			table.insert(orphans, { index = i, notice = notice })
-		end
-	end
-	return orphans
-end
-
 -- The phone's open review leads with its name and ×, back to the loadout or
 -- the bundles: the Notices line that opened it is gone, and a phone has no
 -- esc. The Mac keeps its lit control above the table. During Find it counts
@@ -1117,7 +1112,7 @@ local function review_head(st)
 			local total = st[r.count] or 0
 			local count = tostring(total)
 			if st.query.text ~= "" then
-				local shown = #matching_orphans(st)
+				local shown = #Model.orphans_matching(st)
 				for _, group in st.groups do
 					if group.source.kind == "review" then shown += #group.rows end
 				end
@@ -1559,7 +1554,7 @@ local function grid(st, cols, head)
 	-- A scan notice that names no item (a file Kit cannot read, a check that
 	-- did not run) has no row above: the faults list shows each one, or the
 	-- count would promise rows that never show.
-	local orphans = matching_orphans(st)
+	local orphans = Model.orphans_matching(st)
 	if #orphans > 0 then
 		local lines = { U.div("kit-r kit-g is-flat", { U.div("kit-n", { U.icon("file"), U.text("kit-g-t", "Scan notices", "t"),
 			U.text("kit-g-w", tostring(#orphans), "n") }, "n") }, "head") }
@@ -1974,8 +1969,10 @@ local function who_chip(st, item, value, sphere)
 		else sphere.name .. ": " .. (if pending then said else reach.reason or reach.label)
 	-- The chip is a toggle: pressed while the sphere gets the item.
 	local cell_act = takes and action
-	local name = item.name .. " in " .. sphere.name .. ": " .. said .. (if cell_act and not pending
-		then ". " .. press_words(st, item, sphere, give, false) elseif action then ". Press for the reason" else "")
+	local name = item.name .. " in " .. sphere.name .. ": " .. said
+		.. (if cell_act and pending then waiting_words(st, item, sphere)
+			elseif cell_act then ". " .. press_words(st, item, sphere, give, false)
+			elseif action then ". Press for the reason" else "")
 	local pressed = if pending then staged == "open" else reach.tone == "open" or reach.tone == "namespace"
 	return U.el(if action then "button" else "span", { key = "c" .. sphere.index,
 		class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
@@ -2376,14 +2373,15 @@ end
 -- Ends a render's walk, once the sheet of this render is known (`tree`, a `V.overlay`): a sheet holds the walk
 -- and its own hints, else the body's walk stands.
 function V.walk(st, tree)
-	local walk = st.body_walk
+	local walk = st.add_menu and st.menu_walk or st.body_walk
 	if tree then
 		local panel = tree.c[1].c[1]
 		-- A sheet owns the page, whichever it is: the presses that waited go, as a press behind it would.
 		st.cell_queue = nil
-		walk = { sheet = true, scope = "s:" .. panel.p.key .. ":" .. tostring(panel.p.head),
-			list = Walk.collect(st, tree, "layer", {}) }
 		local form = st.write.form
+		walk = { sheet = true, scope = table.concat({ "s", panel.p.key, tostring(panel.p.head),
+			tostring(form and form.serial or st.write.request or ""), st.recovery and st.recovery.id or "" }, ":"),
+			list = Walk.collect(st, tree, "layer", {}) }
 		if st.hints_box then
 			st.hints_box.c = Keys.hints(if form and next(form.buffers) == nil and #Write.choices(st, form) > 0 then "choices" else "sheet")
 		end

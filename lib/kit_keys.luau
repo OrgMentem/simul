@@ -12,6 +12,7 @@ Keys.rows = {
 	{ scope = "kit", keys = { "o" }, label = "Choices for that sphere", act = "kit-o" },
 	{ scope = "kit", keys = { "r" }, label = "Reviews: faults, new skills, off", act = "kit-review-next" },
 	{ scope = "kit", keys = { "/" }, label = "Find items (⏎ goes to the first match)", act = "kit-find" },
+	{ scope = "kit", keys = { "a" }, label = "Add source or import skills", act = "kit-add" },
 	{ scope = "kit", keys = { "⇥" }, label = "Next control (⇧⇥ the one before)" },
 	{ scope = "kit", keys = { "⏎", "space" }, label = "Press the ringed control" },
 	{ scope = "kit", keys = { "esc" }, label = "Leave the ring, close, or clear a filter" },

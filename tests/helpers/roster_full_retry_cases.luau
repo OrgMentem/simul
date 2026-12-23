@@ -145,6 +145,8 @@ function Cases.run(R)
 	R.look(roster)
 	check("no read goes out after the retries", #text_records(roster) == 0)
 
+	check("the host reads the waiting card's transcript first", Transcript.waited_for(101))
+
 	-- The host links the pane and reads the feed only now: the open card
 	-- renders the message though the list did not change.
 	Transcript.adopt_feed(101, feed("The PR table is updated."), false)
@@ -153,6 +155,7 @@ function Cases.run(R)
 	check("the card shows the host's message", detail.text == "The PR table is updated." and not detail.unavailable and not detail.pending)
 	R.look(roster)
 	check("the message renders once, not at every look", quiet(R, roster))
+	check("and no longer once it has the message", not Transcript.waited_for(101))
 
 	-- A retry that gets the message ends the failures: no read and no render
 	-- follows it.

@@ -2064,6 +2064,23 @@ function Transcript.session(pane: number): string?
 	return sessions[pane]
 end
 
+-- The pane whose open card waits for its whole message, by roster pane (nil:
+-- none). The host half reads these transcripts before the others.
+local waiting: { [number]: number } = {}
+
+function Transcript.wait_for(roster: number, pane: number?)
+	waiting[roster] = pane
+end
+
+function Transcript.waited_for(pane: number): boolean
+	for _, wanted in waiting do
+		if wanted == pane then
+			return true
+		end
+	end
+	return false
+end
+
 -- Frees what the memory holds for a pane that is gone.
 function Transcript.forget(pane: number)
 	memos[pane] = nil

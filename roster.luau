@@ -2601,10 +2601,12 @@ local function full_moved(roster: Roster, now: number): boolean
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, C.open_pane(roster.ui))
 	if agent == nil or not shows_full(agent) then
 		roster.full_local = nil
+		Transcript.wait_for(roster.pane, nil)
 		return false
 	end
 	local key = tostring(agent.pane) .. ":" .. tostring(agent.since)
 	local has = local_text(agent.pane, if agent.state == "waiting_input" then agent else nil) ~= nil
+	Transcript.wait_for(roster.pane, if has then nil else agent.pane)
 	local was = roster.full_local
 	roster.full_local = { key = key, has = has }
 	if has then
@@ -2864,6 +2866,7 @@ local function publish_blocks()
 		else
 			tern.log.warn("simul roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
 			rosters[pane] = nil
+			Transcript.wait_for(pane, nil)
 			roster.pivot_hold = nil
 			require("./lib/model_pick").unwatch((roster :: any).mp_api)
 			require("./lib/health_layers").close(roster.ui)

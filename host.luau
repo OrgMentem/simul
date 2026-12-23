@@ -233,6 +233,7 @@ local Proc = {
 	-- that every closed window's key answered, and when it started; nil after
 	-- a look that failed or left a key unknown.
 	background_live = nil :: { files: { string }, started: number }?,
+	last_read = nil :: number?, -- the pane whose transcript was read last (next_extract)
 	info = {} :: { [number]: any },
 	due = {} :: { [number]: number },
 	looked = {} :: { [number]: number },
@@ -875,6 +876,14 @@ local function run_tails(now: number, since: { [string]: any })
 						-- A missing file is not evidence that the carried facts are empty.
 						link.size, link.mtime = nil, nil
 					end
+				end
+			end
+			-- The transcript an open card waits for is not read before its tail
+			-- (next_extract needs its size), so its tail goes first too.
+			for i, job in queue do
+				if i > 1 and Transcript.waited_for(job.pane) then
+					table.insert(queue, 1, table.remove(queue, i) :: any)
+					break
 				end
 			end
 		end)
@@ -1955,7 +1964,10 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 	slice()
 end
 
--- The link that waited longest for a read: a changed file since its last
+-- The next link to read. First one whose open card waits for its message
+-- (Transcript.waited_for), but never the same one twice in a row, so a file
+-- that changes during every read leaves turns for the others. Then the link
+-- that waited longest: a changed file since its last
 -- read, a file whose last read failed since its retry fell due. A retry so
 -- never jumps ahead of a file that changed before it fell due, and a stream
 -- of changes elsewhere never starves it.
@@ -1964,6 +1976,7 @@ local function next_extract(): (number?, Link?, string?)
 	local best: Link? = nil
 	local best_key: string? = nil
 	local best_since = 0
+	local best_open = false
 	local now = os.time()
 	for pane, link in sources() do
 		local key = extract_key(link)
@@ -1971,8 +1984,13 @@ local function next_extract(): (number?, Link?, string?)
 		local due = not retry or (link.xretry ~= nil and now >= link.xretry)
 		if link.path ~= nil and (not link.feed_fresh or link.feed_detail or link.want_blocks ~= nil) and link.via ~= "ambiguous" and key ~= nil and due then
 			local since = if retry then link.xretry :: number else link.xat or 0
-			if best == nil or best_pane == nil or since < best_since or (since == best_since and pane < best_pane) then
-				best_pane, best, best_key, best_since = pane, link, key, since
+			local open = Proc.last_read ~= pane and Transcript.waited_for(pane)
+			local before = best_pane == nil
+			if best_pane ~= nil then
+				before = if open ~= best_open then open else since < best_since or (since == best_since and pane < best_pane)
+			end
+			if before then
+				best_pane, best, best_key, best_since, best_open = pane, link, key, since, open
 			end
 		end
 	end
@@ -1995,6 +2013,7 @@ kick_extract = function()
 	local wanted = link.want_blocks
 	local began = tern.now()
 	extracting = true
+	Proc.last_read = pane
 	local started, err = pcall(function()
 		tern.process.run(Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
 			local function done()

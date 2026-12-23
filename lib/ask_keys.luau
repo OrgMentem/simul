@@ -67,9 +67,10 @@ end
 
 -- What the cursor's stop belongs to: a form's tab by its number (the card's
 -- copy of a form may word its question otherwise than omp, and a note on it
--- swaps the copy for omp's dialog), else the question.
+-- swaps the copy for omp's dialog), else the question, with the call an
+-- approval is for.
 local function place(dialog: C.Dialog, live: C.Live): string
-	return if live.form and live.at ~= nil then "tab " .. live.at else dialog.question
+	return if live.form and live.at ~= nil then "tab " .. live.at elseif live.key ~= nil then dialog.question .. "\n" .. live.key else dialog.question
 end
 
 -- The cursor's stop number on the dialog the card shows, or nil when the
@@ -86,6 +87,14 @@ function AskKeys.at(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): n
 	local held = ui.ask_keys :: C.AskKeys
 	local at = if held.question == place(dialog, live) then held.at else start(live)
 	return math.clamp(at, 1, count)
+end
+
+-- Whether the keys were given to a card that now asks to approve another call,
+-- or shows more or less of the same one: the caller takes them back, so a
+-- key pressed for the old rows never lands on Approve.
+function AskKeys.stale(ui: C.Ui, dialog: C.Dialog): boolean
+	local held, live = ui.ask_keys, dialog.live
+	return held ~= nil and live ~= nil and live.key ~= nil and held.question ~= place(dialog, live)
 end
 
 -- The cursor moved by `delta` stops (it stops at the ends), kept for the

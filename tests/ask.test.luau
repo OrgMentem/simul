@@ -573,6 +573,161 @@ do
 	local off = sample("confirm_198")
 	by_id(off.main, DIALOG .. "/actions/pick:1").p.disabled = "Not available"
 	check("a disabled button is left out", table.concat(Ask.dialog(Ask.read_dock(off) :: Ask.Read).options, "|") == "Yes")
+
+	-- omp's approval of a tool call (tests/samples/approvals.luau).
+	local approvals = require("./samples/approvals")
+	local APPROVAL = "dock/composer/approval/0"
+	local function call_of(name: string): any
+		return json.decode((approvals :: any)[name])
+	end
+	local function named(read: Ask.Read, payload: { [string]: any }): any
+		local out = asked(read, payload)
+		out.key = read.key
+		return out
+	end
+	local bash = Ask.read_dock(call_of("bash")) :: Ask.Read
+	assert(bash ~= nil, "no approval in the slot")
+	local bash_dialog = Ask.dialog(bash)
+	local bash_live = bash_dialog.live :: C.Live
+	check("an approval asks about its tool", bash.question == "Allow bash?" and table.concat(bash_dialog.options, "|") == "Approve|Deny|Approve bash for this session", table.concat(bash_dialog.options, "|"))
+	check("its text is the command as the pane shows it",
+		bash_live.screen == 'print("one")\n  && ls -la /tmp ⇡ first 3 ‹| head -3›\n✎ print("two\\\\n") >a.txt', bash_live.screen)
+	check("an approval has no tree and names itself", bash_dialog.tree == nil and bash_live.key ~= nil and bash_live.key == bash.key)
+	ev = plan(bash, named(bash, { pick = 1, label = "Approve" }))
+	check("Approve is its button's action", ev == `action {APPROVAL}/actions/approve approve`, ev)
+	ev = plan(bash, named(bash, { pick = 2, label = "Deny" }))
+	check("Deny is its button's action", ev == `action {APPROVAL}/actions/deny deny`, ev)
+	ev = plan(bash, named(bash, { pick = 3, label = "Approve bash for this session" }))
+	check("the session's choice is a row of the list", ev == `select {APPROVAL}/choices {APPROVAL}/choices/session`, ev)
+
+	-- An answer for one call never goes to another call of the same tool.
+	local script = Ask.read_dock(call_of("script")) :: Ask.Read
+	assert(script ~= nil, "no approval of the script")
+	check("two calls of a tool ask the same question", script.question == bash.question and script.key ~= bash.key)
+	ev, why = plan(script, named(bash, { pick = 1, label = "Approve" }))
+	check("an answer for another call refuses", ev == "nil" and why == "the question changed", tostring(why))
+	ev, why = plan(bash, asked(bash, { pick = 1, label = "Approve" }))
+	check("an approval that names no call refuses", ev == "nil" and why == "the question changed", tostring(why))
+	check("each line of a script shows, a heredoc's too",
+		string.find(script.text or "", "sudo -n true", 1, true) ~= nil and string.find(script.text or "", "hello $USER\n      two", 1, true) == nil
+			and string.find(script.text or "", "hello $USER", 1, true) ~= nil and string.find(script.text or "", "printenv X", 1, true) ~= nil, script.text)
+
+	-- omp shows a summary of a write until Show all.
+	local write = Ask.read_dock(call_of("write")) :: Ask.Read
+	assert(write ~= nil, "no approval of the write")
+	local write_live = Ask.dialog(write).live :: C.Live
+	check("a summary offers Show all, which is no answer",
+		table.concat(Ask.dialog(write).options, "|") == "Approve|Deny|Show all|Approve write for this session" and write_live.steps ~= nil
+			and (write_live.steps :: { boolean })[3] == true and (write_live.steps :: { boolean })[1] == false)
+	ev = plan(write, named(write, { pick = 3, label = "Show all" }))
+	check("Show all is its button's action", ev == `action {APPROVAL}/term/bar/expand expand`, ev)
+	local all = Ask.read_dock(call_of("write_all")) :: Ask.Read
+	check("Show all brings every line, under another key",
+		all ~= nil and all.key ~= write.key and string.find(all.text or "", "line 40", 1, true) ~= nil and Ask.dialog(all).options[3] == "Show less")
+
+	-- What the card cannot show, it does not approve.
+	local long = call_of("write_all")
+	by_id(long.main, APPROVAL .. "/term/details-scroll/details/5").p.spans = { { t = string.rep("x", C.LIMIT.approval) } }
+	local too_long = Ask.read_dock(long) :: Ask.Read
+	check("a call too long for the card offers no approval",
+		table.concat(Ask.dialog(too_long).options, "|") == "Deny|Show less" and (Ask.dialog(too_long).live :: C.Live).notice ~= nil, table.concat(Ask.dialog(too_long).options, "|"))
+	local part = call_of("write_all")
+	by_id(part.main, APPROVAL .. "/term/details-scroll/details").more = 3
+	check("a cut call is not read", Ask.read_dock(part) == nil)
+	local odd = call_of("bash")
+	by_id(odd.main, APPROVAL .. "/term/details-scroll/details/cmd/shell").p.presentation.rows[2].segments = nil
+	check("a command with a part that cannot be read is not read", Ask.read_dock(odd) == nil)
+	local new_part = call_of("write")
+	table.insert(by_id(new_part.main, APPROVAL .. "/term/details-scroll/details").c, { id = "new", k = "diff", p = {} })
+	check("a call with a part of an unknown kind is not read", Ask.read_dock(new_part) == nil)
+
+	local TERM = APPROVAL .. "/term"
+	for what, change in {
+		["a part beside the call"] = function(tree)
+			table.insert(by_id(tree.main, TERM).c, { id = "warn", k = "text", p = { text = "Safety check" } })
+		end,
+		["a part beside the choices"] = function(tree)
+			table.insert(by_id(tree.main, APPROVAL).c, { id = "warn", k = "text", p = { text = "Safety check" } })
+		end,
+		["a third part of the command"] = function(tree)
+			table.insert(by_id(tree.main, TERM .. "/details-scroll/details/cmd").c, { id = "cwd", k = "text", p = { text = "in /" } })
+		end,
+		["a part beside the buttons"] = function(tree)
+			table.insert(by_id(tree.main, APPROVAL .. "/actions").c, { id = "warn", k = "text", p = { text = "Safety check" } })
+		end,
+		["a part beside the title"] = function(tree)
+			table.insert(by_id(tree.main, TERM .. "/bar").c, { id = "warn", k = "text", p = { text = "Safety check" } })
+		end,
+		["a part beside the details"] = function(tree)
+			table.insert(by_id(tree.main, TERM .. "/details-scroll").c, { id = "warn", k = "text", p = { text = "Safety check" } })
+		end,
+		["another prompt than $"] = function(tree)
+			by_id(tree.main, TERM .. "/details-scroll/details/cmd/ps1").p.role = "omp.approval.host"
+		end,
+		["no body"] = function(tree)
+			table.remove(by_id(tree.main, TERM).c, 2)
+		end,
+		["no details"] = function(tree)
+			by_id(tree.main, TERM .. "/details-scroll/details").p.role = "omp.approval.body"
+		end,
+		["no Deny"] = function(tree)
+			local kids = by_id(tree.main, APPROVAL .. "/actions").c
+			for i, kid in kids do
+				if kid.id == APPROVAL .. "/actions/deny" then
+					table.remove(kids, i)
+					break
+				end
+			end
+		end,
+		["a segment with no text"] = function(tree)
+			by_id(tree.main, TERM .. "/details-scroll/details/cmd/shell").p.presentation.rows[1].segments[1].text = nil
+		end,
+	} do
+		local tree = call_of("bash")
+		change(tree)
+		check("a call with " .. what .. " is not read", Ask.read_dock(tree) == nil)
+	end
+	local hidden = call_of("write")
+	by_id(hidden.main, TERM .. "/details-scroll/details/0").p.spans = { { t = "Path: a\u{202E}txt.sh\u{200B}\27[2K é 日本" } }
+	check("characters that hide or reorder text show as codes",
+		(Ask.read_dock(hidden) :: Ask.Read).text == "Path: a‹U+202E›txt.sh‹U+200B›‹U+001B›[2K é 日本", (Ask.read_dock(hidden) :: Ask.Read).text)
+	for _, code in { 0xAD, 0x3164, 0x180E, 0x206A, 0xFFF9, 0xE0041 } do
+		check(string.format("U+%04X shows as its code", code), Ask.visible("a" .. utf8.char(code) .. "b") == string.format("a‹U+%04X›b", code))
+	end
+	local odd_label = call_of("bash")
+	by_id(odd_label.main, APPROVAL .. "/choices/session").p.label = { { t = "Approve Directory: /tmp/\u{202E}x" } }
+	check("an option's label shows them too", Ask.dialog(Ask.read_dock(odd_label) :: Ask.Read).options[3] == "Approve Directory: /tmp/‹U+202E›x")
+	-- An inline script: its badge holds the source that the rows under it show.
+	local inline = call_of("bash")
+	local shell = by_id(inline.main, TERM .. "/details-scroll/details/cmd/shell").p.presentation
+	local function row(depth, text, expanded): any
+		return { depth = depth, effects = {}, segments = { { text = text, expanded = expanded } } }
+	end
+	shell.rows = { row(0, "python3 ↓", "'\nimport os\nprint(1)\n'"), row(1, "import os"), row(1, "print(1)"), row(0, "ls") }
+	check("a source shown under its badge is not repeated", (Ask.read_dock(inline) :: Ask.Read).text == "python3 ↓\n  import os\n  print(1)\nls", (Ask.read_dock(inline) :: Ask.Read).text)
+	shell.rows[3].segments[1].text = "print(2)"
+	check("a source the rows do not show whole stays", string.find((Ask.read_dock(inline) :: Ask.Read).text or "", "import os ⏎ print(1)", 1, true) ~= nil)
+	local wide = call_of("write")
+	by_id(wide.main, TERM .. "/details-scroll/details/0").p.spans = { { t = string.rep("日", C.LIMIT.approval - 1) } }
+	check("the limit counts characters", Ask.dialog(Ask.read_dock(wide) :: Ask.Read).options[1] == "Approve")
+	local relabelled = call_of("bash")
+	by_id(relabelled.main, APPROVAL .. "/choices/session").p.label = { { t = "Approve everything" } }
+	check("another label is another key", (Ask.read_dock(relabelled) :: Ask.Read).key ~= bash.key)
+	check("the slot's read takes a node for each line of a long call", Ask.SLOT_READ.nodes == 5000)
+
+	-- "Remember across sessions" and its grants, and omp's notes, added to the
+	-- bash call as omp 19.8.12 draws them with `--approval-mode always-ask-cached`.
+	local granted = call_of("bash")
+	by_id(granted.main, APPROVAL .. "/choices").c = {
+		{ id = APPROVAL .. "/choices/remember", k = "item", p = { label = { { s = "accent icon", t = "\u{f14a}" }, { t = "Remember across sessions" } } } },
+		{ id = APPROVAL .. "/choices/grant0", k = "item", p = { label = { { t = "Always Approve ls" } } } },
+	}
+	table.insert(by_id(granted.main, APPROVAL .. "/term").c, 2, { id = "notes", k = "text", p = { role = "omp.approval.notes", text = "# Origin: eval\n# Reason: writes a file" } })
+	local grants = Ask.read_dock(granted) :: Ask.Read
+	local grants_live = Ask.dialog(grants).live :: C.Live
+	check("Remember is a toggle with its state, and no answer",
+		Ask.dialog(grants).options[3] == "Remember across sessions" and grants_live.picked[3] == true and (grants_live.steps :: { boolean })[3] == true and (grants_live.steps :: { boolean })[4] == false)
+	check("omp's notes lead the call", string.sub(grants.text or "", 1, 36) == "Origin: eval\nReason: writes a file\np", grants.text)
 end
 
 -- omp's console (tests/samples/consoles.luau): a bash call's program that

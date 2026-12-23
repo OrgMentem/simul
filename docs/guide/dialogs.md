@@ -27,6 +27,30 @@ An omp extension can also ask you to pick an option or confirm a step. The
 choice goes straight to omp so the agent can continue. These questions take
 no note and no answer of your own.
 
+## Approve a tool call
+
+In approval mode, omp asks before an agent runs a tool. The card shows the
+tool and the call as its pane shows them, for example a bash command.
+
+- **Approve** and **Deny** decide this call.
+- When omp offers more, such as **Approve bash for this session** or
+  **Approve Directory**, those options follow. They approve later calls too.
+  **Remember across sessions** changes the directory and file options so that
+  they also hold in later sessions.
+- **Show all** appears when omp shows only a summary of the call. It opens
+  every detail, in the card and in the pane. With the keyboard, press `⇥`
+  again after it: the options changed. omp cuts a long value there too,
+  and says how much it left out.
+- A closed card shows the first lines of a longer call. Open the card to read
+  it all and answer.
+- An answer goes only to the call the card showed. If omp asks about another
+  call first, nothing goes and the card says so. A call that just appeared
+  takes no answer for half a second.
+
+The card holds 6000 characters of what omp shows. When omp shows more, for
+example after **Show all**, the card offers **Deny**, **Show less** and
+**Answer in its pane**, but no **Approve**.
+
 ## Answer a command that waits for input
 
 When omp runs a command in its console (a bash call with a terminal), the

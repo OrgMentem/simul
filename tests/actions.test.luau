@@ -2423,6 +2423,36 @@ do
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: no dialog in the pane refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question is gone" and count(world, "event") == 0)
 
+	-- omp's approval of a tool call: an answer goes only to the call it names.
+	local approvals = require("./samples/approvals")
+	local call = Ask.read_dock(json.decode(approvals.bash)) :: Ask.Read
+	for _, case in { { key = call.key, status = "confirming", sent = 1 }, { key = "another", status = "refused", sent = 0 } } do
+		Actions.reset()
+		world = new_world()
+		world.dialogs[5] = call
+		ctx = make_ctx(world, { row(5, "waiting_input") })
+		acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Allow bash?", step = "question", pick = 1, label = "Approve", key = case.key }) }), nil, ctx)
+		check("approval: an answer that names " .. (if case.sent == 1 then "the call goes" else "another call refuses"),
+			ack_of(acks, "900.b1.1").status == case.status and count(world, "event") == case.sent, events(world))
+	end
+
+	-- The same call again: a new wait is another call, so the first answer went;
+	-- with no wait between them, the card says that omp still asks.
+	for _, again in { true, false } do
+		Actions.reset()
+		world = new_world()
+		world.dialogs[5] = call
+		local asked_row = row(5, "waiting_input")
+		ctx = make_ctx(world, { asked_row })
+		acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Allow bash?", step = "question", pick = 1, label = "Approve", key = call.key }) }), nil, ctx)
+		if again then asked_row.since += 3 end
+		ctx.now = NOW + Actions.ANSWER_CHECK_S
+		acks = tick(acks, ctx)
+		local ack = ack_of(acks, "900.b1.1")
+		check(if again then "approval: a later, equal call leaves the first answer done" else "approval: an equal call at once does not say that omp took nothing",
+			if again then ack.status == "done" else ack.status == "failed" and string.find(ack.detail or "", "second, equal call", 1, true) ~= nil, tostring(ack.status) .. " " .. tostring(ack.detail))
+	end
+
 	-- omp's console: no keys ever go to the pane. Text goes as one action on
 	-- the console the card named, only when omp takes it there (`ref`), and
 	-- Show goes only to the minimized console the card named.

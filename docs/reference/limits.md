@@ -531,8 +531,15 @@ Use the dialog controls instead of the reply field.
 
 - An unreadable dialog needs an answer in the pane. A large dialog can use
   simpler rows than omp's controls.
-- omp's approval of a tool call and its prompt for a pasted secret need an
-  answer in the pane.
+- The card approves a tool call only while what omp shows of it has at most
+  6000 characters, some details, and no part that Simul does not know. Else
+  approve it in the pane. It shows a bash command in omp's Pseudo view, as the pane does
+  by default. A character that hides or reorders text shows as its code, such
+  as `‹U+202E›`.
+- When one message asks for the same call twice, the card can say after the
+  first answer that omp still asks. The second call needs its own answer.
+- omp's prompt for a pasted secret shows only in the pane. omp does not report
+  it, so the agent's card does not change.
 - A form shows up to 40 questions. The rest need the pane.
 - Outside form submission, five seconds with no change can produce
   `Not answered: omp did not take the answer`. See
@@ -543,8 +550,7 @@ Use the dialog controls instead of the reply field.
 - **Note** acts on the last row you touched. A row's own **Add a note** targets that row.
 - A picture in a form's question group shows as its description. The pane
   shows the picture.
-- A dialog from `eval` that does not appear in Simul needs the pane. So does
-  omp's tool approval in approval mode, which shows no options on the card.
+- A dialog from `eval` that does not appear in Simul needs the pane.
 - A command in omp's console shows its last 12 lines on the card, each cut
   at 160 characters. The card's field needs an omp that takes text for one
   console (omp PR #23156); with an older omp the answer needs the pane,

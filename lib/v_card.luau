@@ -541,6 +541,10 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	local act: string? = nil
 	if answer == nil then
 		act = string.format(if live.multi then "answer-check=%d:%d" else "answer=%d:%d", agent.pane, n)
+		-- An approval's row names its call, so a tap never goes to the next one.
+		if live.key ~= nil then
+			act = act .. ":" .. live.key
+		end
 	end
 	local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
 	local text: { any } = { U.text("ar-ask-label", label, "label") }
@@ -953,7 +957,19 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			table.insert(head, U.text("ar-ask-of", place, "of"))
 		end
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
-		if live.form and step == "question" then
+		-- omp's approval of a tool call: the call, as its pane shows it.
+		local unread = Model.unread_call(ctx.ui, agent, live)
+		if live.key ~= nil and live.screen ~= nil then
+			local call = live.screen
+			if unread then
+				local lines = string.split(call, "\n")
+				call = require("./progress").clip(table.concat(lines, "\n", 1, math.min(C.LIMIT.approval_closed, #lines)), C.LIMIT.question)
+			end
+			table.insert(head, U.text("ar-ask-screen", call, "screen"))
+		end
+		if unread then
+			table.insert(rows, U.text("ar-card-note", "Open the card to read the whole call", "unread"))
+		elseif live.form and step == "question" then
 			for _, row in form_nodes(ctx, agent, dialog, live, answer) do
 				table.insert(rows, row)
 			end
@@ -993,6 +1009,10 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			if live.other then
 				local other = dialog_field(ctx, agent, "other", "Your own answer…", false, live.own)
 				table.insert(rows, if at_stop(stop, "other") then cursor_on(other) else other)
+			end
+			if live.key ~= nil and live.notice ~= nil then
+				table.insert(rows, U.text("ar-card-note", live.notice, "notice"))
+				table.insert(rows, U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { title = "Go to the agent's pane" }))
 			end
 			local go = if live.multi then go_button(ctx, agent, live.submit or "next", answer) else nil
 			local nav = nav_row(ctx, agent, live, answer, go)

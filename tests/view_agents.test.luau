@@ -559,6 +559,42 @@ do
 	check("a refused answer is a red line with the failed glyph above its field", refused_line ~= nil and Fake.has_class(refused_line, "is-bad") and #Fake.by_class(refused_line, "ar-fail") == 1 and other.c[1] == refused_line and other.c[2].p.key == "editor")
 	draft.state, draft.detail = "draft", nil
 
+	-- omp's approval of a tool call: the call and its options; a closed card
+	-- that shows only the start of the call takes no answer.
+	local function approval(screen, extra)
+		return question({ other = false, recommended = false, bare = true, key = "k1", screen = screen, picked = { false, false }, steps = { false, false }, notice = extra })
+	end
+	local ALLOW = { question = "Allow bash?", options = { "Approve", "Deny" } }
+	local function allow(open, answers)
+		local over = table.clone(ALLOW) :: any
+		over.open, over.answers = open, answers
+		return over
+	end
+	ctx, agent = live_ctx(approval("ls -la /tmp"), allow(nil))
+	card = card_of(app_of(ctx), agent)
+	check("a closed card shows a short call whole, and approves it", text_of(Fake.by_key(card, "screen")) == "ls -la /tmp" and Fake.act(Fake.by_key(card, "o1")) == "answer=102:1:k1")
+	local LONG = "one\ntwo\nthree\nfour\nrm -rf /"
+	ctx, agent = live_ctx(approval(LONG), allow(nil))
+	card = card_of(app_of(ctx), agent)
+	check("a closed card with the start of a long call takes no answer",
+		text_of(Fake.by_key(card, "screen")) == "one\ntwo\nthree\nfour" and Fake.by_key(card, "unread") ~= nil and #answer_acts(card) == 0)
+	ctx, agent = live_ctx(approval(LONG), allow(102))
+	card = card_of(app_of(ctx), agent)
+	check("the open card shows the whole call, and approves it", text_of(Fake.by_key(card, "screen")) == LONG and Fake.by_key(card, "unread") == nil and Fake.act(Fake.by_key(card, "o1")) == "answer=102:1:k1")
+	ctx, agent = live_ctx(approval(string.rep("x", 700)), allow(nil))
+	check("a closed card with one very long line takes no answer", #answer_acts(card_of(app_of(ctx), agent)) == 0)
+	ctx, agent = live_ctx(approval("ls", "Too long for the card to show it all"), allow(102))
+	card = card_of(app_of(ctx), agent)
+	check("a call the card cannot show whole leads to its pane", Fake.by_key(card, "notice") ~= nil and Fake.act(Fake.by_key(card, "pane")) == "jump=102")
+	local went = { ["102"] = { id = "900.g1.4", question = "Allow bash?", step = "question", pick = 1, done = true, at = NOW, key = "k0" } }
+	ctx, agent = live_ctx(approval("ls"), allow(102, went))
+	check("the answer to an earlier call does not hold the next one", #answer_acts(card_of(app_of(ctx), agent)) > 0)
+	went["102"].key, went["102"].since = "k1", agent.since
+	ctx, agent = live_ctx(approval("ls"), allow(102, went))
+	check("the answer to this call holds it", #answer_acts(card_of(app_of(ctx), agent)) == 0)
+	went["102"].since = agent.since - 5
+	check("the answer to an equal call before it does not", #answer_acts(card_of(app_of(ctx), agent)) > 0)
+
 	-- omp's console: the command and its last rows, then the way to the
 	-- pane; a field only when omp takes input for it. Minimized: Show for
 	-- that console.

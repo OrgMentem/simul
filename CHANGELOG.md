@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.474.0
+
+- When omp asks you to approve a tool call, the agent's card shows the call and its choices. You can answer from the card: Approve, Deny, Show all and the session choices, with the mouse or with the number keys. An answer goes only to the call that the card showed: a call that just appeared takes no answer for half a second, and a card that cannot show all the text that omp shows offers no Approve.
+
+
 ## Changes in 0.473.6
 
 - Simul no longer stops when a working agent streams a very long reply. Before, cards in **Needs you** did not close, load or send a message, and a new agent did not start, for up to 5 minutes at a time.

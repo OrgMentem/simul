@@ -481,6 +481,14 @@ Contracts.LIMIT = {
 	-- omp's console (C.Live.screen): its last lines, and one line's characters.
 	console_lines = 12,
 	console_line = 160,
+	-- omp's approval of a tool call (lib/ask.luau `read_approval`): the call's
+	-- text on the open card; a longer one is approved in its pane. And the
+	-- lines a closed card shows, which takes no answer to a longer one.
+	approval = 6000,
+	approval_closed = 4,
+	-- ms a call must show before it takes an answer, as in omp: a tap or key
+	-- meant for the call before it goes nowhere.
+	approval_arm_ms = 500,
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
 	fields = 40, -- a form's fields on a card (the list drops the rest: Live.more)
 	option = 80,
@@ -947,6 +955,11 @@ export type Dialog = { question: string, options: { string }, live: Live?, tree:
 -- console's id when omp takes an answer for it as an action on its node;
 -- the card's field then sends text and Return there. Without it the card
 -- sends nothing to the program.
+-- `key`: omp's approval of a tool call (lib/ask.luau `read_approval`), a
+-- fingerprint of all of it: an answer names it, so it never goes to another
+-- call. `screen` is then the call's text, `notice` why the card cannot approve
+-- it, and `steps` marks the options that change the approval and do not answer
+-- it (Show all details, Remember across sessions).
 export type AskStep = "question" | "custom" | "note" | "review" | "hidden" | "console"
 -- `card`: the id of omp's node of the card on top (lib/ask.luau `deck_plan`).
 export type Deck = { at: number, of: number, done: boolean, card: string? }
@@ -975,6 +988,8 @@ export type Live = {
 	screen: string?,
 	job: string?,
 	input: string?,
+	key: string?,
+	steps: { boolean }?,
 }
 
 -- One field of a form's shown tab: its label; `kind` "one" (radios or a
@@ -1591,7 +1606,9 @@ export type Dispatch = {
 -- `check`: an answer that went to omp's dialog, while the window waits to see
 -- the dialog change (lib/actions.luau `check_answers`): the pane, the
 -- dialog's signature before (lib/ask.luau `Ask.signature`), and when it went.
-export type AnswerCheck = { pane: number, sig: string, at: number }
+-- `call` marks an approval of a tool call, and `since` the wait it answered: a
+-- later wait is another call, also when it looks the same.
+export type AnswerCheck = { pane: number, sig: string, at: number, since: number?, call: boolean? }
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
@@ -1861,7 +1878,7 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- returns to, which the card shows at once (roster.luau `answer_back`).
 -- `cancel`: esc while a note or Other… waits for omp's field: the back goes
 -- when the field shows.
-export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, back_to: Dialog?, cancel: boolean? }
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, back_to: Dialog?, cancel: boolean?, key: string?, since: number? }
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
 -- stop `at` belongs to.
 export type AskKeys = { pane: number, question: string, at: number }
@@ -1889,6 +1906,9 @@ export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: s
 export type AskUi = { key: string, folded: boolean?, auto: boolean?, quote: number? }
 export type Ui = {
 	return_touch: boolean?,
+	-- omp's approval each card asks for (C.Live.key) and when the list first
+	-- showed it (tern.now() ms): Model.call_refusal. Never saved.
+	calls: { [string]: { key: string, since: number, at: number } }?,
 	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
 	closed_all: boolean?, -- the open fold shows every closed session, not the first five
 	closed_drawn: number?, -- the newest row id the open fold drew (lib/v_recent_closed.luau); the look marks it seen

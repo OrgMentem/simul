@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.471.3
+
+- Nothing changes in the app. Simul and Spheres are now developed in the public repository, so each change shows there when it lands, and pull requests can be merged. `CONTRIBUTING.md` says how to send one.
+
 ## Changes in 0.471.2
 
 - In Kit, `x` and `o` do nothing while items are selected. Before, they changed the item under the cursor, also when you had not selected it.

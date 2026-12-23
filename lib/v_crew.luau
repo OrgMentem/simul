@@ -215,18 +215,25 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	-- "a crew card should not have a different logo at the start of it's
 	-- header; it should show the project logo of the lead").
 	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
-	local head_title = if parts ~= nil then parts.lead else {}
-	table.insert(head_title, U.text("ar-crew-title-t", root.title, "t"))
-	local row = {
-		U.div("ar-card-title ar-crew-title", head_title, "title"),
-		Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil),
-	}
-	if open and picked ~= nil then
-		for _, icon in require("./snooze").corner(ctx, picked, {}) do table.insert(row, icon) end
+	local head_lead = if parts ~= nil then parts.lead else {}
+	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
+	local close = U.ibutton("close-crew", "x", "Close all " .. #crew.members .. " crew members", "crew-close=" .. root.pane, "ar-card-x is-close")
+	-- In the idle lane the header is the one-line row of every idle card
+	-- (v_card.luau idle_row), with the × only while open; a snoozed crew
+	-- keeps the needs-you header, as a snoozed card does.
+	local is_row = crew.lane == "idle" and sleeper == nil
+	local heading: any? = nil
+	local head = {}
+	if not is_row then
+		table.insert(head_lead, U.text("ar-crew-title-t", root.title, "t"))
+		local row = { U.div("ar-card-title ar-crew-title", head_lead, "title"), lamps }
+		if open and picked ~= nil then
+			for _, icon in require("./snooze").corner(ctx, picked, {}) do table.insert(row, icon) end
+		end
+		table.insert(row, close)
+		heading = U.div("ar-crew-heading", row, "head")
+		table.insert(head, heading)
 	end
-	table.insert(row, U.ibutton("close-crew", "x", "Close all " .. #crew.members .. " crew members", "crew-close=" .. root.pane, "ar-card-x is-close"))
-	local heading = U.div("ar-crew-heading", row, "head")
-	local head = { heading }
 	if not open and crew.needs[1] ~= nil then
 		local need = Crew.agent(ctx.list, crew.needs[1])
 		if need ~= nil then
@@ -235,7 +242,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 			if #crew.needs > 1 then table.insert(preview, U.text("ar-crew-more", "+" .. (#crew.needs - 1) .. " more", "more")) end
 			table.insert(head, U.div("ar-crew-preview", preview, "preview"))
 		end
-	elseif not open then
+	elseif not open and not is_row then
 		local line = Crew.lead_line(ctx, crew, root, names)
 		if line ~= nil then table.insert(head, line) end
 	end
@@ -244,7 +251,10 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		if place.lane and sleeper ~= nil then require("./snooze").tick(ctx, sleeper, cache) end
 		table.insert(kids, cache)
 	end
-	local main = U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head)
+	local main_props = { key = "main", class = "ar-card-main ar-crew-head" .. (if is_row then " is-row" else ""), actions = { click = "head=" .. root.pane } }
+	local main = if is_row
+		then Card.head_row(main_props, U.text("ar-card-title", root.title, "title"), nil, head_lead, if open then { lamps, close } else { lamps }, "button")
+		else U.el("button", main_props, head)
 	table.insert(kids, main)
 	-- The member list in place of the tabs (the header dots, Crew.lamps).
 	local listing = open and picked ~= nil and ctx.ui.info == "crew-titles-" .. root.pane
@@ -401,7 +411,13 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		if at ~= nil and (stamp == nil or at > stamp) then stamp = at end
 	end
 	if stamp ~= nil then table.insert(kids, U.copied_mark(stamp)) end
-	local class = Card.classes(ctx, root, place, edge, false) .. " ar-crew" .. (if listing then " is-listing" else "")
+	-- A crew that a worker's snooze holds takes a snoozed card's look too.
+	local look = root
+	if sleeper ~= nil and not root.snoozed then
+		look = table.clone(root)
+		look.snoozed = true
+	end
+	local class = Card.classes(ctx, look, place, edge, false) .. " ar-crew" .. (if listing then " is-listing" else "")
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
 		class ..= " is-dialog"
 	end

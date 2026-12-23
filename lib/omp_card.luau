@@ -3,8 +3,8 @@
 -- card over Simul (window half). omp starts in a tab that never shows, takes
 -- the slash command as its first prompt (omp runs a sent built-in command as
 -- if typed, so no model turn starts) and floats over the roster in the same
--- callback. styles/omp-card.css draws Tern's float and omp's dialog as one
--- centered card while the roster shows its `.ar-omp-card` mark.
+-- callback. styles/omp-card.css draws one centered card while the roster shows
+-- its `.ar-omp-card` mark, from the tap on; the float only fills it.
 --
 -- The omp ends with its screen: when its dialog closes, or on a click on the
 -- dim round the card (`dismiss`). The focus alone never ends it: with Tern's
@@ -29,9 +29,14 @@ OmpCard.CLOSED_POLLS = 2
 -- Polls in a row that see neither a dialog nor omp's own prompt ready again
 -- before the omp is let go: Tern no longer draws it.
 OmpCard.LOST_POLLS = 40
+-- The same before its first dialog: how long omp may take to start.
+OmpCard.START_POLLS = 100
 -- Polls in a row with omp's prompt ready and no dialog yet that mean its
 -- command had none to show.
 OmpCard.PLAIN_POLLS = 8
+-- Polls that see the dialog before the roster hears "shown": each client has
+-- drawn it by then, so a client that has none left knows that it closed.
+OmpCard.SHOWN_POLLS = 7
 -- How long a closed card's omp runs on, not drawn, before it ends.
 OmpCard.SETTLE_MS = 6000
 -- How long an ended omp may take to go before the roster lists it again.
@@ -44,6 +49,7 @@ type Card = {
 	pane: number,
 	home: number, -- the roster under it
 	seen: boolean, -- its dialog has shown
+	drawn: number, -- polls that saw it, up to SHOWN_POLLS
 	closed: number, -- polls in a row with omp's prompt ready and no dialog
 	lost: number, -- polls in a row with neither
 }
@@ -64,8 +70,9 @@ function OmpCard.hides(api: any, pane: number): boolean
 	return till ~= nil and api.now() < till
 end
 
--- Tells the roster what floats over it: the card's dialog is up ("shown"; until
--- then the card draws as one that loads); the card is "ending" (its omp runs on,
+-- Tells the roster what floats over it: the card's dialog is on every screen
+-- ("shown"); omp has none to show ("plain": the card draws omp itself, before
+-- that it draws as one that loads); the card is "ending" (its omp runs on,
 -- not to be drawn) or "gone" (or an ordinary float); an older card's omp is
 -- "settling" under a new card; none runs on ("settled").
 local function mark(cx: any, home: number, state: string)
@@ -166,13 +173,14 @@ local function look(api: any, cx: any, card: Card): boolean
 		return false
 	end
 	local now = state(cx, card.pane)
-	if now == "dialog" and not card.seen then
+	if now == "dialog" and card.drawn < OmpCard.SHOWN_POLLS then
 		card.seen = true
-		mark(cx, card.home, "shown")
+		card.drawn += 1
+		if card.drawn == OmpCard.SHOWN_POLLS then mark(cx, card.home, "shown") end
 	end
 	card.closed = if now == "closed" then card.closed + 1 else 0
 	card.lost = if now == "lost" then card.lost + 1 else 0
-	if card.lost >= OmpCard.LOST_POLLS then
+	if card.lost >= (if card.seen then OmpCard.LOST_POLLS else OmpCard.START_POLLS) then
 		release(cx, card)
 		return false
 	end
@@ -181,8 +189,9 @@ local function look(api: any, cx: any, card: Card): boolean
 		close(api, cx, card)
 		return false
 	end
-	-- An omp that answered with no dialog shows as itself (omp-card.css), so
-	-- you can use it: with a conversation it is an agent of yours.
+	-- An omp that answered with no dialog shows as itself, so you can use it:
+	-- with a conversation it is an agent of yours.
+	if card.closed == OmpCard.PLAIN_POLLS then mark(cx, card.home, "plain") end
 	if card.closed % OmpCard.PLAIN_POLLS == 0 and has_conversation(cx, card.pane) then
 		release(cx, card)
 		return false
@@ -233,7 +242,7 @@ local function float(api: any, cx: any, pane: number, home: number): (boolean, s
 	if not called or floats ~= true then return false, tostring(if called then why else floats) end
 	cx.layout:focus(pane)
 	local last = cards[home]
-	local card: Card = { pane = pane, home = home, seen = false, closed = 0, lost = 0 }
+	local card: Card = { pane = pane, home = home, seen = false, drawn = 0, closed = 0, lost = 0 }
 	cards[home] = card
 	-- A second tap before the first card came up: that one goes.
 	if last ~= nil then close(api, cx, last) end

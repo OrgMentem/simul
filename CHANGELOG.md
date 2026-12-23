@@ -1,5 +1,25 @@
 # Simul and Spheres changelog
 
+## Changes in 0.467.0
+
+- On the phone, each skill in **New learned skills** takes one row. The row has **Move…** and **Keep**. When Kit knows the sphere where omp learned the skill, its name takes the place of **Move…**, for example **To clients**. Hold the row for **Move to…**, **Select** and **Delete**, or tap it for the details.
+- To handle several new skills together on the phone, tap **Select**, then tap the rows. **Move to…**, **Keep** and **Delete** are in the bar at the bottom. On the Mac, the bar for picked skills has **Keep in Learned** too. One **Undo** brings all of them back.
+- The grey dot no longer shows in that list on the phone, because every sphere gets a new learned skill.
+
+## Changes in 0.466.4
+
+- omp's screens open in one step. Simul blurs and shows the card with its ring at once, and the screen appears in that same card. Before, omp's settings on the phone came up, went away for three seconds and came back with omp's start screen behind them.
+- The card waits up to 15 seconds for a slow omp. Before, it changed into an ordinary float after 6 seconds.
+
+## Changes in 0.466.3
+
+- The buttons under a prompt stay on one row on the phone. A long name of the agent that sent the prompt is shortened, and its time stays.
+
+## Changes in 0.466.2
+
+- In the Idle lane, a crew card now looks like the other cards. Closed, it is one line with no tinted header. Open, its header has the same height and shade. The **×** that closes the crew shows when the card is open.
+- In a narrow window, the header of a crew card beside the open card keeps its tint.
+
 ## Changes in 0.466.1
 
 - **Projects show their own logo without any setup.** Simul finds the logo or app icon in each project's folder and shows it in place of the first letter. It leaves out sponsors' logos, the default icons of project templates and wide logos with text. A mark that you chose stays. **Auto** in a project's mark menu shows where the logo is from, and **Initial** brings the letter back.

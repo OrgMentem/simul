@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.459.0
+
+- Spheres: A change in Kit is written in less than half the time. Most edits of a description no longer wait for a check by omp.
+- Spheres: **Delete**, **Move to…**, a saved field and a project change show at once that Kit took them. If you make another change while Kit writes, it waits its turn, unless you open a sheet, or Kit refuses the first change or asks you about it.
+- Spheres: Kit works with the keyboard alone on the Mac. `x` denies or allows the item in the chosen sphere, `o` opens the choices, `r` goes through the reviews, `a` opens the add menu and `v` opens **Kit display**. Tab goes through the buttons and fields, with a ring around the current one.
+- Spheres: In a sheet, Return presses the main button and Command-Return presses a red one. The digits 1 to 9 choose a row in **Move to…**, where the sphere's own bundle and the Shelf now come first.
+- Spheres: In **Find**, Return goes to the first match and opens it when it is the only one. `esc` no longer leaves Kit.
+- Spheres: On the standalone page, `?` lists the keys.
+- Spheres: A screen reader names the item, the sphere, the state and what a press does.
+- Spheres: **Undo** works after you rename an item that chezmoi manages. If a file that a change moves or replaces changed while Kit checked it, Kit writes nothing. Before, it could stop halfway.
+- Spheres: Kit no longer says that a rule or command that Git ignores starts to load after a change to another item in its bundle.
+
 ## Changes in 0.458.0
 
 - **Keep Needs you awake** (Settings › Alerts) is now on by default. It does nothing while Tern's **Hibernate idle panes** is off. To let agents in **Needs you** sleep and free their memory, turn it off.

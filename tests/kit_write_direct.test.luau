@@ -544,6 +544,12 @@ do
 		Write.moved(st, "b", "c", "c", "mcp")
 		assert(st.field_drafts.c == nil and st.field_drafts.b == nil, "a saved MCP name leaves no draft")
 		print("ok a second name for an MCP server stays")
+		st.field_drafts = { a = { name = { text = "one", value = "a", present = true } }, b = { name = { text = "two", value = "b", present = true } } }
+		st.project_drafts = { a = "/one", b = "/two" }
+		Write.moved(st, "b", "a", "a", "skill")
+		assert(st.field_drafts.a.name.text == "one" and st.field_drafts.a.name.value == "a" and st.field_drafts.b.name.text == "two"
+			and st.project_drafts.a == "/one" and st.project_drafts.b == "/two", "typed text never replaces what waits for another item")
+		print("ok typed text never replaces another item's")
 	end
 end
 

@@ -928,13 +928,14 @@ local function close_later(st, next_id)
 end
 
 -- A rename, or its Undo, gave the item at key `from` the key `to` and on disk the name `name`: what the reader
--- typed for it goes along. A typed name that differs still waits, and expects what the file now holds, which
+-- typed for it goes along, never over what waits for another item there. A typed name that differs still waits, and expects what the file now holds, which
 -- the next read gives (`rebase`): for an MCP server none, since its name is its key.
 function Write.moved(st, from, to, name, kind)
+	local went = st.field_drafts and st.field_drafts[from] ~= nil and st.field_drafts[to] == nil
 	for _, drafts in { st.field_drafts or {}, st.project_drafts or {} } do
-		if drafts[from] ~= nil then drafts[to], drafts[from] = drafts[from], nil end
+		if drafts[from] ~= nil and drafts[to] == nil then drafts[to], drafts[from] = drafts[from], nil end
 	end
-	local typed = st.field_drafts and st.field_drafts[to]
+	local typed = if went then st.field_drafts[to] else nil
 	local draft = typed and typed.name
 	if draft then
 		if draft.text:match("^%s*(.-)%s*$") ~= name then

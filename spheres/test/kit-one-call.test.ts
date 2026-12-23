@@ -188,6 +188,21 @@ test.skipIf(!chez)("Undo of a chezmoi rename restores the source and the deploye
 	} finally { f.close(); }
 }, 120_000);
 
+test.skipIf(!chez)("Undo of a chezmoi rename without Kit's copy of the source refuses before it writes", () => {
+	const f = fixture();
+	try {
+		const { source, rename } = ownedBundle(f);
+		const done = direct(f, rename).reply!;
+		expect(done).toMatchObject({ phase: "done" });
+		const state = f.rel("state"), copies = (fs.readdirSync(state, { recursive: true }) as string[]).filter(name => path.basename(name).startsWith(".owner-"));
+		expect(copies.length).toBeGreaterThan(0);
+		for (const name of copies) fs.rmSync(path.join(state, name), { recursive: true, force: true });
+		const renamed = manifest([f.a, path.join(source, "a")]);
+		f.refuse(["undo", done.id as string, "--yes"], /./);
+		expect(manifest([f.a, path.join(source, "a")])).toEqual(renamed);
+	} finally { f.close(); }
+}, 120_000);
+
 test.skipIf(!chez)("Undo of a chezmoi skill rename restores its folder in the source and in the home", () => {
 	const f = fixture();
 	try {
@@ -243,11 +258,10 @@ test("a check sweeps the mirrors that a dead process left, and no mirror in use"
 			fs.utimesSync(path.dirname(file), then, then);
 			return name;
 		};
-		// Left by a dead process; its own process runs; just made; from a release that named no process, old and new.
+		// Left by a dead process; its own process runs; just made; no process ID, so perhaps not Kit's.
 		folder(`kit-preview-${dead}-left`, 0.1);
 		const kept = [folder(`kit-preview-${process.pid}-used`, 2), folder(`kit-preview-${dead}-fresh`, 0),
-			folder("kit-preview-AbC123", 0.5)];
-		folder("kit-preview-XyZ789", 2);
+			folder("kit-preview-results", 2)];
 		const run = Bun.spawnSync([process.execPath, "-e", `import {sweepScratch} from ${JSON.stringify(`${src}/omp-host.ts`)}; sweepScratch();`],
 			{ env: { ...f.env, TMPDIR: tmp }, stderr: "pipe" });
 		expect(run.stderr.toString()).toBe("");

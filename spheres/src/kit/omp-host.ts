@@ -81,21 +81,21 @@ let swept = false;
 
 /**
  * A killed Kit process leaves its scratch folders and mirrors; no check runs for a minute. A mirror names its process,
- * which keeps it while it runs. One with no process ID is an earlier release's, which may still run: it has an hour.
+ * which keeps it while it runs. A name without a process ID may not be Kit's: it stays.
  */
 export function sweepScratch() {
 	if (swept) return;
 	swept = true;
 	const now = Date.now();
 	for (const name of fs.readdirSync(os.tmpdir())) {
-		const mirror = name.startsWith(MIRROR);
-		if (!mirror && !name.startsWith(SCRATCH)) continue;
-		const dir = path.join(os.tmpdir(), name), owner = mirror ? Number(/^\d+(?=-)/.exec(name.slice(MIRROR.length))?.[0]) : 0;
+		const owner = name.startsWith(MIRROR) ? Number(/^\d+(?=-)/.exec(name.slice(MIRROR.length))?.[0]) : 0;
+		if (!owner && !name.startsWith(SCRATCH)) continue;
+		const dir = path.join(os.tmpdir(), name);
 		if (owner) {
 			try { process.kill(owner, 0); continue; }
 			catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") continue; }
 		}
-		try { if (now - fs.statSync(dir).mtimeMs > (mirror && !owner ? 3_600_000 : 60_000)) fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+		try { if (now - fs.statSync(dir).mtimeMs > 60_000) fs.rmSync(dir, { recursive: true, force: true }); } catch {}
 	}
 }
 

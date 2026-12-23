@@ -432,6 +432,8 @@ export function proveSteps(steps: Step[], newest: boolean, strict: boolean, lock
 					case "chez-add":
 						if (!written(step.target) && evidence(at(step.target) ?? step.target)?.digest !== step.targetDigest) changed(step.target);
 						if (present(step.source)) changed(step.source);
+						// The step gives the source its modes from Kit's copy, after it wrote it.
+						if (step.backup && !added.has(step.backup) && evidence(at(step.backup) ?? step.backup)?.digest !== step.manifest) changed(step.backup);
 						add(step.source);
 						restored.push(step.source);
 						break;

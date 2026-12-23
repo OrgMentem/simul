@@ -4102,11 +4102,9 @@ local real_verbs = {
 	end,
 	wake = function(cx: any, pane: number, state: { [string]: any }, now_s: number): (string?, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return "failed", "This folder is moving" end
-		local cli = tern_cli()
-		if cli == nil then return "failed", "the host half has not found the Tern CLI" end
 		local ok, status, why = pcall(function()
 			local agent = Model.by_pane(agents, pane)
-			return Cross.Hibernate.step(tern, cx:window_key(), cli, pane, require("./lib/rewind_card").session_of(agent), state, now_s, agent ~= nil and agent.sleep == "asleep")
+			return Cross.Hibernate.step(tern, cx:window_key(), tern_cli(), pane, require("./lib/rewind_card").session_of(agent), state, now_s, agent ~= nil and agent.sleep == "asleep")
 		end)
 		if not ok then return "failed", plain_error(status) end
 		if status == "ready" then Cross.poll_soon(0) end

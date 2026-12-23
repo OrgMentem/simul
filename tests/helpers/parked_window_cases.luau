@@ -87,6 +87,34 @@ function T.run(api)
 	T.store.since, T.store.background_done = nil, nil
 	local _, unread = api.parked(cx_of(infos, true), rows)
 	check("when the window cannot read its panes, the stored list stands", unread[7] == true and unread[8] == true)
+
+	-- `wake` for an act on an agent that may sleep, before the host half found
+	-- Tern's CLI: only an omp that still runs is awake.
+	local function wake(running, sleep)
+		T.tern.fs.read = function(path)
+			assert(path == "/feeds/s1.json")
+			return "feed"
+		end
+		T.tern.getenv = function(name) return if name == "SIMUL_FEED_DIR" then "/feeds" else nil end
+		T.tern.json.decode = function(text) return if text == "feed" then { pid = 42, pane = 7 } else nil end
+		T.tern.process.run = function(argv, _, done)
+			assert(argv[1] == "/bin/ps")
+			done({ status = if running then 0 else 1, stdout = "" })
+		end
+		api.set_agents({ { pane = 7, state = "idle", omp_session = "s1", sleep = sleep } })
+		local state, status, why = {}, nil, nil
+		for at = 10000, 10014 do
+			if state.ran ~= nil then state.ran -= 1 end
+			status, why = api.wake({ window_key = function() return "main" end }, 7, state, at)
+			if status ~= nil then break end
+		end
+		return status, why
+	end
+	check("a missing CLI does not stop an act on an omp that runs", wake(true) == "ready")
+	for _, sleep in { "", "asleep" } do
+		local status, why = wake(false, if sleep ~= "" then sleep else nil)
+		check("a missing CLI stops an act on an omp that does not run, list " .. sleep, status == "failed" and why == "the agent did not wake: the host half has not found the Tern CLI")
+	end
 end
 
 return T

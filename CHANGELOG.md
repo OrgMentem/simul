@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.471.4
+
+- A slash command works again for an awake omp with Simul's extension when Simul cannot run Tern's command-line tool; it can take about ten seconds. Since 0.470.2, Simul refused it when the agent had been idle for about a minute.
+
 ## Changes in 0.471.3
 
 - Nothing changes in the app. Simul and Spheres are now developed in the public repository, so each change shows there when it lands, and pull requests can be merged. `CONTRIBUTING.md` says how to send one.

@@ -1,6 +1,7 @@
 #!/bin/bash
-# The window half's parked agents (window.luau `parked_agents`) on the
-# production window chunk, with an injected host.
+# The window half's parked agents (window.luau `parked_agents`) and its wake of
+# an agent when Tern's CLI is missing, on the production window chunk, with an
+# injected host.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 file=$(mktemp "$PWD/.parked-window-XXXXXX.luau")
@@ -17,7 +18,7 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { parked = parked_agents, dismiss = dismiss_agent, set_agents = function(list) agents = list end }
+return { wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, set_agents = function(list) agents = list end }
 end
 T.run(entry(T.tern))
 LUA

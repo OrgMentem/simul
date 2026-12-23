@@ -166,6 +166,60 @@ do
 	check("wake: a pane that sleeps unlisted wakes, and the list may say so", table.concat(api.ran, " ") == "inspect wake" and not Hibernate.unsure(9, now + 4)
 		and step(api, wake, now + 5, false) == nil)
 	Hibernate.woke(9, now)
+	-- A CLI that is missing (`cli` nil), raises at every run (`answer`
+	-- "raises"), or whose first `fails` looks end without an answer. `omp`: the
+	-- pid and the pane of the extension's feed at each `ps`, the last for all
+	-- later ones; false: that omp does not run; nil: there is no feed.
+	-- Returns the end, after how many seconds, why, and the commands run.
+	local function blind(cli, omp, fails, answer, hibernated)
+		local dark, state = world(answer, hibernated), {}
+		local run, decode, looks, probes = dark.process.run, dark.json.decode, 0, 0
+		local function feed() return omp[math.min(probes + 1, #omp)] end
+		if omp ~= nil then dark.fs.read = function() return "feed" end end
+		dark.json.decode = function(text)
+			if text ~= "feed" then return decode(text) end
+			return { pid = if feed() then feed()[1] else 42, pane = if feed() then feed()[2] else 9 }
+		end
+		dark.process.run = function(argv, opts, callback)
+			if argv[1] == "/bin/ps" then
+				local runs = feed()
+				probes += 1
+				return callback({ status = if runs then 0 else 1, stdout = "" }, nil)
+			end
+			assert(argv[1] == "/bin/tern")
+			if argv[2] == "inspect" then looks += 1 end
+			if answer == "raises" or argv[2] == "inspect" and looks <= fails then
+				table.insert(dark.ran, argv[2])
+				if answer == "raises" then error("cannot spawn") end
+				return callback({ status = nil, timed_out = true }, nil)
+			end
+			return run(argv, opts, callback)
+		end
+		for s = 0, 16 do
+			if state.ran ~= nil then state.ran = os.time() - s end
+			local status, why = Hibernate.step(dark, "w2", cli, 9, "s1", state, now + s, false)
+			if status ~= nil then return status, s, why, dark.ran end
+		end
+		return nil, nil, nil, dark.ran
+	end
+	local silent = { status = nil, timed_out = true }
+	local here, gone = { { 42, 9 } }, { false }
+	for name, case in { ["is missing"] = { nil, "raises" }, ["does not start"] = { "/bin/tern", "raises" }, ["does not answer"] = { "/bin/tern", silent }, ["fails only its looks"] = { "/bin/tern", taken } } do
+		local ended, after = blind(case[1], here, 99, case[2])
+		check("wake: with a CLI that " .. name .. " an omp that keeps running is awake", ended == "ready" and after > 8 and after < 14, tostring(after))
+		for what, omp in { ["in no feed"] = {}, ["stopped"] = gone, ["stopping"] = { { 42, 9 }, { 42, 9 }, false }, ["resumed anew"] = { { 42, 9 }, { 43, 9 } }, ["in another pane"] = { { 42, 8 } } } do
+			local failed, _, why = blind(case[1], if what == "in no feed" then nil else omp, 99, case[2])
+			-- A wake that Tern took goes on until its own limit.
+			check("wake: with a CLI that " .. name .. " an omp " .. what .. " is not",
+				if case[2] == taken then failed == nil else failed == "failed" and string.find(why or "", "^the agent did not wake: ") ~= nil, tostring(failed) .. " " .. tostring(why))
+		end
+	end
+	local ended, _, reason, ran = blind("/bin/tern", gone, 1, taken, true)
+	check("wake: a pane that sleeps wakes after a look that failed", ended == nil and ran[1] == "inspect" and ran[2] == "wake" and ran[3] == "inspect")
+	ended, _, reason, ran = blind("/bin/tern", here, 1, refusal, false)
+	check("wake: a pane that is awake goes on after a look that failed", ended == "ready" and table.concat(ran, " ") == "inspect wake inspect", table.concat(ran, " "))
+	ended, _, reason = blind("/bin/tern", here, 1, refusal, true)
+	check("wake: a pane that Tern has asleep is never taken as awake", ended == "failed" and reason == "the agent did not wake: Nothing resumes its program", reason)
 	Hibernate.woke(9, 0)
 	check("wake: an agent idle for less than Tern's shortest wait is awake, a longer one may not be", not Hibernate.unsure(9, now, now - 40)
 		and Hibernate.unsure(9, now, now - 60) and not Hibernate.unsure(9, now, nil))

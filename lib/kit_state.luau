@@ -579,6 +579,8 @@ function scan(st, mode)
 		if mode ~= "light" then queue(st, mode) end
 		return
 	end
+	-- This scan answers what a full scan was asked for before it.
+	if mode == "full" then st.next_scan = nil end
 	local writes, opens = st.writes, st.opens
 	st.pending, st.scan_budget = mode, budget
 	local args, input = scan_args(st, mode, budget)
@@ -587,7 +589,8 @@ function scan(st, mode)
 		local data, why = result(st, res)
 		-- A write since the start makes the reply old: it wants a full scan,
 		-- which could not start while this one ran or while Kit was hidden.
-		if writes ~= st.writes then
+		-- So does one that runs now: the reply can show a rename that this page does not know yet.
+		if writes ~= st.writes or st.write_busy and st.recover_id then
 			queue(st, "full")
 		else
 			if not st.active then
@@ -608,9 +611,10 @@ function scan(st, mode)
 		end
 		-- A hidden Kit keeps what waits for the next open.
 		if not st.active then return end
-		local next_mode = st.next_scan
-		st.next_scan = nil
 		watch(st.api)
+		-- While a write runs no scan starts: the one asked for waits for the end of the write.
+		local next_mode = if st.write_busy then nil else st.next_scan
+		if next_mode then st.next_scan = nil end
 		if next_mode then scan(st, next_mode) end
 		st.callbacks.render()
 	end, input)
@@ -689,11 +693,16 @@ function Kit.open(st, sphere)
 	st.visit += 1
 	st.opens += 1
 	st.close_tried = {}
-	st.write_scan = function()
-		st.visit += 1
-		st.writes += 1
+	-- `unwritten`: Kit refused before any write, so what the page read before still holds.
+	st.write_scan = function(unwritten)
+		-- A refused Undo's gesture already plans (`undo_instead`): its write goes on, and the scan follows it.
+		local busy = st.write_busy
+		if not unwritten then
+			if not busy then st.visit += 1 end
+			st.writes += 1
+		end
 		-- A write that ends while Kit is hidden checks at the next open.
-		if st.active then scan(st) else queue(st, "full") end
+		if st.active and not busy then scan(st) else queue(st, "full") end
 	end
 	watch(st.api)
 	Write.resume_edit(st)
@@ -724,10 +733,12 @@ function Kit.leave(st)
 	st.active, st.display, st.tip, st.find, st.project_focus, st.add_menu = nil, nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
 	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
-	st.write_focus, st.fields = nil, nil
+	-- What waited to save shows as not saved on the next visit.
+	Write.drop_waiting(st)
+	st.write_focus, st.fields, st.left_fields = nil, nil, nil
 	st.secrets, st.history = nil, nil
 	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
-	st.queued, st.cell_queue = nil, nil
+	st.queued = nil
 	st.keys, st.focus, st.walk, st.body_walk, st.shown = nil, nil, nil, nil, nil
 end
 
@@ -893,7 +904,8 @@ local function item_value(st, value)
 end
 
 local function close_item(st)
-	st.selected, st.fields, st.projects_open, st.why = nil, nil, nil, nil
+	Write.leave_fields(st)
+	st.selected, st.projects_open, st.why = nil, nil, nil
 end
 
 -- The project field starts at the projects folder of the first sphere that
@@ -1312,7 +1324,12 @@ function Kit.act(st, act, value)
 		st.callbacks.reveal(TOP, "start")
 		mark(st)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
-	elseif act == "kit-close" then close_item(st); st.project_focus, st.project_pending = nil, nil; st.callbacks.focus("main.app")
+	elseif act == "kit-close" then
+		close_item(st)
+		st.project_focus, st.project_pending = nil, nil
+		st.callbacks.focus("main.app")
+		-- What waited in its fields saves now when no write runs.
+		Write.sync_fields(st)
 	elseif act == "kit-seen" then
 		-- Dismiss (a fault) and Keep in Learned (a new skill) apply at once, with Undo in the foot.
 		local item = item_value(st, value)

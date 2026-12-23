@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.463.2
+
+- Spheres: In Kit, **Undo** of a rename puts the old name back in the open field. Before, the field kept the new name and said that it was not saved.
+- Spheres: A field that you leave, or **Always**, while Kit writes is saved also when you open another item or close the details before the write ends.
+- Spheres: **Always** shows its new state at once when a second press takes the first one back. A press while Kit reads the item again is no longer lost.
+- Spheres: The open item stays open when you rename it while Kit checks the folders.
+- Spheres: A press that takes back the last change works also when the file changed outside Kit after that change.
+- Spheres: A change that waited no longer takes the caret out of the field where you type.
+
 ## Changes in 0.463.1
 
 - On the phone, the reply field goes to its place above the keyboard in one step when you tap it. Before, it could drop to the foot of the screen first.

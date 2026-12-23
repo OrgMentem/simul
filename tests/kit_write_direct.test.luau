@@ -324,6 +324,132 @@ do
 	print("ok a refusal drops a waiting field save and keeps its text")
 end
 
+-- The reader goes to the next item, whose fields Kit reads.
+local function go_on(st, calls)
+	st.selected = st.model.items[2].key
+	Write.leave_fields(st)
+	Write.sync_fields(st)
+	assert(calls[#calls].cmd == "fields" and st.fields.item == st.selected)
+	calls[#calls].done({ fields = { { key = "description", value = "Two", present = true } } })
+end
+
+do
+	local st, calls = fixture(3)
+	local focused = 0
+	delete(st, 3)
+	open_fields(st)
+	local sheet, key = st.fields, st.selected
+	st.field_drafts[key] = { description = { text = "Newer text", value = "Old text", present = true } }
+	leave(st, "description")
+	st.fields.buffers.name = typed("skill-1")
+	go_on(st, calls)
+	assert(#calls == 2 and st.left_fields[1] == sheet, "the save waits behind the next item")
+	st.fields.focus = "description"
+	st.callbacks.focus = function() focused += 1 end
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.sync_fields(st)
+	assert(#calls == 3 and calls[3].input.path == st.model.items[1].path and calls[3].input.fields.description == "Newer text"
+		and calls[3].input.expected.description == "Old text", "a field left before the next item saves")
+	assert(focused == 0 and st.fields.focus == "description", "the save leaves the caret in the field in use")
+	-- Back while it saves: the same fields, with their mark.
+	st.selected = key
+	Write.sync_fields(st)
+	assert(st.fields == sheet and sheet.saving == "description" and st.left_fields == nil)
+	written(calls[3], direct_id(calls[3]))
+	assert(sheet.saving == nil and sheet.original.description == "Newer text" and st.field_drafts[key] == nil)
+	print("ok a waiting field saves after the reader opens another item")
+end
+
+do
+	-- Two fields wait, the first a rename: the second follows the item to its new name.
+	local st, calls = fixture(3)
+	delete(st, 3)
+	open_fields(st)
+	leave(st, "name")
+	leave(st, "description")
+	go_on(st, calls)
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.sync_fields(st)
+	assert(calls[3].input.fields.name == "renamed")
+	calls[3].done(renamed_reply(st, direct_id(calls[3])))
+	-- The rows hold the old name until the scan after the write answers.
+	st.pending = "full"
+	Write.sync_fields(st)
+	assert(st.left_fields[1].unsaved[1] == "description", "what waits stays while the scan runs")
+	st.pending = nil
+	local item = st.model.items[1]
+	st.model.by_key[item.key] = nil
+	item.name, item.path = "renamed", `{bundle.path}/skills/renamed/SKILL.md`
+	item.key = renamed_key(st)
+	st.model.by_key[item.key], st.optimistic = 1, nil
+	local before = #calls
+	Write.sync_fields(st)
+	local save
+	for i = before + 1, #calls do if calls[i].cmd == "plan" then save = calls[i] end end
+	assert(save and save.input.path == item.path and save.input.fields.description == "Newer text")
+	written(save, direct_id(save))
+	st.optimistic = nil
+	Write.sync_fields(st)
+	assert(st.left_fields == nil)
+	print("ok two fields of an item the reader left both save, across its rename")
+end
+
+do
+	-- After a rename the rows show the old name for a moment: a row opened then gives a second sheet, and after the
+	-- rename's Undo both are one item's. Only the newer text saves.
+	local st, calls = fixture(3)
+	delete(st, 3)
+	open_fields(st)
+	local key, renamed = st.selected, renamed_key(st)
+	leave(st, "description")
+	Write.moved(st, key, renamed, "renamed", "skill")
+	st.selected = nil
+	Write.leave_fields(st)
+	open_fields(st)
+	st.fields.buffers.name, st.fields.buffers.description = typed("skill-1"), typed("Newest text")
+	leave(st, "description")
+	Write.moved(st, renamed, key, "skill-1", "skill")
+	assert(st.left_fields == nil and #st.fields.unsaved == 1, "one item has one sheet")
+	go_on(st, calls)
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.sync_fields(st)
+	written(calls[#calls], direct_id(calls[#calls]))
+	st.optimistic = nil
+	Write.sync_fields(st)
+	local saves = {}
+	for _, call in calls do if call.cmd == "plan" and call.input.op == "edit" then table.insert(saves, call.input.fields.description) end end
+	assert(#saves == 1 and saves[1] == "Newest text", "an older text never saves after a newer one")
+	print("ok two sheets of one item become one, with the newer text")
+end
+
+for _, case in { "saves", "a sheet", "a refusal" } do
+	local st, calls = fixture(3)
+	local rule = st.model.items[1]
+	delete(st, 3)
+	st.selected = rule.key
+	st.fields = { item = rule.key, rule = true, order = {}, conditions = {}, original_conditions = {}, errors = {}, lists = {}, buffers = {},
+		original = {}, values = { alwaysApply = false }, presence = { alwaysApply = false }, writes = 0 }
+	Write.act(st, "kit-w-always", "on", rule)
+	assert(st.fields.always_queued == true)
+	go_on(st, calls)
+	if case == "a sheet" then Write.drop_waiting(st) end
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.sync_fields(st)
+	local save = calls[#calls]
+	if case == "a sheet" then assert(save.cmd ~= "plan")
+	else
+		assert(save.cmd == "plan" and save.input.path == rule.path and save.input.fields.alwaysApply == true)
+		if case == "a refusal" then save.done({ refused = "No", field = "alwaysApply" }, "No") else written(save, direct_id(save)) end
+	end
+	local draft = st.field_drafts[rule.key]
+	assert((draft and draft.alwaysApply and draft.alwaysApply.on) == (if case == "saves" then nil else true), "a switch that did not save says so")
+	print("ok Always pressed before the next item: " .. case)
+end
+
 do
 	-- The first rename writes `name` into the file: the second rename, typed meanwhile, expects it there.
 	local st, calls = fixture(1)

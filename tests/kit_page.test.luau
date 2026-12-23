@@ -749,6 +749,8 @@ do
 		and page.write.error == nil and page.recover_id ~= "d2" and table.find(requests[1].argv, "--direct=" .. tostring(page.recover_id)) ~= nil
 		and page.undo.id == "d2")
 	finish({ version = 1, refused = "stop" })
+	check("Kit scans the disk that changed once the plan ends", #requests == 1 and sent("scan"))
+	finish(open_scan(true, false))
 	Kit.act(page, "kit-w-close")
 
 	-- A change that runs: a click on the last change's cell waits, then plans as a new change against the newer one.
@@ -1400,6 +1402,9 @@ do
 	check("the answer plans the same draft again", #requests == 1 and table.find(requests[1].argv, "plan") and inputs.request.op == "delete")
 	finish({ version = 1, id = "delete", op = "delete", effect = "hash", phase = "planned",
 		before = { projects = {} }, after = { projects = {} }, steps = {}, warnings = {} })
+	check("a scan that came during that call runs again, and the draft stays",
+		#requests == 1 and table.find(requests[1].argv, "scan") and page.write.plan ~= nil)
+	finish(scan(4243))
 	Kit.act(page, "kit-w-apply", "delete:hash")
 	finish({ version = 1, id = "delete", phase = "planned", refused = "No local consent to change /home/alpha/.agents/skills/x",
 		consentTarget = "/home/alpha/.agents" })
@@ -3640,6 +3645,9 @@ do
 		page.fields.errors.name == "An item with the new name is already in /home/alpha/.agents" and page.write.error == nil
 			and page.write.request == nil and not visible(View.footer(page)[1], "An item with the new name is already in /home/alpha/.agents"))
 	while requests[1] do finish(pattern_scan()) end
+	-- The consent was a write, so Kit reads the fields again; the refused text stays.
+	fields("Before")
+	check("the fields read after the consent keep the refused text", page.fields.reload == nil and page.fields.buffers.name.text == "review")
 
 	-- After a source change (Add source, Move to Kit, Update) Kit holds only its result until the next
 	-- write. An edit left in a field is such a write: its consent sheet must survive Allow, which

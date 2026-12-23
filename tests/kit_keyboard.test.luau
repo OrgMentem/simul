@@ -818,6 +818,256 @@ local function drawn(st)
 	return acts, texts
 end
 
+-- A scan that answers during a rename shows the new name before the page knows it.
+for _, refused in { false, true } do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "name", value = "code-review", present = true },
+		{ key = "description", value = "Old words", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	body(st)
+	local key = st.selected
+	Kit.act(st, "kit-refresh")
+	local early = assert(take("scan"), "no scan")
+	field(st, "name")
+	press(st, "x")
+	press(st, "tab")
+	local rename = assert(take("plan"), "no rename")
+	local after = scan()
+	after.items[1].name, after.items[1].path = "code-reviewx", "/g/skills/code-reviewx/SKILL.md"
+	reply(early, if refused then scan() else after)
+	check("a scan during a write keeps the open item", st.selected == key and take("scan") == nil)
+	if refused then
+		reply(rename, { version = 1, refused = "not now" })
+		reply(assert(take("scan"), "no scan after the refusal"), scan())
+		check("a refusal runs the dropped scan again, once", st.selected == key and take("scan") == nil)
+	else
+		written(rename, { selection = { { kind = "skill", path = "/g/skills/code-review/SKILL.md", name = "code-review" } },
+			renamed = { path = "/g/skills/code-reviewx/SKILL.md", name = "code-reviewx" } })
+		reply(assert(take("scan"), "no scan after the write"), after)
+		check("the renamed item stays open", st.selected == item_of(st, "code-reviewx").key and take("scan") == nil)
+	end
+	Kit.leave(st)
+end
+
+-- What waits in an item's fields saves after the item closes, or after its rename while the scan runs; a press that
+-- waited leaves the caret in Find.
+do
+	local focused = 0
+	local st = open(nil, { focus = function(id) if id == "main.app" then focused += 1 end end })
+	local function details(name)
+		inputs.fields = { version = 1, fields = { { key = "name", value = name, present = true },
+			{ key = "description", value = "Old words", present = true } } }
+		assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+		body(st)
+	end
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	details("code-review")
+	field(st, "description")
+	press(st, "z")
+	press(st, "tab")
+	written((assert(take("plan"), "no save")))
+	reply(assert(take("scan"), "no scan"), scan())
+	-- Kit reads the fields again now; the answer comes only after the item closes.
+	local late = assert(take("fields"), "no read after the save")
+	field(st, "name")
+	press(st, "x")
+	press(st, "tab")
+	check("a field left during the read waits", take("plan") == nil and st.fields.unsaved[1] == "name")
+	Kit.act(st, "kit-close")
+	body(st)
+	local rename = assert(take("plan"), "closing the item loses the save")
+	check("closing the item saves the field that waited", rename.input.fields.name == "code-reviewx")
+	late.done({ status = 0, stdout = "fields" })
+	-- Typed during the rename, left before its scan.
+	press(st, "enter")
+	check("the item opens again with the fields that save", take("fields") == nil and st.fields.saving == "name")
+	field(st, "description")
+	press(st, "y")
+	press(st, "tab")
+	written(rename, { selection = { { kind = "skill", path = "/g/skills/code-review/SKILL.md", name = "code-review" } },
+		renamed = { path = "/g/skills/code-reviewx/SKILL.md", name = "code-reviewx" } })
+	local check_scan = assert(take("scan"), "no scan after the rename")
+	cursor_to(st, "deploy")
+	check("the save waits for the scan", take("plan") == nil and st.left_fields ~= nil)
+	press(st, "/")
+	focused = 0
+	local after = scan()
+	after.items[1].name, after.items[1].path = "code-reviewx", "/g/skills/code-reviewx/SKILL.md"
+	reply(check_scan, after)
+	local save = take("plan")
+	check("the description saves under the new name", save ~= nil and save.input.name == "code-reviewx" and save.input.fields.description == "Old wordszy")
+	check("a save that waited leaves the focus where it is", focused == 0)
+	Kit.leave(st)
+end
+
+local function rule_fields(description, always)
+	inputs.fields = { version = 1, fields = { { key = "alwaysApply", value = always, present = always },
+		{ key = "condition", value = { "x" }, present = true }, { key = "name", value = "lint", present = true },
+		{ key = "description", value = description, present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+end
+
+-- Always pressed while Kit reads the fields again saves after the read, or says that it did not.
+for _, fails in { false, true } do
+	local st = open_rule()
+	field(st, "description")
+	press(st, "z")
+	press(st, "tab")
+	written((assert(take("plan"), "no save")))
+	reply(assert(take("scan"), "no scan"), scan({ rule = true }))
+	Write.act(st, "kit-w-always")
+	if fails then
+		assert(take("fields"), "no fields read").done({ status = 1, stdout = "" })
+		check("a failed read keeps the press as not saved", take("plan") == nil and st.field_drafts[st.selected].alwaysApply.on == true)
+	else
+		rule_fields("Lintz", false)
+		check("Always pressed during a read saves", assert(take("plan"), "the press is lost").input.fields.alwaysApply == true)
+	end
+	Kit.leave(st)
+end
+
+-- The old name typed back while the rename runs is a rename of its own.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "name", value = "code-review", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	body(st)
+	field(st, "name")
+	press(st, "x")
+	press(st, "tab")
+	local rename = assert(take("plan"), "no rename")
+	field(st, "name")
+	press(st, "backspace")
+	press(st, "tab")
+	written(rename, { selection = { { kind = "skill", path = "/g/skills/code-review/SKILL.md", name = "code-review" } },
+		renamed = { path = "/g/skills/code-reviewx/SKILL.md", name = "code-reviewx" } })
+	local after = scan()
+	after.items[1].name, after.items[1].path = "code-reviewx", "/g/skills/code-reviewx/SKILL.md"
+	reply(assert(take("scan"), "no scan"), after)
+	local back = take("plan")
+	check("a name typed back during its rename saves", back ~= nil and back.input.fields.name == "code-review" and back.input.name == "code-reviewx")
+	Kit.leave(st)
+end
+
+-- Undo of a rename puts the old name back in the open field.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	local function named(name)
+		inputs.fields = { version = 1, fields = { { key = "name", value = name, present = true },
+			{ key = "description", value = "Old words", present = true } } }
+		assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+		body(st)
+	end
+	named("code-review")
+	field(st, "name")
+	press(st, "x")
+	press(st, "tab")
+	local change = { selection = { { kind = "skill", path = "/g/skills/code-review/SKILL.md", name = "code-review" } },
+		renamed = { path = "/g/skills/code-reviewx/SKILL.md", name = "code-reviewx" } }
+	written((assert(take("plan"), "no rename")), change)
+	local after = scan()
+	after.items[1].name, after.items[1].path = "code-reviewx", "/g/skills/code-reviewx/SKILL.md"
+	reply(assert(take("scan"), "no scan"), after)
+	named("code-reviewx")
+	Write.act(st, "kit-w-undo", st.undo.id)
+	reply(assert(take("undo"), "no Undo"), { version = 1, id = "u1", parent = st.undo.id, op = "undo-edit", phase = "done",
+		selection = change.selection, renamed = change.renamed })
+	reply(assert(take("scan"), "no scan"), scan())
+	named("code-review")
+	local _, texts = drawn(st)
+	check("the field shows the old name after the Undo", st.fields.buffers.name.text == "code-review" and not texts["Not saved yet"])
+	Kit.leave(st)
+end
+
+-- The file changed first: the switch shows the file, and says that the press did not save.
+do
+	local st = open_rule()
+	Write.act(st, "kit-w-always")
+	reply(assert(take("plan"), "no save"), { version = 1, refused = "Changed on disk", field = "alwaysApply", fieldChanged = true })
+	rule_fields("Lint", false)
+	local _, texts = drawn(st)
+	check("a refused switch says that it is not saved", Write.always(st.fields) == false and texts["Not saved yet"] == true)
+	Kit.leave(st)
+end
+
+-- A press that takes back the last change runs its Undo: the switch shows it at once, and a third press waits.
+do
+	api.json.null = {}
+	local st = open_rule()
+	Write.act(st, "kit-w-always")
+	written((assert(take("plan"), "no save")))
+	reply(assert(take("scan"), "no scan"), scan({ rule = true }))
+	rule_fields("Lint", true)
+	Write.act(st, "kit-w-always")
+	local undo = assert(take("undo"), "no Undo")
+	check("the switch shows the press while its Undo runs", Write.always(st.fields) == false and st.fields.saving == "alwaysApply")
+	Write.act(st, "kit-w-always")
+	check("a press during it waits", st.fields.always_queued == true and Write.always(st.fields) == true)
+	reply(undo, { version = 1, id = "u1", parent = st.undo.id, op = "undo-edit", phase = "done" })
+	reply(assert(take("scan"), "no scan"), scan({ rule = true }))
+	local save = take("plan")
+	check("and saves after it", save ~= nil and save.input.fields.alwaysApply == true and save.input.expectedPresent.alwaysApply == false)
+	Kit.leave(st)
+	api.json.null = nil
+end
+
+-- The gesture that takes back a change plans when its Undo is refused, also on a host that checks before each write.
+do
+	local checks, focused = {}, 0
+	api.json.null = {}
+	local st = open_rule({ check_write = function(done) table.insert(checks, done) end,
+		focus = function(id) if id == "main.app" then focused += 1 end end })
+	local function ready()
+		assert(table.remove(checks, 1), "no check")("ready")
+		local version = take("--version")
+		if version then reply(version, { version = 1 }) end
+	end
+	Write.act(st, "kit-w-always")
+	ready()
+	written((assert(take("plan"), "no save")))
+	reply(assert(take("scan"), "no scan"), scan({ rule = true }))
+	rule_fields("Lint", true)
+	Write.act(st, "kit-w-always")
+	ready()
+	focused = 0
+	reply(assert(take("undo"), "no Undo"), { version = 1, refused = "Changed on disk", code = "undo-refused", id = st.undo.id, phase = "done" })
+	ready()
+	local plan = take("plan")
+	check("that plan leaves the focus where it is", focused == 0)
+	check("a refused Undo's gesture plans after the host's check", plan ~= nil and st.fields.saving == "alwaysApply")
+	written(plan)
+	check("a scan follows it", st.fields.saving == nil and take("scan") ~= nil)
+	Kit.leave(st)
+	api.json.null = nil
+end
+
+-- A save can answer while the item, opened again, still reads its fields.
+do
+	local st = open_rule()
+	field(st, "description")
+	press(st, "z")
+	press(st, "tab")
+	local save = assert(take("plan"), "no save")
+	Kit.leave(st)
+	Kit.open(st)
+	local again = take("scan")
+	if again then reply(again, scan({ rule = true })) end
+	Kit.act(st, "kit-row", st.stamp .. ":" .. item_of(st, "lint").index)
+	check("the fields load again", st.fields.loading == true)
+	written(save)
+	check("a save that answers during the read ends well", take("scan") ~= nil)
+	rule_fields("Lintz", false)
+	check("and leaves no draft", st.field_drafts[item_of(st, "lint").key] == nil)
+	Kit.leave(st)
+end
+
 -- Text typed after a rename started is the renamed item's, and expects the new name.
 do
 	local st = open(nil, { own_keys = { { keys = { "2" }, label = "Projects" } } })

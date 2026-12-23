@@ -7,9 +7,9 @@
 
 # Simul
 
-**Know which agent needs you, and stop keeping track of the rest.**
+**Busy agents. Clear head.**
 
-Simul puts the coding agents that wait for you in one queue, each with its reason.<br>Answer on the card and move on to the next, at your desk or on your iPhone.
+Forget your coding agents until it's your move. Simul brings you one at a time, the most urgent first.<br>See what it needs, answer, and the next one opens, at your desk or on your iPhone.
 
 [Install](#install) · [Guide](https://github.com/OrgMentem/simul/blob/main/docs/index.md) · [On the iPhone](#clear-the-queue-from-your-iphone) · [What changed](CHANGELOG.md)
 
@@ -22,7 +22,7 @@ Simul puts the coding agents that wait for you in one queue, each with its reaso
 
 <p align="center"><em>The same question on the Mac and on the iPhone.</em></p>
 
-You are reading one agent's answer while three others stop: one has a question, one has failed and one is done. Finish what you are reading. Simul holds the others in a queue, each with its reason, until you get to them.
+You are reading one agent's answer while three others stop: one has a question, one has failed and one is done. Finish what you are reading. Simul holds the others in a queue, and each card says what its agent needs or how its turn ended.
 
 Simul is a plugin for [Tern](https://github.com/stencil-hq/tern), a terminal for the Mac, Windows and Linux with phone apps. It works with Claude Code, Codex, Copilot and other agents that you run there, and [does the most](#what-you-get-with-each-agent) with [omp](https://github.com/can1357/oh-my-pi), a coding agent.
 
@@ -40,7 +40,7 @@ Simul is a plugin for [Tern](https://github.com/stencil-hq/tern), a terminal for
 
 ## Start at the top
 
-The first card is the one to take next. A model provider keeps what an agent has read in a [prompt cache](https://github.com/OrgMentem/simul/blob/main/docs/decides/prompt-cache.md) for a limited time, and a reply after that can cost much more. Simul puts the agents about to lose their cache first. When the cache does not decide, the reason does: an open question comes before a finished report.
+The first card is the most urgent: the one with the least time left. A model provider keeps what an agent has read in a [prompt cache](https://github.com/OrgMentem/simul/blob/main/docs/decides/prompt-cache.md) for a limited time, and a reply after that can cost much more. Simul puts the agents about to lose their cache first. When the cache does not decide, the reason does: an open question comes before a finished report.
 
 ## Answer without leaving the queue
 

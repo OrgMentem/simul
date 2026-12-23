@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.463.1
+
+- On the phone, the reply field goes to its place above the keyboard in one step when you tap it. Before, it could drop to the foot of the screen first.
+
 ## Changes in 0.463.0
 
 - A project's or a sphere's logo can be an SVG or a JPEG, not only a PNG. The images to pick from include them, and show one tile for an image that a folder holds in several sizes and types.

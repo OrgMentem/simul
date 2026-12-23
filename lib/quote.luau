@@ -117,11 +117,12 @@ end
 
 -- What roster.luau gives this half: its rosters by pane, how it puts `text`
 -- into an agent's reply field (`insert`; with `stay`, into the draft only: the
--- card and the focus stay) or only opens the field (`reply`), its `notice`,
--- and the render and save after a timer's work (`show`).
+-- card and the focus stay; false when the field's text is about to go by
+-- itself) or only opens the field (`reply`), its `notice`, and the render and
+-- save after a timer's work (`show`).
 export type Wiring = {
 	rosters: { [number]: any },
-	insert: (roster: any, agent: any, text: string, stay: boolean) -> (),
+	insert: (roster: any, agent: any, text: string, stay: boolean) -> boolean,
 	reply: (roster: any, pane: number) -> (),
 	notice: (roster: any, text: string) -> (),
 	show: (roster: any) -> (),
@@ -154,8 +155,11 @@ local function arrive(w: Wiring, roster: any): boolean
 	elseif agent == nil then
 		w.notice(roster, "Select text in an omp chat first")
 	elseif Model.can_send(agent) then
-		w.insert(roster, agent, quote.text, stay)
-		if stay then w.notice(roster, "Quoted into " .. simul.short_title(agent.title) .. "’s reply") end
+		if not w.insert(roster, agent, quote.text, stay) then
+			w.notice(roster, "Not quoted: the text in this reply is waiting to be sent")
+		elseif stay then
+			w.notice(roster, "Quoted into " .. simul.short_title(agent.title) .. "’s reply")
+		end
 	elseif agent.state == "waiting_input" and agent.undrawn ~= true then
 		w.notice(roster, "Answer its question first")
 	else

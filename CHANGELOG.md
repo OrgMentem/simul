@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.473.4
+
+- **Quote into reply** no longer adds to a reply that waits to be sent after **Interrupt and send**, or to a command that waits for the turn to end. Before, the quote went out with it. Simul now says why it did not quote.
+- In Tern's review and Git blocks, the agent names update when you go back to a tab where you focus another pane beside the review.
+
 ## Changes in 0.473.3
 
 - A role or level change stops when you open another session in the agent's pane, also between two steps of the change. No key goes to the other session.

@@ -146,6 +146,75 @@ test("a caller that saw a namesake gets a new description checked in every folde
 	} finally { f.close(); }
 });
 
+/** Bundle `a` with the rule `owned` and the skill `notes`, the whole folder deployed by chezmoi, and the request that
+ * renames the rule. */
+function ownedBundle(f: Fixture) {
+	const source = f.rel("chez-source");
+	const config = { binary: chez, source, destination: f.root, config: write(f.rel("chez-conf/config.toml"), ""),
+		state: f.rel("state.db"), cache: f.rel("chez-cache") };
+	const origin = write(path.join(source, "a", "rules", "owned.md"), "---\ndescription: A short description\n---\nContent\n");
+	skill(path.join(source, "a"), "notes");
+	const init = Bun.spawnSync([chez!, "-S", source, "-D", f.root, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+		"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+	expect(init.stderr.toString()).toBe("");
+	f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.a, source: path.join(source, "a"), config });
+	const file = path.join(f.a, "rules", "owned.md");
+	return { source, origin, file, rename: { op: "edit", path: file, name: "owned", kind: "rule", fields: { name: "other" } } };
+}
+
+test.skipIf(!chez)("a source file that takes the new name during the check refuses the whole rename", () => {
+	const f = fixture();
+	try {
+		const { source, origin, file, rename } = ownedBundle(f);
+		const taken = path.join(source, "a", "rules", "other.md"), before = manifest([f.a, origin]);
+		const stopped = direct(f, rename, { KIT_TEST_CHECK: JSON.stringify([taken, "Added by hand\n"]) });
+		expect(stopped.reply?.refused).toContain(taken);
+		expect(manifest([f.a, origin])).toEqual(before);
+		expect(f.ok(["recover", stopped.id])).toMatchObject({ phase: "planned", actions: [] });
+		expect(fs.existsSync(file)).toBe(true);
+	} finally { f.close(); }
+}, 120_000);
+
+test.skipIf(!chez)("Undo of a chezmoi rename restores the source and the deployed file", () => {
+	const f = fixture();
+	try {
+		const { source, rename } = ownedBundle(f);
+		const before = manifest([f.a, path.join(source, "a")]);
+		const done = direct(f, rename);
+		expect(done.reply).toMatchObject({ phase: "done" });
+		expect(fs.existsSync(path.join(source, "a", "rules", "other.md"))).toBe(true);
+		f.undo(done.reply!);
+		expect(manifest([f.a, path.join(source, "a")])).toEqual(before);
+	} finally { f.close(); }
+}, 120_000);
+
+test.skipIf(!chez)("Undo of a chezmoi skill rename restores its folder in the source and in the home", () => {
+	const f = fixture();
+	try {
+		const { source } = ownedBundle(f);
+		const file = path.join(f.a, "skills", "notes", "SKILL.md");
+		const before = manifest([f.a, path.join(source, "a")]);
+		const done = direct(f, { op: "edit", path: file, name: "notes", kind: "skill", fields: { name: "other" } });
+		expect(done.reply).toMatchObject({ phase: "done" });
+		f.undo(done.reply!);
+		expect(manifest([f.a, path.join(source, "a")])).toEqual(before);
+	} finally { f.close(); }
+}, 120_000);
+
+test("a folder that Kit cannot write refuses a change in the change's words", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "notes"), folder = path.join(f.a, "skills");
+		fs.chmodSync(folder, 0o500);
+		try {
+			const stopped = direct(f, { op: "delete", path: file, name: "notes", kind: "skill" });
+			expect(stopped.reply?.refused).toBe(`Kit cannot write in ${folder}, so the change would stop part way`);
+			expect(fs.existsSync(file)).toBe(true);
+		} finally { fs.chmodSync(folder, 0o700); }
+	} finally { f.close(); }
+});
+
 test("a one call killed during its write recovers by the saved ID; killed during its check it leaves no journal", () => {
 	const f = fixture();
 	try {
@@ -161,6 +230,28 @@ test("a one call killed during its write recovers by the saved ID; killed during
 		expect(f.ok(["recover", writing.id])).toMatchObject({ phase: "pending", actions: expect.arrayContaining(["finish"]) });
 		expect(f.ok(["recover", writing.id, "finish", "--yes"]).phase).toBe("done");
 		expect(read(file)).toContain("Recovered");
+	} finally { f.close(); }
+});
+
+test("a check sweeps the mirrors that a dead process left, and no mirror in use", () => {
+	const f = fixture();
+	try {
+		const tmp = f.rel("tmp"), dead = Bun.spawnSync(["/usr/bin/true"]).pid;
+		const folder = (name: string, hours: number) => {
+			const file = write(path.join(tmp, name, "planned"), "");
+			const then = new Date(Date.now() - hours * 3_600_000);
+			fs.utimesSync(path.dirname(file), then, then);
+			return name;
+		};
+		// Left by a dead process; its own process runs; just made; from a release that named no process, old and new.
+		folder(`kit-preview-${dead}-left`, 0.1);
+		const kept = [folder(`kit-preview-${process.pid}-used`, 2), folder(`kit-preview-${dead}-fresh`, 0),
+			folder("kit-preview-AbC123", 0.5)];
+		folder("kit-preview-XyZ789", 2);
+		const run = Bun.spawnSync([process.execPath, "-e", `import {sweepScratch} from ${JSON.stringify(`${src}/omp-host.ts`)}; sweepScratch();`],
+			{ env: { ...f.env, TMPDIR: tmp }, stderr: "pipe" });
+		expect(run.stderr.toString()).toBe("");
+		expect(fs.readdirSync(tmp).sort()).toEqual(kept.sort());
 	} finally { f.close(); }
 });
 

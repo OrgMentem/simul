@@ -259,7 +259,7 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 }
 
 /** Refuses when a folder that the step writes does not allow it. `now`: where a path's content is before the step. */
-function checkAccess(step: Step, now: (file: string) => string) {
+function checkAccess(step: Step, now: (file: string) => string, forward: boolean) {
 	if (step.type === "source-proof" || step.type === "stow-check" || step.type === "check-staged" || step.type === "publish") return;
 	const paths = stepPaths(step).map(now);
 	if (step.type === "restore-original" || step.type === "drop-copy") paths.push(step.stage);
@@ -269,7 +269,7 @@ function checkAccess(step: Step, now: (file: string) => string) {
 	for (let folder of folders) {
 		while (!exists(folder)) folder = path.dirname(folder);
 		try { fs.accessSync(folder, fs.constants.W_OK | fs.constants.X_OK); }
-		catch { throw new NoAccess(`Kit cannot write in ${folder}, so Undo would stop part way`, "Keep the disk as it is"); }
+		catch { throw new NoAccess(`Kit cannot write in ${folder}, so ${forward ? "the change" : "Undo"} would stop part way`, "Keep the disk as it is"); }
 	}
 }
 
@@ -281,6 +281,8 @@ function checkAccess(step: Step, now: (file: string) => string) {
  */
 export function proveSteps(steps: Step[], newest: boolean, strict: boolean, locks: () => ReadonlySet<string>, forward = false) {
 	const moved: [string, string][] = [], added = new Set<string>(), removed = new Set<string>(), patched = new Set<string>();
+	/** The chezmoi sources that an earlier step adds back. */
+	const restored: string[] = [];
 	const changed = (file: string): never => { throw new ChangedSince(`Changed on disk: ${file}`); };
 	/** Where the content that will be at `file` is now; null: nothing will be there. */
 	const at = (file: string): string | null => {
@@ -301,13 +303,16 @@ export function proveSteps(steps: Step[], newest: boolean, strict: boolean, lock
 	const add = (file: string) => { removed.delete(file); added.add(file); };
 	const drop = (file: string) => { added.delete(file); removed.add(file); };
 	for (const step of steps) {
-		checkAccess(step, file => at(file) ?? file);
+		checkAccess(step, file => at(file) ?? file, forward);
 		switch (step.type) {
 			case "patch": {
 				const now = at(step.path) ?? (added.has(step.path) ? step.path : changed(step.path));
 				// A second edit of one file builds on the first, which has not run.
 				if (patched.has(step.path)) break;
 				patched.add(step.path);
+				// The Undo of a chezmoi rename adds the old source back before it takes the edit out of it: the patch
+				// checks that file as it runs.
+				if (!exists(now) && restored.some(source => under(step.path, source))) break;
 				if (strict && step.format !== "policy" && step.exact && (!exists(now) || hash(readBytes(now)) !== step.exact.digest)) changed(step.path);
 				try { checkedPatch(now === step.path ? step : { ...step, path: now }, false); }
 				catch (error) { if (error instanceof KitRefusal) throw new ChangedSince(error.message); throw error; }
@@ -426,7 +431,9 @@ export function proveSteps(steps: Step[], newest: boolean, strict: boolean, lock
 						break;
 					case "chez-add":
 						if (!written(step.target) && evidence(at(step.target) ?? step.target)?.digest !== step.targetDigest) changed(step.target);
+						if (present(step.source)) changed(step.source);
 						add(step.source);
+						restored.push(step.source);
 						break;
 					case "chez-forget":
 						if (!written(step.source) && evidence(at(step.source) ?? step.source)?.digest !== step.manifest) changed(step.source);

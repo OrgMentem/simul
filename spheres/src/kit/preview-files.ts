@@ -5,6 +5,7 @@ import type { Scan, FileProjection } from "./engine/plan";
 import { document, patch } from "./engine/fields";
 import { real, under } from "./engine/disk";
 import { KIT_ITEMS, kitAttachmentPath, kitFolderOf } from "../spheres-file";
+import { MIRROR } from "./omp-host";
 
 /** `sources`: the real folders and files whose planned content the mirror holds. omp reads
  * anything else, such as a project's own link into one of them, at its live path. */
@@ -121,7 +122,7 @@ export function previewFiles(scan: Scan, change: FileProjection): PreviewFiles |
 	for (const bundle of bundles) if (mirroredRoots.some(root => under(bundle.path, root))) roots.add(bundle.path);
 	if (roots.has(scan.agentDir) || bundles.some(bundle => roots.has(bundle.path) && (bundle.kind === "external" || bundle.kind === "package")))
 		return "The planned change touches a source that discovery cannot mirror";
-	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "kit-preview-")));
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${MIRROR}${process.pid}-`)));
 	try {
 		const aliases: PreviewFiles["aliases"] = [];
 		// What a link in a bundle reaches, with its mirror path: each root's inventory, then

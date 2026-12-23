@@ -121,6 +121,38 @@ local capped = prefix .. string.rep("é", C.LIMIT.prompt - #prefix - 1) .. "…"
 check("a capped prompt stays copy-only after its sender prefix comes off and the bubble opens",
 	markdown(bubble_of(capped, LONG, { ["5:p880"] = true })).p.run == false)
 
+-- The copy button under a prompt, whoever sent it (lib/turn_copy.luau).
+do
+	local TurnCopy = require("../lib/turn_copy")
+	local saved = TurnCopy.source
+	TurnCopy.source = {
+		prompt = function(pane: number): (string?, boolean) return if pane == 5 then "Fix it." else nil, true end,
+		answers = function(_pane: number): { C.Answer }? return nil end,
+	}
+	local function button_of(pane: number, prompt: string, set: ((any) -> ())?): any
+		Prompt.begin()
+		local ctx = ctx_for(pane, prompt)
+		if set ~= nil then set(ctx) end
+		local body = body_of(MID)
+		Prompt.decorate(ctx, agent(pane), body)
+		return Fake.by_key(Fake.by_key(body, "p-prompt"), "copy")
+	end
+	local mine = button_of(5, "Fix it.")
+	check("a prompt has a copy button", mine ~= nil and Fake.act(Fake.by_key(mine, "b")) == "copy-prompt=q5|5" and #mine.c == 1)
+	check("another session's prompt has one too", button_of(5, "[W1 session] Fix it.") ~= nil)
+	check("no button when this Mac does not read the turn", button_of(6, "Fix it.") == nil)
+	local done = button_of(5, "Fix it.", function(ctx) ctx.copied = { q5 = 100, a5 = 100 } end)
+	check("its check pops on the button", #done.c == 2 and Fake.has_class(done.c[2], "ar-copied"))
+	check("a copy from the card's menu leaves the button alone", #button_of(5, "Fix it.", function(ctx) ctx.copied = { a5 = 100 } end).c == 1)
+	local typing = Fake.by_key(button_of(5, "Fix it.", function(ctx) ctx.ui.editing = 5 end), "b")
+	check("while you type it keeps the typing", Fake.has_class(typing, "ar-keep-control") and Fake.act(typing) == "none")
+	-- Your answers stand in the prompt's place: the button copies them.
+	TurnCopy.source.answers = function(pane: number): { C.Answer }? return if pane == 5 then { { question = "Ship?", answer = "Yes" } } else nil end
+	local answered = button_of(5, "Fix it.", function(ctx) ctx.detail.stream.answers, ctx.detail.stream.answers_at = { { question = "Ship?", answer = "Yes" } }, NOW - 60 end)
+	check("your answers have a copy button for themselves", answered ~= nil and Fake.act(Fake.by_key(answered, "b")) == "copy-answers=q5|5")
+	TurnCopy.source = saved
+end
+
 -- A prompt that names an image shows it over the bubble in place of its
 -- path; a file that no longer reads keeps its path as text.
 local function prompt_with(prompt: string, images: any): any
@@ -217,6 +249,27 @@ do
 		between == "start" and on_top == "end", tostring(between) .. " " .. tostring(on_top))
 	local bubble_node = Fake.by_key(box, "p-prompt")
 	check("short answers between replies that fit stay whole", bubble_node ~= nil and not Fake.has_class(bubble_node, "is-cut"))
+end
+
+-- The rewind button stands under whatever bubble opens the turn.
+do
+	local function offers(stream: any, a: any): boolean
+		Prompt.begin()
+		local ctx = ctx_for(1, "Fix it.")
+		ctx.ui.drafts = {}
+		for k, v in stream do ctx.detail.stream[k] = v end
+		local body = body_of(MID)
+		Prompt.decorate(ctx, a, body)
+		return Fake.find(body, function(n) return Fake.act(n) == "rwp-open=1" end) ~= nil and Prompt.held(1) ~= nil
+	end
+	local function omp(state: string, sleep: string?): any
+		return { pane = 1, lane = "idle", cwd = "/repo", program = "omp", state = state, sleep = sleep }
+	end
+	local answered = { answers = { { question = "Go on?", answer = "Yes" } }, answers_at = NOW - 60 }
+	check("your prompt has the rewind button, asleep too", offers({}, omp("idle")) and offers({}, omp("idle", "asleep")))
+	check("your answers have it", offers(answered, omp("working")))
+	check("a cancelled question has it", offers({ answers = {}, answers_cancelled = true, answers_at = NOW - 60 }, omp("idle")))
+	check("an open question has none", not offers(answered, omp("waiting_input")))
 end
 
 T.done()

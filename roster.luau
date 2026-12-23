@@ -6244,8 +6244,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	-- A small pane's thinking level sheet (lib/effort_sheet.luau).
 	if require("./lib/effort_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
-	-- A small pane's Run… and Copy… sheets (lib/menu_sheet.luau).
-	if require("./lib/menu_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "cold-skip" then
 		-- omp's own compaction before the next send stays out, by its
@@ -6453,10 +6451,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	local typing = if ui.search_open then C.open_pane(ui) else ui.editing or left_pane
-	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" then
+	-- The copy button under a prompt or your answers (lib/v_prompt.luau) keeps
+	-- the field, find's too; the menu's entry, a bare pane, leaves it as any
+	-- menu pick.
+	local copies_beside = (act == "copy-prompt" or act == "copy-answers") and string.match(value or "", "^q%d+|") ~= nil
+	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" and not copies_beside then
 		close_search(roster, false)
 	end
-	if ui.editing ~= nil and not KEEPS_EDITOR[act] then
+	if ui.editing ~= nil and not KEEPS_EDITOR[act] and not copies_beside then
 		leave_editor(roster)
 	end
 	if act == "none" then
@@ -7054,16 +7056,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				Fx.copied(roster, origin)
 			end
 		end
-	elseif act == "copy-raw" then
-		-- The held part's text from a small pane's Copy… sheet (Menus.held).
-		copy_text(roster, value)
 	elseif act == "copy-prompt" or act == "copy-answers" then
-		-- A hold menu's entry (lib/menus.luau): the prompt that began the
-		-- agent's turn as its sender wrote it, or your answers to its newest
-		-- ask (lib/turn_copy.luau). A check pops on the card; a prompt the
-		-- read cut says so, as a cut message does.
+		-- A hold menu's entry (lib/menus.luau) or the button under the prompt
+		-- (lib/v_prompt.luau): the prompt that began the agent's turn as its
+		-- sender wrote it, or your answers to its newest ask
+		-- (lib/turn_copy.luau). A check pops on the card, or on the button its
+		-- value names; a prompt the read cut says so, as a cut message does.
 		local TurnCopy = require("./lib/turn_copy")
-		local pane = tonumber(value)
+		local origin, of = require("./lib/fx").origin(value or "")
+		local pane = tonumber(of)
 		if pane ~= nil then
 			local text: string?, whole = nil, true
 			if act == "copy-prompt" then
@@ -7074,7 +7075,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if text ~= nil and text ~= "" then
 				copy_text(roster, text)
 				if whole then
-					require("./lib/fx").copied(roster, "a" .. tostring(pane))
+					require("./lib/fx").copied(roster, origin or "a" .. tostring(pane))
 				else
 					notice(roster, "Prompt copied (shortened)")
 				end
@@ -7766,7 +7767,7 @@ local function on_focus(roster: Roster, id: string)
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
 			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil or string.match(keep, "^info=") ~= nil
-			or keep == "closed-toggle")
+			or string.match(keep, "^copy%-prompt=") ~= nil or string.match(keep, "^copy%-answers=") ~= nil or keep == "closed-toggle")
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
 			if act == "new-here" and not Projects.has_plus(ctx_of(roster), value) then return end
@@ -8586,8 +8587,6 @@ tern.block.define("roster", {
 		if not covered then require("./lib/v_prompt").begin() end
 		require("./lib/slow_render").mark("before")
 		require("./lib/new_kit_waiting").sync(roster)
-		-- The menus this render builds record their Run… and Copy… groups.
-		require("./lib/menu_sheet").frame()
 		local main = render_main(roster, ctx)
 		require("./lib/slow_render").mark("rest")
 		if not covered then
@@ -8656,10 +8655,6 @@ tern.block.define("roster", {
 		-- The thinking level sheet (lib/effort_sheet.luau), likewise.
 		if layer == nil and ui.sheet == nil then
 			layer = require("./lib/effort_sheet").layer(ctx)
-		end
-		-- The Run… and Copy… sheets (lib/menu_sheet.luau), likewise.
-		if layer == nil and ui.sheet == nil then
-			layer = require("./lib/menu_sheet").layer(ctx)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		require("./lib/roster_commands").decorate(roster, view)
@@ -8812,11 +8807,6 @@ tern.block.define("roster", {
 		end
 		-- Esc closes the thinking level sheet (lib/effort_sheet.luau).
 		if require("./lib/effort_sheet").key(roster.ui, key) then
-			cx:render()
-			return true
-		end
-		-- Esc closes a Run… or Copy… sheet (lib/menu_sheet.luau).
-		if require("./lib/menu_sheet").key(roster.ui, key) then
 			cx:render()
 			return true
 		end

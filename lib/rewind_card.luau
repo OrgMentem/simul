@@ -123,6 +123,52 @@ function RC.read_outline(api: any, session: string?): (Data?, string?)
 	}, nil
 end
 
+-- The omp session of `agent`: the feed's, or, while no feed runs (a pane
+-- Tern hibernated, an omp that starts), the id its session file is named by.
+function RC.session_of(agent: any): string?
+	if agent == nil then return nil end
+	if type(agent.omp_session) == "string" then return agent.omp_session end
+	return if type(agent.omp_session_file) == "string" then string.match(agent.omp_session_file, "_([%w%-]+)%.jsonl$") else nil
+end
+
+-- Reads the outline and stores it under the roster's rewind key `key` for
+-- its record `req`. False and why when it cannot.
+function RC.save(api: any, pane: number, key: string, req: string, gen: string, session: string?): (boolean, string?)
+	local data, why = RC.read_outline(api, session)
+	if data == nil then return false, why end
+	data.at, data.pane, data.req, data.gen = os.time(), pane, req, gen
+	local stored, err = pcall(require("./store").set, api, key, data)
+	if not stored then return false, "Simul could not keep the outline: " .. tostring(err) end
+	return true, nil
+end
+
+-- A read of a pane Tern hibernated wakes it first. By the roster's rewind
+-- key, its newest such read: whether Tern answered the wake, and why it
+-- refused.
+RC.wakes = {} :: { [string]: { req: string, finished: boolean, why: string? } }
+-- How long the read waits for omp to come back: Tern gives a woken program
+-- 30 s to start.
+RC.WAKE_S = 45
+
+-- One look at a read that waits for the wake. omp's extension removes the
+-- outline when its session stops and writes it again once omp runs, so an
+-- outline that reads (`save`) means omp is back.
+function RC.poll_wake(check: any, now_s: number, save: () -> (boolean, string?)): (string?, string?)
+	local wake = RC.wakes[check.key]
+	-- The card asked again meanwhile: only its newest read writes the key.
+	if wake ~= nil and wake.req ~= check.req then return "failed", "the card read it again" end
+	local status: string?, detail: string? = nil, nil
+	if wake ~= nil and wake.why ~= nil then
+		status, detail = "failed", "the agent did not wake: " .. (wake.why :: string)
+	elseif (wake == nil or wake.finished) and save() then
+		status = "done"
+	elseif now_s - check.at > RC.WAKE_S then
+		status, detail = "failed", "omp did not come back: open its pane"
+	end
+	if status ~= nil then RC.wakes[check.key] = nil end
+	return status, detail
+end
+
 -- The card's rows from an outline's (omp/simul-feed.ts OutlineRow): a
 -- compaction with a `before` gives its `before` row first. Also the newest
 -- message of yours among them ("" for none).
@@ -369,10 +415,11 @@ local function list_nodes(x: X, data: Data?, agent: C.Agent): { any }
 			table.insert(list, note(true, x.error, "error"))
 			table.insert(list, U.div("ar-rwc-again", {
 				U.button("retry", "Try again", "rwp-retry", { class = "ar-rw-more" }),
-				U.button("full", "omp's page", "rwp-full", { class = "ar-rw-more" }),
+				if agent.sleep ~= "asleep" then U.button("full", "omp's page", "rwp-full", { class = "ar-rw-more" }) else nil,
 			}, "again"))
 		else
-			table.insert(list, U.div("ar-rw-note", { U.wait_spinner("Reading the session"), U.text("", "Reading the session", "t") }, "wait"))
+			local words = if agent.sleep == "asleep" then "Waking the agent" else "Reading the session"
+			table.insert(list, U.div("ar-rw-note", { U.wait_spinner(words), U.text("", words, "t") }, "wait"))
 		end
 		return list
 	end
@@ -400,7 +447,7 @@ local function bar_node(x: X, data: Data?, agent: C.Agent): any
 				U.ibutton("up", "chev-up", "Earlier", if data ~= nil then "rwp-move=-1" else nil, "ar-rwc-step"),
 				U.ibutton("down", "chev", "Later", if data ~= nil then "rwp-move=1" else nil, "ar-rwc-step"),
 			}, "pad"),
-			U.ibutton("full", "list", "Every step: omp's own rewind page, with its forks", "rwp-full", "ar-rwc-round"),
+			U.ibutton("full", "list", "Every step: omp's own rewind page, with its forks", if agent.sleep ~= "asleep" then "rwp-full" else nil, "ar-rwc-round"),
 		}, "tools"),
 		U.el("button", {
 			key = "go",
@@ -543,7 +590,8 @@ function RC.undo_act(act: string, value: string?, h: any)
 	end
 	if u.going ~= nil or u.nonce == nil then return end
 	local agent = h.agent(pane)
-	if agent == nil or not require("./rewind_page").can(agent, h.draft(pane)) then
+	-- omp's extension forgets the rewind when the pane hibernates.
+	if agent == nil or agent.sleep == "asleep" or not require("./rewind_page").can(agent, h.draft(pane)) then
 		u.cause, u.cause_at = "the agent cannot undo now", h.now()
 		return
 	end
@@ -617,6 +665,12 @@ function RC.act(sheet: C.Sheet, act: string, value: string?, n: number?, h: any)
 			refuse("the last rewind is still on its way")
 			return
 		end
+		-- The pane went to sleep under the open rewind: the read wakes it.
+		if agent.sleep == "asleep" then
+			x.cause = nil
+			read(sheet, x, h)
+			return
+		end
 		if idle_pick(data, x.pick :: number, agent) then return end
 		local row = data.rows[x.pick :: number]
 		local record = h.action("rewind-to", sheet.pane, h.identity(agent), { card = true, target = row.id, last = data.last })
@@ -685,7 +739,14 @@ function RC.absorb(sheet: C.Sheet, record: C.Action, ack: any, final: boolean, h
 	if x.req ~= record.id or not final then return end
 	x.req = nil
 	if ack.status ~= "done" then
-		x.error, x.error_at = detail or "nothing came back", h.now()
+		local why = detail or "nothing came back"
+		if datas[sheet] ~= nil then
+			-- The rows stay: the line at the pick says it.
+			x.cause, x.cause_at = why, h.now()
+			reveal(sheet, x, h, nil)
+		else
+			x.error, x.error_at = why, h.now()
+		end
 		return
 	end
 	local stored = h.store(C.rewind_key(h.roster_pane))

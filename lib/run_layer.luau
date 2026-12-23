@@ -433,13 +433,11 @@ end
 -- hold menu (under a Run submenu?)", then on agent cards too). Each command
 -- that does not run, the row's first, runs once; then each run that goes,
 -- newest first, opens its page or stops; then Add. `narrow` (a small pane,
--- the phone's): the entries stand in the menu itself, and Tern 0.9.42's
--- phone shell neither scrolls a menu taller than the screen nor shows the
--- rows past its foot (an agent's menu with four role switches and two runs
--- lost its last switch). So they take as little room as they can: the row's
--- commands alone (⋯ more on the Run row lists the rest), the verb in each
--- label ("Run docs") instead of a submenu's name, no separator, and no Add
--- (Tern's prompt opens in the Mac's window, out of sight of the phone).
+-- the phone's): Tern neither scrolls a menu taller than the screen nor shows
+-- the rows past its foot, so the submenu holds the row's commands alone (⋯
+-- more on the Run row lists the rest) and no Add (Tern's prompt opens in the
+-- Mac's window, out of sight of the phone). A single entry stands in the
+-- menu itself (lib/menus.luau add_run), so it names its verb ("Run docs").
 -- `window`: the roster's home window, whose runs alone it names. Nil when
 -- the folder has no command and no run. A label is clipped: a script's name
 -- comes from the folder.
@@ -463,11 +461,13 @@ function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolea
 	local out: { any } = {}
 	for _, c in order do
 		if not live(run_of(cwd, c.key, window)) then
-			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, c.key, "run"), label = (if narrow then "Run " else "") .. clip(c.label), icon = "play", detail = c.cmd })
+			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, c.key, "run"), label = clip(c.label), icon = "play", detail = c.cmd })
 		end
 	end
 	table.sort(going, function(x: Run, y: Run): boolean return x.started > y.started end)
-	if #going > 0 and #out > 0 and not narrow then table.insert(out, "-") end
+	local alone = narrow and #going == 0 and #out == 1
+	if alone then out[1].label = "Run " .. out[1].label end
+	if #going > 0 and #out > 0 then table.insert(out, "-") end
 	for _, r in going do
 		if r.url ~= nil then
 			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "open"), label = "Open " .. clip(r.label), icon = "globe", detail = r.url })

@@ -81,6 +81,9 @@ export type Verbs = {
 	-- is its request's nonce.
 	card_read: (cx: any, pane: number, key: string, req: string, gen: string, session: string?) -> (boolean, string?),
 	card_to: (cx: any, pane: number, ask: any, session: string?) -> (boolean, string?, string?),
+	-- Wakes a pane Tern hibernated for the read `req` under `key`;
+	-- `rewind_poll` reads the outline once omp is back (RC.poll_wake).
+	card_wake: (cx: any, pane: number, key: string, req: string) -> (boolean, string?),
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -1534,14 +1537,20 @@ local function rewind_wait(ctx: Ctx, record: C.Action, kind: string, want: numbe
 	return ack
 end
 
--- The rewind on the card's read (payload.card): the extension's outline.
+-- The rewind on the card's read (payload.card): the extension's outline,
+-- which only a live omp has. A pane Tern hibernated wakes first.
 local function act_card_read(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if record.pane == nil then
 		return make_ack(ctx, "failed", "nothing to read")
 	end
 	local agent, refused = rewind_agent(record, ctx)
 	if refused ~= nil then return refused end
-	local worked, err = ctx.verbs.card_read(cx, record.pane, C.rewind_key(ctx.roster_pane), record.id, record.gen, agent.omp_session)
+	if agent.sleep == "asleep" then
+		local waking, why = ctx.verbs.card_wake(cx, record.pane, C.rewind_key(ctx.roster_pane), record.id)
+		if not waking then return verb_ack(ctx, false, why) end
+		return rewind_wait(ctx, record, "wake", 1, nil, nil, nil, { card = true })
+	end
+	local worked, err = ctx.verbs.card_read(cx, record.pane, C.rewind_key(ctx.roster_pane), record.id, record.gen, require("./rewind_card").session_of(agent))
 	return verb_ack(ctx, worked, err)
 end
 
@@ -1572,11 +1581,12 @@ local function act_card_to(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	local ask = if undo then { undo = true, of = payload.of }
 		else { undo = false, target = target, last = if type(payload.last) == "string" then payload.last else nil }
-	local worked, err, nonce = ctx.verbs.card_to(cx, record.pane, ask, agent.omp_session)
+	local session = require("./rewind_card").session_of(agent)
+	local worked, err, nonce = ctx.verbs.card_to(cx, record.pane, ask, session)
 	if not worked then
 		return verb_ack(ctx, false, err)
 	end
-	return rewind_wait(ctx, record, "go", 1, nil, nil, nil, { card = true, session = agent.omp_session, nonce = nonce })
+	return rewind_wait(ctx, record, "go", 1, nil, nil, nil, { card = true, session = session, nonce = nonce })
 end
 
 -- The rewind page's read: omp's own rewind page in the agent's pane,

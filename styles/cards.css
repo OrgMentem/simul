@@ -2842,6 +2842,9 @@ html.tn-touch .ar-card.is-open {
 	width: 13px;
 	height: 13px;
 }
+/* The copy button under a prompt: its check pops on it (lib/v_prompt.luau). */
+.ar-copy-at { position: relative; display: inline-flex; }
+.sf-region.sf-region .ar-copy-at > .ar-copied { top: calc(50% - 10px); right: calc(50% - 10px); }
 @keyframes ar-a4 {
 	0% { opacity: 0; transform: scale(0.6); animation-timing-function: cubic-bezier(0.3, 1.4, 0.5, 1); }
 	14% { opacity: 1; transform: none; }

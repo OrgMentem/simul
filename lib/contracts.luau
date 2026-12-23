@@ -1472,7 +1472,7 @@ export type ActKind =
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here; payload.idle: only while a fresh look shows it not working
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
-	| "rewind-read" -- the rewind page: omp's own rewind page (payload.open opens it first), from omp's payload.turns newest messages, stored under Contracts.rewind_key (lib/rewind_page.luau); payload { card = true }: the rewind on the card, the extension's outline (lib/rewind_card.luau)
+	| "rewind-read" -- the rewind page: omp's own rewind page (payload.open opens it first), from omp's payload.turns newest messages, stored under Contracts.rewind_key (lib/rewind_page.luau); payload { card = true }: the rewind on the card, the extension's outline, after a wake of a hibernated pane (lib/rewind_card.luau)
 	| "rewind-do" -- a move on omp's rewind page, payload { op = RewindPage.Op, turns }, then a read as rewind-read (lib/rewind_page.luau)
 	| "rewind-to" -- Rewind here on omp's rewind page, payload { pick = omp's picked node, sf = its page }, or { cancel = true } (lib/rewind_page.luau); the card's, payload { card = true, target = an outline entry } or { card = true, undo = true } (lib/rewind_card.luau)
 	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } or { resend = true } for a card resend's "edited" mark (lib/rewound.luau)

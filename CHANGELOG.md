@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.473.3
+
+- A role or level change stops when you open another session in the agent's pane, also between two steps of the change. No key goes to the other session.
+- A reply that you send while an agent wakes for a role or level change stays in the reply field. Before, it could run on the old model.
+- When a woken agent does not report to Simul, the card says to change the role or level in its pane.
+
 ## Changes in 0.473.2
 
 - A card shows and answers omp's selector also when the agent has many subagents. With about 40 or more, the card still said **Answer in its pane**.

@@ -4696,6 +4696,13 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Not updating, try again later")
 		return
 	end
+	-- The window would deliver it with the wake, before the switch's first key.
+	if require("./lib/role_switch").waking(pane) then
+		-- A held cold choice ends too: its next send asks again.
+		require("./lib/v_cold").cancel(roster, pane)
+		notice(roster, "Not sent: the agent wakes for your role or level change. Send it after that")
+		return
+	end
 	-- Text typed for a console goes to that console only (Reply.console_refusal).
 	local refused = if prompt == nil then Reply.console_refusal(ui.drafts[tostring(pane)], Model.console_input(agent)) else nil
 	if refused ~= nil then

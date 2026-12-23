@@ -692,6 +692,17 @@ function Feed.last(value: any): C.LastRun
 	}
 end
 
+-- `facts` without `last` when the pane's transcript at `path` is another
+-- session's: until its first read, the pane still has the old one's facts.
+function Feed.kept(facts: C.TurnFacts, path: string?): C.TurnFacts
+	if facts.last == nil or path == nil then return facts end
+	local session = Feed.session_id(path)
+	if session == nil or session == facts.omp_session then return facts end
+	local out = table.clone(facts)
+	out.last = nil
+	return out
+end
+
 -- A token count the way omp writes its context window (pi-utils formatNumber):
 -- "999", "1.5K", "200K", "1M", "1.5M". The feed sends the bare number
 -- (1000000), which ran wide on the context line (user, 2026-11-06: "the

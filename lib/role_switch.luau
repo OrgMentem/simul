@@ -191,10 +191,17 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	-- The session and role the thinking presses began on: a Ctrl+P, a
 	-- /resume or another model meanwhile is yours, so the switch stops there.
 	local level_from: string? = nil
+	-- The omp session the pick was for: no key goes to another one.
+	local session: string? = nil
 	local function step()
 		local agent = deps.agent()
 		if agent == nil then
 			running[pane] = nil
+			return
+		end
+		if session ~= nil and agent.omp_session ~= session then
+			running[pane] = nil
+			deps.refuse((if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: ") .. "its session changed")
 			return
 		end
 		if level_from ~= nil and seen(agent) .. "\1" .. tostring(agent.session_file) ~= level_from then
@@ -263,7 +270,9 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			local now_agent = deps.agent()
 			if now_agent == nil then
 				running[pane] = nil
-			elseif look(now_agent) ~= before then
+			elseif look(now_agent) ~= before and now_agent.current_model ~= nil then
+				-- No model: the feed ended (a /resume), and `omp_session` can
+				-- still be the old one until the pane's new file is known.
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				running[pane] = nil
@@ -276,8 +285,14 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	end
 	running[pane] = true
 	local first = deps.agent()
+	session = if first ~= nil then first.omp_session else nil
 	if first == nil or first.sleep ~= "asleep" or deps.wake == nil then
 		return step()
+	end
+	if session == nil then
+		running[pane] = nil
+		deps.refuse("Simul does not know this agent's session yet: try again")
+		return
 	end
 	local id = deps.wake()
 	if id == nil then
@@ -285,7 +300,6 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		return
 	end
 	waking[pane] = true
-	local session = first.omp_session
 	local function give_up(why: string)
 		running[pane], waking[pane] = nil, nil
 		deps.refuse((if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: ") .. why)
@@ -303,14 +317,14 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			local agent = deps.agent()
 			if agent == nil then
 				running[pane], waking[pane] = nil, nil
-			elseif session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= session then
+			elseif agent.omp_session ~= nil and agent.omp_session ~= session then
 				-- You opened another session in the pane meanwhile.
 				give_up("its session changed")
-			elseif agent.sleep ~= "asleep" and agent.current_model ~= nil then
+			elseif agent.sleep ~= "asleep" and agent.omp_session ~= nil and agent.current_model ~= nil then
 				waking[pane] = nil
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
-				give_up("the agent woke, but its omp has not reported yet: try again")
+				give_up("the agent woke, but its omp does not report to Simul. Change it in its pane")
 			else
 				deps.after(300, live)
 			end

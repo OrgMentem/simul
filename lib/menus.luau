@@ -23,14 +23,16 @@ local Menus = {}
 export type Entry = any
 
 -- Where a menu opens. `narrow`: a narrow or short pane (`C.narrow`, the
--- phone's layouts). `noun`: what the held node is, which the copy row names
--- ("card", "header", "line", "row").
-export type Place = { narrow: boolean?, noun: string? }
+-- phone's layouts). `short`: a short one by the same rule's rows (a phone on
+-- its side), whose menus must fit its height (`fit`). `noun`: what the held
+-- node is, which the copy row names ("card", "header", "line", "row").
+export type Place = { narrow: boolean?, short: boolean?, noun: string? }
 
 -- The place of a menu in a pane of `ui`'s size. The block cannot tell the
 -- phone from the Mac (one view serves both), so the pane's size stands for it.
 function Menus.place(ui: C.Ui, noun: string): Place
-	return { narrow = C.narrow(ui.settings_cols, ui.settings_rows), noun = noun }
+	local cols, rows = ui.settings_cols, ui.settings_rows
+	return { narrow = C.narrow(cols, rows), short = (rows or 999) <= 26, noun = noun }
 end
 
 -- Tern draws a right-click menu outside the plugin's stylesheet and writes a
@@ -124,8 +126,118 @@ local function is_copy(entry: Entry): boolean
 		and (entry.id == "copy" or string.sub(entry.id, 1, 5) == "copy-")
 end
 
--- The menu with its copy row in COPY's place. Nil when only the header would
--- be left: the copy row alone makes no menu.
+-- A phone on its side shows 370 px of a menu, and Tern never scrolls one that
+-- holds a submenu (sandbox, 844 × 390). A row is 44 px, a dim line 28 and a
+-- separator 11: eight rows and the menu's padding fill the screen.
+local FIT_ROWS = 8
+local ROW_PX, LINE_PX, SEP_PX = 44, 28, 11
+
+local function fits(menu: { Entry }): boolean
+	local px = 0
+	for _, entry in menu do
+		px += if entry == "-" then SEP_PX elseif entry.header ~= nil then LINE_PX else ROW_PX
+	end
+	return px <= FIT_ROWS * ROW_PX
+end
+
+local function is_switch(entry: Entry): boolean
+	return type(entry.id) == "string"
+		and (string.sub(entry.id, 1, 12) == "role-switch=" or string.sub(entry.id, 1, 11) == "role-level=")
+end
+
+-- A short pane's menu, as a new table. One without a submenu stays whole,
+-- since Tern scrolls it. One that does not fit loses its dim lines and
+-- separators; then its role switches go under Switch model, led by the line
+-- that names the role now; then the rows past the seventh go under More. A
+-- submenu's own row stays out of More: no submenu sits inside another.
+local function fit(menu: { Entry }): { Entry }
+	local nested = false
+	for _, entry in menu do
+		if type(entry) == "table" and entry.items ~= nil then
+			nested = true
+		end
+	end
+	if not nested or fits(menu) then
+		return table.clone(menu)
+	end
+	local rows: { Entry } = {}
+	local now_on: Entry? = nil
+	local switches = 0
+	for _, entry in menu do
+		if entry == "-" then
+			continue
+		end
+		if entry.header == nil then
+			table.insert(rows, entry)
+			if is_switch(entry) then
+				switches += 1
+			end
+		elseif string.sub(entry.header, 1, 7) == "Now on " then
+			now_on = entry
+		end
+	end
+	if #rows > FIT_ROWS and switches >= 2 then
+		local items: { Entry } = {}
+		local rest: { Entry } = {}
+		local at = 0
+		for _, entry in rows do
+			if is_switch(entry) and #items < FIT_ROWS then
+				if at == 0 then
+					at = #rest + 1
+				end
+				table.insert(items, entry)
+			else
+				table.insert(rest, entry)
+			end
+		end
+		-- The line takes room too: only where the switches leave it.
+		if now_on ~= nil and #items < FIT_ROWS then
+			table.insert(items, 1, now_on)
+		end
+		table.insert(rest, at, item(GROUP, "Switch model", nil, { items = items }))
+		rows = rest
+	end
+	if #rows > FIT_ROWS then
+		-- More takes one row; the submenus' rows take theirs first.
+		local plain = FIT_ROWS - 1
+		for _, entry in rows do
+			if entry.items ~= nil then
+				plain -= 1
+			end
+		end
+		local top: { Entry } = {}
+		local more: { Entry } = {}
+		for _, entry in rows do
+			if entry.items ~= nil then
+				table.insert(top, entry)
+			elseif plain > 0 then
+				plain -= 1
+				table.insert(top, entry)
+			else
+				table.insert(more, entry)
+			end
+		end
+		table.insert(top, item(GROUP, "More", nil, { items = more }))
+		rows = top
+	end
+	return rows
+end
+
+-- A short pane's menus before their fit, by the fitted one: label_parts adds
+-- to a part's copy of a menu, and fits that again.
+local unfitted: { [any]: { Entry } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function sized(menu: { Entry }, place: Place?): { Entry }
+	if place == nil or place.short ~= true then
+		return menu
+	end
+	local fitted = fit(menu)
+	unfitted[fitted] = menu
+	return fitted
+end
+
+-- The menu with its copy row in COPY's place, cut to a short pane's height.
+-- Nil when only the header would be left: the copy row alone makes no menu.
 local function finish(out: { Entry }, place: Place?): { Entry }?
 	out = tidy(out)
 	local real = 0
@@ -154,7 +266,7 @@ local function finish(out: { Entry }, place: Place?): { Entry }?
 	-- 2026-12-16). A small pane keeps two in the menu, where one tap reaches
 	-- them.
 	if first == nil or #copies < (if mac_window(place) then 2 else 3) then
-		return out
+		return sized(out, place)
 	end
 	local grouped: { Entry } = {}
 	for i, entry in out do
@@ -164,7 +276,7 @@ local function finish(out: { Entry }, place: Place?): { Entry }?
 			table.insert(grouped, entry)
 		end
 	end
-	return tidy(grouped)
+	return sized(tidy(grouped), place)
 end
 
 -- Renames the copy row in a menu, its submenus included, in a copy of it.
@@ -209,12 +321,13 @@ function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string
 		local p = if type(child) == "table" then child.p else nil
 		local noun = if p ~= nil then (map[p.key] or other) else nil
 		if noun ~= nil and p.actions ~= nil and p.actions.menu == menu then
-			local own = relabel(menu, "Copy " .. noun .. " text")
+			local raw = unfitted[menu]
+			local own = relabel(raw or menu, "Copy " .. noun .. " text")
 			if map == PART and p.key == "quick" then
 				table.insert(own, 2, item("sheet-settings=replies.quick-actions", "Edit quick actions"))
 				if own[3] ~= nil and own[3] ~= "-" then table.insert(own, 3, "-") end
 			end
-			p.actions.menu = own
+			p.actions.menu = if raw ~= nil then fit(own) else own
 		end
 	end
 end
@@ -241,9 +354,9 @@ function Menus.takes_compact(agent: C.Agent): boolean
 end
 
 -- One row opens Simul's compaction sheet (lib/compact_sheet.luau) on every
--- size (user, 2026-12-13, design A of the compaction prototype): Tern drew
--- a submenu off the iPhone's screen, and the methods as rows filled the
--- menu's height (user, 2026-12-12).
+-- size (user, 2026-12-13, design A of the compaction prototype): each method
+-- needs its explanation, size and cost, which a menu's row cannot hold, and
+-- the methods as rows filled the menu's height (user, 2026-12-12).
 local function add_compact(out: { Entry }, pane: string)
 	table.insert(out, item("compact-open=" .. pane .. ":now", "Compact context…"))
 end
@@ -261,22 +374,15 @@ function Menus.takes_effort(agent: C.Agent, bindings: OmpKeys.Bindings): boolean
 	return agent.effort_configured ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil and Menus.takes_compact(agent)
 end
 
--- The session's thinking level (user, 2026-12-16): an Effort submenu on the
--- Mac, its level now a dim line on top. Each entry types omp's thinking
--- chord until the feed shows the level (`effort-set`, lib/role_switch.luau).
--- A small pane gets one row that opens lib/effort_sheet.luau's sheet, as
--- Compact context… does (user, 2026-12-16): Tern drew the submenu off the
--- iPhone's screen (add_compact), and its seven levels as rows filled the
--- menu.
-local function add_effort(out: { Entry }, agent: C.Agent, bindings: OmpKeys.Bindings, place: Place?)
+-- The session's thinking level (user, 2026-12-16): an Effort submenu at
+-- every pane size, as Run and Copy are, its level now a dim line on top. Each
+-- entry types omp's thinking chord until the feed shows the level
+-- (`effort-set`, lib/role_switch.luau).
+local function add_effort(out: { Entry }, agent: C.Agent, bindings: OmpKeys.Bindings)
 	if not Menus.takes_effort(agent, bindings) then
 		return
 	end
 	local pane = tostring(agent.pane)
-	if place ~= nil and place.narrow == true then
-		table.insert(out, item("effort-open=" .. pane, "Effort…"))
-		return
-	end
 	local configured = agent.effort_configured :: string
 	local levels: { Entry } = { { header = "Now " .. configured } }
 	for _, level in Menus.EFFORTS do
@@ -494,7 +600,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- above the entries, where it also stands for a pick with no role.
 		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
 		local bindings = OmpKeys.read(agent.omp_keys or keys)
-		add_effort(out, agent, bindings, place)
+		add_effort(out, agent, bindings)
 		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
 		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil

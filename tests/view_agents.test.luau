@@ -118,6 +118,59 @@ local function has_act(node, act)
 	return false
 end
 
+-- Tern 1.0.2's copy of a node (view/acts.rs copy_text): every child, a hidden
+-- one too; a node other than an `el` that has a `text` is that text alone.
+local function copy_of(node)
+	local own = node.p.text
+	if node.k ~= "el" and own ~= nil and own ~= "" then
+		return own
+	end
+	local parts = {}
+	if own ~= nil and own ~= "" then
+		table.insert(parts, own)
+	end
+	for _, child in node.c or {} do
+		local text = copy_of(child)
+		if text ~= "" then
+			table.insert(parts, text)
+		end
+	end
+	return table.concat(parts, "\n")
+end
+
+-- The node whose menu a hold on `target` opens: the innermost from it up to
+-- `top` that carries one.
+local function held(top, target)
+	local out = nil
+	Fake.walk(top, function(node, parents)
+		if node ~= target then
+			return
+		end
+		local at, i = node, #parents
+		while at ~= nil and (at.p.actions == nil or at.p.actions.menu == nil) do
+			at, i = parents[i], i - 1
+		end
+		out = at
+	end)
+	return out
+end
+
+-- The copy row of `menu`, in its submenus too.
+local function copy_row(menu)
+	for _, entry in menu or {} do
+		if type(entry) == "table" then
+			if entry.id == "copy" then
+				return entry
+			end
+			local inner = if entry.items ~= nil then copy_row(entry.items) else nil
+			if inner ~= nil then
+				return inner
+			end
+		end
+	end
+	return nil
+end
+
 local function by_pane(list, pane)
 	for _, agent in list.agents do
 		if agent.pane == pane then
@@ -419,6 +472,10 @@ do
 	ctx.ui.open = 102
 	check("a dialog field keeps its path when its card opens", closed_path ~= nil and Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor") ~= nil)
 	ctx.ui.open = nil
+	local strip = Fake.by_key(card, "cache")
+	check("a closed dialog card with a field keeps its menu per part, and the strip offers no empty copy",
+		held(card, Fake.by_key(ask, "other")) == nil and copy_row(Fake.by_key(card, "main").p.actions.menu).label == "Copy header text"
+			and held(card, strip) == strip and copy_row(strip.p.actions.menu).hidden == true)
 	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "Recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "Recommended", 1, true) == nil)
 	check("a live dialog does not send you to its pane", string.find(text_of(card), "Answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
 	check("a single-select question has no button: a tap sends", not has_act(card, "answer-go=102"))
@@ -2817,10 +2874,14 @@ do
 			and copy_label(worker) == "Copy tab text")
 		local was_open = ctx.ui.open
 		ctx.ui.open = nil
-		local closed_menu = Fake.by_key(Fake.by_class(app_of(ctx), "ar-crew")[1], "main").p.actions.menu
+		local shut = Fake.by_class(app_of(ctx), "ar-crew")[1]
+		local closed_menu = shut.p.actions.menu
 		check("a closed crew card carries the crew's menu over all of it",
 			closed_menu ~= nil and closed_menu[1].header == Menus.clip(root.title, "Crew") and copy_label(closed_menu) == "Copy card text"
 			and not starts(closed_menu, "dismiss") and not starts(closed_menu, "crew-"))
+		check("a hold on a closed crew card's cache strip or header copies all of it",
+			held(shut, Fake.by_key(shut, "cache")) == shut and held(shut, Fake.by_key(shut, "main")) == shut
+			and string.find(copy_of(shut), root.title, 1, true) ~= nil)
 		ctx.ui.open = was_open
 		root.lineage, root.omp_session, root.reports_to = nil, nil, nil
 		w3.lineage, w3.omp_session, w3.reports_to = nil, nil, nil
@@ -3070,6 +3131,41 @@ do
 	local root = app_of(on_idle)
 	check("with Idle on view History is drawn once, for every width",
 		#Fake.by_class(root, "ar-hist-head") == 1 and #Fake.by_class(root, "is-hist-wide") == 0 and #Fake.by_class(root, "is-hist-narrow") == 0)
+end
+
+-- A closed card's menu sits on all of it, so Tern's copy takes the whole card
+-- wherever you hold it, without the box it keeps hidden (lib/scroll_memory.luau).
+do
+	local Memory = require("../lib/scroll_memory")
+	local Prompt = require("../lib/v_prompt")
+	local holder = {}
+	local function card_101(open: number?)
+		local ctx = ctx_of({ open = open, cursor = { needs = 101 } })
+		if open == 101 then
+			ctx.detail = { pane = 101, text = "KEPT: only the hidden box draws this.", stream = { items = {}, omitted = 0, whole = true, started = NOW - 60 } }
+		end
+		Prompt.begin()
+		ctx.scroll_memory = Memory.begin(holder, ctx)
+		return card_of(app_of(ctx), by_pane(ctx.list, 101))
+	end
+
+	local open = card_101(101)
+	check("an open card's parts keep their own named copy rows",
+		open.p.actions == nil and copy_row(Fake.by_key(open, "main").p.actions.menu).label == "Copy header text"
+			and copy_row(Fake.by_key(open, "cache").p.actions.menu).label == "Copy cache line text")
+
+	local closed = card_101(nil)
+	local kept = Fake.by_key(closed, "body")
+	local strip = Fake.by_key(closed, "cache")
+	local target = held(closed, strip)
+	check("a hold on a closed card's cache strip opens the card's menu",
+		target == closed and copy_row(closed.p.actions.menu).label == "Copy card text")
+	check("a hold on its header opens the same menu", held(closed, Fake.by_key(Fake.by_key(closed, "main"), "head")) == closed)
+	local copy = copy_of(closed)
+	check("Copy card text takes the title and the text, not the hidden box's reply",
+		kept ~= nil and kept.p.hidden == true and string.find(Fake.text(kept), "KEPT:", 1, true) ~= nil
+			and string.find(copy, "Pick a migration path", 1, true) ~= nil and string.find(copy, "keep both readers for a week?", 1, true) ~= nil
+			and string.find(copy, "KEPT:", 1, true) == nil, copy)
 end
 
 T.done()

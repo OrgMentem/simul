@@ -26,6 +26,10 @@ local RunLayer = {}
 
 RunLayer.ID = "run"
 RunLayer.ROW = 3
+-- The rows a small pane's Run submenu holds at most, its separator included:
+-- Tern scrolls neither a menu that has submenus nor the submenu, and a phone
+-- on its side (402 px high) shows about 8.
+RunLayer.MENU_ROWS = 8
 RunLayer.DETECT_S = 60 -- a folder's files are read again after this
 RunLayer.LABEL_MAX = 40
 
@@ -433,15 +437,16 @@ end
 -- hold menu (under a Run submenu?)", then on agent cards too). Each command
 -- that does not run, the row's first, runs once; then each run that goes,
 -- newest first, opens its page or stops; then Add. `narrow` (a small pane,
--- the phone's): Tern neither scrolls a menu taller than the screen nor shows
--- the rows past its foot, so the submenu holds the row's commands alone (⋯
--- more on the Run row lists the rest) and no Add (Tern's prompt opens in the
--- Mac's window, out of sight of the phone). A single entry stands in the
--- menu itself (lib/menus.luau add_run), so it names its verb ("Run docs").
--- `window`: the roster's home window, whose runs alone it names. Nil when
--- the folder has no command and no run. A label is clipped: a script's name
--- comes from the folder.
-function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolean): { any }?
+-- the phone's): Tern cannot scroll to the rows past the screen's foot, so the
+-- submenu holds the row's commands alone (⋯ more on the Run row lists the
+-- rest), no Add (Tern's prompt opens in the Mac's window, out of sight of the
+-- phone) and at most MENU_ROWS rows: past that, the newest runs that fit,
+-- then a row that opens `project`'s page, whose Commands card lists every run.
+-- A single entry stands in the menu itself (lib/menus.luau add_run), so it
+-- names its verb ("Run docs"). `window`: the roster's home window, whose runs
+-- alone it names. Nil when the folder has no command and no run. A label is
+-- clipped: a script's name comes from the folder.
+function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolean, project: string): { any }?
 	local LayerAct = require("./layer_act")
 	local function clip(s: string): string
 		return if #s > RunLayer.LABEL_MAX then string.sub(s, 1, RunLayer.LABEL_MAX - 1) .. "…" else s
@@ -468,11 +473,19 @@ function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolea
 	local alone = narrow and #going == 0 and #out == 1
 	if alone then out[1].label = "Run " .. out[1].label end
 	if #going > 0 and #out > 0 then table.insert(out, "-") end
+	local whole = #out
+	for _, r in going do whole += if r.url ~= nil then 2 else 1 end
+	local cut = narrow and whole > RunLayer.MENU_ROWS
 	for _, r in going do
+		-- A run's Open never shows without its Stop; the page row takes one.
+		if cut and #out + (if r.url ~= nil then 2 else 1) >= RunLayer.MENU_ROWS then break end
 		if r.url ~= nil then
 			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "open"), label = "Open " .. clip(r.label), icon = "globe", detail = r.url })
 		end
 		table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "stop"), label = "Stop " .. clip(r.label), icon = "stop", detail = r.cmd })
+	end
+	if cut then
+		table.insert(out, { id = "page-runs=" .. project, label = "All runs…", icon = "chev" })
 	end
 	if not narrow then
 		table.insert(out, "-")
@@ -483,8 +496,8 @@ end
 
 -- RunLayer.menu for a view: this roster's runs, the phone's entries in a
 -- small pane (C.narrow, as Menus.place reads it).
-function RunLayer.menu_in(ctx: C.ViewCtx, cwd: string): { any }?
-	return RunLayer.menu(cwd, ctx.now, if ctx.list ~= nil then ctx.list.window else nil, C.narrow(ctx.ui.settings_cols, ctx.ui.settings_rows))
+function RunLayer.menu_in(ctx: C.ViewCtx, cwd: string, project: string): { any }?
+	return RunLayer.menu(cwd, ctx.now, if ctx.list ~= nil then ctx.list.window else nil, C.narrow(ctx.ui.settings_cols, ctx.ui.settings_rows), project)
 end
 
 -- An agent's Run entries: its project's folder, the main checkout for one
@@ -493,7 +506,7 @@ end
 function RunLayer.agent_menu(ctx: C.ViewCtx, agent: C.Agent): { any }?
 	local folder = agent.home or agent.cwd
 	if agent.project == "" or string.sub(folder, 1, 1) ~= "/" then return nil end
-	return RunLayer.menu_in(ctx, folder)
+	return RunLayer.menu_in(ctx, folder, agent.project)
 end
 
 -- Its facts and their place by default: every run's chip and line, and
@@ -615,13 +628,18 @@ local function unescape(s: string): string
 end
 
 -- The project page's Commands card (lib/v_page.luau hands in its own
--- `block`, `setting` and `button`): the row's commands first, in the row's
--- order, then the rest; each line names its command, its source, the other
--- sources of the same name and `on the row`; Pin or Unpin, ↑ for a pin,
--- Forget for yours, and Add.
+-- `block`, `setting` and `button`, the page's `folders`, the roster's home
+-- `window` and `now`): each run that goes, newest first, with Open and Stop;
+-- then the row's commands, in the row's order, then the rest; each line names
+-- its command, its source, the other sources of the same name and `on the
+-- row`; Pin or Unpin, ↑ for a pin, Forget for yours, and Add. The runs are
+-- those of every folder of the project: an agent's menu, whose "All runs…"
+-- opens this page, names its own folder's, which need not be the card's.
 function RunLayer.page_card(cwd: string, h: any): any
 	local U = require("./ui")
-	local cmds = RunLayer.commands(cwd, os.time())
+	local LayerAct = require("./layer_act")
+	local canon = require("./probe").canon
+	local cmds = RunLayer.commands(cwd, h.now)
 	local mine = pins()[cwd] or {}
 	local shown = RunLayer.shown(cmds, mine)
 	local order: { Cmd } = table.clone(shown)
@@ -629,6 +647,25 @@ function RunLayer.page_card(cwd: string, h: any): any
 		if table.find(order, c) == nil then table.insert(order, c) end
 	end
 	local rows: { any } = {}
+	local here: { [string]: boolean } = { [canon(cwd)] = true }
+	for _, folder in h.folders do here[canon(folder)] = true end
+	local going: { Run } = {}
+	for _, r in state.runs do
+		if r.window == h.window and live(r) and here[canon(r.cwd)] then table.insert(going, r) end
+	end
+	table.sort(going, function(x: Run, y: Run): boolean return x.started > y.started end)
+	for _, r in going do
+		local said = RunLayer.state_line(r, h.now)
+		local hint = if said ~= nil then said .. "  ·  " .. r.cmd else r.cmd
+		if canon(r.cwd) ~= canon(cwd) then hint ..= "  ·  in " .. r.cwd end
+		local right: { any } = {}
+		-- The menu's own acts, so a tap here and a pick there do the same.
+		if r.url ~= nil then table.insert(right, h.button("open", "Open", LayerAct.menu_id(RunLayer.ID, r.cwd, r.key, "open"), nil, "globe")) end
+		table.insert(right, h.button("stop", "Stop", LayerAct.menu_id(RunLayer.ID, r.cwd, r.key, "stop"), nil, "stop"))
+		-- Keyed by the run: a press on Stop never lands on the run that takes
+		-- the row of one that just ended.
+		table.insert(rows, h.setting("run-" .. string.gsub(r.id, "%W", "_"), r.label, hint, right))
+	end
 	table.insert(rows, U.text("ar-pg-m", if #mine > 0 then "The Run row shows your pins, in this order."
 		else "With no pin, the Run row shows servers first, then test, then build.", "intro"))
 	for i, c in order do

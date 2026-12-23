@@ -34,7 +34,6 @@ local ACTS: { [string]: boolean } = {
 	["role-switch"] = true,
 	["role-level"] = true,
 	["effort-set"] = true,
-	["effort-open"] = true,
 	["layer-act"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
@@ -470,8 +469,8 @@ do
 end
 
 -- The Effort submenu (user, 2026-12-16): omp's thinking levels, the one now
--- a dim line on top; rows of their own on a small pane; none without a
--- typeable thinking chord or a feed that says the level.
+-- a dim line on top, the same at every pane size; none without a typeable
+-- thinking chord or a feed that says the level.
 do
 	local chords = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "shift+tab" } }
 	local function of(extra: { [string]: any }, place: Menus.Place?, keys: any?): { any }
@@ -486,10 +485,12 @@ do
 			and table.concat(ids(levels), " ") == "effort-set=40:auto effort-set=40:off effort-set=40:low effort-set=40:medium effort-set=40:xhigh effort-set=40:max"
 			and entry(levels, "effort-set=40:low").label == "low" and wellformed(mac) and tidy(mac))
 	local phone = of({ effort_configured = "high" }, { narrow = true })
-	check("a small pane gets one Effort… row that opens the sheet, no level rows",
-		submenu(phone, "Effort") == nil and entry(phone, "effort-open=40") ~= nil and entry(phone, "effort-open=40").label == "Effort…"
-			and not has(phone, "effort-set=40:max") and wellformed(phone))
-	check("no Effort without the feed's level", submenu(of({}), "Effort") == nil and not has(of({}, { narrow = true }), "effort-open=40"))
+	local small_levels = submenu(phone, "Effort")
+	check("a small pane gets the same Effort submenu, no row that opens a sheet",
+		small_levels ~= nil and small_levels[1].header == "Now high" and levels ~= nil
+			and table.concat(ids(small_levels), " ") == table.concat(ids(levels), " ")
+			and wellformed(phone) and tidy(phone))
+	check("no Effort without the feed's level", submenu(of({}), "Effort") == nil and submenu(of({}, { narrow = true }), "Effort") == nil)
 	check("no Effort when the thinking chord cannot be typed", submenu(of({ effort_configured = "high" }, nil, { thinking = { "cmd+t" } }), "Effort") == nil)
 end
 
@@ -508,7 +509,7 @@ local function menu_of(node: Fake.Node?): any
 end
 local card = Card.render(ctx_of(nil), needs) :: Fake.Node
 local card_head = Fake.by_key(card, "main")
-check("a card's header carries its agent's menu", has(menu_of(card_head), "dismiss=7") and has(menu_of(card_head), "sheet-new=/work/ledger"))
+check("a closed card carries its agent's menu on all of it", has(menu_of(card), "dismiss=7") and has(menu_of(card), "sheet-new=/work/ledger") and menu_of(card_head) == nil)
 check("the card's own header button keeps its click act", Fake.act(card_head :: Fake.Node) == "head=7")
 local plain = Card.render(ctx_of(nil), agent(12, "idle", "idle", { cwd = "", project = "" })) :: Fake.Node
 check("a card with nothing to offer carries no menu", menu_of(plain) == nil and menu_of(Fake.by_key(plain, "main")) == nil)
@@ -530,7 +531,7 @@ Fake.walk(open_card, function(node: Fake.Node, parents: { Fake.Node })
 end)
 check("an open card's text fields sit under no menu", fields > 0 and covered == 0, string.format("%d fields, %d menus around them", fields, covered))
 check("the open card's header still carries the menu", has(menu_of(Fake.by_key(open_card, "main")), "dismiss=7"))
-check("an open card's copy row names its header, a closed card's the card", entry(menu_of(Fake.by_key(open_card, "main")), "copy").label == "Copy header text" and entry(menu_of(card_head), "copy").label == "Copy card text")
+check("an open card's copy row names its header, a closed card's the card", entry(menu_of(Fake.by_key(open_card, "main")), "copy").label == "Copy header text" and entry(menu_of(card), "copy").label == "Copy card text")
 check("each other open part names itself (Tern copies only the held part)", (function(): boolean
 	local quick = Fake.by_key(open_card, "quick")
 	local ctx_line = Fake.by_key(open_card, "ctx")
@@ -706,9 +707,9 @@ do
 			and table.concat(ids(Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, small) or {}), " ") == "copy-path=g4|/work/ledger copy")
 	-- The views read the pane's size (C.narrow: 77 columns or 26 rows).
 	ui.settings_cols, ui.settings_rows = 46, 42
-	check("a card in a phone-sized pane carries the small menu", not mac(menu_of(Fake.by_key(Card.render(ctx_of(nil), needs) :: Fake.Node, "main"))))
+	check("a card in a phone-sized pane carries the small menu", not mac(menu_of(Card.render(ctx_of(nil), needs) :: Fake.Node)))
 	ui.settings_cols, ui.settings_rows = 150, 45
-	check("a card in a Mac-sized pane keeps them", mac(menu_of(Fake.by_key(Card.render(ctx_of(nil), needs) :: Fake.Node, "main"))))
+	check("a card in a Mac-sized pane keeps them", mac(menu_of(Card.render(ctx_of(nil), needs) :: Fake.Node)))
 	ui.settings_cols, ui.settings_rows = nil, nil
 end
 
@@ -921,6 +922,102 @@ do
 	check("no member's tab offers the crew's wake",
 		not has(Menus.agent(worker, "agents", NOW, nil, nil, nil, nil, nil, list, true) or {}, "wake=32")
 		and not has(Menus.agent(lead, "agents", NOW, nil, nil, nil, nil, nil, list, true) or {}, "wake=31"))
+end
+
+-- A phone on its side (user's sandbox, 844 × 390): Tern never scrolls a menu
+-- that holds a submenu, so one there must fit 370 px, whatever it offers.
+do
+	local TurnCopy = require("../lib/turn_copy")
+	local saved = TurnCopy.source
+	TurnCopy.source = {
+		prompt = function(_: number): (string?, boolean) return "go", true end,
+		answers = function(_: number): { C.Answer }? return {} :: any end,
+	}
+	local function height(menu: { any }): number
+		local px = 0
+		for _, e in menu do
+			if e == "-" then
+				px += 11
+			elseif e.header ~= nil then
+				px += 28
+			elseif not e.hidden then
+				px += 44
+			end
+		end
+		return px
+	end
+	-- The screen, its menu's padding aside; submenus too.
+	local function fits(menu: { any }): boolean
+		for _, e in menu do
+			if e ~= "-" and e.items ~= nil and height(e.items) > 8 * 44 then return false end
+		end
+		return height(menu) <= 8 * 44
+	end
+	local function flat(menu: { any }): boolean
+		for _, e in menu do
+			for _, sub in if e ~= "-" and e.items ~= nil then e.items else {} do
+				if sub ~= "-" and sub.items ~= nil then return false end
+			end
+		end
+		return true
+	end
+	-- Every id a tap can send, submenus included.
+	local function every(menu: { any }, out: { string }?): string
+		local list: { string } = out or {}
+		for _, e in menu do
+			if e ~= "-" and e.items ~= nil then
+				every(e.items, list)
+			elseif e ~= "-" and e.id ~= nil then
+				table.insert(list, e.id)
+			end
+		end
+		if out ~= nil then return "" end
+		table.sort(list)
+		return table.concat(list, " ")
+	end
+	local lineage = { parent_session = "boss", parent_pane = 1, reports_to = "user", spawn_id = "s", at = 1 }
+	local lead = agent(31, "needs", "idle", { crew = 31, omp_session = "l", lineage = lineage, reports_to = "user", text = "done",
+		session_file = "/s/a.jsonl", omp = { version = "0.69.0", latest = "0.70.0", outdated = true },
+		reason = { kind = "asks", source = "classifier" }, cache = { tone = "warm", deadline = NOW + 600, ttl = 3600 },
+		current_model = "anthropic/claude-opus-5-5", model_role = "default", effort = "high", effort_configured = "high" })
+	local worker = agent(32, "needs", "idle", { crew = 31, snoozed = true })
+	local list = { agents = { lead, worker }, crews = { { root = 31, members = { 31, 32 }, needs = { 31 }, lane = "needs", edges = {} } } } :: any
+	local roles = { default = "anthropic/claude-opus-5-5:max", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max", plan = "anthropic/claude-fable-5-2:high" }
+	local chords = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "shift+tab" } }
+	local run = { { id = "layer-act=run|/work/ledger|docs|mrun", label = "docs" }, { id = "layer-act=run|/work/ledger|test|mrun", label = "test" } }
+	local function at(cols: number, rows: number): { any }
+		local place = Menus.place({ settings_cols = cols, settings_rows = rows } :: any, "header")
+		return Menus.agent(lead, "agents", NOW, roles, { "smol", "default", "slow", "plan" }, place, chords, run, list) or {}
+	end
+	local upright, side = at(46, 42), at(100, 20)
+	for _, id in { "snooze=31", "wake=31", "dismiss=31", "restart=31", "crew-join=31", "compact-open=31:now", "effort-set=31:max",
+		"role-level=31:default", "role-switch=31:smol", "role-switch=31:slow", "role-switch=31:plan", "copy-resume=a31|/s/a.jsonl", "copy" } do
+		check("the full menu offers " .. id, string.find(every(upright), id, 1, true) ~= nil, every(upright))
+	end
+	check("an upright phone keeps the title, the separators and every row in place",
+		upright[1].header == "agent 31" and table.find(upright, "-") ~= nil and not fits(upright)
+			and submenu(upright, "More") == nil and submenu(upright, "Switch model") == nil)
+	check("on its side the menu fits, with no submenu inside another", fits(side) and flat(side) and tidy(side), tostring(height(side)))
+	check("on its side no entry is lost", every(side) == every(upright), every(side))
+	local models = submenu(side, "Switch model") or {}
+	check("the role switches go under Switch model, below the role they leave",
+		#models == 5 and string.sub(models[1].header or "", 1, 7) == "Now on " and submenu(side, "Run") ~= nil and submenu(side, "Effort") ~= nil)
+	local function quick(menu: { any }): { any }
+		local part = { p = { key = "quick", actions = { menu = menu } } }
+		Menus.label_parts({ part }, menu)
+		return part.p.actions.menu
+	end
+	local quick_up, quick_side = quick(upright), quick(side)
+	check("the quick replies part, with its settings entry, fits too and loses nothing",
+		fits(quick_side) and flat(quick_side) and every(quick_side) == every(quick_up)
+			and string.find(every(quick_side), "sheet-settings=replies.quick-actions", 1, true) ~= nil, every(quick_side))
+	local function bare(rows: number): { any }
+		local lone = agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" })
+		return Menus.agent(lone, "agents", NOW, nil, nil, Menus.place({ settings_cols = 46, settings_rows = rows } :: any, "card")) or {}
+	end
+	check("a menu without a submenu stays whole on a short pane: Tern scrolls it",
+		bare(20)[1].header == "agent 12" and #bare(20) == #bare(42))
+	TurnCopy.source = saved
 end
 
 T.done()

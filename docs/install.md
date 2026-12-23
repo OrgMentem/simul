@@ -140,9 +140,14 @@ copy, replace the old release folder in Tern's Plugins folder in Files.
 
 To remove Simul:
 
-1. Run `tern plugin remove simul` for an installed copy or
+1. If omp has the Spheres links, run
+   `sh "$release_dir/spheres/install.sh" --remove` first, because the links
+   can lead into Simul's folder. To keep Spheres, run
+   `sh "$release_dir/spheres/install.sh"` instead to link it from the release
+   folder.
+2. Run `tern plugin remove simul` for an installed copy or
    `tern plugin unlink simul` for a linked copy.
-2. Run `tern plugin list` to check that Simul no longer appears.
+3. Run `tern plugin list` to check that Simul no longer appears.
 
 Tern keeps saved times, claims and settings in `plugin-data/simul`.
 

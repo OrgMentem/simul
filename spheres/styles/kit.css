@@ -5,8 +5,8 @@
 .sf-main[data-surface^='plugin.spheres.page']:has(.sph-standalone) { display: flex; flex-direction: column; gap: 0; }
 /* One tree serves every client (lib/kit_view.luau V.body): the Mac's table
    and the phone's own nodes. `kitpane` lets a narrow Mac pane take the
-   phone's layout; the phone itself takes it from `@media` (its window is its
-   pane, and the iPhone app on Tern 0.9.50 has no container queries). */
+   phone's layout; the phone itself takes it from `@media`, with its touch
+   sizes (its window is its pane). */
 .ar-app.is-kit { position: relative; color: var(--t1); font: 13px var(--sans); container: kitpane / size; }
 .sf-region .ar-app.is-kit .kit-only-ph { display: none; }
 /* `kit-touch` shows on a touch phone only (the phone blocks below); `kit-land` is the sphere row that a
@@ -625,8 +625,8 @@ html.tn-touch .kit-layer .kbds { display: none; }
 		& .kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
 		& .kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
 		& .kit-bar.is-slim .kit-draft-t { color: var(--t2); }
-		/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
-		& .kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+		/* The open item covers the list. */
+		& .kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill); backdrop-filter: var(--pop-filter); }
 		& .kit-insp-b { padding: 6px 12px 16px; }
 	}
 }
@@ -705,8 +705,8 @@ html.tn-touch .kit-layer .kbds { display: none; }
 		& .kit-bar.is-slim > .kit-draft { flex: 1 1 0; align-items: center; padding-left: 8px; }
 		& .kit-bar.is-slim .kit-draft-lines { flex: 1 1 0; overflow: hidden; }
 		& .kit-bar.is-slim .kit-draft-t { color: var(--t2); }
-		/* The open item covers the list (`--pop-fill` is Tern 0.9.55; the phone has `--pop-bg`). */
-		& .kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+		/* The open item covers the list. */
+		& .kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill); backdrop-filter: var(--pop-filter); }
 		& .kit-insp-b { padding: 6px 12px 16px; }
 	}
 }
@@ -757,14 +757,13 @@ html.tn-touch .kit-layer .kbds { display: none; }
 /* A narrow Mac pane, which `@media` cannot see (the window can be wider): at a
    list's width the phone's one-sphere list, with the Mac's sizes. Narrower
    than the open item and a readable list, the item covers it. A short window
-   keeps the table. A client without container queries (the iPhone app on
-   0.9.50) drops those blocks. A Mac keeps on screen all that Tab walks: the
+   keeps the table. A Mac keeps on screen all that Tab walks: the
    states' line, the reviews and each notice's buttons, so the phone's copies
    of those hide, and the chosen sphere's pane shows over the list while it
    holds the ring. */
 @container kitpane (width <= 640px) {
 	.ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel) { display: none; }
-	html:not(.tn-touch) .ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel):has(.is-kbd) { display: flex; position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+	html:not(.tn-touch) .ar-app.is-kit .kit-a > .kit-insp:not(.kit-item-panel):has(.is-kbd) { display: flex; position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill); backdrop-filter: var(--pop-filter); }
 	.sf-region .ar-app.is-kit .kit-only-ph { display: flex; }
 	.ar-app.is-kit .kit-r > .kit-cells { display: none; }
 	html.tn-touch .ar-app.is-kit :is(.kit-only-dk, .kit-mx-h) { display: none; }
@@ -776,7 +775,7 @@ html.tn-touch .kit-layer .kbds { display: none; }
 	.kit-new-t { display: none; }
 }
 @container kitpane (width <= 560px) {
-	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill, var(--pop-bg)); backdrop-filter: var(--pop-filter); }
+	.kit-a > .kit-item-panel { position: absolute; inset: 0; z-index: 6; border-left: 0; background: var(--pop-fill); backdrop-filter: var(--pop-filter); }
 }
 
 /* ------------------------------------------------------------ the foot row */

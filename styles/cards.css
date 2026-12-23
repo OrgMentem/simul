@@ -1126,7 +1126,7 @@ html.tn-touch .ar-card.is-open {
 	gap: 0;
 	padding: 2px;
 	border-radius: 999px;
-	background: var(--pop-fill, var(--pop-bg, var(--chip-bg)));
+	background: var(--pop-fill);
 	backdrop-filter: var(--pop-filter, blur(20px) saturate(180%));
 	box-shadow: inset 0 0 0 1px var(--l2), 0 4px 14px -6px rgb(0 0 0 / 45%);
 	font: 500 11.5px/1 var(--tv-font, var(--mono, monospace));
@@ -1194,7 +1194,7 @@ html.tn-touch .ar-card.is-open {
 	max-height: min(280px, calc(100vh - 260px));
 	overflow: hidden;
 	border-radius: var(--_b);
-	background: var(--pop-fill, var(--pop-bg));
+	background: var(--pop-fill);
 	backdrop-filter: var(--pop-filter, blur(32px) saturate(190%));
 	box-shadow:
 		0 0 0 1px var(--l2),

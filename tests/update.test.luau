@@ -15,7 +15,8 @@ local DIR, DATA = "/plugins/simul", "/data/simul"
 local DAY = Update.DAY_S
 
 local function fake(version: string?): any
-	local api: any = { runs = {}, clears = {}, files = {}, store = {} }
+	local api: any = { runs = {}, clears = {}, links = {}, warnings = {}, files = {}, store = {} }
+	api.log = { warn = function(what: string) table.insert(api.warnings, what) end }
 	api.plugin = { dir = DIR, data = DATA }
 	api.runtime = { os = "macos" }
 	api.files[DIR .. "/plugin.toml"] = 'schema = 1\nid = "simul"\nversion = "' .. (version or "1.2.3") .. '"\n'
@@ -35,7 +36,9 @@ local function fake(version: string?): any
 	}
 	api.process = {
 		run = function(argv: { string }, opts: any, cb: (any) -> ())
-			table.insert(if argv[3] == "clear" then api.clears else api.runs, { argv = argv, opts = opts, cb = cb })
+			local into = if argv[2] == DIR .. "/tools/spheres-links.sh" then api.links
+				elseif argv[3] == "clear" then api.clears else api.runs
+			table.insert(into, { argv = argv, opts = opts, cb = cb })
 		end,
 	}
 	return api
@@ -755,6 +758,148 @@ do
 	local _, completion, repeated = Update.tick(api, 1002, true, true, false)
 	check("a rejected auto claim returns to available and is not retried",
 		Update.view(api, true).phase == "available" and completion == nil and repeated == nil and #api.clears == 0)
+end
+
+-- A failed run from a clock that was ahead does not wait for that time.
+do
+	local api = with_update("1.2.5")
+	api.files[DATA .. "/update-run.txt"] = "id=62-9000\nstate=failed\nstep=verify\nversion=1.2.5\nfeed=0\nat=9000\nmessage=Simul 1.2.5 did not start\nauto=1\n"
+	Update.tick(api, 1001, true, true, false)
+	check("an automatic failure with a future time is cleared", #api.clears == 1 and api.clears[1].argv[5] == "62-9000")
+end
+
+-- A failure before the run file exists is this VM's alone.
+for _, how in { "no Tern command", "no run ID", "spawn error" } do
+	local api = with_update("1.2.5")
+	local _, _, ready = Update.tick(api, 1001, true, true, false)
+	local spawn = api.process.run
+	if how == "no Tern command" then api.store.cli = nil end
+	if how == "spawn error" then api.process.run = function() error("spawn failed") end end
+	Update.act(api, "update-auto", 1001, ready)
+	if how == "no run ID" then api.runs[#api.runs].cb({ status = 1, stdout = "", stderr = "" }) end
+	api.process.run = spawn
+	local before = #api.runs
+	Update.tick(api, 1001 + DAY - 1, true, true, false)
+	check("an automatic failure before the file stays for a day (" .. how .. ")",
+		Update.view(api, true).phase == "failed" and #api.runs == before)
+	local redraw = Update.tick(api, 1001 + DAY, true, true, false)
+	check("it expires and the daily check starts (" .. how .. ")",
+		redraw and Update.view(api, true).phase == "checking" and api.runs[#api.runs].argv[3] == "check" and #api.clears == 0)
+	answer(api, "kind=install\nsource=/rel\ntag=v1.2.5\nanswer=yes\n")
+	local _, _, same = Update.tick(api, 1002 + DAY, true, true, false)
+	check("the version that failed before the file does not install itself again (" .. how .. ")", same == nil)
+end
+
+do
+	local api = with_update("1.2.5")
+	api.store.cli = nil
+	Update.act(api, "update-run", 1001)
+	Update.tick(api, 1001 + DAY, true, true, false)
+	check("a manual failure before the file does not expire", Update.view(api, true).phase == "failed" and #api.runs == 0)
+end
+
+-- A clear that fails (a read-only data folder) waits before the next try.
+for _, case in {
+	{ name = "a finished run", state = "done", auto = "0" },
+	{ name = "an expired failure", state = "failed", auto = "1" },
+} do
+	local api = with_update("1.2.5")
+	api.files[DATA .. "/update-run.txt"] = "id=63-1\nstate=" .. case.state .. "\nstep=verify\nversion=1.2.5\nfeed=0\nat=1001\nmessage=\nauto=" .. case.auto .. "\n"
+	local start = 1001 + DAY
+	local function tick(at: number) Update.tick(api, at, true, true, false) end
+	local function fail_clear() table.remove(api.clears, 1).cb({ status = 3, stdout = "", stderr = "" }) end
+	tick(start)
+	fail_clear()
+	tick(start + 1)
+	tick(start + Update.CLEAR_RETRY_S - 1)
+	check("a failed clear is not repeated within 10 minutes (" .. case.name .. ")", #api.clears == 0)
+	tick(start + Update.CLEAR_RETRY_S)
+	check("it is tried again after 10 minutes (" .. case.name .. ")", #api.clears == 1)
+	fail_clear()
+	Update.act(api, "update-ok", start + Update.CLEAR_RETRY_S + 1)
+	check("Dismiss clears at once during the wait (" .. case.name .. ")", #api.clears == 1)
+end
+
+do
+	local api = with_update("1.2.5")
+	api.files[DATA .. "/update-run.txt"] = "id=64-1\nstate=done\nstep=done\nversion=1.2.5\nfeed=0\nat=1001\nmessage=\nauto=0\n"
+	api.files[DATA .. "/update.lock"] = ""
+	Update.tick(api, 1001, true)
+	finish_clear(api)
+	api.files[DATA .. "/update.lock"] = nil
+	Update.tick(api, 1002, true)
+	check("a clear that met a held lock waits a moment", #api.clears == 0)
+	Update.tick(api, 1001 + Update.CLEAR_LOCKED_S, true)
+	check("then it is tried again", #api.clears == 1)
+end
+
+-- A finished run can carry a warning: a Spheres link that did not move.
+do
+	local api = with_update("1.3.0")
+	local path = DATA .. "/update-run.txt"
+	api.files[path] = "id=65-1\nstate=done\nstep=done\nversion=1.3.0\nfeed=0\nat=1001\nmessage=Simul cannot move a Spheres link\nauto=1\n"
+	Update.tick(api, 1001, true)
+	finish_clear(api)
+	local _, completion = Update.tick(api, 1002, true)
+	check("the completion notice shows the run's message after the version",
+		completion == "Updated to Simul 1.3.0 automatically; Simul cannot move a Spheres link", completion)
+	api.files[path] = "id=66-1\nstate=done\nstep=done\nversion=1.3.0\nfeed=1\nat=1003\nmessage=Simul cannot move a Spheres link\nauto=0\n"
+	Update.tick(api, 1003, true)
+	check("a feed run shows the message in its row",
+		string.find(texts(Update.settings_row(Update.view(api, true), {}, 1003)), "Simul cannot move a Spheres link", 1, true) ~= nil)
+end
+
+-- The new version moves Spheres' links on its first start.
+for _, kind in { "install", "manual", "url" } do
+	local api = with_update("1.2.3", kind)
+	Update.tick(api, 1001, false)
+	local links = api.links[1]
+	check(kind .. ": the first tick moves the links of this copy",
+		#api.links == 1 and table.concat(links.argv, " ") == "/bin/sh " .. DIR .. "/tools/spheres-links.sh " .. DIR)
+	Update.tick(api, 1002, false)
+	Update.reset() -- the other VM, same kv
+	Update.tick(api, 1003, false)
+	check(kind .. ": no second run while the first is in flight", #api.links == 1)
+	links.cb({ status = 0, stdout = "", stderr = "" })
+	Update.reset()
+	Update.tick(api, 1001 + 2 * DAY, false)
+	check(kind .. ": once per version", #api.links == 1)
+	api.files[DIR .. "/plugin.toml"] = '\nversion = "1.2.4"\n'
+	Update.reset()
+	Update.tick(api, 1002 + 2 * DAY, false)
+	check(kind .. ": the next version runs it again", #api.links == 2)
+end
+
+do
+	local api = with_update("1.2.3")
+	Update.tick(api, 1001, false)
+	api.links[1].cb({ status = 1, stdout = "", stderr = "cannot move /Users/me/.local/bin/simul\n" })
+	Update.reset()
+	local _, completion = Update.tick(api, 1001 + DAY - 1, false)
+	check("a failed link move is logged without a notice and not retried the same day",
+		#api.links == 1 and #api.warnings == 1 and completion == nil and Update.notice(Update.view(api, false), false) == nil)
+	Update.tick(api, 1001 + DAY, false)
+	check("a failed link move is tried again the next day", #api.links == 2)
+end
+
+for _, case in {
+	{ name = "a pull copy", kind = "pull" },
+	{ name = "a linked copy", kind = "none" },
+	{ name = "a release folder", kind = "install", managed = true },
+	{ name = "iOS", kind = "install", ios = true },
+	{ name = "another folder's record", kind = "install", dir = "/elsewhere" },
+	{ name = "no record", kind = "install", missing = true },
+} do
+	local api = with_update("1.2.3", case.kind)
+	if case.managed then
+		api.files[DIR .. "/.tern-release.json"] = '{ "source": "/src/simul" }'
+		api.files["/src/simul"] = ""
+	end
+	if case.ios then api.runtime.os = "ios" end
+	if case.dir then api.store[Update.KEY].dir = case.dir end
+	if case.missing then api.store[Update.KEY] = nil end
+	Update.tick(api, 1001, false)
+	check("no link move for " .. case.name, #api.links == 0)
 end
 
 T.done()

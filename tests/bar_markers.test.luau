@@ -10,7 +10,7 @@ T.tern = {
 	kv = { get = function(k) return T.store[k] end, set = function(k, v) T.store[k] = v end },
 	json = { null = newproxy(), array = function(t) return t or {} end, encode = function() return "{}" end },
 	command = function(c) T.commands[c.id] = c.run end, on = function(k, f) T.events[k] = f end,
-	route = { link = noop }, chrome = { status = noop, widget = noop, refresh = noop },
+	route = { link = noop, open = noop }, chrome = { status = noop, widget = noop, refresh = noop },
 	timer = function() return { cancel = noop } end, sleep = function() return { next = noop } end,
 	process = { run = noop }, log = { warn = noop, info = noop },
 	fs = {

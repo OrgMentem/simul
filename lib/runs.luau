@@ -178,9 +178,9 @@ function Runs.taken(result: any?): boolean
 	return result ~= nil and result.status ~= 6 and result.status ~= 7
 end
 
--- Opens a run's address beside Simul.
+-- Opens a run's address in a new tab.
 local function open(cx: any, url: string)
-	local ok, err = pcall(function() cx:open(url, "beside") end)
+	local ok, err = pcall(require("./own_tab").url, cx, url)
 	if ok then return end
 	pcall(tern.log.warn, "simul runs: cannot open " .. url, tostring(err))
 	pcall(function() cx:toast("error", "Simul cannot open " .. url, tostring(err)) end)

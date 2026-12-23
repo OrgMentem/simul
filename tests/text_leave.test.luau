@@ -1,6 +1,6 @@
--- lib/text_leave.luau: after a tap on the open card's text left its reply
--- field, a key the keyboard still types goes back into that field, esc only
--- ends the wait, and every other key acts as before.
+-- lib/text_leave.luau: after a click on the open card's text left its reply
+-- field, what a Mac's keys type next goes back into that field, esc only ends
+-- the wait, and every other key acts as before.
 local TextLeave = require("../lib/text_leave")
 local sample = require("./samples/model")
 local T = require("./helpers/check")
@@ -25,7 +25,7 @@ check("the wait ends with that key", TextLeave.key(r, letter) == nil)
 for _, key in { { name = "backspace" }, { name = "enter" }, { name = "paste", text = "x" } } do
 	r = roster()
 	TextLeave.left(r, 101)
-	check("the keyboard's " .. key.name .. " goes back into the field", TextLeave.key(r, key) == "back")
+	check("a typed " .. key.name .. " goes back into the field", TextLeave.key(r, key) == "back")
 end
 
 r = roster()
@@ -44,8 +44,8 @@ check("a chord is no typing", TextLeave.key(r, { name = "a", text = "a", meta = 
 
 r = roster()
 TextLeave.left(r, 101)
-check("the next act takes the pane the field was left on", TextLeave.take(r) == 101)
-check("which ends the wait", TextLeave.key(r, letter) == nil and TextLeave.take(r) == nil)
+TextLeave.stop(r)
+check("an act ends the wait", TextLeave.key(r, letter) == nil)
 
 r = roster({ open = 102 })
 TextLeave.left(r, 101)

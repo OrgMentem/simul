@@ -5,6 +5,8 @@
 -- buttons, a folder's facts, a run's state from its pane, and the URL in its
 -- output.
 require("../lib/layer_act").sha256 = require("./helpers/fake_sha256")
+local Fake = require("./helpers/fake_ui")
+require("../lib/ui").use(Fake.ui)
 local RunLayer = require("../lib/run_layer")
 local Runs = require("../lib/runs")
 local Kv = require("../lib/kv")
@@ -127,13 +129,13 @@ do
 			for _, e in m or {} do table.insert(out, if e == "-" then "-" else e.label) end
 			return table.concat(out, ",")
 		end
-		local menu = RunLayer.menu(cwd, now, "main", false)
+		local menu = RunLayer.menu(cwd, now, "main", false, "app")
 		check("Run menu: the commands not running, the row's first, then the run that goes, then Add",
 			said(menu) == "test,build,e2e,lint,-,Open dev,Stop dev,-,Add command…", said(menu))
 		check("Run menu: a small pane keeps the row's commands and the runs, without Add (Tern's prompt opens on the Mac)",
-			said(RunLayer.menu(cwd, now, "main", true)) == "test,build,-,Open dev,Stop dev", said(RunLayer.menu(cwd, now, "main", true)))
-		check("Run menu: another window's run is not this roster's", said(RunLayer.menu(cwd, now, "2", false)) == "dev,test,build,e2e,lint,-,Add command…", said(RunLayer.menu(cwd, now, "2", false)))
-		check("Run menu: none for a folder with no command and no run", RunLayer.menu("/w/none", now, "main", false) == nil)
+			said(RunLayer.menu(cwd, now, "main", true, "app")) == "test,build,-,Open dev,Stop dev", said(RunLayer.menu(cwd, now, "main", true, "app")))
+		check("Run menu: another window's run is not this roster's", said(RunLayer.menu(cwd, now, "2", false, "app")) == "dev,test,build,e2e,lint,-,Add command…", said(RunLayer.menu(cwd, now, "2", false, "app")))
+		check("Run menu: none for a folder with no command and no run", RunLayer.menu("/w/none", now, "main", false, "app") == nil)
 		-- An agent's menu: its project's folder (the main checkout for a
 		-- worktree), this roster's runs, the phone's entries in a small pane.
 		local function view(cols: number?): any
@@ -173,6 +175,80 @@ do
 	local quiet = RunLayer.fact(cwd, now, false, "main")
 	check("no run: quiet, weight 0, no facts", quiet ~= nil and quiet.quiet and quiet.weight == 0 and #quiet.bits == 0)
 	check("a folder with no command and no run has none", RunLayer.fact("/w/none", now, false) == nil)
+
+	-- A small pane's submenu past its rows, and the page it then opens.
+	do
+		-- Ten runs that go, r1 the newest; r2 has no address.
+		local runs: { any } = {}
+		for i = 1, 10 do
+			table.insert(runs, { id = "r" .. i, cwd = cwd, key = "x:r" .. i, label = "r" .. i, cmd = "serve " .. i, pane = 20 + i,
+				started = now - i, status = "running", url = if i ~= 2 then "http://localhost:" .. tostring(5000 + i) else nil, window = "main" })
+		end
+		local function said(m: { any }?): string
+			local out = {}
+			for _, e in m or {} do table.insert(out, if e == "-" then "-" else e.label) end
+			return table.concat(out, ",")
+		end
+		RunLayer.set(runs, {}, {})
+		local small = RunLayer.menu(cwd, now, "main", true, "app") or {}
+		check("Run menu: a small pane holds 8 rows: the commands, the newest runs whole (no Open without its Stop), then the page",
+			said(small) == "dev,test,build,-,Open r1,Stop r1,Stop r2,All runs…", said(small))
+		check("Run menu: All runs… opens the project's page at its runs", small[#small].id == "page-runs=app")
+		local wide = RunLayer.menu(cwd, now, "main", false, "app") or {}
+		check("Run menu: the wide menu lists every command and every run",
+			#wide == 5 + 1 + 19 + 2 and string.find(said(wide), "Open r10,Stop r10", 1, true) ~= nil and string.find(said(wide), "All runs", 1, true) == nil, said(wide))
+		RunLayer.set({ runs[1], runs[3] }, {}, {})
+		check("Run menu: 8 rows that fit are all there, with no page row",
+			said(RunLayer.menu(cwd, now, "main", true, "app")) == "dev,test,build,-,Open r1,Stop r1,Open r3,Stop r3", said(RunLayer.menu(cwd, now, "main", true, "app")))
+
+		-- The page's Commands card: what All runs… promises.
+		local LayerAct = require("../lib/layer_act")
+		local function card(): ({ any }, string)
+			local lines: { any } = {}
+			local labels_in: { string } = {}
+			local h = {
+				folders = { cwd, "/w/other" }, window = "main", now = now,
+				block = function(_: string, _: string, rows: { any }, _: { any }?): any return rows end,
+				setting = function(key: string, label: string, hint: string?, right: { any }): any
+					local line = { key = key, label = label, hint = hint, right = right }
+					if string.sub(key, 1, 1) == "r" then
+						table.insert(lines, line)
+						table.insert(labels_in, label)
+					end
+					return line
+				end,
+				button = function(key: string, _: string, act: string?): any return { key = key, act = act } end,
+			}
+			RunLayer.page_card(cwd, h)
+			return lines, table.concat(labels_in, ",")
+		end
+		local function live_run(id: string, at: string, age: number, url: string?, window: string, status: string?): any
+			return { id = id, cwd = at, key = "x:" .. id, label = id, cmd = "serve", pane = 30, started = now - age,
+				status = status or "running", url = url, window = window, ended = if status == "failed" then now else nil }
+		end
+		RunLayer.set({
+			live_run("old", cwd, 90, "http://localhost:5001/", "main"),
+			live_run("sub", "/w/other", 30, nil, "main"),
+			live_run("broke", cwd, 20, nil, "main", "failed"),
+			live_run("there", cwd, 10, nil, "2"),
+			live_run("elsewhere", "/w/third", 5, nil, "main"),
+		}, {}, {})
+		local lines, listed = card()
+		check("page card: each run that goes in the project's folders, newest first; this window's alone", listed == "sub,old", listed)
+		check("page card: Open only with an address, Stop always", #lines == 2 and #lines[1].right == 1 and #lines[2].right == 2)
+		local sent: { any } = {}
+		for _, b in if #lines == 2 then { lines[1].right[1], lines[2].right[1] } else {} do
+			local act, value = string.match(b.act, "^([^=]+)=(.*)$")
+			LayerAct.run(act :: string, value, { columns = function() return {} end,
+				run = function(a: any, at: string?, item: string?)
+					RunLayer.act(a, at, item, { send = function(p: any) table.insert(sent, p) end, ui = {}, window = "main" })
+				end } :: any)
+		end
+		check("page card: Stop and Open act on that run",
+			#sent == 2 and sent[1].op == "stop" and sent[1].run == "sub" and sent[2].op == "open" and sent[2].run == "old", tostring(#sent))
+		RunLayer.set({}, {}, {})
+		check("page card: no run line with no run that goes", #(card()) == 0)
+	end
 	RunLayer.fixture = nil
 end
 
@@ -229,7 +305,7 @@ do
 	local docs_line = "builtin cd -q -- '/p' && {\nzensical serve\n}"
 	local cx: any = {
 		window_key = function() return "main" end,
-		open = function(_self: any, url: string, where: string) table.insert(opened, url .. " " .. where) end,
+		open = function(_self: any, url: string) table.insert(opened, url) end,
 		toast = function(_self: any, level: string, text: string) table.insert(toasts, level .. ": " .. text) end,
 		run = function(_self: any, _pane: number, text: string) table.insert(typed, text) end,
 		layout = {
@@ -237,6 +313,8 @@ do
 			park = function() end,
 		},
 		session = {
+			panes = function(): { any } return {} end,
+			focused = function(): number return 1 end,
 			pane = function(_self: any, pane: number): any
 				return { program = "zsh", parked = true, running = if pane == 7 then { line = docs_line } else nil }
 			end,
@@ -261,14 +339,14 @@ do
 	tick(res(0, "200 http://localhost:8000/simul/"))
 	check("address: once the page loads, the address is where the redirects lead", run_url() == "http://localhost:8000/simul/", tostring(run_url()))
 	Runs.act(cx, { op = "open", run = "7-docs" })
-	check("open: opens that address beside Simul", opened[1] == "http://localhost:8000/simul/ beside" and #calls == 2, tostring(opened[1]))
+	check("open: opens that address in a new tab", opened[1] == "http://localhost:8000/simul/" and #calls == 2, tostring(opened[1]))
 
 	-- Run docs while the address answers: open it, start nothing.
 	table.clear(opened)
 	local p = { op = "run", cwd = "/q", key = "docs", label = "docs", cmd = "zensical serve" }
 	answers = { res(0, "200 http://localhost:8000/simul/") }
 	check("start: a site server whose address answers is not started again; Simul opens it",
-		Runs.act(cx, p) == true and tabs == 0 and opened[1] == "http://localhost:8000/simul/ beside" and #toasts == 1, tostring(opened[1]) .. " tabs " .. tabs)
+		Runs.act(cx, p) == true and tabs == 0 and opened[1] == "http://localhost:8000/simul/" and #toasts == 1, tostring(opened[1]) .. " tabs " .. tabs)
 	answers = { res(0, "404 http://localhost:8000/simul/") }
 	check("start: an address that answers with a 404 is a server too", Runs.act(cx, p) == true and tabs == 0, "tabs " .. tabs)
 	answers = { res(28, "302 http://localhost:8000/simul") }

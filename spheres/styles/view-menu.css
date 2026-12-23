@@ -18,7 +18,7 @@
 }
 .ar-vm, .ar-vm-sortpop {
 	box-sizing: border-box;
-	background: var(--pop-fill, var(--pop-bg));
+	background: var(--pop-fill);
 	backdrop-filter: var(--pop-filter);
 }
 /* The Mac: it hangs from find's pill, over the eye; a phone: over the row. */
@@ -268,7 +268,7 @@
    and over the phone and short-window radius rules; those layouts keep
    their anchor, list height and tap targets. */
 .ar-app.ar-app :is(.ar-vm, .ar-vm-sortpop, .ar-s-hc, .ar-pg-appearance) {
-	background: var(--pop-fill, var(--pop-bg));
+	background: var(--pop-fill);
 	border: 1px solid var(--l2);
 	border-radius: var(--_m);
 	box-shadow: 0 16px 40px -12px rgb(0 0 0 / 55%);

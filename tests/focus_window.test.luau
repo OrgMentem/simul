@@ -11,7 +11,7 @@ T.tern = {
  kv={get=function(k) return T.store[k] end,set=function(k,v) T.store[k]=v end},
  json={null=newproxy(),array=function(t) return t or {} end,encode=function() return "{}" end},
  command=function(c) T.commands[c.id]=c.run; if c.id=="attention-head" then T.head_keys=c.keys end end,on=function(k,f) T.events[k]=f end,
- route={link=noop},chrome={status=noop,widget=noop,refresh=noop},
+ route={link=noop,open=noop},chrome={status=noop,widget=noop,refresh=noop},
  timer=function() return {cancel=noop} end,sleep=function() return {next=noop} end,
  process={run=function() T.sounds+=1 end},log={warn=noop,info=noop},
  fs={exists=function() return false end},

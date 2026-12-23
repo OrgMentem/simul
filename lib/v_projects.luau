@@ -852,7 +852,7 @@ local function facts_of(box: Box, ctx: C.ViewCtx): Menus.ProjectFacts
 		end
 	end
 	local project = box.project
-	local run = if project.cwd ~= nil and project.name ~= "" then require("./run_layer").menu_in(ctx, project.cwd) else nil
+	local run = if project.cwd ~= nil and project.name ~= "" then require("./run_layer").menu_in(ctx, project.cwd, project.name) else nil
 	return { name = project.name, label = C.project_label(ctx.settings, project.name), cwd = project.cwd, needs = needs, key = tostring(box.index), run = run }
 end
 

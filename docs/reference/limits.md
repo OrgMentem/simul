@@ -27,14 +27,9 @@ See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pa
 - Editing a field or saving a sphere change blocks dragging quick actions
   and spheres.
 - If Simul cannot save a new sphere order, the row returns to its previous place.
-- While you reply, Tern keeps the phone's keyboard up when your finger lands
-  on the message, so the message can scroll while you type. A tap on the
-  message leaves the reply field, but in Tern 0.9.43 the keyboard can stay
-  up. What you type then goes back into the field. A tap on the card's
-  header puts the keyboard away and keeps the card open.
 - On a Mac, a click on the message while you reply leaves the field. A
-  letter you type next goes back into the field; arrows and other keys act
-  as Simul keys.
+  letter you type next goes back into the field, and `esc` does nothing the
+  first time; arrows and other keys act as Simul keys.
 
 ## Cache, compaction, and cold returns
 
@@ -376,6 +371,8 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 - No window can move a pane whose tab Tern lost. For an idle omp, [**Bring back**](troubleshooting.md#a-running-agent-has-no-tab) can restart it in a new tab.
 - A subagent cannot spawn or message a Simul agent. Its parent can.
 - An omp that uses rows mode can show `not drawn`. A [restart](troubleshooting.md#the-pane-is-blank-but-omp-still-runs) uses Tern's normal drawing mode.
+- An omp screen that you open from a project's page is a card over Simul. If Simul reloads while the card is open, the card keeps omp's own frame and its omp appears in **Idle**. Close its pane when you finish.
+- After a Tern or omp update, that card can show a second frame until Simul follows the change. The screen still works.
 - Closed-window rows need an omp session file. Simul can miss a higher-numbered window if it closes before Simul sees it open.
 - After a restart, an agent other than omp can show its age from when Simul first saw the state.
 

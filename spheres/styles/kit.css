@@ -27,6 +27,8 @@
 /* The keyboard's focus (lib/kit_walk.luau): one ring for every control, drawn by Kit, as Tab never reaches a
    plugin's buttons. */
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .is-kbd.is-kbd { outline: 2px solid var(--sf-c-accent); outline-offset: 1px; border-radius: var(--_4); }
+/* The states' line cuts at its edge, and the headings lie over it: its ring goes inside. */
+:is(.sf-region.sf-region) .kit-stl .is-kbd.is-kbd { outline-offset: -2px; }
 
 .kit-a { position: relative; display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 

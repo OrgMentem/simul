@@ -104,6 +104,21 @@ end
 local memo: { [number]: Derived } = {}
 local builds = 0
 
+-- The bytes of a message that `derive` marks up. A card shows LIMIT.text
+-- characters of it, but Tern's last message of a working omp is the whole
+-- streamed reply, thinking included: at 117,000 characters the pattern work
+-- took 34 to 99 ms of Lua per agent on each poll, past the 50 ms of a window
+-- call, and Tern paused the hooks that serve the cards.
+local SOURCE_BYTES = 8192
+
+-- The start of `text`, at most SOURCE_BYTES long, never cut inside a character.
+local function head(text: string): string
+	if #text <= SOURCE_BYTES then
+		return text
+	end
+	return string.sub(text, 1, (utf8.offset(text, 0, SOURCE_BYTES + 1) or 1) - 1)
+end
+
 local function clip_opt(text: string?, max: number): string?
 	if text == nil then
 		return nil
@@ -151,7 +166,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	-- The turn's own text from the transcript comes first: Tern's last message
 	-- can be a notice omp wrote when it resumed the session, which is never
 	-- the agent's text (OmpWords.RESUME_NOTICE).
-	local source = message
+	local source = if message ~= nil then head(message) else nil
 	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
 		source = nil
 	elseif source ~= nil and agent.program == "omp" then
@@ -175,6 +190,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		source = if facts ~= nil and type(facts.text) == "string" then facts.text else reply
 	end
 	if source ~= nil and source ~= "" then
+		source = head(source)
 		local plain = simul.clip(simul.plain(source), LIMIT.text)
 		if plain ~= "" then
 			text = plain

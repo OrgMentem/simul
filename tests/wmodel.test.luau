@@ -663,6 +663,32 @@ do
 	check("the options stop at the limit", #(find(capped, 1).dialog :: C.Dialog).options == C.LIMIT.options and (find(capped, 1).dialog :: C.Dialog).options[C.LIMIT.options] == tostring(C.LIMIT.options))
 end
 
+-- A working omp's last message is its whole streamed reply: only its start is
+-- marked up, whatever its length and wherever it comes from.
+do
+	local plain, longest = simul.plain, 0
+	simul.plain = function(text: string, prose: boolean?): string
+		longest = math.max(longest, #text)
+		return plain(text, prose)
+	end
+	local long = "Thinking…\n**Plan** first. " .. string.rep("é–", 60000)
+	local a = mk(1, "working", NOW - 100, { program = "omp", last_message = long })
+	local text = find(build({ a }), 1).text :: string
+	check("a long message is cut before the markup work", longest > 0 and longest <= 8192)
+	check("its card text is that of the whole message", text == simul.clip(plain(long), C.LIMIT.text))
+	-- Each byte offset of the cut leaves whole characters.
+	local whole = true
+	for pad = 0, 4 do
+		a.last_message = string.rep(" ", 8000) .. string.rep("x", pad) .. string.rep("é–", 60000)
+		whole = whole and utf8.len(find(build({ a }), 1).text :: string) ~= nil
+	end
+	check("the cut never splits a character", whole)
+	longest = 0
+	local reply = find(build({ finished(1, NOW - 100) }, { [1] = tf({ turn_at = NOW - 100, text = long }) }), 1)
+	check("a long turn text is cut too", longest <= 8192 and reply.text == text)
+	simul.plain = plain
+end
+
 -- Memo: a changed message shows at once; an unchanged one gives the same text.
 do
 	local a = finished(1, NOW - 100, { last_message = "First **message**" })

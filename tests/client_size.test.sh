@@ -27,7 +27,7 @@ ceiling() {
 	lib/v_sheets.luau) echo 4 ;;
 	lib/menus.luau | lib/run_layer.luau | lib/v_dock.luau) echo 4 ;;
 	lib/v_layer_sheet.luau | lib/v_recent_closed.luau | lib/v_spheres_edit.luau | spheres/lib/v_spheres_edit.luau) echo 3 ;;
-	lib/compact_sheet.luau | lib/effort_sheet.luau | lib/kit_view.luau | lib/menu_sheet.luau | lib/v_asks.luau | lib/v_move.luau | lib/v_new.luau | spheres/lib/kit_view.luau | spheres/lib/v_move.luau) echo 2 ;;
+	lib/compact_sheet.luau | lib/effort_sheet.luau | lib/kit_view.luau | lib/v_asks.luau | lib/v_move.luau | lib/v_new.luau | spheres/lib/kit_view.luau | spheres/lib/v_move.luau) echo 2 ;;
 	lib/v_layer_cards.luau) echo 1 ;;
 	*) echo 0 ;;
 	esac

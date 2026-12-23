@@ -35,7 +35,7 @@ local ACTS: { [string]: boolean } = {
 	["role-level"] = true,
 	["effort-set"] = true,
 	["effort-open"] = true,
-	["menu-sheet"] = true,
+	["layer-act"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
 	restart = true,
@@ -77,7 +77,7 @@ local function agent(pane: number, lane: C.Lane, state: string, extra: { [string
 end
 
 -- The entry ids, in order (separators and headers left out). The Copy
--- submenu's entries stand in its place, as on a small pane.
+-- submenu's entries stand in its place.
 local function ids(menu: { any }): { string }
 	local out: { string } = {}
 	for _, e in menu do
@@ -370,7 +370,7 @@ do
 	check("a project with commands: a Run submenu with them, before the terminal", sub == run and with[at + 1].id == "terminal=/work/ledger")
 	local small = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 0, run = run }, { narrow = true }) or {}
 	local small_ids = table.concat(ids(small), " ")
-	check("a small pane lists the commands in the menu itself, not in a submenu (the phone shell drew it off the screen)",
+	check("a small pane keeps a single command in the menu itself",
 		small_ids == "sph:pick-open=12:/work/ledgerledger layer-act=run|%2Fwork%2Fledger|docs|mrun copy-path=/work/ledger copy", small_ids)
 	check("no commands: no Run submenu", (function(): boolean
 		for _, e in pmenu do if type(e) == "table" and e.label == "Run" then return false end end
@@ -385,13 +385,11 @@ do
 		mac == "snooze=7 dismiss=7 sheet-new=/work/ledger layer-act terminal=/work/ledger git-agent=7 files-agent=7 copy-path=a7|/work/ledger copy-text=7 copy", mac)
 	local phone = table.concat(ids(Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true }, nil, run) or {}), " ")
 	check("an agent's menu on a small pane: one Run entry stays in the menu itself, after New agent here",
-		phone == "snooze=7 dismiss=7 sheet-new=/work/ledger layer-act=run|/work/ledger|docs|mrun menu-sheet=copy:copy-path=a7|/work/ledger copy", phone)
-	-- Two or more: one Run… row that opens a sheet of them (user, 2026-12-16).
+		phone == "snooze=7 dismiss=7 sheet-new=/work/ledger layer-act=run|/work/ledger|docs|mrun copy-path=a7|/work/ledger copy-text=7 copy", phone)
+	-- Two or more: the Run submenu, as on the Mac.
 	local two = { run[1], { id = "layer-act=run|/work/ledger|test|mrun", label = "test" } }
 	local phone_two = Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true }, nil, two) or {}
-	local row = entry(phone_two, "menu-sheet=run:layer-act=run|/work/ledger|docs|mrun")
-	check("two Run entries on a small pane: one Run… row, no submenu and no entries in the menu",
-		row ~= nil and row.label == "Run…" and submenu(phone_two, "Run") == nil and not has(phone_two, "layer-act=run|/work/ledger|test|mrun") and wellformed(phone_two))
+	check("two Run entries on a small pane: under one Run submenu", submenu(phone_two, "Run") == two and wellformed(phone_two))
 end
 -- A copy entry names the row it came from, so one check pops on that row only.
 local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }
@@ -451,16 +449,16 @@ do
 	check("a past line names a line; its copy entries are one group", entry(Menus.past(past, facts, { noun = "line" }), "copy").label == "Copy line text" and group_of(past_menu, "copy") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl copy")
 	check("a menu with only its header still has none (no copy row alone)", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil and Menus.background({ pane = 5, title = "bg", cwd = "" } :: any) == nil)
 	-- Two or more copy entries: one Copy submenu on the Mac (user,
-	-- 2026-12-16), the rows themselves on a small pane, one row alone as is.
+	-- 2026-12-16), three or more on a small pane, one row alone as is.
 	local copy = submenu(menu, "Copy")
 	check("the Mac groups the copy entries under one Copy submenu",
 		copy ~= nil and table.concat(ids(copy), " ") == "copy-path=a7|/work/ledger copy-text=7 copy" and wellformed(menu) and tidy(menu))
 	local small = Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true }) or {}
-	check("a small pane: Simul's copies behind one Copy… row, Tern's copy row in the menu",
-		submenu(small, "Copy") == nil and not has(small, "copy-text=7") and has(small, "copy")
-			and entry(small, "menu-sheet=copy:copy-path=a7|/work/ledger").label == "Copy…" and wellformed(small))
+	local small_copy = submenu(small, "Copy")
+	check("a small pane: three copies go under the Copy submenu, Tern's own last",
+		small_copy ~= nil and table.concat(ids(small_copy), " ") == "copy-path=a7|/work/ledger copy-text=7 copy" and wellformed(small) and tidy(small))
 	local small_row = Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, { narrow = true }) or {}
-	check("one Simul copy on a small pane stays a row", has(small_row, "copy-path=g4|/work/ledger") and not has(small_row, "menu-sheet=copy:copy-path=g4|/work/ledger"))
+	check("two copies on a small pane stay rows", submenu(small_row, "Copy") == nil and group_of(small_row, "copy") == "copy-path=g4|/work/ledger copy")
 	local lone = Menus.agent(agent(12, "needs", "idle", { cwd = "", project = "" }), "agents", NOW) or {}
 	check("one copy entry stays a row", submenu(lone, "Copy") == nil and entry(lone, "copy") ~= nil)
 	check("a labelled part names the copy row inside the submenu", (function(): boolean
@@ -701,8 +699,8 @@ do
 		return false
 	end
 	local narrow_agent = Menus.agent(needs, "agents", NOW, nil, nil, small) or {}
-	check("a small pane's agent menu keeps copy path and message (behind Copy…), without terminal, git block or Files pane",
-		table.concat(ids(narrow_agent), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger menu-sheet=copy:copy-path=a7|/work/ledger copy", table.concat(ids(narrow_agent), " "))
+	check("a small pane's agent menu keeps copy path and message, without terminal, git block or Files pane",
+		table.concat(ids(narrow_agent), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 copy", table.concat(ids(narrow_agent), " "))
 	check("a small pane's project, past and background menus have none either",
 		not mac(Menus.project(facts, small) or {}) and not mac(Menus.past(past, facts, small))
 			and table.concat(ids(Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, small) or {}), " ") == "copy-path=g4|/work/ledger copy")

@@ -332,7 +332,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				}, label)
 				local menu = member_menu(ctx, member)
 				if pane == picked.pane then picked_menu = menu end
-				if menu ~= nil then tab.p.actions.menu = Menus.held(menu, { tab }, "Copy tab text", "t" .. pane) end
+				if menu ~= nil then tab.p.actions.menu = menu end
 				table.insert(if listing and not lead then workers else tabs, tab)
 				-- The tabs set the lead's apart from its workers' with a rule.
 				if lead and not listing and #crew.members > 1 then table.insert(tabs, U.el("i", { key = "sep", class = "ar-ct-sep" })) end
@@ -391,10 +391,9 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 			if box ~= nil then table.insert(kids, box) end
 		end
 	end
-	-- A closed crew card is one part: the crew's menu sits on all of it, and
-	-- its Copy… sheet copies all of it.
+	-- A closed crew card is one part: the crew's menu sits on all of it.
 	if not (open and picked ~= nil) and crew_menu ~= nil then
-		U.menu_around_fields(kids, Menus.held(crew_menu, kids, "Copy card text", "card"))
+		U.menu_around_fields(kids, crew_menu)
 	end
 	-- One check for a copy from any of its menus (C11): the newest of its
 	-- members' (the header's copies name the lead's pane).

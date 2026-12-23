@@ -2362,9 +2362,6 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 		-- Tern's copy takes the held part: all of a closed card, one part of
 		-- an open one (its header, cache line, context line, quick replies).
 		local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner), ctx.list)
-		-- A closed card's Copy… sheet copies all of it (an open card's parts:
-		-- Menus.label_parts).
-		if menu ~= nil and ctx.ui.open ~= agent.pane then menu = Menus.held(menu, kids, "Copy card text", "card") end
 		children = U.menu_around_fields(kids, menu)
 		if ctx.ui.open == agent.pane then
 			Menus.label_parts(children, menu)

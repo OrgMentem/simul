@@ -6244,8 +6244,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	-- A small pane's thinking level sheet (lib/effort_sheet.luau).
 	if require("./lib/effort_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
-	-- A small pane's Run… and Copy… sheets (lib/menu_sheet.luau).
-	if require("./lib/menu_sheet").act(ui, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if act == "cold-skip" then
 		-- omp's own compaction before the next send stays out, by its
@@ -7054,9 +7052,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				Fx.copied(roster, origin)
 			end
 		end
-	elseif act == "copy-raw" then
-		-- The held part's text from a small pane's Copy… sheet (Menus.held).
-		copy_text(roster, value)
 	elseif act == "copy-prompt" or act == "copy-answers" then
 		-- A hold menu's entry (lib/menus.luau): the prompt that began the
 		-- agent's turn as its sender wrote it, or your answers to its newest
@@ -8586,8 +8581,6 @@ tern.block.define("roster", {
 		if not covered then require("./lib/v_prompt").begin() end
 		require("./lib/slow_render").mark("before")
 		require("./lib/new_kit_waiting").sync(roster)
-		-- The menus this render builds record their Run… and Copy… groups.
-		require("./lib/menu_sheet").frame()
 		local main = render_main(roster, ctx)
 		require("./lib/slow_render").mark("rest")
 		if not covered then
@@ -8656,10 +8649,6 @@ tern.block.define("roster", {
 		-- The thinking level sheet (lib/effort_sheet.luau), likewise.
 		if layer == nil and ui.sheet == nil then
 			layer = require("./lib/effort_sheet").layer(ctx)
-		end
-		-- The Run… and Copy… sheets (lib/menu_sheet.luau), likewise.
-		if layer == nil and ui.sheet == nil then
-			layer = require("./lib/menu_sheet").layer(ctx)
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		require("./lib/roster_commands").decorate(roster, view)
@@ -8812,11 +8801,6 @@ tern.block.define("roster", {
 		end
 		-- Esc closes the thinking level sheet (lib/effort_sheet.luau).
 		if require("./lib/effort_sheet").key(roster.ui, key) then
-			cx:render()
-			return true
-		end
-		-- Esc closes a Run… or Copy… sheet (lib/menu_sheet.luau).
-		if require("./lib/menu_sheet").key(roster.ui, key) then
 			cx:render()
 			return true
 		end

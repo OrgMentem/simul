@@ -465,6 +465,14 @@ sphere_row = function(st, class)
 				if over then U.el("span", { key = "warn", class = "kit-sp-w" }, { U.icon("warn") }) else nil, U.icon("chev"))),
 		U.el("span", { key = "state", text = if col.checked then "" else "Unknown", title = col.reason, class = "kit-ph-n" }))
 	for _, badge in review_badges(st) do table.insert(kids, badge) end
+	-- A narrow Mac pane has neither the phone's Needs you nor the sphere's pane: its way to what is over the budget.
+	local warning = st.model.cost_warnings[col.name]
+	local heavy = if warning and warning.heavy then #warning.heavy else 0
+	if heavy > 0 then
+		local title = U.plural(heavy, "item", "items") .. " over budget in " .. col.name
+		table.insert(kids, U.el("button", { key = "budget", class = "kit-rc kit-ch-dk is-budget", title = title,
+			attrs = { ["aria-label"] = title }, actions = { click = "kit-budget" } }, { U.icon("warn"), U.text("kit-rc-n", tostring(heavy), "n") }))
+	end
 	-- The Undo line folded into this button (V.footer): Recent changes holds that change's Undo first.
 	if st.undo_folded and (st.undo or st.local_undo) then
 		table.insert(kids, button("history", "Recent changes", "kit-w-history", "kit-rc kit-hist kit-touch", "history"))
@@ -1277,7 +1285,7 @@ local function needs_you(st, col, clashes)
 		table.insert(lines, node)
 	end
 	-- Over the start budget: one item with its first fix, the others in its hold menu; more open the
-	-- list of spheres, whose rows hold each item's fixes.
+	-- sphere's own sheet, which holds each item's fixes.
 	local warning, heavy = model.cost_warnings[col.name], heavy_items(st, col.name)
 	if #heavy == 1 then
 		local entry = heavy[1]
@@ -1290,7 +1298,7 @@ local function needs_you(st, col, clashes)
 			(first or open).label, (first or open).act, true, if first then verbs else nil))
 	elseif #heavy > 1 then
 		table.insert(lines, notice_line("ny-budget", #heavy .. " items over budget",
-			tokens(warning.startTokens) .. " / " .. (warning.startBudget / 1000) .. "k", "warn", "Review", "kit-cost=pick", true))
+			tokens(warning.startTokens) .. " / " .. (warning.startBudget / 1000) .. "k", "warn", "Review", "kit-budget", true))
 	end
 	-- The item that a fault's own row names: it shows once, so a new skill's row then only counts.
 	local named
@@ -1684,15 +1692,14 @@ local function cost_warning(st, col)
 end
 
 -- Each sphere has one row. A sphere over the start budget marks its numbers
--- with the warning; the row itself shows the sphere in Kit.
+-- with the warning; the row itself shows the sphere in Kit. What puts it over
+-- the budget is in the sphere's own details, not in this list.
 local function cost_rows(st, drawer)
 	local rows = {}
 	for _, col in st.model.columns do
 		local draft = not drawer and Writes.project(st, col)
 		local cost = st.model.cost_by_sphere[col.name]
 		local warning = st.model.cost_warnings[col.name]
-		-- The sheet of spheres names what puts a sphere over its budget, under its row, with the fixes.
-		local heavy = drawer and warning and cost_warning(st, col)
 		local tip = table.concat(nodes(
 			if warning then "High context cost" else nil,
 			if cost then cost_text(cost, st.model.start_budget) else nil,
@@ -1709,10 +1716,6 @@ local function cost_rows(st, drawer)
 					if col.estimated and (st.model.omp.status == "ready" or st.model.omp.status == "checking") then "Estimate" else nil), " · "), "p") else nil,
 				if warning and not draft then U.icon("warn") else nil,
 				if not draft then U.text("kit-sum-total", if cost then cost_brief(cost, warning) else count(col, true), "total") else nil)))
-		if heavy then
-			-- The row already shows the figures: under it, only the heavy items.
-			for i = 2, #heavy do table.insert(rows, heavy[i]) end
-		end
 	end
 	return rows
 end
@@ -2427,6 +2430,12 @@ local function sheet_tree(st)
 		-- The phone's skill suggestions, each with its verb.
 		local col = st.model.columns[st.column]
 		return overlay("kit-suggest", "Skill suggestions", "puzzle", "kit-proactive-close", if col then suggestions(st, col) else {}, {})
+	elseif type(panel) == "table" and panel.kind == "budget" then
+		-- The details of a sphere over its start budget, on the phone and in a narrow Mac pane: the items,
+		-- each with its fixes. It stays with the sphere that opened it (kit_state `settle` closes it).
+		local body = {}
+		for _, col in st.model.columns do if col.name == panel.sphere then body = cost_warning(st, col); break end end
+		return overlay("kit-budget", panel.sphere .. " · Start budget", "warn", "kit-proactive-close", body, {})
 	elseif panel == "cost" then
 		return overlay("kit-cost", "Spheres", "globe", "kit-proactive-close", cost_rows(st, true), {})
 	elseif type(panel) == "table" and panel.kind == "stack-skills" then

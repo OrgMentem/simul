@@ -6,6 +6,7 @@ local Keys = require("./kit_keys")
 local C = require("./contracts")
 local Spheres = require("./spheres")
 local Store = require("./spheres_file")
+local Simul = require("./simul")
 local Arena = {}
 local HELP = "https://orgmentem.github.io/simul/install/#spheres"
 -- Spheres answered "ready" in this VM. An install or update of Spheres
@@ -22,6 +23,9 @@ local function start_probes(roster)
 	if #reg.spheres == 0 then return nil end
 	local memberships = snapshot and snapshot.folders or list and list.folder_spheres
 	local newest, roots, chosen = {}, {}, {}
+	-- A sphere counts only the projects measured with its newest omp: another omp has another prompt and
+	-- other tools, so an older start says nothing about a session now. A probe with no version is the oldest.
+	local function by_omp(a, b) return Simul.version_compare(a.omp or "0.0.0", b.omp or "0.0.0") end
 	local canonical
 	for cwd, probe in raw.projects do
 		if type(cwd) ~= "string" or type(probe) ~= "table" or type(probe.at) ~= "number"
@@ -43,8 +47,9 @@ local function start_probes(roster)
 		if not name then continue end
 		local prior_path = chosen[name]
 		local prior = newest[prior_path]
-		if not prior or probe.total > prior.total or (probe.total == prior.total and (probe.at > prior.at
-			or (probe.at == prior.at and path < prior_path))) then chosen[name] = path end
+		local order = if prior then by_omp(probe, prior) else 1
+		if order > 0 or (order == 0 and (probe.total > prior.total or (probe.total == prior.total and (probe.at > prior.at
+			or (probe.at == prior.at and path < prior_path))))) then chosen[name] = path end
 	end
 	if not next(chosen) then return nil end
 	for sphere, path in chosen do

@@ -377,6 +377,11 @@ end
 function settle(st)
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
+	-- The budget sheet closes once its sphere is gone or under its budget; estimates have no say.
+	local panel = st.proactive_panel
+	if type(panel) == "table" and panel.kind == "budget" and not st.provisional and not st.model.cost_warnings[panel.sphere] then
+		st.proactive_panel = nil
+	end
 	local key = st.selected or st.restoring
 	local found = key and st.model.by_key[key] ~= nil
 	st.selected = if found then key else nil
@@ -1232,7 +1237,7 @@ function Kit.act(st, act, value)
 		end
 	elseif act == "kit-heavy" and st.model then
 		-- What puts a sphere over its start budget (kit_view `cost_warning`): open it, Shelf it, deny it in
-		-- the sphere, or make a rule conditional. From the sheet of spheres the sheet closes for the result.
+		-- the sphere, or make a rule conditional. From the phone's budget sheet the sheet closes for the result.
 		local verb, id, column = (value or ""):match("^(%a+):(%d+:%d+):?(%d*)$")
 		local item = id and item_value(st, id)
 		if not item then return true end
@@ -1378,6 +1383,9 @@ function Kit.act(st, act, value)
 			end
 		end
 	elseif act == "kit-suggest" then st.proactive_panel = "suggestions"; st.callbacks.focus("main.app")
+	elseif act == "kit-budget" and st.model and st.model.columns[st.column] then
+		st.proactive_panel = { kind = "budget", sphere = st.model.columns[st.column].name }
+		st.callbacks.focus("main.app")
 	elseif act == "kit-projects" then
 		st.projects_open = not st.projects_open or nil
 		if not st.projects_open and st.project_focus then st.project_focus = nil; st.callbacks.focus("main.app") end

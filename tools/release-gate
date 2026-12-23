@@ -3,17 +3,17 @@
 # Every run: the shared fixtures (fixtures.luau matches the JSON files, and the
 # two Luau tests read them; under a second), doctor (~6 seconds) and the
 # spheres-file reads. The full gate adds the Bun tests and the oracle (~33
-# seconds), without model calls. It skips both when spheres/, the fixtures,
-# the omp version and the omp config (including its absence) match the last
-# full gate that passed.
+# seconds), without model calls. It skips both when the Git tree of the
+# release, the omp version and the omp config (including its absence) match
+# the last full gate that passed. tools/publish-release reads that record too,
+# to leave the Bun tests out of a publish of the same tree. A gate that
+# tern-release did not start neither uses nor leaves a record: only
+# tern-release checks that the folder holds the tree it names.
 #
-# The Bun tests run in 6 worker processes, the slowest files first (their
+# The Bun tests (tests/spheres.test.sh) run the slowest files first (their
 # durations from the last full gate, kept beside its state file): ~220 seconds
 # at a load average near 30, against 880 to 1010 seconds one file at a time
-# (2026-12-15, 1257 tests in 43 files). Most tests start omp or the Simul CLI
-# several times, so on a busy machine many passed the 5-second default only
-# by a little; the gate gives each test 30 seconds. A test that sets its own
-# timeout keeps it.
+# (2026-12-15, 1257 tests in 43 files).
 set -euo pipefail
 
 fail() {
@@ -25,7 +25,7 @@ fail() {
 release_dir=${TERN_RELEASE_DIR:-$(dirname "$0")/..}
 python3 "$release_dir/spheres/tools/release-version.py" "$release_dir" >/dev/null
 
-for tool in bun luau omp; do
+for tool in bun jq luau omp; do
 	command -v "$tool" >/dev/null || fail "$tool is not on PATH"
 done
 
@@ -41,14 +41,15 @@ dir=$PWD
 previous=${TERN_RELEASE_PREVIOUS:-}
 cli=$dir/bin/simul
 copy_check=(--check)
+tree=
 if [[ -f .tern-release.json ]]; then
 	copy_check+=(--staged-css-strip "$HOME/@dev/tern-plugins/tools/css-strip")
+	if [[ -n ${TERN_RELEASE_ID:-} ]]; then
+		tree=$(jq -er .tree .tern-release.json) || fail '.tern-release.json names no tree'
+	fi
 fi
 python3 tools/spheres-copy "${copy_check[@]}"
 
-digest=$(find spheres tests/fixtures/spheres bin/simul -type f -print0 |
-	LC_ALL=C sort -z |
-	xargs -0 shasum -a 256 | shasum -a 256)
 version=$(omp --version)
 agent_dir=$(omp_agent_dir) || fail 'cannot resolve the omp agent folder'
 config=$(omp_config_file "$agent_dir")
@@ -56,7 +57,7 @@ config_digest=missing
 if [[ -f $config ]]; then
 	config_digest=$(shasum -a 256 <"$config")
 fi
-key="${digest%% *} $version ${config_digest%% *}"
+key=$tree$'\n'$version$'\n'${config_digest%% *}
 lab_root=
 state_tmp=
 cleanup() {
@@ -78,24 +79,17 @@ for test in tests/spheres.test.luau tests/focus_contract.test.luau; do
 done
 
 full=1
-if [[ -f $state && $(<"$state") == "$key" ]]; then
+if [[ -n $tree && -f $state && $(<"$state") == "$key" ]]; then
 	full=0
-	printf 'Skipping the Bun tests and the oracle: spheres, the fixtures, omp %s and the omp config match the last full gate.\n' "$version"
+	printf 'Skipping the Bun tests and the oracle: the release tree, omp %s and the omp config match the last full gate.\n' "$version"
 else
 	lab_root=$(mktemp -d "${TMPDIR:-/tmp}/simul-spheres-gate.XXXXXX")
 	# omp reports physical paths, even if TMPDIR goes through a symlink.
 	probe_root=$(CDPATH= cd -P -- "$lab_root" && pwd -P)
 	export SIMUL_SPHERES_PROBE_ROOT=$probe_root
-	tests=()
-	for test in ./spheres/test/*.test.ts; do
-		# This test needs git metadata, which the release does not have.
-		[[ $test == */check-words.test.ts ]] || tests+=("$test")
-	done
 	printf 'Checking the spheres Bun tests.\n'
 	mkdir -p -- "$(dirname "$state")"
-	# The lock helper comes from this script's checkout, like omp-agent-dir.sh.
-	"$gate_tools/heavy-tests-lock" bun test --only-failures --parallel=6 --timeout=30000 \
-		--timings "$state.timings.json" --update-timings "${tests[@]}"
+	bash tests/spheres.test.sh --only-failures --timings "$state.timings.json" --update-timings
 	bun spheres/probes/oracle.ts
 fi
 
@@ -118,7 +112,7 @@ if [[ -n $previous && -f $previous/bin/simul ]]; then
 	check_spheres "$previous/bin/simul" 'previous release'
 fi
 
-if (( full )); then
+if (( full )) && [[ -n $tree ]]; then
 	mkdir -p -- "$(dirname "$state")"
 	state_tmp=$(mktemp "$state.XXXXXX")
 	printf '%s\n' "$key" >"$state_tmp"

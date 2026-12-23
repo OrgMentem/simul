@@ -203,12 +203,14 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   gate checks the shared fixtures with the Luau tests, starts omp through
   `simul doctor`, and checks that the new release can read the spheres file
   in use. It checks the previous release too if it has `bin/simul`. If
-  `spheres/`, `bin/simul`, the fixtures, the omp version, or
-  `~/.omp/agent/config.yml` (including its absence) differs from the last
-  full pass, the gate also runs the Bun tests and the oracle without
-  model calls. The Bun tests run in 6 worker processes and give each test
-  30 seconds, so a full gate takes about 5 minutes. The Bun tests take the
-  heavy-test lock, `~/.local/state/simul/heavy-tests.lock`
+  the release's files, the omp version, or `~/.omp/agent/config.yml`
+  (including its absence) differ from the last full pass, the gate also runs
+  the Bun tests and the oracle without model calls. The gate records a full
+  pass, and `tools/publish-release` then does not run the Bun tests again on
+  the same files with the same omp version. The Bun tests run in 6 worker
+  processes and give each test 30 seconds, so a full gate takes about 5
+  minutes. They take the heavy-test lock,
+  `~/.local/state/simul/heavy-tests.lock`
   (`SIMUL_HEAVY_TESTS_LOCK` overrides it), so only one such run uses the
   CPUs at a time; a waiting gate prints the lock file. The oracle always runs
   its synthetic cases and runs the real-config cases only when the config

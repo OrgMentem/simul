@@ -1,7 +1,10 @@
 #!/bin/bash
 # Runs every test suite of the plugin: each tests/*.test.luau with the plain
 # `luau` CLI, each tests/*.test.sh with bash. Exits 1 when any check fails.
+# --skip tests/NAME.test.sh leaves out one of them.
 set -u
+skip=
+[ "${1:-}" != --skip ] || skip=$2
 cd "$(dirname "$0")/.."
 fail=0
 for t in tests/*.test.luau; do
@@ -21,6 +24,7 @@ done
 bash_path=$(type -P bash)
 for t in tests/*.test.sh; do
 	[ -e "$t" ] || continue
+	[ "$t" != "$skip" ] || { echo "skipped $t"; continue; }
 	if out=$("$bash_path" "$t" 2>&1); then
 		echo "ok $t"
 		printf '%s\n' "$out" | sed -n 's/^skipped:/  skipped:/p'

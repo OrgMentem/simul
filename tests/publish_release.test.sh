@@ -42,8 +42,15 @@ printf '/* a comment */\n.a { color: red }\n' >styles/a.css
 printf '## Changes in 1.0.1\n\n- Second.\n\n## Changes in 1.0.0\n\n- First.\n' >CHANGELOG.md
 mkdir docs
 echo guide >docs/guide.md
+# The real runner, with one test that needs the file of the other.
+cp "$src/tests/run.sh" tests/run.sh
+printf 'touch "%s"\n' "$tmp/ran-spheres" >tests/spheres.test.sh
+printf '[ -e tests/spheres.test.sh ] && touch "%s"\n' "$tmp/ran-other" >tests/other.test.sh
+printf '#!/bin/sh\n' >"$tmp/bin/luau"
+chmod +x "$tmp/bin/luau"
 commit 'Release 1.0.1'
 next=$(git rev-parse HEAD)
+export SIMUL_RELEASE_GATE_STATE=$tmp/gate-record
 
 # folder COMMIT VERSION: a tern-release folder, as tools/release-publish gets it.
 folder() {
@@ -71,6 +78,29 @@ publish
 [ "$rc" = 0 ] && [[ $out == *'--push'* ]] || fail "check without --push: $out"
 [ "$(refs)" = "$before" ] || fail 'a run without --push changed a public ref'
 ok 'without --push nothing is published'
+
+# bun_tests NAME WANT RECORD: with this record of tools/release-gate (its lines),
+# a publish runs the spheres Bun tests (WANT: run) or leaves only them out.
+omp_says() { printf '#!/bin/sh\n%s\n' "$1" >"$tmp/bin/omp"; chmod +x "$tmp/bin/omp"; }
+bun_tests() {
+	local got='left out'
+	rm -f "$tmp"/ran-*
+	printf '%s\n' "${@:3}" >"$SIMUL_RELEASE_GATE_STATE"
+	publish
+	[ "$rc" = 0 ] && [ -e "$tmp/ran-other" ] || fail "$1: $out"
+	[ ! -e "$tmp/ran-spheres" ] || got=run
+	[ "$got" = "$2" ] || fail "$1: $got"
+	ok "$1"
+}
+tree=$(git rev-parse "$next^{tree}")
+omp_says 'echo omp/1'
+bun_tests 'the Bun tests do not run again on the tree that the gate passed' 'left out' "$tree" omp/1 missing
+[[ $out == *'not running the spheres Bun tests again'* ]] || fail "a publish does not say what it left out: $out"
+bun_tests 'they run when the gate passed another tree' run "$(git rev-parse "$base^{tree}")" omp/1 missing
+bun_tests 'they run when the gate used another omp' run "$tree" omp/1 beta missing
+omp_says 'exit 1'
+bun_tests 'they run when omp does not answer' run "$tree" '' missing
+rm "$SIMUL_RELEASE_GATE_STATE"
 
 : >"$tmp/tern-broken"
 rejected 'a package that does not load stops both pushes' 'does not list as ready'
@@ -119,12 +149,12 @@ folder "$(git rev-parse HEAD)" 1.0.2
 rejected 'a version without a changelog entry' 'needs an entry'
 
 printf '## Changes in 1.0.2\n\n- Third.\n\n%s\n' "$(cat CHANGELOG.md)" >CHANGELOG.md
-: >tests/broken
+echo 'exit 1' >tests/broken.test.sh
 commit 'Add notes and a broken test'
 folder "$(git rev-parse HEAD)" 1.0.2
 rejected 'failing public tests' 'public tests failed'
 
-git rm -q tests/broken
+git rm -q tests/broken.test.sh
 echo 'zzz-private-word' >note.txt
 git add -A
 git commit -qm 'Add a note'

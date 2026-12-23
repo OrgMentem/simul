@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.455.0
+
+- A sphere can have a logo: type the path of a PNG under **Logo** in its Edit spheres sheet. It shows beside the sphere's name.
+- A project without a mark of its own shows the logo of its sphere. On the project page, **Sphere** is a fourth mark beside **Initial**, **Icon** and **File** while the sphere has a logo.
+
+## Changes in 0.454.2
+
+- On the phone, touch and hold a word in an open card's prompt or response to select it, with handles and **Copy**. Hold the time line under the prompt, or the space beside a line of text, for the message menu.
+- On the phone, a touch and hold on a project's name or a closed card's text opens its menu again. It selected the text instead.
+
 ## Changes in 0.454.1
 
 - On the phone, a field that you type in shows one cursor, the one iOS draws. Simul's own cursor no longer blinks beside it.

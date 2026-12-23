@@ -137,7 +137,10 @@ function Kit.init(ui, api, saved, callbacks)
 	st.close_tried = {}
 	st.local_undo = saved.local_undo
 	st.restore_record = function(record)
-		remember(st, record.fault, record.key, record.previous, { key = record.back, stamp = record.back_stamp })
+		while record do
+			remember(st, record.fault, record.key, record.previous, { key = record.back, stamp = record.back_stamp })
+			record = record.before
+		end
 		if st.active then st.callbacks.render() end
 	end
 	-- Installing Spheres for Kit reloads every plugin: the asked form survives it.
@@ -892,10 +895,13 @@ end
 
 -- A set-aside applies at once; the foot names it with Undo (kit_write `local_change`), which puts the
 -- record back as it was, and the oldest record that the set-aside evicted to stay within 512.
-local function set_aside(st, fault, key, stamp, what)
+-- `before`: the record of the set-aside that the same press made just before; one Undo takes back both.
+local function set_aside(st, fault, key, stamp, what, before)
 	local previous, evicted, evicted_at = remember(st, fault, key, stamp)
-	Write.local_change(st, what, { fault = fault, key = key, previous = previous,
-		back = evicted or key, back_stamp = if evicted then evicted_at else previous })
+	local record = { fault = fault, key = key, previous = previous,
+		back = evicted or key, back_stamp = if evicted then evicted_at else previous, before = before }
+	Write.local_change(st, what, record)
+	return record
 end
 
 local function item_value(st, value)
@@ -1343,6 +1349,15 @@ function Kit.act(st, act, value)
 				set_aside(st, false, item.path, item.mtime, "Keep " .. item.name .. " in Learned")
 				st.selected = nil
 			end
+		end
+	elseif act == "kit-seen-picks" then
+		-- Keep of the picked new skills: at once, with one Undo for all of them.
+		local items = Write.new_picks(st)
+		if st.review == "new" and #items > 0 and value == Write.pick_token(st, items) then
+			local what = if #items == 1 then "Keep " .. items[1].name .. " in Learned" else "Keep " .. #items .. " skills in Learned"
+			local record
+			for _, item in items do record = set_aside(st, false, item.path, item.mtime, what, record) end
+			st.write.picked, st.selecting, st.chip_extra, st.selected = nil, nil, nil, nil
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
 		local item = item_value(st, value)

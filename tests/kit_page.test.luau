@@ -1298,6 +1298,56 @@ do
 	Kit.act(page, "kit-w-clear")
 	Kit.key(page, { name = "escape" })
 	check("Escape leaves the review", page.review == nil)
+	do
+		local raw = scan(4343)
+		for i, name in { "second", "third" } do
+			table.insert(raw.items, { name = name, kind = "skill", path = "/learned/" .. name .. "/SKILL.md", bundle = "/learned", mtime = 50 + i })
+		end
+		raw.notices = { { kind = "learned-skill", path = "/learned/third/SKILL.md", sphere = "alpha", skill = "third",
+			message = "Learned in projects in alpha", action = { label = "Review move" } } }
+		local many = page_with(raw)
+		local at, last = {}, #many.model.items
+		for i, item in many.model.items do at[item.name] = many.stamp .. ":" .. i end
+		Kit.act(many, "kit-review", "new")
+		Kit.progress(many)
+		local function row_of(name) return by_key(View.body(many, nil, phone), "r" .. at[name]:match("%d+$")) end
+		local function controls(name)
+			local out = {}
+			for _, node in by_key(row_of(name), "verbs").c do table.insert(out, node.c[1].p.text .. " " .. (node.p.actions and node.p.actions.click or "off")) end
+			return table.concat(out, ", ")
+		end
+		local function foot(act) return any_node({ c = View.footer(many) }, function(p) return p.actions and p.actions.click == act end) end
+		local count = many.new
+		check("a phone's row of a new skill holds Move and Keep",
+			controls("second") == "Move… kit-w-row-move=" .. at.second .. ", Keep kit-seen=" .. at.second)
+		check("a suggestion takes the place of Move in the row",
+			controls("third") == "To alpha kit-proactive=" .. many.stamp .. ":1, Keep kit-seen=" .. at.third)
+		local hold = by_key(row_of("third"), "n").p.actions.hold
+		check("the row's hold menu keeps Move to…, Select and Delete", hold[#hold - 2].label == "Move to…"
+			and hold[#hold - 1].id == "kit-chip-select=" .. at.third and hold[#hold].label == "Delete")
+		check("Select starts from the sphere's row", foot("kit-chip-select"))
+		Kit.act(many, "kit-chip-select")
+		local cover = by_key(row_of("second"), "cover")
+		check("Select makes each row a pick and takes its verbs away", cover and cover.p.actions.click == "kit-chip-pick=" .. at.second
+			and not by_key(row_of("second"), "verbs") and by_key(row_of("second"), "n").p.actions.hold == nil)
+		check("Keep is off before the first pick", not any_node({ c = View.footer(many) }, function(p)
+			return p.actions and (p.actions.click or ""):find("kit-seen-picks", 1, true) ~= nil end))
+		Kit.act(many, "kit-chip-pick", at.second)
+		Kit.act(many, "kit-chip-pick", at.third)
+		local token = many.stamp .. ":" .. (last - 1) .. "," .. last
+		check("the bar has Move, Keep and Delete for the picks", foot("kit-w-picks-move")
+			and foot("kit-seen-picks=" .. token) and foot("kit-w-picks-delete=" .. token))
+		Kit.act(many, "kit-seen-picks", (many.stamp - 1) .. ":" .. (last - 1) .. "," .. last)
+		Kit.progress(many)
+		check("Keep from an old scan keeps nothing", many.new == count and #many.write.picked == 2)
+		Kit.act(many, "kit-seen-picks", token)
+		Kit.progress(many)
+		check("Keep takes every pick out of the review and ends Select", many.new == count - 2 and not many.write.picked and not many.selecting
+			and many.local_undo.what == "Keep 2 skills in Learned")
+		Kit.act(many, "kit-undo-local")
+		Kit.progress(many)
+		check("one Undo brings every kept skill back", many.new == count and #many.visible == count)
+	end
 	verify_children(View.body(page, nil, wide))
 	verify_children(View.body(page, nil, phone))
 	for _, node in View.footer(page) do verify_children(node) end

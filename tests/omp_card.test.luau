@@ -24,8 +24,8 @@ local function window(opts)
 	function cx.session:focused() return w.focus end
 	function cx.session:event(id, ev)
 		if ev.act ~= C.OMP_CARD_ACT then return end
-		if ev.value == "shown" then
-			w.heard[id] = (w.heard[id] or 0) + 1
+		if ev.value == "shown" or ev.value == "plain" then
+			w.heard[id] = (w.heard[id] or "") .. ev.value .. " "
 		else
 			w.told[id] = (w.told[id] or "") .. ev.value .. " "
 		end
@@ -134,8 +134,10 @@ do
 	w.shows[pane] = "prompt" -- omp is up, the command not run yet
 	w:polls(3)
 	w.shows[pane] = "dialog"
+	w:polls(Card.SHOWN_POLLS - 1)
+	check("open: the roster hears of the dialog only when every screen has it", w.heard[HOME] == nil)
 	w:polls(100)
-	check("open: the roster hears once that the dialog is up", w.heard[HOME] == 1)
+	check("open: the roster hears once that the dialog is up", w.heard[HOME] == "shown ")
 	check("open: it stays while its dialog shows", w.told[HOME] == nil and w.panes[pane].floating == true)
 	w.shows[pane] = "prompt"
 	w:polls(1)
@@ -349,6 +351,25 @@ do
 	w:polls(3)
 	check("renew, a second tap: one new roster, the second omp over it",
 		w.fresh == fresh and w.panes[first] == nil and w.panes[HOME] == nil and w.panes[second].floating == true and w.focus == second)
+end
+
+do
+	local w = window()
+	local pane = w:open(HOME)
+	w:polls(Card.LOST_POLLS + 5)
+	check("a slow omp: the card waits for it", w.told[HOME] == nil and not w:listed(pane))
+	w.shows[pane] = "dialog"
+	w:polls(Card.SHOWN_POLLS)
+	check("a slow omp: its dialog comes in the same card", w.told[HOME] == nil and w.heard[HOME] == "shown ")
+	w = window()
+	pane = w:open(HOME)
+	w:polls(Card.START_POLLS)
+	check("an omp that never starts becomes an ordinary float", w.told[HOME] == "gone " and w:listed(pane))
+	w = window()
+	pane = w:open(HOME)
+	w.shows[pane] = "prompt"
+	w:polls(Card.PLAIN_POLLS * 4)
+	check("no dialog: the roster hears once to show omp itself", w.heard[HOME] == "plain " and w.told[HOME] == nil)
 end
 
 do

@@ -586,7 +586,7 @@ html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
 		& .ar-card:is(.cs-above,.cs-below) > .ar-card-main:not(.is-row) {
 			background: none;
 		}
-		& .ar-card:is(.cs-above,.cs-below) > .ar-card-main > .ar-card-head {
+		& .ar-card:is(.cs-above,.cs-below) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
 			background: var(--_h);
 		}
 	}
@@ -630,7 +630,7 @@ html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
 	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below) > .ar-card-main:not(.is-row) {
 		background: none;
 	}
-	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below) > .ar-card-main > .ar-card-head {
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
 		background: var(--_h);
 	}
 }
@@ -696,7 +696,7 @@ html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
 	.ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) {
 		height: 36px;
 	}
-	.sf-region.sf-region .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head {
+	.sf-region.sf-region .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
 		height: 34px;
 		padding-top: 6px;
 		padding-bottom: 6px;

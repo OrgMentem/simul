@@ -773,6 +773,8 @@ function V.bar(st, button, place, ny)
 		if hidden > 0 then line(tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")) end
 		line(tostring(#items) .. " picked")
 		table.insert(controls, button("move", label.move, "kit-w-picks-move"))
+		local new = if st.review == "new" then Write.new_picks(st) else {}
+		if #new > 0 then table.insert(controls, button("seen", "Keep in Learned", "kit-seen-picks=" .. Write.pick_token(st, new), "kit-quiet")) end
 		table.insert(controls, button("delete", "Delete", "kit-w-picks-delete=" .. Write.pick_token(st, items), "kit-del"))
 	end
 	if st.write.error then

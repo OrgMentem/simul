@@ -318,6 +318,15 @@ function Write.picks(st)
 	return items
 end
 
+-- The picks that Keep takes in the review of new skills.
+function Write.new_picks(st)
+	local items = {}
+	for _, item in Write.picks(st) do
+		if Model.is_new(st, item) then table.insert(items, item) end
+	end
+	return items
+end
+
 -- Drafts and problems need a decision. A direct change leaves only Undo in the foot.
 function Write.hold_sheet(st)
 	local w = st.write

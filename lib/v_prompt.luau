@@ -154,7 +154,17 @@ function Prompt.held(pane: number): { any }?
 end
 
 local function ago(ctx: C.ViewCtx, at: number?): string
-	return if at == nil then "" else " · " .. Model.age(math.max(0, ctx.now - at), true)
+	return if at == nil then "" else "· " .. Model.age(math.max(0, ctx.now - at), true)
+end
+
+-- The line under the bubble: who sent it and when. One row at any width: a
+-- long sender's name gives way to the time and the buttons after it (user,
+-- 2026-12-23, of a rewind button on a row of its own).
+local function meta_line(ctx: C.ViewCtx, who: string, at: number?): any
+	return U.el("span", { class = "ar-prompt-meta", key = "meta" }, {
+		U.el("span", { class = "ar-prompt-who", key = "who", title = who, text = who }),
+		U.text("ar-prompt-when", ago(ctx, at), "t"),
+	})
 end
 
 -- The answers to the turn's newest `ask`, laid out as omp's own result
@@ -178,7 +188,7 @@ local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?
 	end
 	return U.div("ar-prompt is-answers" .. (if timed_out then " is-timed-out" else ""), {
 		U.div("ar-prompt-b", rows, "b"),
-		U.text("ar-prompt-meta", (if timed_out then "Timed out" else "You answered") .. ago(ctx, at), "meta"),
+		meta_line(ctx, if timed_out then "Timed out" else "You answered", at),
 	}, "p-prompt")
 end
 
@@ -191,7 +201,7 @@ local function cancelled_bubble(ctx: C.ViewCtx, at: number?): any
 		U.div("ar-prompt-b", {
 			U.div("ar-ans-a is-none", { U.icon("minus"), U.text("ar-ans-t", "Question cancelled", "t") }, "a"),
 		}, "b"),
-		U.text("ar-prompt-meta", "You" .. ago(ctx, at), "meta"),
+		meta_line(ctx, "You", at),
 	}, "p-prompt")
 end
 
@@ -398,7 +408,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			U.div("ar-prompt-b" .. (if string.find(prompt, "%S") == nil then " is-empty" else ""), {
 				U.md(prompt, "md", agent.cwd, clipped or (cuttable and not opened) or thumbs ~= nil),
 			}, "b"),
-			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
+			meta_line(ctx, from or "You", stream.started),
 		}, "p-prompt")
 		thumbs_node = thumbs
 		copy = copy_button(ctx, agent, "prompt")
@@ -417,8 +427,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	-- lines; a chevron after its time says which. The pen follows; a message
 	-- a resend sent reads "edited".
 	if cuttable or pen ~= nil or rewind ~= nil or copy ~= nil or edited then
-		local meta = bubble.c[2]
-		local foot: { any } = { U.text("ar-prompt-when", meta.p.text, "t") }
+		local foot: { any } = bubble.c[2].c
 		if cuttable then
 			bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
 			bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
@@ -444,7 +453,6 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		if pen ~= nil then
 			table.insert(foot, pen)
 		end
-		bubble.c[2] = U.el("span", { class = meta.p.class, key = "meta" }, foot)
 	end
 	if thumbs_node ~= nil then
 		table.insert(bubble.c, 1, thumbs_node)

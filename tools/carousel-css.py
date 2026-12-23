@@ -331,13 +331,11 @@ def layout_values(values):
 
 def band_background(stacks):
     # Arrival banners override --_h on a card's main part, so resolve it
-    # there, not on the roster root. The crew header itself takes no tint: the
-    # wide rule's `none` holds for it in the stacks too.
+    # there, not on the roster root.
     tint = "var(--_h)"
-    band = f"{SIDE_MAIN} > .ar-card-head" if stacks else SIDE_BAND
     rules = [
         rule(f"& {SIDE_MAIN}:not(.is-row)", f"background: {'none' if stacks else tint};"),
-        rule(f"& {band}", f"background: {tint if stacks else 'none'};"),
+        rule(f"& {SIDE_BAND}", f"background: {tint if stacks else 'none'};"),
     ]
     return "\n".join(rules)
 
@@ -571,7 +569,7 @@ def build():
               ]), "\t")
               + "\n" + rule(".ar-lane-body", "padding-bottom: 0;\nscroll-padding-bottom: 0;\nmask-image: none;", "\t")
               + "\n" + rule(".ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below)", f"height: {WIDE['head']}px;", "\t")
-              + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head",
+              + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading)",
                             f"height: {WIDE['band']}px;\npadding-top: {WIDE['pad']}px;\npadding-bottom: {WIDE['pad']}px;", "\t")),
         media("max-height: 500px", "On its side the open card fills the lane and scrolls inside itself;\n"
               "   its text box has the taller cap and its reply stays sticky (cards.css).",

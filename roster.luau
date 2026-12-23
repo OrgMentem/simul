@@ -8722,7 +8722,7 @@ tern.block.define("roster", {
 		-- its styles, and the dim takes the clicks beside it.
 		local omp_card, omp_old = (roster :: any).omp_card, (roster :: any).omp_old
 		if omp_card or omp_old then
-			table.insert(main.c, U.div("ar-omp-card" .. (if omp_card then " is-up" else "") .. (if omp_card == "shown" then " is-shown" else "") .. (if omp_old then " is-ending" else ""), nil, "omp-card"))
+			table.insert(main.c, U.div("ar-omp-card" .. (if omp_card then " is-up" else "") .. (if omp_card == "shown" or omp_card == "plain" then " is-" .. omp_card else "") .. (if omp_old then " is-ending" else ""), nil, "omp-card"))
 			-- It blurs Simul, and stays for the way back while the old omp saves.
 			if view.layer == nil then
 				view.layer = U.node("col", nil, { U.el("div", { key = "omp-back", class = if omp_card then "ar-omp-back" else "ar-omp-back is-out",
@@ -9029,9 +9029,10 @@ tern.block.define("roster", {
 		end
 		-- What became of the omp screen over Simul (lib/omp_card.luau): not input either.
 		if ev.ev == "action" and ev.act == C.OMP_CARD_ACT then
-			-- `omp_card`: a card is up ("shown": with its dialog); `omp_old`: a
+			-- `omp_card`: a card is up ("shown": with its dialog, "plain": omp
+			-- has none); `omp_old`: a
 			-- closed one's omp runs on.
-			if ev.value == "shown" and (roster :: any).omp_card then (roster :: any).omp_card = "shown" end
+			if (ev.value == "shown" or ev.value == "plain") and (roster :: any).omp_card then (roster :: any).omp_card = ev.value end
 			if ev.value == "up" then (roster :: any).omp_card = true end
 			if ev.value == "tab" then notice(roster, "omp opened in a tab on the Mac. Close Simul and open it again: then it opens here.") end
 			if ev.value == "ending" or ev.value == "gone" or ev.value == "tab" then (roster :: any).omp_card = nil end

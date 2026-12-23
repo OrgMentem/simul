@@ -1048,6 +1048,15 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	:where(html.tn-touch) {
+		/* A new skill's row holds its two verbs: a 34 px pill in a 44 px target. While the reader
+		   selects, a cover makes the whole row the target. */
+		& .kit-ra { flex: none; align-items: center; gap: 2px; max-width: 60%; }
+		& .sf-region.sf-region .kit-ra .ar-btn { flex: none; height: 44px; min-width: 44px; padding: 0; background: none; }
+		& .sf-region.sf-region .kit-ra .ar-btn:first-child { flex: 0 1 auto; }
+		& .kit-ra .ar-btn-l { height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 17px; font: 13.5px/34px var(--sans); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		& .kit-ra .ar-btn:not(.kit-quiet) > .ar-btn-l { background: var(--fill-2, var(--chip-bg)); }
+		& .kit-r:has(> .kit-rp) { position: relative; }
+		& .sf-region.sf-region .kit-rp { position: absolute; inset: 0; z-index: 4; padding: 0; background: none; }
 		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
 		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row:not(.is-open), & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 		& .kit-foot > .kit-bar.is-folded { display: none; }
@@ -1072,6 +1081,15 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	:where(html.tn-touch) {
+		/* A new skill's row holds its two verbs: a 34 px pill in a 44 px target. While the reader
+		   selects, a cover makes the whole row the target. */
+		& .kit-ra { flex: none; align-items: center; gap: 2px; max-width: 60%; }
+		& .sf-region.sf-region .kit-ra .ar-btn { flex: none; height: 44px; min-width: 44px; padding: 0; background: none; }
+		& .sf-region.sf-region .kit-ra .ar-btn:first-child { flex: 0 1 auto; }
+		& .kit-ra .ar-btn-l { height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 17px; font: 13.5px/34px var(--sans); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		& .kit-ra .ar-btn:not(.kit-quiet) > .ar-btn-l { background: var(--fill-2, var(--chip-bg)); }
+		& .kit-r:has(> .kit-rp) { position: relative; }
+		& .sf-region.sf-region .kit-rp { position: absolute; inset: 0; z-index: 4; padding: 0; background: none; }
 		& .sf-region.sf-region .ar-app.is-kit .kit-touch.kit-touch { display: flex; }
 		& .ar-app.ar-app.is-kit:has(.kit-item-panel) > .ar-row:not(.is-open), & .ar-app.ar-app.is-kit:has(.kit-item-panel) > .kit-foot > :is(.kit-srow, .kit-bar.is-slim) { display: none; }
 		& .kit-foot > .kit-bar.is-folded { display: none; }

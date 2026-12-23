@@ -470,6 +470,44 @@ do
 	ev = plan(card, asked(card, { pick = 2, label = "Allow once" }))
 	check("a pick selects its row in the card's list", ev == "select dock/composer/0/list dock/composer/0/list/1", ev)
 	check("the two shapes are different questions", Ask.signature(card) ~= Ask.signature(picker))
+
+	-- omp 19.8 draws a selector in the dock with or without a timeout, under a
+	-- head of its own.
+	for _, name in { "select_198", "timed_198" } do
+		local read = Ask.read_dock(sample(name)) :: Ask.Read
+		assert(read ~= nil, name .. ": no selector in the dock")
+		check(name .. ": its options are the rows", table.concat(Ask.dialog(read).options, "|") == CFG, table.concat(Ask.dialog(read).options, "|"))
+		check(name .. ": its question is the title, then the detail", read.question == "💾 Probe wants to save probe.value to your config.\n\"smart\" → \"mechanical\"", read.question)
+		ev = plan(read, asked(read, { pick = 2, label = "Allow once" }))
+		check(name .. ": a pick selects its row", ev == "select dock/composer/dialog/0/list dock/composer/dialog/0/list/1", ev)
+	end
+
+	-- Its confirm has buttons, No drawn before Yes, and no list.
+	local asks = Ask.read_dock(sample("confirm_198")) :: Ask.Read
+	assert(asks ~= nil, "no confirm in the dock")
+	check("omp 19.8's confirm is a question of Yes and No",
+		table.concat(Ask.dialog(asks).options, "|") == "Yes|No" and asks.question == "Probe confirm\nRun the probe step?", asks.question)
+	ev = plan(asks, asked(asks, { pick = 1, label = "Yes" }))
+	check("Yes sends its button's action", ev == "action dock/composer/dialog/0/actions/pick:0 pick:0", ev)
+	ev = plan(asks, asked(asks, { pick = 2, label = "No" }))
+	check("No sends its button's action", ev == "action dock/composer/dialog/0/actions/pick:1 pick:1", ev)
+
+	-- The prompt for a pasted secret needs its field, so its one row is no answer.
+	local secret = sample("select_198")
+	local function find(node: any): any?
+		if type(node.p) == "table" and node.p.role == "omp.overlay.hook-select" then
+			return node
+		end
+		for _, kid in node.c or {} do
+			local hit = find(kid)
+			if hit ~= nil then
+				return hit
+			end
+		end
+		return nil
+	end
+	table.insert(find(secret.main).c, 2, { id = "field", k = "row", p = { role = "omp.hook-select.field" } })
+	check("a selector with a field is not read", Ask.read_dock(secret) == nil)
 end
 
 -- omp's console (tests/samples/consoles.luau): a bash call's program that

@@ -1692,8 +1692,8 @@ local function fixture_turns(now: number): Contracts.Turns
 	return { schema = Contracts.SCHEMA, at = now, panes = panes }
 end
 
--- Look for a timed selector in the dock first (reuse the caller's read),
--- then an ask card in the transcript, an untimed selector or omp's console
+-- Look for a selector in the dock first (reuse the caller's read), then an
+-- ask card in the transcript, an older omp's untimed selector or omp's console
 -- in the layer, and last a console omp minimized into the dock's jobs row
 -- (lib/ask.luau). The fixture supplies the dialog surface directly.
 local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?

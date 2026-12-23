@@ -521,6 +521,8 @@ Use the dialog controls instead of the reply field.
 
 - An unreadable dialog needs an answer in the pane. A large dialog can use
   simpler rows than omp's controls.
+- omp's approval of a tool call and its prompt for a pasted secret need an
+  answer in the pane.
 - A form shows up to 40 questions. The rest need the pane.
 - Outside form submission, five seconds with no change can produce
   `Not answered: omp did not take the answer`. See

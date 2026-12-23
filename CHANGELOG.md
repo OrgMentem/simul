@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.454.1
+
+- On the phone, a field that you type in shows one cursor, the one iOS draws. Simul's own cursor no longer blinks beside it.
+- While text in a field is selected, the cursor hides, as in other text fields.
+
 ## Changes in 0.454.0
 
 - Spheres: A short Mac window keeps Kit's table and Settings, and **Find** keeps its width in a narrow one. An item opens in a column beside the table and no longer covers it, down to a pane about 560 px wide.

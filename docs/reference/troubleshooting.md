@@ -18,6 +18,8 @@ toggle's long-press menu.
 
 The restart sheet lists idle agents on an older omp. It shows the target
 version once and each agent's current version when known, or **Older omp**.
+Under **Cannot restart now** it names the other agents on an older omp, such
+as working ones, and why each cannot restart. The count includes them.
 On confirmation, Simul checks the list again:
 
 - It skips agents that start working or waiting for input.

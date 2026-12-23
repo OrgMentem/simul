@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.467.1
+
+- **Restart older omp** now shows every agent that its count includes. Agents that work or wait for an answer are under **Cannot restart now**, each with the reason. Before, a count of 2 could open a sheet that said that no idle agents run an older omp.
+
 ## Changes in 0.467.0
 
 - On the phone, each skill in **New learned skills** takes one row. The row has **Move…** and **Keep**. When Kit knows the sphere where omp learned the skill, its name takes the place of **Move…**, for example **To clients**. Hold the row for **Move to…**, **Select** and **Delete**, or tap it for the details.

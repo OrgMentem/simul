@@ -6,6 +6,7 @@ local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Model = require("../lib/model")
 local New = require("../lib/new_agent")
+local Route = require("../lib/route")
 local Row = require("../lib/v_row")
 local Sheets = require("../lib/v_sheets")
 local U = require("../lib/ui")
@@ -124,6 +125,39 @@ do
 	check("no older omp means no restart row", Row.restart_row(calm) == nil)
 	local projects = ctx_of({ view = "projects", layers = { git = true } })
 	check("the projects view adds no layer rows: the floating button has them", string.find(ids(Row.view_rows(projects)), "layer=", 1, true) == nil, ids(Row.view_rows(projects)))
+end
+
+-- The review behind the older omp row names every agent the row counts: two
+-- working ones gave "2" and then "No idle agents" (user, 2026-12-23).
+do
+	local ctx = ctx_of()
+	for _, agent in ctx.list.agents do
+		agent.omp = nil
+	end
+	local a, b = ctx.list.agents[1], ctx.list.agents[2]
+	local function review(first, second)
+		a.state, b.state = first, second
+		for _, agent in { a, b } do
+			agent.omp = { version = "19.8.10", latest = "19.8.11", outdated = true }
+		end
+		ctx.ui.sheet = Route.sheet("restart")
+		Route.extra(ctx.ui.sheet).targets = Route.targets(ctx.list)
+		return Sheets.render(ctx)
+	end
+	local tree = review("working", "waiting_input")
+	check("busy agents on an older omp are named with the reason",
+		string.find(Fake.text(Fake.by_key(tree, "why-" .. a.pane)), "It is working", 1, true) ~= nil
+			and string.find(Fake.text(Fake.by_key(tree, "why-" .. b.pane)), "It waits for an answer", 1, true) ~= nil
+			and Fake.by_key(tree, "none") == nil)
+	tree = review("idle", "working")
+	check("an idle one is a target, a working one is below it",
+		Fake.by_key(tree, "row-1") ~= nil and Fake.by_key(tree, "later-" .. a.pane) == nil and Fake.by_key(tree, "later-" .. b.pane) ~= nil)
+	b.state = "idle"
+	check("one that turned idle since the review opened says to open it again",
+		string.find(Fake.text(Fake.by_key(Sheets.render(ctx), "why-" .. b.pane)), "open this again", 1, true) ~= nil)
+	a.omp, b.omp = nil, nil
+	ctx.ui.sheet = Route.sheet("restart")
+	check("with none left the review says so", Fake.by_key(Sheets.render(ctx), "none") ~= nil)
 end
 
 -- A sheet's font may lack omp's title icon (a private-use glyph); other text

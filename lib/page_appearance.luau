@@ -40,6 +40,21 @@ local function saved_icon(settings: C.Settings, name: string): string
 	return if settings.mark_icons then settings.mark_icons[name] or "folder" else "folder"
 end
 
+-- The project's sphere and the blob of its logo, while that sphere has one
+-- that loads.
+local function sphere_logo(ctx: C.ViewCtx, name: string): (string?, string?)
+	local mark = if ctx.sphere_marks then ctx.sphere_marks[name] else nil
+	local id = if mark and ctx.sphere_logos then ctx.sphere_logos[mark.sphere] else nil
+	if mark and id then return mark.sphere, id end
+	return nil, nil
+end
+
+-- The kind the mark shows: Initial stands in while the sphere has no logo.
+local function shown_kind(ctx: C.ViewCtx, name: string): string
+	local kind = Mark.kind(ctx.settings, name)
+	return if kind == "sphere" and sphere_logo(ctx, name) == nil then "initial" else kind
+end
+
 local function draft_key(name: string): string
 	return "page:" .. name
 end
@@ -49,9 +64,9 @@ end
 local MAPS = { label = "display_names", kind = "mark_kinds", icon = "mark_icons", path = "logos", color = "colors" }
 local NAMES = { label = "Name", kind = "Mark", icon = "Icon", path = "PNG", color = "Colour" }
 
-local function begin(page: C.PageUi, settings: C.Settings, hooks: any): any
+local function begin(page: C.PageUi, ctx: C.ViewCtx, hooks: any): any
 	if not page.edit then
-		local name = page.name
+		local settings, name = ctx.settings, page.name
 		local label, path, kind = saved_label(settings, name), saved_path(settings, name), Mark.kind(settings, name)
 		-- Text that did not save comes back unsaved: the next ⏎ or leave sends it.
 		local kept = FormDrafts.take(hooks, draft_key(name))
@@ -66,14 +81,16 @@ local function begin(page: C.PageUi, settings: C.Settings, hooks: any): any
 			label = label, path_seen = path,
 			title = buffer(if kept ~= nil and kept.title ~= nil then kept.title else label),
 			path = buffer(if kept ~= nil and kept.path ~= nil then kept.path else path),
-			tab = if kept ~= nil and kept.path ~= nil then "file" else kind,
+			tab = if kept ~= nil and kept.path ~= nil then "file" else shown_kind(ctx, name),
 		}
 	end
 	return page.edit
 end
 
--- The blob for the mark: a PNG this menu just checked, else the roster's.
-local function blob(ctx: C.ViewCtx, edit: any, name: string): string?
+-- The blob for a mark of `kind`: the sphere's logo, a PNG this menu just
+-- checked, else the roster's.
+local function blob(ctx: C.ViewCtx, edit: any, name: string, kind: string): string?
+	if kind == "sphere" then return select(2, sphere_logo(ctx, name)) end
 	if edit.checkedPath and edit.checkedPath == saved_path(ctx.settings, name) then return edit.blob end
 	return if ctx.logos then ctx.logos[name] else nil
 end
@@ -175,7 +192,8 @@ local function choice(key: string, label: string, class: string, selected: boole
 	}, { child })
 end
 
-local KINDS = { { "initial", "Initial", "type" }, { "icon", "Icon", "grid" }, { "file", "File", "image" } }
+-- Sphere is a choice only while the project's sphere has a logo.
+local KINDS = { { "sphere", "Sphere", "globe" }, { "initial", "Initial", "type" }, { "icon", "Icon", "grid" }, { "file", "File", "image" } }
 
 -- Offer files the roster has actually loaded, never placeholders or sample art.
 local function file_choices(ctx: C.ViewCtx, current: string): any?
@@ -206,7 +224,9 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx): any
 	local edit, settings, name = page.edit, ctx.settings, page.name
 	local kind, color = Mark.kind(settings, name), U.tile_color(name, settings)
 	local kinds = {}
+	local sphere, logo = sphere_logo(ctx, name)
 	for _, k in KINDS do
+		if k[1] == "sphere" and sphere == nil then continue end
 		table.insert(kinds, choice(k[1], k[2], "ar-pg-kind", k[1] == edit.tab, "page-kind=" .. k[1],
 			U.div("ar-pg-kind-in", { U.icon(k[3]), U.text("ar-btn-l", k[2], "l") }, "in")))
 	end
@@ -218,7 +238,9 @@ local function palette(page: C.PageUi, ctx: C.ViewCtx): any
 			.. (if edit.issue_field == "path" then " is-error" else ""), {
 			editor(edit.path, edit.path.text, "/path/to/logo.png", "PNG file path", 4),
 		}, "path"))
-	elseif edit.tab == "initial" then
+	elseif edit.tab == "sphere" and sphere ~= nil then
+		table.insert(rows, U.div("ar-pg-sphere", { U.mark(name, nil, "sphere", nil, logo), U.text("ar-pg-m", "The logo of " .. sphere, "t") }, "sphere"))
+	elseif edit.tab ~= "icon" then
 		-- The mark itself in each colour, three rows of four: the room Icon's symbols take.
 		local tiles = {}
 		for _, n in Mark.COLOUR_ORDER do
@@ -272,7 +294,8 @@ function A.head(ctx: C.ViewCtx, page: C.PageUi, cwd: string?): any
 			table.insert(controls, U.text("ar-pg-error", edit.held, "held"))
 		end
 	end
-	local tile = if edit then U.mark(name, trim(text), Mark.kind(ctx.settings, name), saved_icon(ctx.settings, name), blob(ctx, edit, name))
+	local kind = Mark.kind(ctx.settings, name)
+	local tile = if edit then U.mark(name, trim(text), kind, saved_icon(ctx.settings, name), blob(ctx, edit, name, kind))
 		else U.tile(name, ctx.logos, label, ctx.settings)
 	local mark = U.el("button", {
 		key = "mark", class = "ar-pg-mark is-c" .. U.tile_color(name, ctx.settings),
@@ -307,8 +330,8 @@ end
 -- drops a name typed but not saved. A field that no longer holds what this
 -- menu wrote changed in another window since: it stays, and the title row
 -- says so where Undo was.
-local function undo(page: C.PageUi, settings: C.Settings, hooks: any)
-	local edit = page.edit
+local function undo(page: C.PageUi, ctx: C.ViewCtx, hooks: any)
+	local settings, edit = ctx.settings, page.edit
 	local orig, touched = edit.orig, edit.touched
 	local patch: any = {}
 	local held: { string } = {}
@@ -342,7 +365,7 @@ local function undo(page: C.PageUi, settings: C.Settings, hooks: any)
 	edit.label, edit.path_seen = saved_label(settings, page.name), saved_path(settings, page.name)
 	TextEdit.set(edit.title, edit.label)
 	TextEdit.set(edit.path, edit.path_seen)
-	edit.tab, edit.issue, edit.issue_field, edit.checkedPath, edit.blob = Mark.kind(settings, page.name), nil, nil, nil, nil
+	edit.tab, edit.issue, edit.issue_field, edit.checkedPath, edit.blob = shown_kind(ctx, page.name), nil, nil, nil, nil
 	blur(edit, hooks)
 end
 
@@ -350,9 +373,9 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 	local edit = page.edit
 	local settings = ctx.settings
 	if act == "page-appearance" then
-		if edit then close(page, ctx, hooks) else begin(page, settings, hooks) end
+		if edit then close(page, ctx, hooks) else begin(page, ctx, hooks) end
 	elseif act == "page-title" or act == "page-logo" then
-		edit = begin(page, settings, hooks)
+		edit = begin(page, ctx, hooks)
 		if act == "page-logo" then edit.tab = "file" end
 		edit.field = if act == "page-title" then "title" else "path"
 		hooks.focus(if edit.field == "title" then A.TITLE else A.PATH)
@@ -364,15 +387,15 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 		if edit.field == "path" then commit_path(page, settings, hooks) else commit_title(page, settings, hooks) end
 		if not edit.issue then blur(edit, hooks) end
 	elseif act == "page-undo" then
-		undo(page, settings, hooks)
+		undo(page, ctx, hooks)
 	else
 		local name = page.name
 		if act == "page-kind" then
-			if value ~= "initial" and value ~= "icon" and value ~= "file" then return true end
+			if not Mark.valid_kind(value) or value == "sphere" and sphere_logo(ctx, name) == nil then return true end
 			A.flush(page, settings, hooks)
 			edit.tab, edit.issue, edit.issue_field = value, nil, nil
 			blur(edit, hooks)
-			if Mark.kind(settings, name) == value then return true end
+			if shown_kind(ctx, name) == value then return true end
 			if value ~= "file" then
 				write(page, settings, hooks, { kind = value })
 			elseif trim(edit.path.text) ~= "" then
@@ -387,7 +410,7 @@ function A.act(page: C.PageUi, act: string, value: string?, ctx: C.ViewCtx, hook
 			end
 		elseif act == "page-colour" then
 			local n = tonumber(value)
-			if edit.tab ~= "file" and n and n % 1 == 0 and n >= 1 and n <= Mark.COLOURS then
+			if (edit.tab == "initial" or edit.tab == "icon") and n and n % 1 == 0 and n >= 1 and n <= Mark.COLOURS then
 				A.flush(page, settings, hooks)
 				blur(edit, hooks)
 				write(page, settings, hooks, { color = n })

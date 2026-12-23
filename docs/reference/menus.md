@@ -18,6 +18,11 @@ message…** follow, as the prompt's pen and rewind buttons do. The other
 copies of the turn come last. While you type a reply, a hold on the message
 keeps the reply field.
 
+On the phone, a touch and hold on a word of the message selects it, with
+handles and **Copy**. For the message menu, hold the time line under the
+prompt, or the space beside a line of text. The card header's **Copy…**
+also has the copies.
+
 ## Change an agent's state
 
 | Command | Does |

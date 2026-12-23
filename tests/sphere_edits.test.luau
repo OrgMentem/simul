@@ -430,6 +430,23 @@ do
 	refused(t, { kind = "discover", sphere = "dev", value = "all" }, "Discover refuses an unknown choice")
 	unchanged(t, { kind = "discover", sphere = "dev", value = "none" }, "Discover leaves the same choice alone")
 end
+roundtrip({ kind = "logo", sphere = "dev", path = "/home/test/dev/mark.png" }, function(t)
+	check(member(t, "dev", "logo") == "~/dev/mark.png", "Logo writes the path with ~")
+end, "Logo")
+do
+	local t = tree()
+	run(t, { kind = "logo", sphere = "dev", path = "/art/dev.png" })
+	unchanged(t, { kind = "logo", sphere = "dev", path = "/art//dev.png" }, "Logo leaves the same path alone")
+	refused(t, { kind = "logo", sphere = "dev", path = "dev.png" }, "Logo refuses a relative path")
+	local undo = run(t, { kind = "rename", from = "dev", to = "code" })
+	check(member(t, "code", "logo") == "/art/dev.png", "A renamed sphere keeps its logo")
+	run(t, undo)
+	run(t, { kind = "logo", sphere = "dev", path = nil })
+	check(member(t, "dev", "logo") == nil, "An empty path removes the logo")
+	local reg = Spheres.read([[{"version":2,"spheres":[{"name":"a","logo":"~/a.png"},{"name":"b","logo":"b.png"},{"name":"c","logo":7},{"name":"d"}]}]], HOME)
+	check(reg.spheres[1].logo == "~/a.png" and reg.spheres[2].logo == nil and reg.spheres[3].logo == nil and reg.spheres[4].logo == nil
+		and #reg.problems == 0, "A logo that is no absolute or ~/ path reads as none, without a problem")
+end
 roundtrip({ kind = "hide", path = "/home/test/dev/old", on = true }, function(t)
 	check(J.get(J.get(J.get(t, "editors"), "simul"), "repo-out:~/dev/old") == true, "Hide writes repo-out with ~")
 end, "Hide")

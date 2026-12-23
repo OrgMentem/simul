@@ -157,6 +157,19 @@ test("a changed destination rule does not discard the hand placement", () => {
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).placements[f.from]).toBe("work");
 });
 
+test("a sphere's logo inside the moved folder keeps its file; another logo stays", () => {
+	f = fixture();
+	put(path.join(f.from, "mark.png"), "png");
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(f.to), logo: path.join(f.from, "mark.png") },
+		{ name: "aux", projects_folder: path.join(f.from, "notes"), logo: "/art/aux.png" }, { name: "bare", projects_folder: path.join(f.from, "bare") }] });
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+	const [work, aux, bare] = JSON.parse(fs.readFileSync(f.spheres, "utf8")).spheres;
+	expect(work.logo).toBe(path.join(f.to, "mark.png"));
+	expect(fs.existsSync(work.logo)).toBe(true);
+	expect(aux).toMatchObject({ projects_folder: path.join(f.to, "notes"), logo: "/art/aux.png" });
+	expect(bare).toEqual({ name: "bare", projects_folder: path.join(f.to, "bare") });
+});
+
 test("moving a linked checkout resumes its external backlink repair", () => {
 	f = fixture();
 	const primary = path.join(f.root, "primary");

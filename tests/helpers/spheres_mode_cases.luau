@@ -345,6 +345,49 @@ function Cases.run(R)
 	persist()
 	check("Undo on the board reverses the rename, then the auto-add", read().spheres[6].name == "notes" and #read().spheres[6].auto_adds == 0)
 
+	-- The logo field takes only a PNG that loads; the sheet and the board show it.
+	local art = "\137PNG\r\n\26\n\0\0\0\13IHDR" .. string.rep("x", 40) .. "\0\0\0\0IEND\174\66\96\130"
+	H.files["/test/art/notes.png"], H.files["/test/art/cut.png"] = art, string.sub(art, 1, -5)
+	act("sph:edit", "notes")
+	for _, bad in { "art/notes.png", "~/art/none.png", "~/art/cut.png" } do
+		type_in("logo", bad)
+		key("enter")
+		check("the logo " .. bad .. " says why at its field and writes nothing",
+			pending == nil and st.error and st.error.control == "logo" and st.sheet.logo.text == bad)
+	end
+	type_in("logo", "/test/art/notes.png")
+	key("enter")
+	persist()
+	local blobs = {}
+	H.cx.blob = function(_, bytes) table.insert(blobs, bytes); return "blob-" .. #blobs end
+	-- The next look at the spheres file (roster.luau `look`), then a render.
+	require("../../lib/project_spheres").refresh(roster, { text = H.files[FILE] } :: any, H.clock)
+	H.block.view(roster, H.cx)
+	local with_logo = View.layer(st, R.ctx(roster))
+	local shown = Fake.find(Fake.by_key(with_logo, "logo-label"), function(node) return node.k == "image" end)
+	check("⏎ in the logo field saves a PNG that loads, and the sheet shows it",
+		read().spheres[6].logo == "~/art/notes.png" and st.sheet.logo.text == "~/art/notes.png" and shown ~= nil
+			and #blobs == 1 and blobs[1] == art)
+	H.files["/test/art/notes.png"] = nil
+	type_in("field", "journal")
+	act("sph:cancel")
+	persist()
+	check("a rename keeps the logo, and a PNG that has gone since does not hold the sheet open",
+		st.sheet == nil and read().spheres[6].name == "journal" and read().spheres[6].logo == "~/art/notes.png")
+	key("u", "u")
+	persist()
+	act("sph:edit", "notes")
+	type_in("logo", "")
+	act("sph:cancel")
+	persist()
+	check("an empty field removes the logo", read().spheres[6].logo == nil and st.undo[#st.undo].label == "Logo of notes")
+	key("u", "u")
+	persist()
+	check("Undo brings the logo back", read().spheres[6].logo == "~/art/notes.png")
+	key("u", "u")
+	persist()
+	check("Undo of the first logo leaves none", read().spheres[6].logo == nil and read().spheres[6].name == "notes")
+
 	-- Tab out of the name starts its write; the folder keeps taking keys
 	-- meanwhile, and a tap on a third field queues the folder's commit.
 	act("sph:edit", "notes")

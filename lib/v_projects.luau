@@ -111,6 +111,8 @@ local function group_spheres_file(ctx: SphereCtx): Spheres.SpheresFile
 	return spheres_file :: Spheres.SpheresFile
 end
 
+Projects.spheres_file = group_spheres_file
+
 -- No sphere yet: no group headers, not one "Other" header over every card.
 local function grouped(ctx: C.ViewCtx): boolean
 	return Projects.GROUP_BY_SPHERE and (#group_spheres_file(ctx).spheres > 0 or (ctx.repo_projects and #ctx.repo_projects > 0) == true)
@@ -1277,9 +1279,11 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 			}, { U.icon("search"), U.text("", label, "t"), U.icon(if expanded then "chev" else "chev-r") }))
 		end
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
+		local logo = if ctx.sphere_logos ~= nil then ctx.sphere_logos[group.name] else nil
+		local title = U.text("ar-pgname", if group.name == "" then "Other" else group.name, "name")
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
-				U.text("ar-pgname", if group.name == "" then "Other" else group.name, "name"),
+				if logo ~= nil then U.div("ar-pgtitle", { U.logo(logo), title }, "title") else title,
 				U.text("ar-pgcount", U.plural(#group.boxes, "project", "projects"), "count"),
 			}, "head"),
 			U.div("ar-pgbody", body, "body"),

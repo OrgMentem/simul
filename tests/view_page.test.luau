@@ -284,7 +284,7 @@ do
 	act("page-undo")
 	local undone = writes[5].value
 	check("undo: one write puts back what the menu changed since it opened", #writes == 5 and undone.label == "🐦 Raven"
-		and undone.color == 5 and undone.kind == "initial" and undone.icon == "folder"
+		and undone.color == 5 and undone.kind == "sphere" and undone.icon == "folder"
 		and ctx.settings.display_names["raven-kit"] == "🐦 Raven" and ctx.settings.colors["raven-kit"] == 5
 		and edit.title.text == "🐦 Raven" and edit.tab == "initial" and not Fake.by_key(tree(ctx), "undo"))
 	act("page-kind", "file")
@@ -364,6 +364,49 @@ do
 	hooks.commit = function() return false end
 	Page.act(roster, "page-kind", "icon", hooks)
 	check("write: a refused write marks nothing for Undo", next(edit.touched) == nil and not Fake.by_key(tree(ctx), "undo"))
+end
+
+-- A project without a mark of its own shows its sphere's logo.
+do
+	local name = "raven-kit"
+	local ctx = ctx_of(name)
+	ctx.sphere_marks, ctx.sphere_logos, ctx.logos = { [name] = { sphere = "work", path = "/work.png" } }, { work = "work-blob" }, { [name] = "work-blob" }
+	local roster, hooks, _, writes = harness(ctx)
+	local function act(action, value) Page.act(roster, action, value, hooks) end
+	local function drawn(blob)
+		return Fake.find(Fake.by_key(tree(ctx), "mark"), function(n) return n.k == "image" and n.p.blob == blob end) ~= nil
+	end
+	check("sphere logo: the closed header shows it", drawn("work-blob"))
+	act("page-appearance")
+	local menu = Fake.by_key(tree(ctx), "appearance")
+	check("sphere logo: the menu opens on Sphere, names the sphere and offers four kinds", #Fake.by_class(menu, "ar-pg-kind") == 4
+		and Fake.has_class(Fake.by_key(Fake.by_key(menu, "kinds"), "sphere"), "is-on") and string.find(Fake.text(menu), "The logo of work", 1, true) ~= nil
+		and drawn("work-blob"))
+	act("page-kind", "sphere")
+	act("page-colour", "3")
+	check("sphere logo: a tap on the kind it has, or a colour, writes nothing", #writes == 0)
+	act("page-kind", "initial")
+	check("sphere logo: Initial opts the project out", #writes == 1 and writes[1].value.kind == "initial" and not drawn("work-blob"))
+	act("page-undo")
+	check("sphere logo: Undo goes back to the sphere's logo", ctx.ui.page.edit.tab == "sphere" and drawn("work-blob"))
+	act("page-logo")
+	ctx.ui.page.edit.path.text = "/logos/new"
+	act("page-field-done")
+	check("sphere logo: the project's own PNG wins", drawn("new-blob") and not drawn("work-blob"))
+	act("page-kind", "sphere")
+	check("sphere logo: Sphere brings it back and remembers the PNG", drawn("work-blob") and not drawn("new-blob")
+		and ctx.settings.mark_kinds[name] == "sphere" and ctx.settings.logos[name] == "/logos/new")
+	-- The sphere loses its logo: the initial stands in and the choice goes.
+	ctx.sphere_marks, ctx.sphere_logos, ctx.logos = {}, {}, {}
+	act("page-appearance")
+	act("page-appearance")
+	local bare = tree(ctx)
+	local count = #writes
+	act("page-kind", "sphere")
+	act("page-kind", "initial")
+	check("sphere logo: without one the menu shows Initial, and a tap on it writes nothing", ctx.ui.page.edit.tab == "initial"
+		and #Fake.by_class(bare, "ar-pg-kind") == 3 and #writes == count
+		and not Fake.find(Fake.by_key(bare, "mark"), function(n) return n.k == "image" end))
 end
 
 do

@@ -129,10 +129,8 @@ end
 
 function U.mark(name: string, label: string?, kind: string, icon: string?, blob: string?): any?
 	if name == "" then return nil end
-	if kind == "file" then
-		if blob ~= nil then
-			return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
-		end
+	if kind == "file" or kind == "sphere" and blob ~= nil then
+		if blob ~= nil then return U.logo(blob) end
 		return U.el("span", { class = "ar-ptile is-logo is-missing", key = "tile", title = "No PNG to display" }, { U.icon("image") })
 	elseif kind == "icon" then
 		return U.el("span", { class = "ar-ptile is-symbol", key = "tile" }, { Mark.glyph(U, icon) })

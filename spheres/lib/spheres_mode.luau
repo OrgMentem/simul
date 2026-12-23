@@ -12,6 +12,7 @@ local Signals = require("./sphere_signals")
 local Suggest = require("./sphere_suggest")
 local Text = require("./textedit")
 local Kv = require("./kv")
+local Png = require("./png_file")
 
 local Mode = {}
 local states = setmetatable({}, { __mode = "k" })
@@ -1338,7 +1339,7 @@ end
 
 local function edit_sheet(base)
 	return { kind = "edit", name = base.name, base = base, field = buffer(base.name), folder = buffer(base.projects_folder),
-		auto = buffer(), items = {}, also = table.clone(base.also_use), bundles = table.clone(base.bundles),
+		logo = buffer(base.logo), auto = buffer(), items = {}, also = table.clone(base.also_use), bundles = table.clone(base.bundles),
 		modes = list_modes(base), discover = base.discover or "default" }
 end
 
@@ -1357,12 +1358,13 @@ function Mode.rebase(st, sheet)
 	local old = sheet.base
 	sheet.base = fresh
 	if sheet.folder.text == (old.projects_folder or "") then Text.set(sheet.folder, fresh.projects_folder or "") end
+	if sheet.logo.text == (old.logo or "") then Text.set(sheet.logo, fresh.logo or "") end
 	sheet.also, sheet.bundles = table.clone(fresh.also_use), table.clone(fresh.bundles)
 	sheet.modes, sheet.discover = list_modes(fresh), fresh.discover or "default"
 	link_sheet(st, sheet)
 end
 
--- The typing buffer of a sheet field: `field`, `folder`, `auto` or `item:LIST`.
+-- The typing buffer of a sheet field: `field`, `logo`, `folder`, `auto` or `item:LIST`.
 local function sheet_buf(sheet, focus)
 	local list = string.match(focus, "^item:(.+)$")
 	if list == nil then return sheet[focus] end
@@ -1422,8 +1424,9 @@ function Mode.kit_link(st)
 	local sheet = st.sheet
 	if st.save_draft then return nil end
 	if not sheet or sheet.kind ~= "edit" or st.busy or st.draft or #st.picks > 0 then return nil end
-	-- A typed name or folder that has not applied yet keeps the sheet.
-	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (sheet.base.projects_folder or "") then return nil end
+	-- A typed name, logo or folder that has not applied yet keeps the sheet.
+	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (sheet.base.projects_folder or "")
+		or sheet.logo.text ~= (sheet.base.logo or "") then return nil end
 	return sheet.name
 end
 
@@ -1452,20 +1455,45 @@ local function discover_op(sheet, sphere, value)
 	return { kind = "discover", sphere = sphere, value = if value == "default" then nil else value, reviewed = link_ids(sheet) }
 end
 
--- The typed name and projects folder that differ from the file, as ops;
--- `only` ("field" or "folder") limits them to one field. A value that is
--- not valid gives nil, its control and why.
+-- The logo field's path as the file spells it: nil for none, or nil and why
+-- the PNG cannot show. `before` needs no new check: a saved PNG that has
+-- gone since must not keep the sheet open.
+local function typed_logo(st, sheet, before)
+	local typed = trim(sheet.logo.text)
+	if typed == "" then return nil, nil end
+	local normal = Spheres.norm(typed, st.home)
+	if normal == nil then return nil, "Use a path that starts with / or ~/." end
+	local path = Spheres.short(normal, st.home)
+	if path ~= before and Png.read(st.io.fs, normal) == nil then return nil, "Cannot load this PNG. Check the path." end
+	return path, nil
+end
+
+-- The sheet's fields that apply when you leave them.
+local TYPED = { field = true, logo = true, folder = true }
+local CONTROL = { rename = "name", logo = "logo", folder = "folder" }
+
+-- The typed name, logo and projects folder that differ from the file, as
+-- ops; `only` (a TYPED field) limits them to one field. A value that is not
+-- valid gives nil, its control and why.
 local function typed_ops(st, sheet, only)
 	local ops, old, name = {}, sheet.name, sheet.field.text
-	if only ~= "folder" and name ~= old then
+	if (only == nil or only == "field") and name ~= old then
 		local why = Edits.name_error(name, st.snap.reg)
 		if why then return nil, "name", why end
 		table.insert(ops, { kind = "rename", from = old, to = name })
 	else
 		name = old
 	end
+	local logo = nil
+	if only == nil or only == "logo" then
+		local why
+		local before = if sheet.base.logo then Spheres.short(Spheres.norm(sheet.base.logo, st.home), st.home) else nil
+		logo, why = typed_logo(st, sheet, before)
+		if why then return nil, "logo", why end
+		if logo ~= before then table.insert(ops, { kind = "logo", sphere = name, path = logo }) end
+	end
 	local path = nil
-	if only ~= "field" then
+	if only == nil or only == "folder" then
 		local why
 		if string.find(sheet.folder.text, "%S") then path, why = Store.valid_folder(sheet.folder.text, st.home) end
 		if why then return nil, "folder", why end
@@ -1473,7 +1501,7 @@ local function typed_ops(st, sheet, only)
 		local before = if base.projects_folder then Spheres.short(Spheres.projects_folder(base, st.home), st.home) else nil
 		if path ~= before then table.insert(ops, { kind = "folder", sphere = name, path = path }) end
 	end
-	return { ops = ops, name = name, path = path }
+	return { ops = ops, name = name, path = path, logo = logo }
 end
 
 -- One control of the sheet writes; the sheet stays, and Undo reverses it.
@@ -1486,18 +1514,19 @@ end
 local function typed_job(sheet, typed)
 	local ops, rename = typed.ops, if typed.name ~= sheet.name then { sheet.name, typed.name } else nil
 	local label = if #ops > 1 then "Edit " .. sheet.name
-		elseif rename then "Rename " .. sheet.name .. " to " .. typed.name else "Projects folder of " .. typed.name
-	return if #ops == 1 then ops[1] else { kind = "batch", ops = ops }, label, rename,
-		if ops[1].kind == "rename" then "name" else "folder"
+		elseif rename then "Rename " .. sheet.name .. " to " .. typed.name
+		else (if ops[1].kind == "logo" then "Logo of " else "Projects folder of ") .. typed.name
+	return if #ops == 1 then ops[1] else { kind = "batch", ops = ops }, label, rename, CONTROL[ops[1].kind]
 end
 
--- ⏎ in the name or folder field, or a move out of it: the typed value
+-- ⏎ in the name, logo or folder field, or a move out of it: the typed value
 -- applies. Returns the number of changes, or nil when one is not valid.
 local function commit_typed(st, sheet, only)
 	local typed, control, why = typed_ops(st, sheet, only)
 	if not typed then err(st, control, why); return nil end
 	if #typed.ops == 0 then return 0 end
 	if typed.path then Text.set(sheet.folder, typed.path) end
+	if typed.logo then Text.set(sheet.logo, typed.logo) end
 	local op, label, rename, at = typed_job(sheet, typed)
 	edit_write(st, sheet, op, at, label, { rename = rename })
 	return #typed.ops
@@ -1512,7 +1541,7 @@ local function close_edit(st, sheet)
 	local add, add_why = Mode.typed_add(sheet.auto.text, st.home)
 	local refused = if typed then nil else { control, why }
 	if not refused and add_why then refused = { "auto", add_why } end
-	local ops, texts = {}, { sheet.field.text, sheet.folder.text, sheet.auto.text }
+	local ops, texts = {}, { sheet.field.text, sheet.logo.text, sheet.folder.text, sheet.auto.text }
 	for _, op in (if typed then typed.ops else {}) do table.insert(ops, op) end
 	for list, buf in sheet.items do
 		local item = trim(buf.text)
@@ -1541,7 +1570,7 @@ local function close_edit(st, sheet)
 	local first = ops[1]
 	local label = if #ops == #typed.ops then select(2, typed_job(sheet, typed)) else "Edit " .. sheet.name
 	write(st, { op = if #ops == 1 then first else { kind = "batch", ops = ops }, verb = "Allow again", label = label,
-		control = if first.kind == "rename" then "name" elseif first.kind == "folder" then "folder" else "item:" .. first.list,
+		control = CONTROL[first.kind] or "item:" .. first.list,
 		back = sheet, refuse = text, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
 end
 
@@ -1573,7 +1602,7 @@ local function auto_add(st, sheet)
 	sheet_auto(st, sheet, { add = add, target = sheet.name }, "Auto-add " .. Mode.signal_text(add, st.home), { typed = sheet.auto })
 end
 
--- Moving out of the name or folder field applies what it holds. During a
+-- Moving out of the name, logo or folder field applies what it holds. During a
 -- write the commit queues on the sheet and runs once the write ends, so
 -- the typing goes on and no text is skipped. A field the user returns to
 -- leaves the queue: its next leave commits it.
@@ -1582,7 +1611,7 @@ local function leave(st, sheet, to)
 	sheet.focus = to
 	local queued = sheet.leaves and table.find(sheet.leaves, to)
 	if queued then table.remove(sheet.leaves, queued) end
-	if from ~= to and (from == "field" or from == "folder") and not st.save_draft and not st.reason then
+	if from ~= to and TYPED[from] and not st.save_draft and not st.reason then
 		if not st.busy then commit_typed(st, sheet, from); return end
 		sheet.leaves = sheet.leaves or {}
 		if not table.find(sheet.leaves, from) then table.insert(sheet.leaves, from) end
@@ -1942,7 +1971,7 @@ local function field(st, id)
 	local sheet = st.sheet
 	if sheet then
 		local key = string.match(id, "^layer%.scrim%.sheet%.body%.inner%.(.+)$")
-		if key == "field" or key == "folder" or (key == "auto" and sheet.auto) then return sheet[key], key end
+		if key == "field" or key == "folder" or ((key == "auto" or key == "logo") and sheet[key]) then return sheet[key], key end
 		local seg = key and sheet.items and string.match(key, "^list%-(.+)%.add$")
 		if seg then
 			for list in st.snap.reg.lists do
@@ -2026,7 +2055,7 @@ function Mode.key(st, key)
 		return true
 	end
 	if plain and name == "tab" and sheet and sheet.kind == "edit" then
-		local order = if st.save_draft or st.reason then { "field", "folder" } else { "field", "folder", "auto" }
+		local order = if st.save_draft or st.reason then { "field", "folder" } else { "field", "folder", "logo", "auto" }
 		local to = order[(table.find(order, sheet.focus or "field") or 0) % #order + 1]
 		st.error = nil
 		leave(st, sheet, to)

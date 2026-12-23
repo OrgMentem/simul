@@ -35,6 +35,7 @@ function operands(raw: Raw, from: string, to: string, knownKeys: Set<string>, na
 		if (Object.hasOwn(sphere, "projects_folder")) part.projects_folder = sphere.projects_folder;
 		if (Object.hasOwn(sphere, "auto_adds")) part.auto_adds = sphere.auto_adds;
 		if (Object.hasOwn(sphere, "bundles")) part.bundles = sphere.bundles;
+		if (Object.hasOwn(sphere, "logo")) part.logo = sphere.logo;
 	}
 	// An adopted bundle records its source. A move of the sphere's projects
 	// folder changes that source, and the link from the old place must go with
@@ -187,8 +188,9 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			const bundles = Array.isArray(sphere.bundles)
 				? sphere.bundles.map(value => typeof value === "string" ? relocatedPath(value, from, to, h) : value)
 				: sphere.bundles;
-			if (projects_folder === sphere.projects_folder && equal(auto_adds, sphere.auto_adds) && equal(bundles, sphere.bundles)) nextSpheres.push(sphere);
-			else { names.add(sphere.name); nextSpheres.push({ ...sphere, projects_folder, auto_adds, ...(Object.hasOwn(sphere, "bundles") && { bundles }) }); }
+			const logo = typeof sphere.logo === "string" ? relocatedPath(sphere.logo, from, to, h) : sphere.logo;
+			if (projects_folder === sphere.projects_folder && equal(auto_adds, sphere.auto_adds) && equal(bundles, sphere.bundles) && logo === sphere.logo) nextSpheres.push(sphere);
+			else { names.add(sphere.name); nextSpheres.push({ ...sphere, projects_folder, auto_adds, ...(Object.hasOwn(sphere, "bundles") && { bundles }), ...(Object.hasOwn(sphere, "logo") && { logo }) }); }
 		}
 		const normalizedKeys = new Set(Object.keys(placements).map(key => {
 			const p = normalize(key, h);
@@ -373,6 +375,8 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 			if (Object.hasOwn(next, field)) sphere[field] = next[field];
 			else delete sphere[field];
 		}
+		// A plan from before logos does not name one: it leaves the logo alone.
+		if (Object.hasOwn(next, "logo")) sphere.logo = next.logo;
 	}
 	const adopted = change.desired.adopted ?? {};
 	if (Object.keys(adopted).length && isMap(raw.editors) && isMap(raw.editors.simul) && isMap(raw.editors.simul.adopted_bundles)) {

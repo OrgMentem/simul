@@ -48,6 +48,7 @@ return {
  cross_serving=function(pane,at) if at~=nil then Cross.serving[pane]=true; Cross.gone_at[pane]=at end return Cross.serving[pane]==true end,
  publish=publish_rosters,status=function() return status_segments(lanes) end,
  dismiss=dismiss,restart_outdated=restart_outdated,
+ restart_reader=function(named,read,polled) real_verbs.agent=read; return Cross.restart_reader(named,polled) end,
  change_setting=change_setting,
  finished=T.events.agent_finished,
 }

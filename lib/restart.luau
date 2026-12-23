@@ -52,7 +52,7 @@ local function run_feed(api, argv, pane, read_agent, done)
 			end
 			local ok, agent = false, nil
 			if cx then ok, agent = pcall(read_agent, cx, pane) end
-			child:write(if not ok or not agent then "unknown\n" elseif agent.state == "idle" then "idle\n" else "busy\n")
+			child:write(if not ok or not agent then "unknown\n" elseif agent.state ~= "idle" then "busy\n" elseif agent.new_work then "work\n" else "idle\n")
 			child:close_stdin()
 		end,
 		exit = function(result, cx)
@@ -173,6 +173,7 @@ if [ -n "$check_idle" ]; then
   case $state in
     idle) ;;
     busy) echo "it started working" >&2; exit 13 ;;
+    work) echo "its background work changed" >&2; exit 13 ;;
     *) echo "Simul cannot check whether it is still idle" >&2; exit 13 ;;
   esac
 fi
@@ -242,6 +243,7 @@ if [ -n "$check_idle" ]; then
   if [ "$state" != idle ]; then
     "$cli" keep-open "$pane" off >/dev/null 2>&1
     if [ "$state" = busy ]; then echo "it started working" >&2
+    elif [ "$state" = work ]; then echo "its background work changed" >&2
     else echo "Simul cannot check whether it is still idle" >&2; fi
     exit 13
   fi

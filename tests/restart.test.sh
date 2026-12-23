@@ -168,6 +168,13 @@ check "feed restart: a target that started working stays alive" \
 		&& grep -qx 'it started working' "$T/feed-err" && grep -qx 'keep-open 5 off' "$STUB_LOG" \
 		&& ! grep -q '^split' "$STUB_LOG" && lock_free && echo ok || echo bad)"
 
+# Background work the review did not name: omp stays alive in both scripts.
+: > "$STUB_LOG"
+err=$(echo work | /bin/sh -c "$own" sh --check-idle "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/null); rc=$?
+check "own restart: new background work leaves omp running" "$([ "$rc" = 13 ] && alive "$STUB_PID" && [ "$err" = 'its background work changed' ] && grep -qx 'keep-open 5 off' "$STUB_LOG" && lock_free && echo ok || echo bad)" "$rc $err"
+err=$(echo work | /bin/sh -c "$shell_restart" sh --check-idle "$T/tern" 5 "$STUB_PID" "$file" "omp" 2>&1 >/dev/null); rc=$?
+check "shell restart: new background work leaves omp running" "$([ "$rc" = 13 ] && alive "$STUB_PID" && [ "$err" = 'its background work changed' ] && echo ok || echo bad)" "$rc $err"
+
 # The split fails after omp stopped: the message says so and where to resume.
 : > "$STUB_LOG"
 out=$(STUB_SPLIT_FAIL=1 /bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/null); rc=$?

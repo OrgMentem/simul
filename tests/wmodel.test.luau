@@ -80,6 +80,42 @@ local function find(list: C.List, pane: number): C.Agent
 	error("no agent " .. pane)
 end
 
+-- What a restart stops: from the feed to the row the roster reads.
+do
+	local Feed = require("../lib/feed")
+	local Model = require("../lib/model")
+	local function stops(jobs: { any }?, subs: { any }?, at: number?): string?
+		return Feed.stops({ updated_at = at or NOW, jobs = jobs, subagents = subs or {} }, NOW)
+	end
+	local bash = { id = "bg_1", kind = "bash", label = "make test", status = "running" }
+	local task = { id = "bg_2", kind = "task", label = "Review", status = "running" }
+	local over = { id = "bg_3", kind = "bash", label = "old", status = "completed" }
+	check("stops: one running job is named, an ended one is not", stops({ over, bash }) == "Its background job stops: make test" and stops({ over }) == nil)
+	check("stops: a subagent and its task job count once", stops({ task }, { { state = "running", name = "Review" } }) == "Its subagent stops: Review")
+	check("stops: several are counted and named", stops({ bash, { id = "bg_4", kind = "bash", label = "dev server", status = "running" } }, { { state = "starting", name = "Scout" }, { state = "done", name = "Old" } })
+		== "Its 2 background jobs and 1 subagent stop: make test, dev server, Scout")
+	check("stops: a task job without a subagent row still counts", stops({ task }) == "Its subagent stops: Review"
+		and stops({ task }, { { state = "running", name = "Other" } }) == "Its 2 subagents stop: Other, Review")
+	local many = {}
+	for _ = 1, C.LIMIT.jobs do table.insert(many, bash) end
+	check("stops: a list at the writer's cap may hold more", string.find(stops(many) :: string, "Its 12 background jobs stop: .*, and maybe more$") ~= nil)
+	check("stops: another pane's omp on the same session says nothing here", Feed.stops({ updated_at = NOW, pane = 7, jobs = { bash } }, NOW, 5) == nil
+		and Feed.stops({ updated_at = NOW, pane = 5, jobs = { bash } }, NOW, 5) ~= nil)
+	check("stops: a stale feed or one without jobs says nothing", stops({ bash }, nil, NOW - 600) == nil and stops(nil) == nil)
+	local launch = { pid = 1, file = "/s.jsonl", cwd = "/work", args = {}, version = "1.0.0" }
+	local function row(state: string, words: string?): C.List
+		return build({ mk(1, state, NOW - 100, { launch = launch, latest = "1.0.1", stops = words }) })
+	end
+	local read = Model.read(row("idle", "Its subagent stops"))
+	check("stops: an idle agent's row carries it", (find(read :: C.List, 1).omp :: C.Omp).stops == "Its subagent stops")
+	check("stops: a working agent's row does not", (find(row("working", "Its subagent stops"), 1).omp :: C.Omp).stops == nil)
+	check("stops: a change updates the roster", WModel.key(row("idle", "a")) ~= WModel.key(row("idle", nil)))
+	local a = mk(1, "idle", NOW, { launch = launch, latest = "1.0.1", stops = "x" })
+	local b = mk(2, "idle", NOW, { launch = launch, latest = "1.0.1" })
+	local outdated, ready, held = simul.restart_plan({ a, b })
+	check("stops: the palette's restart leaves that agent out", #outdated == 2 and #ready == 1 and ready[1] == b and #held == 1 and held[1] == a)
+end
+
 do
 	local Model = require("../lib/model")
 	local function policy(reason: string): C.List

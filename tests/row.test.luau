@@ -152,6 +152,17 @@ do
 	tree = review("idle", "working")
 	check("an idle one is a target, a working one is below it",
 		Fake.by_key(tree, "row-1") ~= nil and Fake.by_key(tree, "later-" .. a.pane) == nil and Fake.by_key(tree, "later-" .. b.pane) ~= nil)
+	check("with no running work a target has no such line and restarts at once", Fake.by_key(tree, "work-1") == nil and Route.restart_at_once(Route.targets(ctx.list, a.pane)))
+	a.omp.stops = "Its background job stops: make test"
+	check("work that started after the review opened is not agreed to",
+		Fake.by_key(Sheets.render(ctx), "work-1") == nil and Route.outcome(ctx.ui.sheet).payload.targets[1].stops == nil)
+	check("one idle agent with running work gets the review", not Route.restart_at_once(Route.targets(ctx.list, a.pane)))
+	Route.extra(ctx.ui.sheet).targets = Route.targets(ctx.list)
+	a.omp.stops = nil
+	local sent = Route.outcome(ctx.ui.sheet).payload
+	check("the review names a target's running job, and the confirm sends what it named",
+		string.find(Fake.text(Fake.by_key(Sheets.render(ctx), "work-1")), "make test", 1, true) ~= nil
+			and sent.targets[1].stops == "Its background job stops: make test" and sent.idle == true)
 	b.state = "idle"
 	check("one that turned idle since the review opened says to open it again",
 		string.find(Fake.text(Fake.by_key(Sheets.render(ctx), "why-" .. b.pane)), "open this again", 1, true) ~= nil)

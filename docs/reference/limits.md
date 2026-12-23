@@ -363,7 +363,7 @@ then use more power.
 See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Tern stops drawing its pane.
 
 - Simul needs a local pane and a session file to restart omp. If omp has no session file, quit it in its pane.
-- A restart loses background jobs, unsent omp drafts, scrollback and variables set only for the original command.
+- A restart stops background jobs and subagents. It loses scrollback and variables set only for the original command. omp keeps the text of an unsent draft.
 - When omp runs directly in a pane, Simul restarts it without shell setup. The new pane takes the old one's place and keeps the card.
 - If Simul reloads during a restart, a card can appear as a new idle agent. A worker that reported can appear in **Needs you** until its next turn.
 - **Bring back** or resuming a session yourself in another pane does not move the old card to the new pane.

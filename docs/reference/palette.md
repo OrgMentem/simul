@@ -46,8 +46,8 @@ They do not open a review sheet. See [Troubleshooting](troubleshooting.md#an-age
 
 | Palette command | Result |
 | --- | --- |
-| Restart idle agents that run an older omp | Restart eligible idle agents on the newest omp. |
-| Restart this omp agent on the newest omp | Restart the focused omp agent on the newest omp if it can restart. |
+| Restart idle agents that run an older omp | Restart eligible idle agents on the newest omp. Agents with running background jobs or subagents stay as they are. |
+| Restart this omp agent on the newest omp | Restart the focused omp agent on the newest omp if it can restart. This stops its background jobs and subagents without asking. |
 
 ## Spheres
 

@@ -191,10 +191,23 @@ function T.run(api)
  local plan=R.restart_plan
  R.restart_plan=function(rows)
   assert(#rows==2 and rows[1].pane==2 and rows[2].pane==3,"bulk restart receives visible agents")
-  return {},{}
+  return {},{},{}
  end
  api.restart_outdated(cx)
  R.restart_plan=plan
+ -- The read just before omp stops: work the review did not name is new.
+ local read=function() return {state="idle"} end
+ local two=T.agents[2]
+ two.stops="Its background job stops: make"
+ assert(api.restart_reader({},read)(cx,2).new_work==true,"work that started after the confirm is new")
+ assert(api.restart_reader({[2]=two.stops},read)(cx,2).new_work==false,"work the review named may stop")
+ two.stops=nil
+ assert(api.restart_reader({[2]="Its subagent stops"},read)(cx,2).new_work==false,"work that ended holds nothing")
+ assert(api.restart_reader({},function() return nil end)(cx,2)==nil,"a failed read stays unknown")
+ local before=two.state
+ two.state="idle"
+ assert(api.restart_reader({},function() return {state="working"} end,true)(cx,2).state=="idle","the palette's restart reads the corrected state")
+ two.state=before
  T.jumps={}
  api.back(cx); assert(api.back_pane()==1 and #T.jumps==0,"hidden back target remains stored without a jump")
  local notices,sounds=T.notices,T.sounds

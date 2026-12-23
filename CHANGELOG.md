@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.471.0
+
+- **A restart now tells you what it stops.** The restart sheet names the background jobs and subagents that still run in each agent. An idle agent with running work opens this sheet first. Before, `r` and **Restart on omp** restarted it at once.
+- Simul leaves an agent alone when its background work changes after you confirm.
+- The palette's **Restart idle agents that run an older omp** skips agents with running background work and says so.
+
 ## Changes in 0.470.2
 
 - Logos keep their own look in the dark and the light theme. Since 0.466.1, a logo with a clear background, such as a red letter or a grey drawing, could get a light tile and paler colours in the dark theme. Now only a logo that would nearly disappear gets a light or dark ground.

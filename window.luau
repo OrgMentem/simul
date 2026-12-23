@@ -527,6 +527,8 @@ local Cross: {
 	Cold: typeof(require("./lib/cold_window")),
 	Hibernate: typeof(require("./lib/hibernate")),
 	Restart: any,
+	new_work: (pane: number, named: string?) -> boolean,
+	restart_reader: (named: { [number]: string }, polled: boolean?) -> (cx: WindowCx, pane: number) -> any,
 	FolderMove: any,
 	MoveWindow: any,
 	move_tick: (nil, string?, WindowCx?) -> (),
@@ -1244,6 +1246,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			agent.prediction = if held then simul.prediction(held.composer, agent.state, Feed.composer(if facts ~= nil then facts.feed else nil, now)) else nil
 			-- omp's other guesses (FEED.md §4.15), while the ghost is the first.
 			agent.guesses = Feed.guesses(if facts ~= nil then facts.feed else nil, now, agent.prediction)
+			agent.stops = Feed.stops(if facts ~= nil then facts.feed else nil, now, agent.pane)
 			-- The prompt a rewind gave back to omp's composer, which the
 			-- card's field shows too (lib/reply.luau `Reply.sync`).
 			-- omp 19.5 rewinds inside its session: the feed tells the branch
@@ -3380,9 +3383,16 @@ end
 -- The idle agents that run an older omp, restarted on the newest.
 local function restart_outdated(cx: WindowCx)
 	safe_poll(cx)
-	local outdated, ready = simul.restart_plan(Cross.visible())
+	local outdated, ready, held = simul.restart_plan(Cross.visible())
+	if #held > 0 then
+		-- c11-ok: a palette command, which has no control to say it at.
+		cx:toast("info", if #held == 1 then "1 idle agent was not restarted" else string.format("%d idle agents were not restarted", #held),
+			"Background jobs or subagents run there and would stop. Restart older omp in Simul lists them.")
+	end
 	if #ready > 0 then
-		restart(cx, ready, true)
+		restart(cx, ready, true, Cross.restart_reader({}, true))
+	elseif #held > 0 then
+		return
 	elseif #outdated == 0 then
 		cx:toast("info", "Every omp agent runs the newest omp")
 	else
@@ -5129,9 +5139,24 @@ end
 -- update requires an idle agent, even when Tern no longer draws it. So does
 -- `idle` (one tap's restart of an agent the roster saw idle): both read the
 -- agent once more just before omp stops (lib/restart.luau `run_feed`), so a
--- turn that started meanwhile is never stopped.
-local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } }, restart_reason: "feed"?, idle: boolean?)
+-- turn that started meanwhile is never stopped. A target whose background work
+-- is not what the review named (`stops`; none for one tap) is left alone too.
+function Cross.new_work(pane: number, named: string?): boolean
+	local agent = Model.by_pane(agents, pane)
+	return agent ~= nil and agent.stops ~= nil and agent.stops ~= named
+end
+-- The read just before omp stops; `named`: the work each review named, by pane.
+-- `polled`: the last poll's state, not Tern's own, which can stay "working"
+-- after omp refused a prompt (Feed.settle); the palette lists agents by it.
+function Cross.restart_reader(named: { [number]: string }, polled: boolean?)
+	return function(cx: WindowCx, pane: number): any
+		local fresh: any = if polled then Model.by_pane(agents, pane) else active_verbs.agent(cx, pane)
+		return if fresh == nil then nil else { state = fresh.state, new_work = Cross.new_work(pane, named[pane]) }
+	end
+end
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?)
 	local idle_only = restart_reason == "feed" or idle == true
+	local named: { [number]: string } = {}
 	safe_poll(cx)
 	if last_error ~= nil then
 		error("cannot restart from a stale roster: " .. last_error, 0)
@@ -5155,9 +5180,12 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 			reason = "its session changed"
 		elseif agent == nil then
 			reason = "the agent is gone"
+		elseif Cross.new_work(target.pane, target.stops) then
+			reason = "its background work changed"
 		else
 			reason = simul.restart_refusal(agent, restart_reason)
 		end
+		if target.stops ~= nil then named[target.pane] = target.stops end
 		if reason == nil and agent ~= nil then
 			table.insert(ready, agent)
 		else
@@ -5171,7 +5199,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	if left_out > 0 then
 		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason) -- c11-ok: partial result.
 	end
-	restart(cx, ready, nil, if idle_only then active_verbs.agent else nil)
+	restart(cx, ready, nil, if idle_only then Cross.restart_reader(named) else nil)
 	dirty = true
 end
 

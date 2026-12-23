@@ -534,6 +534,52 @@ function Feed.composer(value: any, now: number): boolean?
 	return c.empty
 end
 
+-- What an end of this omp stops, as the restart review says it: its running
+-- background jobs and subagents (FEED.md §4.6, §4.7), each by name, so a
+-- change of one changes the words (window.luau `Cross.new_work` compares them).
+-- A `task` job has the name of the subagent it runs and counts only without
+-- that subagent's row. nil for none, or when unknown (a stale feed, or one that
+-- another pane's omp on the same session wrote). Unsent text is not named: omp
+-- saves it on SIGTERM and `--resume` gives it back (proven with omp 19.8.11).
+function Feed.stops(value: any, now: number, pane: number?): string?
+	if not Feed.fresh(value, now) or (pane ~= nil and value.pane ~= nil and value.pane ~= pane) then return nil end
+	local jobs: { string }, subs: { string } = {}, {}
+	local rows: { [string]: boolean } = {}
+	for _, row in value.subagents or {} do
+		if row.state ~= "done" then
+			local name = row.name or "subagent"
+			rows[name] = true
+			table.insert(subs, name)
+		end
+	end
+	-- The writer cuts long lists (12 jobs; 16 subagents, 8 in a large feed):
+	-- one that is all running at its cap may have had more.
+	local cut = #subs == 8 or #subs >= 16
+	local running = 0
+	for _, row in value.jobs or {} do
+		if row.status == "running" then
+			running += 1
+			if row.kind ~= "task" then
+				table.insert(jobs, row.label)
+			elseif not rows[row.label] then
+				table.insert(subs, row.label)
+			end
+		end
+	end
+	cut = cut or running >= C.LIMIT.jobs
+	local total = #jobs + #subs
+	if total == 0 then return nil end
+	local parts: { string } = {}
+	for _, part in { { "background job", jobs }, { "subagent", subs } } :: { any } do
+		local n = #part[2]
+		if n > 0 then
+			table.insert(parts, (if total == 1 then "" else n .. " ") .. part[1] .. (if n == 1 then "" else "s"))
+		end
+	end
+	return "Its " .. table.concat(parts, " and ") .. (if total == 1 then " stops: " else " stop: ")
+		.. table.concat(table.move(subs, 1, #subs, #jobs + 1, table.clone(jobs)), ", ") .. (if cut then ", and maybe more" else "")
+end
+
 -- omp's guesses at your next message (FEED.md §4.15), most likely first,
 -- while omp's composer shows the first as its ghost (`ghost`, display text
 -- from its screen): the ghost says omp still offers them, as the feed can lag

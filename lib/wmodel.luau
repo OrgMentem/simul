@@ -693,7 +693,8 @@ function WModel.build(input: Input): C.List?
 		local is_outdated = simul.outdated(agent)
 		local can_restart = launch ~= nil and simul.restart_blocker(agent) == nil
 		if launch ~= nil and agent.sleep ~= "asleep" then
-			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated, restartable = if can_restart then true else nil }
+			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated, restartable = if can_restart then true else nil,
+				stops = if row.state == "idle" or agent.undrawn == true then agent.stops else nil }
 		end
 		if is_outdated and agent.sleep ~= "asleep" then
 			outdated += 1
@@ -911,7 +912,7 @@ function WModel.key(list: C.List): string
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
-			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable) }, "\1"))
+			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable), field(omp.stops) }, "\1"))
 		else
 			table.insert(parts, "")
 		end

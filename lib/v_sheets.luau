@@ -613,6 +613,11 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		if stops ~= nil then
 			table.insert(body, U.text("ar-sheet-p", stops, "stops-" .. i))
 		end
+		-- Its background jobs and subagents, frozen with the target: a confirm
+		-- agrees to stop these and no others (window.luau `restart_agents`).
+		if target.stops ~= nil then
+			table.insert(body, U.text("ar-sheet-p", target.stops, "work-" .. i))
+		end
 	end
 	if #later > 0 then
 		table.insert(body, U.text("ar-sheet-group", "Cannot restart now", "g-later"))

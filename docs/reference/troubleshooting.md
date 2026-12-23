@@ -8,9 +8,11 @@ running agent, and a missing confirmation can hide a delivered reply.
 `r` on the card of an idle agent on an older omp restarts that agent at
 once, as does **Restart on omp** *version* in its
 [card menu](menus.md#change-an-agents-state). Its card lights when the
-restart is done. `r` on a `not drawn` card restarts that agent at once when
-it is idle; when it works or waits, the restart sheet says that its turn
-stops or its question closes, and asks first.
+restart is done. If background jobs or subagents still run in the agent, the
+restart sheet names them and asks first, because a restart stops them.
+`r` on a `not drawn` card restarts that agent at once when it is idle; when
+it works or waits, the restart sheet says that its turn stops or its question
+closes, and asks first.
 
 Elsewhere, **Restart older omp** `r` in **Agents** reviews all idle agents
 on an older omp. On the phone, the command and count are in the lane
@@ -22,7 +24,8 @@ Under **Cannot restart now** it names the other agents on an older omp, such
 as working ones, and why each cannot restart. The count includes them.
 On confirmation, Simul checks the list again:
 
-- It skips agents that start working or waiting for input.
+- It skips agents that start working or waiting for input, and agents whose
+  background work is no longer what the sheet showed.
 - It does not add agents that become idle after the sheet opens.
 - It refuses to restart if it cannot refresh the list and reports any restart
   failure.

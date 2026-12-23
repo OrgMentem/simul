@@ -84,6 +84,16 @@ export type Verbs = {
 	-- Wakes a pane Tern hibernated for the read `req` under `key`;
 	-- `rewind_poll` reads the outline once omp is back (RC.poll_wake).
 	card_wake: (cx: any, pane: number, key: string, req: string) -> (boolean, string?),
+	-- One look at the wake of a hibernated pane for an act that needs a live
+	-- omp (lib/hibernate.luau `step`); the first starts it. `state` starts
+	-- empty and is the verb's own. Nil while it goes on, "ready" once omp is
+	-- back, or "failed" and why.
+	wake: (cx: any, pane: number, state: { [string]: any }, now_s: number) -> (string?, string?),
+	-- Whether a pane the list calls awake may sleep: the host's look is up to
+	-- 10 s old. It shows no omp composer, was idle long enough for Tern to
+	-- hibernate it, or Simul woke it a moment ago (lib/hibernate.luau
+	-- `unsure`).
+	unsure: (cx: any, pane: number, now_s: number) -> boolean,
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -608,7 +618,7 @@ local function last_assistant(messages: { Message }, newest: boolean?): (string?
 	return nil, false
 end
 
-local ASLEEP = "Choose Wake pane in Tern first"
+local ASLEEP = "Tern hibernated the agent just now: try again"
 
 -- A fresh read of one agent against what the block saw. A send needs the agent
 -- at its prompt (or, with `working_ok`, working: a send with a mode); the
@@ -617,7 +627,7 @@ local ASLEEP = "Choose Wake pane in Tern first"
 -- fresh state too. A pane Tern hibernated reports idle, but only a prompt
 -- through `cx.agents:ask` (`wakes`) reaches it: Tern keeps the prompt, wakes
 -- the pane and sends it once omp is ready. Keys, slash commands and omp's own
--- actions need the live pane.
+-- actions need the live pane: `handle` wakes it for them first (`needs_wake`).
 local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean, working_ok: boolean?, wakes: boolean?): (boolean, string?, string?)
 	local now, err = ctx.verbs.agent(cx, pane)
 	if now == nil then
@@ -659,6 +669,10 @@ local function prune(memory: { [string]: any }, keep: { [string]: boolean }, min
 	end
 end
 
+-- The wakes under way (`act_awake`), by record id: omp's session when the wake
+-- began, and what `verbs.wake` keeps.
+local wakes: { [string]: { session: string?, state: { [string]: any } } } = {}
+
 -- Forgets what this half remembers of roster `roster_pane`'s records, once
 -- the window stops serving it (window.luau `wind_down`): no `handle` of its
 -- outbox runs again to prune them, and the other rosters' prunes leave them.
@@ -671,6 +685,7 @@ function Actions.forget(roster_pane: number)
 	prune(dispatched, {}, mine)
 	prune(pending_text, {}, mine)
 	prune(waits, {}, mine)
+	prune(wakes, {}, mine)
 end
 
 -- Acts -------------------------------------------------------------------------
@@ -1875,6 +1890,111 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	return make_ack(ctx, "refused", "unknown action")
 end
 
+-- Whether the agent in `pane` is listed with another program than omp
+-- (Claude Code, Codex, Copilot). An agent with no program is taken for omp,
+-- and so is one with an omp session (the host half found its omp session
+-- file): Tern names the program by the first word of the line its shell
+-- ran, so `cd /work && omp` lists as `cd` and `SIMUL_FEED_DIR=/x/feed omp`
+-- as `feed` (sandbox, omp 19.5.1, 2026-12-12).
+local function not_omp(ctx: Ctx, pane: number): boolean
+	local agent = Model.by_pane(ctx.agents, pane)
+	if agent == nil or agent.omp_session ~= nil then
+		return false
+	end
+	local program = agent.program
+	return type(program) == "string" and program ~= "omp"
+end
+
+-- What omp runs at once in its pane instead of sending it as a message (a
+-- slash command, code, or its continue shortcut: Contracts.is_command).
+-- Another agent has no omp composer: its code or lone `c` goes as a plain
+-- text, as Tern takes it. A lone `c` picked to go after the turn waits in
+-- omp's queue as before: omp takes the shortcut only at its submit, where it
+-- would stop the running turn (`resume`).
+local function omp_runs(ctx: Ctx, pane: number, text: string, mode: C.Mode?): boolean
+	if C.continues(text) and mode == "follow_up" then
+		return false
+	end
+	return C.is_command(text) and not ((C.runs_code(text) ~= nil or C.continues(text)) and not_omp(ctx, pane))
+end
+
+-- Acts that only a live omp takes, on a pane Tern hibernated: a slash command,
+-- code or omp's continue shortcut (Tern would send it as a prompt), and what
+-- goes to omp's transcript or composer. The record waits, unacked, while the
+-- pane wakes (`verbs.wake`), and the pane's later records wait behind it. A
+-- plain prompt does not wait: `ask` wakes the pane by itself.
+local function needs_wake(cx: any, record: C.Action, ctx: Ctx): boolean
+	local agent = Model.by_pane(ctx.agents, record.pane)
+	local identity = record.identity
+	if agent == nil or identity == nil or not Actions.identity_ok(agent, identity) then
+		return false
+	end
+	local payload = record.payload
+	if record.act == "edit-turn" then
+		-- The block waits for the wake only when it knew of it (`wake`): else
+		-- it gives the edit up first, and omp would rewind after that.
+		if agent.sleep == "asleep" then return payload ~= nil and payload.wake == true end
+	elseif record.act == "send" then
+		local text = if payload ~= nil and payload.literal ~= true then payload.text else nil
+		if type(text) ~= "string" or not omp_runs(ctx, agent.pane, C.reply_text(agent.program, text), nil) then
+			return false
+		end
+	elseif record.act ~= "undo-rewind" then
+		return false
+	end
+	return agent.sleep == "asleep" or (agent.state == "idle" and ctx.verbs.unsure(cx, agent.pane, ctx.now))
+end
+
+-- How old a record may be when its wake ends (s): each limit that applies.
+-- An edit's block gives up WAKE_S and its own 15 s after the send
+-- (roster.luau), or those 15 s alone when it saw the pane awake (`unsure`).
+-- A block takes a record of another window as unanswered after
+-- TIME.list_stale_s.
+local EDIT_WAKE_S = 50
+local EDIT_LOOK_S = 8
+local REMOTE_WAKE_S = C.TIME.list_stale_s - 5
+
+-- One look at a record's wake: nil while it goes on, else the record's ack.
+local function act_awake(cx: any, record: C.Action, ctx: Ctx, run: (record: C.Action) -> C.Ack?): C.Ack?
+	local pane = record.pane :: number
+	local agent = Model.by_pane(ctx.agents, pane)
+	local session = require("./rewind_card").session_of(agent)
+	local held = wakes[record.id]
+	if held == nil then
+		held = { session = session, state = {} }
+		wakes[record.id] = held
+	end
+	local status, why = ctx.verbs.wake(cx, pane, held.state, ctx.now)
+	local limit = if record.window ~= nil then REMOTE_WAKE_S else math.huge
+	if record.act == "edit-turn" then
+		limit = math.min(limit, if record.payload ~= nil and record.payload.wake == true then EDIT_WAKE_S else EDIT_LOOK_S)
+	end
+	if status ~= "failed" and ctx.now - record.at > limit then
+		status, why = "failed", "the agent did not wake in time"
+	elseif status == "ready" and held.session ~= nil and session ~= nil and session ~= held.session then
+		-- omp's own session (the identity has Tern's): you opened another one
+		-- in the pane meanwhile.
+		status, why = "failed", "its session changed"
+	end
+	if status == nil then
+		return nil
+	end
+	wakes[record.id] = nil
+	if status ~= "ready" then
+		return make_ack(ctx, if record.act == "send" then "not_sent" else "refused", why)
+	end
+	-- The resumed omp can start its idle state anew: the identity takes the
+	-- new start. `needs_wake` checked the whole identity before the wake, and
+	-- another state, folder or session still refuses.
+	if agent ~= nil and record.identity ~= nil then
+		agent.sleep = nil
+		record = table.clone(record)
+		record.identity = table.clone(record.identity :: C.Identity)
+		;(record.identity :: C.Identity).since = agent.since
+	end
+	return run(record)
+end
+
 -- Handles the outbox's new records; returns the acks to write, whether they
 -- differ from `acks`, and the ids of the records the outbox holds (nil when it
 -- could not be read; `dispatch` takes them). A record runs at most once: its
@@ -1927,6 +2047,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	prune(asked, live_drafts, mine)
 	prune(dispatched, live_drafts, mine)
 	prune(pending_text, live_drafts, mine)
+	prune(wakes, live, mine)
 	-- A waiting answer's state goes with its record (ids start with the
 	-- roster's pane, so another roster's stay).
 	for id in waits do
@@ -1978,6 +2099,10 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			-- "the agent changed" (user, 2026-11-26). It waits for the list;
 			-- the pane's records that need no list (a transcript read) go on.
 			continue
+		elseif wakes[full.id] ~= nil or needs_wake(cx, full, ctx) then
+			ack = act_awake(cx, full, ctx, function(awake: C.Action): C.Ack?
+				return act(cx, awake, ctx)
+			end)
 		else
 			ack = act(cx, full, ctx)
 		end
@@ -2010,34 +2135,6 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		end
 	end
 	return out, changed, live
-end
-
--- Whether the agent in `pane` is listed with another program than omp
--- (Claude Code, Codex, Copilot). An agent with no program is taken for omp,
--- and so is one with an omp session (the host half found its omp session
--- file): Tern names the program by the first word of the line its shell
--- ran, so `cd /work && omp` lists as `cd` and `SIMUL_FEED_DIR=/x/feed omp`
--- as `feed` (sandbox, omp 19.5.1, 2026-12-12).
-local function not_omp(ctx: Ctx, pane: number): boolean
-	local agent = Model.by_pane(ctx.agents, pane)
-	if agent == nil or agent.omp_session ~= nil then
-		return false
-	end
-	local program = agent.program
-	return type(program) == "string" and program ~= "omp"
-end
-
--- What omp runs at once in its pane instead of sending it as a message (a
--- slash command, code, or its continue shortcut: Contracts.is_command).
--- Another agent has no omp composer: its code or lone `c` goes as a plain
--- text, as Tern takes it. A lone `c` picked to go after the turn waits in
--- omp's queue as before: omp takes the shortcut only at its submit, where it
--- would stop the running turn (`resume`).
-local function omp_runs(ctx: Ctx, pane: number, text: string, mode: C.Mode?): boolean
-	if C.continues(text) and mode == "follow_up" then
-		return false
-	end
-	return C.is_command(text) and not ((C.runs_code(text) ~= nil or C.continues(text)) and not_omp(ctx, pane))
 end
 
 -- Hands one send to its agent: a plain prompt to an idle agent (`ask`), or

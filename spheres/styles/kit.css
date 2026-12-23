@@ -351,6 +351,7 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 .kit-diff-l { display: flex; min-width: 0; }
 .kit-diff-m { flex: none; width: 2ch; }
 .kit-diff-t { flex: 1 1 0; min-width: 0; }
+.sf-editor.sf-act:is([data-role='kit-in'], [data-role='kit-in-m']) { cursor: text; }
 .kit-field .sf-editor:not(.focused) .sf-caret, .kit-cond-l .sf-editor:not(.focused) .sf-caret { display: none; }
 .kit-seg, .kit-chips, .kit-acts { display: flex; flex-wrap: wrap; gap: 5px; }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-seg .ar-btn { min-height: 28px; font-size: 12.5px; }
@@ -543,6 +544,9 @@ html.tn-touch .kit-layer .kbds { display: none; }
 .kit-st > .kit-half { flex: none; }
 .kit-st-t, .kit-st > .kit-unknown { min-width: 0; overflow: hidden; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
 .sf-region.sf-region .kit-st:is(.is-gain,.is-lose) { box-shadow: inset 0 0 0 1.5px var(--accent-ring); color: var(--sf-c-accent); }
+
+/* A fault's reason and bundle: a line of their own on a phone (below); elsewhere only the bundle shows, beside the name. */
+.kit-rw { display: contents; }
 
 @media (max-width: 900px) {
 	.kit-g-p:not(.is-keep) { display: none; }
@@ -1049,7 +1053,17 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	:where(html.tn-touch) {
-		/* A new skill's row holds its two verbs: a 34 px pill in a 44 px target. While the reader
+		/* A fault's row has a second line under the name: its reason and its bundle. */
+		& .kit-r:has(> .kit-n > .kit-rw), & .kit-n:has(> .kit-rw) { min-height: 52px; }
+		& .kit-n:has(> .kit-rw) > :not(.kit-pick, .kit-pk-k, .kit-rw) { margin-bottom: 18px; }
+		& .kit-n > .kit-rw { display: flex; position: absolute; top: 28px; left: 43px; right: 6px; gap: 3px; }
+		& .sf-region .ar-app.is-kit .kit-rw > * { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--t2); font: 12.5px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
+		& .sf-region .ar-app.is-kit .kit-rw > .kit-bl { flex-shrink: 99; }
+		& .kit-rw > .kit-bl::before { content: '· '; }
+		/* Three verbs share a review's bar. */
+		& .sf-region.sf-region .kit-chipbar.is-review .ar-btn { padding: 0 8px; }
+		& .sf-region.sf-region .kit-chipbar.is-review .ar-btn.kit-del { margin-left: 4px; }
+		/* A review's row holds its two verbs: a 34 px pill in a 44 px target. While the reader
 		   selects, a cover makes the whole row the target. */
 		& .kit-ra { flex: none; align-items: center; gap: 2px; max-width: 60%; }
 		& .sf-region.sf-region .kit-ra .ar-btn { flex: none; height: 44px; min-width: 44px; padding: 0; background: none; }
@@ -1082,7 +1096,17 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	:where(html.tn-touch) {
-		/* A new skill's row holds its two verbs: a 34 px pill in a 44 px target. While the reader
+		/* A fault's row has a second line under the name: its reason and its bundle. */
+		& .kit-r:has(> .kit-n > .kit-rw), & .kit-n:has(> .kit-rw) { min-height: 52px; }
+		& .kit-n:has(> .kit-rw) > :not(.kit-pick, .kit-pk-k, .kit-rw) { margin-bottom: 18px; }
+		& .kit-n > .kit-rw { display: flex; position: absolute; top: 28px; left: 43px; right: 6px; gap: 3px; }
+		& .sf-region .ar-app.is-kit .kit-rw > * { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--t2); font: 12.5px/1.3 var(--sans); white-space: nowrap; text-overflow: ellipsis; }
+		& .sf-region .ar-app.is-kit .kit-rw > .kit-bl { flex-shrink: 99; }
+		& .kit-rw > .kit-bl::before { content: '· '; }
+		/* Three verbs share a review's bar. */
+		& .sf-region.sf-region .kit-chipbar.is-review .ar-btn { padding: 0 8px; }
+		& .sf-region.sf-region .kit-chipbar.is-review .ar-btn.kit-del { margin-left: 4px; }
+		/* A review's row holds its two verbs: a 34 px pill in a 44 px target. While the reader
 		   selects, a cover makes the whole row the target. */
 		& .kit-ra { flex: none; align-items: center; gap: 2px; max-width: 60%; }
 		& .sf-region.sf-region .kit-ra .ar-btn { flex: none; height: 44px; min-width: 44px; padding: 0; background: none; }

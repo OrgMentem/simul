@@ -109,7 +109,8 @@ function Walk.collect(st, node, path, out, parent)
 		return out
 	end
 	local act = p.actions and p.actions.click
-	if not act and has(class, "ar-keep-control") then act = keep_act(node) end
+	-- What the tap field does, not the button's own click, which can only keep the caret (`kit-field-stay`).
+	if has(class, "ar-keep-control") then act = keep_act(node) or act end
 	if act and not SURFACES[act] then
 		table.insert(out, { id = Walk.identity(st, act), act = act, node = node, path = path })
 	end

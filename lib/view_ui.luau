@@ -1,6 +1,8 @@
 --!strict
 -- Wire-shape builders shared by the Simul and Spheres views.
 
+local LogoImage = require("./logo_image")
+
 local U = {}
 
 local builders: any = nil
@@ -90,7 +92,7 @@ end
 
 -- An image as a mark: a project's tile or a sphere's logo.
 function U.logo(blob: string): any
-	return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
+	return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = LogoImage.shown(blob) }) })
 end
 -- A toggle's lit pill (base.css `.ar-pill`): the lit segment's first child.
 -- Its motionKey stays the same whichever segment is lit, so the toggle's

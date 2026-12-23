@@ -10,7 +10,7 @@ local StartBudget = require("./start_budget")
 local Walk = require("./kit_walk")
 local Kit = {}
 local states = setmetatable({}, { __mode = "k" })
-local remember
+local write_records
 local SEEN = "kit_reviewed_v1"
 local LEFT = "kit_faults_left_v1"
 local TOUR_SEEN = "kit_tour_seen_v1"
@@ -137,11 +137,17 @@ function Kit.init(ui, api, saved, callbacks)
 	st.close_tried = {}
 	st.local_undo = saved.local_undo
 	st.restore_record = function(record)
-		while record do
-			remember(st, record.fault, record.key, record.previous, { key = record.back, stamp = record.back_stamp })
-			record = record.before
+		local fault, changes = record.fault, record.records
+		if not changes then
+			-- An Undo that a version before 0.470.2 saved: one record inside the other.
+			changes = {}
+			while record do
+				table.insert(changes, { key = record.key, stamp = record.previous })
+				table.insert(changes, { key = record.back, stamp = record.back_stamp })
+				record = record.before
+			end
 		end
-		if st.active then st.callbacks.render() end
+		write_records(st, fault, changes)
 	end
 	-- Installing Spheres for Kit reloads every plugin: the asked form survives it.
 	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
@@ -294,10 +300,34 @@ function Kit.queue(st, act)
 	st.callbacks.render()
 end
 
+-- The item that `key` names after a change moved it (Move to…, Move to Kit):
+-- the one of its kind and name that the rows before this reply did not have. None when two moved, or two came:
+-- which is which is a guess.
+local function moved_to(st, key)
+	local prior = st.prior_keys
+	if not prior or prior[key] == nil or st.model.by_key[key] ~= nil then return nil end
+	local parts = string.split(key, "\0")
+	local kind, name = parts[1], parts[#parts]
+	for other in prior do
+		if other ~= key and st.model.by_key[other] == nil then
+			local each = string.split(other, "\0")
+			if each[1] == kind and each[#each] == name then return nil end
+		end
+	end
+	local found
+	for _, item in st.model.by_name[kind .. "\0" .. name] or {} do
+		if prior[item.key] == nil then
+			if found then return nil end
+			found = item.key
+		end
+	end
+	return found
+end
+
 -- `mode`: "full" or "light" for a scan; "cache" for the last full reply from
 -- disk and "paint" for a light reply before the first full one. Those two only
 -- show rows: they start no other check and change no state of their own.
-local settle
+local settle, settle_budget
 local function receive(st, data, mode)
 	local light, shown = mode == "light", mode == "cache" or mode == "paint"
 	-- A hidden page starts no reads of its own: the next open does.
@@ -319,6 +349,7 @@ local function receive(st, data, mode)
 		end
 		if not quiet then Sources.refresh_after(st) end
 	end
+	Write.sort_picks(st)
 	-- The scan after a change shows its result: the pending mark on its cell goes.
 	if mode == "full" and st.optimistic and st.optimistic.done then st.optimistic = nil end
 	if not shown and st.undo and data.closedAdoptions and table.find(data.closedAdoptions, st.undo.id) then
@@ -335,6 +366,17 @@ local function receive(st, data, mode)
 			if not st.model.by_key[old] then old, new = new, old end
 			local item = st.model.by_key[old] and st.model.items[st.model.by_key[old]]
 			if item and not st.model.by_key[new] then Write.moved(st, new, old, item.name, item.kind) end
+		end
+		-- An item that a change moved to another bundle: its details stay open, and what the reader typed goes along.
+		local held = { [st.selected or ""] = true, [st.fields and st.fields.item or ""] = true }
+		for _, sheet in st.left_fields or {} do held[sheet.item] = true end
+		for _, drafts in { st.field_drafts, st.project_drafts } do
+			for key in drafts do held[key] = true end
+		end
+		for key in held do
+			local to = moved_to(st, key)
+			local item = to and st.model.items[st.model.by_key[to]]
+			if item then Write.moved(st, key, to, item.name, item.kind) end
 		end
 		for _, drafts in { st.field_drafts, st.project_drafts } do
 			for key in drafts do
@@ -372,16 +414,20 @@ local function receive(st, data, mode)
 	end
 end
 
+-- The budget sheet closes once its sphere is gone or under its budget; estimates have no say.
+function settle_budget(st)
+	local panel = st.proactive_panel
+	if type(panel) == "table" and panel.kind == "budget" and not st.provisional and not st.model.cost_warnings[panel.sphere] then
+		st.proactive_panel = nil
+	end
+end
+
 -- The sphere column and the open item for the current model: after a scan,
 -- and on an open that keeps the rows it has.
 function settle(st)
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
-	-- The budget sheet closes once its sphere is gone or under its budget; estimates have no say.
-	local panel = st.proactive_panel
-	if type(panel) == "table" and panel.kind == "budget" and not st.provisional and not st.model.cost_warnings[panel.sphere] then
-		st.proactive_panel = nil
-	end
+	settle_budget(st)
 	local key = st.selected or st.restoring
 	local found = key and st.model.by_key[key] ~= nil
 	st.selected = if found then key else nil
@@ -529,6 +575,7 @@ local function apply(st, data, mode)
 	end
 	if same then
 		Model.set_context(st.model, data)
+		settle_budget(st)
 		-- The folders to pick follow the projects folder, which the reach leaves out.
 		for _, col in data.columns do
 			for _, mine in st.model.columns do
@@ -769,17 +816,6 @@ function Kit.folded(st, source)
 	return fold == 0 or (fold == nil and source.kind == "rest")
 end
 
--- The item that `key` names after a change moved it (Move to…, Move to Kit):
--- the one of its kind and name that the rows before this reply did not have.
-local function moved_to(st, key)
-	local prior = st.prior_keys
-	if not prior or prior[key] == nil or st.model.by_key[key] ~= nil then return nil end
-	local parts = string.split(key, "\0")
-	for _, item in st.model.by_name[parts[1] .. "\0" .. parts[#parts]] or {} do
-		if prior[item.key] == nil then return item.key end
-	end
-	return nil
-end
 
 function Kit.progress(st)
 	if not st.model or not st.dirty then return end
@@ -873,40 +909,53 @@ end
 -- Learned skills to file and faults left as they are keep a record each,
 -- with 512 entries each, so a fault never pushes a learned skill back in.
 -- The faults' record also holds possible secrets called not a secret and
--- stack suggestions set aside (Not now). `stamp` nil drops the record.
--- `back`: a record to put back as it was (Undo), which never evicts.
--- Returns the stamp it replaced and the record it evicted to make room
--- (key, stamp), which Undo writes back.
-function remember(st, fault, key, stamp, back)
+-- stack suggestions set aside (Not now).
+-- `changes`: { key, stamp } each; no stamp drops the record. They are one
+-- write, so one that fails (it raises) changes nothing. `room`: the oldest
+-- other records go to stay within the limit, or nothing is written and the
+-- result is nil when these alone pass it. Undo asks for no room.
+-- Returns the changes that put every record back as it was.
+local RECORDS = 512
+function write_records(st, fault, changes, room)
 	local name = if fault then LEFT else SEEN
 	local ok, raw = pcall(st.api.kv.get, name)
 	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
-	local previous, evicted, evicted_at = records[key], nil, nil
-	if stamp ~= nil and not back then
-		local size, oldest, mtime = 0, nil, math.huge
-		for path, at in records do
-			size += 1
-			if type(at) == "number" and at < mtime then oldest, mtime = path, at end
+	local undo, ours, size = {}, {}, 0
+	for _ in records do size += 1 end
+	for _, change in changes do
+		local key, stamp = change.key, change.stamp
+		if not ours[key] then
+			ours[key] = true
+			table.insert(undo, { key = key, stamp = records[key] })
 		end
-		if size >= 512 and oldest and not records[key] then evicted, evicted_at, records[oldest] = oldest, records[oldest], nil end
+		size += (if stamp ~= nil then 1 else 0) - (if records[key] ~= nil then 1 else 0)
+		records[key] = stamp
 	end
-	records[key] = stamp
-	if back then records[back.key] = back.stamp end
+	if room and size > RECORDS then
+		local others = {}
+		for key, stamp in records do
+			if not ours[key] then table.insert(others, { key = key, stamp = stamp, at = if type(stamp) == "number" then stamp else 0 }) end
+		end
+		if #others < size - RECORDS then return nil end
+		table.sort(others, function(a, b) return if a.at ~= b.at then a.at < b.at else a.key < b.key end)
+		for i = 1, size - RECORDS do
+			records[others[i].key] = nil
+			table.insert(undo, { key = others[i].key, stamp = others[i].stamp })
+		end
+	end
 	Kv.shared(st.api, name, records)
 	if fault then st.left = records else st.seen = records end
 	mark(st)
-	return previous, evicted, evicted_at
+	return undo
 end
 
--- A set-aside applies at once; the foot names it with Undo (kit_write `local_change`), which puts the
--- record back as it was, and the oldest record that the set-aside evicted to stay within 512.
--- `before`: the record of the set-aside that the same press made just before; one Undo takes back both.
-local function set_aside(st, fault, key, stamp, what, before)
-	local previous, evicted, evicted_at = remember(st, fault, key, stamp)
-	local record = { fault = fault, key = key, previous = previous,
-		back = evicted or key, back_stamp = if evicted then evicted_at else previous, before = before }
-	Write.local_change(st, what, record)
-	return record
+-- A set-aside applies at once; the foot names it with Undo (kit_write `local_change`), which puts all of its
+-- records back as they were. False, with nothing written, when they do not fit the limit.
+local function set_aside(st, fault, changes, what)
+	local undo = write_records(st, fault, changes, true)
+	if not undo then return false end
+	Write.local_change(st, what, { fault = fault, records = undo })
+	return true
 end
 
 local function item_value(st, value)
@@ -1086,6 +1135,9 @@ function Kit.act(st, act, value)
 		return false
 	end
 	if act == "kit-display-stay" then return true end
+	-- A click in a field's text: the focus event does the rest, and the details around it take no click. The menus
+	-- go, as with any other click.
+	if act == "kit-field-stay" then st.display, st.add_menu = nil, nil; return true end
 	-- The + menu goes with any other tap.
 	if act == "kit-add" then
 		st.add_menu, st.display = not st.add_menu or nil, nil
@@ -1221,7 +1273,7 @@ function Kit.act(st, act, value)
 		local item = tonumber(stamp) == st.stamp and st.model.items[tonumber(index)]
 		local notice = item and st.model.row_notices[tonumber(n)]
 		if item and item.mtime and notice and notice.kind == "rule-secret" and notice.path == item.path then
-			set_aside(st, true, Model.notice_key(notice), item.mtime, "Mark " .. item.name .. " as not a secret")
+			set_aside(st, true, { { key = Model.notice_key(notice), stamp = item.mtime } }, "Mark " .. item.name .. " as not a secret")
 		end
 	elseif act == "kit-stack-later" and st.model then
 		-- Not now: the suggestion goes in its sphere until the package's version changes; Undo brings it back.
@@ -1232,7 +1284,7 @@ function Kit.act(st, act, value)
 		if st.proactive_panel == "suggestions" then st.proactive_panel = nil end
 		if notice and notice.kind == "stack-skills" then
 			if type(panel) == "table" and panel.kind == "stack-skills" then st.proactive_panel = nil end
-			set_aside(st, true, notice.left_key, if st.api.now then st.api.now() else os.time() * 1000,
+			set_aside(st, true, { { key = notice.left_key, stamp = if st.api.now then st.api.now() else os.time() * 1000 } },
 				"Set aside " .. notice.stack .. " in " .. notice.sphere)
 		end
 	elseif act == "kit-heavy" and st.model then
@@ -1346,23 +1398,29 @@ function Kit.act(st, act, value)
 		local item = item_value(st, value)
 		if item and item.mtime then
 			if st.review == "fault" then
-				if not item.notice and not item.proactive_fault and (item.fault or item.disabled) then
-					set_aside(st, true, Model.seen_key(item), item.mtime, "Dismiss " .. item.name)
+				if Model.can_dismiss(st, item) then
+					set_aside(st, true, { { key = Model.seen_key(item), stamp = item.mtime } }, "Dismiss " .. item.name)
 					st.selected = nil
 				end
 			elseif st.review and item.group.kind == "learned" then
-				set_aside(st, false, item.path, item.mtime, "Keep " .. item.name .. " in Learned")
+				set_aside(st, false, { { key = item.path, stamp = item.mtime } }, "Keep " .. item.name .. " in Learned")
 				st.selected = nil
 			end
 		end
 	elseif act == "kit-seen-picks" then
-		-- Keep of the picked new skills: at once, with one Undo for all of them.
-		local items = Write.new_picks(st)
-		if st.review == "new" and #items > 0 and value == Write.pick_token(st, items) then
-			local what = if #items == 1 then "Keep " .. items[1].name .. " in Learned" else "Keep " .. #items .. " skills in Learned"
-			local record
-			for _, item in items do record = set_aside(st, false, item.path, item.mtime, what, record) end
-			st.write.picked, st.selecting, st.chip_extra, st.selected = nil, nil, nil, nil
+		-- Keep of the picked new skills, or Dismiss of the picked faults: at once, with one Undo for all of them.
+		local items = Write.seen_picks(st)
+		if #items > 0 and value == Write.pick_token(st, items) then
+			local fault = st.review == "fault"
+			local what = if fault then "Dismiss " .. (if #items == 1 then items[1].name else #items .. " faults")
+				else "Keep " .. (if #items == 1 then items[1].name else #items .. " skills") .. " in Learned"
+			local changes = {}
+			for _, item in items do
+				table.insert(changes, { key = if fault then Model.seen_key(item) else item.path, stamp = item.mtime })
+			end
+			if set_aside(st, fault, changes, what) then
+				st.write.picked, st.selecting, st.chip_extra, st.selected = nil, nil, nil, nil
+			else st.write.error = "Pick no more than " .. RECORDS .. " items" end
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
 		local item = item_value(st, value)
@@ -1492,7 +1550,7 @@ function Kit.event(st, ev)
 	local project = ev.id:match("%.project%-field%.project$") ~= nil
 	if project and ev.ev == "focus" then
 		Write.leave_field(st)
-		st.project_focus, st.caret = true, ev.id
+		st.project_focus, st.caret, st.find = true, ev.id, nil
 		-- With the focus, so no reveal-only frame drops the caret.
 		st.callbacks.reveal(ev.id, "nearest")
 		st.callbacks.focus(ev.id)

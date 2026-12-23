@@ -171,27 +171,148 @@ local function transparent(bytes: string, mime: string): boolean
 	return false
 end
 
--- What to send Tern. It puts a transparent SVG on the light or dark ground
--- that shows it when the theme's own ground hides it (a black logo in a dark
--- theme), but no other image: a transparent one goes inside an SVG. It leaves
--- out an SVG that asks for the colour scheme, yet draws it in its first
--- colours, so that question goes.
-function Logo.drawn(bytes: string, mime: string, w: number, h: number): (string, string)
-	if mime == "image/svg+xml" then
-		return (string.gsub(bytes, "%(%s*prefers%-color%-scheme%s*:", "(x-color-scheme:")), mime
-	elseif transparent(bytes, mime) and #bytes * 4 / 3 + 300 < Logo.BYTES then
-		return string.format('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><image width="%d" height="%d" href="data:%s;base64,', w, h, w, h, mime)
-			.. Logo.base64(bytes) .. '"/></svg>', "image/svg+xml"
-	end
-	return bytes, mime
+-- Tern puts a transparent SVG on a light or dark ground when it reads better
+-- there than on the theme's own, also a red one that reads well on both. Simul
+-- shows a logo as its file is, and lets Tern do that only for one that nearly
+-- disappears in one of the themes (Logo.hidden).
+local MARK = "prefers-color-scheme" -- Tern leaves an SVG with this word as it is
+
+-- A logo with no ground of Tern's: only an SVG would get one.
+function Logo.plain(bytes: string, mime: string): string
+	if mime ~= "image/svg+xml" or string.find(bytes, MARK, 1, true) or #bytes + #MARK + 7 > Logo.BYTES then return bytes end
+	return bytes .. "<!--" .. MARK .. "-->"
 end
 
--- The file as an image blob id of the block.
+-- The same logo so that Tern gives it a ground: a PNG or WebP goes inside an
+-- SVG. An SVG that asks for the colour scheme loses the question, because Tern
+-- draws it in its first colours. Nil for one too large for that.
+function Logo.grounded(bytes: string, mime: string, w: number, h: number): string?
+	if mime == "image/svg+xml" then
+		return (string.gsub(bytes, "%(%s*prefers%-color%-scheme%s*:", "(x-color-scheme:"))
+	elseif #bytes * 4 / 3 + 300 >= Logo.BYTES then
+		return nil
+	end
+	return string.format('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><image width="%d" height="%d" href="data:%s;base64,', w, h, w, h, mime)
+		.. Logo.base64(bytes) .. '"/></svg>'
+end
+
+local SIDE_MEASURED = "48" -- pixels
+local DARK, LIGHT = 0.0137, 0.79 -- the luminance of a card in each theme
+local CONTRAST = 2 -- a pixel stands out from this contrast with the card on,
+local COLOUR = 0.4 -- or with a colour this strong (the largest channel less the smallest)
+local COLOUR_CONTRAST = 1.5 -- that on the dark card has this contrast: navy disappears there
+local SEEN = 0.2 -- a logo is hidden when less of it stands out
+local COVERED = 2 / 3 -- a logo that fills its tile brings its own ground
+
+-- Whether the picture in `bmp` nearly disappears on the dark or the light
+-- card; nil when these are not the pixels that sips writes.
+function Logo.hidden(bmp: string): boolean?
+	if #bmp < 54 or string.sub(bmp, 1, 2) ~= "BM" then return nil end
+	local depth = number("<I2", bmp, 29)
+	if depth == 24 then return false end -- nothing is transparent
+	local from, pixels = number("<I4", bmp, 11), buffer.fromstring(bmp)
+	if depth ~= 32 or from >= #bmp then return nil end
+	-- Each pixel counts by how opaque it is: a thin line has no full one.
+	local all, seen, on_dark, on_light = 0, 0, 0, 0
+	for at = from, #bmp - 4, 4 do
+		all += 1
+		local alpha = buffer.readu8(pixels, at + 3) / 255
+		if alpha > 0 then
+			seen += alpha
+			local b, g, r = buffer.readu8(pixels, at) / 255, buffer.readu8(pixels, at + 1) / 255, buffer.readu8(pixels, at + 2) / 255
+			local light = 0.2126 * r ^ 2.2 + 0.7152 * g ^ 2.2 + 0.0722 * b ^ 2.2 + 0.05
+			local strong = math.max(r, g, b) - math.min(r, g, b) >= COLOUR
+			if light / (DARK + 0.05) >= (if strong then COLOUR_CONTRAST else CONTRAST) then on_dark += alpha end
+			if strong or (LIGHT + 0.05) / light >= CONTRAST then on_light += alpha end
+		end
+	end
+	return seen > 0 and seen < all * COVERED and math.min(on_dark, on_light) < seen * SEEN
+end
+
+-- `panes`: the blocks that show the plain logo meanwhile.
+type Job = { panes: { [any]: boolean }, id: string, bytes: string, mime: string, w: number, h: number }
+local hidden: { [string]: boolean } = {} -- by the id of the plain logo
+local grounds: { [string]: string } = {} -- the id to draw in its place
+local waiting: { [string]: Job } = {} -- in the queue or measured now
+local queue: { Job } = {}
+local busy = false
+local ENDINGS = { ["image/svg+xml"] = ".svg", ["image/png"] = ".png", ["image/webp"] = ".webp" }
+
+-- Sends block `cx` the logo with a ground.
+local function send(cx: any, id: string, bytes: string?)
+	if bytes == nil then return end
+	local made, ground = pcall(function() return cx:blob(bytes, "image/svg+xml") end)
+	if made and type(ground) == "string" then grounds[id] = ground end
+end
+
+-- Measures the logos in the queue, one at a time: macOS draws each as a few
+-- plain pixels. Without that tool Tern's own rule holds for an SVG. The files
+-- have names of their own, so nothing left over from a run before a reload can
+-- stand for another logo.
+local function measure()
+	local job = table.remove(queue, 1)
+	busy = job ~= nil
+	if job == nil then return end
+	local folder = tern.plugin.data .. "/logo-pixels"
+	local stem = folder .. "/" .. string.gsub(job.id, "%W", "")
+	local from, to = stem .. ENDINGS[job.mime], stem .. ".bmp"
+	local function finish(done: boolean)
+		local ok, bmp = pcall(function() return tern.fs.read(to, 65536) end)
+		pcall(tern.fs.remove, from)
+		pcall(tern.fs.remove, to)
+		local result = if done and ok and type(bmp) == "string" then Logo.hidden(bmp) else nil
+		if result == nil then result = job.mime == "image/svg+xml" end
+		hidden[job.id], waiting[job.id] = result :: boolean, nil
+		tern.timer(0, measure)
+		local before = grounds[job.id]
+		if result then
+			local bytes = Logo.grounded(job.bytes, job.mime, job.w, job.h)
+			for cx in job.panes do send(cx, job.id, bytes) end
+		else
+			grounds[job.id] = nil -- from a load that could not be measured
+		end
+		if grounds[job.id] == before then return end
+		for cx in job.panes do pcall(function() cx:render() end) end
+	end
+	-- sips writes a file in place of a folder that is not there.
+	local started = tern.runtime.os == "macos" and pcall(function()
+		tern.fs.mkdir(folder)
+		tern.fs.write(from, job.bytes)
+		tern.process.run({ "/usr/bin/sips", "-s", "format", "bmp", "-Z", SIDE_MEASURED, from, "--out", to }, { timeout_ms = 5000 },
+			function(result: any) finish(result.status == 0) end)
+	end)
+	if not started then
+		finish(false)
+		-- A copy that could not be written says nothing about the logo: ask again.
+		if tern.runtime.os == "macos" then hidden[job.id] = nil end
+	end
+end
+
+-- The id to draw for logo `id` (Logo.load): the same, or with a ground.
+function Logo.shown(id: string): string
+	return grounds[id] or id
+end
+
+-- The file as an image blob id of the block. A logo that turns out hidden gets
+-- its ground a moment later, in another render (Logo.shown).
 function Logo.load(cx: BlockCx, path: string, home: string?): string?
 	local bytes, mime, w, h = Logo.read(tern.fs, path, home)
 	if bytes == nil then return nil end
-	local made, id = pcall(function() return cx:blob(Logo.drawn(bytes, mime :: string, w :: number, h :: number)) end)
-	return if made and type(id) == "string" then id else nil
+	local made, id = pcall(function() return cx:blob(Logo.plain(bytes, mime :: string), mime :: string) end)
+	if not made or type(id) ~= "string" then return nil end
+	if hidden[id] then
+		send(cx, id, Logo.grounded(bytes, mime :: string, w :: number, h :: number))
+	elseif waiting[id] then
+		waiting[id].panes[cx] = true
+	elseif hidden[id] == nil and (mime == "image/svg+xml" or transparent(bytes, mime :: string)) then
+		waiting[id] = { panes = { [cx] = true }, id = id, bytes = bytes, mime = mime :: string, w = w :: number, h = h :: number }
+		table.insert(queue, waiting[id])
+		if not busy then
+			busy = true
+			tern.timer(0, measure)
+		end
+	end
+	return id
 end
 
 return Logo

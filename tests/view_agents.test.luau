@@ -1561,8 +1561,14 @@ do
 	asleep.sleep = "asleep"
 	local sleep_app = app_of(sleeping)
 	local sleep_card = card_of(sleep_app, asleep)
-	check("a sleeping pane shows its state and takes a reply, not a restart", Fake.by_key(sleep_card, "asleep") ~= nil
+	check("a hibernated pane reads as any idle card and takes a reply, not a restart", string.find(Fake.text(sleep_card), "asleep", 1, true) == nil
 		and Fake.path(sleep_app, C.path_editor("idle", 108)) ~= nil and not has_act(sleep_card, "restart=108"))
+	check("a hibernated pane says nothing of a wake before you ask for one", string.find(Fake.text(sleep_card), "Waking", 1, true) == nil)
+	local waking = require("../lib/reply").draft(sleeping.ui, asleep, NOW)
+	waking.state, waking.sent_text, waking.id = "sending", "/compact", "900.b1.9"
+	check("a send to it says that the agent wakes", string.find(Fake.text(card_of(app_of(sleeping), asleep)), "Waking the agent", 1, true) ~= nil)
+	asleep.sleep = nil
+	check("and no longer once omp is back", string.find(Fake.text(card_of(app_of(sleeping), asleep)), "Waking the agent", 1, true) == nil)
 	-- Needs-you and idle cards ignore stream data and subagents, and keep their message.
 	local subs = { { name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/a/b.md" } } }
 	for _, pane in { 108, 101 } do

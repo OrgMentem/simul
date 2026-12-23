@@ -832,7 +832,6 @@ html.tn-touch .ar-card.is-open {
 	color: var(--t3);
 }
 /* Dismissed check; "auto" for auto dismissal. */
-.ar-card-asleep,
 .ar-card-dismissed {
 	flex: none;
 	display: flex;
@@ -1873,9 +1872,9 @@ html.tn-touch .ar-card.is-open {
    taps (base.css `.ar-keep-active`), so a thumbnail no longer opened Tern's
    image viewer. The thumbnail takes its own tap again: the viewer opens, and
    on the iPhone the keyboard may go down (user, 2026-12-14: "check an image
-   can be tapped to open larger"). The tile's name, size and gaps keep the
-   field, so a drag that starts there still scrolls the row with the
-   keyboard up. */
+   can be tapped to open larger"). An image's tap area is its whole tile
+   (`.ar-attach` below); the gaps between tiles keep the field, so a drag that
+   starts there still scrolls the row with the keyboard up. */
 .ar-reply-images.ar-keep-active .ar-attach .sf-image { pointer-events: auto; }
 @media (max-height: 500px) {
 	.ar-reply-images .ar-attach .sf-image,
@@ -1898,6 +1897,14 @@ html.tn-touch .ar-card.is-open {
 		height: 56px;
 		border-radius: 6px;
 		box-shadow: none;
+	}
+	/* The image's own tap covers the tile, so its name and size open the viewer
+	   too (user, 2026-12-23: "tapping the screenshot caption should open it").
+	   The × comes later in the tile and stays on top. `.sf-zoom`: Tern has the
+	   image and can open it. */
+	& > .sf-image.sf-zoom {
+		position: static;
+		&::after { content: ""; position: absolute; inset: 0; }
 	}
 	/* A paste still being saved from the clipboard: the thumbnail's place, with
 	   Tern's spinner, until the image replaces it. */

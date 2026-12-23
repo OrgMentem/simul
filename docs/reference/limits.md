@@ -254,10 +254,10 @@ See [Simul keys](keys.md) for lane navigation and
   again. It stays in Simul's paste folder until macOS clears it.
 - The chip shows in only one field at a time. A crew member's reply shows it
   only while you type in it.
-- On the phone, while you type, a tap on a thumbnail under the reply field
-  opens Tern's image viewer and closes the keyboard. A drag that starts on a
-  thumbnail also closes the keyboard; start the drag on the tile's name or
-  size to keep it open. Only the phone layout on the Mac was checked; the
+- On the phone, while you type, a tap on an image's tile under the reply field
+  opens Tern's image viewer and closes the keyboard. A drag that starts on the
+  tile also closes the keyboard; start the drag between or beside the tiles
+  to keep it open. Only the phone layout on the Mac was checked; the
   iPhone app may differ.
 - While you type a reply, a tap on an image in the card's text, such as a
   thumbnail over your message or a picture in the agent's reply, leaves the

@@ -86,10 +86,92 @@ do
 	Hibernate.attach(api, { window_key = function() return "" end }, woken, { [1] = true })
 	check("inspect: a later look counts again", woken[1].sleep == "asleep")
 	local why
-	local waker = fake({ answer = { status = 1, stderr = "Nothing resumes its program\n" } })
+	local waker = fake({ answer = { status = 1, stderr = "tern wake: Nothing resumes its program\n" } })
 	Hibernate.wake(waker, "w2", "/bin/tern", 9, function(reason) why = reason end)
 	check("inspect: a wake names the pane and its window, and gives Tern's reason", table.concat(waker.ran[1].argv, " ") == "/bin/tern wake 9 --window w2 --json"
 		and why == "Nothing resumes its program")
+end
+
+-- The wake for an act that needs a live omp: Tern takes it, the pane's program
+-- draws, then the outline of Simul's extension is a new one.
+do
+	local Hibernate = require("../lib/hibernate")
+	local RC = require("../lib/rewind_card")
+	local read_outline = RC.read_outline
+	local outline: any = nil
+	RC.read_outline = function() return outline, nil end
+	-- `wake`: what `tern wake` ends with; `hibernated`: what a look says of the
+	-- pane (nil: the answer lacks it).
+	local function world(wake, hibernated)
+		local api = fake({})
+		api.answer = { wake = wake, hibernated = hibernated }
+		api.fs.read = function() error("no feed") end
+		api.json.decode = function(text)
+			if text == "null" then return nil end
+			return { panes = { { pane = 8, hibernated = false }, if api.answer.hibernated ~= nil then { pane = 9, hibernated = api.answer.hibernated } else nil } }
+		end
+		api.process.run = function(argv, _opts, callback)
+			table.insert(api.ran, argv[2])
+			callback(if argv[2] == "wake" then api.answer.wake else { status = 0, stdout = "{}" }, nil)
+		end
+		return api
+	end
+	local taken = { status = 0, stdout = "" }
+	local now = os.time()
+	local function step(api, wake, at, listed)
+		return Hibernate.step(api, "w2", "/bin/tern", 9, "s1", wake, at, listed ~= false)
+	end
+
+	local api, wake = world(taken, true), {}
+	check("wake: the first look starts it", step(api, wake, now) == nil and table.concat(api.ran, " ") == "wake")
+	outline = { at = now + 100 }
+	step(api, wake, now + 1)
+	check("wake: it waits while Tern shows the frozen screen, an outline or not", step(api, wake, now + 2) == nil and table.concat(api.ran, " ") == "wake inspect inspect")
+	api.answer.hibernated = false
+	outline = { at = now - 100 }
+	step(api, wake, now + 3)
+	wake.drew = now + 3
+	check("wake: the outline of the omp that was stopped does not count", step(api, wake, now + 4) == nil)
+	outline = { at = now + 4 }
+	check("wake: a new outline ends it", step(api, wake, now + 5) == "ready")
+
+	api, wake, outline = world(taken, false), {}, nil
+	step(api, wake, now)
+	step(api, wake, now + 1)
+	wake.drew = now + 1
+	check("wake: an omp without the extension is ready soon after it drew", step(api, wake, now + 2) == nil and step(api, wake, now + 1 + Hibernate.FEED_S) == "ready")
+
+	local refusal = { status = 1, stderr = "Nothing resumes its program\n" }
+	api, wake = world(refusal, true), {}
+	step(api, wake, now)
+	step(api, wake, now + 1)
+	local status, why = step(api, wake, now + 2)
+	check("wake: a refusal ends it with Tern's reason", status == "failed" and why == "the agent did not wake: Nothing resumes its program", tostring(why))
+	api, wake = world(refusal, false), {}
+	step(api, wake, now)
+	step(api, wake, now + 1)
+	check("wake: a refusal for a pane that is awake already is none", step(api, wake, now + 1 + Hibernate.FEED_S + 1) == "ready")
+	api, wake = world(taken, nil), {}
+	step(api, wake, now)
+	step(api, wake, now + 1)
+	check("wake: a pane Tern does not name is not taken as awake", wake.drew == nil and step(api, wake, now + RC.WAKE_S) == nil)
+	check("wake: a wake with no end fails", step(api, wake, now + RC.WAKE_S + 1) == "failed")
+
+	-- The list has the pane awake; the host's look can miss a new sleep.
+	api, wake = world(taken, false), {}
+	check("wake: a pane that is awake is only looked at", step(api, wake, now + 2, false) == nil and step(api, wake, now + 3, false) == "ready" and table.concat(api.ran, " ") == "inspect")
+	api, wake = world(taken, true), {}
+	Hibernate.woke(9, now)
+	step(api, wake, now + 4, false)
+	check("wake: a pane that sleeps unlisted wakes, and the list may say so", table.concat(api.ran, " ") == "inspect wake" and not Hibernate.unsure(9, now + 4)
+		and step(api, wake, now + 5, false) == nil)
+	Hibernate.woke(9, now)
+	Hibernate.woke(9, 0)
+	check("wake: an agent idle for less than Tern's shortest wait is awake, a longer one may not be", not Hibernate.unsure(9, now, now - 40)
+		and Hibernate.unsure(9, now, now - 60) and not Hibernate.unsure(9, now, nil))
+	Hibernate.woke(9, now)
+	check("wake: the host's look counts again later", Hibernate.unsure(9, now + 20) and not Hibernate.unsure(9, now + 21))
+	RC.read_outline = read_outline
 end
 
 do

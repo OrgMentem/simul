@@ -3,8 +3,10 @@
 -- Tern lost. Reuse the host's looks, including those at the other open windows.
 -- Tern sleeps and wakes panes itself (Settings › Agents › Hibernation): a
 -- reply through `cx.agents:ask` wakes the pane and waits for it, and opening
--- the pane wakes it too. Simul shows which panes sleep, and wakes one itself
--- only for a rewind from its card (lib/rewind_card.luau).
+-- the pane wakes it too. Cards do not say which panes sleep (user,
+-- 2026-12-23): Simul wakes one itself for what needs a live omp, a rewind
+-- from its card (lib/rewind_card.luau) and the acts of lib/actions.luau
+-- `needs_wake` (`step`), and says so at the control while it waits.
 local C = require("./contracts")
 local Kv = require("./kv")
 local Hibernate = {}
@@ -46,6 +48,20 @@ function Hibernate.woke(pane: number, now: number)
 	woken[pane] = now
 end
 
+-- Tern hibernates a pane by itself only after a minute idle or more, by its
+-- settings; a little less, as the two count from different moments.
+Hibernate.IDLE_S = 50
+
+-- Whether `pane`, idle `since` then, may sleep though the list has it awake:
+-- it was idle long enough since the host's last look, or Simul woke it so
+-- lately that the list calls it awake whatever that look says. An act that
+-- needs a live omp then looks for itself (`step`): the frozen screen can
+-- still show omp's composer, and Tern drops what goes there.
+function Hibernate.unsure(pane: number, now: number, since: number?): boolean
+	local at = woken[pane]
+	return (at ~= nil and now - at <= WOKEN_S) or (since ~= nil and now - since >= Hibernate.IDLE_S)
+end
+
 -- Asks Tern to wake `pane` of window `window` (its key). `done` gets nil once Tern took it
 -- (its program is still starting then), or why it did not. Tern's palette
 -- action wakes the focused pane only, so this goes through the CLI.
@@ -53,8 +69,87 @@ function Hibernate.wake(api: any, window: string, cli: string, pane: number, don
 	api.process.run({ cli, "wake", tostring(pane), "--window", window, "--json" }, { timeout_ms = 5000 }, function(result: any)
 		if result.status == 0 then return done(nil) end
 		local reason = if type(result.stderr) == "string" then string.match(result.stderr, "[^\r\n]+") else nil
-		done(if result.timed_out then "Tern did not answer" else reason or "Tern could not wake the pane")
+		done(if result.timed_out then "Tern did not answer" elseif reason ~= nil then (string.gsub(reason, "^tern wake: ", "")) else "Tern could not wake the pane")
 	end)
+end
+
+-- How long an omp whose program drew may take to write Simul's outline; one
+-- without Simul's extension never does.
+Hibernate.FEED_S = 4
+
+-- Whether `pane` still sleeps or wakes in a `tern inspect --json` answer; nil
+-- when the answer does not hold the pane.
+function Hibernate.asleep(info: any, pane: number): boolean?
+	for _, row in if type(info) == "table" and type(info.panes) == "table" then info.panes else {} do
+		if type(row) == "table" and row.pane == pane then return row.hibernated == true end
+	end
+	return nil
+end
+
+-- One look at the wake of `pane` for an act that types into omp or clicks in
+-- its transcript; the first starts it, with its state in `wake`. Until the
+-- resumed program drew, Tern shows the frozen screen, which drops both, and
+-- only `tern inspect` tells the two apart. Then the act waits for the outline
+-- of Simul's extension too, so its feed can confirm a command. A refused wake
+-- fails only while the pane still sleeps: it may have woken by itself. A pane
+-- the list does not call asleep (`listed` false) is looked at first, and
+-- woken only when it sleeps.
+function Hibernate.step(api: any, window: string, cli: string, pane: number, session: string?, wake: any, now: number, listed: boolean): (string?, string?)
+	local RC = require("./rewind_card")
+	local function look(done: (asleep: boolean?) -> ())
+		api.process.run({ cli, "inspect", "--window", window, "--json" }, { timeout_ms = 5000 }, function(result: any)
+			local ok, info = pcall(api.json.decode, if result.status == 0 then result.stdout else "null")
+			done(if ok then Hibernate.asleep(info, pane) else nil)
+		end)
+	end
+	if wake.at == nil then
+		wake.at = now
+		local function begin()
+			RC.begin_wake(api, wake, session, function(done: (string?) -> ())
+				Hibernate.wake(api, window, cli, pane, done)
+			end)
+		end
+		if listed then
+			begin()
+			return nil, nil
+		end
+		look(function(asleep: boolean?)
+			if asleep == false then
+				wake.awake = true
+				return
+			end
+			-- The list may show the sleep again, and the card that it wakes.
+			woken[pane] = nil
+			begin()
+		end)
+		return nil, nil
+	end
+	if wake.awake then
+		return "ready", nil
+	elseif wake.drew ~= nil then
+		local data = RC.read_outline(api, session)
+		if (data ~= nil and (wake.since == nil or data.at >= wake.since)) or now - wake.drew >= Hibernate.FEED_S then
+			Hibernate.woke(pane, now)
+			return "ready", nil
+		end
+		return nil, nil
+	elseif wake.refused ~= nil then
+		return "failed", "the agent did not wake: " .. wake.refused
+	elseif now - wake.at > RC.WAKE_S then
+		return "failed", "the agent did not wake: open its pane"
+	elseif wake.finished and not wake.looking then
+		wake.looking = true
+		local why = wake.why
+		look(function(asleep: boolean?)
+			wake.looking = false
+			if asleep == false then
+				wake.drew = os.time()
+			elseif why ~= nil then
+				wake.refused = why
+			end
+		end)
+	end
+	return nil, nil
 end
 
 function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: boolean }?)

@@ -210,7 +210,8 @@ end
 -- send. Only for an omp at its prompt or working, with no send of the
 -- card's on its way or waiting in omp's queue (omp drops its queue when it
 -- rewinds), and a message the card holds whole (LIMIT.prompt cuts a longer
--- one). The pen names the turn it stands under (`rewind-edit=<pane>:<turn
+-- one). A pane Tern hibernated has it too: the send wakes the agent first.
+-- The pen names the turn it stands under (`rewind-edit=<pane>:<turn
 -- start>`), so a tap on a card drawn before the next prompt came does
 -- nothing. It is lit while you edit (a tap cancels), and breathes while omp
 -- rewinds (C11). A keep-typing tap (U.keep_tap): the phone's keyboard comes
@@ -220,7 +221,7 @@ end
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
 local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole: boolean): (any?, string?, string?)
-	if not whole or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or agent.sleep == "asleep" or (agent.state ~= "idle" and agent.state ~= "working") then
+	if not whole or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or (agent.state ~= "idle" and agent.state ~= "working") then
 		return nil, nil, nil
 	end
 	local draft = ctx.ui.drafts[tostring(agent.pane)]

@@ -59,8 +59,7 @@ do
 	check("with two or more requests, yes and no stay off; explain (long) stays", labels(Quick.items(list, ask, true)) == "explain|go|recap", labels(Quick.items(list, ask, true)))
 	local asleep = table.clone(ask)
 	asleep.sleep = "asleep"
-	local sleeping = labels(Quick.items(list, asleep))
-	check("a sleeping pane offers plain replies, not omp commands", string.find(sleeping, "yes", 1, true) ~= nil and string.find(sleeping, "go", 1, true) == nil, sleeping)
+	check("a hibernated pane offers what a live one does, omp's commands too", labels(Quick.items(list, asleep)) == labels(Quick.items(list, ask)), labels(Quick.items(list, asleep)))
 	local keys = Quick.keys(ask, Quick.items(list, ask))
 	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[11] == 3 and keys[16] == 4 and keys[17] == nil)
 	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 11 and Quick.at_key(list, ask, true, 1) == 11 and Quick.at_key(list, ask, false, 5) == nil)

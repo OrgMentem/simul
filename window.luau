@@ -4086,6 +4086,22 @@ local real_verbs = {
 			end)
 		end)
 	end,
+	unsure = function(cx: any, pane: number, now_s: number): boolean
+		local agent = Model.by_pane(agents, pane)
+		return Cross.Hibernate.unsure(pane, now_s, if agent ~= nil then agent.since else nil) or read_composer(cx, pane) == nil
+	end,
+	wake = function(cx: any, pane: number, state: { [string]: any }, now_s: number): (string?, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return "failed", "This folder is moving" end
+		local cli = tern_cli()
+		if cli == nil then return "failed", "the host half has not found the Tern CLI" end
+		local ok, status, why = pcall(function()
+			local agent = Model.by_pane(agents, pane)
+			return Cross.Hibernate.step(tern, cx:window_key(), cli, pane, require("./lib/rewind_card").session_of(agent), state, now_s, agent ~= nil and agent.sleep == "asleep")
+		end)
+		if not ok then return "failed", plain_error(status) end
+		if status == "ready" then Cross.poll_soon(0) end
+		return status, why
+	end,
 	-- The rewind on the card's Rewind here or Undo: a request file and the
 	-- extension's shortcut (lib/rewind_card.luau `RC.ask`). The third value
 	-- is the request's nonce, which the check waits for.
@@ -4793,6 +4809,12 @@ local fixture_verbs = {
 	end,
 	card_wake = function(_cx: any, _pane: number, _key: string, _req: string): (boolean, string?)
 		return false, "no pane of the fixture sleeps"
+	end,
+	unsure = function(_cx: any, _pane: number, _now_s: number): boolean
+		return false
+	end,
+	wake = function(_cx: any, _pane: number, _state: { [string]: any }, _now_s: number): (string?, string?)
+		return "failed", "no pane of the fixture sleeps"
 	end,
 	-- The fixture rewinds at once and answers at the check (by nonce).
 	card_to = function(_cx: any, pane: number, ask: any, _session: string?): (boolean, string?, string?)

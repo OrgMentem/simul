@@ -318,6 +318,10 @@ do
 			and has(ideas, "role-switch=26:smol"), table.concat(ids(ideas), " "))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
+local hibernated = Menus.agent(agent(23, "idle", "idle", { sleep = "asleep", omp_session = "s1", effort_configured = "high" }), "agents", NOW, roles) or {}
+check("an omp Tern hibernated offers the compaction, which wakes it, and no restart, role or effort", has(hibernated, "compact-open=23:now") and not has(hibernated, "restart=23")
+	and string.find(table.concat(ids(hibernated), " "), "role-", 1, true) == nil and string.find(table.concat(ids(hibernated), " "), "effort-set", 1, true) == nil, table.concat(ids(hibernated), " "))
+check("another agent Tern hibernated offers none", not has(Menus.agent(agent(24, "idle", "idle", { sleep = "asleep", program = "claude" }), "agents", NOW, roles) or {}, "compact-open=24:now"))
 check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "compact-open=21:now")
 	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "compact-open=22:now"))
 do

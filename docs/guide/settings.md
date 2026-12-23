@@ -88,9 +88,14 @@ the row does not show.
 
 When **Settings › Agents › Hibernate idle panes** is on in Tern, Tern stops
 the program of an idle pane to free memory. An agent that finished its turn
-counts as idle, also while its card waits in **Needs you**. You can still
-reply from the card, because Tern wakes the agent first, but you wait for omp
-to start, and slash commands need an awake agent.
+counts as idle, also while its card waits in **Needs you**.
+
+You can use the card as usual. A reply, a slash command, a quick action, **Edit
+& resend** and the rewind wake the agent first. The card shows **Waking the
+agent** while omp starts. When the agent does not wake, your text stays in the
+field, with the reason above it. Cards do not show which agents are hibernated.
+The menu entries that change the role or the effort come back when the agent is
+awake.
 
 **Keep Needs you awake** prevents that. Simul turns on Tern's **Keep pane
 awake** for each agent that needs you, and for the lead of a crew whose card
@@ -103,7 +108,7 @@ does nothing.
 - Each of these agents keeps its memory for as long as its card stays in
   **Needs you**. There is no time limit.
 - These agents start at once when Tern restarts.
-- An agent that already sleeps stays asleep until you reply or open its pane.
+- An agent that is already hibernated stays so until you use its card or open its pane.
 - Your own choice wins. Simul leaves a pane alone when **Keep pane awake** was
   already on. If you turn it off for an agent in **Needs you**, it stays off
   until the card leaves the lane.

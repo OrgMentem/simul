@@ -8,17 +8,19 @@ local Write = require("../spheres/lib/kit_write")
 local bundle = { kind = "sphere", path = "/alpha/.agents", label = "Alpha" }
 
 local function fixture(count)
-	local items, by_key = {}, {}
+	local items, by_key, by_name = {}, {}, {}
 	for i = 1, count do
 		local item = { index = i, kind = "skill", name = "skill-" .. i, group = bundle, path = `{bundle.path}/skills/skill-{i}/SKILL.md` }
 		item.key = Model.key(item)
 		items[i], by_key[item.key] = item, i
+		item.same_name = { item }
+		by_name["skill\0" .. item.name] = item.same_name
 	end
 	local calls, saved, clock = {}, {}, { at = 0 }
 	local st
 	st = {
 		stamp = 3, visit = 0, writes = 0, active = true, field_drafts = {},
-		model = { columns = {}, bundles = { bundle }, home = "/home", items = items, by_key = by_key },
+		model = { columns = {}, bundles = { bundle }, home = "/home", items = items, by_key = by_key, by_name = by_name },
 		api = { now = function() return clock.at end, json = { null = {} } },
 		callbacks = { focus = function() end, render = function() end,
 			save = function() table.insert(saved, st.recover_id or false); return true end },
@@ -374,16 +376,10 @@ do
 	Write.sync_fields(st)
 	assert(calls[3].input.fields.name == "renamed")
 	calls[3].done(renamed_reply(st, direct_id(calls[3])))
-	-- The rows hold the old name until the scan after the write answers.
-	st.pending = "full"
-	Write.sync_fields(st)
-	assert(st.left_fields[1].unsaved[1] == "description", "what waits stays while the scan runs")
-	st.pending = nil
+	-- The row has the new name before the scan after the write answers.
 	local item = st.model.items[1]
-	st.model.by_key[item.key] = nil
-	item.name, item.path = "renamed", `{bundle.path}/skills/renamed/SKILL.md`
-	item.key = renamed_key(st)
-	st.model.by_key[item.key], st.optimistic = 1, nil
+	assert(item.name == "renamed" and item.key == renamed_key(st) and st.model.by_key[item.key] == 1)
+	st.pending, st.optimistic = "full", nil
 	local before = #calls
 	Write.sync_fields(st)
 	local save
@@ -394,6 +390,20 @@ do
 	Write.sync_fields(st)
 	assert(st.left_fields == nil)
 	print("ok two fields of an item the reader left both save, across its rename")
+end
+
+do
+	-- A press that waits behind a rename of its item runs under the new name.
+	local st, calls = fixture(2)
+	open_fields(st)
+	leave(st, "name")
+	delete(st, 1)
+	calls[1].done(renamed_reply(st, direct_id(calls[1])))
+	st.optimistic = nil
+	Write.run_cell_queue(st)
+	local press = calls[#calls]
+	assert(press.input.op == "delete" and press.input.path == st.model.items[1].path and press.input.name == "renamed", "the press follows the rename")
+	print("ok a press that waits follows its item's rename")
 end
 
 do

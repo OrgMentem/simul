@@ -169,7 +169,7 @@ export type Facts = { agent: any, tokens: number, sized: boolean, window: number
 	standing: Cold.Compaction?, under: boolean, est: Estimate.Context, smol: string?, now: number }
 
 local function facts(ctx: any, agent: any): Facts?
-	if agent == nil or agent.omp == nil then return nil end
+	if agent == nil or not Menus.runs_omp(agent) then return nil end
 	local d, now = data(ctx), ctx.now
 	local key = Cold.model_key(agent.model_key) or ""
 	-- The feed's count, else the meter's share of the window (as Cold.facts

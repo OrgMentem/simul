@@ -168,6 +168,15 @@ local function make_verbs(world)
 		table.insert(world.calls, entry)
 	end
 	return {
+		-- `world.unsure`: the pane may sleep though the list has it awake.
+		unsure = function() return world.unsure == true end,
+		-- `world.wake`: nil while the pane wakes, "ready", or { "failed", why }.
+		wake = function(_cx, pane, state)
+			log("wake", pane, { first = next(state) == nil })
+			state.seen = true
+			if type(world.wake) == "table" then return world.wake[1], world.wake[2] end
+			return world.wake, nil
+		end,
 		ask = function(_cx, pane, text, literal, rewound, resend)
 			log("ask", pane, { text = text, literal = literal, rewound = rewound, resend = resend })
 			if world.ask_error ~= nil then
@@ -602,7 +611,8 @@ local function final_count(acks): number
 end
 
 -- A reply to a pane Tern hibernated goes by `ask`: Tern keeps it, wakes the
--- pane and sends it once omp is ready. A slash command needs the live pane.
+-- pane and sends it once omp is ready. A slash command needs the live pane:
+-- it waits, unacked, while Simul wakes it, and the pane's later records too.
 do
 	Actions.reset()
 	local world = new_world()
@@ -614,9 +624,106 @@ do
 	local reply = send("900.b1.1", "hello")
 	check("a reply to a sleeping pane goes to Tern, which wakes it", count(world, "ask") == 1)
 	check("the reply waits for omp's receipt while Tern wakes the pane", reply.status == "queued")
-	local command = send("900.b1.2", "/compact")
-	check("a slash command to a sleeping pane waits until it wakes", command.status == "not_sent"
-		and command.detail == "Choose Wake pane in Tern first" and count(world, "ask") == 1)
+	local held = box({ send_rec("900.b1.2", 81, "/compact"), rec("900.b1.3", "interrupt", { pane = 81, identity = identity(81) }) })
+	local acks = cycle(held, nil, ctx)
+	acks = cycle(held, acks, ctx)
+	check("a slash command to a sleeping pane waits while it wakes, and so does the act after it", ack_of(acks, "900.b1.2") == nil
+		and ack_of(acks, "900.b1.3") == nil and count(world, "wake", 81) == 2 and count(world, "steer") == 0 and count(world, "ask") == 1)
+	-- omp is back: its idle state can start anew.
+	world.wake = "ready"
+	ctx.agents[1].since = 250
+	acks = cycle(held, acks, ctx)
+	check("the command goes once, through omp's composer, when omp is back", count(world, "steer", 81) == 1 and last_call(world, "steer").text == "/compact"
+		and ack_of(acks, "900.b1.2").dispatch ~= nil and ack_of(acks, "900.b1.3") ~= nil, show(acks))
+	acks = cycle(held, acks, ctx)
+	check("the awake pane is not woken again, nor the command sent again", count(world, "wake", 81) == 3 and count(world, "steer", 81) == 1)
+end
+
+-- A wake that fails, an agent that changed and a pane that changed while it
+-- woke end the act with its reason; nothing reaches the pane.
+do
+	Actions.reset()
+	local world = new_world()
+	local function fresh(since: number?)
+		return make_ctx(world, { row(81, "idle", since or 100, { sleep = "asleep", program = "omp" }) })
+	end
+	world.wake = { "failed", "the agent did not wake: no session file" }
+	local acks = cycle(box({ send_rec("900.w1.1", 81, "/compact"), rec("900.w1.2", "edit-turn", { pane = 81, identity = identity(81), payload = { text = "Go", wake = true } }) }), nil, fresh())
+	check("a failed wake keeps the command unsent, with why", ack_of(acks, "900.w1.1").status == "not_sent" and ack_of(acks, "900.w1.1").detail == "the agent did not wake: no session file", show(acks))
+	check("a failed wake refuses an edit, with why", ack_of(acks, "900.w1.2").status == "refused" and count(world, "edit_turn") == 0 and count(world, "steer") == 0, show(acks))
+	local wakes = count(world, "wake")
+	acks = cycle(box({ send_rec("900.w1.3", 81, "/compact") }), nil, fresh(300))
+	check("an agent that is not the one you saw is not woken", ack_of(acks, "900.w1.3").status == "not_sent" and count(world, "wake") == wakes, show(acks))
+	world.wake = nil
+	local ctx = fresh()
+	local edit = box({ rec("900.w1.4", "edit-turn", { pane = 81, identity = identity(81), payload = { text = "Go", wake = true } }) })
+	acks = cycle(edit, nil, ctx)
+	check("an edit waits for the wake", ack_of(acks, "900.w1.4") == nil and count(world, "edit_turn") == 0)
+	world.wake = "ready"
+	ctx.agents[1].state = "working"
+	acks = cycle(edit, acks, ctx)
+	check("an agent that began to work meanwhile is not rewound", ack_of(acks, "900.w1.4").status == "refused" and count(world, "edit_turn") == 0, show(acks))
+	ctx = fresh()
+	acks = cycle(box({ rec("900.w1.5", "edit-turn", { pane = 81, identity = identity(81), payload = { text = "Go", wake = true } }) }), nil, ctx)
+	check("an edit goes once omp is back", ack_of(acks, "900.w1.5").status == "done" and count(world, "edit_turn", 81) == 1, show(acks))
+	-- An edit whose block did not know of the wake would rewind after the block
+	-- gave it up.
+	world.wake = nil
+	local edits = count(world, "edit_turn")
+	acks = cycle(box({ rec("900.w1.6", "edit-turn", { pane = 81, identity = identity(81), payload = { text = "Go" } }) }), nil, fresh())
+	check("an edit whose card saw the pane awake is refused at once", ack_of(acks, "900.w1.6").status == "refused" and count(world, "edit_turn") == edits, show(acks))
+	-- A pane can sleep before the list shows it: a command to one that may
+	-- looks first; a plain reply goes to Tern at once.
+	do
+		local again = new_world()
+		again.unsure = true
+		local live = make_ctx(again, { row(81, "idle", 100, { program = "omp" }) })
+		local second = box({ send_rec("900.w2.1", 81, "/compact") })
+		local got = cycle(second, nil, live)
+		check("a command soon after a wake looks at the pane first", ack_of(got, "900.w2.1") == nil and count(again, "wake", 81) == 1 and count(again, "steer") == 0, show(got))
+		again.wake = "ready"
+		got = cycle(second, got, live)
+		check("and goes once the pane is known to be awake", count(again, "steer", 81) == 1)
+		cycle(box({ send_rec("900.w2.2", 81, "hello") }), nil, live)
+		check("a plain reply does not wait for the look", count(again, "ask", 81) == 1 and count(again, "wake", 81) == 2)
+		again.wake = nil
+		local edit_soon = box({ rec("900.w2.3", "edit-turn", { pane = 81, identity = identity(81), payload = { text = "Go" } }) })
+		got = cycle(edit_soon, nil, live)
+		live.now += 9
+		got = cycle(edit_soon, got, live)
+		check("an edit whose pane sleeps again ends before its card gives up", ack_of(got, "900.w2.3").status == "refused" and count(again, "edit_turn") == 0, show(got))
+	end
+	-- Another session opened in the pane while it woke.
+	ctx = fresh()
+	ctx.agents[1].omp_session = "a"
+	local late = box({ send_rec("900.w1.7", 81, "/compact") })
+	acks = cycle(late, nil, ctx)
+	ctx.agents[1].omp_session, world.wake = "b", "ready"
+	acks = cycle(late, acks, ctx)
+	check("a command never goes to another session", ack_of(acks, "900.w1.7").detail == "its session changed" and count(world, "steer") == 0, show(acks))
+	-- A block gives up on another window's record after TIME.list_stale_s.
+	world.wake = nil
+	ctx = fresh()
+	local far = send_rec("900.w1.8", 81, "/compact")
+	far.window = "w2"
+	acks = cycle(box({ far }), nil, ctx)
+	ctx.now += C.TIME.list_stale_s - 4
+	acks = cycle(box({ far }), acks, ctx)
+	-- An edit has its own block's limit there too: that block saw the pane
+	-- awake and waits 15 s, not TIME.list_stale_s.
+	do
+		local other = new_world()
+		other.unsure = true
+		local there = make_ctx(other, { row(81, "idle", 100, { program = "omp" }) })
+		local edit_far = rec("900.w1.9", "edit-turn", { pane = 81, identity = identity(81), payload = { text = "Go" } })
+		edit_far.window = "w2"
+		local got = cycle(box({ edit_far }), nil, there)
+		there.now += 20
+		other.wake = "ready"
+		got = cycle(box({ edit_far }), got, there)
+		check("an edit from another window never rewinds after its card gave up", ack_of(got, "900.w1.9").status == "refused" and count(other, "edit_turn") == 0, show(got))
+	end
+	check("a wake for another window's roster ends before that roster gives up", ack_of(acks, "900.w1.8").status == "not_sent" and count(world, "steer") == 0, show(acks))
 end
 
 -- A send too long for the outbox waits in a file (lib/spill.luau): the window

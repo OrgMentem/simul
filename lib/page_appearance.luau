@@ -232,7 +232,7 @@ local function file_choices(ctx: C.ViewCtx, page: C.PageUi, current: string): an
 	local items = {}
 	for i, image in choices do
 		table.insert(items, choice("l" .. i, image.label, "ar-pg-logo", image.path == lit,
-			"page-file-pick=" .. Spheres.short(image.path, home), U.node("image", { blob = image.blob })))
+			"page-file-pick=" .. Spheres.short(image.path, home), U.node("image", { blob = LogoImage.shown(image.blob) })))
 	end
 	if search and search.finding or more then
 		table.insert(items, U.div("ar-pg-logo", { U.wait_spinner("Looking for images in the project") }, "wait"))

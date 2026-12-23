@@ -798,7 +798,7 @@ local function open_rule(extra)
 	press(st, "enter")
 	inputs.fields = { version = 1, fields = { { key = "alwaysApply", value = false, present = false },
 		{ key = "condition", value = { "x" }, present = true }, { key = "name", value = "lint", present = true },
-		{ key = "description", value = "Lint", present = true } } }
+		{ key = "description", value = "Lint", present = true }, { key = "globs", present = false } } }
 	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
 	body(st)
 	return st
@@ -851,6 +851,221 @@ for _, refused in { false, true } do
 	Kit.leave(st)
 end
 
+-- A click from one field to the next, as Tern sends it: the focus of the field, then the click that the innermost
+-- node with one takes.
+do
+	local focus
+	local st = open(nil, { focus = function(id) focus = id end })
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "name", value = "code-review", present = true },
+		{ key = "description", value = "Old words", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	-- The click act at the editor of field `name`, from its own node or the nearest around it.
+	local function act_at(name)
+		local act
+		local function down(node, near)
+			if type(node) ~= "table" then return end
+			local own = node.p and node.p.actions and node.p.actions.click or near
+			if node.p and node.p.key == "field-" .. name then
+				walk(node, function(each) if each.t == "editor" or each.k == "editor" then
+					act = each.p.actions and each.p.actions.click or own end end)
+			end
+			for _, child in node.c or {} do down(child, own) end
+		end
+		down((body(st)), nil)
+		return act
+	end
+	local function click(name)
+		local act = act_at(name)
+		field(st, name)
+		if act then Kit.event(st, { ev = "action", act = act }) end
+		body(st)
+	end
+	click("name")
+	press(st, "x")
+	click("description")
+	check("the next field has the caret", st.fields.focus == "description" and focus:match("field%-description%.editor$") ~= nil)
+	check("the field before it saves", assert(take("plan"), "no save").input.fields.name == "code-reviewx")
+	press(st, "z")
+	check("typing goes to the field, not to a shortcut", st.fields.buffers.description.text:find("z", 1, true) ~= nil)
+	click("description")
+	check("a click in the field in use stays in it", st.fields.focus == "description")
+	-- From Find, the project folder and the menus: the click gives the keys to the field alone.
+	for _, from in { "find", "project_focus", "display", "add_menu" } do
+		st.fields.focus = nil
+		st[from] = true
+		local before, query, project = st.fields.buffers.description.text, st.query.text, st.project.text
+		click("description")
+		press(st, "q")
+		check("a click from " .. from .. " gives the keys to the field", st[from] == nil and st.fields.buffers.description.text ~= before
+			and st.query.text == query and st.project.text == project)
+	end
+	Kit.leave(st)
+end
+
+-- From Find to the project folder: Find closes, and the folder field has the keys.
+do
+	local st = open_rule()
+	Kit.act(st, "kit-projects")
+	st.find = true
+	Kit.event(st, { ev = "focus", id = "main.app.body.kit.kit-item.body.ib.projects-box.project-field.project" })
+	local before, query = st.project.text, st.query.text
+	press(st, "z")
+	check("a click from Find closes it and gives the keys to the project folder", st.find == nil and st.project.text ~= before
+		and st.query.text == query)
+	Kit.leave(st)
+end
+
+-- Rows as a scan gives them after changes: `at` maps an item's index to its new path in alpha's own bundle.
+local function moved_scan(at, renamed)
+	local raw = scan()
+	for i, name in renamed or {} do raw.items[i].name = name end
+	for i, path in at do raw.items[i].path, raw.items[i].bundle = path, "/home/alpha/.agents" end
+	return raw
+end
+local function show(st, raw)
+	Kit.act(st, "kit-refresh")
+	reply(assert(take("scan"), "no scan"), raw)
+	body(st)
+end
+
+-- A refused name goes along with a move, without the refusal: it spoke of the old place.
+do
+	local st = open()
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "name", value = "code-review", present = true },
+		{ key = "description", value = "Old words", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	field(st, "name")
+	press(st, "x")
+	press(st, "tab")
+	reply(assert(take("plan"), "no save"), { version = 1, refused = "Already in /g", field = "name" })
+	check("a refused name says why", st.fields.errors.name == "Already in /g")
+	show(st, moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md" }))
+	check("the name goes along with a move, without the old refusal", st.fields.buffers.name.text == "code-reviewx" and st.fields.errors.name == nil)
+	Kit.leave(st)
+end
+
+-- What waits to save in an item the reader left follows the item to another bundle.
+do
+	local st = open()
+	local key = item_of(st, "code-review").key
+	st.left_fields = { { item = key, saving = "description", order = {}, conditions = {}, errors = {}, lists = {}, shown = {},
+		buffers = {}, original = {}, values = {}, presence = {}, writes = 0 } }
+	local left = st.left_fields[1]
+	show(st, moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md" }))
+	check("fields left before follow the move", left.item == item_of(st, "code-review").key and left.item ~= key)
+	Kit.leave(st)
+end
+
+-- Which item is which is a guess when two of one name go, or two come: the text goes to neither.
+for _, case in { "two go, one comes", "one goes, two come" } do
+	local st = open()
+	local two_go = case == "two go, one comes"
+	local other = "/g/other/code-review/SKILL.md"
+	if two_go then
+		local raw = scan()
+		raw.items[2].name, raw.items[2].path = "code-review", other
+		show(st, raw)
+	end
+	st.field_drafts = { [st.model.items[1].key] = { description = { text = "First", value = "Old words", present = true } } }
+	show(st, if two_go then moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md" })
+		else moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md", "/home/alpha/.agents/other/code-review/SKILL.md" }, { [2] = "code-review" }))
+	check(case .. ": the text goes to neither", next(st.field_drafts) == nil)
+	Kit.leave(st)
+end
+
+-- Add field and Add a regex, as Tern sends the click: the focus of the tap field, then the nearest click act.
+for _, act in { "kit-w-add-field=globs", "kit-w-add-regex" } do
+	local st = open_rule()
+	field(st, "description")
+	st.find = true
+	if act ~= "kit-w-add-regex" then Kit.act(st, "kit-w-add-field") end
+	local click
+	local function down(node, near)
+		if type(node) ~= "table" then return end
+		local own = node.p and node.p.actions and node.p.actions.click or near
+		if node.p and node.p.key == "keep-" .. act then click = own end
+		for _, child in node.c or {} do down(child, own) end
+	end
+	down((body(st)), nil)
+	Kit.event(st, { ev = "focus", id = "main.app.body.kit.kit-item.body.ib.kit-fields.x.keep-" .. act .. ".editor" })
+	if click then Kit.event(st, { ev = "action", act = click }) end
+	body(st)
+	local name = st.fields.focus
+	check(act .. " opens its field with the caret", name ~= nil and name ~= "description" and st.find == nil)
+	press(st, "z")
+	check("and takes the typing", st.fields.buffers[name].text:find("z", 1, true) ~= nil)
+	Kit.leave(st)
+end
+
+-- Add a regex saves the field it leaves.
+do
+	local st = open_rule()
+	field(st, "description")
+	press(st, "z")
+	Kit.act(st, "kit-w-add-regex")
+	local save = take("plan")
+	check("Add a regex saves the field before it", save ~= nil and save.input.fields.description == "Lintz" and st.fields.focus ~= "description")
+	Kit.leave(st)
+end
+
+-- The same two with Tab and Return.
+for _, label in { "Globs", "Add a regex" } do
+	local st = open_rule()
+	if label == "Globs" then Kit.act(st, "kit-w-add-field"); body(st) end
+	tab_to(st, label)
+	press(st, "enter")
+	local name = st.fields.focus
+	check("Return on " .. label .. " opens its field with the caret", name ~= nil)
+	press(st, "z")
+	check("and it takes the typing", st.fields.buffers[name].text == "z")
+	Kit.leave(st)
+end
+
+-- An item that moves to another bundle keeps what the reader typed, and its details stay open.
+do
+	local st = open()
+	local key = item_of(st, "code-review").key
+	cursor_to(st, "code-review")
+	press(st, "enter")
+	inputs.fields = { version = 1, fields = { { key = "name", value = "code-review", present = true },
+		{ key = "description", value = "Old words", present = true } } }
+	assert(take("fields"), "no fields read").done({ status = 0, stdout = "fields" })
+	st.field_drafts[key] = { description = { text = "Mine", value = "Old words", present = true } }
+	local moved = scan()
+	moved.items[1].path, moved.items[1].bundle = "/home/alpha/.agents/skills/code-review/SKILL.md", "/home/alpha/.agents"
+	Kit.act(st, "kit-refresh")
+	reply(assert(take("scan"), "no scan"), moved)
+	local now = item_of(st, "code-review").key
+	check("unsaved text goes along with a move", now ~= key and st.field_drafts[key] == nil and st.field_drafts[now].description.text == "Mine")
+	check("and the item stays open", st.selected == now)
+	-- Opened before the scan after a move: the fields that Kit could not read there are read at the new place.
+	Kit.act(st, "kit-close")
+	table.clear(requests)
+	Kit.act(st, "kit-row", st.stamp .. ":1")
+	assert(take("fields"), "no fields read").done({ status = 1, stdout = "" })
+	Kit.act(st, "kit-refresh")
+	reply(assert(take("scan"), "no scan"), scan())
+	check("an item opened while it moved reads its fields again", st.selected == item_of(st, "code-review").key and take("fields") ~= nil)
+	-- Two items of one name that move at once: neither text goes to the other.
+	local two = scan()
+	two.items[2].name, two.items[2].path = "code-review", "/g/other/code-review/SKILL.md"
+	Kit.act(st, "kit-refresh")
+	reply(assert(take("scan"), "no scan"), two)
+	local first = st.model.items[1].key
+	st.field_drafts = { [first] = { description = { text = "First", value = "Old words", present = true } } }
+	local both = scan()
+	both.items[1].path, both.items[1].bundle = "/shelf/skills/code-review/SKILL.md", "/shelf"
+	both.items[2].name, both.items[2].path = "code-review", "/shelf/other/code-review/SKILL.md"
+	Kit.act(st, "kit-refresh")
+	reply(assert(take("scan"), "no scan"), both)
+	check("text of two items that moved at once goes to neither", next(st.field_drafts) == nil)
+	Kit.leave(st)
+end
+
 -- What waits in an item's fields saves after the item closes, or after its rename while the scan runs; a press that
 -- waited leaves the caret in Find.
 do
@@ -889,14 +1104,11 @@ do
 	press(st, "tab")
 	written(rename, { selection = { { kind = "skill", path = "/g/skills/code-review/SKILL.md", name = "code-review" } },
 		renamed = { path = "/g/skills/code-reviewx/SKILL.md", name = "code-reviewx" } })
-	local check_scan = assert(take("scan"), "no scan after the rename")
-	cursor_to(st, "deploy")
-	check("the save waits for the scan", take("plan") == nil and st.left_fields ~= nil)
-	press(st, "/")
+	assert(take("scan"), "no scan after the rename")
+	check("the details stay open under the new name before the scan", st.selected == item_of(st, "code-reviewx").key and st.fields ~= nil
+		and Write.fields(st, item_of(st, "code-reviewx")) == st.fields)
 	focused = 0
-	local after = scan()
-	after.items[1].name, after.items[1].path = "code-reviewx", "/g/skills/code-reviewx/SKILL.md"
-	reply(check_scan, after)
+	cursor_to(st, "deploy")
 	local save = take("plan")
 	check("the description saves under the new name", save ~= nil and save.input.name == "code-reviewx" and save.input.fields.description == "Old wordszy")
 	check("a save that waited leaves the focus where it is", focused == 0)

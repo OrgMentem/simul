@@ -1347,6 +1347,234 @@ do
 		Kit.act(many, "kit-undo-local")
 		Kit.progress(many)
 		check("one Undo brings every kept skill back", many.new == count and #many.visible == count)
+		many.model.managed_on = "other-host"
+		check("a host that does not manage the Kit still offers Keep in the row", controls("second") == "Keep kit-seen=" .. at.second)
+		check("its foot has no bar before a set-aside", by_key({ c = View.footer(many) }, "kbar") == nil)
+		Kit.act(many, "kit-seen", at.second)
+		Kit.progress(many)
+		many.undo_folded = true
+		check("Keep on that host shows its Undo, and no Recent changes, which that host cannot open", many.new == count - 1
+			and foot("kit-undo-local") and not foot("kit-w-history") and visible(by_key({ c = View.footer(many) }, "kbar"), "Keep second in Learned"))
+		Kit.key(many, { name = "u" })
+		Kit.progress(many)
+		check("u takes that Keep back", many.new == count and not foot("kit-undo-local"))
+		many.model.managed_on = nil
+	end
+	do
+		local raw = scan(4344)
+		local dir = "/home/alpha/.agents"
+		local base = #raw.items
+		for _, item in {
+			{ name = "off-one", kind = "skill", disabled = true, mtime = 5 }, { name = "off-two", kind = "skill", disabled = true, mtime = 6 },
+			{ name = "lost-one", kind = "skill", mtime = 7 }, { name = "deploy", kind = "rule", mtime = 8 },
+			{ name = "fixed", kind = "skill", disabled = true, mtime = 9, owner = { kind = "package" } },
+		} do
+			item.path, item.bundle = dir .. "/" .. item.name .. "/SKILL.md", dir
+			table.insert(raw.items, item)
+		end
+		raw.columns[1].cells[tostring(base + 3)] = { state = "closed", reason = "Shadowed by /review/skills/lost-one/SKILL.md" }
+		raw.notices = { { kind = "rule-secret", path = dir .. "/deploy/SKILL.md", line = 17, action = { label = "Review rule" } } }
+		local many = page_with(raw)
+		local at = {}
+		for i, item in many.model.items do at[item.name] = many.stamp .. ":" .. i end
+		Kit.act(many, "kit-review", "fault")
+		Kit.progress(many)
+		local function row_of(name) return by_key(View.body(many, nil, phone), "r" .. at[name]:match("%d+$")) end
+		local function says(name)
+			local line = by_key(row_of(name), "reason").c
+			local out = { line[1].p.text .. " · " .. line[2].p.text }
+			for _, node in by_key(row_of(name), "verbs").c do table.insert(out, node.c[1].p.text .. " " .. (node.p.actions and node.p.actions.click or "off")) end
+			return table.concat(out, ", ")
+		end
+		local function foot(act) return any_node({ c = View.footer(many) }, function(p) return p.actions and p.actions.click == act end) end
+		local label = many.model.items[base + 1].group.label
+		local count = many.faults
+		check("a phone's row of an item off in its file says so, with Turn on and Dismiss",
+			says("off-one") == "Off in its file · " .. label .. ", Turn on kit-w-row-on=" .. at["off-one"] .. ", Dismiss kit-seen=" .. at["off-one"])
+		check("a Lost row names the item that took the name, with Rename", says("lost-one"):find("^Lost to ") ~= nil
+			and says("lost-one"):find("Rename kit-w-row-rename=" .. at["lost-one"] .. ", Dismiss", 1, true) ~= nil)
+		check("a possible secret's row opens its line and has no Dismiss",
+			says("deploy") == "Possible secret · Line 17 · " .. label .. ", Open line kit-proactive-line=" .. many.stamp .. ":1")
+		local hold = by_key(row_of("deploy"), "n").p.actions.hold
+		check("the secret's hold menu starts with Not a secret and ends with Delete", hold[1].label == "Not a secret" and hold[#hold].label == "Delete")
+		check("the phone leaves out the line of the notice that its row has",
+			(by_key(View.body(many, nil, phone), "proactive-1").p.class or ""):find("kit-ch-dk", 1, true) ~= nil)
+		Kit.act(many, "kit-chip-select")
+		for _, name in { "off-one", "off-two", "deploy", "fixed" } do Kit.act(many, by_key(row_of(name), "cover").p.actions.click:match("^[^=]+"), at[name]) end
+		check("an item that cannot move shows its pick", (by_key(row_of("fixed"), "pick").p.class or ""):find("is-on", 1, true) ~= nil)
+		local token = many.stamp .. ":" .. (base + 1) .. "," .. (base + 2) .. "," .. (base + 5)
+		check("Dismiss takes the picks that Kit can dismiss, also one that cannot move", foot("kit-seen-picks=" .. token) and foot("kit-w-picks-move"))
+		Kit.act(many, "kit-seen-picks", token)
+		Kit.progress(many)
+		check("Dismiss clears them together and keeps the secret", many.faults == count - 3 and by_key(View.body(many, nil, phone), "r" .. (base + 4)) ~= nil
+			and not many.selecting and many.local_undo.what == "Dismiss 3 faults")
+		Kit.act(many, "kit-undo-local")
+		Kit.progress(many)
+		check("one Undo brings every dismissed fault back", many.faults == count)
+
+		-- A batch is one write: a write that fails leaves no part of it, and no Undo is lost.
+		local LEFT = "kit_faults_left_v1"
+		local set, writes, fails = api.kv.set, 0, nil
+		api.kv.set = function(key, value)
+			if key == LEFT then
+				writes += 1
+				if fails and fails(writes) then error("disk full") end
+			end
+			set(key, value)
+		end
+		local function copy(value) local out = {}; for k, v in value or {} do out[k] = v end; return out end
+		local function same(a, b)
+			for k, v in a do if b[k] ~= v then return false end end
+			for k in b do if a[k] == nil then return false end end
+			return true
+		end
+		local function pick(names)
+			Kit.act(many, "kit-chip-clear")
+			for _, name in names do Kit.act(many, "kit-chip-pick", at[name]) end
+			Kit.progress(many)
+		end
+		local function dismiss() return pcall(Kit.act, many, "kit-seen-picks", token) end
+		pick({ "off-one", "off-two", "fixed" })
+		writes, fails = 0, function(n) return n == 2 end
+		check("Dismiss of three faults is one write", dismiss() and writes == 1)
+		fails = nil
+		Kit.act(many, "kit-undo-local")
+		Kit.progress(many)
+		pick({ "off-one", "off-two", "fixed" })
+		local before = copy(kv[LEFT])
+		fails = function() return true end
+		check("a Dismiss whose write fails dismisses nothing and keeps the picks", not dismiss() and same(copy(kv[LEFT]), before)
+			and #many.write.picked == 2 and #many.chip_extra == 1 and many.local_undo == nil)
+		fails = nil
+		dismiss()
+		fails = function() return true end
+		local undone = pcall(Kit.act, many, "kit-undo-local")
+		check("an Undo whose write fails stays", not undone and many.local_undo ~= nil)
+		fails = nil
+		Kit.act(many, "kit-undo-local")
+		Kit.progress(many)
+		check("the next press of that Undo brings all of them back", many.faults == count and many.local_undo == nil and same(copy(kv[LEFT]), before))
+
+		-- The files are older than every record, and the batch passes the limit by one.
+		local full = {}
+		for i = 1, 511 do full["old\t" .. i] = 100 + i end
+		kv[LEFT] = copy(full)
+		pick({ "off-one", "off-two" })
+		Kit.act(many, "kit-seen-picks", many.stamp .. ":" .. (base + 1) .. "," .. (base + 2))
+		local size = 0
+		for _ in kv[LEFT] do size += 1 end
+		check("a batch at the limit evicts an older record, never its own", size == 512 and kv[LEFT]["old\t1"] == nil
+			and kv[LEFT][Model.seen_key(many.model.items[base + 1])] == 5 and kv[LEFT][Model.seen_key(many.model.items[base + 2])] == 6)
+		Kit.act(many, "kit-undo-local")
+		check("its Undo puts the evicted record back", same(kv[LEFT], full))
+		kv[LEFT] = nil
+
+		-- An Undo that an earlier version saved, one record inside the other: its second dismissal evicted its first.
+		kv[LEFT] = { b = 6, old = 200 }
+		many.local_undo = { what = "Dismiss 2 faults", record = { fault = true, key = "b", back = "a", back_stamp = 5,
+			before = { fault = true, key = "a", back = "gone", back_stamp = 100 } } }
+		Kit.act(many, "kit-undo-local")
+		check("an Undo saved by an earlier version still works", same(kv[LEFT], { gone = 100, old = 200 }))
+		kv[LEFT] = nil
+
+		-- Keys act on the selection, never on the item under the cursor beside it.
+		local function sends(name)
+			local act, sent = Write.act, nil
+			Write.act = function(_, verb, _, item) sent = verb .. (if item then " " .. item.name else ""); return true end
+			Kit.key(many, { name = name })
+			Write.act = act
+			return sent
+		end
+		local function done()
+			local bar = by_key({ c = View.footer(many) }, "kbar")
+			return bar ~= nil and any_node(bar, function(p) return p.actions and p.actions.click == "kit-chip-clear" end)
+		end
+		pick({ "fixed" })
+		many.cursor_key = many.model.items[base + 1].key
+		check("with only a pick that cannot move, Backspace, Delete and m leave the item under the cursor",
+			not sends("backspace") and not sends("delete") and not sends("m") and many.chip_extra ~= nil)
+		check("a Mac pane's bar ends that selection", done())
+		many.selected = many.cursor_key
+		check("nor do they take an open item that is not picked", not sends("backspace") and not sends("m") and done())
+		many.selected = nil
+		Kit.act(many, "kit-chip-clear")
+		Kit.act(many, "kit-chip-select")
+		check("Select with no pick yet does the same", not sends("backspace") and not sends("m") and done())
+		many.selected = many.cursor_key
+		check("an open item keeps its keys while nothing is picked", sends("backspace") == "kit-w-delete off-one")
+		many.selected = nil
+		Kit.act(many, "kit-chip-pick", at["off-two"])
+		check("a pick that can move has the keys", sends("backspace") == "kit-w-picks-delete" and sends("m") == "kit-w-picks-move")
+		Kit.act(many, "kit-chip-clear")
+		check("with no selection the keys take the item under the cursor", sends("backspace") == "kit-w-delete off-one"
+			and sends("m") == "kit-w-move off-one" and not done())
+
+		-- An item's owner, or its name, changes under a pick.
+		pick({ "off-one", "off-two" })
+		local renamed = many.model.items[base + 2]
+		local new_path = dir .. "/off-new/SKILL.md"
+		Write.moved(many, renamed.key, Model.key({ kind = "skill", name = "off-new", path = new_path }), "off-new", "skill", new_path)
+		check("a rename keeps its pick", #Write.seen_picks(many) == 2 and many.model.items[base + 2].name == "off-new")
+		raw.items[base + 1].owner = { kind = "package" }
+		raw.items[base + 2].name, raw.items[base + 2].path = "off-new", new_path
+		Kit.act(many, "kit-refresh")
+		finish(raw)
+		drain_secrets()
+		Kit.progress(many)
+		at["off-one"] = many.stamp .. ":" .. (base + 1)
+		check("a pick that a scan finds with another owner stays one pick", #Write.seen_picks(many) == 2
+			and table.find(many.chip_extra or {}, many.model.items[base + 1].key) ~= nil)
+		Kit.act(many, "kit-chip-pick", many.stamp .. ":" .. (base + 2))
+		many.cursor_key = many.model.items[base + 2].key
+		check("once a scan leaves no pick that can move, the keys take nothing beside it", many.write.picked == nil and #many.chip_extra == 1
+			and not sends("backspace") and not sends("delete") and not sends("m"))
+		many.selected = many.cursor_key
+		check("nor the open item beside it", not sends("backspace") and not sends("m"))
+		many.selected = nil
+		Kit.act(many, "kit-chip-pick", many.stamp .. ":" .. (base + 2))
+		Kit.act(many, "kit-chip-pick", at["off-one"])
+		check("one tap unpicks it", #Write.seen_picks(many) == 1 and (by_key(row_of("off-one"), "pick").p.class or ""):find("is-on", 1, true) == nil)
+		Kit.leave(many)
+		api.kv.set = set
+	end
+	do
+		-- Items that cannot move have no limit of 24 picks.
+		local raw = scan(4345)
+		for i = 1, 513 do
+			table.insert(raw.items, { name = "plug" .. i, kind = "skill", path = "/home/alpha/.agents/plug" .. i .. "/SKILL.md", bundle = "/home/alpha/.agents",
+				disabled = true, mtime = i, owner = { kind = "package" } })
+		end
+		local many = page_with(raw)
+		Kit.act(many, "kit-review", "fault")
+		Kit.progress(many)
+		local function dismiss(n)
+			local keys = {}
+			for _, item in many.model.items do if #keys < n and item.name:match("^plug%d") then table.insert(keys, item.key) end end
+			many.selecting, many.chip_extra = true, keys
+			Kit.act(many, "kit-seen-picks", Write.pick_token(many, Write.seen_picks(many)))
+			Kit.progress(many)
+		end
+		local count = many.faults
+		dismiss(130)
+		local function depth(value)
+			local most = 0
+			if type(value) == "table" then for _, v in value do most = math.max(most, depth(v)) end; most += 1 end
+			return most
+		end
+		check("the saved Undo of a large batch stays flat", many.faults == count - 130 and depth(Kit.save(many)) < 10)
+		local reloaded = page_with(raw, Kit.save(many))
+		Kit.progress(reloaded)
+		Kit.act(reloaded, "kit-undo-local")
+		Kit.progress(reloaded)
+		check("that Undo works after a reload", reloaded.faults == count)
+		Kit.leave(reloaded)
+		many.local_undo = nil
+		many.left = kv.kit_faults_left_v1
+		dismiss(513)
+		check("a batch over the limit is refused and changes nothing", many.write.error == "Pick no more than 512 items"
+			and next(kv.kit_faults_left_v1 or {}) == nil and many.local_undo == nil and #many.chip_extra == 513)
+		Kit.leave(many)
+		kv.kit_faults_left_v1 = nil
 	end
 	verify_children(View.body(page, nil, wide))
 	verify_children(View.body(page, nil, phone))
@@ -4768,6 +4996,36 @@ do
 	Kit.act(page, "kit-budget")
 	Kit.act(page, "kit-heavy", "open:" .. page.stamp .. ":6")
 	check("an item in it closes the sheet and opens the item", page.proactive_panel == nil and page.selected ~= nil)
+	Kit.leave(page)
+
+	-- The timer's light scan, whose reach is the same: only the start figures change.
+	local tick
+	local timed = table.clone(api)
+	timed.timer = function(_, callback) tick = callback end
+	over.reach, over.fingerprint = "same", "budget-1"
+	page = Kit.init({}, timed, nil, { render = function() end, focus = function() end, reveal = function() end })
+	open_page(page)
+	while #requests > 0 do finish(over) end
+	Kit.act(page, "kit-budget")
+	local under = table.clone(over)
+	under.notices, under.fingerprint = {}, "budget-2"
+	under.contextCosts = { { sphere = "alpha", skills = 2, descriptionTokens = 400, startTokens = 20000 } }
+	local stamp = page.stamp
+	tick()
+	finish(under)
+	check("the budget sheet closes when a light scan brings its sphere under budget",
+		page.stamp == stamp and page.model.cost_by_sphere.alpha.startTokens == 20000 and page.proactive_panel == nil)
+	Kit.leave(page)
+
+	-- A heavy item under a path that Kit lists by another link: the button has no number, and its sheet has the figures.
+	over.notices[#over.notices].heavy = { { kind = "rule", name = "linked", path = "/home/beta/.agents/rules/linked.md", tokens = 200 } }
+	page = new_page(over)
+	local badge = by_key({ p = {}, c = View.footer(page) }, "budget")
+	check("the budget button stays without a number when its sheet lists no item",
+		badge ~= nil and by_key(badge, "n") == nil and badge.p.title == "alpha is over its start budget")
+	Kit.act(page, "kit-budget")
+	check("and its sheet shows the cost and the budget",
+		visible(View.sheet(page), "≈33k / 32k budget") and not has_heavy(View.sheet(page)))
 	Kit.leave(page)
 end
 

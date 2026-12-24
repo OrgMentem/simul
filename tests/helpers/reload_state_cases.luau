@@ -558,6 +558,17 @@ return { run = function(R)
 	end)
 	record()
 	T.check("the old text keeps its warning", new.state == "unconfirmed" and new.detail == "Delivery not confirmed", new.state)
+	for _, case in {
+		{ "draft", "failed", "failed" }, { "failed", "unconfirmed", "unconfirmed" }, { "unconfirmed", "failed", "unconfirmed" },
+	} do
+		local _, old_draft, new_draft, move = restarted(function(old, new)
+			old.state, old.detail = case[1], "of the old text"
+			new.state, new.detail = case[2], "of the new text"
+		end)
+		move()
+		T.check("a card that takes the old text warns: " .. case[1] .. " and " .. case[2], new_draft.buf.text == "First message.\n/compact"
+			and new_draft.state == case[3] and new_draft.detail == (if old_draft.state == case[3] then "of the old text" else "of the new text"), new_draft.state .. " " .. tostring(new_draft.detail))
+	end
 	-- The old pane can leave the list before the restart records the move.
 	for name, hold in {
 		["held"] = function(old) old.after_turn = true end,

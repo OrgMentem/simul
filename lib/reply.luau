@@ -1159,16 +1159,26 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes, console = draft.console, state = "not_sent", at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil
-			-- Text for another console, or for none, stays a row above the new
-			-- card's. The old text keeps its warning: a send that failed or may
-			-- have arrived.
+			local function warns(state: string): boolean
+				return state ~= "draft" and state ~= "sent" and state ~= "done"
+			end
 			local row = flights[#flights]
 			if not blank(Reply.typed(here)) and Reply.console(draft) ~= Reply.console(here) then
-				if row ~= nil and row.id == id and draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done" then
+				-- Text for another console, or for none, stays a row above the
+				-- new card's, with its own warning.
+				if row ~= nil and row.id == id and warns(draft.state) then
 					row.state, row.detail = draft.state :: any, draft.detail
 				end
-			elseif Reply.take(here, id) and draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done" then
-				here.state, here.detail, here.failed_at = draft.state, draft.detail, draft.failed_at
+			else
+				-- Either text keeps its warning: a send that failed or may have
+				-- arrived. The latter goes first: another send of it asks.
+				local state, detail, failed_at = here.state, here.detail, here.failed_at
+				if warns(draft.state) and state ~= "unconfirmed" then
+					state, detail, failed_at = draft.state, draft.detail, draft.failed_at
+				end
+				if Reply.take(here, id) and warns(state) then
+					here.state, here.detail, here.failed_at = state, detail, failed_at
+				end
 			end
 		end
 		moved = true

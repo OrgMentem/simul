@@ -86,6 +86,53 @@ printf '#!/bin/sh\n[ "$3" = rev-parse ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(co
 again "$root/slow:$root/bin" > "$root/slow.json"
 jq -e '.gaps == ["Scan time limit"]' "$root/slow.json" >/dev/null
 printf 'ok a later pass reuses Git facts until the checkout changes\n'
+# Facts older than an hour still answer at once while their stamps match, also
+# when git gives no answer; a pass that has git asks about them again.
+cache="$HOME/.cache/simul/project-inventory.json"
+again "$PATH" > /dev/null
+age() { jq -c '.repos |= map_values(.checked = 1)' "$cache" > "$root/aged"; cp "$root/aged" "$cache"; }
+age
+again > "$root/aged.json"
+jq -e '(.repos | length) == 2 and ([.rows[] | select(.repo)] | length) >= 2' "$root/aged.json" >/dev/null
+# A pass asks only for a short time, so a loaded machine needs more of them.
+renewed() {
+  for _ in 1 2 3 4 5 6 7 8; do
+    again "$PATH" > "$root/aged.json"
+    jq -e --argjson n "$1" '.gaps == [] and (.repos | length) == $n' "$root/aged.json" >/dev/null
+    if jq -e 'all(.repos[]; .checked > 1)' "$cache" >/dev/null; then return 0; fi
+  done
+  return 1
+}
+age
+renewed 2
+# A recheck whose worktree list is too slow keeps the facts it had.
+mkdir "$root/late"
+printf '#!/bin/sh\n[ "$3" = worktree ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/late/git"
+again > "$root/before.json"
+age
+again "$root/late:$root/bin" > "$root/late.json"
+[ "$(jq -cS '[.gaps, (.repos | sort_by(.key))]' "$root/late.json")" = "$(jq -cS '[.gaps, (.repos | sort_by(.key))]' "$root/before.json")" ]
+jq -e 'any(.repos[]; .checked > 1)' "$cache" >/dev/null
+# A repository known only from omp history is asked about again too.
+git init -q -b main "$root/only-history"
+git -C "$root/only-history" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm Fixture
+printf '{"type":"session","cwd":"%s"}\n' "$root/only-history" > "$root/custom/only.jsonl"
+again "$PATH" > /dev/null
+age
+renewed 3
+rm -rf "$root/only-history" "$root/custom/only.jsonl"
+# A repository whose .git file names a git folder of its own is cached too.
+git init -q -b main --separate-git-dir "$root/apart.git" "$root/projects/apart"
+git -C "$root/projects/apart" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm Fixture
+again "$PATH" > /dev/null
+again > "$root/apart.json"
+jq -e '.gaps == [] and any(.repos[]; .key | endswith("/apart.git"))' "$root/apart.json" >/dev/null
+# The last whole answer is saved for the next pane, for its owner only.
+last="$HOME/.cache/simul/project-inventory-last.json"
+[ "$(cat "$last")" = "$(cat "$root/apart.json")" ]
+[ "$(ls -l "$last" | cut -c1-10)" = "-rw-------" ]
+rm -rf "$root/projects/apart" "$root/apart.git"
+printf 'ok old Git facts answer at once and the last whole answer is saved\n'
 
 # A live pane's session file names its store. omp keeps each cwd's sessions in
 # a folder named for the cwd inside the store, so the walk lists the whole store

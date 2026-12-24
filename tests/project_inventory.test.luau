@@ -70,6 +70,7 @@ print("ok inventory joins checkouts and keeps Discovery separate from access")
 -- An open editor keeps its cards across a policy edit: a Hide projects the
 -- cached scan again, and a new request shows the last rows until its scan.
 local Host = require("../spheres/lib/inventory_host")
+local saved_files, open_panes = {}, {}
 local function encode(value)
 	if type(value) ~= "table" then return tostring(value) end
 	local keys = {}
@@ -82,8 +83,9 @@ end
 local runs, payloads = {}, {}
 local api = {
 	now = function() return now * 1000 end, getenv = function() return nil end, timer = function() end,
-	plugin = { dir = "/plugin" }, fs = { exists = function() return false end },
-	pane = { list = function() return {} end }, kv = { get = function() return nil end, set = function() end },
+	plugin = { dir = "/plugin" }, fs = { exists = function() return false end,
+		read = function(path) return assert(saved_files[path], "no file") end },
+	pane = { list = function() return open_panes end }, kv = { get = function() return nil end, set = function() end },
 	json = { encode = encode, decode = function(s) return payloads[s] end },
 	process = { run = function(_, _, done) table.insert(runs, done) end },
 }
@@ -112,6 +114,32 @@ finish(2)
 local _, _, done_info = Host.read(api, ctx, Spheres.read(place_bytes, home), home, place_bytes)
 assert(not done_info.pending and #done_info.gaps == 0)
 print("ok inventory keeps its cards across a policy edit")
+
+-- A new view shows the last whole scan at once. A pane that is gone since then
+-- keeps no card, and the scan stays pending with its gap.
+local later_bytes = string.gsub(bytes, '"/explicit":null', '"/explicit":null,"/later":null')
+local later_ctx = { ui = {}, now_ms = now * 1000, settings = { discovery = "30" } }
+open_panes = { { pane = 21, kind = "agent" } }
+local early, _, early_info = Host.read(api, later_ctx, Spheres.read(later_bytes, home), home, later_bytes)
+early = by_dir(early)
+assert(early["/src/demo"].live == "/tmp/side" and early["/clone/demo"] and not early["/named"])
+assert(early_info.pending and not early_info.unread and #early_info.gaps == 1 and #runs == 3)
+runs[3]({ status = 1, stdout = "" })
+local failed, _, failed_info = Host.read(api, later_ctx, Spheres.read(later_bytes, home), home, later_bytes)
+assert(by_dir(failed)["/src/demo"] and failed_info.gaps[1] == "Project inventory scan failed")
+print("ok a new view shows the last scan until its own")
+
+-- After a reload the worker's file stands in for that scan: Simul's copy of the
+-- module has seen no scan here.
+do
+	local Reloaded = require("../lib/inventory_host")
+	saved_files[home .. "/.cache/simul/project-inventory-last.json"] = "scan1"
+	local cards_now, _, reload_info = Reloaded.read(api, { ui = {}, now_ms = now * 1000, settings = { discovery = "30" } }, reg, home, bytes)
+	local shown_now = by_dir(cards_now)
+	assert(shown_now["/src/demo"] and shown_now["/clone/demo"] and not shown_now["/named"])
+	assert(reload_info.pending and not reload_info.unread and #reload_info.gaps == 1 and #runs == 4)
+end
+print("ok a view after a reload shows the saved scan until its own")
 
 -- The request stamp is the host's tern.now(); a window's app started its clock
 -- at another time. After a daemon restart the stamp is far below the app's

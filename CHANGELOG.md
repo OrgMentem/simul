@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.6
+
+- **Edit spheres** and the Spheres pages show your last known projects at once, also after Simul starts again, and update them when the scan ends.
+- The first project scan after a pause of an hour or more is much faster, and it no longer leaves out projects at first.
+
 ## Changes in 0.476.5
 
 - When you share an omp session with `/collab`, a guest's message now shows on the agent's card as the current prompt, with the guest's name. Before, the card kept your older prompt over the new reply. Restart the omp session to get this.

@@ -8,6 +8,42 @@ local EMPTY = { v = Inventory.VERSION, host = "local", rows = {}, repos = {}, ga
 local states = setmetatable({}, { __mode = "k" })
 local pending
 local cached = {}
+-- The last whole scan of any view, or false when there is none.
+local newest
+
+-- What a view shows until its first scan ends: the newest whole scan here, or
+-- the one the worker saved before a reload. A saved pane counts only while Tern
+-- still has it.
+local function last_known(api, home)
+	if newest == nil then
+		newest = false
+		local dir = api.getenv("XDG_CACHE_HOME")
+		if not dir or dir == "" then dir = home .. "/.cache" end
+		local ok, saved = pcall(function()
+			return api.json.decode(api.fs.read(dir .. "/simul/project-inventory-last.json", 2000000))
+		end)
+		if ok and type(saved) == "table" and saved.v == Inventory.VERSION and type(saved.rows) == "table"
+			and type(saved.repos) == "table" and saved.at then newest = saved end
+	end
+	if not newest then return nil end
+	local open = {}
+	for _, p in (Inventory.panes(api)) do
+		if p.state ~= "exited" then open[p.pane] = true end
+	end
+	local snapshot = table.clone(newest)
+	snapshot.rows = {}
+	for i, row in newest.rows do
+		if row.panes then
+			row = table.clone(row)
+			local panes = {}
+			for _, p in row.panes do if open[p.pane] then table.insert(panes, p) end end
+			row.panes = panes
+		end
+		snapshot.rows[i] = row
+	end
+	return snapshot
+end
+
 function Host.discovery(api)
 	local ok, value = pcall(api.kv.get, DISCOVERY)
 	return if ok and (value == "off" or value == "7" or value == "30") then value else Inventory.DEFAULT
@@ -41,10 +77,11 @@ local function start(api, home, req, key)
 		if snapshot then
 			-- A pass that stopped early goes on soon from the worker's cache; one
 			-- that could not save it would only repeat itself.
-			if #Inventory.lasting(snapshot.gaps) < #snapshot.gaps and not table.find(snapshot.gaps, "Project inventory cache") then next_scan = at + 3000 end
+			if #Inventory.lasting(snapshot.gaps) == #snapshot.gaps then newest = snapshot
+			elseif not table.find(snapshot.gaps, "Project inventory cache") then next_scan = at + 3000 end
 		else
 			local old = cached[key]
-			snapshot = table.clone(old and old.snapshot or EMPTY)
+			snapshot = table.clone(old and old.snapshot or last_known(api, home) or EMPTY)
 			snapshot.gaps = { "Project inventory scan failed" }
 			next_scan = at + 5000
 		end
@@ -109,11 +146,12 @@ function Host.read(api, ctx, reg, home, text)
 		state.fresh = nil
 	end
 	local snapshot = cache and cache.snapshot
+	if not snapshot and not state.last then state.last = last_known(api, home) end
 	if snapshot then
 		state.last = snapshot
 	elseif state.last then
-		-- A new request (a placement, a projects folder) keeps the last rows
-		-- until its own scan arrives. The gap keeps edits asking meanwhile.
+		-- A new view or request (a placement, a projects folder) keeps the last
+		-- rows until its own scan arrives. The gap keeps edits asking meanwhile.
 		if state.waiting_for ~= state.last then
 			state.waiting = table.clone(state.last)
 			state.waiting.gaps, state.waiting_for = EMPTY.gaps, state.last

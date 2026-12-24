@@ -18,7 +18,7 @@ export type IO = {
 }
 
 type Entry = {
-	good: Value?, key: string?, writer: string?,
+	raw: string?, good: Value?, key: string?, writer: string?, -- `raw`: the bytes `good` came from
 	attempt: number?, candidate: Value?, active: boolean, generation: number,
 	checked: number?, alive_at: number?, live: boolean?,
 }
@@ -859,9 +859,14 @@ function Feed.new(io: IO)
 		if not id then return entry end
 		local ok, raw = pcall(io.read, io.dir .. "/" .. id .. ".json", 65536)
 		if not ok or type(raw) ~= "string" or #raw > 65536 then return entry end
-		local decoded, value = pcall(io.decode, raw)
-		if not decoded then return entry end
-		value = Feed.validate(value, path)
+		-- An idle omp writes about once a minute: the same bytes hold the value
+		-- they held at the last read (no reader changes it), only older now.
+		local value: Value? = if raw == entry.raw then entry.good else nil
+		if value == nil then
+			local decoded, parsed = pcall(io.decode, raw)
+			if not decoded then return entry end
+			value = Feed.validate(parsed, path)
+		end
 		if not value or value.updated_at > now + 1 or now - value.updated_at > 120 then return entry end
 		local old = entry.good
 		if old then
@@ -883,7 +888,8 @@ function Feed.new(io: IO)
 			-- last one's check. A pane that wakes shows its feed at once.
 			entry.live, entry.alive_at, entry.checked = nil, nil, nil
 		end
-		entry.good, entry.key, entry.candidate = value, Feed.identity(value), value
+		if raw ~= entry.raw then entry.raw, entry.good, entry.key = raw, value, Feed.identity(value) end
+		entry.candidate = value
 		return entry
 	end
 

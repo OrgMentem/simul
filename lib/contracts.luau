@@ -334,6 +334,10 @@ end
 -- Tern may flatten `omp.turn.usage` into the assistant's text. Match only
 -- omp's final line: `[duration · ]N tok[ · $cost] this turn`.
 function Contracts.without_omp_turn_usage(text: string): string
+	-- The plain find first: the pattern is slow on a long text without the line.
+	if string.find(text, " this turn", 1, true) == nil then
+		return text
+	end
 	local stop = string.find(text, " this turn[ \t\r\n]*$")
 	if stop == nil then
 		return text

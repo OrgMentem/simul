@@ -274,7 +274,9 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 	-- can be a notice omp wrote when it resumed the session, which is never
 	-- the agent's text (OmpWords.RESUME_NOTICE).
 	local source = message
-	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
+	-- The plain find first: the pattern tries each byte of a long text.
+	if source ~= nil and string.find(source, OmpWords.RESUME_NOTICE, 1, true) ~= nil
+		and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
 		source = nil
 	elseif source ~= nil and agent.program == "omp" then
 		source = C.without_omp_turn_usage(source)

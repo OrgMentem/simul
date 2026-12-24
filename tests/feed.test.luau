@@ -531,12 +531,13 @@ local function rig(persistence: any?)
 			check("read bound", bound == 65536)
 			if state.mode == "read-error" then error("missing") end
 			if state.mode == "oversize" then return string.rep("x", 65537) end
-			return path
+			-- The file's bytes: they differ for each value, and for a broken file.
+			return (if state.mode == "decode-error" then "broken" else "") .. path .. "#" .. tostring(state.values[path])
 		end,
 		decode = function(raw)
 			state.decodes += 1
 			if state.mode == "decode-error" then error("bad json") end
-			return state.values[raw]
+			return state.values[(string.match(raw, "^(.-)#"))]
 		end,
 		run = function(argv, options, callback)
 			table.insert(state.calls, argv)
@@ -562,6 +563,7 @@ check("successful ps permits feed", value ~= nil and key == "42:900:3")
 check("read reuses poll IO", io.reads == 2)
 check("alive query", reader:alive(PATH, NOW) == true)
 reader:poll({ PATH, OTHER }, NOW + 1)
+check("unchanged bytes are not decoded again", io.reads == 4 and io.decodes == 2 and reader:read(PATH, NOW + 1) == value)
 check("ps cadence below sixty seconds", #io.calls == 1)
 check("heartbeat freshness boundary", not Feed.fresh(sample(), NOW + 90) and Feed.fresh(sample(), NOW + 89.99))
 check("one-second future timestamp tolerates clock flooring", Feed.fresh(sample(), NOW - 1))

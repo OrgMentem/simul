@@ -1609,6 +1609,9 @@ export type Dispatch = {
 	-- Actions.fingerprint of the text as sent (a slash command to omp goes as
 	-- lib/commands.luau `Commands.wire` gives it), as omp's receipts name it.
 	text_fp: string,
+	-- Actions.loose of that text: a receipt under this one is the send's when
+	-- none has `text_fp` (omp changed an emoticon).
+	loose_fp: string?,
 	-- When omp got its newest submission before this record was made (0:
 	-- none; nil: no receipts then): the send's receipt comes after it
 	-- (FEED.md §4.11).

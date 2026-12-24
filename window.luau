@@ -3834,7 +3834,7 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	local field, why, dock = read_composer(cx, pane)
 	-- A sleeping pane's frozen dock proves nothing about where omp sends.
 	local listed = Model.by_pane(agents, pane)
-	local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, true)
+	local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, "send")
 	if away ~= nil then
 		return false, away
 	end
@@ -3958,7 +3958,7 @@ local real_verbs = {
 		local field = nil
 		if not asleep then
 			local found, _, dock = read_composer(cx, pane)
-			local away = simul.elsewhere(dock, true)
+			local away = simul.elsewhere(dock, "send")
 			if away ~= nil then
 				return false, away
 			end
@@ -4465,7 +4465,7 @@ local real_verbs = {
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local field, why, dock = read_composer(cx, pane)
 		local listed = Model.by_pane(agents, pane)
-		local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock)
+		local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, "stop")
 		if away ~= nil then
 			return false, away
 		end
@@ -4919,6 +4919,15 @@ local real_verbs = {
 	-- 2026-11-02, also with the agent's tab in the background).
 	keys = function(cx: any, pane: number, text: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		-- omp's model and thinking chords change the subagent it shows.
+		local listed = Model.by_pane(agents, pane)
+		if listed == nil or listed.sleep ~= "asleep" then
+			local _, _, dock = read_composer(cx, pane)
+			local away = simul.elsewhere(dock, "keys")
+			if away ~= nil then
+				return false, away
+			end
+		end
 		return attempt(function()
 			cx:run(pane, text)
 		end)

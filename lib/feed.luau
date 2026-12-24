@@ -390,14 +390,19 @@ function Feed.fresh(value: any, now: number): boolean
 		and value.updated_at <= now + 1 and now - value.updated_at < Feed.FRESH_S
 end
 
+local function fingerprint(v: any): boolean
+	return text(v) and #v <= 40 and string.match(v, "^%d+:%x+$") ~= nil
+end
+
 -- omp's receipt for one submission (FEED.md §4.11): the fingerprint of its
 -- text (lib/actions.luau `Actions.fingerprint`), when omp got it, and what
 -- became of it: `held` (queued, or about to be taken), `taken` (it is in the
 -- conversation) or `back` (omp is free and did not take it: it is in omp's
 -- composer, or omp refused it).
 -- `via` says how it left `held` (from 0.392.0): `message`, `free` or
--- `composer`.
-export type Receipt = { fp: string, at: number, state: string, done_at: number?, via: string? }
+-- `composer`. `loose` is the fingerprint of the text's words alone (FEED.md
+-- §4.11; none without words, or from an older writer).
+export type Receipt = { fp: string, loose: string?, at: number, state: string, done_at: number?, via: string? }
 local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true }
 local RECEIPT_VIAS: { [string]: boolean } = { message = true, free = true, composer = true }
 
@@ -418,6 +423,7 @@ function Feed.receipts(value: any, session: string, now: number, pane: number?):
 		if type(row) == "table" and text(row.fp) and #row.fp <= 40 and string.match(row.fp, "^%d+:%x+$") ~= nil
 			and number(row.at) and text(row.state) and RECEIPT_STATES[row.state] and optional(row.done_at, number) then
 			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, done_at = row.done_at,
+				loose = if fingerprint(row.loose) then string.lower(row.loose) else nil,
 				via = if text(row.via) and RECEIPT_VIAS[row.via] then row.via else nil })
 		end
 	end
@@ -439,9 +445,6 @@ local COMPACTION_STATES: { [string]: boolean } = {
 export type SideRun = { fp: string, at: number, state: string, topic: string?, started_at: number?, qfp: string? }
 local SIDE_STATES: { [string]: boolean } = { waiting = true, started = true, not_started = true }
 
-local function fingerprint(v: any): boolean
-	return text(v) and #v <= 40 and string.match(v, "^%d+:%x+$") ~= nil
-end
 
 -- A method name as omp writes it (`remote`, `snapcompact`, ...); anything
 -- else reads as absent rather than reaching a label.

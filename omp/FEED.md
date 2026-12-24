@@ -673,7 +673,7 @@ and the masked answers come only from there.
 ### 4.11 Receipts of submissions
 
 `sends` is an array of at most 16 receipts, oldest first. Each receipt has
-`{ fp: S, at: T, state: "held" | "taken" | "back", done_at?: T, via?: S }`.
+`{ fp: S, loose?: S, at: T, state: "held" | "taken" | "back", done_at?: T, via?: S }`.
 Older writers omit `sends`, and writers before 0.392.0 omit `via`. The
 schema stays at 1.
 
@@ -688,6 +688,13 @@ The receipt does not contain the text.
 
 omp's composer trims Unicode spaces too (JavaScript `trim()`) before the
 input, so Simul fingerprints its text trimmed the same way.
+
+`loose` has the form of `fp`, of the text's words alone: its runs of three or
+more ASCII letters, joined by one space. A receipt without such a run, and an
+older writer's, has none. omp replaces a typed emoticon (`:)`) with an emoji
+before the input, so `fp` then differs from the sender's. No emoticon or emoji
+holds such a run. Simul uses `loose` only when no `fp` matches and the text it
+sent can hold an emoticon.
 
 Simul matches a send by `fp` and an `at` no earlier than the time of the send.
 Simul claims each matching receipt only once.

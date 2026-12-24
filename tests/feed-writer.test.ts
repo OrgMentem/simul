@@ -435,11 +435,11 @@ try {
 			const first = sends();
 			assert.equal(first.length, 4, "blank inputs make no receipt");
 			assert.deepEqual(first.slice(0, 3), [
-				{ fp: "8:e256ee8e7aff6957", at: (now - 2) / 1000, state: "held" },
-				{ fp: "18:4d51765c5c512fcd", at: (now - 1) / 1000, state: "held" },
-				{ fp: "17:b6858b03a6cae635", at: now / 1000, state: "held" },
+				{ fp: "8:e256ee8e7aff6957", loose: "8:e256ee8e7aff6957", at: (now - 2) / 1000, state: "held" },
+				{ fp: "18:4d51765c5c512fcd", loose: "7:b86f03ad6da80450", at: (now - 1) / 1000, state: "held" },
+				{ fp: "17:b6858b03a6cae635", loose: "17:e490ed577595f616", at: now / 1000, state: "held" },
 			], "receipts hash the trimmed UTF-8 text");
-			assert.deepEqual(first[3], { fp: first[3].fp, at: now / 1000, state: "held" });
+			assert.deepEqual(first[3], { fp: first[3].fp, loose: "7:b6b54201f23d00f5", at: now / 1000, state: "held" });
 			assert.match(String(first[3].fp), /^8:[0-9a-f]{16}$/, "a slash command gets a receipt");
 			await handlers.get("before_agent_start")!({ prompt: "continue", reason: "prompt" }, ctx);
 			assert.deepEqual(sends(), first, "a prompt hook does not take a receipt before the message starts");

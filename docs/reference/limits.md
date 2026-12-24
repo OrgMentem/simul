@@ -458,9 +458,6 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   the card. The card says what to do in the pane and keeps your text.
 - A message to omp that starts with `->` or `=>` does not go as a reply or a
   steer, because omp reads that start as its own queue mark. A follow-up takes it.
-- A reply with a typed emoticon such as `:)` can show as unconfirmed, although
-  omp has it: omp changes the emoticon to an emoji. Look in the pane before you
-  send it again.
 - Simul can miss a new agent's first-message failure after a reload or after two minutes.
 - The send counts in **Settings › Replies** include sends that Simul queued and the agent refused.
 - A send waiting for an interrupt does not count if Simul reloads before the send goes.

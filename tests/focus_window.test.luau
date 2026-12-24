@@ -131,17 +131,20 @@ function T.run(api)
   -- A subagent's view, a focused note or tangent and an address take the
   -- composer elsewhere: nothing goes, and Stop says so.
   for _, case in {
-   {{k="row",p={role="omp.composer.focus"}}, "main"},
-   {{k="row",p={role="omp.composer.to"}}, "address"},
-   {{k="row",p={role="omp.composer.mode",actions={click="interrupt"}}}, "tangent"},
+   {{k="row",p={role="omp.composer.focus"}}, "main", true, true},
+   {{k="row",p={role="omp.composer.to"}}, "address", false, false},
+   {{k="row",p={role="omp.composer.mode",actions={click="interrupt"}}}, "tangent", true, false},
   } do
    table.insert(col.c, 1, case[1])
-   for _, verb in { api.ask, api.steer, api.follow_up, api.interrupt } do
+   for _, verb in { api.ask, api.steer, api.follow_up } do
     local ok, why = verb(host,5,"hello")
     assert(not ok and string.find(why, case[2], 1, true), "refuses with what to do in the pane: "..tostring(why))
    end
    local ok = api.ask(host,5,"hello",true)
    assert(not ok and #events==0 and #sent==0, "no event, no prompt")
+   assert(api.interrupt(host,5) == not case[3], "Stop is refused only where omp would not stop: "..case[2])
+   assert(api.keys(host,5,"\16") == not case[4], "model keys are refused only in a subagent's view: "..case[2])
+   events = {}
    table.remove(col.c, 1)
   end
   assert(api.steer(host,5,"!ls") and #sent==1, "a shell mode row without a click is no other view")

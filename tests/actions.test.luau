@@ -4010,6 +4010,9 @@ do
 	check("fingerprint: stable, with its length first", fp == Actions.fingerprint("hello there") and string.match(fp, "^11:%x+$") ~= nil, fp)
 	check("fingerprint: another text another value", fp ~= Actions.fingerprint("hello therf") and fp ~= Actions.fingerprint("hello there!"))
 	check("fingerprint: surrounding whitespace does not count", Actions.fingerprint("  hello there\n") == fp)
+	check("loose: the words around an emoticon or its emoji", Actions.loose("ship it :)") == Actions.fingerprint("ship")
+		and Actions.loose("XD ok <3 that works") == Actions.fingerprint("that works"))
+	check("loose: none without a mark or without a word", Actions.loose("ship it") == nil and Actions.loose("ok :D") == nil)
 	check("fingerprint: omp trims Unicode spaces before its receipt", Actions.fingerprint("\u{A0}hello there\u{3000}") == fp)
 	check("fingerprint: empty is valid", Actions.fingerprint("") == Actions.fingerprint("  "))
 	local long = string.rep("abcdefghij", 1000)
@@ -4031,6 +4034,34 @@ do
 	check("identity_ok: the same state with another start (a reused spell)", ok == false and reason ~= nil)
 	ok, reason = Actions.identity_ok(row(5, "idle", 100, { cwd = "/work/x" }), identity(5))
 	check("identity_ok: another directory", ok == false and reason ~= nil)
+end
+
+-- omp sends the emoji for a typed emoticon: the receipt's words claim the send,
+-- once each, and an older feed without them leaves it unconfirmed.
+do
+	local words = Actions.fingerprint("ship")
+	for _, older in { false, true } do
+		Actions.reset()
+		local world = new_world()
+		world.unreceipted = true
+		local ctx = make_ctx(world)
+		local acks = cycle(box({ send_rec("900.b1.1", 5, "ship it :)"), send_rec("900.b1.2", 6, "ship it :)") }), nil, ctx)
+		world.sends[5] = { { fp = "11:0000000000000000", loose = if older then nil else words, at = NOW + 1, state = "taken", via = "message" } }
+		ctx.now = NOW + C.TIME.receipt_timeout_s + 1
+		acks = tick(tick(acks, ctx), ctx)
+		check("an emoticon send is claimed by its words", ack_of(acks, "900.b1.1").status == (if older then "unconfirmed" else "sent"), show(ack_of(acks, "900.b1.1")))
+		check("another pane's send does not take them", ack_of(acks, "900.b1.2").status == "unconfirmed", show(ack_of(acks, "900.b1.2")))
+	end
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "ship it :)"), send_rec("900.b1.2", 5, "ship it ;)") }), nil, ctx)
+	world.sends[5] = { { fp = "11:0000000000000000", loose = words, at = NOW + 1, state = "held" } }
+	ctx.now = NOW + C.TIME.receipt_timeout_s + 1
+	acks = tick(tick(acks, ctx), ctx)
+	local a, b = ack_of(acks, "900.b1.1").status, ack_of(acks, "900.b1.2").status
+	check("one receipt claimed by its words stands for one send", (a == "queued") ~= (b == "queued"), a .. " " .. b)
 end
 
 -- omp's Edit & resend from the card: only an omp the block saw, at its

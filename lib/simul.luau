@@ -1979,15 +1979,17 @@ function simul.composer(tree: any): Composer?
 	return nil
 end
 
--- Why omp's composer takes no send now, or nil: omp 19.8 sends a submit, and
--- its follow-up key, to the subagent it shows (`omp.composer.focus`), to the
--- agent the draft is addressed to (`omp.composer.to`), to a focused /btw note
--- (`omp.editor.btw`) or tangent (its mode row, the only one besides a note's
--- whose click is `interrupt`); its Esc then leaves that view and stops no
--- turn. With `send`, also while omp takes dictation (the row is red while it
--- records and has no click while it transcribes): it drops a submit then. A
--- tree with none of these, and no tree, gives nil.
-function simul.elsewhere(tree: any, send: boolean?): string?
+-- Why `use` of omp's composer goes wrong now, or nil. omp 19.8 sends a submit
+-- and its follow-up key to the subagent it shows (`omp.composer.focus`), to
+-- the agent the draft is addressed to (`omp.composer.to`), to a focused /btw
+-- note (`omp.editor.btw`) or tangent (its mode row, the only one besides a
+-- note's whose click is `interrupt`). Its Esc leaves a subagent, note or
+-- tangent and stops no turn, but stops the main turn over an address: "stop"
+-- passes that. Its model and thinking keys ("keys") act on the subagent it
+-- shows, nothing else here. "send" also refuses while omp takes dictation (the
+-- row is red while it records and has no click while it transcribes): it drops
+-- a submit then. A tree with none of these, and no tree, gives nil.
+function simul.elsewhere(tree: any, use: ("send" | "stop" | "keys")?): string?
 	if type(tree) ~= "table" then
 		return nil
 	end
@@ -2006,13 +2008,15 @@ function simul.elsewhere(tree: any, send: boolean?): string?
 			local role = props.role
 			if role == "omp.composer.focus" then
 				return "omp shows a subagent: go back to main in the pane first"
-			elseif role == "omp.composer.to" then
+			elseif use == "keys" then
+				-- Only the viewed session matters to them.
+			elseif role == "omp.composer.to" and use ~= "stop" then
 				return "omp's draft is addressed to an agent: clear the address in the pane first"
 			elseif role == "omp.editor.btw" then
 				return "omp's field is on a side question: go back to the chat in the pane first"
 			elseif role == "omp.composer.mode" and type(props.actions) == "table" and props.actions.click == "interrupt" then
 				return "omp's field is on a tangent: go back to Main in the pane first"
-			elseif send and role == "omp.composer.dictation" and (props.tone == "error" or props.actions == nil) then
+			elseif use == "send" and role == "omp.composer.dictation" and (props.tone == "error" or props.actions == nil) then
 				return "omp is taking dictation: finish it in the pane first"
 			end
 		end

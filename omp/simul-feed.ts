@@ -151,7 +151,7 @@ type Obj = Record<string, unknown>;
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
 
-type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number; via?: "message" | "free" | "composer" };
+type SendReceipt = { fp: string; loose?: string; at: number; state: "held" | "taken" | "back"; done_at?: number; via?: "message" | "free" | "composer" };
 type ContextRow = { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null; at: number };
 type CompactionState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
 type CompactionRun = { fp: string; at: number; asked: string | null; state: CompactionState; started_at?: number; done_at?: number; method?: string; error?: string };
@@ -2934,6 +2934,10 @@ class Feed {
 		const at = round3(nowS())!;
 		const fp = fingerprint(text);
 		const receipt: SendReceipt = { fp, at, state: "held" };
+		// The words alone: omp turns a typed emoticon into an emoji before the
+		// input, so the sender's `fp` is not this one (FEED.md §4.11).
+		const words = text.match(/[A-Za-z]{3,}/g);
+		if (words !== null) receipt.loose = fingerprint(words.join(" "));
 		this.#sends.push(receipt);
 		this.#heldSends.set(receipt, text.trim());
 		if (this.#sends.length > SENDS_MAX) {

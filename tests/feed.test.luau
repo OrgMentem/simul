@@ -979,14 +979,14 @@ end
 do
 	local value = sample()
 	value.sends = {
-		{ fp = "8:E256EE8E7AFF6957", at = 990.5, state = "held" },
-		{ fp = "8:e256ee8e7aff6957", at = 991, state = "taken", done_at = 991.2 },
+		{ fp = "8:E256EE8E7AFF6957", at = 990.5, state = "held", loose = "4:ABCD" },
+		{ fp = "8:e256ee8e7aff6957", at = 991, state = "taken", done_at = 991.2, loose = 5 },
 		{ fp = "not a fingerprint", at = 992, state = "held" },
 		{ fp = "3:abc", at = 993, state = "lost" },
 	}
 	local list = Feed.receipts(value, "alpha", NOW)
 	check("receipts: valid rows, oldest first, fingerprints in lowercase", list ~= nil and #list == 2 and list[1].fp == "8:e256ee8e7aff6957"
-		and list[1].state == "held" and list[2].done_at == 991.2)
+		and list[1].state == "held" and list[2].done_at == 991.2 and list[1].loose == "4:abcd" and list[2].loose == nil)
 	check("receipts: another session's feed gives none", Feed.receipts(value, "beta", NOW) == nil)
 	check("receipts: a stale feed gives none", Feed.receipts(value, "alpha", NOW + Feed.FRESH_S) == nil)
 	value.pane = 7

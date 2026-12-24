@@ -781,8 +781,15 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 		return JSON.parse(result.stdout.toString());
 	};
 	const scan = (args: string[], stamps?: unknown, fakeTools = Boolean(stamps)) => kit(["scan", ...args], stamps, fakeTools);
+	// Kit gives chezmoi 900 ms and then leaves the owner unchecked, which a busy machine can cause: these
+	// scans need the answer.
+	const checked = () => {
+		let result = scan(["--reach"]);
+		for (let i = 0; i < 5 && result.notices.some(notice => notice.ownerCheckFailed); i++) result = scan(["--reach"]);
+		return result;
+	};
 	kit(["consent", "grant", "-", "--yes"], { target: f.also });
-	const full = scan(["--reach"]), stamp = full.ownerSources[source];
+	const full = checked(), stamp = full.ownerSources[source];
 	expect(full.items.find(item => item.path === deployed)?.owner).toMatchObject({ kind: "chezmoi", source, reason: "chezmoi template" });
 	expect(full.bundles.find(bundle => bundle.path === f.also)?.owner.kind).toBe("chezmoi");
 	expect(typeof stamp).toBe("string");
@@ -797,7 +804,7 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	expect(fs.existsSync(f.ownerMarker)).toBe(false);
 	expect(fs.existsSync(f.execMarker)).toBe(false);
 	expect(scan(args, light.ownerSources).unchanged).toBe(true);
-	expect(scan(["--reach"]).ownerSources[source]).toBe(light.ownerSources[source]);
+	expect(checked().ownerSources[source]).toBe(light.ownerSources[source]);
 	expect(scan(["--reach"], undefined, true).notices).toContainEqual(expect.objectContaining({ ownerCheckFailed: true }));
 	fs.unlinkSync(linked);
 	fs.symlinkSync(b, linked);

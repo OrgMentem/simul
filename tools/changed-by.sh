@@ -22,8 +22,9 @@
 PATH=${PATH:+$PATH:}/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin
 CHANGED_BY_ROOT=${1%/}
 CHANGED_BY_SINCE=$(($(date +%s) - 14 * 86400))
-GIT_NO_LAZY_FETCH=1
-export PATH CHANGED_BY_ROOT CHANGED_BY_SINCE GIT_NO_LAZY_FETCH
+# No fetch in a partial clone; a git before 2.45 knows only the second one.
+GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
+export PATH CHANGED_BY_ROOT CHANGED_BY_SINCE GIT_NO_LAZY_FETCH GIT_ALLOW_PROTOCOL
 
 # Bytes, not characters: names and lines are only compared.
 LC_ALL=C exec awk '

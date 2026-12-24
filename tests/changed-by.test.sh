@@ -98,3 +98,21 @@ echo 'ok   a repository without a commit'
 got=$(printf 'S\t1\t%s\nP\ta.txt\n' "$silent" | sh tools/changed-by.sh "$root") || fail "a session without a change log failed"
 [ -z "$got" ] || fail "a session without a change log: $got"
 echo 'ok   a session without a change log gives no name'
+
+# A partial clone whose commit is missing: a fetch would run the command that
+# its own config names. A git before 2.45 does not know GIT_NO_LAZY_FETCH.
+partial="$tmp/partial"
+git init -q "$partial"
+git -C "$partial" commit -q --allow-empty -m fixture
+git -C "$partial" config core.repositoryformatversion 1
+git -C "$partial" config extensions.partialClone origin
+git -C "$partial" config remote.origin.promisor true
+git -C "$partial" config remote.origin.url ssh://git@example.invalid/x
+git -C "$partial" config core.sshCommand "touch $tmp/FETCH_RAN; false"
+echo 1111111111111111111111111111111111111111 >"$partial/.git/refs/heads/main"
+change "$one" 500 "$partial/a.txt"
+mkdir "$tmp/oldgit"
+printf '#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec "%s" "$@"\n' "$(command -v git)" >"$tmp/oldgit/git" && chmod +x "$tmp/oldgit/git"
+printf 'S\t1\t%s\nP\ta.txt\n' "$one" | PATH="$tmp/oldgit:$PATH" sh tools/changed-by.sh "$partial" >/dev/null 2>&1 || true
+[ ! -e "$tmp/FETCH_RAN" ] || fail "an older git ran a partial clone's own ssh command"
+echo 'ok   a partial clone is not fetched, with an older git too'

@@ -1172,6 +1172,13 @@ echo 1111111111111111111111111111111111111111 >"$partial/.git/$(git -C "$partial
 out=$(sh tools/layers.sh 1 0 <<<"$partial")
 [ ! -e "$tmp/FETCH_RAN" ] || { echo "FAIL a partial clone's own ssh command was run"; exit 1; }
 forge_is "a partial clone with a missing object is not fetched, and gets no git facts" ".git == {}"
+# The same with a git before 2.45, which does not know GIT_NO_LAZY_FETCH.
+mkdir "$tmp/oldgit"
+printf '#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec "%s" "$@"\n' "$(command -v git)" >"$tmp/oldgit/git" && chmod +x "$tmp/oldgit/git"
+PATH="$tmp/oldgit:$PATH" sh tools/layers.sh 1 0 <<<"$partial" >/dev/null
+jq -nc --argjson at "$(date +%s)" --arg home "$HOME" --arg dir "$partial" '{at:$at,input:[7,[$dir],[],[],$home]}' \
+	| PATH="$tmp/oldgit:$PATH" sh tools/layers.sh repos '' >/dev/null
+[ ! -e "$tmp/FETCH_RAN" ] || { echo "FAIL an older git ran a partial clone's own ssh command"; exit 1; }
 # Rename detection would fetch the old blob: the changes are read without it.
 git init -q "$tmp/blobs" && git_commit "$tmp/blobs"
 git -C "$tmp/blobs" config uploadpack.allowFilter true

@@ -252,7 +252,8 @@ sub last_commit {
 	return undef unless defined $pid;
 	if (!$pid) {
 		open STDERR, '>', '/dev/null' or exit 1;
-		$ENV{GIT_NO_LAZY_FETCH} = 1;
+		# The second one is for a git before 2.45, which does not know the first.
+		@ENV{qw(GIT_NO_LAZY_FETCH GIT_ALLOW_PROTOCOL)} = (1, '');
 		exec 'git', '--no-optional-locks', '-c', 'core.fsmonitor=false',
 			'-c', 'log.showSignature=false', '-C', $dir, 'log', '-1', '--all', '--format=%ct' or exit 1;
 	}

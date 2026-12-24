@@ -2715,6 +2715,12 @@ function Proc.keep_awake(window: string, rows: { any }, started: number)
 	if not ok then warn_once("keep-awake-look", "cannot keep the agents in Needs you awake", tostring(why)) end
 end
 
+-- The limit of a look at `count` windows, one `tern inspect` after another: a
+-- Tern that takes a second for each still answers for all.
+function Proc.look_ms(count: number): number
+	return math.max(BACKGROUND_TIMEOUT_MS, 1500 * count)
+end
+
 -- The idle lane's closed sessions (lib/recent_closed.luau): every pane of an
 -- inspect answer (the first window's), the closed windows' running omps (the
 -- background look's `background`) and, when other windows are open, their
@@ -2818,7 +2824,7 @@ function Proc.look_closed(info: any, started_s: number)
 	Proc.closed_busy = true
 	local others_at = os.time()
 	local started = pcall(function()
-		require("./lib/deadline").run(tern, args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = Proc.look_ms(#args - 5) }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
 			-- An answer for windows that have changed since is not this
 			-- layout's: its panes count for nothing live.
@@ -2902,7 +2908,7 @@ local function run_background(asked: boolean)
 	-- under: one that started before they changed leaves the next look due.
 	local launched, launched_s = tern.now(), os.time()
 	local started, err = pcall(function()
-		require("./lib/deadline").run(tern, args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = Proc.look_ms(#args - 5) }, function(result: ProcessResult, _cx: any)
 			background_busy = false
 			background_at = if Proc.closed_layout_at > launched then -math.huge else tern.now()
 			if result.status ~= 0 then

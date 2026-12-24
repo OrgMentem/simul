@@ -2124,7 +2124,19 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	local waiting: { [number]: boolean } = {}
 	local count, bytes, texts = usage(map)
 	for _, record in records do
-		if record.gen ~= box_gen or map[record.id] ~= nil then
+		if record.gen ~= box_gen then
+			continue
+		end
+		local stored = map[record.id]
+		if stored ~= nil then
+			-- `dispatch`'s write of what became of a send was lost: the key
+			-- still says `sending`, and the module knows better.
+			local d = stored.dispatch
+			local kept = if d ~= nil and d.state == "sending" then memo[record.id] else nil
+			if kept ~= nil and kept.dispatch ~= nil and kept.dispatch.state ~= "sending" then
+				map[record.id] = kept
+				changed = true
+			end
 			continue
 		end
 		if record.pane ~= nil and waiting[record.pane] then
@@ -2758,7 +2770,8 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 		d.state = state
 		local replaced: C.Ack = { status = state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }
 		out.acks[id] = replaced
-		-- A write that is lost brings back this ack, not the `sending` one.
+		-- If the window's write is lost, `handle` puts this ack back over the
+		-- stored `sending` one.
 		if memo[id] ~= nil then
 			memo[id] = replaced
 		end

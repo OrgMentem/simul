@@ -3920,7 +3920,7 @@ do
 	Actions.handle(nil, { schema = C.SCHEMA, block = 901, gen = "b1", records = {} }, nil, other)
 	stale = Actions.handle(nil, roundtrip(outbox), roundtrip(sending), ctx)
 	stale = Actions.dispatch(nil, roundtrip(stale), ctx)
-	check("no second dispatch: another roster's pass leaves the draft's ask and text", count(world, "ask") == 1 and ack_of(stale, "900.b1.1").status == "sending", show(ack_of(stale, "900.b1.1")))
+	check("no second dispatch: another roster's pass leaves the draft's ask and text", count(world, "ask") == 1 and ack_of(stale, "900.b1.1").status == "queued", show(ack_of(stale, "900.b1.1")))
 	checked = Actions.tick(nil, roundtrip(stale), ctx)
 	check("no second dispatch: and its receipt still matches", ack_of(checked, "900.b1.1").status == "queued", show(ack_of(checked, "900.b1.1")))
 
@@ -3936,7 +3936,7 @@ do
 	Actions.forget(90)
 	stale = Actions.handle(nil, roundtrip(outbox), roundtrip(sending), ctx)
 	stale = Actions.dispatch(nil, roundtrip(stale), ctx)
-	check("forget: another roster's forget (90 is no prefix of 900) leaves the draft's ask and text", count(world, "ask") == 1 and ack_of(stale, "900.b1.1").status == "sending", show(ack_of(stale, "900.b1.1")))
+	check("forget: another roster's forget (90 is no prefix of 900) leaves the draft's ask and text", count(world, "ask") == 1 and ack_of(stale, "900.b1.1").status == "queued", show(ack_of(stale, "900.b1.1")))
 	Actions.forget(900)
 	stale = Actions.handle(nil, roundtrip(outbox), roundtrip(sending), ctx)
 	stale = Actions.dispatch(nil, roundtrip(stale), ctx)
@@ -4163,6 +4163,18 @@ do
 	check("late: a resume's message goes to the clipboard", #copied == 2 and copied[1] == "Go on." and #toasts == 2 and string.find(toasts[1], "clipboard", 1, true) ~= nil, show(toasts))
 	cycle(box({ resume("900.b1.6", 20) }), nil, ctx)
 	check("late: a resume in time still opens", count(world, "open") == 1)
+end
+
+do
+	-- The write of what became of a send is lost: the key keeps `sending`.
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(81, "working", 100, { program = "claude" }) })
+	local r = rec("900.b1.1", "send", { pane = 81, identity = identity(81, "working"), payload = { text = "go on", draft = "900.b1.1", mode = "steer" } })
+	local stored = roundtrip((Actions.handle(nil, box({ r }), nil, ctx)))
+	Actions.dispatch(nil, roundtrip(stored), ctx, { [r.id] = true })
+	local acks = cycle(box({ r }), stored, ctx)
+	check("lost write: the send keeps its outcome, once", ack_of(acks, r.id).status == "sent" and count(world, "steer") == 1, show(ack_of(acks, r.id)))
 end
 
 T.done()

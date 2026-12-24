@@ -842,6 +842,20 @@ function Cases.boundaries(R)
 	local jumped=false
 	for i=opened+1,#H.opened do if C.parse_jump(H.opened[i])~=nil then jumped=true end end
 	check("hidden jump sends no jump URL",not jumped)
+	-- The phone follows only a jump that names its roster (Jump.on_phone).
+	local function last_jump(): (number?,number?)
+		local pane,_,roster=C.parse_jump(H.opened[#H.opened] or "")
+		return pane,roster
+	end
+	act(r,"jump","101")
+	local to,by=last_jump()
+	check("a tapped jump names its roster",to==101 and by==r.pane,tostring(to).." "..tostring(by))
+	r=H.block.init(H.cx,{},nil) -- the queue serves only rosters their block registered
+	R.adopt(r,scene("Work"),os.time())
+	require("../../lib/queue_open").consume(r,{pane=102,at=2^50,time=os.time()})
+	to,by=last_jump()
+	check("a jump of Hyper+A to a hidden agent names no roster",to==102 and by==nil,tostring(to).." "..tostring(by))
+	r,u=fresh(); u.open=101
 	u.view="projects"
 	act(r,"row-open","102")
 	check("hidden row-open leaves selected card and view",u.open==101 and u.view=="projects")

@@ -1166,6 +1166,33 @@ try {
 	flush();
 	assert.equal(fs.existsSync(askPath), false, "the cell's end takes an ask it left");
 	assert.equal(feedDoc().ask_file, null);
+	// omp moves a cell that waits long to the background: the call gets a
+	// result, but the ask stays open until its own result or the job's end.
+	const jobsBefore = snapshot;
+	const toBackground = () => {
+		snapshot = { running: [{ id: "eval-py", type: "eval", label: "cell", startTime: Date.now() }], recent: [], delivery: {} };
+		emit("tool_execution_end", { toolCallId: "cell-1", toolName: "eval",
+			result: { details: { async: { state: "running", jobId: "eval-py", type: "eval" } } } });
+		flush();
+	};
+	await cellAsk("js-ask-bg1");
+	toBackground();
+	assert.equal(record(JSON.parse(fs.readFileSync(askPath, "utf8"))).call, "js-ask-bg1", "a cell in the background keeps its ask's form");
+	assert.equal(record(feedDoc().ask_file).call, "js-ask-bg1");
+	emit("tool_result", { toolName: "ask", toolCallId: "js-ask-bg1", parentToolCallId: "cell-1" });
+	flush();
+	assert.equal(fs.existsSync(askPath), false, "your answer ends it");
+	assert.equal(feedDoc().ask_file, null);
+	// It can ask again from the background, and stop before you answer.
+	await cellAsk("js-ask-bg2");
+	flush();
+	assert.equal(record(feedDoc().ask_file).call, "js-ask-bg2");
+	snapshot = { running: [], recent: [{ id: "eval-py", type: "eval", status: "cancelled", label: "cell" }], delivery: {} };
+	flush();
+	assert.equal(fs.existsSync(askPath), false, "the job's end takes an ask it left");
+	assert.equal(feedDoc().ask_file, null);
+	snapshot = jobsBefore;
+	console.log("ok   writer: an eval cell in the background keeps its ask's form until the answer or the job's end");
 	await askTool({ toolName: "ask", toolCallId: "direct", input: { html: '<form><input name="to"></form>' } }, ctx);
 	assert.equal(fs.existsSync(askPath), false, "a direct ask's form waits for its start");
 	await askTool({ toolName: "ask", toolCallId: "js-ask-3", parentToolCallId: "cell-2", input: '<form><input name="to"></form>' }, ctx);

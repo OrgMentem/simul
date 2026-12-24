@@ -1389,6 +1389,11 @@ do
 		Transcript.say(pane) == nil and Transcript.say_at(pane) == nil and Transcript.midturn_input(pane, "the user") == nil and not Transcript.asking(pane))
 	facts = Transcript.parse(pane, {
 		msg("assistant", { { type = "text", text = "Pick the folder." }, { type = "toolCall", id = "c1", name = "eval", arguments = { code = "await tool.ask({ html: `<form><input name=\"f\"></form>` })" } } }, { stopReason = "toolUse" }),
+		-- The reader's stub of a cell omp moved to the background.
+		msg("toolResult", nil, { toolCallId = "c1", details = { async = { state = "running" } } }),
+	}, facts, 69)
+	check("an eval cell in the background: its ask's text stays the open request", Transcript.say(pane) == "Pick the folder.")
+	facts = Transcript.parse(pane, {
 		msg("toolResult", nil, { toolCallId = "c1", toolName = "eval" }),
 		read,
 	}, facts, 69)
@@ -2879,6 +2884,9 @@ do
 	local spec = Transcript.ask_form(pane)
 	check("eval feed ask: the form file of the cell's ask gives the form",
 		spec ~= nil and #spec.fields == 1 and spec.fields[1].section == "Icon for the changed-files count", show(spec and spec.fields[1]))
+	facts = Transcript.parse(pane, { { type = "message", message = { role = "toolResult", toolCallId = "e1", toolName = "eval",
+		details = { language = "py", async = { state = "running", jobId = "eval-py", type = "eval" } } } } }, facts, 100)
+	check("eval feed ask: the form stays while the cell runs on in the background", Transcript.ask_form(pane) == spec)
 	Transcript.parse(pane, { { type = "message", message = { role = "toolResult", toolCallId = "e1", toolName = "eval", details = { language = "py" } } } }, facts, 101)
 	check("eval feed ask: no form once the cell ended, while the feed still names it", Transcript.ask_form(pane) == nil)
 	Transcript.forget(pane)

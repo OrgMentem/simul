@@ -9378,7 +9378,8 @@ tern.block.define("roster", {
 			cx:render()
 			return
 		end
-		if ev.ev == "action" then require("./lib/text_leave").release(roster) end
+		-- A `select` is a tap on a row (omp's drawer, a list).
+		if ev.ev == "action" or ev.ev == "select" then require("./lib/text_leave").release(roster) end
 		-- Hyper+A asked for a card, or ⌃⌥⌘n for a dismissal of the open one
 		-- (lib/queue_open.luau): not input either.
 		local Q = if ev.ev == "action" then require("./lib/queue_open") else nil

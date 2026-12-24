@@ -223,6 +223,12 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 		h.notice(roster, STALE)
 		return true
 	end
+	-- A form's name its ask (`<pane>:ask:<root id>`).
+	local form_ask = string.match(value or "", "^%d+:ask:(.+)$")
+	if form_ask ~= nil and form_ask ~= ask_of(dialog) then
+		h.notice(roster, STALE)
+		return true
+	end
 	local field = tonumber(string.match(value or "", "^%d+:(%d+)$"))
 	-- Typed text in the card's open field stays: it goes into the answers
 	-- first, as omp's drawer keeps it.

@@ -280,13 +280,20 @@ local function act(m: Ctx, value: string): any?
 	return if m.busy then nil else { click = value }
 end
 
--- A deck's acts name what they were drawn for: the card on top and the id of
--- omp's card (each ask has its own), after the pane (lib/drawer.luau).
+-- A plain question's identity. A form is named by omp's root id: its question
+-- reads otherwise once the card holds its answers (lib/form_answers.luau).
 local function question_tail(agent: C.Agent): string
 	local dialog, live = Model.live(agent)
-	return if dialog ~= nil and live ~= nil then ":" .. AskKeys.id(dialog, live) else ""
+	if dialog == nil or live == nil then
+		return ""
+	elseif live.form == true then
+		return if type(dialog.tree) == "table" then ":ask:" .. tostring((dialog.tree :: any).id) else ""
+	end
+	return ":" .. AskKeys.id(dialog, live)
 end
 
+-- A deck's acts name what they were drawn for: the card on top and the id of
+-- omp's card (each ask has its own), after the pane (lib/drawer.luau).
 local function deck_tail(m: Ctx): string
 	local deck = m.live.deck
 	if deck == nil then

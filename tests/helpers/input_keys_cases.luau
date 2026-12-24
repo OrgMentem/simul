@@ -99,6 +99,10 @@ local function closes(R)
 	H.block.event(r, { ev = "action", act = "noop", id = "main.app" }, H.cx)
 	key(R, r, { name = "1", ctrl = true })
 	check("a tap ends the wait", #answers(r) == 1)
+	r = typing(R, false)
+	H.block.event(r, { ev = "select", id = "x", item = "y" }, H.cx)
+	key(R, r, { name = "1", ctrl = true })
+	check("a tap on a row ends the wait", #answers(r) == 1)
 end
 
 local function replaced(R)
@@ -287,6 +291,53 @@ local function drawer(R)
 	check("a tap on a row of the question shown answers it", #answers(r2) == 1, r2.ui.notice and r2.ui.notice.text)
 end
 
+-- A form's question reads otherwise once the card holds its answers: the
+-- Submit drawn before them still sends it.
+local function form_submit(R)
+	local Ask = require("../../lib/ask")
+	local Form = require("../../lib/form")
+	local FormAnswers = require("../../lib/form_answers")
+	local AskKeys = require("../../lib/ask_keys")
+	local HTML = '<form><p>Context line before the questions.</p><p>A second paragraph of rich text that omp draws under another role.</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'
+	local source = FormAnswers.source
+	FormAnswers.source = function() return Form.parse(HTML) end
+	local list = copy(sample.list)
+	list.at = os.time()
+	for _, a in list.agents do
+		if a.pane == 101 then
+			a.state, a.lane, a.dialog = "waiting_input", "needs", Ask.dialog(Ask.read(require("./json").decode(require("../samples/cards").start)))
+		end
+	end
+	local r = R.init(H.cx, nil)
+	R.adopt(r, list, os.time())
+	r.ui.view, r.ui.lane, r.ui.cursor.needs = "agents", "needs", 101
+	R.select(r, 101)
+	H.clock += 2000
+	local early
+	local seen = {}
+	local function walk(x)
+		if type(x) ~= "table" or seen[x] then return end
+		seen[x] = true
+		for k, v in x do
+			if k == "click" and type(v) == "string" and string.find(v, "^drawer%-submit") then early = v end
+			walk(v)
+		end
+	end
+	walk(H.block.view(r, H.cx))
+	local function read()
+		for _, a in r.list.agents do
+			if a.pane == 101 then return AskKeys.id(a.dialog, a.dialog.live) end
+		end
+	end
+	local before = read()
+	R.perform(r, "answer-field", "101:1:2")
+	H.clock += 600
+	check("the form's two versions word its question differently", read() ~= before)
+	H.block.event(r, { ev = "action", act = early, id = "x" }, H.cx)
+	check("a Submit drawn before the pick still sends the form", #answers(r) == 1, r.ui.notice and r.ui.notice.text)
+	FormAnswers.source = source
+end
+
 -- A field's decorations stay small, and one lost file keeps only its token.
 local function big_and_lost()
 	Pastes.set_dir("/tmp/simul")
@@ -307,6 +358,7 @@ function Cases.run(R)
 	own_close(R)
 	not_replaced(R)
 	drawer(R)
+	form_submit(R)
 	big_and_lost()
 end
 

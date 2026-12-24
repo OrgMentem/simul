@@ -41,6 +41,12 @@ Runs.CURL_MS = 3000 -- the longest one curl check of a run's address may take
 -- A server that answers its address only with an error status (an API with
 -- no page at `/`) gets its address after this many seconds of answers.
 Runs.ERROR_GRACE_S = 30
+-- How long a kept run waits for its pane while the window has not joined its
+-- daemon (`lists_panes`) after a load: Tern waits up to 180 s for a silent session daemon (tern
+-- session/attach.rs AWAIT). Once it lists panes, the others follow within
+-- GRACE_S and a second poll.
+Runs.ATTACH_S = 200
+Runs.GRACE_S = 10
 
 export type Run = C.Run
 
@@ -49,6 +55,12 @@ local state = {
 	rev = 0,
 	dirty = false,
 	loaded = false,
+	loaded_at = 0,
+	-- When the window first listed a pane, and the polls that did since.
+	listed_at = nil :: number?,
+	listed = 0,
+	-- The runs whose pane this window has listed.
+	here = {} :: { [string]: boolean },
 	name = "main",
 	scanned = {} :: { [string]: number },
 	-- Per run id, kept out of kv: the address its output named (`found`), a
@@ -90,6 +102,15 @@ end
 local function pane_info(cx: any, pane: number): any?
 	local ok, info = pcall(function() return cx.session:pane(pane) end)
 	return if ok then info else nil
+end
+
+-- False before the window has joined its daemon: a pane it cannot see then
+-- is not a closed one. Until then Tern already lists the temporary tab it
+-- opened at launch, so one pane proves nothing. A window that really holds one
+-- pane waits Runs.ATTACH_S.
+local function lists_panes(cx: any): boolean
+	local ok, panes = pcall(function() return cx.session:panes() end)
+	return ok and type(panes) == "table" and #panes > 1
 end
 
 local function live(r: Run): boolean
@@ -270,6 +291,7 @@ local function launch(cx: any, p: any): (boolean, string?)
 		end
 	end
 	table.insert(state.runs, run)
+	state.here[run.id] = true
 	state.dirty = true
 	if not typed then
 		run.status, run.ended, run.code = "failed", now_s(), nil
@@ -293,7 +315,8 @@ local function start(cx: any, p: any): (boolean, string?)
 		return false, "not a folder or a command Simul can type"
 	end
 	local old = find(cwd, key)
-	if old ~= nil and live(old) then
+	-- A run whose pane is gone, and which the next polls drop, starts again.
+	if old ~= nil and live(old) and (pane_info(cx, old.pane) ~= nil or not lists_panes(cx)) then
 		show(cx, old)
 		return true, nil
 	end
@@ -500,7 +523,11 @@ function Runs.act(cx: any, p: any): (boolean, string?)
 	if r == nil then return false, "that run is gone" end
 	if Move.fenced(r.cwd) then return false, "This folder is moving" end
 	if op == "stop" then
-		stop(cx, r)
+		if pane_info(cx, r.pane) == nil and lists_panes(cx) then
+			table.remove(state.runs, i :: number)
+		else
+			stop(cx, r)
+		end
 	elseif op == "log" then
 		show(cx, r)
 	elseif op == "hide" then
@@ -573,11 +600,33 @@ end
 
 local function look(cx: any)
 	local t = now_s()
+	local listing: boolean? = nil
+	-- Whether a kept run's pane this window never listed may still come.
+	local function awaited(r: Run): boolean
+		if state.here[r.id] then return false end
+		if listing == nil then
+			listing = lists_panes(cx)
+			if listing then
+				state.listed_at = state.listed_at or t
+				state.listed += 1
+			end
+		end
+		local since = state.listed_at
+		if since == nil then return t - state.loaded_at < Runs.ATTACH_S end
+		return state.listed < 2 or t - since < Runs.GRACE_S
+	end
 	for i = #state.runs, 1, -1 do
 		local r = state.runs[i]
 		local before = view_key(r)
-		if not Runs.step(r, pane_info(cx, r.pane), t) then
+		local info = pane_info(cx, r.pane)
+		if info ~= nil then
+			state.here[r.id] = true
+		elseif awaited(r) then
+			continue
+		end
+		if not Runs.step(r, info, t) then
 			-- You closed its pane: the run went with it.
+			state.here[r.id] = nil
 			table.remove(state.runs, i)
 			state.found[r.id], state.erring[r.id], state.scanned[r.id] = nil, nil, nil
 			state.dirty = true
@@ -602,6 +651,13 @@ local function look(cx: any)
 	end
 end
 
+-- Drops this VM's runs as a reload does; kv keeps them.
+function Runs.forget()
+	state.runs, state.rev, state.dirty, state.loaded = {}, 0, false, false
+	state.listed_at, state.listed = nil, 0
+	table.clear(state.here)
+end
+
 -- The runs this window kept in kv: a reload keeps them, as their panes
 -- outlive the window half. Read again until a read works.
 function Runs.load(cx: any)
@@ -609,7 +665,7 @@ function Runs.load(cx: any)
 	state.name = C.window_name(cx:window_key())
 	local ok, kept = pcall(tern.kv.get, C.runs_key(state.name))
 	if not ok then return end
-	state.loaded = true
+	state.loaded, state.loaded_at = true, now_s()
 	if type(kept) == "table" and type(kept.runs) == "table" then
 		state.runs = kept.runs
 		state.rev = tonumber(kept.rev) or 0

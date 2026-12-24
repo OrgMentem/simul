@@ -284,6 +284,7 @@ do
 	local store: { [string]: any } = {}
 	store[C.runs_key("main")] = { rev = 1, runs = {
 		{ id = "7-docs", cwd = "/p", key = "docs", label = "docs", cmd = "zensical serve", pane = 7, started = 1, status = "running" },
+		{ id = "9-api", cwd = "/p", key = "api", label = "api", cmd = "bun dev", pane = 9, started = 1, status = "done" },
 	} }
 	-- Tern polls a window before it has joined its daemon: pane 9 is not there yet.
 	local attached, closed = false, false
@@ -318,6 +319,7 @@ do
 			panes = function(): { any } return {} end,
 			focused = function(): number return 1 end,
 			pane = function(_self: any, pane: number): any
+				if pane == 9 and (not attached or closed) then return nil end
 				return { program = "zsh", parked = true, running = if pane == 7 then { line = docs_line } else nil }
 			end,
 			read = function(_self: any, _pane: number): any
@@ -335,6 +337,19 @@ do
 		clock += 2000
 		Runs.tick(cx)
 	end
+	local function kept(id: string): boolean
+		for _, r in store[C.runs_key("main")].runs do if r.id == id then return true end end
+		return false
+	end
+	Runs.tick(cx)
+	check("relaunch: a kept run stays while its pane is not there yet", kept("9-api"))
+	attached = true
+	Runs.tick(cx)
+	closed = true
+	Runs.tick(cx)
+	check("relaunch: once its pane was listed, a closed pane takes the run with it", not kept("9-api"))
+	table.clear(calls)
+	table.clear(answers)
 	tick(res(0, "404 http://localhost:8000/simul/"))
 	check("address: a 404 while the site builds shows no address and no Open", run_url() == nil and #calls == 1
 		and calls[1][#calls[1]] == "http://localhost:8000", tostring(run_url()))
@@ -397,6 +412,94 @@ do
 	local typed_addr = run_site("127.0.0.1:8100", "mkdocs serve -a site.example:80")
 	check("start: an address you typed is checked as before", typed_addr == checked and calls[#calls][#calls[#calls]] == "http://site.example:80/", typed_addr)
 	getfenv(Runs.act).tern = nil
+end
+
+-- A relaunch: how long a kept run waits for a pane that is not there.
+do
+	local C = require("../lib/contracts")
+	local store: { [string]: any } = {}
+	local clock, tabs, listed = 1000, 0, false
+	local api = {
+		kv = { get = function(k: string): any return store[k] end, set = function(k: string, v: any) store[k] = v end },
+		log = { warn = function(...) end },
+		now = function(): number return 0 end,
+		chrome = { refresh = function() end },
+		fs = { exists = function(_p: string): boolean return true end, read = function(_p: string, _n: number): string? return nil end },
+	}
+	local cx: any = {
+		window_key = function() return "main" end,
+		run = function() end,
+		layout = { new_tab = function(_self: any) tabs += 1; return 30 + tabs end, park = function() end, close = function() end },
+		session = {
+			-- Before the attach, only the launch's temporary tab.
+			panes = function(): { any } return if listed then { { pane = 1 }, { pane = 2 } } else { { pane = 99 } } end,
+			pane = function(_self: any, pane: number): any
+				return if listed and pane > 30 then { program = "zsh", parked = true } else nil
+			end,
+		},
+	}
+	local env = getfenv(Runs.act)
+	env.tern, env.os = api, { time = function(): number return clock end }
+	local function relaunch(keys: { string })
+		local runs = {}
+		for i, key in keys do
+			table.insert(runs, { id = key, cwd = "/p", key = key, label = key, cmd = "bun " .. key, pane = 6 + i, started = 1, status = "running", seen = true })
+		end
+		store[C.runs_key("main")] = { rev = 1, runs = runs }
+		Runs.forget()
+		listed = false
+		Runs.tick(cx)
+	end
+	local function left(): string
+		local out = {}
+		for _, r in Runs.move_snapshot(cx, "/p") do table.insert(out, r.key) end
+		table.sort(out)
+		return table.concat(out, ",")
+	end
+	local function at(t: number)
+		clock = t
+		Runs.tick(cx)
+	end
+
+	relaunch({ "a" })
+	at(1000 + Runs.ATTACH_S - 1)
+	check("relaunch: a window that has not joined its daemon waits for the run's pane", left() == "a", left())
+	at(1000 + Runs.ATTACH_S)
+	check("relaunch: but not for ever", left() == "", left())
+
+	clock = 2000
+	relaunch({ "a", "b", "c" })
+	listed = true
+	at(2100)
+	at(2100 + Runs.GRACE_S - 1)
+	check("relaunch: once the window lists panes, the others have a short grace", left() == "a,b,c", left())
+	Runs.act(cx, { op = "stop", run = "c" })
+	check("relaunch: Stop drops a run whose pane is not there", left() == "a,b", left())
+	Runs.act(cx, { op = "run", cwd = "/p", key = "a", label = "a", cmd = "bun a" })
+	check("relaunch: Run starts that command again", tabs == 1 and left() == "a,b", left() .. " tabs " .. tabs)
+	at(2100 + Runs.GRACE_S)
+	check("relaunch: after the grace a missing pane takes its run, and no folder move waits on it", left() == "a", left())
+
+	-- A slow daemon: the window joins it well past the grace.
+	clock = 2500
+	relaunch({ "a" })
+	at(2509)
+	at(2512)
+	Runs.act(cx, { op = "stop", run = "a" })
+	check("relaunch: before a slow attach, neither a poll nor Stop drops the run", left() == "a", left())
+	listed = true
+	at(2513)
+	check("relaunch: and it stays through the attach", left() == "a", left())
+
+	clock = 3000
+	relaunch({ "a" })
+	listed = true
+	at(3001)
+	check("relaunch: the first poll that lists a pane drops nothing", left() == "a", left())
+	at(3001 + Runs.GRACE_S)
+	check("relaunch: a second one past the grace does", left() == "", left())
+	Runs.forget()
+	env.tern, env.os = nil, nil
 end
 
 -- Your pins: a folder move rekeys kv `run_pins_v1` in a window

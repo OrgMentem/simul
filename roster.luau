@@ -3372,16 +3372,7 @@ local function tick()
 		local guard, now = require("./lib/update_auto"), os.time()
 		local ok_busy, idle = true, false
 		if tern.runtime.os ~= "ios" and (any_roster ~= nil or tern.fs.exists(tern.plugin.data .. guard.BUSY_MARKER)) then
-			local busy = false
-			for _, open in rosters do
-				local ui = open.ui
-				-- The new-agent prompt belongs to its sheet.
-				if ui.sheet ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then busy = true; break end
-				for _, draft in ui.drafts do
-					if Reply.typed(draft) ~= "" then busy = true; break end
-				end
-				if busy then break end
-			end
+			local busy = guard.holds(rosters, Reply.typed, SphereView.mode.get)
 			ok_busy, idle = pcall(guard.publish_busy, tern, now, busy)
 			if not ok_busy then warn_once("update_busy", "cannot report whether Simul is busy", tostring(idle)) end
 		end

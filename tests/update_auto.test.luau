@@ -116,6 +116,36 @@ view.skipped = nil
 local defaults = simul.settings({})
 check("automatic patch installs are off by default", not defaults.update_auto)
 check("a non-boolean setting cannot opt in", not simul.settings({ update_auto = "true" }).update_auto)
+do
+	local function window(): any
+		return { ui = { drafts = {} }, forms = {} }
+	end
+	local edit: any = nil
+	local function holds(open: any): boolean
+		return Auto.holds({ open }, function(draft) return draft end, function() return edit end)
+	end
+	local open = window()
+	check("a window with nothing typed does not hold an update", not holds(open))
+	open.ui.sheet = {}
+	check("an open sheet holds an update", holds(open))
+	open = window()
+	open.ui.drafts[1] = "reply"
+	check("a typed reply holds an update", holds(open))
+	open = window()
+	open.forms[1] = { fields = { { pane = {} } } }
+	check("a form store with no answer of the user does not hold an update", not holds(open))
+	open.forms[1].fields[2] = { pane = {}, edit = {} }
+	check("an answer on a card form holds an update", holds(open))
+	open = window()
+	edit = { picks = {} }
+	check("an untouched Edit spheres does not hold an update", not holds(open))
+	for _, change in { { draft = {} }, { sheet = {} }, { picks = { "pk:a" } } } do
+		edit = { picks = {} }
+		for key, value in change do edit[key] = value end
+		check("Edit spheres input holds an update", holds(open))
+	end
+end
+
 local opted_in = simul.toggle(defaults, "update_auto")
 check("the setting keeps the opt-in through a read", simul.settings(opted_in).update_auto)
 check("the switch can turn automatic patch installs off again", not simul.toggle(opted_in, "update_auto").update_auto)

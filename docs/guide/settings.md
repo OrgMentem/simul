@@ -30,7 +30,9 @@ For example, `1.2.3` to `1.2.4` and `1.2.3` to `1.3.0` qualify. `1.2.3` to
 `2.0.0` needs **Update**.
 
 An open sheet, an edit on a project page or a typed reply draft in any Simul
-window delays installation. A new-agent prompt counts as an open sheet.
+window delays installation. So do answers on a card's form that are not sent,
+and an open draft, picks or sheet in Edit spheres. A new-agent prompt counts
+as an open sheet.
 Simul checks activity about once a second. It reports a change on the next
 check or renews an unchanged report once it is 5 seconds old. A busy
 report counts for up to 15 seconds after its last renewal.

@@ -3787,14 +3787,11 @@ local function attempt(call: () -> ()): (boolean, string?)
 	return ok, if ok then nil else plain_error(err)
 end
 
--- omp's follow-up chord (`app.message.followUp`, default ⌃Q or ⌃⏎), as the
--- byte the pane's terminal gets for ⌃Q.
-local FOLLOW_UP_KEY = "\x11"
-
 -- omp's composer in the pane, read fresh right before text goes into it, or
 -- why it has none to show: a failed read, a read that left out the part of
 -- the dock it may be in (`simul.CUT_READ`), or a pane with no omp composer.
-local function read_composer(cx: any, pane: number): (simul.Composer?, string?)
+-- The third value is the dock as read (`simul.elsewhere`).
+local function read_composer(cx: any, pane: number): (simul.Composer?, string?, any)
 	local ok, tree = pcall(function()
 		return cx.session:surface(pane, simul.DOCK_READ)
 	end)
@@ -3803,9 +3800,9 @@ local function read_composer(cx: any, pane: number): (simul.Composer?, string?)
 	end
 	local field = simul.composer(tree)
 	if field ~= nil then
-		return field, nil
+		return field, nil, tree
 	end
-	return nil, if simul.cut(tree) then simul.CUT_READ else "its pane shows no omp composer"
+	return nil, if simul.cut(tree) then simul.CUT_READ else "its pane shows no omp composer", tree
 end
 
 -- omp's BTW sheet (a /btw answer, `simul.btw_close`) holds Tern's `ask`
@@ -3834,7 +3831,13 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	if Rewound.rewinding(pane) then
 		return false, Rewound.WAIT
 	end
-	local field, why = read_composer(cx, pane)
+	local field, why, dock = read_composer(cx, pane)
+	-- A sleeping pane's frozen dock proves nothing about where omp sends.
+	local listed = Model.by_pane(agents, pane)
+	local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, true)
+	if away ~= nil then
+		return false, away
+	end
 	if field == nil then
 		return false, why
 	end
@@ -3859,6 +3862,29 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	end)
 	if ok and consumed then
 		Rewound.forget(pane)
+	end
+	-- omp clears its field again when it runs a slash command, after the
+	-- restore above (omp 19.8.14 `clearSubmittedText`; `#clearDraft` for an
+	-- extension command). Looks a few times and puts the draft back into a
+	-- field that is empty; it stops at any other text.
+	if ok and back ~= "" and string.sub(text, 1, 1) == "/" then
+		local waits = { 200, 600, 1500, 4000 }
+		local function look(i: number)
+			tern.timer(waits[i], function(later: any?)
+				if later == nil then
+					return
+				end
+				local now = read_composer(later, pane)
+				if now ~= nil and now.text == "" then
+					attempt(function()
+						later.session:event(pane, { ev = "edit", id = now.id, from = 0, to = 0, text = back, cursor = Ask.utf16_len(back), len = 0, sf = now.sf })
+					end)
+				elseif (now == nil or now.text == back) and i < #waits then
+					look(i + 1)
+				end
+			end)
+		end
+		look(1)
 	end
 	return ok, err
 end
@@ -3929,7 +3955,21 @@ local real_verbs = {
 		-- submits: only `cx.agents:ask` wakes the pane and keeps the text.
 		local listed = Model.by_pane(agents, pane)
 		local asleep = listed ~= nil and listed.sleep == "asleep"
-		local field = if literal or asleep then nil else read_composer(cx, pane)
+		local field = nil
+		if not asleep then
+			local found, _, dock = read_composer(cx, pane)
+			local away = simul.elsewhere(dock, true)
+			if away ~= nil then
+				return false, away
+			end
+			field = if literal then nil else found
+		end
+		if listed == nil or listed.program == nil or listed.program == "omp" then
+			local marked = require("./lib/omp_words").queue_mark(text)
+			if marked ~= nil then
+				return false, marked
+			end
+		end
 		local typed = if field ~= nil then field.text else ""
 		-- The prompt a rewind gave back (lib/rewound.luau), when the card's
 		-- text stands for it, is no text you began: the send takes its place,
@@ -3979,21 +4019,35 @@ local real_verbs = {
 	end,
 	steer = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local marked = require("./lib/omp_words").queue_mark(text)
+		if marked ~= nil then
+			return false, marked
+		end
 		return through_composer(cx, pane, text, function(field: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = field.id, act = "submit", sf = field.sf })
 		end, rewound)
 	end,
 	follow_up = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		-- omp's `app.message.followUp` chord (⌃Q unless its keybindings say
+		-- otherwise): another key would leave the text in omp's field.
+		local OmpKeys = require("./lib/omp_keys")
+		local found, record = pcall(tern.kv.get, "omp_keys")
+		local _, bytes = OmpKeys.typeable(OmpKeys.read(if found then record else nil).follow_up)
+		if bytes == nil then
+			return false, "Simul cannot type omp's follow-up key: send the follow-up in the pane"
+		end
 		return through_composer(cx, pane, text, function(_field: simul.Composer)
-			cx:run(pane, FOLLOW_UP_KEY)
+			cx:run(pane, bytes :: string)
 		end, rewound)
 	end,
-	-- omp's Edit puts its newest queued message before the composer's text,
-	-- on a line of its own (omp 18.16 `handleDequeue`: the two joined by a
-	-- blank line, a blank composer left out); one `edit` then puts back what
-	-- was typed there, so the message leaves omp (the events reach omp in
-	-- order, as in through_composer).
+	-- omp's Edit puts its newest queued message before the composer's text
+	-- (omp 19.8.14 `#restoreEntriesToEditor`: the two joined by a blank line,
+	-- an empty composer left out; a follow-up into an empty composer comes as
+	-- `=> text`, a builtin command or a skill as typed). One `edit` then puts
+	-- back what was typed there, so the message leaves omp (the events reach
+	-- omp in order, as in through_composer). omp drops an edit whose `len` is
+	-- not its field's, so of the two for an empty composer one applies.
 	recall = function(cx: any, pane: number, text: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local ok, tree = pcall(function()
@@ -4006,6 +4060,10 @@ local real_verbs = {
 		-- gives back whichever row it is on.
 		if simul.cut(tree) then
 			return false, simul.CUT_READ
+		end
+		local away = simul.elsewhere(tree)
+		if away ~= nil then
+			return false, away
 		end
 		local field = simul.composer(tree)
 		if field == nil then
@@ -4060,6 +4118,10 @@ local real_verbs = {
 		end)
 		if not docked or simul.cut(dock) then
 			return false, "its pane cannot be read"
+		end
+		local away = simul.elsewhere(dock)
+		if away ~= nil then
+			return false, away
 		elseif #simul.queue(dock) > 0 then
 			return false, "omp holds queued messages: let them go first"
 		end
@@ -4401,9 +4463,13 @@ local real_verbs = {
 	-- nothing is sent.
 	interrupt = function(cx: any, pane: number): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		local field, why = read_composer(cx, pane)
+		local field, why, dock = read_composer(cx, pane)
+		local listed = Model.by_pane(agents, pane)
+		local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock)
+		if away ~= nil then
+			return false, away
+		end
 		if why == simul.CUT_READ then
-			local listed = Model.by_pane(agents, pane)
 			if (tern :: any).git == nil or (listed ~= nil and listed.sleep == "asleep") then
 				return false, why
 			end

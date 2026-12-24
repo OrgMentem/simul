@@ -17,6 +17,7 @@ do
 	check("yaml keeps the forward chord", b.model_next[1] == "ctrl+p")
 	check("an unset action keeps omp's default", b.thinking[1] == "shift+tab")
 	local j = OmpKeys.parse('{\n  "app.model.cycleBackward": "alt+p",\n  "app.thinking.cycle": ["shift+tab", "ctrl+t"]\n}')
+	check("the follow-up chord is the file's", OmpKeys.parse("app.message.followUp: alt+f").follow_up[1] == "alt+f" and b.follow_up[1] == "ctrl+q")
 	check("json string value", j.model_prev[1] == "alt+p")
 	check("json list value", #j.thinking == 2 and j.thinking[2] == "ctrl+t")
 	check("no file is omp's defaults", OmpKeys.parse(nil).model_prev[1] == "shift+ctrl+p")

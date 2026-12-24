@@ -4010,6 +4010,7 @@ do
 	check("fingerprint: stable, with its length first", fp == Actions.fingerprint("hello there") and string.match(fp, "^11:%x+$") ~= nil, fp)
 	check("fingerprint: another text another value", fp ~= Actions.fingerprint("hello therf") and fp ~= Actions.fingerprint("hello there!"))
 	check("fingerprint: surrounding whitespace does not count", Actions.fingerprint("  hello there\n") == fp)
+	check("fingerprint: omp trims Unicode spaces before its receipt", Actions.fingerprint("\u{A0}hello there\u{3000}") == fp)
 	check("fingerprint: empty is valid", Actions.fingerprint("") == Actions.fingerprint("  "))
 	local long = string.rep("abcdefghij", 1000)
 	check("fingerprint: a long text differs at its tail and its head", Actions.fingerprint(long) ~= Actions.fingerprint(long .. "x")

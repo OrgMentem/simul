@@ -1979,6 +1979,52 @@ function simul.composer(tree: any): Composer?
 	return nil
 end
 
+-- Why omp's composer takes no send now, or nil: omp 19.8 sends a submit, and
+-- its follow-up key, to the subagent it shows (`omp.composer.focus`), to the
+-- agent the draft is addressed to (`omp.composer.to`), to a focused /btw note
+-- (`omp.editor.btw`) or tangent (its mode row, the only one besides a note's
+-- whose click is `interrupt`); its Esc then leaves that view and stops no
+-- turn. With `send`, also while omp takes dictation (the row is red while it
+-- records and has no click while it transcribes): it drops a submit then. A
+-- tree with none of these, and no tree, gives nil.
+function simul.elsewhere(tree: any, send: boolean?): string?
+	if type(tree) ~= "table" then
+		return nil
+	end
+	local stack: { any } = {}
+	for _, region in { tree.layer, tree.dock, tree.main } do
+		if type(region) == "table" then
+			table.insert(stack, region)
+		end
+	end
+	local visited = 0
+	while #stack > 0 and visited < simul.DOCK_NODES do
+		local node = table.remove(stack) :: any
+		visited += 1
+		local props = node.p
+		if type(props) == "table" then
+			local role = props.role
+			if role == "omp.composer.focus" then
+				return "omp shows a subagent: go back to main in the pane first"
+			elseif role == "omp.composer.to" then
+				return "omp's draft is addressed to an agent: clear the address in the pane first"
+			elseif role == "omp.editor.btw" then
+				return "omp's field is on a side question: go back to the chat in the pane first"
+			elseif role == "omp.composer.mode" and type(props.actions) == "table" and props.actions.click == "interrupt" then
+				return "omp's field is on a tangent: go back to Main in the pane first"
+			elseif send and role == "omp.composer.dictation" and (props.tone == "error" or props.actions == nil) then
+				return "omp is taking dictation: finish it in the pane first"
+			end
+		end
+		if type(node.c) == "table" then
+			for i = #node.c, 1, -1 do
+				table.insert(stack, node.c[i])
+			end
+		end
+	end
+	return nil
+end
+
 -- Whether a surface read left nodes out: Tern's `more` on the tree or on a
 -- node of it. A composer missing from such a read may lie past its end.
 function simul.cut(tree: any): boolean

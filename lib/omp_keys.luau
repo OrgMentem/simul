@@ -1,27 +1,30 @@
 --!strict
 -- omp's own chords for the new-agent options, so the form's model and
 -- thinking keys are the ones the user uses in omp's composer (0.64.0; user,
--- 2026-11-07: "the shortcuts should be same as omp for role/effort").
+-- 2026-11-07: "the shortcuts should be same as omp for role/effort"), and
+-- for the follow-up a card sends (window.luau `real_verbs.follow_up`).
 -- The window reads the active omp profile's keybindings file (`keybindings.yml` or
 -- `.json`) and stores the parsed chords in kv `omp_keys`; omp's defaults fill
 -- what the file leaves out. Pure: plain `luau` runs tests/omp_keys.test.luau.
 
 local OmpKeys = {}
 
-export type Bindings = { model_next: { string }, model_prev: { string }, thinking: { string } }
+export type Bindings = { model_next: { string }, model_prev: { string }, thinking: { string }, follow_up: { string } }
 
 -- omp 18.17's defaults (`app.model.cycleForward`, `app.model.cycleBackward`,
--- `app.thinking.cycle`).
+-- `app.thinking.cycle`; omp 19.8.14's `app.message.followUp`).
 OmpKeys.DEFAULTS = {
 	model_next = { "ctrl+p" },
 	model_prev = { "shift+ctrl+p" },
 	thinking = { "shift+tab" },
+	follow_up = { "ctrl+q", "ctrl+enter" },
 } :: Bindings
 
 local ACTIONS: { [string]: string } = {
 	["app.model.cycleForward"] = "model_next",
 	["app.model.cycleBackward"] = "model_prev",
 	["app.thinking.cycle"] = "thinking",
+	["app.message.followUp"] = "follow_up",
 }
 
 local function quote_end(value: string, first: number, quote: string): number?
@@ -119,6 +122,7 @@ function OmpKeys.parse(text: string?): Bindings
 		model_next = OmpKeys.DEFAULTS.model_next,
 		model_prev = OmpKeys.DEFAULTS.model_prev,
 		thinking = OmpKeys.DEFAULTS.thinking,
+		follow_up = OmpKeys.DEFAULTS.follow_up,
 	}
 	if type(text) ~= "string" then
 		return out

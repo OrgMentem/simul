@@ -1272,7 +1272,7 @@ export type Agent = {
 	-- The fresh feed's keys: the model-cycle and thinking chords this agent's
 	-- omp answers to (FEED.md `keys`, read when its TUI started), which a
 	-- role switch types (lib/role_switch.luau). nil without a feed.
-	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string } }?,
+	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string }, follow_up: { string } }?,
 	session_file: string?,
 	-- The id in the session file Tern names for the pane, nil without one.
 	-- Unlike `omp_session` it is never guessed from the folder and is as new as

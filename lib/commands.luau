@@ -147,11 +147,9 @@ end
 -- The text Simul sends to omp for slash command `text`, or nil for a text
 -- that is not one: a compaction as `compaction_wire` gives it, else the text
 -- itself trimmed at both ends as omp's composer trims it (`C.composer_body`),
--- with its newlines and indentation kept. omp fingerprints the text it gets
--- after its own trim(), which also strips Unicode spaces such as a trailing
--- NBSP; Simul's fingerprint trims only ASCII space. So the text goes with no
--- space at either end, and its receipt's fingerprint is that of exactly
--- this text (FEED.md §4.11).
+-- with its newlines and indentation kept. So the text goes with no space at
+-- either end, and its receipt's fingerprint is that of exactly this text
+-- (FEED.md §4.11).
 function Commands.wire(text: string): string?
 	local name, args = Commands.parse(text)
 	if name == nil then return nil end

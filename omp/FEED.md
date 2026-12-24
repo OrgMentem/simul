@@ -622,7 +622,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`, which `role_overrides` carries. |
 | `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's starts with the feed pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads. |
 | `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
-| `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`) and `thinking` (`app.thinking.cycle`): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
+| `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`), `thinking` (`app.thinking.cycle`) and `follow_up` (`app.message.followUp`; older writers omit it): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
 | `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve(selector)`), `role_overrides` before `roles`: `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`; no other field), at most 8 rows. A `provider/id` over 160 bytes is no row, and a `name` over 256 bytes is written as the id. Resolved again when the model or the roles change. |
 
 `idle_compaction` is the main session's view: the global file, the project
@@ -685,6 +685,9 @@ time. `fp` has the form `<bytes>:<hex16>`. The first part is the UTF-8 byte
 length of the trimmed text. The second part is the first 16 lowercase hex
 digits of its SHA-256 hash. For example, `continue` gives `8:e256ee8e7aff6957`.
 The receipt does not contain the text.
+
+omp's composer trims Unicode spaces too (JavaScript `trim()`) before the
+input, so Simul fingerprints its text trimmed the same way.
 
 Simul matches a send by `fp` and an `at` no earlier than the time of the send.
 Simul claims each matching receipt only once.

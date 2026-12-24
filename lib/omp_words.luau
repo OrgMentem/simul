@@ -111,6 +111,21 @@ end
 
 -- Queue ----------------------------------------------------------------------
 
+-- Why a text cannot go through omp's submit as it is: one that starts with
+-- `->` or `=>` omp queues for after the turn without that mark. Nil for any
+-- other text. omp's follow-up key takes such a text as it is.
+-- Checked: omp 19.8.14 (`queue-input.ts` `parseQueueShorthand`, on the
+-- trimmed text), 2026-12-25.
+-- Used by: window.luau `real_verbs.ask` and `real_verbs.steer`.
+-- Structured source: none.
+function OmpWords.queue_mark(text: string): string?
+	if string.match(text, "^%s*[-=]>") == nil then
+		return nil
+	end
+	return "omp reads a leading -> or => as its own queue mark: change the start of the message"
+end
+
+
 -- The title of a queued row (role `omp.queue.item`) in omp's steering group;
 -- the other group's is "After yield".
 -- Checked: omp 18.16 (`queued-messages.ts`), 2026-11-04.

@@ -2359,7 +2359,7 @@ let swept = false;
 type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; order: string[] | null; warm: string[] | null; changed_at: number | null };
 // omp's own idle plan for one model (FEED.md `idle_compaction.plan`).
 type IdlePlan = { timer: string[]; cold: string[]; persistent: boolean; server: boolean | null };
-type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
+type Keys = { model_next: string[]; model_prev: string[]; thinking: string[]; follow_up: string[] };
 let IDLE: IdleCompaction | null = null;
 // omp's functions that make its idle plan, from its own modules (omp
 // 19.5): `cfgCompaction.get` reads the settings that omp's idle gate reads,
@@ -2405,7 +2405,7 @@ let SETTINGS_SCOPE: SettingsScope | undefined;
 const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds"] as const;
 // The rest of what omp's idle plan reads: its order (omp 19.5) and whether server compaction can run.
 const PLAN_IDS = ["compaction.idleMethodOrder", "compaction.remoteEndpoint", "compaction.remoteStreamingV2Enabled"] as const;
-const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
+const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle", follow_up: "app.message.followUp" } as const;
 type SettingHandle = { get(scope: unknown): unknown; listen(scope: unknown, onChange: () => void): () => void };
 type SettingsScope = {
 	getGlobalSettings?(): unknown;
@@ -2546,7 +2546,7 @@ function watchSettings(pi: FeedApi): void {
 			const list = live.keysFor(id);
 			keys[name] = Array.isArray(list) ? list.filter((k): k is string => typeof k === "string" && Buffer.byteLength(k) <= 64).slice(0, 8) : [];
 		}
-		// An omp without the TUI's bindings (rpc) has none of the three.
+		// An omp without the TUI's bindings (rpc) has no model or thinking chord.
 		KEYS = keys.model_next.length + keys.model_prev.length + keys.thinking.length > 0 ? keys : null;
 		changed();
 	}).catch(err => report(pi, "keybindings", err));

@@ -453,6 +453,14 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - An attachment in omp's composer can block steers, follow-ups and commands,
   including code commands. Sending or clearing the attachment in the pane
   lets these sends proceed.
+- While omp shows a subagent, a side question or a tangent, has a draft
+  addressed to an agent, or takes dictation, Simul can refuse what you do from
+  the card. The card says what to do in the pane and keeps your text.
+- A message to omp that starts with `->` or `=>` does not go as a reply or a
+  steer, because omp reads that start as its own queue mark. A follow-up takes it.
+- A reply with a typed emoticon such as `:)` can show as unconfirmed, although
+  omp has it: omp changes the emoticon to an emoji. Look in the pane before you
+  send it again.
 - Simul can miss a new agent's first-message failure after a reload or after two minutes.
 - The send counts in **Settings › Replies** include sends that Simul queued and the agent refused.
 - A send waiting for an interrupt does not count if Simul reloads before the send goes.

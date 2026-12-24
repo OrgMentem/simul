@@ -355,11 +355,12 @@ local function trim(text: string): string
 end
 
 -- A short fingerprint of a text: its length in bytes and the first 64 bits
--- of its SHA-256 in lowercase hex, over the whole text. Surrounding ASCII
--- whitespace does not count. omp's receipts (FEED.md §4.11) name a
--- submission by the same fingerprint.
+-- of its SHA-256 in lowercase hex, over the whole text. Surrounding space
+-- does not count, Unicode spaces too: omp's composer trims them (JavaScript
+-- trim()) before omp's receipts (FEED.md §4.11) name the submission by the
+-- same fingerprint.
 function Actions.fingerprint(text: string): string
-	local body = trim(text)
+	local body = C.composer_body(text, 1)
 	return string.format("%d:%s", #body, string.lower(string.sub(Actions.sha256(body), 1, 16)))
 end
 

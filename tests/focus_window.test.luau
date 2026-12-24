@@ -113,6 +113,76 @@ function T.run(api)
   editor.p.text="existing pane draft"
  end
  do
+  -- omp's composer in the dock, as omp 19.8.14 answers: an edit applies only
+  -- with the field's own length, a submit empties it, ⌃Q sends a follow-up.
+  local field, events, sent, timers, held = {id="input",k="editor",p={text=""}}, {}, {}, {}, ""
+  local col = {k="col",p={role="omp.editor"},c={{k="row",p={role="omp.composer.line"},c={field}}}}
+  local queue = {k="row",p={role="omp.queue.item",title="After yield"},c={{k="text",p={text="also the docs"}},{k="button",id="e",p={role="omp.queue.edit"}}}}
+  local dock = {main={k="col",c={queue,col}}}
+  local host={session={surface=function(_,_,opts) return if opts.root=="dock" then dock else nil end,
+    event=function(_,_,ev)
+     table.insert(events,ev)
+     if ev.ev=="edit" and ev.len==#field.p.text then field.p.text=ev.text end
+     if ev.act=="submit" then table.insert(sent,field.p.text); field.p.text="" end
+     if ev.act=="queue.edit" then field.p.text=held end
+    end},
+   agents={ask=function(_,_,text) table.insert(sent,text) end},
+   run=function(_,_,bytes) table.insert(events,{ev="keys",bytes=bytes}) end}
+  -- A subagent's view, a focused note or tangent and an address take the
+  -- composer elsewhere: nothing goes, and Stop says so.
+  for _, case in {
+   {{k="row",p={role="omp.composer.focus"}}, "main"},
+   {{k="row",p={role="omp.composer.to"}}, "address"},
+   {{k="row",p={role="omp.composer.mode",actions={click="interrupt"}}}, "tangent"},
+  } do
+   table.insert(col.c, 1, case[1])
+   for _, verb in { api.ask, api.steer, api.follow_up, api.interrupt } do
+    local ok, why = verb(host,5,"hello")
+    assert(not ok and string.find(why, case[2], 1, true), "refuses with what to do in the pane: "..tostring(why))
+   end
+   local ok = api.ask(host,5,"hello",true)
+   assert(not ok and #events==0 and #sent==0, "no event, no prompt")
+   table.remove(col.c, 1)
+  end
+  assert(api.steer(host,5,"!ls") and #sent==1, "a shell mode row without a click is no other view")
+  events, sent = {}, {}
+  local ok, why = api.steer(host,5,"-> next, fix it")
+  assert(not ok and string.find(why, "queue mark", 1, true) and not api.ask(host,5,"=> x") and #events==0 and #sent==0, "omp would strip the mark")
+  -- omp clears its field again as it runs the command: the draft comes back.
+  local timer = T.tern.timer
+  T.tern.timer=function(_,run) table.insert(timers,run) return {cancel=function() end} end
+  field.p.text="pane draft"
+  assert(api.steer(host,5,"/compact"))
+  assert(field.p.text=="pane draft")
+  table.remove(timers,1)(host) -- omp has not cleared yet
+  field.p.text=""
+  table.remove(timers,1)(host)
+  assert(field.p.text=="pane draft" and #timers==0, "the draft returns after omp's clear")
+  assert(api.steer(host,5,"/compact"))
+  field.p.text="typed since"
+  table.remove(timers,1)(host)
+  assert(field.p.text=="typed since" and #timers==0, "newer text stays")
+  T.tern.timer=timer
+  -- omp gives a follow-up back as `=> text`.
+  for _, case in { {"", "=> also the docs"}, {"", "also the docs"}, {"draft", "also the docs\n\ndraft"} } do
+   field.p.text, held = case[1], case[2]
+   assert(api.recall(host,5,"also the docs\u{A0}"))
+   assert(field.p.text==case[1], "the message leaves omp's field: "..field.p.text)
+  end
+  field.p.text="-> one"
+  assert(not api.recall(host,5,"also the docs") and field.p.text=="-> one")
+  -- The follow-up is omp's own chord.
+  field.p.text=""; events={}
+  assert(api.follow_up(host,5,"later") and events[2].bytes=="\17")
+  T.store.omp_keys={follow_up={"alt+f"}}; field.p.text="mine"; events={}
+  assert(api.follow_up(host,5,"later") and events[2].bytes=="\27f")
+  T.store.omp_keys={follow_up={"ctrl+enter"}}; field.p.text="mine"; events={}
+  local typed, refused = api.follow_up(host,5,"later")
+  assert(not typed and refused~=nil and #events==0 and field.p.text=="mine", "a chord no terminal types leaves the draft alone")
+  T.store.omp_keys=nil
+  print("ok production: omp's composer elsewhere, its queue marks, its clears and its follow-up chord")
+ end
+ do
   local getenv, fs, data = T.tern.getenv, T.tern.fs, T.tern.plugin.data
   local dir = "/u/.omp/profiles/work/agent"
   local env = { HOME="/u", OMP_PROFILE="work", PI_PROFILE="other", PI_CODING_AGENT_DIR="/override" }

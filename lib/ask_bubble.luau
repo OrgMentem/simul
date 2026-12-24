@@ -76,7 +76,7 @@ local function copy(n: any): any
 end
 
 -- On a card with a tray, the card's children from the context line to the
--- bubble always become one wrapper (after VCold.decorate, which looks for
+-- bubble always become one wrapper (after CompactSheet.decorate, which looks for
 -- the line at the card's top level), so the line keeps its place in the
 -- tree: moved to another parent, Tern would draw it anew and its fill would
 -- grow in from nothing, and no style stops that (user, 2026-11-17: "stop
@@ -111,7 +111,7 @@ function Bubble.lift(out: { any }, pane: number)
 		return
 	end
 	-- Only the line and a btw answer ride; anything else between them (the
-	-- cold line's anchor and pop-out, VCold.decorate) stays the card's child,
+	-- compaction hit's anchor, CompactSheet.decorate) stays the card's child,
 	-- as its styles measure against the card.
 	local tray = table.remove(out, at_tray :: number)
 	local head: { any } = {}

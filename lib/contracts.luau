@@ -1760,6 +1760,12 @@ export type Draft = {
 	guess_n: number?,
 	-- When the take button put a guess in (tern.now ms; not saved).
 	guess_took: number?,
+	-- When a tap last changed what the field's first slot holds: a mark
+	-- ended, × emptied the field (tern.now ms; not saved).
+	mark_tap: number?,
+	-- You tapped away the warning of an unconfirmed send; the state stays, so
+	-- the next send still asks (not saved).
+	unsure_seen: boolean?,
 	-- The prompt a rewind gave back (`Agent.rewound`) while the field holds
 	-- it unedited: it follows omp's composer, and the field empties when the
 	-- prompt leaves omp (sent or edited in the pane). An edit makes it text.
@@ -1813,10 +1819,10 @@ export type Draft = {
 	sent_at: number?, -- epoch s the send was last taken, for the arrow's or chip's one send flourish (not saved)
 	quick: number?, -- the quick reply slot of the send in flight or just sent, nil for typed text (not saved)
 	-- Epoch s (whole) the send was last taken, saved: a turn that starts after
-	-- it ends a slash command's outcome line (Reply.draft).
+	-- it ends a slash command's outcome (Reply.draft).
 	outcome_at: number?,
 	-- A send gate's warning (code that runs, a send that may have arrived):
-	-- `text` goes on the next send, and the field says `said` above it until
+	-- `text` goes on the next send, and the field's mark says `said` until
 	-- then; an edit drops it (not saved).
 	armed: { text: string, said: string }?,
 }
@@ -2037,7 +2043,7 @@ export type Ui = {
 	-- waits.
 	form_refused: { pane: number, question: string, id: string, at: number }?,
 	-- A role switch from a card's menu that did not end on its role
-	-- (lib/role_switch.luau): the open card says why above its reply field
+	-- (lib/role_switch.luau): the open card's reply field says why
 	-- (`text`) while the session's model and role stay as they were then
 	-- (`seen`, RoleSwitch.seen), until the next switch of that pane.
 	role_refused: { pane: number, text: string, at: number, seen: string }?,
@@ -2045,6 +2051,9 @@ export type Ui = {
 	-- agent waits on a dialog, by pane: they go once it answered
 	-- (lib/after_dialog.luau). Not saved.
 	after_dialog: { [string]: { act: string, value: string, label: string, session: string?, at: number } }?,
+	-- By pane, the reply field's mark (its id) whose note a tap opened or
+	-- closed (lib/composer_mark.luau). Not saved.
+	mark_flip: { [string]: string }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

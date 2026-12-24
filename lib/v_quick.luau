@@ -41,8 +41,8 @@ local function chip_node(chip: Quick.Chip, mini: boolean?): any
 end
 
 -- The row of a card that takes a quick action. `sending`: the action whose
--- send is on its way or just went, `state` its draft's state (lib/v_card.luau
--- quiet_send): its button pulses on the way, holds a clock while omp queues
+-- send is on its way or just went, `state` its draft's state
+-- (lib/composer_mark.luau `quiet`): its button pulses on the way, holds a clock while omp queues
 -- it, and flashes once when the agent has it, as the field's arrow does.
 -- `ask`: the ask button (lib/v_asks.luau ask_button), the row's one control
 -- that opens a picker: a round button with the open asks' count as its face

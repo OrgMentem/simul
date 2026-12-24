@@ -47,6 +47,7 @@ local Btw = require("./btw")
 local C = require("./contracts")
 local VCancelled = require("./v_cancelled")
 local Carousel = require("./carousel")
+local ComposerMark = require("./composer_mark")
 local Arrival = require("./arrival")
 local Keys = require("./keys")
 local Images = require("./images")
@@ -572,104 +573,32 @@ local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confir
 -- the send shows (user, 2026-11-26: "should use consistent terms"). No
 -- glyph pair tells them apart, so the two words stay.
 local QUEUE_WAIT: { [string]: string } = { steer = "steer", follow_up = "after the turn" }
-local QUEUE_TITLE: { [string]: string } = {
-	steer = "Queued: omp takes it at its next step",
-	follow_up = "Queued: omp takes it when this turn ends",
-}
 
--- Whether the send in flight is a slash command: omp runs it beside the
--- turn, never from its queue (lib/commands.luau). A lone `c` sent to go after
--- the turn waits in omp's queue like any follow-up.
-local function commanding(draft: C.Draft): boolean
-	return draft.sent_text ~= nil and C.is_command(draft.sent_text) and not (draft.mode == "follow_up" and C.continues(draft.sent_text))
-end
-
--- A send the field's arrow shows by itself (user, 2026-11-04: "I'd rather see
--- a quick sending animation or something other than 'sent' text"): the arrow
--- breathes while the send is on its way (a `clock` while omp holds it, a
--- `stop` while the turn stops first) and flies off once the agent has it
--- (cards.css `is-flying`, `is-sent`). A slash command omp works on has left
--- the field (Reply.on_ack `release`), so its glyph breathes in a line of its
--- own; a steer or follow-up omp holds keeps its line, which names how; a sent
--- command keeps one only for words the card shows nowhere else
--- (lib/commands.luau `Outcome`).
-local function quiet_send(draft: C.Draft): boolean
-	if draft.stopping or draft.after_turn then
-		return false
-	end
-	local state = draft.state
-	if state == "sent" then
-		return draft.detail == nil
-	end
-	if state == "sending" then
-		return true
-	end
-	if state == "confirming" and commanding(draft) then
-		return false
-	end
-	return (state == "queued" or state == "confirming") and (draft.mode == nil or draft.mode == "interrupt")
-end
-
--- The glyph a send on its way breathes as, nil when it is not on its way.
-local function pending_glyph(draft: C.Draft): string?
-	if draft.stopping then
-		return "stop"
-	elseif draft.after_turn then
-		-- A command omp refuses while it works waits for the turn to end
-		-- (lib/commands.luau `check`).
-		return "clock"
-	elseif draft.state == "queued" or (draft.state == "confirming" and (draft.mode == "steer" or draft.mode == "follow_up") and not commanding(draft)) then
-		-- omp holds it (a steer or follow-up waits for its turn).
-		return "clock"
-	elseif draft.state == "sending" or draft.state == "confirming" then
-		return "send"
-	end
-	return nil
-end
-
--- What the glyph of a send on its way says (its title and accessible name).
-local function pending_label(draft: C.Draft): string
-	if draft.stopping then
-		return "Stopping its turn, then sending"
-	elseif draft.after_turn then
-		return "omp refuses this while it works: it goes when this turn ends"
-	elseif pending_glyph(draft) == "clock" then
-		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "Queued: omp has it and has not taken it yet"
-	elseif draft.state == "confirming" and commanding(draft) then
-		-- omp's progress words ("Handing off in the background…")
-		-- go in the title only (C11).
-		return draft.detail or "Sent: waiting for what omp shows"
-	elseif draft.state == "confirming" then
-		return "Sent: waiting for omp to confirm"
-	end
-	return "Sending"
-end
-
--- One line for a draft that is not a plain draft. In flight: the glyph that
--- breathes (with how omp holds a steer or follow-up). Failed: a red line with
--- the cause, led by the failed glyph that shakes once as the line appears
--- (none for `delivery not confirmed`, which is not a known failure).
--- `shown`: what carries a plain send is on screen (the field's arrow for typed
--- text, the tapped chip for a quick reply), so the line stays out. A `sent`
--- line holds only a command's consequence ("omp opened Models in its pane"),
--- in the muted text colour: a success shows as what it changed. The line sits
--- right above its field (`outcome_rows`, `dialog_field`), never under it.
+-- One line for a draft that is not a plain draft, over a dialog's own field
+-- (`dialog_field`, which has no room inside for a mark) and on a card that
+-- draws no reply field. In flight: the glyph that breathes (with how omp
+-- holds a steer or follow-up). Failed: a red line with the cause, led by the
+-- failed glyph that shakes once as the line appears (none for `delivery not
+-- confirmed`, which is not a known failure). `shown`: the field carries a
+-- plain send, so the line stays out. A `sent` line holds only a command's
+-- consequence ("omp opened Models in its pane"), in the muted text colour: a
+-- success shows as what it changed.
 local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 	local state = draft.state
-	local glyph = pending_glyph(draft)
+	local glyph = ComposerMark.glyph(draft)
 	if glyph ~= nil then
-		if shown and (draft.stopping or quiet_send(draft)) then
+		if shown and (draft.stopping or ComposerMark.quiet(draft)) then
 			return nil
 		end
-		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
+		local kids: { any } = { U.wait_glyph(glyph, ComposerMark.label(draft), "g") }
 		if draft.after_turn then
 			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
-		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not commanding(draft) then
+		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not ComposerMark.commanding(draft) then
 			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
 		end
 		return U.el("div", { class = "ar-draft-state is-pending", key = "state" }, kids)
 	end
-	if state == "draft" or (state == "sent" and quiet_send(draft)) then
+	if state == "draft" or (state == "sent" and ComposerMark.quiet(draft)) then
 		return nil
 	end
 	if state == "sent" then
@@ -682,25 +611,6 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		U.fail_glyph(U.fresh(now, draft.failed_at), draft.failed_at),
 		U.text("ar-draft-text", U.sentence(draft.detail or "Not sent"), "t"),
 	})
-end
-
--- What the reply field says about its text, right above it and under the
--- held sends: one place for every outcome, whether omp held the send first or
--- not. The state line first; then a gate's warning, nearest the field, which
--- the next send confirms (`draft.armed`: code that runs, a send that may
--- have arrived).
-local function outcome_rows(draft: C.Draft, shown: boolean, now: number, cold_held: boolean): { any }
-	local rows: { any } = {}
-	-- The held-send row already shows the current command's wait (C11).
-	local state = if cold_held and pending_glyph(draft) ~= nil then nil else state_node(draft, shown, now)
-	if state ~= nil then
-		table.insert(rows, state)
-	end
-	local armed = draft.armed
-	if armed ~= nil then
-		table.insert(rows, U.text("ar-draft-state is-armed", armed.said, "armed"))
-	end
-	return rows
 end
 
 -- The text field of the reply area and of a dialog's own answer or note: one
@@ -730,7 +640,7 @@ end
 
 -- Own answers stay visible. A note editor covers its pencil while closed;
 -- ask.<key>.target.editor keeps the tap focus while omp changes its step.
--- The open field's outcome sits above it, as the reply field's does.
+-- The open field's outcome sits above it.
 -- `quiet`: a form's field, whose Next or Submit is the card's one primary
 -- (kit C6), so its own send is a plain button.
 local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeholder: string, active: boolean, preview: string?, option: any?, quiet: boolean?): any
@@ -1303,8 +1213,8 @@ end
 -- omp's Edit gives back (its last steer, else its last follow-up); the
 -- others come back in turn. One that did not go through says why, with
 -- its pencil (the text back in the field) and a × that drops it; one omp did
--- not give back says so in its row (`refusal`). The rows of the reply area's
--- stack above the field (`reply_area`), which ends with the field's outcome.
+-- not give back says so in its row (`refusal`). The rows stay above the field
+-- (`reply_area`): they hold your messages and their buttons.
 local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
 	local rows: { any } = {}
 	local flights = draft.flights
@@ -1322,7 +1232,7 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
 		-- known failure, so it keeps the plain corner arrow.
 		local lead: any
 		if held then
-			local title = if flight.mode ~= nil and QUEUE_TITLE[flight.mode] ~= nil then QUEUE_TITLE[flight.mode] else "Queued: omp holds it"
+			local title = if flight.mode ~= nil and ComposerMark.QUEUE_TITLE[flight.mode] ~= nil then ComposerMark.QUEUE_TITLE[flight.mode] else "Queued: omp holds it"
 			lead = U.wait_glyph("clock", title, "g")
 		elseif flight.state == "unconfirmed" then
 			lead = U.icon("corner-down-right")
@@ -1355,16 +1265,16 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
 	return rows
 end
 
--- The reply area: above the field one stack (the held sends, then the
--- field's outcome: `outcome_rows`), the editor, and the send button; under
--- the field only the modes while you pick one. The reply sits at the card's
--- foot, so a line that comes or goes above the field leaves the field where
--- it was. The phone shows the editor too: a tap on it opens the keyboard.
--- omp's prediction fills the empty field (Reply.sync), in its own style
--- (`is-predicted`) until you edit it; the × over the field's end empties it.
--- A working agent's send shows the modes in place of the send button, and
--- its empty field holds stop in the send's slot (stop_icon).
-local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips: boolean): any
+-- The reply area: the held sends, the editor, and the buttons inside it;
+-- under the field only the modes while you pick one. What a send does or did
+-- shows in the field itself (lib/composer_mark.luau), so nothing comes or
+-- goes between the quick row and the field. The phone shows the editor too:
+-- a tap on it opens the keyboard. omp's prediction fills the empty field
+-- (Reply.sync), in its own style (`is-predicted`) until you edit it; the ×
+-- over the field's end empties it. A working agent's send shows the modes in
+-- place of the send button, and its empty field holds stop in the send's
+-- slot (stop_icon).
+local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips: boolean): (any, any?)
 	local text = Reply.text(draft)
 	local filled = has_text(text)
 	local flying = IN_FLIGHT[draft.state] == true
@@ -1381,35 +1291,51 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	local send_class = if busy then "is-off" else "is-on"
 	local kids: { any } = {}
 	local typed_send = draft.quick == nil
-	-- The field's arrow carries a plain typed send (and the stop before it).
-	local carried = if draft.stopping then filled else (typed_send or chips)
 	local stack = queue_rows(agent, draft, ctx.now)
-	-- A send, a resend or a role switch to a pane Tern hibernated first waits for omp to
-	-- start (lib/actions.luau `needs_wake`), longer than a glyph explains.
-	if (agent.sleep == "asleep" and (flying or (resend ~= nil and resend.going ~= nil))) or require("./role_switch").waking(agent.pane) then
-		table.insert(stack, U.div("ar-draft-state is-pending", { U.wait_spinner("Waking the agent"), U.text("", "Waking the agent", "t") }, "state"))
-	else
-		for _, row in outcome_rows(draft, carried, ctx.now, VCold.held(ctx.ui, agent.pane)) do
-			table.insert(stack, row)
-		end
-	end
-	-- A role switch from this card's menu that ended before its role (C17).
-	local refused = ctx.ui.role_refused
-	if refused ~= nil and refused.pane == agent.pane then
-		table.insert(stack, U.el("div", { class = "ar-draft-state is-bad", key = "role" }, {
-			U.fail_glyph(U.fresh(ctx.now, refused.at), refused.at),
-			U.text("ar-draft-text", U.sentence(refused.text), "t"),
-		}))
-	end
 	if #stack > 0 then
 		table.insert(kids, U.div("ar-queue", stack, "queue"))
 	end
+	-- A held cold send's step, by the roster's own state: a crew member's view
+	-- draws with a copy of it.
+	local ui = ctx.ui_root or ctx.ui
+	local step = VCold.step(ui, agent.pane)
+	local RewindCard = require("./rewind_card")
+	local mark = ComposerMark.of(ctx, agent, draft, { filled = filled, chips = chips, step = step, rewind = RewindCard.mark(ctx, agent) })
+	local clear_act, clear_label = nil, nil
+	if resend ~= nil then
+		if resend.going == nil then
+			clear_act, clear_label = "resend-cancel=" .. agent.pane, "Cancel the edit"
+		end
+	elseif filled and not flying and (Reply.has_words(draft) or draft.stopping or draft.after_turn) then
+		clear_act = "clear=" .. agent.pane
+		clear_label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
+	end
+	-- The empty field that offers omp's guess (Reply.ghost) takes it with the
+	-- button where the × was, and shows the next of several where the send
+	-- arrow was: quiet, as it sends nothing (user, 2026-12-14: "a tab button
+	-- where the x was to take it, and a right chevron where the send button
+	-- is to see the next hint").
+	local ghost = Reply.ghost(draft)
+	local offers = not filled and resend == nil and ghost ~= nil
+	local count = if offers then Reply.guess_count(draft) else 0
+	-- The mark takes the lead slot, where × and ⇥ sit: a failure or a warning
+	-- takes their place (a tap ends it and they are back), but never the
+	-- resend's way out; the rest sit beside them, in the second slot.
+	local own = clear_act ~= nil or offers
+	local quiet = mark ~= nil and (mark.tone == "wait" or mark.tone == "info")
+	local aside = mark ~= nil and own and (quiet or resend ~= nil)
+	local marked = mark ~= nil and not aside
 	-- omp's guess, once an edit or the × took it out, waits as the placeholder
 	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text; a turn
 	-- whose one ask is an open question says what it asks (VAsks.placeholder).
-	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else VAsks.placeholder(agent) or "Reply to this agent…")
-	if agent.cwd_gone and not Model.steers(agent) and Reply.ghost(draft) == nil then
+	local placeholder = ghost or (if Model.steers(agent) then "Message it while it works…" else VAsks.placeholder(agent) or "Reply to this agent…")
+	if agent.cwd_gone and not Model.steers(agent) and ghost == nil then
 		placeholder = "Its folder " .. (string.match(agent.cwd, "([^/]+)/*$") or agent.cwd) .. " is gone…"
+	end
+	-- An empty field with no guess says what its mark is for.
+	local worded = text == "" and ghost == nil and quiet and not aside
+	if worded then
+		placeholder = (mark :: ComposerMark.Mark).words
 	end
 	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
@@ -1421,48 +1347,34 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	if inbox_chip ~= nil then
 		table.insert(kids, inbox_chip)
 	end
-	local clear_act, clear_label = nil, nil
-	if resend ~= nil then
-		if resend.going == nil then
-			clear_act, clear_label = "resend-cancel=" .. agent.pane, "Cancel the edit"
-		end
-	elseif filled and not flying and (Reply.has_words(draft) or draft.stopping or draft.after_turn) then
-		clear_act = "clear=" .. agent.pane
-		clear_label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
-	end
-	-- A button inside the field. Its transparent field keeps the keyboard up.
-	-- Only a click acts: a hold or a drag can focus the overlay too.
-	local function inset(key: string, class: string, act: string, label: string, face: { any })
-		table.insert(face, U.div("ar-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"))
-		table.insert(kids, U.el("button", {
-			key = key,
-			class = "ar-ibtn " .. class,
-			actions = { click = act },
-			title = label,
-			attrs = { ["aria-label"] = label },
-		}, face))
-	end
-	if clear_act ~= nil then
-		inset("clear", "ar-reply-clear", clear_act, clear_label :: string, { U.icon("x") })
-	end
-	-- The empty field that offers omp's guess (Reply.ghost) takes it with the
-	-- button where the × was, and shows the next of several where the send
-	-- arrow was: quiet, as it sends nothing (user, 2026-12-14: "a tab button
-	-- where the x was to take it, and a right chevron where the send button
-	-- is to see the next hint").
-	local offers = not filled and resend == nil and Reply.ghost(draft) ~= nil
-	local count = if offers then Reply.guess_count(draft) else 0
-	if offers then
+	local mark_node = if mark ~= nil
+		then ComposerMark.inset("mark", "ar-reply-mark is-" .. mark.tone .. (if aside then " is-aside" else ""), mark.act, mark.words, { mark.face }, editing)
+		else nil
+	if marked then
+		table.insert(kids, mark_node)
+	elseif clear_act ~= nil then
+		table.insert(kids, ComposerMark.inset("clear", "ar-reply-clear", clear_act, clear_label :: string, { U.icon("x") }, true))
+	elseif offers then
 		-- A ⇥ key cap: the key that takes the guess on a Mac (user,
 		-- 2026-12-14). Drawn here, not as Tern's `kbd`, which the phone hides.
-		inset("take", "ar-reply-take", "guess-take=" .. agent.pane, "Use this guess", { U.text("ar-reply-cap", "⇥", "cap") })
+		table.insert(kids, ComposerMark.inset("take", "ar-reply-take", "guess-take=" .. agent.pane, "Use this guess", { U.text("ar-reply-cap", "⇥", "cap") }, true))
+	end
+	-- The second slot: the mark that did not take the lead, else Undo of a
+	-- card rewind, which takes the lead when nothing holds it.
+	local led, second = own or marked, aside
+	if aside then
+		table.insert(kids, mark_node)
+	elseif RewindCard.offer(ctx, agent) then
+		second = led
+		table.insert(kids, ComposerMark.inset("undo", "ar-reply-mark is-undo" .. (if led then " is-aside" else ""), "rwp-undo=" .. agent.pane, "Undo the rewind", { U.icon("undo") }, editing))
+		led = true
 	end
 	if count > 1 then
 		local at = Reply.guess_at(draft)
-		inset("next", "ar-reply-next", "guess-next=" .. agent.pane, string.format("Next guess (%d of %d)", at % count + 1, count), {
+		table.insert(kids, ComposerMark.inset("next", "ar-reply-next", "guess-next=" .. agent.pane, string.format("Next guess (%d of %d)", at % count + 1, count), {
 			U.text("ar-reply-n", string.format("%d/%d", at, count), "n"),
 			U.icon("chev-r"),
-		})
+		}, true))
 	end
 	if choosing then
 		table.insert(kids, mode_row(agent))
@@ -1471,12 +1383,22 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
 		-- space"); its key stays `send`, so the reveal still lands on it.
 		local glyph, label = "send", Route.editor_hint(ctx)
-		if (flying or draft.stopping == true) and typed_send and (draft.stopping == true or quiet_send(draft)) then
+		-- The arrow carries the send of the field's text: a held cold send's
+		-- step, the judge's wait before it, or the send on its way.
+		local held = step ~= nil or VCold.waiting(ui, agent.pane)
+		if held or ComposerMark.arrow(draft, filled) then
+			if step ~= nil then
+				glyph, label = step.glyph, step.label
+			elseif held then
+				label = "Sending"
+			else
+				glyph, label = ComposerMark.glyph(draft) :: string, ComposerMark.label(draft)
+			end
+			send_act = nil
 			send_class ..= " is-flying"
-			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
 			if glyph ~= "send" then send_class ..= " is-held" end
 		end
-		if resend ~= nil then
+		if resend ~= nil and not held then
 			label = if agent.state == "working" then "Stop, rewind and send" else "Rewind and send"
 			if resend.going ~= nil then
 				send_act, send_class = nil, "is-off is-flying"
@@ -1491,7 +1413,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		if Model.steers(agent) then
 			table.insert(kids, stop_icon(ctx, agent, "ar-reply-stop"))
 		end
-		if draft.state == "sent" and typed_send and quiet_send(draft) and U.fresh(ctx.now, draft.sent_at) then
+		if draft.state == "sent" and typed_send and ComposerMark.quiet(draft) and U.fresh(ctx.now, draft.sent_at) then
 			-- The emptied field's arrow flies off once (same key, so the node
 			-- that pulsed is the one that leaves) and stays gone until you type.
 			-- Only while the send is new: stepping between cards draws the
@@ -1514,8 +1436,15 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	elseif not filled and Model.steers(agent) then
 		class ..= " has-stop"
 	end
-	if (filled and not flying) or (resend ~= nil and resend.going == nil) or offers then
+	-- Also while a send is on its way and × is gone: the text stays put.
+	if led or filled then
 		class ..= " has-clear"
+	end
+	if second then
+		class ..= " has-aside"
+	end
+	if worded then
+		class ..= " has-words"
 	end
 	if count > 1 then
 		class ..= " has-next"
@@ -1523,7 +1452,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	if inbox_chip ~= nil then
 		class ..= " has-inbox"
 	end
-	return U.div(class, kids, "reply")
+	return U.div(class, kids, "reply"), if mark ~= nil then ComposerMark.note(mark, editing) else nil
 end
 
 -- Actions --------------------------------------------------------------------------
@@ -1598,6 +1527,14 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	return U.div("ar-btw" .. (if ctx.now - record.created <= 6 then " is-new" else ""), kids, "btw")
 end
 
+-- Takes every action under `node`, which stays where it is.
+local function disarm(node: any)
+	for _, child in node.c or {} do
+		if child.p ~= nil then child.p.actions = nil end
+		disarm(child)
+	end
+end
+
 -- The quick replies and editor of an open card that takes a normal reply; the
 -- restart of one that Tern no longer draws.
 local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
@@ -1609,25 +1546,37 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		table.insert(out, undrawn_area(agent))
 		return
 	end
-	-- A command picked from the menu while a dialog waited, which runs once
-	-- the agent is back at its prompt (lib/after_dialog.luau), with a × that
-	-- drops it.
-	local after = require("./after_dialog").of(ctx.ui, agent.pane)
-	if after ~= nil then
-		local label = after.label .. (if agent.state == "waiting_input" then " after you answer" elseif agent.state == "working" then " after the turn" else " when it can send")
-		table.insert(out, U.div("ar-queue ar-after-dialog", {
-			U.el("div", { class = "ar-draft-state is-pending", key = "after" }, {
-				U.wait_glyph("clock", label, "g"),
-				U.text("ar-draft-text", label, "t"),
-				U.ibutton("drop", "x", "Do not run it", "after-dialog-drop=" .. agent.pane, "ar-after-drop"),
-			}),
-		}, "afterdlg"))
-	end
-	if Model.answer_field(ctx.ui, agent) then
-		-- live_nodes owns the persistent editor for the dialog's tapped field.
-		return
-	end
-	if not Model.can_send(agent) then
+	-- A card with no composer: a dialog waits, and live_nodes owns the
+	-- persistent editor for its tapped field.
+	if Model.answer_field(ctx.ui, agent) or not Model.can_send(agent) then
+		-- A command picked from the menu while a dialog waited, which runs once
+		-- the agent is back at its prompt (lib/after_dialog.luau), with a ×
+		-- that drops it. A card with a composer says it in the field.
+		local after = require("./after_dialog").of(ctx.ui, agent.pane)
+		if after ~= nil then
+			local label = after.label .. (if agent.state == "waiting_input" then " after you answer" elseif agent.state == "working" then " after the turn" else " when it can send")
+			table.insert(out, U.div("ar-queue ar-after-dialog", {
+				U.el("div", { class = "ar-draft-state is-pending", key = "after" }, {
+					U.wait_glyph("clock", label, "g"),
+					U.text("ar-draft-text", label, "t"),
+					U.ibutton("drop", "x", "Do not run it", "after-dialog-drop=" .. agent.pane, "ar-after-drop"),
+				}),
+			}, "afterdlg"))
+		end
+		-- A rewind from the card, or its Undo, that still runs or failed.
+		local rewind = require("./rewind_card").mark(ctx, agent)
+		if rewind ~= nil then
+			local kids: { any } = {
+				if rewind.bad then U.fail_glyph(U.fresh(ctx.now, rewind.at), rewind.at) else U.wait_spinner(rewind.words),
+				U.text("ar-draft-text", U.sentence(rewind.words), "t"),
+			}
+			if rewind.bad then
+				table.insert(kids, U.ibutton("drop", "x", "Close", "rwp-undo-drop=" .. agent.pane, "ar-after-drop"))
+			end
+			table.insert(out, U.div("ar-queue ar-after-dialog", {
+				U.el("div", { class = "ar-draft-state " .. (if rewind.bad then "is-bad" else "is-pending"), key = "rewind" }, kids),
+			}, "rewound"))
+		end
 		return
 	end
 	-- The quick replies go while the field has the keys (user, 2026-11-04:
@@ -1641,13 +1590,19 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	local quick: any? = nil
 	if ctx.ui.editing ~= agent.pane then
 		-- The quick actions whose states hold (lib/v_quick.luau).
-		local sending = if draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
+		local sending = if draft.quick ~= nil and ComposerMark.quiet(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
 		quick = VQuick.row(ctx, agent, sending, draft.state, ask)
 	end
 	local tray = VAsks.tray(ctx, agent)
 	if tray ~= nil then
 		table.insert(out, tray)
 		require("./ask_bubble").mark(quick, tray)
+	end
+	-- While a held send runs its cold step the row keeps its place and takes
+	-- no tap.
+	if quick ~= nil and VCold.held(ctx.ui_root or ctx.ui, agent.pane) then
+		quick.p.class ..= " is-off"
+		disarm(quick)
 	end
 	if quick ~= nil then
 		table.insert(out, quick)
@@ -1659,7 +1614,18 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		local hint = U.text("ar-crew-hint", "After you reply, this worker reports to you.", "crew-hint")
 		table.insert(if quick ~= nil and ask == nil then quick.c else out, hint)
 	end
-	table.insert(out, reply_area(ctx, agent, draft, quick ~= nil))
+	local reply, said = reply_area(ctx, agent, draft, quick ~= nil)
+	if said ~= nil then
+		-- Over the text's end, just above the context line: it covers no
+		-- button of the card and moves nothing (cards.css).
+		for i, node in out do
+			if node.p.key == "ctx" then
+				table.insert(out, i, said)
+				break
+			end
+		end
+	end
+	table.insert(out, reply)
 end
 
 -- The forms ------------------------------------------------------------------------
@@ -1880,7 +1846,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 		end
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
-		VCold.decorate(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
@@ -2053,7 +2018,6 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		end
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
-		VCold.decorate(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
@@ -2122,7 +2086,6 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { a
 		end
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
-		VCold.decorate(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
@@ -2292,7 +2255,6 @@ function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string
 	end
 	if open then
 		class ..= " is-open"
-		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
 		if place.first then
 			class ..= " is-first"
 		end

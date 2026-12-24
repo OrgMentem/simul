@@ -10,8 +10,10 @@
 -- send that may have arrived refuses a command. A full outbox or a stale list
 -- keeps it waiting too. Only an agent whose session the list names takes a
 -- pick, so it can never go to another session. The open card shows it, with
--- a × that drops it (lib/v_card.luau `answer_area`). Not saved: a reload
--- drops it, as it drops a role switch on its way.
+-- a way to drop it: a row with a × beside the dialog (lib/v_card.luau
+-- `answer_area`), a mark in the reply field once it is back
+-- (lib/composer_mark.luau). Not saved: a reload drops it, as it drops a role
+-- switch on its way.
 
 local C = require("./contracts")
 local Commands = require("./commands")

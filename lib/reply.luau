@@ -84,7 +84,7 @@ local KEPT: { [string]: string } = {
 	failed = "Not sent",
 }
 
--- The line a send that did not go through shows, with the window's reason
+-- What a send that did not go through says, with the window's reason
 -- (`detail`) when it gave one; nil for a status that is no such outcome. A
 -- refusal says why (an answer's "the question changed", a reply's "the
 -- agent is gone"), not the generic line (user, 2026-11-13 and 2026-11-26:
@@ -134,7 +134,7 @@ local function touched(draft: C.Draft, start: number?)
 	if blank(draft.buf.text) then
 		draft.from_rewind = nil
 	end
-	draft.armed = nil
+	draft.armed, draft.unsure_seen = nil, nil
 	if draft.held_source ~= nil or draft.after_turn or draft.stopping then
 		draft.held_source = "typed"
 	end
@@ -372,8 +372,8 @@ function Reply.guess_at(draft: C.Draft): number
 	return draft.guess_n or 1
 end
 
--- How long after the take button the × in its place ignores a tap (ms; the
--- second tap of a quick double tap).
+-- How long after the take button, or after a tap that ended a mark, the × in
+-- its place ignores a tap (ms; the second tap of a quick double tap).
 Reply.GUESS_TAP_MS = 400
 
 -- Puts the guess the empty field offers in it (⇥, the take button), styled
@@ -523,9 +523,9 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 	if not IN_FLIGHT[draft.state] then
 		draft.identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
 	end
-	-- A slash command's outcome line (`sent` with omp's words,
+	-- A slash command's outcome (`sent` with omp's words,
 	-- lib/commands.luau) tells what that command did: a turn that starts after
-	-- it takes the line away, whatever sent its prompt (this field, omp's own
+	-- it takes the words away, whatever sent its prompt (this field, omp's own
 	-- pane, another agent; user, 2026-11-27: "the snapcompact notice
 	-- persisted, even after subsequent prompts/turns"). `outcome_at` drops the
 	-- second's fraction, and a turn the command began itself (a `continue`, a
@@ -651,7 +651,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
-	draft.sent_edited = nil
+	draft.sent_edited, draft.unsure_seen = nil, nil
 	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
 	draft.sent_pastes = pastes
 	draft.quick, draft.armed = nil, nil
@@ -792,7 +792,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		return
 	end
 	if draft.id == nil or id ~= draft.id then return end
-	local status = ack.status
+	local status, was = ack.status, draft.state
 	-- A slash command never waits in omp's queue: while omp works on it the
 	-- draft says what omp shows (lib/commands.luau), and the field is free
 	-- for the next text (user, 2026-11-25: "when i send /handoff or
@@ -830,7 +830,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		-- The arrow's or chip's flourish plays only while the send is new
 		-- (lib/v_card.luau), not each time the card's reply area is drawn again.
 		-- `outcome_at` is the same moment, saved: a turn after it ends a
-		-- command's outcome line (Reply.draft).
+		-- command's outcome (Reply.draft).
 		if draft.state ~= "sent" then
 			draft.sent_at = os.time()
 			draft.outcome_at = draft.sent_at
@@ -856,6 +856,10 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		if status ~= "unconfirmed" then
 			draft.failed_at = os.time()
 		end
+	end
+	-- A new state is news again (lib/composer_mark.luau `unsure`).
+	if draft.state ~= was then
+		draft.unsure_seen = nil
 	end
 end
 
@@ -961,8 +965,8 @@ function Reply.drop(draft: C.Draft, id: string)
 end
 
 -- A send gate (code that runs, a send that may have arrived): the
--- first send of `text` arms it, and the field says `said` above it
--- (lib/v_card.luau `outcome_rows`) until the next send, which goes; an edit
+-- first send of `text` arms it, and the field's mark says `said`
+-- (lib/composer_mark.luau) until the next send, which goes; an edit
 -- disarms it (`touched`). Returns whether it armed, so this send holds.
 function Reply.arm(draft: C.Draft, text: string, said: string): boolean
 	if draft.armed ~= nil and draft.armed.text == text then

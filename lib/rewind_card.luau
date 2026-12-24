@@ -497,30 +497,40 @@ local function bar_node(x: X, data: Data?, agent: C.Agent): any
 	}, "rwbar")
 end
 
-local function undo_row(ctx: C.ViewCtx, agent: C.Agent, u: Undo): any
-	local kids: { any } = {}
-	if u.going ~= nil then
-		table.insert(kids, U.wait_spinner("Undoing the rewind"))
-		table.insert(kids, U.text("ar-rwc-undo-t", "Undoing the rewind", "t"))
-	elseif u.cause ~= nil then
-		table.insert(kids, U.fail_glyph(ctx.now - (u.cause_at or 0) < 2, u.cause_at))
-		table.insert(kids, U.text("ar-rwc-undo-t is-bad", U.sentence(u.cause), "t"))
-	else
-		table.insert(kids, U.icon("history"))
-		table.insert(kids, U.text("ar-rwc-undo-t", "Rewound from the card", "t"))
-		if u.nonce ~= nil then
-			table.insert(kids, U.button("undo", "Undo", "rwp-undo=" .. agent.pane, { class = "ar-rwc-undo-b" }))
-		end
-	end
-	table.insert(kids, U.ibutton("drop", "x", "Keep the rewind", "rwp-undo-drop=" .. agent.pane, "ar-rwc-undo-x"))
-	return U.div("ar-rwc-undo", kids, "rwundo")
+-- The pane's Undo while it stands: on its way, or until the agent's next turn
+-- or UNDO_S. A later turn or the time retires it for good: a later rewind
+-- back to an older point would bring an older turn's start back.
+local function standing(ctx: C.ViewCtx, agent: C.Agent): Undo?
+	local u = RC.undos[agent.pane]
+	if u == nil or u.going ~= nil then return u end
+	if ctx.now - u.at <= RC.UNDO_S and (agent.turn_started == nil or agent.turn_started < u.at) then return u end
+	RC.undos[agent.pane] = nil
+	return nil
+end
+
+-- What the reply field's mark says of a rewind from the card
+-- (lib/composer_mark.luau): one on its way, its Undo on its way, or why
+-- either failed (`bad`, from `at`).
+function RC.mark(ctx: C.ViewCtx, agent: C.Agent): { words: string, bad: boolean, at: number? }?
+	-- A Rewind here whose card closed before omp answered.
+	if RC.goings[agent.pane] ~= nil then return { words = "Rewinding", bad = false } end
+	local u = standing(ctx, agent)
+	if u == nil then return nil end
+	if u.going ~= nil then return { words = "Undoing the rewind", bad = false } end
+	if u.cause ~= nil then return { words = u.cause, bad = true, at = u.cause_at } end
+	return nil
+end
+
+-- Whether the reply field offers Undo of a rewind from the card.
+function RC.offer(ctx: C.ViewCtx, agent: C.Agent): boolean
+	if RC.goings[agent.pane] ~= nil then return false end
+	local u = standing(ctx, agent)
+	return u ~= nil and u.nonce ~= nil and u.going == nil and u.cause == nil
 end
 
 -- The agent's open card (lib/v_card.luau `body_parts`). While its rewind is
 -- open: its header, the rows as the card's text (its `body` part, which the
--- card puts in its text box) and the bar in the reply area's place. After a
--- rewind from the card: the Undo row over the reply area, until the agent's
--- next turn.
+-- card puts in its text box) and the bar in the reply area's place.
 function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 	local sheet: any = ctx.ui.sheet
 	if RC.is(sheet) and sheet.pane == agent.pane then
@@ -539,26 +549,6 @@ function RC.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 		table.insert(out, bar_node(x, data, agent))
 		return out
 	end
-	local row: any = nil
-	local u = RC.undos[agent.pane]
-	if RC.goings[agent.pane] ~= nil then
-		-- A Rewind here whose card closed before omp answered.
-		row = U.div("ar-rwc-undo", { U.wait_spinner("Rewinding"), U.text("ar-rwc-undo-t", "Rewinding", "t") }, "rwundo")
-	elseif u ~= nil and (u.going ~= nil or (ctx.now - u.at <= RC.UNDO_S and (agent.turn_started == nil or agent.turn_started < u.at))) then
-		row = undo_row(ctx, agent, u)
-	else
-		-- A later turn or the time retires the row for good: a later rewind
-		-- back to an older point would bring an older turn's start back.
-		if u ~= nil and u.going == nil then RC.undos[agent.pane] = nil end
-		return kids
-	end
-	for i, child in kids do
-		if type(child) == "table" and child.p ~= nil and child.p.key == "reply" then
-			table.insert(kids, i, row)
-			return kids
-		end
-	end
-	table.insert(kids, row)
 	return kids
 end
 
@@ -616,8 +606,9 @@ function RC.open(ui: any, agent: C.Agent, h: any)
 	read(sheet, x, h)
 end
 
--- The Undo row's acts (`rwp-undo=<pane>`, `rwp-undo-drop=<pane>`), with or
--- without a rewind open.
+-- The Undo's acts, with or without a rewind open: `rwp-undo=<pane>` (the
+-- reply field's button) and `rwp-undo-drop=<pane>` (a tap on the mark that
+-- says why it failed).
 function RC.undo_act(act: string, value: string?, h: any)
 	local pane = tonumber(value)
 	local u = if pane ~= nil then RC.undos[pane] else nil
@@ -728,14 +719,14 @@ end
 
 -- The ack of a Rewind here (a `rewind-to` with payload.card), with or
 -- without its sheet still open (`sheet`, nil once it closed). Done: the
--- sheet closes, the Undo row stands for the rewind (the extension's answer
+-- sheet closes, the Undo offer stands for the rewind (the extension's answer
 -- in `ack.rewind`: its request's nonce, the message it gave back, or `long`
 -- when the window stored that message under the roster's rewind key, and
 -- whether a draft in omp's composer stayed), and the message fills the
 -- card's field.
 -- Refused: an open sheet says why on the line at the pick, brought into
 -- sight (and reads the session again when it moved on: that read's reveal
--- brings it), a closed one on the Undo row's place.
+-- brings it), a closed one on the reply field's mark (RC.mark).
 function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolean, h: any)
 	local pane = record.pane
 	local going = if pane ~= nil then RC.goings[pane] else nil

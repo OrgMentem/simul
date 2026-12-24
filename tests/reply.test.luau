@@ -1005,6 +1005,46 @@ do
 		and marked.buf.text == "" and marked.armed ~= nil and marked.from_rewind == nil)
 	local plain = Reply.draft(ui, agent(94), 1000)
 	check("fill_rewound: an older extension says nothing of images", Reply.fill_rewound(plain, "hi", "s", 1000, true) and plain.armed == nil)
+	-- omp's composer kept its draft: the words have no other place.
+	local kept = Reply.draft(ui, agent(95), 1000)
+	check("fill_rewound: a marker text fills when omp's composer does not hold it", Reply.fill_rewound(kept, "[Image #1] what?", "s", 1000, false)
+		and kept.buf.text == "[Image #1] what?" and string.find(kept.armed.said, "images", 1, true) ~= nil)
+	local old = Reply.draft(ui, agent(96), 1000)
+	check("fill_rewound: chip words are no attachment to an older extension", Reply.fill_rewound(old, "see img #2", "s", 1000, false) and old.armed == nil)
+	local words = Reply.draft(ui, agent(97), 1000)
+	check("fill_rewound: chip words with an image fill, with the warning", Reply.fill_rewound(words, "compare img #2", "s", 1000, true, true)
+		and words.buf.text == "compare img #2" and string.find(words.armed.said, "Rewound without", 1, true) ~= nil and words.from_rewind == nil)
+
+	-- Undo ends the warning also when the field took nothing.
+	local RC = require("../lib/rewind_card")
+	local ag = agent(98)
+	local own = Reply.draft(ui, ag, 1000)
+	Reply.insert(own, "mine")
+	local hooks = { now = function() return 1000 end, roster_pane = 1, store = function() end, agent = function() return ag end,
+		field = function() end, close = function() end,
+		fill = function(_, text, linked, attached) return Reply.fill_rewound(own, text, "s", 1000, linked, attached) end,
+		unfill = function(_, text) Reply.unfill_rewound(own, text) end }
+	RC.goings[98] = { id = "r", user = true }
+	RC.absorb_go(nil, { id = "r", pane = 98 }, { status = "done", rewind = { gave = "look", attached = true, nonce = "n" } }, true, hooks)
+	local warned = own.armed ~= nil
+	RC.undos[98].going = "u"
+	RC.absorb_undo({ id = "u", pane = 98 }, { status = "done" }, true, hooks)
+	check("rewind Undo: the image warning goes, your text stays", warned and own.armed == nil and own.buf.text == "mine")
+end
+
+-- A send in flight saved by the version before `sent_images`.
+do
+	local Images = require("../lib/images")
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(99, "working"), 1000)
+	draft.buf.text, draft.buf.images = "see " .. Images.ICON .. "#1", { "/tmp/a.png" }
+	local sent = Reply.action(ui, draft, 9, 1000, nil, nil, "steer")
+	local raw = Reply.dump(draft)
+	raw.sent_images = nil
+	local back = Reply.restore(raw)
+	Reply.on_ack(back, { status = "queued", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+	local flight = back.flights[1]
+	check("an update mid-send keeps the queued send's images", Images.expand(flight.text, flight.images) == sent.payload.text)
 end
 
 T.done()

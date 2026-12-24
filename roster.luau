@@ -4767,7 +4767,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Not updating, try again later")
 		return
 	end
-	-- The image would miss the message: a held send tries again at the next look.
+	-- The image would miss the message.
 	if prompt == nil and submitted == nil and ui.drafts[tostring(pane)] ~= nil and roster.pasting[ui.drafts[tostring(pane)].buf] ~= nil then
 		notice(roster, Images.PASTING)
 		return
@@ -5121,6 +5121,9 @@ send_stopped = function(roster: Roster)
 				draft.state, draft.detail, draft.failed_at = "failed", "Not sent: its session changed", os.time()
 				save_now(roster)
 			elseif not Model.steers(agent) and Model.can_send(agent) then
+				-- An image still being saved: the hold stays, "interrupt and
+				-- send" too.
+				if roster.pasting[draft.buf] ~= nil then continue end
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.

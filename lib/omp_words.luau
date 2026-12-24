@@ -64,6 +64,13 @@ OmpWords.ASK_CANCELLED = "Ask tool was cancelled by the user"
 
 -- Composer -------------------------------------------------------------------
 
+-- Whether a text holds omp's `[Image #1…]`, `[Video #1…]` or `[Paste #1…]`
+-- marker. In a stored message only these mark an attachment: the chip words
+-- below are how the composer draws one.
+function OmpWords.has_marker(text: string): boolean
+	return string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil
+end
+
 -- Whether a composer text holds an attachment: an image, a video or a folded
 -- paste, as omp shows it there: its `[Image #1…]`, `[Video #1…]` or
 -- `[Paste #1…]` marker, or the chip of its icon presets (`chip.image`,
@@ -80,7 +87,7 @@ OmpWords.ASK_CANCELLED = "Ask tool was cancelled by the user"
 -- Structured source: none in omp 19.5.1's extension API
 -- (`ctx.ui.getEditorText()` gives the text only).
 function OmpWords.has_attachment(text: string): boolean
-	if string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil then
+	if OmpWords.has_marker(text) then
 		return true
 	end
 	for _, chip in { "📷", "🎬", "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do

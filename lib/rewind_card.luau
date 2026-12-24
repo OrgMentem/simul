@@ -643,7 +643,8 @@ function RC.absorb_undo(record: C.Action, ack: any, final: boolean, h: any)
 	if pane == nil or u == nil or u.going ~= record.id or not final then return end
 	if ack.status == "done" then
 		RC.undos[pane] = nil
-		if u.fill ~= nil then h.unfill(pane, u.fill) end
+		-- Also with nothing filled: the warning about lost images goes.
+		h.unfill(pane, u.fill or "")
 	else
 		u.going, u.cause, u.cause_at = nil, "Not undone: " .. (if type(ack.detail) == "string" then ack.detail else ack.status), h.now()
 	end

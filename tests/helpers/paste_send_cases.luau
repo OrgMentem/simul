@@ -113,6 +113,21 @@ function Cases.run(R)
 	R.send(roster, fourth, nil, nil)
 	check("and goes once it is saved", #roster.outbox == at + 1)
 
+	-- "Interrupt and send" keeps its hold while the image is saved.
+	waiting.state, waiting.id = "draft", nil
+	TextEdit.set(waiting.buf, "do this instead")
+	waiting.stopping = true
+	for _, one in roster.list.agents do
+		if one.pane == fourth then one.state = "idle" end
+	end
+	roster.pasting[waiting.buf] = 1
+	at = #roster.outbox
+	R.stopped(roster)
+	check("interrupt and send holds while the image is saved", #roster.outbox == at and waiting.stopping == true, tostring(#roster.outbox - at))
+	roster.pasting[waiting.buf] = nil
+	R.stopped(roster)
+	check("and goes once it is saved", #roster.outbox == at + 1 and waiting.stopping == nil, tostring(#roster.outbox - at))
+
 	R.perform(roster, "new-here", "/work/papyrus", nil, nil)
 	local sheet = roster.ui.sheet
 	local form = require("../../lib/route").extra(sheet).form

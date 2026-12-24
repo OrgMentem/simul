@@ -255,17 +255,18 @@ end
 -- An untouched linked copy of an earlier rewind's message counts as empty.
 -- `attached`: the message held images (the extension's answer; nil when it is
 -- too old to say). A message with attachment markers in its text stays in
--- omp's composer; otherwise omp stores no marker and drops the images, so the
--- field's mark says so (lib/composer_mark.luau). Whether the field took it.
+-- omp's composer, when that holds it; otherwise the field takes the words and
+-- the field's mark says the images are not kept (lib/composer_mark.luau).
+-- Whether the field took it.
 function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean, attached: boolean?): boolean
-	local marked = attached ~= false and OmpWords.has_attachment(text)
+	local marked = attached ~= false and OmpWords.has_marker(text)
 	if marked or attached then
 		-- The armed text is never sent: this warns, and gates nothing.
 		draft.armed = { text = "", said = if marked and linked
 			then "This message holds an attachment: send it from omp's field in the pane"
 			else "Rewound without the message's images: attach them again, or Undo" }
 	end
-	if marked or blank(text) then
+	if (marked and linked) or blank(text) then
 		return false
 	end
 	linked = linked and not OmpWords.has_attachment(text)
@@ -1133,7 +1134,10 @@ function Reply.restore(raw: any): C.Draft?
 		sent_edited = if raw.sent_edited == true then true else nil,
 		sent_console = if raw.sent_console == true then true else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),
-		sent_images = read_images(raw.sent_images),
+		-- A send in flight saved before `sent_images` has its images in
+		-- the field still.
+		sent_images = read_images(raw.sent_images)
+			or (if IN_FLIGHT[raw.state] and type(raw.sent_text) == "string" and #Images.tokens(raw.sent_text) > 0 then read_images(raw.images) else nil),
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		console = if type(raw.console) == "table" and type(raw.console.id) == "string" and raw.console.text == raw.text
 			then { id = raw.console.id, text = raw.text } else nil,

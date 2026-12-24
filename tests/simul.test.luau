@@ -79,6 +79,16 @@ do
 	check("track reports no change when nothing moved", not again)
 	local later, renewed = simul.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 250)
 	check("track renews seen of a listed pane", renewed and later["1"].seen == 250 and later["1"].at == 100)
+	local mixed: simul.Since = {
+		["1"] = { state = "idle", at = 100, seen = 190 },
+		["2"] = { state = "idle", at = 100, seen = 215 },
+		["3"] = { state = "idle", at = 100, seen = 230 },
+	}
+	local listed = { { pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }
+	local together, wrote = simul.track(mixed, listed, 250)
+	check("one due renewal takes the ones due soon with it", wrote and together["1"].seen == 250 and together["2"].seen == 250 and together["3"].seen == 230)
+	local quiet, idle_wrote = simul.track(mixed, listed, 249)
+	check("none due: nothing is written", not idle_wrote and quiet["2"].seen == 215)
 	check("track drops the unlisted pane once stale", later["8"] == nil)
 end
 

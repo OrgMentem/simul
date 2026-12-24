@@ -1,0 +1,50 @@
+#!/bin/bash
+# The window half's list writes (window.luau `publish_rosters`), on the
+# production window chunk with an injected host: a change waits out
+# `TIME.write_min_ms` after the last write, but an act of yours does not.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+file=$(mktemp "$PWD/.act-publish-XXXXXX.luau")
+trap 'rm -f "$file"' EXIT
+cat > "$file" <<'LUA'
+local P = require("./tests/helpers/parked_window_cases")
+local native_require = require
+local writes = {}
+local function entry(tern)
+local function require(path)
+ if path == "./lib/publish" then return {channel=function() return {send=function() end} end,dir=function() return "/tmp/act-publish" end,read=function() return nil end} end
+ if path == "./lib/store" then return {get=function() return nil end,set=function(_, key, value) table.insert(writes, value) end} end
+ return native_require(path)
+end
+LUA
+cat window.luau >> "$file"
+cat >> "$file" <<'LUA'
+return { act = function(cx, pane, change)
+	act_for = function() change(); dirty = true end
+	Cross.act_now(cx, pane)
+end, publish = publish_rosters, set = function(list, rosters) agents = list; home_rosters = function() return rosters end end, dirty = function() return dirty end }
+end
+local clock = 100000
+P.tern.now = function() return clock end
+local w = entry(P.tern)
+local function agent(pane)
+	return { pane = pane, state = "idle", since = 100, name = "AGENT " .. pane, project = "p", cwd = "/work/p", program = "omp", session_id = "main", focused = false }
+end
+local cx = { window_key = function() return "" end, session = { pane = function() return { pane = 1 } end, panes = function() return {} end, sessions = function() return {} end },
+	open = function() end, agents = { list = function() return {} end } }
+w.set({ agent(2), agent(3) }, { 1 })
+w.publish(cx)
+assert(#writes == 1, "the first list is written")
+clock += 100
+w.set({ agent(3) }, { 1 })
+w.publish(cx)
+assert(#writes == 1 and w.dirty(), "a change of a poll within the second waits")
+w.act(cx, 1, function() w.set({}, { 1 }) end)
+assert(#writes == 2 and not w.dirty(), "an act's change is written at once")
+clock += 100
+w.set({ agent(3) }, { 1 })
+w.publish(cx)
+assert(#writes == 2, "the next poll's change waits again")
+print("ok   an act's list does not wait for the write minimum")
+LUA
+luau "$file"

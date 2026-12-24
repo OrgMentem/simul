@@ -492,6 +492,7 @@ local Cross: {
 	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
 	-- a list build that waited stops when it moved meanwhile.
 	placed: number,
+	acted: boolean?, -- an act of yours publishes now: its list does not wait (`act_now`)
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
 	-- Checks a roster's rewind on the card every 100 ms while it waits
@@ -1018,7 +1019,8 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		local state = list_written[pane]
 		local key = WModel.key(shown)
 		local changed = state == nil or state.key ~= key
-		local free = state == nil or ms - state.ms >= TIME.write_min_ms
+		-- An act of yours shows at once: its list does not wait out the minimum.
+		local free = state == nil or Cross.acted or ms - state.ms >= TIME.write_min_ms
 		if opened == pane or (changed and free) then
 			local rev = if state ~= nil then state.rev else previous_rev(Contracts.list_key(pane))
 			shown.rev = if changed then rev + 1 else rev
@@ -5904,7 +5906,10 @@ function Cross.act_now(cx: WindowCx, pane: number)
 	act_for(cx, pane)
 	if dirty then
 		dirty = false
-		publish_rosters(cx)
+		Cross.acted = true
+		local ok, err = pcall(publish_rosters, cx)
+		Cross.acted = nil
+		if not ok then error(err, 0) end
 	end
 end
 

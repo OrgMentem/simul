@@ -382,6 +382,16 @@ function simul.track(
 ): (Since, boolean)
 	local out: Since = {}
 	local changed = false
+	-- When one entry is due for renewal, the ones due within half the time go
+	-- with it: one write of the map, not one for each agent.
+	local renew_s = SEEN_EVERY
+	for _, row in panes do
+		local entry = since[tostring(row.pane)]
+		if entry ~= nil and entry.state == row.state and now - entry.seen >= SEEN_EVERY then
+			renew_s = SEEN_EVERY / 2
+			break
+		end
+	end
 	for _, row in panes do
 		local key = tostring(row.pane)
 		local entry = since[key]
@@ -406,7 +416,7 @@ function simul.track(
 			local looked = entry.looked or row.focused == true
 			local marked = entry.alerted == true
 				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and entry.returned ~= true)
-			if now - entry.seen >= SEEN_EVERY or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) then
+			if now - entry.seen >= renew_s or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) then
 				local renewed = table.clone(entry)
 				renewed.seen = now
 				renewed.looked = if looked then true else nil

@@ -9339,6 +9339,19 @@ tern.block.define("roster", {
 		local hold: any = (roster :: any).key_hold or { api = tern }
 		;(roster :: any).key_hold = hold
 		if type(key) == "table" and type(key.name) == "string" then require("./lib/kit_state").repeats(hold, key) end
+		-- An omp screen floats over Simul, which has the focus (Tern's "Focus
+		-- follows mouse"): no key reaches the cards it covers. esc is the
+		-- card's, and a chord goes back to Tern.
+		if (roster :: any).omp_card and type(key) == "table" then
+			if key.meta or key.ctrl or key.alt then
+				require("./lib/slow_render").drop_key()
+				return false
+			end
+			if key.name == "escape" then
+				make_action(roster, "omp-card-close", nil, nil, nil, true)
+			end
+			return true
+		end
 		-- The Return key follows the looks that ended since the last render.
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
@@ -9359,12 +9372,6 @@ tern.block.define("roster", {
 			queue_frame(roster, nil, (require("./lib/v_drawer").field_base(roster.ui, back) or (card_path(roster, back) .. Model.editor_suffix(roster.ui, back))) .. ".editor")
 		elseif leave_how == "esc" and not require("./lib/pop").open_kind(roster.ui) then
 			cx:render()
-			return true
-		end
-		-- An omp screen floats over Simul, which has the focus (Tern's "Focus
-		-- follows mouse"): esc is the card's.
-		if (roster :: any).omp_card and type(key) == "table" and key.name == "escape" and not key.meta and not key.ctrl and not key.alt then
-			make_action(roster, "omp-card-close", nil, nil, nil, true)
 			return true
 		end
 		-- Esc closes the open popover (lib/pop.luau) before anything else.

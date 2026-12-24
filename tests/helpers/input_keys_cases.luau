@@ -541,6 +541,27 @@ local function held_keys(R)
 	check("a held deck key gives one verdict", #verdicts == 1 and verdicts[1] == "drawer-yes", #verdicts)
 end
 
+-- An omp screen over Simul takes esc; no other key reaches the cards behind it.
+local function under_omp_card(R)
+	local r = R.init(H.cx, nil)
+	local list = list_with(nil)
+	for _, a in list.agents do
+		if a.pane == 105 then a.state, a.lane = "idle", "idle" end
+	end
+	R.adopt(r, list, os.time())
+	r.ui.view = "agents"
+	R.select(r, 105)
+	H.clock += 2000
+	r.omp_card = "shown"
+	for _, c in { "x", "d", "s", "i", "?" } do char(R, r, c) end
+	key(R, r, { name = "tab" })
+	key(R, r, { name = "1", ctrl = true })
+	key(R, r, { name = "paste", text = "x d s" })
+	check("no key reaches a card behind an omp screen", untouched(r) and r.ui.editing == nil and r.ui.open == 105 and next(r.leaving_at) == nil, #r.outbox)
+	key(R, r, { name = "escape" })
+	check("esc closes the omp screen", #r.outbox == 1 and r.outbox[1].act == "omp-card-close" and r.ui.open == 105, #r.outbox)
+end
+
 function Cases.run(R)
 	closes(R)
 	replaced(R)
@@ -552,6 +573,7 @@ function Cases.run(R)
 	big_and_lost()
 	away(R)
 	held_keys(R)
+	under_omp_card(R)
 end
 
 return Cases

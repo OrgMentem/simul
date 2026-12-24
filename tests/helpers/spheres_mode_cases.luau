@@ -1343,6 +1343,19 @@ function Cases.run(R)
 	check("a second typed auto-add keeps the sheet and says so", st.sheet and st.sheet.kind == "edit" and st.draft == nil
 		and st.error.control == "auto" and st.sheet.auto.text == "~/other" and pending == nil)
 
+	held(folders("~/two"))
+	type_over("add", "nonsense")
+	act("sph:auto-remove", "folder|/test/two")
+	check("a field that does not pass leaves no draft behind the sheet", st.sheet and st.sheet.kind == "edit"
+		and st.draft == nil and st.error.control == "item:free" and pending == nil)
+
+	-- Another sphere holds the typed folder: the write refuses it each time.
+	held(folders("~/two"), [[},{"name":"other","projects_folder":"~/taken"]])
+	type_over("folder", "~/taken")
+	for _ = 1, 2 do act("sph:auto-remove", "folder|/test/two") end
+	check("the x pressed again after a refused write keeps the typed folder", st.sheet and st.sheet.kind == "edit"
+		and st.sheet.folder.text == "~/taken" and pending == nil)
+
 	-- Text typed while the closing write runs keeps the sheet.
 	held("")
 	type_over("field", "kept")

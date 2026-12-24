@@ -1646,8 +1646,9 @@ end
 -- Leaving the sheet applies what its fields hold; nothing waits for a Save.
 -- A value that is not valid keeps the sheet and says why at its field; a
 -- second close with the same text drops it. A typed auto-add goes to the
--- board's draft, with its count.
-local function close_edit(st, sheet)
+-- board's draft, with its count. `moving` is an auto-add (or its removal) that
+-- moves cards: it is that draft, once the other fields pass.
+local function close_edit(st, sheet, moving)
 	drop_declined(sheet)
 	local typed, control, why = typed_ops(st, sheet, nil)
 	local add, add_why = Mode.typed_add(sheet.auto.text, st.home)
@@ -1678,7 +1679,10 @@ local function close_edit(st, sheet)
 	end
 	st.focus("main.app")
 	sheet.typed = false
-	if add then draft(st, { add = add, target = sheet.name }) end
+	if moving then
+		Text.set(sheet.auto, "")
+		draft(st, moving)
+	elseif add then draft(st, { add = add, target = sheet.name }) end
 	if #ops == 0 then st.sheet = nil; return end
 	local first = ops[1]
 	local label = if #ops == #typed.ops then select(2, typed_job(sheet, typed)) else "Edit " .. sheet.name
@@ -1691,14 +1695,16 @@ end
 -- them with the count, and the other fields apply as a close applies them.
 -- The draft holds one auto-add, so another one typed here keeps the sheet.
 local function sheet_draft(st, sheet, d)
+	-- A diverted write can arrive on its question, which would hide an error.
+	st.sheet = sheet
+	-- This is not a second close: what a write refused stays typed.
+	sheet.refused = nil
 	local typed = trim(sheet.auto.text)
 	if typed ~= "" and not same(Mode.typed_add(typed, st.home), d.add) then
 		err(st, "auto", "Add or clear " .. typed .. " first.")
 		return
 	end
-	Text.set(sheet.auto, "")
-	draft(st, d)
-	close_edit(st, sheet)
+	close_edit(st, sheet, d)
 end
 
 -- An auto-add (or its removal) of the sheet that moves no project applies

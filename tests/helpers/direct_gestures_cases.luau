@@ -95,6 +95,68 @@ function Cases.run(R)
 	check("a stop once the guard is over interrupts", count(roster, "interrupt") == 2 and last(roster, "interrupt").pane == 105)
 	H.clock = 1000
 
+	-- The reply field's mark (lib/composer_mark.luau): what takes its place
+	-- ignores the second tap of a double tap, and a mark's overlay never opens
+	-- a field that is not in use.
+	local RC = require("../../lib/rewind_card")
+	roster = fresh()
+	roster.ui.view, roster.ui.lane, roster.ui.open = "agents", "working", 105
+	draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 105), os.time())
+	TextEdit.set(draft.buf, "try again")
+	draft.state, draft.detail, draft.failed_at = "failed", "Not sent", os.time()
+	local failed = require("../../lib/composer_mark").of({ ui = roster.ui, now = os.time() }, Model.by_pane(roster.list.agents, 105), draft, { filled = true, chips = false })
+	H.clock = 20000
+	R.perform(roster, "mark", "105:" .. failed.id, nil, nil)
+	check("a tap on a failed mark ends it and keeps the text", draft.state == "draft" and Reply.text(draft) == "try again")
+	local reply = "main.app.body.lanes.a.working.body.inner.a105.reply."
+	H.clock = 20150
+	R.focus(roster, reply .. "clear.tap.editor")
+	R.perform(roster, "clear", "105", nil, nil)
+	check("the second tap on it neither opens the field nor clears the text", roster.ui.editing == nil and Reply.text(draft) == "try again")
+	H.clock = 20000 + Reply.GUESS_TAP_MS
+	R.focus(roster, reply .. "mark.tap.editor")
+	check("a mark's overlay does not open the field", roster.ui.editing == nil)
+	R.focus(roster, reply .. "clear.tap.editor")
+	check("a later tap on the clear button opens the field", roster.ui.editing == 105)
+	RC.undos[105] = { at = os.time(), nonce = "n1" }
+	R.perform(roster, "clear", "105", nil, nil)
+	check("and clears it", Reply.text(draft) == "")
+	R.perform(roster, "rwp-undo", "105", nil, nil)
+	check("its second tap does not undo a rewind", RC.undos[105].going == nil and RC.undos[105].cause == nil)
+	R.perform(roster, "text-leave", "105", nil, nil)
+	check("the second tap on a note keeps the field", roster.ui.editing == 105)
+	draft.dropped, draft.guesses = "Yes, go on", { "Yes, go on" }
+	R.perform(roster, "guess-take", "105", nil, nil)
+	check("nor does it take the guess that shows there", Reply.text(draft) == "")
+	H.clock = 21000
+	R.perform(roster, "guess-take", "105", nil, nil)
+	check("a later tap takes the guess", Reply.text(draft) == "Yes, go on")
+	-- An Undo refused at once: its failure takes the button's place.
+	Model.by_pane(roster.list.agents, 105).sleep = "asleep"
+	RC.undos[105] = { at = os.time(), nonce = "n2" }
+	H.clock = 22000
+	R.perform(roster, "rwp-undo", "105", nil, nil)
+	local cause = RC.undos[105].cause
+	H.clock = 22150
+	R.perform(roster, "rwp-undo-drop", "105", nil, nil)
+	check("the second tap on Undo does not close its failure", cause ~= nil and RC.undos[105] ~= nil and RC.undos[105].cause == cause)
+	H.clock = 23000
+	R.perform(roster, "rwp-undo-drop", "105", nil, nil)
+	check("a later tap closes it", RC.undos[105] == nil)
+	-- Dropping a command that waits: the tap after it opens no sheet.
+	Model.by_pane(roster.list.agents, 105).sleep = nil
+	H.clock = 24000
+	R.perform(roster, "after-dialog-drop", "105", nil, nil)
+	H.clock = 24150
+	R.perform(roster, "compact-open", "105:auto", nil, nil)
+	-- Esc says whether that sheet is open (lib/compact_sheet.luau `key`).
+	local function compacting() return require("../../lib/compact_sheet").key(roster, { name = "escape" }, function() end) end
+	check("the second tap on Do not run it opens no compaction sheet", not compacting())
+	H.clock = 25000
+	R.perform(roster, "compact-open", "105:auto", nil, nil)
+	check("a later tap opens it", compacting())
+	H.clock = 1000
+
 	-- One idle agent on an older omp restarts at once; the view's review stays.
 	roster = fresh()
 	R.perform(roster, "restart", "108", nil, nil)

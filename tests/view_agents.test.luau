@@ -1824,6 +1824,18 @@ do
 	check("the open undrawn card says why its pane looks blank", sphere ~= nil and string.find(text_of(sphere), "Tern stopped drawing this agent", 1, true) ~= nil)
 	check("its restart names that agent", restart ~= nil and Fake.act(restart) == "restart=101")
 	check("it has no reply field and no quick replies", Fake.path(root, C.path_editor("needs", 101)) == nil and Fake.by_key(card, "reply") == nil and Fake.by_key(card, "quick") == nil)
+	do
+		local RC = require("../lib/rewind_card")
+		RC.undos[101] = { at = NOW, nonce = "n1" }
+		check("it still offers Undo of a rewind from the card", has_act(card_of(app_of(open), by_pane(open.list, 101)), "rwp-undo=101"))
+		RC.undos[101] = nil
+		local asked = ctx_of({ open = 102 })
+		RC.undos[102] = { at = NOW, cause = "Not undone: the session moved on", cause_at = NOW }
+		local asked_card = card_of(app_of(asked), by_pane(asked.list, 102))
+		check("a card whose dialog waits says why an Undo failed", Fake.by_key(asked_card, "reply") == nil
+			and string.find(text_of(asked_card), "Not undone: the session moved on", 1, true) ~= nil and has_act(asked_card, "rwp-undo-drop=102"))
+		RC.undos[102] = nil
+	end
 	local waiting = lost({ open = 102 })
 	local waiting_card = card_of(app_of(waiting), by_pane(waiting.list, 102))
 	check("an undrawn card that waits never says `answer in its pane`", string.find(text_of(waiting_card), "Answer in its pane", 1, true) == nil and Fake.by_key(waiting_card, "undrawn") ~= nil)

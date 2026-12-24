@@ -6136,10 +6136,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			leave_editor(roster)
 		end
 		local drafted = ui.drafts[value or ""]
-		if act == "rwp-undo" and require("./lib/composer_mark").settling(drafted, tern.now()) then
-			-- The second tap on × or a mark, whose place Undo just took.
+		if (act == "rwp-undo" or act == "rwp-undo-drop") and require("./lib/composer_mark").settling(drafted, tern.now()) then
+			-- The second tap on × or a mark, whose place Undo or its failure
+			-- just took.
 			return
-		elseif act == "rwp-undo-drop" and drafted ~= nil then
+		elseif drafted ~= nil and (act == "rwp-undo" or act == "rwp-undo-drop") then
 			drafted.mark_tap = tern.now()
 		end
 		require("./lib/rewind_page").act(ui, act, value, n, hooks)

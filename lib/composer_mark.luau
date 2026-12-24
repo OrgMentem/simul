@@ -30,7 +30,7 @@ export type Mark = {
 export type Field = {
 	filled: boolean,
 	chips: boolean,
-	step: { glyph: string, label: string }?,
+	step: { glyph: string, label: string, id: string }?,
 	rewind: { words: string, bad: boolean, at: number? }?,
 }
 
@@ -181,14 +181,18 @@ function Mark.of(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, o: Field): Mark
 	if (agent.sleep == "asleep" and (Reply.in_flight(draft) or (resend ~= nil and resend.going ~= nil) or step ~= nil))
 		or require("./role_switch").waking(pane) then
 		local stamp = send_of(draft) .. "." .. (if resend ~= nil then resend.record or "" else "")
-		-- Open beside your own text, where no placeholder can say it.
-		return make(ui, pane, "wake", id_of("wake", stamp), "wait", U.busy_spinner(), "Waking the agent", o.filled)
+		-- Open beside your own text or omp's guess, where no placeholder can
+		-- say it.
+		return make(ui, pane, "wake", id_of("wake", stamp), "wait", U.busy_spinner(), "Waking the agent", o.filled or Reply.ghost(draft) ~= nil)
 	end
 	local state = draft.state
-	if FAILED[state] then
+	-- The next send of the text already waits: the arrow says so, and × is its
+	-- way out.
+	local again = draft.stopping or draft.after_turn
+	if FAILED[state] and not again then
 		return make(ui, pane, "state", state_id(draft), "bad", failed_face(now, draft.failed_at), U.sentence(draft.detail or "Not sent"))
 	end
-	if state == "unconfirmed" and not draft.unsure_seen then
+	if state == "unconfirmed" and not draft.unsure_seen and not again then
 		return make(ui, pane, "unsure", unsure_id(draft), "warn", U.icon("warn"), U.sentence(draft.detail or "Delivery not confirmed"))
 	end
 	local rewind = o.rewind
@@ -212,7 +216,7 @@ function Mark.of(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, o: Field): Mark
 	if step ~= nil then
 		-- With text in the field the arrow shows the step.
 		if not o.filled then
-			return make(ui, pane, "cold", id_of("cold", send_of(draft)), "wait", U.wait_glyph(step.glyph, step.label), step.label)
+			return make(ui, pane, "cold", id_of("cold", step.id), "wait", U.wait_glyph(step.glyph, step.label), step.label)
 		end
 	else
 		local glyph = Mark.glyph(draft)
@@ -237,6 +241,13 @@ function Mark.of(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, o: Field): Mark
 	return nil
 end
 
+-- Whether the field's first slot changed under the finger a moment ago (a
+-- mark ended, × emptied the field): the second tap of a quick double tap
+-- does nothing to what sits there now.
+function Mark.settling(draft: C.Draft?, now_ms: number): boolean
+	return draft ~= nil and draft.mark_tap ~= nil and now_ms - draft.mark_tap < Reply.GUESS_TAP_MS
+end
+
 -- A tap on the mark or its note (roster act `mark`). A warning is taken back,
 -- a failure ends and the text stays; the others open or close their note.
 function Mark.tap(ui: C.Ui, pane: number, id: string, now_ms: number)
@@ -251,6 +262,8 @@ function Mark.tap(ui: C.Ui, pane: number, id: string, now_ms: number)
 		if draft ~= nil then draft.mark_tap = now_ms end
 		return
 	end
+	-- The second tap of a double tap never ends the mark that took the place.
+	if Mark.settling(draft, now_ms) then return end
 	if kind == "role" then
 		local refused = ui.role_refused
 		if refused == nil or refused.pane ~= pane or role_id(refused) ~= id then return end
@@ -269,13 +282,6 @@ function Mark.tap(ui: C.Ui, pane: number, id: string, now_ms: number)
 	end
 	-- ×, ⇥ or Undo comes under the finger (Mark.settling).
 	if draft ~= nil then draft.mark_tap = now_ms end
-end
-
--- Whether the field's first slot changed under the finger a moment ago (a
--- mark ended, × emptied the field): the second tap of a quick double tap
--- does nothing to what sits there now.
-function Mark.settling(draft: C.Draft?, now_ms: number): boolean
-	return draft ~= nil and draft.mark_tap ~= nil and now_ms - draft.mark_tap < Reply.GUESS_TAP_MS
 end
 
 -- Nodes -------------------------------------------------------------------------------

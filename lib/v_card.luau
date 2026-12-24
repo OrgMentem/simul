@@ -1535,6 +1535,32 @@ local function disarm(node: any)
 	end
 end
 
+-- A card with no composer says in a row what the field's mark and Undo say
+-- elsewhere of a rewind from the card.
+local function rewind_row(ctx: C.ViewCtx, agent: C.Agent, out: { any })
+	local Rewind = require("./rewind_card")
+	local rewind = Rewind.mark(ctx, agent)
+	local kids: { any }
+	if rewind == nil then
+		if not Rewind.offer(ctx, agent) then return end
+		kids = {
+			U.text("ar-draft-text", "Rewound from the card", "t"),
+			U.ibutton("undo", "undo", "Undo the rewind", "rwp-undo=" .. agent.pane, "ar-after-drop"),
+		}
+	else
+		kids = {
+			if rewind.bad then U.fail_glyph(U.fresh(ctx.now, rewind.at), rewind.at) else U.wait_spinner(rewind.words),
+			U.text("ar-draft-text", U.sentence(rewind.words), "t"),
+		}
+		if rewind.bad then
+			table.insert(kids, U.ibutton("drop", "x", "Close", "rwp-undo-drop=" .. agent.pane, "ar-after-drop"))
+		end
+	end
+	table.insert(out, U.div("ar-queue ar-after-dialog", {
+		U.el("div", { class = "ar-draft-state " .. (if rewind ~= nil and rewind.bad then "is-bad" else "is-pending"), key = "rewind" }, kids),
+	}, "rewound"))
+end
+
 -- The quick replies and editor of an open card that takes a normal reply; the
 -- restart of one that Tern no longer draws.
 local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
@@ -1544,6 +1570,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	end
 	if agent.undrawn == true then
 		table.insert(out, undrawn_area(agent))
+		rewind_row(ctx, agent, out)
 		return
 	end
 	-- A card with no composer: a dialog waits, and live_nodes owns the
@@ -1563,20 +1590,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 				}),
 			}, "afterdlg"))
 		end
-		-- A rewind from the card, or its Undo, that still runs or failed.
-		local rewind = require("./rewind_card").mark(ctx, agent)
-		if rewind ~= nil then
-			local kids: { any } = {
-				if rewind.bad then U.fail_glyph(U.fresh(ctx.now, rewind.at), rewind.at) else U.wait_spinner(rewind.words),
-				U.text("ar-draft-text", U.sentence(rewind.words), "t"),
-			}
-			if rewind.bad then
-				table.insert(kids, U.ibutton("drop", "x", "Close", "rwp-undo-drop=" .. agent.pane, "ar-after-drop"))
-			end
-			table.insert(out, U.div("ar-queue ar-after-dialog", {
-				U.el("div", { class = "ar-draft-state " .. (if rewind.bad then "is-bad" else "is-pending"), key = "rewind" }, kids),
-			}, "rewound"))
-		end
+		rewind_row(ctx, agent, out)
 		return
 	end
 	-- The quick replies go while the field has the keys (user, 2026-11-04:

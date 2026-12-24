@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.475.1
+
+- When you send a failed reply again and it waits for the turn to stop or end, the reply field no longer shows the old error. **×** cancels the send at once, as before.
+- A double tap on a mark no longer dismisses the next message too.
+- **Waking the agent** shows its words also when omp offers a guess.
+- On a phone on its side with the keyboard up, the card's edge no longer cuts off the top of the bubble.
+- A card that Tern stopped drawing offers the undo of a rewind again.
+
 ## Changes in 0.475.0
 
 - A card no longer moves when the state of a send changes. The lines between the quick replies and the reply field are gone: the send arrow shows your text on its way, and a small mark in the field shows the rest, such as a wake or a send that did not go through.

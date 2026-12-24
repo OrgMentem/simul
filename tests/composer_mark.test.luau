@@ -18,7 +18,7 @@ local PANE = 7
 local RUNS = "Runs code: send again to run it"
 local ROLE = "Role not switched: omp did not take the model-cycle key"
 local PROGRESS = "Compacting context in the background…"
-local STEP = { glyph = "shrink", label = "Snapcompact, then your message" }
+local STEP = { glyph = "shrink", label = "Snapcompact, then your message", id = "held-1" }
 
 -- An idle agent with a plain, empty draft.
 local function make(): (any, any, any)
@@ -396,6 +396,48 @@ do
 	Mark.tap(ctx.ui, PANE, of(ctx, agent, draft, { filled = true }).id, NOW_MS)
 	check("a tap that ends a mark holds the button that takes its place for a moment",
 		Mark.settling(draft, NOW_MS + 100) and not Mark.settling(draft, NOW_MS + Reply.GUESS_TAP_MS))
+end
+
+do
+	local bad = {}
+	for _, hold in { "stopping", "after_turn" } do
+		for _, old in { "not_sent", "failed", "unconfirmed" } do
+			local ctx, agent, draft = make()
+			TextEdit.set(draft.buf, "continue")
+			failed(draft, NOW)
+			draft.state, draft[hold] = old, true
+			if of(ctx, agent, draft, { filled = true }) ~= nil or not Mark.arrow(draft, true) then table.insert(bad, hold .. " " .. old) end
+		end
+	end
+	check("a text held to go again shows on the arrow, not its older failure", #bad == 0, table.concat(bad, ", "))
+end
+
+do
+	local ctx, agent, draft = make()
+	TextEdit.set(draft.buf, "continue")
+	failed(draft, NOW)
+	ctx.ui.role_refused = { pane = PANE, text = ROLE, at = NOW, seen = "" }
+	Mark.tap(ctx.ui, PANE, of(ctx, agent, draft, { filled = true }).id, NOW_MS)
+	local role = of(ctx, agent, draft, { filled = true })
+	Mark.tap(ctx.ui, PANE, role.id, NOW_MS + 150)
+	check("the second tap of a double tap does not end the next mark", role.words == ROLE and ctx.ui.role_refused ~= nil)
+	Mark.tap(ctx.ui, PANE, role.id, NOW_MS + Reply.GUESS_TAP_MS)
+	check("a later tap ends it", ctx.ui.role_refused == nil)
+end
+
+do
+	local ctx, agent, draft = make()
+	draft.dropped, draft.guesses = "Yes, go on", { "Yes, go on" }
+	agent.sleep, draft.resend = "asleep", { going = "r1", record = "r1" }
+	local mark = of(ctx, agent, draft)
+	check("a wake says its words over an offered guess too", mark ~= nil and mark.words == "Waking the agent" and mark.open)
+end
+
+do
+	local ctx, agent, draft = make()
+	Mark.tap(ctx.ui, PANE, of(ctx, agent, draft, { step = STEP }).id, NOW_MS)
+	check("a note you opened does not open for the next held send", of(ctx, agent, draft, { step = STEP }).open
+		and not of(ctx, agent, draft, { step = { glyph = STEP.glyph, label = STEP.label, id = "held-2" } }).open)
 end
 
 T.done()

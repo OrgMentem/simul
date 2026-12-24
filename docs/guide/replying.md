@@ -314,11 +314,11 @@ the rest.
 | The send arrow breathes, as an arrow, a clock or a stop sign | Your text is on its way, omp holds it or it waits for the turn to end, or the turn stops first. When a step such as a compaction runs first, the arrow shows that step. Its tooltip says which. | Nothing. |
 | A red mark in place of **×** | A send, a role change or the undo of a rewind did not go through. A bubble above the context line says why. | Closes the bubble and brings **×** back, with your text kept. |
 | An amber mark in place of **×** | Simul asks before a send that may run code or arrive twice. A bubble above the context line says which. | Closes the bubble. Before code, it takes the warning back. After `Delivery not confirmed`, the next send still asks. |
-| A spinner or another waiting mark | Simul wakes the agent, omp works on a command, or a command from the card's menu waits. The empty field shows the words. | When you have typed, shows or hides the words in a bubble. |
+| A spinner or another waiting mark | Simul wakes the agent, omp works on a command, or a command from the card's menu waits. The empty field shows the words, unless it offers omp's guess. | Shows or hides the words in a bubble. |
 
 A mark can also keep what omp said after a command, and it works as a waiting
 mark does. The bubble for **Waking the agent** opens by itself when the field
-holds text. The bubble for a menu command that waits has **Do not run it**.
+holds text or offers a guess. The bubble for a menu command that waits has **Do not run it**.
 While you edit a prompt, **×** stays and the mark sits beside it. Messages that
 omp holds in its queue keep their rows above the field.
 

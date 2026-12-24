@@ -1710,6 +1710,11 @@ html.tn-touch .ar-card.is-open {
 	animation: ar-a7 420ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 }
+/* A phone on its side with the keyboard up has 20px of text: the note takes
+   the header's place too, or the card's edge cuts its first line. */
+@media (max-height: 300px) {
+	.sf-region.sf-region .ar-card.is-open > .ar-reply-note > .ar-reply-note-b { bottom: 0; }
+}
 @keyframes ar-y {
 	0%, 100% { transform: translateY(0); opacity: 1; }
 	50% { transform: translateY(-3px); opacity: 0.55; }
@@ -1807,8 +1812,7 @@ html.tn-touch .ar-card.is-open {
 	overscroll-behavior: contain;
 }
 
-/* Held sends (`queue_rows`), then the field's outcome (`outcome_rows`): every
-   line about a send sits above the field, none under it. */
+/* Held sends (`queue_rows`), over the field. */
 .ar-reply:not(.ar-ask-field) > .ar-queue {
 	grid-row: 1;
 	margin-bottom: 10px;

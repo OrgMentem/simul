@@ -188,6 +188,8 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 		for (const edit of step.edits) {
 			const [root, , key, sphere, , field] = edit.keys;
 			if (root === "editors" && key === "based_on" && typeof sphere === "string") overridden.add(`${sphere}\0${String(field)}\0${edit.member}`);
+			// An attachment is part of the change too, also when the list held the item already.
+			if ((root === "spheres" || root === "projects") && edit.member !== undefined && !made.has(edit.member)) made.set(edit.member, new Set());
 			const at = editedList(edit);
 			if (!at) continue;
 			const own = made.get(at.list) ?? new Set<string>();
@@ -273,6 +275,8 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 				member(keys, list, b.includes(list), a, missing(["projects", folder]), !get(was, keys).present);
 			}
 		}
+		// Each attachment stays for a later member: an Undo that writes nothing is no Undo.
+		if (!requested.length) changed();
 		const next = structuredClone(current);
 		if (patch(next, requested, step.path) !== "before") changed();
 		let edits = requested;

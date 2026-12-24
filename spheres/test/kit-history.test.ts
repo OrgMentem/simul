@@ -204,6 +204,60 @@ test("An older deny stays refused when its sphere or a restriction got another l
 	}
 });
 
+test("An older deny that only attached a list is refused once the list holds a later member", () => {
+	// A: the sphere's own Off list, through the cell's Deny. B: a list that another sphere uses, through Other list.
+	for (const list of ["Off in a", "Shared"]) {
+		const f = fixture();
+		try {
+			f.grant(f.a);
+			const first = skill(f.a, "first"), second = skill(f.a, "second");
+			json(f.policy, { version: 2, owner: "tools", lists: { [list]: { items: ["skill:first"] } },
+				spheres: f.spheres.map(sphere => sphere.name === "b" && list === "Shared" ? { ...sphere, deny: [list] } : sphere) });
+			const request = (file: string) => list === "Shared" ? { op: "other-list", list, action: "add", path: file, spheres: ["a"] }
+				: { op: "deny", path: file, spheres: ["a"] };
+			const older = f.plan(request(first));
+			f.apply(older);
+			f.apply(f.plan(request(second)));
+			const before = read(f.policy);
+			expect(history(f)[1]).toMatchObject({ id: older.id, blocked: "changed" });
+			f.refuse(["undo", older.id, "--yes"], /decide first changed/);
+			expect(read(f.policy)).toBe(before);
+		} finally { f.close(); }
+	}
+});
+
+test("An older deny that only attached a list is refused when another list of the sphere keeps the item closed", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres,
+			lists: { Shared: { items: ["skill:first"] }, L2: { items: ["skill:first"] } } });
+		const older = f.plan({ op: "other-list", list: "Shared", action: "add", path: first, spheres: ["a"] });
+		f.apply(older);
+		f.apply(f.plan({ op: "other-list", list: "L2", action: "add", path: second, spheres: ["a"] }));
+		const before = read(f.policy);
+		f.refuse(["undo", older.id, "--yes"], /decide first changed/);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+test("Undoing an allow keeps a later deny in a sphere that the allow gave a list", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres.map(sphere => ({ ...sphere, deny: ["Shared"] })),
+			lists: { Shared: { items: ["skill:first"] }, "Off in b": { items: ["skill:first"] } } });
+		const allow = f.plan({ op: "allow", path: first, spheres: ["a"] });
+		f.apply(allow);
+		deny(f, second, "b");
+		f.undo(allow);
+		expect(lists(f)).toEqual({ items: { Shared: ["skill:first"], "Off in b": ["skill:first", "skill:second"] },
+			deny: { a: ["Shared"], b: ["Shared", "Off in b"] } });
+	} finally { f.close(); }
+});
+
 test("An older allow is undone while a later deny holds a list that it made", () => {
 	const f = fixture();
 	try {

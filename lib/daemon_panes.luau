@@ -6,8 +6,8 @@
 -- A window can lose its daemon, or open while the daemon does not answer. It
 -- then lists no panes, and after three minutes only those it runs itself, and
 -- Tern's host list calls this machine "connected" all the same. Such a window
--- must take no pane it cannot list for a closed one. Its own panes have ids of
--- another range than the daemon's, so one shared id proves that it is attached.
+-- must take no daemon pane it cannot list for a closed one. Its own panes have
+-- ids of another range, so one shared id proves that it is attached.
 
 local Kv = require("./kv")
 
@@ -34,15 +34,31 @@ function Daemon.reset()
 	written = nil
 end
 
--- Whether a window that shows the panes in `shown` (by id) is attached to the
--- daemon that wrote `raw`. True without a list: a phone has no daemon, and an
--- older host half writes none.
-function Daemon.attached(raw: any, shown: { [number]: any }): boolean
-	if type(raw) ~= "table" or type(raw.panes) ~= "table" then return true end
-	for _, pane in raw.panes do
-		if shown[pane] ~= nil then return true end
+-- What one window knows across its polls: when it began to list panes (again),
+-- the last list it read, and whether it was away at the last look.
+export type Look = { since: number?, raw: any, away: boolean? }
+
+-- One poll's look, for a window that shows the panes in `shown` (by id): since
+-- when it watches, and the daemon's panes while it shows none of them, else
+-- nil. Nil without a list, too: a phone has no daemon, and an older host half
+-- writes none. A failed read (`ok` false) takes the last list.
+function Daemon.look(look: Look, ok: boolean, raw: any, shown: { [number]: any }, now: number): (number, { [number]: boolean }?)
+	if ok then look.raw = raw end
+	local away: { [number]: boolean }? = nil
+	if type(look.raw) == "table" and type(look.raw.panes) == "table" then
+		local panes: { [number]: boolean } = {}
+		away = panes
+		for _, pane in look.raw.panes do
+			if shown[pane] ~= nil then
+				away = nil
+				break
+			end
+			panes[pane] = true
+		end
 	end
-	return false
+	if look.since == nil or (look.away and away == nil) then look.since = now end
+	look.away = away ~= nil
+	return look.since :: number, away
 end
 
 return Daemon

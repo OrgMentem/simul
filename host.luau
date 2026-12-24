@@ -248,6 +248,8 @@ local Proc = {
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
 	look_due = false,
+	identify_at = nil :: number?, -- tern.now() of the last identity probe
+	identify = nil :: any,
 	latest_at = -math.huge,
 	version_at = -math.huge,
 	dirty = false,
@@ -4951,6 +4953,7 @@ end
 
 local function step()
 	elect_primary()
+	if Proc.identify_at ~= nil and not primary.identified() and tern.now() - Proc.identify_at >= 60000 then pcall(Proc.identify) end
 	-- Persist pane progress even if a later transcript or crew update fails.
 	if was_primary then
 		local ok, why = pcall(Probing.pane_store)
@@ -5263,8 +5266,10 @@ tern.on("unload", function(_cx: any)
 end)
 
 -- PPID identifies the host process across plugin reloads. Probe once, not
--- once per tick; failures retain the unknown-identity election rules.
-pcall(function()
+-- once per tick, and after a failure again each minute (`step`); until then
+-- the unknown-identity election rules hold.
+function Proc.identify()
+	Proc.identify_at = tern.now()
 	tern.process.run({ "/bin/sh", "-c", 'echo "PPID=$PPID"; ps -o pid=,args= -p $PPID' }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
 		if result.status ~= 0 or result.timed_out or not primary.identify(result.stdout) then return end
 		pcall(function() require("./lib/move_notes").start(tern, result.stdout, primary.owns) end)
@@ -5279,4 +5284,5 @@ pcall(function()
 		end)
 		if not ok then warn_once("identity-step", "cannot resume the host after identifying its process", tostring(failure)) end
 	end)
-end)
+end
+pcall(Proc.identify)

@@ -53,6 +53,9 @@ function Primary.new(api: any, writer: string?): any
 		identity = Primary.parse_identity(text)
 		return identity ~= nil
 	end
+	function self.identified(): boolean
+		return identity ~= nil
+	end
 	-- Whether this VM runs in the session daemon; false while unknown. A window
 	-- without its daemon runs a host half of its own.
 	function self.in_daemon(): boolean

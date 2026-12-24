@@ -404,7 +404,8 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
 -- may still list a pane this one does not). `watching` is when this window
--- began to list its daemon's panes, or `now` while it lists none of them: an entry also stays `KEEP_UNSEEN` seconds past it, as
+-- began to list panes, and `away` are its daemon's panes while it can list
+-- none of them (lib/daemon_panes.luau), which all stay: an entry also stays `KEEP_UNSEEN` seconds past it, as
 -- a window that opens after none ran finds every `seen` old and lists some
 -- agents only from its second poll on (a relaunched sandbox window listed 2
 -- of 5 omps at first). Dropped there, an agent loses its spell (`from`,
@@ -437,7 +438,8 @@ function simul.track(
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
 		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean? } },
 	now: number,
-	watching: number?
+	watching: number?,
+	away: { [number]: boolean }?
 ): (Since, boolean)
 	local out: Since = {}
 	local changed = false
@@ -566,7 +568,8 @@ function simul.track(
 	for key, entry in since do
 		if out[key] == nil then
 			local last = if watching ~= nil and watching > entry.seen then watching else entry.seen
-			if now - last < KEEP_UNSEEN then
+			local pane = tonumber(key)
+			if now - last < KEEP_UNSEEN or (away ~= nil and pane ~= nil and away[pane]) then
 				out[key] = entry
 			else
 				changed = true

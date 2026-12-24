@@ -1178,6 +1178,55 @@ function Cases.run(R)
 		groups.linked == "renamed" and groups.orphan == "renamed")
 	check("the host never applies its policy to a remote pane with the same path", groups.remote == nil)
 	check("regrouping does not rewrite the last window snapshot", roster.list == snapshot and local_agent.spheres[1] == "old")
+
+	-- A fresh file and editor: /test/one is in `held` by its projects folder
+	-- alone, so another folder lifts the deny.
+	H.files[FILE] = [[{"version":2,"owner":"tools","spheres":[{"name":"held","projects_folder":"/test/one","deny":["client data"]}],
+		"lists":{"client data":{"items":["mcp:notion"]}}}]]
+	Store.forget()
+	Mode.forget()
+	R.adopt(roster, list, now)
+	roster.ui.view = "projects"
+	act("sph:open")
+	st = Mode.get(roster.ui)
+	local function type_over(key_name, text)
+		local layer = View.layer(st, R.ctx(roster))
+		local node = Fake.by_key(layer, key_name)
+		local id = Fake.event_id(layer, node, "layer")
+		H.block.event(roster, { ev = "focus", id = id }, H.cx)
+		H.block.event(roster, { ev = "edit", id = id, from = 0, to = #node.p.text, text = text, cursor = #text }, H.cx)
+		flush_probes()
+	end
+
+	for _, typed in { { "auto", "~/two" }, { "auto", "nonsense!" }, { "add", "skill:x" } } do
+		act("sph:edit", "held")
+		type_over(typed[1], typed[2])
+		act("sph:kit")
+		check("View in Kit does not drop a typed " .. typed[2],
+			Mode.kit_link(st) == nil and Mode.get(roster.ui) == st and st.sheet and st.sheet.kind == "edit" and pending == nil)
+		st.sheet = nil
+	end
+
+	act("sph:edit", "held")
+	type_over("folder", "~/elsewhere")
+	key("enter")
+	check("a typed folder that lifts a deny asks", st.sheet.kind == "confirm" and pending == nil)
+	act("sph:cancel")
+	check("closing the question keeps the typed folder to edit", st.sheet.kind == "edit" and st.sheet.folder.text == "~/elsewhere")
+	act("sph:cancel")
+	check("the first close after that closes the sheet and does not ask again",
+		st.sheet == nil and pending == nil and read().spheres[1].projects_folder == "/test/one")
+
+	act("sph:edit", "held")
+	type_over("folder", "~/elsewhere")
+	key("enter")
+	act("sph:cancel")
+	type_over("add", "skill:kept")
+	act("sph:cancel")
+	check("the close after a question drops only what it named", pending ~= nil)
+	persist()
+	check("and applies the other typed values", st.sheet == nil and read().spheres[1].projects_folder == "/test/one"
+		and table.find(read().lists["client data"].items, "skill:kept") ~= nil)
 end
 
 return Cases

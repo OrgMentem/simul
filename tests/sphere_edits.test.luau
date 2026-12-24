@@ -522,6 +522,36 @@ do
 end
 
 do
+	-- Saved Undo of a move keeps what another writer added with its sphere.
+	local function names(t: any): string
+		local out = {}
+		for _, node in J.get(t, "spheres").items do table.insert(out, J.get(node, "name")) end
+		return table.concat(out, " ")
+	end
+	-- Each names a sphere whose place then holds another with no deny either.
+	for _, move in { { "notes", "papers", "notes" }, { "notes", "dev", "papers" } } do
+		local name = move[3]
+		local before = tree()
+		local t = tree()
+		run(t, { kind = "order", name = move[1], target = move[2], seen = { "dev", "papers", "notes" } })
+		local moved = names(t)
+		local saved = J.encode(Edits.encode_changes(Edits.diff(before, t)))
+		local changes = assert(Edits.decode_changes(J.decode(saved)))
+		J.set((Spheres.find(t, name)), "deny", J.decode('["open"]'))
+		local redo = run(t, Edits.revert(changes))
+		check(names(t) == "dev papers notes" and J.get((Spheres.find(t, name)), "deny") ~= nil
+			and J.get((Spheres.find(t, "dev")), "deny").items[1] == "locked",
+			"Saved Undo of a move keeps a newer deny with its sphere: " .. name)
+		run(t, redo)
+		check(names(t) == moved and J.get((Spheres.find(t, name)), "deny") ~= nil, "The saved Undo of a move can redo it")
+		J.set((Spheres.find(t, "papers")), "name", "essays")
+		local text = J.encode(t)
+		local _, why = Edits.apply(t, Edits.revert(changes), HOME)
+		check(why ~= nil and J.encode(t) == text, "Saved Undo of a move refuses once the names changed")
+	end
+end
+
+do
 	local t = tree()
 	refused(t, { kind = "list_item", list = "open", item = "bogus", on = true }, "A list item needs kind:pattern")
 	refused(t, { kind = "list_item", list = "open", item = "mcp:*", on = true }, "An exact kind takes no wildcard")

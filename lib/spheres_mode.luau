@@ -1430,6 +1430,11 @@ function Mode.kit_link(st)
 	-- A typed name, logo or folder that has not applied yet keeps the sheet.
 	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (sheet.base.projects_folder or "")
 		or sheet.logo.text ~= (sheet.base.logo or "") then return nil end
+	-- So do a typed auto-add and typed list items: Kit would lose them.
+	if string.find(sheet.auto.text, "%S") then return nil end
+	for _, buf in sheet.items do
+		if string.find(buf.text, "%S") then return nil end
+	end
 	return sheet.name
 end
 
@@ -1579,11 +1584,40 @@ local function commit_typed(st, sheet, only)
 	return #typed.ops
 end
 
+-- The fields whose typed values `op` writes keep their text after the person
+-- closes its question. The next close of the sheet drops those, unless typed
+-- over, and does not ask about them again.
+local function decline(sheet, op)
+	if op.kind == "batch" then
+		for _, step in op.ops do decline(sheet, step) end
+		return
+	end
+	local key = if op.kind == "rename" then "field"
+		elseif op.kind == "folder" or op.kind == "logo" then op.kind
+		elseif op.kind == "auto_add" then "auto"
+		elseif op.kind == "list_item" and op.on then "item:" .. op.list
+		else nil
+	if key == nil then return end
+	sheet.declined = sheet.declined or {}
+	sheet.declined[key] = sheet_buf(sheet, key).text
+end
+
+local function drop_declined(sheet)
+	for key, text in sheet.declined or {} do
+		local buf = sheet_buf(sheet, key)
+		if buf.text ~= text then continue end
+		Text.set(buf, if key == "field" then sheet.name elseif key == "folder" then sheet.base.projects_folder or ""
+			elseif key == "logo" then sheet.base.logo or "" else "")
+	end
+	sheet.declined = nil
+end
+
 -- Leaving the sheet applies what its fields hold; nothing waits for a Save.
 -- A value that is not valid keeps the sheet and says why at its field; a
 -- second close with the same text drops it. A typed auto-add goes to the
 -- board's draft, with its count.
 local function close_edit(st, sheet)
+	drop_declined(sheet)
 	local typed, control, why = typed_ops(st, sheet, nil)
 	local add, add_why = Mode.typed_add(sheet.auto.text, st.home)
 	local refused = if typed then nil else { control, why }
@@ -1849,6 +1883,9 @@ function Mode.act(st, act, value, ev)
 		if sheet and sheet.kind == "edit" and not st.save_draft and not st.reason then
 			close_edit(st, sheet)
 			return
+		end
+		if sheet and sheet.kind == "confirm" and sheet.job.back and sheet.job.control ~= "undo" then
+			decline(sheet.job.back, sheet.job.op)
 		end
 		st.sheet = if sheet and sheet.kind == "confirm" then sheet.job.back else nil
 		if st.sheet then st.sheet.focus = nil end

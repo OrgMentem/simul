@@ -75,6 +75,47 @@ end
 function T.run(api)
  api.setup(T.agents,F)
  do
+  -- Tern says whether it typed a prompt or only holds it (`try_ask`, Tern
+  -- 1.0.2); a Tern without it has `ask` alone.
+  local answer, typed = nil, {}
+  local agents={ask=function(_,_,text) table.insert(typed,"ask "..text) end,
+   try_ask=function(_,_,text) table.insert(typed,"try "..text) if answer=="raise" then error("omp needs updating") end return {status=answer} end}
+  local host={session={surface=function() return nil end, event=function() end},agents=agents}
+  local function ask(status) answer=status return api.ask(host,5,"hello",true) end
+  local ok,why,held=ask("accepted")
+  assert(ok and why==nil and not held,"a prompt Tern typed is no held one")
+  ok,why,held=ask("queued")
+  assert(ok and held==true,"a prompt Tern holds is reported as held: "..tostring(held))
+  ok,why=ask("busy")
+  assert(not ok and why=="another message is pending",tostring(why))
+  ok,why=ask("exited")
+  assert(not ok and why=="the agent has exited",tostring(why))
+  ok,why=ask("raise")
+  assert(not ok and string.find(why,"omp needs updating",1,true),tostring(why))
+  assert(#typed==5 and typed[1]=="try hello","each send asks Tern once: "..#typed)
+  agents.try_ask=nil
+  table.clear(typed)
+  ok,why,held=api.ask(host,5,"hello",true)
+  assert(ok and not held and #typed==1 and typed[1]=="ask hello","a Tern without try_ask takes it by ask")
+  -- What the listing says of a held prompt.
+  local rows
+  host.agents={list=function() if rows==nil then error("no list") end return rows end}
+  for _,case in {
+   {{{pane=5,state="working"}},"pending"},
+   {{{pane=5,state="waiting_input"}},"pending"},
+   {{{pane=5,state="idle"}},"typed"},
+   {{{pane=5,state="exited"}},"gone"},
+   {{{pane=6,state="idle"}},"gone"},
+   {{{pane=5,state="waiting_input",delivery_error="update omp"}},"failed","update omp"},
+  } do
+   rows=case[1]
+   local what,said=api.held_prompt(host,5)
+   assert(what==case[2] and said==case[3],"held prompt: "..case[2].." "..tostring(what).." "..tostring(said))
+  end
+  rows=nil
+  assert(api.held_prompt(host,5)==nil,"an unread listing tells nothing")
+ end
+ do
   local actions, prompts = {}, {}
   local editor={id="input",k="editor",p={text="existing pane draft"}}
   local line={k="row",p={role="omp.composer.line"},c={editor}}

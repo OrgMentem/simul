@@ -422,6 +422,11 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   extension, and agents other than omp: Tern can confirm acceptance but not
   receipt by the agent. Simul sends code to other agents as plain text;
   commands need the pane.
+- For those agents, a reply to a pane that is not ready (one that wakes, for
+  example) stays queued until Tern types it. Tern does not tell a held reply
+  from the turn that it starts, so a turn of more than 60 seconds then ends in
+  `Delivery not confirmed`: check the pane before you send again. Tern 1.0.1
+  cannot tell that it holds a reply: it shows as sent, and can still fail.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
 - A `/handoff`, a `/compact` or a `/btw` question that omp does not start

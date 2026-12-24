@@ -4805,7 +4805,7 @@ end
 
 -- `cx.agents:ask`: the outcome comes from `fixture.send_outcome()`. An agent
 -- that waits for input, or is not running, refuses as the roster would.
-function verbs.ask(pane: number, text: string): (boolean, string?)
+function verbs.ask(pane: number, text: string): (boolean, string?, boolean?)
 	local now = os.time()
 	record("ask", pane)
 	if not fixture.enabled then
@@ -4861,7 +4861,8 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 	if view.state == "idle" and (outcome == "sent" or outcome == "unreadable") and string.match(text, "^%s*/") == nil then
 		change(pane, "working", view.state, nil, now)
 	end
-	return true, nil
+	-- Tern only holds a text that then fails there (`delivery_error`).
+	return true, nil, outcome == "not_delivered"
 end
 
 -- omp's steer and follow-up, typed into the composer and sent with its ⏎ or

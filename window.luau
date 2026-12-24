@@ -3978,7 +3978,11 @@ local real_verbs = {
 	-- that text back after the submit (`through_composer`). Not when that text
 	-- holds an attachment (lib/omp_words.luau `has_attachment`): the composer
 	-- path would refuse, and `ask` keeps all of it in omp's recall.
-	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
+	-- Tern 1.0.2's `try_ask` submits as `ask` does and says whether it typed
+	-- the text ("accepted") or only holds it for a pane that is not ready
+	-- ("queued"), where it can still fail: the third value. Tern 1.0.1 has
+	-- `ask` alone.
+	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?, boolean?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		-- The card's own Edit & resend waits for omp (lib/rewound.luau): a
 		-- send now would land in the conversation omp is about to leave.
@@ -4034,17 +4038,29 @@ local real_verbs = {
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 			end, rewound)
 		end
+		local admitted: string? = nil
 		local ok, err = attempt(function()
 			close_btw(cx, pane)
-			cx.agents:ask(pane, text)
+			local conversations: any = cx.agents
+			local has, try_ask = pcall(function() return conversations.try_ask end)
+			if has and try_ask ~= nil then
+				admitted = conversations:try_ask(pane, text).status
+			else
+				conversations:ask(pane, text)
+			end
 		end)
+		if admitted == "busy" then
+			return false, "another message is pending"
+		elseif admitted == "exited" then
+			return false, "the agent has exited"
+		end
 		if ok and consumed then
 			if resend then
 				Rewound.resent(pane, text)
 			end
 			Rewound.forget(pane)
 		end
-		return ok, err
+		return ok, err, admitted == "queued"
 	end,
 	steer = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
@@ -4858,6 +4874,28 @@ local real_verbs = {
 		end
 		return nil
 	end,
+	-- A pane with a prompt Tern holds reads working, and so does the turn it
+	-- starts: only an idle one tells that Tern typed it. Tern drops the prompt
+	-- of an agent that exits.
+	held_prompt = function(cx: any, pane: number): (string?, string?)
+		local ok, items = pcall(function()
+			return cx.agents:list()
+		end)
+		if not ok or type(items) ~= "table" then
+			return nil, nil
+		end
+		for _, item in items do
+			if item.pane == pane then
+				local why = str(item.delivery_error)
+				if why ~= nil then
+					return "failed", why
+				end
+				local state = str(item.state)
+				return if state == "exited" then "gone" elseif state == "idle" then "typed" else "pending", nil
+			end
+		end
+		return "gone", nil
+	end,
 	-- omp's receipts from the session's feed file (FEED.md §1, §4.11), read
 	-- here at once: the host's feed poll runs on its own clock.
 	receipts = function(_cx: any, session: string, pane: number): { any }?
@@ -4977,7 +5015,7 @@ local real_verbs = {
 
 -- The same calls over the fixture's stubs, which touch no real pane.
 local fixture_verbs = {
-	ask = function(_cx: any, pane: number, text: string): (boolean, string?)
+	ask = function(_cx: any, pane: number, text: string): (boolean, string?, boolean?)
 		return fixture.verbs.ask(pane, text)
 	end,
 	follow_up = function(_cx: any, pane: number, text: string): (boolean, string?)
@@ -5174,6 +5212,14 @@ local fixture_verbs = {
 	end,
 	delivery_error = function(_cx: any, pane: number): string?
 		return fixture.delivery_error(pane)
+	end,
+	held_prompt = function(_cx: any, pane: number): (string?, string?)
+		local why = fixture.delivery_error(pane)
+		if why ~= nil then
+			return "failed", why
+		end
+		local agent = Model.by_pane(fixture.agents(os.time()), pane)
+		return if agent == nil then "gone" elseif agent.state == "idle" then "typed" else "pending", nil
 	end,
 	agent = function(_cx: any, pane: number): ({ state: string, cwd: string, session: number? }?, string?)
 		local agent = Model.by_pane(fixture.agents(os.time()), pane)

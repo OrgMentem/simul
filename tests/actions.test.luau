@@ -177,13 +177,24 @@ local function make_verbs(world)
 			if type(world.wake) == "table" then return world.wake[1], world.wake[2] end
 			return world.wake, nil
 		end,
+		-- `world.holds`: Tern keeps the prompt for a pane that is not ready
+		-- (`try_ask`'s "queued").
 		ask = function(_cx, pane, text, literal, rewound, resend)
 			log("ask", pane, { text = text, literal = literal, rewound = rewound, resend = resend })
 			if world.ask_error ~= nil then
 				return false, world.ask_error
 			end
 			got(world, pane, text)
-			return true, nil
+			return true, nil, world.holds
+		end,
+		-- What Tern's listing says of a held prompt: `world.held`, nil when
+		-- it cannot be read; "pending" until the test sets it.
+		held_prompt = function(_cx, pane)
+			log("held_prompt", pane)
+			if world.held == false then
+				return nil, nil
+			end
+			return world.held or "pending", world.held_error
 		end,
 		steer = function(_cx, pane, text)
 			log("steer", pane, { text = text })
@@ -2276,6 +2287,51 @@ do
 	local asks, reads = count(world, "ask"), receipt_reads(world)
 	acks = tick(acks, ctx)
 	check("delivery_error: nothing retries", count(world, "ask") == asks and receipt_reads(world) == reads)
+end
+
+-- A prompt Tern holds for a pane that is not ready (`try_ask`'s "queued") can
+-- still fail there: for an agent without receipts its send is sent only once
+-- Tern typed it.
+for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name = "an omp without a feed", row = { program = "omp" }, feed = false } } do
+	local function held()
+		Actions.reset()
+		local world = new_world()
+		world.holds, world.unreceipted = true, true
+		world.feed = agent.feed ~= false
+		world.messages[5] = { user("first") }
+		local ctx = make_ctx(world, { row(5, "idle", 100, agent.row) })
+		local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+		local function look(after: number?)
+			ctx.now = NOW + (after or 1)
+			acks = tick(acks, ctx)
+			return ack_of(acks, "900.b1.1")
+		end
+		return world, ack_of(acks, "900.b1.1"), look
+	end
+	local name = "held by Tern, " .. agent.name
+	local world, first, look = held()
+	check(name .. ": queued, not sent", first.status == "queued" and count(world, "ask") == 1, show(first))
+	local waiting = look()
+	check(name .. ": queued while Tern holds it", waiting.status == "queued", show(waiting))
+	world.held = false
+	check(name .. ": and while its list cannot be read", look().status == "queued")
+	world.held = "typed"
+	local typed = look()
+	check(name .. ": sent once Tern typed it", typed.status == "sent" and count(world, "ask") == 1, show(typed))
+
+	world, first, look = held()
+	world.held, world.held_error = "failed", "omp needs updating"
+	local failed = look()
+	check(name .. ": Tern's delivery error is its own words", failed.status == "not_delivered" and failed.detail == "omp needs updating", show(failed))
+
+	world, first, look = held()
+	world.held = "gone"
+	local gone = look()
+	check(name .. ": an agent that exits takes it with it", gone.status == "failed" and gone.detail == "the agent has exited", show(gone))
+
+	world, first, look = held()
+	local late = look(C.TIME.receipt_timeout_s)
+	check(name .. ": after the wait it is not confirmed, and never asked again", late.status == "unconfirmed" and look(C.TIME.receipt_timeout_s + 1).status == "unconfirmed" and count(world, "ask") == 1, show(late))
 end
 
 -- No receipt by the deadline (omp got nothing) gives unconfirmed, once, and

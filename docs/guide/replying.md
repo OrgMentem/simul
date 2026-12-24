@@ -347,8 +347,9 @@ Simul confirms each send in the way the agent allows:
   `/btw`, `/switch`, a command omp does not know, and code. `/switch` counts
   only when the model changes. Continue counts when the agent starts a new
   turn. The result does not depend on the words omp shows.
-- Any other agent, or an omp that runs without Simul's extension: Tern
-  accepted the text.
+- Any other agent, or an omp that runs without Simul's extension: Tern typed
+  the text. While Tern holds it for a pane that is not ready, the reply stays
+  queued (Tern 1.0.2 or later).
 
 A confirmed typed reply clears the draft if you have not changed it, while a
 [quick reply](reply-actions.md#quick-replies) leaves the draft alone. The

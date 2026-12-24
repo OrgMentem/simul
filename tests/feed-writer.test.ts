@@ -1033,6 +1033,21 @@ try {
 	assert.equal(value.turn.work.kinds[0].name, "edit");
 	console.log("ok   writer: prompt resets counts and failure ids");
 
+	message("user", "Run the tests in the background");
+	message("assistant", [call("bg-pass", "bash"), call("bg-fail", "bash")], { stopReason: "toolUse" });
+	for (const [id, job] of [["bg-pass", "bg_p"], ["bg-fail", "bg_f"]]) {
+		const details = { async: { state: "running", jobId: job, type: "bash" } };
+		emit("tool_execution_end", { toolCallId: id, toolName: "bash", result: { details } });
+		message("toolResult", [], { toolCallId: id, toolName: "bash", details });
+	}
+	const jobOf = (turn = flush().turn) => turn.items.filter(item => item.k === "call").map(item => [item.bg, item.failed === true]);
+	assert.deepEqual(jobOf(), [["bg_p", false], ["bg_f", false]]);
+	message("custom", [], { customType: "async-result", details: { jobs: [{ jobId: "bg_p", status: "completed" }, { jobId: "bg_f", status: "failed" }] } });
+	const settled = flush().turn;
+	assert.deepEqual(jobOf(settled), [[undefined, false], [undefined, true]]);
+	assert.equal(settled.work.failed, 1);
+	console.log("ok   writer: a backgrounded command ends with its job");
+
 	message("user", "Many kinds");
 	message("assistant", Array.from({ length: 32 }, (_, i) => call(`k${i}`, `tool${i}`)), { stopReason: "toolUse" });
 	assert.equal(flush().turn.work.kinds.length, 32);

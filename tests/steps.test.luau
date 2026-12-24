@@ -109,4 +109,13 @@ check("wait: a message reply", (Steps.wait_lines(Steps.waits(nil, nil, { { to = 
 check("step: the wait line replaces a lead", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == line)
 check("signal: a wait is never long", Steps.signal(long, { name = "wait" }, 3600) == nil)
 
+-- The latest test run is in the background: an earlier pass says nothing of it.
+do
+	local ran = call("bash", "bun test", nil, 1, 2)
+	local later = call("bash", "bun test", nil, 3, 3)
+	later.bg = "bg_1"
+	local step = Steps.facts({ ran, later, call("read", "a", nil, 4, 5) })
+	check("facts: a later test run in the background leaves the tests unknown", step == nil or step.tests == nil)
+end
+
 T.done()

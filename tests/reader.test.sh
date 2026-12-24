@@ -286,5 +286,14 @@ check "named tangent: long work keeps only the escaped path without losing prior
 printf '%s\n' "$TAN" > "$f"
 reader "$f" -1 - $big 100 262144
 check "named tangent: a path stub over the line cap keeps only the kind" 'body_is "{\"customType\":\"background-tan-dispatch\",\"type\":\"custom_message\"}"'
+
+# A command omp moved to the background, and how its job ended.
+BG='{"type":"message","id":"r1","timestamp":"2026-11-07T01:00:00.000Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"bash","content":[{"type":"text","text":"Backgrounded"}],"details":{"async":{"state":"running","jobId":"bg_1","type":"bash"}},"isError":false}}'
+RES='{"type":"custom_message","customType":"async-result","content":"<system-notice> \"jobId\":\"no\" </system-notice>","display":true,"details":{"jobs":[{"jobId":"bg_1","type":"bash","status":"failed","label":"bun test"},{"jobId":"bg_2","status":"completed"}]},"id":"j1","timestamp":"2026-11-07T01:00:05.000Z"}'
+BG_STUB='{"type":"message","timestamp":"2026-11-07T01:00:00.000Z","message":{"role":"toolResult","details":{"async":{"state":"running","jobId":"bg_1"}},"toolCallId":"c1"}}'
+RES_STUB='{"customType":"async-result","timestamp":"2026-11-07T01:00:05.000Z","type":"custom_message","details":{"jobs":[{"jobId":"bg_1","type":"bash","status":"failed"},{"jobId":"bg_2","status":"completed"}]}}'
+printf '%s\n' "$BG" "$RES" > "$f"
+reader "$f" -1 - $big 65536 262144
+check "background jobs: the stubs keep the job id and how each job ended" 'body_is "$BG_STUB" "$RES_STUB"'
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 echo "all checks passed"

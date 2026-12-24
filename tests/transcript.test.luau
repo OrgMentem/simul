@@ -2949,4 +2949,34 @@ do
 	check("a reply with text ends the mark", done.cleared == nil)
 end
 
+-- A command omp moved to the background has a result at once: it says nothing
+-- about how the command ends; its `async-result` does.
+do
+	local Steps = require("../lib/steps")
+	local function run(pane: number, status: string?)
+		local entries: { any } = {
+			{ type = "message", id = "u1", message = { role = "user", content = "Run the tests." } },
+			{ type = "message", id = "a1", timestamp = "2026-12-25T10:00:01.000Z", message = { role = "assistant", stopReason = "toolUse", content = {
+				{ type = "toolCall", id = "c1", name = "bash", arguments = { command = "bun test", async = true } } } } },
+			{ type = "message", timestamp = "2026-12-25T10:00:02.000Z", message = { role = "toolResult", toolCallId = "c1", details = { async = { state = "running", jobId = "bg_1" } } } },
+		}
+		if status ~= nil then
+			table.insert(entries, { type = "custom_message", customType = "async-result", timestamp = "2026-12-25T10:10:00.000Z", details = { jobs = { { jobId = "bg_1", status = status } } } })
+		end
+		local facts = Transcript.parse(pane, entries, nil, 100)
+		local work = Transcript.work(pane)
+		return Steps.outcome(facts.step), (work :: any).failed
+	end
+	local running = run(9401)
+	check("a test run in the background gives no result", running == nil, show(running))
+	local passed = run(9402, "completed")
+	check("its completed job is a pass", passed == "tests pass", show(passed))
+	local item = (Transcript.stream(9402) :: any).items[1]
+	check("the job's end does not move the call's end", item.job_end ~= nil and item.job_end > item.ended, show(item))
+	local failed, n = run(9403, "failed")
+	check("its failed job is a failure, counted once", failed == "tests fail" and n == 1, show({ failed, n }))
+	local cancelled = run(9404, "cancelled")
+	check("a cancelled job leaves the tests unknown", cancelled == nil, show(cancelled))
+end
+
 T.done()

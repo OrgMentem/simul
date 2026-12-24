@@ -1169,6 +1169,8 @@ export type StreamItem = {
 	failed: boolean?,
 	started: number?,
 	ended: number?,
+	bg: string?,
+	job_end: number?,
 }
 
 export type IrcStart = { id: string, from: string, label: string? }

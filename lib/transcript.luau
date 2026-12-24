@@ -176,6 +176,23 @@ index($0, "{\"type\":\"custom_message\"") == 1 {
       if (length(stub) <= cap) { print stub; next }
     }
   }
+  # How a background job ended: its id and status, which follow the result
+  # text (escaped, so it holds no plain quote).
+  if (kind == "\"customType\":\"async-result\",") {
+    jobs = ""
+    tail = $0
+    while (match(tail, /"jobId":"[^"\\]*",("type":"[^"\\]*",)?"status":"[a-z]+"/)) {
+      job = substr(tail, RSTART, RLENGTH)
+      tail = substr(tail, RSTART + RLENGTH)
+      jobs = jobs (jobs == "" ? "" : ",") "{" job "}"
+    }
+    if (jobs != "") {
+      ts = last_of($0, "\"timestamp\":\"[^\"]*\"")
+      if (ts != "") ts = ts ","
+      print "{" kind ts "\"type\":\"custom_message\",\"details\":{\"jobs\":[" jobs "]}}"
+      next
+    }
+  }
   print "{" kind "\"type\":\"custom_message\"}"
   next
 }
@@ -287,7 +304,11 @@ index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
   id = substr($0, RSTART, RLENGTH)
   err = index($0, "\"isError\":true") ? "\"isError\":true," : ""
   # The call runs on in the background: this is not its end.
-  bg = index($0, "\"async\":{\"state\":\"running\"") ? "\"details\":{\"async\":{\"state\":\"running\"}}," : ""
+  bg = ""
+  if (index($0, "\"async\":{\"state\":\"running\"")) {
+    job = match($0, /"async":\{"state":"running","jobId":"[^"\\]*"/) ? "," substr($0, RSTART + 27, RLENGTH - 27) : ""
+    bg = "\"details\":{\"async\":{\"state\":\"running\"" job "}},"
+  }
   ts = match($0, /^\{[^{]*"timestamp":"[^"]*"/) ? substr($0, RSTART, RLENGTH) : ""
   if (ts != "" && match(ts, /"timestamp":"[^"]*"/)) ts = substr(ts, RSTART, RLENGTH) ","; else ts = ""
   print "{\"type\":\"message\"," ts "\"message\":{\"role\":\"toolResult\"," err bg id "}}"
@@ -1452,6 +1473,27 @@ end
 local function stream_of(memo: Memo): C.Stream
 	if memo.stream == nil then memo.stream = { items = {}, omitted = 0, whole = false } end
 	return memo.stream :: C.Stream
+end
+
+-- omp's `async-result` says how background jobs ended: their calls end now.
+-- A cancelled job has no result, so its call stays unknown.
+local function jobs_ended(memo: Memo, jobs: { any }, at: number?)
+	for _, job in jobs do
+		if type(job) ~= "table" or type(job.jobId) ~= "string" or (job.status ~= "completed" and job.status ~= "failed") then
+			continue
+		end
+		for _, item in stream_of(memo).items do
+			if item.bg ~= job.jobId then continue end
+			item.bg, item.job_end = nil, at
+			if job.status == "failed" and item.id ~= nil then
+				item.failed = true
+				count_failure(memo, item.id :: string)
+				for _, tool in memo.tools do
+					if tool.id == item.id then tool.failed = true end
+				end
+			end
+		end
+	end
 end
 
 local function add_item(memo: Memo, item: C.StreamItem)
@@ -2714,6 +2756,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			if entry.customType == "irc:incoming" then
 				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
 			end
+			if entry.customType == "async-result" and type(entry.details) == "table" and type(entry.details.jobs) == "table" then
+				jobs_ended(memo, entry.details.jobs, entry_time(entry, entry))
+			end
 			went_on(fold, entry.customType)
 			continue
 		end
@@ -3004,8 +3049,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- entry it ends when it started.
 			if type(message.toolCallId) == "string" then
 				for _, item in stream_of(memo).items do
-					if item.k == "call" and item.id == message.toolCallId and item.ended == nil then
-						item.ended = stamped or item.started
+					if item.k == "call" and item.id == message.toolCallId then
+						item.ended = item.ended or stamped or item.started
+						-- A command omp moved to the background: its result says
+						-- nothing about how it ends.
+						local name = string.lower(item.name or "")
+						if runs_on and (name == "bash" or name == "eval") then
+							item.bg = if type((async :: any).jobId) == "string" then (async :: any).jobId else ""
+						end
 					end
 				end
 			end

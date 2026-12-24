@@ -466,6 +466,15 @@ local function away(R)
 	R.resumes(r, os.time())
 	for c in string.gmatch("lo", ".") do char(R, r, c) end
 	check("a resumed agent that arrives takes no field", r.ui.editing == 103 and r.ui.open == 103 and r.ui.drafts["103"].buf.text == "hello", tostring(r.ui.editing))
+
+	r = start("idle")
+	R.perform(r, "search")
+	for c in string.gmatch("zzq", ".") do char(R, r, c) end
+	r.ui.resumes = { ["/s/a.jsonl"] = { file = "/s/a.jsonl", cwd = "/work", title = "a", id = "x", pane = 101, at = os.time() } }
+	R.resumes(r, os.time())
+	char(R, r, "x")
+	check("a resumed agent that arrives leaves find open", r.ui.search_open == true and r.ui.search.text == "zzqx" and next(r.leaving_at) == nil,
+		tostring(r.ui.search_open))
 end
 
 -- A key held down sends a stream of presses: a card's verb takes the press and

@@ -1434,9 +1434,9 @@ local function advance_resumes(roster: Roster, now: number): boolean
 			resumes[file] = nil
 			Past.claim(file, now + C.TIME.past_claim_s)
 			-- A filter that hides the agent goes first, as `row-open` does, or
-			-- the card would open out of sight. A field you type in keeps the
-			-- card you are on.
-			if not Search.Focus.hidden(roster, pane) and roster.ui.editing == nil then
+			-- the card would open out of sight. A field you type in, find's
+			-- too, keeps what you see.
+			if not Search.Focus.hidden(roster, pane) and roster.ui.editing == nil and not roster.ui.search_open then
 				if roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, pane) == nil then close_search(roster, true) end
 				select_pane(roster, pane, "start")
 			end

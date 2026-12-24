@@ -5961,9 +5961,10 @@ export default function simulFeed(pi: FeedApi) {
 			return { ok: true, leaf: now, undo: true };
 		}
 		// Only a message of yours comes back. omp itself puts any user-role
-		// message in an empty composer: another sender's leaves it.
+		// message in an empty composer: another sender's leaves it, and only
+		// that text goes, not what you typed meanwhile.
 		const mine = isUserEntry(entry) && otherSender(obj(entry?.message)) === undefined;
-		if (!mine && isUserEntry(entry) && !kept) ctx.ui?.setEditorText?.("");
+		if (!mine && isUserEntry(entry) && !kept && ctx.ui?.getEditorText?.() === partsText(obj(entry?.message)?.content)) ctx.ui?.setEditorText?.("");
 		const gave = mine ? partsText(obj(entry?.message)?.content) : undefined;
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);

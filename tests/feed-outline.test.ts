@@ -38,6 +38,7 @@ let serial = 0;
 const notes: Array<[string, string | undefined]> = [];
 let editor = "";
 let ompFills = false;
+let typedMeanwhile = "";
 let idle = true;
 let queued = false;
 // What happens in omp while a stopped turn winds down (`waitForIdle`).
@@ -68,6 +69,7 @@ const ctx = {
 		branch = trail;
 		// omp itself puts a rewound user message in an empty composer.
 		const message = target.message as { role?: string; content?: unknown } | undefined;
+		if (typedMeanwhile) editor = typedMeanwhile;
 		if (ompFills && message?.role === "user" && !editor.trim()) editor = String(message.content);
 		return { cancelled: false };
 	},
@@ -346,6 +348,15 @@ try {
 	assert.deepEqual([answer.ok, answer.gave, answer.kept, editor], [true, undefined, undefined, ""]);
 	ompFills = false;
 	console.log("ok   shortcut: a rewind to another sender's message leaves the composer empty");
+
+	// What you type while omp redraws stays: only the message's own text goes.
+	const late = add({ type: "message", message: { role: "user", content: envelope("V"), attribution: "agent" } });
+	typedMeanwhile = "typed while omp redraws";
+	await ask({ target: late, last: late });
+	assert.equal(editor, "typed while omp redraws");
+	typedMeanwhile = "";
+	editor = "";
+	console.log("ok   shortcut: text typed during the rewind stays in the composer");
 
 	handlers.get("session_shutdown")!({}, ctx);
 	assert.ok(!fs.existsSync(outlinePath), "the outline goes with the feed file");

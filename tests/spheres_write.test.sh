@@ -258,6 +258,17 @@ check "the folder resolver handles archived paths under a symlinked ancestor" $(
 # A policy file inside its Kit folder needs the host grant, and the grant is
 # checked for the resolved file: here the whole parent folder is the link, so
 # the leaf is not a link, and the write still must ask.
+mkdir -p "$tmp/Case/App"; : >"$tmp/Case/App/Marker"; ln -s CASE "$tmp/case-link"
+if [ -d "$tmp/CASE" ]; then
+	typed() { printf '%s\0%s\0%s\0' "$tmp/CASE/app" "$tmp/case-link/APP" "$tmp/case/APP/Marker"; }
+	disk() { printf '%s\0%s\0%s\0' "$tmp/Case/App" "$tmp/Case/App" "$tmp/Case/App/Marker"; }
+	for mode in --folders --markers; do
+		check "$mode returns the folder names on disk" $(typed | sh "$SCRIPT" "$mode" | cmp -s - <(disk) && echo 0 || echo 1)
+	done
+	check "a missing folder keeps its typed name under the parent's name on disk" $(printf '%s\0' "$tmp/case/APP/New/Deep" | sh "$SCRIPT" --folders | cmp -s - <(printf '%s\0' "$tmp/Case/App/New/Deep") && echo 0 || echo 1)
+else
+	echo "skip folder names in another letter case: this volume is case-sensitive"
+fi
 consentdir=$tmp/consent
 mkdir -p "$consentdir/real" "$consentdir/linked"
 ln -s real "$consentdir/kit"

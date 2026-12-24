@@ -266,13 +266,32 @@ if [ "$1" = --folders ] || [ "$1" = --markers ]; then
 			}
 			return $real;
 		}
+		# A macOS volume finds a name in any letter case, and abs_path keeps the
+		# typed one; omp compares the names on disk. getattrlist(2) gives a
+		# folder its path on disk (ATTR_CMN_FULLPATH) without opening it. A file
+		# keeps its name: a hard link could answer with another one.
+		sub disk_case {
+			my ($path) = @_;
+			return $path if $^O ne "darwin" || $path eq "/";
+			if (-d $path) {
+				my ($name, $want, $out) = ($path, pack("SSL5", 5, 0, 0x08000000, 0, 0, 0, 0), "\0" x 4096);
+				if (syscall(220, $name, $want, $out, 4096, 0) == 0) {
+					my ($at, $length) = unpack("x4lL", $out);
+					return substr($out, 4 + $at, $length - 1);
+				}
+			}
+			my ($parent, $leaf) = $path =~ m{^(.*)/([^/]+)$};
+			return $path unless defined $leaf;
+			$parent = disk_case($parent || "/");
+			return ($parent eq "/" ? "" : $parent) . "/" . $leaf;
+		}
 		my $strict = shift @ARGV eq "--markers";
 		$| = 1;
 		local $/ = "\0";
 		while (defined(my $path = <STDIN>)) {
 			chomp $path;
 			my $real = $strict ? (-e $path ? abs_path($path) : undef) : resolve_folder($path, 0);
-			print($real // "", "\0");
+			print(defined $real ? disk_case($real) : "", "\0");
 		}
 	' -- "$1"
 fi

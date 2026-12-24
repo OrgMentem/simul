@@ -183,6 +183,28 @@ function tempFor(j: Journal, step: Step, index: number, journal?: string) {
 	return path.join(path.dirname(stepPaths(step).at(-1)!), name);
 }
 
+function removeEmpty(dir: string) {
+	if (stat(dir)?.isDirectory() && !fs.readdirSync(dir).length) { fs.rmdirSync(dir); sync(path.dirname(dir)); }
+}
+
+/** Remove the original that a move across volumes kept. The journal names each entry before the removal starts, so a
+ * death inside it can finish, and nothing that it does not name goes. False: what is there is not what Kit kept. */
+function dropOriginal(j: Journal, step: Extract<Step, { type: "retire" }>, persist: () => void) {
+	if (!exists(step.tomb)) return true;
+	if (!step.disposalEntries) {
+		const entries = originalManifest(step.tomb, step.item);
+		if (!entries) return false;
+		step.disposalEntries = entries;
+		persist();
+	}
+	const changed = {};
+	try {
+		disposeEntries(step.disposalEntries, step.tomb, i => path.join(step.tomb, `.kit-${j.plan.id}-${i}`),
+			() => { throw changed; }, () => {}, name => checkpoint(`dropped:${name}`));
+	} catch (error) { if (error !== changed) throw error; return false; }
+	return true;
+}
+
 function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
 	// Done recovery can resume here after every step already has a receipt.
 	// Check the actual cleanup targets, not the paths of completed moves.
@@ -207,8 +229,8 @@ function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
 			continue;
 		}
 		if (step.type !== "retire") continue;
-		if (exists(step.tomb) && matches(evidence(step.tomb), step.item)) { fs.rmSync(step.tomb, { recursive: true }); sync(path.dirname(step.tomb)); }
-		if (stat(step.stage)?.isDirectory() && fs.readdirSync(step.stage).length === 0) fs.rmdirSync(step.stage);
+		if (!dropOriginal(j, step, persist)) kept.push(step.tomb);
+		removeEmpty(step.stage);
 	}
 	if (keptFolders && !equal(keptFolders, j.keptFolders)) {
 		j.keptFolders = keptFolders;
@@ -478,6 +500,13 @@ function appliesAtOnce(plan: Plan, request: Request) {
 	return (plan.changes ?? []).some(change => folder(change.project) === wanted && change.items.some(item =>
 		item.path === request.path && item.kind === request.kind && item.name === request.name && (item.after === "on") === (request.op === "lift")));
 }
+
+/** A move across volumes that has copied but not yet set its original aside. */
+const crossVolumeOpen = (j: Journal) => j.plan.steps.slice(0, j.cursor).some((step, i) => {
+	if (step.type !== "copy" && step.type !== "publish") return false;
+	const retire = i + (step.type === "copy" ? 2 : 1);
+	return j.plan.steps[retire]?.type !== "retire" || j.cursor <= retire;
+});
 
 const folderOperation = (j: Journal) => !j.plan.op.startsWith("undo-") && folderOwnerChecks(j.plan.op);
 
@@ -833,14 +862,41 @@ function exportDisplaced(ctx: LocalState, j: Journal) {
 	}
 }
 
+/** Keep ends the change where it is. Kit's own scratch files go, by the identity that the journal records; a hidden
+ * copy that can hold the person's files stays, and the reply names it. */
+function keepLeftovers(ctx: LocalState, j: Journal) {
+	const left = new Set<string>();
+	// Keep is the last way out of a change: what goes wrong at one leftover names it and never stops Keep.
+	const guard = (files: string[], work: () => void) => {
+		try { work(); } catch { for (const file of files) left.add(file); }
+	};
+	for (const [i, step] of j.plan.steps.entries()) {
+		if (step.type === "patch" || step.type === "file" || step.type === "source-marker") {
+			const temp = tempFor(j, step, i, ctx.dir);
+			guard([temp], () => clearWriteScratch(temp, step));
+		} else if (step.type === "secret-file" || step.type === "secret-ref") {
+			// A secret step's scratch can hold the restored plaintext of an interrupted Undo.
+			const temp = tempFor(j, step, i, ctx.dir);
+			guard([temp], () => clearSecretScratch(temp, step));
+		} else if (step.type === "copy" || step.type === "publish" || step.type === "retire") {
+			for (const file of [step.stage, ...step.type === "retire" ? [step.tomb] : []]) guard([file], () => {
+				if (file === step.stage) removeEmpty(file);
+				if (exists(file)) left.add(file);
+			});
+		} else if (step.type === "move" && path.basename(step.to).startsWith(".kit-")) guard([step.to], () => {
+			if (sameInode(step.to, step.item)) left.add(step.to);
+		});
+	}
+	for (const file of left) retain(j, file, `Kit kept a hidden file: ${file}`);
+}
+
 function keepRecovery(ctx: LocalState, j: Journal) {
 	if (j.phase !== "kept") {
-		// A secret step's scratch can hold the restored plaintext of an interrupted Undo.
-		if (j.plan.secret) j.plan.steps.forEach((step, i) => clearSecretScratch(tempFor(j, step, i), step as SecretStep));
 		j.keptFolders = j.plan.steps.flatMap(step =>
 			step.type === "hold-folders" && exists(step.to) ? [step.to]
 				: step.type === "return-folder" && folderStillHeld(step) ? [step.from] : []);
 		exportDisplaced(ctx, j);
+		keepLeftovers(ctx, j);
 		j.phase = "kept";
 		j.appliedAt = Date.now();
 		save(journalPath(ctx, j.plan.id), j);
@@ -860,7 +916,8 @@ function recoveryView(ctx: LocalState, j: Journal) {
 		return { ...show(j), phase: "pending", actions: ["finish"] };
 	const undo = j.undo && (j.phase === "pending" || j.phase === "done") ? load(ctx, j.undo) : undefined;
 	if (j.phase !== "pending" && !undo) {
-		const finish = j.phase === "done" && j.plan.steps.some(step => step.type === "drop-copy" && exists(path.join(step.stage, "discard")));
+		const finish = j.phase === "done" && j.plan.steps.some(step => step.type === "drop-copy" && exists(path.join(step.stage, "discard"))
+			|| step.type === "retire" && step.disposalEntries !== undefined && exists(step.tomb));
 		return { ...show(j), actions: finish ? ["finish"] : [] };
 	}
 	const returnable = restorableSetup(undo ?? j);
@@ -870,7 +927,7 @@ function recoveryView(ctx: LocalState, j: Journal) {
 	if (returnable) actions.push("put-back");
 	if (restoring && canCancelReturn(undo ?? j)) actions.push("cancel-put-back");
 	const next = j.plan.steps[j.intent ?? j.cursor];
-	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" &&
+	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" && !crossVolumeOpen(j) &&
 		(folderOperation(j) && j.intent !== undefined || j.plan.secret !== undefined && !j.parent ||
 			next?.type === "patch" && j.intent !== undefined && !patchHasPublished(j, next, j.intent) ||
 			(next?.type === "deploy" ? deploymentRollback(j.plan.steps, j) : j.intent === undefined || next?.type === "stow-check"))) actions.push("put-back");
@@ -1368,14 +1425,23 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					refuse("Finish the owner deployment before putting it back", "Finish", "Keep the disk as it is");
 				if (!source && j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check")
 					refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");
-				if (j.plan.steps.slice(0, j.cursor).some((step, i) => step.type === "copy" || step.type === "publish" ? j.plan.steps[i + (step.type === "copy" ? 2 : 1)]?.type !== "retire" || j.cursor <= i + (step.type === "copy" ? 2 : 1) : false))
-					refuse("Finish the cross-volume move before putting it back", "Finish", "Keep the disk as it is");
-				if (source) {
-					const inverse = j.inverse.slice();
-					inverse[j.cursor - 1] = source;
-					return beginInverse({ ...j, inverse });
-				}
-				return beginInverse();
+				if (crossVolumeOpen(j)) refuse("Finish the cross-volume move before putting it back", "Finish", "Keep the disk as it is");
+				// The originals that completed moves across volumes kept go now, as at Done: Put back copies each item
+				// back, and a folder that the change made must be empty to go. One goes only while its copy is whole.
+				const retired = j.plan.steps.slice(0, j.cursor).filter(step => step.type === "retire");
+				const unproven: string[] = [];
+				if (retired.length) checked(ctx, j, () => {
+					for (const step of retired) {
+						if (!(step.published && matches(evidence(step.to), step.published) && dropOriginal(j, step, () => save(journalPath(ctx, j.plan.id), j)))
+							&& exists(step.tomb)) unproven.push(step.tomb);
+						removeEmpty(step.stage);
+					}
+				});
+				const rolled = j.inverse.slice();
+				if (source) rolled[j.cursor - 1] = source;
+				const back = beginInverse(source ? { ...j, inverse: rolled } : j);
+				back.kept.push(...unproven);
+				return back;
 			}
 			return execute(ctx, j, fd);
 		};

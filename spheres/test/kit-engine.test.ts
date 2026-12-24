@@ -1161,3 +1161,66 @@ test("Undo across volumes can remove the folders that the move made", () => {
 		expect(fs.readdirSync(f.b)).toEqual([]);
 	} finally { f.close(); }
 });
+
+/** An interrupted move that runs on as one across volumes: the real copy, publish and retire steps on one volume. */
+function acrossVolumes(f: ReturnType<typeof fixture>, stop: (index: number) => string) {
+	f.grant(f.a); f.grant(f.b);
+	const file = skill(f.a, "item"), draft = f.plan({ op: "move", path: file, destination: f.b });
+	const index = draft.steps.findIndex(step => step.type === "move");
+	expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `intent:${index}`).crash).toBe("SIGKILL");
+	const pathToJournal = f.rel("state/simul/kit-journal", `${draft.id}.json`), journal = JSON.parse(read(pathToJournal));
+	const move = journal.plan.steps[index];
+	const stage = path.join(path.dirname(move.to), ".kit-copy"), tomb = path.join(path.dirname(move.from), ".kit-tomb");
+	journal.plan.steps.splice(index, 1, { ...move, type: "copy", stage }, { ...move, type: "publish", stage }, { ...move, type: "retire", stage, tomb });
+	json(pathToJournal, journal);
+	expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, stop(index)).crash).toBe("SIGKILL");
+	return { file, draft, tomb };
+}
+const hidden = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter(name => path.basename(name).startsWith(".kit-"));
+
+test("Put back of a finished move across volumes leaves no hidden copy and removes the folders it made", () => {
+	const f = fixture();
+	try {
+		const { file, draft } = acrossVolumes(f, index => `receipt:${index + 2}`);
+		f.ok(["recover", draft.id, "put-back", "--yes"]);
+		expect(read(file)).toContain("name: item");
+		expect(hidden(f.a)).toEqual([]);
+		expect(fs.readdirSync(f.b)).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("Finish removes the rest of an original after a death inside its removal", () => {
+	const f = fixture();
+	try {
+		const { draft, tomb } = acrossVolumes(f, () => "dropped:SKILL.md");
+		expect(fs.existsSync(tomb)).toBe(true);
+		expect(f.ok(["recover", draft.id]).actions).toContain("finish");
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		expect(fs.existsSync(tomb)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Keep of a move across volumes names the hidden copy, and Put back is not offered while it is open", () => {
+	const f = fixture();
+	try {
+		const { draft } = acrossVolumes(f, index => `receipt:${index}`);
+		expect(f.ok(["recover", draft.id]).actions).not.toContain("put-back");
+		const kept = f.ok(["recover", draft.id, "keep", "--yes"]) as unknown as { kept: string[] };
+		expect(kept.kept).toEqual([expect.stringContaining(".kit-copy")]);
+	} finally { f.close(); }
+});
+
+test("Keep of an interrupted Undo by the change's ID names the hidden copy", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const file = skill(f.a, "item"), draft = f.plan({ op: "move", path: file, destination: f.b });
+		f.apply(draft);
+		const pathToJournal = f.rel("state/simul/kit-journal", `${draft.id}.json`), journal = JSON.parse(read(pathToJournal));
+		for (const step of journal.inverse) if (step?.type === "move") step.item.dev = "1";
+		json(pathToJournal, journal);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const kept = f.ok(["recover", draft.id, "keep", "--yes"]) as unknown as { kept: string[] };
+		expect(kept.kept).toEqual([expect.stringContaining(".kit-")]);
+	} finally { f.close(); }
+});

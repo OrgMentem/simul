@@ -15,6 +15,7 @@ import { copyTree, dropAccessList, equal, evidence, exists, hash, matches, mode,
 import { duplicateKey } from "../../json-text";
 import { checkRuleEdit, compare, document, get, parseKitJson, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
+import type { DisposalEntry } from "./disposal";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
 import { runSecretStep, type SecretStep } from "../secret-steps";
@@ -177,7 +178,7 @@ export type Step = FolderStep
 	| ({ type: "move" } & Move)
 	| ({ type: "copy"; stage: string } & Move)
 	| ({ type: "publish"; stage: string; staged?: NodeEvidence } & Move)
-	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
+	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence; disposalEntries?: DisposalEntry[] } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
 	| ({ type: "rmdir" } & CreatedFolder)
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }

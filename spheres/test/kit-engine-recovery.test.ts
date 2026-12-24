@@ -822,3 +822,28 @@ for (const choice of ["put-back", "keep"]) test(`${choice} after an interrupted 
 		}
 	} finally { f.close(); }
 }, 120_000);
+
+test("Keep removes the scratch file of an interrupted edit", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item"), draft = f.plan({ op: "edit", path: file, fields: { description: "Kit value" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		f.ok(["recover", draft.id, "keep", "--yes"]);
+		expect(fs.readdirSync(path.dirname(file))).toEqual(["SKILL.md"]);
+	} finally { f.close(); }
+}, 120_000);
+
+test("Keep ends a change whose item folder is now a file, and names what it could not reach", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item"), draft = f.plan({ op: "edit", path: file, fields: { description: "Kit value" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		fs.rmSync(path.dirname(file), { recursive: true });
+		write(path.dirname(file), "not a folder");
+		const kept = f.ok(["recover", draft.id, "keep", "--yes"]) as unknown as { phase: string; kept: string[] };
+		expect(kept.phase).toBe("kept");
+		expect(kept.kept).toEqual([expect.stringContaining(".kit-write-")]);
+	} finally { f.close(); }
+}, 120_000);

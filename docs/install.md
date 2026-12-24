@@ -103,7 +103,8 @@ A newer version brings the dot back.
   never install updates automatically.
 - A copy that a release tool made on this Mac, or a folder linked from
   outside the release branch, cannot check. The row gives the reason
-  instead of offering **Check now**.
+  instead of offering **Check now**. Simul looks at a linked folder again each
+  day, so a folder back on the release branch offers **Update** again.
 - A copy that a release tool made on another Mac updates from the public
   release branch. On its first update, Simul makes the release clone at
   `~/.local/share/simul-release`.

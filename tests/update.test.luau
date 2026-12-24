@@ -404,7 +404,13 @@ for _, managed in { false, true } do
 	check("none explains the install kind without offering Check now", acts(row) == "" and string.find(texts(row), hint, 1, true) ~= nil)
 	Update.act(api, "update-check", 1001)
 	Update.tick(api, 1001 + DAY, true)
-	check("an ineligible copy never checks the remote", #api.runs == (if managed then 0 else 1))
+	-- A `none` answer is asked again after a day: `update.sh check` then
+	-- returns before it asks the remote.
+	check("a tern-release copy never checks; a linked one checks again after a day", #api.runs == (if managed then 0 else 2))
+	if not managed then
+		answer(api, "current=1.2.3\nkind=pull\nsource=/rel\nanswer=yes\ntag=v1.3.0\n")
+		check("a clone back on the release branch offers Update again", Update.view(api, true).phase == "available")
+	end
 end
 
 -- A tern-release copy from another Mac: its source folder is not here, so it

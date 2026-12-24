@@ -1823,6 +1823,8 @@ export type Draft = {
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
 	held_source: string?,
+	-- The omp session such a hold began in: it goes to no other.
+	held_session: string?,
 	-- The answer the marks on the reply last wrote into the field (lib/asks.luau):
 	-- sent as it is, it counts as the agent's option (not saved).
 	composed: string?,

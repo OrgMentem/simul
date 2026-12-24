@@ -946,7 +946,7 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_spheres,Cases.side_question,Cases.palette} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_spheres,Cases.side_question,Cases.palette,Cases.held_sends} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -1512,6 +1512,73 @@ function Cases.controls_native(R)
 	check("panel ignores native edits from another field",r.ui.focus_panel and Search.buffer(r.ui).text=="dev")
 	H.block.event(r,{ev="edit",id=Search.ROW,from=0,to=0,text="",cursor=2,len=3},H.cx)
 	check("panel owns native caret movement",r.ui.focus_panel and Search.buffer(r.ui).cursor==3 and Search.buffer(r.ui).text=="dev")
+end
+
+-- A hold (for the turn's end, or for "interrupt and send") and the quick
+-- action beside a typed draft.
+function Cases.held_sends(R)
+	local Model = require("../../lib/model")
+	local pane = 101
+	local function relist(r, list, state, session)
+		local l = copy(list)
+		l.at = os.time()
+		for _, a in l.agents do
+			if a.pane == pane then a.state, a.omp_session, a.since = state, session, a.since + 1 end
+		end
+		R.adopt(r, l, os.time())
+		R.stopped(r)
+		R.stopped(r)
+	end
+	local function setup(text)
+		local r = R.init(H.cx, nil)
+		local list = copy(sample.list)
+		list.at = os.time()
+		for _, a in list.agents do
+			if a.pane == pane then a.state, a.omp_session, a.program, a.dialog, a.lane = "working", "a", "omp", nil, "working" end
+		end
+		R.adopt(r, list, os.time())
+		r.ui.view, r.ui.lane, r.ui.open = "agents", "working", pane
+		local d = Reply.draft(r.ui, Model.by_pane(r.list.agents, pane), os.time())
+		TextEdit.set(d.buf, text)
+		return r, list, d
+	end
+	local function sent(r)
+		local out = {}
+		for _, record in r.outbox do
+			if record.act == "send" then table.insert(out, record.payload.text) end
+		end
+		return table.concat(out, ",")
+	end
+	for _, way in { "after the turn", "interrupt" } do
+		local r, list, d = setup(if way == "interrupt" then "Stop and do this." else "/compact")
+		R.send(r, pane, nil, if way == "interrupt" then "interrupt" else nil)
+		relist(r, list, "idle", "b")
+		check(way .. ": a held text stays out of another omp session", sent(r) == "" and d.buf.text ~= ""
+			and d.state == "failed" and d.detail == "Not sent: its session changed" and not d.after_turn and not d.stopping, sent(r))
+		r, list, d = setup(if way == "interrupt" then "Stop and do this." else "/compact")
+		R.send(r, pane, nil, if way == "interrupt" then "interrupt" else nil)
+		relist(r, list, "idle", "a")
+		check(way .. ": a held text goes to its own session", sent(r) == d.sent_text and sent(r) ~= "", sent(r))
+	end
+	local r, list, d = setup("Stop and do this.")
+	R.send(r, pane, nil, "interrupt")
+	check("a saved stop keeps the session it was for", Reply.restore(Reply.dump(d)).held_session == "a")
+	for _, press in { false, true } do
+		r, list, d = setup("/compact")
+		R.send(r, pane)
+		Reply.replace(d, "!make deploy")
+		if press then R.send(r, pane) end
+		relist(r, list, "idle", "a")
+		check("a held field edited into code waits for your send", sent(r) == "" and not d.after_turn and d.armed ~= nil, sent(r))
+		R.send(r, pane)
+		check("which runs it", sent(r) == "!make deploy", sent(r))
+	end
+	r, list, d = setup("half a note")
+	r.settings.actions = { { label = "compact", prompt = "/compact", when = { "working" } } }
+	r.ui.notice = nil
+	R.perform(r, "quick", pane .. ":1")
+	check("a held quick action beside a draft says why it does nothing", sent(r) == "" and d.buf.text == "half a note"
+		and not d.after_turn and r.ui.notice ~= nil and r.ui.notice.text == "omp refuses this while it works: send it when the turn ends")
 end
 
 return Cases

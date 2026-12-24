@@ -1046,6 +1046,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		from_rewind = draft.from_rewind,
 		mode = draft.mode,
 		stopping = draft.stopping,
+		held_session = draft.held_session,
 		flights = draft.flights,
 		outcome_at = draft.outcome_at,
 		at = draft.at,
@@ -1120,6 +1121,7 @@ function Reply.restore(raw: any): C.Draft?
 		from_rewind = if type(raw.from_rewind) == "string" and raw.text ~= "" then raw.from_rewind else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
+		held_session = if type(raw.held_session) == "string" then raw.held_session else nil,
 		-- A hold for the turn's end never survives a reload: the text loads in
 		-- the field, unsent. Simul 0.299.0 to 0.299.3 saved holds for a
 		-- handoff's end that look like a turn's, so no saved hold can be told

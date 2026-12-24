@@ -4795,11 +4795,19 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local quoted = if prompt ~= nil then "“" .. simul.clip(wanted, 40) .. "”" else nil
 	local said = if code == "shell" then (if quoted ~= nil then quoted .. " runs as a shell command: send it again to run it" else "This runs as a shell command: send again to run it")
 		else "omp runs " .. (quoted or "this") .. " as Python: send " .. (if quoted ~= nil then "it " else "") .. "again to run it"
-	if code ~= nil and Reply.arm(draft, gate, said) then
-		if not C.card_on_screen(ui, pane) then
-			notice(roster, said)
+	if code ~= nil then
+		-- A held command edited into code since: the hold ends, and the code
+		-- runs only on a send of yours (`after_stop` with `after_turn`: the
+		-- held text's own go, `send_stopped`).
+		local held = after_stop and draft.after_turn
+		if held then draft.after_turn, draft.held_source, draft.armed = nil, nil, nil end
+		if Reply.arm(draft, gate, said) then
+			if held then save_now(roster) end
+			if not C.card_on_screen(ui, pane) then
+				notice(roster, said)
+			end
+			return
 		end
-		return
 	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
@@ -4812,6 +4820,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		elseif verdict == "hold" and prompt == nil then
 			-- The field's arrow carries it, not an earlier quick reply's chip.
 			draft.after_turn, draft.held_source, draft.quick = true, source, nil
+			draft.held_session = agent.omp_session
 			Reply.keep_guess(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
@@ -4867,6 +4876,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
+		draft.held_session = agent.omp_session
 		-- The guess is your pick now: a new one does not replace it.
 		Reply.keep_guess(draft)
 		ui.choosing = nil
@@ -5024,13 +5034,20 @@ send_stopped = function(roster: Roster)
 			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+			-- The hold is for the omp session it began in (/new, /resume).
+			local held = draft.held_session
+			local moved = agent ~= nil and held ~= nil and agent.omp_session ~= nil and agent.omp_session ~= held
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
-			elseif draft.after_turn and Reply.in_flight(draft) then
+			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.
 				continue
-			elseif not Model.steers(agent) and Model.can_send(agent) then
+			elseif moved then
+				draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+				draft.state, draft.detail, draft.failed_at = "failed", "Not sent: its session changed", os.time()
+				save_now(roster)
+			elseif not Model.steers(agent) and Model.can_send(agent) and (held == nil or agent.omp_session ~= nil) then
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.
@@ -5537,6 +5554,10 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
 			Reply.replace(draft, text)
 			do_send(roster, pane, nil, nil, nil, nil, nil, via)
+		else
+			-- The field keeps your text, so the command cannot wait in it.
+			notice(roster, if Reply.in_flight(draft) then "The last send is still on its way"
+				else "omp refuses this while it works: send it when the turn ends")
 		end
 		return
 	end

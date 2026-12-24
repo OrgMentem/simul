@@ -196,6 +196,20 @@ check("the card's pick lights Stable, not omp's Beta", rows[2] ~= nil and rows[2
 local tap = find(all, function(node) return node.p.key == "keep-drawer-other=" .. FORM .. ":1" end)
 check("Other… has its tap field, so a tap raises the phone's keyboard", tap ~= nil and Fake.has_class(tap.node, "ar-keep-tap"))
 
+-- The dialog keys' cursor shows on Other… too, not on a row tapped before.
+do
+	local dialog, live = Model.live(agent)
+	AskKeys.focus(ctx.ui, agent, dialog :: C.Dialog, live :: C.Live)
+	local stops = AskKeys.stops(dialog :: C.Dialog, live :: C.Live)
+	for n, stop in stops do
+		if stop.kind == "field" and stop.fi == 1 then (ctx.ui.ask_keys :: any).at = n end
+	end
+	local lit = options_in(paths(VDrawer.card(ctx, agent, stub_field), FORM))
+	check("the cursor on Other… lights its row", lit ~= nil and string.find(tostring(lit.node.p.selected), tostring(lit.node.c[4].p.key), 1, true) ~= nil,
+		if lit ~= nil then tostring(lit.node.p.selected) else "no list")
+	ctx.ui.ask_keys = nil
+end
+
 -- A tap on a row or Other: the card's actions.
 local calls: { string } = {}
 Drawer.wire({

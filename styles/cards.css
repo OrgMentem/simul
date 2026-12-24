@@ -2095,7 +2095,7 @@ html.tn-touch .ar-card.is-open {
 	}
 }
 /* The dialog keys' cursor (lib/ask_keys.luau): an option, a field of your own, or the button. */
-& .ar-ask .is-keyed {
+& .ar-ask .is-keyed, & .ar-dw-group.is-keyed {
 	outline: 1.5px solid var(--accent);
 	outline-offset: 1px;
 	border-radius: var(--_b);

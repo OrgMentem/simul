@@ -329,6 +329,11 @@ local function highlight(m: Ctx, j: number): (number | string)?
 	if stop ~= nil and stop.kind == "other" and j == 0 then
 		return "other"
 	end
+	-- A choice's own answer in a form (lib/ask_keys.luau): its Other… row. A
+	-- text field has no list; its group takes the mark.
+	if stop ~= nil and stop.kind == "field" and stop.fi == j then
+		return "other"
+	end
 	return m.s.touched[j]
 end
 
@@ -480,7 +485,8 @@ local function form_field(node: any, m: Ctx, path: string, at: number?): any
 				elseif sf ~= nil then sf.question .. "…"
 				elseif lf.label ~= "" then lf.label .. "…"
 				else "Your answer…"
-			table.insert(kids, U.div("ar-dw-group" .. (if line then " is-line" else ""), {
+			table.insert(kids, U.div("ar-dw-group" .. (if line then " is-line" else "")
+				.. (if m.stop ~= nil and m.stop.kind == "field" and m.stop.fi == j then " is-keyed" else ""), {
 				m.field(m.ctx, m.agent, fkey, hint, open == fkey, lf.value),
 			}, gkey))
 		end

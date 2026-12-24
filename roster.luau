@@ -6945,6 +6945,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	if act == "session-glimpse" and value ~= nil then
 		roster.cx:open(require("./lib/glimpse").url(value))
+		-- The glimpse shows in the Mac's window, never on the phone.
+		if ui.return_touch == true then notice(roster, "Opened on the Mac") end
 		return
 	end
 	local typing = if ui.search_open then C.open_pane(ui) else ui.editing

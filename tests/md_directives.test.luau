@@ -59,4 +59,19 @@ same("a list item's block keeps the item's indent",
 	D.tern("- item\n  :::tip\n  inside\n  :::"),
 	"- item\n\n  > [!TIP]\n  > **Tip**\n  > inside\n")
 
+local function quoted(levels)
+	local out = D.tern(string.rep(":::note\n", levels) .. "deep")
+	return select(2, string.gsub(out, "%[!NOTE%]", "")), select(2, string.gsub(out, ":::note", ""))
+end
+local five, kept = quoted(5)
+check("five nested blocks, the last one unclosed, all convert", five == 5 and kept == 0)
+local drawn, left = quoted(200)
+check("openers nested past the limit stay text", drawn == 8 and left == 192)
+
+-- A long run of spaces inside a title costs one pass, not one per space.
+local spaces = string.rep(" ", 32000)
+local from = os.clock()
+check("a title with a long run of spaces is trimmed and reads fast",
+	D.tern(":::note  [ a" .. spaces .. "b ]  \nx") == "> [!NOTE]\n> **a" .. spaces .. "b**\n> x\n" and os.clock() - from < 0.5)
+
 T.done()

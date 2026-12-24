@@ -7,7 +7,13 @@
 -- opening line indented at most three spaces, a closing line of colons only,
 -- nested blocks counted by their colons, fences skipped.
 
+local trim = require("./trim")
+
 local Directives = {}
+
+-- Blocks drawn inside one another. An opener past this depth stays text: each
+-- level reads and quotes its whole body again.
+local MAX_DEPTH = 8
 
 -- omp's names and aliases. A name omp does not know stays text.
 local NAMES: { [string]: string } = {
@@ -127,7 +133,7 @@ local function apart(out: { string })
 	end
 end
 
-local convert: (lines: { string }, from: number, last: number, out: { string }) -> ()
+local convert: (lines: { string }, from: number, last: number, out: { string }, depth: number) -> ()
 
 local function block(name: string, indent: string, title: string, body: { string }, out: { string })
 	apart(out)
@@ -155,7 +161,7 @@ local function block(name: string, indent: string, title: string, body: { string
 	table.insert(out, "")
 end
 
-convert = function(lines: { string }, from: number, last: number, out: { string })
+convert = function(lines: { string }, from: number, last: number, out: { string }, depth: number)
 	local i = from
 	local char: string?, length = nil, 0
 	while i <= last do
@@ -167,12 +173,12 @@ convert = function(lines: { string }, from: number, last: number, out: { string 
 		else
 			local indent, colons, word, rest = opening(line)
 			local name = if indent ~= nil then NAMES[string.lower(word)] else nil
-			if indent ~= nil and name ~= nil then
+			if indent ~= nil and name ~= nil and depth < MAX_DEPTH then
 				local stop, after = body_end(lines, i + 1, last, colons)
 				local body: { string } = {}
-				convert(lines, i + 1, stop, body)
-				local title = string.match(rest, "^%s*(.-)%s*$") or ""
-				local inner = string.match(title, "^%[%s*(.-)%s*%]$")
+				convert(lines, i + 1, stop, body, depth + 1)
+				local title = trim(rest)
+				local inner = if string.find(title, "^%[") ~= nil and string.find(title, "%]$") ~= nil then trim(string.sub(title, 2, -2)) else nil
 				block(name, indent, inner or title, body, out)
 				i = after
 				continue
@@ -196,7 +202,7 @@ function Directives.tern(text: string): string
 		table.insert(lines, line)
 	end
 	local out: { string } = {}
-	convert(lines, 1, #lines, out)
+	convert(lines, 1, #lines, out, 0)
 	return table.concat(out, "\n")
 end
 

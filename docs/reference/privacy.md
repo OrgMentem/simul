@@ -89,7 +89,7 @@ Check these files to see what Simul keeps or reads on your device.
   Simul removes the file when it is done with the send.
   If a file stays behind, Simul removes it after one day, at the next long send.
 - Pasted images, long pasted texts and images taken from Simul's inbox go to
-  a private `simul` folder in your temporary folder. The name can end in your user ID.
+  a private `simul` folder in your temporary folder. The name can end in the numeric ID of your account.
   Simul does not delete these files. They stay until you or your system removes them.
 - To list your projects, Simul keeps project and checkout paths, branches and
   session file paths in `project-inventory.json` and `project-inventory-last.json`

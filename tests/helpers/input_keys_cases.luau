@@ -477,6 +477,64 @@ local function away(R)
 		tostring(r.ui.search_open))
 end
 
+-- A held command edited into plain text meets a cold cache at the turn's end:
+-- the message waits for your pick, and a cancelled one never goes.
+local function cold_held(R)
+	local V = require("../../lib/v_cold")
+	local Cold = require("../../lib/cold")
+	H.values[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
+	local function pair(a_state)
+		local list = copy(sample.list)
+		list.at = os.time()
+		for _, a in list.agents do
+			if a.pane == 101 then
+				a.state, a.lane, a.dialog, a.crew, a.program = a_state, if a_state == "working" then "working" else "idle", nil, nil, "omp"
+				a.omp_session, a.exact_session, a.session_file = "s101", "s101", "/tmp/s101.jsonl"
+				a.cache = { deadline = os.time() - 100, ttl = 300, tone = "cold" }
+				a.context_tokens, a.context_window = 40000, 1000000
+				a.compaction = { id = "c101", method = "remote", reason = "idle", at = os.time() - 90, before = 400000, after = 40000, goals = {}, user_since = 0, undo = "ok" }
+			end
+		end
+		return list
+	end
+	local function looks(r)
+		for _ = 1, 20 do
+			H.clock += 200
+			R.stopped(r)
+		end
+	end
+	local r = R.init(H.cx, nil)
+	R.adopt(r, pair("working"), os.time())
+	r.ui.view = "agents"
+	R.select(r, 101)
+	R.perform(r, "reply", "101")
+	key(R, r, { name = "paste", text = "/compact" })
+	R.send(r, 101)
+	local draft = r.ui.drafts["101"]
+	assert(draft.after_turn, "the command is not held")
+	draft.buf.text, draft.buf.cursor = "Go on with the release.", 0
+	R.adopt(r, pair("idle"), os.time())
+	looks(r)
+	assert(V.held(r.ui, 101) or V.waiting(r.ui, 101), "the cold cache holds no send")
+	-- The judge's answer does not come: the sheet asks.
+	local function judged()
+		H.clock += 9000
+		for _, timer in table.clone(H.timers) do
+			if timer.ms == 100 then timer.fn() end
+		end
+	end
+	judged()
+	assert(V.popped(r.ui, 101), "the sheet does not ask")
+	looks(r)
+	check("a held text that meets a cold cache waits for your pick", #r.outbox == 0 and V.popped(r.ui, 101), #r.outbox)
+	V.cancel(r, 101)
+	looks(r)
+	judged()
+	looks(r)
+	check("a cancelled one does not go later", #r.outbox == 0 and not V.popped(r.ui, 101) and draft.buf.text == "Go on with the release.", #r.outbox)
+	H.values[Cold.SETTINGS_KEY] = nil
+end
+
 -- A key held down sends a stream of presses: a card's verb takes the press and
 -- at most the first repeat, moves repeat, and your own quick presses all act.
 local function held_keys(R)
@@ -591,6 +649,7 @@ function Cases.run(R)
 	away(R)
 	held_keys(R)
 	under_omp_card(R)
+	cold_held(R)
 end
 
 return Cases

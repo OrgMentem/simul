@@ -5116,6 +5116,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
 		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source, after_stop, true) end,
 		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true) end, still) then
+		-- The cold cache holds the text now, for your pick: a hold for the
+		-- turn's end would send it again at the next look.
+		if prompt == nil then draft.after_turn, draft.held_source = nil, nil end
 		save_now(roster)
 		leave()
 		return

@@ -253,6 +253,32 @@ test("Updating a source keeps verified reads from its earlier skill generation",
 	// on the one before. Measured 3.6-12 s alone at load average 95-150, where the gate's 30 s left 2.5 times that.
 }, 48_000);
 
+test("A skill read with a selector or by its file path counts as a read", () => {
+	const f = fixture();
+	try {
+		const age = 34 * 86_400_000, now = Date.now() + age, start = new Date(now - 86_400_000).toISOString();
+		const selected = skill(f.a, "selected"), byFile = skill(f.a, "by-file"), relative = skill(f.a, "relative"), other = skill(f.a, "unread");
+		const read = (id: string, asked: string, type: string, value: string, resolvedPath?: string) => [
+			{ type: "message", timestamp: start, message: { role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path: asked } }] } },
+			{ type: "message", timestamp: start, message: { role: "toolResult", toolName: "read", toolCallId: id, isError: false, details: { resolvedPath, meta: { source: { type, value } } } } },
+		];
+		// The result shapes of omp 19.8.14: a file read names its path in `meta.source` alone.
+		const rows = [
+			...read("url", "skill://selected:raw:1-50", "internal", "skill://selected", selected),
+			...read("file", `${byFile}:1-5`, "path", byFile),
+			...read("rel", "skills/relative/SKILL.md", "path", relative),
+		];
+		for (const id of ["first", "second"]) {
+			const file = write(f.rel("omp/sessions/cwd", `${id}.jsonl`), [{ type: "session", version: 3, id, cwd: f.aProject, timestamp: start }, ...rows].map(row => JSON.stringify(row)).join("\n") + "\n");
+			// The clock of this test runs ahead: an older file is out of the window.
+			fs.utimesSync(file, new Date(start), new Date(start));
+		}
+		const result = refreshUsage(f, now);
+		expect(result.complete).toBe(true);
+		expect(result.notices.filter(n => n.kind === "unused-skill").map(n => n.path)).toEqual([other]);
+	} finally { f.close(); }
+});
+
 test("Only verified successful omp skill reads use the cached observation, and append or replacement invalidates it", () => {
 	const f = fixture();
 	try {

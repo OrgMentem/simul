@@ -12,6 +12,8 @@ import { JournalBusy, save, withJournal } from "./journal";
 import { kitLocation, projectKit, type KitScan } from "./scan";
 import type { KitNotice } from "./types";
 
+// A reader that counts more kinds of read must parse old sessions again.
+const CACHE_VERSION = 3;
 const DAY = 86_400_000;
 const WINDOW = 30 * DAY;
 const MAX_FILES = 8_192;
@@ -20,7 +22,9 @@ const MAX_LINE = 1024 * 1024;
 const BYTE_LIMIT = 16 * 1024 ** 3;
 const CLOCK_LIMIT = 42_000;
 const GRACE = 6 * 60 * 60 * 1000;
-const URI = /^skill:\/\/([\w.-]+)(?:\/SKILL\.md)?$/;
+// omp takes a read selector after the path (`:raw`, `:1-50`) and records the source without it.
+const URI = /^(skill:\/\/[\w.-]+(?:\/SKILL\.md)?)(?::[\w+,:-]*)?$/;
+const SKILL_FILE = /(?:^|[/\\])SKILL\.md(?::[\w+,:-]*)?$/;
 const PATH_LIMIT = 4096;
 const CACHE_LIMIT = 32 * 1024 * 1024;
 const MAX_EVIDENCE = 12_000;
@@ -32,20 +36,20 @@ interface Cursor {
 	calls: Record<string, string>; uses: Record<string, { file: string; at: number }>; uncertain?: true; compacted?: true;
 }
 interface UsageRow { path: string; sphere: string; reads: number }
-interface Snapshot { version: 2; at: number; policy: string; complete: boolean; rows: UsageRow[]; unused: { notice: KitNotice; stamp: string }[] }
-interface Cache { version: 2; at: number; cursors: Record<string, Cursor> }
+interface Snapshot { version: typeof CACHE_VERSION; at: number; policy: string; complete: boolean; rows: UsageRow[]; unused: { notice: KitNotice; stamp: string }[] }
+interface Cache { version: typeof CACHE_VERSION; at: number; cursors: Record<string, Cursor> }
 interface Limits { bytes: number; deadline: number }
 
 function cacheDir(scan: KitScan) {
 	return path.join(kitLocation(scan.home).stateDir, "kit-usage", hash(scan.agentDir).slice(0, 16));
 }
 
-function load<T extends { version: 2 }>(file: string): T | undefined {
+function load<T extends { version: typeof CACHE_VERSION }>(file: string): T | undefined {
 	try {
 		const stat = fs.lstatSync(file, { throwIfNoEntry: false });
 		if (!stat?.isFile() || stat.size > CACHE_LIMIT) return;
 		const data = JSON.parse(fs.readFileSync(file, "utf8")) as T;
-		if (data?.version === 2) return data;
+		if (data?.version === CACHE_VERSION) return data;
 	} catch { /* A corrupt cache provides no evidence. */ }
 }
 
@@ -135,17 +139,22 @@ function usageLine(cursor: Cursor, line: string, cutoff: number, now: number) {
 	if (row.type === "message" && isMap(msg)) {
 		if (msg.role === "assistant" && Array.isArray(msg.content)) for (const call of msg.content) {
 			if (!isMap(call) || call.type !== "toolCall" || call.name !== "read" || !identity(call.id) || !isMap(call.arguments) ||
-				typeof call.arguments.path !== "string" || !URI.test(call.arguments.path)) continue;
+				typeof call.arguments.path !== "string") continue;
+			const uri = URI.exec(call.arguments.path)?.[1];
+			if (uri === undefined && !SKILL_FILE.test(call.arguments.path)) continue;
 			if (Object.keys(cursor.calls).length >= 256) { cursor.uncertain = true; break; }
-			cursor.calls[call.id] = hash(call.arguments.path);
+			// Empty for a file path: the result names the file that omp read.
+			cursor.calls[call.id] = uri === undefined ? "" : hash(uri);
 		}
 		if (msg.role === "toolResult" && msg.toolName === "read" && identity(msg.toolCallId) && Object.hasOwn(cursor.calls, msg.toolCallId)) {
 			const requested = cursor.calls[msg.toolCallId];
 			event ??= msg.toolCallId;
 			delete cursor.calls[msg.toolCallId];
-			if (msg.isError === false && isMap(msg.details) && isMap(msg.details.meta) && isMap(msg.details.meta.source) &&
-				msg.details.meta.source.type === "internal" && typeof msg.details.meta.source.value === "string" &&
-				hash(msg.details.meta.source.value) === requested) file = msg.details.resolvedPath;
+			const source = msg.isError === false && isMap(msg.details) && isMap(msg.details.meta) && isMap(msg.details.meta.source) ? msg.details.meta.source : undefined;
+			if (typeof source?.value === "string") {
+				if (!requested) file = source.type === "path" ? source.value : undefined;
+				else if (source.type === "internal" && hash(source.value) === requested) file = (msg.details as Record<string, unknown>).resolvedPath;
+			}
 		}
 	}
 	if (event && absolute(file) && path.basename(file) === "SKILL.md") {
@@ -186,7 +195,7 @@ function readSession(file: string, info: fs.Stats, previous: Cursor | undefined,
 				if (long || bytes.length + (prefix?.length ?? 0) > MAX_LINE) cursor.uncertain = true;
 				else if (!cursor.ignored) {
 					const content = prefix ? Buffer.concat([prefix, bytes]) : bytes;
-					if (!cursor.header || content.includes('"skill-prompt"') || content.includes("skill://") || content.includes('"toolCallId"'))
+					if (!cursor.header || content.includes('"skill-prompt"') || content.includes("skill://") || content.includes("SKILL.md") || content.includes('"toolCallId"'))
 						usageLine(cursor, content.toString("utf8"), cutoff, now);
 				}
 				cursor.offset = offset + end + 1;
@@ -223,7 +232,7 @@ function sourceSkillPath(file: string) {
 }
 
 function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: boolean, now: number): Snapshot {
-	const result: Snapshot = { version: 2, at: now, complete, policy: scopeStamp(scan), rows: [], unused: [] };
+	const result: Snapshot = { version: CACHE_VERSION, at: now, complete, policy: scopeStamp(scan), rows: [], unused: [] };
 	if (!scan.policy.present) return result;
 	const active = new Map<string, Set<string>>(), counts = new Map<string, Map<string, Set<string>>>();
 	const scopes = new Map<string, string | null>(), cutoff = now - WINDOW;
@@ -325,7 +334,7 @@ export function refreshSkillUsage(scan: KitScan, now = Date.now(), cacheBudget =
 			const inventory = sessionFiles(roots, cutoff, limits.deadline), chunk = Buffer.allocUnsafe(256 * 1024);
 			let complete = inventory.complete, remaining = MAX_EVIDENCE;
 			const cursors: Cache["cursors"] = Object.create(null);
-			let space = Math.min(CACHE_LIMIT, cacheBudget) - Buffer.byteLength(JSON.stringify({ version: 2, at: now, cursors }) + "\n");
+			let space = Math.min(CACHE_LIMIT, cacheBudget) - Buffer.byteLength(JSON.stringify({ version: CACHE_VERSION, at: now, cursors }) + "\n");
 			for (const [file, stat] of inventory.files) {
 				try {
 					const row = readSession(file, stat, old?.cursors[file], limits, cutoff, now, chunk);
@@ -348,7 +357,7 @@ export function refreshSkillUsage(scan: KitScan, now = Date.now(), cacheBudget =
 					if (!row || row.offset !== stat.size || row.compacted || row.uncertain && !row.header) complete = false;
 				} catch { complete = false; }
 			}
-			save(cache, { version: 2, at: now, cursors });
+			save(cache, { version: CACHE_VERSION, at: now, cursors });
 			const result = snapshot(scan, cursors, complete, now);
 			save(summary, result);
 			return { version: 1, complete: result.complete, files: Object.keys(cursors).length, bytes: BYTE_LIMIT - limits.bytes };

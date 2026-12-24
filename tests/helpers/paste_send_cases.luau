@@ -158,6 +158,15 @@ function Cases.run(R)
 	local field = roster.ui.drafts[tostring(fifth)].buf
 	TextEdit.set(field, Images.ICON .. "#1")
 	field.images = { "/tmp/shot.png" }
+	-- While it is saved, Submit, Note and a change of field stop: the typed
+	-- text stays in its field.
+	roster.pasting[field] = 1
+	at = #roster.outbox
+	for _, act in { "drawer-submit", "drawer-next", "drawer-note", "drawer-other" } do
+		R.perform(roster, act, if act == "drawer-other" then fifth .. ":1" else tostring(fifth), nil, nil)
+		check(act .. " waits for the image", #roster.outbox == at and field.text == Images.ICON .. "#1" and roster.ui.answer_input.key == "f3", field.text)
+	end
+	roster.pasting[field] = nil
 	R.send(roster, fifth, nil, nil)
 	local value = agent.dialog.live.fields[3].value
 	check("a form field's image goes as its path", value == "@/tmp/shot.png" and field.text == "" and field.images == nil, tostring(value))

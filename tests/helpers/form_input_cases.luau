@@ -165,7 +165,9 @@ function Cases.run(R)
 	-- another card nothing.
 	local function other_opens(name)
 		R.select(roster, second)
+		roster.ui.notice = nil
 		R.focus(roster, "x.a" .. second .. ".scroll.inner.ask.g3.f3.editor")
+		check(name .. ", with no notice", roster.ui.notice == nil, roster.ui.notice and roster.ui.notice.text)
 		check(name, roster.ui.answer_input ~= nil and roster.ui.answer_input.pane == second
 			and roster.ui.drafts["101"].buf.text == "text of A", roster.ui.drafts["101"].buf.text)
 	end

@@ -63,9 +63,15 @@ function Drawer.commit_open(roster: any, pane: number, key: string?, group: numb
 		return true
 	end
 	-- No form left to take the text (none can start, or another one): it stays
-	-- in its draft, and only its own card stops.
+	-- in its draft, and only its own card stops. A tap that goes on says
+	-- nothing: the notice would name no card, and nothing stopped.
+	local said = roster.ui.notice
 	if not (hooks :: Hooks).commit(roster, agent) then
-		return held.pane ~= pane
+		if held.pane == pane then
+			return false
+		end
+		roster.ui.notice = said
+		return true
 	end
 	if not Model.form_field_open(roster.ui, agent) then
 		return true

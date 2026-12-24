@@ -212,7 +212,8 @@ function Keys.apply(api, r)
 		-- The probe keys may be packed (lib/packed.luau). A raise of kv.get ends
 		-- the step, so that it runs again.
 		local raw
-		if key == "probe_history_v1" or key == "probes_v1" then
+		local packed = key == "probe_history_v1" or key == "probes_v1"
+		if packed then
 			raw = Packed.read(api, key)
 		else
 			raw = api.kv.get(key)
@@ -234,7 +235,7 @@ function Keys.apply(api, r)
 		else
 			next_value = rekey(raw, r.from, r.to, issues, key)
 		end
-		if next_value then Kv.shared(api, key, next_value) end
+		if next_value then Kv.shared(api, key, if packed then Packed.pack(api, next_value) else next_value) end
 	end
 	return issues
 end

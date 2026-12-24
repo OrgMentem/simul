@@ -1,7 +1,7 @@
 #!/bin/sh
 # The host's probe history in kv (host.luau, lib/packed.luau), run from the
-# real functions: a failed read writes nothing, and a value that does not decode
-# is replaced.
+# real functions: a failed read writes nothing, a value that does not decode
+# is replaced, and a table an older release stored is rewritten packed.
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -38,7 +38,11 @@ local function history()
 	return (if type(value) == "string" then json.decode(value) else value).projects
 end
 
-store.probe_history_v1 = json.encode({ schema = 1, projects = { ["/a"] = { snap(1) } } })
+store.probe_history_v1 = { schema = 1, projects = { ["/a"] = { snap(1) } } }
+Probing.pack_old()
+assert(type(store.probe_history_v1) == "string" and history()["/a"][1].total == 1, "a table is rewritten packed")
+assert(store.probes_v1 == nil, "an absent key is not made")
+
 Probing.save_history("/b", { snap(2) })
 assert(history()["/a"][1].total == 1 and history()["/b"][1].total == 2, "a save keeps the other folders")
 

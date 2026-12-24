@@ -20,7 +20,7 @@ local value = { schema = 1, projects = { ["/a"] = { at = 1798000000, total = 243
 store.k = value
 check("table: it reads as it is", Packed.read(api, "k") == value and Packed.cached(api, "k") == value)
 
-store.k = json.encode(value)
+store.k = Packed.pack(api, value)
 local read = Packed.read(api, "k")
 check("string: it decodes, numbers kept", read.projects["/a"].at == 1798000000 and read.projects["/a"].ratio == 0.5)
 check("string: read gives the caller its own table", Packed.read(api, "k") ~= read)

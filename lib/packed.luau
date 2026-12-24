@@ -1,9 +1,15 @@
 --!strict
--- Big kv values that may be kept as one compact JSON string. Tern keeps a
+-- Big kv values kept as one compact JSON string. Tern keeps a
 -- plugin's kv as one map that it clones, parses and pretty-prints whole at each
 -- write and reread, on a window's UI thread too: a string costs a copy there, a
--- deep table thousands of nodes. Readers take both forms.
+-- deep table thousands of nodes. A table that an older release wrote still reads.
 local Packed = {}
+
+-- What `kv.set` takes. The encoder sorts object keys: equal values give equal
+-- strings.
+function Packed.pack(api: any, value: any): string
+	return api.json.encode(value)
+end
 
 -- The table of a stored value, and why it has none: nil for an absent one.
 local function decode(api: any, raw: any): (any, string?)

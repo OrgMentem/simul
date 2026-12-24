@@ -586,7 +586,7 @@ open_page() {
 primary='.is-move-folder .ar-sheet-f .is-primary:not(.is-off)'
 probes_idle() {
 	jq -e '(.probe_requests // {} | length) == 0 and
-		([.probes_v1.projects[]?.busy] | all(. != true))' "$kv" >/dev/null 2>&1
+		([.probes_v1 | (strings | fromjson), objects | .projects[]?.busy] | all(. != true))' "$kv" >/dev/null 2>&1
 }
 
 active_omp_probe() {

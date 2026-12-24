@@ -4288,7 +4288,21 @@ function Probing.stored(key: string): { [string]: any }?
 end
 
 function Probing.write(key: string, projects: { [string]: any })
-	require("./lib/kv").shared(host_api, key, { schema = 1, projects = projects })
+	local value = require("./lib/packed").pack(host_api, { schema = 1, projects = projects })
+	require("./lib/kv").shared(host_api, key, value)
+end
+
+-- An older release stored both keys as tables. Rewrite each once, so that no
+-- window keeps paying for the tree until the next probe writes it.
+function Probing.pack_old()
+	for _, key in { Probing.PUBLISHED, Probing.HISTORY } do
+		local ok, why = pcall(function()
+			local Packed = require("./lib/packed")
+			local raw = Packed.raw(host_api, key)
+			if type(raw) == "table" then require("./lib/kv").shared(host_api, key, Packed.pack(host_api, raw)) end
+		end)
+		if not ok then warn_once("probe-pack-" .. key, "cannot rewrite", key, tostring(why)) end
+	end
 end
 
 -- Writes `projects` as kv `probes_v1`: a probe older than Probe.KEEP_S goes,
@@ -4917,6 +4931,7 @@ local function elect_primary()
 	local owns = primary.tick()
 	if owns and not was_primary then
 		Probing.reset()
+		Probing.pack_old()
 		-- A promotion must not trust signatures or reasons from before the
 		-- other VM's tenure. Keep local transcript/detail models intact.
 		Proc.restored = { turns = false, cache = false, past = fixture.enabled }

@@ -111,7 +111,9 @@ opens the session, also over a reload. The message goes into
 omp's field in that session. Simul does not send it: read the session
 first, then send or change the text in omp. If the session does not open,
 or omp still shows no field after about two minutes, Simul puts the
-message on the clipboard and says so.
+message on the clipboard and says so. It does the same, and does not
+fill the field, with a message that waited more than ten minutes, for
+example while its window was closed.
 
 The first message supports [images and long pastes](replying.md#images-and-long-pastes).
 For Return behaviour, see [**Settings › Replies › Return key**](settings.md#replies).

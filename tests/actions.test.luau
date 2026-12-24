@@ -3525,8 +3525,24 @@ do
 	ctx.now = started_at
 	check("resume text: an omp that never shows a composer puts the whole message on the clipboard", #copied == 1 and copied[1] == long and not Actions.watching(), show(copied))
 	check("resume text: and a toast says where it is", #toasts == 1 and toasts[1].text == "Your message did not reach the resumed session" and toasts[1].detail == "omp showed no message field. Your message is on the clipboard.", show(toasts))
+	-- One that waited as long as a record may, over a closed window, goes to
+	-- the clipboard once and never into a composer that shows by then.
+	table.clear(copied)
+	table.clear(toasts)
+	world.fill_ready = false
+	acks = cycle(box({ rec("900.b1.35", "resume", { payload = { cwd = CWD, file = FILE, text = "days old" } }) }), acks, ctx)
+	world.fill_ready = true
+	local fills_before = count(world, "fill")
+	ctx.now = started_at + C.TIME.action_expiry_s + 1
+	Actions.watch_starts(nil, ctx)
+	Actions.watch_starts(nil, ctx)
+	ctx.now = started_at
+	check("resume text: a message that waited too long is not put in the composer", count(world, "fill") == fills_before
+		and #copied == 1 and copied[1] == "days old" and #toasts == 1 and toasts[1].detail == "It waited too long. Your message is on the clipboard."
+		and not Actions.watching(), show({ copied, toasts }))
 	ctx.copy = nil
 	table.clear(toasts)
+	world.fill_ready = false
 	acks = cycle(box({ rec("900.b1.33", "resume", { payload = { cwd = CWD, file = FILE, text = "short words" } }) }), acks, ctx)
 	ctx.now = started_at + Actions.START_WATCH_S + 1
 	Actions.watch_starts(nil, ctx)

@@ -2929,8 +2929,13 @@ function Actions.watch_starts(cx: any, ctx: Ctx)
 	-- Messages that run out in one look go there together, oldest first, so
 	-- no copy replaces another.
 	local lost: { { text: string, at: number } } = {}
+	local stale = 0
 	for pane, fill in fills do
-		if ctx.verbs.fill(cx, pane, fill.text) then
+		-- One that waited as long as a record may (a window closed
+		-- meanwhile) never reaches the composer.
+		local old = ctx.now - fill.at > C.TIME.action_expiry_s
+		if old then stale += 1 end
+		if not old and ctx.verbs.fill(cx, pane, fill.text) then
 			fills[pane] = nil
 			fills_dirty = true
 		elseif ctx.now - fill.at > Actions.START_WATCH_S then
@@ -2947,7 +2952,7 @@ function Actions.watch_starts(cx: any, ctx: Ctx)
 		local said = give_back(cx, ctx, joined)
 		if ctx.toast ~= nil then
 			ctx.toast(cx, if #lost == 1 then "Your message did not reach the resumed session" else "Your messages did not reach the resumed sessions",
-				if said ~= "" then "omp showed no message field" .. (if #lost == 1 then said else ". Your messages are on the clipboard.") else simul.clip(joined, 300))
+				if said ~= "" then (if stale == #lost then "It waited too long" else "omp showed no message field") .. (if #lost == 1 then said else ". Your messages are on the clipboard.") else simul.clip(joined, 300))
 		end
 	end
 	for pane, start in starts do

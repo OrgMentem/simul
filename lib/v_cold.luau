@@ -551,13 +551,13 @@ local NAMES = { snap = "Snapcompact", full = "Full context", shake = "Shake", sn
 
 -- The step a held send runs, for the reply field (lib/composer_mark.luau):
 -- its glyph, and words that name the whole sequence. `ui`: the roster's own,
--- which V.act writes (`view_state`).
-function V.step(ui: any, pane: number): { glyph: string, label: string }?
+-- which V.act writes (`view_state`). `id` tells one held send from the next.
+function V.step(ui: any, pane: number): { glyph: string, label: string, id: string }?
 	local pending = state(ui).held[pane]
 	if pending == nil then return nil end
 	if pending.stage == "restoring" then
 		-- The cached full context comes back before the send ("Never" followed Cold.decide_warm).
-		return { glyph = "revert", label = "Restoring the full context, then sending · " .. pending.offer.reason }
+		return { glyph = "revert", label = "Restoring the full context, then sending · " .. pending.offer.reason, id = tostring(pending) }
 	end
 	if pending.stage ~= "compacting" or pending.plan == nil then return nil end
 	local way = pending.plan.way
@@ -565,7 +565,7 @@ function V.step(ui: any, pane: number): { glyph: string, label: string }?
 	local label = if plain then "Sending your message" else (NAMES[way] or way) .. ", then your message"
 	-- Simul followed the recommendation without asking (the setting).
 	if pending.followed then label ..= " · Recommended: " .. pending.offer.reason end
-	return { glyph = if way == "full" then "revert" elseif plain then "send" else "shrink", label = label }
+	return { glyph = if way == "full" then "revert" elseif plain then "send" else "shrink", label = label, id = tostring(pending) }
 end
 
 -- A held send with no step yet: it waits for the judge, or for your pick in

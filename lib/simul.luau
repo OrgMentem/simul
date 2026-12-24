@@ -221,6 +221,9 @@ export type Spell = {
 	state: string,
 	at: number,
 	seen: number,
+	-- When a window last found the daemon holding the pane while no window
+	-- listed it.
+	kept: number?,
 	from: string?,
 	from_at: number?,
 	looked: boolean?,
@@ -265,6 +268,10 @@ local TURN_UNSEEN = 2
 -- (lib/wmodel.luau).
 local TURN_LATE = 60
 local KEEP_UNSEEN = 120
+-- How old `seen` and `kept` are before a window writes `kept` again. Past
+-- SEEN_EVERY, so a window that lists the pane renews `seen` first; short of
+-- KEEP_UNSEEN, so a daemon that lists nothing for a moment drops no entry.
+local KEEP_RENEW = 90
 
 export type Counts = { working: number, waiting: number, idle: number }
 
@@ -303,6 +310,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		state = entry.state,
 		at = entry.at,
 		seen = if type(entry.seen) == "number" then entry.seen else entry.at,
+		kept = if type(entry.kept) == "number" then entry.kept else nil,
 		from = if type(entry.from) == "string" then entry.from else nil,
 		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 		looked = if entry.looked == true then true else nil,
@@ -405,9 +413,12 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- dismissal that saw the same guess. Keeps the time of a pane whose state did not change, stamps `now` on a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
--- may still list a pane this one does not). `watching` is when this window
--- began to list panes, and `away` are its daemon's panes while it can list
--- none of them (lib/daemon_panes.luau), which all stay: an entry also stays `KEEP_UNSEEN` seconds past it, as
+-- may still list a pane this one does not). `daemon` are the daemon's panes
+-- (lib/daemon_panes.luau): a true one, which this window does not show, keeps
+-- its entry however long no window lists it, as a closed window's agents
+-- still run; it goes `KEEP_UNSEEN` seconds after the daemon last had it. A
+-- false one is shown here, so this window knows its agent is gone. `watching`
+-- is when this window began to list panes: an entry also stays `KEEP_UNSEEN` seconds past it, as
 -- a window that opens after none ran finds every `seen` old and lists some
 -- agents only from its second poll on (a relaunched sandbox window listed 2
 -- of 5 omps at first). Dropped there, an agent loses its spell (`from`,
@@ -441,7 +452,7 @@ function simul.track(
 		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } },
 	now: number,
 	watching: number?,
-	away: { [number]: boolean }?
+	daemon: { [number]: boolean }?
 ): (Since, boolean)
 	local out: Since = {}
 	local changed = false
@@ -576,7 +587,15 @@ function simul.track(
 		if out[key] == nil then
 			local last = if watching ~= nil and watching > entry.seen then watching else entry.seen
 			local pane = tonumber(key)
-			if now - last < KEEP_UNSEEN or (away ~= nil and pane ~= nil and away[pane]) then
+			local holds: boolean? = nil
+			if daemon ~= nil and pane ~= nil then holds = daemon[pane] end
+			local kept = math.max(entry.seen, entry.kept or 0)
+			if holds == true and now - kept >= KEEP_RENEW then
+				local renewed = table.clone(entry)
+				renewed.kept = now
+				out[key] = renewed
+				changed = true
+			elseif holds == true or now - (if holds == false then last else math.max(last, kept)) < KEEP_UNSEEN then
 				out[key] = entry
 			else
 				changed = true

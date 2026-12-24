@@ -313,7 +313,8 @@ See [Simul keys](keys.md) for lane navigation and
 - Parking a pane does not clear its alert. **Bring back** opens the pane and
   clears the alert.
 - Reopening a Tern window clears alerts.
-- A finished turn can lose its mark if Tern lists the pane more than two minutes later.
+- A pane of another machine loses its finished mark, dismissal and snooze if no
+  window lists it for two minutes.
 - A failed turn shows at most 400 characters of omp's reason. A JSON error
   shows its `message` only if that field starts in the first 2,000
   characters. An omp session that started before this note existed takes

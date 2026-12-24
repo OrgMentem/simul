@@ -24,9 +24,9 @@ local function poll(since, rows, others, now, unread)
 	local shown = {}
 	for _, row in rows do shown[row.pane] = row end
 	for _, pane in others do shown[pane] = {} end
-	local watched, away = Daemon.look(look, not unread, if unread then nil else store[Daemon.KEY], shown, now)
+	local watched, away, held = Daemon.look(look, not unread, if unread then nil else store[Daemon.KEY], shown, now)
 	last_away = away
-	return (simul.track(since, rows, now, watched, away))
+	return (simul.track(since, rows, now, watched, held))
 end
 
 local start = {
@@ -48,8 +48,46 @@ check("the panes listed late after the daemon is back keep theirs", since[tostri
 since = poll(since, { { pane = A, state = "idle" }, { pane = B, state = "idle" } }, { SHELL }, 1606)
 check("the finished turn is back as it was", since[tostring(A)].from == "working" and since[tostring(A)].at == 900)
 check("and the dismissal", since[tostring(B)].dismissed == true)
+Daemon.publish(api, { [A] = true, [SHELL] = true })
 for now = 1609, 1740, 3 do since = poll(since, { { pane = A, state = "idle" } }, { SHELL }, now) end
 check("a pane that closed still goes", since[tostring(B)] == nil and since[tostring(A)] ~= nil)
 check("without a list the window counts as attached", select(2, Daemon.look({ raw = nil }, true, nil, {}, 1)) == nil)
+
+-- Two windows on one daemon, each with its own look over one `since`. The
+-- second one, which shows B and the shell, is closed.
+Daemon.reset()
+Daemon.publish(api, { [A] = true, [B] = true, [SHELL] = true })
+local looks = { { raw = nil }, { raw = nil } }
+local function window(at, since, rows, others, now)
+	look = looks[at]
+	return poll(since, rows, others, now)
+end
+local mine = { { pane = A, state = "idle" } }
+since = start
+for now = 2000, 2600, 3 do since = window(1, since, mine, {}, now) end
+local kept = since[tostring(B)]
+check("a closed window's agent keeps its spell", kept ~= nil and kept.dismissed == true and kept.at == 800,
+	if kept == nil then "dropped" else nil)
+-- The daemon restarts and lists nothing yet.
+Daemon.publish(api, {})
+since = window(1, since, mine, {}, 2603)
+check("a daemon's short empty list drops nothing", since[tostring(B)] ~= nil)
+Daemon.publish(api, { [A] = true, [B] = true, [SHELL] = true })
+for now = 2606, 2900, 3 do since = window(1, since, mine, {}, now) end
+looks[2] = { raw = nil }
+since = window(2, since, { { pane = B, state = "idle" } }, {}, 2903)
+check("and finds it again when it reopens", since[tostring(B)].dismissed == true and since[tostring(B)].at == 800)
+-- Its omp quits to the shell: the window that shows the pane drops the spell,
+-- while the other one still finds the pane in the daemon.
+for now = 2906, 3200, 3 do
+	since = window(1, since, mine, {}, now)
+	since = window(2, since, {}, { B }, now)
+end
+check("a pane shown without its agent loses the spell", since[tostring(B)] == nil)
+since = start
+for now = 4000, 4300, 3 do since = window(1, since, mine, {}, now) end
+Daemon.publish(api, { [A] = true, [SHELL] = true })
+for now = 4303, 4423, 3 do since = window(1, since, mine, {}, now) end
+check("a closed window's pane that ended goes", since[tostring(B)] == nil)
 if failed then error("daemon panes: failed") end
 print("all checks passed")

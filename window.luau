@@ -2260,11 +2260,12 @@ local function poll(cx: WindowCx)
 	if prev == nil and since_read then
 		prev = simul.stored_states(stored)
 	end
-	-- `away`: the daemon's panes while this window shows none of them. Their
-	-- spells stay, and an empty list says nothing about its agents.
+	-- `held`: the daemon's panes, whose spells stay. `away`: the same while
+	-- this window shows none of them; an empty list then says nothing about
+	-- its agents.
 	local ok_daemon, raw_daemon = pcall(tern.kv.get, require("./lib/daemon_panes").KEY)
-	local watched, away = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
-	local times, changed = simul.track(stored, states, now, watched, away)
+	local watched, away, held = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
+	local times, changed = simul.track(stored, states, now, watched, held)
 	if since_read or Cross.since_good ~= nil then
 		Cross.since_good = times
 	end

@@ -45,26 +45,27 @@ end
 export type Look = { since: number?, raw: any, away: boolean? }
 
 -- One poll's look, for a window that shows the panes in `shown` (by id): since
--- when it watches, and the daemon's panes while it shows none of them, else
--- nil. Nil without a list, too: a phone has no daemon, and an older host half
--- writes none. A failed read (`ok` false) takes the last list.
-function Daemon.look(look: Look, ok: boolean, raw: any, shown: { [number]: any }, now: number): (number, { [number]: boolean }?)
+-- when it watches; `away`, the daemon's panes while it shows none of them, else
+-- nil; and `held`, all of the daemon's panes, false for one this window shows
+-- in a tab, whose agents it therefore lists itself (`simul.track`). Both are
+-- nil without a list: a phone has no daemon, and an older host half writes
+-- none. A failed read (`ok` false) takes the last list.
+function Daemon.look(look: Look, ok: boolean, raw: any, shown: { [number]: any }, now: number): (number, { [number]: boolean }?, { [number]: boolean }?)
 	if ok then look.raw = raw end
 	local away: { [number]: boolean }? = nil
+	local held: { [number]: boolean }? = nil
 	if type(look.raw) == "table" and type(look.raw.panes) == "table" then
 		local panes: { [number]: boolean } = {}
-		away = panes
+		held, away = panes, panes
 		for _, pane in look.raw.panes do
-			if shown[pane] ~= nil then
-				away = nil
-				break
-			end
-			panes[pane] = true
+			local info = shown[pane]
+			if info ~= nil then away = nil end
+			panes[pane] = info == nil or info.parked == true
 		end
 	end
 	if look.since == nil or (look.away and away == nil) then look.since = now end
 	look.away = away ~= nil
-	return look.since :: number, away
+	return look.since :: number, away, held
 end
 
 return Daemon

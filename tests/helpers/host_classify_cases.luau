@@ -34,7 +34,10 @@ function Cases.run()
 	local FEED = "/test/.omp/run/simul/irc.json"
 	H.files[FEED] = "fixture feed 1"
 	H.tern.on = function() end
-	H.tern.pane = { list = function() return { { pane = 7, title = "Review" } } end }
+	local second = false -- another pane on the same session
+	H.tern.pane = { list = function()
+		return if second then { { pane = 7, title = "Review" }, { pane = 9, title = "Review" } } else { { pane = 7, title = "Review" } }
+	end }
 	H.tern.json.decode = function(text)
 		if string.match(text, "^fixture feed %d+$") then return feed end
 		return json.decode(text)
@@ -50,7 +53,8 @@ function Cases.run()
 	H.tern.process.run = function(argv, _opts, callback)
 		local out = ""
 		if argv[2] == "inspect" then
-			out = '{"panes":[{"pane":7,"omp_session_file":' .. json.quote(path) .. '}]}'
+			out = '{"panes":[{"pane":7,"omp_session_file":' .. json.quote(path) .. '}'
+				.. (if second then ',{"pane":9,"omp_session_file":' .. json.quote(path) .. '}' else "") .. ']}'
 		elseif argv[1] == "/bin/ps" then
 			out = "42\n"
 		elseif argv[1] == "/usr/bin/stat" and argv[#argv] == path then
@@ -156,7 +160,11 @@ function Cases.run()
 
 	-- Two panes on one session share the file; a restart into a new pane reads
 	-- its own omp's first write.
-	local other = write(function(value) value.pane, value.bound_at = 9, now end)
+	local stale = write(function(value) value.pane, value.bound_at = 9, now end)
+	assert(stale.feed_value ~= nil, "a TERN_PANE that names no pane of this session keeps the feed")
+	second = true
+	local other = write(function() end)
+	assert(host.links()[9] ~= nil and host.links()[9].via == "exact", "setup: the second pane is linked")
 	assert(other.feed_value == nil, "another pane's feed is not this pane's")
 	local own = write(function(value) value.pane, value.bound_at = 7, now end)
 	assert(own.feed_value ~= nil and own.feed_value.pane == 7, "the pane's own omp shows at once")

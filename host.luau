@@ -3964,8 +3964,13 @@ local function poll_feeds(now: number)
 		if link.via == "exact" and link.path ~= nil then
 			value, key = feed_reader:read(link.path, now)
 		end
-		-- Two panes on one session share the file: another pane's feed is not this one's.
-		if value ~= nil and value.pane ~= nil and value.pane ~= pane then value, key = nil, nil end
+		-- Two panes on one session share the file: the feed of the other one is
+		-- not this pane's. A `pane` that no such pane matches is a stale TERN_PANE
+		-- (a terminal multiplexer), and the feed is this pane's.
+		if value ~= nil and value.pane ~= nil and value.pane ~= pane then
+			local other = links[value.pane]
+			if other ~= nil and other.via == "exact" and other.path == link.path then value, key = nil, nil end
+		end
 		-- The open ask's form from its file beside the feed (FEED.md §4.10):
 		-- the card's form does not wait on a transcript read. A pane with no
 		-- fresh feed (a lost feed, another session) holds none.

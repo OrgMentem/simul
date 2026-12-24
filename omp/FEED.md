@@ -79,7 +79,7 @@ The custom types `tern-radar-crew`, `tern-radar-workers` and
    on the content only when (`pid`, `bound_at`, `rev`) changed. Two panes on
    one session share the file: the writer with the older `bound_at` is accepted
    again only when its `updated_at` is 90 s or more past the newer one's last,
-   and a pane takes no feed whose `pane` names another pane.
+   and a pane takes no feed whose `pane` names another pane on the same session.
 5. **Freshness.** Adoption requires age below 90 s and a known live pid.
    Timestamps at most one second ahead tolerate `os.time()` rounding;
    farther-future timestamps fail validation before changing reader state.

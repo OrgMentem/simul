@@ -199,6 +199,9 @@ do
 		{ quote = "Please sign in.", kind = "sign_in" },
 	} } })
 	local choice = Asks.act({ drafts = {} }, recommended, "ask-all", "7", "", reply)
+	local both = Asks.items(recommended, reply)
+	check("ask-all: offered while an open ask takes your call, not for a sign-in alone",
+		Asks.bulk_left(both, {}) and not Asks.bulk_left(both, { [1] = true }))
 	local read = Asks.read(Asks.items(recommended), choice.text :: string)
 	check("ask-all: a recommended yes on an inform request keeps its answer identity",
 		choice.text == "1. Confirm the source: yes" and read[1] == "yes" and read[2] == nil, read[1])

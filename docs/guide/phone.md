@@ -38,7 +38,7 @@ when it has agents to review.
 
 ![The lane menu with recent agents and Idle choices](../assets/screenshots/phone-hold-lanes.png)
 
-A dot on the Arena toggle means an agent in another window needs you.
+A dot on the Arena toggle means an agent in another window needs you, or a Simul update waits.
 Hold the toggle to see which windows need you. An open window's entry shows
 its count but does not switch windows. For a closed window, see
 [Troubleshooting](../reference/troubleshooting.md#an-agent-is-in-a-closed-window).

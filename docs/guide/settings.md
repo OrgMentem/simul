@@ -234,8 +234,7 @@ arrows) and `?` hides the other hints for the views too. Sheets and fields
 keep their own hints until you learn them. An empty hint line goes away.
 
 **Reset hints** clears what Simul has learnt. The
-[Keys sheet](../reference/keys.md) and [card menu](../reference/menus.md)
-still list shortcuts. To repeat the tour, see
+[Keys sheet](../reference/keys.md) still lists every shortcut. To repeat the tour, see
 [The first-run tour](agents-view.md#the-first-run-tour).
 
 ### Phone

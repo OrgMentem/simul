@@ -298,7 +298,7 @@ local function dots_of(list: { string }): any?
 	if #list > MAX_DOTS then table.insert(kids, U.text("ar-pdots-more", "+" .. tostring(#list - MAX_DOTS), "more")) end
 	local said: { string } = {}
 	for _, part in DOT_WORDS do
-		if n[part[1]] > 0 then table.insert(said, tostring(n[part[1]]) .. " " .. part[2]) end
+		if n[part[1]] > 0 then table.insert(said, tostring(n[part[1]]) .. " " .. (if part[1] == "needs" and n.needs == 1 then "needs you" else part[2])) end
 	end
 	local title = table.concat(said, " · ")
 	return U.el("span", { class = "ar-pdots", key = "dots", title = title, attrs = { ["aria-label"] = title } }, kids)

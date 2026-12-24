@@ -151,11 +151,11 @@ Sources.SESSION_LINE = "session"
 local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
 	local parts: { [string]: Bit } = {}
 	local needs, working, idle = if n ~= nil then n.needs else 0, if n ~= nil then n.working else 0, if n ~= nil then n.idle else 0
-	if needs > 0 then parts.needs = { text = tostring(needs) .. " need you", tone = "warn", kind = "lane" } end
+	if needs > 0 then parts.needs = { text = tostring(needs) .. (if needs == 1 then " needs you" else " need you"), tone = "warn", kind = "lane" } end
 	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "accent", kind = "lane" } end
 	if idle > 0 then parts.idle = { text = tostring(idle) .. " idle", kind = "lane" } end
 	local titles: { string } = {}
-	if needs + working + idle > 0 then table.insert(titles, string.format("%d need you · %d working · %d idle", needs, working, idle)) end
+	if needs + working + idle > 0 then table.insert(titles, string.format("%d %s · %d working · %d idle", needs, if needs == 1 then "needs you" else "need you", working, idle)) end
 	local week = table.create(7, 0)
 	local last = sessions[1]
 	if last ~= nil then

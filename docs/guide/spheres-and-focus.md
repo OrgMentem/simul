@@ -82,7 +82,7 @@ holds new projects. It also supplies the sphere's own bundle if it contains
   If cards would move, the sheet closes and the board previews them with the
   count. The × on an auto-add removes it the same way. If you close the
   sheet before ⏎, the typed auto-add waits on the board as a draft.
-- **Cards without agents** chooses which folders in this sphere get a card
+- **Discovery** chooses which folders in this sphere get a card
   with no agent in them. The line under the choice says what it means with
   your current settings.
   - **Default** follows [**Settings › Projects › Discovery**](settings.md#spheres):

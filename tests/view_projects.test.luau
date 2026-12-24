@@ -324,7 +324,7 @@ do
 	end
 	check("dots: under the name, needs you, working, idle, parked", col ~= nil and Fake.by_key(col, "name") ~= nil
 		and table.concat(states, ",") == "needs,working,working,idle,parked", table.concat(states, ","))
-	check("dots: the counts are their label, and the header has no count text", dots ~= nil and dots.p.title == "1 need you · 2 working · 1 idle · 1 parked"
+	check("dots: the counts are their label, and the header has no count text", dots ~= nil and dots.p.title == "1 needs you · 2 working · 1 idle · 1 parked"
 		and Fake.by_key(root, "preview") == nil, if dots ~= nil then dots.p.title else "")
 	-- Idle out of the header: its agents and the parked one leave the dots.
 	ctx.ui.layer_views = { agents = { head = { "needs", "working" } } }
@@ -336,7 +336,7 @@ do
 	local line = Fake.by_class(assert(Fake.by_key(tree(ctx), "l-agents")), "ar-lline")[1]
 	local by_layer = if line ~= nil then Fake.by_key(line, "dots") else nil
 	check("dots: cards by layer draw the lanes as dots, parked with idle", by_layer ~= nil and #Fake.by_class(by_layer, "ar-pdot") == 5
-		and #Fake.by_class(by_layer, "is-idle") == 2 and by_layer.p.title == "1 need you · 2 working · 2 idle"
+		and #Fake.by_class(by_layer, "is-idle") == 2 and by_layer.p.title == "1 needs you · 2 working · 2 idle"
 		and Fake.find(line, function(n) return n.p ~= nil and n.p.text == "2 working" end) == nil)
 	ctx.ui.pivot = nil
 	-- A lane's row box: a line for each agent in that lane, parked with idle.

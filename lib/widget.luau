@@ -173,7 +173,7 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 	end
 	if #queue > W.TOOLTIP_ROWS then
 		table.insert(rows, {
-			text = card_text(string.format("+%d more need you", #queue - W.TOOLTIP_ROWS), 38),
+			text = card_text(string.format("+%d more %s you", #queue - W.TOOLTIP_ROWS, if #queue - W.TOOLTIP_ROWS == 1 then "needs" else "need"), 38),
 			tone = "muted",
 		})
 	end

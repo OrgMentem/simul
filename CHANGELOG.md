@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.4
+
+- While an open card loads its whole message, a long link or a wide table near the start no longer hides the words after it. Since 0.476.1, the card could leave them out until the message loaded, or for as long as Simul could not read it.
+- An address that is cut short is no longer a link to a wrong page.
+
 ## Changes in 0.476.3
 
 - Simul keeps your layer choices when you close its tab and open Simul again: the layers that are on, their order, facts, card shapes and options, **Group by** and the sorts. Before, a new Simul started without them. With two Simul panes, a new one starts like the pane where you last changed a choice.

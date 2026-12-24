@@ -15,7 +15,6 @@ local cache = require("./cache")
 local simul = require("./simul")
 local Links = require("./links")
 local OmpWords = require("./omp_words")
-local Progress = require("./progress")
 local Feed = require("./feed")
 local Cold = require("./cold")
 local Idle = require("./idle")
@@ -172,6 +171,59 @@ local function is_held(agent: simul.Agent, now: number): boolean
 	return hold ~= nil and now < hold.until_at and hold.since == agent.since
 end
 
+-- `text` with no link where a cut left its last word open: Tern would link the
+-- part that is left. A link keeps its words, an address its site's name.
+local function close_cut(text: string): string
+	local at = string.match(text, "^.*%s()") or 1
+	local link = string.match(text, "^.*()%]%(", at)
+	if link ~= nil and string.find(text, ")", link, true) == nil then
+		local words = string.sub(text, 1, link - 1)
+		local lead, label = string.match(words, "^(.*)%[(.*)$")
+		text = (if lead ~= nil then lead .. label else words) .. "…"
+		at = string.match(text, "^.*%s()") or 1
+	end
+	-- The word's first address: a later one is a part of it.
+	local colon, slash = string.find(text, "://", at, true)
+	if colon ~= nil and slash ~= nil and string.find(text, ")", slash, true) == nil then
+		local from = math.max(at, colon - 32) -- the longest scheme looked for
+		local scheme = string.find(string.sub(text, from, colon - 1), "%a[%w+%.%-]*$")
+		local lead = string.sub(text, 1, if scheme ~= nil then from + scheme - 2 else colon - 1)
+		local site = string.match(text, "^[%w%.%-]+", slash + 1)
+		-- With no site (`file:///a`), the path stays.
+		return lead .. (if site ~= nil then string.gsub(site, "^www%.", "") .. "…" else string.sub(text, slash + 1))
+	end
+	return text
+end
+
+-- C.Agent.markdown of `source`, whose plain text is `plain`: a start that holds
+-- all of `plain`. Links, tables and marks take room that no reader sees, so a
+-- cut at one length could leave out words `plain` has. It ends after a line,
+-- else a word, else a character, and stays the same while a stream adds text.
+local function start_of(source: string, plain: string): string
+	for _, bytes in { LIMIT.text, 2 * LIMIT.text, 4 * LIMIT.text, 8 * LIMIT.text } do
+		local most = 2 * bytes
+		local eol = string.find(source, "\n", bytes, true)
+		local space = string.find(source, "%s", bytes)
+		local start: string
+		if eol ~= nil and eol <= most then
+			start = string.sub(source, 1, eol - 1) .. "\n\n…"
+		elseif space ~= nil and space <= most then
+			start = string.sub(source, 1, space - 1) .. " …"
+		elseif #source > most then
+			start = close_cut(string.sub(source, 1, (utf8.offset(source, 0, most + 1) or 1) - 1) .. "…")
+		else
+			break
+		end
+		if simul.clip(simul.plain(start), LIMIT.text) == plain then
+			local last = if eol ~= nil and eol <= most then eol else space
+			return if last ~= nil and last <= most and string.find(source, "%S", last) == nil then source else start
+		end
+	end
+	-- Cut before it came here (the host's text), or by `head`.
+	local cut = string.sub(source, -3) == "…" or #source > SOURCE_BYTES - 4
+	return if cut then close_cut(source) else source
+end
+
 local function clip_opt(text: string?, max: number): string?
 	if text == nil then
 		return nil
@@ -257,7 +309,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 			if prose ~= plain and string.find(prose, "%S") ~= nil then
 				preview = prose
 			end
-			local start = Progress.clip(source, LIMIT.text)
+			local start = start_of(source, plain)
 			markdown = if start ~= plain then start else nil
 		end
 	end

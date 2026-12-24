@@ -61,8 +61,8 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 	-- when every option has one (cards.css), since the reply's list says what
 	-- each is. "which of these" takes more than one tap, so the ask button
 	-- answers it (lib/v_asks.luau ask_button), not the bar.
-	-- Quick.items leaves "decide" and "advise" out when the agent
-	-- recommends an option: the starred option says the same, by name. The
+	-- Quick.items leaves "advise" out when the agent recommends an
+	-- option: the starred option says the same, by name. The
 	-- bar answers the turn's one ask, whatever steps stand beside it
 	-- (0.186.0, lib/asks.luau Asks.asks).
 	local asked = Asks.asks(Asks.items(agent))

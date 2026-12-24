@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.0
+
+- The built-in quick actions are fewer: **recap**, **hand off** and **test** are gone. **Compact context…** in the card's menu still offers a handoff.
+- **agree** replaces **decide**. It tells the agent to follow its own recommendations, and to choose where it gave none. It shows when the agent offers more, asks an open question or asks several things.
+- **unblock** shows only when the agent is stuck, not after a failed turn.
+- A list you already saved stays as it is. **Restore defaults** in **Settings › Replies** gives you the new one, and **Undo** brings yours back.
+
 ## Changes in 0.475.1
 
 - When you send a failed reply again and it waits for the turn to stop or end, the reply field no longer shows the old error. **×** cancels the send at once, as before.

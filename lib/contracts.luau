@@ -2347,31 +2347,30 @@ end
 -- button text is lowercase (kit C9 exception; user, 2026-11-16: "revert all
 -- the buttons to lower case").
 -- Revision 3 (0.320.0; user, 2026-12-02): specific actions lead and the
--- fallbacks (continue, recap) go last, so ⌃1 is the likely send; explain
--- only for a long reply; recap only once a turn ends (status covers a
--- working agent); decide also for an open ask or several asks; for a
--- report, the steps after it in order (review, show, ship, next?; ship also
+-- fallback (go) goes last, so ⌃1 is the likely send; explain only for a
+-- long reply; for a report, the steps after it in order (review, show, ship,
+-- next?; ship also
 -- when the agent offers more; the user gave their text). Button text is short,
 -- one word where one word is clear (the user: "i prefer shorter or one word
 -- quick actions").
+-- Trimmed by the send counts (0.476.0): agree takes decide's place, hand off
+-- is left to the card's compaction sheet, test and recap are gone, unblock
+-- shows only for a blocker.
 Contracts.ACTIONS = {
 	{ label = "yes", prompt = "yes", when = { "asks" } },
 	{ label = "no", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
-	{ label = "decide", prompt = "You decide: use your best judgement on each question, go ahead, and tell me what you chose.", when = { "choice", "open" } },
+	{ label = "agree", prompt = "All per your recommendations. Where you gave none, choose, go ahead, and tell me what you chose.", when = { "open", "offers" } },
 	{ label = "advise", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
 	{ label = "retry", prompt = "/retry", when = { "failed" } },
-	{ label = "unblock", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "failed", "blocked" } },
+	{ label = "unblock", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "blocked" } },
 	{ label = "review", prompt = "Have a task subagent review the change against the base. Fix real findings, then re-review. Report when it is clean.", when = { "done" } },
 	{ label = "show", prompt = "Show me the change where I can see it: a sandbox, a preview, or screenshots in this chat. Tell me what to check.", when = { "done" } },
 	{ label = "ship", prompt = "Ship it: commit this work and release it the way this project does.", when = { "offers", "done" } },
 	{ label = "next?", prompt = "What else would you improve, and what should we do next? List the best options by value, with your recommendation and brief rationale.", when = { "done" } },
 	{ label = "explain", prompt = "/btw explain your last response for an intelligent but low-context reader. The person reading has not seen your tool calls, your reasoning or the files you opened. Write mostly in the style of ASD-STE100 Simplified Technical English.", when = { "long" } },
-	{ label = "hand off", prompt = "/handoff", when = { "context" } },
 	{ label = "status", prompt = "/btw say in a few words what you are doing now and what is left.", when = { "working" } },
 	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop. Close with a short recap that stands on its own: what you found, what you did, and what is next.", when = { "working" } },
-	{ label = "test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
 	{ label = "go", prompt = ".", when = { "undone" } },
-	{ label = "recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn" } },
 } :: { QuickAction }
 
 -- The states in the order the settings show them: key, short name, and what

@@ -330,37 +330,36 @@ def marks() -> Diagram:
 def quick() -> Diagram:
     d = Diagram("quick", 736, 524, "Which quick replies appear?",
                 "On a classified turn, count only the asks. Steps and waits do not count.",
-                "With only steps or waits, use ship or go. A report gets the buttons review, show, ship and next? in that order. "
-                "With several asks, use the ask tray or decide. A single ask gets replies that fit the request. "
+                "With only steps or waits, use agree, ship or go. A report gets the buttons review, show, ship and next? in that order. "
+                "With several asks, use the ask tray or agree. A single ask gets replies that fit the request. "
                 "A single choice sends immediately. For several choices, the round ask button opens the toggles; review them before sending. "
-                "An open question or several choices also get decide. "
+                "An open question or several choices also get agree. "
                 "Phrase rules, failures and working agents have their own quick replies.")
-    d.box(32, 92, 212, 62, "card", "No asks", ["ship, go, review…"])
+    d.box(32, 92, 212, 62, "card", "No asks", ["agree, ship, go, review…"])
     d.box(32, 166, 212, 62, "ask", "One ask", ["Find the request at right."])
-    d.box(32, 240, 212, 62, "card", "Two or more asks", ["Ask tray, or decide."])
+    d.box(32, 240, 212, 62, "card", "Two or more asks", ["Ask tray, or agree."])
     d.arrow((244, 197), (284, 197))
     d.box(284, 92, 420, 242, "ask", "Replies for one ask", [
         "!Yes or no: choose yes or no.",
         "",
         "!Pick one: choose an item to send its words now.",
-        "No recommendation? Try decide or advise.",
+        "No recommendation? Try advise.",
         "!Pick several: the round ask button opens the toggles.",
-        "Review your draft before sending, or use decide.",
+        "Review your draft before sending, or use agree.",
         "",
-        "!Open question: type in the field, or use decide.",
+        "!Open question: type in the field, or use agree.",
         "!Sign-in: done sends “Done, I signed in.”",
     ], gap=20)
     d.text(32, 366, "Other quick replies", "strong")
     d.box(32, 380, 388, 120, "rule", "Phrase rules or a signal", [
-        "Question: yes or no. Offer: ship or go.",
-        "Failed turn: retry or unblock.",
+        "Question: yes or no. Offer: agree, ship or go.",
+        "Failed turn: retry or go.",
         "Blocked to-do: unblock.",
         "Report: review, show, ship, next?",
     ])
     d.box(436, 380, 268, 120, "card", "Working agent", [
         "status: ask about work.",
         "wrap up: finish the current step.",
-        "test: test after the turn.",
     ])
     return d
 

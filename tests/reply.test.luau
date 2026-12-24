@@ -961,6 +961,36 @@ do
 	check("unfill_rewound: a copy edited back to the same words is yours and stays", back.buf.text == "go on")
 end
 
+-- A refused command comes back with its pastes and images, and a queued send
+-- typed on before its ack keeps its image list.
+do
+	local Pastes = require("../lib/pastes")
+	local Images = require("../lib/images")
+	local files = {}
+	Pastes.set_dir("/p")
+	Pastes.use_fs({ exists = function(p) return files[p] ~= nil end, write = function(p, t) files[p] = t end, read = function(p) return files[p] end })
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(90), 1000)
+	local token = Pastes.attach(draft.buf, string.rep("log line\n", 20), 1000, 1, "g1")
+	local typed_text = "/btw " .. token .. " " .. Images.ICON .. "#1"
+	draft.buf.text, draft.buf.cursor, draft.buf.images = typed_text, utf8.len(typed_text), { "/tmp/shot.png" }
+	local record = Reply.action(ui, draft, 9, 1000, nil, nil, "steer")
+	local dispatch = { draft = record.id, command = "btw" }
+	Reply.on_ack(draft, { status = "confirming", gen = "g1", at = 1001, dispatch = dispatch })
+	Reply.on_ack(draft, { status = "failed", gen = "g1", at = 1004, detail = "omp refused", dispatch = dispatch })
+	local again = Reply.action(ui, draft, 9, 1010, nil, nil, "steer")
+	check("command refused: the retry holds the paste and the image", again ~= nil and again.payload.text == record.payload.text
+		and string.find(again.payload.text, "log line", 1, true) ~= nil and string.find(again.payload.text, "@/tmp/shot.png", 1, true) ~= nil, again and again.payload.text)
+
+	local queued = Reply.draft(ui, agent(91, "working"), 1000)
+	queued.buf.text, queued.buf.cursor, queued.buf.images = "see " .. Images.ICON .. "#1", 6, { "/tmp/a.png" }
+	local sent = Reply.action(ui, queued, 9, 1000, nil, nil, "steer")
+	Reply.insert(queued, " next")
+	Reply.on_ack(queued, { status = "queued", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+	local flight = queued.flights[1]
+	check("queued and typed on: the flight keeps its images", Images.expand(flight.text, flight.images) == sent.payload.text, Images.expand(flight.text, flight.images))
+end
+
 -- A rewind from the card to a message with images: the card says omp drops
 -- them; a message with attachment markers stays in omp's field.
 do

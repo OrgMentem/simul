@@ -1803,6 +1803,7 @@ export type Draft = {
 	-- A send with long pastes (lib/pastes.luau): its pastes as they went (a
 	-- queued send keeps them).
 	sent_pastes: { Paste }?,
+	sent_images: { string }?,
 	-- The agent's prediction while the editor holds it unedited (Reply.sync):
 	-- the card styles it apart and sends it as it is. Any edit makes it text.
 	predicted: string?,

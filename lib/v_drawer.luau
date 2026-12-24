@@ -1439,6 +1439,25 @@ function V.field_base(ui: C.Ui, agent: C.Agent): string?
 	return if group ~= nil then s.fields[key .. "@" .. group] or s.fields[key] else s.fields[key]
 end
 
+-- The node path of the dialog keys' stop in the card at `card`, for the
+-- roster's reveal: the drawer's row or field, else the card's own row.
+function V.stop_path(ui: C.Ui, agent: C.Agent, live: C.Live, stop: AskKeys.Stop, card: string): string?
+	local s = state_of(ui, agent.pane)
+	if s ~= nil and s.card ~= nil and next(s.nodes) ~= nil then
+		for path, node in s.nodes do
+			if node.kind == "row" and node.field == stop.fi and (if stop.n ~= nil then node.n == stop.n else node.other == true) then
+				return path
+			end
+		end
+		return if stop.fi ~= nil then s.fields["f" .. stop.fi] else nil
+	end
+	local ask = card .. ".scroll.inner.ask."
+	if stop.fi ~= nil then
+		return ask .. "g" .. stop.fi .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
+	end
+	return ask .. (if stop.n == nil then "other" elseif live.bare then "o" .. stop.n else "note" .. stop.n)
+end
+
 -- What a focus on `id` in the roster of `ui` opens: the pane, the card's field
 -- key and a note's form field, when `id` is one of the drawer's fields.
 function V.focus_target(ui: C.Ui, id: string): (number?, string?, number?)

@@ -680,6 +680,19 @@ do
 	card = card_of(app_of(ctx), agent)
 	check("a closed dialog card keeps the question under its header", string.find(text_of(Fake.by_key(card, "main")), QUESTION, 1, true) ~= nil and Fake.by_key(card, "askhead") == nil)
 
+	-- The dialog keys scroll to the row under their cursor: each stop has a drawn node.
+	ctx, agent = live_ctx(question(), { open = 102 })
+	do
+		local AskKeys, VDrawer = require("../lib/ask_keys"), require("../lib/v_drawer")
+		local root, dialog, live = app_of(ctx), Model.live(agent)
+		local stops = AskKeys.stops(dialog, live)
+		for n, stop in stops do
+			local path = VDrawer.stop_path(ctx.ui, agent, live, stop, C.path_card(agent.lane, agent.pane))
+			check("the card's own stop " .. n .. " has its row's path", path ~= nil and Fake.path(root, path) ~= nil, tostring(path))
+		end
+		check("the question has stops", #stops > 2)
+	end
+
 	-- Notes: a transparent editor over each pencil, stable through omp's step.
 	ctx, agent = live_ctx(question({ note = { n = 2, text = "after the tag" } }))
 	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")

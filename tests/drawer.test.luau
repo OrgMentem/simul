@@ -207,6 +207,16 @@ do
 	local lit = options_in(paths(VDrawer.card(ctx, agent, stub_field), FORM))
 	check("the cursor on Other… lights its row", lit ~= nil and string.find(tostring(lit.node.p.selected), tostring(lit.node.c[4].p.key), 1, true) ~= nil,
 		if lit ~= nil then tostring(lit.node.p.selected) else "no list")
+	-- The roster scrolls to the row under the cursor: each stop has a drawn node.
+	local nodes = paths(VDrawer.card(ctx, agent, stub_field), FORM)
+	for n, stop in stops do
+		local path = VDrawer.stop_path(ctx.ui, agent, live :: C.Live, stop, C.path_card("needs", FORM))
+		local at: any = nil
+		for _, entry in nodes do
+			if entry.path == path then at = entry.node end
+		end
+		check("stop " .. n .. " has its row's path", at ~= nil and (stop.kind ~= "option" or at.k == "item"), tostring(path))
+	end
 	ctx.ui.ask_keys = nil
 end
 

@@ -5797,6 +5797,15 @@ local function ask_stop(roster: Roster): (C.Agent?, C.Dialog?, C.Live?, AskKeys.
 	return agent, dialog, live, if at ~= nil then AskKeys.stops(dialog, live)[at] else nil
 end
 
+-- Scrolls the open card to the row under the cursor, if it is out of view.
+local function ask_reveal(roster: Roster)
+	local agent, _, live, stop = ask_stop(roster)
+	if agent ~= nil and live ~= nil and stop ~= nil then
+		local path = require("./lib/v_drawer").stop_path(roster.ui, agent, live, stop, card_path(roster, agent))
+		if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
+	end
+end
+
 -- space (`dialog-pick`): the option under the cursor as a tap on it does (a
 -- single-select question's answer, a check, a form's pick), or the field of
 -- your own opens; on the review or a hidden question, its button.
@@ -8252,12 +8261,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_form_option(roster, value)
 	elseif act == "dialog-focus" then
 		ask_focus(roster)
+		ask_reveal(roster)
 	elseif act == "dialog-leave" then
 		roster.ui.ask_keys = nil
 	elseif act == "dialog-move" then
 		local agent, dialog, live = ask_stop(roster)
 		if agent ~= nil and dialog ~= nil and live ~= nil then
 			AskKeys.move(roster.ui, agent, dialog, live, n or 1)
+			ask_reveal(roster)
 		end
 	elseif act == "dialog-pick" then
 		ask_pick(roster)

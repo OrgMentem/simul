@@ -217,6 +217,17 @@ do
 		end
 		check("stop " .. n .. " has its row's path", at ~= nil and (stop.kind ~= "option" or at.k == "item"), tostring(path))
 	end
+	-- A pick makes the card's own copy of the form, which may word it otherwise
+	-- and show a row more or less: the cursor stays on its row.
+	AskKeys.focus(ctx.ui, agent, dialog :: C.Dialog, live :: C.Live)
+	AskKeys.move(ctx.ui, agent, dialog :: C.Dialog, live :: C.Live, #stops - 1)
+	local reworded, shorter = table.clone(dialog :: C.Dialog), clone(live)
+	reworded.question = "Worded otherwise"
+	shorter.fields[1].other = false
+	local at = AskKeys.at(ctx.ui, agent, reworded, shorter) :: number
+	local row = AskKeys.stops(reworded, shorter)[at]
+	check("the cursor stays on its row when the card's copy changes", at == #stops - 1
+		and row.kind == stops[#stops].kind and row.fi == stops[#stops].fi and row.n == stops[#stops].n, tostring(at))
 	ctx.ui.ask_keys = nil
 end
 

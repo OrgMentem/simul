@@ -2015,8 +2015,9 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- when the field shows.
 export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, back_to: Dialog?, cancel: boolean?, key: string?, since: number? }
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
--- stop `at` belongs to.
-export type AskKeys = { pane: number, question: string, at: number }
+-- stop `at` belongs to, and that stop (`row`), which keeps its place when a
+-- row above it comes or goes.
+export type AskKeys = { pane: number, question: string, at: number, row: { kind: string, n: number?, fi: number? }? }
 -- A note sent from the card on a plain ask, shown under its option until
 -- omp's list shows it (lib/saving.luau): the send's record `id`, the
 -- question, option `n`, the note as the list shows it, the last options step

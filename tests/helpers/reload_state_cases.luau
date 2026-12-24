@@ -570,5 +570,16 @@ return { run = function(R)
 	end
 	H.values[Moves.KEY] = nil
 
+	-- A release that adds a settings row keeps the quick action you edit.
+	local ViewState = require("../../lib/view_state")
+	local rows = Sheets.layout()
+	local count = #string.split(rows, ",")
+	local saved_view = ViewState.dump({ sheet = { kind = "settings", sel = count + 2, page = 4, edit = { label = { text = "typed", cursor = 5 } } },
+		drafts = {} }, nil, nil, rows)
+	local restored = { drafts = {} }
+	ViewState.restore(saved_view, restored, "added:1," .. rows)
+	T.check("an unsaved quick action edit moves with the rows", restored.sheet ~= nil and restored.sheet.sel == count + 3
+		and restored.sheet.edit ~= nil and restored.sheet.edit.label.text == "typed")
+
 	T.done()
 end }

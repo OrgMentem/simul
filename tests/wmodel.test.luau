@@ -253,6 +253,7 @@ do
 	local asleep, awake = find(list, 8), find(list, 9)
 	check("a hibernated agent keeps its model, role, level and context size", asleep.current_model == "a/m" and asleep.model_role == "slow"
 		and asleep.effort_configured == "auto" and asleep.context_tokens == 12000 and asleep.context_window == 200000 and asleep.compact_server == true)
+	check("a hibernated agent keeps its context meter from what it last ran on", asleep.context == 0.06 and asleep.context_total == "200K")
 	check("an awake one without its feed shows none", awake.current_model == nil and awake.effort_configured == nil and awake.context_tokens == nil)
 end
 

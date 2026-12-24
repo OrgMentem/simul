@@ -815,6 +815,12 @@ function WModel.build(input: Input): C.List?
 			row.effort, row.effort_configured, row.omp_keys = last.effort, last.effort_configured, last.keys
 			row.model_images, row.spotlight = last.images, last.spotlight
 			row.context_tokens, row.context_window = last.tokens, last.window
+			-- The meter too, when this window read none before it slept
+			-- (after a reload): a value it holds replaces this below.
+			if last.tokens ~= nil and last.window ~= nil and last.window > 0 then
+				row.context = math.clamp(last.tokens / last.window, 0, 1)
+				row.context_total = Feed.compact(last.window)
+			end
 			row.compaction, row.compact_server = last.compaction, last.compact_server
 			row.model_key = last.model or row.model_key
 		end

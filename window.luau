@@ -212,7 +212,7 @@ local projects: { [string]: { name: string, home: string? } } = {}
 -- each is nil for a pane that reports none, which is asked again like any other.
 -- `drawn` is whether the pane had a surface at that read (nil when the read
 -- failed).
-local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number } } = {}
+local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number, shown: simul.Context? } } = {}
 -- When each listed omp was first seen bare (no model, no surface), by pane
 -- (`simul.undrawn`).
 local blank: { [number]: number } = {}
@@ -1232,9 +1232,13 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	for _, agent in order do
 		if agent.state ~= "exited" and agent.state ~= "parked" then
 			live[agent.pane] = true
-			-- Keep the pane's undo records. Its surface returns only after wake.
-			if agent.sleep == "asleep" then continue end
 			local held = contexts[agent.pane]
+			-- Keep the pane's undo records. Its surface returns only after wake,
+			-- so its meter stays at what the card last showed.
+			if agent.sleep == "asleep" then
+				agent.context = if held then held.shown else nil
+				continue
+			end
 			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
 			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
 			local waiting = agent.state == "waiting_input"
@@ -1288,6 +1292,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			else
 				agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
 			end
+			if held then held.shown = agent.context end
 			-- The feed says whether the composer is empty (§4.14); the ghost
 			-- text itself is display, read from the screen.
 			agent.prediction = if held then simul.prediction(held.composer, agent.state, Feed.composer(if facts ~= nil then facts.feed else nil, now)) else nil

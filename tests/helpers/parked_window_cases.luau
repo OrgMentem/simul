@@ -205,6 +205,10 @@ function reads(api)
 		if row.context == nil then without += 1 end
 	end
 	check("every pane gets a surface read within three polls", without == 0)
+	T.ms += 3000
+	local asleep = agent(1, "asleep")
+	api.contexts(cx, { asleep }, nil)
+	check("a hibernated agent keeps its context meter", asleep.context ~= nil and asleep.context.value == 0.42)
 end
 
 function T.run(api, half)

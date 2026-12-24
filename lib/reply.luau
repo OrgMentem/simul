@@ -117,7 +117,7 @@ end
 -- you pressed Send for, as you edit it. A Send of the field, a send taken
 -- back into it, emptying it or a dialog's own text there ends it.
 function Reply.release(draft: C.Draft)
-	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.waits_at = nil, nil, nil, nil, nil
 end
 
 -- Before a dialog's field takes the reply field: your reply waits in a row

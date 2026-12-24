@@ -732,5 +732,48 @@ return { run = function(R)
 		T.check("a Send the cold cache holds ends the stop's wait", draft.stopping == nil and draft.after_turn == nil)
 	end
 
+	-- A quick action still on its way at the turn's end: the waiting message
+	-- goes after its ack, and not never.
+	for _, answered in { true, false } do
+		local first
+		block, draft, first = holding(function(agent)
+			agent.state, agent.lane = "working", "working"
+		end)
+		block.ui.view, block.ui.lane, block.ui.open = "agents", "working", 101
+		Reply.replace(draft, "stop and do X")
+		R.send(block, 101, nil, "interrupt")
+		R.send(block, 101, "continue", "steer")
+		local quick
+		for _, r in block.outbox do
+			if r.act == "send" then quick = r end
+		end
+		local idle = copy(first)
+		for _, a in idle.agents do
+			if a.pane == 101 then a.state, a.lane = "idle", "idle" end
+		end
+		R.adopt(block, idle, now)
+		R.stopped(block)
+		T.check("the wait stands while the quick action is on its way", draft.stopping == true and draft.waits_at ~= nil, draft.detail)
+		local function sent()
+			local n = 0
+			for _, r in block.outbox do
+				if r.act == "send" and r.id ~= quick.id and r.payload.text == "stop and do X" then n += 1 end
+			end
+			return n
+		end
+		if answered then
+			R.absorb(block, quick.id, { status = "sent", gen = quick.gen, at = now })
+			R.stopped(block)
+			H.clock += C.TIME.settle_ms + C.TIME.feed_again_ms
+			R.stopped(block)
+			T.check("and then the message goes", sent() == 1 and draft.stopping == nil, tostring(sent()))
+		else
+			draft.waits_at = os.time() - 3600
+			R.stopped(block)
+			T.check("an outcome that never comes ends the wait", sent() == 0 and draft.stopping == nil and draft.waits_at == nil
+				and string.find(block.ui.notice.text, "was not sent", 1, true) ~= nil)
+		end
+	end
+
 	T.done()
 end }

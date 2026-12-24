@@ -5343,6 +5343,22 @@ send_stopped = function(roster: Roster): boolean
 				-- An image still being saved: the hold stays, "interrupt and
 				-- send" too.
 				if roster.pasting[draft.buf] ~= nil then continue end
+				-- Another send of this draft's (a quick action's) ends first:
+				-- the field takes no second one. One that gets no answer in
+				-- time ends the wait instead.
+				if Reply.in_flight(draft) then
+					draft.waits_at = draft.waits_at or now
+					if now - draft.waits_at < C.TIME.stop_wait_s then
+						draft.settle_at = tern.now() + C.TIME.feed_again_ms
+					else
+						Reply.release(draft)
+						notice(roster, "The waiting message was not sent: the send before it got no answer. It stays in the field")
+						save_now(roster)
+						changed = true
+					end
+					continue
+				end
+				if draft.waits_at ~= nil then draft.waits_at, draft.settle_at = nil, nil end
 				-- Tern lists omp idle a little before it names a new
 				-- session's file (/new). omp's feed tells: a turn it ended
 				-- reads idle and the hold goes at once; through /new the old

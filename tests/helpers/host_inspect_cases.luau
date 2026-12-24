@@ -231,6 +231,14 @@ function Cases.run()
 	local gone = host.links()[7]
 	check("a closed window's last answer links nothing", gone == nil or gone.path ~= two, if gone then gone.path else nil)
 
+	-- A window Tern keeps no sessions for any more (the background look): its
+	-- map counts for nothing.
+	H.values["omp_v1:2"] = { ["7"] = "/w/p7" }
+	H.values.background = { closed = {}, gone = { "2" }, panes = {} }
+	soon()
+	check("the map of a window that closed for good links nothing", host.links()[7] == nil)
+	H.values["omp_v1:2"] = nil
+
 end
 
 return Cases

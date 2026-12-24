@@ -376,12 +376,19 @@ end
 -- The omp panes the windows reported (pane and working directory), from kv:
 -- each window's map, of panes Tern lists. A closed window's map is its last
 -- word, so once a background look read that window, only the panes it found
--- an omp in count. An open window's map wins over a closed one's, and both
+-- an omp in count; that of a window it found no sessions kept for counts for
+-- nothing. An open window's map wins over a closed one's, and both
 -- over `omp`, which a window half of an older Simul still writes.
 local function omp_panes(): { { pane: number, cwd: string } }
 	local bg = tern.kv.get(BACKGROUND_KEY)
 	local looked: { [string]: boolean } = {}
 	local running: any = {}
+	local gone: { [string]: boolean } = {}
+	if type(bg) == "table" and type(bg.gone) == "table" then
+		for _, key in bg.gone do
+			gone[key] = true
+		end
+	end
 	if type(bg) == "table" and type(bg.closed) == "table" and type(bg.panes) == "table" then
 		running = bg.panes
 		for _, key in bg.closed do
@@ -410,7 +417,7 @@ local function omp_panes(): { { pane: number, cwd: string } }
 			local window = Contracts.window_arg(name)
 			-- Before the first inspect no window is known to be closed.
 			local open = next(background_windows) == nil or background_windows[window] == true
-			if open == open_ones then
+			if open == open_ones and (open or not gone[window]) then
 				take(Contracts.omp_key(window), if not open and looked[window] then window else nil)
 			end
 		end
@@ -2847,14 +2854,16 @@ end
 -- window asked (its `at` then tells the window the look is newer than its act).
 -- `closed` (the keys Tern keeps sessions under for a closed window) goes with
 -- it: a window drops such a window's summary from its note at once, not when
--- the summary goes stale a minute later.
-local function publish_background(found: { [string]: any }, closed: { string }, now: number, asked: boolean)
+-- the summary goes stale a minute later. `gone`: the keys no window has any
+-- more, whose omp pane maps count for nothing (omp_panes).
+local function publish_background(found: { [string]: any }, closed: { string }, gone: { string }, now: number, asked: boolean)
 	if not primary.owns() then return end
 	table.sort(closed)
-	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",")
+	table.sort(gone)
+	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",") .. "\n" .. table.concat(gone, ",")
 	if encoded ~= background_published or asked then
 		background_published = encoded
-		require("./lib/kv").set(host_api, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
+		require("./lib/kv").set(host_api, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), gone = tern.json.array(gone), panes = found })
 	end
 end
 
@@ -2895,10 +2904,14 @@ local function run_background(asked: boolean)
 			-- The keys that answered (sessions, or none): what the closed
 			-- sessions take as evidence for a closed window's pane.
 			local answered: { [string]: boolean } = {}
+			local gone: { string } = {}
 			for line in string.gmatch(result.stdout, "[^\n]+") do
 				local none = string.match(line, "^@@%- %[([^%]]*)%]$")
 				if none ~= nil then
 					answered[none] = true
+					if not open[none] then
+						table.insert(gone, none)
+					end
 				end
 				local key, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
 				local ok, info = false, nil
@@ -2947,7 +2960,7 @@ local function run_background(asked: boolean)
 			local panes: { [number]: boolean } = {}
 			for pane in since do panes[pane] = true end
 			Background.keep(panes, looked, open)
-			Background.last = { found = found, closed = closed }
+			Background.last = { found = found, closed = closed, gone = gone }
 			-- Every closed window's key answered: its running sessions are known.
 			local complete = true
 			for i = 6, #args do
@@ -2969,7 +2982,7 @@ local function run_background(asked: boolean)
 					Proc.live = nil
 				end
 			end
-			local published, failure = pcall(publish_background, found, closed, now, asked)
+			local published, failure = pcall(publish_background, found, closed, gone, now, asked)
 			if published then
 				Proc.background_ok = math.max(Proc.background_ok, launched)
 				Proc.background_gen += 1
@@ -3007,7 +3020,7 @@ local function check_background()
 	local last = Background.last
 	if last ~= nil and ok_done and Background.apply_done(done) then
 		Background.refresh(last.found, os.time())
-		local stored, failure = pcall(publish_background, last.found, last.closed, os.time(), true)
+		local stored, failure = pcall(publish_background, last.found, last.closed, last.gone, os.time(), true)
 		if not stored then
 			warn_once("background-publish", "cannot store the background agents", tostring(failure))
 		end

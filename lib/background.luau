@@ -86,7 +86,7 @@ end
 
 -- The last look as the host half stores it (`found`: kv `background` panes by
 -- pane key; `closed`: the closed windows' keys), for `refresh` after `done`.
-Background.last = nil :: { found: { [string]: any }, closed: { string } }?
+Background.last = nil :: { found: { [string]: any }, closed: { string }, gone: { string } }?
 
 -- `seen` and `needs` again for each row of `found`, after a `done`.
 function Background.refresh(found: { [string]: any }, now: number)

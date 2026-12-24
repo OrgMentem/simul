@@ -993,10 +993,10 @@ function simul.remember(recent: { number }, pane: number?, alive: { [number]: bo
 end
 
 -- The agent to go back to: the most recently focused one that is not
--- `focused`, or nil when there is none.
-function simul.previous_agent(recent: { number }, focused: number?): number?
+-- `focused` and passes `shown`, or nil when there is none.
+function simul.previous_agent(recent: { number }, focused: number?, shown: ((number) -> boolean)?): number?
 	for _, pane in recent do
-		if pane ~= focused then
+		if pane ~= focused and (shown == nil or shown(pane)) then
 			return pane
 		end
 	end

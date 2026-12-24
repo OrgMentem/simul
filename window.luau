@@ -2380,7 +2380,7 @@ local function poll(cx: WindowCx)
 	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	-- The transcript may have moved a start back (`simul.state_began`).
 	simul.sort(list)
-	if away == nil or #list > 0 then report_omp(cx:window_key(), list, locals) end
+	if away == nil or #rows > 0 then report_omp(cx:window_key(), list, locals) end
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, view, found)
 	-- Experimental (the `auto_dismiss` setting): a finished turn the judge reads
@@ -3182,11 +3182,10 @@ end
 local function jump_recent(cx: WindowCx)
 	poll_if_due(cx)
 	local focused = cx.session:focused()
-	local history = {}
-	for _, pane in recent do
-		if Cross.matches(pane) then table.insert(history, pane) end
-	end
-	local pane = simul.previous_agent(history, focused)
+	-- The history can hold the daemon's agents while this window is without it.
+	local pane = simul.previous_agent(recent, focused, function(other: number): boolean
+		return Cross.matches(other) and Model.by_pane(agents, other) ~= nil
+	end)
 	local target = if pane ~= nil then Model.by_pane(agents, pane) else nil
 	if target == nil then
 		cx:toast("info", "No previous agent yet")

@@ -544,6 +544,7 @@ do
 	r = simul.remember(r, 1, alive, 8)
 	check("pressed again it goes back", simul.previous_agent(r, 1) == 2)
 	check("from a pane that is not an agent, the last agent", simul.previous_agent(r, 77) == 1)
+	check("an agent this window does not list is skipped", simul.previous_agent({ 3, 1, 2 }, 3, function(pane) return pane ~= 1 end) == 2)
 	check("closed agents drop out and the list is capped", table.concat(simul.remember({ 3, 2, 1 }, nil, { [3] = true, [1] = true }, 1), ",") == "3")
 end
 

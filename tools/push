@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Check every commit that public main does not have yet, then push one commit to it.
 
-usage: tools/push COMMIT [--check] [--seen PATH]...
+usage: tools/push COMMIT [--check] [--seen PATH[@OID]]...
 
 The check fetches public main and needs it to be an ancestor of COMMIT, with
 one root. It reads every commit in between, merges included, not only the end
 state: message, author and committer, every path of each tree, submodules, link
 targets, every new file against the private lists, and gitleaks. A new image or
-other binary file stops it until --seen names the file: open it first.
+other binary file stops it until --seen names it: open it first. --seen PATH
+names only the version at COMMIT's tip. Name an older or deleted version as
+PATH@OID, with the object ID that the finding prints.
 
 --check does everything except the push. The push sends COMMIT to main without
 force or tags, and fails if main moved after the check.
@@ -47,6 +49,7 @@ def check(policy, base, commit, commits, seen):
     scan = Scan(policy)
     new = {line.split(" ", 1)[0] for line in oids("--objects", commit, f"^{base}")}
     checked, wanted = set(), []
+    tip = {path: oid for _, _, oid, path in tree_entries(commit)}
     for sha in commits:
         scan.commit(sha)
         for mode, kind, oid, path in tree_entries(sha):
@@ -62,8 +65,15 @@ def check(policy, base, commit, commits, seen):
     blobs = read_blobs(oid for _, _, oid, _ in wanted)
     for sha, mode, oid, path in wanted:
         scan.content(path, sha, blobs[oid], path=path, oid=oid if oid in new else None)
-        if mode != "120000" and path not in seen and needs_a_look(path, blobs[oid]):
-            scan.add(path, sha, "new binary file: open it, then pass --seen with its path", key=(path, oid))
+        if mode == "120000" or not needs_a_look(path, blobs[oid]):
+            continue
+        at_tip = tip.get(path) == oid
+        if (at_tip and path in seen) or any(f"{path}@{oid[:end]}" in seen for end in range(12, len(oid) + 1)):
+            continue
+        how = ("open it, then pass --seen with its path" if at_tip else
+               f"not the version at the tip: open it (git cat-file blob {oid[:12]} >FILE), "
+               f"then pass --seen PATH@{oid[:12]}")
+        scan.add(path, sha, f"new binary file {oid[:12]}: {how}", key=(path, oid))
     return scan.report()
 
 
@@ -105,8 +115,8 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("commit", metavar="COMMIT")
     parser.add_argument("--check", action="store_true", help="check, do not push")
-    parser.add_argument("--seen", action="append", default=[], metavar="PATH",
-                        help="a new binary file that someone has looked at")
+    parser.add_argument("--seen", action="append", default=[], metavar="PATH[@OID]",
+                        help="a new binary file that someone has looked at; PATH alone means the tip's version")
     try:
         return run(parser.parse_args())
     except Stop as error:

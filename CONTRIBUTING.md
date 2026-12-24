@@ -112,9 +112,12 @@ Send the maintainer's commits to public `main` with `tools/push`, never with
 `tools/push` checks every commit above public `main`, its message, author,
 paths, link targets and new files, against the private lists and Gitleaks.
 Then it pushes that one commit to `main`. It stops at a new image or other
-binary file until you have opened the file and name it with `--seen PATH`. It
-stops without the private lists. It guards against accidents, not against a
-deliberate workaround.
+binary file until you have opened the file and name it with `--seen PATH`.
+`--seen PATH` covers only the version at the tip of the commit. For an older or
+deleted version, open the object that the report names
+(`git cat-file blob OID >FILE`) and pass `--seen PATH@OID`. It stops without
+the private lists. It guards against accidents, not against a deliberate
+workaround.
 
 To check each commit message as you write it, link the hook once in the
 checkout:

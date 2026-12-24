@@ -126,6 +126,26 @@ run tools/push --seen shot.png HEAD
 [ "$rc" = 0 ] && [ "$(remote refs/heads/main)" = "$(git rev-parse HEAD)" ] || fail "--seen: $out"
 ok '--seen names a looked-at binary file'
 
+# --seen PATH covers the tip's version alone, also for a path with an @.
+fresh
+printf '\0one' >icon@2x.png
+commit 'Add an icon'
+one=$(git rev-parse --short=12 HEAD:icon@2x.png)
+printf '\0two' >icon@2x.png
+commit 'Redraw the icon'
+printf '\0gone' >old.png
+commit 'Add a capture'
+gone=$(git rev-parse --short=12 HEAD:old.png)
+git rm -q old.png
+git commit -qm 'Remove it'
+run tools/push --seen icon@2x.png --seen old.png HEAD
+[ "$rc" = 1 ] && [[ $out == *'2 finding(s)'* && $out == *"--seen PATH@$one"* && $out == *"--seen PATH@$gone"* ]] ||
+	fail "--seen PATH waived an unopened version: $out"
+[ "$(remote refs/heads/main)" = "$base" ] || fail 'pushed an unopened version'
+run tools/push --seen icon@2x.png --seen "icon@2x.png@$one" --seen "old.png@$gone" HEAD
+[ "$rc" = 0 ] && [ "$(remote refs/heads/main)" = "$(git rev-parse HEAD)" ] || fail "--seen PATH@OID: $out"
+ok '--seen PATH@OID names an older or deleted version'
+
 fresh
 git checkout -q --orphan other
 git rm -qrf .

@@ -145,6 +145,34 @@ function polls(api)
 	api.dismiss(cx, 10, "wake")
 	local woken = poll()
 	check("a woken card needs you again", woken.dismissed == nil and woken.snoozed == nil and woken.placed_lane == "needs")
+
+	-- Another window lists the pane, so `since` holds its spell, not dismissed.
+	-- One poll in one piece, one that waits at a safe point.
+	local function sliced()
+		T.ms += 3000
+		local state, step = api.Cross.slice, 0
+		local clock = state.clock
+		state.clock = function() step += 20; return step end
+		local waits = 0
+		while api.Cross.Slice.step(state, cx, api.poll) == "waiting" do waits += 1 end
+		state.clock = clock
+		assert(waits > 0, "the poll did not wait")
+		return card()
+	end
+	T.store.background_done = { ["10"] = os.time() }
+	T.store.since = { ["10"] = { state = "idle", at = t - 30, seen = t, from = "working" } }
+	check("a dismissed unlisted card stays dismissed", poll().dismissed == true)
+	T.store.since = { ["10"] = { state = "idle", at = t - 30, seen = t, from = "working" } }
+	check("also at a poll that waits at a safe point", sliced().dismissed == true)
+	-- That window's snooze counts here, at every poll.
+	T.store.background_done = nil
+	T.store.since = { ["10"] = { state = "idle", at = t - 30, seen = os.time(), from = "working", dismissed = true, dismissed_at = os.time(), snoozed = true } }
+	check("another window's snooze of the pane shows at a poll that does not wait", poll().snoozed == true)
+	-- A later dismissal here is the newer word.
+	T.store.since["10"].dismissed_at, T.store.since["10"].seen = os.time() - 20, os.time()
+	T.store.background_done = { ["10"] = os.time() }
+	local newer = poll()
+	check("a newer dismissal here outlasts that window's older snooze", newer.dismissed == true and newer.snoozed == nil)
 	T.store = {}
 end
 

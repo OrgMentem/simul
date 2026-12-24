@@ -2367,16 +2367,20 @@ local function poll(cx: WindowCx)
 	-- After a safe point, take dismissals and finished turns from fresh state.
 	-- A card built before another window stored the pane's exit acts on the
 	-- spell the exit holds (`simul.acted`).
+	-- An unlisted agent takes a dismissal or snooze another window keeps in
+	-- `since` at every poll, unless its own done mark is newer.
 	local current = times
 	if waited then
 		local ok, raw = require("./lib/kv").fresh(tern, SINCE_KEY)
 		if ok then current = simul.since(raw) end
-		for _, agent in list do
+	end
+	for _, agent in list do
+		if waited or agent.unlisted then
 			local entry = current[tostring(agent.pane)]
 			if entry ~= nil and agent.state ~= "exited" then
 				entry = simul.acted(entry)
 			end
-			if entry ~= nil then
+			if entry ~= nil and (not agent.unlisted or (entry.dismissed == true and (entry.dismissed_at or 0) >= (agent.dismissed_at or 0))) then
 				agent.read = entry.read
 				agent.dismissed = entry.dismissed
 				agent.dismissed_at = entry.dismissed_at

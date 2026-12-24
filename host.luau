@@ -256,7 +256,7 @@ local Proc = {
 	restored = { turns = false, cache = false, past = fixture.enabled },
 	restore_at = -math.huge,
 	moves = {} :: { [number]: number },
-	parted = {} :: { [number]: { facts: Contracts.TurnFacts?, settled: { turn: string, reason: Contracts.Reason, at: number? }?, at: number } },
+	parted = {} :: { [number]: { facts: Contracts.TurnFacts?, settled: { turn: string, reason: Contracts.Reason, session: string?, forked: { string }?, cleared: boolean?, at: number? }?, at: number } },
 	-- The idle lane's closed sessions (lib/recent_closed.luau), set below:
 	-- `look_closed` after each inspect, `closed_busy` while the other open
 	-- windows' inspect runs.
@@ -1033,7 +1033,7 @@ local turns_stamp = 0
 -- `pending` holds the turns waiting for the classifier.
 -- `at` is when the turn's message was written (`turn_at`), for the requests a
 -- later reminder points back to (Reasons.earlier).
-local settled: { [number]: { turn: string, reason: Contracts.Reason, at: number? } } = {}
+local settled: { [number]: { turn: string, reason: Contracts.Reason, session: string?, forked: { string }?, cleared: boolean?, at: number? } } = {}
 local attempted: { [number]: string } = {}
 local pending: { [number]: { turn: string, at: number, wait: boolean? } } = {}
 -- The turn whose classifier input fell back to the feed's reply ends, by pane
@@ -1047,7 +1047,7 @@ local classifying: { [number]: boolean } = {}
 -- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
 -- reason whose turn is still the pane's finished turn, so no turn is classified
 -- twice across reloads. Each is used on the pane's first fold or never.
-local stored: { [number]: { turn: string, reason: Contracts.Reason, at: number? } } = {}
+local stored: { [number]: { turn: string, reason: Contracts.Reason, session: string?, forked: { string }?, cleared: boolean?, at: number? } } = {}
 -- Retry each cold value independently. Acquisition must continue if a stored
 -- file is unavailable; each publisher waits for restoration or complete new data.
 local function restore_values()
@@ -1067,7 +1067,7 @@ local function restore_values()
 					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) then
 						if link == nil or link.facts == nil then carried_turns[pane] = facts end
 						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
-							stored[pane] = { turn = facts.turn, reason = facts.reason, at = facts.turn_at }
+							stored[pane] = { turn = facts.turn, reason = facts.reason, session = facts.omp_session, forked = facts.forked_from, at = facts.turn_at }
 						end
 						local seed = Reasons.midturn_seed(facts.midturn)
 						if seed ~= nil then
@@ -1323,8 +1323,10 @@ end
 
 -- Keeps `reason` as the reason of `turn` and puts it on the pane's facts. A
 -- reason that points back to an earlier message keeps the requests of the
--- pane's turn before (Reasons.earlier); the same turn recorded again keeps
--- what it had.
+-- pane's turn before (Reasons.earlier), unless that turn is of another
+-- conversation (/new, /resume, another omp in the pane): neither session
+-- continues the other, by a feed that says what it continues. The same turn
+-- recorded again keeps what it had.
 local function record(pane: number, turn: string, reason: Contracts.Reason, facts: Contracts.TurnFacts)
 	if reason.open_todos == nil then
 		reason.open_todos = open_todos(facts)
@@ -1332,10 +1334,12 @@ local function record(pane: number, turn: string, reason: Contracts.Reason, fact
 	local before = settled[pane]
 	if before ~= nil and before.turn == turn then
 		reason.earlier = reason.earlier or before.reason.earlier
-	elseif before ~= nil then
+	elseif before ~= nil and not before.cleared and (before.session == nil or facts.omp_session == nil or before.session == facts.omp_session
+		or table.find(facts.forked_from or {}, before.session) ~= nil or table.find(before.forked or {}, facts.omp_session) ~= nil
+		or facts.feed == nil or facts.feed.forked_from == nil) then
 		reason.earlier = Reasons.earlier(before.reason, before.at, reason)
 	end
-	settled[pane] = { turn = turn, reason = reason, at = facts.turn_at }
+	settled[pane] = { turn = turn, reason = reason, session = facts.omp_session, forked = facts.forked_from, at = facts.turn_at }
 	local link = sources()[pane]
 	if link ~= nil and link.facts ~= nil and link.facts.turn == turn then
 		link.facts.reason = reason
@@ -1846,6 +1850,12 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 	Classify.settle_mid(pane, facts)
 	local turn = facts.turn
 	if turn == nil then
+		-- `/clear` begins another conversation: its reminders point back to
+		-- nothing before it. The turn itself can come back (/resume, Undo).
+		local last = settled[pane]
+		if last ~= nil and facts.cleared ~= nil and facts.forked_from == nil and facts.feed ~= nil and facts.feed.tree == nil then
+			last.cleared = true
+		end
 		return
 	end
 	-- After a reload: the reason stored for this very turn is reused, so the
@@ -1877,7 +1887,9 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 	end
 	local known = settled[pane]
 	if known ~= nil and known.turn == turn then
-		facts.reason = known.reason
+		facts.reason, known.cleared = known.reason, nil
+		-- A fork and its original can end with the same turn.
+		if facts.omp_session ~= nil then known.session, known.forked = facts.omp_session, facts.forked_from end
 		return
 	end
 	facts.reason = nil

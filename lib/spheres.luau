@@ -1461,8 +1461,9 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 	if source then
 		local bare: any = { home = reg.home, markers = {}, has_remotes = false }
 		local from = Spheres.project_facts(source, nil, fs, bare, nil, nil, nil, real_folder)
-		-- No source root: the checkout has no Git and lies in a repository around the mount.
-		local keys = if source_root == nil then {} elseif source_root ~= source then Spheres.project_facts(source_root, nil, fs, bare, nil, nil, nil, real_folder).project_keys else from.project_keys
+		-- No source root: the checkout has no Git and lies in a repository around the
+		-- mount. The source is then its own project.
+		local keys = if source_root and source_root ~= source then Spheres.project_facts(source_root, nil, fs, bare, nil, nil, nil, real_folder).project_keys else from.project_keys
 		for _, anchor_path in from.anchors do
 			if not table.find(facts.anchors, anchor_path) then table.insert(facts.anchors, anchor_path) end
 		end

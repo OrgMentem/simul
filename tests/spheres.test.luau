@@ -251,7 +251,11 @@ do
 	local above = at("/u/checkouts/notes")
 	check("an ovnfs checkout without Git keeps its source when a repository holds the mount",
 		shape(above) == "/u/checkouts/notes /u/work/notes | /u" and Spheres.which(above, reg, "/u").display == "work", shape(above))
-	files["/u/.git"] = nil
+	files["/u/.git"], files["/u/checkouts/.git"] = nil, ""
+	above = at("/u/checkouts/notes")
+	check("the source is its own project when a repository holds only the mount",
+		shape(above) == "/u/checkouts/notes /u/work/notes | /u/checkouts /u/work/notes", shape(above))
+	files["/u/checkouts/.git"] = nil
 	files["/u/checkouts/fix/wt/.git"] = files["/u/linked/.git"]
 	files["/u/work/app"] = ""
 	files["/u/work/app/wt"], files["/u/work/app/wt/.git"] = "", files["/u/linked/.git"]

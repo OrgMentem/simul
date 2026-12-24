@@ -459,6 +459,12 @@ describe("anchors", () => {
 			const above = projectFacts(path.join(mount, "notes"));
 			expect([above.anchors, above.project_keys]).toEqual([[path.join(mount, "notes"), plain], [dir]]);
 			fs.rmSync(path.join(dir, ".git"), { recursive: true });
+			git(mount, "init", "-q");
+			fs.writeFileSync(path.join(mount, "notes/a.md"), "");
+			fs.writeFileSync(path.join(plain, "a.md"), "");
+			// A placement of the source still applies, also to a file in it.
+			for (const p of ["notes", "notes/a.md"]) expect(projectFacts(path.join(mount, p)).project_keys).toEqual([mount, plain]);
+			fs.rmSync(path.join(mount, ".git"), { recursive: true });
 			// The name comes back with another source; then the source folder goes away.
 			save({ fix: linked });
 			expect(projectFacts(path.join(mount, "fix")).anchors).toEqual([path.join(mount, "fix"), linked, repo]);

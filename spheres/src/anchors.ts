@@ -254,15 +254,18 @@ function gitRemotes(common: string): string[] {
 // A plain git init creates these paths without depending on the template directory.
 const initMarkers: Record<string, true> = { ".git": true, ".git/HEAD": true, ".git/config": true, ".git/objects": true, ".git/refs": true };
 
+/** The project root of a path outside Git: the folder itself, or the folder of a file. */
+function plainRoot(real: string): string {
+	try {
+		if (fs.statSync(real, { throwIfNoEntry: false })?.isFile()) return path.dirname(real);
+	} catch { /* The anchor still applies when permissions hide the path type. */ }
+	return real;
+}
+
 export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"]; kataUnavailable?: true } {
 	const real = canonicalPath(p);
 	const { anchors, repo, worktree, denyAnchors, source }: Anchors = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
-	let root = repo?.top ?? real;
-	if (!repo) {
-		try {
-			if (fs.statSync(real, { throwIfNoEntry: false })?.isFile()) root = path.dirname(real);
-		} catch { /* The anchor still applies when permissions hide the path type. */ }
-	}
+	const root = repo?.top ?? plainRoot(real);
 	let facts = cache?.get(root);
 	if (!facts) {
 		let kata_project: string | null = null;
@@ -297,8 +300,9 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 	// Outside the cache: a checkout's name can come back with another source. The source comes before a primary
 	// checkout, because a worktree copied inside the checkout still names the source's primary checkout.
 	const keys = [root];
-	const sourceRoot = source === undefined ? null : checkoutSource(root);
-	if (sourceRoot !== null) {
+	if (source !== undefined) {
+		// The checkout's root has no source when a repository around the mount holds a checkout without Git.
+		const sourceRoot = checkoutSource(root) ?? plainRoot(source);
 		const from = gitAnchors(sourceRoot);
 		keys.push(from.repo?.top ?? sourceRoot, ...(from.worktree ? [from.worktree.primary] : []));
 	}

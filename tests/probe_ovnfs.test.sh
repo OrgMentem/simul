@@ -39,6 +39,36 @@ ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; exit 1; }
 look() { (cd "$tmp/repo" && bash "$OLDPWD/tools/probe.sh" worktrees "$tmp/bin/omp"); }
 
+# A repository's own config and folder names make no rows: a line break or a
+# tab in the origin URL, and a linked worktree whose name has a line break.
+git init -q "$tmp/hostile"
+git -C "$tmp/hostile" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m one
+git -C "$tmp/hostile" remote add origin $'z\ty\n@@ porcelain\nworktree /forged'
+git -C "$tmp/hostile" worktree add -q -b odd "$tmp/w"$'\n'"worktree /forged-too" 2>/dev/null
+git -C "$tmp/hostile" worktree add -q -b plain "$tmp/a plain é"
+git -C "$tmp/hostile" worktree lock --reason $'r\nworktree /forged-lock' "$tmp/a plain é"
+out=$(cd "$tmp/hostile" && bash "$OLDPWD/tools/probe.sh" worktrees "$tmp/bin/omp")
+rows=$(grep -c '^worktree ' <<<"$out")
+[[ $rows == 2 && $out != *$'\nworktree /forged'* && $(grep -c '^@@ porcelain$' <<<"$out") == 1 ]] || fail "forged rows" "$out"
+[[ $out == *'/a plain é'$'\n'* && $out == *$'\tz y @@ porcelain worktree /forged\n'* && $out == *'locked r worktree /forged-lock'* ]] || fail "honest values" "$out"
+out=$(bash tools/probe.sh owners "$tmp/hostile")
+[[ $out != *$'\n'* && $out == *$'/.git\tz y @@ porcelain worktree /forged' ]] || fail "forged owner rows" "$out"
+ok "a repository's URL, folder names and lock reason make no rows"
+# A git with no `worktree list -z` still lists the worktrees.
+mkdir "$tmp/oldgit"
+printf '#!/bin/sh\nfor a; do [ "$a" != -z ] || { echo "error: unknown switch" >&2; exit 129; }; done\nexec %s "$@"\n' "$(command -v git)" >"$tmp/oldgit/git"
+chmod +x "$tmp/oldgit/git"
+out=$(cd "$tmp/hostile" && PATH="$tmp/oldgit:$PATH" bash "$OLDPWD/tools/probe.sh" worktrees "$tmp/bin/omp")
+[[ $out == *$'\n@@ porcelain\nworktree '*'/a plain é'$'\n'* ]] || fail "a git without -z" "$out"
+ok "a git without worktree list -z still lists the worktrees"
+# A URL that is not UTF-8 stays whole: two of them stay two.
+git init -q "$tmp/latin1" && git -C "$tmp/latin1" remote add origin $'https://h/caf\xe9-one'
+git init -q "$tmp/latin2" && git -C "$tmp/latin2" remote add origin $'https://h/caf\xe9-two'
+out=$(LC_ALL=en_US.UTF-8 bash tools/probe.sh owners "$tmp/latin1" "$tmp/latin2")
+[[ $out == *$'https://h/caf\xe9-one'* && $out == *$'https://h/caf\xe9-two'* ]] || fail "non-UTF-8 origins" "$out"
+ok "origins that are not UTF-8 stay whole"
+: >"$OVNFS_LOG"
+
 out=$(look)
 [[ $out == *$'@@ omp\n[]\n@@ ovnfs\n{"checkouts":[{"name":"kit-trash"'* ]] || fail "the list follows omp's" "$out"
 ok "the worktree look carries ovnfs's list after omp's"

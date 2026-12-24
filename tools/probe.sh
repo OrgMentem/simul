@@ -64,6 +64,9 @@ mode=${1:-}
 shift || true
 
 one_line() { tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+# A value that a repository chooses (a URL, a path), kept on its line and in
+# its column: the host reads rows of tab-separated fields.
+field() { printf '%s' "$1" | LC_ALL=C tr '\n\t' '  '; }
 refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 
 # Every git call below reads a repository the user did not necessarily set up
@@ -176,9 +179,14 @@ worktrees)
 	bin=$1
 	common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
 	origin=$(git remote get-url origin 2>/dev/null) || origin=
-	printf '@@ repo %s\t%s\n' "$common" "$origin"
+	printf '@@ repo %s\t%s\n' "$(field "$common")" "$(field "$origin")"
 	printf '@@ porcelain\n'
-	if [ -n "$common" ]; then git worktree list --porcelain 2>/dev/null; fi
+	# -z, then one line per field: a worktree whose folder name holds a line
+	# break is left out, and a break in a lock or prune reason is a space.
+	if [ -n "$common" ]; then
+		# Git before 2.36 has no -z: its lines are taken as they are.
+		{ git worktree list --porcelain -z 2>/dev/null || git worktree list --porcelain 2>/dev/null | LC_ALL=C tr '\n' '\0'; } | perl -0 -ne 'chomp; $skip = /\n/ if /^worktree /; next if $skip; tr/\n/ /; print "$_\n"'
+	fi
 	printf '@@ omp\n'
 	"$bin" worktree list --json 2>/dev/null
 	# omp's failure stays the look's: the host rejects the whole look.
@@ -244,7 +252,7 @@ owners)
 		common=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
 		origin=$(git -C "$d" remote get-url origin 2>/dev/null) || origin=
 		read_backend "$p"
-		printf '@@ %s\t%s\t%s\t%s\n' "$p" "$backend" "$common" "$origin"
+		printf '@@ %s\t%s\t%s\t%s\n' "$p" "$backend" "$(field "$common")" "$(field "$origin")"
 	done
 	;;
 remove)

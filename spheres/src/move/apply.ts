@@ -534,7 +534,7 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 			}, isUnder(lockDir, plan.from) ? { movedTo: rebase(lockDir, plan.from, plan.to) } : {});
 		}, file);
 	} catch (error) {
-		if (!(error instanceof KitRefusal || error instanceof Refused && (error.code === "lock-busy" || error.code === "consent")) || journal.intent) throw error;
+		if (!(error instanceof KitRefusal || error instanceof Refused) || journal.intent) throw error;
 		const marker = markerFor(plan);
 		if (marker) {
 			journal.outcome = "unknown";

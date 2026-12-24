@@ -401,3 +401,27 @@ test("Kit does not rewrite a spheres file that holds a key twice", () => {
 		destination: path.join(f.root, "clients"), createFolder: true })).toThrow("is there twice");
 	expect(fs.readFileSync(f.spheres, "utf8")).toBe(text);
 });
+
+test.each([false, true])("a key held twice refuses the plan before the folder moves (project entry: %j)", projects => {
+	f = fixture();
+	const entry = projects ? `,"projects":{${JSON.stringify(f.from)}:{"deny":[]}}` : "";
+	fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+	fs.writeFileSync(f.spheres, `{"version":2,"owner":"tools","spheres":[{"name":"work","projects_folder":${JSON.stringify(f.from)}}],"note":"a","note":"b"${entry}}`);
+	expect(f.plan()).toMatchObject({ refuse: 'In the spheres file the key "note" is there twice' });
+});
+
+test("a key that appears twice after the move's last check refuses the move and leaves nothing pending", () => {
+	f = fixture();
+	put(f.spheres, { version: 2, owner: "tools", spheres: [], projects: { [f.from]: { deny: [] } } });
+	const move = f.plan(), save = path.join(f.root, "late-duplicate.ts");
+	// Only the proof just before the fence sees the second key: the earlier checks passed.
+	put(save, `const fs = require("node:fs"), read = fs.readFileSync;
+fs.readFileSync = (file: any, ...rest: any[]) => {
+	const out = read(file, ...rest);
+	return file === ${JSON.stringify(f.spheres)} && typeof out === "string" && new Error().stack!.includes("proveKitMove")
+		? out.replace('"owner"', '"note":"a","note":"b","owner"') : out;
+};`);
+	f.env.BUN_OPTIONS = `--preload=${save}`;
+	expect(f.apply(move)).toMatchObject({ outcome: "refused", moved: false, refused: expect.stringContaining('the key "note" is there twice') });
+	expect(fs.existsSync(f.from)).toBe(true);
+});

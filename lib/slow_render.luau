@@ -5,7 +5,10 @@
 -- body and the view it drew, the new-agent form, the rest). A key's render
 -- logs at most once a second, any other at most once per EVERY_MS. The
 -- window half logs its slow polls the same way (lib/perf.luau). The roster
--- runs in the host VM, so its lines are in tern-daemon.log.
+-- runs in the host VM, so its lines are in tern-daemon.log. Its parts are also
+-- the steps that the log names when Tern stops a render (lib/step.luau).
+
+local Step = require("./step")
 
 local Slow = {}
 
@@ -61,6 +64,7 @@ function Slow.start()
 	table.clear(tally_order)
 	table.clear(slowest)
 	items = 0
+	Step.at, Step.over, Step.reached, Step.trail = "render", false, now, parts
 end
 
 -- Adds `ms` to the sum `name` of this render.
@@ -88,6 +92,7 @@ function Slow.mark(name: string)
 	local now = Slow.clock()
 	table.insert(parts, string.format("%s %.1f", name, now - mark))
 	mark = now
+	Step.at, Step.over, Step.reached = name, true, now
 end
 
 -- The view hook ends: the line due, or nil.

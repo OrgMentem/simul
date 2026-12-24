@@ -406,7 +406,7 @@ local function add(cx: any, p: any): (boolean, string?)
 		return cx:prompt({ placeholder = "A command for " .. name .. ", e.g. docs: zensical serve", icon = "plus", action = "add" })
 	end)
 	if not ok or wait == nil then return false, "Tern's prompt did not open" end
-	wait:next(function(text: string?, _err: string?, later: any)
+	require("./step").next(wait, function(text: string?, _err: string?, later: any)
 		if type(text) ~= "string" or string.find(text, "%S") == nil then return end
 		if Move.fenced(cwd) then return end
 		local label, cmd = Runs.parse(text)

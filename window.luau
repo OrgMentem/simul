@@ -52,6 +52,9 @@ if tern.runtime.os == "ios" then
 	return
 end
 
+-- Before the rest loads: its hooks go to Tern through lib/step.luau, which
+-- names the step when Tern stops one.
+local tern = require("./lib/step").install(tern)
 local cache = require("./lib/cache")
 local publish = require("./lib/publish")
 local simul = require("./lib/simul")
@@ -568,6 +571,7 @@ local Cross: {
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
+Cross.MoveWindow.next = require("./lib/step").next
 
 -- Changes a shared key (lib/kv.luau `change`); raises when it cannot be read
 -- or written, as a failed write alone did: nothing is built on an empty value.
@@ -2731,13 +2735,13 @@ end
 -- spawn at load counts against the 500 ms a window load gets.
 local watch_started = tern.runtime.os == "windows"
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
-	tern.sleep(SLEEP_MS):next(sleep_loop)
+	require("./lib/step").next(tern.sleep(SLEEP_MS), sleep_loop)
 	-- The move tick gets an `await` call of its own: at p90 30 ms beside a
 	-- drive of up to 48 ms, one call ran past Tern's 50 ms (tern.log,
 	-- 2026-12-15 perf lines: sleep.move max 55 ms).
-	if cx ~= nil then tern.sleep(0):next(Cross.move_tick) end
+	if cx ~= nil then require("./lib/step").next(tern.sleep(0), Cross.move_tick) end
 	if Cross.paused.timer ~= nil then
-		tern.sleep(0):next(Cross.sleep_drive)
+		require("./lib/step").next(tern.sleep(0), Cross.sleep_drive)
 		Perf.call(perf, "sleep.act", act_step, cx)
 	else
 		Perf.call(perf, "sleep", drive, 2, cx)
@@ -4795,7 +4799,7 @@ local real_verbs = {
 				Jump.switch_to(cx, near, nil)
 				cx.layout:focus(near)
 			end
-			cx.git:open(cwd, { how = if near ~= nil then "beside" else "tab" }):next(function(_pane: any, failure: any, now_cx: any)
+			require("./lib/step").next(cx.git:open(cwd, { how = if near ~= nil then "beside" else "tab" }), function(_pane: any, failure: any, now_cx: any)
 				if failure ~= nil and now_cx ~= nil then
 					now_cx:toast("error", "Simul could not open the git block", plain_error(failure))
 				end
@@ -5851,6 +5855,7 @@ end
 local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	-- The action link can run before the first timer step: the waiting
 	-- messages of the last load come back first, so a save never skips them.
+	Perf.step(perf, "act read")
 	Cross.load_fills(cx)
 	local name = Contracts.window_name(cx:window_key())
 	local key = if remote == true then Contracts.window_ack_key(pane, name) else Contracts.ack_key(pane)
@@ -5899,6 +5904,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	end
 	local Actions = require("./lib/actions")
 	local ctx = make_ctx(cx, pane, remote)
+	Perf.step(perf, "act handle")
 	local acks, changed, outbox_ids = Actions.handle(cx, outbox, held, ctx)
 	-- A resume's message is kept before its ack can let the roster drop it.
 	Cross.save_fills(cx)
@@ -5906,6 +5912,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if changed then
 		require("./lib/kv").set(tern, key, acks)
 	end
+	Perf.step(perf, "act dispatch")
 	acks, changed = Actions.dispatch(cx, acks, ctx, outbox_ids)
 	if changed then
 		wrote = true
@@ -5915,6 +5922,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if wrote and remote ~= true then
 		Cross.wake_roster(cx, pane)
 	end
+	Perf.step(perf, "act receipts")
 	acks = tick_receipts(cx, key, acks, ctx)
 	require("./lib/handoffs").note(key, acks)
 	Actions.watch_starts(cx, ctx)
@@ -6108,6 +6116,7 @@ function act_step(cx: WindowCx?)
 		Cross.save_fills(cx)
 		if dirty then
 			dirty = false
+			Perf.step(perf, "act publish")
 			publish_rosters(cx)
 		end
 		if failure ~= nil then
@@ -6172,7 +6181,7 @@ function Cross.act_now(cx: WindowCx, pane: number)
 	-- for the action loop to publish if that call does not come. Not while
 	-- Tern holds such calls (a paused `await`): the list would wait with them.
 	if tern.now() - began >= Cross.Slice.MS and Cross.paused.await == nil then
-		tern.sleep(0):next(Cross.publish_act)
+		require("./lib/step").next(tern.sleep(0), Cross.publish_act)
 	else
 		Cross.publish_act(nil, nil, cx)
 	end
@@ -6271,7 +6280,7 @@ end)
 -- A reload need not emit window_start, so the drivers start at load; the
 -- sleep loop's first call starts the watch loop.
 start_chains()
-tern.sleep(SLEEP_MS // 2):next(sleep_loop)
+require("./lib/step").next(tern.sleep(SLEEP_MS // 2), sleep_loop)
 tern.timer(500, function(cx: WindowCx?)
 	pcall(migrate, cx)
 end)

@@ -60,6 +60,9 @@
 -- directories or the panes' session files change, and every TIME.past_s; it
 -- runs one `stat` per directory and `head` on at most LIMIT.past files each.
 
+-- Before the rest loads: its hooks go to Tern through lib/step.luau, which
+-- names the step when Tern stops one.
+local tern = require("./lib/step").install(tern)
 -- The roster block draws what a window lists, on every platform.
 require("./roster")
 -- The isolated prototype starts no real backend: no inspect, no real panes, no

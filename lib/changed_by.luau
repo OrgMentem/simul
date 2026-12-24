@@ -425,7 +425,7 @@ function ChangedBy.register(api: any, hooks: Hooks)
 			failed(cx, pending)
 			return
 		end
-		pending:next(function(status: any, err: any, now_cx: any)
+		require("./step").next(pending, function(status: any, err: any, now_cx: any)
 			if number ~= repo.runs then
 				return
 			end
@@ -495,7 +495,7 @@ function ChangedBy.register(api: any, hooks: Hooks)
 				for _, one in found do
 					table.insert(items, { label = one.agent.name, detail = Model.age(os.time() - one.at // 1000, true), agent = one.agent })
 				end
-				now_cx:pick({ items = items, placeholder = "Choose an agent", icon = "sparkle" }):next(function(item: any, _err: any, picked_cx: any)
+				require("./step").next(now_cx:pick({ items = items, placeholder = "Choose an agent", icon = "sparkle" }), function(item: any, _err: any, picked_cx: any)
 					if item then
 						act(picked_cx, item.agent)
 					end

@@ -8,9 +8,14 @@
 -- not its native calls (`cx` reads, `tern.kv`, `tern.fs`, `tern.json`), and
 -- Luau has no clock of Lua time alone (`os.clock` runs with the wall), so the
 -- window times its native calls (`Perf.native`) and every `.lua` name is the
--- wall time less theirs: `poll.<part>.lua` and `cb.<hook>.lua`. A poll at
+-- wall time less theirs: `poll.<part>.lua` and `cb.<hook>.lua`. Tern does
+-- count a native call under 1 ms as Lua, so its own number is a little higher. A poll at
 -- SLOW_MS or more also gets a line of its own, at most once a minute. Pure:
--- the window passes the clock (`tern.now`).
+-- the window passes the clock (`tern.now`). A call that Tern stops records
+-- nothing here: each part also sets the step that the log names then
+-- (lib/step.luau).
+
+local Step = require("./step")
 
 local Perf = {}
 
@@ -78,6 +83,7 @@ function Perf.start(state: State)
 	state.mark = state.clock()
 	state.mark_native = state.native
 	table.clear(state.parts)
+	Step.at, Step.over, Step.reached, Step.trail = "poll", false, state.mark, state.parts
 end
 
 -- Ends one part of the poll: the time since the last mark, under
@@ -87,6 +93,7 @@ function Perf.mark(state: State, name: string)
 	local ms = now - state.mark
 	local lua = math.max(0, ms - (state.native - state.mark_native))
 	state.mark, state.mark_native = now, state.native
+	Step.at, Step.over, Step.reached = name, true, now
 	Perf.add(state, "poll." .. name, ms)
 	Perf.add(state, "poll." .. name .. ".lua", lua)
 	table.insert(state.parts, string.format("%s %.1f (lua %.1f)", name, ms, lua))
@@ -97,6 +104,12 @@ end
 function Perf.resume(state: State)
 	state.mark = state.clock()
 	state.mark_native = state.native
+	Step.at, Step.over, Step.reached, Step.trail = "poll again", false, state.mark, state.parts
+end
+
+-- The callback starts step `name`, which has no time of its own.
+function Perf.step(state: State, name: string)
+	Step.at, Step.over, Step.reached = name, false, state.clock()
 end
 
 -- Runs the native call `fn(...)` and counts its wall time as native (not Lua);
@@ -141,8 +154,11 @@ end
 -- returns. An error goes on to the caller, unrecorded.
 function Perf.timed<A..., R...>(state: State, name: string, fn: (A...) -> R..., ...: A...): R...
 	local started = state.clock()
+	Step.at, Step.over, Step.reached = name, false, started
 	local function done(...: R...): R...
-		Perf.add(state, name, state.clock() - started)
+		local now = state.clock()
+		Step.at, Step.over, Step.reached = name, true, now
+		Perf.add(state, name, now - started)
 		return ...
 	end
 	return done(fn(...))
@@ -153,8 +169,11 @@ end
 -- returns what it returns.
 function Perf.call<A..., R...>(state: State, hook: string, fn: (A...) -> R..., ...: A...): R...
 	local wall, native = state.clock(), state.native
+	Step.at, Step.over, Step.reached = hook, false, wall
 	local function done(...: R...): R...
-		local ms = state.clock() - wall
+		local now = state.clock()
+		local ms = now - wall
+		Step.at, Step.over, Step.reached = hook, true, now
 		Perf.add(state, "cb." .. hook, ms)
 		Perf.add(state, "cb." .. hook .. ".lua", math.max(0, ms - (state.native - native)))
 		return ...

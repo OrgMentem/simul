@@ -22,7 +22,11 @@ cat >> "$file" <<'LUA'
 return { act = function(cx, pane, change)
 	act_for = function() change(); dirty = true end
 	Cross.act_now(cx, pane)
-end, publish = publish_rosters, set = function(list, rosters) agents = list; home_rosters = function() return rosters end end, dirty = function() return dirty end, pause = function(till) Cross.paused.await = till end }
+end, publish = publish_rosters, set = function(list, rosters) agents = list; home_rosters = function() return rosters end end, dirty = function() return dirty end, pause = function(till) Cross.paused.await = till end, action = function(cx)
+	dirty, act_for = true, function() Perf.step(perf, "act receipts") end
+	publish_rosters = function() error("tern: timer exceeded 50 ms", 0) end
+	act_step(cx)
+end }
 end
 local clock = 100000
 P.tern.now = function() return clock end
@@ -64,5 +68,9 @@ clock += 100
 w.act(cx, 1, function() clock += 40; w.set({ agent(3) }, { 1 }) end)
 assert(#writes == 4 and not w.dirty() and #later == 1, "while Tern holds such calls, the act publishes itself")
 print("ok   a slow act publishes itself while the sleep hook is paused")
+-- The step that the log names when Tern stops the action loop's publish.
+w.action(cx)
+assert(native_require("./lib/step").at == "act publish", "a stop in the action loop's publish names the publish")
+print("ok   the action loop names its publish as a step")
 LUA
 luau "$file"

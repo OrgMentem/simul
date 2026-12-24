@@ -145,6 +145,14 @@ lists what you change after the move.
   Look at that interrupted omp move first, then delete the file.
 - Simul does not move a folder if it cannot check every link and worktree that the folder move changes.
 
+## Kit's Git commits
+
+- If Simul or the Mac stops in the middle of a Kit commit, the staging area can
+  still hold the state from before. A plain `git commit` then takes the change
+  back, although the file and Kit's commit are right. First select **Retry**
+  beside **Applied, not committed** in Kit. If Kit offers no **Retry**, check
+  `git status` and unstage with `git restore --staged <path>`.
+
 ## Spheres in omp
 
 In [Spheres in omp](../guide/spheres-in-omp.md), a tool deny does not isolate

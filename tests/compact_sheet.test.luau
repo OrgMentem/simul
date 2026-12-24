@@ -98,6 +98,10 @@ do
 	local ui: any = roster.ui
 	local line = Sheet.line({ ui = ui, list = roster.list, now = NOW }, a, { p = { role = "ar.context", title = "Cold · next send 410K tokens" } })
 	check("the line's tip keeps its price", line.p.title == "Cold · next send 410K tokens", line.p.title)
+	local asking = table.clone(a)
+	asking.state = "waiting_input"
+	local plain = Sheet.line({ ui = ui, list = roster.list, now = NOW }, asking, { p = { role = "ar.context", title = "41%" } })
+	check("an agent that waits for an answer promises nothing before a send", plain.p.total == nil and plain.p.title == "41%")
 	check("the context line names it", line.p.total == "before send: shake" and line.p.actions.click == "compact-open=4:auto")
 	local none = agent({ cache = COLD, context_tokens = 410000, cold_plan = {} })
 	local plain = Sheet.line({ ui = ui, list = { agents = { none } }, now = NOW }, none, { p = { role = "ar.context", total = "cold 410K" } })

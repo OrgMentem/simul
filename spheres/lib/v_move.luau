@@ -849,19 +849,29 @@ local function sync_consequence(sync)
 		else "It leaves the synced folder, so " .. whom .. (if sync.devices == 1 then " removes its copy" else " remove their copy")
 end
 
+-- The words for a refusal code of the move engine (spheres/src/move `endpoints`,
+-- plan and journal), or nil for a text that has words already.
+local function code_words(r, code, short)
+	local parent = string.match(r.to, "^(.*)/[^/]*$")
+	local at = r.plan and r.plan.refuse_at
+	return if code == "exists" then short(r.to) .. " already exists"
+		elseif code == "no_parent" and parent then "There is no folder at " .. short(parent) .. ". Make it, then open the move again"
+		elseif code == "cross_fs" and parent then short(parent) .. " is on another disk. The move works only within one disk"
+		elseif code == "not_dir" then short(r.from) .. " is not a folder now"
+		elseif code == "symlink" then "A link stands at " .. short(r.from) .. " or " .. short(r.to) .. ". The move takes only real folders"
+		elseif code == "same" then "The folder is already at " .. short(r.to)
+		elseif code == "inside" then short(r.to) .. " is inside the folder that would move"
+		elseif code == "never_launched" then "The move did not start. The folder is still at " .. short(r.from)
+		elseif code == "kit_adoption" then "Finish the bundle move to Kit before moving this folder"
+		elseif code == "changes_incomplete" then (r.controller or "Simul") .. " could not check every link and worktree"
+			.. (if type(at) == "string" then " in " .. short(at) else "") .. ", so it cannot move the folder"
+		else nil
+end
+
 local function refusal_reason(r, refusal, short)
 	if refusal == "provider" or not (refusal or r.error) then return nil end
-	local parent = string.match(r.to, "^(.*)/[^/]*$")
-	return if refusal == "exists" then short(r.to) .. " already exists"
-		elseif refusal == "no_parent" and parent then short(parent) .. " does not exist. Make it, then open the move again"
-		elseif refusal == "cross_fs" and parent then short(parent) .. " is on another disk. The move works only within one disk"
-		elseif refusal == "not_dir" then short(r.from) .. " is not a folder now"
-		elseif refusal == "symlink" then "A link stands at " .. short(r.from) .. " or " .. short(r.to) .. ". The move takes only real folders"
-		elseif refusal == "same" then "The folder is already at " .. short(r.to)
-		elseif refusal == "inside" then short(r.to) .. " is inside the folder that would move"
-		elseif refusal == "kit_adoption" then "Finish the bundle move to Kit before moving this folder"
-		elseif refusal == "changes_incomplete" then (r.controller or "Simul") .. " could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
-		elseif refusal then (r.controller or "Simul") .. " cannot move this folder: " .. refusal else r.error
+	return if refusal then code_words(r, refusal, short) or (r.controller or "Simul") .. " cannot move this folder: " .. refusal
+		else code_words(r, r.error, short) or r.error
 end
 
 -- Keep the title and the foot still while the coordinator replaces the checks
@@ -1171,7 +1181,7 @@ function V.sheet(ctx, home, owner)
 	local stop_runs = grouped_followups(r, short, folds, body, warnings)
 
 	local refusal = if plan and type(plan.refuse) == "string" then plan.refuse else nil
-	local message = if refusal == "provider" and r.message == refusal then nil else r.message
+	local message = if refusal == "provider" and r.message == refusal then nil else code_words(r, r.message, short) or r.message
 	for i, p in plan and plan.providers or {} do
 		if type(p.refuse) ~= "string" then continue end
 		local text = hold_text(p.label, p.refuse)

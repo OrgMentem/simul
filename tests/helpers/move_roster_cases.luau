@@ -362,14 +362,20 @@ function Cases.run(R)
 	has(refused, "Simul could not check every link and worktree in ~/.config, so it cannot move the folder")
 	has_button(refused, "go", nil)
 	r.plan.refuse, r.plan.refuse_at, r.plan.changes_complete = nil, nil, true
-	for code, words in { no_parent = " does not exist. Make it", cross_fs = " is on another disk", not_dir = " is not a folder now",
+	for code, words in { no_parent = "There is no folder at ", cross_fs = " is on another disk", not_dir = " is not a folder now",
 		symlink = "A link stands at ", same = "The folder is already at ", inside = " is inside the folder that would move" } do
 		r.plan.refuse = code
 		local told = sheet()
 		has(told, words)
 		assert(not string.find(Fake.text(told), ": " .. code, 1, true), "the internal refusal code must not be shown")
+		-- A move refused after its review gives the code as the message, or as the error with no plan refusal.
+		r.message = code
+		local _, twice = string.gsub(Fake.text(sheet()), words, "")
+		assert(twice == 1 and (code == "inside" or code == "same" or not string.find(Fake.text(sheet()), code .. " ", 1, true)), "a refused move says its cause once, in words: " .. code)
+		r.plan.refuse, r.message, r.error = nil, nil, code
+		has(sheet(), words)
+		r.error = nil
 	end
-	r.plan.refuse = nil
 	list[1].state = "working"
 	has(page(), "Move folder when it finishes")
 	has_button(sheet(), "go", "move-wait=draft:preview:plan")

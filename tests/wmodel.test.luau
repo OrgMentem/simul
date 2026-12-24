@@ -1211,8 +1211,11 @@ do
 end
 
 do
-	local row = find(build({ finished(1, NOW - 60, { last_message = "The old reply." }) }, { [1] = tf({ cleared = true }) }), 1)
-	check("after /clear the card takes no last message from Tern", row.text == nil, tostring(row.text))
+	local function text(cleared: string): string?
+		return find(build({ finished(1, NOW - 60, { last_message = "The old reply." }) }, { [1] = tf({ cleared = cleared }) }), 1).text
+	end
+	check("after /clear the card takes no last message from Tern", text("") == nil, tostring(text("")))
+	check("and shows the new turn's own text", text("Reading it.") == "Reading it.", tostring(text("Reading it.")))
 end
 
 T.done()

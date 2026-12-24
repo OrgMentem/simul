@@ -281,8 +281,9 @@ call, and only while the main session's turn works and that outer call still run
 
 After `/clear` (omp's `session_clear`, a `reset_boundary` entry) the writer
 replays from the boundary: the turn is empty until the next prompt, and the
-to-do list stays. An idle feed with no `turn.started_at` and no `turn.last`
-tells the reader to show no last message.
+to-do list stays. From an idle feed with no `turn.started_at` and no
+`turn.last` until a `turn.last` with text, the reader shows `turn.say` in place
+of Tern's last message.
 
 `turn.hands` resets at the next prompt that starts a turn and stays after the turn finishes.
 Shell hands track shell calls. A failed shell result retracts the attempted

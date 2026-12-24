@@ -651,13 +651,19 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	-- A steer never replaces the envelope that began the turn.
 	local steers = value.turn.steers
 	local start_irc = C.read_start_irc(value.turn.start_irc)
+	-- An idle session with no turn holds the mark until a reply has text.
+	local cleared: string? = nil
+	if (last == nil or last.text == nil) and ((value.turn.started_at == nil and value.state == "idle")
+		or (previous ~= nil and previous.cleared ~= nil and previous.omp_session == value.session_id)) then
+		cleared = value.turn.say or ""
+	end
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
 		-- Only the user's abort and a failure give a stop (FEED.md
 		-- `turn.last.by_user`, `turn.last.error`): omp's own aborts, an older
 		-- writer's and every other stop give none.
 		text = if last then last.text else nil,
-		cleared = if last == nil and value.turn.started_at == nil and value.state == "idle" then true else nil,
+		cleared = cleared,
 		stop = if last ~= nil and last.stop == "aborted" and last.by_user == true then "aborted"
 			elseif last ~= nil and last.stop == "error" then "error" else nil,
 		error = if last ~= nil and last.stop == "error" then Failure.text(last.error) else nil,

@@ -282,8 +282,8 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 	elseif source ~= nil and agent.program == "omp" then
 		source = C.without_omp_turn_usage(source)
 	end
-	if facts ~= nil and facts.cleared then
-		source = nil
+	if facts ~= nil and facts.cleared ~= nil then
+		source = facts.cleared
 	elseif facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
 		source = facts.text
 	end

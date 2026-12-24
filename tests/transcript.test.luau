@@ -2854,10 +2854,16 @@ do
 	prev.reason = { kind = "asks", source = "rules" }
 	local facts = Transcript.parse(62, decode({ '{"type":"reset_boundary"}' }), prev, 101)
 	check("/clear empties the conversation and its reason", facts.turn == nil and facts.text == nil and facts.reason == nil
-		and facts.turn_started == nil and facts.cleared == true and Transcript.final_text(62) == nil and Transcript.finished(62), show(facts))
+		and facts.turn_started == nil and facts.cleared == "" and Transcript.final_text(62) == nil and Transcript.finished(62), show(facts))
 	check("/clear keeps the to-do list", facts.progress ~= nil and facts.progress.total == 1 and Transcript.tasks(62) ~= nil)
 	local next_turn = Transcript.parse(62, decode({ asked }), facts, 102)
-	check("the next prompt ends the cleared mark", next_turn.cleared == nil)
+	check("the mark holds through the next prompt", next_turn.cleared == "", show(next_turn.cleared))
+	local bare = '{"type":"message","id":"a2","message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"read","arguments":{}}],"stopReason":"toolUse"}}'
+	local said = '{"type":"message","id":"a3","message":{"role":"assistant","content":[{"type":"text","text":"Reading it."},{"type":"toolCall","id":"d","name":"read","arguments":{}}],"stopReason":"toolUse"}}'
+	local working = Transcript.parse(62, decode({ bare, said }), next_turn, 103)
+	check("and shows the turn's own text", working.cleared == "Reading it.", show(working.cleared))
+	local done = Transcript.parse(62, decode({ reply }), working, 104)
+	check("a reply with text ends the mark", done.cleared == nil)
 end
 
 T.done()

@@ -154,9 +154,20 @@ function Cases.run()
 	local cleared = write(function(value)
 		value.turn = { working = true, items = {}, hands = {}, steers = {}, answers = {} }
 	end).facts
-	assert(cleared.reason == nil and cleared.turn == nil and cleared.text == nil and cleared.cleared == true,
+	assert(cleared.reason == nil and cleared.turn == nil and cleared.text == nil and cleared.cleared == "",
 		"/clear ends the turn and its reason")
 	print("ok   host: /clear ends the turn and its needs-you reason")
+	local first = write(function(value)
+		value.state = "working"
+		value.turn = { started_at = now, working = true, say = "Reading it.", items = {}, hands = {}, steers = {}, answers = {} }
+	end).facts
+	assert(first.cleared == "Reading it.", "the first turn after /clear shows its own text, not Tern's")
+	local ended = write(function(value)
+		value.state = "idle"
+		value.turn = { started_at = now - 1, working = false, items = {}, hands = {}, steers = {}, answers = {},
+			last = { id = "after-clear", at = now, stop = "stop", text = "Done.", final_tail = "Done.", final_chars = 5 } }
+	end).facts
+	assert(ended.cleared == nil, "a reply with text ends the mark")
 
 	-- Two panes on one session share the file; a restart into a new pane reads
 	-- its own omp's first write.

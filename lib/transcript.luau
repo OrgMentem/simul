@@ -2230,7 +2230,6 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- Neither an omp message nor a guest's prompt is read as an envelope.
 	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?)
 		memo.started = at
-		facts.cleared = nil
 		facts.handoffs = nil
 		table.clear(hand_seen)
 		table.clear(memo.pending_hands)
@@ -2322,7 +2321,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.tool = nil
 		facts.reason = nil
 		facts.midturn = nil
-		facts.cleared = true
+		facts.cleared = ""
 		asked[pane] = nil
 		ended_asks[pane] = nil
 		local r = read_of(pane)
@@ -2645,8 +2644,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local id = entry.id
 				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)
 				facts.turn_at = at
-				facts.cleared = nil
 				local text = text_of(message.content)
+				if text ~= "" then facts.cleared = nil end
 				memo.final = if text ~= "" then Progress.clip(text, C.LIMIT.full_text) else nil
 				memo.full = true
 				memo.full_text = nil
@@ -2793,6 +2792,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	folds[pane] = fold
 	-- What the working card says beside its step (lib/steps.luau).
 	facts.step = if memo.stream ~= nil then Steps.facts(memo.stream.items) else nil
+	if facts.cleared ~= nil then facts.cleared = memo.say or "" end
 	memos[pane] = memo
 	return facts
 end

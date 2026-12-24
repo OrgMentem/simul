@@ -102,6 +102,12 @@ function Cases.run(R)
 	R.perform(roster, "drawer-submit", "101")
 	check("an untouched field is no edit", record() ~= nil and #record().payload.form.fields == 0)
 
+	open("")
+	roster.ui.answer_input.seed = nil
+	TextEdit.set(roster.ui.drafts["101"].buf, "as prefilled")
+	R.perform(roster, "drawer-submit", "101")
+	check("a field open during an update, not typed in since, is no edit", record() ~= nil and #record().payload.form.fields == 0)
+
 	open("kept on refusal")
 	R.perform(roster, "drawer-submit", "101")
 	R.absorb(roster, record().id, { status = "refused", gen = roster.ui.gen, at = os.time(), detail = "the agent could not be read" })

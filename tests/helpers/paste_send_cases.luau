@@ -128,6 +128,39 @@ function Cases.run(R)
 	R.stopped(roster)
 	check("and goes once it is saved", #roster.outbox == at + 1 and waiting.stopping == nil, tostring(#roster.outbox - at))
 
+	-- A menu or quick command leaves no text in the field: it goes at once to
+	-- an idle agent, and a working one's held command says why it did not.
+	local agent_one
+	for _, one in roster.list.agents do
+		if one.pane == fourth then agent_one = one end
+	end
+	for _, state in { "idle", "working" } do
+		agent_one.state = state
+		waiting.state, waiting.id, waiting.stopping, waiting.after_turn = "draft", nil, nil, nil
+		TextEdit.set(waiting.buf, "")
+		roster.pasting[waiting.buf] = 1
+		roster.ui.notice = nil
+		at = #roster.outbox
+		R.perform(roster, "cmd", fourth .. ":compact")
+		if state == "idle" then
+			check("a menu command goes at once beside a saving image", #roster.outbox == at + 1
+				and roster.outbox[#roster.outbox].payload.text == "/compact" and waiting.buf.text == "", tostring(#roster.outbox - at) .. " " .. waiting.buf.text)
+		else
+			check("a working agent's menu command says why, with no text left", #roster.outbox == at and waiting.buf.text == ""
+				and waiting.after_turn == nil and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, Images.PASTING, 1, true) ~= nil, waiting.buf.text)
+		end
+		roster.pasting[waiting.buf] = nil
+	end
+	agent_one.state = "working"
+	roster.settings.actions = { { label = "Compact", prompt = "/compact", when = { "working" } } }
+	roster.pasting[waiting.buf] = 1
+	roster.ui.notice = nil
+	at = #roster.outbox
+	R.perform(roster, "quick", fourth .. ":1")
+	check("a held quick command says why, with no text left", #roster.outbox == at and waiting.buf.text == ""
+		and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, Images.PASTING, 1, true) ~= nil, waiting.buf.text)
+	roster.pasting[waiting.buf] = nil
+
 	R.perform(roster, "new-here", "/work/papyrus", nil, nil)
 	local sheet = roster.ui.sheet
 	local form = require("../../lib/route").extra(sheet).form

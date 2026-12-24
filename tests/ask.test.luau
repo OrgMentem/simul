@@ -136,6 +136,19 @@ do
 	check("the open text field's edit, then the folded Other's field opens", ev == "edit w 0-0/0 2 hi | action v.body/g0 open:0", ev)
 	ev = step(card("pills"), { want(2, { kind = "many", multi = true, picks = { 2 }, notes = { ["2"] = "only CI" } }) })
 	check("a folded field opens for a note its pills cannot show", ev == "action v.body/g1 open:1", ev)
+	-- An open password field shows its mask, never the text the edit gave it.
+	do
+		local read = card("text")
+		local field = assert(read).fields[3]
+		field.value, field.text = "••", "••"
+		local seen: Ask.Progress = { submitted = false }
+		local first = step(read, { want(3, { kind = "text", text = "s3cret" }) }, seen)
+		check("a password field gets its edit", string.find(first, "s3cret", 1, true) ~= nil, first)
+		field.value, field.text = "••••••", "••••••"
+		local after = step(read, { want(3, { kind = "text", text = "s3cret" }) }, seen)
+		check("and its mask then confirms it", string.find(after, "edit ", 1, true) == nil and string.find(after, "submit", 1, true) ~= nil, after)
+	end
+
 	local settled: Ask.Progress = { submitted = false, settled = { [2] = true } }
 	ev = step(card("pills"), { want(2, { kind = "many", multi = true, picks = { 2 }, notes = { ["2"] = "only CI" } }) }, settled)
 	check("once it was open, its pills are enough: Submit", ev == "action v.actions/submit submit", ev)

@@ -1679,11 +1679,14 @@ end
 -- Whether `held` (ui.answer_input) is for the dialog the card shows: the same
 -- question (a form's, as the card's own answers word it: lib/form_answers.luau)
 -- and, for a form's field, the same card (its root id) and form
--- (`FormAnswers.dialog` marks it; a look with no store yet is checked at the
--- commit, roster.luau `form_text`).
+-- (`FormAnswers.dialog` marks it). A look with no store yet words the question
+-- as omp does, so there the card tells a form's field; the form is checked at
+-- the commit (roster.luau `form_text`).
 local function holds(held: { question: string, form: string?, card: string? }, dialog: C.Dialog): boolean
 	local tree = dialog.tree
-	return held.question == dialog.question
+	local same_card = held.form ~= nil and dialog.form == nil and held.card ~= nil
+		and tree ~= nil and held.card == tostring((tree :: any).id)
+	return (held.question == dialog.question or same_card)
 		and (held.form == nil or dialog.form == nil or held.form == dialog.form)
 		and (held.card == nil or tree == nil or held.card == tostring((tree :: any).id))
 end

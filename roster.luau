@@ -4701,7 +4701,9 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 	end
 	-- TextEdit.set seeds the editor and clears its history. A Save is
 	-- explicit even when its text and the prefill look identical.
-	if leaving and draft.buf.undo == nil and draft.buf.text == (ui.answer_input :: any).seed then
+	if leaving and draft.buf.undo == nil
+		-- No seed: a field open while Simul updated, not typed in since.
+		and ((ui.answer_input :: any).seed == nil or draft.buf.text == (ui.answer_input :: any).seed) then
 		if field ~= nil then
 			form_change(roster, agent, { field = field, other = false })
 		end
@@ -5648,6 +5650,11 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 	local via = "action:" .. require("./lib/send_counts").id(a)
 	if steering and C.is_command(wanted) and require("./lib/commands").check(wanted, true) == "hold" then
 		if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
+			-- The field would keep the command while an image is saved.
+			if roster.pasting[draft.buf] ~= nil then
+				notice(roster, Images.PASTING)
+				return
+			end
 			Reply.replace(draft, text)
 			do_send(roster, pane, nil, nil, nil, nil, nil, via)
 		else
@@ -6036,7 +6043,13 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
 			local draft = Reply.draft(roster.ui, agent, os.time())
-			if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
+			-- With an image still being saved the command cannot go through
+			-- the field (`do_send` keeps it there): it goes beside it, and one
+			-- omp would hold for the turn's end waits to be picked again.
+			local pasting = roster.pasting[draft.buf] ~= nil
+			if pasting and Model.steers(agent) and require("./lib/commands").check(C.reply_text(agent.program, text), true) == "hold" then
+				notice(roster, Images.PASTING)
+			elseif not pasting and Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
 				Reply.replace(draft, text)
 				do_send(roster, agent.pane, nil)
 			else

@@ -1120,4 +1120,16 @@ do
 	check("a row keeps its turn's reason kind", read.agents[1].turn_reason == "asks", tostring(read.agents[1].turn_reason))
 end
 
+-- A form's open field after a reload: the look has no store, and omp words the
+-- question otherwise than the store did.
+do
+	local shown: any = { question = "Pick one channel", tree = { id = "main/9" }, live = { form = true, step = "question" } }
+	local asking = agent(1, "needs", "waiting_input", 100, { dialog = shown })
+	local held: any = { pane = 1, question = "Which channel gets the build?", key = "f3", form = "k", card = "main/9" }
+	local ui: any = { answer_input = held }
+	check("form field: the same card holds it", Model.form_field_open(ui, asking))
+	shown.tree.id = "main/10"
+	check("form field: another card does not", not Model.form_field_open(ui, asking))
+end
+
 T.done()

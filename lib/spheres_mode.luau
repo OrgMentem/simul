@@ -14,6 +14,7 @@ local Text = require("./textedit")
 local Kv = require("./kv")
 local LogoFiles = require("./logo_files")
 local LogoImage = require("./logo_image")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Mode = {}
 local states = setmetatable({}, { __mode = "k" })
@@ -1430,6 +1431,11 @@ function Mode.kit_link(st)
 	-- A typed name, logo or folder that has not applied yet keeps the sheet.
 	if sheet.field.text ~= sheet.name or sheet.folder.text ~= (sheet.base.projects_folder or "")
 		or sheet.logo.text ~= (sheet.base.logo or "") then return nil end
+	-- So do a typed auto-add and typed list items: Kit would lose them.
+	if string.find(sheet.auto.text, "%S") then return nil end
+	for _, buf in sheet.items do
+		if string.find(buf.text, "%S") then return nil end
+	end
 	return sheet.name
 end
 
@@ -1579,11 +1585,45 @@ local function commit_typed(st, sheet, only)
 	return #typed.ops
 end
 
+-- After the person closes the question of `op`, the fields whose values could
+-- lift the deny keep their text. The next close of the sheet drops those,
+-- unless typed over, and does not ask about them again. The other values of a
+-- batch are not what the person refused: they still apply.
+local function decline(st, sheet, op)
+	local steps = if op.kind == "batch" then op.ops else { op }
+	local tree = J.copy(st.snap.reg.tree)
+	for _, step in steps do
+		if #steps > 1 then
+			local before = parse(tree, st.home)
+			if not Edits.apply(tree, step, st.home) or not can_lift(st, before, parse(tree, st.home)) then continue end
+		end
+		local key = if step.kind == "rename" then "field"
+			elseif step.kind == "folder" or step.kind == "logo" then step.kind
+			elseif step.kind == "auto_add" then "auto"
+			elseif step.kind == "list_item" and step.on then "item:" .. step.list
+			else nil
+		if key == nil then continue end
+		sheet.declined = sheet.declined or {}
+		sheet.declined[key] = sheet_buf(sheet, key).text
+	end
+end
+
+local function drop_declined(sheet)
+	for key, text in sheet.declined or {} do
+		local buf = sheet_buf(sheet, key)
+		if buf.text ~= text then continue end
+		Text.set(buf, if key == "field" then sheet.name elseif key == "folder" then sheet.base.projects_folder or ""
+			elseif key == "logo" then sheet.base.logo or "" else "")
+	end
+	sheet.declined = nil
+end
+
 -- Leaving the sheet applies what its fields hold; nothing waits for a Save.
 -- A value that is not valid keeps the sheet and says why at its field; a
 -- second close with the same text drops it. A typed auto-add goes to the
 -- board's draft, with its count.
 local function close_edit(st, sheet)
+	drop_declined(sheet)
 	local typed, control, why = typed_ops(st, sheet, nil)
 	local add, add_why = Mode.typed_add(sheet.auto.text, st.home)
 	local refused = if typed then nil else { control, why }
@@ -1849,6 +1889,9 @@ function Mode.act(st, act, value, ev)
 		if sheet and sheet.kind == "edit" and not st.save_draft and not st.reason then
 			close_edit(st, sheet)
 			return
+		end
+		if sheet and sheet.kind == "confirm" and sheet.job.back and sheet.job.control ~= "undo" then
+			decline(st, sheet.job.back, sheet.job.op)
 		end
 		st.sheet = if sheet and sheet.kind == "confirm" then sheet.job.back else nil
 		if st.sheet then st.sheet.focus = nil end

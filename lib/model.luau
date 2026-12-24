@@ -6,6 +6,7 @@
 local C = require("./contracts")
 local Palette = require("./palette")
 local Cold = require("./cold")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Model = {}
 
@@ -539,6 +540,7 @@ local function read_agent(v: any): C.Agent?
 		effort_configured = str(t.effort_configured),
 		omp_keys = if type(t.omp_keys) == "table" then require("./omp_keys").read(t.omp_keys) else nil,
 		session_file = str(t.session_file),
+		exact_session = str(t.exact_session),
 		context_tokens = num(t.context_tokens),
 		-- The model's context window from the feed (lib/wmodel.luau); lib/cold.luau
 		-- `Cold.facts` needs it on the roster's side too.
@@ -560,6 +562,7 @@ local function read_agent(v: any): C.Agent?
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
 		cancelled = (C.read_report({ reports_to = "user", at = 0, cancelled = t.cancelled }) :: C.Report).cancelled,
+		turn_reason = if type(t.turn_reason) == "string" and KINDS[t.turn_reason] then t.turn_reason :: C.ReasonKind else nil,
 		prompt_sender = num(t.prompt_sender),
 		user_prompt_at = num(t.user_prompt_at),
 		crew = num(t.crew),
@@ -567,6 +570,7 @@ local function read_agent(v: any): C.Agent?
 		released = if bool(t.released) == true then true else nil,
 		unreported = if bool(t.unreported) == true then true else nil,
 		reported = if type(t.reported) == "string" then t.reported else nil,
+		reported_to = str(t.reported_to),
 		cwd_gone = if bool(t.cwd_gone) == true then true else nil,
 		own_lane = if type(t.own_lane) == "string" and LANES[t.own_lane] then t.own_lane else nil,
 		omp = read_omp(t.omp),
@@ -1576,6 +1580,13 @@ end
 -- takes it (C.Mode), and quick replies (answers to a finished turn) stay off.
 function Model.steers(agent: C.Agent): boolean
 	return agent.state == "working"
+end
+
+-- `payload` with the spell the card of `agent` shows: a press that reaches the
+-- window after the pane moved on does nothing (`simul.card_late`).
+function Model.on_card(agent: C.Agent, payload: { [string]: any }): { [string]: any }
+	payload.since, payload.state = agent.since, agent.state
+	return payload
 end
 
 -- The mid-turn request of a working agent in needs you (simul.mid_turn): its

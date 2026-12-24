@@ -24,6 +24,7 @@ local TextEdit = require("./textedit")
 local StartOptions = require("./start_options")
 local NewFolder = require("./new_folder")
 local StartLane = require("./start_lane")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local V = {}
 

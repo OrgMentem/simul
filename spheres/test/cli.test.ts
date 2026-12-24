@@ -102,6 +102,8 @@ test.each(["spheres", "omp"])("the %s installer links into the active omp profil
 		PI_CODING_AGENT_DIR: custom, OMP_EXTENSIONS_DIR: "", SIMUL_BIN_DIR: path.join(dir, "bin") };
 	const file = kind === "spheres" ? "simul-spheres.ts" : "simul-feed.ts";
 	const selected = path.join(dir, ".omp/profiles/work/agent/extensions", file);
+	for (const arg of ["--help", "--remov"]) expect(Bun.spawnSync(["/bin/sh", installer, arg], { env }).exitCode).toBe(2);
+	expect(fs.lstatSync(selected, { throwIfNoEntry: false })).toBeUndefined();
 	const result = Bun.spawnSync(["/bin/sh", installer], { env });
 	expect(result.exitCode).toBe(0);
 	expect(fs.realpathSync(selected)).toBe(path.resolve(path.dirname(installer), ...(kind === "spheres" ? ["extension", file] : [file])));

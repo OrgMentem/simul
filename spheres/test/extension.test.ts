@@ -255,6 +255,27 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	} finally { await next.emit("session_shutdown"); }
 }));
 
+test("an edit that sends its input alone narrows the models and tools on its first call", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "one\n");
+	fs.writeFileSync(file, JSON.stringify({ version: 2, owner: "tools",
+		spheres: [{ name: "work", projects_folder: cwd, allow: ["allowed"] }, { name: "client", projects_folder: other, deny: ["client-data"] }],
+		lists: { closed: { restricted: true, items: ["provider:studio"] }, allowed: { restricted: true, items: ["model:studio/open"] }, "client-data": { items: ["tool:read"] } },
+	}));
+	const h = host(cwd);
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		await h.emit("before_agent_start");
+		expect(h.changes).toEqual(["studio/open"]);
+		expect(await h.emit("tool_call", { toolName: "edit", input: { input: `@@:open ${touched}\n@@:find\none\n@@:rep\ntwo\n` } })).toBeUndefined();
+		expect(h.changes).toEqual(["studio/open", "local/safe"]);
+		expect(h.toolChanges.at(-1)).toEqual(["write", "grep"]);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
 test("a touch that closes a skill asks for a restart only when the session loaded the skill", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
 	fs.mkdirSync(cwd); fs.mkdirSync(other);

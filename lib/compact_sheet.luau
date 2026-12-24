@@ -66,6 +66,7 @@ local ModelRole = require("./model_role")
 local Reply = require("./reply")
 local U = require("./ui")
 local VCold = require("./v_cold")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local M = {}
 

@@ -29,6 +29,7 @@ local OmpWords = require("./omp_words")
 local Spill = require("./spill")
 local StartOptions = require("./start_options")
 local simul = require("./simul")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Actions = {}
 
@@ -229,7 +230,7 @@ export type Ctx = {
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
-	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?) -> (),
+	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?, card: simul.Card?) -> (),
 	-- You read the agent's needs-you card in Simul (lib/read.luau): its spell
 	-- that began at `at` (the card's `since`) in `state` counts as seen
 	-- (`simul.mark_read`). False when the window has no such spell.
@@ -384,6 +385,15 @@ function Actions.identity_ok(agent: any?, id: C.Identity): (boolean, string?)
 	return true, nil
 end
 
+-- Whether Tern's session file names another omp session than `seen`, the
+-- one the block's list showed. False when either is unknown.
+local function moved_session(agent: any?, seen: string?): boolean
+	local file = if agent ~= nil then agent.omp_session_file else nil
+	if seen == nil or type(file) ~= "string" then return false end
+	local now = require("./move_panes").session_id(file)
+	return now ~= nil and now ~= seen
+end
+
 -- A send goes only to an agent at its prompt, or to a working one with a
 -- delivery mode (C.Mode).
 local NOT_IDLE: { [string]: string } = {
@@ -423,6 +433,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		state = d.state,
 		mode = d.mode,
 		literal = d.literal,
+		omp_session = d.omp_session,
 		rewound = d.rewound,
 		resend = d.resend,
 		command = d.command,
@@ -735,6 +746,11 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if agent.state ~= "idle" and agent.state ~= "working" then
 		return make_ack(ctx, "not_sent", "the agent changed")
 	end
+	-- A resend has its own guard (the rewind), which can start a session.
+	local seen = if payload ~= nil and payload.rewound == nil and type(payload.omp_session) == "string" then payload.omp_session else nil
+	if moved_session(agent, seen) then
+		return make_ack(ctx, "not_sent", "its session changed")
+	end
 
 	local draft = if payload ~= nil and type(payload.draft) == "string" then payload.draft else record.id
 	-- A draft this half has dispatched never gets a second dispatch.
@@ -755,6 +771,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		state = "sending",
 		mode = mode,
 		literal = if literal then true else nil,
+		omp_session = seen,
 		rewound = if payload ~= nil and type(payload.rewound) == "string" then payload.rewound else nil,
 		resend = if payload ~= nil and payload.resend == true and type(payload.rewound) == "string" then true else nil,
 	}
@@ -1869,8 +1886,13 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		if mode == "request" and at == nil then
 			return make_ack(ctx, "failed", "no request named")
 		end
+		-- A dismissal or snooze names the spell its card showed, so a late one
+		-- does nothing (`simul.card_late`); an older roster's names none.
+		local card = if (mode == nil or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.since) == "number" and type(payload.state) == "string"
+			then { since = payload.since, state = payload.state, request = if type(payload.request) == "number" then payload.request else nil }
+			else nil
 		return call(ctx, function()
-			ctx.dismiss(cx, pane :: number, mode, alert, group, at)
+			ctx.dismiss(cx, pane :: number, mode, alert, group, at, card)
 		end)
 	elseif kind == "read" then
 		-- 0.388.0: payload.at and payload.state name the spell the card
@@ -2582,6 +2604,9 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			local waking = listed ~= nil and listed.sleep == "asleep"
 			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
 			local busy = now_state == "working" and not unstarted
+			if fresh and moved_session(listed, d.omp_session) then
+				fresh, why = false, "its session changed"
+			end
 			if not fresh then
 				state, detail = "not_sent", why
 			else

@@ -31,6 +31,8 @@ export interface WorkerRow {
 export interface WorkerResult {
 	active: WorkerRow[];
 	candidates: WorkerRow[];
+	/** Rule and command files of providers that omp's settings switch off: omp finds them and does not load them. */
+	switchedOff: string[];
 	spheres: string[];
 	allow: string[];
 	deny: string[];
@@ -243,6 +245,13 @@ async function declarative(agentDir: string, home: string, project: string, prof
 			for (const rule of rules.all) if (path.isAbsolute(rule.path)) candidates.push(row("rule", rule.name, rule.path, safeRuleDescriptions.get(rule.path), rule._source?.provider));
 			for (const rule of [...admitted.alwaysApplyRules, ...admitted.rulebookRules, ...manager.getRules()]) if (path.isAbsolute(rule.path))
 				active.push(row("rule", rule.name, rule.path, safeRuleDescriptions.get(rule.path), rule._source?.provider, always.has(rule) ? Math.ceil(rule.content.length / 4) : undefined));
+			// Apart from `candidates`: Kit makes a row for each of those.
+			const switchedOff: string[] = [];
+			if ((get("disabledProviders") as string[] | undefined)?.length) for (const found of await Promise.all([
+				loadCapability("rules", { cwd, agentDir, disabledExtensions: [], includeDisabledProviders: true }),
+				loadCapability("slash-commands", { cwd, agentDir, includeDisabledProviders: true }),
+			])) for (const item of found.all as { path?: string }[])
+				if (item.path && path.isAbsolute(item.path)) switchedOff.push(row("rule", "", item.path).path);
 			const commandDescription = new Map<string, string>(slash.map(command => [command.name, command.description]));
 			for (const command of commands.all) if (command.path) candidates.push(row("command", command.name, command.path, undefined, command._source?.provider));
 			for (const command of commands.items) if (command.path && commandDescription.has(command.name))
@@ -273,7 +282,7 @@ async function declarative(agentDir: string, home: string, project: string, prof
 					active.push(row("mcp", name, source.path, undefined, source.provider, tokens));
 				}
 			} finally { costs?.close(); }
-			return { active, candidates, spheres: plan.spheres, allow: plan.allow, deny: plan.deny, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
+			return { active, candidates, switchedOff, spheres: plan.spheres, allow: plan.allow, deny: plan.deny, bundles: plan.bundles, warnings: plan.warnings.length + skills.warnings.length,
 				startupSources: plan.startupSources,
 				removals: rem, disabled: [...new Set([...baseline, ...disabled])], ignoredSkills, disabledAgents } satisfies WorkerResult;
 		}));

@@ -130,6 +130,7 @@ python3 "$strip" "$pkg/spheres"
 # Count the bytes Tern loads, not the raw source styles.
 check_style_size() {
 	local bytes
+	# The caller's $(...) has no errexit: a size that cannot be read stops here.
 	bytes=$(python3 - "$1" <<'PY'
 from pathlib import Path
 import sys
@@ -139,7 +140,7 @@ package = Path(sys.argv[1])
 styles = tomllib.loads((package / "plugin.toml").read_text()).get("styles", [])
 print(sum((package / path).stat().st_size for path in styles))
 PY
-	)
+	) || exit 1
 	if [ "$bytes" -gt 262144 ]; then
 		echo "${1##*/} styles total $bytes bytes, over Tern's 256 KiB" >&2
 		exit 1

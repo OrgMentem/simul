@@ -34,6 +34,7 @@ local C = require("./contracts")
 local Model = require("./model")
 local AskKeys = require("./ask_keys")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local V = {}
 

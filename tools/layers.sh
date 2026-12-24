@@ -54,10 +54,13 @@ umask 077
 # config and its filter drivers, so `status` takes --ignore-submodules=dirty,
 # which reads only the commit the submodule holds and starts no second status
 # (changes inside a submodule are not counted). Covered: core.fsmonitor,
-# log.showSignature, filter drivers of the repo's own config, and the status
-# git would run inside a submodule. Not covered: any other config key that
+# log.showSignature, filter drivers of the repo's own config, the status git
+# would run inside a submodule, and the fetch of a missing object in a partial
+# clone, which runs the commands its config names (ssh, upload-pack): no lazy
+# fetch, and no transport at all for git before 2.45, which ignores that.
+# Not covered: any other config key that
 # some git version runs on `status`.
-rgit() { git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+rgit() { GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false "$@"; }
 # True when the repo in $1 defines a filter driver in its own config.
 own_filter() {
 	[ -n "$(git -C "$1" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] ||
@@ -554,7 +557,10 @@ if [ "$want_git" = 1 ]; then
 	while IFS= read -r d || [ -n "$d" ]; do
 		[ -e "$d/.git" ] || continue
 		own_filter "$d" && continue
-		s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null) || continue
+		# Rename detection reads blobs, which a partial clone may not have
+		# (nothing is fetched): without it those changes still count.
+		s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null) ||
+			s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty --no-renames 2>/dev/null) || continue
 		b=$(printf '%s\n' "$s" | sed -n 's/^# branch\.head //p')
 		def=false
 		if [ "$b" = '(detached)' ]; then

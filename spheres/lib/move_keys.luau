@@ -5,7 +5,9 @@ local C = require("./contracts")
 local Model = require("./model")
 local Simul = require("./simul")
 local Places = require("./places")
+local Packed = require("./packed")
 local Keys = table.clone(require("./move_paths"))
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local function conflict(issues, key, dest)
 	table.insert(issues, { id = key .. ":" .. dest, file = dest, kind = "state", why = "The destination already has " .. key })
@@ -207,7 +209,14 @@ end
 function Keys.apply(api, r)
 	local issues = {}
 	for _, key in { C.RUN_CMDS_KEY, C.RUN_PINS_KEY, "probe_history_v1", "probes_v1", "settings" } do
-		local raw = api.kv.get(key)
+		-- The probe keys may be packed (lib/packed.luau). A raise of kv.get ends
+		-- the step, so that it runs again.
+		local raw
+		if key == "probe_history_v1" or key == "probes_v1" then
+			raw = Packed.read(api, key)
+		else
+			raw = api.kv.get(key)
+		end
 		if type(raw) ~= "table" then continue end
 		local next_value
 		if key == "settings" then

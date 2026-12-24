@@ -22,6 +22,7 @@ local LayerAct = require("./layer_act")
 local LayerViews = require("./layer_views")
 local Shapes = require("./v_layer_shapes")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local StartLane = {}
 

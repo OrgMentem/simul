@@ -1,4 +1,5 @@
 --!strict
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 require("./lib/inventory_window").install(tern)
 require("./lib/folder_move_window").install()
 local function open(cx: any, page: string?)

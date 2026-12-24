@@ -38,6 +38,8 @@ interface Pending {
 }
 interface Status {
 	setting?: Setting; login?: boolean; ref?: Ref; checkedAt?: number; health?: Health; pending?: Pending; skipped?: string; seen?: string;
+	/** Old generations that stay because their files are not all Kit's. */
+	kept?: string[];
 }
 interface Managed { bundle: string; record: Record; status: Status }
 interface Notice {
@@ -220,6 +222,11 @@ function notices(ctx: LocalState, scan: Scan, sources: Managed[], waiting = fals
 			rows.push({ kind, bundle, sphere: null, urgency: "review", message, action: { ...action, request: { id } } });
 		}
 		if (waiting) continue;
+		for (const name of status.kept ?? []) {
+			const folder = generationRoot(bundle, name);
+			if (stat(folder)) rows.push({ kind: "kept", bundle, sphere: null, urgency: "warning",
+				message: `Local changes are kept in ${portablePath(folder, scan.home)}`, action: { verb: "open", label: "Source details", request: { id } } });
+		}
 		if (health && health.kind !== "renamed" && health.kind !== "ref-moved") {
 			const { kind, message } = health;
 			const action = kind === "archived" ? { verb: "open", label: "Source details" } : { verb: "check", label: "Check now" };
@@ -600,11 +607,12 @@ function openDrafts(ctx: LocalState, id: string) {
 }
 
 function close(ctx: LocalState, j: Journal) {
-	if (j.phase !== "planned" || !j.plan.source) refuse("Recover the pending source operation instead");
+	if (j.phase !== "planned" || j.parent || !j.plan.source) refuse("Recover the pending source operation instead");
 	j.closed = true;
 	save(journalPath(ctx, j.plan.id), j);
 	const { bundle, generation, candidate } = j.plan.source;
-	if (generation) {
+	// Never the generation the source is installed as, whichever journal names it.
+	if (generation && readOptional<Record>(marker(bundle))?.generation !== generation) {
 		const dir = generationRoot(bundle, generation), fd = leaseGeneration(dir, true);
 		if (fd !== undefined) {
 			try { fs.rmSync(dir, { recursive: true }); sync(path.dirname(dir)); } finally { fs.closeSync(fd); }
@@ -664,12 +672,14 @@ function mergeUpdate(ctx: LocalState, source: Managed, next: Resolved, paths: st
 function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolved, choices: Raw, additions: string[],
 	prepared?: { receipt: string; merge: ReturnType<typeof mergeUpdate> }) {
 	const { record, bundle, status } = source;
-	const pending = status.pending!, receipt = prepared?.receipt ?? randomUUID();
-	const paths = [...pending.skills, ...additions];
+	const receipt = prepared?.receipt ?? randomUUID();
+	// Move to Kit can add a skill while an update waits, so the waiting update's own skill list can be short.
+	const current = inspectUpdate(ctx, source, next);
+	const paths = [...current.paths, ...additions];
 	const update = prepared?.merge ?? mergeUpdate(ctx, source, next, paths, receipt, choices, true);
 	const view = sourceLabel(record.id, bundle, next, reachSpheres(scan, bundle), update.skills);
-	view.renames = pending.renames;
-	view.available = pending.available && selectedSkills(next, pending.available);
+	view.renames = current.renames.length ? current.renames : undefined;
+	view.available = current.available.length ? selectedSkills(next, current.available) : undefined;
 	view.additions = additions;
 	const generation = `${next.commit}-${receipt}`;
 	Object.assign(view, { before: record.commit, files: update.changes, unresolved: update.unresolved, health: status.health,
@@ -769,30 +779,71 @@ export function settleSource(ctx: LocalState, j: Journal) {
 	const current = status.pending?.candidate === draft.candidate;
 	if (current) {
 		delete status.pending;
-		if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
+		dropPendingHealth(status);
 	}
 	if (j.plan.op === "undo-source-update") status.skipped = draft.commit;
 	putStatus(ctx, draft.id, status);
 }
 
+/** The warnings about a waiting update: they go when the person applies or skips it. */
+function dropPendingHealth(status: Status) {
+	if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed" || status.health?.kind === "check-refused") delete status.health;
+}
+
 function collect(ctx: LocalState, source: Managed) {
 	const { bundle, record: { id, generation, receipt } } = source;
 	const keep = new Set<string>([generation]);
+	const installed = new Map<string, Set<string>>();
 	for (const journal of entries(ctx)) {
 		const draft = journal.plan.source;
-		if (draft?.id !== id || !(journal.plan.id === receipt || journal.phase === "pending" || journal.phase === "planned" && !journal.closed)) continue;
+		if (draft?.id !== id) continue;
+		// What Kit installed in a generation: the files it staged, or the edited ones that a done update merged into the next.
+		if (!journal.parent) for (const name of [draft.generation, journal.phase === "done" ? draft.previousGeneration : undefined]) {
+			if (!name) continue;
+			const skills = path.join(generationRoot(bundle, name), "skills");
+			for (const step of journal.plan.steps) if (step.type === "source-proof" && step.path === skills)
+				installed.set(name, (installed.get(name) ?? new Set()).add(step.digest));
+		}
+		if (!(journal.plan.id === receipt || journal.phase === "pending" || journal.phase === "planned" && !journal.closed && !journal.parent)) continue;
 		if (draft.generation) keep.add(draft.generation);
 		if (draft.previousGeneration) keep.add(draft.previousGeneration);
 	}
-	const parent = path.join(bundle, "generations"), removed: string[] = [];
+	const parent = path.join(bundle, "generations"), removed: string[] = [], kept: string[] = [];
+	const status = statusOf(ctx, id), known = new Set(status.kept);
 	for (const name of fs.readdirSync(plainPath(parent))) {
 		if (keep.has(name) || !GENERATION_ID.test(name)) continue;
+		// Once kept it stays until the user deletes it, so later checks do not read its files again.
+		if (known.has(name)) { kept.push(name); continue; }
 		const old = path.join(parent, name), fd = leaseGeneration(old, true);
 		if (fd === undefined) continue;
-		try { fs.rmSync(old, { recursive: true }); sync(parent); removed.push(old); } finally { fs.closeSync(fd); }
+		try {
+			if (!unchanged(old, installed.get(name))) kept.push(name);
+			else { fs.rmSync(old, { recursive: true }); sync(parent); removed.push(old); }
+		} finally { fs.closeSync(fd); }
 	}
+	if (!equal(kept, status.kept ?? [])) putStatus(ctx, id, { ...status, kept: kept.length ? kept : undefined });
 	// Kit's own removal is no outside change: the Kit folder's history records it.
 	if (removed.length) commitRemoved(ctx, removed, `Kit: remove old generations of ${source.record.name}\n`);
+}
+
+/** Whether a generation holds only what Kit installed, by the digests its journals recorded; anything unproven is not.
+ * What a session or the Finder leaves there is no edit: a view of links, a Python cache, a `.DS_Store`. */
+function unchanged(root: string, digests: Set<string> | undefined) {
+	try {
+		if (fs.readdirSync(root, { withFileTypes: true }).some(row => row.name !== "skills" && row.name !== ".lease" && row.name !== ".DS_Store"
+			// scopedSourceSkills writes these for a sphere that denies a skill; a stopped write leaves the `.view-` one.
+			&& !(/^(?:view-[0-9a-f]{64}|\.view-[0-9a-f-]{36})$/.test(row.name) && row.isDirectory()
+				&& fs.readdirSync(path.join(root, row.name), { withFileTypes: true }).every(link => link.isSymbolicLink())))) return false;
+		const skills = path.join(root, "skills");
+		if (!exists(skills)) return true;
+		if (!digests) return false;
+		const files = diskSkills(skills);
+		if (digests.has(fingerprint(files))) return true;
+		let dropped = false;
+		for (const file of files.keys()) if (path.basename(file) === ".DS_Store" || /(?:^|\/)__pycache__\/.*\.pyc$/.test(file))
+			dropped = files.delete(file);
+		return dropped && digests.has(fingerprint(files));
+	} catch { return false; }
 }
 
 function collectFetches(ctx: LocalState, scan: Scan) {
@@ -806,7 +857,8 @@ function collectFetches(ctx: LocalState, scan: Scan) {
 	for (const j of entries(ctx)) {
 		const source = j.plan.source;
 		if (!source) continue;
-		if (j.phase === "planned" && !j.closed && !holdsDraft(j)) close(ctx, j);
+		// An Undo that was saved and never started is no draft: its generation is the installed one.
+		if (j.phase === "planned" && !j.parent && !j.closed && !holdsDraft(j)) close(ctx, j);
 		if (source.candidate && (holdsDraft(j) || source.generation && stat(generationRoot(source.bundle, source.generation))?.isDirectory()))
 			used.add(source.candidate);
 	}
@@ -835,27 +887,33 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 	try {
 		status.health = next.archived ? { kind: "archived", message: "GitHub archived this repository" } : undefined;
 		if (next.commit === record.commit) delete status.pending;
-		else if (status.skipped !== next.commit && status.pending?.commit !== next.commit) {
-			const { paths, renames, missing, available } = inspectUpdate(ctx, source, next);
-			const renamed = renames.length > 0;
-			const force = !descends(path.join(root, "git"), record.commit, next.commit);
-			if (force) status.health = { kind: "ref-moved", message: "The tracked ref no longer descends from the accepted commit" };
-			if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
-			const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
-			if (merge.changes.length || renamed || missing || force || available.length) {
-				status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
-					force: force ? true : undefined,
-					renames: renamed ? renames : undefined, available: available.length ? available : undefined,
-					changes: merge.changes.length, conflicts: merge.unresolved };
-				putStatus(ctx, record.id, status);
-				keep = true;
-				if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
-					const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
-					bridge.apply(draft);
-					delete status.pending;
-				}
+		else if (status.pending?.commit !== next.commit) {
+			// Upstream moved on from the waiting commit: never offer what it withdrew, also when it went back to a skipped one.
+			// The old one goes only once the new commit is read: a refusal of the new commit keeps it on offer.
+			if (status.skipped === next.commit) delete status.pending;
+			else {
+				const { paths, renames, missing, available } = inspectUpdate(ctx, source, next);
+				const renamed = renames.length > 0;
+				const force = !descends(path.join(root, "git"), record.commit, next.commit);
+				if (force) status.health = { kind: "ref-moved", message: "The tracked ref no longer descends from the accepted commit" };
+				if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
+				const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
+				if (merge.changes.length || renamed || missing || force || available.length) {
+					status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
+						force: force ? true : undefined,
+						renames: renamed ? renames : undefined, available: available.length ? available : undefined,
+						changes: merge.changes.length, conflicts: merge.unresolved };
+					putStatus(ctx, record.id, status);
+					keep = true;
+					if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
+						const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
+						bridge.apply(draft);
+						delete status.pending;
+					}
+				} else delete status.pending;
 			}
-		} else if (status.pending?.commit === next.commit && priorHealth && priorHealth.kind !== "unreachable") {
+		} else if (priorHealth?.kind === "ref-moved" || priorHealth?.kind === "renamed") {
+			// Only these two describe the waiting commit; any other warning of an earlier check is over.
 			status.health = priorHealth;
 		}
 		putStatus(ctx, record.id, status);
@@ -953,7 +1011,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (verb === "skip") {
 		if (status.pending) status.skipped = status.pending.commit;
 		delete status.pending;
-		if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
+		dropPendingHealth(status);
 		for (const j of active) if (j.plan.op === "source-update") close(ctx, j);
 		return saveInfo();
 	}

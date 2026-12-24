@@ -29,6 +29,7 @@ local Kv = require("./kv")
 local Model = require("./model")
 local Move = require("./folder_move")
 local Keys = require("./move_keys")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Runs = {}
 

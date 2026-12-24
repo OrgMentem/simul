@@ -83,6 +83,7 @@ local Probe = require("./lib/probe")
 local Inspect = require("./lib/inspect")
 local publish = require("./lib/publish")
 local simul = require("./lib/simul")
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 -- Separate repair guards from the roster's writes in this VM. In particular,
 -- fencing a host request acknowledgement must not fence the block's request.
 local host_api = { kv = tern.kv, fs = tern.fs, json = tern.json, plugin = tern.plugin }
@@ -3427,7 +3428,7 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, f
 		local context: { [string]: any }?, context_key = nil, ""
 		if facts_dirs ~= nil and p ~= nil and p.wants ~= nil then
 			if has_probes and probes == nil then
-				local ok, raw = pcall(tern.kv.get, "probes_v1")
+				local ok, raw = pcall(require("./lib/packed").cached, host_api, "probes_v1")
 				probes = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else {}
 				local read, settings = pcall(tern.kv.get, "settings")
 				budget = Contracts.budget(if read and type(settings) == "table" then settings else {})
@@ -3956,6 +3957,8 @@ local Probing = {
 	generation = 0,
 	probes = {} :: { string },
 	removals = {} :: { { cwd: string, path: string, stamp: string? } },
+	-- The folder of the probe or removal that runs now.
+	running = nil :: string?,
 	-- The last empty folder's start, for the probes after it (Probe.shared_baseline).
 	baseline = nil :: Probe.Baseline?,
 }
@@ -4105,7 +4108,7 @@ function Probing.reset()
 	Probing.generation += 1
 	Probing.busy, Probing.loaded = false, false
 	Probing.pane_store_busy, Probing.pane_store_loaded = false, false
-	Probing.active_job, Probing.active_probe = nil, nil
+	Probing.active_job, Probing.active_probe, Probing.running = nil, nil, nil
 	table.clear(Probing.probes)
 	table.clear(Probing.removals)
 	Probing.baseline = nil
@@ -4116,13 +4119,25 @@ function Probing.read(key: string): any
 	return if ok then value else nil
 end
 
--- Each kv read returns a fresh mutable tree, including the nested lists.
-function Probing.projects(): { [string]: any }
-	local current = Probing.read(Probing.PUBLISHED)
+-- The folders of `probes_v1` or `probe_history_v1` (lib/packed.luau), {} when
+-- none is stored. A fresh tree on each call, the nested lists too. Nil when the
+-- key cannot be read: a write then would drop every other folder, so none is
+-- made. A value that does not decode holds none, so the next write replaces it.
+function Probing.stored(key: string): { [string]: any }?
+	local ok, current, bad = pcall(require("./lib/packed").read, host_api, key)
+	if not ok then
+		warn_once("probe-read-" .. key, "cannot read", key, tostring(current))
+		return nil
+	end
+	if bad ~= nil then warn_once("probe-value-" .. key, "starting over: cannot decode", key, bad) end
 	if type(current) == "table" and current.schema == 1 and type(current.projects) == "table" then
 		return current.projects
 	end
 	return {}
+end
+
+function Probing.write(key: string, projects: { [string]: any })
+	require("./lib/kv").shared(host_api, key, { schema = 1, projects = projects })
 end
 
 -- Writes `projects` as kv `probes_v1`: a probe older than Probe.KEEP_S goes,
@@ -4148,12 +4163,17 @@ function Probing.publish(projects: { [string]: any })
 			end
 		end
 	end
-	require("./lib/kv").shared(host_api, Probing.PUBLISHED, { schema = 1, projects = projects })
+	Probing.write(Probing.PUBLISHED, projects)
 end
 
 -- `busy` on or off for a folder's probe (a placeholder when it has none yet).
 function Probing.mark(cwd: string, busy: boolean)
-	local projects = Probing.projects()
+	local projects = Probing.stored(Probing.PUBLISHED)
+	if projects == nil then
+		-- The next poll clears the mark that stays.
+		if not busy then Probing.loaded = false end
+		return
+	end
 	local value = projects[cwd]
 	if type(value) ~= "table" then
 		value = { at = os.time(), ok = true }
@@ -4163,12 +4183,14 @@ function Probing.mark(cwd: string, busy: boolean)
 	Probing.publish(projects)
 end
 
--- A reload or primary takeover can leave a project busy without a live request.
-function Probing.clear_busy()
-	local projects = Probing.projects()
+-- A reload, a primary takeover or a failed read can leave a project busy without
+-- a live request. False when the probes cannot be read.
+function Probing.clear_busy(): boolean
+	local projects = Probing.stored(Probing.PUBLISHED)
+	if projects == nil then return false end
 	local any = false
-	for _, value in projects do
-		if type(value) == "table" and value.busy ~= nil then
+	for cwd, value in projects do
+		if cwd ~= Probing.running and type(value) == "table" and value.busy ~= nil then
 			value.busy = nil
 			any = true
 		end
@@ -4176,14 +4198,17 @@ function Probing.clear_busy()
 	if any then
 		Probing.publish(projects)
 	end
+	return true
 end
 
--- The folder's snapshots, oldest first (entries that are not one are dropped).
-function Probing.history(cwd: string): { Probe.Snapshot }
-	local raw = Probing.read(Probing.HISTORY)
+-- The folder's snapshots, oldest first (entries that are not one are dropped);
+-- nil when the history cannot be read.
+function Probing.history(cwd: string): { Probe.Snapshot }?
+	local projects = Probing.stored(Probing.HISTORY)
+	if projects == nil then return nil end
 	local out: { Probe.Snapshot } = {}
-	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" and type(raw.projects[cwd]) == "table" then
-		for _, snap in raw.projects[cwd] do
+	if type(projects[cwd]) == "table" then
+		for _, snap in projects[cwd] do
 			if type(snap) == "table" and type(snap.at) == "number" and type(snap.total) == "number" and type(snap.items) == "table" then
 				table.insert(out, snap)
 			end
@@ -4194,11 +4219,8 @@ end
 
 function Probing.save_history(cwd: string, list: { Probe.Snapshot })
 	if not primary.owns() then return end
-	local raw = Probing.read(Probing.HISTORY)
-	local projects: { [string]: any } = {}
-	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then
-		projects = raw.projects
-	end
+	local projects = Probing.stored(Probing.HISTORY)
+	if projects == nil then return end
 	projects[cwd] = list
 	local now = os.time()
 	for key, snaps in projects do
@@ -4207,7 +4229,7 @@ function Probing.save_history(cwd: string, list: { Probe.Snapshot })
 			projects[key] = nil
 		end
 	end
-	require("./lib/kv").shared(host_api, Probing.HISTORY, { schema = 1, projects = projects })
+	Probing.write(Probing.HISTORY, projects)
 end
 
 -- Publishes what a probe found. `parsed` nil: the probe failed (`why`), and the
@@ -4216,18 +4238,28 @@ end
 function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why: string?, leftovers: { Probe.Leftover }?, ovnfs_why: string?)
 	if Probing.Move.fenced(cwd) then return end
 	local now = os.time()
-	local projects = Probing.projects()
+	local projects = Probing.stored(Probing.PUBLISHED)
+	if projects == nil then
+		Probing.loaded = false
+		return
+	end
 	local shadowed: { Probe.Shadowed }? = nil
 	local config_here: boolean? = nil
 	local changes: { Probe.Change }? = nil
 	if parsed ~= nil then
 		shadowed = Probe.shadowed(cwd, parsed.loaded, tern.fs.exists)
 		config_here = Probe.config_here(cwd, tern.fs.exists)
-		local recorded, changed = Probe.record(Probing.history(cwd), Probe.snapshot(parsed, now, version))
-		if changed then
-			Probing.save_history(cwd, recorded)
+		local history = Probing.history(cwd)
+		if history == nil then
+			-- The changes the page shows stay.
+			changes = if type(projects[cwd]) == "table" then projects[cwd].changes else nil
+		else
+			local recorded, changed = Probe.record(history, Probe.snapshot(parsed, now, version))
+			if changed then
+				Probing.save_history(cwd, recorded)
+			end
+			changes = Probe.changes(recorded, cwd)
 		end
-		changes = Probe.changes(recorded, cwd)
 	end
 	projects[cwd] = Probe.make(now, version, {
 		parsed = parsed,
@@ -4244,7 +4276,11 @@ end
 -- After a removal: the new orphans and the result, for the folder's probe.
 function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string?, ovnfs_why: string?)
 	if Probing.Move.fenced(cwd) then return end
-	local projects = Probing.projects()
+	local projects = Probing.stored(Probing.PUBLISHED)
+	if projects == nil then
+		Probing.loaded = false
+		return
+	end
 	local value = projects[cwd]
 	if type(value) ~= "table" then
 		value = { at = os.time(), ok = true }
@@ -4472,7 +4508,8 @@ function Probing.fixture_probe(cwd: string, done: () -> ())
 		if generation ~= Probing.generation then return end
 		if not primary.owns() then Probing.reset(); return end
 		local ok, failure = pcall(function()
-			local projects = Probing.projects()
+			local projects = Probing.stored(Probing.PUBLISHED)
+			if projects == nil then return end
 			local value = fixture.probe(cwd, os.time())
 			value.at = os.time() -- a new probe, whatever age the seed had
 			projects[cwd] = value
@@ -4544,7 +4581,7 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 	local name = string.match(path, "([^/]+)/*$") or path
 	if fixture.enabled then
 		-- Nothing real: the fixture's probe loses that orphan.
-		local projects = Probing.projects()
+		local projects = Probing.stored(Probing.PUBLISHED) or {}
 		local value = projects[cwd]
 		if type(value) == "table" and type(value.orphans) == "table" then
 			local note: string? = name .. " is not a leftover of this repo any more"
@@ -4665,21 +4702,21 @@ function Probing.pump()
 		if generation ~= Probing.generation then return end
 		if not primary.owns() then Probing.reset(); return end
 		Probing.set_job(nil)
-		Probing.active_probe = nil
+		Probing.active_probe, Probing.running = nil, nil
 		Probing.busy = false
 		Probing.pump()
 	end
 	while Probing.pane_store_loaded and #Probing.removals > 0 do
 		local action = table.remove(Probing.removals, 1)
 		if Probing.Move.fenced(action.cwd) or Probing.Move.destructive(action.path) then continue end
-		Probing.busy = true
+		Probing.busy, Probing.running = true, action.cwd
 		Probing.remove(action, idle)
 		return
 	end
 	while Probing.pane_store_loaded and #Probing.probes > 0 do
 		local cwd = table.remove(Probing.probes, 1)
 		if Probing.Move.fenced(cwd) then continue end
-		Probing.active_probe = cwd
+		Probing.active_probe, Probing.running = cwd, cwd
 		Probing.busy = true
 		Probing.probe(cwd, idle)
 		return
@@ -4690,17 +4727,19 @@ end
 function Probing.poll()
 	if not primary.owns() then return end
 	if not Probing.loaded then
-		Probing.clear_busy()
+		local cleared = Probing.clear_busy()
 		if fixture.enabled then
 			-- Every fixture project's probe as if earlier sessions ran them
 			-- (Health and Context show each case at once).
-			local projects = Probing.projects()
-			for cwd, value in fixture.probe_seeds(os.time()) do
-				if projects[cwd] == nil then projects[cwd] = value end
+			local projects = Probing.stored(Probing.PUBLISHED)
+			if projects ~= nil then
+				for cwd, value in fixture.probe_seeds(os.time()) do
+					if projects[cwd] == nil then projects[cwd] = value end
+				end
+				Probing.publish(projects)
 			end
-			Probing.publish(projects)
 		end
-		Probing.loaded = true
+		Probing.loaded = cleared
 	end
 	Probing.take()
 	Probing.pump()

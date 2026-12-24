@@ -18,6 +18,7 @@ local OmpWords = require("./omp_words")
 local Feed = require("./feed")
 local Cold = require("./cold")
 local Idle = require("./idle")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local WModel = {}
 
@@ -274,7 +275,9 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 	-- can be a notice omp wrote when it resumed the session, which is never
 	-- the agent's text (OmpWords.RESUME_NOTICE).
 	local source = message
-	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
+	-- The plain find first: the pattern tries each byte of a long text.
+	if source ~= nil and string.find(source, OmpWords.RESUME_NOTICE, 1, true) ~= nil
+		and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
 		source = nil
 	elseif source ~= nil and agent.program == "omp" then
 		source = C.without_omp_turn_usage(source)
@@ -470,7 +473,10 @@ local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?,
 			at = request.at,
 		}
 	end
-	if agent.result == "failed" then
+	-- `result` is missing when no window got the turn's `agent_finished`: its
+	-- stop says the same (the guard of `derive`'s "Failed" block).
+	if agent.result == "failed" or (facts ~= nil and facts.stop == "error" and of_spell(agent, facts)
+		and (facts.turn_started == nil or (facts.turn_at :: number) >= facts.turn_started)) then
 		return { kind = "failed", source = "signal", open_todos = open }
 	elseif agent.link_reason then
 		return agent.link_reason
@@ -700,6 +706,7 @@ function WModel.build(input: Input): C.List?
 			start_irc = agent.start_irc,
 			steers = agent.steers,
 			omp_session = agent.omp_session,
+			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,
@@ -708,6 +715,7 @@ function WModel.build(input: Input): C.List?
 			user_prompt_at = agent.user_prompt_at,
 			cwd_gone = if input.gone ~= nil and agent.state ~= "exited" and input.gone(agent.pane, agent.cwd) then true else nil,
 			reported = agent.reported,
+			reported_to = agent.reported_to,
 			queue = queue_index[agent.pane],
 			seen = seen,
 			dismissed = agent.dismissed == true,
@@ -830,6 +838,7 @@ function WModel.build(input: Input): C.List?
 		if lane == "needs" then
 			row.reason = reason_of(agent, facts, d.need, live)
 		end
+		row.turn_reason = (row.reason or reason_of(agent, facts, nil, nil)).kind
 		if agent.state == "waiting_input" then
 			row.dialog = live or d.dialog
 			-- A prompt without a readable dialog can still have a question in
@@ -968,7 +977,7 @@ function WModel.key(list: C.List): string
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
-		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.context_tokens) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens) }, "\1"))
 		if agent.omp_keys ~= nil then
 			local keys = agent.omp_keys
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
@@ -1072,7 +1081,7 @@ function WModel.key(list: C.List): string
 			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
 		end
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
-		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_reason) }, "\1"))
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage

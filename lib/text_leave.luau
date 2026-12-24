@@ -17,6 +17,7 @@
 -- left the field, so it does not also close the card.
 local C = require("./contracts")
 local Model = require("./model")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local TextLeave = {}
 

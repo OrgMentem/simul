@@ -3,6 +3,7 @@
 local Kv = require("./kv")
 local Keys = require("./move_paths")
 local Requests = require("./move_requests")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Move = { KEY = "folder_moves_v1", NOTES = "folder_move_notes_v1" }
 Move.CANCEL = "folder_move_cancel_v1:"

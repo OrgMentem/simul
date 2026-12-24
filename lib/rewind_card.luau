@@ -24,6 +24,7 @@
 
 local C = require("./contracts")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local RC = {}
 
@@ -374,7 +375,7 @@ local function outline_row(row: Row, i: number, pick: number?, cut: any?): any
 		local kids: { any } = {}
 		if cut ~= nil then table.insert(kids, cut) end
 		table.insert(kids, U.node("card", { key = "c", role = "omp.user", tone = "user", mark = mark, actions = act }, {
-			U.node("md", { key = "m", text = row.text or "" }),
+			U.node("md", { key = "m", text = row.text or "" }), U.picture_wake(row.text or ""),
 		}))
 		return U.div("ar-rwc-item", kids, "r" .. i)
 	elseif row.k == "answer" then
@@ -384,6 +385,8 @@ local function outline_row(row: Row, i: number, pick: number?, cut: any?): any
 		local text = row.text or ""
 		if string.find(text, "%S") ~= nil then
 			table.insert(kids, U.node("md", { key = "m", text = text .. (if row.more then "\n\n…" else ""), mark = mark, actions = act }))
+			local wake = U.picture_wake(text)
+			if wake ~= nil then table.insert(kids, wake) end
 		else
 			table.insert(kids, U.el("button", { key = "m", class = "ar-rwc-bare" .. (if mark then " is-" .. mark else ""), actions = act },
 				{ U.text("", "No reply text: keep these steps", "t") }))

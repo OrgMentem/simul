@@ -8,6 +8,7 @@ local Kv = require("./kv")
 local Spheres = require("./spheres")
 local SphereStore = require("./spheres_file")
 local Requests = require("./move_requests")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Window = { FENCE = "folder_move_host_fence_v1" }
 local INVENTORY, COMMAND, LEADER = "folder_move_inventory_v1", "folder_move_command_v1", "folder_move_leader_v1"

@@ -8,6 +8,7 @@ local LogoFiles = require("./logo_files")
 local LogoImage = require("./logo_image")
 local Mark = require("./project_mark")
 local Model = require("./model")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Auto = {}
 

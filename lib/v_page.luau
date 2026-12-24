@@ -27,6 +27,7 @@ local Model = require("./model")
 local Appearance = require("./page_appearance")
 local Probe = require("./probe")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Page = {}
 
@@ -577,7 +578,7 @@ end
 -- when it is due; true when a probe changed, or an ask for a removal was
 -- dropped (the view draws again).
 function Page.poll(roster: any): boolean
-	local ok, raw = pcall((Page.api or tern).kv.get, "probes_v1")
+	local ok, raw = pcall(require("./packed").cached, Page.api or tern, "probes_v1")
 	local map: any = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else nil
 	local parts: { string } = {}
 	if map ~= nil then

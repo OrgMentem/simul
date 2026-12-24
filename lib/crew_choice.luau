@@ -8,6 +8,7 @@
 -- released worker (roster.luau do_send).
 local C = require("./contracts")
 local Links = require("./links")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local CrewChoice = {}
 

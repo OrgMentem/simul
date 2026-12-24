@@ -15,6 +15,7 @@ local Rx = require("./rx")
 local Walk = require("./walk")
 local OmpAgent = require("./omp_agent")
 local Setup = require("./project_setup")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local B = {}
 

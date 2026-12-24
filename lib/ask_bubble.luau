@@ -12,6 +12,7 @@
 -- top). A closing bubble draws on, shrinking, until its timer ends.
 -- Styles: cards.css, "The ask bubble".
 
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Bubble = {}
 
 local OPEN_MS, CLOSE_MS = 300, 220

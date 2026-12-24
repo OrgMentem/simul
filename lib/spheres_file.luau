@@ -5,6 +5,7 @@
 
 local J = require("./ojson")
 local Spheres = require("./spheres")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Store = {}
 

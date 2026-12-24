@@ -196,6 +196,21 @@ test(`a token written outside Kit blocks an Undo commit, an outside commit and a
 	} finally { f.close(); }
 });
 
+test("another remote URL has nothing pushed yet and keeps the branch's upstream", () => {
+	const f = repo();
+	try {
+		const first = f.rel("first.git"), second = f.rel("second.git");
+		for (const bare of [first, second]) f.sh(["init", "--bare", "-q", bare], f.root);
+		f.gitOk("remote", "set", first, "--yes");
+		f.gitOk("push", "--yes");
+		f.gitOk("remote", "set", first, "--yes");
+		expect(f.gitOk("status").ahead).toBe(0);
+		f.gitOk("remote", "set", second, "--yes");
+		expect(f.gitOk("status").ahead).toBe(f.count());
+		expect(f.sh(["config", "branch.main.merge"]).trim()).toBe("refs/heads/main");
+	} finally { f.close(); }
+});
+
 test("push reaches a scratch bare remote, and a rejected push changes nothing local", () => {
 	const f = repo();
 	try {
@@ -571,3 +586,16 @@ test("Save remote waits for the Kit lock that a push holds, so a push cannot be 
 		expect(f.sh(["remote", "get-url", "origin"]).trim()).toBe(bare);
 	} finally { f.close(); }
 });
+
+test("a file over core.bigFileThreshold is committed with its content", () => {
+	const f = repo();
+	try {
+		write(f.rel(".gitconfig"), `${fs.readFileSync(f.rel(".gitconfig"), "utf8")}[core]\n\tbigFileThreshold = 64k\n`);
+		const big = "bundles/new/skills/item/data.txt", content = "abcdefg\n".repeat(25_000);
+		write(path.join(f.kit, big), content);
+		const review = f.gitOk("outside");
+		f.gitOk("outside", review.token!, "--yes");
+		f.sh(["fsck", "--full"]);
+		expect(f.sh(["show", `HEAD:${big}`])).toBe(content);
+	} finally { f.close(); }
+}, 60_000);

@@ -92,8 +92,7 @@ export type Deps = {
 	-- the keys that omp read when its TUI started).
 	keys: OmpKeys.Bindings,
 	-- Put back the target role's own level when the session is on that role
-	-- (the card menu's entry for it); a cold choice's switch only needs the
-	-- role.
+	-- (the card menu's entry for it).
 	level: boolean?,
 	-- A thinking level to set (the card menu's Effort entries,
 	-- `effort-set`): only omp's thinking chord, until the feed's
@@ -110,7 +109,8 @@ export type Deps = {
 	wake: (() -> string?)?,
 	-- Says why the switch ended before the role: on the agent's open card,
 	-- else in a short notice (PRODUCT.md, What to Show 9).
-	refuse: (text: string) -> (),
+	-- `toast` shows the notice too, for a line the running switch would hide.
+	refuse: (text: string, toast: boolean?) -> (),
 	now: () -> number, -- seconds
 	after: (ms: number, fn: () -> ()) -> (),
 }
@@ -131,13 +131,6 @@ function RoleSwitch.answer(id: string, why: string?)
 	local done = answers[id]
 	answers[id] = nil
 	if done ~= nil then done(why) end
-end
-
--- Whether a switch of `pane` still runs: its presses and their waits. A
--- cold choice's step waits on it (lib/v_cold.luau), so it ends when the
--- switch ends, on the role or short of it (its reason on the card).
-function RoleSwitch.busy(pane: number): boolean
-	return running[pane] == true
 end
 
 -- The session's model and role as the feed shows them: a press changes it.
@@ -174,7 +167,7 @@ local function level_seen(agent: any): string
 end
 
 -- Starts a switch of `pane` to role `target`; a second switch of the same
--- pane while one runs does nothing. Model-cycle presses until the session
+-- pane while one runs is refused. Model-cycle presses until the session
 -- is on the role, with the agent's own chords when its feed names them. With
 -- `deps.level`, a switch to the role the session is already on presses
 -- omp's thinking chord instead, until it runs the role's own level
@@ -185,7 +178,11 @@ end
 -- omp that came back is in: what the list showed until then is what the
 -- session last ran on.
 function RoleSwitch.start(pane: number, target: string, deps: Deps)
-	if running[pane] then return end
+	if running[pane] then
+		deps.refuse((if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: ")
+			.. "another change is still running", true)
+		return
+	end
 	local pressed, leveled = 0, 0
 	local visited: { [string]: boolean } = {}
 	-- The session and role the thinking presses began on: a Ctrl+P, a

@@ -42,6 +42,7 @@ local Reasons = require("./reasons")
 local Steps = require("./steps")
 local Kv = require("./kv")
 local OmpWords = require("./omp_words")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Transcript = {}
 

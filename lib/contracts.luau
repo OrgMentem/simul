@@ -19,6 +19,7 @@ local Cold = require("./cold")
 local Mark = require("./project_mark")
 local LogoImage = require("./logo_image")
 local StartBudget = require("./start_budget")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Contracts = {}
 
@@ -334,6 +335,10 @@ end
 -- Tern may flatten `omp.turn.usage` into the assistant's text. Match only
 -- omp's final line: `[duration · ]N tok[ · $cost] this turn`.
 function Contracts.without_omp_turn_usage(text: string): string
+	-- The plain find first: the pattern is slow on a long text without the line.
+	if string.find(text, " this turn", 1, true) == nil then
+		return text
+	end
 	local stop = string.find(text, " this turn[ \t\r\n]*$")
 	if stop == nil then
 		return text
@@ -1256,6 +1261,10 @@ export type Agent = {
 	-- role switch types (lib/role_switch.luau). nil without a feed.
 	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string } }?,
 	session_file: string?,
+	-- The id in the session file Tern names for the pane, nil without one.
+	-- Unlike `omp_session` it is never guessed from the folder and is as new as
+	-- `state`: what a send and a hold are checked against.
+	exact_session: string?,
 	context_tokens: number?,
 	-- The fresh feed's context window in tokens (`context.window`): set by
 	-- lib/wmodel.luau, read by lib/cold.luau when the model table has none.
@@ -1276,9 +1285,13 @@ export type Agent = {
 	prompt_env: PromptEnv?,
 	start_irc: IrcStart?, -- omp message that began this turn, independent of Simul routing
 	steers: { PromptEnv }?, -- TurnFacts.steers: messages that came into this turn, not its sender's
+	-- How the agent's turn ended (its reason's kind), in any lane: a dismissed
+	-- agent has no `reason` (Links.released).
+	turn_reason: ReasonKind?,
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	reported: string?, -- the id of this turn's reply that its turn sender took, kept for the whole turn (Links.prepare)
+	reported_to: string?, -- the omp session that took `reported`
 	task: string?, -- TurnFacts.task: the request this turn works on
 	re_question: boolean?, -- TurnFacts.re_question: the prompt answers a question of this agent (true) or its report or reply (false)
 	crew: number?,
@@ -1582,6 +1595,7 @@ export type Dispatch = {
 	-- ends and a follow-up until the turn ends (its receipt says `held`).
 	mode: Mode?,
 	literal: boolean?, -- a picked answer for the main agent, not composer input
+	omp_session: string?, -- the `exact_session` the block's list showed for the send
 	-- The prompt a rewind gave back to omp's composer that the text stands
 	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
 	-- omp's composer still holds it, does not come back after the send.
@@ -1815,6 +1829,8 @@ export type Draft = {
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
 	held_source: string?,
+	-- The `exact_session` such a hold began in: it goes to no other.
+	held_session: string?,
 	-- The answer the marks on the reply last wrote into the field (lib/asks.luau):
 	-- sent as it is, it counts as the agent's option (not saved).
 	composed: string?,

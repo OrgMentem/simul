@@ -43,6 +43,7 @@ local Model = require("./model")
 local Moves = require("./moves")
 local Palette = require("./palette")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Arrival = {}
 

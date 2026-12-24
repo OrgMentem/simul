@@ -18,15 +18,18 @@ source="$here/simul-feed.ts"
 dir=${OMP_EXTENSIONS_DIR:-$(omp_agent_dir)/extensions}
 link="$dir/simul-feed.ts"
 
-if [ "${1:-}" = "--remove" ]; then
-	if [ -L "$link" ]; then
-		rm "$link"
-		echo "removed $link"
-	else
-		echo "no link at $link"
-	fi
-	exit 0
-fi
+case ${1:-} in
+	--remove)
+		if [ -L "$link" ]; then
+			rm "$link"
+			echo "removed $link"
+		else
+			echo "no link at $link"
+		fi
+		exit 0 ;;
+	'') ;;
+	*) echo "usage: $0 [--remove]" >&2; exit 2 ;;
+esac
 
 [ -f "$source" ] || { echo "missing $source" >&2; exit 1; }
 if [ -e "$link" ] && [ ! -L "$link" ]; then

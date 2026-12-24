@@ -46,6 +46,7 @@
 local U = require("./ui")
 local Sort = require("./project_sort")
 local FindSpheres = require("./find_spheres")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local M = {}
 

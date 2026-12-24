@@ -17,6 +17,7 @@ local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
 local RoleSwitch = require("./role_switch")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Menus = {}
 

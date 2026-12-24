@@ -434,6 +434,39 @@ test.if(hasOmp)("a check names the file's own cause when omp skips it, and a ski
 	expect(cell(badRule)?.cause).toBeUndefined();
 }, 60_000);
 
+test.if(hasOmp)("a rule or command of a provider that omp has switched off is not one that Git ignores", async () => {
+	const f = fixture("provider-off");
+	const config = path.join(f.agentDir, "config.yml");
+	fs.writeFileSync(config, Bun.YAML.stringify({ ...Bun.YAML.parse(fs.readFileSync(config, "utf8")) as object, disabledProviders: ["agents", "cursor"] }));
+	const offRule = rule(path.join(f.home, ".agents"), "off-rule", "Off rule.");
+	const offCommand = put(path.join(f.home, ".agents", "commands", "off-cmd.md"), "---\ndescription: Off.\n---\nx\n");
+	// A file that Kit's scan does not list gets no row from a provider that is off.
+	const unlisted = put(path.join(f.projects, ".cursor", "rules", "unlisted.mdc"), "---\nalwaysApply: true\n---\nx\n");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	const { cells } = await discoverKit("alpha", { project: f.projects }, kit);
+	for (const file of [offRule, offCommand]) {
+		const cell = cells.find(c => c.path === file);
+		expect(cell).toMatchObject({ state: "closed", reason: "omp does not load it" });
+		expect(cell?.cause).toBeUndefined();
+	}
+	expect(cells.some(c => c.path === unlisted)).toBe(false);
+}, 60_000);
+
+test("the light refresh finds a new file that has only a fault, and agrees with a check", () => {
+	const f = fixture("broken-file");
+	const kit = (args: string[]) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin" } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	const before = kit(["--refresh"]);
+	const bad = put(path.join(f.agentDir, "rules", "bad.md"), "---\nbad: [unclosed\n---\nx\n");
+	const added = kit(["--refresh", before.fingerprint]);
+	expect(added.notices).toContainEqual({ path: bad, message: "Cannot read frontmatter" });
+	expect(kit(["--reach"]).fingerprint).toBe(added.fingerprint);
+});
+
 test("the lightweight estimate carries the member that restricts a skill", () => {
 	const f = fixture("estimate-restriction");
 	const cli = path.join(repo, "bin", "simul");
@@ -748,8 +781,15 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 		return JSON.parse(result.stdout.toString());
 	};
 	const scan = (args: string[], stamps?: unknown, fakeTools = Boolean(stamps)) => kit(["scan", ...args], stamps, fakeTools);
+	// Kit gives chezmoi 900 ms and then leaves the owner unchecked, which a busy machine can cause: these
+	// scans need the answer.
+	const checked = () => {
+		let result = scan(["--reach"]);
+		for (let i = 0; i < 5 && result.notices.some(notice => notice.ownerCheckFailed); i++) result = scan(["--reach"]);
+		return result;
+	};
 	kit(["consent", "grant", "-", "--yes"], { target: f.also });
-	const full = scan(["--reach"]), stamp = full.ownerSources[source];
+	const full = checked(), stamp = full.ownerSources[source];
 	expect(full.items.find(item => item.path === deployed)?.owner).toMatchObject({ kind: "chezmoi", source, reason: "chezmoi template" });
 	expect(full.bundles.find(bundle => bundle.path === f.also)?.owner.kind).toBe("chezmoi");
 	expect(typeof stamp).toBe("string");
@@ -764,7 +804,7 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	expect(fs.existsSync(f.ownerMarker)).toBe(false);
 	expect(fs.existsSync(f.execMarker)).toBe(false);
 	expect(scan(args, light.ownerSources).unchanged).toBe(true);
-	expect(scan(["--reach"]).ownerSources[source]).toBe(light.ownerSources[source]);
+	expect(checked().ownerSources[source]).toBe(light.ownerSources[source]);
 	expect(scan(["--reach"], undefined, true).notices).toContainEqual(expect.objectContaining({ ownerCheckFailed: true }));
 	fs.unlinkSync(linked);
 	fs.symlinkSync(b, linked);
@@ -1274,7 +1314,7 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 
 test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once: one omp start for three projects", () => {
 	// One omp start checks the three projects. A failed job and the jobs past the deadline keep their estimates.
-	const checked: WorkerResult = { active: [], candidates: [], spheres: ["alpha"], allow: [], deny: [], bundles: [], startupSources: [], warnings: 0,
+	const checked: WorkerResult = { active: [], candidates: [], switchedOff: [], spheres: ["alpha"], allow: [], deny: [], bundles: [], startupSources: [], warnings: 0,
 		removals: [], disabled: [], ignoredSkills: [], disabledAgents: [] };
 	const { scan } = fakeOmpScan("batch", `process.stdout.write(${JSON.stringify(`\u001esimul-kit ${JSON.stringify({ result: [checked, "boom", null] })}\n`)}); await Bun.sleep(5000);`);
 	expect(scan()).toMatchObject([

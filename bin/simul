@@ -181,6 +181,7 @@ function cmdFocus(args: string[]): number {
 		const clear = takeFlag(args, "--clear");
 		const name = clear ? null : args.shift();
 		if (name === undefined || name === "") throw new Usage("focus mode needs a NAME or --clear");
+		if (name?.startsWith("-")) throw new Usage(`unknown option: ${name}`);
 		noMore(args);
 		writeMode(F.focus, name, by, known.length ? known : undefined, given ? looks : undefined);
 		const view = focusView(readFocus(F.focus), loadSpheresFile());

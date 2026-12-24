@@ -17,6 +17,7 @@ local Mark = require("./project_mark")
 local Spheres = require("./spheres")
 local TextEdit = require("./textedit")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local A = {}
 A.TITLE = "main.app.body.pg.head.title.field.editor"

@@ -20,6 +20,7 @@
 local C = require("./contracts")
 local TextEdit = require("./textedit")
 local Rewound = require("./rewound")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Resend = {}
 

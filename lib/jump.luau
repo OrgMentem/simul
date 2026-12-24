@@ -8,6 +8,7 @@
 -- the link. The route uses only the `cx` Tern gives it.
 
 local C = require("./contracts")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Jump = {}
 

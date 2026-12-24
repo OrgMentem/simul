@@ -9,6 +9,7 @@
 -- `needs_wake` (`step`), and says so at the control while it waits.
 local C = require("./contracts")
 local Kv = require("./kv")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Hibernate = {}
 
 local function key(window: string): string

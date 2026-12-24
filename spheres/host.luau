@@ -20,6 +20,7 @@ local canon = require("./lib/spheres").place_key
 local U = require("./lib/view_ui")
 local FolderMove = require("./lib/folder_move")
 local StartBudget = require("./lib/start_budget")
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 local Mode = Editor.mode
 local Source = { standalone = true }
 local EMPTY = {}

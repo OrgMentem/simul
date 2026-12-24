@@ -223,6 +223,30 @@ function Code.paths(text: string, cwd: string?): string
 	end))
 end
 
+-- The files the pictures of Markdown `text` name, in order, each once: the
+-- destinations of `![…](…)` and `<img src=…>` that are paths, not addresses
+-- or inline data (U.md's `picture_wake`). A destination in a code block counts too.
+function Code.pictures(text: string): { string }
+	local out: { string } = {}
+	local function add(src: string?)
+		if src ~= nil and src ~= "" and string.sub(src, 1, 1) ~= "#"
+			and (string.find(src, "^%a[%w+.%-]*:") == nil or string.find(src, "^[Ff][Ii][Ll][Ee]:") ~= nil)
+			and table.find(out, src) == nil then
+			table.insert(out, src)
+		end
+	end
+	if string.find(text, "![", 1, true) ~= nil then
+		for at in string.gmatch(text, "!%[[^%]\n]*%]%(()") do
+			add(string.match(text, "^<([^>\n]*)>", at :: any) or string.match(text, "^[^%s)]+", at :: any))
+		end
+	end
+	for tag in string.gmatch(text, "<[Ii][Mm][Gg]%s[^>]*>") do
+		add(string.match(tag, "%s[Ss][Rr][Cc]%s*=%s*\"([^\"]*)\"") or string.match(tag, "%s[Ss][Rr][Cc]%s*=%s*'([^']*)'")
+			or string.match(tag, "%s[Ss][Rr][Cc]%s*=%s*([^%s\"'>]+)"))
+	end
+	return out
+end
+
 -- The positions a path may end with, as Tern's Markdown reads them:
 -- `a.rs:10`, `a.rs:10-20`, `a.rs:3:7`, `a.ts#L4`, `a.ts#L4C2`, `a.ts#L4-L9`.
 local POSITIONS = { ":%d+:%d+$", ":%d+%-%d+$", ":%d+$", "#L%d+C%d+$", "#L%d+%-L%d+$", "#L%d+$" }

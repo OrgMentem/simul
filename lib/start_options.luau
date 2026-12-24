@@ -8,6 +8,7 @@
 -- `--resume` after a restart, which with either flag put the session back on
 -- its first model and level (probed 2026-11-28).
 local simul = require("./simul")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local StartOptions = {}
 

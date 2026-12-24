@@ -7,6 +7,7 @@
 -- Pointer events are filtered (`outside`), not commands: a key can still
 -- open a sheet. The look is one rule in view-menu.css. The ⓘ callout
 -- (lib/info.luau) is a tip, not a popover, and keeps its own rule.
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Pop = {}
 
 local function raw_kind(ui: any): string?

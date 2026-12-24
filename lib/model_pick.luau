@@ -32,6 +32,7 @@
 local C = require("./contracts")
 local FormDrafts = require("./form_drafts")
 local TextEdit = require("./textedit")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Pick = {}
 

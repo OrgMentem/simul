@@ -1,5 +1,48 @@
 # Simul and Spheres changelog
 
+## Changes in 0.477.0
+
+- Before Simul sends a reply, or a reply or command that waited for a turn to end, it now checks that the pane still has the omp session that the card showed. After `/new` or `/resume`, the text stays in the field and the card says why. In rare cases, a command that waits can still go to the new session if you change it just as the turn ends.
+- A waiting command that you edit into a shell or Python command now waits for your send.
+- A queued message that you take back during a reload returns to the field.
+- A quick command that cannot run beside your typed text now says why, and so does a second role or effort pick during a change.
+- A turn that failed while Simul did not see it end now shows as **Failed**, not **Finished**.
+- A dismiss or snooze that arrives late no longer hides a newer turn, question or request. A dismissed or snoozed card returns to **Needs you** after a new turn, also when Simul did not see the agent work.
+- Dismiss and snooze work on a parked card whose pane just returned to a tab.
+- A lead with a question keeps its workers when you dismiss or snooze it, and a lead that you resume in another pane no longer looks as if it never took its worker's report.
+- A closed crew card shows **Waits on** only when a member really waits for that worker.
+- A failed or cancelled subagent now shows a cross or a minus, not a check mark.
+- Simul draws much faster with many agents, so keys, clicks and typing respond sooner.
+- **Find** stays quick when one folder has thousands of closed sessions.
+- A Tern that does not answer delays your prompt by at most 1.5 seconds when workers are still open.
+- Spheres: a sphere's restrictions now apply when an agent edits a file there, in every omp edit mode.
+- Spheres: Undo of a moved sphere after a reload no longer moves a newer deny or other setting to a different sphere.
+- Spheres: **Edit spheres** no longer drops a typed auto-add or list item through **View in Kit**. After you close **Allow again?**, it no longer asks about the same values again, and the other values that you typed still apply.
+- Spheres: In Kit, saving a field no longer discards a draft that you set aside. A press made during a change follows an item that moves to another bundle, and a Dismiss or Keep in Learned keeps its Undo.
+- Spheres: Kit no longer says **Not read in 30 days** for a skill that agents read with a line range or `:raw`, or by its file path, and no longer says that Git ignores a rule or command whose omp provider you switched off.
+- Spheres: An open Kit page reports a new file that it cannot read without a manual refresh, and **Check failed** goes away once a later check succeeds.
+- Spheres: A source update that waits for review keeps a skill that you added with **Move to Kit** after the check, and Kit no longer offers an update that the source has withdrawn. A warning from an earlier check goes away after a good check, **Skip** or an applied update.
+- Spheres: Checking a Kit source no longer deletes an earlier version that holds your edits. The source's details name its folder. An Undo that stops before it starts no longer makes the next check delete the installed source.
+- Spheres: Committing a large file in the Kit folder now stores its content.
+- Spheres: After you change the Kit folder's remote, Kit shows the commits to push again.
+- Simul no longer runs programs that a repository's own Git settings name when it lists projects, reads Git facts or removes a worktree.
+- A first update that is interrupted no longer blocks later updates.
+- `simul focus mode` rejects an unknown option instead of saving it as the Focus mode, and `omp/install.sh` rejects unknown arguments and changes nothing.
+
+## Changes in 0.476.13
+
+- The project scan notices changes again in a bare repository with worktrees. Since 0.476.8, it could keep old facts about one.
+- When you move or replace the main folder of a checkout that keeps its Git folder elsewhere, **Edit spheres** follows it.
+- The scan asks Git less often about such checkouts, and a Git command that fails no longer hides a repository's other checkouts.
+
+## Changes in 0.476.12
+
+- On the phone, dark gaps no longer show beside a header while you touch and hold it. On an open card, the header's background stays in place and only its contents shrink. A project card shrinks as a whole, as a closed agent card does.
+
+## Changes in 0.476.11
+
+- On the phone and in the browser, a picture in an agent's message now loads. Before, its line could pulse without end when the message named no other file.
+
 ## Changes in 0.476.10
 
 - When Simul cannot save your layer choices, for example on a full disk, it tries again later. That later try no longer replaces a newer choice from another Simul pane. If the first save after an update failed, your next choice is no longer missing when you open Simul again.

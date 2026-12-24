@@ -133,6 +133,21 @@ release_clone() {
 	[ "$(top_field id <"$1/plugin.toml")" = simul ]
 }
 
+# A release folder an earlier version left half made: only a .git with no
+# commit and no ref (a warning about a broken one counts). It has no index
+# (nothing was staged) and no remote (`git clone` writes one before it
+# downloads), and nothing in it changed for 10 minutes: an earlier version's
+# download, under another data folder's lock, still writes there.
+half_made() {
+	[ -d "$1/.git" ] && [ ! -L "$1" ] && [ ! -L "$1/.git" ] && [ "$(ls -A "$1")" = .git ] || return 1
+	[ ! -e "$1/.git/index" ] || return 1
+	config=$(git --git-dir="$1/.git" config --local --list 2>/dev/null) || return 1
+	! printf '%s\n' "$config" | grep -q '^remote\.' || return 1
+	refs=$(git --git-dir="$1/.git" for-each-ref 2>&1) || return 1
+	[ -z "$refs" ] && ! git --git-dir="$1/.git" rev-parse --quiet --verify HEAD >/dev/null 2>&1 || return 1
+	recent=$(find "$1/.git" -mmin -10 2>/dev/null) && [ -z "$recent" ]
+}
+
 check() {
 	dir=$(phys "$1") || { echo "kind=none"; return 0; }
 	cli=$2 data=$3
@@ -185,7 +200,7 @@ check() {
 			{ [ "$released" = 1 ] || [ "$(version_of "$src/plugin.toml")" = "$(version_of "$dir/plugin.toml")" ] || [ "$known" = "$src" ]; }; then
 			echo "kind=install"
 			echo "source=$src"
-		elif [ "$released" = 1 ] && [ ! -e "$want_src" ] && [ ! -L "$want_src" ]; then
+		elif [ "$released" = 1 ] && { { [ ! -e "$want_src" ] && [ ! -L "$want_src" ]; } || half_made "$want_src"; }; then
 			# `run` makes the release clone at the version it installs.
 			echo "kind=install"
 			echo "source=$want_src"
@@ -250,6 +265,7 @@ run() {
 	run_state=
 	export_dir=
 	fresh=0
+	new_clone=
 	backup=
 	pending() { if [ -e "$feedmark" ]; then echo 1; else echo 0; fi; }
 	status() { # state step message
@@ -311,7 +327,12 @@ run() {
 		[ -z "$export_dir" ] || rm -rf "$export_dir"
 		[ -z "$backup" ] || rm -rf "$backup"
 		# A release clone this run made goes again unless the update finished.
-		[ "$fresh" = 0 ] || [ "$run_state" = done ] || rm -rf "$src"
+		# While its temporary folder is there, it is not in place yet.
+		if [ -n "$new_clone" ] && [ -e "$new_clone" ]; then
+			rm -rf "$new_clone"
+		else
+			[ "$fresh" = 0 ] || [ "$run_state" = done ] || rm -rf "$src"
+		fi
 		rm -rf "$lock"
 	' EXIT
 	trap 'exit 1' HUP INT TERM
@@ -327,18 +348,40 @@ run() {
 	printf 'id=%s\n' "$id"
 	case $kind in pull|install) ;; *) fail start "This copy cannot update itself" ;; esac
 	# A copy of a tern-release folder has no release clone yet: make one at
-	# the tag v$want (its own commit is the one published).
+	# the tag v$want (its own commit is the one published). It is made beside
+	# its place and renamed there when complete, so a killed run leaves no
+	# half-made release folder.
+	if [ "$kind" = install ] && half_made "$src"; then
+		rm -rf "$src" || fail start "Cannot remove the unfinished release folder $src"
+	fi
 	if [ "$kind" = install ] && [ ! -e "$src" ] && [ ! -L "$src" ]; then
-		fresh=1
-		mkdir -p "$(dirname "$src")" && git init --quiet "$src" 2>"$err" || fail start "Cannot make the release folder $src"
+		parent=$(dirname "$src")
+		stem=$parent/$(basename "$src").simul-new
+		# Temporary folders of runs that were killed.
+		for left in "$stem".*; do
+			pid=${left#"$stem".}
+			case $pid in '' | *[!0-9]*) continue ;; esac
+			[ "$pid" != $$ ] && kill -0 "$pid" 2>/dev/null || rm -rf "$left"
+		done
+		new_clone=$stem.$$
+		mkdir -p "$parent" && git init --quiet "$new_clone" 2>"$err" || fail start "Cannot make the release folder $src"
 		ref=refs/simul-update/$$
-		qgit -C "$src" fetch --quiet --no-tags --no-write-fetch-head "$remote" "+refs/tags/v$want:$ref" 2>"$err" ||
+		qgit -C "$new_clone" fetch --quiet --no-tags --no-write-fetch-head "$remote" "+refs/tags/v$want:$ref" 2>"$err" ||
 			fail fetch "The download failed: $(last "$err")"
-		git -C "$src" checkout --quiet -B release "$ref" 2>"$err" || fail fetch "Cannot check out v$want: $(last "$err")"
-		git -C "$src" update-ref -d "$ref" 2>/dev/null
-		git -C "$src" remote add origin "${SIMUL_UPDATE_REMOTE:-https://github.com/OrgMentem/simul.git}" &&
-			git -C "$src" config branch.release.remote origin &&
-			git -C "$src" config branch.release.merge refs/heads/release || fail start "Cannot set up the release folder $src"
+		git -C "$new_clone" checkout --quiet -B release "$ref" 2>"$err" || fail fetch "Cannot check out v$want: $(last "$err")"
+		git -C "$new_clone" update-ref -d "$ref" 2>/dev/null
+		git -C "$new_clone" remote add origin "${SIMUL_UPDATE_REMOTE:-https://github.com/OrgMentem/simul.git}" &&
+			git -C "$new_clone" config branch.release.remote origin &&
+			git -C "$new_clone" config branch.release.merge refs/heads/release || fail start "Cannot set up the release folder $src"
+		fresh=1
+		# rename(2), unlike mv, never moves the clone into a folder that
+		# appeared here meanwhile.
+		perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' "$new_clone" "$src" 2>"$err" ||
+			fail start "Cannot make the release folder $src: $(last "$err")"
+		# A run killed from here on must still check as an install.
+		src=$(phys "$src") || fail start "Cannot locate the release folder"
+		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
+			fail start "Cannot record the release folder"
 	fi
 	release_clone "$src" || fail start "$src is not a clone of Simul's release branch"
 	[ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || fail start "The release folder has local changes: update it by hand"

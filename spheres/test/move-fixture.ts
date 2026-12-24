@@ -36,7 +36,8 @@ export function fixture() {
 	put(omp, `#!/bin/sh
 printf '%s\n' "$*" >> '${calls}'
 if [ -n "$MOVE_READY" ]; then touch "$MOVE_READY"; fi
-if [ -n "$MOVE_RELEASE" ]; then while [ ! -f "$MOVE_RELEASE" ]; do sleep .03; done; fi
+# A test that failed removes the root and never releases: stop then.
+if [ -n "$MOVE_RELEASE" ]; then while [ ! -f "$MOVE_RELEASE" ]; do [ -d '${root}' ] || exit 1; sleep .03; done; fi
 case "$MOVE_OUTCOME" in
   refused) echo 'busy session' >&2; exit 9 ;;
   unknown) mv "$2" "$3"; touch "$3/.project-move-incomplete.json"; exit 9 ;;

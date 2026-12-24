@@ -52,6 +52,7 @@ local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FI
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
 local simul = require("./lib/simul")
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 -- The fixture's /work folders have canned commands (lib/run_layer.luau).
 if fixture.enabled then require("./lib/run_layer").fixture = fixture.run_commands end
 -- The hold menus' turn copies read the fixture's streams (lib/turn_copy.luau).
@@ -756,7 +757,6 @@ local function ctx_of(roster: Roster): C.ViewCtx
 end
 
 local LogoImage = require("./lib/logo_image")
-local FocusSymbols = require("./lib/focus_symbols")
 
 -- Sets the context's logos: those chosen for the projects, then those found in
 -- their folders, then what their spheres give.
@@ -2392,9 +2392,10 @@ local function sync_acks(roster: Roster, now: number): boolean
 				at = now,
 				detail = if unanswered
 					then (if record.act == "send" then "not sent: " else "") .. "window " .. tostring(record.window) .. " does not answer"
-					else "not sent: Simul reloaded",
+					else (if record.act == "recall" then "" else "not sent: ") .. "Simul reloaded",
 			}
-			if unanswered then
+			-- A take-back's id is no draft's: `absorb` finds its row.
+			if unanswered or record.act == "recall" then
 				-- The same bookkeeping as for the window's own failure: the
 				-- notice, the draft, the answer's card.
 				absorb(roster, record.id, ack)
@@ -4795,11 +4796,19 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local quoted = if prompt ~= nil then "“" .. simul.clip(wanted, 40) .. "”" else nil
 	local said = if code == "shell" then (if quoted ~= nil then quoted .. " runs as a shell command: send it again to run it" else "This runs as a shell command: send again to run it")
 		else "omp runs " .. (quoted or "this") .. " as Python: send " .. (if quoted ~= nil then "it " else "") .. "again to run it"
-	if code ~= nil and Reply.arm(draft, gate, said) then
-		if not C.card_on_screen(ui, pane) then
-			notice(roster, said)
+	if code ~= nil then
+		-- A held command edited into code since: the hold ends, and the code
+		-- runs only on a send of yours (`after_stop` with `after_turn`: the
+		-- held text's own go, `send_stopped`).
+		local held = after_stop and draft.after_turn
+		if held then draft.after_turn, draft.held_source, draft.armed = nil, nil, nil end
+		if Reply.arm(draft, gate, said) then
+			if held then save_now(roster) end
+			if not C.card_on_screen(ui, pane) then
+				notice(roster, said)
+			end
+			return
 		end
-		return
 	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
@@ -4812,6 +4821,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		elseif verdict == "hold" and prompt == nil then
 			-- The field's arrow carries it, not an earlier quick reply's chip.
 			draft.after_turn, draft.held_source, draft.quick = true, source, nil
+			draft.held_session = agent.exact_session
 			Reply.keep_guess(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
@@ -4867,6 +4877,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
+		draft.held_session = agent.exact_session
+		-- The stop replaces an earlier hold for the turn's end.
+		draft.after_turn = nil
 		-- The guess is your pick now: a new one does not replace it.
 		Reply.keep_guess(draft)
 		ui.choosing = nil
@@ -4903,6 +4916,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if literal and record.payload ~= nil then record.payload.literal = true end
+	-- The omp session the card showed: the window sends to no other.
+	if record.payload ~= nil then record.payload.omp_session = agent.exact_session end
 	-- A reply to a released worker (its lead closed or finished with it)
 	-- makes it report to you, as Leave crew does, with no button; a command
 	-- (`/…`) does not (CONTEXT.md: released worker).
@@ -5024,12 +5039,19 @@ send_stopped = function(roster: Roster)
 			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+			-- The hold is for the omp session it began in (/new, /resume).
+			local held = draft.held_session
+			local moved = agent ~= nil and held ~= nil and agent.exact_session ~= nil and agent.exact_session ~= held
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
-			elseif draft.after_turn and Reply.in_flight(draft) then
+			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.
 				continue
+			elseif moved then
+				draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+				draft.state, draft.detail, draft.failed_at = "failed", "Not sent: its session changed", os.time()
+				save_now(roster)
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
@@ -5537,6 +5559,10 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
 			Reply.replace(draft, text)
 			do_send(roster, pane, nil, nil, nil, nil, nil, via)
+		else
+			-- The field keeps your text, so the command cannot wait in it.
+			notice(roster, if Reply.in_flight(draft) then "The last send is still on its way"
+				else "omp refuses this while it works: send it when the turn ends")
 		end
 		return
 	end
@@ -5852,11 +5878,12 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 				table.insert(panes, member.pane)
 			end
 			for _, member in targets do
-				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes }) ~= nil or sent
+				local request = Model.mid_turn(member)
+				sent = make_action(roster, "dismiss", member.pane, nil, Model.on_card(member, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes, request = if request ~= nil then request.at else nil })) ~= nil or sent
 			end
 		else
 			local request = Model.mid_turn(agent)
-			sent = make_action(roster, "dismiss", pane, nil, if request ~= nil and request.at ~= nil then { mode = "request", at = request.at } else nil) ~= nil
+			sent = make_action(roster, "dismiss", pane, nil, if request ~= nil and request.at ~= nil then { mode = "request", at = request.at } else Model.on_card(agent, {})) ~= nil
 		end
 		if sent then
 			Lanes.release(roster.ui)
@@ -5872,8 +5899,8 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	local request = if agent ~= nil and (mode == nil or mode == "snooze") then Model.mid_turn(agent) else nil
 	if request ~= nil and request.at ~= nil then
 		payload = { mode = "request", at = request.at }
-	elseif mode == "snooze" and agent ~= nil then
-		payload.alert = require("./lib/snooze").start_alert(ctx_of(roster), agent)
+	elseif agent ~= nil then
+		payload = Model.on_card(agent, { mode = mode, alert = if mode == "snooze" then require("./lib/snooze").start_alert(ctx_of(roster), agent) else nil })
 	end
 	if agent == nil or agent.lane ~= "needs" then
 		if make_action(roster, "dismiss", pane, nil, payload) ~= nil then
@@ -5974,7 +6001,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 				-- session the switch began in; a short notice too when that
 				-- field is not in sight: another card is open, or this one draws
 				-- a dialog or no field (lib/v_card.luau answer_area).
-				refuse = function(text: string)
+				refuse = function(text: string, toast: boolean?)
 					local agent = current()
 					local same = agent ~= nil and session ~= nil and session_of(agent) == session
 					if same then
@@ -5982,7 +6009,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					end
 					local on_card = same and C.card_on_screen(roster.ui, pane) and agent.undrawn ~= true
 						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
-					if not on_card then notice(roster, text) end
+					if toast or not on_card then notice(roster, text) end
 					pcall(function() roster.cx:render() end)
 				end,
 				now = function(): number return tern.now() / 1000 end,
@@ -8163,7 +8190,12 @@ local function adopt_outbox(roster: Roster)
 		for _, record in raw.records do
 			if type(record) == "table" and type(record.id) == "string" and type(record.gen) == "string" and type(record.act) == "string" and type(record.at) == "number" then
 				for _, draft in roster.ui.drafts do
-					if draft.id == record.id and #roster.outbox < C.LIMIT.out_records then
+					-- A take-back names the queued send it is for.
+					local recalls = if record.act == "recall" and record.pane == draft.pane and type(record.payload) == "table"
+						then record.payload.draft else nil
+					local mine = draft.id == record.id or (type(recalls) == "string" and Reply.owns(draft, recalls))
+					if mine and #roster.outbox < C.LIMIT.out_records then
+						if recalls ~= nil then draft.recalling = recalls end
 						table.insert(roster.outbox, record :: C.Action)
 					end
 				end
@@ -8659,7 +8691,7 @@ tern.block.define("roster", {
 		local restore_ready = roster.started
 		logo_ids(roster, cx, ctx)
 		local focus_list = ctx.raw_list or ctx.list
-		ctx.focus_symbols = FocusSymbols.ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
+		ctx.focus_symbols = require("./lib/focus_symbols").ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
 		ctx.images = image_ids(roster, cx)
 		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
 		require("./lib/slow_render").mark("blobs")

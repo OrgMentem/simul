@@ -26,6 +26,7 @@ local SendCounts = require("./send_counts")
 local TextEdit = require("./textedit")
 local U = require("./ui")
 local Asks = require("./asks")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local VQuick = {}
 

@@ -9,6 +9,7 @@
 local C = require("./contracts")
 local Reply = require("./reply")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Mark = {}
 

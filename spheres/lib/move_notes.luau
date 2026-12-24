@@ -2,6 +2,7 @@
 -- A roster owns its request and delivery receipt. Only the daemon host,
 -- never an app-side copy, can grant a reservation. These files stay out of
 -- the competing whole-file kv writes.
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Notes = {}
 local KEY = "folder_move_notes_v1"
 local MAX = 16384

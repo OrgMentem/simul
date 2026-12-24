@@ -42,7 +42,9 @@ function run(root: string, args: string[], options: Options = {}): Run {
 		delete env[key];
 	if (options.index) env.GIT_INDEX_FILE = options.index;
 	if (options.objects) { env.GIT_OBJECT_DIRECTORY = options.objects.dir; env.GIT_ALTERNATE_OBJECT_DIRECTORIES = options.objects.repo; }
-	const p = Bun.spawnSync(["git", ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
+	// Git packs a blob over core.bigFileThreshold in the store, and importObjects copies loose objects only.
+	const config = options.objects ? ["-c", "core.bigFileThreshold=2047m"] : [];
+	const p = Bun.spawnSync(["git", ...config, ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
 		stdout: "pipe", stderr: "pipe" });
 	return { code: p.exitCode ?? 1, out: p.stdout.toString(), bytes: p.stdout, err: p.stderr.toString() };
 }
@@ -421,6 +423,9 @@ function commitChanges(root: string, target: Target, changes: Change[], message:
 	if (target.old && tree === git(root, ["rev-parse", `${target.old}^{tree}`]).trim()) return undefined;
 	const commit = git(root, ["commit-tree", tree, ...(target.old ? ["-p", target.old] : []), "-F", "-"], { input: message, objects: store }).trim();
 	importObjects(root, store, commit, target.old);
+	// Without the store: the branch never moves to a commit that lacks an object, which a file over 2 GiB would still be.
+	if (run(root, ["rev-list", "--quiet", "--objects", commit, ...(target.old ? ["--not", target.old] : [])]).code !== 0)
+		throw new GitFailed("Git did not put every file of this commit into the repository");
 	publish?.(commit);
 	if (symbolicHead(root) !== target.ref) throw new GitFailed("The Kit folder switched to another branch; retry commits on the branch it is on now");
 	// Kit moves HEAD, not a branch by name: Git locks HEAD and the branch it names in one transaction, so a checkout
@@ -992,7 +997,13 @@ function setRemote(ctx: LocalState, url: string | undefined) {
 	if (!url || url.startsWith("-") || url.trim() !== url || /[\0-\x1f\x7f]/.test(url)) refuse("Give a Git remote URL");
 	if (credentialUrl(url)) refuse(CREDENTIAL_URL);
 	if (!completeRemote(url)) refuse("Give a whole Git remote: scheme://host/path, host:path, or a folder path that starts with /, ./ or ../");
-	git(root, remoteUrl(root) === undefined ? ["remote", "add", REMOTE, url] : ["remote", "set-url", REMOTE, url]);
+	const before = remoteUrl(root);
+	git(root, before === undefined ? ["remote", "add", REMOTE, url] : ["remote", "set-url", REMOTE, url]);
+	// The tracking refs record what the old destination has; kept, they would count those commits as pushed to the new one.
+	// `remote remove` would drop them too, but with the branches' upstream and the remote's other settings.
+	if (before !== undefined && remoteUrl(root) !== before)
+		for (const ref of git(root, ["for-each-ref", "--format=%(refname)", `refs/remotes/${REMOTE}/`]).split("\n").filter(Boolean))
+			git(root, ["update-ref", "--no-deref", "-d", ref]);
 	return { remote: { name: REMOTE, url: scrub(url) } };
 }
 

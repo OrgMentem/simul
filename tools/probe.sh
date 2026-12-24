@@ -65,8 +65,20 @@ refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 # program. core.fsmonitor is a command that `git status` (and `worktree
 # remove`, which runs it) executes; log.showSignature runs gpg.program. As in
 # tools/layers.sh. A filter driver is no `-c` option's job: the clone check
-# refuses a clone that defines one, or that has a checked-out submodule.
-git() { command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+# refuses a clone that defines one, or that has a checked-out submodule. A
+# missing object is not fetched (the repo's config names what a fetch runs);
+# git before 2.45 ignores that and is allowed no transport instead.
+git() { GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+
+# A filter driver in the repo's own config (of the folder $1) is a command
+# `status` runs on a file whose stat differs from the index (git has no switch
+# against it), and `worktree remove` runs `status`: such a folder stays, unread.
+# Filters of ~/.gitconfig (git-lfs) are the user's. $2 says what to do by hand.
+refuse_own_filter() {
+	if [ -n "$(git -C "$1" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] || [ -n "$(git -C "$1" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]; then
+		refuse "its own git config defines a filter driver, which git status would run: $2"
+	fi
+}
 
 # A folder for the ovnfs calls' output, removed when the script exits.
 scratch=
@@ -255,6 +267,7 @@ remove)
 		printf '@@ ok\n'
 		;;
 	worktree)
+		refuse_own_filter "$target" "if you trust it, run \`git worktree remove\` yourself"
 		out=$(git -C "$folder" worktree remove -- "$target" 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
 		printf '@@ ok\n'
 		;;
@@ -293,12 +306,7 @@ sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) an
 		m=$target/m
 		[ -d "$m/.git" ] || m=$target
 		[ -d "$m/.git" ] || refuse "not a Git clone"
-		# A filter driver in its own config is a command `status` runs on a file
-		# whose stat differs from the index (git has no switch against it): the
-		# folder stays, unread. Filters of ~/.gitconfig (git-lfs) are the user's.
-		if [ -n "$(git -C "$m" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] || [ -n "$(git -C "$m" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]; then
-			refuse "its own git config defines a filter driver, which git status would run"
-		fi
+		refuse_own_filter "$m" "its work is not checked, so look before you delete it"
 		# A submodule: its own changes, commits and stashes are checked nowhere
 		# here, and a plain `status` runs a second status inside a checked-out
 		# one, under its own config (whose filter drivers the check above never

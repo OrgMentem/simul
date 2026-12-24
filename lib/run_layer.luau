@@ -21,6 +21,7 @@
 local C = require("./contracts")
 local LayerViews = require("./layer_views")
 local Model = require("./model")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local RunLayer = {}
 

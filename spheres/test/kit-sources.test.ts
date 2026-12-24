@@ -2,7 +2,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { read, skill } from "./kit-engine-fixture";
-import { skillFile, skillName, sourceFixture, upstreamPath, write, type SourceDraft } from "./kit-source-fixture";
+import { skillFile, skillName, sourceFixture, upstreamPath, write, type Source, type SourceDraft } from "./kit-source-fixture";
+import { scopedSourceSkills } from "../src/source-generation";
+import type { SpheresFile } from "../src/spheres-file";
 
 const additionalName = "additional-skill", additionalPath = `skills/${additionalName}`;
 
@@ -381,6 +383,96 @@ test("A daily check records a refused source and continues to the next source", 
 	} finally { f.close(); }
 });
 
+test("An update keeps a skill that Move to Kit added while it waited", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote();
+		write(path.join(remote.cwd, additionalPath, "SKILL.md"), `---\nname: ${additionalName}\ndescription: Added later.\n---\nText.\n`);
+		const accepted = remote.publish("Add a second skill");
+		const before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		remote.markdown();
+		f.check(before.id);
+		const installed = f.rel(".agents/skills", additionalName), lock = f.rel(".agents/.skill-lock.json");
+		fs.cpSync(path.join(remote.cwd, additionalPath), installed, { recursive: true });
+		write(lock, JSON.stringify({ version: 3, skills: { [additionalName]: { source: remote.url, sourceType: "git", sourceUrl: remote.url,
+			commit: accepted, skillPath: `${additionalPath}/SKILL.md`, ref: "main", installedAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z", skillFolderHash: f.git(remote.cwd, "rev-parse", `${accepted}:${additionalPath}`) } } }));
+		f.apply(f.source<{ draft: SourceDraft }>("adopt", { lock, name: additionalName, spheres: ["a"] }).draft);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		const row = f.current(before.id);
+		expect(row.skills.map(entry => entry.name)).toEqual([skillName, additionalName]);
+		expect(fs.existsSync(path.join(row.generation, "skills", additionalName, "SKILL.md"))).toBe(true);
+	} finally { f.close(); }
+});
+
+test("A check drops a waiting update that upstream withdrew", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		remote.markdown("Withdrawn text.");
+		f.check(before.id);
+		write(remote.file("SKILL.md"), remote.base);
+		remote.publish("Revert");
+		expect(f.check(before.id).row.pending).toBeUndefined();
+
+		// Upstream goes back to a commit that the person skipped.
+		const skipped = remote.markdown("Skipped text.");
+		f.check(before.id);
+		f.source("skip", { id: before.id });
+		remote.markdown("Another withdrawn text.");
+		f.check(before.id);
+		f.git(remote.cwd, "push", "-q", "--force", "origin", `${skipped}:refs/heads/main`);
+		expect(f.check(before.id).row.pending).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("A warning from an earlier check goes when the waiting update is checked again, skipped or applied", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		remote.markdown();
+		f.check(before.id);
+		// What a daily check records when it cannot apply an update, or for a repository that was archived then.
+		const file = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+		const warn = (kind: string) => write(file, JSON.stringify({ ...JSON.parse(read(file)), health: { kind, message: "Earlier warning" } }));
+		for (const kind of ["check-refused", "archived"]) {
+			warn(kind);
+			expect(f.check(before.id).row.health).toBeUndefined();
+		}
+		warn("check-refused");
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		expect(f.current(before.id).health).toBeUndefined();
+		remote.markdown("A later update.");
+		f.check(before.id);
+		warn("check-refused");
+		f.source("skip", { id: before.id });
+		expect(f.current(before.id).health).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("A daily check that refuses a newer commit keeps the waiting update", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		const waiting = remote.markdown();
+		f.check(before.id);
+		f.git(remote.cwd, "update-index", "--add", "--cacheinfo", `160000,${remote.initial},${upstreamPath}/submodule`);
+		f.git(remote.cwd, "commit", "-qm", "Add a submodule inside the chosen skill");
+		f.git(remote.cwd, "push", "-q", "origin", "main");
+		const status = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+		write(status, JSON.stringify({ ...JSON.parse(read(status)), checkedAt: 0 }));
+		const daily = f.source<{ notices: { kind: string }[] }>("check");
+		expect(daily.notices).toContainEqual(expect.objectContaining({ kind: "check-refused" }));
+		expect(f.current(before.id).pending?.commit).toBe(waiting);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		expect(f.current(before.id).commit).toBe(waiting);
+	} finally { f.close(); }
+});
+
 test("A source's add and update commit their generation in the Kit folder's Git, and Undo and cleanup leave it clean", () => {
 	const f = sourceFixture();
 	try {
@@ -423,3 +515,67 @@ test("A source's add and update commit their generation in the Kit folder's Git,
 		expect(f.git(kit, "status", "--porcelain", "--untracked-files=all")).toBe("");
 	} finally { f.close(); }
 }, 60_000);
+
+const holds = (dir: string, text: string) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+	.filter(entry => entry.isFile() && fs.readFileSync(path.join(entry.parentPath, entry.name)).includes(text)).length;
+
+test("A check keeps an old generation with local edits and names it, and removes an unedited one", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		remote.markdown("one");
+		const { row } = f.check(before.id);
+		// An editor still has the file of the replaced generation open and saves it.
+		fs.writeFileSync(skillFile(before), read(skillFile(before)) + "\nLATE SAVE\n");
+		remote.markdown("two");
+		f.check(before.id);
+		// The Finder's file in an unedited generation is no edit.
+		fs.writeFileSync(path.join(row.generation, "skills", ".DS_Store"), "finder");
+		remote.markdown("three");
+		f.check(before.id);
+		const third = f.check(before.id);
+		expect(read(skillFile(before))).toContain("LATE SAVE");
+		expect(fs.existsSync(row.generation)).toBe(false);
+		expect(third.notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringContaining(path.basename(before.generation)) }));
+		fs.rmSync(before.generation, { recursive: true });
+		expect(f.check(before.id).notices.some(notice => notice.kind === "kept")).toBe(false);
+	} finally { f.close(); }
+}, 60_000);
+
+test("A check after Undo of an update keeps the generation with a later local edit", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		remote.markdown();
+		const { row } = f.check(before.id);
+		fs.writeFileSync(skillFile(row), read(skillFile(row)) + "\nMY LOCAL NOTE\n");
+		f.undo(row.undo!);
+		f.check(before.id);
+		expect(holds(row.generation, "MY LOCAL NOTE")).toBe(1);
+	} finally { f.close(); }
+}, 60_000);
+
+for (const [left, replaced, leave] of [
+	["a sphere's view of a source with a denied skill", false, (before: Source, f: ReturnType<typeof sourceFixture>) => {
+		const policy = { present: true, raw: { editors: { simul: { source_skill_denies: { [before.id]: { a: ["denied"] } } } } } };
+		expect(path.basename(scopedSourceSkills(before.bundle, policy as unknown as SpheresFile, ["a"])!)).toStartWith("view-");
+		// A stopped write of a view leaves this one.
+		fs.mkdirSync(path.join(before.generation, ".view-00000000-0000-4000-8000-000000000000"));
+	}],
+	// Written after the update, so no recorded digest names it.
+	["a Python cache", true, (before: Source) => write(skillFile(before, "__pycache__/tool.cpython-313.pyc"), "cache")],
+] as const) test(`A check removes an old generation that holds ${left}`, () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		if (!replaced) leave(before, f);
+		remote.markdown("one");
+		f.check(before.id);
+		if (replaced) leave(before, f);
+		remote.markdown("two");
+		f.check(before.id);
+		const { notices } = f.check(before.id);
+		expect(fs.existsSync(before.generation)).toBe(false);
+		expect(notices.some(notice => notice.kind === "kept")).toBe(false);
+	} finally { f.close(); }
+}, 300_000);

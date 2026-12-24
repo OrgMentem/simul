@@ -5,6 +5,7 @@ local C = require("./contracts")
 local Model = require("./model")
 local TextEdit = require("./textedit")
 local Archive = require("./archive")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Search = {}
 Search.Focus = require("./focus_view")
@@ -158,7 +159,9 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	local orphans: { Archive.Entry } = {}
 	if on then
 		-- The projects view: each match on its project's card, the others on
-		-- the "Other folders" card (lib/v_projects.luau).
+		-- the "Other folders" card (lib/v_projects.luau). `listed`: the files
+		-- each folder's lines hold already.
+		local listed: { [string]: { [string]: boolean } } = {}
 		for _, entry in all do
 			local name = cards[entry.cwd]
 			if name == nil then
@@ -166,11 +169,16 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 			else
 				local lines = sessions[entry.cwd] or {}
 				sessions[entry.cwd] = lines
-				local dup = false
-				for _, s in lines do
-					if s.file == entry.file then dup = true; break end
+				local files = listed[entry.cwd]
+				if files == nil then
+					files = {}
+					for _, s in lines do files[s.file] = true end
+					listed[entry.cwd] = files
 				end
-				if not dup then table.insert(lines, { file = entry.file, title = entry.title, at = entry.at }) end
+				if not files[entry.file] then
+					files[entry.file] = true
+					table.insert(lines, { file = entry.file, title = entry.title, at = entry.at })
+				end
 				if projects[name] == nil then projects[name] = {} end
 			end
 		end

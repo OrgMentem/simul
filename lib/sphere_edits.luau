@@ -1101,8 +1101,30 @@ end
 -- objects. Undo checks every `after` against the latest file, as the field
 -- checks above do, and puts back every `before`. A path key is an object
 -- key, an array index, or `{ name = N }`: the one sphere called N, which a
--- later reorder of the file does not change.
-export type Change = { path: { any }, before: any, after: any, at_before: number?, at_after: number? }
+-- later reorder of the file does not change. An `order` change holds only the
+-- names of the spheres, before and after a move.
+export type Change = { path: { any }, before: any, after: any, at_before: number?, at_after: number?, order: boolean? }
+
+local function names_of(arr: any): any
+	local out = {}
+	for i, item in arr.items do out[i] = J.get(item, "name") end
+	return J.arr(out)
+end
+
+local function reorder(arr: any, names: any)
+	local by = {}
+	for _, item in arr.items do by[J.get(item, "name")] = item end
+	for i, name in names.items do arr.items[i] = by[name] end
+end
+
+-- Whether `b` lists the names of `a` in another order.
+local function moved(a: any, b: any): boolean
+	if same(a, b) then return false end
+	local x, y = table.clone(a.items), table.clone(b.items)
+	table.sort(x)
+	table.sort(y)
+	return table.concat(x, "\n") == table.concat(y, "\n")
+end
 
 local function common_order(a: any, b: any): boolean
 	local left, right = {}, {}
@@ -1128,6 +1150,16 @@ local function diff(a: any, b: any, path: { any }, out: { Change }, at_before: n
 		-- A sphere with one name on both sides goes by that name. Where the
 		-- names differ, the index stays, and the name's own change pins it.
 		local spheres = #path == 1 and path[1] == "spheres"
+		if spheres then
+			-- A move is the names alone: what another writer adds to a sphere
+			-- before Undo then stays with that sphere.
+			local before, after = names_of(a), names_of(b)
+			if moved(before, after) then
+				table.insert(out, { path = path, before = before, after = after, order = true })
+				a = J.copy(a)
+				reorder(a, after)
+			end
+		end
 		for i, item in a.items do
 			local name = if spheres then J.get(item, "name") else nil
 			local key = if type(name) == "string" and J.get(b.items[i], "name") == name then { name = name } else i
@@ -1183,6 +1215,11 @@ function Edits.revert(changes: { Change }): Op
 	return restore(function(tree, home)
 		for _, c in changes do
 			local key = c.path[#c.path]
+			if c.order then
+				local arr = J.get(tree, "spheres")
+				if not J.is_arr(arr) or not same(names_of(arr), c.after) then return nil, changed end
+				continue
+			end
 			if key == nil then
 				if not same(tree, c.after) then return nil, changed end
 				continue
@@ -1210,7 +1247,9 @@ function Edits.revert(changes: { Change }): Op
 		end)
 		for _, c in order do
 			local key = c.path[#c.path]
-			if key == nil then
+			if c.order then
+				reorder(J.get(work, "spheres"), c.before)
+			elseif key == nil then
 				local copy = J.copy(c.before)
 				work.keys, work.map = copy.keys, copy.map
 			elseif type(key) == "string" then
@@ -1237,7 +1276,7 @@ function Edits.revert(changes: { Change }): Op
 		tree.keys, tree.map = work.keys, work.map
 		local back: { Change } = {}
 		for i, c in changes do
-			back[i] = { path = c.path, before = c.after, after = c.before, at_before = c.at_after, at_after = c.at_before }
+			back[i] = { path = c.path, before = c.after, after = c.before, at_before = c.at_after, at_after = c.at_before, order = c.order }
 		end
 		return Edits.revert(back), nil
 	end)
@@ -1261,6 +1300,7 @@ function Edits.encode_changes(changes: { Change }): any
 		if c.after ~= nil then J.set(row, "after", c.after) end
 		if c.at_before then J.set(row, "ab", J.num(c.at_before)) end
 		if c.at_after then J.set(row, "aa", J.num(c.at_after)) end
+		if c.order then J.set(row, "order", true) end
 		table.insert(rows.items, row)
 	end
 	return rows
@@ -1281,7 +1321,8 @@ function Edits.decode_changes(rows: any): { Change }?
 			table.insert(keys, value)
 		end
 		table.insert(out, { path = keys, before = J.get(row, "before"), after = J.get(row, "after"),
-			at_before = J.number(J.get(row, "ab")), at_after = J.number(J.get(row, "aa")) })
+			at_before = J.number(J.get(row, "ab")), at_after = J.number(J.get(row, "aa")),
+			order = J.get(row, "order") == true or nil })
 	end
 	return out
 end

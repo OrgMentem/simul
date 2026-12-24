@@ -5,6 +5,7 @@ local U = require("./ui")
 local Model = require("./model")
 local Marks = require("./v_marks")
 local Menus = require("./menus")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Crew = {}
 
 -- A member's menu on its tab and its open parts: a card of its own's
@@ -478,9 +479,15 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 			text = tool.name .. (if tool.target ~= nil then " " .. tool.target else "")
 		end
 	else
+		-- A working member is waited for only on an open message that awaits it
+		-- (CONTEXT.md: agent wait), the lead's or another member's.
+		local awaited: { [number]: boolean } = {}
+		for _, e in crew.edges do
+			if e.awaits then awaited[e.to] = true end
+		end
 		local busy = {}
 		for _, pane in Crew.order(crew) do
-			local member = if pane ~= crew.root then Crew.agent(ctx.list, pane) else nil
+			local member = if pane ~= crew.root and awaited[pane] then Crew.agent(ctx.list, pane) else nil
 			if member ~= nil and member.lane == "working" then table.insert(busy, names[pane] or Crew.short(member)) end
 		end
 		if #busy > 0 then text = "Waits on " .. table.concat(busy, ", ") end

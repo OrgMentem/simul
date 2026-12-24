@@ -536,6 +536,8 @@ describe("cli", () => {
 		expect(read()).toMatchObject({ mode: null, modes: ["Work", "Do Not Disturb"] });
 		expect(cli(["focus", "mode"]).code).toBe(2);
 		expect(cli(["focus", "mode", ""]).code).toBe(2);
+		for (const option of ["--help", "-h", "--claer"]) expect(cli(["focus", "mode", option]).code).toBe(2);
+		expect(cli(["focus", "get"]).out).not.toContain('"--');
 		expect(fs.readdirSync(path.dirname(focusFile()))).toEqual(["focus.json"]);
 	});
 

@@ -1161,6 +1161,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				if (source.plan.secret) checkSecretUndo(undo.plan.steps);
 				return execute(ctx, undo, fd, () => {
 					save(journalPath(ctx, undo.plan.id), undo);
+					checkpoint("undo-saved");
 					j.undo = undo.plan.id;
 					save(journalPath(ctx, j.plan.id), j);
 					active = undo.plan.id;

@@ -71,6 +71,7 @@ local Places = require("./lib/places")
 local Ask = require("./lib/ask")
 local Alert = require("./lib/alert")
 local Perf = require("./lib/perf")
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 -- Timings of the poll's parts, the kv stores and the callbacks, logged as one
 -- summary every 10 minutes (`lib/perf.luau`).
 local perf = Perf.new(tern.now)
@@ -2169,7 +2170,7 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "turns")
 	part()
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
@@ -2180,7 +2181,8 @@ local function poll(cx: WindowCx)
 			rows[i] = item
 		end
 		local extra = item :: any
-		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true })
+		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil,
+			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil })
 	end
 	local stored = load_since()
 	if prev == nil then
@@ -2336,7 +2338,7 @@ local function poll(cx: WindowCx)
 		local stored = current
 		for _, agent in auto do
 			local built = times[tostring(agent.pane)]
-			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert)
+			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert, agent.omp_session)
 			if marked ~= stored then
 				stored = marked
 				agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed = true, os.time(), settings.snooze_alert, true
@@ -3192,7 +3194,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
 			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, agent.pane, os.time()))
 		else
-			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
+			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze", settings.snooze_alert, agent.omp_session)
 			if mode == "snooze" and alert ~= nil then
 				since = simul.snooze_alert(since, agent.pane, alert)
 			end
@@ -5048,8 +5050,13 @@ tern.route.open(function(req, cx) return require("./lib/own_tab").file(req, cx) 
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
 -- snoozed goes back into the queue), "alert" (a snoozed agent's own wake
 -- time, `alert`), or "crew-snooze" (a snooze of one of `group`'s members).
-local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?, card: simul.Card?)
 	local agent = Model.by_pane(agents, pane)
+	-- A press on a card that the pane has moved past does nothing: the card
+	-- comes back with what it shows now.
+	if card ~= nil and agent ~= nil and simul.card_late(if fixture.enabled then {} else load_since(), agent, card) then
+		return
+	end
 	-- A crew's snooze sends one per member (lib/snooze.luau). One that lands
 	-- after a member of its group woke is dropped: the group is back. One
 	-- that left the queue because another member's snooze closed its message

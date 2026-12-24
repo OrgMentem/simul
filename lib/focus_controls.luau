@@ -12,6 +12,7 @@ local Identity = require("./focus_ui")
 local Search = require("./search")
 local NativeEdit = require("./native_edit")
 local FindSpheres = require("./find_spheres")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local F = {}
 
 function F.ready(ctx: any): boolean

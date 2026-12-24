@@ -21,6 +21,7 @@ local New = require("./new_agent")
 local NewFolder = require("./new_folder")
 local Crew = require("./v_crew")
 local Page = require("./v_page")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Route = {}
 Route.Crew = Crew

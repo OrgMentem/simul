@@ -174,7 +174,8 @@ export type Verbs = {
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- What became of a prompt Tern holds: "failed" (and its delivery error),
 	-- "gone" (the agent exited, and Tern dropped it), "typed", "pending" while
-	-- it is held or the turn it started goes on; nil when it cannot be told.
+	-- it is held, or typed to an agent that reports no work and is not idle
+	-- yet; nil when it cannot be told.
 	held_prompt: (cx: any, pane: number) -> (string?, string?),
 	-- omp's receipts for the submissions of session `session` in pane
 	-- `pane` (FEED.md §4.11, written by Simul's omp extension), oldest first:
@@ -3060,8 +3061,9 @@ end
 
 -- One look at a prompt Tern holds for an agent that keeps no receipts: not
 -- delivered with Tern's words, failed with its exit, sent once Tern typed it.
--- Tern lists a held prompt and the turn it starts alike, as working, so a
--- turn that outlasts the wait ends unconfirmed.
+-- Tern lists a held prompt and the turn it starts alike, as working, so for
+-- an agent that reports no work a turn that outlasts the wait ends
+-- unconfirmed.
 local function held_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
 	local what, why = ctx.verbs.held_prompt(cx, d.pane)
 	if what == "failed" then

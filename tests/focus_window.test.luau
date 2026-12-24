@@ -102,6 +102,11 @@ function T.run(api)
   host.agents={list=function() if rows==nil then error("no list") end return rows end}
   for _,case in {
    {{{pane=5,state="working"}},"pending"},
+   -- Work the agent itself reports: Tern typed the prompt. A question
+   -- before the turn also pauses it, so that tells nothing.
+   {{{pane=5,state="working",progress={state="indeterminate",percent=0}}},"typed"},
+   {{{pane=5,state="working",progress={state="set",percent=40}}},"typed"},
+   {{{pane=5,state="working",progress={state="paused",percent=0}}},"pending"},
    {{{pane=5,state="waiting_input"}},"pending"},
    {{{pane=5,state="idle"}},"typed"},
    {{{pane=5,state="exited"}},"gone"},

@@ -4875,8 +4875,10 @@ local real_verbs = {
 		return nil
 	end,
 	-- A pane with a prompt Tern holds reads working, and so does the turn it
-	-- starts: only an idle one tells that Tern typed it. Tern drops the prompt
-	-- of an agent that exits.
+	-- starts. Tern typed it once the pane is idle, or the agent itself reports
+	-- work: the row's `progress` (not in the SDK types) holds only what the
+	-- program says, never Tern's own pending prompt, and `paused` is also a
+	-- question before the turn. Tern drops the prompt of an agent that exits.
 	held_prompt = function(cx: any, pane: number): (string?, string?)
 		local ok, items = pcall(function()
 			return cx.agents:list()
@@ -4891,7 +4893,9 @@ local real_verbs = {
 					return "failed", why
 				end
 				local state = str(item.state)
-				return if state == "exited" then "gone" elseif state == "idle" then "typed" else "pending", nil
+				local progress = (item :: any).progress
+				local at_work = type(progress) == "table" and (progress.state == "indeterminate" or progress.state == "set")
+				return if state == "exited" then "gone" elseif state == "idle" or (state == "working" and at_work) then "typed" else "pending", nil
 			end
 		end
 		return "gone", nil

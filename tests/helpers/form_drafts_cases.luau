@@ -47,7 +47,7 @@ function Cases.run(R)
 	key("escape")
 	check("esc while typing closes the sheet", ui.sheet == nil)
 	check("esc saves the quick action", r.settings.actions[1].prompt == "Tag v2.4.1 and push.", r.settings.actions[1].prompt)
-	check("a saved field leaves no draft", FormDrafts.take(ui, FormDrafts.quick_key(1, true)) == nil)
+	check("a saved field leaves no draft", FormDrafts.take(ui, FormDrafts.quick_key(r.settings.actions[1])) == nil)
 
 	-- A tap outside saves too.
 	replies()
@@ -80,9 +80,9 @@ function Cases.run(R)
 	fill()
 	key("escape")
 	check("a value that cannot be saved closes the sheet and saves nothing", ui.sheet == nil and r.settings.actions[1].prompt == "Tag v2.4.1 and push.")
-	local draft = FormDrafts.take(ui, FormDrafts.quick_key(1, true))
+	local draft = FormDrafts.take(ui, FormDrafts.quick_key(r.settings.actions[1]))
 	check("what was typed is kept as the field's draft", draft ~= nil and draft.prompt == "Held back." and draft.error ~= nil)
-	FormDrafts.put(ui, FormDrafts.quick_key(1, true), draft)
+	FormDrafts.put(ui, FormDrafts.quick_key(r.settings.actions[1]), draft)
 	replies()
 	tap("qa-edit", "1")
 	check("the field opens on what was typed, with its error", edit().prompt.text == "Held back."
@@ -98,8 +98,8 @@ function Cases.run(R)
 	key("escape")
 
 	-- Another window moves the quick actions while this one has the first
-	-- open: an untouched edit writes nothing, and a changed one never lands
-	-- on the action that moved into its place.
+	-- open: an untouched edit writes nothing, and a changed one goes to its
+	-- action, never onto the one that moved into its place.
 	local function writes()
 		local n = 0
 		for _, record in r.outbox do
@@ -124,11 +124,42 @@ function Cases.run(R)
 	tap("qa-edit", "1")
 	TextEdit.set(edit().label, "Mine")
 	moved = swapped()
+	key("escape")
+	check("a changed quick action follows its action to the line another window moved it to", writes() == 1
+		and r.settings.actions[1].label == moved[1].label and r.settings.actions[2].label == "Mine", r.settings.actions[2].label)
+
+	-- A save that fails keeps its text for the action, wherever it moves.
+	replies()
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "Moved")
+	fill()
+	key("escape")
+	r.outbox = {}
+	swapped()
+	replies()
+	tap("qa-edit", "2")
+	check("an unsaved quick action opens with its text on the line it moved to", edit().label.text == "Moved", edit().label.text)
+	key("escape")
+
+	-- Another window changes the open action: its line cannot take the edit,
+	-- so the text waits as a new action.
+	replies()
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "Typed")
+	local changed = C.copy_actions(r.settings.actions)
+	changed[1].prompt = "Changed elsewhere."
+	r.settings.actions = changed
+	r.outbox = {}
 	ui.notice = nil
 	key("escape")
-	check("a changed quick action never replaces the action another window moved into its place", writes() == 0
-		and r.settings.actions[1].label == moved[1].label and r.settings.actions[2].label == moved[2].label
+	check("a changed line is not written over, and the notice says why", writes() == 0 and r.settings.actions[1].prompt == "Changed elsewhere."
 		and ui.notice ~= nil and string.find(ui.notice.text, "another window", 1, true) ~= nil, ui.notice and ui.notice.text)
+	replies()
+	tap("qa-edit", tostring(#r.settings.actions + 1))
+	check("its text opens in the new action's field", edit().label.text == "Typed", edit().label.text)
+	TextEdit.set(edit().label, "")
+	TextEdit.set(edit().prompt, "")
+	key("escape")
 
 	-- The classifier model row: what was typed saves on esc and a tap outside.
 	local row

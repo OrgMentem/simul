@@ -3962,10 +3962,7 @@ local function begin_quick(roster: Roster, n: number, part: string?, inactive: b
 	sheet.sel = #Sheets.SETTINGS + n
 	-- What a close could not save (lib/v_sheets.luau `leave`), while its
 	-- place still holds the action it was opened on; it opens with its error.
-	local draft = require("./lib/form_drafts").take(roster.ui, require("./lib/form_drafts").quick_key(n, a ~= nil))
-	if draft ~= nil and a ~= nil and (draft.was == nil or draft.was.label ~= a.label or draft.was.prompt ~= a.prompt) then
-		draft = nil
-	end
+	local draft = require("./lib/form_drafts").take(roster.ui, require("./lib/form_drafts").quick_key(a))
 	extra.qa_error = if draft ~= nil then draft.error else nil
 	local when: { [string]: boolean } = {}
 	for _, w in if a ~= nil then a.when else { "turn" } do
@@ -3990,6 +3987,7 @@ end
 
 -- Saves the edited quick action through Contracts.action: a label alone sends
 -- itself, a prompt alone is its own label, two empty fields remove it.
+-- The edit follows its action when another window moved it.
 -- False when the save failed: the edit stays open.
 function commit_quick(roster: Roster): boolean
 	local sheet = roster.ui.sheet
@@ -4030,9 +4028,14 @@ function commit_quick(roster: Roster): boolean
 		return true
 	end
 	-- Its place holds another action now (a move or a save in another
-	-- window): the edit never lands on it.
+	-- window): the edit goes where its action is, never onto another.
 	if was ~= nil and not same(list[n], was) then
-		return failed("Not saved: this action changed in another window")
+		local at: number? = nil
+		for i, x in list do
+			if same(x, was) then at = i; break end
+		end
+		if at == nil then return failed("Not saved: this action changed in another window") end
+		n = at
 	end
 	if a == nil then
 		local removed = list[n]

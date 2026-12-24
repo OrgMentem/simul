@@ -355,3 +355,7 @@ Leaving an empty search that you did not move through changes nothing.
 A value that Simul cannot save stays in its field with the reason, and a
 notice names it if the sheet closed. Open the field again to correct it. A
 reload of Simul drops a value that was not saved.
+
+If another window moved the quick action that you edit, your edit saves to
+it. If another window changed or removed it, your text waits in
+**Add action**.

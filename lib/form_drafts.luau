@@ -3,7 +3,7 @@
 -- value that names nothing, a full outbox; a field saves when its typing
 -- ends: lib/v_sheets.luau `leave`). Opening the same field for the same
 -- target shows it again, caret at the end, with its error. One draft per key
--- (`settings:model`, `settings:quick:2`, `page:<project>`) for each owner
+-- (`settings:model`, `settings:quick:new`, `page:<project>`) for each owner
 -- table (a roster's `ui`, or the model row's api), in memory only: a reload
 -- drops them and nothing goes to kv. Reply drafts are another thing
 -- (`ui.drafts`, by pane).
@@ -35,10 +35,10 @@ function Drafts.take(owner: any, key: string): any
 	return value
 end
 
--- A quick action's key: its place in the list, or `new` for the one the
--- last row starts.
-function Drafts.quick_key(n: number, saved: boolean): string
-	return "settings:quick:" .. (if saved then tostring(n) else "new")
+-- A quick action's key: its texts, so a draft follows its action when the
+-- list moves; `new` for the one the last row starts.
+function Drafts.quick_key(a: { label: string, prompt: string }?): string
+	return "settings:quick:" .. (if a ~= nil then a.label .. "\0" .. a.prompt else "new")
 end
 
 return Drafts

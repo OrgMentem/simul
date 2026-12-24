@@ -180,15 +180,20 @@ function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: ()
 	local extra = Route.extra(sheet)
 	local missed: { string } = {}
 	if extra.field == "quick" and extra.edit ~= nil and not commit_quick() then
-		local n = sheet.sel - #Sheets.SETTINGS
 		local edit = extra.edit
 		local a = edit.was
 		local why = extra.qa_error or "try again"
-		FormDrafts.put(ctx.ui, FormDrafts.quick_key(n, a ~= nil), {
+		-- An action that another window changed or removed has no line left:
+		-- its text waits as a new action's.
+		if a ~= nil then
+			local listed = false
+			for _, x in ctx.settings.actions do
+				if x.label == a.label and x.prompt == a.prompt then listed = true; break end
+			end
+			if not listed then a = nil end
+		end
+		FormDrafts.put(ctx.ui, FormDrafts.quick_key(a), {
 			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,
-			-- The action it was opened on: a draft for a place that now holds
-			-- another action (a move, a save in another window) is dropped.
-			was = if a ~= nil then { label = a.label, prompt = a.prompt } else nil,
 		})
 		extra.edit, extra.part, extra.field, extra.qa_error = nil, nil, nil, nil
 		table.insert(missed, "Quick action not saved: " .. why)

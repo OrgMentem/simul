@@ -483,6 +483,25 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
    finger lands until it moves 10 px, so a slow scroll shrank the whole
    response and let it go again. The menu (Card.hold_text) still opens. */
 html.tn-phone .ar-app [data-role=ar-card-text] :is(.sf-holds,.sf-md .md .code) { -stencil-hold:none; }
+/* An open card's header holds the card's menu itself, so it presses in alone
+   and the darker card showed at its sides and top. Its band runs on past it, as
+   a shadow the card clips, so only what is on the band moves. The cache line
+   lies over that shadow and hides it with the card's own colour. The fade under
+   the header runs on past it too. */
+html.tn-phone .ar-app .ar-card.is-open:not(.is-parked) {
+	& > .ar-card-main > :is(.ar-card-head,.ar-crew-heading),
+	&.is-idle > .ar-card-main.is-row { box-shadow:0 -16px 0 16px var(--_h); }
+	& > .ar-card-main::after { left:-16px; right:-16px; }
+	& > .ar-card-cache.ar-card-cache { z-index:4; background:var(--_a); }
+	&.is-idle > .ar-card-cache.ar-card-cache { background:color-mix(in srgb, var(--t1) 6%, var(--_a)); }
+}
+/* A project card, and a closed card whose parts hold its menu (it shows a text
+   field, Card.closed_menu), press in whole, as every other closed card does. */
+html.tn-phone .ar-app :is(.ar-pbox,.ar-card:not(.is-open)):has(> .sf-holds) {
+	-stencil-hold:var(--tp-hold-wide, 0.97);
+	& > :not(.sf-holds) { -stencil-hold:none; }
+	& > .ar-phead.sf-holds, &.ar-card > .sf-holds { -stencil-hold:auto; }
+}
 /* The scroller spans the card's full width (its bar and `↓ N new` sit on the
    card, not on the text column); the padding goes back inside it. */
 .ar-card-body > [data-role=ar-card-text] {

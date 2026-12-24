@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.12
+
+- On the phone, dark gaps no longer show beside a header while you touch and hold it. On an open card, the header's background stays in place and only its contents shrink. A project card shrinks as a whole, as a closed agent card does.
+
 ## Changes in 0.476.11
 
 - On the phone and in the browser, a picture in an agent's message now loads. Before, its line could pulse without end when the message named no other file.

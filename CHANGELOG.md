@@ -1,5 +1,33 @@
 # Simul and Spheres changelog
 
+## Changes in 0.479.0
+
+- A message to an agent that Tern hibernated now wakes it and arrives, also a worker's report to a sleeping lead. Restart the sender's omp session to get this.
+- Simul no longer sends a reply, or stops a turn, while omp shows a subagent, a side question or a tangent, or takes dictation. The card says what to do in the pane.
+- A slash command from a card no longer erases your unsent draft in omp. Taking back a queued follow-up removes it from omp's field, and a follow-up uses your omp follow-up key.
+- A delivered message with an emoticon or a trailing non-breaking space no longer shows as unconfirmed.
+- **Land** sends its request to a lead that works when its turn ends. A tap or typing in a worker's field no longer cancels the lead's waiting send, and a reply opened with a key stays with its crew member when another member needs you.
+- A quick action edit is kept when another window moves or changes the list.
+- `/clear` in omp takes the finished card out of **Needs you**.
+- The rewind shows another agent's message with that agent's name, does not count it as yours, and does not put it in omp's composer.
+- A message to an agent that you dismissed or snoozed no longer puts the waiting sender in **Needs you**. Snooze on a parked card with no tab stays a snooze, and a dismissed parked card no longer returns when a refresh is slow.
+- In a window with many agents, every card gets its context meter, and a hibernated agent keeps it. A Claude or Codex pane no longer shows the version or the restart offer of an omp that ran there before.
+- **Copy response** and **Copy turn** no longer copy the message of an earlier turn. With two Simul blocks open, each open card keeps its own subagent rows.
+- The guards that stop an agent from typing into another pane read here-documents as bash does, and such text no longer shows as a handoff. Restart the omp session to get this.
+- An automatic update waits while you have unsent answers on a card form, or unsaved input in **Edit spheres**. A linked folder that once could not check for updates is checked again each day.
+- A reply with very deep nested blocks, or a very long run of spaces, no longer stalls a card, and a long run of spaces in layer text no longer stalls Simul.
+- File links open correctly when the agent's folder name contains `#`, `?` or `%`. Code in quoted, list and long fences no longer gets your full folder path written into it.
+- A Forgejo or Gitea error no longer clears a project's pull request and issue counts.
+- A FIFO or an oversized file in place of a Git link file no longer stops the project list, a repository's origin URL or a worktree folder name can no longer add false rows to the project page, and a crafted SVG logo can no longer stall the logo check.
+- With Git before 2.45, Simul no longer runs a command that a partial clone's own settings name.
+- Simul's window does less work in each refresh when many agents run.
+- Moving a folder no longer fails when Simul knows many projects and the Mac is busy.
+- The docs show how to remove the omp feed and other setup when you remove Simul, and the SketchyBar steps work on a new config.
+- Spheres: An isolated task in an `ovnfs` checkout follows its parent's restrictions, and what it reads no longer narrows the parent session.
+- Spheres: In an ACP host such as Zed, a session of another folder gets its tool denies and the check of its selected model, and each session says which restrictions stay open.
+- Spheres: In Kit, **Other list…** no longer takes an item off a list that already holds it, **Lift for every sphere** shows its draft right after a deny, and a later deny in another place no longer blocks Undo of the older one.
+- Spheres: Editing a field and undoing it keep the file's byte order mark, tags and access list. A spheres file with a byte order mark no longer stops **New sphere** or setup on another host.
+
 ## Changes in 0.478.0
 
 - A failed read of Simul's saved state no longer drops snoozes, dismissals, your commands, settings or hints, and a change made just after another window's save no longer undoes that save.

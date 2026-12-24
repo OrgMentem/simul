@@ -65,8 +65,23 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 	return crew.needs[1] or crew.root
 end
 
+-- The agent a card's node `.a<pane>.` stands for: a crew card's nodes carry
+-- its root for every member.
+function Crew.of_card(ui: C.Ui, list: C.List?, pane: number): number
+	local crew = if ui.view == "agents" then Crew.find(list, pane) else nil
+	return if crew ~= nil then Crew.picked(ui, crew) else pane
+end
+
 function Crew.sync(ui: C.Ui, list: C.List?)
 	local crew = if ui.view == "agents" then Crew.find(list, ui.open) else nil
+	-- A field opened by a key, the pen or a quote keeps its member, as a tap
+	-- does (`Crew.choose`): a member that starts to need you does not take
+	-- the card from the text you type.
+	if crew ~= nil and ui.editing ~= nil and table.find(crew.members, ui.editing) ~= nil then
+		local picks = ui.crew_pick or {}
+		picks[crew.root] = ui.editing
+		ui.crew_pick = picks
+	end
 	ui.crew_active = if crew ~= nil then Crew.picked(ui, crew) else nil
 end
 

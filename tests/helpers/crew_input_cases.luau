@@ -1,0 +1,105 @@
+--!nonstrict
+-- Input to a crew card on the real roster: its nodes carry the root's pane for
+-- every member, and its Land button sends Simul's own words.
+local H = require("./focus_runtime")
+local C = require("../../lib/contracts")
+local Model = require("../../lib/model")
+local VCold = require("../../lib/v_cold")
+local sample = require("../samples/model")
+local Cases = {}
+
+local function check(name, ok, detail)
+	assert(ok, name .. (if detail ~= nil then ": " .. tostring(detail) else ""))
+	print("ok crew input: " .. name)
+end
+
+local function copy(value)
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in value do out[k] = copy(v) end
+	return out
+end
+
+function Cases.run(R)
+	-- LEAD 101 and worker 103, both idle, their card open.
+	local function crew(shape)
+		H.values = { tour_seen = 1, tour_seen_touch = 1 }
+		local roster = R.init(H.cx, nil)
+		local list = copy(sample.list)
+		list.at = os.time()
+		local lead, worker
+		for _, a in list.agents do
+			if a.pane == 101 then lead = a elseif a.pane == 103 then worker = a end
+		end
+		for _, a in { lead, worker } do a.state, a.dialog, a.reason, a.crew, a.program = "idle", nil, nil, 101, "omp" end
+		if shape ~= nil then shape(lead, worker) end
+		list.crews = { { root = 101, members = { 101, 103 }, edges = {}, lane = lead.lane, needs = {} } }
+		R.adopt(roster, list, os.time())
+		roster.ui.view, roster.ui.open = "agents", 101
+		R.tick(roster)
+		return roster, lead, worker
+	end
+	local function paste(roster, text) H.block.key(roster, { name = "paste", text = text }, H.cx) end
+	local function agent_of(roster, pane) return Model.by_pane(roster.list.agents, pane) end
+	local function field(roster, pane) return R.card(roster, agent_of(roster, pane)) .. ".reply.editor" end
+
+	-- Land on a working lead.
+	for _, typed in { "", "also update the changelog" } do
+		local roster = crew(function(lead, worker)
+			lead.state, lead.lane, lead.omp_session = "working", "working", "lead-s"
+			worker.lineage = { parent_session = "lead-s", parent_pane = 101, reports_to = "parent", spawn_id = "x", at = 1 }
+		end)
+		if typed ~= "" then
+			roster.ui.editing = 101
+			paste(roster, typed)
+		end
+		roster.outbox = {}
+		R.perform(roster, "crew-land", "103")
+		local record = roster.outbox[1]
+		check("Land sends its own words to a working lead, for the turn's end" .. (if typed ~= "" then ", beside a draft" else ""),
+			#roster.outbox == 1 and record.act == "send" and record.pane == 101 and record.payload.mode == "follow_up"
+			and string.find(record.payload.text, "still open", 1, true) ~= nil and roster.ui.choosing == nil,
+			record and record.payload.text)
+		if typed ~= "" then check("Land keeps the lead's draft", roster.ui.drafts["101"].buf.text == typed) end
+	end
+
+	-- The lead's send waits for its cold cache; you then type to the worker.
+	for _, how in { "edit", "focus" } do
+		local roster = crew(function(lead, worker)
+			for _, a in { lead, worker } do
+				a.omp_session, a.exact_session, a.session_file = "s" .. a.pane, "s" .. a.pane, "/tmp/s" .. a.pane .. ".jsonl"
+				a.cache = { deadline = os.time() - 100, ttl = 300, tone = "cold" }
+				a.context_tokens, a.context_window = 40000, 1000000
+				a.compaction = { id = "c" .. a.pane, method = "remote", reason = "idle", at = os.time() - 90, before = 400000, after = 40000, goals = {}, user_since = 0, undo = "ok" }
+			end
+		end)
+		R.perform(roster, "crew-pick", "101:101")
+		roster.ui.editing = 101
+		paste(roster, "plan the release")
+		R.send(roster, 101)
+		assert(VCold.waiting(roster.ui, 101), "the lead's send is not held")
+		R.perform(roster, "crew-pick", "101:103")
+		if how == "edit" then
+			roster.ui.editing = 103
+			paste(roster, "x")
+			H.block.event(roster, { ev = "edit", id = field(roster, 103), from = 1, to = 1, text = "y", cursor = 2 }, H.cx)
+		else
+			R.focus(roster, field(roster, 103))
+		end
+		check("a " .. how .. " in the worker's field leaves the lead's held send", VCold.waiting(roster.ui, 101))
+	end
+
+	-- A reply field opened by a key keeps its member, as a tap does.
+	local roster = crew()
+	R.perform(roster, "reply", "101")
+	paste(roster, "please ship ")
+	local asks = copy(roster.list)
+	asks.at, asks.rev = os.time() + 1, (asks.rev or 0) + 1
+	asks.crews[1].needs = { 103 }
+	R.adopt(roster, asks, os.time() + 1)
+	R.tick(roster)
+	check("a worker that starts to need you does not take the card from the lead's reply",
+		roster.ui.editing == 101 and C.open_pane(roster.ui) == 101, C.open_pane(roster.ui))
+end
+
+return Cases

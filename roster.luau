@@ -8085,9 +8085,9 @@ end
 
 -- A click on an editor arrives as a focus event: the editor is now active.
 local function on_focus(roster: Roster, id: string)
-	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
-	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
 	local ui = roster.ui
+	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
+	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(ui, roster.list, cold_pane)) end
 	-- A tap in a reply field closes the choice after a send (lib/v_card.luau
 	-- `mode_row`); the field keeps the text and the arrow comes back.
 	if ui.choosing ~= nil and string.find(id, "%.reply%.editor$") ~= nil then
@@ -8228,11 +8228,8 @@ local function on_focus(roster: Roster, id: string)
 		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.g(%d+)%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane ~= nil then
-		local pane = tonumber(dialog_pane) :: number
-		if ui.view == "agents" then
-			local crew = Route.Crew.find(list, pane)
-			if crew ~= nil then pane = Route.Crew.picked(ui, crew); dialog_pane = tostring(pane) end
-		end
+		local pane = Route.Crew.of_card(ui, list, tonumber(dialog_pane) :: number)
+		dialog_pane = tostring(pane)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		local form_field = tonumber(string.match(field_key, "^f(%d+)$"))
 		if agent == nil then
@@ -8282,10 +8279,7 @@ local function on_focus(roster: Roster, id: string)
 		or string.match(id, "%.a(%d+)%.note%.b%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.note%.b%.drop%.tap%.editor$"))
 	local pane = cleared or noted or tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
-	if pane ~= nil and ui.view == "agents" then
-		local crew = Route.Crew.find(list, pane)
-		if crew ~= nil then pane = Route.Crew.picked(ui, crew) end
-	end
+	if pane ~= nil then pane = Route.Crew.of_card(ui, list, pane) end
 	if pane == nil then
 		return -- not an editor of ours
 	end
@@ -9617,7 +9611,7 @@ tern.block.define("roster", {
 			end
 		elseif ev.ev == "edit" then
 			local cold_pane = tonumber(string.match(ev.id or "", "%.a(%d+)%.reply%."))
-			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
+			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, roster.list, cold_pane)) end
 			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)

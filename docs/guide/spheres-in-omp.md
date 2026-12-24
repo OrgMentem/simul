@@ -32,6 +32,7 @@ To remove both links:
 
 A successful install prints two lines that start with `linked`.
 Run `simul doctor --extension FILE` for each installed copy; success prints `ok:`.
+The check needs the `script` command (on Linux, from util-linux) to give omp a terminal.
 
 ## What a session gets
 

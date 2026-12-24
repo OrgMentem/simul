@@ -47,7 +47,11 @@ test("doctor runs every scratch omp process without the caller's named profile, 
 			startOnce(file);
 			return file;
 		};
-		program("script", 'shift 2\nexec "$@"');
+		// Doctor takes only util-linux `script` on Linux, and BSD's elsewhere.
+		const version = process.platform === "linux" ? 'echo "script from util-linux 2.39.3"; ' : "";
+		const script = path.join(root, "script");
+		fs.writeFileSync(script, `#!/bin/sh\n[ "$1" = --version ] && { ${version}exit 0; }\n[ "$2" = -c ] && exec "$SHELL" -c "$3"\nshift 2\nexec "$@"\n`, { mode: 0o755 });
+		startOnce(script);
 		program("sleep", "exit 0");
 		const omp = program("omp", `${doctorCapture} >> "$CAPTURE"\nprintf '%s\\n' '{"agent":{"kind":"main"}}' > "$SIMUL_SPHERES_OBSERVE"\ntouch "$(dirname "$SIMUL_SPHERES_OBSERVE")/markers.txt" "$(dirname "$SIMUL_SPHERES_OBSERVE")/module-marker.txt"`);
 		const scratch = output([process.execPath, "-e", `
@@ -64,6 +68,61 @@ test("doctor runs every scratch omp process without the caller's named profile, 
 			line("--no-session", "2"), line("ps", "2"),
 			line("--mode", "rpc"), line("ps", "rpc"),
 		]);
+	});
+}, 30_000);
+
+test("doctor gives util-linux `script` one command string, with the omp path in the environment", () => {
+	fixture((root, env) => {
+		const seen = path.join(root, "seen");
+		const program = (file: string, body: string) => {
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+			startOnce(file);
+			return file;
+		};
+		program(path.join(root, "script"), '[ "$1" = --version ] && { echo "script from util-linux 2.39.3"; exit 0; }\nprintf \'%s|%s|%s|%s\\n\' "$1" "$2" "$3" "$4" >> "$SEEN"\nexec "$SHELL" -c "$3"');
+		// The caller's shell, with a startup file that replaces a scratch variable.
+		const shell = program(path.join(root, "shell"), '[ "$1" = --version ] && exit 0\nexport XDG_CONFIG_HOME=/caller\nexec /bin/sh "$@"');
+		program(path.join(root, "sleep"), "exit 0");
+		// A path that breaks a command string with the path pasted into it.
+		const omp = program(path.join(root, `o'mp $HOME`, "omp"), '[ "$1" = --version ] && exit 0\necho "omp $1 ${XDG_CONFIG_HOME##*/}" >> "$SEEN"');
+		output([process.execPath, "-e", `
+			import { doctor } from "./src/doctor.ts";
+			await doctor({ extension: "extension/simul-spheres.ts", observer: "probes/observer.ts",
+				omp: ${JSON.stringify(omp)}, timeout: 1, keep: false, tmp: ${JSON.stringify(root)}, log() {} });
+		`], { ...env, SEEN: seen, SHELL: shell });
+		const lines = fs.readFileSync(seen, "utf8").split("\n");
+		expect(lines.slice(0, 2)).toEqual([`-q|-c|exec "$SIMUL_SPHERES_DOCTOR_OMP" --no-session|/dev/null`, "omp --no-session config"]);
+	});
+}, 30_000);
+
+test("doctor without `script` says that it cannot make a terminal, and gives no verdict", () => {
+	fixture((root, env) => {
+		const printed = output([process.execPath, "-e", `
+			import { doctor } from "./src/doctor.ts";
+			await doctor({ extension: "extension/simul-spheres.ts", observer: "probes/observer.ts",
+				omp: "/nowhere/omp", timeout: 1, keep: false, tmp: ${JSON.stringify(root)}, log: line => console.log(line) })
+				.then(r => console.log("verdict", r.ok), e => console.log(e.message));
+		`], { ...env, PATH: root });
+		expect(printed).toBe("doctor cannot make a terminal: `script` is not on PATH");
+		expect(fs.readdirSync(root)).toEqual([]);
+	});
+}, 30_000);
+
+test("doctor on Linux refuses a `script` that is not util-linux's, and gives no verdict", () => {
+	fixture((root, env) => {
+		const script = path.join(root, "script");
+		fs.writeFileSync(script, '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexit 1\n', { mode: 0o755 });
+		startOnce(script);
+		const printed = output([process.execPath, "-e", `
+			Object.defineProperty(process, "platform", { value: "linux" });
+			import { doctor } from "./src/doctor.ts";
+			await doctor({ extension: "extension/simul-spheres.ts", observer: "probes/observer.ts",
+				omp: "/nowhere/omp", timeout: 1, keep: false, tmp: ${JSON.stringify(root)}, log: line => console.log(line) })
+				.then(r => console.log("verdict", r.ok), e => console.log(e.message));
+		`], { ...env, PATH: root });
+		expect(printed).toBe(`doctor cannot make a terminal: ${script} is not util-linux \`script\``);
+		expect(fs.readdirSync(root)).toEqual(["script"]);
 	});
 }, 30_000);
 

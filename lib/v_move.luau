@@ -163,7 +163,7 @@ function V.poll(roster, on_move, context)
 end
 
 local SEARCHED = {
-	"Simul looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, the active omp agent folder, ~/bin, your dotfiles and crontab, and your other projects' manifests, remotes and links. Each place gets a share of the time, and the folder itself comes last.",
+	"The search looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, the active omp agent folder, ~/bin, your dotfiles and crontab, and your other projects' manifests, remotes and links. Each place gets a share of the time, and the folder itself comes last.",
 	"In the folder, it lists settings and manifest files and counts the other files that name the old path.",
 	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and tool-managed folders.",
 	"A file elsewhere can still name the folder.",
@@ -191,15 +191,15 @@ local function search_warnings(searched, short)
 		else
 			items = #unreadable .. " items"
 		end
-		table.insert(warnings, { id = "unreadable", text = "Simul could not read " .. items, heading = "Could not read", paths = unreadable })
+		table.insert(warnings, { id = "unreadable", text = "The search could not read " .. items, heading = "Could not read", paths = unreadable })
 	end
 	local function stopped(id, prefix, heading, paths)
 		if #paths == 0 then return end
 		local more = if #paths > 1 then " and " .. (#paths - 1) .. " more" else ""
 		table.insert(warnings, { id = id, text = prefix .. short(paths[1]) .. more, heading = heading, paths = paths })
 	end
-	stopped("timed-out", "Simul did not finish searching ", "Ran out of time", timed_out)
-	stopped("chezmoi-probe", "Simul could not check whether chezmoi manages ", "chezmoi probe did not finish", chezmoi)
+	stopped("timed-out", "The search did not finish ", "Ran out of time", timed_out)
+	stopped("chezmoi-probe", "The search could not check whether chezmoi manages ", "chezmoi probe did not finish", chezmoi)
 	if searched.incomplete then
 		local listed, other = {}, {}
 		for _, paths in { unreadable, timed_out, chezmoi } do
@@ -208,9 +208,9 @@ local function search_warnings(searched, short)
 		for _, path in searched.incomplete do
 			if not listed[path] then table.insert(other, path) end
 		end
-		stopped("incomplete", "Simul could not check ", "Other search failures", other)
+		stopped("incomplete", "The search could not check ", "Other search failures", other)
 	end
-	if #warnings == 0 then warnings[1] = { id = "incomplete", text = "Simul did not finish its search" } end
+	if #warnings == 0 then warnings[1] = { id = "incomplete", text = "The search did not finish" } end
 	return warnings
 end
 
@@ -228,7 +228,7 @@ local function search_info(ui, id, warnings, short, skipped)
 		if has_skips then table.insert(text, "Skipped: " .. table.concat(skipped, ", ")) end
 		for _, para in SEARCHED do table.insert(text, para) end
 	end
-	return Info.mark(ui, id, "Where Simul searched", text, { align = "end" })
+	return Info.mark(ui, id, "Where the search looked", text, { align = "end" })
 end
 
 local function parent(path) return string.match(path, "^(.*)/[^/]+$") end
@@ -503,7 +503,7 @@ local function add_release_checks(r, out)
 			if string.sub(why, -#suffix) == suffix then why = string.sub(why, 1, #why - #suffix) end
 			fixes[2] = { kind = "copy-release", label = "Copy release command", text = undo }
 		end
-		add_check(out, r, "failed:" .. f.id, "x-circle", "Simul could not confirm that " .. (label or provider) .. " released its hold",
+		add_check(out, r, "failed:" .. f.id, "x-circle", (r.controller or "Simul") .. " could not confirm that " .. (label or provider) .. " released its hold",
 			why, fixes, undo)
 	end
 end
@@ -588,7 +588,7 @@ local function followups(r, out, short, ui)
 		for _, id in r.done or {} do if changes[id] then table.insert(done, (change(changes[id]))) end end
 		add("found", "hand", U.plural(#files, "file", "files") .. (if #files == 1 then " still names " else " still name ") .. from,
 			table.concat(files, ", "), {
-				fix_agent("Fix with agent", at, "I moved " .. from .. " to " .. to .. " with `omp mv`, and Simul changed " .. table.concat(done, ", ")
+				fix_agent("Fix with agent", at, "I moved " .. from .. " to " .. to .. " with `omp mv`, and " .. (r.controller or "Simul") .. " changed " .. table.concat(done, ", ")
 					.. ". These still name " .. from .. ": " .. table.concat(counted, ", ") .. ". Change each one that should follow the move to " .. to
 					.. ", and leave history such as logs as it is. Show me each change and wait for my go-ahead before you make it."),
 				{ kind = "mark", label = "Mark done", target = "found" },
@@ -673,7 +673,7 @@ function V.checks(reg, cwd, project, ui, records)
 					if release_failure(f.id) then continue end
 					if f.kind == "resume" then add_resume_check(out, r, f); continue end
 					table.insert(out, { id = "recover-" .. r.id .. ":" .. f.id, icon = "warn",
-						text = if f.kind == "recovery" and f.file then f.file else "Simul could not restore " .. (f.file or f.id),
+						text = if f.kind == "recovery" and f.file then f.file else (r.controller or "Simul") .. " could not restore " .. (f.file or f.id),
 						sub = f.why, fixes = {} })
 				end
 			end
@@ -681,8 +681,8 @@ function V.checks(reg, cwd, project, ui, records)
 			if bound then bound.preview = nil end
 			table.insert(out, { id = "folder", icon = "folder",
 				text = "Its folder moves to " .. short(r.to),
-				sub = if r.phase == "stopping" then "Simul stops its agents first"
-					elseif r.phase == "resuming" then "Simul checks its agents and runs" else nil, fixes = {} })
+				sub = if r.phase == "stopping" then (r.controller or "Simul") .. " stops its agents first"
+					elseif r.phase == "resuming" then (r.controller or "Simul") .. " checks its agents and runs" else nil, fixes = {} })
 			locked = true
 		end
 		add_release_checks(r, out)
@@ -852,8 +852,8 @@ local function refusal_reason(r, refusal, short)
 	if refusal == "provider" or not (refusal or r.error) then return nil end
 	return if refusal == "exists" then short(r.to) .. " already exists"
 		elseif refusal == "kit_adoption" then "Finish the bundle move to Kit before moving this folder"
-		elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
-		elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
+		elseif refusal == "changes_incomplete" then (r.controller or "Simul") .. " could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
+		elseif refusal then (r.controller or "Simul") .. " cannot move this folder: " .. refusal else r.error
 end
 
 -- Keep the title and the foot still while the coordinator replaces the checks
@@ -1021,7 +1021,7 @@ local function grouped_followups(r, short, folds, out, warnings)
 			table.insert(out, grouped_row("inside", phrase, nil, nil, "ar-mv-sub"))
 		end
 	elseif #manual + #found + shells + stop_runs == 0 and not warnings then
-		table.insert(out, grouped_row("empty", "Nothing else names the folder in the places Simul searched.", nil, nil, "ar-mv-sub"))
+		table.insert(out, grouped_row("empty", "Nothing else names the folder in the places the search covers.", nil, nil, "ar-mv-sub"))
 	end
 	return stop_runs
 end

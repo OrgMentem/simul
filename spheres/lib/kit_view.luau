@@ -1349,9 +1349,15 @@ local function needs_you(st, col, clashes)
 			named = first
 			table.insert(lines, fault_line(st, first, col, line_name(first)))
 		else
-			local away = total - here
-			table.insert(lines, notice_line("ny-faults", if away > 0 then "Faults" else U.plural(total, "fault", "faults"),
-				if away > 0 then (if here > 0 then here .. " here, " else "") .. away .. " elsewhere" else nil,
+			-- A scan notice that names no item is in no sphere: it has its own word, not "elsewhere".
+			local loose = #(model.orphans or {})
+			local away = total - here - loose
+			local where = {}
+			if here > 0 then table.insert(where, here .. " here") end
+			if away > 0 then table.insert(where, away .. " elsewhere") end
+			if loose > 0 then table.insert(where, U.plural(loose, "scan notice", "scan notices")) end
+			table.insert(lines, notice_line("ny-faults", if here < total then "Faults" else U.plural(total, "fault", "faults"),
+				if here < total then table.concat(where, ", ") else nil,
 				"warn", "Review", "kit-review=fault", true))
 		end
 	end
@@ -2027,7 +2033,7 @@ V.overlay = overlay
 local TOUR = {
 	{ "What Kit shows", "Choose a sphere to see which skills, rules and tools its projects can load. Select an item to see where it comes from." },
 	{ "New learned skills", "Learned skills are available across projects. Select Keep to leave a skill in Learned. It returns to the review if the file changes." },
-	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. The change applies at once; Undo takes it back." },
+	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Pick several items to move them together. The change applies at once; Undo takes it back." },
 }
 
 -- Move to secrets and Use Keychain entry need a value in an MCP server's env
@@ -2522,7 +2528,8 @@ function V.walk(st, tree)
 			tostring(form and form.serial or st.write.request or ""), st.recovery and st.recovery.id or "" }, ":"),
 			list = Walk.collect(st, tree, "layer", {}) }
 		if st.hints_box then
-			st.hints_box.c = Keys.hints(if form and next(form.buffers) == nil and #Write.choices(st, form) > 0 then "choices" else "sheet")
+			st.hints_box.c = Keys.hints(if form and next(form.buffers) == nil and #Write.choices(st, form) > 0 then "choices"
+				elseif panel.p.key == "kit-draft-sheet" and Write.must_choose(st) then "choose" else "sheet")
 		end
 	end
 	Walk.draw(st, walk, if st.api.now then st.api.now() else nil)

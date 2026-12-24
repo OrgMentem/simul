@@ -1267,6 +1267,13 @@ do
 	check("a bundle with no folder has no group, and a new empty bundle has one", labels.delta and not labels.gamma)
 	check("each fault is one row of its list: two servers off in their file and one scan notice",
 		page.new == 1 and page.faults == 3 and #page.model.orphans == 1)
+	do
+		-- A sheet that must be chosen from does not name esc, which it ignores.
+		local Keys, Write = require("../lib/kit_keys"), require("../lib/kit_write")
+		local words = function(focus) local out = {}; for _, h in Keys.hints(focus) do table.insert(out, h.p.key or "") end; return table.concat(out, " ") end
+		check("a sheet names esc, one that must be chosen from does not", string.find(words("sheet"), "Close", 1, true) ~= nil and string.find(words("choose"), "Close", 1, true) == nil)
+		check("a recovery must be chosen, an error need not", Write.must_choose({ recovery = {} }) and not Write.must_choose({}))
+	end
 	Kit.act(page, "kit-review", "fault")
 	Kit.progress(page)
 	check("the faults list holds only faults", #page.visible == 2 and page.visible[1].name == "sentry")
@@ -4919,8 +4926,8 @@ do
 	lost.notices = { { kind = "unreadable", path = "/home/x/SKILL.md", message = "Cannot read frontmatter" } }
 	local page = new_page(lost)
 	local needs = by_key(View.body(page, nil, phone), "notice-list")
-	check("faults here and elsewhere share one line that opens the review",
-		visible(needs, "Faults") and visible(needs, "1 here, 1 elsewhere")
+	check("a fault here and a scan notice of no item share one line that opens the review",
+		visible(needs, "Faults") and visible(needs, "1 here, 1 scan notice")
 		and any_node(needs, function(p) return p.actions and p.actions.click == "kit-review=fault" end))
 	Kit.leave(page)
 

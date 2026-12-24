@@ -361,10 +361,15 @@ function Write.seen_picks(st)
 end
 
 -- Drafts and problems need a decision. A direct change leaves only Undo in the foot.
+-- A recovery or a consent must be chosen: esc does not close its sheet.
+function Write.must_choose(st): boolean
+	return (st.recover_id or st.recovery or st.consent_pending) and true or false
+end
+
 function Write.hold_sheet(st)
 	local w = st.write
 	if w.form or (st.write_busy and (w.auto or not w.plan)) then return false end
-	if st.recover_id or st.recovery or st.consent_pending then return true end
+	if Write.must_choose(st) then return true end
 	return w.request ~= nil or w.plan ~= nil or w.error ~= nil
 end
 
@@ -2471,7 +2476,10 @@ local function always_act(st, value, item)
 	end
 	local w = st.write
 	if st.recovery or st.consent_pending or w.form or w.request or w.parked and not st.unattended or w.plan or (w.picked and #w.picked > 0) then
-		sheet.errors.alwaysApply = "Apply or cancel the draft in the foot first"
+		-- The foot's own verbs differ: picks have Clear picks, a set-aside draft Resume and Discard.
+		sheet.errors.alwaysApply = if st.recovery or st.consent_pending or w.form or w.request or w.plan then "Apply or cancel the draft in the foot first"
+			elseif w.parked and not st.unattended then "Resume or discard the draft in the foot first"
+			else "Clear the picks in the foot first"
 		return true
 	end
 	sheet.always_queued = nil

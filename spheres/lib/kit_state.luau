@@ -1733,7 +1733,7 @@ function Kit.key(st, key, bound)
 		return plain and name ~= "tab"
 	end
 	if st.model and not st.model.managed_on and Write.hold_sheet(st) and not (st.secrets and st.secrets.form) then
-		if plain and name == "escape" and not (st.recover_id or st.recovery or st.consent_pending) then Kit.act(st, "kit-w-clear") end
+		if plain and name == "escape" and not Write.must_choose(st) then Kit.act(st, "kit-w-clear") end
 		return plain and name ~= "tab"
 	end
 	if plain and name == "escape" and st.add_menu then st.add_menu = nil; return true end

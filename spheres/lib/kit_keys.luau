@@ -38,6 +38,8 @@ function Keys.hints(focus: string?, writable: boolean?, selecting: boolean?): { 
 		return { hint({ "1–9" }, "Take"), hint({ "↑", "↓" }, "Choose"), hint({ "esc" }, "Close") }
 	elseif focus == "sheet" then
 		return { hint({ "⇥" }, "Next"), hint({ "esc" }, "Close") }
+	elseif focus == "choose" then
+		return { hint({ "⇥" }, "Next") }
 	elseif focus == "list" then
 		return { hint({ "⌘", "⏎" }, "Save"), hint({ "⇥" }, "Next"), hint({ "esc" }, "Leave") }
 	elseif focus == "lines" then

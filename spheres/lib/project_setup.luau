@@ -204,6 +204,7 @@ end
 
 function Setup.choose_folder(s, value)
 	if s.pending then return end
+	if string.match(value, "^%s*$") then s.error = "Enter a folder, such as ~/clients"; return end
 	local short, why = Store.valid_folder(value, s.home)
 	if not short then s.error = why; return end
 	local folder = Spheres.norm(short, s.home)

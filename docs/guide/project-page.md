@@ -171,7 +171,7 @@ A separate count shows up to 50 other files in the folder, such as notes and
 logs. Simul leaves these files alone. Update any listed chezmoi sources
 before `chezmoi apply`, so they do not restore the old path.
 
-**Where Simul searched** covers `~/.config`, `~/Library/LaunchAgents`,
+**Where the search looked** covers `~/.config`, `~/Library/LaunchAgents`,
 Syncthing and Obsidian settings, the chezmoi source folder, `~/.omp/agent`,
 `~/bin`, your dotfiles and crontab, and known projects' manifests, remotes
 and links. The project folder comes last because its files move with it.

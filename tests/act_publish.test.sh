@@ -22,7 +22,7 @@ cat >> "$file" <<'LUA'
 return { act = function(cx, pane, change)
 	act_for = function() change(); dirty = true end
 	Cross.act_now(cx, pane)
-end, publish = publish_rosters, set = function(list, rosters) agents = list; home_rosters = function() return rosters end end, dirty = function() return dirty end }
+end, publish = publish_rosters, set = function(list, rosters) agents = list; home_rosters = function() return rosters end end, dirty = function() return dirty end, pause = function(till) Cross.paused.await = till end }
 end
 local clock = 100000
 P.tern.now = function() return clock end
@@ -46,5 +46,23 @@ w.set({ agent(3) }, { 1 })
 w.publish(cx)
 assert(#writes == 2, "the next poll's change waits again")
 print("ok   an act's list does not wait for the write minimum")
+-- A slow act (a busy Mac) leaves its list to the next call.
+local later = {}
+P.tern.sleep = function(ms) return { next = function(_, fn) table.insert(later, { ms = ms, fn = fn }) end } end
+clock += 100
+w.act(cx, 1, function() clock += 40; w.set({ agent(2), agent(3) }, { 1 }) end)
+assert(#writes == 2 and w.dirty() and #later == 1 and later[1].ms == 0, "a slow act publishes in a call of its own")
+later[1].fn(nil, "cancelled", nil)
+assert(#writes == 2 and w.dirty(), "without a window the action loop still has the change")
+later[1].fn(nil, nil, cx)
+assert(#writes == 3 and not w.dirty(), "the list of a slow act is written at once in the next call")
+later[1].fn(nil, nil, cx)
+assert(#writes == 3, "a change that went out already is not written again")
+print("ok   a slow act's list goes out in the next call")
+w.pause(clock + 40000)
+clock += 100
+w.act(cx, 1, function() clock += 40; w.set({ agent(3) }, { 1 }) end)
+assert(#writes == 4 and not w.dirty() and #later == 1, "while Tern holds such calls, the act publishes itself")
+print("ok   a slow act publishes itself while the sleep hook is paused")
 LUA
 luau "$file"

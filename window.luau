@@ -506,6 +506,7 @@ local Cross: {
 	acted: boolean?, -- an act of yours publishes now: its list does not wait (`act_now`)
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
+	publish_act: (result: nil, err: string?, cx: WindowCx?) -> (),
 	-- Checks a roster's rewind on the card every 100 ms while it waits
 	-- (lib/rewind_card.luau).
 	rewind_fast: (cx: WindowCx, pane: number) -> (),
@@ -6162,14 +6163,28 @@ function Cross.act_now(cx: WindowCx, pane: number)
 	end
 	serving[pane] = true
 	gone_at[pane] = nil
+	local began = tern.now()
 	act_for(cx, pane)
-	if dirty then
-		dirty = false
-		Cross.acted = true
-		local ok, err = pcall(publish_rosters, cx)
-		Cross.acted = nil
-		if not ok then error(err, 0) end
+	if not dirty then return end
+	-- A link call past its budget pauses the link route, and Tern drops each
+	-- jump you tap meanwhile. So when the act took long, its list goes out in a
+	-- call of its own, at once after this one; until then `dirty` stays set,
+	-- for the action loop to publish if that call does not come. Not while
+	-- Tern holds such calls (a paused `await`): the list would wait with them.
+	if tern.now() - began >= Cross.Slice.MS and Cross.paused.await == nil then
+		tern.sleep(0):next(Cross.publish_act)
+	else
+		Cross.publish_act(nil, nil, cx)
 	end
+end
+
+function Cross.publish_act(_: nil, _err: string?, cx: WindowCx?)
+	if cx == nil or not dirty then return end
+	dirty = false
+	Cross.acted = true
+	local ok, err = pcall(Perf.call, perf, "act_list", publish_rosters, cx)
+	Cross.acted = nil
+	if not ok then error(err, 0) end
 end
 
 -- Another window's roster: its records that name agents here, now (an

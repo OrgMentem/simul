@@ -422,7 +422,7 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string? } },
+		omp_session: string?, forked_from: { string }?, program: string?, remote: boolean? } },
 	now: number,
 	watching: number?
 ): (Since, boolean)
@@ -443,7 +443,8 @@ function simul.track(
 		local entry = since[key]
 		local before = if entry ~= nil then entry.state else nil
 		local turn_at = row.turn_at
-		local program = if row.program ~= nil and simul.is_agent(nil, nil, row.program) then row.program else nil
+		-- A remote pane can share a local one's id: it names no program.
+		local program = if not row.remote and row.program ~= nil and simul.is_agent(nil, nil, row.program) then row.program else nil
 		-- Facts of a session can outlive its omp in a pane another program took.
 		local session = if program == nil or program == "omp" then row.omp_session else nil
 		local last = if entry ~= nil then acted(entry) else nil

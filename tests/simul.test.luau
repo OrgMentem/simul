@@ -2203,6 +2203,10 @@ do
 	check("so does one named with the idle row after a wait", needs(go(asked, 1130, "idle", "b", 1129.5)))
 	check("a new session with no turn still starts plain", not needs(go(idle, 1134, "idle", "b")))
 
+	local remote = go(go({}, 1000, "working", "a", 900), 1100, "idle", "a", 1099)
+	local other = go(remote, 1101, "idle", nil, nil, { program = "claude", remote = true })
+	check("a remote pane with the same id takes no card", needs(go(other, 1103, "idle", "a", 1099)))
+
 	-- A reply in the middle of a run is not the end of it.
 	local run = go({}, 1000, "working", "a", 900)
 	for at = 1060, 1780, 60 do

@@ -2180,7 +2180,8 @@ do
 		string.format("read %s at %d", tostring(newer.read), newer.at - t))
 end
 
--- A session named after its turn ended, a turn that goes on, a remote pane.
+-- A session can be named after its turn ended, a folder guess is no session of
+-- the pane, and only a turn after the last poll dates an idle spell.
 do
 	local function go(since: simul.Since, now: number, state: string, session: string?, turn_at: number?, extra: { [string]: any }?): simul.Since
 		local r: any = { pane = 7, state = state, program = "omp", omp_session = session, turn_at = turn_at }
@@ -2206,6 +2207,22 @@ do
 	local remote = go(go({}, 1000, "working", "a", 900), 1100, "idle", "a", 1099)
 	local other = go(remote, 1101, "idle", nil, nil, { program = "claude", remote = true })
 	check("a remote pane with the same id takes no card", needs(go(other, 1103, "idle", "a", 1099)))
+
+	-- A folder guess gives no card and takes none.
+	local guess = { guessed = true }
+	local fresh = go(go({}, 1000, "idle"), 1110, "idle")
+	check("a guessed transcript makes no finished turn", not needs(go(fresh, 1120, "idle", "y", 1100.4, guess)))
+	local done = go(go({}, 1000, "working", "a", 900), 1100, "idle", "a", 1099)
+	local flipped = go(done, 1210, "idle", "y", 1050, guess)
+	check("a guess for one poll takes no card", needs(flipped) and needs(go(flipped, 1220, "idle", "a", 1099)))
+	local t = os.time()
+	local guessed = go(go({}, t - 300, "working", "y", t - 400, guess), t - 200, "idle", "y", t - 201, guess)
+	local set = simul.dismiss(guessed, 7)
+	check("a later turn of the guessed session ends a dismissal", go(set, t + 100, "idle", "y", t + 50, guess)["7"].dismissed == nil)
+	check("another guess does not", go(set, t + 100, "idle", "z", t + 50, guess)["7"].dismissed == true)
+	local exact = simul.dismiss(go(go({}, t - 300, "working", "a"), t - 200, "idle", "a", t - 201), 7)
+	local moved_on = go(go(exact, t + 10, "idle", "y", t - 500, guess), t + 100, "idle", "y", t + 50, guess)
+	check("nor a guess that is not the dismissed session", moved_on["7"].dismissed == true)
 
 	-- A reply in the middle of a run is not the end of it.
 	local run = go({}, 1000, "working", "a", 900)

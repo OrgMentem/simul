@@ -1203,13 +1203,13 @@ local function publish_turns()
 	local facts_of: { [number]: Contracts.TurnFacts } = {}
 	for pane, link in sources() do
 		if link.facts ~= nil then
-			facts_of[pane] = moves.facts(Feed.kept(link.facts :: Contracts.TurnFacts, link.path), Proc.moves)
+			facts_of[pane] = moves.facts(Feed.kept(link.facts :: Contracts.TurnFacts, link.path, link.via), Proc.moves)
 		end
 	end
 	for pane, facts in carried_turns do
 		if facts_of[pane] == nil then
 			local link = sources()[pane]
-			facts_of[pane] = moves.facts(Feed.kept(facts, if link ~= nil then link.path else nil), Proc.moves)
+			facts_of[pane] = moves.facts(Feed.kept(facts, if link ~= nil then link.path else nil, if link ~= nil then link.via else nil), Proc.moves)
 		end
 	end
 	local order: { number } = {}

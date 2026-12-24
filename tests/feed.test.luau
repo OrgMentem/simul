@@ -1180,4 +1180,12 @@ end
 
 print("feed tests passed")
 
+-- Facts of a transcript matched by folder alone say so (`C.TurnFacts.guessed`).
+do
+	local facts: any = { omp_session = "alpha", turn = "t" }
+	for via, guessed in { cwd = true, ambiguous = true, exact = false, remote = false } do
+		check("facts of a " .. via .. " link", (Feed.kept(facts, nil, via).guessed == true) == guessed and facts.guessed == nil)
+	end
+end
+
 T.done()

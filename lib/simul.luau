@@ -211,7 +211,8 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- and `returned` when the spell came back after an exit or began with another
 -- agent in the pane (Tern's alerts during it are not kept). `session` is the
 -- omp session and `program` the agent program the spell belongs to, when known
--- (`replaced`). `result` is how the last finished turn ended
+-- (`replaced`). `guess` is the session a folder match last named for it
+-- (`row.guessed`), which only says whether a dismissal's turn went on. `result` is how the last finished turn ended
 -- (`simul.finish`). `held`, on an `exited` spell only, is the idle spell the
 -- exit cut short, which comes back when the pane is idle again
 -- (`simul.track`).
@@ -239,6 +240,7 @@ export type Spell = {
 	returned: boolean?,
 	result: string?,
 	session: string?,
+	guess: string?,
 	program: string?,
 	held: Spell?,
 	-- A working spell's mid-turn request (simul.mid_turn) that you dismissed,
@@ -319,6 +321,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		returned = if entry.returned == true then true else nil,
 		result = if type(entry.result) == "string" then entry.result else nil,
 		session = if type(entry.session) == "string" then entry.session else nil,
+		guess = if type(entry.guess) == "string" then entry.guess else nil,
 		program = if type(entry.program) == "string" then entry.program else nil,
 		held = if nested then nil else read_spell(entry.held, true),
 		request_dismissed = if type(entry.request_dismissed) == "number" then entry.request_dismissed else nil,
@@ -388,7 +391,9 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- or waiting pane first seen idle long after a message newer than its last
 -- listing starts there. Compaction, a
 -- resume and a handoff write no such message, and a rewind goes back to an
--- older one. Keeps the time of a pane whose state did not change, stamps `now` on a
+-- older one. A row read from a folder match (`guessed`) may be another
+-- pane's: it names no session and dates nothing, and its time only ends a
+-- dismissal that saw the same guess. Keeps the time of a pane whose state did not change, stamps `now` on a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
 -- may still list a pane this one does not). `watching` is when this window
@@ -422,7 +427,7 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string?, remote: boolean? } },
+		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean? } },
 	now: number,
 	watching: number?
 ): (Since, boolean)
@@ -442,11 +447,19 @@ function simul.track(
 		local key = tostring(row.pane)
 		local entry = since[key]
 		local before = if entry ~= nil then entry.state else nil
-		local turn_at = row.turn_at
 		-- A remote pane can share a local one's id: it names no program.
 		local program = if not row.remote and row.program ~= nil and simul.is_agent(nil, nil, row.program) then row.program else nil
 		-- Facts of a session can outlive its omp in a pane another program took.
-		local session = if program == nil or program == "omp" then row.omp_session else nil
+		local named = if program == nil or program == "omp" then row.omp_session else nil
+		local session = if row.guessed then nil else named
+		local guess = if row.guessed then named else nil
+		local turn_at = if row.guessed then nil else row.turn_at
+		if row.guessed and entry ~= nil and entry.dismissed_at ~= nil then
+			local seen = entry.session or entry.guess
+			if seen ~= nil and (named == seen or (row.forked_from ~= nil and table.find(row.forked_from, seen) ~= nil)) then
+				turn_at = row.turn_at
+			end
+		end
 		local last = if entry ~= nil then acted(entry) else nil
 		if last ~= nil and row.state ~= "exited" and replaced(last, program, session, row.forked_from, turn_at) then
 			local fresh: Spell = {
@@ -456,6 +469,7 @@ function simul.track(
 				looked = if row.focused == true then true else nil,
 				returned = if row.state == "idle" then true else nil,
 				session = session,
+				guess = guess,
 				program = program,
 			}
 			if row.state == "idle" and turn_at ~= nil and last.dismissed then
@@ -479,6 +493,7 @@ function simul.track(
 				looked = if row.focused == true then true else nil,
 				alerted = if row.alert == true then true else nil,
 				session = session or entry.session,
+				guess = guess or entry.guess,
 				program = program or entry.program,
 			}
 			changed = true
@@ -486,7 +501,8 @@ function simul.track(
 			local looked = entry.looked or row.focused == true
 			local marked = entry.alerted == true
 				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and entry.returned ~= true)
-			local renamed = row.state ~= "exited" and ((session ~= nil and session ~= entry.session) or (program ~= nil and program ~= entry.program))
+			local renamed = row.state ~= "exited" and ((session ~= nil and session ~= entry.session) or (program ~= nil and program ~= entry.program)
+				or (guess ~= nil and guess ~= entry.guess and entry.dismissed ~= true))
 			if now - entry.seen >= renew_s or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) or renamed then
 				local renewed = table.clone(entry)
 				renewed.seen = now
@@ -495,6 +511,7 @@ function simul.track(
 				if renamed then
 					renewed.session = session or entry.session
 					renewed.program = program or entry.program
+					renewed.guess = if entry.dismissed then entry.guess else guess or entry.guess
 				end
 				out[key] = renewed
 				changed = true
@@ -530,6 +547,7 @@ function simul.track(
 				alerted = if row.state == "idle" and row.alert == true and before ~= "exited" then true else nil,
 				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
 				session = session or (if entry ~= nil then entry.session else nil),
+				guess = guess or (if entry ~= nil then entry.guess else nil),
 				program = program or (if entry ~= nil then entry.program else nil),
 				held = held,
 			}

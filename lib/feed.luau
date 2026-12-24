@@ -702,13 +702,20 @@ function Feed.last(value: any): C.LastRun
 	}
 end
 
--- `facts` without `last` when the pane's transcript at `path` is another
--- session's: until its first read, the pane still has the old one's facts.
-function Feed.kept(facts: C.TurnFacts, path: string?): C.TurnFacts
-	if facts.last == nil or path == nil then return facts end
+-- The facts as they are stored for a pane whose link is `path`, found `via`:
+-- marked `guessed` when only the pane's folder matched it, and without `last`
+-- when the transcript is another session's (until its first read, the pane
+-- still has the old one's facts).
+function Feed.kept(facts: C.TurnFacts, path: string?, via: string?): C.TurnFacts
+	local out = facts
+	if (via == "cwd" or via == "ambiguous") and out.guessed ~= true then
+		out = table.clone(out)
+		out.guessed = true
+	end
+	if out.last == nil or path == nil then return out end
 	local session = Feed.session_id(path)
-	if session == nil or session == facts.omp_session then return facts end
-	local out = table.clone(facts)
+	if session == nil or session == out.omp_session then return out end
+	out = table.clone(out)
 	out.last = nil
 	return out
 end

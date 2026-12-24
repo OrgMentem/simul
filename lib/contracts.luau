@@ -1675,6 +1675,7 @@ export type TurnFacts = {
 	feed: any?, -- validated schema-1 feed payload; consumers enforce freshness
 	turn: string?, -- id of the last finished turn (its last assistant message)
 	turn_at: number?, -- epoch s that message was written; a reason applies to the idle spell it began
+	guessed: boolean?, -- the transcript was matched by the pane's folder alone (`Feed.kept`)
 	-- The text of `turn` as written, cut at LIMIT.text. Cards take it over Tern's
 	-- last message, which can be a notice omp wrote when it resumed the session.
 	text: string?,

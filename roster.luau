@@ -4671,7 +4671,7 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 	-- text never goes to this one.
 	local state = form_store(roster, agent)
 	if state == nil then
-		return true
+		return not leaving
 	end
 	local opened = (ui.answer_input :: any).form
 	if opened ~= nil and opened ~= state.key then
@@ -5313,7 +5313,7 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
 		seed = draft.buf.text
 	end
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, form = state.key, seed = seed }
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed }
 	open_field(roster, agent)
 end
 
@@ -5381,7 +5381,7 @@ local function answer_note(roster: Roster, value: string?)
 		-- The field opens with the option's note, as omp's own note editor does.
 		local buf = Reply.draft(roster.ui, agent, os.time()).buf
 		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
-		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, form = state.key, seed = buf.text }
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
 		open_field(roster, agent)
 		return
 	end

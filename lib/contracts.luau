@@ -2096,7 +2096,7 @@ export type Ui = {
 	-- `before`: the options step the field opened from (a note or Other…).
 	-- `group`: a form option's note on the card, the field (in the shown tab)
 	-- it is on (lib/form_answers.luau).
-	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, form: string?, seed: string? }?,
+	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, form: string?, card: string?, seed: string? }?,
 	-- A tap on a form the card could not take (no `ask` call's form for it,
 	-- or one that does not match what the pane shows): the open card says
 	-- so above the drawer's buttons while that ask (its drawer's root `id`)

@@ -62,11 +62,18 @@ function Drawer.commit_open(roster: any, pane: number, key: string?, group: numb
 	if agent == nil or not Model.form_field_open(roster.ui, agent) then
 		return true
 	end
-	local kept = (hooks :: Hooks).commit(roster, agent) and not Model.form_field_open(roster.ui, agent)
-	if not kept and held.pane ~= pane then
+	-- No form left to take the text (none can start, or another one): it stays
+	-- in its draft, and only its own card stops.
+	if not (hooks :: Hooks).commit(roster, agent) then
+		return held.pane ~= pane
+	end
+	if not Model.form_field_open(roster.ui, agent) then
+		return true
+	end
+	if held.pane ~= pane then
 		(hooks :: Hooks).blocked(roster, agent)
 	end
-	return kept
+	return false
 end
 
 -- The dialog the pane shows (a form store's truth, else the list's own).

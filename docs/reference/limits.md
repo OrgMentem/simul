@@ -544,6 +544,8 @@ Use the dialog controls instead of the reply field.
 - omp's prompt for a pasted secret shows only in the pane. omp does not report
   it, so the agent's card does not change.
 - A form shows up to 40 questions. The rest need the pane.
+- If omp draws its whole screen again while a form is open (after an external
+  editor or Ctrl+Z), the card can drop the answers that you did not submit.
 - Outside form submission, five seconds with no change can produce
   `Not answered: omp did not take the answer`. See
   [Review and submit](../guide/dialogs.md#review-and-submit) for form submission.

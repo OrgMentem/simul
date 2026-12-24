@@ -617,38 +617,8 @@ local function key_of(spec: Form.Spec): string
 	return string.format("%08x%08x", a, b)
 end
 
--- Whether two looks at a pane can show one ask: the same question, field
--- names and, where neither folds a field, options. omp folds and opens fields
--- and gives the card a new root id while one ask is open, so neither the
--- card's nodes nor its id tell. The form itself is compared apart (`key_of`):
--- a feed that still names the last ask can join two only when the pane shows
--- them alike.
-local function same_look(was: C.Dialog, now: C.Dialog): boolean
-	if was.question ~= now.question then
-		return false
-	end
-	local a = if was.live ~= nil then was.live.fields else nil
-	local b = if now.live ~= nil then now.live.fields else nil
-	if a == nil or b == nil then
-		return true -- omp's note shows no fields
-	end
-	if #a ~= #b then
-		return false
-	end
-	for i, field in a do
-		local other = b[i]
-		if field.label ~= other.label then
-			return false
-		end
-		if not field.folded and not other.folded and table.concat(field.options, "\0") ~= table.concat(other.options, "\0") then
-			return false
-		end
-	end
-	return true
-end
-
--- A dialog's card root id (nil when the card is too large to copy), which the
--- Submit record names for the window to compare.
+-- The ask a dialog's card belongs to: its root id (nil when the card is too
+-- large to copy; then `key_of` tells forms apart).
 local function ask_of(dialog: C.Dialog?): string?
 	local tree = if dialog ~= nil then dialog.tree else nil
 	return if type(tree) == "table" and type(tree.id) == "string" then tree.id else nil
@@ -904,8 +874,9 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
 		local source = FormAnswers.source(pane)
+		local was, now = ask_of(state.truth), ask_of(truth)
 		local same = live ~= nil
-			and (state.truth == nil or same_look(state.truth, truth :: C.Dialog))
+			and (was == nil or now == nil or was == now)
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
 			and source ~= nil and (source == state.spec or key_of(source) == state.key)

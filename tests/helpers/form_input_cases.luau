@@ -107,12 +107,12 @@ function Cases.run(R)
 	R.absorb(roster, record().id, { status = "refused", gen = roster.ui.gen, at = os.time(), detail = "the agent could not be read" })
 	check("a refusal before omp holds anything keeps the answers", stored() == "kept on refusal" and card().dialog.live.fields[3].value == "kept on refusal", stored())
 
-	-- The next ask words a field the same: what was typed stays with its ask.
+	-- The next ask has another card: what was typed stays with its ask.
 	open("for the first ask")
 	roster.ui.editing = nil
 	local following = copy(list)
 	for _, agent in following.agents do
-		if agent.pane == 101 then agent.dialog.question ..= " again" end
+		if agent.pane == 101 then agent.dialog.tree.id ..= "-next" end
 	end
 	R.adopt(roster, following, os.time())
 	check("an open field does not pass to the next ask", not Model.form_field_open(roster.ui, card()))
@@ -160,6 +160,24 @@ function Cases.run(R)
 	local said = roster.ui.notice and roster.ui.notice.text
 	check("a field another card holds back names its agent and opens it",
 		roster.ui.open == 101 and said == "The answers are on their way (" .. card().title .. ")" and roster.ui.drafts["101"].buf.text == "late", said)
+
+	-- A field of a card whose form can no longer start, or changed, costs
+	-- another card nothing.
+	local function other_opens(name)
+		R.select(roster, second)
+		R.focus(roster, "x.a" .. second .. ".scroll.inner.ask.g3.f3.editor")
+		check(name, roster.ui.answer_input ~= nil and roster.ui.answer_input.pane == second
+			and roster.ui.drafts["101"].buf.text == "text of A", roster.ui.drafts["101"].buf.text)
+	end
+	open("text of A")
+	FA.source = function(pane) return if pane == 101 then nil else Form.parse(HTML) end
+	R.adopt(roster, copy(list), os.time())
+	other_opens("a form that is gone does not hold another card back")
+	FA.source = function() return Form.parse(HTML) end
+	open("text of A")
+	FA.source = function(pane) return Form.parse(if pane == 101 then other else HTML) end
+	R.adopt(roster, copy(list), os.time())
+	other_opens("a changed form does not cost another card's first tap")
 end
 
 return Cases

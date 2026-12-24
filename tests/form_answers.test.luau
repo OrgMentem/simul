@@ -227,11 +227,17 @@ do
 		FormAnswers.sync(states, { agents = { agent } } :: any, function() return agent end)
 		return states[5] == nil
 	end
-	check("sync: one ask keeps the edits when the card's id moves", not after(shown("-next"), "Delete the staging database?"))
+	check("sync: a new ask's card drops the edits", after(shown("-next"), "Delete the staging database?"))
 	check("sync: another form drops the edits on an equal card", after(shown(""), "Delete the production database?"))
-	local asked = shown("")
-	asked.question = "Another question"
-	check("sync: another question on the pane drops the edits", after(asked, "Delete the staging database?"))
+	-- omp names a folded field by the text before it, an open one by its
+	-- legend: one ask's looks need not agree on a field's name.
+	local named = shown("")
+	local look = named.live :: C.Live
+	local fields = look.fields or {}
+	fields[1] = table.clone(fields[1])
+	fields[1].label = "Which channel gets the build?"
+	named.question = "Which channel gets the build?"
+	check("sync: a field named another way keeps the edits", not after(named, "Delete the staging database?"))
 	local bare = shown("")
 	bare.tree = nil
 	check("sync: a card with no tree is told by its words", after(bare, "Delete the production database?"))

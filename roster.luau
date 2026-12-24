@@ -4398,7 +4398,7 @@ local function field_key(roster: Roster, key: any)
 		local buf = if filtering then extra.filter else extra.form.prompt
 		if buf == nil then return end
 		local result, payload = (TextEdit.key :: any)(buf, key, not filtering)
-		if result == "cut" then copy_text(roster, payload) end
+		if result == "cut" then copy_text(roster, Images.copied(payload, buf)) end
 		if filtering then
 			-- A key on the Mac reaches the search (or the name): its pill is active.
 			extra.searching = true
@@ -5715,7 +5715,7 @@ local function edit_key(roster: Roster, key: any)
 		-- resize hook does too, but it does not always come).
 		place_open(roster)
 	elseif result == "cut" then
-		copy_text(roster, payload)
+		copy_text(roster, Images.copied(payload, draft.buf))
 	elseif result == nil then
 		-- The field grows a line at a time as text comes in.
 		reveal_reply(roster, agent)

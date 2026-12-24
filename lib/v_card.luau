@@ -657,7 +657,8 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	if state ~= nil then
 		table.insert(kids, state)
 	end
-	table.insert(kids, field_editor(ctx, agent, draft, editing, text, if note and not active then "" else placeholder, active))
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, if note and not active then "" else placeholder, active,
+		if editing then Images.decor(text, draft.buf) else nil))
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
 		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
@@ -1347,7 +1348,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	if worded then
 		placeholder = (mark :: ComposerMark.Mark).words
 	end
-	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text)))
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text, if editing then draft.buf else nil)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then
 		table.insert(kids, images)

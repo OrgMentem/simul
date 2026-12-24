@@ -184,6 +184,15 @@ function Images.expand(text: string, images: { string }?): string
 	return out
 end
 
+-- What a cut or copy of `text` from the field `buf` puts on the clipboard:
+-- each image as its mention and each long paste as its text, so a token never
+-- names another field's image or paste. A paste whose file is gone keeps its
+-- token.
+function Images.copied(text: string, buf: any): string
+	local out = Images.expand(text, buf.images)
+	return Pastes.expand(out, buf.pastes) or out
+end
+
 -- `text` without the tokens of image `n` (and the space after each).
 function Images.without_token(text: string, n: number): string
 	local out = string.gsub(text, Images.ICON .. "#" .. tostring(n) .. "%f[%D] ?", "")
@@ -200,8 +209,9 @@ end
 
 -- The editor decorations that draw each token in the accent colour (UTF-16
 -- offsets, as the editor's `decor` takes them), a long paste's too
--- (lib/pastes.luau).
-function Images.decor(text: string): { any }?
+-- (lib/pastes.luau). With the field's `buf`, each token also says what Tern's
+-- own cut or copy puts on the clipboard for it (`plain`).
+function Images.decor(text: string, buf: any?): { any }?
 	local out: { any }? = nil
 	local at = 1
 	while true do
@@ -211,11 +221,13 @@ function Images.decor(text: string): { any }?
 		end
 		local from = utf16(string.sub(text, 1, first - 1))
 		local list = out or {}
-		table.insert(list, { from = from, to = from + utf16(string.sub(text, first, last :: number)), s = "accent" })
+		local found = string.sub(text, first, last :: number)
+		local plain = if buf ~= nil then Images.expand(found, buf.images) else found
+		table.insert(list, { from = from, to = from + utf16(found), s = "accent", plain = if plain ~= found then plain else nil })
 		out = list
 		at = (last :: number) + 1
 	end
-	return Pastes.decor(text, out)
+	return Pastes.decor(text, out, if buf ~= nil then buf.pastes else nil)
 end
 
 -- A PNG's size from its header ("721x1568"), or nil.

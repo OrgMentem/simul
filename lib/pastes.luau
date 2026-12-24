@@ -283,9 +283,13 @@ local function utf16(text: string): number
 	return count
 end
 
+-- A paste's text for `plain` below, read once: its file does not change.
+local copied: { [C.Paste]: { mode: string, text: string? } } = setmetatable({}, { __mode = "k" }) :: any
+
 -- Adds the editor decorations that draw each paste token in the accent
--- colour (UTF-16 offsets) to `out`.
-function Pastes.decor(text: string, out: { any }?): { any }?
+-- colour (UTF-16 offsets) to `out`. With the field's `pastes`, `plain` is
+-- what Tern's cut or copy of the token puts on the clipboard.
+function Pastes.decor(text: string, out: { any }?, pastes: { C.Paste }?): { any }?
 	local at = 1
 	while true do
 		local first, last = string.find(text, Pastes.ICON .. "#%d+", at)
@@ -294,7 +298,17 @@ function Pastes.decor(text: string, out: { any }?): { any }?
 		end
 		local from = utf16(string.sub(text, 1, first - 1))
 		local list = out or {}
-		table.insert(list, { from = from, to = from + utf16(string.sub(text, first, last :: number)), s = "accent" })
+		local entry = if pastes ~= nil then pastes[tonumber(string.match(text, "^%d+", first + #Pastes.ICON + 1)) :: number] else nil
+		local plain: string? = nil
+		if entry ~= nil then
+			local held = copied[entry]
+			if held == nil or held.mode ~= entry.mode or held.text == nil then
+				held = { mode = entry.mode, text = body(entry) }
+				copied[entry] = held
+			end
+			plain = held.text
+		end
+		table.insert(list, { from = from, to = from + utf16(string.sub(text, first, last :: number)), s = "accent", plain = plain })
 		out = list
 		at = (last :: number) + 1
 	end

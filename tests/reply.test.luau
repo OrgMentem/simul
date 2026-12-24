@@ -1047,4 +1047,14 @@ do
 	check("an update mid-send keeps the queued send's images", Images.expand(flight.text, flight.images) == sent.payload.text)
 end
 
+-- A guess in the field is not typed text when a queued send comes back.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(8), 1000)
+	draft.buf.text, draft.predicted = "yes, run the tests", "yes, run the tests"
+	draft.flights = { { id = "f", text = "queued words", state = "not_sent", at = 1 } }
+	Reply.take(draft, "f")
+	check("take: omp's guess does not join a send that comes back", draft.buf.text == "queued words" and draft.predicted == nil, draft.buf.text)
+end
+
 T.done()

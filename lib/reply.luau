@@ -964,7 +964,8 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	for _, entry in flight.pastes or {} do
 		table.insert(pastes, entry)
 	end
-	local rest = draft.buf.text
+	-- omp's guess in the field is not your text.
+	local rest = Reply.typed(draft)
 	local joined = if blank(rest) then text else text .. "\n" .. rest
 	TextEdit.set(draft.buf, joined)
 	draft.buf.cursor = utf8.len(text) or #text

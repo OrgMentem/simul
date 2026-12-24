@@ -71,6 +71,39 @@ test("An older change that no later one touched is undone exactly, and the newer
 	} finally { f.close(); }
 });
 
+test("A field edit and its Undo keep a byte order mark, extended attributes and an access list", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "first"), servers = path.join(f.a, ".mcp.json");
+		write(file, `\uFEFF${read(file).replaceAll("\n", "\r\n")}`);
+		write(servers, '\uFEFF{\n  "mcpServers": { "one": { "command": "run" } }\n}\n');
+		const run = (...argv: string[]) => {
+			const p = Bun.spawnSync(argv, { stdout: "pipe", stderr: "pipe" });
+			expect(p.exitCode).toBe(0);
+			return p.stdout.toString();
+		};
+		const mac = process.platform === "darwin";
+		if (mac) for (const target of [file, servers]) {
+			run("/usr/bin/xattr", "-w", "user.kit-test", "kept", target);
+			run("/bin/chmod", "+a", "everyone allow read", target);
+		}
+		const kept = () => mac ? [file, servers].map(target => [run("/usr/bin/xattr", "-p", "user.kit-test", target),
+			run("/bin/ls", "-le", target).includes("everyone allow read")]) : [];
+		const before = snapshot(f), attributes = kept();
+		const skillEdit = edit(f, file, "Changed");
+		const serverEdit = f.plan({ op: "edit", path: servers, name: "one", kind: "mcp", fields: { command: "other" } });
+		f.apply(serverEdit);
+		for (const changed of [file, servers]) expect(fs.readFileSync(changed).subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+		expect(read(file)).toContain('description: "Changed"');
+		expect(kept()).toEqual(attributes);
+		f.undo(serverEdit);
+		f.undo(skillEdit);
+		expect(snapshot(f)).toEqual(before);
+		expect(kept()).toEqual(attributes);
+	} finally { f.close(); }
+});
+
 test("A later change to the same file blocks the older Undo and nothing changes", () => {
 	const f = fixture();
 	try {

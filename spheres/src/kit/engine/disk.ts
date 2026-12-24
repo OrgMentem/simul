@@ -110,7 +110,8 @@ export function readBytes(file: string): Buffer {
 		return fs.readFileSync(fd);
 	} finally { fs.closeSync(fd); }
 }
-export function readText(file: string): string { return new TextDecoder("utf-8", { fatal: true }).decode(readBytes(file)); }
+/** A byte order mark stays in the text: a write and its Undo give back the file's own bytes. */
+export function readText(file: string): string { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readBytes(file)); }
 export function sync(file: string) {
 	const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
 	try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
@@ -126,6 +127,7 @@ const relative = {
 const renameAt = { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } as const;
 const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx_np: renameAt, renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" },
 	listxattr: { args: ["ptr", "ptr", "usize", "i32"], returns: "i64" },
+	copyfile: { args: ["ptr", "ptr", "ptr", "u32"], returns: "i32" },
 	acl_get_link_np: { args: ["ptr", "i32"], returns: "ptr" }, acl_to_text: { args: ["ptr", "ptr"], returns: "ptr" }, acl_free: { args: ["ptr"], returns: "i32" } })
 	: dlopen("libc.so.6", { ...relative, renameat2: renameAt, llistxattr: { args: ["ptr", "ptr", "usize"], returns: "i64" } });
 
@@ -323,6 +325,10 @@ export function publishText(file: string, temp: string, text: string, expected: 
 			allocated?.(fd);
 			fs.fchmodSync(fd, perms);
 			fs.writeFileSync(fd, text);
+			// The new file takes the old one's place, so it takes its extended attributes and access list too
+			// (0x1 is COPYFILE_ACL, 0x4 COPYFILE_XATTR).
+			if (mac && expected !== undefined && libc.symbols.copyfile!(Buffer.from(`${file}\0`), Buffer.from(`${temp}\0`), null, 0x5) !== 0)
+				refuse(`Kit cannot keep the attributes of ${file}`, "Open in editor");
 			fs.fsyncSync(fd);
 		} finally { fs.closeSync(fd); }
 		staged?.(temp);

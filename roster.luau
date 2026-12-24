@@ -8184,7 +8184,12 @@ local function adopt_outbox(roster: Roster)
 		for _, record in raw.records do
 			if type(record) == "table" and type(record.id) == "string" and type(record.gen) == "string" and type(record.act) == "string" and type(record.at) == "number" then
 				for _, draft in roster.ui.drafts do
-					if draft.id == record.id and #roster.outbox < C.LIMIT.out_records then
+					-- A take-back names the queued send it is for.
+					local recalls = if record.act == "recall" and record.pane == draft.pane and type(record.payload) == "table"
+						then record.payload.draft else nil
+					local mine = draft.id == record.id or (type(recalls) == "string" and Reply.owns(draft, recalls))
+					if mine and #roster.outbox < C.LIMIT.out_records then
+						if recalls ~= nil then draft.recalling = recalls end
 						table.insert(roster.outbox, record :: C.Action)
 					end
 				end

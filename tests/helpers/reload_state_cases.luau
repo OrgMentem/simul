@@ -299,5 +299,19 @@ return { run = function(R)
 	unreadable(false)
 	H.block.save(one)
 	T.check("a choice made while kv could not be read goes out later", mount(1012).ui.layers.usage == true)
+
+	-- A take-back on its way survives the reload: its answer returns the text.
+	local open = pane(902)
+	local queued = open()
+	local d = Reply.draft(queued.ui, list.agents[2], now)
+	d.flights = { { id = "900.g.1", text = "Also run the linter.", mode = "steer", state = "queued", at = now } }
+	table.insert(queued.outbox, { id = "902.g.2", gen = queued.ui.gen, act = "recall", pane = d.pane, at = now,
+		identity = d.identity, payload = { draft = "900.g.1", text = "Also run the linter." } })
+	queued.cx.save()
+	H.values[C.out_key(902)] = { schema = C.SCHEMA, block = 902, gen = queued.ui.gen, records = copy(queued.outbox) }
+	queued = open()
+	R.absorb(queued, "902.g.2", { status = "done", gen = queued.ui.gen, at = now })
+	local back = queued.ui.drafts[tostring(d.pane)]
+	T.check("a take-back answered after a reload returns the message", back.flights == nil and back.buf.text == "Also run the linter.")
 	T.done()
 end }

@@ -115,7 +115,7 @@ The totals on the layer's card cover the whole bank:
 - **Queued** counts waiting operations and turns amber at 50.
 - **Lost tags** counts project tags that no current folder uses and that hold memories with no other tag. The provider checks projects in Simul and folders in omp's session store. Choose **Fix lost tags** to draft a request that lists the tags, counts and folders where omp used them.
 
-The provider needs `curl`, `git`, `jq` and omp's `per-project-tagged` scoping. Other scoping values prevent the chip from appearing. It takes `HINDSIGHT_API_URL`, `HINDSIGHT_API_TOKEN`, `HINDSIGHT_BANK_ID` and `HINDSIGHT_SCOPING` from the environment, then from the `.env` files that omp loads (`~/.omp/agent/.env`, `~/.omp/.env` and `~/.env`), then from the `hindsight` section in omp's `config.yml`. It does not read a project's `.env`.
+The provider needs `curl`, `git`, `jq`, `perl` and omp's `per-project-tagged` scoping. Other scoping values prevent the chip from appearing. It takes `HINDSIGHT_API_URL`, `HINDSIGHT_API_TOKEN`, `HINDSIGHT_BANK_ID` and `HINDSIGHT_SCOPING` from the environment, then from the `.env` files that omp loads (`~/.omp/agent/.env`, `~/.omp/.env` and `~/.env`), then from the `hindsight` section in omp's `config.yml`. It does not read a project's `.env`.
 
 The provider asks Hindsight for facts every 10 minutes. A run has 25 seconds. If Hindsight fails to answer, refuses the token or returns an unknown format, Simul keeps the last facts. Check Tern's log for the reason.
 

@@ -254,6 +254,17 @@ jq -e '.totals == [
 	|| fail "totals: $(jq -c .totals "$out")"
 echo "ok   totals: failures of the last day by type, the queue, and lost tags (not aliased, live or empty tags)"
 
+# omp lower-cases every letter, also under the C locale that env -i leaves.
+mkdir -p "$w/Über ΟΔΟΣ"
+jq '.tags += [{ tag: "project:über οδος", count: 8 }, { tag: "project:Über ΟΔΟΣ", count: 3 }]
+	| .exact["project:Über ΟΔΟΣ"] = 3' "$data" >"$tmp/letters.json"
+run letters HS_STUB_DATA="$tmp/letters.json" -- "$(jq -nc --arg d "$w/Über ΟΔΟΣ" '{ simul_layer: 1, dirs: [$d], forge: [] }')"
+ok letters
+jq -e --arg d "$w/Über ΟΔΟΣ" '.dirs[$d] | .vals.units == 8 and .vals.split == 1 and .lines.split[0].key == "project:Über ΟΔΟΣ"' \
+	"$tmp/run/letters.out" >/dev/null || fail "letters beyond ASCII: $(jq -c '[.dirs, .totals[-1]]' "$tmp/run/letters.out")"
+rmdir "$w/Über ΟΔΟΣ"
+echo "ok   a folder name beyond ASCII gets omp's tag, and its split tag is found"
+
 calls=$tmp/run/full.log
 [ "$(grep -c -- 'start_date=' "$calls")" = 4 ] || fail "window reads: $(grep -- 'start_date=' "$calls")"
 for t in simul big app ran; do grep -qF -- "/documents?tags=project%3A$t&start_date=" "$calls" || fail "no window read for $t"; done

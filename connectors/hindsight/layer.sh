@@ -47,7 +47,7 @@
 #   ln -s "$HOME/.local/share/simul-release/connectors/hindsight/layer.sh" "$d/hindsight"
 # Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | connectors/hindsight/layer.sh | jq .
 umask 077
-for c in jq curl git; do
+for c in jq curl git perl; do
 	command -v "$c" >/dev/null 2>&1 || { echo "hindsight layer: $c is not on the PATH" >&2; exit 1; }
 done
 
@@ -263,6 +263,16 @@ post() {
 }
 why() { head -n 1 "$1.why" 2>/dev/null; }
 
+# Each line lower-cased as omp does it (JavaScript toLowerCase: every letter,
+# a word's last Σ as ς), in any locale; tr is ASCII or byte only here. A line
+# that is not UTF-8 changes its ASCII letters only. No Unicode normalisation,
+# as in omp.
+omp_lower() {
+	perl -pe '$u = utf8::decode($_);
+		s/(\p{Cased}\p{Case_Ignorable}*)\x{3a3}(?!\p{Case_Ignorable}*\p{Cased})/$1\x{3c2}/g;
+		$_ = lc; utf8::encode($_) if $u'
+}
+
 # omp's tag of a folder that exists: "folder<TAB>tag<TAB>root".
 tag_of() {
 	if out=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null); then
@@ -274,7 +284,7 @@ tag_of() {
 	else
 		root=$1
 	fi
-	name=$(basename "$root" | tr '[:upper:]' '[:lower:]')
+	name=$(basename "$root" | omp_lower)
 	printf '%s\t%s\t%s\n' "$1" "project:${name:-unknown}" "$root"
 }
 
@@ -374,7 +384,7 @@ comm -13 "$tmp/dirs" "$tmp/session_dirs" | while IFS= read -r d; do
 	if [ -d "$d" ]; then
 		tag_of "$d"
 	else
-		printf '%s\t%s\n' "$d" "project:$(basename "$d" | tr '[:upper:]' '[:lower:]')" >>"$tmp/gone_tags"
+		printf '%s\t%s\n' "$d" "project:$(basename "$d" | omp_lower)" >>"$tmp/gone_tags"
 	fi
 done >"$tmp/other_tags"
 [ -f "$tmp/gone_tags" ] || : >"$tmp/gone_tags"
@@ -567,6 +577,12 @@ while [ -z "$act" ] && jq -s -e --argjson cut "$cut" "$epoch_def"'
 	jq -c '.operations[1:][]' "$tmp/page" >>"$tmp/failed"
 done
 
+# Each bank tag's lower case (a JSON line each), to find split tags.
+jq -c '.[].tag' "$tmp/tags.json" >"$tmp/tag_names"
+omp_lower <"$tmp/tag_names" >"$tmp/tag_lower"
+jq -n --slurpfile tag "$tmp/tag_names" --slurpfile low "$tmp/tag_lower" \
+	'[range($tag | length) | { key: $tag[.], value: $low[.] }] | from_entries' >"$tmp/lower.json"
+
 # The whole picture as one object; the answer and the drafts read it.
 jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 	--slurpfile stats "$tmp/stats" --slurpfile newest "$tmp/newest" --slurpfile tags "$tmp/tags.json" \
@@ -574,13 +590,14 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 	--slurpfile more_docs "$tmp/more_docs.json" \
 	--slurpfile last "$tmp/last.json" --slurpfile exact "$tmp/exact.json" --slurpfile due "$tmp/due.json" \
 	--slurpfile gone "$tmp/gone.json" --slurpfile models "$tmp/models.json" \
-	--slurpfile failed "$tmp/failed" --slurpfile pending "$tmp/pending" "$epoch_def"'
+	--slurpfile failed "$tmp/failed" --slurpfile pending "$tmp/pending" --slurpfile lower "$tmp/lower.json" "$epoch_def"'
 	($tags[0] | map({ key: .tag, value: .count }) | from_entries) as $count
 	| ($live[0] | map({ key: ., value: true }) | from_entries) as $is_live
 	| ($gone[0] | group_by(.tag) | map({ key: .[0].tag, value: map(.dir) }) | from_entries) as $was
 	| {
 		now: $now,
 		total: $stats[0].total_nodes,
+		lower: $lower[0],
 		bank_last: ($newest[0].items[0].updated_at | epoch),
 		lost: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: ($exact[0][.tag] // 0), was: ($was[.tag] // []) }
 			| select(.alone > 0)] | sort_by(-.alone, .tag)),
@@ -639,6 +656,7 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 	def clip($n): if length > $n then .[0:$n - 1] + "…" else . end;
 	.lost as $lost
 	| .dirs as $all
+	| .lower as $lower
 	| ([.failed[] | select(test("retain"))] | length) as $failed_retains
 	| $chip + {
 		actions: ($chip.actions + (if ($lost | length) > 0 then
@@ -656,7 +674,7 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 					sub: ($lost[0:4] | map("\(.tag | ltrimstr("project:")) \(.alone | big)") | join(" · ")) } else {} end))
 		],
 		dirs: ([$all[] | . as $d
-			| ($lost | map(select(.tag != $d.tag and (.tag | ascii_downcase) == $d.tag))) as $split
+			| ($lost | map(select(.tag != $d.tag and $lower[.tag] == $d.tag))) as $split
 			| ([$d.models[] | select(.failed != null and (.refreshed == null or .failed > .refreshed))] | length) as $broken
 			| ([$d.models[] | select(.stale)] | length) as $stale
 			| select($d.units > 0 or ($split | length) > 0 or $d.missed == null or ($d.missed | length) > 0)

@@ -1056,6 +1056,24 @@ out=$(GH_MODE=mixed forge_run "$gh_repo" "$gh_repo2" "$gh_repo3")
 forge_is 'gh, three repos: one answered, one NOT_FOUND (an answer), one FORBIDDEN (named failed)' ".forge[\"$gh_repo\"].pr == 3 and (.forge | length) == 1 and .forge_failed == [\"$gh_repo3\"]"
 # A folder name with a backslash reaches the host as it is: jq's @tsv would double
 # it, and the host's merge would then never match the folder.
+# Git's insteadOf applies only to an origin that names no forge as written.
+short="$tmp/short-origin"; mirrored="$tmp/mirrored-origin"; aliased="$tmp/alias-origin"
+git init -q "$short" && git -C "$short" remote add origin gh:acme/site
+git -C "$short" config url.git@github.com:.insteadOf gh:
+git init -q "$mirrored" && git -C "$mirrored" remote add origin https://github.com/acme/site.git
+git -C "$mirrored" config url.https://mirror.example.test/.insteadOf https://github.com/
+git init -q "$aliased" && git -C "$aliased" remote add origin git@github.com:acme/site.git
+git -C "$aliased" config url.git@gh-work:.insteadOf git@github.com:
+for r_ in "$short" "$mirrored" "$aliased"; do
+	out=$(GH_MODE=data forge_run "$r_")
+	forge_is "the forge of ${r_##*/}" '.forge[$d].u == "github.com/acme/site" and .forge_failed == []' --arg d "$r_"
+done
+mkdir -p "$tmp/no-rewrite"
+printf '#!/bin/sh\ncase " $* " in *" ls-remote "*) exit 128 ;; esac\nexec %s "$@"\n' "$(command -v git)" >"$tmp/no-rewrite/git"
+chmod +x "$tmp/no-rewrite/git"
+out=$(PATH="$tmp/no-rewrite:$PATH" GH_MODE=data forge_run "$short")
+forge_is 'a git that fails at the rewrite: the folder is named failed' '.forge == {} and .forge_failed == [$d]' --arg d "$short"
+
 back="$tmp/back\\slash repo"
 git init -q "$back" && git_commit "$back" && git -C "$back" remote add origin https://github.com/acme/back.git
 out=$(GH_MODE=fail forge_run "$back")

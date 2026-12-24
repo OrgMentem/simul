@@ -71,6 +71,16 @@ check("unmark_done drops the pane's mark and keeps the others", back["5"] == nil
 check("unmark_done with the judged dismissal drops that mark", Background.unmark_done(done, 5, 1100, 1100)["5"] == nil)
 check("unmark_done with an earlier judged dismissal keeps a newer mark", Background.unmark_done(done, 5, 1100, 1090)["5"] == 1100)
 check("the done key names the shared store", Background.DONE_KEY == "background_done")
+
+-- A snooze sits beside the numbers: readers of numbers do not see it.
+local snoozed = Background.mark_snooze({ ["5"] = 1000, ["3"] = 1000 }, 5, { at = 1100, alert = "5" }, 1100)
+check("a snooze is no done mark", Background.done_at(snoozed, 5, nil) == nil and snoozed["3"] == 1000)
+check("another pane's mark keeps the snooze", Background.snooze_of(Background.mark_done(snoozed, 3, 1200), 5) ~= nil)
+check("a done replaces the snooze", Background.snooze_of(Background.mark_done(snoozed, 5, 1200), 5) == nil)
+check("a wake judged before the snooze keeps it", Background.snooze_of(Background.unmark_done(snoozed, 5, 1200, 1090), 5) ~= nil)
+check("a wake of the snooze drops it", Background.snooze_of(Background.unmark_done(snoozed, 5, 1200, 1100), 5) == nil)
+check("a day-old snooze goes", Background.snooze_of(Background.mark_done(snoozed, 3, 1100 + 86400), 5) == nil)
+check("a working pane is not snoozed", Background.snoozed(snoozed, 5, { working = true }) == nil)
 Background.reset()
 
 T.done()

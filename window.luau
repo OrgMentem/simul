@@ -1492,8 +1492,10 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 				-- The mark's time is the dismissal's (lib/snooze.luau
 				-- `dismissed_before_wake`): without it a dismissal inside the
 				-- alert time returned the card at each poll (0.379.2). Its
-				-- alert setting is not stored: the current one counts.
-				local done_at = if ok_done then Background.done_at(done, pane, entry.seen) else nil
+				-- alert setting is not stored: the current one counts. A
+				-- snooze keeps its own.
+				local snooze = if ok_done then Background.snoozed(done, pane, entry) else nil
+				local done_at = if snooze ~= nil then snooze.at elseif ok_done then Background.done_at(done, pane, entry.seen) else nil
 				table.insert(out, {
 					pane = pane,
 					state = "parked",
@@ -1508,6 +1510,12 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					alert = false,
 					dismissed = if done_at ~= nil then true else nil,
 					dismissed_at = done_at,
+					dismissed_alert = if snooze ~= nil then snooze.setting else nil,
+					snoozed = if snooze ~= nil then true else nil,
+					snooze_alert = if snooze ~= nil then snooze.alert else nil,
+					snoozed_at = if snooze ~= nil then snooze.at else nil,
+					snooze_group = if snooze ~= nil then snooze.group else nil,
+					snooze_panes = if snooze ~= nil then snooze.panes else nil,
 					parked = true,
 					unlisted = true,
 					parked_state = if entry.working == true then "working" else "idle",
@@ -3231,6 +3239,16 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			fixture.snooze_alert(agent.pane, alert)
 		else
 			Cross.change_since(function(since) return simul.snooze_alert(since, agent.pane, alert) end)
+			if agent.unlisted then
+				local Background = require("./lib/background")
+				Cross.change(Background.DONE_KEY, function(raw)
+					local snooze = Background.snooze_of(raw, agent.pane)
+					if snooze == nil then return require("./lib/kv").KEEP end
+					local changed = require("./lib/kv").shallow(snooze)
+					changed.alert = alert
+					return Background.mark_snooze(raw, agent.pane, changed, os.time())
+				end)
+			end
 		end
 		agent.snooze_alert = alert
 	elseif mode == "wake" then
@@ -3269,7 +3287,12 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			-- Tern does not list it, so it has no `since` entry: its done goes
 			-- where a closed window's agent's does (lib/background.luau).
 			local Background = require("./lib/background")
-			Cross.change(Background.DONE_KEY, function(raw) return Background.mark_done(raw, agent.pane, os.time()) end)
+			Cross.change(Background.DONE_KEY, function(raw)
+				local now = os.time()
+				if mode ~= "snooze" then return Background.mark_done(raw, agent.pane, now) end
+				return Background.mark_snooze(raw, agent.pane, { at = now, alert = alert, setting = settings.snooze_alert,
+					group = if group ~= nil then group.id else nil, panes = if group ~= nil then group.panes else nil }, now)
+			end)
 		else
 			Cross.change_since(function(stored)
 				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
@@ -5276,7 +5299,8 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 			if stored == nil and agent.unlisted then
 				local Background = require("./lib/background")
 				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-				stored = if ok then Background.done_at(raw, pane, nil) else nil
+				local snooze = if ok then Background.snooze_of(raw, pane) else nil
+				stored = if snooze ~= nil then snooze.at elseif ok then Background.done_at(raw, pane, nil) else nil
 			end
 			if stored ~= nil and stored > at then
 				return

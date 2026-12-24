@@ -7,9 +7,10 @@
 -- it. The window's own pane list decides for the agents it lists.
 local T = { store = {} }
 local noop = function() end
+local polls
 T.tern = {
 	runtime = { os = "macos" }, plugin = { id = "simul", dir = "/tmp/parked-window" },
-	getenv = function() return nil end, now = function() return 10000 end,
+	getenv = function() return nil end, now = function() return T.ms or 10000 end,
 	kv = { get = function(k) return T.store[k] end, set = function(k, v) T.store[k] = v end },
 	json = { null = newproxy(), array = function(t) return t or {} end, encode = function() return "{}" end },
 	command = noop, on = noop, route = { link = noop, open = noop }, chrome = { status = noop, widget = noop, refresh = noop },
@@ -84,6 +85,67 @@ local function hibernated(api)
 	for _, row in rows do table.insert(panes, row.pane) end
 	check("spawned and aliased agents stay listed while they sleep", table.concat(panes, " ") == "1 2 4", table.concat(panes, " "))
 	T.store["hibernate_v1:main"] = nil
+end
+
+-- A window that runs whole polls: `panes` in its tabs, `rows` listed.
+local function full_cx(panes, rows, surface)
+	return {
+		window_key = function() return "" end, toast = noop,
+		session = {
+			panes = function() local out = {} for _, p in panes do table.insert(out, p) end return out end,
+			pane = function(_, id) return panes[id] end,
+			sessions = function() return {} end, focused = function() return nil end,
+			surface = function(_, pane) return surface and surface(pane) end,
+			event = noop, tab_of = function() return nil end,
+		},
+		sessions = { current = function() return { id = 1 } end },
+		hosts = { list = function()
+			local ids = {}
+			for id in panes do table.insert(ids, id) end
+			return { { kind = "local", panes = ids, current = true } }
+		end },
+		agents = { list = function() return rows end },
+		layout = {},
+	}
+end
+
+-- Snoozes and dismissals of a parked pane Tern does not list, across polls.
+function polls(api)
+	local Background = require("../../lib/background")
+	local t = os.time()
+	local needs = { cwd = "/work/p", file = "/s/10.jsonl", working = false, needs = true, since = t - 30, seen = t - 60, title = "PARKED TEN" }
+	T.store = { parked = { panes = { ["10"] = needs } } }
+	local cx = full_cx({}, {})
+	local function card()
+		for _, agent in api.agents() do
+			if agent.pane == 10 then return agent end
+		end
+		error("no card for pane 10")
+	end
+	local function poll()
+		T.ms = (T.ms or 10000) + 3000
+		api.poll(cx)
+		return card()
+	end
+
+	poll()
+	api.dismiss(cx, 10, "snooze", "5")
+	local snoozed = poll()
+	check("a snooze of an unlisted card stays a snooze at the next poll, with its alert",
+		snoozed.dismissed == true and snoozed.snoozed == true and snoozed.snooze_alert == "5" and type(snoozed.snoozed_at) == "number")
+	api.dismiss(cx, 10, "alert", "10")
+	check("its new wake time stays", poll().snooze_alert == "10")
+	-- The host half reads the numbers only: a snooze must not move `seen`.
+	check("a snooze leaves no done mark for the host half", Background.done_at(T.store.background_done, 10, nil) == nil)
+	needs.since = os.time() + 10
+	local turned = poll()
+	check("a turn that ends after the snooze ends it", turned.dismissed == nil and turned.snoozed == nil and turned.placed_lane == "needs")
+	needs.since = t - 30
+	check("without that turn the snooze holds", poll().snoozed == true)
+	api.dismiss(cx, 10, "wake")
+	local woken = poll()
+	check("a woken card needs you again", woken.dismissed == nil and woken.snoozed == nil and woken.placed_lane == "needs")
+	T.store = {}
 end
 
 function T.run(api, half)
@@ -164,6 +226,8 @@ function T.run(api, half)
 	T.store.since, T.store.background_done = nil, nil
 	local _, unread = api.parked(cx_of(infos, true), rows)
 	check("when the window cannot read its panes, the stored list stands", unread[7] == true and unread[8] == true)
+
+	polls(api)
 
 	-- `wake` for an act on an agent that may sleep, before the host half found
 	-- Tern's CLI: only an omp that still runs is awake.

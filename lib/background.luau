@@ -19,6 +19,10 @@
 -- moves `seen` forward from it on its next tick (`apply_done`) and stores the
 -- look again, so the card leaves needs you.
 --
+-- A snooze of an unlisted parked card is in the same value, beside the
+-- numbers, under "<pane>:snooze". Only rosters read it: `seen` does not move,
+-- so the card needs you again when it wakes.
+--
 -- Pure: no `tern` call.
 
 local Background = {}
@@ -119,25 +123,59 @@ function Background.apply_done(raw: any): boolean
 	return changed
 end
 
+-- A snoozed card's own mark: when it was snoozed, its wake time (`alert`),
+-- the `snooze_alert` setting then, and its crew's snooze group.
+export type Snooze = { at: number, alert: string?, setting: string?, group: string?, panes: { number }? }
+
+local function snooze_key(pane: number): string
+	return tostring(pane) .. ":snooze"
+end
+
 -- kv `background_done` without its day-old and malformed entries (the host
 -- half has applied them).
-local function kept(raw: any, now: number): { [string]: number }
-	local done: { [string]: number } = {}
+local function kept(raw: any, now: number): { [string]: any }
+	local done: { [string]: any } = {}
 	if type(raw) == "table" then
-		for key, at in raw do
+		for key, value in raw do
+			local at = if type(value) == "table" then value.at else value
 			if type(key) == "string" and type(at) == "number" and now - at < 86400 then
-				done[key] = at
+				done[key] = value
 			end
 		end
 	end
 	return done
 end
 
--- kv `background_done` with `pane` marked done at `now`.
-function Background.mark_done(raw: any, pane: number, now: number): { [string]: number }
+-- kv `background_done` with `pane` marked done at `now`, in place of a snooze.
+function Background.mark_done(raw: any, pane: number, now: number): { [string]: any }
 	local done = kept(raw, now)
 	done[tostring(pane)] = now
+	done[snooze_key(pane)] = nil
 	return done
+end
+
+-- kv `background_done` with `pane` snoozed, or its snooze changed.
+function Background.mark_snooze(raw: any, pane: number, snooze: Snooze, now: number): { [string]: any }
+	local done = kept(raw, now)
+	done[tostring(pane)] = nil
+	done[snooze_key(pane)] = snooze
+	return done
+end
+
+-- The pane's snooze in `done` (kv `background_done`), or nil.
+function Background.snooze_of(done: any, pane: number): Snooze?
+	local snooze = if type(done) == "table" then done[snooze_key(pane)] else nil
+	return if type(snooze) == "table" and type(snooze.at) == "number" then snooze else nil
+end
+
+-- The snooze that still holds for the parked `entry` the host half stored: not
+-- once the pane works again or a turn ended after it.
+function Background.snoozed(done: any, pane: number, entry: any): Snooze?
+	local snooze = Background.snooze_of(done, pane)
+	if snooze == nil or entry.working == true or (type(entry.since) == "number" and after(entry.since, snooze.at)) then
+		return nil
+	end
+	return snooze
 end
 
 -- kv `background_done` without `pane`'s mark: `snooze_return` at `back`, or
@@ -145,12 +183,17 @@ end
 -- has not applied yet then never moves `seen`, so the card keeps needing
 -- you; left in place, the next poll read it done again and the roster woke
 -- it again 30 s later, while its cache was inside the alert time. With
--- `at`, the dismissal the wake judged, a newer mark stays.
-function Background.unmark_done(raw: any, pane: number, now: number, at: number?): { [string]: number }
+-- `at`, the dismissal the wake judged, a newer mark stays. A snooze goes by
+-- the same rule.
+function Background.unmark_done(raw: any, pane: number, now: number, at: number?): { [string]: any }
 	local done = kept(raw, now)
 	local key = tostring(pane)
 	if at == nil or (done[key] ~= nil and done[key] <= at) then
 		done[key] = nil
+	end
+	local snooze = Background.snooze_of(done, pane)
+	if snooze ~= nil and (at == nil or snooze.at <= at) then
+		done[snooze_key(pane)] = nil
 	end
 	return done
 end

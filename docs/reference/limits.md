@@ -433,6 +433,9 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   Simul's model list or from the agent's extension. Without either, the
   card leaves the cost out.
 - **interrupt and send** stops waiting after 30 seconds.
+- Simul waits about a second after the turn ends before it sends a text that
+  waited. If Tern names the new session later than that after `/new` (on a
+  busy Mac, for example), the text can still reach the new session.
 - An attachment in omp's composer can block steers, follow-ups and commands,
   including code commands. Sending or clearing the attachment in the pane
   lets these sends proceed.

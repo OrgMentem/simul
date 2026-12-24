@@ -2212,7 +2212,7 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "turns")
 	part()
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
@@ -2224,7 +2224,8 @@ local function poll(cx: WindowCx)
 		end
 		local extra = item :: any
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil,
-			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil })
+			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil,
+			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
 	-- A failed read is not an empty map: the poll then goes on with this VM's
 	-- last good times and writes nothing, so no dismissal or snooze is lost.
@@ -2392,7 +2393,7 @@ local function poll(cx: WindowCx)
 		local ok = pcall(Perf.timed, perf, "set.since", Cross.change_since, function(stored)
 			for _, agent in auto do
 				local built = times[tostring(agent.pane)]
-				local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert, agent.omp_session)
+				local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert)
 				if marked ~= stored then
 					stored = marked
 					table.insert(dismissed, agent)
@@ -3256,7 +3257,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			Cross.change(Background.DONE_KEY, function(raw) return Background.mark_done(raw, agent.pane, os.time()) end)
 		else
 			Cross.change_since(function(stored)
-				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert, agent.omp_session)
+				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
 				if mode == "snooze" and alert ~= nil then
 					since = simul.snooze_alert(since, agent.pane, alert)
 				end

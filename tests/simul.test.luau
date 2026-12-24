@@ -2100,27 +2100,67 @@ do
 	check("no turn time keeps it", simul.track(set, row("idle"), t + 90)["1"].dismissed == true)
 end
 
--- The turn's time counts only in the session the dismissal saw, or one that
--- continues it: a `/resume` to another session brings no turn to the pane.
+-- A spell belongs to its omp session and agent program. A session that does
+-- not continue it (`forked_from`) begins a plain idle spell.
 do
+	local function row(session: string?, turn_at: number?, extra: { [string]: any }?)
+		local r: any = { pane = 7, state = "idle", program = "omp", omp_session = session, turn_at = turn_at }
+		for key, value in extra or {} do
+			r[key] = value
+		end
+		return { r }
+	end
+	local function working(session: string?)
+		return { { pane = 7, state = "working", program = "omp", omp_session = session } }
+	end
 	local t = os.time()
-	local idle: simul.Since = { ["1"] = { state = "idle", at = t - 100, seen = t, from = "working", from_at = t - 200 } }
-	local function row(session: string?, forked: { string }?)
-		return { { pane = 1, state = "idle", turn_at = t + 50, omp_session = session, forked_from = forked } }
+	local done = simul.track(simul.track({}, working("a"), t - 200), row("a", t - 101), t - 100)
+	local snoozed = simul.dismiss(done, 7, nil, nil, true)
+
+	-- omp quits, its pane leaves the list, and a new omp starts there.
+	local gone = simul.track(snoozed, {}, t - 50)
+	local fresh = simul.track(gone, row("b"), t)["7"]
+	check("a new omp in the pane takes no finished turn, age or snooze", fresh.from == nil and fresh.at == t and fresh.dismissed == nil and fresh.snoozed == nil,
+		string.format("at %d from %s snoozed %s", fresh.at - t, tostring(fresh.from), tostring(fresh.snoozed)))
+	local alerted = simul.track({ ["7"] = fresh }, row("b", nil, { alert = true }), t + 2)["7"]
+	check("the old omp's alert does not mark it", alerted.alerted == nil)
+	local claude = simul.track(snoozed, { { pane = 7, state = "idle", program = "claude", omp_session = "a" } }, t)["7"]
+	check("another agent program takes none of it", claude.from == nil and claude.dismissed == nil, tostring(claude.from))
+
+	-- What is not known ends nothing.
+	local unknown = simul.track(snoozed, { { pane = 7, state = "idle" } }, t)["7"]
+	local back = simul.track(simul.since({ ["7"] = unknown }), row("a", t - 101), t + 61)["7"]
+	check("a session lost for a poll keeps the spell", back.at == t - 100 and back.snoozed == true, tostring(back.at - t))
+	for what, forked in { ["a fork"] = { "a" }, ["a later fork"] = { "c", "a" } } do
+		local kept = simul.track(snoozed, row("b", t - 101, { forked_from = forked }), t)["7"]
+		check(what .. " keeps the spell", kept.at == t - 100 and kept.snoozed == true, tostring(kept.at - t))
+		local next_one = simul.track({ ["7"] = kept }, row("d", nil), t + 2)["7"]
+		check(what .. " owns it afterwards", next_one.snoozed == nil, tostring(next_one.snoozed))
 	end
+	local older = simul.track(simul.since({ ["7"] = { state = "idle", at = t - 100, seen = t, from = "working" } }), row("a", t - 101), t)
+	check("a spell stored with no session takes the first one seen", older["7"].at == t - 100 and simul.track(older, row("b"), t + 2)["7"].from == nil)
+	-- omp without the feed names a new session at its first reply.
+	local turned = simul.track(simul.track({}, working("a"), t - 30), row("b", t - 2), t)["7"]
+	check("a session named by the turn that just ran keeps its finished spell", turned.from == "working", tostring(turned.from))
+
+	-- omp run again in place, after an exit.
+	local exited = simul.track(done, { { pane = 7, state = "exited", program = "omp", omp_session = "a" } }, t - 10)
+	local again = simul.track(exited, row("b"), t)["7"]
+	check("a new session does not bring back the spell the exit held", again.from == nil, tostring(again.from))
+
+	-- /resume of another session: its own card, and a dismissal stays.
 	for _, snooze in { false, true } do
-		local set = simul.since(simul.dismiss(idle, 1, nil, nil, snooze, nil, "a"))
 		local what = if snooze then "snoozed" else "dismissed"
-		local resumed = simul.track(set, row("b", { "c" }), t + 90)["1"]
-		check("a resume of another session keeps a " .. what .. " spell", resumed.dismissed == true and resumed.at == t - 100,
-			string.format("at %d dismissed %s from %s", resumed.at - t, tostring(resumed.dismissed), tostring(resumed.from)))
-		check("a turn in the same session ends a " .. what .. " spell", simul.track(set, row("a"), t + 90)["1"].dismissed == nil)
-		check("a turn in a fork of it ends a " .. what .. " spell", simul.track(set, row("b", { "c", "a" }), t + 90)["1"].dismissed == nil)
+		local set = simul.since(simul.dismiss(done, 7, nil, nil, snooze))
+		local resumed = simul.track(set, row("b", t + 50), t + 60)
+		local kept = simul.track(resumed, row("b", t + 50), t + 62)["7"]
+		check("a resume of another session keeps a card " .. what, kept.dismissed == true and kept.from == nil and (kept.snoozed == true) == snooze,
+			string.format("dismissed %s from %s", tostring(kept.dismissed), tostring(kept.from)))
+		check("a later turn of the resumed session ends it", simul.track(resumed, row("b", t + 100000), t + 100001)["7"].dismissed == nil)
 	end
-	local old = simul.dismiss(idle, 1)
-	check("a dismissal with no session keeps the turn's time rule", simul.track(old, row("b"), t + 90)["1"].dismissed == nil)
-	local moved = simul.move_spell({ ["1"] = simul.dismiss(idle, 1, nil, nil, nil, nil, "a")["1"], ["2"] = { state = "idle", at = t, seen = t } }, 1, 2, nil, t) :: simul.Since
-	check("a restart in a new pane keeps the dismissal's session", simul.track(moved, { { pane = 2, state = "idle", turn_at = t + 50, omp_session = "b" } }, t + 90)["2"].dismissed == true)
+	local moved = simul.move_spell({ ["7"] = snoozed["7"], ["2"] = { state = "idle", at = t, seen = t } }, 7, 2, nil, t) :: simul.Since
+	check("a restart in a new pane keeps the spell's session", simul.track(moved, { { pane = 2, state = "idle", program = "omp", omp_session = "b" } }, t + 2)["2"].dismissed == nil
+		and simul.track(moved, { { pane = 2, state = "idle", program = "omp", omp_session = "a" } }, t + 2)["2"].dismissed == true)
 end
 
 -- A dismissal or snooze from a card names the spell the card showed, so a late

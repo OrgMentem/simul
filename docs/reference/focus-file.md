@@ -61,13 +61,15 @@ Use this POSIX shell example only if you do not have a focus file.
 On Windows, use Git Bash. The script creates a focus file for **Work**:
 
 ```sh
-dir=${XDG_STATE_HOME:-$HOME/.local/state}/simul
-mkdir -p "$dir" || exit 1
-if [ -e "$dir/focus.json" ] || [ -L "$dir/focus.json" ]; then
-    exit 1
-fi
-printf '{"version":2,"mode":"Work","at":%s,"by":"my-hook"}\n' "$(date +%s)" > "$dir/.focus.tmp" || exit 1
-mv "$dir/.focus.tmp" "$dir/focus.json"
+(
+    dir=${XDG_STATE_HOME:-$HOME/.local/state}/simul
+    mkdir -p "$dir" || exit 1
+    if [ -e "$dir/focus.json" ] || [ -L "$dir/focus.json" ]; then
+        exit 1
+    fi
+    printf '{"version":2,"mode":"Work","at":%s,"by":"my-hook"}\n' "$(date +%s)" > "$dir/.focus.tmp" || exit 1
+    mv "$dir/.focus.tmp" "$dir/focus.json"
+)
 ```
 
 For an existing file, [`simul focus mode Work`](#the-simul-focus-command)

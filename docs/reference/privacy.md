@@ -102,6 +102,9 @@ Check these files to see what Simul keeps or reads on your device.
 - Find for closed sessions reads local omp session files. See
   [Find and resume sessions](../guide/find-sessions.md) for what it matches
   and [Known limits](limits.md#find-and-project-history) for what it indexes.
+  Simul keeps an index with each session's folder, title and the start of its
+  first prompt in `closed-sessions.json`, in `~/Library/Caches/simul/` on the
+  Mac and `~/.cache/simul/` elsewhere.
 - The [bar export](../guide/bar-and-hotkey.md) includes queue titles, project
   names and cache state. See that guide for the path and file format.
 - The cold-return log at `~/.local/share/simul/cold-offers.jsonl` records

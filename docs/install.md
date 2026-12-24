@@ -138,18 +138,46 @@ To keep a specific release, clone with `--branch v<version>` instead of
 `--branch release`. Keep the same plugin ID check. To update the iPhone's
 copy, replace the old release folder in Tern's Plugins folder in Files.
 
-To remove Simul:
+To remove Simul, first set `release_dir` to the folder you installed or
+linked it from. For a named omp profile, also
+`export OMP_EXTENSIONS_DIR=` its `agent/extensions` folder, and do steps 1
+and 2 once for each profile.
 
 1. If omp has the Spheres links, run
-   `sh "$release_dir/spheres/install.sh" --remove` first, because the links
-   can lead into Simul's folder. To keep Spheres, run
+   `sh "$release_dir/spheres/install.sh" --remove`. To keep Spheres, run
    `sh "$release_dir/spheres/install.sh"` instead to link it from the release
    folder.
-2. Run `tern plugin remove simul` for an installed copy or
+2. If you added the [omp feed](#add-the-omp-feed), run
+   `sh "$release_dir/omp/install.sh" --remove`, then restart omp. Without
+   this step, omp keeps writing status files.
+3. Run `tern plugin remove simul` for an installed copy or
    `tern plugin unlink simul` for a linked copy.
-3. Run `tern plugin list` to check that Simul no longer appears.
+4. Run `tern plugin list` to check that Simul no longer appears.
+5. Undo the setup that you did by hand:
+    - [SketchyBar](guide/bar-and-hotkey.md#set-up-sketchybar): remove the
+      `source` line, delete the two `simul.sh` files and reload.
+    - [Hammerspoon](guide/bar-and-hotkey.md#load-the-hammerspoon-module):
+      remove the lines that load the module, and reload.
+    - [Layer providers](reference/layer-provider-examples.md): delete your
+      links into Simul's folder from `~/.config/simul/layers/`.
 
-Tern keeps saved times, claims and settings in `plugin-data/simul`.
+These folders stay:
+
+- `~/.omp/run/simul/`, or `SIMUL_FEED_DIR`: feed files and messages. Delete.
+- `plugin-data/simul` in Tern's folder: settings, claims, times and
+  [agent text](reference/privacy.md#local-files). Delete.
+- The closed-session index, `~/Library/Caches/simul/` on the Mac, and project
+  lists, `~/.cache/simul/`. Both folders are safe to delete.
+- `~/.local/share/simul/`: the cold-return log. Delete.
+- The release folder, such as `~/.local/share/simul-release`. Delete it,
+  unless you kept Spheres.
+- `~/.config/simul/`: your spheres file and, by default, your Kit folder.
+  Keep it.
+- `~/.local/state/simul/`: attention and focus files, folder move and Kit
+  records, unsaved edits, inbox images, your programs' layer files and
+  `kit-age.txt`. Keep `kit-age.txt` if you used Kit secrets: without it you
+  cannot read them. Keep the folder if you kept Spheres or a folder move is
+  not finished.
 
 ## Optional setup
 

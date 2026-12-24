@@ -14,6 +14,7 @@ it only when Tern is not in front.
 
     ```sh
     simul="$HOME/.local/share/simul-release/connectors/sketchybar"
+    mkdir -p ~/.config/sketchybar/items ~/.config/sketchybar/plugins
     ln -sf "$simul/items/simul.sh" ~/.config/sketchybar/items/simul.sh
     ln -sf "$simul/plugins/simul.sh" ~/.config/sketchybar/plugins/simul.sh
     ```
@@ -104,7 +105,7 @@ Hammerspoon needs [Accessibility access](https://www.hammerspoon.org/go/#setup).
     `connectors/hammerspoon/simul.lua` under that folder. If the module's folder
     is on `package.path`, use `require("simul")`.
 
-2. Use **Reload Config** in Hammerspoon or run `open -g hammerspoon://reload`.
+2. Use **Reload Config** in Hammerspoon.
 
 ## Use the kanata agent layer
 

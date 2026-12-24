@@ -33,6 +33,7 @@ local Keys = require("./keys")
 local Model = require("./model")
 local Route = require("./route")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Sessions = {}
 

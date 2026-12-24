@@ -19,6 +19,7 @@ local Cold = require("./cold")
 local Mark = require("./project_mark")
 local LogoImage = require("./logo_image")
 local StartBudget = require("./start_budget")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Contracts = {}
 

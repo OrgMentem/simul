@@ -5,6 +5,7 @@ local U = require("./ui")
 local Model = require("./model")
 local Marks = require("./v_marks")
 local Menus = require("./menus")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Crew = {}
 
 -- A member's menu on its tab and its open parts: a card of its own's

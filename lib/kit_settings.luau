@@ -11,6 +11,7 @@ local C = require("./contracts")
 local U = require("./ui")
 local Spheres = require("./spheres")
 local SpheresEditor = require("./spheres_editor")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local K = {}
 

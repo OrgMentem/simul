@@ -7,6 +7,7 @@ local Simul = require("./simul")
 local Places = require("./places")
 local Packed = require("./packed")
 local Keys = table.clone(require("./move_paths"))
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local function conflict(issues, key, dest)
 	table.insert(issues, { id = key .. ":" .. dest, file = dest, kind = "state", why = "The destination already has " .. key })

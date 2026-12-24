@@ -70,6 +70,7 @@ local CompactSheet = require("./compact_sheet")
 local VDrawer = require("./v_drawer")
 local Marks = require("./v_marks")
 local Snooze = require("./snooze")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Card = {}
 

@@ -33,6 +33,7 @@ local VQuick = require("./v_quick")
 local SpheresEditor = require("./spheres_editor")
 local ModelPick = require("./model_pick")
 local FormDrafts = require("./form_drafts")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Sheets = {}
 

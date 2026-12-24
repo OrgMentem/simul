@@ -5,6 +5,7 @@ local Steps = require("./steps")
 local Subagents = require("./subagents")
 local Progress = require("./progress")
 local Failure = require("./failure")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Feed = {}
 
 export type Value = { [string]: any }

@@ -71,6 +71,7 @@ local Places = require("./lib/places")
 local Ask = require("./lib/ask")
 local Alert = require("./lib/alert")
 local Perf = require("./lib/perf")
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 -- Timings of the poll's parts, the kv stores and the callbacks, logged as one
 -- summary every 10 minutes (`lib/perf.luau`).
 local perf = Perf.new(tern.now)

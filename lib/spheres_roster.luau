@@ -7,6 +7,7 @@ local Model = require("./model")
 local canon = require("./probe").canon
 local U = require("./ui")
 local V = require("./v_spheres_edit")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Source = {}
 local project_facts = setmetatable({}, { __mode = "k" })
 

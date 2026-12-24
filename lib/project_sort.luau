@@ -13,6 +13,7 @@
 -- each sphere; the spheres keep your order. Cards by project only. Kept in
 -- `ui.vm_sort` and `ui.vm_sort_rev`, saved with the roster (`sort`).
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Sort = {}
 
 export type Option = { key: string, label: string, layer: string?, icon: string }

@@ -7,6 +7,7 @@ local C = require("./contracts")
 local Spheres = require("./spheres")
 local Store = require("./spheres_file")
 local Simul = require("./simul")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Arena = {}
 local HELP = "https://orgmentem.github.io/simul/install/#install-spheres"
 -- Spheres answered "ready" in this VM. An install or update of Spheres

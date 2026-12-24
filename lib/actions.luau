@@ -29,6 +29,7 @@ local OmpWords = require("./omp_words")
 local Spill = require("./spill")
 local StartOptions = require("./start_options")
 local simul = require("./simul")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Actions = {}
 

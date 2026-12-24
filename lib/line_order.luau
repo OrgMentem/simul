@@ -24,6 +24,7 @@
 -- (`line_orders`, Lines.dump and Lines.read).
 local U = require("./ui")
 local Shapes = require("./v_layer_shapes")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Lines = {}
 

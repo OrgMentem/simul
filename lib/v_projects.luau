@@ -86,6 +86,7 @@ local Search = require("./search")
 local Spheres = require("./spheres")
 local SphereView = require("./v_spheres_edit")
 local ReturnKey = require("./return_key")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Projects = {}
 Projects.GROUP_BY_SPHERE = true

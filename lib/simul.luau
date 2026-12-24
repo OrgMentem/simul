@@ -8,6 +8,7 @@ local Contracts = require("./contracts")
 local Links = require("./links")
 local OmpWords = require("./omp_words")
 local Pane = require("./move_panes")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local simul = {}
 

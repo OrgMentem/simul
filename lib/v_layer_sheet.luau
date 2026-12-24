@@ -16,6 +16,7 @@ local Shapes = require("./v_layer_shapes")
 local Values = require("./v_layer_values")
 local Top = require("./v_top")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Sheet = {}
 

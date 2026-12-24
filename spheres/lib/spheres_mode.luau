@@ -14,6 +14,7 @@ local Text = require("./textedit")
 local Kv = require("./kv")
 local LogoFiles = require("./logo_files")
 local LogoImage = require("./logo_image")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Mode = {}
 local states = setmetatable({}, { __mode = "k" })

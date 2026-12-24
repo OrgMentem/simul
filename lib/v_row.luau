@@ -56,6 +56,7 @@ local TextEdit = require("./textedit")
 local Top = require("./v_top")
 local U = require("./ui")
 local ViewMenu = require("./view_menu")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Row = {}
 

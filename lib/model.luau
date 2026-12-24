@@ -6,6 +6,7 @@
 local C = require("./contracts")
 local Palette = require("./palette")
 local Cold = require("./cold")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Model = {}
 

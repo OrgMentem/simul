@@ -83,6 +83,7 @@ local Probe = require("./lib/probe")
 local Inspect = require("./lib/inspect")
 local publish = require("./lib/publish")
 local simul = require("./lib/simul")
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 -- Separate repair guards from the roster's writes in this VM. In particular,
 -- fencing a host request acknowledgement must not fence the block's request.
 local host_api = { kv = tern.kv, fs = tern.fs, json = tern.json, plugin = tern.plugin }

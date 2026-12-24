@@ -12,6 +12,7 @@ local C = require("./contracts")
 local AskKeys = require("./ask_keys")
 local Model = require("./model")
 local VDrawer = require("./v_drawer")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Drawer = {}
 

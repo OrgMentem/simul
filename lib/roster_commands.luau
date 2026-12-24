@@ -1,6 +1,7 @@
 --!strict
 -- A surface block has no PaneUI.shortcut. Publish the scope on its small
 -- dock, not in shared kv: the palette follows the pane in this window.
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Commands = {}
 local commands: { [string]: { icon: string, description: string } } = {
 	["view-agents"] = { icon = "users", description = "Group agents by activity while Simul has focus." },

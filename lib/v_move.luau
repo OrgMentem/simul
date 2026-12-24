@@ -6,6 +6,7 @@ local canon = S.place_key
 local Info = require("./info")
 local R = require("./folder_move")
 local Requests = require("./move_requests")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local V = { run = R }
 local views = setmetatable({}, { __mode = "k" })
 local pages = setmetatable({}, { __mode = "k" })

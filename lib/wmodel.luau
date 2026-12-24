@@ -18,6 +18,7 @@ local OmpWords = require("./omp_words")
 local Feed = require("./feed")
 local Cold = require("./cold")
 local Idle = require("./idle")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local WModel = {}
 

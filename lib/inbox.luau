@@ -14,6 +14,7 @@
 -- SIMUL_INBOX_TRASH moves nothing to a trash.
 
 local Images = require("./images")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Inbox = {}
 

@@ -33,6 +33,7 @@
 -- agents stay open, the safe side.
 
 local Route = require("./route")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local CloseUndo = {}
 

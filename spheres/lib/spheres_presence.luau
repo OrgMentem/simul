@@ -1,6 +1,7 @@
 --!nonstrict
 -- Spheres advertises its versioned block on the daemon, even when no Mac
 -- window is open. Ask that host's plugin list, not a window's route handler.
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local BLOCK = string.sub(require("./spheres_view_kind"), #"spheres." + 1)
 local UNAVAILABLE = "Spheres is unavailable on this host"
 local Ready = {}

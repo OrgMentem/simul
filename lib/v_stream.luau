@@ -39,6 +39,7 @@
 local C = require("./contracts")
 local U = require("./ui")
 local Steps = require("./steps")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Stream = {}
 

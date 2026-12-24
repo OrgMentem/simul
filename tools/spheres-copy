@@ -27,7 +27,7 @@ OWNER = (
     "lib/move_paths.luau", "lib/move_panes.luau", "styles/move.css",
     "tools/spheres-write.sh", "tools/sphere-signals.sh",
 )
-SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit.luau", "lib/inspect.luau", "lib/primary.luau",
+SUPPORT = ("lib/once.luau", "lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit.luau", "lib/inspect.luau", "lib/primary.luau",
            "lib/packed.luau",
            "lib/logo_image.luau", "styles/top.css", "styles/info.css", "styles/view-menu.css")
 # Simul draws Kit and Edit spheres from its own copies of the views, with the

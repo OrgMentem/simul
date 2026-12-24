@@ -25,6 +25,7 @@ local Kv = require("./kv")
 local Model = require("./model")
 local Notes = require("./update_notes")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Update = {}
 Update.KEY = "update_v1"

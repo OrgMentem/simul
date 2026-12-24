@@ -18,6 +18,7 @@
 
 local Inbox = require("./inbox")
 local U = require("./view_ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local O = {}
 

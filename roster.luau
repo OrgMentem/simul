@@ -52,6 +52,7 @@ local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FI
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
 local simul = require("./lib/simul")
+local require = require("./lib/once")(function(path: string): any return (require(path)) end)
 -- The fixture's /work folders have canned commands (lib/run_layer.luau).
 if fixture.enabled then require("./lib/run_layer").fixture = fixture.run_commands end
 -- The hold menus' turn copies read the fixture's streams (lib/turn_copy.luau).
@@ -756,7 +757,6 @@ local function ctx_of(roster: Roster): C.ViewCtx
 end
 
 local LogoImage = require("./lib/logo_image")
-local FocusSymbols = require("./lib/focus_symbols")
 
 -- Sets the context's logos: those chosen for the projects, then those found in
 -- their folders, then what their spheres give.
@@ -8691,7 +8691,7 @@ tern.block.define("roster", {
 		local restore_ready = roster.started
 		logo_ids(roster, cx, ctx)
 		local focus_list = ctx.raw_list or ctx.list
-		ctx.focus_symbols = FocusSymbols.ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
+		ctx.focus_symbols = require("./lib/focus_symbols").ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
 		ctx.images = image_ids(roster, cx)
 		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
 		require("./lib/slow_render").mark("blobs")

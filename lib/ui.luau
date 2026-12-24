@@ -13,6 +13,7 @@ local Code = require("./code")
 local Directives = require("./md_directives")
 
 local U = require("./view_ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 
 

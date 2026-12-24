@@ -5,6 +5,7 @@ local C = require("./contracts")
 local Model = require("./model")
 local TextEdit = require("./textedit")
 local Archive = require("./archive")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Search = {}
 Search.Focus = require("./focus_view")

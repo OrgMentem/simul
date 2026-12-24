@@ -34,6 +34,7 @@
 -- by the half before it is not mirrored.
 
 local OmpWords = require("./omp_words")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Rewound = {}
 

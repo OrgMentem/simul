@@ -22,6 +22,7 @@ local Bridge = require("./cold_window")
 local ReturnKey = require("./return_key")
 local C = require("./contracts")
 local ModelRole = require("./model_role")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 

@@ -1,6 +1,7 @@
 --!strict
 -- Window-only notes. A pane's transcript and omp's rewind overlay can have
 -- the same node ids. Always bind the ranges to the surface we read.
+local require = require("./once")(function(path: string): any return (require(path)) end)
 local Notes = {}
 local WAIT, REWIND = "simul-wait", "simul-rewind"
 -- SurfaceOpts has no tail cursor. Skip a truncated jump rather than

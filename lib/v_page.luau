@@ -27,6 +27,7 @@ local Model = require("./model")
 local Appearance = require("./page_appearance")
 local Probe = require("./probe")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Page = {}
 

@@ -8,6 +8,7 @@ local C = require("./contracts")
 local Facts = require("./facts")
 local Nav = require("./navrow")
 local U = require("./ui")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Top = {}
 

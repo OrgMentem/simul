@@ -9,6 +9,7 @@ local C = require("./contracts")
 local Code = require("./code")
 local Palette = require("./palette")
 local Reply = require("./reply")
+local trim = require("./trim")
 local U = require("./ui")
 
 local VAsks = {}
@@ -95,7 +96,7 @@ end
 local function dest_href(src: string, s: number, e: number, _c: string, cwd: string?): (string?, boolean?)
 	-- The text holds no `]`, so the first `](` after the start ends it.
 	local open = string.find(src, "](", s, true) :: number
-	local raw = string.match(string.sub(src, open + 2, e - 1), "^%s*(.-)%s*$") :: string
+	local raw = trim(string.sub(src, open + 2, e - 1))
 	local dest = if string.sub(raw, 1, 1) == "<" then string.match(raw, "^<([^>]*)>") else string.match(raw, "^%S+")
 	return Code.href(dest or "", cwd), false
 end

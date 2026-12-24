@@ -113,6 +113,8 @@ export type Tab = {
 
 export type Spec = { tabs: { Tab }, fields: { Field } }
 
+local trim = require("./trim")
+
 local TAB_COLUMNS = 28
 local NBSP = "\194\160"
 
@@ -853,11 +855,11 @@ local function pre_block(node: Node): Block
 	local text = text_content(node)
 	for word in string.gmatch(string.lower(classes), "%S+") do
 		if word == "mermaid" or word == "language-mermaid" then
-			return { kind = "mermaid", spans = {}, items = {}, field = nil, text = (string.match(text, "^%s*(.-)%s*$") or text) }
+			return { kind = "mermaid", spans = {}, items = {}, field = nil, text = trim(text) }
 		end
 	end
 	text = string.gsub(text, "^\n", "")
-	text = string.gsub(text, "%s+$", "")
+	text = string.match(text, "^.*%S") or ""
 	return { kind = "pre", spans = {}, items = {}, field = nil, text = text }
 end
 
@@ -964,7 +966,7 @@ local function number_attr(node: Node, name: string): number?
 	if raw == nil or string.find(raw, "%S") == nil then
 		return nil
 	end
-	local n = tonumber((string.gsub(raw, "^%s*(.-)%s*$", "%1")))
+	local n = tonumber(trim(raw))
 	if n == nil or n ~= n or n == math.huge or n == -math.huge then
 		return nil
 	end

@@ -28,6 +28,7 @@ local Model = require("./model")
 local OmpWords = require("./omp_words")
 local Spill = require("./spill")
 local StartOptions = require("./start_options")
+local trim = require("./trim")
 local simul = require("./simul")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
@@ -350,17 +351,30 @@ Actions.sha256 = function(data: string): string
 	return tern.sha256(data)
 end
 
-local function trim(text: string): string
-	return (string.gsub(string.gsub(text, "^%s+", ""), "%s+$", ""))
+-- A short fingerprint of a text: its length in bytes and the first 64 bits
+-- of its SHA-256 in lowercase hex, over the whole text. Surrounding space
+-- does not count, Unicode spaces too: omp's composer trims them (JavaScript
+-- trim()) before omp's receipts (FEED.md §4.11) name the submission by the
+-- same fingerprint.
+function Actions.fingerprint(text: string): string
+	local body = C.composer_body(text, 1)
+	return string.format("%d:%s", #body, string.lower(string.sub(Actions.sha256(body), 1, 16)))
 end
 
--- A short fingerprint of a text: its length in bytes and the first 64 bits
--- of its SHA-256 in lowercase hex, over the whole text. Surrounding ASCII
--- whitespace does not count. omp's receipts (FEED.md §4.11) name a
--- submission by the same fingerprint.
-function Actions.fingerprint(text: string): string
-	local body = trim(text)
-	return string.format("%d:%s", #body, string.lower(string.sub(Actions.sha256(body), 1, 16)))
+-- The fingerprint of a text's words alone (ASCII letter runs of 3 or more,
+-- joined by a space), for a text that may hold one of omp's emoticons: omp
+-- sends the emoji in its place (`autocomplete/emoji.ts`), which no letter run
+-- of either side holds. Nil for a text with no such mark or no word.
+function Actions.loose(text: string): string?
+	if not (string.find(text, "[:;]['%-]*[()DPpOo|/\\*3]") or string.find(text, "</?3") or string.find(text, "[xX]D")
+		or string.find(text, "[8B]%-%)") or string.find(text, "[oO]%.[oO]")) then
+		return nil
+	end
+	local words: { string } = {}
+	for word in string.gmatch(text, "%a+") do
+		if #word >= 3 then table.insert(words, word) end
+	end
+	return if words[1] ~= nil then Actions.fingerprint(table.concat(words, " ")) else nil
 end
 
 -- Identity ---------------------------------------------------------------------
@@ -431,6 +445,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		pane = d.pane,
 		identity = d.identity,
 		text_fp = d.text_fp,
+		loose_fp = d.loose_fp,
 		floor = d.floor,
 		receipt = d.receipt,
 		lost = d.lost,
@@ -510,28 +525,55 @@ end
 -- The receipt that stands for send `d` (ack `id`): the one it claimed
 -- before, else the oldest with its fingerprint that omp got after the send's
 -- record was made (`floor`) and that no other send to the pane claimed, so
--- equal texts sent close together take one each, in order. Nil when there
--- is none (yet), or the claimed one left omp's list.
+-- equal texts sent close together take one each, in order. With none, the
+-- oldest such one with its words (`loose_fp`) that no other send still waits
+-- for by its own fingerprint. Nil when there is none (yet), or the claimed
+-- one left omp's list.
 local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): Feed.Receipt?
+	local loose = d.loose_fp
 	if d.receipt ~= nil then
 		for _, receipt in list do
-			if receipt.at == d.receipt and receipt.fp == d.text_fp then
+			if receipt.at == d.receipt and (receipt.fp == d.text_fp or (loose ~= nil and receipt.loose == loose)) then
 				return receipt
 			end
 		end
 		return nil
 	end
-	local claimed: { [number]: boolean } = {}
+	-- The sends that claimed a receipt of each time: two of omp's inputs can share
+	-- one millisecond, so a time alone takes no other text's receipt.
+	local claimed: { [number]: { C.Dispatch } } = {}
+	local function taken(receipt: Feed.Receipt): boolean
+		for _, other in claimed[receipt.at] or {} do
+			if receipt.fp == other.text_fp or (other.loose_fp ~= nil and receipt.loose == other.loose_fp) then
+				return true
+			end
+		end
+		return false
+	end
+	local awaited: { [string]: boolean } = {}
 	for other_id, ack in acks do
 		local other = ack.dispatch
-		if other_id ~= id and other ~= nil and other.pane == d.pane and other.text_fp == d.text_fp and other.receipt ~= nil then
-			claimed[other.receipt] = true
+		if other_id ~= id and other ~= nil and other.pane == d.pane then
+			if other.receipt ~= nil then
+				local at = claimed[other.receipt] or {}
+				table.insert(at, other)
+				claimed[other.receipt] = at
+			else
+				awaited[other.text_fp] = true
+			end
 		end
 	end
 	local floor = d.floor or -1
 	for _, receipt in list do
-		if receipt.fp == d.text_fp and receipt.at > floor and not claimed[receipt.at] then
+		if receipt.fp == d.text_fp and receipt.at > floor and not taken(receipt) then
 			return receipt
+		end
+	end
+	if loose ~= nil then
+		for _, receipt in list do
+			if receipt.loose == loose and receipt.at > floor and not taken(receipt) and not awaited[receipt.fp] then
+				return receipt
+			end
 		end
 	end
 	return nil
@@ -770,6 +812,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		pane = record.pane,
 		identity = identity,
 		text_fp = Actions.fingerprint(text),
+		loose_fp = Actions.loose(text),
 		-- omp's receipts so far: the send's own comes after them.
 		floor = newest(receipts_for(cx, ctx, record.pane)),
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
@@ -2744,7 +2787,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					}
 				end
 				if wire ~= nil then
-					d.text_fp = Actions.fingerprint(wire)
+					d.text_fp, d.loose_fp = Actions.fingerprint(wire), Actions.loose(wire)
 				end
 				-- An agent that stopped working takes a plain prompt.
 				local ok, err = deliver(cx, ctx, d.pane, wire or text, how, d.literal, d.rewound, d.resend)
@@ -2858,9 +2901,9 @@ function Actions.watch_starts(cx: any, ctx: Ctx)
 			starts[pane] = nil
 			continue
 		end
-		local fp = Actions.fingerprint(start.text)
+		local fp, loose = Actions.fingerprint(start.text), Actions.loose(start.text)
 		for _, receipt in receipts_for(cx, ctx, pane) or {} do
-			if receipt.fp == fp and receipt.at >= start.at - 1 then
+			if (receipt.fp == fp or (loose ~= nil and receipt.loose == loose)) and receipt.at >= start.at - 1 then
 				if receipt.state == "taken" then
 					starts[pane] = nil
 				elseif receipt.state == "back" then

@@ -41,6 +41,7 @@ local Failure = require("./failure")
 local Reasons = require("./reasons")
 local Steps = require("./steps")
 local Kv = require("./kv")
+local trim = require("./trim")
 local OmpWords = require("./omp_words")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
@@ -479,13 +480,184 @@ local SHELL_KEYWORDS: { [string]: boolean } = {
 	["time"] = true,
 }
 
+local SHELLS: { [string]: boolean } = { sh = true, bash = true, zsh = true }
+-- Words that run a shell named after them (simul-feed.ts `LAUNCHERS`).
+local SHELL_LAUNCHERS: { [string]: boolean } = {
+	env = true, exec = true, command = true, nohup = true, caffeinate = true, nice = true, sudo = true,
+	setsid = true, stdbuf = true, time = true, timeout = true,
+}
+
+local function basename(word: string): string
+	return string.match(word, "[^/]*$") :: string
+end
+
+local function assignment(word: string): boolean
+	return string.match(word, "^[%a_][%w_]*=") ~= nil
+end
+
+-- The words a redirection takes at `word`: 0 when it is none, 2 when its
+-- target is the next word (`>`, `2>`, `>&`).
+local function redirection(word: string): number
+	if string.match(word, "^%d*[<>]") == nil and string.sub(word, 1, 2) ~= "&>" then return 0 end
+	return if string.match(word, "^%d*[<>]+[&|]?$") ~= nil or string.match(word, "^&>+$") ~= nil then 2 else 1
+end
+
+-- Where a command's program or first launcher is: past redirections,
+-- assignments and keywords (simul-feed.ts `programAt`).
+local function program_at(words: { string }): number
+	local i = 1
+	while words[i] ~= nil do
+		local skip = redirection(words[i])
+		if skip > 0 then
+			i += skip
+		elseif assignment(words[i]) or SHELL_KEYWORDS[words[i]] or words[i] == "{" then
+			i += 1
+		else
+			break
+		end
+	end
+	return i
+end
+
+-- Sudo's modes that run no command (`-l`, `--help`; simul-feed.ts `LAUNCHERS`).
+local SUDO_STOPS: { [string]: boolean } = {
+	["--list"] = true, ["--validate"] = true, ["--remove-timestamp"] = true, ["--version"] = true,
+	["--edit"] = true, ["--help"] = true,
+}
+
+local function sudo_stops(option: string): boolean
+	if SUDO_STOPS[option] then return true end
+	if string.match(option, "^%-[^-]") == nil then return false end
+	for i = 2, #option do
+		local letter = string.sub(option, i, i)
+		if string.find("lvKVe", letter, 1, true) ~= nil then return true end
+		-- `-h` alone is help; with a value in its word, a host.
+		if letter == "h" then return i == #option end
+		if string.find("CDgpRrTtUuc", letter, 1, true) ~= nil then break end
+	end
+	return false
+end
+
+-- Whether a command is a shell that runs its standard input as its script
+-- (simul-feed.ts `readsScript`).
+local function reads_script(given: { string }): boolean
+	local words: { string } = {}
+	local i = 1
+	while given[i] ~= nil do
+		local skip = redirection(given[i])
+		if skip == 0 then table.insert(words, given[i]) end
+		i += math.max(skip, 1)
+	end
+	i = 1
+	local launcher: string? = nil
+	while words[i] ~= nil and not SHELLS[basename(words[i])] do
+		local word = words[i]
+		local split = if launcher == "env" then string.match(word, "^%-S(.*)$") or string.match(word, "^%-%-split%-string=?(.*)$") else nil
+		if split ~= nil then
+			-- `env -S 'bash -s'`: the words of the string follow.
+			table.remove(words, i)
+			if split == "" then split = table.remove(words, i) or "" end
+			local at = i
+			for part in string.gmatch(split :: string, "%S+") do
+				table.insert(words, at, part)
+				at += 1
+			end
+			continue
+		end
+		if SHELL_LAUNCHERS[basename(word)] then
+			launcher = basename(word)
+		elseif launcher == nil then
+			if not (assignment(word) or SHELL_KEYWORDS[word] or word == "{") then return false end
+		elseif launcher == "sudo" and sudo_stops(word) then
+			return false
+		-- A launcher's options, their values, its operands.
+		elseif not (string.sub(word, 1, 1) == "-" or string.sub(words[i - 1], 1, 1) == "-" or assignment(word)
+			or string.match(word, "^%d+[smhd]?$") ~= nil or string.match(word, "^%d*%.%d+[smhd]?$") ~= nil) then
+			return false
+		end
+		i += 1
+	end
+	if words[i] == nil then return false end
+	local stdin, ended = false, false
+	i += 1
+	while words[i] ~= nil do
+		local arg = words[i]
+		if arg == "--" then
+			ended = true
+		elseif arg ~= "-" then
+			if ended or string.match(arg, "^[-+].") == nil then return stdin end
+			if arg == "--noexec" or string.match(arg, "^%-%a*[cn]%a*$") ~= nil then return false end
+			if string.match(arg, "^%-%a*s%a*$") ~= nil then stdin = true end
+			-- `-o name`, also at the end of a cluster.
+			if string.match(arg, "^[-+]%a*[oO]$") ~= nil then
+				i += 1
+				if words[i] == "noexec" then return false end
+			end
+		end
+		i += 1
+	end
+	return true
+end
+
+-- The delimiter of the here-document whose `<<` is at `at`, whether it strips
+-- tabs, and where the line goes on; nil when `<<` opens none: no delimiter
+-- word, or a shift (no blank before it and no delimiter line, `x=1<<2`).
+-- `closer` is what may follow the delimiter on its line (`)` in `$(…)`, a
+-- backtick in backticks). `last` keeps, over one command, where the last line
+-- with each text starts, as written and without its leading tabs; also up to
+-- its first `)` or backtick.
+local function here_doc(command: string, at: number, closer: string, last: { [string]: number }): (string?, boolean, number)
+	local n = #command
+	local tabs = string.sub(command, at + 2, at + 2) == "-"
+	local i = string.find(command, "[^ \t]", at + (if tabs then 3 else 2)) or (n + 1)
+	-- The delimiter: one word, its quotes removed.
+	local stop = ""
+	local start = i
+	while i <= n do
+		local q = string.sub(command, i, i)
+		if string.find(" \t\r\n;&|()<>", q, 1, true) ~= nil then break end
+		if q == "'" or q == '"' then
+			local close = string.find(command, q, i + 1, true) or (n + 1)
+			stop ..= string.sub(command, i + 1, close - 1)
+			i = close + 1
+		elseif q == "\\" then
+			stop ..= string.sub(command, i + 1, i + 1)
+			i += 2
+		else
+			stop ..= q
+			i += 1
+		end
+	end
+	if i == start then return nil, false, at end
+	if at == 1 or string.find(" \t\n;&|(", string.sub(command, at - 1, at - 1), 1, true) ~= nil then return stop, tabs, i end
+	if next(last) == nil then
+		local eol = string.find(command, "\n", 1, true)
+		while eol ~= nil do
+			local next_eol = string.find(command, "\n", eol + 1, true)
+			local line = (string.gsub(string.sub(command, eol + 1, (next_eol or n + 1) - 1), "\r$", ""))
+			local cut = string.find(line, "[)`]")
+			for _, text in { line, if cut then string.sub(line, 1, cut) else line } do
+				last[" " .. text] = eol
+				last["-" .. (string.gsub(text, "^\t+", ""))] = eol
+			end
+			eol = next_eol
+		end
+	end
+	local key = (if tabs then "-" else " ") .. stop
+	if (last[key] or 0) >= i or (closer ~= "" and (last[key .. closer] or 0) >= i) then return stop, tabs, i end
+	return nil, false, at
+end
+
 -- The target pane of the last `tern run <pane> …` or `tern send <pane> …` in a
 -- shell command. Only a command counts: the line is split into words with the
 -- shell's quoting (single quotes, double quotes, backslash escapes), a command
 -- starts after `;`, `&`, `|`, a newline, a parenthesis or a backtick (so also
 -- after `&&`, `||` and `$(`), and its first word (after `VAR=value` words and
 -- `if`, `then`, `time` and the like) must be `tern` or a path ending in
--- `/tern`. A `tern run 9` inside a quoted argument or after `echo` is text. The
+-- `/tern`. A `tern run 9` inside a quoted argument or after `echo` is text, and
+-- so is the body of a here-document, unless a shell reads it as its script
+-- (`bash <<EOF`, `cat <<EOF | sh`; simul-feed.ts `shellCommands` follows the
+-- same rules).
 -- Every target in a shell line, in execution order.
 function Transcript.shell_sends(command: string): { number }
 	local found: { number } = {}
@@ -508,6 +680,21 @@ function Transcript.shell_sends(command: string): { number }
 		end
 	end
 
+	-- The here-documents of this line whose bodies start after its newline: the
+	-- words of each one's command, and of the command it pipes into.
+	local docs: { { stop: string, tabs: boolean, owner: { string }, into: { string }? } } = {}
+	local last_lines: { [string]: number } = {}
+	-- The open `(`, true for a `$(`; how many of those are open; whether
+	-- backticks are; and an escaped character, which starts no redirection.
+	local opens: { boolean } = {}
+	local substitutions = 0
+	local ticks = false
+	local escaped_at = 0
+
+	local function closer(): string
+		return if ticks then "`" elseif substitutions > 0 then ")" else ""
+	end
+
 	local function end_command()
 		end_word()
 		local i = 1
@@ -525,8 +712,68 @@ function Transcript.shell_sends(command: string): { number }
 	local i = 1
 	while i <= n do
 		local c = string.sub(command, i, i)
-		if c == "\\" then
+		local stop: string?, tabs, after = nil, false, i
+		if c == "<" and string.sub(command, i + 1, i + 1) == "<" and string.sub(command, i + 2, i + 2) ~= "<" then
+			stop, tabs, after = here_doc(command, i, closer(), last_lines)
+		end
+		if stop ~= nil then
+			end_word()
+			table.insert(docs, { stop = stop, tabs = tabs, owner = words })
+			i = after
+		elseif string.sub(command, i, i + 2) == "<<<" then
+			-- A here-string: its word stays with the command.
+			add("<<<")
+			i += 3
+		elseif string.sub(command, i, i + 1) == "<<" then
+			add("<<")
+			i += 2
+		elseif (c == "&" and ((i - 1 ~= escaped_at and string.match(string.sub(command, i - 1, i - 1), "^[<>]") ~= nil) or string.sub(command, i + 1, i + 1) == ">"))
+			or (c == "|" and i - 1 ~= escaped_at and string.sub(command, i - 1, i - 1) == ">") then
+			-- Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of
+			-- a command. `&>` ends the word before it (`omp&>file`).
+			if c == "&" and (i - 1 == escaped_at or string.match(string.sub(command, i - 1, i - 1), "^[<>]") == nil) then end_word() end
+			add(c)
+			i += 1
+		elseif c == "|" and string.sub(command, i + 1, i + 1) ~= "|" then
+			end_word()
+			local owner = words
+			end_command()
+			for _, doc in docs do
+				if doc.owner == owner then doc.into = words end
+			end
+			i += if string.sub(command, i + 1, i + 1) == "&" then 2 else 1
+		elseif c == "\n" and #docs > 0 then
+			end_command()
+			i += 1
+			-- Each body runs to the line that is its delimiter, or to the end.
+			local last = closer()
+			for _, doc in docs do
+				local program = basename(doc.owner[program_at(doc.owner)] or "")
+				local run = reads_script(doc.owner)
+					or ((program == "cat" or program == "tee") and doc.into ~= nil and reads_script(doc.into))
+				local body: { string } = {}
+				local closed = false
+				while i <= n do
+					local eol = string.find(command, "\n", i, true) or (n + 1)
+					local text = (string.gsub(string.sub(command, i, eol - 1), "\r$", ""))
+					local line = if doc.tabs then (string.gsub(text, "^\t+", "")) else text
+					closed = last ~= "" and string.sub(line, 1, #doc.stop + 1) == doc.stop .. last
+					-- `EOF)`: the line goes on after the delimiter.
+					i = if closed then i + #text - #line + #doc.stop else eol + 1
+					if closed or line == doc.stop then break end
+					if run then table.insert(body, text) end
+				end
+				if run then
+					for _, pane in Transcript.shell_sends(table.concat(body, "\n")) do
+						table.insert(found, pane)
+					end
+				end
+				if closed then break end
+			end
+			table.clear(docs)
+		elseif c == "\\" then
 			local escaped = string.sub(command, i + 1, i + 1)
+			escaped_at = i + 1
 			-- A backslash before a newline joins the lines.
 			if escaped ~= "\n" then
 				add(escaped)
@@ -556,6 +803,15 @@ function Transcript.shell_sends(command: string): { number }
 			end_word()
 			i += 1
 		elseif c == "\n" or c == ";" or c == "&" or c == "|" or c == "(" or c == ")" or c == "`" then
+			if c == "(" then
+				local substitution = string.sub(command, i - 1, i - 1) == "$"
+				table.insert(opens, substitution)
+				if substitution then substitutions += 1 end
+			elseif c == ")" then
+				if table.remove(opens) then substitutions -= 1 end
+			elseif c == "`" then
+				ticks = not ticks
+			end
 			end_command()
 			i += 1
 		elseif c == "#" and not in_word then
@@ -565,7 +821,7 @@ function Transcript.shell_sends(command: string): { number }
 		else
 			-- A run of plain characters at once, up to the next one the shell treats
 			-- specially ("#" and "$" are taken one at a time above).
-			local stop = string.find(command, "[\\'\" \t\r\n;&|()`#$]", i + 1) or (n + 1)
+			local stop = string.find(command, "[\\'\" \t\r\n;&|()<`#$]", i + 1) or (n + 1)
 			add(string.sub(command, i, stop - 1))
 			i = stop
 		end
@@ -1873,7 +2129,8 @@ local function ends_with_parts(whole: string, parts: { string }, m: number, floo
 	local e = #whole
 	while e > floor and string.byte(whole, e) == 10 do e -= 1 end
 	for x = m, 1, -1 do
-		local part = string.match(parts[x], "^\n*(.-)\n*$") :: string
+		local from = string.find(parts[x], "[^\n]")
+		local part = if from == nil then "" else string.match(parts[x], "^.*[^\n]", from) :: string
 		local s = e - #part + 1
 		if s - 1 <= floor or string.sub(whole, s, e) ~= part then return nil end
 		e = s - 1
@@ -1883,6 +2140,7 @@ local function ends_with_parts(whole: string, parts: { string }, m: number, floo
 	-- A cut part is longer than its head.
 	return if e > floor then e else nil
 end
+Transcript.ends_with_parts = ends_with_parts
 
 -- The stream's cut text items whole, where they are replies of its turn that
 -- the feed cut (LIMIT.stream_text). A reply can stand anywhere in the stream:
@@ -2775,7 +3033,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- place of answers. An omp that exits ends the call with other
 				-- words, and its restore asks again.
 				local cancelled = message.isError == true and passwords ~= nil and message.toolName == "ask"
-					and string.match(text_of(message.content), "^%s*(.-)%s*$") == OmpWords.ASK_CANCELLED
+					and trim(text_of(message.content)) == OmpWords.ASK_CANCELLED
 				if cancelled then answers = {} end
 				if type(message.toolCallId) == "string" then
 					ended_asks[pane] = message.toolCallId

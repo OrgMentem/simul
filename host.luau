@@ -2504,9 +2504,14 @@ local function publish_versions(now: number, asked: boolean)
 		carried = nil
 	end
 	if carried ~= nil and not fixture.enabled then
+		-- A stored pane not looked at here keeps its entry, unless the last
+		-- `tern inspect` lists it and nothing names it an omp pane: a failed
+		-- look, or one that leaves the pane out, is no proof that omp quit.
+		local omp = version_panes()
 		for key, entry in carried.panes do
 			local pane = tonumber(key)
-			if pane ~= nil and listed[pane] and Proc.looked[pane] == nil then
+			if pane ~= nil and listed[pane] and Proc.looked[pane] == nil
+				and (Proc.program[pane] == nil or table.find(omp, pane) ~= nil) then
 				panes[key] = entry
 			end
 		end

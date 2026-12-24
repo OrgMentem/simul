@@ -100,9 +100,18 @@ local function shell_delivered(a: C.Agent, at: number): boolean
 	return a.start_irc == nil and a.turn_started ~= nil and a.turn_started >= at
 end
 
+-- Whether the dismissal of `s` (an agent, or its stored spell) closes an edge
+-- sent at `at`: only one that was there to dismiss. A message sent after it is
+-- new work, also while the spell still says dismissed because no window has
+-- recorded the turn it starts. `dismissed_at` is in whole seconds; a dismissal
+-- with no time closes every edge.
+local function dismissed_over(s: any, at: number): boolean
+	return s ~= nil and s.dismissed == true and (type(s.dismissed_at) ~= "number" or at < s.dismissed_at + 1)
+end
+
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
-	if not live(a) or not live(r) or a.dismissed or r.dismissed or now - e.at > L.KEEP then return "closed" end
+	if not live(a) or not live(r) or dismissed_over(a, e.at) or dismissed_over(r, e.at) or now - e.at > L.KEEP then return "closed" end
 	if (a.user_prompt_at and a.user_prompt_at > e.at)
 		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or e.to_turn ~= nil)) then return "closed" end
 	if e.id then
@@ -252,6 +261,10 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 					if e.id then open[e.id] = true end
 					if state == "not_taken" then res = { lane = "needs", kind = "not_taken", target = e.to }; break end
 					if e.awaits or (e.id == nil and e.expects_reply == nil and (e.conversation or frm == e.to)) then
+						-- A receiver whose question you dismissed or snoozed takes nothing
+						-- until you answer it, so what is queued there holds nobody.
+						local r = agents[e.to]
+						if state == "queued" and r.dismissed and r.state == "waiting_input" then continue end
 						if state == "pending" or state == "queued" then table.insert(pending, e.to)
 						elseif state == "taken" then table.insert(taken, e.to) end
 					end
@@ -738,7 +751,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 		local e = retained[i]
 		local a, b = since[tostring(e.from)], since[tostring(e.to)]
 		if not present[e.from] or not present[e.to] or now - e.at > L.KEEP
-			or (a and a.dismissed) or (b and b.dismissed)
+			or dismissed_over(a, e.at) or dismissed_over(b, e.at)
 			or (e.moved and others ~= nil and (others[e.from] or others[e.to])) then table.remove(retained, i) end
 	end
 	for _, e in retained do
@@ -758,7 +771,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 		agents[pane] = {
 			pane = pane, title = if titles then titles[pane] or "" else "", project = "", cwd = "", state = state,
 			lane = if state == "working" then "working" elseif f.turn then "needs" else "idle",
-			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
+			since = s.at or now, seen = false, dismissed = s.dismissed == true, dismissed_at = s.dismissed_at, alert = false,
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
 			turn_reason = if f.reason then f.reason.kind else "done",

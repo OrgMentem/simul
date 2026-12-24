@@ -28,10 +28,11 @@
 # Discovery returns only the selected repos, its partial flag and the
 # private scan cursor. Discovery never reads status.
 # A forge read that FAILED is not one that answered with nothing. A folder
-# whose read failed (git does not run or cannot parse its config, gh gave no data, or its Forgejo refused the token, was out
-# of reach or had a server error) is named in "forge_failed" and has no entry
+# whose read failed (git does not run or cannot parse its config, gh gave no
+# data, or its Forgejo refused the token, was out of reach, or answered
+# anything else without counts) is named in "forge_failed" and has no entry
 # in "forge"; the host keeps that folder's last counts (lib/layers.luau merge)
-# and logs it. A repo a forge does not know (HTTP 404, a GraphQL null) is an
+# and logs it. A repo a forge does not know (HTTP 404 or a redirect, a GraphQL null) is an
 # answer: it has no entry and is not named. A folder whose own config defines
 # a filter driver gets no git facts (see own_filter).
 # The caller's PATH first (the tests put stubs there), then the places the daemon's short PATH lacks.
@@ -252,7 +253,8 @@ sub last_commit {
 	return undef unless defined $pid;
 	if (!$pid) {
 		open STDERR, '>', '/dev/null' or exit 1;
-		$ENV{GIT_NO_LAZY_FETCH} = 1;
+		# The second one is for a git before 2.45, which does not know the first.
+		@ENV{qw(GIT_NO_LAZY_FETCH GIT_ALLOW_PROTOCOL)} = (1, '');
 		exec 'git', '--no-optional-locks', '-c', 'core.fsmonitor=false',
 			'-c', 'log.showSignature=false', '-C', $dir, 'log', '-1', '--all', '--format=%ct' or exit 1;
 	}
@@ -683,7 +685,7 @@ if [ "$want_forge" = 1 ]; then
 					select(.open_pr_counter != null and .open_issues_count != null)
 					| {pr: (.open_pr_counter | tonumber), is: (.open_issues_count | tonumber), u: $u}
 				' "$tmp/fj.body.$i" 2>/dev/null) || { printf '%s\n' "$d" >"$tmp/faildir.fj.$i"; exit; }
-				[ -n "$repo" ] || exit 0
+				[ -n "$repo" ] || { printf '%s\n' "$d" >"$tmp/faildir.fj.$i"; exit; }
 				: >"$tmp/fj.prs.$i"
 				: >"$tmp/fj.iss.$i"
 				forgejo_list "$api/pulls?state=open&limit=8&sort=recentupdate" "$tmp/fj.prs.$i" &
@@ -695,7 +697,9 @@ if [ "$want_forge" = 1 ]; then
 						| if type == "array" then .[:8] | map(objects | {n: .number, t: .title, u: .html_url}) else [] end;
 					{key: $d, value: ($repo + {prs: ($prs | list), iss: ($iss | list)} | with_entries(select(.value != [])))}
 				' >"$tmp/forge.fj.$i" ;;
-			  401 | 403 | 429 | 5?? | 0) printf '%s\n' "$d" >"$tmp/faildir.fj.$i" ;;
+			  # Not followed: the forge has no repository under this name.
+			  3?? | 404) ;;
+			  *) printf '%s\n' "$d" >"$tmp/faildir.fj.$i" ;;
 			  esac ) &
 			i=$((i + 1))
 		fi

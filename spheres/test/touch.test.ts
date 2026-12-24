@@ -252,6 +252,25 @@ describe("class of a path", () => {
 		expect([c.kind, c.spheres[0], c.allow]).toEqual(["inSphere", "deep", ["extra"]]);
 	});
 
+	// The layout of omp 19.8 with ovnfs: the record is in the worktrees dir, the checkout is outside it.
+	test("an ovnfs checkout that a task record names maps to the source; any other checkout does not", () => {
+		const record = `${W}/wt/t00c4f3a1b2d9e8f7`;
+		fs.mkdirSync(record, { recursive: true });
+		fs.writeFileSync(`${record}/.omp-ovnfs-checkout.json`, JSON.stringify({ command: "ovnfs", checkout: "omp-s-ae5e40" }));
+		for (const name of ["omp-s-ae5e40", "omp-mine-123abc"]) {
+			fs.mkdirSync(`${W}/checkouts/${name}/deep/x`, { recursive: true });
+			fs.writeFileSync(`${W}/checkouts/${name}/deep/x/f.ts`, "");
+		}
+		const [task] = one(`${W}/checkouts/omp-s-ae5e40/deep/x/f.ts`);
+		expect([task.anchors[0], task.spheres[0]]).toEqual([`${W}/dev/pub/r/deep/x/f.ts`, "deep"]);
+		// The record names no repository: a copy of another one, here inside a sphere, keeps its own rules.
+		fs.mkdirSync(`${W}/clients/omp-s-ae5e40`, { recursive: true });
+		fs.writeFileSync(`${W}/clients/omp-s-ae5e40/f.ts`, "");
+		expect(one(`${W}/clients/omp-s-ae5e40/f.ts`).map(c => [c.spheres[0], c.deny])).toContainEqual(["clients", ["student"]]);
+		const [own] = one(`${W}/checkouts/omp-mine-123abc/deep/x/f.ts`);
+		expect([own.anchors[0], own.unchanged]).toEqual([`${W}/checkouts/omp-mine-123abc/deep/x/f.ts`, "no sphere"]);
+	});
+
 	test("an sphere with a deny", () => {
 		const [c] = one(`${W}/clients/m/grades.csv`);
 		expect([c.kind, c.allow, c.deny]).toEqual(["inSphere", [], ["student"]]);

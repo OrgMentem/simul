@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { canonicalExisting, canonicalPath, projectFacts, type FactsCache } from "./anchors.ts";
@@ -436,12 +437,43 @@ export function toolPaths(tool: string, input: unknown, cwd: string, env: PathsE
 	});
 }
 
-/** `<worktrees>/t<hex>/m/<relative>` gives `<relative>` ("" for the copy root); any other path gives null. */
+/** The name omp gives the ovnfs checkout of an isolated task (task/ovnfs.ts `checkoutName`). */
+const TASK_CHECKOUT = /^omp-.*-[0-9a-f]{6}$/;
+
+/** The checkouts that omp records as task copies, one record in each `<worktrees>/t<hex>/` (ovnfs/task-record.ts). */
+function taskCheckouts(worktrees: string): Set<unknown> {
+	const names = new Set<unknown>();
+	let dirs: string[];
+	try {
+		dirs = fs.readdirSync(worktrees);
+	} catch {
+		return names;
+	}
+	for (const dir of dirs) {
+		if (!dir.startsWith("t")) continue;
+		try {
+			names.add(JSON.parse(fs.readFileSync(path.join(worktrees, dir, ".omp-ovnfs-checkout.json"), "utf8")).checkout);
+		} catch { /* A native task copy, or a dir with no record. */ }
+	}
+	return names;
+}
+
+/**
+ * The place of `p` in a task copy, relative to the copy root ("" for the root); null for any other path.
+ * A copy is `<worktrees>/t<hex>/m`, or an ovnfs checkout anywhere that a task record names. A checkout
+ * with no record, such as one from `ovnfs new`, is an ordinary folder.
+ */
 export function taskCopyRelative(p: string, worktrees: string): string | null {
-	if (!isUnder(p, worktrees) || p === worktrees) return null;
-	const [copy, mount, ...rest] = p.slice(worktrees === "/" ? 1 : worktrees.length + 1).split("/");
-	if (!/^t[0-9a-f]+$/.test(copy ?? "") || mount !== "m") return null;
-	return rest.join("/");
+	const parts = p.split("/");
+	if (isUnder(p, worktrees) && p !== worktrees) {
+		const [copy, mount, ...rest] = p.slice(worktrees === "/" ? 1 : worktrees.length + 1).split("/");
+		if (/^t[0-9a-f]+$/.test(copy ?? "") && mount === "m") return rest.join("/");
+	}
+	let recorded: Set<unknown> | undefined;
+	for (let i = 1; i < parts.length; i++) {
+		if (TASK_CHECKOUT.test(parts[i]) && (recorded ??= taskCheckouts(worktrees)).has(parts[i])) return parts.slice(i + 1).join("/");
+	}
+	return null;
 }
 
 /**
@@ -494,14 +526,14 @@ export interface ClassContext {
  * folder below a search root it is that folder's place below the root as the tool sees it (in a task copy
  * or a linked worktree, not in the source checkout).
  */
-function classOne(p: string, via: string | null, ctx: ClassContext, read = p): PathClass {
+function classOne(p: string, via: string | null, ctx: ClassContext, read = p, mapCopy = true): PathClass {
 	const none = { path: p, via, spheres: [], allow: [], deny: [], denySpheres: {}, unchangedBy: null };
 	if (!ctx.spheresFile.present) return { ...none, kind: "unchanged", unchanged: "no spheres file", anchors: [p] }; // R8: no spheres file, no change
 	// Judged where the tool reads, before a task copy maps to its source: the copy is what the tool reads.
 	const found = canonicalExisting(read);
 	if (!found.exists) return { ...none, kind: "unchanged", unchanged: "missing", anchors: [found.path] };
 	let real = read === p ? found.path : canonicalPath(p);
-	const rel = ctx.taskCopies ? taskCopyRelative(real, ctx.taskCopies.worktrees) : null;
+	const rel = mapCopy && ctx.taskCopies ? taskCopyRelative(real, ctx.taskCopies.worktrees) : null;
 	if (rel !== null) real = canonicalPath(path.join(ctx.taskCopies!.source, rel));
 	const facts = projectFacts(real, ctx.facts, ctx.remotes);
 	const { anchors } = facts;
@@ -570,6 +602,17 @@ export function classify(paths: readonly ToolPath[], ctx: ClassContext): PathCla
 			continue;
 		}
 		out.push(root);
+		// A task record does not name the repository that its ovnfs checkout copies, and every session shares
+		// the records. So class the checkout itself too: its own remotes and folder still apply.
+		if (ctx.taskCopies && ctx.spheresFile.present) {
+			try {
+				const real = canonicalPath(tp.path);
+				const { worktrees } = ctx.taskCopies;
+				if (!isUnder(real, worktrees) && taskCopyRelative(real, worktrees) !== null) out.push(classOne(tp.path, null, ctx, tp.path, false));
+			} catch (error) {
+				out.push(unknown(tp.path, null, error));
+			}
+		}
 		if (!tp.tree || !ctx.spheresFile.present) continue;
 		const seen = new Set<string>();
 		try {

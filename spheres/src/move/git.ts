@@ -141,6 +141,28 @@ function newRemote(raw: string, repo: string, from: string, to: string): string 
 	return raw.startsWith("./") && !relative.startsWith(".") ? `./${relative}` : relative;
 }
 
+// The Git folder of what looks like an ordinary repository of this user, found
+// without a Git call: a plan asks for each known project inside one time
+// limit. Null for a linked worktree, a submodule, a bare repository or another
+// owner's, where Git decides. Git can still refuse to open it.
+function plainGitDir(repo: string): string | null {
+	const dir = path.join(repo, ".git"), uid = process.getuid?.();
+	try {
+		if (uid === undefined || canonicalPath(repo) !== repo) return null;
+		const at = lstat(dir), top = lstat(repo);
+		if (!at?.isDirectory() || at.uid !== BigInt(uid) || top?.uid !== BigInt(uid)) return null;
+		if (lstat(path.join(dir, "commondir"))) return null;
+		for (const name of ["objects", "refs"]) {
+			if (!lstat(path.join(dir, name))?.isDirectory()) return null;
+			// As Git does: without this access it takes a repository above for this one.
+			fs.accessSync(path.join(dir, name), fs.constants.X_OK);
+		}
+		const head = path.join(dir, "HEAD");
+		if (!lstat(head)?.isFile() || !/^(ref: refs\/\S+|[0-9a-f]{40}|[0-9a-f]{64})\n?$/.test(text(head) ?? "")) return null;
+		return dir;
+	} catch { return null; }
+}
+
 export function remoteFindings(repos: string[], from: string, to: string, budget: Budget) {
 	const changes: RemoteChange[] = [], manual = new Map<string, Manual>(), seen = new Set<string>();
 	const sharedFiles = new Set<string>(), manualTargets = new Set<string>();
@@ -153,25 +175,36 @@ export function remoteFindings(repos: string[], from: string, to: string, budget
 			evidence: originPath ? evidence(originPath) : undefined });
 	}
 	const readEnv = { ...gitEnv, GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS: process.env.GIT_CONFIG_PARAMETERS };
+	// The common Git folder as Git names it; null when there is none, or when
+	// Git cannot tell (then the search is incomplete).
+	function askCommonDir(repo: string): string | null {
+		const found = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], budget.left, repo);
+		if (found.status === 0) return found.stdout.replace(/\n$/, "");
+		if (found.error || !found.stderr.includes("not a git repository")) budget.mark(repo);
+		return null;
+	}
 	for (const repo of repos) {
 		try {
 			if (!lstat(repo)?.isDirectory()) continue;
 		} catch { budget.unread(repo); continue; }
 		if (!budget.left) { budget.mark(repo); continue; }
-		const found = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], budget.left, repo);
-		if (found.status !== 0) {
-			if (found.error || !found.stderr.includes("not a git repository")) budget.mark(repo);
-			continue;
-		}
-		const common = found.stdout.replace(/\n$/, ""), entry = path.join(common, "config");
+		const plain = plainGitDir(repo), common = plain ?? askCommonDir(repo);
+		if (common === null) continue;
+		const entry = path.join(common, "config");
 		const file = canonicalPath(entry), parent = dirIdentity(path.dirname(file)), cfg = lstat(entry);
 		const own = (common === path.join(repo, ".git") || common === repo) && cfg?.isFile() && cfg.nlink === 1n &&
 			!lstat(path.join(common, "worktrees"))?.isDirectory();
 		if (!budget.left) { budget.mark(repo); continue; }
-		const r = run(["git", "config", "--includes", "--show-origin", "--show-scope", "-z", "--get-regexp", "^remote\\..*\\.(url|pushurl)$"],
+		const r = run(["git", "config", "--includes", "--show-origin", "--show-scope", "-z", "--get-regexp", "^(remote\\..*\\.(url|pushurl)|core\\.repositoryformatversion)$"],
 			budget.left, { cwd: repo, env: readEnv });
 		if (r.status !== 0 && r.status !== 1) { budget.mark(repo); continue; }
 		const config = new Map<string, string[]>(), fields = r.stdout.split("\0");
+		// `git config` leaves out the local file of a repository that Git does
+		// not open, with status 1, the status of no match. Its format version,
+		// read from that file, proves that Git opened it; else ask as for others.
+		const opened = fields.some((field, i) => i % 3 === 2 && field.startsWith("core.repositoryformatversion\n") &&
+			fields[i - 2] === "local" && fields[i - 1].startsWith("file:") && path.resolve(repo, fields[i - 1].slice(5)) === entry);
+		if (plain !== null && !opened && askCommonDir(repo) === null) continue;
 		for (let i = 0; i + 2 < fields.length; i += 3) {
 			if (!budget.left) { budget.mark(repo); break; }
 			const [scope, origin, field] = fields.slice(i, i + 3);

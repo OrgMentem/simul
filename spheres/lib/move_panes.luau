@@ -43,6 +43,12 @@ function Pane.is_agent(model: string?, last_message: string?, program: string?):
 		or (program ~= nil and AGENT_PROGRAMS[program] == true)
 end
 
+-- Whether `program` is a known agent other than omp. Any other word of a
+-- command line (`fg`, a wrapper, an alias) can still have started omp.
+function Pane.other_agent(program: string?): boolean
+	return program ~= nil and program ~= "omp" and AGENT_PROGRAMS[program] == true
+end
+
 -- Both separators count, so Windows paths (`C:\work\repo`) split too.
 function Pane.basename(path: string): string
 	return string.match(path, "([^/\\]+)[/\\]*$") or path
@@ -155,7 +161,12 @@ local SETUP: { [string]: boolean } = {
 local function commands(line: string): { string }
 	local out: { string } = {}
 	local start, i, quote = 1, 1, nil :: string?
-	while i <= #line do
+	while true do
+		-- A line can hold a whole prompt: go from one special character to the
+		-- next, not byte by byte.
+		local at = string.find(line, if quote == nil then "[\\\"'&|;]" elseif quote == "'" then "'" else '[\\"]', i)
+		if at == nil then break end
+		i = at
 		local c = string.sub(line, i, i)
 		if c == "\\" and quote ~= "'" then
 			i += 2
@@ -233,10 +244,7 @@ end
 -- `cd`, and a sandbox omp of 2026-12-14 started that way never had a rewind
 -- mirrored on its card), and the agent of a `tern acp` chat (`agy` for
 -- `tern acp agy`). Nil without a command.
-function Pane.program(command: string?): string?
-	if command == nil then
-		return nil
-	end
+local function find_program(command: string): string?
 	local first: string? = nil
 	for _, part in commands(command) do
 		local word = first_word(part)
@@ -249,6 +257,28 @@ function Pane.program(command: string?): string?
 		end
 	end
 	return first
+end
+
+-- The window asks three times a poll for each agent, and the lines stay the
+-- same: the answers are kept (`false`: no program), KEEP lines at most.
+local KEEP = 256
+local known: { [string]: string | false } = {}
+local held = 0
+
+function Pane.program(command: string?): string?
+	if command == nil then
+		return nil
+	end
+	local name = known[command]
+	if name == nil then
+		if held >= KEEP then
+			known, held = {}, 0
+		end
+		name = find_program(command) or false
+		known[command] = name
+		held += 1
+	end
+	return name or nil
 end
 
 -- What to call an agent: its pane title, else the program its command runs,

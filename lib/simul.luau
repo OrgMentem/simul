@@ -8,6 +8,7 @@ local Contracts = require("./contracts")
 local Links = require("./links")
 local OmpWords = require("./omp_words")
 local Pane = require("./move_panes")
+local trim = require("./trim")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local simul = {}
@@ -273,6 +274,7 @@ export type Counts = { working: number, waiting: number, idle: number }
 local RANK: { [string]: number } = { waiting_input = 1, working = 2, idle = 3, exited = 4, parked = 5 }
 
 simul.is_agent = Pane.is_agent
+simul.other_agent = Pane.other_agent
 
 -- How many agents are working, waiting for input and idle. Exited agents and
 -- states this version does not know are not counted. Only `state` counts, so
@@ -436,7 +438,7 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean? } },
+		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } },
 	now: number,
 	watching: number?,
 	away: { [number]: boolean }?
@@ -471,7 +473,12 @@ function simul.track(
 			end
 		end
 		local last = if entry ~= nil then acted(entry) else nil
-		if last ~= nil and row.state ~= "exited" and replaced(last, program, session, row.forked_from, turn_at) then
+		-- `/clear` keeps the session and ends its finished turn. Facts read
+		-- before this spell began may miss the turn that just ended.
+		local emptied = last ~= nil and row.state == "idle" and last.state == "idle" and not row.guessed
+			and (last.from ~= nil or last.alerted == true or last.turn == true)
+			and row.cleared_at ~= nil and row.cleared_at >= last.at + TURN_UNSEEN
+		if last ~= nil and row.state ~= "exited" and (emptied or replaced(last, program, session, row.forked_from, turn_at)) then
 			local fresh: Spell = {
 				state = row.state,
 				at = now,
@@ -1337,7 +1344,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 		local lane: Contracts.Lane = if a.handing_off and not a.undrawn and not a.dismissed then "working" elseif simul.needs_you(a) then "needs" elseif simul.activity(a) == "working" then "working" else "idle"
 		rows[a.pane] = {
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
-			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
+			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, dismissed_at = a.dismissed_at, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
 			omp_session = a.omp_session, forked_from = a.forked_from, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
@@ -1740,10 +1747,17 @@ end
 
 -- A table row's cells with words, joined by " · ".
 local function table_cells(line: string): string
-	local inner = string.match(line, "^%s*|?(.-)|?%s*$") or line
+	-- One `|` off each end of the trimmed line.
+	local inner = trim(line)
+	if string.byte(inner, 1) == 124 then
+		inner = string.sub(inner, 2)
+	end
+	if string.byte(inner, -1) == 124 then
+		inner = string.sub(inner, 1, -2)
+	end
 	local cells: { string } = {}
 	for _, cell in string.split(inner, "|") do
-		local words = string.match(cell, "^%s*(.-)%s*$") or cell
+		local words = trim(cell)
 		if words ~= "" then
 			table.insert(cells, words)
 		end
@@ -1968,6 +1982,70 @@ function simul.composer(tree: any): Composer?
 						sf = sf,
 					}
 				end
+			end
+		end
+		if type(node.c) == "table" then
+			for i = #node.c, 1, -1 do
+				table.insert(stack, node.c[i])
+			end
+		end
+	end
+	return nil
+end
+
+-- What omp's submit does with `text`: a slash command or code runs, any other
+-- text is a plain message (`simul.elsewhere`).
+function simul.submit_use(text: string): "send" | "run"
+	local C = require("./contracts")
+	return if string.sub(C.composer_body(text, 1), 1, 1) == "/" or C.runs_code(text) ~= nil then "run" else "send"
+end
+
+-- Why `use` of omp's composer goes wrong now, or nil. While omp 19.8 shows a
+-- subagent (`omp.composer.focus`), what you send, recall or edit goes to it.
+-- A draft addressed to an agent (`omp.composer.to`) takes a submit there, and
+-- the words Simul puts back would lose the address. A focused /btw note
+-- (`omp.editor.btw`) or tangent (its mode row, the only one besides a note's
+-- whose click is `interrupt`) takes a plain submit only: commands, code, the
+-- follow-up key and recall still act on the main session. Esc leaves a
+-- subagent, note or tangent and stops no turn, but stops the main turn over
+-- an address. The model and thinking keys act on the subagent omp shows.
+-- While omp takes dictation (the row is red while it records and has no
+-- click while it transcribes) it drops every submit.
+--
+-- `use`: "send" a plain submit, "run" a submit of a command or code, "stop"
+-- Esc, "keys" the model and thinking chords, nil what submits nothing (the
+-- follow-up key, recall, edit). A tree with none of these, and no tree, gives
+-- nil.
+function simul.elsewhere(tree: any, use: ("send" | "run" | "stop" | "keys")?): string?
+	if type(tree) ~= "table" then
+		return nil
+	end
+	local aside = use == "send" or use == "stop"
+	local stack: { any } = {}
+	for _, region in { tree.layer, tree.dock, tree.main } do
+		if type(region) == "table" then
+			table.insert(stack, region)
+		end
+	end
+	local visited = 0
+	while #stack > 0 and visited < simul.DOCK_NODES do
+		local node = table.remove(stack) :: any
+		visited += 1
+		local props = node.p
+		if type(props) == "table" then
+			local role = props.role
+			if role == "omp.composer.focus" then
+				return "omp shows a subagent: go back to main in the pane first"
+			elseif use == "keys" then
+				-- Only the viewed session matters to them.
+			elseif role == "omp.composer.to" and use ~= "stop" then
+				return "omp's draft is addressed to an agent: clear the address in the pane first"
+			elseif aside and role == "omp.editor.btw" then
+				return "omp's field is on a side question: go back to the chat in the pane first"
+			elseif aside and role == "omp.composer.mode" and type(props.actions) == "table" and props.actions.click == "interrupt" then
+				return "omp's field is on a tangent: go back to Main in the pane first"
+			elseif (use == "send" or use == "run") and role == "omp.composer.dictation" and (props.tone == "error" or props.actions == nil) then
+				return "omp is taking dictation: finish it in the pane first"
 			end
 		end
 		if type(node.c) == "table" then

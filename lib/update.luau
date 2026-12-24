@@ -483,9 +483,10 @@ local function start_run(api: any, now: number, record: Record?, automatic: bool
 	return true
 end
 
-local function can_check(api: any, record: Record?): boolean
+-- A `none` answer can pass (a release clone on another branch, a `git` that
+-- failed), so it is checked again like any other; such a check asks no remote.
+local function can_check(api: any): boolean
 	return api.runtime.os ~= "ios" and not release_managed(api)
-		and (record == nil or record.dir ~= api.plugin.dir or record.kind ~= "none" or record.reason == "nocli")
 end
 
 -- Returns a redraw, a completion notice, and the version to install after
@@ -515,7 +516,7 @@ function Update.tick(api: any, now: number, enabled: boolean, auto: boolean?, bu
 	if retry ~= nil and S.run == nil then
 		changed = start_run(api, now, retry, false) or changed
 	end
-	if not S.checking and S.run == nil and can_check(api, record) then
+	if not S.checking and S.run == nil and can_check(api) then
 		local due = enabled and (record == nil or record.dir ~= api.plugin.dir or now - record.at >= Update.DAY_S or now < record.at)
 		if due and not S.asked then
 			local ok, claim = pcall(api.kv.get, Update.CLAIM_KEY)
@@ -582,7 +583,7 @@ end
 -- Returns whether it handled `act`, a link to open, and text to copy.
 function Update.act(api: any, act: string, now: number, auto_version: string?): (boolean, string?, string?)
 	if act == "update-check" then
-		if not S.checking and S.run == nil and can_check(api, Update.record(api)) then start_check(api, now, true) end
+		if not S.checking and S.run == nil and can_check(api) then start_check(api, now, true) end
 		return true, nil, nil
 	elseif act == "update-run" or act == "update-auto" then
 		start_run(api, now, Update.record(api), act == "update-auto", auto_version)

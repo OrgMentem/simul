@@ -138,6 +138,32 @@ function ruleOverlay(data: Raw) {
 }
 
 /**
+ * Drops from both copies each list that decides only for others: it is not restricted or allowed, the change did not
+ * write it, and no sphere or project entry that uses it uses a list that the change wrote. Such a list has no part in
+ * what the Undo gives back.
+ */
+function dropOtherLists(copies: Raw[], made: ReadonlySet<string>) {
+	const rows = (data: Raw) => data.spheres as Raw[];
+	const entries = (data: Raw) => Object.entries(isMap(data.projects) ? data.projects : {}) as [string, Raw][];
+	const users = (list: string) => copies.flatMap(data => [
+		...rows(data).filter(row => strings(row.deny).includes(list) || strings(row.allow).includes(list)).map(row => String(row.name)),
+		...entries(data).filter(([, entry]) => strings(entry?.deny).includes(list)).map(([folder]) => folder)]);
+	const mine = new Set([...made].flatMap(users));
+	const names = new Set(copies.flatMap(data => Object.keys(isMap(data.lists) ? data.lists : {})));
+	for (const list of names) {
+		if (made.has(list) || users(list).some(user => mine.has(user)) || copies.some(data =>
+			(data.lists as Raw | undefined)?.[list] !== undefined && ((data.lists as Record<string, Raw>)[list]?.restricted === true)
+			|| rows(data).some(row => strings(row.allow).includes(list)))) continue;
+		for (const data of copies) {
+			delete (data.lists as Raw | undefined)?.[list];
+			delete ruleOverlay(data)?.[list];
+			for (const row of [...rows(data), ...entries(data).map(([, entry]) => entry)])
+				if (strings(row?.deny).includes(list)) row.deny = strings(row.deny).filter(name => name !== list);
+		}
+	}
+}
+
+/**
  * The Undo of a list change after its list got other members or keys: it takes back only its own member. A list that
  * it created goes only while it is exactly as the change made it, its rule members too; else the list and the
  * attachments stay. An attachment to an older list stays while that list holds later members. A sphere based on a
@@ -162,6 +188,8 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 		for (const edit of step.edits) {
 			const [root, , key, sphere, , field] = edit.keys;
 			if (root === "editors" && key === "based_on" && typeof sphere === "string") overridden.add(`${sphere}\0${String(field)}\0${edit.member}`);
+			// An attachment is part of the change too, also when the list held the item already.
+			if ((root === "spheres" || root === "projects") && edit.member !== undefined && !made.has(edit.member)) made.set(edit.member, new Set());
 			const at = editedList(edit);
 			if (!at) continue;
 			const own = made.get(at.list) ?? new Set<string>();
@@ -174,8 +202,9 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 			const overlay = ruleOverlay(data)?.[list];
 			return { entry, restricted: entry?.restricted === true, items: strings(entry?.items), rules: strings(overlay) };
 		};
-		if ([...made.keys()].every(list => equal(view(now, list), view(left, list)))) return step;
-		const changed = (): never => { throw new ChangedSince(`The lists that decide ${item.id} changed`); };
+		// The exact Undo can run while the lists and what decides the item are as the change left them.
+		if ([...made.keys()].every(list => equal(view(now, list), view(left, list))) && policyFootprint(now, guard) === guard.after) return step;
+		const changed = (): never => { throw new ChangedSince(`The lists that decide ${item.id} changed since Kit's change with ${guard.key}`); };
 		/** The lists that stay, with their attachments: they hold what the change did not write. */
 		const kept = new Set<string>();
 		const normal = structuredClone(now);
@@ -192,11 +221,14 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 			if (overlay && Object.hasOwn(overlay, list)) overlay[list] = b.rules;
 		}
 		// With the other members as the change left them, the lists must decide the item as they did then.
-		if (policyFootprint(normal, guard) !== policyFootprint(left, guard)) changed();
+		const linked = hasBasedOnPolicy(now) || hasBasedOnPolicy(left);
+		const compared = [normal, structuredClone(left)] as const;
+		// A linked sphere takes lists from its template, so its own rows do not name all that it uses.
+		if (!linked) dropOtherLists([...compared], new Set(made.keys()));
+		if (policyFootprint(compared[0], guard) !== policyFootprint(compared[1], guard)) changed();
 
 		// Take back what the change did to the spheres as they load them, so each sphere based on a template keeps
 		// its own later overrides; the writer then stores the result as it stores any Kit edit.
-		const linked = hasBasedOnPolicy(now) || hasBasedOnPolicy(left);
 		const loads = (data: Raw) => linked ? document(JSON.stringify(resolveBasedOn(data, home).raw), "policy").data : data;
 		const was = loads(prior), then = loads(left), current = loads(now);
 		const links = linked ? resolveBasedOn(left, home).states : {};
@@ -243,6 +275,8 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 				member(keys, list, b.includes(list), a, missing(["projects", folder]), !get(was, keys).present);
 			}
 		}
+		// Each attachment stays for a later member: an Undo that writes nothing is no Undo.
+		if (!requested.length) changed();
 		const next = structuredClone(current);
 		if (patch(next, requested, step.path) !== "before") changed();
 		let edits = requested;

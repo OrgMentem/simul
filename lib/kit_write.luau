@@ -964,6 +964,8 @@ end
 local CELL_OPS = { deny = false, lift = true, allow = true }
 local function gesture_of(st, draft)
 	if draft.items or draft.inProjects or not draft.path then return nil end
+	-- A lift that names its list is "Lift for every sphere using …": not one cell turned back, and it drafts.
+	if draft.op == "lift" and draft.list then return nil end
 	local out = { name = draft.name, kind = draft.kind, path = draft.path }
 	local open = CELL_OPS[draft.op]
 	if open ~= nil then
@@ -3076,7 +3078,8 @@ function Write.act(st, act, value, row_item)
 		local source = Write.item(st, sheet.item)
 		if not source then return true end
 		local draft = item_request(source, "other-list")
-		draft.list, draft.spheres = value, { sheet.column }
+		-- "add": without it, a list that holds the item loses the item.
+		draft.list, draft.spheres, draft.action = value, { sheet.column }, "add"
 		plan(st, draft, nil, true)
 	elseif act == "kit-w-new-list" and sheet then
 		sheet.kind = "new-list"

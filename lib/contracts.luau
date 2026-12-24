@@ -763,6 +763,45 @@ function Contracts.request_answer(v: any): RequestAnswer?
 	return if v == "yes_no" or v == "choice" or v == "open" or v == "several" then v :: RequestAnswer else nil
 end
 
+-- `text` with each Markdown link `[label](target)` on one line as its label.
+-- One pass: as a pattern, a run of `[`, or of `[a](` with no `)`, is
+-- quadratic.
+local function unlink(text: string): string
+	if string.find(text, "](", 1, true) == nil then
+		return text
+	end
+	local out: { string } = {}
+	local copied, at = 1, 1
+	local unclosed = 0 -- no `)` ends a target that starts at or before this
+	while true do
+		local open = string.find(text, "[", at, true)
+		if open == nil then
+			break
+		end
+		local close = string.find(text, "[%]\n]", open + 1)
+		if close == nil then
+			break
+		end
+		-- A `[` before `close` shares it, so none of them does better.
+		at = close + 1
+		if close > open + 1 and close >= unclosed and string.find(text, "^%]%(", close) ~= nil then
+			local stop = string.find(text, "[%)\n]", close + 2)
+			if stop ~= nil and string.byte(text, stop) == 41 then
+				table.insert(out, string.sub(text, copied, open - 1))
+				table.insert(out, string.sub(text, open + 1, close - 1))
+				copied, at = stop + 1, stop + 1
+			else
+				unclosed = stop or #text
+			end
+		end
+	end
+	if copied == 1 then
+		return text
+	end
+	table.insert(out, string.sub(text, copied))
+	return table.concat(out)
+end
+
 -- `text` without its inline markdown marks: bold (`**`, `__x__`), inline
 -- code and links (their text stays). Single `*` and `_` stay: they also
 -- appear in plain text and identifiers.
@@ -770,8 +809,7 @@ function Contracts.unmark(text: string): string
 	local out = string.gsub(text, "%*%*", "")
 	out = string.gsub(out, "__([^_\n]+)__", "%1")
 	out = string.gsub(out, "`+", "")
-	out = string.gsub(out, "%[([^%]\n]+)%]%([^%)\n]*%)", "%1")
-	return out
+	return unlink(out)
 end
 
 -- One option or recommendation as the card shows and sends it: trimmed,
@@ -1272,7 +1310,7 @@ export type Agent = {
 	-- The fresh feed's keys: the model-cycle and thinking chords this agent's
 	-- omp answers to (FEED.md `keys`, read when its TUI started), which a
 	-- role switch types (lib/role_switch.luau). nil without a feed.
-	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string } }?,
+	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string }, follow_up: { string } }?,
 	session_file: string?,
 	-- The id in the session file Tern names for the pane, nil without one.
 	-- Unlike `omp_session` it is never guessed from the folder and is as new as
@@ -1609,6 +1647,9 @@ export type Dispatch = {
 	-- Actions.fingerprint of the text as sent (a slash command to omp goes as
 	-- lib/commands.luau `Commands.wire` gives it), as omp's receipts name it.
 	text_fp: string,
+	-- Actions.loose of that text: a receipt under this one is the send's when
+	-- none has `text_fp` (omp changed an emoticon).
+	loose_fp: string?,
 	-- When omp got its newest submission before this record was made (0:
 	-- none; nil: no receipts then): the send's receipt comes after it
 	-- (FEED.md §4.11).
@@ -2095,7 +2136,7 @@ export type Ui = {
 	-- under it as it fades for C.TIME.open_ms (`is-new-opening`); then nil.
 	-- Not saved.
 	opening: Sheet?,
-	full: { pane: number, id: string, text: string?, cut: boolean? }?, -- a pending or answered full-text request; cut: the window cut the text at LIMIT.full_text
+	full: { pane: number, since: number, id: string, head: string?, text: string?, cut: boolean? }?, -- a pending or answered full-text request (`full_of`); since: the idle spell it asked in; head: the list's text then; cut: the window cut the text at LIMIT.full_text
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,
@@ -3126,6 +3167,25 @@ function Contracts.open_pane(ui: Ui): number?
 	end
 	if ui.view == "agents" and ui.open ~= nil and ui.crew_active ~= nil then return ui.crew_active end
 	return ui.open
+end
+
+--- The full-text request made in `agent`'s current spell: an answer from an
+--- earlier one is of an older turn, and nothing clears it once its card
+--- closed. Every reader of `ui.full` by pane goes through this.
+function Contracts.full_of(ui: Ui, agent: { pane: number, since: number })
+	local full = ui.full
+	return if full ~= nil and full.pane == agent.pane and full.since == agent.since then full else nil
+end
+
+--- The whole last message held for idle `agent`. Its start can move while the
+--- message stays (a resumed session, a turn with no reply), and no open card
+--- asks again then: the same text in the list is the same message.
+function Contracts.full_message(ui: Ui, agent: { pane: number, since: number, text: string? }): string?
+	local full = ui.full
+	if full == nil or full.pane ~= agent.pane or (full.since ~= agent.since and (full.head == nil or full.head ~= agent.text)) then
+		return nil
+	end
+	return full.text
 end
 
 -- Whether `pane`'s open card is what the view on screen draws: its open

@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { resolveCliArgv } from "@oh-my-pi/pi-coding-agent/cli-commands";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { injectOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
 import { discoverExtensionPaths, importExtensionModule } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -18,7 +19,7 @@ import { getAgentDir, getWorktreesDir } from "@oh-my-pi/pi-utils";
 import {
 	adopt, bundleModules, canonicalPath, canonicalSpheresFile, correct, type Entry, recount, register, unregister, files, moduleName, type ModelRef,
 	noModelPolicy, Overrides, planPolicy, planStartup, policyOverrides, reset, run, snapshot, spawn, start as startTree, startState,
-	taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
+	join, taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
 	watchRefresh, whyReport, whyText, type Write, type PolicyState, type PolicyBridge, type DegradedReason, type UnavailableReason,
 	POLICY_BRIDGE, policyState, hasSkippedDeny, itemDecision, modelAllowed, restartItems, projectFacts, type FactsCache, ReplaceError, type RestartItem,
 	type SpheresFile, spheresFileFrom, SPHERES_SKILLS,
@@ -42,6 +43,8 @@ interface StartupState {
 	modules: string[];
 	policyState: PolicyState;
 	warnings: string[];
+	/** An ACP session of this process holds a deny that no settings write reaches. */
+	acpSkipped?: boolean;
 }
 
 type Role = "main" | "child" | "isolated-child" | "worker";
@@ -60,15 +63,57 @@ function gitTop(dir: string): string | null {
 }
 
 /**
- * The start folder of a session. A task copy `<worktrees>/t<hex>/m/<relative>` holds no source path:
- * omp makes `m` from the repo root of the settings cwd (task/worktree.ts ensureIsolation), so map it there.
+ * The start folder of a session. A task copy (taskCopyRelative) holds no source path: omp makes it
+ * from the repo root of the settings cwd (task/isolation-runner.ts), so map it there.
  */
 function startFolder(cwd: string, settingsCwd: string): { start: string; isolated: boolean } {
 	const c = canonicalPath(path.resolve(cwd));
-	const rel = taskCopyRelative(c, canonicalPath(path.resolve(getWorktreesDir())));
+	const worktrees = canonicalPath(path.resolve(getWorktreesDir()));
+	const rel = taskCopyRelative(c, worktrees);
 	if (rel === null) return { start: c, isolated: false };
+	// A task's settings cwd is its parent's folder. In the same copy, the user started omp in a copy that
+	// omp kept: that session and its normal subagents are no isolated task.
+	const s = canonicalPath(path.resolve(settingsCwd));
+	const settingsRel = taskCopyRelative(s, worktrees);
+	const copyRoot = (p: string, below: string) => (below ? p.slice(0, -below.length - 1) : p);
+	if (settingsRel !== null && copyRoot(s, settingsRel) === copyRoot(c, rel)) return { start: c, isolated: false };
 	const root = gitTop(settingsCwd) ?? settingsCwd;
 	return { start: canonicalPath(path.join(root, rel)), isolated: true };
+}
+
+/** `omp --mode acp` or `omp acp`: one process serves sessions of many folders. */
+function acpHost(): boolean {
+	const routed = resolveCliArgv(process.argv.slice(2));
+	if ("error" in routed) return false;
+	const [command, ...args] = routed.argv;
+	// `omp acp --terminal-auth` is the sign-in terminal UI, not a host.
+	if (args.includes("--terminal-auth")) return false;
+	return command === "acp" || (command === "launch" && parseArgs(args).mode === "acp");
+}
+
+/** The items that a plan closes through settings at startup only; tool, model and provider checks run at each call. */
+function settingDenies(file: SpheresFile, { allow, deny }: Pick<Plan, "allow" | "deny">): string[] {
+	if (!file.present) return [];
+	return Object.entries(file.lists).flatMap(([name, list]) => deny.includes(name) || (list.restricted && !allow.includes(name))
+		? list.items.filter(item => /^(skill|rule|agent|mcp|extension):/.test(item)) : []);
+}
+
+/**
+ * omp clones an ACP session's settings before it binds extensions, so some of the plan never reaches that
+ * session. Say what stays open in it, once: ACP mode drops `ctx.ui.notify`, and shows a displayed message.
+ */
+function acpNotice(pi: ExtensionAPI, open: readonly string[], unloaded: boolean): void {
+	const parts = [
+		...(open.length ? [`these stay open: ${[...new Set(open)].join(", ")}`] : []),
+		...(unloaded ? ["skills, rules, agents and commands of this folder's sphere bundles, and its sphere settings, do not load"] : []),
+	];
+	if (!parts.length) return;
+	let told = false;
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (told || ctx.agent.kind !== "main") return undefined;
+		told = true;
+		return { message: { customType: "simul-spheres", content: `simul-spheres: in this ACP session ${parts.join("; ")}. Tool denies and the check of the selected model stay on. Retry chains and model roles can still use a denied model.`, display: true } };
+	});
 }
 
 function isDir(p: string): boolean {
@@ -207,7 +252,19 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 
 	// The touch handlers (dev/spheres/design-history.md "The touch rule at run time"), registered before any write: a throw here
 	// ends the factory before the first allowance. A worker and an isolated child register none (brief 3B2).
-	if (role === "child") registerTouch(pi, () => gt[TREE]);
+	// A later session of the process, or a subagent, that starts in another folder than the tree joins it.
+	let skipped = false;
+	if (role === "child") registerTouch(pi, () => gt[TREE], undefined, async tree => {
+		const current = g[STATE];
+		if (!current || start === current.start) return;
+		await join(tree, start);
+		if (skipped || prior!.acpSkipped) {
+			current.acpSkipped = true;
+			tree.onPolicy?.(undefined, "deny_skipped");
+		}
+	});
+	// An isolated task starts no touches, but its subagents must not get a model the tree denies.
+	if (role === "isolated-child") registerSpawnCheck(pi, () => gt[TREE]);
 	// `/why` (dev/spheres/design-history.md "See the policy" §4): the main call registers it before any write, also with no spheres file, so
 	// the text `/why` never becomes a prompt to a model.
 	if (role === "main") registerWhy(pi, () => g[STATE], () => gt[TREE]);
@@ -228,7 +285,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		if (role === "worker") {
 			if (isolated) {
 				const fixed = plan();
-				if (fixed.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
+				registerFixedTools(pi, fixed);
 				trace({ role, cwd, start, status: fixed.plan ? "applied" : fixed.spheresFile.present ? "failed" : fixed.spheresFile.reason, wrote: [], bound: [] });
 				return;
 			}
@@ -259,8 +316,22 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			return;
 		}
 		const modules = await bind(pi, prior!.status === "applied" && role === "child" ? prior!.modules : [], cwd, missing);
+		// A later session of the process (an ACP host opens several), or a subagent, in another folder.
+		if (role === "child" && start !== prior!.start) {
+			const other = acpHost() ? plan() : null;
+			if (other?.plan && prior!.plan) {
+				const first = prior!.plan;
+				const reached = new Set(settingDenies(other.spheresFile, first));
+				const open = settingDenies(other.spheresFile, other.plan).filter(item => !reached.has(item));
+				const bundles = new Set(first.bundles);
+				const settings = new Set(first.sources.settings.map(s => JSON.stringify([s.id, s.value])));
+				acpNotice(pi, open, other.plan.bundles.some(b => !bundles.has(b))
+					|| other.plan.sources.settings.some(s => !settings.has(JSON.stringify([s.id, s.value]))));
+				if (open.length) skipped = prior!.acpSkipped = true;
+			}
+		}
 		const fixed = role === "isolated-child" ? plan() : null;
-		if (fixed?.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
+		if (fixed) registerFixedTools(pi, fixed);
 		trace({ role, cwd, start, status: prior!.status, wrote: [], bound: modules, ...(fixed?.plan ? { spheres: fixed.plan.start.spheres } : {}) });
 		return;
 	}
@@ -388,6 +459,15 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		for (const name of loaded) state.warnings.push(`extension ${name} was discovered before its deny applied`);
 		if (loaded.size) reasons.add("deny_skipped");
 		if (p.policyState.reason) reasons.add(p.policyState.reason);
+		// The first ACP session: its settings were cloned before any write below.
+		if (acpHost()) {
+			const open = settingDenies(spheresFile, p);
+			acpNotice(pi, open, p.bundles.length > 0 || p.sources.settings.length > 0);
+			if (open.length) {
+				state.acpSkipped = true;
+				reasons.add("deny_skipped");
+			}
+		}
 		state.policyState = policyState(spheresFile, reasons);
 		// A bundle module that failed to bind stays unbound for the life of the process; a reset must keep its restart.
 		let bindFailed = false;
@@ -400,7 +480,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				reasons.delete("rewrite_failed");
 				reasons.delete("rollback_failed");
 				reasons.delete("deny_skipped");
-				if (loaded.size) reasons.add("deny_skipped");
+				if (loaded.size || state.acpSkipped) reasons.add("deny_skipped");
 				if (bindFailed) reasons.add("needs_restart");
 				if (p.policyState.reason) reasons.add(p.policyState.reason);
 			}
@@ -558,8 +638,32 @@ function globModel(spec: string, models: readonly ModelRef[]): ModelRef | undefi
 	return models.find(m => glob.match(`${m.provider}/${m.id}`.toLowerCase()) || glob.match(m.id.toLowerCase()));
 }
 
-function registerFixedTools(pi: ExtensionAPI, file: SpheresFile, { allow, deny }: Pick<Plan, "allow" | "deny">): void {
-	registerToolChecks(pi, id => itemDecision(file, allow, deny, { kind: "tool", id }));
+/**
+ * The tool rules of an isolated task, fixed when it starts. A call must pass what the session tree has in
+ * force now, judged by the lists the tree started with, and the plan of the task's own folder. So the
+ * parent's touches hold in the task (the parent can pass it text), and a later edit of the spheres file
+ * opens nothing.
+ */
+function registerFixedTools(pi: ExtensionAPI, own: { spheresFile: SpheresFile; plan: Plan | null }): void {
+	const rules: (Pick<Plan, "allow" | "deny"> & { file: SpheresFile })[] = [];
+	if (own.plan) rules.push({ file: own.spheresFile, allow: own.plan.allow, deny: own.plan.deny });
+	const tree = (globalThis as Record<symbol, Tree | undefined>)[TREE];
+	// A worker thread has no tree: it reads the parent's published tool rules.
+	const tools = tree ? undefined : readWorkerStartup({})?.tools;
+	if (tree) rules.push({ file: tree.classContext.spheresFile, allow: tree.state.allow, deny: tree.state.deny });
+	else if (tools) rules.push({ file: spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME), allow: tools.allow, deny: tools.deny });
+	// As for a normal worker: the parent applied a policy and this thread cannot read it.
+	const lost = !isMainThread && !tree && !tools && process.env.SIMUL_SPHERES_STARTUP === "applied";
+	if (!rules.length && !lost) return;
+	registerToolChecks(pi, id => {
+		let decision: ItemDecision = { open: false, reason: "deny", list: null };
+		if (lost) return decision;
+		for (const { file, allow, deny } of rules) {
+			decision = itemDecision(file, allow, deny, { kind: "tool", id });
+			if (!decision.open) break;
+		}
+		return decision;
+	});
 }
 
 function activeToolFilter(pi: ExtensionAPI, open: (id: string) => boolean, order: string[] = []): () => Promise<void> {
@@ -587,7 +691,17 @@ function registerToolChecks(pi: ExtensionAPI, decide: (id: string) => ItemDecisi
 	});
 }
 
-function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishStart?: (ctx: ExtensionContext) => Promise<void>): void {
+function registerSpawnCheck(pi: ExtensionAPI, tree: () => Tree | undefined): void {
+	pi.on("before_subagent_spawn", async (event, ctx) => {
+		const t = tree();
+		if (!t) return undefined;
+		return spawn(t, event, spec => ctx.models.resolve(spec) ?? globModel(spec, ctx.models.list()));
+	});
+}
+
+/** `onTree`: runs once the session has its entry in a tree, also in a later tree (the first session closed, a new one started). */
+function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishStart?: (ctx: ExtensionContext) => Promise<void>, onTree?: (tree: Tree) => Promise<void>): void {
+	let own: { tree: Tree; entry: Entry } | undefined;
 	// The main session's wait for omp's first background model refresh (dev/spheres/design-history.md "A model list that grows" §2).
 	let refresh: AbortController | null = null;
 	pi.on("session_start", async (_event, ctx) => {
@@ -595,13 +709,21 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishSta
 		try {
 			const t = tree();
 			if (!t) return;
-			const filterTools = activeToolFilter(pi, id => itemDecision(t.classContext.spheresFile, t.state.allow, t.state.deny, { kind: "tool", id }).open, pi.getActiveTools());
+			const filterTools = activeToolFilter(pi, id => {
+				const current = own?.tree ?? t;
+				return itemDecision(current.classContext.spheresFile, current.state.allow, current.state.deny, { kind: "tool", id }).open;
+			}, pi.getActiveTools());
 			const entry: Entry = {
 				id: ctx.agent.id,
 				main,
 				selector: main ? "@default" : childSelector(ctx.sessionManager.getEntries()),
 				model: () => ctx.models.current(),
 				resolve: spec => ctx.models.resolve(spec),
+				resolveWritten: spec => {
+					const setting = lookup("modelRoles") as unknown as { get(s: unknown): Record<string, string> | undefined } | undefined;
+					const value = setting?.get(pi.pi.settings)?.[spec.slice(1)];
+					return value ? ctx.models.resolve(value) : undefined;
+				},
 				setModel: m => pi.setModel(asModel(m)),
 				notify: (line, kind) => (ctx.hasUI ? ctx.ui.notify(line, kind) : pi.logger.warn(line)),
 				filterTools,
@@ -617,6 +739,8 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishSta
 				await register(t, entry);
 				await filterTools();
 			}
+			own = { tree: t, entry };
+			await onTree?.(t);
 			trace({ role: "tree", event: "session", id: entry.id, main, selector: entry.selector, sessions: t.sessions.size });
 		} finally {
 			if (main) await finishStart?.(ctx);
@@ -632,13 +756,15 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishSta
 		if (!t) return undefined;
 		return touch(t, event.toolName, event.input, ctx.cwd);
 	});
-	pi.on("before_subagent_spawn", async (event, ctx) => {
-		const t = tree();
-		if (!t) return undefined;
-		return spawn(t, event, spec => ctx.models.resolve(spec) ?? globModel(spec, ctx.models.list()));
-	});
+	registerSpawnCheck(pi, tree);
 	pi.on("before_agent_start", async (_event, ctx) => {
 		const t = tree();
+		if (t && own && own.tree !== t) {
+			own.tree = t;
+			await register(t, own.entry);
+			await onTree?.(t);
+			await own.entry.filterTools?.();
+		}
 		const entry = t?.sessions.get(ctx.agent.id);
 		if (t && entry) {
 			// A later refresh of omp's list (dev/spheres/design-history.md "A model list that grows" §9): a changed count queues the check first.

@@ -64,7 +64,8 @@ function RunLayer.recipes(text: string): { string }
 	local seen: { [string]: boolean } = {}
 	for line in string.gmatch(text, "[^\n]+") do
 		if string.find(line, ":=", 1, true) then continue end
-		local name = string.match(line, "^@?([%a_][%w_%-]*)[^:#]*:%s*$") or string.match(line, "^@?([%a_][%w_%-]*)[^:#]*:[^=]")
+		-- `%f`: the name is not given back a character at a time to the rest.
+		local name = string.match(line, "^@?([%a_][%w_%-]*)%f[^%w_%-][^:#]*:%s*$") or string.match(line, "^@?([%a_][%w_%-]*)%f[^%w_%-][^:#]*:[^=]")
 		if name ~= nil and name ~= "set" and name ~= "import" and name ~= "export" and name ~= "alias" and name ~= "mod" and not seen[name] then
 			seen[name] = true
 			table.insert(out, name)

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { ReplaceError } from "./apply.ts";
 import { type ModelName, type PatternSource, type PolicyPlan, type RoleResolver, type ModelRule, itemDecision, modelAllowed, ruleOf, type Write } from "./plan.ts";
-import { type ClassContext, classify, startState, toolPaths, type Touch, transition, type TreeState } from "./touch.ts";
+import { type ClassContext, classify, startState, type ToolPath, toolPaths, type Touch, transition, type TreeState } from "./touch.ts";
 import type { DegradedReason, UnavailableReason } from "./policy-state.ts";
 
 // The touch rule at run time (dev/spheres/design-history.md "The touch rule at run time (brief 3B1)"). One Tree per process,
@@ -21,6 +21,8 @@ export interface Entry {
 	selector: string;
 	model(): ModelRef | undefined;
 	resolve(spec: string): ModelRef | undefined;
+	/** The role as the settings that the tree writes give it: an ACP session's own settings are a clone. */
+	resolveWritten?(spec: string): ModelRef | undefined;
 	setModel(model: ModelRef): Promise<boolean>;
 	notify(line: string, kind: "info" | "warning"): void;
 	filterTools?(): Promise<void>;
@@ -165,13 +167,16 @@ async function limited(t: Tree, entry: Entry, model: ModelRef): Promise<boolean>
 
 /** The allowed model of a selector under a rule, or null. A resolve that throws gives null. */
 function strict(t: Tree, entry: Entry, rule: ModelRule): ModelRef | null {
-	let m: ModelRef | undefined;
-	try {
-		m = entry.resolve(entry.selector);
-	} catch {
-		return null;
+	for (const resolve of [entry.resolve, entry.resolveWritten]) {
+		let m: ModelRef | undefined;
+		try {
+			m = resolve?.(entry.selector);
+		} catch {
+			continue;
+		}
+		if (m && modelAllowed(t.name(m), rule)) return m;
 	}
-	return m && modelAllowed(t.name(m), rule) ? m : null;
+	return null;
 }
 
 function mainEntry(t: Tree): Entry | undefined {
@@ -239,8 +244,16 @@ export function noModelPolicy(t: Tree): boolean {
 		d.deny.every(name => !reg.lists[name]?.items.some(item => item.startsWith("model:") || item.startsWith("provider:")))));
 }
 
+/**
+ * A session that starts in a folder other than the tree's start folder counts as a touch of that folder:
+ * the folder's denies join the tree, and an allow that the folder does not have drops.
+ */
+export function join(t: Tree, folder: string): Promise<Decision | undefined> {
+	return touch(t, "session in", {}, folder, [{ path: folder, tree: false, field: "session.cwd" }]);
+}
+
 /** `tool_call`: dev/spheres/design-history.md §4. Never throws: a throw of its own blocks the tool with the message. */
-export function touch(t: Tree, tool: string, input: unknown, cwd: string): Promise<Decision | undefined> {
+export function touch(t: Tree, tool: string, input: unknown, cwd: string, touched?: readonly ToolPath[]): Promise<Decision | undefined> {
 	const toolDecision = () => {
 		const d = itemDecision(t.classContext.spheresFile, t.state.allow, t.state.deny, { kind: "tool", id: tool });
 		return d.open ? undefined : { block: true as const, reason: `simul-spheres: ${tool} is closed by list ${d.list} (${d.reason})` };
@@ -264,7 +277,7 @@ export function touch(t: Tree, tool: string, input: unknown, cwd: string): Promi
 			if (Date.now() - queued > t.queueMs) return { block: true, reason: `simul-spheres: the touch check waited more than ${t.queueMs / 1000} s for earlier checks; the ${tool} call is blocked` };
 			if (t.broken) return { block: true, reason: `simul-spheres: the model policy of this session tree is broken (${t.broken}); every tool call is blocked until /new or a restart` };
 			if (idle(t)) return unchanged();
-			const paths = toolPaths(tool, input, cwd, { home: t.home, exists: p => fs.existsSync(p) });
+			const paths = touched ?? toolPaths(tool, input, cwd, { home: t.home, exists: p => fs.existsSync(p) });
 			const classes = classify(paths, t.classContext);
 			const unknown = classes.find(c => c.kind === "unknown");
 			if (unknown) {

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { digest, type Plan } from "../src/move/common.ts";
-import { changesFixture, fixture, manualFixture, moveClock, put, type Fixture } from "./move-fixture.ts";
+import { changesFixture, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -287,4 +287,57 @@ test("configuration search skips stores and inactive releases but keeps live ref
 	const found = p.found.filter(row => row.file.startsWith(`${config}/`) || row.file.startsWith(`${agent}/`));
 	expect(found.map(row => row.file)).toEqual([...live.map(file => path.join(config, file)), path.join(agent, "rules", "live.md")].sort());
 	expect(p.searched.coverage).toEqual(expect.arrayContaining([{ root: agent, complete: true }, { root: config, complete: true }]));
+});
+
+test("an ordinary project's remotes cost one git call, and other shapes still ask git where they are", () => {
+	f = fixture();
+	const { from, root, bin } = f;
+	repo(from);
+	const plain = path.join(root, "plain"), main = path.join(root, "main"), linked = path.join(root, "linked-wt"), damaged = path.join(root, "damaged");
+	for (const dir of [plain, main]) { repo(dir); git(dir, "remote", "add", "origin", from); }
+	git(main, "worktree", "add", "-qb", "linked-wt", linked);
+	fs.mkdirSync(path.join(damaged, ".git"), { recursive: true });
+	const log = path.join(root, "git-calls"), real = Bun.which("git")!;
+	put(path.join(bin, "git"), `#!/bin/sh\nprintf '%s %s\\n' "$PWD" "$1" >> '${log}'\nexec '${real}' "$@"\n`, 0o755);
+	const plan = f.plan([plain, linked, damaged]);
+	expect(plan.changes_complete).toBe(true);
+	expect(plan.changes.filter(change => change.kind === "remote").map(change => change.repo)).toContain(plain);
+	const calls = (dir: string) => fs.readFileSync(log, "utf8").trim().split("\n").filter(line => line.startsWith(`${dir} `)).map(line => line.slice(dir.length + 1));
+	expect(calls(plain)).toEqual(["config"]);
+	expect(calls(linked)).toContain("rev-parse");
+	expect(calls(damaged)).toEqual(["rev-parse"]);
+});
+
+test("a project whose repository Git does not open leaves the plan incomplete", () => {
+	f = fixture();
+	const { from, root, bin } = f;
+	const newer = path.join(root, "newer");
+	repo(newer);
+	git(newer, "remote", "add", "origin", from);
+	git(newer, "config", "core.repositoryformatversion", "99");
+	const refused = f.plan([newer]);
+	expect(refused.changes_complete).toBe(false);
+	expect(refused.refuse).toBe("changes_incomplete");
+	// A Git that cannot run (a Mac without its developer tools) exits 1 too.
+	const plain = path.join(root, "plain");
+	repo(plain);
+	git(plain, "remote", "add", "origin", from);
+	put(path.join(bin, "git"), "#!/bin/sh\necho 'xcrun: error: invalid active developer path' >&2\nexit 1\n", 0o755);
+	const broken = f.plan([plain]);
+	expect(broken.changes_complete).toBe(false);
+	expect(broken.refuse).toBe("changes_incomplete");
+});
+
+test("a repository Git passes over does not take the remotes of the one above it", () => {
+	f = fixture();
+	const { from, root } = f;
+	const outer = path.join(root, "outer"), inner = path.join(outer, "inner");
+	repo(outer); repo(inner);
+	for (const dir of [outer, inner]) git(dir, "remote", "add", "origin", from);
+	const objects = path.join(inner, ".git", "objects");
+	fs.chmodSync(objects, 0o600);
+	try {
+		const plan = f.plan([inner]);
+		expect(plan.changes.filter(change => change.kind === "remote")).toEqual([]);
+	} finally { fs.chmodSync(objects, 0o755); }
 });

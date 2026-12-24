@@ -10,7 +10,7 @@ export interface Edit { keys: Key[]; before: Value; after: Value; member?: strin
 export type Format = "policy" | "json" | "mcp" | "markdown" | "rule";
 
 export function parseKitJson(text: string, message: string): unknown {
-	try { return JSON.parse(text); }
+	try { return JSON.parse(text.replace(/^\uFEFF/, "")); }
 	catch { refuse(message); }
 }
 
@@ -18,7 +18,13 @@ export function checkRuleEdit(text: string, edits?: unknown) {
 	if (ruleSecrets(text).length || secretValue(edits)) refuse("Review this rule in an editor", "Open source");
 }
 
-export function document(text: string, format: Format) {
+export function document(text: string, format: Format): { data: Raw; render: () => string } {
+	// The JSON readers refuse a byte order mark. The text written back keeps it, except in the spheres file: its
+	// loaders refuse one too.
+	if (text.startsWith("\uFEFF") && format !== "markdown" && format !== "rule") {
+		const doc = document(text.slice(1), format);
+		return format === "policy" ? doc : { data: doc.data, render: () => `\uFEFF${doc.render()}` };
+	}
 	if (format === "mcp") {
 		const original: unknown = Bun.JSONC.parse(text);
 		if (!isMap(original)) refuse("Expected a JSON object");

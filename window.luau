@@ -212,7 +212,7 @@ local projects: { [string]: { name: string, home: string? } } = {}
 -- each is nil for a pane that reports none, which is asked again like any other.
 -- `drawn` is whether the pane had a surface at that read (nil when the read
 -- failed).
-local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number } } = {}
+local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number, shown: simul.Context? } } = {}
 -- When each listed omp was first seen bare (no model, no surface), by pane
 -- (`simul.undrawn`).
 local blank: { [number]: number } = {}
@@ -1219,12 +1219,27 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	local Feed = require("./lib/feed")
 	local Rewound = require("./lib/rewound")
 	local now = os.time()
-	for _, agent in list do
+	-- The budget reaches only some panes: waiting ones and those with a
+	-- rewound prompt first, then unread ones, then the oldest read.
+	local function read_at(agent: Agent): number
+		local held = contexts[agent.pane]
+		return if agent.state == "waiting_input" or Rewound.armed(agent.pane) or Rewound.held(agent.pane) ~= nil then -2
+			elseif held == nil then -1 else held.at
+	end
+	local order = table.clone(list)
+	table.sort(order, function(a: Agent, b: Agent): boolean
+		return read_at(a) < read_at(b)
+	end)
+	for _, agent in order do
 		if agent.state ~= "exited" and agent.state ~= "parked" then
 			live[agent.pane] = true
-			-- Keep the pane's undo records. Its surface returns only after wake.
-			if agent.sleep == "asleep" then continue end
 			local held = contexts[agent.pane]
+			-- Keep the pane's undo records. Its surface returns only after wake,
+			-- so its meter stays at what the card last showed.
+			if agent.sleep == "asleep" then
+				agent.context = if held then held.shown else nil
+				continue
+			end
 			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
 			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
 			local waiting = agent.state == "waiting_input"
@@ -1270,14 +1285,14 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- only source: it catches `/shake`, which sends no event. An older
 			-- extension wrote the context only on an event or its 60 s
 			-- heartbeat (probe, omp 18.20.0, 2026-11-13: omp's line at 31.7 %
-			-- while the feed still said 72.3 %), so for it omp's own meter, read
-			-- in the last two rounds, still beats the feed.
-			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
+			-- while the feed still said 72.3 %), so for it omp's own meter, as
+			-- last read, still beats the feed.
 			if feed_context ~= nil and feed_context.polled then
 				agent.context = feed_context
 			else
-				agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
+				agent.context = if held and held.context then held.context else feed_context
 			end
+			if held then held.shown = agent.context end
 			-- The feed says whether the composer is empty (§4.14); the ghost
 			-- text itself is display, read from the screen.
 			agent.prediction = if held then simul.prediction(held.composer, agent.state, Feed.composer(if facts ~= nil then facts.feed else nil, now)) else nil
@@ -1492,8 +1507,10 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 				-- The mark's time is the dismissal's (lib/snooze.luau
 				-- `dismissed_before_wake`): without it a dismissal inside the
 				-- alert time returned the card at each poll (0.379.2). Its
-				-- alert setting is not stored: the current one counts.
-				local done_at = if ok_done then Background.done_at(done, pane, entry.seen) else nil
+				-- alert setting is not stored: the current one counts. A
+				-- snooze keeps its own.
+				local snooze = if ok_done then Background.snoozed(done, pane, entry) else nil
+				local done_at = if snooze ~= nil then snooze.at elseif ok_done then Background.done_at(done, pane, entry.seen) else nil
 				table.insert(out, {
 					pane = pane,
 					state = "parked",
@@ -1508,6 +1525,12 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					alert = false,
 					dismissed = if done_at ~= nil then true else nil,
 					dismissed_at = done_at,
+					dismissed_alert = if snooze ~= nil then snooze.setting else nil,
+					snoozed = if snooze ~= nil then true else nil,
+					snooze_alert = if snooze ~= nil then snooze.alert else nil,
+					snoozed_at = if snooze ~= nil then snooze.at else nil,
+					snooze_group = if snooze ~= nil then snooze.group else nil,
+					snooze_panes = if snooze ~= nil then snooze.panes else nil,
 					parked = true,
 					unlisted = true,
 					parked_state = if entry.working == true then "working" else "idle",
@@ -1602,7 +1625,9 @@ local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
 	versions_latest = found.latest
 	for _, agent in list do
 		if agent.state ~= "exited" and (locals == nil or locals[agent.pane] == true or agent.state == "parked") then
-			agent.launch = found.panes[agent.pane]
+			-- The host keeps a pane's launch until its next look: a pane that
+			-- runs another agent now has none.
+			agent.launch = if simul.other_agent(agent.program) then nil else found.panes[agent.pane]
 			agent.latest = found.latest
 		end
 	end
@@ -2217,7 +2242,7 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "turns")
 	part()
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
@@ -2231,6 +2256,7 @@ local function poll(cx: WindowCx)
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil,
 			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil,
 			guessed = if facts ~= nil then facts.guessed else nil,
+			cleared_at = if facts ~= nil then Feed.cleared_at(facts) else nil,
 			remote = locals ~= nil and not locals[item.pane],
 			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
@@ -2357,16 +2383,22 @@ local function poll(cx: WindowCx)
 	-- After a safe point, take dismissals and finished turns from fresh state.
 	-- A card built before another window stored the pane's exit acts on the
 	-- spell the exit holds (`simul.acted`).
+	-- An unlisted agent takes a dismissal or snooze another window keeps in
+	-- `since` at every poll, unless its own done mark is newer, or a turn
+	-- ended after it (`needs`, with lib/background.luau's 2 s of slack).
 	local current = times
 	if waited then
 		local ok, raw = require("./lib/kv").fresh(tern, SINCE_KEY)
 		if ok then current = simul.since(raw) end
-		for _, agent in list do
+	end
+	for _, agent in list do
+		if waited or agent.unlisted then
 			local entry = current[tostring(agent.pane)]
 			if entry ~= nil and agent.state ~= "exited" then
 				entry = simul.acted(entry)
 			end
-			if entry ~= nil then
+			if entry ~= nil and (not agent.unlisted or (entry.dismissed == true and (entry.dismissed_at or 0) >= (agent.dismissed_at or 0)
+				and not (agent.from == "working" and agent.since > (entry.dismissed_at or 0) + 2))) then
 				agent.read = entry.read
 				agent.dismissed = entry.dismissed
 				agent.dismissed_at = entry.dismissed_at
@@ -3229,6 +3261,16 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			fixture.snooze_alert(agent.pane, alert)
 		else
 			Cross.change_since(function(since) return simul.snooze_alert(since, agent.pane, alert) end)
+			if agent.unlisted then
+				local Background = require("./lib/background")
+				Cross.change(Background.DONE_KEY, function(raw)
+					local snooze = Background.snooze_of(raw, agent.pane)
+					if snooze == nil then return require("./lib/kv").KEEP end
+					local changed = require("./lib/kv").shallow(snooze)
+					changed.alert = alert
+					return Background.mark_snooze(raw, agent.pane, changed, os.time())
+				end)
+			end
 		end
 		agent.snooze_alert = alert
 	elseif mode == "wake" then
@@ -3267,7 +3309,12 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			-- Tern does not list it, so it has no `since` entry: its done goes
 			-- where a closed window's agent's does (lib/background.luau).
 			local Background = require("./lib/background")
-			Cross.change(Background.DONE_KEY, function(raw) return Background.mark_done(raw, agent.pane, os.time()) end)
+			Cross.change(Background.DONE_KEY, function(raw)
+				local now = os.time()
+				if mode ~= "snooze" then return Background.mark_done(raw, agent.pane, now) end
+				return Background.mark_snooze(raw, agent.pane, { at = now, alert = alert, setting = settings.snooze_alert,
+					group = if group ~= nil then group.id else nil, panes = if group ~= nil then group.panes else nil }, now)
+			end)
 		else
 			Cross.change_since(function(stored)
 				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
@@ -3787,14 +3834,11 @@ local function attempt(call: () -> ()): (boolean, string?)
 	return ok, if ok then nil else plain_error(err)
 end
 
--- omp's follow-up chord (`app.message.followUp`, default ⌃Q or ⌃⏎), as the
--- byte the pane's terminal gets for ⌃Q.
-local FOLLOW_UP_KEY = "\x11"
-
 -- omp's composer in the pane, read fresh right before text goes into it, or
 -- why it has none to show: a failed read, a read that left out the part of
 -- the dock it may be in (`simul.CUT_READ`), or a pane with no omp composer.
-local function read_composer(cx: any, pane: number): (simul.Composer?, string?)
+-- The third value is the dock as read (`simul.elsewhere`).
+local function read_composer(cx: any, pane: number): (simul.Composer?, string?, any)
 	local ok, tree = pcall(function()
 		return cx.session:surface(pane, simul.DOCK_READ)
 	end)
@@ -3803,9 +3847,9 @@ local function read_composer(cx: any, pane: number): (simul.Composer?, string?)
 	end
 	local field = simul.composer(tree)
 	if field ~= nil then
-		return field, nil
+		return field, nil, tree
 	end
-	return nil, if simul.cut(tree) then simul.CUT_READ else "its pane shows no omp composer"
+	return nil, if simul.cut(tree) then simul.CUT_READ else "its pane shows no omp composer", tree
 end
 
 -- omp's BTW sheet (a /btw answer, `simul.btw_close`) holds Tern's `ask`
@@ -3829,12 +3873,18 @@ end
 -- replaces the field's whole text, its offsets in UTF-16 units). With
 -- `rewound` (the prompt a rewind gave back that the card's text stands
 -- for, lib/rewound.luau `Rewound.key`), that prompt does not come back.
-local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> (), rewound: string?): (boolean, string?)
+local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> (), rewound: string?, follow_up: boolean?): (boolean, string?)
 	local Rewound = require("./lib/rewound")
 	if Rewound.rewinding(pane) then
 		return false, Rewound.WAIT
 	end
-	local field, why = read_composer(cx, pane)
+	local field, why, dock = read_composer(cx, pane)
+	-- A sleeping pane's frozen dock proves nothing about where omp sends.
+	local listed = Model.by_pane(agents, pane)
+	local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, if follow_up then nil else simul.submit_use(text))
+	if away ~= nil then
+		return false, away
+	end
 	if field == nil then
 		return false, why
 	end
@@ -3848,6 +3898,8 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	local saved = field.text
 	local consumed = Rewound.consumes(pane, saved, rewound)
 	local back = if consumed then "" else saved
+	-- Made before the send: it notes the receipts omp has so far.
+	local watch = require("./lib/draft_back").watch(tern, pane, text, back, listed)
 	local ok, err = attempt(function()
 		close_btw(cx, pane)
 		local saved_len = Ask.utf16_len(saved)
@@ -3859,6 +3911,12 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	end)
 	if ok and consumed then
 		Rewound.forget(pane)
+	end
+	if ok and watch ~= nil then
+		watch(function(cx: any): simul.Composer?
+			local field = read_composer(cx, pane)
+			return field
+		end)
 	end
 	return ok, err
 end
@@ -3929,7 +3987,15 @@ local real_verbs = {
 		-- submits: only `cx.agents:ask` wakes the pane and keeps the text.
 		local listed = Model.by_pane(agents, pane)
 		local asleep = listed ~= nil and listed.sleep == "asleep"
-		local field = if literal or asleep then nil else read_composer(cx, pane)
+		local field = nil
+		if not asleep then
+			local found, _, dock = read_composer(cx, pane)
+			local away = simul.elsewhere(dock, simul.submit_use(text))
+			if away ~= nil then
+				return false, away
+			end
+			field = if literal then nil else found
+		end
 		local typed = if field ~= nil then field.text else ""
 		-- The prompt a rewind gave back (lib/rewound.luau), when the card's
 		-- text stands for it, is no text you began: the send takes its place,
@@ -3985,15 +4051,33 @@ local real_verbs = {
 	end,
 	follow_up = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		-- omp's `app.message.followUp` chord (⌃Q unless its keybindings say
+		-- otherwise): another key would leave the text in omp's field.
+		local OmpKeys = require("./lib/omp_keys")
+		local found, record = pcall(tern.kv.get, "omp_keys")
+		-- The pane's own omp names its keys in its feed; kv holds those of
+		-- whichever omp wrote last.
+		local listed = Model.by_pane(agents, pane)
+		local session = if listed ~= nil then listed.omp_session else nil
+		local feed = if session ~= nil then require("./lib/feed").read_file(tern, session) else nil
+		if type(feed) == "table" and (feed.pane == nil or feed.pane == pane) and type(feed.keys) == "table" then
+			found, record = true, feed.keys
+		end
+		local _, bytes = OmpKeys.typeable(OmpKeys.read(if found then record else nil).follow_up)
+		if bytes == nil then
+			return false, "Simul cannot type omp's follow-up key: send the follow-up in the pane"
+		end
 		return through_composer(cx, pane, text, function(_field: simul.Composer)
-			cx:run(pane, FOLLOW_UP_KEY)
-		end, rewound)
+			cx:run(pane, bytes :: string)
+		end, rewound, true)
 	end,
-	-- omp's Edit puts its newest queued message before the composer's text,
-	-- on a line of its own (omp 18.16 `handleDequeue`: the two joined by a
-	-- blank line, a blank composer left out); one `edit` then puts back what
-	-- was typed there, so the message leaves omp (the events reach omp in
-	-- order, as in through_composer).
+	-- omp's Edit puts its newest queued message before the composer's text
+	-- (omp 19.8.14 `#restoreEntriesToEditor`: the two joined by a blank line,
+	-- an empty composer left out; a follow-up into an empty composer comes as
+	-- `=> text`, a builtin command or a skill as typed). One `edit` then puts
+	-- back what was typed there, so the message leaves omp (the events reach
+	-- omp in order, as in through_composer). omp drops an edit whose `len` is
+	-- not its field's, so of the two for an empty composer one applies.
 	recall = function(cx: any, pane: number, text: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local ok, tree = pcall(function()
@@ -4006,6 +4090,10 @@ local real_verbs = {
 		-- gives back whichever row it is on.
 		if simul.cut(tree) then
 			return false, simul.CUT_READ
+		end
+		local away = simul.elsewhere(tree)
+		if away ~= nil then
+			return false, away
 		end
 		local field = simul.composer(tree)
 		if field == nil then
@@ -4060,6 +4148,10 @@ local real_verbs = {
 		end)
 		if not docked or simul.cut(dock) then
 			return false, "its pane cannot be read"
+		end
+		local away = simul.elsewhere(dock)
+		if away ~= nil then
+			return false, away
 		elseif #simul.queue(dock) > 0 then
 			return false, "omp holds queued messages: let them go first"
 		end
@@ -4401,9 +4493,13 @@ local real_verbs = {
 	-- nothing is sent.
 	interrupt = function(cx: any, pane: number): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		local field, why = read_composer(cx, pane)
+		local field, why, dock = read_composer(cx, pane)
+		local listed = Model.by_pane(agents, pane)
+		local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, "stop")
+		if away ~= nil then
+			return false, away
+		end
 		if why == simul.CUT_READ then
-			local listed = Model.by_pane(agents, pane)
 			if (tern :: any).git == nil or (listed ~= nil and listed.sleep == "asleep") then
 				return false, why
 			end
@@ -4853,6 +4949,15 @@ local real_verbs = {
 	-- 2026-11-02, also with the agent's tab in the background).
 	keys = function(cx: any, pane: number, text: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		-- omp's model and thinking chords change the subagent it shows.
+		local listed = Model.by_pane(agents, pane)
+		if listed == nil or listed.sleep ~= "asleep" then
+			local _, _, dock = read_composer(cx, pane)
+			local away = simul.elsewhere(dock, "keys")
+			if away ~= nil then
+				return false, away
+			end
+		end
 		return attempt(function()
 			cx:run(pane, text)
 		end)
@@ -5216,7 +5321,8 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 			if stored == nil and agent.unlisted then
 				local Background = require("./lib/background")
 				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-				stored = if ok then Background.done_at(raw, pane, nil) else nil
+				local snooze = if ok then Background.snooze_of(raw, pane) else nil
+				stored = if snooze ~= nil then snooze.at elseif ok then Background.done_at(raw, pane, nil) else nil
 			end
 			if stored ~= nil and stored > at then
 				return

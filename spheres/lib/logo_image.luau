@@ -91,7 +91,9 @@ local function svg_size(text: string): (number?, number?)
 	local tag = string.match(text, "^[^>]*", at) :: string
 	if string.find(text, "</" .. string.gsub(root, "%-", "%%-") .. "%s*>", at) == nil then return nil, nil end
 	local function length(name: string): number?
-		local digits, unit = string.match(attribute(tag, name) or "", "^%s*([%d%.]+)%s*(%a*)%s*$")
+		-- The rest is checked apart: `%s*(%a*)%s*$` is quadratic in a long run of spaces.
+		local digits, unit, rest = string.match(attribute(tag, name) or "", "^%s*([%d%.]+)%s*(%a*)(.*)$")
+		if rest == nil or string.find(rest, "%S") then return nil end
 		local value, by = tonumber(digits or ""), UNITS[unit or ""]
 		return if value and by then value * by else nil
 	end

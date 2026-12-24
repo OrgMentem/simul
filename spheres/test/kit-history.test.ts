@@ -71,6 +71,91 @@ test("An older change that no later one touched is undone exactly, and the newer
 	} finally { f.close(); }
 });
 
+test("A field edit and its Undo keep a byte order mark, extended attributes and an access list", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "first"), servers = path.join(f.a, ".mcp.json");
+		write(file, `\uFEFF${read(file).replaceAll("\n", "\r\n")}`);
+		write(servers, '\uFEFF{\n  "mcpServers": { "one": { "command": "run" } }\n}\n');
+		const run = (...argv: string[]) => {
+			const p = Bun.spawnSync(argv, { stdout: "pipe", stderr: "pipe" });
+			expect(p.exitCode).toBe(0);
+			return p.stdout.toString();
+		};
+		const mac = process.platform === "darwin";
+		if (mac) for (const target of [file, servers]) {
+			run("/usr/bin/xattr", "-w", "user.kit-test", "kept", target);
+			run("/bin/chmod", "+a", "everyone allow read", target);
+		}
+		const kept = () => mac ? [file, servers].map(target => [run("/usr/bin/xattr", "-p", "user.kit-test", target),
+			run("/bin/ls", "-le", target).includes("everyone allow read")]) : [];
+		const before = snapshot(f), attributes = kept();
+		const skillEdit = edit(f, file, "Changed");
+		const serverEdit = f.plan({ op: "edit", path: servers, name: "one", kind: "mcp", fields: { command: "other" } });
+		f.apply(serverEdit);
+		for (const changed of [file, servers]) expect(fs.readFileSync(changed).subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+		expect(read(file)).toContain('description: "Changed"');
+		expect(kept()).toEqual(attributes);
+		f.undo(serverEdit);
+		f.undo(skillEdit);
+		expect(snapshot(f)).toEqual(before);
+		expect(kept()).toEqual(attributes);
+	} finally { f.close(); }
+});
+
+test("A spheres file with a byte order mark takes a new sphere, and Undo gives its bytes back", () => {
+	const f = fixture();
+	try {
+		write(f.policy, `\uFEFF${read(f.policy)}`);
+		const before = read(f.policy);
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		// The loaders refuse a byte order mark, so the write leaves none.
+		expect(JSON.parse(read(f.policy)).spheres.map((sphere: { name: string }) => sphere.name)).toContain("clients");
+		f.undo(draft);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+test.skipIf(process.platform !== "darwin")("An access list that denies delete leaves no scratch file, and Finish runs without it", () => {
+	const f = fixture();
+	const chmod = (...argv: string[]) => expect(Bun.spawnSync(["/bin/chmod", ...argv]).exitCode).toBe(0);
+	const file = skill(f.a, "first"), dir = path.dirname(file);
+	const scratch = () => fs.readdirSync(dir).filter(name => name.startsWith(".kit-write-"));
+	try {
+		f.grant(f.a);
+		chmod("+a", "everyone deny delete", file);
+		const draft = f.plan({ op: "edit", path: file, fields: { description: "Changed" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"]).status).toBe(1);
+		expect(scratch()).toEqual([]);
+		// A death after the copy leaves the scratch file with the list: Finish removes it.
+		chmod("-N", file);
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		chmod("+a", "everyone deny delete", file);
+		const next = f.plan({ op: "edit", path: file, fields: { description: "Again" } });
+		expect(f.cli(["apply", next.id, next.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		expect(scratch()).toHaveLength(1);
+		chmod("-N", file);
+		expect(f.ok(["recover", next.id, "finish", "--yes"]).phase).toBe("done");
+		expect(scratch()).toEqual([]);
+		expect(read(file)).toContain('description: "Again"');
+	} finally {
+		for (const name of [file, ...scratch().map(name => path.join(dir, name))]) Bun.spawnSync(["/bin/chmod", "-N", name]);
+		f.close();
+	}
+});
+
+test("A spheres file with a byte order mark and a key twice stays as it is", () => {
+	const f = fixture();
+	try {
+		const text = `\uFEFF${read(f.policy).replace("{", '{ "note": 1, "note": 2,')}`;
+		write(f.policy, text);
+		f.refuse(["plan", "-"], /is there twice/, { op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
+		expect(read(f.policy)).toBe(text);
+	} finally { f.close(); }
+});
+
 test("A later change to the same file blocks the older Undo and nothing changes", () => {
 	const f = fixture();
 	try {
@@ -108,6 +193,120 @@ test("Undoing the older of two denies in one sphere takes back only its own memb
 		expect(history(f).map(row => [named(row), row.blocked])).toEqual([["second", undefined]]);
 		f.undo({ ...older, id: history(f)[0].id });
 		expect(lists(f).items["Off in a"]).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("A later deny of the same item elsewhere leaves the older deny its Undo", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const first = skill(f.a, "first");
+		json(f.policy, { version: 2, owner: "tools", lists: {},
+			spheres: f.spheres.map(sphere => ({ ...sphere, bundles: [f.a] })) });
+		const older = deny(f, first, "a");
+		deny(f, first, "b");
+		expect(history(f).map(row => row.blocked)).toEqual([undefined, undefined]);
+		f.undo(older);
+		expect(lists(f)).toEqual({ items: { "Off in b": ["skill:first"] }, deny: { a: [], b: ["Off in b"] } });
+	} finally { f.close(); }
+});
+
+test("A later sphere deny leaves an older project deny its Undo, and stays itself", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const installed = path.join(f.env.PI_CODING_AGENT_DIR, "extensions/simul-spheres.ts");
+		fs.mkdirSync(path.dirname(installed), { recursive: true });
+		fs.symlinkSync(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"), installed);
+		const first = skill(f.a, "first");
+		fs.mkdirSync(`${f.root}/ap/x`);
+		const older = f.plan({ op: "deny", path: first, inProjects: [`${f.root}/ap/x`] });
+		f.apply(older);
+		deny(f, first, "a");
+		f.undo(older);
+		const policy = JSON.parse(read(f.policy));
+		expect(Object.keys(policy.lists)).toEqual(["Off in a"]);
+		expect(policy.projects ?? {}).toEqual({});
+		expect(lists(f).deny).toEqual({ a: ["Off in a"], b: [] });
+	} finally { f.close(); }
+});
+
+test("An older deny stays refused when its sphere or a restriction got another list with the item", () => {
+	for (const change of [
+		(raw: { spheres: { deny?: string[] }[]; lists: Record<string, unknown> }) => {
+			raw.lists.Also = { items: ["skill:first"] };
+			raw.spheres[0].deny!.push("Also");
+		},
+		(raw: { spheres: { deny?: string[] }[]; lists: Record<string, unknown> }) => {
+			raw.lists.Only = { restricted: true, items: ["skill:first"] };
+		},
+	]) {
+		const f = fixture();
+		try {
+			f.grant(f.a);
+			const older = deny(f, skill(f.a, "first"), "a");
+			const raw = JSON.parse(read(f.policy));
+			change(raw);
+			json(f.policy, raw);
+			const before = read(f.policy);
+			expect(history(f)[0]).toMatchObject({ id: older.id, blocked: "changed" });
+			f.refuse(["undo", older.id, "--yes"], /decide first changed/);
+			expect(read(f.policy)).toBe(before);
+		} finally { f.close(); }
+	}
+});
+
+test("An older deny that only attached a list is refused once the list holds a later member", () => {
+	// A: the sphere's own Off list, through the cell's Deny. B: a list that another sphere uses, through Other list.
+	for (const list of ["Off in a", "Shared"]) {
+		const f = fixture();
+		try {
+			f.grant(f.a);
+			const first = skill(f.a, "first"), second = skill(f.a, "second");
+			json(f.policy, { version: 2, owner: "tools", lists: { [list]: { items: ["skill:first"] } },
+				spheres: f.spheres.map(sphere => sphere.name === "b" && list === "Shared" ? { ...sphere, deny: [list] } : sphere) });
+			const request = (file: string) => list === "Shared" ? { op: "other-list", list, action: "add", path: file, spheres: ["a"] }
+				: { op: "deny", path: file, spheres: ["a"] };
+			const older = f.plan(request(first));
+			f.apply(older);
+			f.apply(f.plan(request(second)));
+			const before = read(f.policy);
+			expect(history(f)[1]).toMatchObject({ id: older.id, blocked: "changed" });
+			f.refuse(["undo", older.id, "--yes"], /decide first changed/);
+			expect(read(f.policy)).toBe(before);
+		} finally { f.close(); }
+	}
+});
+
+test("An older deny that only attached a list is refused when another list of the sphere keeps the item closed", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres,
+			lists: { Shared: { items: ["skill:first"] }, L2: { items: ["skill:first"] } } });
+		const older = f.plan({ op: "other-list", list: "Shared", action: "add", path: first, spheres: ["a"] });
+		f.apply(older);
+		f.apply(f.plan({ op: "other-list", list: "L2", action: "add", path: second, spheres: ["a"] }));
+		const before = read(f.policy);
+		f.refuse(["undo", older.id, "--yes"], /decide first changed/);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+test("Undoing an allow keeps a later deny in a sphere that the allow gave a list", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres.map(sphere => ({ ...sphere, deny: ["Shared"] })),
+			lists: { Shared: { items: ["skill:first"] }, "Off in b": { items: ["skill:first"] } } });
+		const allow = f.plan({ op: "allow", path: first, spheres: ["a"] });
+		f.apply(allow);
+		deny(f, second, "b");
+		f.undo(allow);
+		expect(lists(f)).toEqual({ items: { Shared: ["skill:first"], "Off in b": ["skill:first", "skill:second"] },
+			deny: { a: ["Shared"], b: ["Shared", "Off in b"] } });
 	} finally { f.close(); }
 });
 

@@ -156,7 +156,6 @@ type Roster = {
 	-- The open card's last failed message read: its idle spell, the reads that
 	-- failed in it and when the last one did (os.time; `retry_due`).
 	failed_full: { pane: number, since: number, tries: number, at: number }?,
-	full_since: number?,
 	full_local: { key: string, has: boolean }?, -- the open card's spell and whether the host held its message at the last look (`full_moved`)
 	-- The empty stored outbox (its gen, "" for none) that this roster's lost
 	-- text requests wait under, since when, and the last look that saw it
@@ -2568,13 +2567,12 @@ local function ensure_full(roster: Roster)
 	if agent == nil or not shows_full(agent) or fixture.enabled or local_text(agent.pane, if agent.state == "waiting_input" then agent else nil) ~= nil or stale_now(roster) then
 		return
 	end
-	local full = ui.full
-	if full ~= nil and full.pane == agent.pane and roster.full_since ~= agent.since then
+	local full = C.full_of(ui, agent)
+	if full == nil and ui.full ~= nil and ui.full.pane == agent.pane then
 		-- A new idle spell: the answer is of an older turn.
 		ui.full, roster.failed_full = nil, nil
-		full = nil
 	end
-	if full ~= nil and full.pane == agent.pane and (full.text ~= nil or record_of(roster, full.id) ~= nil) then
+	if full ~= nil and (full.text ~= nil or record_of(roster, full.id) ~= nil) then
 		return
 	end
 	local failed = roster.failed_full
@@ -2588,8 +2586,7 @@ local function ensure_full(roster: Roster)
 	-- has none, and an older turn's text is not what it asked with.
 	local record = make_action(roster, "text", agent.pane, nil, if agent.state == "waiting_input" then { newest = true } else nil)
 	if record ~= nil then
-		ui.full = { pane = agent.pane, id = record.id, text = nil }
-		roster.full_since = agent.since
+		ui.full = { pane = agent.pane, since = agent.since, id = record.id, head = agent.text, text = nil }
 	elseif failed ~= nil and failed.pane == agent.pane and failed.since == agent.since then
 		-- A retry the outbox refused (full, or its write failed) waits its
 		-- wait again rather than being due at every look.
@@ -2616,8 +2613,8 @@ local function build_detail(roster: Roster): C.Detail?
 			earlier, after = Transcript.earlier(pane)
 		end
 		if text == nil and not fixture.enabled then
-			local full = ui.full
-			if full ~= nil and full.pane == pane and full.text ~= nil then
+			local full = C.full_of(ui, agent)
+			if full ~= nil and full.text ~= nil then
 				text, window_cut = full.text, full.cut == true
 			elseif roster.failed_full ~= nil and roster.failed_full.pane == pane and roster.failed_full.since == agent.since and not retries_left(roster.failed_full) then
 				unavailable = true
@@ -3153,10 +3150,10 @@ local btw_cached = 0
 -- reads never hold up another's. Returns whether the rows changed.
 local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
-local sub_files: { dir: string, files: { [string]: number } }? = nil
-local sub_listing, sub_reading = false, {} :: { [string]: boolean } -- folder -> a tail read runs
--- The folder last listed and when (`tern.now()`).
-local sub_look: { dir: string, at: number } = { dir = "", at = -math.huge }
+-- Each folder's last listing, so two windows' cards never replace each
+-- other's: a bounded map by folder (`Subagents.entry`).
+local sub_folders = Subagents.cache(8)
+local sub_reading: { [string]: boolean } = {} -- folder -> a tail read runs
 -- What the tails read, by the file's full path: its last tool call, whether its
 -- turn ended, and the record of its last tail (its mtime then, and when
 -- (`os.time()`) it began). One map, bounded, the least recently used out first
@@ -3179,22 +3176,23 @@ local function look_subs(roster: Roster): boolean
 	end
 	local here = dir :: string
 	local ms = tern.now()
-	if not sub_listing and (agent.state == "working" or sub_look.dir ~= here or ms - sub_look.at >= SUB_LIST_IDLE_MS) then
-		sub_listing = true
-		sub_look.dir, sub_look.at = here, ms
+	local folder = Subagents.entry(sub_folders, here)
+	if not folder.listing and (agent.state == "working" or folder.listed_at == nil or ms - folder.listed_at >= SUB_LIST_IDLE_MS) then
+		folder.listing = true
+		folder.listed_at = ms
 		local now = os.time()
 		local since = Subagents.since(Transcript.turn_start(pane), agent.state == "working", now)
 		local started = pcall(tern.process.run, Subagents.argv(here, since, now), { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
-			sub_listing = false
+			folder.listing = false
 			if result.status == 0 then
-				sub_files = { dir = here, files = Subagents.parse_stat(result.stdout, here) }
+				folder.files = Subagents.parse_stat(result.stdout, here)
 			end
 		end)
 		if not started then
-			sub_listing = false
+			folder.listing = false
 		end
 	end
-	local listed = if sub_files ~= nil and sub_files.dir == here then sub_files.files else {}
+	local listed = folder.files or {}
 	local tasks: { [string]: string } = {}
 	for _, sub in Transcript.subagents(pane) or {} do
 		if sub.task ~= nil then
@@ -3372,16 +3370,7 @@ local function tick()
 		local guard, now = require("./lib/update_auto"), os.time()
 		local ok_busy, idle = true, false
 		if tern.runtime.os ~= "ios" and (any_roster ~= nil or tern.fs.exists(tern.plugin.data .. guard.BUSY_MARKER)) then
-			local busy = false
-			for _, open in rosters do
-				local ui = open.ui
-				-- The new-agent prompt belongs to its sheet.
-				if ui.sheet ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then busy = true; break end
-				for _, draft in ui.drafts do
-					if Reply.typed(draft) ~= "" then busy = true; break end
-				end
-				if busy then break end
-			end
+			local busy = guard.holds(rosters, Reply.typed, SphereView.mode.get)
 			ok_busy, idle = pcall(guard.publish_busy, tern, now, busy)
 			if not ok_busy then warn_once("update_busy", "cannot report whether Simul is busy", tostring(idle)) end
 		end
@@ -3971,10 +3960,7 @@ local function begin_quick(roster: Roster, n: number, part: string?, inactive: b
 	sheet.sel = #Sheets.SETTINGS + n
 	-- What a close could not save (lib/v_sheets.luau `leave`), while its
 	-- place still holds the action it was opened on; it opens with its error.
-	local draft = require("./lib/form_drafts").take(roster.ui, require("./lib/form_drafts").quick_key(n, a ~= nil))
-	if draft ~= nil and a ~= nil and (draft.was == nil or draft.was.label ~= a.label or draft.was.prompt ~= a.prompt) then
-		draft = nil
-	end
+	local draft = require("./lib/form_drafts").take(roster.ui, require("./lib/form_drafts").quick_key(a))
 	extra.qa_error = if draft ~= nil then draft.error else nil
 	local when: { [string]: boolean } = {}
 	for _, w in if a ~= nil then a.when else { "turn" } do
@@ -3989,7 +3975,7 @@ local function begin_quick(roster: Roster, n: number, part: string?, inactive: b
 			mode = if a ~= nil and a.mode == "after" then "after" else "now",
 		}
 	-- The action it opened on (nil: a new one): a save writes only what
-	-- changed, and only while its place still holds this action (commit_quick).
+	-- changed, to the line that holds this action then (commit_quick).
 	extra.edit.was = if a ~= nil then C.copy_actions({ a })[1] else nil
 	extra.part = if inactive then nil else part or "label"
 	focus_field(roster, sheet, "quick")
@@ -3999,6 +3985,7 @@ end
 
 -- Saves the edited quick action through Contracts.action: a label alone sends
 -- itself, a prompt alone is its own label, two empty fields remove it.
+-- The edit follows its action when another window moved it.
 -- False when the save failed: the edit stays open.
 function commit_quick(roster: Roster): boolean
 	local sheet = roster.ui.sheet
@@ -4039,9 +4026,14 @@ function commit_quick(roster: Roster): boolean
 		return true
 	end
 	-- Its place holds another action now (a move or a save in another
-	-- window): the edit never lands on it.
+	-- window): the edit goes where its action is, never onto another.
 	if was ~= nil and not same(list[n], was) then
-		return failed("Not saved: this action changed in another window")
+		local at: number? = nil
+		for i, x in list do
+			if same(x, was) then at = i; break end
+		end
+		if at == nil then return failed("Not saved: this action changed in another window") end
+		n = at
 	end
 	if a == nil then
 		local removed = list[n]
@@ -4960,6 +4952,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		-- plain text: the block cannot tell omp from another agent, and the
 		-- window sends omp's code through its composer whichever way it is.
 		mode = "steer"
+	elseif mode == nil and prompt ~= nil then
+		-- Simul's own words (a crew's Land) are not in the field, so a choice
+		-- of mode could not send them: they wait for the turn to end.
+		mode = "follow_up"
 	elseif mode == nil then
 		ui.choosing = pane
 		reveal_reply(roster, agent)
@@ -7425,8 +7421,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- The last message only: never a cancelled ask's posts.
 				text = if fixture.enabled then local_text(agent.pane)
 					elseif Transcript.finished(agent.pane) then Transcript.full_final_text(agent.pane) else nil
-				if text == nil and ui.full ~= nil and ui.full.pane == agent.pane then
-					text = ui.full.text
+				if text == nil then
+					text = C.full_message(ui, agent)
 				end
 				if text ~= nil then
 					text, shortened = cut_text(text)
@@ -8090,9 +8086,9 @@ end
 
 -- A click on an editor arrives as a focus event: the editor is now active.
 local function on_focus(roster: Roster, id: string)
-	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
-	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
 	local ui = roster.ui
+	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
+	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(ui, Search.current(roster, os.time()), cold_pane)) end
 	-- A tap in a reply field closes the choice after a send (lib/v_card.luau
 	-- `mode_row`); the field keeps the text and the arrow comes back.
 	if ui.choosing ~= nil and string.find(id, "%.reply%.editor$") ~= nil then
@@ -8233,11 +8229,8 @@ local function on_focus(roster: Roster, id: string)
 		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.g(%d+)%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane ~= nil then
-		local pane = tonumber(dialog_pane) :: number
-		if ui.view == "agents" then
-			local crew = Route.Crew.find(list, pane)
-			if crew ~= nil then pane = Route.Crew.picked(ui, crew); dialog_pane = tostring(pane) end
-		end
+		local pane = Route.Crew.of_card(ui, list, tonumber(dialog_pane) :: number)
+		dialog_pane = tostring(pane)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		local form_field = tonumber(string.match(field_key, "^f(%d+)$"))
 		if agent == nil then
@@ -8287,10 +8280,7 @@ local function on_focus(roster: Roster, id: string)
 		or string.match(id, "%.a(%d+)%.note%.b%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.note%.b%.drop%.tap%.editor$"))
 	local pane = cleared or noted or tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
-	if pane ~= nil and ui.view == "agents" then
-		local crew = Route.Crew.find(list, pane)
-		if crew ~= nil then pane = Route.Crew.picked(ui, crew) end
-	end
+	if pane ~= nil then pane = Route.Crew.of_card(ui, list, pane) end
 	if pane == nil then
 		return -- not an editor of ours
 	end
@@ -8536,7 +8526,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		carousel = Carousel.new(),
 		pastes = 0,
 		pasting = {},
-		full_since = nil,
 		lost_seen = nil,
 		scroll_box = nil,
 		scroll_flash = nil,
@@ -9622,7 +9611,7 @@ tern.block.define("roster", {
 			end
 		elseif ev.ev == "edit" then
 			local cold_pane = tonumber(string.match(ev.id or "", "%.a(%d+)%.reply%."))
-			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
+			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, Search.current(roster, os.time()), cold_pane)) end
 			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)

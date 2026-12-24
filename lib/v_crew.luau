@@ -56,6 +56,11 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 	crew = Crew.shown(ui, crew)
 	local pane = if ui.crew_pick ~= nil then ui.crew_pick[crew.root] else nil
 	if pane ~= nil and table.find(crew.members, pane) ~= nil then return pane end
+	-- While a field of the open card is open (a key, the pen, a quote), its
+	-- member stays: another that starts to need you does not take the card
+	-- from the text you type.
+	local editing = ui.editing
+	if ui.view == "agents" and ui.open == crew.root and editing ~= nil and table.find(crew.members, editing) ~= nil then return editing end
 	for _, need in crew.needs do
 		local key = tostring(need)
 		local draft = ui.drafts[key]
@@ -63,6 +68,13 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 		if (ui.answers == nil or ui.answers[key] == nil) and not sending then return need end
 	end
 	return crew.needs[1] or crew.root
+end
+
+-- The agent a card's node `.a<pane>.` stands for: a crew card's nodes carry
+-- its root for every member.
+function Crew.of_card(ui: C.Ui, list: C.List?, pane: number): number
+	local crew = if ui.view == "agents" then Crew.find(list, pane) else nil
+	return if crew ~= nil then Crew.picked(ui, crew) else pane
 end
 
 function Crew.sync(ui: C.Ui, list: C.List?)

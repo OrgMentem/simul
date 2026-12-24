@@ -173,22 +173,30 @@ end
 -- phone's pull, a tap outside, another sheet). The roster passes
 -- `commit_quick`, which saves the quick action being edited. A value that
 -- cannot be saved stays as that field's draft (lib/form_drafts.luau: a
--- quick action by its place, the classifier model row; the spheres pattern
+-- quick action by what it holds, the classifier model row; the spheres pattern
 -- in its own `draft`) and opens again with its error. Returns why something
 -- was not saved, for the notice, else nil.
 function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: () -> boolean): string?
 	local extra = Route.extra(sheet)
 	local missed: { string } = {}
 	if extra.field == "quick" and extra.edit ~= nil and not commit_quick() then
-		local n = sheet.sel - #Sheets.SETTINGS
 		local edit = extra.edit
 		local a = edit.was
 		local why = extra.qa_error or "try again"
-		FormDrafts.put(ctx.ui, FormDrafts.quick_key(n, a ~= nil), {
+		-- The draft goes with the action as listed now: the same one, else one
+		-- with its texts (another window changed its states). With neither,
+		-- its text waits as a new action's.
+		if a ~= nil then
+			local exact, texts = FormDrafts.quick_key(a), nil
+			local found = nil
+			for _, x in ctx.settings.actions do
+				if FormDrafts.quick_key(x) == exact then found = x; break end
+				if texts == nil and x.label == a.label and x.prompt == a.prompt then texts = x end
+			end
+			a = found or texts
+		end
+		FormDrafts.put(ctx.ui, FormDrafts.quick_key(a), {
 			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,
-			-- The action it was opened on: a draft for a place that now holds
-			-- another action (a move, a save in another window) is dropped.
-			was = if a ~= nil then { label = a.label, prompt = a.prompt } else nil,
 		})
 		extra.edit, extra.part, extra.field, extra.qa_error = nil, nil, nil, nil
 		table.insert(missed, "Quick action not saved: " .. why)

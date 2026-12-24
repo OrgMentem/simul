@@ -53,6 +53,16 @@ function Code.folder(cwd: string?): boolean
 	return cwd ~= nil and string.sub(cwd, 1, 1) == "/" and string.find(cwd, "[%c\\]") == nil
 end
 
+local ESCAPES = { ["%"] = "%25", ["#"] = "%23", ["?"] = "%3F" }
+
+-- A `Code.folder` as the start of a destination, with its `/`. What Tern
+-- reads there as more than a name is escaped: `%XX`, a `#` position and, in
+-- an image, a `?` query.
+local function folder_base(cwd: string): string
+	local dir = string.gsub(cwd, "[%%#%?]", ESCAPES)
+	return if string.sub(dir, -1) == "/" then dir else dir .. "/"
+end
+
 -- A link or image destination made a full path under `cwd` when it is
 -- relative. The node's `cwd` resolves images, path spans and most links, but
 -- Tern 1.0.2 draws `[b](docs/b.md)` (one name under `docs/` or `diagrams/`)
@@ -194,7 +204,9 @@ end
 -- `text` with its relative link and image destinations made full paths under
 -- `cwd` (a `Code.folder`), so the card draws the pictures and opens the
 -- files the agent's own pane does. Reference definitions (`[a]: docs/a.md`)
--- count; fences and code spans stay as written. A path shown as text
+-- count; fences (`lib/md_fence.luau`) and code spans stay as written. An
+-- indented code block is rewritten: telling one from a list's text takes a
+-- whole Markdown parser. A path shown as text
 -- (`` `lib/a.luau:3` ``) keeps Tern's pane folder: rewriting it would change
 -- what the card shows. Text with no destination is returned as is.
 function Code.paths(text: string, cwd: string?): string
@@ -202,15 +214,37 @@ function Code.paths(text: string, cwd: string?): string
 		and string.find(text, "<[Ii][Mm][Gg]%s") == nil) then
 		return text
 	end
-	local dir = cwd :: string
-	local base = if string.sub(dir, -1) == "/" then dir else dir .. "/"
-	local fenced = false
-	return (string.gsub(text, "[^\n]+", function(line: string): string
-		if string.find(line, "^%s*```") ~= nil or string.find(line, "^%s*~~~") ~= nil then
-			fenced = not fenced
-			return line
+	local base = folder_base(cwd :: string)
+	local fence: string?, containers: { number }?
+	-- An indented fence is a list item's, or text of an indented block: it
+	-- also ends at a line indented less than it (`deep`).
+	local deep = 0
+	return (string.gsub(text, "()([^\n]+)", function(pos: number, line: string): string
+		-- `gsub` passes over empty lines: two line ends before this one.
+		if containers and pos > 2 and string.byte(text, pos - 2) == 10 and table.find(containers, 0) then
+			fence = nil -- a blank line ends a quote
 		end
-		if fenced then
+		if fence then
+			-- A fence at the margin closes as Markdown says. For any other,
+			-- its own column is unsure: any indent and quote markers close it,
+			-- and the text after it counts as prose.
+			local closed = if containers == nil and deep == 0 then Fence.closes(line, 1, fence)
+				else string.find(line, "^[ \t>]*" .. fence .. string.sub(fence, 1, 1) .. "*[ \t\r]*$") ~= nil
+			if closed then
+				fence = nil
+				return line
+			end
+			local at = Fence.body(line, containers)
+			local word = if at then string.find(line, "%S", at) else nil
+			if at and (word == nil or word - at >= deep) then
+				return line
+			end
+			fence = nil
+		end
+		local run, parents = Fence.open(line)
+		if run then
+			local at = Fence.body(line, parents) or 1
+			fence, containers, deep = run, parents, (string.find(line, "%S", at) or at) - at
 			return line
 		end
 		-- A definition only when nothing but a quoted title follows: `[Note]: see
@@ -274,7 +308,8 @@ end
 -- Where a link to `dest` opens for the agent at `cwd`: a URL, a full path or
 -- a `~` path as written; a relative path under `cwd` (`Code.folder`), since
 -- Tern opens a relative one beside the pane that draws it (Simul's). A `%`
--- is escaped, as Tern reads `%XX` in a path. nil for a `#` anchor, which has
+-- is escaped, as Tern reads `%XX` in a path, and so is the folder
+-- (`folder_base`). nil for a `#` anchor, which has
 -- no page of its own in a card, and for a relative path with no folder.
 function Code.href(dest: string, cwd: string?): string?
 	if dest == "" or string.sub(dest, 1, 1) == "#" then
@@ -284,16 +319,15 @@ function Code.href(dest: string, cwd: string?): string?
 	if string.find(dest, "^%a[%w+.%-]*:[^%d]") ~= nil then
 		return dest
 	end
-	local path = dest
+	local base, path = "", dest
 	if string.find(dest, "^[/~]") == nil then
 		if not Code.folder(cwd) then
 			return nil
 		end
-		local dir = cwd :: string
 		-- Not `full_path`: it keeps `a.rs:12` as written, read as a scheme.
-		path = (if string.sub(dir, -1) == "/" then dir else dir .. "/") .. (if string.sub(dest, 1, 2) == "./" then string.sub(dest, 3) else dest)
+		base, path = folder_base(cwd :: string), if string.sub(dest, 1, 2) == "./" then string.sub(dest, 3) else dest
 	end
-	return (string.gsub(path, "%%", "%%25"))
+	return base .. (string.gsub(path, "%%", "%%25"))
 end
 
 Code.shell = require("./move_panes").shell

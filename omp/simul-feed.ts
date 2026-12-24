@@ -151,7 +151,7 @@ type Obj = Record<string, unknown>;
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
 
-type SendReceipt = { fp: string; at: number; state: "held" | "taken" | "back"; done_at?: number; via?: "message" | "free" | "composer" };
+type SendReceipt = { fp: string; loose?: string; at: number; state: "held" | "taken" | "back"; done_at?: number; via?: "message" | "free" | "composer" };
 type ContextRow = { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null; at: number };
 type CompactionState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
 type CompactionRun = { fp: string; at: number; asked: string | null; state: CompactionState; started_at?: number; done_at?: number; method?: string; error?: string };
@@ -579,7 +579,8 @@ function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: 
 }
 // The outline file (`<session>.outline`): the branch as you see it on Simul's
 // rewind page, your messages and omp's final answers, oldest first. A turn
-// starts at each user message; entries before the first one form a turn with
+// starts at each user message (another agent's too: its row names it in
+// `from`, and it is not one of yours); entries before the first one form a turn with
 // no user row. Each turn gives its user row, then one answer row: the last
 // assistant message with text (or, when the turn only ran tools, its last
 // assistant message with no text). A compaction splits its turn where it
@@ -597,7 +598,7 @@ const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: tr
 // An answer row's `tail` and `tail_edits`: the steps (and edits among them)
 // from that answer's own tool calls on, which a rewind to it takes out.
 export type OutlineRow =
-	| { id: string; k: "user"; text: string; at: number | null }
+	| { id: string; k: "user"; text: string; from?: string; at: number | null }
 	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; tail?: number; tail_edits?: number; at: number | null }
 	| { id: string; k: "compaction"; text: string; before?: string; tokens?: number };
 // The file's object less `at`, which the writer adds.
@@ -605,6 +606,27 @@ export type Outline = { schema: 1; session_id: string; leaf: string | null; user
 
 function isUserEntry(entry: Obj | undefined): boolean {
 	return entry?.type === "message" && obj(entry.message)?.role === "user";
+}
+
+// Who wrote a user-role message that is not yours, and its words: the sender
+// its Simul envelope names (without the transport, lib/transcript.luau
+// message_body), else the agent or omp that injected it. Undefined for yours.
+function otherSender(message: Obj | undefined): { from: string; text: string } | undefined {
+	const text = partsText(message?.content);
+	const env = promptEnv(text);
+	if (env === undefined) {
+		if (message?.attribution === "agent") return { from: "Agent", text };
+		return message?.synthetic === true ? { from: "omp", text } : undefined;
+	}
+	const newline = text.indexOf("\n");
+	let body = newline < 0 ? "" : text.slice(newline + 1);
+	const open = /^<simul-message [^\n]*>\n[^\n]*\n\n/.exec(body);
+	if (open !== null) {
+		body = body.slice(open[0].length);
+		const close = body.lastIndexOf("\n</simul-message>");
+		if (close >= 0) body = body.slice(0, close);
+	}
+	return { from: NON_WS.test(env.from_title) ? env.from_title : `Pane ${env.from_pane}`, text: body };
 }
 
 // The text parts of a message's content, joined; a string content is its text.
@@ -632,9 +654,16 @@ function entryAt(entry: Obj): number | null {
 }
 
 export function outlineOf(branch: readonly unknown[], sessionId: string): Outline {
+	// Every user-role message starts a turn; `users` counts only yours.
+	let starts = 0;
 	let users = 0;
-	for (const item of branch) if (isUserEntry(obj(item))) users += 1;
-	const earlier = Math.max(0, users - OUTLINE_TURNS);
+	for (const item of branch) {
+		const entry = obj(item);
+		if (!isUserEntry(entry)) continue;
+		starts += 1;
+		if (otherSender(obj(entry?.message)) === undefined) users += 1;
+	}
+	const earlier = Math.max(0, starts - OUTLINE_TURNS);
 	// Each turn's rows and their JSON bytes (a comma each), for the size cap.
 	const turns: Array<{ rows: OutlineRow[]; bytes: number }> = [];
 	let rows: OutlineRow[] = [];
@@ -704,7 +733,9 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 			if (!kept) continue;
 			endTurn();
 			const id = str(entry.id);
-			if (id !== null) rows.push({ id, k: "user", text: clip(partsText(obj(entry.message)?.content), OUTLINE_TEXT), at: entryAt(entry) });
+			const other = otherSender(obj(entry.message));
+			const text = clip(other?.text ?? partsText(obj(entry.message)?.content), OUTLINE_TEXT);
+			if (id !== null) rows.push({ id, k: "user", text, ...(other === undefined ? {} : { from: other.from }), at: entryAt(entry) });
 			continue;
 		}
 		if (!kept) continue;
@@ -910,9 +941,8 @@ function sessionFileIn(folder: string, id: string): string | undefined {
 // A header never changes it, so a read is kept; an unreadable file is read
 // again next time.
 const headerParents = new Map<string, string | null>();
-function headerParent(file: string): string | null {
-	const known = headerParents.get(file);
-	if (known !== undefined) return known;
+// A session file's header line, or undefined; null for an unreadable file.
+function sessionHeader(file: string): Obj | null | undefined {
 	let head: string;
 	try {
 		const fd = fs.openSync(file, "r");
@@ -921,12 +951,19 @@ function headerParent(file: string): string | null {
 			head = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
 		} finally { fs.closeSync(fd); }
 	} catch { return null; }
-	let found: string | null = null;
 	for (const line of head.split("\n")) {
 		let entry: Obj | undefined;
 		try { entry = obj(JSON.parse(line)); } catch { continue; }
-		if (entry?.type === "session") { found = str(entry.parentSession); break; }
+		if (entry?.type === "session") return entry;
 	}
+	return undefined;
+}
+function headerParent(file: string): string | null {
+	const known = headerParents.get(file);
+	if (known !== undefined) return known;
+	const header = sessionHeader(file);
+	if (header === null) return null;
+	const found = str(header?.parentSession);
 	headerParents.set(file, found);
 	return found;
 }
@@ -1111,7 +1148,7 @@ async function receiverTurn(file: string): Promise<Obj | undefined> {
 // session file Tern names, when that omp takes messages: the feed named by
 // the session id in the file name, else the feed that names this session
 // file (a session resumed from a file with another name).
-type InboxTarget = { feedFile: string; session: string; pid: number };
+type InboxTarget = { feedFile: string; session: string; pid?: number };
 function inboxTarget(sessionFile: string): InboxTarget | undefined {
 	const live = (feedFile: string): InboxTarget | undefined => {
 		try {
@@ -1134,6 +1171,20 @@ function inboxTarget(sessionFile: string): InboxTarget | undefined {
 	}
 	return undefined;
 }
+
+// The inbox of a pane that Tern hibernated (FEED.md §9): its omp is stopped,
+// so no feed is live. The session comes from the file's header, as the woken
+// omp reads it; no pid, so that omp takes the message as its own.
+function sleepingTarget(sessionFile: string): InboxTarget | undefined {
+	const session = str(sessionHeader(sessionFile)?.id) ?? sessionOfFile(sessionFile);
+	if (session === undefined || !/^[A-Za-z0-9._-]+$/.test(session)) return undefined;
+	return { feedFile: path.join(FEED_DIR, `${session}.json`), session };
+}
+
+// A message that a hibernated receiver certainly did not get.
+class NotSent extends Error {}
+// Tern's limit for a wake: a pane it still shows hibernated after this did not wake.
+const TERN_WAKE_MS = 30_000;
 
 // A message file goes into its folder as a temp file and a rename in that
 // folder, so the reader reads a whole message or none. Inbox names sort in
@@ -1440,23 +1491,101 @@ const NESTED_FAILURES = 32;
 
 const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time", "{", "}"]);
 
+const REDIRECTION = /^(?:\d*[<>]|&>)/;
+// A redirection whose target is the next word (`>`, `2>`, `>&`).
+const REDIRECTION_ALONE = /^(?:\d*|&)[<>]+[&|]?$/;
+
+// Where a command's program or first launcher is: past redirections,
+// assignments and keywords.
+function programAt(words: string[]): number {
+	let i = 0;
+	while (i < words.length) {
+		if (REDIRECTION.test(words[i])) i += REDIRECTION_ALONE.test(words[i]) ? 2 : 1;
+		else if (ASSIGNMENT.test(words[i]) || SHELL_KEYWORDS.has(words[i])) i += 1;
+		else break;
+	}
+	return i;
+}
+
+// Whether a command is a shell that runs its standard input as its script,
+// also behind a launcher (`sudo -u me bash -euo pipefail`): no script operand
+// (unless `-s`), no `-c`, no `-n`.
+function readsScript(given: string[]): boolean {
+	const bare: string[] = [];
+	for (let i = 0; i < given.length; i += 1) {
+		if (!REDIRECTION.test(given[i])) bare.push(given[i]);
+		else if (REDIRECTION_ALONE.test(given[i])) i += 1;
+	}
+	const { words, at } = commandName(bare);
+	if (words[at] === undefined || !SHELLS.has(path.basename(words[at]))) return false;
+	let stdin = false;
+	let ended = false;
+	for (let i = at + 1; i < words.length; i += 1) {
+		const arg = words[i];
+		if (arg === "--") ended = true;
+		else if (arg === "-") continue;
+		else if (!ended && /^[-+]./.test(arg)) {
+			if (arg === "--noexec" || /^-[A-Za-z]*[cn][A-Za-z]*$/.test(arg)) return false;
+			if (/^-[A-Za-z]*s[A-Za-z]*$/.test(arg)) stdin = true;
+			// `-o name`, also at the end of a cluster.
+			if (/^[-+][A-Za-z]*[oO]$/.test(arg) && words[++i] === "noexec") return false;
+		} else return stdin;
+	}
+	return true;
+}
+
 // The simple commands of this shell line, each as its words, in execution
-// order; null when the line cannot be read (an unclosed quote, or with
-// `textOnly` a here-doc with no delimiter). With `textOnly` a here-doc
+// order; null when the line cannot be read (an unclosed quote). A here-doc
 // (`<<EOF`, `<<-'EOF'`) leaves the words of its command, and its body is
-// skipped as data, except where a shell reads it as its script (`bash <<EOF`):
-// that body's commands follow.
+// skipped as data, except where a shell reads it as its script (`readsScript`;
+// `bash <<EOF`, `cat <<EOF | sh`): that body's commands follow. The body ends
+// as in bash: at the delimiter line, in `$(…)` or backticks also at `EOF)` or
+// `` EOF` ``, else at the end of the text. A `<<` with no blank before it and
+// no delimiter line is a shift (`x=1<<2`). A line's trailing CR does not count.
+// lib/transcript.luau `shell_sends` follows the same rules.
 // `sub` reads a `$(…)` from `sub.at`, to its unmatched `)`, and leaves its index in `sub.at`.
-// `failed` counts the reads of a `$(…)` that did not end, over the whole line.
-function shellCommands(command: string, textOnly: boolean, sub?: { at: number }, failed = { reads: 0 }): string[][] | null {
+// The reads of one text share `read`: `failed` counts the reads of a `$(…)`
+// that did not end, and `lines` holds where the last line with each text starts,
+// as written (" ") and without its leading tabs ("-"); also up to its first `)`
+// or backtick.
+function shellCommands(command: string, sub?: { at: number }, read: { failed: number; lines?: Map<string, number> } = { failed: 0 }): string[][] | null {
 	const out: string[][] = [];
-	// The open `(` of a `sub`, and the end of the last `((…))`, in which `<<` is a shift.
-	let parens = 0;
+	// The open `(`, true for a `$(`; how many of those are open; whether
+	// backticks are; an escaped character, which starts no redirection; and the
+	// end of the last `((…))`, in which `<<` is a shift.
+	const opens: boolean[] = [];
+	let substitutions = 0;
+	let ticks = false;
+	let escapedAt = -1;
 	let arithmetic = -1;
 	let words: string[] = [];
 	let word: string | null = null;
-	// The here-docs of this line whose bodies start after its newline, and the words of each one's command.
-	const docs: Array<{ end: string; tabs: boolean; owner: string[] }> = [];
+	// The here-docs of this line whose bodies start after its newline: the words
+	// of each one's command, and of the command it pipes into.
+	const docs: Array<{ end: string; tabs: boolean; owner: string[]; into?: string[] }> = [];
+	// What may follow the delimiter on a here-doc's last line, inside `$(…)` or backticks.
+	const closer = () => ticks ? "`" : sub !== undefined || substitutions > 0 ? ")" : "";
+	// Whether a delimiter line follows.
+	const closes = (from: number, end: string, tabs: boolean): boolean => {
+		let lines = read.lines;
+		if (lines === undefined) {
+			lines = read.lines = new Map();
+			const add = (text: string, at: number) => {
+				lines!.set(` ${text}`, at);
+				lines!.set(`-${text.replace(/^\t+/, "")}`, at);
+			};
+			for (let at = command.indexOf("\n"); at >= 0;) {
+				const next = command.indexOf("\n", at + 1);
+				const text = command.slice(at + 1, next < 0 ? command.length : next).replace(/\r$/, "");
+				add(text, at);
+				const stop = text.search(/[)`]/);
+				if (stop >= 0) add(text.slice(0, stop + 1), at);
+				at = next;
+			}
+		}
+		const key = (tabs ? "-" : " ") + end;
+		return (lines.get(key) ?? -1) >= from || closer() !== "" && (lines.get(key + closer()) ?? -1) >= from;
+	};
 	const endWord = () => {
 		if (word !== null) {
 			words.push(word);
@@ -1482,65 +1611,83 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 				}
 			}
 		}
-		if (sub !== undefined && c === "(") parens += 1;
-		if (sub !== undefined && c === ")" && parens-- === 0) {
-			sub.at = i;
-			break;
+		if (c === "(") {
+			opens.push(command[i - 1] === "$");
+			if (command[i - 1] === "$") substitutions += 1;
+		} else if (c === ")") {
+			const open = opens.pop();
+			if (open) substitutions -= 1;
+			else if (open === undefined && sub !== undefined) {
+				sub.at = i;
+				break;
+			}
 		}
-		if (textOnly && c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
+		if (c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
 			// A here-string (`<<< word`): its word stays with the command.
 			word = (word ?? "") + "<<<";
 			i += 3;
 			continue;
 		}
-		if (textOnly && c === "<" && command[i + 1] === "<" && i > arithmetic) {
-			endWord();
-			i += 2;
-			const tabs = command[i] === "-";
-			if (tabs) i += 1;
-			while (command[i] === " " || command[i] === "\t") i += 1;
+		if (c === "<" && command[i + 1] === "<" && i > arithmetic) {
+			const tabs = command[i + 2] === "-";
+			let j = i + (tabs ? 3 : 2);
+			while (command[j] === " " || command[j] === "\t") j += 1;
 			// The delimiter: one word, its quotes removed.
+			const start = j;
 			let end = "";
-			while (i < n && !" \t\r\n;&|()<>".includes(command[i])) {
-				const q = command[i];
+			while (j < n && !" \t\r\n;&|()<>".includes(command[j])) {
+				const q = command[j];
 				if (q === "'" || q === '"') {
-					const close = command.indexOf(q, i + 1);
+					const close = command.indexOf(q, j + 1);
 					if (close < 0) return null;
-					end += command.slice(i + 1, close);
-					i = close + 1;
+					end += command.slice(j + 1, close);
+					j = close + 1;
 				} else if (q === "\\") {
-					end += command[i + 1] ?? "";
-					i += 2;
+					end += command[j + 1] ?? "";
+					j += 2;
 				} else {
 					end += q;
-					i += 1;
+					j += 1;
 				}
 			}
-			if (end === "") return null;
-			docs.push({ end, tabs, owner: words });
+			if (j > start && (i === 0 || " \t\n;&|(".includes(command[i - 1]) || closes(j, end, tabs))) {
+				endWord();
+				docs.push({ end, tabs, owner: words });
+				i = j;
+			} else {
+				// A shift (`let x=1<<2`), or no delimiter.
+				word = (word ?? "") + "<<";
+				i += 2;
+			}
 			continue;
 		}
 		if (c === "\n" && docs.length > 0) {
 			endCommand();
 			i += 1;
-			// Each body runs to the line that is its delimiter (or to the end).
+			// Each body runs to the line that is its delimiter, or to the end.
+			const last = closer();
 			for (const doc of docs) {
 				const from = i;
 				let to = i;
+				let closed = false;
 				while (i < n) {
 					const nl = command.indexOf("\n", i);
-					const text = command.slice(i, nl < 0 ? n : nl);
-					i = nl < 0 ? n : nl + 1;
-					if ((doc.tabs ? text.replace(/^\t+/, "") : text) === doc.end) break;
+					const stop = nl < 0 ? n : nl;
+					const text = command.slice(i, stop > i && command[stop - 1] === "\r" ? stop - 1 : stop);
+					const line = doc.tabs ? text.replace(/^\t+/, "") : text;
+					closed = last !== "" && line.startsWith(doc.end + last);
+					// `EOF)`: the line goes on after the delimiter.
+					if (closed) i += text.length - line.length + doc.end.length;
+					else i = nl < 0 ? n : nl + 1;
+					if (closed || line === doc.end) break;
 					to = i;
 				}
-				const { words: owner, at } = commandName(doc.owner);
-				const name = owner[at];
-				if (name !== undefined && SHELLS.has(path.basename(name))
-					&& owner.slice(at + 1).every(arg => arg.startsWith("-") && !/^-[A-Za-z]*c[A-Za-z]*$/.test(arg) && !NOEXEC.test(arg))) {
-					const script = shellCommands(command.slice(from, to), true);
+				const passes = ["cat", "tee"].includes(path.basename(doc.owner[programAt(doc.owner)] ?? ""));
+				if (readsScript(doc.owner) || passes && doc.into !== undefined && readsScript(doc.into)) {
+					const script = shellCommands(command.slice(from, to));
 					if (script) out.push(...script);
 				}
+				if (closed) break;
 			}
 			docs.length = 0;
 			continue;
@@ -1548,6 +1695,7 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 		if (c === "\\") {
 			const escaped = i + 1 < n ? command[i + 1] : "";
 			if (escaped !== "\n") word = (word ?? "") + escaped;
+			escapedAt = i + 1;
 			i += 2;
 		} else if (c === "$" && command[i + 1] === "'") {
 			// `$'…'`: a backslash escapes in it.
@@ -1581,16 +1729,15 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 				}
 				// A `$(…)` in quotes runs its commands too.
 				const inner = { at: j + 2 };
-				// Its here-documents are data in every mode (a commit message).
-				if (ch === "$" && after === "(" && failed.reads < NESTED_FAILURES) {
-					const ran = shellCommands(command, true, inner, failed);
+				if (ch === "$" && after === "(" && read.failed < NESTED_FAILURES) {
+					const ran = shellCommands(command, inner, read);
 					if (ran !== null && command[inner.at] === ")") {
 						out.push(...ran);
 						parts += command.slice(j, inner.at + 1);
 						j = inner.at + 1;
 						continue;
 					}
-					failed.reads += 1;
+					read.failed += 1;
 				}
 				parts += ch;
 				j += 1;
@@ -1601,7 +1748,21 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 		} else if (c === " " || c === "\t" || c === "\r") {
 			endWord();
 			i += 1;
+		} else if (c === "&" && ((command[i - 1] === ">" || command[i - 1] === "<") && i - 1 !== escapedAt || command[i + 1] === ">")
+			|| c === "|" && command[i - 1] === ">" && i - 1 !== escapedAt) {
+			// Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of
+			// a command. `&>` ends the word before it (`omp&>file`).
+			if (c === "&" && (command[i - 1] !== ">" && command[i - 1] !== "<" || i - 1 === escapedAt)) endWord();
+			word = (word ?? "") + c;
+			i += 1;
+		} else if (c === "|" && command[i + 1] !== "|") {
+			endWord();
+			const owner = words;
+			endCommand();
+			for (const doc of docs) if (doc.owner === owner) doc.into = words;
+			i += command[i + 1] === "&" ? 2 : 1;
 		} else if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") {
+			if (c === "`") ticks = !ticks;
 			endCommand();
 			i += 1;
 		} else if (c === "#" && word === null) {
@@ -1621,7 +1782,7 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 // Every `tern run|send <pane>` in this shell line, in execution order.
 function handsOf(command: string, textOnly = false, depth = 0): number[] {
 	const found: number[] = [];
-	for (const given of shellCommands(command, textOnly || depth > 0) ?? []) {
+	for (const given of shellCommands(command) ?? []) {
 		const { words, at: i } = commandName(given);
 		const script = scriptOf(words, i);
 		if (script !== null && depth < 3) found.push(...handsOf(script, textOnly, depth + 1));
@@ -1725,7 +1886,7 @@ function commandName(words: string[]): { words: string[]; at: number; sets: stri
 				}
 			}
 			if (env && value !== undefined && (key === "S" || key === "split-string")) {
-				words = [...words.slice(0, i), ...(shellCommands(value, false)?.[0] ?? []), ...words.slice(next)];
+				words = [...words.slice(0, i), ...(shellCommands(value)?.[0] ?? []), ...words.slice(next)];
 				continue;
 			}
 			i = next;
@@ -1786,7 +1947,7 @@ function startsOmp(given: string[], depth: number): boolean {
 
 function textStartsOmp(text: string, depth: number): boolean {
 	if (depth > 3) return false;
-	return (shellCommands(text, true) ?? []).some(words => startsOmp(words, depth));
+	return (shellCommands(text) ?? []).some(words => startsOmp(words, depth));
 }
 
 // A variable that points tern at another instance (a sandbox).
@@ -1809,7 +1970,7 @@ function spawnsOmp(command: string, depth = 0): boolean {
 	const marked = new Set<string>();
 	// Whether `set -a` (`set -o allexport`) is in effect: each assignment is exported.
 	let allexport = false;
-	for (const given of shellCommands(command, true) ?? []) {
+	for (const given of shellCommands(command) ?? []) {
 		const { words, at: i, sets } = commandName(given);
 		const builtin = words[i];
 		if (builtin === "export" || builtin === "declare" || builtin === "typeset") {
@@ -2308,7 +2469,7 @@ let swept = false;
 type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; order: string[] | null; warm: string[] | null; changed_at: number | null };
 // omp's own idle plan for one model (FEED.md `idle_compaction.plan`).
 type IdlePlan = { timer: string[]; cold: string[]; persistent: boolean; server: boolean | null };
-type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
+type Keys = { model_next: string[]; model_prev: string[]; thinking: string[]; follow_up: string[] };
 let IDLE: IdleCompaction | null = null;
 // omp's functions that make its idle plan, from its own modules (omp
 // 19.5): `cfgCompaction.get` reads the settings that omp's idle gate reads,
@@ -2354,7 +2515,7 @@ let SETTINGS_SCOPE: SettingsScope | undefined;
 const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds"] as const;
 // The rest of what omp's idle plan reads: its order (omp 19.5) and whether server compaction can run.
 const PLAN_IDS = ["compaction.idleMethodOrder", "compaction.remoteEndpoint", "compaction.remoteStreamingV2Enabled"] as const;
-const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
+const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle", follow_up: "app.message.followUp" } as const;
 type SettingHandle = { get(scope: unknown): unknown; listen(scope: unknown, onChange: () => void): () => void };
 type SettingsScope = {
 	getGlobalSettings?(): unknown;
@@ -2495,7 +2656,7 @@ function watchSettings(pi: FeedApi): void {
 			const list = live.keysFor(id);
 			keys[name] = Array.isArray(list) ? list.filter((k): k is string => typeof k === "string" && Buffer.byteLength(k) <= 64).slice(0, 8) : [];
 		}
-		// An omp without the TUI's bindings (rpc) has none of the three.
+		// An omp without the TUI's bindings (rpc) has no model or thinking chord.
 		KEYS = keys.model_next.length + keys.model_prev.length + keys.thinking.length > 0 ? keys : null;
 		changed();
 	}).catch(err => report(pi, "keybindings", err));
@@ -2883,6 +3044,10 @@ class Feed {
 		const at = round3(nowS())!;
 		const fp = fingerprint(text);
 		const receipt: SendReceipt = { fp, at, state: "held" };
+		// The words alone: omp turns a typed emoticon into an emoji before the
+		// input, so the sender's `fp` is not this one (FEED.md §4.11).
+		const words = text.match(/[A-Za-z]{3,}/g);
+		if (words !== null) receipt.loose = fingerprint(words.join(" "));
 		this.#sends.push(receipt);
 		this.#heldSends.set(receipt, text.trim());
 		if (this.#sends.length > SENDS_MAX) {
@@ -5191,6 +5356,22 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
+	// Runs a hibernated pane's omp again. `tern wake` sees the panes of one
+	// window, this pane's: for a pane of another, `--window` names it.
+	const wake = async (pane: string, signal?: AbortSignal) => {
+		try { await run(["wake", pane], signal); }
+		catch (err) {
+			const look = async (args: string[]) => obj(JSON.parse(await run(["inspect", "--json", ...args], signal)));
+			const clients = (await look([]))?.clients;
+			const keys = new Set(Array.isArray(clients) ? clients.map(client => str(obj(client)?.window)) : []);
+			for (const key of keys) {
+				if (key === null || !JSON.stringify((await look(["--window", key]))?.sessions ?? []).includes(`"id":${pane},`)) continue;
+				await run(["wake", "--window", key, pane], signal);
+				return;
+			}
+			throw err;
+		}
+	};
 	// Subagents cannot spawn another agent or send one a message. The pane and
 	// its inbox belong to the main session: a subagent's spawn named its own
 	// session as the lead, which no feed lists, so Simul showed the worker as
@@ -5208,11 +5389,12 @@ export default function simulFeed(pi: FeedApi) {
 	// report passes `ready`, its last check right before the message goes,
 	// with the session that the receiving pane runs then; the report goes
 	// nowhere when that check fails.
-	let sendMessage: ((params: MessageArgs, ready: (session: string, id: string) => boolean) => Promise<unknown>) | undefined;
+	type Ready = (session: string, id: string, woken: boolean) => boolean;
+	let sendMessage: ((params: MessageArgs, ready: Ready) => Promise<unknown>) | undefined;
 	if (pi.registerTool && pi.zod) {
 		const z = pi.zod;
 		const senderTitle = (panes: Obj[], from: string) => clip(str(panes.find(pane => String(pane.pane) === from)?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200);
-		const deliver = async (params: MessageArgs, ready: ((session: string, id: string) => boolean) | undefined, signal?: AbortSignal) => {
+		const deliver = async (params: MessageArgs, ready: Ready | undefined, signal?: AbortSignal) => {
 			const from = process.env.TERN_PANE;
 			if (!from || !/^[0-9]+$/.test(from)) throw new Error("message requires a Tern pane (TERN_PANE is missing).");
 			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
@@ -5220,32 +5402,85 @@ export default function simulFeed(pi: FeedApi) {
 			if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid simul_message reply_to id.");
 			const panes = await inspect(true, signal);
 			const target = panes.find(pane => String(pane.pane) === params.to);
+			if (target && target.exited != null && str(target.omp_session_file)) {
+				const ended = str(target.omp_session_file)!;
+				const session = str(sessionHeader(ended)?.id) ?? sessionOfFile(ended);
+				throw new Error(`Pane ${params.to}'s omp has ended, so the message was not sent.`
+					+ (session === undefined ? "" : ` simul_spawn(resume="${session}", cwd="${str(target.cwd) ?? "its folder"}", reports_to=...) reopens the session.`));
+			}
 			if (!target || !isOmp(target)) throw new Error(`Pane ${params.to} is not a running omp agent pane.`);
 			const id = randomBytes(8).toString("hex");
 			const expects = params.expects_reply === true;
 			const kind: MessageKind = ready ? "report" : expects ? "request" : params.reply_to !== undefined ? "reply" : "message";
 			// Only a live writer that announces this inbox takes messages (FEED.md §9).
-			const receiver = inboxTarget(target.omp_session_file);
+			// A hibernated pane has none unless a second pane runs its session: else wake it first.
+			let receiver = inboxTarget(target.omp_session_file);
+			let wokeAt: number | undefined;
+			if (receiver === undefined && target.hibernated === true) {
+				receiver = sleepingTarget(target.omp_session_file);
+				if (receiver === undefined) {
+					throw new NotSent(`Tern hibernated the agent in pane ${params.to} and its session file names no session, so the message was not sent.`);
+				}
+				if (signal?.aborted) throw new NotSent("Message cancelled before delivery.");
+				try { await wake(params.to, signal); }
+				catch (err) {
+					if (signal?.aborted) throw new NotSent("Message cancelled before delivery.");
+					const why = (err instanceof Error ? err.message : String(err)).trim();
+					throw new NotSent(`Tern hibernated the agent in pane ${params.to} and could not wake it (${why}), so the message was not sent.`);
+				}
+				wokeAt = Date.now();
+				inspected = undefined;
+			}
 			if (receiver === undefined) {
 				throw new Error(`Pane ${params.to} runs an omp without a current Simul inbox (it started before Simul 0.213.0, or it does not load Simul's extension), `
 					+ `so the message was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
 			}
 			if (signal?.aborted) throw new Error("Message cancelled before delivery.");
-			if (ready && !ready(receiver.session, id)) return undefined;
+			if (ready && !ready(receiver.session, id, wokeAt !== undefined)) return undefined;
 			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
 				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
-			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal);
+			// A woken omp needs as long to start as a spawned one.
+			const within = wokeAt === undefined ? 3000 : SPAWN_TAKE_MS;
+			let outcome = await inboxReceipt(receiver.feedFile, file, id, signal, within);
+			// `tern wake` only starts the wake, which can still fail: Tern then shows the
+			// pane hibernated again, and nobody reads the message.
+			let awake = wokeAt !== undefined && outcome.kind !== "unread";
+			while (wokeAt !== undefined && outcome.kind === "unread" && !signal?.aborted) {
+				const pane = await inspect(true, signal).then(all => all.find(each => String(each.pane) === params.to), () => null);
+				if (pane === null) break; // no pane list: nothing to tell
+				if (pane?.hibernated === false && pane.exited == null) {
+					awake = true;
+					break;
+				}
+				const left = wokeAt + TERN_WAKE_MS - Date.now();
+				if (left > 0) {
+					outcome = await inboxReceipt(receiver.feedFile, file, id, signal, left);
+					awake = outcome.kind !== "unread";
+					continue;
+				}
+				try { fs.rmSync(file); }
+				catch (gone) {
+					if (obj(gone)?.code !== "ENOENT") throw gone;
+					// Taken just now.
+					outcome = await inboxReceipt(receiver.feedFile, file, id, signal, 0);
+					awake = true;
+					break;
+				}
+				const why = pane === undefined ? "the pane closed" : pane.exited != null ? "its omp ended" : `it is still hibernated after ${TERN_WAKE_MS / 1000} s`;
+				throw new NotSent(`Tern hibernated the agent in pane ${params.to} and could not wake it (${why}), so the message was not sent.`);
+			}
 			if (outcome.kind === "refused") {
 				throw new Error(`Pane ${params.to} did not take message ${id}: ${outcome.reason}. `
 					+ `Check the pane (tern capture ${params.to}) before you send it again.`);
 			}
-			const receipt = outcome.kind === "started"
+			const sentence = outcome.kind === "started"
 				? `Sent message ${id} to pane ${params.to}; it started.`
 				: outcome.kind === "queued"
 					? `Sent message ${id} to pane ${params.to}. Its omp took it and reads it when it is free: after its running tool calls `
 						+ `(an open ask form waits for the user). Do not resend it.`
-					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within 3 s. `
+					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within ${within / 1000} s. `
 						+ `Do not resend it; if no answer comes, check the pane (tern capture ${params.to}).`;
+			const receipt = awake ? `${sentence} Tern had hibernated that agent and woke it.` : sentence;
 			return { content: [{ type: "text", text: receipt }],
 				details: { id, to: Number(params.to), expects_reply: expects, delivered: outcome.kind === "started",
 					...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
@@ -5262,7 +5497,7 @@ export default function simulFeed(pi: FeedApi) {
 				return handed(await deliver(params, undefined, signal), callId, ctx);
 			},
 		});
-		sendMessage = (params: MessageArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
+		sendMessage = (params: MessageArgs, ready: Ready) => deliver(params, ready);
 		// Returns at once. The main session's fold opens the request from the
 		// call (FEED.md `turn.needs_you`); a subagent's call and a call from
 		// inside another call (an eval cell) are not in that session's
@@ -5335,12 +5570,17 @@ export default function simulFeed(pi: FeedApi) {
 				// One omp per session. omp's session file is `<time>_<session id>.jsonl`, and its `--resume`
 				// takes a prefix of that name or of the id, without case.
 				if (wanted !== undefined) {
-					const open = panes.filter(isOmp).map(pane => path.basename(pane.omp_session_file, ".jsonl").toLowerCase())
-						.map(name => [name, name.slice(name.lastIndexOf("_") + 1)])
-						.find(names => names.some(name => name.startsWith(wanted)));
-					if (open !== undefined) throw new Error(open[1] === wanted
-						? `simul_spawn: session ${params.resume} is already open in a pane.`
-						: `simul_spawn: an open session matches ${params.resume}. Give the full session id.`);
+					const open = panes.filter(isOmp).map(pane => {
+						const name = path.basename(pane.omp_session_file, ".jsonl").toLowerCase();
+						return { pane, names: [name, name.slice(name.lastIndexOf("_") + 1)] };
+					}).find(({ names }) => names.some(name => name.startsWith(wanted)));
+					if (open !== undefined) {
+						const at = String(open.pane.pane);
+						throw new Error(open.names[1] !== wanted
+							? `simul_spawn: an open session matches ${params.resume}. Give the full session id.`
+							: `simul_spawn: session ${params.resume} is already open in pane ${at}.`
+								+ (open.pane.hibernated === true ? ` Tern hibernated it: simul_message(to="${at}", text=...) wakes it.` : ""));
+					}
 				}
 				const id = randomBytes(8).toString("hex");
 				const toParent = params.reports_to === "me";
@@ -5750,7 +5990,8 @@ export default function simulFeed(pi: FeedApi) {
 	// Simul's rewind (REWIND_CHORD): move the branch to an entry its card
 	// lists, or back to where the last rewind left (Undo).
 	let undo: RewindUndo | undefined;
-	// The newest message of yours on the branch (its id), "" for none.
+	// The newest user-role message on the branch (its id), "" for none: yours
+	// or another sender's, as the card shows both and its `last` names it.
 	const newestUser = (branch: readonly unknown[]): string => {
 		for (let i = branch.length - 1; i >= 0; i -= 1) {
 			const entry = obj(branch[i]);
@@ -5766,7 +6007,7 @@ export default function simulFeed(pi: FeedApi) {
 		const back = request.undo === true;
 		let target: string;
 		let entry: Obj | undefined;
-		// The card showed the branch up to its newest message of yours
+		// The card showed the branch up to its newest user-role message
 		// (`last`): a message since then (a turn it never showed, a prompt
 		// sent while a stopped turn winds down) would go too, unseen. omp
 		// drops its queue when it moves the branch, as its own page refuses.
@@ -5829,7 +6070,17 @@ export default function simulFeed(pi: FeedApi) {
 			undo = undefined;
 			return { ok: true, leaf: now, undo: true };
 		}
-		const gave = isUserEntry(entry) ? partsText(obj(entry?.message)?.content) : undefined;
+		// Only a message of yours comes back. omp itself puts any user-role
+		// message in an empty composer: another sender's leaves it, and only
+		// that text goes, not what you typed meanwhile. omp shows a link in the
+		// text by its label, so an envelope's own id names the message.
+		const mine = isUserEntry(entry) && otherSender(obj(entry?.message)) === undefined;
+		if (!mine && isUserEntry(entry) && !kept) {
+			const filled = ctx.ui?.getEditorText?.() ?? "", theirs = partsText(obj(entry?.message)?.content);
+			const id = promptEnv(theirs)?.id;
+			if (id === undefined ? filled === theirs : filled.startsWith(`[simul_message id: ${id};`)) ctx.ui?.setEditorText?.("");
+		}
+		const gave = mine ? partsText(obj(entry?.message)?.content) : undefined;
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);
 		undo = leaf === null ? undefined : { session: sessionId, nonce, from: leaf, to: now, gave: kept ? null : gave ?? null };
@@ -6079,6 +6330,13 @@ export default function simulFeed(pi: FeedApi) {
 			// report's id: the lead's answer to it asks nothing). The id is known before the receipt
 			// wait, so an answer that comes during it still finds it.
 			let refused = false;
+			// What `ready` marked answered, for a woken lead that never got the report.
+			let answered: { at: number; ask: (typeof f.asks)[number] } | undefined;
+			let entry: Obj | undefined; // the `REPORTED` entry not written yet
+			const writeReported = () => {
+				if (entry !== undefined && str(ctx?.sessionManager?.getSessionId?.()) === session) pi.appendEntry?.(REPORTED, entry);
+				entry = undefined;
+			};
 			const refusal = (receiver: string): string | undefined => {
 				if (!leads(receiver, lineage.parent_session)) return "receiver pane runs another session";
 				const why = stale();
@@ -6090,7 +6348,7 @@ export default function simulFeed(pi: FeedApi) {
 				if (failed && f.retryCancelled) return "retry cancelled";
 				return undefined;
 			};
-			const ready = (receiver: string, id: string) => {
+			const ready = (receiver: string, id: string, woken: boolean) => {
 				const why = refusal(receiver);
 				if (why !== undefined) {
 					refused = true;
@@ -6100,8 +6358,14 @@ export default function simulFeed(pi: FeedApi) {
 				reportedTurns.add(key);
 				f.remember(id, false);
 				if (failed) f.failedSeq = ++f.seq;
-				if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
-				pi.appendEntry?.(REPORTED, { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) });
+				const at = replyTo === undefined ? -1 : f.asks.findIndex(item => item.id === replyTo);
+				if (at >= 0) {
+					answered = { at, ask: f.asks[at] };
+					f.asks = f.asks.toSpliced(at, 1);
+				}
+				entry = { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) };
+				// A woken lead may still not get the report: its entry waits for the receipt.
+				if (!woken) writeReported();
 				return true;
 			};
 			let sent: Obj | undefined;
@@ -6110,8 +6374,15 @@ export default function simulFeed(pi: FeedApi) {
 			} catch (err) {
 				// The send may have gone: the turn counts as reported.
 				reportedTurns.add(key);
+				if (!(err instanceof NotSent)) writeReported();
+				// The lead's request is open again.
+				else if (answered !== undefined && !f.closed && str(ctx?.sessionManager?.getSessionId?.()) === session) {
+					f.asks = f.asks.toSpliced(answered.at, 0, answered.ask);
+					f.dirty();
+				}
 				lost(err);
 			}
+			writeReported();
 			if (sent === undefined) return refused ? undefined : skip("not sent");
 			const id = str(obj(sent.details)?.id);
 			if (failed && id !== null) failureReports.add(id);

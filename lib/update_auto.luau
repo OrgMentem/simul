@@ -82,6 +82,29 @@ function Auto.publish_busy(api: any, now: number, busy: boolean): boolean
 	return own and not any_busy
 end
 
+-- Whether a window in `rosters` holds input that a plugin reload would lose.
+-- `typed` reads a reply draft; `spheres` gives a window's Edit spheres state.
+function Auto.holds(rosters: any, typed: (any) -> string, spheres: (any) -> any): boolean
+	for _, open in rosters do
+		local ui = open.ui
+		-- The new-agent prompt belongs to its sheet.
+		if ui.sheet ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then return true end
+		for _, draft in ui.drafts do
+			if typed(draft) ~= "" then return true end
+		end
+		-- Picks, checks and saved fields of a card form, until its Submit
+		-- takes the form away (lib/form_answers.luau).
+		for _, store in open.forms do
+			for _, field in store.fields do
+				if field.edit ~= nil then return true end
+			end
+		end
+		local edit = spheres(ui)
+		if edit ~= nil and (edit.draft ~= nil or edit.sheet ~= nil or next(edit.picks) ~= nil) then return true end
+	end
+	return false
+end
+
 -- Whether `a` is a newer minor or patch version than `b`, with the same major.
 function Auto.is_minor(a: string?, b: string?): boolean
 	if a == nil or b == nil then return false end

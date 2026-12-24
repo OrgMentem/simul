@@ -295,7 +295,7 @@ try {
 				return { code: 0, stderr: "", stdout: spawnStdout ?? JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			}
 			if (args[0] === "inspect") {
-				if (inspectFails) throw new Error("inspect unavailable");
+				if (inspectFails) { if (inspectHold) await inspectHold; throw new Error("inspect unavailable"); }
 				if (inspectHold) await inspectHold;
 				return { code: 0, stderr: "", stdout: JSON.stringify({ panes: [
 					{ pane: 7, title: "Sender; [世界]", omp_session_file: pane7Session },
@@ -850,6 +850,9 @@ try {
 	assert.deepEqual(flush().turn.hands.map(hand => hand.to), [9, 11]);
 	message("user", "New independent work");
 	assert.deepEqual(flush().turn.hands, []);
+	message("assistant", [{ type: "toolCall", id: "commit-text", name: "bash",
+		arguments: { command: "git commit -m \"$(cat <<'EOF'\nFix\n\ntern run 9 ls\nEOF\n)\"" } }], { stopReason: "toolUse" });
+	assert.deepEqual(flush().turn.hands, [], "a here-document in $(…) is data, not a hand");
 	console.log("ok   writer: fan-out keeps every target, finished turns retain hands, prompts reset them");
 
 	message("user", "Count this turn");
@@ -1781,6 +1784,11 @@ try {
 		"TERN_CONFIG_DIR=/x bash -c 'tern new tab -- omp'", "echo '$(tern new tab -- omp)'"]) {
 		assert.equal(await guard(command), undefined, command);
 	}
+	// Unclosed `"$(` levels do not read the same text again and again.
+	const started = performance.now();
+	await guard(`echo "${'$(a "'.repeat(40)}`);
+	await guard(`echo "${"$(a b ".repeat(4000)}`);
+	assert.ok(performance.now() - started < 3000, "the guard stays quick");
 	// The pane guard reads the same forms.
 	for (const command of ["{ tern send 9 text hi; }", "env A=1 tern send 9 text hi", "timeout 5 tern run 9 ls", "bash -c 'tern send 9 text hi'"]) {
 		assert.match(String(record(await guard(command)).reason), /simul_message/, command);
@@ -3018,6 +3026,34 @@ try {
 		await new Promise(resolve => setTimeout(resolve, 500));
 		inspectFails = false;
 		assert.match(JSON.stringify(customs.slice(before)), /Your report to pane 16 was not sent: inspect unavailable/);
+	});
+	await regression("a failed inspect of an ended run leaves the final report and one note", async () => {
+		for (const [id, again] of [["ask91", "wakes"], ["ask93", "ends twice"]]) {
+			const notes = customs.length, entries = appended.length;
+			emit("agent_start");
+			message("user", `[simul_message id: ${id}; from: 16; title: LEAD; reply: yes; re: -]\nAnd another.`);
+			message("assistant", [{ type: "text", text: "Waiting for the build." }], { stopReason: "stop" });
+			const hold = Promise.withResolvers<void>();
+			inspectHold = hold.promise;
+			inspectFails = true;
+			emit("agent_end", {});
+			emit("agent_start");
+			if (again === "ends twice") {
+				message("assistant", [{ type: "text", text: "More." }], { stopReason: "stop" });
+				emit("agent_end", {});
+			}
+			hold.resolve();
+			await new Promise(resolve => setTimeout(resolve, 100));
+			inspectFails = false;
+			inspectHold = undefined;
+			if (again === "wakes") {
+				message("assistant", [{ type: "text", text: "Build passed. Final result." }], { stopReason: "stop" });
+				emit("agent_end", {});
+				await new Promise(resolve => setTimeout(resolve, 500));
+				assert.equal(customs.length, notes, "no note for a run that went on");
+				assert.ok(JSON.stringify(appended.slice(entries)).includes(`"reply_to":"${id}"`), "the final report went");
+			} else assert.equal(customs.length, notes + 1, "one note");
+		}
 	});
 	await regression("a subagent has neither simul_spawn nor simul_message, and its bash guard says why", async () => {
 		const subHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();

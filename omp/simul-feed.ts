@@ -1432,6 +1432,10 @@ function fullOf(value: unknown): string | null {
 	return null;
 }
 
+// After this many `$(…)` that did not end, the rest read as text: nested ones would
+// else read the same text again at each level.
+const NESTED_FAILURES = 32;
+
 const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time", "{", "}"]);
 
 // The simple commands of this shell line, each as its words, in execution
@@ -1441,7 +1445,8 @@ const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "un
 // skipped as data, except where a shell reads it as its script (`bash <<EOF`):
 // that body's commands follow.
 // `sub` reads a `$(…)` from `sub.at`, to its unmatched `)`, and leaves its index in `sub.at`.
-function shellCommands(command: string, textOnly: boolean, sub?: { at: number }): string[][] | null {
+// `failed` counts the reads of a `$(…)` that did not end, over the whole line.
+function shellCommands(command: string, textOnly: boolean, sub?: { at: number }, failed = { reads: 0 }): string[][] | null {
 	const out: string[][] = [];
 	// The open `(` of a `sub`, and the end of the last `((…))`, in which `<<` is a shift.
 	let parens = 0;
@@ -1574,15 +1579,19 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number })
 				}
 				// A `$(…)` in quotes runs its commands too.
 				const inner = { at: j + 2 };
-				const ran = ch === "$" && after === "(" ? shellCommands(command, textOnly, inner) : null;
-				if (ran !== null && command[inner.at] === ")") {
-					out.push(...ran);
-					parts += command.slice(j, inner.at + 1);
-					j = inner.at + 1;
-				} else {
-					parts += ch;
-					j += 1;
+				// Its here-documents are data in every mode (a commit message).
+				if (ch === "$" && after === "(" && failed.reads < NESTED_FAILURES) {
+					const ran = shellCommands(command, true, inner, failed);
+					if (ran !== null && command[inner.at] === ")") {
+						out.push(...ran);
+						parts += command.slice(j, inner.at + 1);
+						j = inner.at + 1;
+						continue;
+					}
+					failed.reads += 1;
 				}
+				parts += ch;
+				j += 1;
 			}
 			if (j === n) return null;
 			word = (word ?? "") + parts;
@@ -1605,13 +1614,6 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number })
 	}
 	endCommand();
 	return out;
-}
-
-// The index of a command's name: past its variable assignments and keywords.
-function commandHead(words: string[]): number {
-	let i = 0;
-	while (i < words.length && (ASSIGNMENT.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
-	return i;
 }
 
 // Every `tern run|send <pane>` in this shell line, in execution order.
@@ -5992,7 +5994,11 @@ export default function simulFeed(pi: FeedApi) {
 					content: simulNote(`Your report to pane ${env.from_pane} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
 			};
-			const sender = (await inspect(true).catch(lost)).find(pane => num(pane.pane) === env.from_pane);
+			const sender = (await inspect(true).catch(err => {
+				// A turn that went on keeps its report for its new end.
+				if (stale() === undefined) lost(err);
+				throw err;
+			})).find(pane => num(pane.pane) === env.from_pane);
 			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
 			if (!leads(sessionOfFile(sender.omp_session_file), lineage.parent_session)) return skip("sender pane runs another session");
 			const checked = stale();

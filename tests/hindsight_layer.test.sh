@@ -528,6 +528,32 @@ run env HINDSIGHT_API_URL=http://env.test HS_STUB_BASE=http://env.test/v1/defaul
 ok env
 echo "ok   HINDSIGHT_API_URL and HINDSIGHT_BANK_ID override the config file"
 
+# --- A user:password@ in the URL (made up): curl gets it percent-decoded as
+# Basic auth in the header file, a set token wins over it, and it is in no
+# command line, message or draft.
+secret='http://me:FAKE%3Apw%40x%c3%a9@hs.test:8888'
+basic="Authorization: Basic $(printf 'me:FAKE:pw@x\303\251' | base64)"
+cp "$agent/config.yaml" "$tmp/config.keep"
+sed '/apiToken/d' "$tmp/config.keep" >"$agent/config.yaml"
+run basic HINDSIGHT_API_URL="$secret" HS_STUB_TOKEN= HS_STUB_AUTH="$basic" -- "$(act lost "" "")"
+ok basic
+jq -r .prompt "$tmp/run/basic.out" >"$tmp/basic.txt"
+grep -qF 'GET http://hs.test:8888/v1/default/banks/pre-demo-bank/documents' "$tmp/basic.txt" || fail "basic: draft URL: $(cat "$tmp/basic.txt")"
+grep -qF 'from the URL in HINDSIGHT_API_URL in your shell' "$tmp/basic.txt" || fail "basic: the draft does not say where the credentials are"
+run basic_down HINDSIGHT_API_URL="$secret" HS_STUB_DOWN=1 -- "$req"
+refused basic_down "at http://hs.test:8888 failed"
+! grep -q 'FAKE' "$tmp"/run/basic*.out "$tmp"/run/basic*.err "$tmp"/run/basic*.log || fail "basic: the password got out"
+run basic_slash HINDSIGHT_API_URL='http://me:FAKE/pw@hs.test:8888' -- "$req"
+refused basic_slash "percent-encode"
+! grep -q 'FAKE' "$tmp/run/basic_slash.err" "$tmp/run/basic_slash.log" || fail "basic: a malformed URL's password got out"
+cp "$tmp/config.keep" "$agent/config.yaml"
+run path_at HINDSIGHT_API_URL=http://hs.test/t/@team HS_STUB_BASE=http://hs.test/t/@team/v1/default/banks/pre-demo-bank -- "$req"
+ok path_at
+run basic_token HINDSIGHT_API_URL="$secret" -- "$(act lost "" "")"
+ok basic_token
+! grep -q 'FAKE' "$tmp/run/basic_token.out" "$tmp/run/basic_token.log" || fail "basic: the password got out beside a token"
+echo "ok   URL credentials: Basic auth from the header file, a token wins, never on a command line or in a message or draft"
+
 # --- omp's .env files: the agent folder's, the config root's, then ~/.env,
 # after the environment and before the config file.
 root=${agent%/agent}

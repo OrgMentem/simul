@@ -7,6 +7,7 @@
 # -o OUT, then -- URL.
 #   HS_STUB_BASE: the bank URL the provider must call, else exit 3.
 #   HS_STUB_TOKEN: the token the headers must carry, else HTTP 401.
+#   HS_STUB_AUTH: a line the headers must carry, else HTTP 401.
 #   HS_STUB_DOWN=1: no server (exit 7).
 #   HS_STUB_FAIL: a URL part that answers HTTP 500.
 #   HS_STUB_BAD: a URL part that answers a list instead of an object.
@@ -39,6 +40,10 @@ case $url in
 *) echo "curl stub: unexpected URL $url" >&2; exit 3 ;;
 esac
 if [ -n "${HS_STUB_TOKEN:-}" ] && ! grep -qxF "Authorization: Bearer $HS_STUB_TOKEN" "$headers"; then
+	echo "curl: (22) The requested URL returned error: 401" >&2
+	exit 22
+fi
+if [ -n "${HS_STUB_AUTH:-}" ] && ! grep -qxF "$HS_STUB_AUTH" "$headers"; then
 	echo "curl: (22) The requested URL returned error: 401" >&2
 	exit 22
 fi

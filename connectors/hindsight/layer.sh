@@ -33,7 +33,8 @@
 # from the .env files that omp loads, then the hindsight block of the active
 # omp profile's main config. It needs per-project-tagged scoping
 # (omp's default); with another scoping the describe call fails, so Simul
-# shows no chip. The token goes to curl in a file, never on the command line.
+# shows no chip. The token, or a user:password@ in the URL, goes to curl in
+# a file, never on the command line.
 #
 # It only reads Hindsight. The drafts ask the new agent to show a plan and
 # wait for your yes before it writes. A failed read, an answer out of shape,
@@ -150,7 +151,8 @@ env_setting() {
 	done
 }
 env_setting HINDSIGHT_API_URL
-url=${value:-$(setting apiUrl)}
+url=$value url_at=$value_at
+[ -n "$url" ] || { url=$(setting apiUrl); url_at="hindsight.apiUrl in $config"; }
 url=${url:-http://localhost:8888}
 url=${url%/}
 # token_at: where the agent that takes a draft finds the token. A .env file
@@ -159,6 +161,51 @@ url=${url%/}
 env_setting HINDSIGHT_API_TOKEN
 token=$value token_at=$value_at
 [ -n "$token" ] || { token=$(setting apiToken); token_at="hindsight.apiToken in $config"; }
+auth="The token is $token_at (Authorization: Bearer); never print it."
+# A user:password@ in the URL must not reach a command line, a message or a
+# draft: take it out, and send it as Basic auth from the header file. A set
+# token wins over it, as in omp's client.
+basic=
+case $url in
+*://*) scheme=${url%%://*}:// rest=${url#*://} ;;
+*) scheme='' rest=$url ;;
+esac
+authority=${rest%%[/?#]*}
+# An unencoded /, ? or # in a password cuts the authority short: an @ follows
+# what is then no host[:port]. A path may hold an @ after a host.
+case ${rest#"$authority"} in
+*@*)
+	case $authority in
+	*@*) ;;
+	*)
+		case ${authority##*]} in
+		*:*[!0-9]*) fail "the Hindsight URL has an @ after its host; percent-encode /, ? and # in its password" ;;
+		esac
+		;;
+	esac
+	;;
+esac
+case $authority in
+*@*)
+	userinfo=${authority%@*}
+	url=$scheme${authority##*@}${rest#"$authority"}
+	if [ -z "$token" ]; then
+		case $userinfo in *:*) ;; *) userinfo=$userinfo: ;; esac
+		# Percent-decoded, through pipes only.
+		basic=$(printf '%s' "$userinfo" | LC_ALL=C awk '
+			function hex(c) { return index("0123456789abcdef", tolower(c)) - 1 }
+			{
+				out = ""
+				while (match($0, /%[0-9A-Fa-f][0-9A-Fa-f]/)) {
+					out = out substr($0, 1, RSTART - 1) sprintf("%c", hex(substr($0, RSTART + 1, 1)) * 16 + hex(substr($0, RSTART + 2, 1)))
+					$0 = substr($0, RSTART + 3)
+				}
+				printf "%s%s", out, $0
+			}' | base64 | tr -d '\n')
+		auth="The server wants Basic auth, with the user and password from the URL in $url_at; never print them."
+	fi
+	;;
+esac
 env_setting HINDSIGHT_BANK_ID
 bank=${value:-$(setting bankId)}
 bank=${bank:-omp}
@@ -199,6 +246,7 @@ fi
 # goes to OUT.why.
 printf 'Accept: application/json\nContent-Type: application/json\n' >"$tmp/headers"
 [ -z "$token" ] || printf 'Authorization: Bearer %s\n' "$token" >>"$tmp/headers"
+[ -z "$basic" ] || printf 'Authorization: Basic %s\n' "$basic" >>"$tmp/headers"
 api="$url/v1/default/banks/$(printf '%s' "$bank" | jq -s -R -r @uri)"
 left() {
 	left=$((DEADLINE_S - ($(date +%s) - started)))
@@ -557,14 +605,14 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 # --- Drafts that need the picture: the lost-tag fix and a split-tag merge.
 if [ "$act" = lost ] || [ "$act" = merge ]; then
 	jq -c --arg act "$act" --arg dir "$act_dir" --arg item "$act_item" --arg api "$api" --arg home "$HOME" \
-		--arg token_at "$token_at" --arg sessions "$sessions_dir" '
+		--arg auth "$auth" --arg sessions "$sessions_dir" '
 		def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
 		def steps: "For each tag:\n"
 			+ "1. Show me the plan first (old tag → new tag, the number of documents) and wait for my yes before any write.\n"
 			+ "2. List the documents with the old tag: GET \($api)/documents?tags=<old>&limit=1000 (page with offset).\n"
 			+ "3. Add the new tag to each, keeping the old one: PATCH \($api)/documents/<id> with {\"add_tags\": [\"<new>\"]}.\n"
 			+ "4. Count the memories left only under the old tag before and after: GET \($api)/memories/list?tags=<old>&tags_match=exact&limit=1. Observations rebuild after a tag change; if the count does not drop, tell me. Delete nothing.\n"
-			+ "The token is \($token_at) (Authorization: Bearer); never print it.";
+			+ $auth;
 		if $act == "lost" then
 			{ simul_layer: 3, cwd: $home, prompt: (
 				"Some of omp'"'"'s Hindsight memories sit under project tags that no folder on this Mac uses any more, so no session recalls them. omp tags a folder project: + the lower-case name of its main Git checkout.\n\n"

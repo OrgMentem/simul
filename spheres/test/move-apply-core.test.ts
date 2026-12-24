@@ -432,6 +432,8 @@ test("Git pointers that no change repairs are work for after the move, until fix
 	const rows = (manual: Manual[]) => manual.filter(row => row.kind === "git_pointer").map(row => row.id).sort();
 	const plan = f.plan([clone]);
 	expect(rows(plan.manual)).toEqual(ids);
+	for (const file of [path.join(clone, ".git/objects/info/alternates"), path.join(to, "sub/.git")])
+		expect(plan.manual.map(row => row.todo)).toContain(`Change ${from} to ${to} in ${file}`);
 	expect(f.apply(plan, "pointers")).toMatchObject({ outcome: "success", failed: [] });
 	const check = () => f!.json<{ manual: Manual[] }>(["check", "--exec-id", "pointers"]).manual;
 	expect(rows(check())).toEqual(ids);
@@ -503,7 +505,9 @@ test("relative Git pointers that leave the folder are listed until fixed", () =>
 	const rows = (manual: Manual[]) => manual.filter(row => row.kind === "git_pointer");
 	const ids = [`git_pointer:${alternates}`, `git_pointer:${path.join(child, ".git")}`].sort();
 	expect(rows(plan.manual).map(row => row.id).sort()).toEqual(ids);
-	for (const row of rows(plan.manual)) expect(row.todo).toStartWith("Change the relative path in this file");
+	// The row and the agent's brief show only this text, so it names the file, where it is after the move.
+	expect(rows(plan.manual).map(row => row.todo.split(" so that")[0]).sort()).toEqual(
+		[alternates, path.join(child, ".git")].map(file => `Change the relative path in ${moved}${file.slice(from.length)}`).sort());
 	expect(f.apply(plan, "relative")).toMatchObject({ outcome: "success", failed: [] });
 	const check = () => f!.json<{ manual: Manual[] }>(["check", "--exec-id", "relative"]).manual;
 	expect(rows(check()).map(row => row.id).sort()).toEqual(ids);

@@ -320,15 +320,16 @@ export function pointerRows(repos: Iterable<string>, from: string, to: string, m
 	const moves = (file: string) => isUnder(file, from) || moved && isUnder(file, to);
 	// What to change in a pointer that the move breaks. A relative pointer between two places that move together stays
 	// right; one that leaves the folder is read from another place afterwards.
-	const inFolder = `Change ${from} to ${to} in this file`;
-	const breaks = (line: string, base: string): string | null => {
+	// The text names the file where it is after the move: the row and the agent's brief show nothing else.
+	const breaks = (pointer: string, line: string, base: string): string | null => {
+		const where = rebase(pointer, from, to), inFolder = `Change ${from} to ${to} in ${where}`;
 		const file = path.resolve(base, line), relative = !path.isAbsolute(line);
 		if (isUnder(isUnder(file, from) ? file : canonicalPath(file), from)) return relative && moves(base) ? null : inFolder;
 		if (!relative || !moves(base)) return null;
 		// After the move, a pointer that reaches something was fixed.
 		const was = path.resolve(rebase(base, to, from), line), next = rebase(base, from, to);
 		if (moved ? lstat(file) : path.resolve(next, line) === was) return null;
-		return `Change the relative path in this file so that, from ${next}, it reaches ${was}`;
+		return `Change the relative path in ${where} so that, from ${next}, it reaches ${was}`;
 	};
 	const gitdirOf = (gitfile: string) => text(gitfile)?.match(/^gitdir: *([^\r\n]+)/)?.[1];
 	const row = (file: string, proof: string, todo: string, why: string) =>
@@ -343,7 +344,7 @@ export function pointerRows(repos: Iterable<string>, from: string, to: string, m
 				if (line === undefined) continue;
 				gitdir = path.resolve(repo, line);
 				// A linked worktree has its own repair.
-				const todo = breaks(line, repo);
+				const todo = breaks(dot, line, repo);
 				if (todo && !lstat(path.join(gitdir, "commondir")))
 					row(dot, dot, todo, "Its path to the Git directory is wrong after the move, so Git commands fail until then");
 			}
@@ -354,7 +355,7 @@ export function pointerRows(repos: Iterable<string>, from: string, to: string, m
 			const objects = path.join(common, "objects"), alternates = path.join(objects, "info", "alternates");
 			let todo: string | null = null;
 			for (const line of text(alternates)?.split("\n") ?? [])
-				if (line && !line.startsWith("#") && (todo = breaks(line, objects))) break;
+				if (line && !line.startsWith("#") && (todo = breaks(alternates, line, objects))) break;
 			if (todo) row(alternates, alternates, todo, "Git borrows objects through a path that the move breaks, so its commands fail until then");
 			// The moved repository keeps its record, but an absent checkout cannot get the new address.
 			const records = path.join(common, "worktrees");

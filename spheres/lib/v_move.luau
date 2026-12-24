@@ -422,7 +422,8 @@ local function fix_agent(label, path, brief)
 	return { kind = "move-agent", label = label, at = path, brief = brief }
 end
 
-local MANUAL_TOOLS = { venv = "Python", uv_tool = "uv tool", cmake = "CMake", poetry = "Poetry", pipenv = "Pipenv" }
+local MANUAL_TOOLS = { venv = "Python", uv_tool = "uv tool", cmake = "CMake", poetry = "Poetry", pipenv = "Pipenv",
+	docker = "Docker", git_pointer = "Git", remote_config = "Git" }
 
 local function manual_label(m, from, short)
 	local file = m.file or m.todo

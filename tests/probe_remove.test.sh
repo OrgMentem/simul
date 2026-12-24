@@ -82,6 +82,9 @@ done
 out=$(bash tools/probe.sh remove worktree "$tmp/bin/omp" "$tmp" "$target" --force)
 [[ $out == '@@ refused --force is for a clone only' && ! -s "$PROBE_GIT_LOG" ]] || { echo "FAIL --force for a worktree: $out"; exit 1; }
 echo 'ok   --force is for a clone only'
+out=$(bash tools/probe.sh remove prunable "$tmp/bin/omp" "$tmp" "$tmp/gone")
+[[ $out == '@@ refused Git does not list it as prunable' ]] && ! grep -qE 'worktree (remove|prune)' "$PROBE_GIT_LOG" || { echo "FAIL unlisted prunable record: $out"; exit 1; }
+echo 'ok   a record that Git no longer lists as prunable removes nothing'
 out=$(remove_clone)
 [[ $out == '@@ ok' && ! -e "$target" && -f "$sibling" ]] || { echo "FAIL clean clone: $out"; exit 1; }
 echo 'ok   removal deletes only the disposable clone'

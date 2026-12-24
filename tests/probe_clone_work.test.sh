@@ -5,7 +5,8 @@
 # clone goes; a commit on a branch, on a detached HEAD, under a tag only, in a
 # stash, or in a clone with no remote keeps it; a detached HEAD at a pushed
 # commit goes. --force (an operator's) removes one with such a commit or stash
-# but never one with uncommitted changes. The script runs under /bin/bash, as
+# but never one with uncommitted changes. Then linked checkouts: one prunable
+# record goes alone, and only when nothing is lost with it. The script runs under /bin/bash, as
 # the host runs it (bash 3.2 on macOS). Exits non-zero when a check fails.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -192,6 +193,110 @@ for spec in "--force --help|--help" "--force --dry-run|--dry-run" "--force --for
 done
 out=$(/bin/bash "$PROBE" remove worktree "$T/bin/omp" "$T/seed" "$WT/ahead" --force 2>&1)
 check "--force is for a clone only" "$([ "$out" = "@@ refused --force is for a clone only" ] && [ "$(kept ahead)" = ok ] && echo ok || echo bad)" "$out"
+
+# status.showUntrackedFiles=no hides a new file from a plain `status`.
+task hidden && git -C "$WT/hidden/m" config status.showUntrackedFiles no && echo new >"$WT/hidden/m/new.txt" || exit 1
+printf '[{"path":"%s","kind":"task-isolation","orphanReason":"leftover"}]\n' "$WT/hidden" >"$T/omp.json"
+out=$(remove hidden --force)
+check "an untracked file that the config hides keeps a clone" "$([ "$out" = "@@ refused it has uncommitted changes" ] && [ "$(kept hidden)" = ok ] && echo ok || echo bad)" "$out"
+
+# Git's linked checkouts, of the seed repository.
+S=$T/seed
+L=$(cd "$T" && pwd -P)/linked
+mkdir "$L" || exit 1
+linked() { git -C "$S" worktree add -q "$@" 2>/dev/null || exit 1; }
+record() { /bin/bash "$PROBE" remove "$1" "$T/bin/omp" "$S" "$L/$2" 2>&1; }
+listed() { git -C "$S" worktree list --porcelain | grep -qxF "worktree $L/$1" && echo ok || echo bad; }
+unlisted() { [ "$(listed "$1")" = bad ] && echo ok || echo bad; }
+
+linked --detach "$L/shown"
+git -C "$S" config status.showUntrackedFiles no && echo new >"$L/shown/new.txt" || exit 1
+out=$(record worktree shown)
+check "an untracked file that the config hides keeps a linked checkout" "$([[ $out == "@@ refused git refused"* ]] && [ -f "$L/shown/new.txt" ] && echo ok || echo bad)" "$out"
+git -C "$S" config --unset status.showUntrackedFiles
+
+linked -b gone "$L/gone"
+linked -b away "$L/away"
+echo staged >"$L/away/b.txt" && git -C "$L/away" add b.txt && rm -rf "$L/gone" && mv "$L/away" "$T/unmounted" || exit 1
+out=$(record prunable gone)
+check "one prunable record goes" "$([ "$out" = "@@ ok" ] && [ "$(unlisted gone)" = ok ] && echo ok || echo bad)" "$out"
+out=$(record prunable away)
+check "staged changes keep a record" "$([ "$out" = "@@ refused its index differs from its HEAD" ] && [ "$(listed away)" = ok ] && echo ok || echo bad)" "$out"
+mv "$T/unmounted" "$L/away"
+out=$(git -C "$L/away" status --porcelain 2>&1)
+check "the other checkout works when its folder is back" "$([ "$out" = "A  b.txt" ] && echo ok || echo bad)" "$out"
+linked -b here "$L/here"
+out=$(record prunable here)
+check "a record whose folder is there stays" "$([ "$out" = "@@ refused its folder is there" ] && [ "$(listed here)" = ok ] && echo ok || echo bad)" "$out"
+
+linked -b again "$L/again"
+rm -rf "$L/again" && mkdir "$L/again" && echo built >"$L/again/out" || exit 1
+out=$(record prunable again)
+check "a folder made again without .git loses its record, not its files" "$([ "$out" = "@@ ok" ] && [ "$(unlisted again)" = ok ] && [ -f "$L/again/out" ] && echo ok || echo bad)" "$out"
+
+# The volume mounts while the checks run: at the index comparison, the last of them.
+linked -b late "$L/late"
+echo .env >>"$S/.git/info/exclude" && echo SECRET >"$L/late/.env" && mv "$L/late" "$T/late" || exit 1
+real=$(command -v git)
+cat >"$T/bin/git" <<EOF
+#!/bin/sh
+case " \$* " in *" diff-index "*) [ -e "$T/late" ] && mv "$T/late" "$L/late" ;; esac
+exec "$real" "\$@"
+EOF
+chmod +x "$T/bin/git"
+out=$(PATH="$T/bin:$PATH" /bin/bash "$PROBE" remove prunable "$T/bin/omp" "$S" "$L/late" 2>&1)
+rm "$T/bin/git"
+check "a folder that comes back during the removal keeps its ignored files" "$([ "$out" = "@@ refused its folder is there" ] && [ -f "$L/late/.env" ] && [ "$(listed late)" = ok ] && echo ok || echo bad)" "$out"
+
+linked -b sm "$L/sm"
+git -C "$L/sm" -c protocol.file.allow=always submodule add -q "$T/subsrc" s 2>/dev/null && git -C "$L/sm" commit -q -m sub \
+	&& commit "$L/sm/s" "submodule work" && rm -rf "$L/sm" || exit 1
+out=$(record prunable sm)
+check "a record that keeps a submodule repository stays" "$([ "$out" = "@@ refused it has a submodule, whose work this check does not read" ] && [ -d "$S/.git/worktrees/sm/modules/s" ] && echo ok || echo bad)" "$out"
+
+linked -b moved "$L/moved"
+rm -rf "$L/moved" && git -C "$S" update-ref refs/heads/moved HEAD~1 || exit 1
+out=$(record prunable moved)
+check "a branch moved by another writer is no staged work" "$([ "$out" = "@@ ok" ] && [ "$(unlisted moved)" = ok ] && echo ok || echo bad)" "$out"
+
+linked -b twice "$L/twice"
+rm -rf "$L/twice" && cp -R "$S/.git/worktrees/twice" "$S/.git/worktrees/twice2" || exit 1
+out=$(record prunable twice)
+check "a path that two records name keeps both" "$([ "$out" = "@@ refused Git has two records of it" ] && [ -d "$S/.git/worktrees/twice" ] && [ -d "$S/.git/worktrees/twice2" ] && echo ok || echo bad)" "$out"
+rm -rf "$S/.git/worktrees/twice2"
+
+# Git before 2.36 has no \`worktree list -z\`.
+linked -b old "$L/old"
+rm -rf "$L/old" || exit 1
+cat >"$T/bin/git" <<EOF
+#!/bin/sh
+case " \$* " in *" worktree list "*" -z "*) exit 129 ;; esac
+exec "$real" "\$@"
+EOF
+chmod +x "$T/bin/git"
+out=$(PATH="$T/bin:$PATH" /bin/bash "$PROBE" remove prunable "$T/bin/omp" "$S" "$L/old" 2>&1)
+rm "$T/bin/git"
+check "a Git without \`worktree list -z\` removes a record" "$([ "$out" = "@@ ok" ] && [ "$(unlisted old)" = ok ] && echo ok || echo bad)" "$out"
+
+linked --detach "$L/lone"
+commit "$L/lone" "lone work" && rm -rf "$L/lone" || exit 1
+out=$(record prunable lone)
+check "a commit that only a detached record holds keeps it" "$([ "$out" = "@@ refused its detached HEAD has a commit that exists nowhere else" ] && [ "$(listed lone)" = ok ] && echo ok || echo bad)" "$out"
+linked --detach "$L/held"
+commit "$L/held" "held work" && git -C "$S" branch holds "$(git -C "$L/held" rev-parse HEAD)" && rm -rf "$L/held" || exit 1
+out=$(record prunable held)
+check "a detached record whose commit a branch holds goes" "$([ "$out" = "@@ ok" ] && [ "$(unlisted held)" = ok ] && echo ok || echo bad)" "$out"
+linked -b relative "$L/relative"
+rel=$(git -C "$L/relative" rev-parse --absolute-git-dir) && rm -rf "$L/relative" \
+	&& perl -MFile::Spec -e 'print File::Spec->abs2rel($ARGV[0], $ARGV[1]), "\n"' "$L/relative/.git" "$rel" >"$rel/gitdir" || exit 1
+if [ "$(listed relative)" = ok ]; then # Git before 2.48 reads no relative link.
+	out=$(record prunable relative)
+	check "a record with a relative link goes" "$([ "$out" = "@@ ok" ] && [ "$(unlisted relative)" = ok ] && echo ok || echo bad)" "$out"
+fi
+linked -b locked "$L/locked"
+git -C "$S" worktree lock "$L/locked" && rm -rf "$L/locked" || exit 1
+out=$(record prunable locked)
+check "a locked record stays" "$([ "$out" = "@@ refused it is locked" ] && [ "$(listed locked)" = ok ] && echo ok || echo bad)" "$out"
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures failed"

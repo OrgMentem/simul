@@ -92,8 +92,16 @@ remove a task clone with uncommitted changes, a stash or a commit that no
 remote holds. It also refuses a worktree or task clone whose own Git settings
 define a filter driver, as `git lfs install --local` does. For a worktree, run
 `git worktree remove` yourself if you trust those settings. A task clone's work
-is not checked, so look before you delete it. A second tap confirms removal of that folder only. If the
-folder leaves the list, Simul clears its confirmation.
+is not checked, so look before you delete it.
+
+A linked checkout with uncommitted changes stays, a new file
+included, when Git's settings hide new files too. For a checkout whose folder
+is gone, or has no `.git` any more, Simul removes the record of that checkout
+only, and no file in the folder. The record stays when it is locked, when it
+keeps a submodule repository, when its index differs from its HEAD, or when its
+detached HEAD has a commit that no branch, tag, stash or other checkout holds. A second tap confirms
+removal of that folder only. If the folder leaves the list, Simul clears its
+confirmation.
 
 When ovnfs is installed, **Checks** also reads `ovnfs ls`. It lists an
 ovnfs checkout of this folder as a leftover when both of these are true:

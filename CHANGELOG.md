@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.474.1
+
+- One agent's text can no longer keep all cards from working. When Tern stops Simul in the middle of an agent's text, that agent's card shows its title without the text for a minute, or for 15 minutes if it happens again. The text comes back sooner when the agent's state changes.
+- Simul does less work while an agent streams a long reply.
+
 ## Changes in 0.474.0
 
 - When omp asks you to approve a tool call, the agent's card shows the call and its choices. You can answer from the card: Approve, Deny, Show all and the session choices, with the mouse or with the number keys. An answer goes only to the call that the card showed: a call that just appeared takes no answer for half a second, and a card that cannot show all the text that omp shows offers no Approve.

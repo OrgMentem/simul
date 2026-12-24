@@ -933,21 +933,38 @@ function headerParent(file: string): string | null {
 // panes (null: an omp outside Tern; undefined: an older writer, which does
 // not say).
 type LiveFeed = { session: string; lineage: Lineage | null; state: string; turn: number | null; forkedFrom: string[]; pane: number | null | undefined };
+// What each feed file said, by name, with the identity of the file it came
+// from (a feed is replaced by a rename): only a feed that changed is read
+// again. `feed` is null for a file that names no session or process.
+type FeedRead = { ino: number; size: number; mtimeMs: number; ctimeMs: number; pid: number; feed: LiveFeed | null };
+let feedReads = new Map<string, FeedRead>();
+function readFeed(name: string): FeedRead {
+	const file = path.join(FEED_DIR, name);
+	const { ino, size, mtimeMs, ctimeMs } = fs.statSync(file);
+	const known = feedReads.get(name);
+	if (known !== undefined && known.ino === ino && known.size === size && known.mtimeMs === mtimeMs && known.ctimeMs === ctimeMs) return known;
+	const value = obj(JSON.parse(fs.readFileSync(file, "utf8")));
+	const session = str(value?.session_id);
+	const pid = num(value?.pid);
+	if (session === null || pid === null) return { ino, size, mtimeMs, ctimeMs, pid: 0, feed: null };
+	const forked = Array.isArray(value?.forked_from) ? value.forked_from.filter((id): id is string => typeof id === "string") : [];
+	const pane = value?.pane === undefined ? undefined : num(value.pane);
+	return { ino, size, mtimeMs, ctimeMs, pid,
+		feed: { session, lineage: lineageOf(value?.lineage), state: str(value?.state) ?? "idle", turn: num(obj(value?.turn)?.started_at), forkedFrom: forked, pane } };
+}
 function liveFeeds(): LiveFeed[] {
 	const out: LiveFeed[] = [];
 	let names: string[] = [];
 	try { names = fs.readdirSync(FEED_DIR).filter(name => name.endsWith(".json")); } catch { return out; }
+	const reads = new Map<string, FeedRead>();
 	for (const name of names) {
 		try {
-			const value = obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, name), "utf8")));
-			const session = str(value?.session_id);
-			const pid = num(value?.pid);
-			if (session === null || pid === null || !pidAlive(pid)) continue;
-			const forked = Array.isArray(value?.forked_from) ? value.forked_from.filter((id): id is string => typeof id === "string") : [];
-			const pane = value?.pane === undefined ? undefined : num(value.pane);
-			out.push({ session, lineage: lineageOf(value?.lineage), state: str(value?.state) ?? "idle", turn: num(obj(value?.turn)?.started_at), forkedFrom: forked, pane });
+			const read = readFeed(name);
+			reads.set(name, read);
+			if (read.feed !== null && pidAlive(read.pid)) out.push(read.feed);
 		} catch {}
 	}
+	feedReads = reads;
 	return out;
 }
 // The live session in a Tern pane that stands for `session`, as Simul's
@@ -6146,7 +6163,7 @@ export default function simulFeed(pi: FeedApi) {
 			} catch (err) { report(pi, "leave by prompt", err); }
 			try {
 				const workers = openWorkers(session);
-				const panes = workers.length === 0 ? [] : await inspect();
+				const panes = workers.length === 0 ? [] : await inspect(false, AbortSignal.timeout(PROMPT_INSPECT_MS));
 				const named: string[] = [];
 				for (const worker of workers) {
 					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);

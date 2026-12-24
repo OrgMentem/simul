@@ -324,6 +324,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 					member_ctx.ui = table.clone(ctx.ui)
 					member_ctx.ui.open, member_ctx.ui.crew_active = pane, nil
 					body = Card.body_parts(member_ctx, picked, {}, label)
+					ctx.ui.loading_until = member_ctx.ui.loading_until -- the roster draws again at this time
 				end
 				-- Every row of the list closes its member only, the lead's too
 				-- (user, 2026-12-13: "the lead has no x to close"): a lead's close

@@ -114,8 +114,10 @@ local function covered_model_picker(R)
 end
 
 -- A dialog the window has not read yet shows as loading for a few seconds; the
--- card draws again when they are over, though nothing in the list changed.
-local function question_loading(R)
+-- card draws again when they are over, though nothing in the list changed. An
+-- open crew card does the same for the member it shows.
+local function question_loading(R, crew: boolean)
+	local as = if crew then " (crew card)" else ""
 	local Fake = require("./fake_ui")
 	local now = os.time()
 	local clock = setmetatable({ time = function() return now end }, { __index = os })
@@ -127,8 +129,21 @@ local function question_loading(R)
 	local agent = list.agents[1]
 	agent.state, agent.lane, agent.since, agent.text, agent.dialog = "waiting_input", "needs", now, "", nil
 	list.agents = { agent }
+	if crew then
+		local lead = list.agents[1]
+		agent = copy(sample.list).agents[2]
+		lead.state, lead.lane, lead.own_lane, lead.since, lead.crew = "idle", "needs", "idle", now - 100, lead.pane
+		agent.state, agent.lane, agent.since, agent.text, agent.dialog = "waiting_input", "needs", now, "", nil
+		agent.crew, agent.hidden_in_crew = lead.pane, true
+		for _, row in { lead, agent } do
+			row.program, row.window, row.reason = "omp", nil, nil
+		end
+		list.agents = { lead, agent }
+		list.crews = { { root = lead.pane, members = { lead.pane, agent.pane }, needs = { agent.pane }, lane = "needs", edges = {} } }
+	end
 	R.adopt(roster, list, now)
 	roster.ui.view = "agents"
+	if crew then roster.ui.open = list.agents[1].pane end
 	local function loading()
 		return Fake.find(H.block.view(roster, cx).main, function(node)
 			for _, value in node.p do
@@ -137,16 +152,16 @@ local function question_loading(R)
 			return false
 		end) ~= nil
 	end
-	check("a new wait with no dialog yet loads its question", loading())
+	check("a new wait with no dialog yet loads its question" .. as, loading())
 	R.look(roster)
 	roster.minute = now // 60
-	check("no draw while it may still load", not R.look(roster))
+	check("no draw while it may still load" .. as, not R.look(roster))
 	now += 7
 	roster.minute = now // 60
-	check("the card draws again when the load time is over", R.look(roster))
-	check("and says where to answer", not loading() and string.find(Fake.text(H.block.view(roster, cx).main), "Answer in its pane", 1, true) ~= nil)
+	check("the card draws again when the load time is over" .. as, R.look(roster))
+	check("and says where to answer" .. as, not loading() and string.find(Fake.text(H.block.view(roster, cx).main), "Answer in its pane", 1, true) ~= nil)
 	roster.minute = now // 60
-	check("and draws once", not R.look(roster))
+	check("and draws once" .. as, not R.look(roster))
 	getfenv(R.look).os = os
 end
 
@@ -243,7 +258,8 @@ function Cases.run(R)
 	check("a full outbox refuses the retry", #text_records(roster) == 0)
 	check("a refused retry waits again, without a render at each look", quiet(R, roster) and #text_records(roster) == 0)
 	covered_model_picker(R)
-	question_loading(R)
+	question_loading(R, false)
+	question_loading(R, true)
 end
 
 return Cases

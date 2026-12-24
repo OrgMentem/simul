@@ -4464,7 +4464,7 @@ class Feed {
 		const busy = ctx.isIdle?.() === false;
 		const known = this.subs.get(id);
 		if (known) {
-			if (busy) this.subUpdate(known, subRuns);
+			if (busy) this.subUpdate(known, subRuns, true);
 			return known;
 		}
 		const name = str(agent?.name);
@@ -4503,18 +4503,31 @@ class Feed {
 			this.subs.set(id, row);
 			this.dirty();
 		}
-		if (busy) this.subUpdate(row, subRuns);
+		if (busy) this.subUpdate(row, subRuns, true);
 		return row;
 	}
 
 	// `row` is the binding's own: its session outlives the listed row, which a
-	// finished subagent leaves after `sub_keep_s`. A turn lists it again.
-	subUpdate(row: SubRow, change: (row: SubRow, at: number) => void): void {
+	// finished subagent leaves after `sub_keep_s`. Only a turn (`runs`) lists
+	// it again: a session change also empties the list, and a subagent of the
+	// old session can still send events.
+	subUpdate(row: SubRow, change: (row: SubRow, at: number) => void, runs = false): void {
+		if (row.id === null) return;
+		if (this.subs.get(row.id) !== row) {
+			if (!runs || !this.#ownsSub(row.file)) return;
+			this.subs.set(row.id, row);
+		}
 		const at = nowS();
 		change(row, at);
 		row.updated_at = at;
-		if (row.state === "running" && row.id !== null) this.subs.set(row.id, row);
 		this.dirty();
+	}
+
+	// As omp's tray (`isSessionTreeRef`): a subagent belongs to the session in
+	// whose folder its file is, and to any while either file is unknown.
+	#ownsSub(file: string | null): boolean {
+		const root = str(this.ctx.sessionManager?.getSessionFile?.());
+		return file === null || root === null || !root.endsWith(".jsonl") || file.startsWith(`${root.slice(0, -6)}/`);
 	}
 
 	// Write ------------------------------------------------------------------
@@ -5923,8 +5936,8 @@ export default function simulFeed(pi: FeedApi) {
 	};
 
 	// The subagent binding only: change its row in the main feed.
-	const sub = (change: (row: SubRow, at: number) => void) => {
-		if (subRow !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subRow, change);
+	const sub = (change: (row: SubRow, at: number) => void, runs = false) => {
+		if (subRow !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subRow, change, runs);
 	};
 
 	// Session lifecycle ------------------------------------------------------
@@ -6236,7 +6249,7 @@ export default function simulFeed(pi: FeedApi) {
 			feed.setState();
 			feed.dirty();
 		} else if (r === "sub") {
-			sub(subRuns);
+			sub(subRuns, true);
 		}
 	});
 

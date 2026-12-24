@@ -522,7 +522,7 @@ and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 
 `subagents` lists at most 16 rows: running and starting first, then the most
 recently changed. A finished row stays 600 s, and a later turn of its session
-lists it again. A spawn with no session, or a session with no first turn, after
+lists it again, if its file is in this session's folder. A spawn with no session, or a session with no first turn, after
 120 s is dropped. A session that binds with no spawn (omp opens a parked
 subagent, a `/tan` clone) is listed from its first turn; opening a listed one
 leaves its `state` and `ended_at`. A tree move and a fork of the whole session keep the rows,

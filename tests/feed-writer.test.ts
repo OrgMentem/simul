@@ -3239,8 +3239,10 @@ try {
 		assert.equal(record(await guard("tern send 9 text '/compact'; tern send 9 text 'do work'")).block, true);
 	});
 	await regression("child delivery events reach the main feed once", async () => {
-		const childCtx = { ...ctx, agent: { kind: "sub", id: "child", name: "Child" } };
+		const childCtx = { ...ctx, agent: { kind: "sub", id: "child", name: "Child" },
+			sessionManager: { ...ctx.sessionManager, getSessionFile: () => "/fixture/time_fixture/child.jsonl" } };
 		childHandlers.get("session_start")!({}, childCtx);
+		childHandlers.get("agent_start")!({}, childCtx);
 		message("user", "Parent owns child deliveries");
 		const hand = { id: "child-end", to: 9, expects_reply: true };
 		childHandlers.get("tool_execution_end")!({ toolName: "simul_message", result: { details: hand } }, childCtx);
@@ -3410,7 +3412,8 @@ try {
 	const bindSub = (id: string, extra: Record<string, unknown> = {}) => {
 		const child = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 		install({ on(name, handler) { child.set(name, handler); } });
-		const context = { ...ctx, agent: { kind: "sub", id, name: "task" }, ...extra };
+		const context = { ...ctx, agent: { kind: "sub", id, name: "task" },
+			sessionManager: { ...ctx.sessionManager, getSessionFile: () => `/fixture/time_fixture/${id}.jsonl` }, ...extra };
 		return (name: string, event: Record<string, unknown> = {}) => child.get(name)!(event, context);
 	};
 	// The rows as written; an event that changed nothing arms no write.
@@ -3435,6 +3438,29 @@ try {
 			child("session_shutdown");
 			assert.deepEqual(rowsOf("Woken").map(row => row.state), ["done"]);
 		} finally { Date.now = clock; }
+	});
+	await regression("a subagent of the session you left does not appear in the new one", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		const child = bindSub("Old");
+		child("session_start"); child("agent_start");
+		assert.deepEqual(rowsOf("Old").map(row => row.state), ["running"]);
+		emit("session_switch", { reason: "new" });
+		child("tool_execution_start", { toolName: "bash", toolCallId: "b", args: { command: "make" } });
+		assert.deepEqual(rowsOf("Old"), [], "its next tool");
+		child("agent_end");
+		assert.deepEqual(rowsOf("Old"), [], "its end");
+		const current = ctx.sessionManager.getSessionFile;
+		ctx.sessionManager.getSessionFile = () => "/fixture/next_fixture.jsonl";
+		try {
+			emit("session_switch", { reason: "new" });
+			child("agent_start");
+			assert.deepEqual(rowsOf("Old"), [], "a turn of a subagent outside this session's folder");
+		} finally {
+			ctx.sessionManager.getSessionFile = current;
+			child("session_shutdown");
+			emit("session_switch"); flush();
+		}
 	});
 	await regression("a finished subagent that omp only opens again stays done", async () => {
 		branch = [];

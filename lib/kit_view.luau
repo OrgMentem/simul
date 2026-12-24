@@ -2408,7 +2408,7 @@ item_detail = function(st)
 			table.insert(links, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil, "kit-link"))
 		elseif not model.managed_on then
 			table.insert(links, button("secret-store", "Store as secret", if not busy then "kit-w-secret-store" else nil, "kit-link"))
-			table.insert(links, button("secret-host", "Add this host", if not busy then "kit-w-secret-host" else nil, "kit-link"))
+			table.insert(links, button("secret-host", "Add a host", if not busy then "kit-w-secret-host" else nil, "kit-link"))
 		end
 	end
 	if #links > 0 then table.insert(children, U.div("kit-acts kit-links", links, "links")) end

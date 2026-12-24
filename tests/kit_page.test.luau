@@ -3316,7 +3316,7 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":" .. #data.items)
 	local body = View.body(page, nil, wide)
 	check("a server left out on the devbox shows why", has(body, "Not on this host"))
-	check("a server left out on the devbox offers no write action", not has(body, "Store as secret") and not has(body, "Add this host")
+	check("a server left out on the devbox offers no write action", not has(body, "Store as secret") and not has(body, "Add a host")
 		and not has(body, "kit-w-move") and not has(body, "kit-w-delete") and not has(body, "kit-w-edit") and not has(body, "Set up secrets"))
 	check("a server left out on the devbox is not a fault", not before and not has(View.body(page, nil, wide), "fault"))
 	Kit.leave(page)
@@ -3438,10 +3438,12 @@ do
 
 	local value = "fixture-secret-value-kit-must-not-keep"
 	Kit.act(page, "kit-row", page.stamp .. ":" .. #raw.items)
-	check("an MCP item offers Store as secret and Add this host",
-		has(sheet_or_item(page, wide) or View.body(page, nil, wide), "Store as secret") and has(View.body(page, nil, wide), "Add this host"))
+	check("an MCP item offers Store as secret and Add a host",
+		has(sheet_or_item(page, wide) or View.body(page, nil, wide), "Store as secret") and has(View.body(page, nil, wide), "Add a host"))
 	check("an MCP item says why this host cannot write a secret", has(View.body(page, nil, wide), "Fixture: this key is classic"))
 	Kit.act(page, "kit-w-secret-store")
+	check("an empty secret form cannot go and says what it needs", has(sheet_or_item(page, wide), "Fill in Secret name")
+		and not has(sheet_or_item(page, wide), "kit-w-secret-ok"))
 	type_in("name", "plain_token")
 	type_in("key", "PLAIN_TOKEN")
 	type_in("value", value)
@@ -3460,13 +3462,13 @@ do
 	Kit.act(page, "kit-w-clear")
 
 	Kit.act(page, "kit-w-secret-host")
-	check("Add this host asks for the other host's recipient", has(sheet_or_item(page, wide), "Recipient of the other host"))
+	check("Add a host asks for the other host's recipient", has(sheet_or_item(page, wide), "Recipient of the other host"))
 	type_in("recipient", "age1pq1otherhost")
 	Kit.act(page, "kit-w-secret-ok")
-	check("Add this host plans add-recipient", verb() == "add-recipient" and decoded.sent.recipient == "age1pq1otherhost")
+	check("Add a host plans add-recipient", verb() == "add-recipient" and decoded.sent.recipient == "age1pq1otherhost")
 	reply({ version = 1, draft = { version = 1, id = "secret-host-1", op = "secret-add-recipient", effect = "fx", phase = "planned", steps = {},
 		secret = { verb = "add-recipient", recipient = "age1pq1otherhost" } } })
-	check("the Add this host draft shows the recipient and Apply", has(sheet_or_item(page, wide), "age1pq1otherhost") and has(sheet_or_item(page, wide), "Apply"))
+	check("the Add a host draft shows the recipient and Apply", has(sheet_or_item(page, wide), "age1pq1otherhost") and has(sheet_or_item(page, wide), "Apply"))
 	Kit.act(page, "kit-w-clear")
 
 	Kit.act(page, "kit-w-row-delete", page.stamp .. ":" .. #raw.items)

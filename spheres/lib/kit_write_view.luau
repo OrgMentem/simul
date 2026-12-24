@@ -588,7 +588,7 @@ local function secret_form(st, form, button, overlay, editor)
 		table.insert(kids, U.div("kit-field", { U.text("kit-fl", "Server", "label"), U.text("kit-ro",
 			item.server .. (if item.key then " · " .. item["in"] .. " · " .. item.key else ""), "value") }, "server"))
 	end
-	for _, name in ({ store = { "name", "key", "value" }, keychain = { "service", "account" }, ["add-host"] = { "recipient" } })[form.kind] do
+	for _, name in Write.SECRET_FIELDS[form.kind] do
 		local buf = form.buffers[name]
 		table.insert(kids, U.div("kit-field", { U.text("kit-fl", secret_fields[name], "label"),
 			if name == "value" then masked(buf) else editor(buf, "editor", secret_fields[name], name ~= "account" and name ~= "service") }, "field-" .. name))
@@ -597,7 +597,14 @@ local function secret_form(st, form, button, overlay, editor)
 	if busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if st.write.error then table.insert(kids, U.text("kit-write-error", st.write.error, "error")) end
 	local close = if not busy then "kit-w-secret-close" else nil
-	local foot = { button("ok", "Review change", if not busy then "kit-w-secret-ok" else nil, "is-primary") }
+	-- The button is off until each field holds text, and its title names the first that does not.
+	local empty = nil
+	for _, name in Write.SECRET_FIELDS[form.kind] do
+		if empty == nil and form.buffers[name].text == "" then empty = name end
+	end
+	local review = button("ok", "Review change", if not busy and empty == nil then "kit-w-secret-ok" else nil, "is-primary")
+	if empty then review.p.title = "Fill in " .. secret_fields[empty] end
+	local foot = { review }
 	return overlay("kit-secret", secret_titles[form.kind], "lock", close, { U.div("kit-ib", kids, "kit-secret") }, foot, true)
 end
 

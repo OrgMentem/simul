@@ -18,7 +18,7 @@ labels["attach-bundle"] = "Also use"
 labels["move-learned"] = "Move learned skill"
 labels["restore-policy"] = "Restore spheres file"
 labels["secret-store"], labels["secret-move"], labels["secret-keychain"], labels["secret-add-recipient"] =
-	"Store as secret", "Move to secrets", "Use Keychain entry", "Add this host"
+	"Store as secret", "Move to secrets", "Use Keychain entry", "Add a host"
 Write.labels = labels
 
 local function buffer(value)
@@ -3202,12 +3202,13 @@ Write.SECRET_REASONS = {
 	["no-sops"] = "This host needs sops 3.12 or later. Install or update sops.",
 	["no-store"] = "The Kit folder has no secrets file.",
 	["missing-name"] = "The secrets file has no entry with this name.",
-	["not-recipient"] = "This host's key cannot read the secrets file. Add this host from a host that has a key.",
+	["not-recipient"] = "This host's key cannot read the secrets file. On a host that has a key, select Add a host.",
 	["not-mac"] = "Keychain entries are only on a Mac.",
 	["no-entry"] = "The Keychain entry does not exist.",
 }
 local SECRET_RANK = { set = 1, keychain = 1, ["not-readable"] = 2 }
 local SECRET_FIELDS = { store = { "name", "key", "value" }, keychain = { "service", "account" }, ["add-host"] = { "recipient" } }
+Write.SECRET_FIELDS = SECRET_FIELDS
 
 local function secrets(st)
 	st.secrets = st.secrets or {}

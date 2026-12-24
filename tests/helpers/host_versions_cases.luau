@@ -1,0 +1,81 @@
+--!nonstrict
+-- The host's stored omp versions (host.luau publish_versions) for panes that
+-- stop running omp. A stored entry is dropped only when `tern inspect` lists
+-- the pane and nothing names it as an omp pane; a failed look, or one that
+-- leaves the pane out, keeps what the last run stored.
+local H = require("./focus_runtime")
+local json = require("./json")
+local Cases = {}
+
+local function check(name, ok, detail)
+	assert(ok, name .. (if detail then ": " .. detail else ""))
+	print("ok host versions: " .. name)
+end
+
+local function encode(v: any): string
+	if type(v) == "string" then return "\"" .. string.gsub(string.gsub(v, "[\\\"]", "\\%0"), "\n", "\\n") .. "\"" end
+	if type(v) ~= "table" then return tostring(v) end
+	local out = {}
+	if #v > 0 then
+		for _, x in v do table.insert(out, encode(x)) end
+		return "[" .. table.concat(out, ",") .. "]"
+	end
+	for k, x in v do table.insert(out, encode(tostring(k)) .. ":" .. encode(x)) end
+	table.sort(out)
+	return "{" .. table.concat(out, ",") .. "}"
+end
+
+function Cases.run()
+	H.time = function() return 1000000 + H.clock // 1000 end
+	H.tern.on = function() end
+	H.tern.pane = { list = function() return { { pane = 7, title = "x" }, { pane = 8, title = "y" } } end }
+	H.tern.json.decode = json.decode
+	H.tern.json.encode = encode
+	H.tern.fs.write = function(path, text) H.files[path] = text end
+	H.values.tern = "/opt/tern"
+	H.values.omp_bin = "/opt/omp"
+	local root = require("../../lib/omp_agent").sessions(H.tern.getenv, H.tern.fs.exists)
+	local session = root .. "/--w-app--/2026-12-01T00-00-00-000Z_a.jsonl"
+	-- What `tern inspect` answers: nil for a look that fails.
+	local inspected: string? = nil
+	H.tern.process.run = function(argv, _opts, callback)
+		local out, status = "", 0
+		if argv[2] == "inspect" then
+			if inspected == nil then status = 1 else out = inspected end
+		elseif argv[1] == "/bin/sh" and string.find(argv[3], "@@ latest", 1, true) then
+			out = "@@ latest omp/19.9.0\n"
+			for i = 7, #argv do
+				out ..= "@@ " .. argv[i] .. ' {"foreground":{"pid":111,"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
+			end
+		end
+		if callback then callback({ status = status, stdout = out, stderr = "" }, H.cx) end
+	end
+	local Store = require("../../lib/store")
+	local stored = { pid = 90, version = "19.8.0", argv = { "omp" }, cwd = "/w/app" }
+	Store.set(H.tern, "versions", { v = 1, panes = { ["7"] = stored, ["8"] = stored }, at = 1 })
+	local host = require("../../host")
+	local function look(): any
+		for _ = 1, 6 do
+			H.clock += 11000
+			H.values.versions_request = H.clock
+			host.tick()
+		end
+		return Store.get(H.tern, "versions").panes
+	end
+	local panes = look()
+	check("a failed look keeps the stored versions", panes["7"] ~= nil and panes["8"] ~= nil)
+	inspected = '{"panes":[]}'
+	panes = look()
+	check("a look that leaves a pane out keeps its version", panes["7"] ~= nil and panes["8"] ~= nil)
+	inspected = '{"panes":[{"pane":8,"program":"claude"}]}'
+	panes = look()
+	check("a pane listed as another program loses the stored version", panes["8"] == nil and panes["7"] ~= nil)
+	inspected = '{"panes":[{"pane":7,"program":"zsh","omp_session_file":"' .. session .. '"}]}'
+	panes = look()
+	check("a live omp is looked at", panes["7"] ~= nil and panes["7"].pid == 111)
+	inspected = '{"panes":[{"pane":7,"program":"claude"}]}'
+	panes = look()
+	check("an omp that quit for another agent in its pane loses its version", panes["7"] == nil, encode(panes))
+end
+
+return Cases

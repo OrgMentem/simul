@@ -89,6 +89,16 @@ end
 function T.run(api, half)
 	reports(half)
 	hibernated(api)
+	-- A pane whose omp quit for another agent keeps the host's stored launch
+	-- until its next look: only an omp card (or one that names no program) takes it.
+	local launch = { pid = 111, argv = { "omp" }, cwd = "/work/p", version = "19.8.0" }
+	T.versions = { v = 1, latest = "19.9.0", panes = { ["1"] = launch, ["2"] = launch, ["3"] = launch, ["4"] = launch } }
+	local cards = { { pane = 1, state = "idle", program = "claude" }, { pane = 2, state = "idle", program = "codex" },
+		{ pane = 3, state = "idle", program = "omp" }, { pane = 4, state = "idle" } }
+	api.versions(cards)
+	check("a claude or codex card takes no omp launch", cards[1].launch == nil and cards[2].launch == nil)
+	check("an omp card and one with no program take it", cards[3].launch ~= nil and cards[4].launch ~= nil)
+	T.versions = nil
 	T.store.parked = { panes = { ["7"] = entry(7), ["8"] = entry(8), ["9"] = entry(9), ["10"] = entry(10) } }
 	-- 7 to 9 are agents this window lists; 10 is not.
 	local rows = { { pane = 7 }, { pane = 8 }, { pane = 9 } }

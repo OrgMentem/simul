@@ -1602,7 +1602,9 @@ local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
 	versions_latest = found.latest
 	for _, agent in list do
 		if agent.state ~= "exited" and (locals == nil or locals[agent.pane] == true or agent.state == "parked") then
-			agent.launch = found.panes[agent.pane]
+			-- The host keeps a pane's launch until its next look: a pane that
+			-- runs another agent now has none.
+			agent.launch = if agent.program == nil or agent.program == "omp" then found.panes[agent.pane] else nil
 			agent.latest = found.latest
 		end
 	end

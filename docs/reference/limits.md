@@ -470,9 +470,10 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   10 seconds of the rewind. A Simul reload at that moment misses it.
 - The rewind on the card reads the outline that Simul's omp extension
   writes beside its feed: your messages and omp's final answer of each turn,
-  the newest 60 turns, at most 4,000 characters of a message and 1,500 of an
-  answer. Older turns are counted, not shown. A rewind to a step inside a
-  turn, or to a fork, needs **Every step** (omp's own page, below).
+  the newest 60 turns, at most 32,000 characters of each message and answer,
+  and 512 KB in all: past that, the oldest turns go. Older turns are counted,
+  not shown. A rewind to a step inside a turn, or to a fork, needs **Every
+  step** (omp's own page, below).
 - An omp that started before Simul's extension wrote outlines has none: the
   card says so and offers omp's page. Restart that omp to load the new
   extension.

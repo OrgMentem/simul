@@ -2252,7 +2252,10 @@ type CacheFacts = {
 	provider: string | null;
 	model: string | null;
 	ttl_requested: number | null;
-	reset: string | null;
+	reset: string | null; // "compaction" or "miss"
+	// The model was switched away from this cache's; the feed says
+	// `reset: "model"` while it is and nothing else reset the cache.
+	switched?: boolean;
 };
 
 type SubRow = {
@@ -3974,7 +3977,7 @@ class Feed {
 		const sentAt = num(refresh?.sentAt);
 		const provider = str(entry.provider), model = str(entry.model);
 		if (!usage || sentAt === null || sentAt <= 0 || typeof refresh?.hit !== "boolean" || provider === null || model === null
-			|| (last && last.reset !== "model" && (provider !== last.provider || model !== last.model))
+			|| (last && !last.switched && (provider !== last.provider || model !== last.model))
 			|| sentAt / 1000 < this.#lastOutcome) return false;
 		const sent = sentAt / 1000, cached = refresh.hit || (num(usage.cacheWrite) ?? 0) > 0;
 		const before = this.#refresh;
@@ -3983,7 +3986,7 @@ class Feed {
 		const ttl = (cached ? measuredTtl(usage.cttl) : null) ?? prior?.ttl ?? null;
 		const touched = cached ? sent : prior?.touched ?? null;
 		this.#refresh = { sent, touched, provider, model, missed: !cached, ttl };
-		if (this.#cleared || (last?.reset && last.reset !== "miss")) return false;
+		if (this.#cleared || last?.switched || (last?.reset && last.reset !== "miss")) return false;
 		if (last) {
 			if (cached) last.at = sent;
 			last.reset = cached ? null : "miss";
@@ -4170,7 +4173,7 @@ class Feed {
 	}
 
 	// A `model_change` to `model` ("provider/id"): the cache of the last
-	// request is cold unless it names that request's own model.
+	// request is cold while it names another model than that request's.
 	modelChange(model: string | null, at: number): void {
 		this.#watchCacheRefresh();
 		this.writtenAt = at;
@@ -4180,12 +4183,13 @@ class Feed {
 
 	#resetCacheModel(model: string | null): boolean {
 		const last = this.cache;
-		if (last === null || model === null || last.reset === "model") return false;
+		if (last === null || model === null) return false;
 		const lm = last.model ?? "";
 		const full = last.provider !== null ? `${last.provider}/${lm}` : lm;
-		if (model === full || model === lm) return false;
-		last.reset = "model";
-		this.#refresh = null;
+		const switched = model !== full && model !== lm;
+		if (switched === (last.switched === true)) return false;
+		last.switched = switched;
+		if (switched) this.#refresh = null;
 		return true;
 	}
 
@@ -4857,7 +4861,7 @@ class Feed {
 						model: bounded(cache.model),
 						ttl_measured: this.ttls.get(cache.provider ?? "") ?? null,
 						ttl_requested: cache.ttl_requested,
-						reset: cache.reset,
+						reset: cache.reset ?? (cache.switched ? "model" : null),
 					}
 				: null,
 			written_at: round3(this.writtenAt),

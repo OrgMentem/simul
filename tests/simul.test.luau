@@ -1042,6 +1042,12 @@ do
 	check("a compaction after the turn is a reset", compacted ~= nil and compacted.reset == "compaction")
 	local switched = cache.observe({ base, { type = "model_change", model = "anthropic/claude-opus-5" } })
 	check("a switch to another model after the turn is a reset", switched ~= nil and switched.reset == "model")
+	local away = { type = "model_change", model = "anthropic/claude-opus-5" }
+	local home = { type = "model_change", model = "anthropic/claude-opus-5-5" }
+	local back = cache.observe({ base, away, home })
+	check("a switch back finds the cache warm", back ~= nil and back.reset == nil)
+	local meanwhile = cache.observe({ base, away, { type = "compaction" }, home })
+	check("a compaction while switched away stays cold", meanwhile ~= nil and meanwhile.reset == "compaction")
 	local same = cache.observe({ base, { type = "model_change", model = "anthropic/claude-opus-5-5" } })
 	check("a switch to the same model is not", same ~= nil and same.reset == nil)
 	local before = cache.observe({ { type = "compaction" }, { type = "model_change", model = "x/y" }, base })

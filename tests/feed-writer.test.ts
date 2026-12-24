@@ -3172,6 +3172,21 @@ try {
 		assert.deepEqual(states(), [], "a new session cancels them");
 		child.get("session_shutdown")!({}, context);
 	});
+	await regression("a switch back to the cache's model ends its reset, a compaction meanwhile does not", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		const reply = () => message("assistant", [{ type: "text", text: "Cached." }], {
+			stopReason: "stop", provider: "anthropic", model: "warm", usage: { input: 1, cacheRead: 9, totalTokens: 10 } });
+		const pick = (model: string) => { persist({ type: "model_change", model: `anthropic/${model}` }); watch(); return shownFeed().cache.reset; };
+		message("user", "Warm it");
+		reply();
+		flush();
+		assert.equal(pick("other"), "model");
+		assert.equal(pick("warm"), null, "switched back");
+		assert.equal(pick("other"), "model");
+		persist({ type: "compaction" }); watch();
+		assert.equal(pick("warm"), "compaction", "compacted while away");
+	});
 	await regression("the size guard holds 61 440 bytes for wide prompts, answers, job commands and the catalog", async () => {
 		const wide = (n: number) => "界".repeat(n);
 		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");

@@ -70,7 +70,9 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- than the line cap is cut to cap + 1 bytes (`advance` stubs it); an
 -- assistant entry that holds an ask call (`ask_cap`) may take the output cap,
 -- so the card can show the form even if it shares a large entry with
--- thinking text. A stub leaves only the clipped fields omp shows. When
+-- thinking text. Before the cut, the reader sets the provider's data on a
+-- long assistant entry to null (`slim`), which no card shows. A stub leaves
+-- only the clipped fields omp shows. When
 -- the candidates exceed the output cap, the reader drops the oldest but
 -- keeps the last todo result if it read one.
 local READER = [==[
@@ -202,10 +204,65 @@ index($0, "{\"type\":\"custom\",\"customType\":\"provider_refusal\"") == 1 {
   print "{\"type\":\"message\"," id ts "\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\",\"content\":[]" said "}}"
   next
 }
+# omp keeps data of the provider on an assistant entry that no card shows,
+# and it can make a short reply longer than the cap: `providerPayload` on the
+# message, and on a content block its signatures, `summary` and the streamed
+# `partialArgs`. `slim` returns the line with those values as null; a line
+# that is not one whole object, or that stays over the cap, comes back as it
+# is. The line is split at its quotes: after an odd number of backslashes a
+# quote is part of a string, else it opens or closes one. Only the pieces
+# outside strings, short in real entries, are read a character at a time, and
+# a line of very many quotes is left alone, so one line stays within the
+# read time. (No `gsub` over the line: macOS awk takes quadratic time for
+# many matches.) `path[d]` is the key that opened depth d.
+function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, cuts, k, size, out, done, str, more, value) {
+  n = split(line, seg, "\"")
+  if (n > 200000) return line
+  at = 1; d = 0; cuts = 0; done = -1; size = length(line)
+  for (i = 1; i <= n; i++) {
+    s = seg[i]; len = length(s)
+    if (str) {
+      for (k = len; k > 0 && substr(s, k, 1) == "\\"; k--) {}
+      if ((len - k) % 2) more = 1
+      else {
+        str = 0; key = more ? "" : s; more = 0
+        if (value) { to[cuts] = at + len + 1; value = 0 }
+      }
+      at += len + 1
+      continue
+    }
+    str = 1
+    if (len > 256) return line
+    if (done < 0 && substr(s, 1, 1) == ":" && path[2] == "message" &&
+        ((d == 2 && key == "providerPayload") ||
+         (d == 4 && path[3] == "content" && key ~ /^(thinkingSignature|textSignature|thoughtSignature|summary|partialArgs)$/))) {
+      if (s == ":") {
+        from[++cuts] = at + 1; value = 1
+      } else if (s ~ /^:[[{]/) {
+        from[++cuts] = at + 1; done = d
+      }
+    }
+    for (j = 1; j <= len; j++) {
+      ch = substr(s, j, 1)
+      if (ch == "{" || ch == "[") path[++d] = (j == 2 && substr(s, 1, 1) == ":") ? key : ""
+      else if ((ch == "}" || ch == "]") && --d == done) { to[cuts] = at + j; done = -1 }
+    }
+    at += len + 1
+  }
+  # The last piece is outside every string, after the last brace.
+  if (!str || d != 0 || done >= 0) return line
+  for (k = 1; k <= cuts; k++) size -= to[k] - from[k] - 4
+  if (size > cap) return line
+  at = 1
+  for (k = 1; k <= cuts; k++) { out = out substr(line, at, from[k] - at) "null"; at = to[k] }
+  return out substr(line, at)
+}
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 (index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"simul_message\"") || index($0, "\"toolName\":\"simul_spawn\""))) {
   c = (index($0, "\"role\":\"assistant\"") && (index($0, "\"name\":\"ask\"") || index($0, "tool.ask("))) ? ask_cap : cap
-  if (length($0) > c) print substr($0, 1, c + 1); else print $0
+  if (length($0) <= c) { print $0; next }
+  line = slim($0, c)
+  print (length(line) > c ? substr(line, 1, c + 1) : line)
   next
 }
 match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"developer\"" || substr($0, RSTART, RLENGTH) == "\"role\":\"custom\"") {

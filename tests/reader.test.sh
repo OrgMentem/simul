@@ -158,6 +158,31 @@ printf '%s\n' "$ASK_BIG" > "$f"
 reader "$f" -1 - $big 200 262144
 check "line cap: an ask call's entry comes back whole" 'body_is "$ASK_BIG"'
 
+# Provider data omp keeps on an assistant entry, which no card shows, can make
+# a short reply longer than the cap: its values come back null, the rest as
+# written. The same words in a text or a tool call's arguments are the text of
+# the turn and stay, as do quotes and backslashes before them.
+hidden=$(head -c 900 /dev/zero | tr '\0' h)
+words='say \"providerPayload\":{ and \\\",\"thinkingSignature\":\"x\\'
+args='{"providerPayload":{"a":1},"thinkingSignature":"kept","content":[{"textSignature":"kept too"}]}'
+reply() { # PAYLOAD SIGNATURE EXTRA
+	printf '%s' '{"type":"message","id":"p1","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm","thinkingSignature":'"$2"',"summary":'"$3"'},{"type":"toolCall","id":"c","name":"bash","arguments":'"$args"',"partialArgs":'"$3"',"thoughtSignature":'"$2"'},{"type":"text","text":"'"$words"'","textSignature":'"$2"'}],"stopReason":"stop","providerPayload":'"$1"',"contextSnapshot":{"promptTokens":[1,{"n":2}]}}}'
+}
+PAID=$(reply '{"items":[{"s":"}]\"\\","t":"'"$hidden"'"},[]]}' '"sig\"'"$hidden"'\\"' '["'"$hidden"'"]')
+BARE=$(reply null null null)
+FIRST='{"type":"message","id":"p2","message":{"providerPayload":{"x":"'"$hidden"'"},"role":"assistant","content":[],"stopReason":"stop"}}'
+FIRST_BARE='{"type":"message","id":"p2","message":{"providerPayload":null,"role":"assistant","content":[],"stopReason":"stop"}}'
+printf '%s\n' "$PAID" "$FIRST" > "$f"
+reader "$f" -1 - $big 700 262144
+check "hidden provider data: left out of a long line, the shown fields as written" 'body_is "$BARE" "$FIRST_BARE"'
+# A line that stays too long without that data, or that is not whole JSON, is
+# cut as before.
+LONG=$(args='{"command":"'"$hidden"'"}'; reply '{"t":"'"$hidden"'"}' null null)
+OPEN='{"type":"message","message":{"role":"assistant","providerPayload":{"t":"'"$hidden"'"},"content":['
+printf '%s\n' "$LONG" "$OPEN" > "$f"
+reader "$f" -1 - $big 700 262144
+check "hidden provider data: a line still over the cap or not whole is cut as before" 'body_is "$(printf %s "$LONG" | head -c 701)" "$(printf %s "$OPEN" | head -c 701)"'
+
 # Over the output cap: the newest candidates, and the last todo result in front.
 { printf '%s\n' "$T"; numbered 60; } > "$f"
 reader "$f" -1 - $big 65536 1000

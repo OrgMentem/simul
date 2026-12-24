@@ -113,6 +113,7 @@ type Roster = {
 	-- A layer whose sheet opened or changed (lib/v_layer_sheet.luau): the
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
+	ask_shown: string?, -- where the dialog keys' cursor was last scrolled to
 	command_role: string?, -- the last rendered dock's scope for Tern's palette
 	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
 	opened_at: number,
@@ -5860,9 +5861,17 @@ local function ask_stop(roster: Roster): (C.Agent?, C.Dialog?, C.Live?, AskKeys.
 	return agent, dialog, live, if at ~= nil then AskKeys.stops(dialog, live)[at] else nil
 end
 
--- Scrolls the open card to the row under the cursor, if it is out of view.
+-- Scrolls the open card to the row under the cursor, if it is out of view:
+-- after a render drew the cursor in a new place (a key, or the next question).
 local function ask_reveal(roster: Roster)
-	local agent, _, live, stop = ask_stop(roster)
+	if roster.ui.ask_keys == nil then
+		roster.ask_shown = nil
+		return
+	end
+	local agent, dialog, live, stop = ask_stop(roster)
+	local shown = if agent ~= nil and dialog ~= nil and live ~= nil then AskKeys.where(roster.ui, agent, dialog, live) else nil
+	if shown == roster.ask_shown then return end
+	roster.ask_shown = shown
 	if agent ~= nil and live ~= nil and stop ~= nil then
 		local path = require("./lib/v_drawer").stop_path(roster.ui, agent, live, stop, card_path(roster, agent))
 		if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
@@ -8324,14 +8333,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_form_option(roster, value)
 	elseif act == "dialog-focus" then
 		ask_focus(roster)
-		ask_reveal(roster)
 	elseif act == "dialog-leave" then
 		roster.ui.ask_keys = nil
 	elseif act == "dialog-move" then
 		local agent, dialog, live = ask_stop(roster)
 		if agent ~= nil and dialog ~= nil and live ~= nil then
 			AskKeys.move(roster.ui, agent, dialog, live, n or 1)
-			ask_reveal(roster)
 		end
 	elseif act == "dialog-pick" then
 		ask_pick(roster)
@@ -8934,6 +8941,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if path ~= nil then
 		queue_frame(roster, { path }, nil, "start")
 	end
+	ask_reveal(roster)
 	local app = U.div(class, children, "app")
 	-- With no scrim, a tap on the content's empty room closes the open
 	-- popover (lib/pop.luau); drags and wheels still scroll the content.

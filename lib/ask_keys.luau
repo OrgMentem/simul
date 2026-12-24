@@ -89,6 +89,12 @@ function AskKeys.at(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): n
 	return math.clamp(at, 1, count)
 end
 
+-- The cursor's place as text: the card, its question and the stop.
+function AskKeys.where(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): string?
+	local at = AskKeys.at(ui, agent, dialog, live)
+	return if at ~= nil then agent.pane .. ":" .. at .. ":" .. place(dialog, live) else nil
+end
+
 -- Which question an option or button was drawn for: an approval's call key,
 -- else a fingerprint of the question and its options.
 function AskKeys.id(dialog: C.Dialog, live: C.Live): string

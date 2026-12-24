@@ -2039,8 +2039,10 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 	local key = Contracts.places_key(cx:window_key())
 	local memory = place_memory
 	if memory == nil then
-		local read_ok, raw = pcall(tern.kv.get, key)
-		local stored = Places.read_memory(if read_ok then raw else nil)
+		-- A failed read is not an empty memory: nothing is stored over it.
+		local read_ok, raw = require("./lib/kv").fresh(tern, key)
+		if not read_ok then return end
+		local stored = Places.read_memory(raw)
 		place_memory_sig = Places.signature(stored)
 		memory = stored
 	end

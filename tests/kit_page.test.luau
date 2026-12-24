@@ -1495,7 +1495,7 @@ do
 		-- The files are older than every record, and the batch passes the limit by one.
 		local full = {}
 		for i = 1, 511 do full["old\t" .. i] = 100 + i end
-		kv[LEFT] = copy(full)
+		kv[LEFT], kv[LEFT .. "~w"] = copy(full), { w = "other", n = 2 }
 		pick({ "off-one", "off-two" })
 		Kit.act(many, "kit-seen-picks", many.stamp .. ":" .. (base + 1) .. "," .. (base + 2))
 		local size = 0
@@ -1507,12 +1507,45 @@ do
 		kv[LEFT] = nil
 
 		-- An Undo that an earlier version saved, one record inside the other: its second dismissal evicted its first.
-		kv[LEFT] = { b = 6, old = 200 }
+		kv[LEFT], kv[LEFT .. "~w"] = { b = 6, old = 200 }, { w = "other", n = 3 }
 		many.local_undo = { what = "Dismiss 2 faults", record = { fault = true, key = "b", back = "a", back_stamp = 5,
 			before = { fault = true, key = "a", back = "gone", back_stamp = 100 } } }
 		Kit.act(many, "kit-undo-local")
 		check("an Undo saved by an earlier version still works", same(kv[LEFT], { gone = 100, old = 200 }))
 		kv[LEFT] = nil
+
+		-- Another process's write puts back what the faults' record held before a
+		-- Dismiss: the next Dismiss restores that one first. A failed read writes nothing.
+		local stamp = LEFT .. "~w"
+		kv[LEFT], kv[stamp] = {}, { w = "other", n = 1 }
+		local function dismiss_one(name, n)
+			pick({ name })
+			Kit.act(many, "kit-seen-picks", many.stamp .. ":" .. (base + n))
+			Kit.progress(many)
+		end
+		local old, old_stamp = kv[LEFT], kv[stamp]
+		dismiss_one("off-one", 1)
+		local first = copy(kv[LEFT])
+		kv[LEFT], kv[stamp] = old, old_stamp
+		dismiss_one("off-two", 2)
+		local both = next(first) ~= nil
+		for k, v in first do both = both and kv[LEFT][k] == v end
+		check("a Dismiss after a lost write keeps the one before it", both)
+		Kit.act(many, "kit-undo-local")
+		Kit.progress(many)
+		local get, held = api.kv.get, kv[LEFT]
+		pick({ "off-two" })
+		api.kv.get = function(k) if k == LEFT then error("Too many open files") end return get(k) end
+		check("a Dismiss whose read fails writes nothing", not pcall(Kit.act, many, "kit-seen-picks", many.stamp .. ":" .. (base + 2)) and kv[LEFT] == held)
+		api.kv.get = get
+		Kit.act(many, "kit-chip-clear")
+		-- Take these dismissals back for the checks below.
+		local dismissed = {}
+		for key in kv[LEFT] do table.insert(dismissed, { key = key }) end
+		many.local_undo = { what = "Dismiss", record = { fault = true, records = dismissed } }
+		Kit.act(many, "kit-undo-local")
+		Kit.progress(many)
+		kv[LEFT], kv[stamp] = nil, { w = "other", n = 9 }
 
 		-- Keys act on the selection, never on the item under the cursor beside it.
 		local function sends(name)
@@ -2507,7 +2540,7 @@ do
 	-- A full record (512) evicts its oldest entry for a new set-aside; Undo puts that entry back too.
 	local full = {}
 	for i = 1, 512 do full["old\t" .. i] = 100 + i end
-	kv.kit_faults_left_v1 = full
+	kv.kit_faults_left_v1, kv["kit_faults_left_v1~w"] = full, { w = "other", n = 4 }
 	Kit.act(page, "kit-secret-no", page.stamp .. ":2:2")
 	local function size(t) local n = 0; for _ in t do n += 1 end; return n end
 	local stored = kv.kit_faults_left_v1

@@ -749,7 +749,9 @@ end
 -- `others`: new panes that run another session now, whose carried edges go.
 function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: any }, present: { [number]: boolean }, now: number, titles: { [number]: string }?, moves: { [number]: number }?, others: { [number]: boolean }?)
 	if not Primary.owns(t, now) then return end
-	local previous = t.kv.get(C.LINKS_KEY)
+	-- A lost write of the ledger goes back before the next one builds on it.
+	local read, previous = Kv.fresh(t, C.LINKS_KEY)
+	if not read then error(previous, 0) end
 	local ready: { [number]: number } = {}
 	for old, new in moves or {} do
 		if facts[new] ~= nil and present[new] then ready[old] = new end

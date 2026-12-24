@@ -238,8 +238,10 @@ do
 	check("host stores a live edge and prompt provenance", #L.read(ledger) == 1 and ledger.turns["2"].from == 1)
 	L.publish(api, facts, states, { true, true }, 31)
 	check("unchanged host ledger does not write again", writes == 1)
+	-- Another process's write puts back the file from before the first ledger.
+	ledger = nil
 	L.publish(api, {}, states, { true, true }, 32)
-	check("reload without facts retains live edges", #L.read(ledger) == 1)
+	check("reload without facts retains live edges, also after a lost write", #L.read(ledger) == 1)
 	L.publish(api, {}, states, { true }, 33)
 	check("pane closure prunes even while facts are missing", #L.read(ledger) == 0)
 	check("reload retains the remaining prompt cutoff", ledger.turns["1"].cut == 10 and ledger.turns["2"] == nil)
@@ -952,7 +954,10 @@ do
 	states["3"], states["2"] = states["2"], nil
 	L.publish(api, { [1] = lead, [3] = worker }, states, { [1] = true, [3] = true }, 32)
 	check("without the move the new pane has no report", ledger ~= before and (ledger.turns["3"] == nil or ledger.turns["3"].reported == nil))
-	ledger = protect(before)
+	-- Another host's copy of that ledger: not a value this one put back.
+	local copy = table.clone(before)
+	copy.other_host = true
+	ledger = protect(copy)
 	L.publish(api, { [1] = lead, [3] = worker }, states, { [1] = true, [3] = true }, 32, nil, Moves.read({ schema = 1, panes = { ["2"] = { to = 3, at = 32 } } }, 32))
 	check("the move carries the report to the new pane", ledger.turns["3"].reported == "rep" and ledger.turns["2"] == nil)
 	local agents = {

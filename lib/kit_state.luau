@@ -930,8 +930,11 @@ end
 local RECORDS = 512
 function write_records(st, fault, changes, room)
 	local name = if fault then LEFT else SEEN
-	local ok, raw = pcall(st.api.kv.get, name)
-	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
+	-- A lost write of this VM goes back first, and a failed read writes nothing
+	-- (lib/kv.luau `fresh`): the records built on either would drop one.
+	local ok, raw = Kv.fresh(st.api, name)
+	if not ok then error(raw, 0) end
+	local records = Kv.shallow(if type(raw) == "table" then raw else (if fault then st.left else st.seen))
 	local undo, ours, size = {}, {}, 0
 	for _ in records do size += 1 end
 	for _, change in changes do

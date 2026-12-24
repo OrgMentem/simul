@@ -322,6 +322,17 @@ function T.run(api, half)
 	T.tern.kv.get = get
 	check("a Return with a failed read keeps the stored times and raises", not ok and T.store.since == stored and string.find(tostring(why), "since") ~= nil)
 	T.store.since, T.store.background_done = nil, nil
+	-- A failed read of the remembered places is not an empty memory.
+	local key = require("../../lib/contracts").places_key("main")
+	T.store[key] = { kept = true }
+	local held, sets = T.store[key], T.tern.kv.set
+	local wrote = false
+	T.tern.kv.get = function(k) if k == key then error("Too many open files") end return get(k) end
+	T.tern.kv.set = function(k, v) if k == key then wrote = true end sets(k, v) end
+	api.places({ window_key = function() return "main" end }, { { id = 1, cwds = { "/work/p" }, name = "p", host = "local" } })
+	T.tern.kv.get, T.tern.kv.set = get, sets
+	check("a failed read of the remembered places writes nothing", not wrote and T.store[key] == held)
+	T.store[key] = nil
 	local _, unread = api.parked(cx_of(infos, true), rows)
 	check("when the window cannot read its panes, the stored list stands", unread[7] == true and unread[8] == true)
 

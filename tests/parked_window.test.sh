@@ -20,7 +20,14 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, report_omp = report_omp, rows = agent_rows, versions = attach_versions, poll = poll, contexts = refresh_contexts, Cross = Cross,
+return { places = function(cx, rows)
+		local keep, at, found = session_rows, places_at, places
+		session_rows = function() return rows end
+		place_memory = nil
+		local ok, why = pcall(refresh_places, cx, nil, at + 1e6, nil)
+		session_rows, places_at, places, place_memory = keep, at, found, nil
+		if not ok then error(why, 0) end
+	end, wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, report_omp = report_omp, rows = agent_rows, versions = attach_versions, poll = poll, contexts = refresh_contexts, Cross = Cross,
 	agents = function() return agents end, set_agents = function(list) agents = list end }
 end
 T.run(entry(T.tern), function() return entry(T.tern) end)

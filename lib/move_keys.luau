@@ -255,7 +255,9 @@ end
 -- Owner-only. Write and replace the window's cached copy in one callback.
 function Keys.places(api, window, from, to)
 	local key = C.places_key(window)
-	local memory = Places.read_memory(api.kv.get(key))
+	local read, raw = Kv.fresh(api, key)
+	if not read then error(raw, 0) end
+	local memory = Places.read_memory(raw)
 	local changed = false
 	for id, memo in memory do
 		local dir = Keys.path(memo.cwd, from, to)

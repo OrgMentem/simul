@@ -2281,3 +2281,24 @@ do
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")
+
+-- The remembered places of a window: a move rekeys them on top of a write that
+-- another process's write lost, not on the value it put back.
+do
+	local store = {}
+	local api = { kv = { get = function(k) return copy(store[k]) end, set = function(k, v) store[k] = copy(v) end },
+		fs = { exists = function() return false end } }
+	local C = require("../lib/contracts")
+	local key = C.places_key("main")
+	local function memory(...)
+		local sessions = {}
+		for _, id in { ... } do sessions[id] = { name = "p", project = "/p", cwd = FROM } end
+		return { schema = C.SCHEMA, sessions = sessions }
+	end
+	Kv.set(api, key, memory("1"))
+	local old = store[key]
+	Kv.set(api, key, memory("1", "2"))
+	store[key] = old
+	Keys.places(api, "main", FROM, TO)
+	assert(store[key].sessions["2"] ~= nil and store[key].sessions["2"].cwd == TO, "a lost remembered place is rekeyed, not dropped")
+end

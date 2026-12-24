@@ -111,6 +111,66 @@ test("Undoing the older of two denies in one sphere takes back only its own memb
 	} finally { f.close(); }
 });
 
+test("A later deny of the same item elsewhere leaves the older deny its Undo", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const first = skill(f.a, "first");
+		json(f.policy, { version: 2, owner: "tools", lists: {},
+			spheres: f.spheres.map(sphere => ({ ...sphere, bundles: [f.a] })) });
+		const older = deny(f, first, "a");
+		deny(f, first, "b");
+		expect(history(f).map(row => row.blocked)).toEqual([undefined, undefined]);
+		f.undo(older);
+		expect(lists(f)).toEqual({ items: { "Off in b": ["skill:first"] }, deny: { a: [], b: ["Off in b"] } });
+	} finally { f.close(); }
+});
+
+test("A later sphere deny leaves an older project deny its Undo, and stays itself", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const installed = path.join(f.env.PI_CODING_AGENT_DIR, "extensions/simul-spheres.ts");
+		fs.mkdirSync(path.dirname(installed), { recursive: true });
+		fs.symlinkSync(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"), installed);
+		const first = skill(f.a, "first");
+		fs.mkdirSync(`${f.root}/ap/x`);
+		const older = f.plan({ op: "deny", path: first, inProjects: [`${f.root}/ap/x`] });
+		f.apply(older);
+		deny(f, first, "a");
+		f.undo(older);
+		const policy = JSON.parse(read(f.policy));
+		expect(Object.keys(policy.lists)).toEqual(["Off in a"]);
+		expect(policy.projects ?? {}).toEqual({});
+		expect(lists(f).deny).toEqual({ a: ["Off in a"], b: [] });
+	} finally { f.close(); }
+});
+
+test("An older deny stays refused when its sphere or a restriction got another list with the item", () => {
+	for (const change of [
+		(raw: { spheres: { deny?: string[] }[]; lists: Record<string, unknown> }) => {
+			raw.lists.Also = { items: ["skill:first"] };
+			raw.spheres[0].deny!.push("Also");
+		},
+		(raw: { spheres: { deny?: string[] }[]; lists: Record<string, unknown> }) => {
+			raw.lists.Only = { restricted: true, items: ["skill:first"] };
+		},
+	]) {
+		const f = fixture();
+		try {
+			f.grant(f.a);
+			const older = deny(f, skill(f.a, "first"), "a");
+			const raw = JSON.parse(read(f.policy));
+			change(raw);
+			json(f.policy, raw);
+			const before = read(f.policy);
+			expect(history(f)[0]).toMatchObject({ id: older.id, blocked: "changed" });
+			f.refuse(["undo", older.id, "--yes"], /decide first changed/);
+			expect(read(f.policy)).toBe(before);
+		} finally { f.close(); }
+	}
+});
+
 test("An older allow is undone while a later deny holds a list that it made", () => {
 	const f = fixture();
 	try {

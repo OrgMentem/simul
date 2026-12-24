@@ -104,46 +104,68 @@ setting() {
 			gsub(/^["\047]|["\047]$/, ""); print; exit
 		}' "$config"
 }
-# env_setting NAME: the variable NAME as omp sees it: from the environment,
-# else the first .env file that sets it, by omp's rules (the last line of a
-# file wins, an empty value counts as unset, an unreadable file is skipped).
+# env_setting NAME: sets value to the variable NAME as omp sees it, and
+# value_at to its place: the environment, else the first .env file that sets
+# it, by omp's rules (the last assignment in a file wins, a quoted value can
+# span lines, an empty value counts as unset, an unreadable file is skipped).
 # A project's own .env does not count: this is one answer for every folder.
 config_root=$(omp_agent_dir --root) || exit 1
 env_setting() {
 	eval "value=\${$1:-}"
+	value_at="$1 in your shell's environment"
 	for file in "$agent_dir/.env" "$config_root/.env" "$HOME/.env"; do
 		[ -z "$value" ] || break
 		[ -f "$file" ] && [ -r "$file" ] || continue
-		value=$(awk -v key="$1" '
-			{ sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/^export[ \t]+/, "") }
-			index($0, key) == 1 {
-				rest = substr($0, length(key) + 1)
-				if (rest !~ /^[ \t]*=/) next
-				sub(/^[ \t]*=[ \t]*/, "", rest)
-				quote = substr(rest, 1, 1)
-				if (quote ~ /["\047`]/ && (end = index(substr(rest, 2), quote))) value = substr(rest, 2, end - 1)
-				else { sub(/#.*$/, "", rest); sub(/[ \t]+$/, "", rest); value = rest }
+		value_at="$1 in $file"
+		value=$(LC_ALL=C awk -v key="$1" '
+			# The place of the first quote in s without a backslash before it, else 0.
+			function closing(s, quote,    at, n) {
+				at = 0
+				while (n = index(substr(s, at + 1), quote)) {
+					at += n
+					if (at == 1 || substr(s, at - 1, 1) != "\\") return at
+				}
+				return 0
 			}
-			END { print value }' "$file")
+			NR == 1 { sub(/^\357\273\277/, "") }
+			{ sub(/\r$/, ""); line[NR] = $0 }
+			END {
+				for (i = 1; i <= NR; i++) {
+					rest = line[i]
+					sub(/^[ \t]+/, "", rest); sub(/^export[ \t]+/, "", rest)
+					if (!match(rest, /^[A-Za-z0-9_.-]+([ \t]*=|[ \t]*:[ \t])/)) continue
+					name = substr(rest, 1, RLENGTH); sub(/[ \t]*[=:][ \t]*$/, "", name)
+					rest = substr(rest, RLENGTH + 1); sub(/^[ \t]+/, "", rest)
+					quote = substr(rest, 1, 1); end = 0
+					if (quote ~ /["\047`]/) {
+						body = substr(rest, 2); last = i
+						while (!(end = closing(body, quote)) && last < NR) body = body "\n" line[++last]
+					}
+					if (end) { rest = substr(body, 1, end - 1); i = last }
+					else { sub(/#.*$/, "", rest); sub(/[ \t]+$/, "", rest) }
+					if (name == key) value = rest
+				}
+				print value
+			}' "$file")
 	done
-	printf '%s\n' "$value"
 }
-url=$(env_setting HINDSIGHT_API_URL)
-url=${url:-$(setting apiUrl)}
+env_setting HINDSIGHT_API_URL
+url=${value:-$(setting apiUrl)}
 url=${url:-http://localhost:8888}
 url=${url%/}
-# Where the agent that takes a draft finds the token: omp puts its .env files
-# in the environment of the agent's shell.
-token=$(env_setting HINDSIGHT_API_TOKEN)
-token_at="HINDSIGHT_API_TOKEN in your shell's environment"
+# token_at: where the agent that takes a draft finds the token. A .env file
+# is named itself: omp takes a name that a project's .env also sets out of
+# the environment of the agent's shell.
+env_setting HINDSIGHT_API_TOKEN
+token=$value token_at=$value_at
 [ -n "$token" ] || { token=$(setting apiToken); token_at="hindsight.apiToken in $config"; }
-bank=$(env_setting HINDSIGHT_BANK_ID)
-bank=${bank:-$(setting bankId)}
+env_setting HINDSIGHT_BANK_ID
+bank=${value:-$(setting bankId)}
 bank=${bank:-omp}
 prefix=$(setting bankIdPrefix)
 [ -z "$prefix" ] || bank="$prefix-$bank"
-scoping=$(env_setting HINDSIGHT_SCOPING)
-scoping=${scoping:-$(setting scoping)}
+env_setting HINDSIGHT_SCOPING
+scoping=${value:-$(setting scoping)}
 scoping=${scoping:-per-project-tagged}
 [ "$scoping" = per-project-tagged ] || fail "omp's Hindsight scoping is $scoping; project tags need per-project-tagged"
 

@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.9
+
+- The Hindsight layer reads omp's `.env` files as omp does when a file starts with a byte order mark or holds a quoted value over several lines.
+- **Fix lost tags** and **Merge** name the `.env` file that holds the Hindsight token, so the new agent finds it in every project.
+
 ## Changes in 0.476.8
 
 - **Edit spheres** and the Spheres pages show the folder of a checkout made with `ovnfs`, and of a submodule, in place of its internal Git folder.

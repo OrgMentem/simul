@@ -136,7 +136,7 @@ function qualified(text: string): Ref | undefined {
 
 const qualifiedName = (ref: Ref) => ref.kind === "commit" ? ref.name : `refs/${ref.kind === "branch" ? "heads" : "tags"}/${ref.name}`;
 
-export function fetchSource(repo: string, remote: string, track: SourceTrack | undefined, login = false, fetchBytes = FETCH_BYTES, gitInstallation?: string) {
+export function fetchSource(repo: string, remote: string, track: SourceTrack | undefined, login = false, fetchBytes = FETCH_BYTES, gitInstallation?: string, within?: Ref) {
 	const { options, fixture, credentialHelpers } = hostOptions(remote, login);
 	fs.mkdirSync(repo, { mode: 0o700 });
 	output(git(repo, ["init", "--bare", "--quiet", "--template="]), "Kit cannot create the Git cache");
@@ -187,11 +187,11 @@ export function fetchSource(repo: string, remote: string, track: SourceTrack | u
 	let result = download(full);
 	let selected = "refs/kit/candidate";
 	// Some servers only advertise branch tips in v0. If they reject the object
-	// before ingestion, try their default branch but still use the exact commit.
+	// before ingestion, try the branch or tag that held the commit, else the default branch, but still use the exact commit.
 	if (ref.kind === "commit" && result.status !== 0 && /unadvertised object|not our ref|cannot fetch by sha1/.test(result.stderr.toString()) &&
 		fs.readdirSync(path.join(repo, "objects")).every(name => (name === "info" || name === "pack") && !fs.readdirSync(path.join(repo, "objects", name)).length) &&
 		!fs.existsSync(path.join(repo, "shallow"))) {
-		result = download("HEAD");
+		result = download(within && within.kind !== "commit" ? qualifiedName(within) : "HEAD");
 		selected = full;
 	}
 	output(result, "The repository or ref is unreachable, or the fetch exceeds Kit's size or time limit");

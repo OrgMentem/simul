@@ -114,12 +114,40 @@ function candidate(ctx: LocalState, id: string): Resolved {
 	return data;
 }
 
-function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string; prefix?: string }, tracking: SourceTrack | undefined, login: boolean) {
+const fetched = (ctx: LocalState, id: string) => !!stat(path.join(candidateRoot(ctx, id), "candidate.json"));
+
+/**
+ * The fetch of the installed commit. The record travels with the Kit folder and the fetch stays in the state of the
+ * host that made it, so another host gets the commit again, with the checks of Add. Only for a verb that compares.
+ */
+function accepted(ctx: LocalState, { record, status }: Managed): Resolved {
+	if (fetched(ctx, record.cache)) return candidate(ctx, record.cache);
+	fs.rmSync(candidateRoot(ctx, record.cache), { recursive: true, force: true });
+	try {
+		return fetch(ctx, { name: record.name, remote: parseSource(record.remote).remote }, { kind: "commit", name: record.commit },
+			status.login ?? false, record.cache, record.ref);
+	} catch (error) {
+		if (!(error instanceof FetchFailure)) throw error;
+		refuse(`Kit cannot get the installed commit of ${record.name}: ${error.message}`);
+	}
+}
+
+/** The skills that a source's details show. Without its fetch, the installed files say what agents get. */
+function shownSkills(ctx: LocalState, { bundle, record }: Managed) {
+	if (fetched(ctx, record.cache)) return selectedSkills(candidate(ctx, record.cache), record.skills);
+	const folder = path.join(generationRoot(bundle, record.generation), "skills");
+	try { return stat(folder) ? liveSkills([], diskSkills(plainPath(folder))) : []; }
+	// A damaged source stays listed, so that Remove can reach it.
+	catch (error) { if (!(error instanceof KitRefusal)) throw error; return []; }
+}
+
+function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string; prefix?: string }, tracking: SourceTrack | undefined, login: boolean,
+	id: string = randomUUID(), within?: Ref) {
 	fs.mkdirSync(plainPath(candidates(ctx)), { recursive: true, mode: 0o700 });
-	const id = randomUUID(), root = candidateRoot(ctx, id), repo = path.join(root, "git");
+	const root = candidateRoot(ctx, id), repo = path.join(root, "git");
 	fs.mkdirSync(root, { mode: 0o700 });
 	try {
-		const revision = fetchSource(repo, address.remote, tracking, login);
+		const revision = fetchSource(repo, address.remote, tracking, login, undefined, undefined, within);
 		let { skills } = discover(repo, revision.commit);
 		if (address.prefix) {
 			const prefix = address.prefix;
@@ -183,12 +211,13 @@ export function requireSourceUndo(journal: Journal) {
 	}
 }
 
-function sourceInfo(ctx: LocalState, scan: Scan, { bundle, record, status }: Managed) {
-	const { id, name, remote, commit, cache, skills, receipt, updatedAt, changedFiles } = record;
+function sourceInfo(ctx: LocalState, scan: Scan, source: Managed) {
+	const { bundle, record, status } = source;
+	const { id, name, remote, commit, receipt, updatedAt, changedFiles } = record;
 	const generation = generationRoot(bundle, record.generation), ref = status.ref ?? record.ref;
 	const journal = readOptional<Journal>(journalPath(ctx, receipt));
 	const pending = status.pending && status.pending.commit !== commit ? status.pending : undefined;
-	return { id, bundle, name, remote, ref, commit, generation, skills: selectedSkills(candidate(ctx, cache), skills), spheres: reachSpheres(scan, bundle),
+	return { id, bundle, name, remote, ref, commit, generation, skills: shownSkills(ctx, source), spheres: reachSpheres(scan, bundle),
 		attached: directSpheres(scan, bundle),
 		setting: status.setting ?? "text", login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
 		pending: pending && { commit: pending.commit, changes: pending.changes, conflicts: pending.conflicts },
@@ -390,9 +419,9 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 }
 
 /** The files of the installed generation that differ from the accepted commit: edited, added or removed here. */
-function localChanges(ctx: LocalState, record: Record, files: Files) {
-	const accepted = candidate(ctx, record.cache);
-	const upstream = contents(ctx, accepted, selectedSkills(accepted, record.skills));
+function localChanges(ctx: LocalState, source: Managed, files: Files) {
+	const base = accepted(ctx, source);
+	const upstream = contents(ctx, base, selectedSkills(base, source.record.skills));
 	if (fingerprint(files) === fingerprint(upstream)) return [];
 	return [...new Set([...files.keys(), ...upstream.keys()])].filter(key => {
 		const here = files.get(key), there = upstream.get(key);
@@ -405,7 +434,8 @@ function localChanges(ctx: LocalState, record: Record, files: Files) {
  * back as it was. Beyond that gesture: a sphere outside `shown` (the spheres its details showed) that loses it, a
  * sphere that still gets it, another copy of one of its skills that takes its place, and local edits or additions.
  */
-function removePlan(ctx: LocalState, scan: Scan, id: string, { bundle, record }: Managed, shown: string[] | undefined) {
+function removePlan(ctx: LocalState, scan: Scan, id: string, source: Managed, shown: string[] | undefined) {
+	const { bundle, record } = source;
 	const direct = directSpheres(scan, bundle);
 	const mark: Step = { type: "patch", path: marker(bundle), format: "json", edits: [{ keys: ["removed"], before: { present: false }, after: value(true) }] };
 	// A damaged source still goes, after its draft says why Kit cannot check it.
@@ -417,8 +447,14 @@ function removePlan(ctx: LocalState, scan: Scan, id: string, { bundle, record }:
 	const detach = detachPlan(ctx, scan, id, bundle, record.generation, direct, shown ?? direct);
 	const surprises = [...detach.surprises];
 	for (const name of detach.after) if (!direct.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
-	const changed = localChanges(ctx, record, detach.files);
-	if (changed.length) surprises.push(`Local changes in ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}`);
+	// Offline, or with the commit gone upstream, the files still prove what goes; only local changes stay unknown.
+	try {
+		const changed = localChanges(ctx, source, detach.files);
+		if (changed.length) surprises.push(`Local changes in ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}`);
+	} catch (error) {
+		if (!(error instanceof KitRefusal)) throw error;
+		surprises.push("Kit cannot compare the installed files with their Git commit");
+	}
 	// What each sphere that loses the source had of it: a skill that a list or omp setting keeps off there is no loss.
 	const loses = !scan.policy.present ? [] : detach.before.filter(sphere => !detach.after.includes(sphere)).flatMap(sphere => {
 		const plan = spherePlan(scan, sphere), denied = sourceDenies(scan.policy, id, [sphere]);
@@ -509,9 +545,12 @@ function sourceLabel(id: string, bundle: string, { name, remote, ref, commit }: 
 function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string[], spheres: string[], from?: Install & { path: string }) {
 	if (!paths.length) refuse("Choose at least one skill");
 	const previous = managed(ctx, scan).find(source => source.record.remote === resolved.remote);
-	if (previous && (!from || previous.record.commit !== resolved.commit || openDrafts(ctx, previous.record.id).length) ||
+	const busy = "This Git source already has a bundle or an open draft";
+	if (previous && (!from || previous.record.commit !== resolved.commit)) refuse(busy);
+	closeDrafts(ctx, [...entries(ctx)].filter(j => j.plan.source?.remote === resolved.remote && holdsDraft(j)));
+	if (previous && openDrafts(ctx, previous.record.id).length ||
 		[...entries(ctx)].some(j => j.plan.source?.remote === resolved.remote && ["source-add", "source-adopt"].includes(j.plan.op) && holdsDraft(j)))
-		refuse("This Git source already has a bundle or an open draft");
+		refuse(busy);
 	const id = previous?.record.id ?? randomUUID(), receipt = randomUUID();
 	const parent = kitFolderOf(scan.policy, scan.home) ? path.join(ctx.kit, "bundles") : path.join(local(ctx), "bundles");
 	const bundle = previous?.bundle ?? plainPath(path.join(parent, `${resolved.name}-${id.slice(0, 8)}`));
@@ -606,6 +645,15 @@ function openDrafts(ctx: LocalState, id: string) {
 	return [...entries(ctx)].filter(j => j.plan.source?.id === id && holdsDraft(j));
 }
 
+/**
+ * A draft that nobody applied holds its source for a day, also when its reply was lost and no page can close it, so a
+ * new gesture closes it. An Apply holds the same lock as the gesture, so none is under way; a page that still shows
+ * the draft gets "closed" from its Apply.
+ */
+function closeDrafts(ctx: LocalState, drafts: Journal[]) {
+	for (const j of drafts) if (j.phase === "planned" && !j.parent) close(ctx, j);
+}
+
 function close(ctx: LocalState, j: Journal) {
 	if (j.phase !== "planned" || j.parent || !j.plan.source) refuse("Recover the pending source operation instead");
 	j.closed = true;
@@ -622,7 +670,7 @@ function close(ctx: LocalState, j: Journal) {
 }
 
 function inspectUpdate(ctx: LocalState, source: Managed, next: Resolved) {
-	const accepted = candidate(ctx, source.record.cache), old = selectedSkills(accepted, source.record.skills);
+	const installed = accepted(ctx, source), old = selectedSkills(installed, source.record.skills);
 	const replacements = new Map<string, string>();
 	const renames: SourceRename[] = [];
 	let missing = false;
@@ -637,7 +685,7 @@ function inspectUpdate(ctx: LocalState, source: Managed, next: Resolved) {
 			const sameName = available.filter(value => value.name === skill.name);
 			if (sameName.length === 1) hit = sameName[0];
 			else {
-				beforeTree ??= treeIds(accepted);
+				beforeTree ??= treeIds(installed);
 				afterTree ??= treeIds(next);
 				const signature = (tree: Map<string, string>, entry: Skill) => entry.files.map(file => [file.path, tree.get(path.posix.join(entry.path, file.path))]);
 				const previous = signature(beforeTree, skill);
@@ -655,14 +703,14 @@ function inspectUpdate(ctx: LocalState, source: Managed, next: Resolved) {
 			if (hit.path !== skill.path) renames.push({ from: skill.name, to: hit.name, fromPath: skill.path, toPath: hit.path });
 		}
 	}
-	const previousPaths = new Set(accepted.skills.map(skill => skill.path));
+	const previousPaths = new Set(installed.skills.map(skill => skill.path));
 	const available = next.skills.filter(skill => !used.has(skill.path) && !previousPaths.has(skill.path)).map(skill => skill.path);
 	return { paths: [...replacements.values()], renames, missing, available };
 }
 
 function mergeUpdate(ctx: LocalState, source: Managed, next: Resolved, paths: string[], receipt: string, choices: Raw, showSides: boolean) {
-	const accepted = candidate(ctx, source.record.cache), old = selectedSkills(accepted, source.record.skills);
-	const base = contents(ctx, accepted, old), skills = selectedSkills(next, paths);
+	const installed = accepted(ctx, source), old = selectedSkills(installed, source.record.skills);
+	const base = contents(ctx, installed, old), skills = selectedSkills(next, paths);
 	const before = path.join(generationRoot(source.bundle, source.record.generation), "skills"), local = diskSkills(plainPath(before));
 	const scratch = path.join(candidateRoot(ctx, next.candidate), "review", receipt);
 	const merge = combine(base, local, contents(ctx, next, skills), scratch, choices, showSides);
@@ -681,6 +729,7 @@ function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolve
 	view.renames = current.renames.length ? current.renames : undefined;
 	view.available = current.available.length ? selectedSkills(next, current.available) : undefined;
 	view.additions = additions;
+	if (prepared) view.auto = true;
 	const generation = `${next.commit}-${receipt}`;
 	Object.assign(view, { before: record.commit, files: update.changes, unresolved: update.unresolved, health: status.health,
 		generation: update.unresolved ? undefined : generation, previousGeneration: record.generation, candidate: next.candidate });
@@ -872,7 +921,10 @@ function collectFetches(ctx: LocalState, scan: Scan) {
 function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, manual: boolean) {
 	const { record, status } = source, ref = status.ref ?? record.ref;
 	const priorHealth = status.health;
-	if (status.setting === "off" || openDrafts(ctx, record.id).length || !manual && Date.now() - (status.checkedAt ?? 0) < DAY) return false;
+	const drafts = openDrafts(ctx, record.id);
+	// A Check applies its own draft under the lock that made it: one still planned was left by a stopped run.
+	closeDrafts(ctx, drafts.filter(j => j.plan.source!.auto));
+	if (status.setting === "off" || drafts.some(j => !j.closed) || !manual && Date.now() - (status.checkedAt ?? 0) < DAY) return false;
 	status.checkedAt = Date.now();
 	let next: Resolved;
 	try { next = fetch(ctx, record, ref, status.login ?? false); }
@@ -998,7 +1050,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (verb === "open") { status.seen = record.generation; return saveInfo(); }
 	if (active.some(j => j.phase === "pending")) refuse("Recover the pending source operation first", "Recover");
 	if (verb === "pin") {
-		if (active.length) refuse("Close the source draft first");
+		closeDrafts(ctx, active);
 		if (request.ref !== undefined && typeof request.ref !== "string") refuse("Choose a Git ref");
 		const ref = request.ref && fetch(ctx, record, request.ref, status.login ?? false);
 		status.ref = ref ? ref.ref : { kind: "commit", name: record.commit };
@@ -1020,16 +1072,15 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		if (!pending || pending.commit === record.commit || verb === "follow" && !pending.rename) refuse("This source has no matching update");
 		if (request.choices !== undefined && (!isMap(request.choices) || Object.values(request.choices).some(choice => choice !== "mine" && choice !== "theirs")))
 			refuse("Choose Keep mine or Take theirs for each conflict");
-		if (active.some(j => j.plan.op !== "source-update")) refuse("Close the source draft first");
-		const previous = active.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
+		const previous = active.filter(j => j.plan.op === "source-update").sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
 		const additions = request.additions === undefined ? previous?.plan.source?.additions ?? [] : names(request.additions, "new skills");
 		if (additions.some(file => !pending.available?.includes(file))) refuse("Choose from the new skills in this update");
 		const draft = draftUpdate(ctx, scan, source, candidate(ctx, pending.candidate), request.choices as Raw ?? {}, additions);
-		for (const j of active) close(ctx, j);
+		closeDrafts(ctx, active);
 		return { draft: bridge.draft(draft) };
 	}
-	if (active.length) refuse("Close the source draft first");
-	const receipt = randomUUID(), view = sourceLabel(record.id, bundle, record, reachSpheres(scan, bundle), selectedSkills(candidate(ctx, record.cache), record.skills));
+	closeDrafts(ctx, active);
+	const receipt = randomUUID(), view = sourceLabel(record.id, bundle, record, reachSpheres(scan, bundle), shownSkills(ctx, source));
 	if (verb === "attach") {
 		const spheres = approvedSpheres(scan, request.spheres);
 		if (spheres.some(name => view.spheres.includes(name))) refuse("A chosen sphere already uses this source");

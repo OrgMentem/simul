@@ -26,6 +26,8 @@ export interface SourceDraft {
 	unresolved: number;
 	original?: string;
 	health?: Health;
+	/** A Check's own update draft: it applies under the lock that made it. */
+	auto?: true;
 	generation?: string;
 	previousGeneration?: string;
 	applyGeneration?: string;

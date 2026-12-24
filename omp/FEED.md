@@ -521,7 +521,8 @@ and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 ### 4.6 Subagents (lib/subagents.luau)
 
 `subagents` lists at most 16 rows: running and starting first, then the most
-recently changed. A finished row stays 600 s; a spawn with no session after
+recently changed. A finished row stays 600 s, and a later turn of its session
+lists it again; a spawn with no session after
 120 s is dropped. A tree move and a fork of the whole session keep the rows,
 as omp keeps those subagents running (a `starting` row only while its job
 still runs); `/new`, a resume of another session, a

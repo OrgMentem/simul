@@ -4445,7 +4445,7 @@ class Feed {
 	}
 
 	// A subagent session bound: pair it with the oldest spawn of its agent.
-	subStarted(ctx: FeedCtx): string | undefined {
+	subStarted(ctx: FeedCtx): SubRow | undefined {
 		const agent = ctx.agent;
 		const id = str(agent?.id);
 		if (id === null) return undefined;
@@ -4456,7 +4456,7 @@ class Feed {
 			known.ended_at = null;
 			known.updated_at = at;
 			this.dirty();
-			return id;
+			return known;
 		}
 		const name = str(agent?.name);
 		let tan = false;
@@ -4476,7 +4476,7 @@ class Feed {
 		try {
 			file = str(ctx.sessionManager?.getSessionFile?.());
 		} catch {}
-		this.subs.set(id, {
+		const row: SubRow = {
 			id,
 			agent: tan ? "tan" : spawn?.agent ?? name,
 			invocation: spawn?.invocation ?? null,
@@ -4489,17 +4489,19 @@ class Feed {
 			started_at: at,
 			ended_at: null,
 			updated_at: at,
-		});
+		};
+		this.subs.set(id, row);
 		this.dirty();
-		return id;
+		return row;
 	}
 
-	subUpdate(id: string, change: (row: SubRow, at: number) => void): void {
-		const row = this.subs.get(id);
-		if (!row) return;
+	// `row` is the binding's own: its session outlives the listed row, which a
+	// finished subagent leaves after `sub_keep_s`. A turn lists it again.
+	subUpdate(row: SubRow, change: (row: SubRow, at: number) => void): void {
 		const at = nowS();
 		change(row, at);
 		row.updated_at = at;
+		if (row.state === "running" && row.id !== null) this.subs.set(row.id, row);
 		this.dirty();
 	}
 
@@ -5721,7 +5723,7 @@ export default function simulFeed(pi: FeedApi) {
 	// session of a process whose main session writes one, or neither.
 	let role: "main" | "sub" | "off" | undefined;
 	let feed: Feed | undefined;
-	let subId: string | undefined;
+	let subRow: SubRow | undefined;
 	// The outer call that made this tool call, when a session tool runs it from
 	// inside another call: an eval cell (`tool.simul_spawn(…)`) or a `bash` tool
 	// command. omp reports only the outer call's end, not the nested tool's.
@@ -5772,7 +5774,7 @@ export default function simulFeed(pi: FeedApi) {
 		// the main feed: with a live main feed, no agent identity is "off".
 		if (kind === "sub" || (kind === undefined && MAIN !== undefined && !MAIN.closed)) {
 			role = kind === "sub" && MAIN !== undefined && !MAIN.closed ? "sub" : "off";
-			if (role === "sub") subId = MAIN?.subStarted(ctx);
+			if (role === "sub") subRow = MAIN?.subStarted(ctx);
 			return role;
 		}
 		if ((ctx.mode !== "tui" && !(ctx.mode === "rpc" && process.env.SIMUL_FEED_DIR))
@@ -5908,7 +5910,7 @@ export default function simulFeed(pi: FeedApi) {
 
 	// The subagent binding only: change its row in the main feed.
 	const sub = (change: (row: SubRow, at: number) => void) => {
-		if (subId !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subId, change);
+		if (subRow !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subRow, change);
 	};
 
 	// Session lifecycle ------------------------------------------------------
@@ -6203,6 +6205,7 @@ export default function simulFeed(pi: FeedApi) {
 				row.ended_at = row.ended_at ?? at;
 				row.tool = null;
 			});
+			subRow = undefined;
 		}
 	});
 

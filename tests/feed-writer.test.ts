@@ -3404,6 +3404,36 @@ try {
 		assert.deepEqual(states(), [], "a new session cancels them");
 		child.get("session_shutdown")!({}, context);
 	});
+	// A subagent session of its own: its binding, and the events it gets.
+	const bindSub = (id: string, extra: Record<string, unknown> = {}) => {
+		const child = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+		install({ on(name, handler) { child.set(name, handler); } });
+		const context = { ...ctx, agent: { kind: "sub", id, name: "task" }, ...extra };
+		return (name: string, event: Record<string, unknown> = {}) => child.get(name)!(event, context);
+	};
+	// The rows as written; an event that changed nothing arms no write.
+	const rowsOf = (id: string) => {
+		if ([...timers.values()].some(timer => timer.ms === 250)) flush();
+		return (shownFeed().subagents as Record<string, unknown>[]).filter(row => row.id === id);
+	};
+	await regression("a subagent woken after its row left the feed has a row again", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		emit("before_subagent_spawn", { agent: "task", invocationKind: "task" });
+		const child = bindSub("Woken");
+		child("session_start"); child("agent_start"); child("agent_end");
+		const clock = Date.now;
+		Date.now = () => clock() + 700_000;
+		try {
+			emit("agent_start");
+			assert.deepEqual(rowsOf("Woken"), [], "a finished row leaves");
+			child("agent_start");
+			child("tool_execution_start", { toolName: "bash", toolCallId: "b", args: { command: "make" } });
+			assert.deepEqual(rowsOf("Woken").map(row => [row.state, row.invocation, record(row.tool).name]), [["running", "task", "bash"]]);
+			child("session_shutdown");
+			assert.deepEqual(rowsOf("Woken").map(row => row.state), ["done"]);
+		} finally { Date.now = clock; }
+	});
 	await regression("after a tree move a starting row stays only while its job runs", async () => {
 		branch = [];
 		emit("session_switch"); flush();

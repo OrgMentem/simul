@@ -407,6 +407,46 @@ test("Kit does not rewrite a spheres file that holds a key twice", () => {
 	expect(fs.readFileSync(f.spheres, "utf8")).toBe(text);
 });
 
+/** A move whose omp runs `outside` on the spheres file just before it moves the folder. */
+function duringOmp(outside: (policy: any) => void) {
+	f = fixture();
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(f.from) }],
+		projects: { [f.from]: { deny: ["kept"] } }, lists: { kept: { items: [] }, other: { items: [] } } };
+	put(f.spheres, policy);
+	const move = f.plan(), before = fs.readFileSync(f.spheres), changed = structuredClone(policy);
+	outside(changed);
+	const next = path.join(f.root, "next-policy.json");
+	put(next, changed);
+	const stub = fs.readFileSync(f.omp, "utf8"), saving = stub.replace(/\nmv "\$2" "\$3" &&/,
+		`\ncp '${next}' '${f.spheres}.swp' && mv '${f.spheres}.swp' '${f.spheres}'\nmv "$2" "$3" &&`);
+	expect(saving).not.toBe(stub);
+	fs.writeFileSync(f.omp, saving);
+	const restore = () => { fs.writeFileSync(`${f!.spheres}.swp`, before); fs.renameSync(`${f!.spheres}.swp`, f!.spheres); };
+	return { move, restore, read: () => JSON.parse(fs.readFileSync(f!.spheres, "utf8")) };
+}
+
+test.each([["an edit elsewhere in the file", (policy: any) => { policy.note = "typed"; }], ["the same bytes", () => {}]])(
+	"a save during omp mv does not stop the policy step: %s", (_name, outside) => {
+		const d = duringOmp(outside);
+		expect(f!.apply(d.move)).toMatchObject({ outcome: "success", failed: [] });
+		expect(Object.keys(d.read().projects)).toEqual([f!.to]);
+		expect(d.read().note).toBe(outside.length ? "typed" : undefined);
+	});
+
+test.each([
+	["a changed deny", (policy: any) => { Object.values<any>(policy.projects)[0].deny = ["other"]; }],
+	["a removed project entry", (policy: any) => { policy.projects = {}; }],
+	["a new placement under the old folder", (policy: any) => { policy.placements = { [path.join(f!.from, "sub")]: "work" }; }],
+	["a new sphere with a folder under the old folder", (policy: any) => { policy.spheres.push({ name: "late", projects_folder: f!.from }); }],
+])("a save during omp mv that the move cannot follow stops the policy step until it is undone: %s", (_name, outside) => {
+	const d = duringOmp(outside);
+	const stopped = f!.apply(d.move);
+	expect(stopped).toMatchObject({ outcome: "success", failed: [{ id: "spheres" }] });
+	d.restore();
+	expect(f!.apply(d.move, "test-exec", {}, ["spheres"])).toMatchObject({ failed: [] });
+	expect(Object.keys(d.read().projects)).toEqual([f!.to]);
+});
+
 test.each([false, true])("a key held twice refuses the plan before the folder moves (project entry: %j)", projects => {
 	f = fixture();
 	const entry = projects ? `,"projects":{${JSON.stringify(f.from)}:{"deny":[]}}` : "";

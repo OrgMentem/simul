@@ -391,10 +391,24 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 	return prepareBasedOn(null, raw);
 }
 
+/** Whether a sphere still has a rule or a bundle under `from`. The move rewrites these, so one that is left came
+ * from a save after the plan, in a sphere that the operands do not cover. */
+function leftBehind(raw: Raw, from: string, to: string): boolean {
+	const h = home();
+	const relocate = (value: string) => relocatedPath(value, from, to, h);
+	const moved = (value: unknown) => typeof value === "string" && relocate(value) !== value;
+	const folder = (value: unknown) => typeof value === "string" && relocatedFolderPath(value, from, to, h) !== value;
+	return array(raw.spheres).some(sphere => isMap(sphere) && (folder(sphere.projects_folder) || moved(sphere.logo)
+			|| array(sphere.bundles).some(moved) || array(sphere.auto_adds).some(add => isMap(add) && add.kind === "folder" && folder(add.value))))
+		|| Object.values(basedOn(raw) ?? {}).some(link => isMap(link) && isMap(link.overrides) && isMap(link.overrides.bundles)
+			&& Object.values(link.overrides.bundles).some(list => array(list).some(moved)))
+		|| Object.values(bundleSources(raw) ?? {}).some(roles => !equal(roles, relocateBundleRoles(array(roles), relocate)));
+}
+
 export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string,
 	kit?: { move: string; policyEntry?: PolicyEntryMove;
-		/** A save from outside met an earlier publish, so the planned policy bytes are gone. */
-		outside(): boolean;
+		/** Whether the planned policy bytes went before this step wrote them: a save from outside. */
+		arrived(file: string): boolean;
 		/** False: the file no longer holds `base`, and nothing was written. */
 		publish(file: string, raw: Raw, base: string): boolean; finish(file: string): void }) {
 	if (change.conflict) throw new Error(change.conflict);
@@ -410,11 +424,18 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			if (current !== kit.policyEntry.stage && current !== file) throw new Error(`${kit.policyEntry.entry} no longer names the Kit policy`);
 		} else if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
 		if (change.kit?.readOnlyPolicy) {
+			if (kit!.arrived(file)) {
+				const raw = parseWriterJson(text(file) ?? "null");
+				if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names), change.desired) || leftBehind(raw, from, to))
+					throw new Error(`${file} has different placement or folder rules`);
+			}
 			kit!.finish(file);
 			return;
 		}
 		// A save from outside between the read and the write: make the change again on the new text.
 		for (let attempt = 0; attempt < 5; attempt++) {
+			// The whole file can differ from the plan: the operands below decide.
+			const outside = kit && change.kit && kit.arrived(file);
 			const current = kit ? text(file) : fs.readFileSync(file);
 			const source = current?.toString();
 			const raw = source === undefined ? null : kit ? parseWriterJson(source) : rawForWrite(file, source);
@@ -428,9 +449,9 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 				next = prepareBasedOn(null, raw);
 			} else {
 				if (!equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
-				if (change.kit && !kit?.outside() && !matches(evidence(file), change.kit.policy)) throw new Error(`${file} changed since the Kit move plan`);
 				next = patchMovePolicy(raw, change);
 			}
+			if (outside && leftBehind(next, from, to)) throw new Error(`${file} has different placement or folder rules`);
 			if (change.drops.length) {
 				const policy = canonicalSpheresFile(spheresFileFrom({ ...next, placements: {} }, home()));
 				for (const drop of change.drops) {

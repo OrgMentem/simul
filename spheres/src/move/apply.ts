@@ -39,7 +39,7 @@ export interface Journal extends Result {
 	provider_calls?: ProviderCall[];
 	repairs?: Record<string, RepairReceipt>;
 	kit_receipts?: Record<string, string>;
-	/** A save from outside met the Kit policy publish: the step runs on the new text, and receipts keep the old one. */
+	/** A save from outside replaced the planned policy: the step runs on the new text, and receipts keep the old one. */
 	kit_policy_outside?: true;
 	kit_policy?: { scratch: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth">; published?: NodeEvidence };
 	kit_bridge?: MoveBridge;
@@ -633,7 +633,14 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 		applySpheres(change, plan.from, plan.to, at, {
 			move: file,
 			policyEntry: j.kit_bridge?.policy,
-			outside: () => j.kit_policy_outside === true,
+			arrived(target) {
+				if (j.kit_policy_outside) return true;
+				const now = evidence(target);
+				if (matches(now, kit.policy) || j.kit_policy?.published && matches(now, j.kit_policy.published)) return false;
+				j.kit_policy_outside = true;
+				save(file, j);
+				return true;
+			},
 			publish(target, raw, base) {
 				const old = j.kit_policy;
 				if (old && lstat(old.scratch)) {
@@ -673,7 +680,8 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 			},
 			finish(target) {
 				const current = evidence(target);
-				if (!current || !matches(current, j.kit_policy?.published ?? kit.policy)) throw new Error(`The spheres file changed: ${target}`);
+				// After an outside save only the operands decide, and they did.
+				if (!current || !j.kit_policy_outside && !matches(current, j.kit_policy?.published ?? kit.policy)) throw new Error(`The spheres file changed: ${target}`);
 				const receipts = j.kit_receipts ??= {};
 				// After an outside save the receipts keep the policy that they know, so Undo sees that change.
 				rebaseKitReceipts(ctx, route, kit, j.kit_policy_outside ? kit.policy : current, receipts, (key, hash) => {

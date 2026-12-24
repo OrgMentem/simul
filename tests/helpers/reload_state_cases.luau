@@ -118,7 +118,11 @@ return { run = function(R)
 	-- Tern drops a block's saved state with its pane, so the layer choices also
 	-- outlive the block (lib/layer_choices.luau). kv holds a copy, as Tern's does,
 	-- and Tern saves a block right after its init and each event.
-	H.tern.kv.set = function(key, value) H.values[key] = copy(value) end
+	local refused = {} -- kv keys whose write fails, as with a full disk
+	H.tern.kv.set = function(key, value)
+		if refused[key] then error("no space left on device") end
+		H.values[key] = copy(value)
+	end
 	local function mount(id, saved)
 		local live = block(id, {}, saved)
 		H.block.save(live)
@@ -147,6 +151,11 @@ return { run = function(R)
 		kept = press(first, case[2], case[3])
 		T.check("a new Simul has " .. case[1], case[4](mount(960 + i).ui))
 	end
+	-- As the sheet's box sets it. Without `layer_schema` a new pane takes the
+	-- row for an old one and adds the last session's line.
+	require("../../lib/layer_views").set(first.ui, "agents", "row", "needs")
+	kept = copy(H.block.save(first))
+	T.check("a new Simul has just the lines you left in Agents' row", table.concat(view(mount(969).ui, "agents").row or {}, ",") == "needs")
 
 	-- Side by side, each keeps its own; the last change counts, not the last reload.
 	local second = mount(970)
@@ -160,5 +169,135 @@ return { run = function(R)
 	mount(972)
 	mount(960, kept)
 	T.check("choices from before an update reach a new Simul, past an empty pane", mount(973).ui.layers.git == true)
+
+	-- A write that fails goes again later, but never over a newer choice. The
+	-- stamp goes first (lib/kv.luau), so the disk can fill before or after it.
+	local Kv = require("../../lib/kv")
+	local KEY = C.LAYER_CHOICES_KEY
+	local STAMP = Kv.stamp_key(KEY)
+	for i, key in { KEY, STAMP } do
+		local where = if i == 1 then " (value refused)" else " (stamp refused)"
+		local id = 980 + i * 10
+		local function on(live, name) return live.ui.layers[name] == true end
+		local function start()
+			refused[key] = nil
+			H.values[KEY], H.values[STAMP] = nil, nil
+			return mount(id), mount(id + 1)
+		end
+
+		local one, two = start()
+		refused[key] = true
+		press(one, "layer", "git")
+		H.block.save(two)
+		T.check("a refused write leaves kv as it was" .. where, H.values[KEY] == nil)
+		refused[key] = nil
+		H.block.save(two)
+		T.check("a refused choice goes out with the next save of any pane" .. where, on(mount(id + 2), "git"))
+
+		one, two = start()
+		refused[key] = true
+		press(one, "layer", "git")
+		refused[key] = nil
+		press(two, "layer", "health")
+		H.block.save(one)
+		local fresh = mount(id + 2)
+		T.check("a refused choice does not replace a newer one" .. where, on(fresh, "health") and not on(fresh, "git"))
+
+		one, two = start()
+		refused[key] = true
+		press(one, "layer", "git")
+		press(two, "layer", "health")
+		refused[key] = nil
+		H.block.save(one)
+		fresh = mount(id + 2)
+		T.check("of two refused choices the newer one goes out" .. where, on(fresh, "health") and not on(fresh, "git"))
+
+		-- Tern's app can run its own copy of the blocks beside the daemon's.
+		one = start()
+		refused[key] = true
+		press(one, "layer", "git")
+		refused[key] = nil
+		H.values[STAMP] = { w = "another copy", n = 1 }
+		H.values[KEY] = { layers = { "health" }, layers_off = {}, layer_schema = 2 }
+		H.block.save(one)
+		fresh = mount(id + 2)
+		T.check("a refused choice does not replace one of another copy of Simul" .. where, on(fresh, "health") and not on(fresh, "git"))
+		press(one, "layer", "usage")
+		T.check("and the pane's next choice goes out" .. where, on(mount(id + 2), "usage"))
+
+		-- Another process put back an old kv.json, and Kv.check repairs it.
+		one = start()
+		press(one, "layer", "git")
+		H.values[KEY], H.values[STAMP] = nil, nil
+		refused[key] = true
+		press(one, "layer", "health")
+		refused[key] = nil
+		Kv.check(H.tern)
+		H.block.save(one)
+		T.check("a repair of an older write does not drop a refused choice" .. where, on(mount(id + 2), "health"))
+
+		-- The same, with a save before the repair.
+		one = start()
+		press(one, "layer", "git")
+		refused[key] = true
+		press(one, "layer", "health")
+		refused[key] = nil
+		H.values[KEY], H.values[STAMP] = nil, nil
+		H.block.save(one)
+		Kv.check(H.tern)
+		T.check("an old kv.json put back does not drop a refused choice" .. where, on(mount(id + 2), "health"))
+
+		-- Another copy's older choices are in kv before the write fails.
+		one = start()
+		H.values[STAMP] = { w = "another copy", n = 1 }
+		H.values[KEY] = { layers = { "health" }, layers_off = {}, layer_schema = 2 }
+		refused[key] = true
+		press(one, "layer", "git")
+		refused[key] = nil
+		H.block.save(one)
+		T.check("a refused choice replaces an older one of another copy" .. where, on(mount(id + 2), "git"))
+
+		-- The first write after an update fails, then another pane's goes through.
+		_, two = start()
+		refused[key] = true
+		one = mount(id, kept)
+		refused[key] = nil
+		press(two, "layer", "health")
+		press(one, "layer", "usage")
+		T.check("a choice right after a refused first write goes out" .. where, on(mount(id + 2), "usage"))
+
+		-- A choice still to write is newer than what a reloaded pane opened with.
+		one = start()
+		refused[key] = true
+		press(one, "layer", "health")
+		mount(id + 1, kept)
+		refused[key] = nil
+		H.block.save(one)
+		fresh = mount(id + 2)
+		T.check("a reload does not replace a refused choice" .. where, on(fresh, "health") and not on(fresh, "git"))
+	end
+
+	-- An unreadable kv, which refuses writes too, holds back the write and not
+	-- the choice; what a pane opened with still does not replace a record.
+	local get = H.tern.kv.get
+	local function unreadable(on)
+		refused[KEY], refused[STAMP] = on, on
+		H.tern.kv.get = if on then function(key)
+			if key == KEY or key == STAMP then error("input/output error") end
+			return get(key)
+		end else get
+	end
+	H.values[KEY] = { layers = { "health" }, layers_off = {}, layer_schema = 2 }
+	H.values[STAMP] = { w = "another copy", n = 1 }
+	unreadable(true)
+	local one = mount(1010, kept)
+	unreadable(false)
+	H.block.save(one)
+	T.check("a reload while kv could not be read does not replace a newer choice", mount(1011).ui.layers.git == nil)
+	unreadable(true)
+	press(one, "layer", "usage")
+	unreadable(false)
+	H.block.save(one)
+	T.check("a choice made while kv could not be read goes out later", mount(1012).ui.layers.usage == true)
 	T.done()
 end }

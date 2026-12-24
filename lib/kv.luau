@@ -151,6 +151,11 @@ end
 local WRITER = string.format("%x.%x", os.time(), math.random(0, 0x7fffffff))
 local count = 0
 
+-- Whether a stamp read from kv is of this VM's writes, a repair included.
+function Kv.own(stamp: any): boolean
+	return type(stamp) == "table" and stamp.w == WRITER
+end
+
 -- Writes a key several VMs write (raises as `kv.set` does) with a new stamp,
 -- and watches it. A lost update puts back the old value AND the old stamp;
 -- another window's write, even of the old value, has a stamp of its own.

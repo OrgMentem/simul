@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.2
+
+- **Edit spheres** no longer shows **0 projects** on a sphere while it still reads your projects. The count shows **…** until Simul knows it.
+
 ## Changes in 0.476.1
 
 - An open card shows its text in its full style at once. Since 0.456.1, the start of a message was one plain paragraph until the whole message loaded, and then it changed to headings, lists and code.

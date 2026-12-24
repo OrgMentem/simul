@@ -135,7 +135,9 @@ function Host.read(api, ctx, reg, home, text)
 		state.cards, state.paths, state.history, state.expiry = cards, paths, history, expiry
 	end
 	return state.cards, state.paths, { host = snapshot.host, at = snapshot.at, gaps = snapshot.gaps,
-		history = state.history, pending = cache == nil and pending ~= nil }
+		history = state.history, pending = cache == nil and pending ~= nil,
+		-- No scan has answered yet: the lack of a project says nothing.
+		unread = snapshot.at == nil }
 end
 
 return Host

@@ -1740,6 +1740,22 @@ function Mode.repos_visible(st)
 	return false
 end
 
+-- Whether a sphere without cards is empty, not just waiting for the project
+-- scan or for the Git remotes and markers its auto-adds match.
+function Mode.empty_known(st, sphere)
+	if st.inventory and st.inventory.unread then return false end
+	local signals, markers = false, false
+	for _, add in if sphere then sphere.auto_adds else {} do
+		if add.kind == "remote" or add.kind == "marker" then signals = true end
+		if add.kind == "marker" then markers = true end
+	end
+	if not signals then return true end
+	for _, p in st.snap.cards do
+		if p.signals_unknown or markers and p.markers_pending then return false end
+	end
+	return true
+end
+
 function Mode.folded(st, group)
 	return st.folds[group] == true and not Mode.preview(st).groups[group]
 end

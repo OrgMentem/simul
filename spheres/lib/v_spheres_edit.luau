@@ -239,7 +239,7 @@ local function group(st, ctx, name, cards, sphere, suggestions, path, draw)
 		action("div", "fold", "sph-fold", title, "sph:fold=" .. name,
 			{ U.div("sph-fold-title", labeled(U.text("ar-pgname", label, "name"), if sphere then sphere_logo(ctx, name) else nil,
 				U.icon(if folded then "chev-r" else "chev")), "title"),
-				U.text("ar-pgcount", U.plural(count, "project", "projects"), "count") },
+				U.text("ar-pgcount", if count > 0 or Mode.empty_known(st, sphere) then U.plural(count, "project", "projects") else "…", "count") },
 			{ role = "button", ["aria-expanded"] = tostring(not folded) }),
 	}
 	if st.busy and st.busy == "head:" .. name then table.insert(head_kids, checking(st, st.busy)) end
@@ -349,7 +349,7 @@ function V.board(st, ctx, head, sort)
 	if by[Mode.OTHER] or suggestions[Mode.OTHER] or other_hidden then
 		table.insert(kids, group(st, ctx, Mode.OTHER, by[Mode.OTHER] or {}, nil, suggestions[Mode.OTHER], "main.app.body.projects.inner", draw))
 	end
-	if #spheres == 0 and by[Mode.OTHER] == nil and other_hidden == nil then
+	if #spheres == 0 and by[Mode.OTHER] == nil and other_hidden == nil and Mode.empty_known(st) then
 		table.insert(kids, U.div("ar-pempty", { U.text("ar-pempty-t", "No projects or spheres", "t") }, "empty"))
 	end
 	if st.reason then table.insert(kids, 2, U.div("sph-read-only", { U.icon("lock"), U.text("", "Read only · " .. st.reason, "why") }, "read-only")) end

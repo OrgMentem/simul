@@ -440,6 +440,7 @@ test("Git pointers that no change repairs are work for after the move, until fix
 	for (const file of [path.join(clone, ".git/objects/info/alternates"), path.join(to, "sub/.git")])
 		put(file, fs.readFileSync(file, "utf8").replace(from, to));
 	fs.renameSync(`${path.dirname(away)}-unmounted`, path.dirname(away));
+	expect(rows(check())).toEqual([`git_pointer:${away}`]);
 	git(to, "worktree", "repair", away);
 	expect(rows(check())).toEqual([]);
 });

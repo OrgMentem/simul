@@ -367,7 +367,7 @@ export function pointerRows(repos: Iterable<string>, from: string, to: string, m
 				const gitfile = path.resolve(admin, peer), checkout = path.dirname(gitfile);
 				if (moves(checkout)) continue;
 				const line = gitdirOf(gitfile);
-				if (lstat(gitfile) && !(moved && line !== undefined && breaks(line, checkout) !== null)) continue;
+				if (lstat(gitfile) && !(moved && line !== undefined && breaks(gitfile, line, checkout) !== null)) continue;
 				row(checkout, pointer, `When it is there, run git worktree repair ${checkout} in ${moved ? repo : rebase(repo, from, to)}`,
 					"This locked worktree is away, so the move cannot give it the new address of its repository");
 			}

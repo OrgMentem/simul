@@ -97,7 +97,9 @@ export type Extra = {
 	restart_reason: "feed"?,
 	restart_elsewhere: number?,
 	pending: string?,
+	late: { id: string, text: string }?, -- a resume the form no longer waits for, and the message as it was then
 	error: string?,
+	resume_error: boolean?, -- `error` is about a resume: it says itself what failed
 	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
 	background: C.Background?,
 	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)

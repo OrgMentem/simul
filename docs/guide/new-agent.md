@@ -106,7 +106,8 @@ When the folder has more past sessions, **N older** opens the
 [session explorer](find-sessions.md#browse-a-projects-past-sessions) over the
 form. **Back** or `esc` returns to the form with your message.
 
-If you typed a message and then resume a session, the message goes into
+If you typed a message and then resume a session, the form stays until Simul
+opens the session, also over a reload. The message goes into
 omp's field in that session. Simul does not send it: read the session
 first, then send or change the text in omp. If the session does not open,
 or omp still shows no field after about two minutes, Simul puts the

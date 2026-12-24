@@ -1439,6 +1439,17 @@ local function advance_resumes(roster: Roster, now: number): boolean
 			end
 			changed = true
 		elseif now - resume.at > C.TIME.resume_wait_s then
+			-- The new-agent form that waits for it takes your typing again.
+			-- The window refuses a resume this old; its ack may still say
+			-- that it ran in time (`absorb`).
+			local sheet = roster.ui.sheet
+			local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+			if extra ~= nil and extra.pending == resume.id then
+				extra.late = { id = resume.id, text = (extra.form :: any).prompt.text }
+				extra.pending, extra.error, extra.error_at = nil, "The session did not resume", os.time()
+				extra.resume_error = true
+				save_now(roster)
+			end
 			resumes[file] = nil
 			Past.release(file)
 			notice(roster, "The session did not resume")
@@ -2357,6 +2368,45 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- A past session being resumed: the agent's pane, or the session's
 			-- line back when it did not open (the window raised the toast).
 			local file = if record.payload ~= nil then record.payload.file else nil
+			-- The new-agent form that sent its message with it waits for this,
+			-- or did until the wait ran out (`advance_resumes`).
+			local sheet = ui.sheet
+			local form = if sheet == nil or sheet.kind == "new" then sheet else Route.extra(sheet).back
+			local extra = if form ~= nil and form.kind == "new" then Route.extra(form) else nil
+			local late = if extra ~= nil then extra.late else nil
+			if extra ~= nil and (extra.pending == id or (late ~= nil and late.id == id)) then
+				local waited = extra.pending == id
+				-- A late answer leaves a form you changed since, or one that
+				-- waits for another send.
+				local close = status == "done" and (waited or (extra.pending == nil and late ~= nil and (extra.form :: any).prompt.text == late.text))
+				extra.late = nil
+				if close then
+					extra.origin, ui.sheet = nil, form
+					leave_new(roster, true)
+				else
+					if waited then extra.pending = nil end
+					-- An old refusal says nothing while another send is out.
+					if status == "done" or extra.pending == nil then
+						extra.error = if status == "done" then "The session opened with your earlier message" else detail or status
+						extra.error_at, extra.resume_error = os.time(), true
+						require("./lib/fx").render_later(roster, 3200)
+					end
+				end
+				save_now(roster)
+			elseif (ack :: any).unknown == true then
+				-- No form holds the message now, and no window said what became
+				-- of it (the window puts it on the clipboard when it refuses).
+				local full = require("./lib/spill").load(record, function(path: string, max: number): string?
+					local ok, text = pcall(tern.fs.read, path, max)
+					return if ok then text else nil
+				end, tern.plugin.data)
+				local text = if full ~= nil and full.payload ~= nil then full.payload.text else nil
+				local copied = type(text) == "string" and pcall(function()
+					roster.cx:copy(text :: string)
+				end)
+				roster.cx:toast("error", "Simul does not know if the session resumed",
+					(detail or status) .. (if copied then " Your message is on the clipboard." else ""))
+			end
 			local resumes = ui.resumes
 			local resume = if type(file) == "string" and resumes ~= nil then resumes[file] else nil
 			if resumes ~= nil and resume ~= nil and resume.id == id then
@@ -2433,8 +2483,9 @@ local function sync_acks(roster: Roster, now: number): boolean
 					else (if record.act == "recall" then "" else "not sent: ") .. "Simul reloaded",
 			}
 			-- A start with no answer may have opened its agent: say only that.
-			if record.act == "start" and not unanswered then
-				ack.detail = "Simul reloaded before the answer came. Look for the agent before you try again.";
+			if (record.act == "start" or record.act == "resume") and not unanswered then
+				ack.detail = "Simul reloaded before the answer came. Look for the "
+					.. (if record.act == "start" then "agent" else "session") .. " before you try again.";
 				(ack :: any).unknown = true
 			end
 			-- A queued send's record (adopt_outbox) with no ack left: its window
@@ -2445,7 +2496,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 				end
 			end
 			-- A take-back's id is no draft's: `absorb` finds its row.
-			if unanswered or record.act == "recall" or record.act == "start" then
+			if unanswered or record.act == "recall" or record.act == "start" or record.act == "resume" then
 				-- The same bookkeeping as for the window's own failure: the
 				-- notice, the draft, the answer's card, a start's message.
 				absorb(roster, record.id, ack)
@@ -4308,8 +4359,10 @@ end
 -- Resumes a past session from the new-agent form (its `Pick up where you
 -- left off` line, or the session explorer it opened): the form's message goes
 -- into the session's composer unsent, trimmed, its images and long pastes
--- written out as a start's first message has them, and the form closes for
--- good. A paste whose file is gone keeps the form open (the form says so).
+-- written out as a start's first message has them. With a message the form
+-- stays, as for a start, until the window answers (`absorb`): a refusal, a
+-- late window or a reload keeps it. A paste whose file is gone keeps the form
+-- open (the form says so).
 local function resume_from_form(roster: Roster, form: C.Sheet, file: string)
 	local fields = Route.extra(form).form
 	if fields ~= nil and roster.pasting[fields.prompt] ~= nil then
@@ -4335,9 +4388,14 @@ local function resume_from_form(roster: Roster, form: C.Sheet, file: string)
 		focus_field(roster, form, "prompt")
 		return
 	end
-	Route.extra(form).origin = nil
 	roster.ui.sheet = form
-	close_sheet(roster)
+	if message == nil then
+		Route.extra(form).origin = nil
+		close_sheet(roster)
+		return
+	end
+	local resume = (roster.ui.resumes :: { [string]: any })[file]
+	Route.extra(form).pending, Route.extra(form).error = resume.id, nil
 end
 
 -- ⏎ on a settings row or a past session.
@@ -4605,7 +4663,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		-- The sheet stays open until the window answers: `done` closes it, a
 		-- failure shows its reason and keeps both fields.
 		local extra = Route.extra(sheet)
-		extra.pending, extra.error = if record ~= nil then record.id else nil, nil
+		extra.pending, extra.error, extra.resume_error = if record ~= nil then record.id else nil, nil, nil
 		return
 	end
 	if held == nil then
@@ -8395,8 +8453,8 @@ end
 
 -- Adopts the outbox a previous generation of this block left: only the
 -- records whose sends are still in flight stay (their acks are still coming),
--- and a start's, which the restored new-agent form waits on again, or which
--- gives its message back if it fails; the new generation's records are never
+-- a start's, and a resume's with a message, which the restored new-agent form
+-- waits on again, or which give their message back if they fail; the new generation's records are never
 -- handled by older ones.
 local function adopt_outbox(roster: Roster)
 	local ok, raw = pcall(tern.kv.get, C.out_key(roster.pane))
@@ -8404,6 +8462,7 @@ local function adopt_outbox(roster: Roster)
 		for _, record in raw.records do
 			if type(record) == "table" and type(record.id) == "string" and type(record.gen) == "string" and type(record.act) == "string" and type(record.at) == "number" then
 				local keep = record.act == "start"
+					or (record.act == "resume" and type(record.payload) == "table" and (record.payload.text ~= nil or record.payload.spill ~= nil))
 				for _, draft in roster.ui.drafts do
 					-- A take-back names the queued send it is for.
 					local recalls = if record.act == "recall" and record.pane == draft.pane and type(record.payload) == "table"

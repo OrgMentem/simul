@@ -204,7 +204,11 @@ function Cases.run(R)
 	tap("sheet-change")
 	local sent = resumes()
 	check("a resume there takes the trimmed message to that session", #sent == 1 and sent[1].payload.file == sessions[5].file and sent[1].payload.text == "and now the tests", H.tern.json.encode(sent))
-	check("and closes the form too", ui.sheet == nil and ui.leaving == sheet)
+	check("the form stays until the window answers", ui.sheet == sheet and Route.extra(sheet).pending == sent[1].id)
+	tap("new-resume", sessions[1].file)
+	check("and sends no second resume", #resumes() == 1)
+	R.absorb(r, sent[1].id, { status = "done", detail = "77", gen = "window", at = os.time() })
+	check("then closes too", ui.sheet == nil and ui.leaving == sheet)
 	settle()
 	check("the form's origin does not come back", ui.sheet == nil and ui.page == nil)
 
@@ -213,13 +217,18 @@ function Cases.run(R)
 	TextEdit.set(Route.extra(sheet).form.prompt, "look at the flaky test")
 	tap("new-resume", sessions[2].file)
 	sent = resumes()
-	check("a line of the form takes the message too", #sent == 2 and sent[2].payload.file == sessions[2].file and sent[2].payload.text == "look at the flaky test", H.tern.json.encode(sent))
+	check("a line of the form takes the message too", #sent == 1 and sent[1].payload.file == sessions[2].file and sent[1].payload.text == "look at the flaky test", H.tern.json.encode(sent))
+	sheet = ui.sheet
+	R.absorb(r, sent[1].id, { status = "refused", detail = "it waited too long", gen = "window", at = os.time() })
+	check("a refused resume leaves the message in the form, with why", ui.sheet == sheet and Route.extra(sheet).pending == nil
+		and Route.extra(sheet).error == "it waited too long" and Route.extra(sheet).form.prompt.text == "look at the flaky test")
+	tap("sheet-cancel")
 	settle()
 	tap("new-here", "/work/papyrus")
 	TextEdit.set(Route.extra(ui.sheet).form.prompt, "   ")
 	tap("new-resume", sessions[3].file)
 	sent = resumes()
-	check("a blank message sends no text", #sent == 3 and sent[3].payload.text == nil)
+	check("a blank message sends no text", #sent == 1 and sent[1].payload.text == nil)
 	settle()
 
 	-- A resume the roster cannot ask for (a stale list) keeps the form and
@@ -228,14 +237,14 @@ function Cases.run(R)
 	sheet = ui.sheet
 	TextEdit.set(Route.extra(sheet).form.prompt, "keep this")
 	tap("new-resume", "/sessions/claimed-since-the-render.jsonl")
-	check("a line whose session left the list resumes nothing", #resumes() == 3 and ui.sheet == sheet and Route.extra(sheet).form.prompt.text == "keep this")
+	check("a line whose session left the list resumes nothing", #resumes() == 1 and ui.sheet == sheet and Route.extra(sheet).form.prompt.text == "keep this")
 	local at = r.list.at
 	r.list.at = os.time() - 3600
 	tap("new-resume", sessions[1].file)
-	check("a refused resume keeps the form and its message", #resumes() == 3 and ui.sheet == sheet and ui.leaving == nil and Route.extra(sheet).form.prompt.text == "keep this")
+	check("a refused resume keeps the form and its message", #resumes() == 1 and ui.sheet == sheet and ui.leaving == nil and Route.extra(sheet).form.prompt.text == "keep this")
 	tap("new-older", "0")
 	tap("sheet-change")
-	check("a refused resume in the explorer goes back to the form", #resumes() == 3 and ui.sheet == sheet and Route.extra(sheet).form.prompt.text == "keep this")
+	check("a refused resume in the explorer goes back to the form", #resumes() == 1 and ui.sheet == sheet and Route.extra(sheet).form.prompt.text == "keep this")
 	r.list.at = at
 	tap("sheet-cancel")
 	settle()
@@ -317,7 +326,127 @@ function Cases.run(R)
 	copied = nil
 	R.absorb(r, waiting, failed)
 	check("its failure shows in the form and leaves the clipboard alone", Route.extra(ui.sheet).pending == nil and Route.extra(ui.sheet).error == "no folder" and copied == nil, tostring(copied))
+	-- A reload before the window answers a resume keeps its record and the
+	-- form's wait for it.
+	ui.sheet, ui.leaving, ui.page = nil, nil, nil
+	table.clear(r.outbox)
+	Past.set({ ["/work/papyrus"] = sessions })
+	tap("new-here", "/work/papyrus")
+	TextEdit.set(Route.extra(ui.sheet).form.prompt, "with the session")
+	tap("new-resume", sessions[4].file)
+	local resumed = Route.extra(ui.sheet).pending
+	R.flush(r)
+	saved = ViewState.dump(ui, nil, nil, nil)
+	table.clear(r.outbox)
 	ui.sheet = nil
+	ViewState.restore(saved, ui, nil)
+	R.adopt_outbox(r)
+	check("a reload keeps a resume and its message", resumed ~= nil and Route.extra(ui.sheet).pending == resumed
+		and #r.outbox == 1 and r.outbox[1].payload.text == "with the session", tostring(#r.outbox))
+
+	-- No answer, and the form was left: the message goes to the clipboard.
+	ui.sheet = nil
+	copied = nil
+	r.outbox[1].gen, r.outbox[1].at = "before", os.time() - 3600
+	R.flush(r)
+	R.acks(r, os.time())
+	check("a lost resume gives the message back", copied == "with the session"
+		and title == "Simul does not know if the session resumed", tostring(copied) .. " / " .. tostring(title))
+
+	-- A long message waits in a file, and is kept and given back the same.
+	table.clear(r.outbox)
+	ui.resumes = {}
+	Past.release(sessions[5].file)
+	tap("new-here", "/work/papyrus")
+	TextEdit.set(Route.extra(ui.sheet).form.prompt, long)
+	tap("new-resume", sessions[5].file)
+	resumed = Route.extra(ui.sheet).pending
+	R.flush(r)
+	check("the long message is in a file", r.outbox[1].payload.spill ~= nil and r.outbox[1].payload.text == nil)
+	saved = ViewState.dump(ui, nil, nil, nil)
+	table.clear(r.outbox)
+	ui.sheet = nil
+	ViewState.restore(saved, ui, nil)
+	R.adopt_outbox(r)
+	check("a reload keeps a long resume", Route.extra(ui.sheet).pending == resumed and #r.outbox == 1)
+	ui.sheet = nil
+	copied = nil
+	r.outbox[1].gen, r.outbox[1].at = "before", os.time() - 3600
+	R.flush(r)
+	R.acks(r, os.time())
+	check("a lost long resume gives the message back", copied == long, tostring(copied and #copied))
+
+	-- No window answers: the form takes your typing again, and a late
+	-- answer closes it only as you left it.
+	local function time_out(file, message)
+		ui.sheet, ui.leaving, ui.page = nil, nil, nil
+		table.clear(r.outbox)
+		ui.resumes = {}
+		Past.release(file)
+		tap("new-here", "/work/papyrus")
+		local form = ui.sheet
+		TextEdit.set(Route.extra(form).form.prompt, message)
+		tap("new-resume", file)
+		local id = Route.extra(form).pending
+		R.resumes(r, os.time() + 3600)
+		return form, id
+	end
+	local done = { status = "done", detail = "77", gen = "window", at = os.time() }
+	local form, late = time_out(sessions[1].file, "no window")
+	check("a resume with no answer unlocks the form", late ~= nil and Route.extra(form).pending == nil
+		and Route.extra(form).error == "The session did not resume" and Route.extra(form).form.prompt.text == "no window")
+	local Fake = require("./fake_ui")
+	local function shown() return Fake.text(R.render(r, R.ctx(r))) end
+	local said = shown()
+	check("a resume's error does not speak of a new agent", string.find(said, "The session did not resume", 1, true) ~= nil
+		and string.find(said, "Could not open the new agent", 1, true) == nil)
+	R.absorb(r, late, done)
+	check("a late answer closes the form you left as it was", ui.sheet == nil)
+	settle()
+	form, late = time_out(sessions[2].file, "first words")
+	TextEdit.set(Route.extra(form).form.prompt, "other words")
+	R.absorb(r, late, done)
+	check("a late answer keeps the form you changed", ui.sheet == form and Route.extra(form).form.prompt.text == "other words"
+		and Route.extra(form).error == "The session opened with your earlier message")
+	check("and sends nothing again", #r.outbox == 0)
+	tap("sheet-do")
+	R.absorb(r, Route.extra(form).pending, { status = "failed", detail = "no folder", gen = "window", at = os.time() })
+	check("a start's error still names the new agent", string.find(shown(), "Could not open the new agent: no folder", 1, true) ~= nil)
+
+	-- The session explorer over the unlocked form hides neither answer.
+	form, late = time_out(sessions[3].file, "same words")
+	tap("new-older", "0")
+	check("the explorer is over the form", ui.sheet ~= form and Route.extra(ui.sheet).back == form)
+	R.absorb(r, late, done)
+	check("a late answer under the explorer closes both", ui.sheet == nil and ui.leaving == form)
+	settle()
+
+	-- An old refusal is silent while a second send is out.
+	form, late = time_out(sessions[4].file, "again")
+	tap("new-resume", sessions[5].file)
+	local second = Route.extra(form).pending
+	R.absorb(r, late, { status = "refused", detail = "it waited too long", gen = "window", at = os.time() })
+	check("a late refusal says nothing over a second send", second ~= nil and Route.extra(form).pending == second
+		and Route.extra(form).error == nil, tostring(Route.extra(form).error))
+
+	-- A lost message file: still say that the outcome is not known.
+	ui.sheet, ui.leaving, ui.page, ui.resumes = nil, nil, nil, {}
+	table.clear(r.outbox)
+	Past.release(sessions[1].file)
+	tap("new-here", "/work/papyrus")
+	TextEdit.set(Route.extra(ui.sheet).form.prompt, long)
+	tap("new-resume", sessions[1].file)
+	ui.sheet = nil
+	r.outbox[1].payload.spill.bytes += 1
+	r.outbox[1].gen, r.outbox[1].at = "before", os.time() - 3600
+	title, copied = nil, nil
+	R.flush(r)
+	R.acks(r, os.time())
+	check("a lost message with no file still shows the toast", title == "Simul does not know if the session resumed"
+		and copied == nil, tostring(title))
+	ui.sheet = nil
+	Past.set({})
+
 	;(H.cx :: any).copy, H.cx.toast = copy_was, toast_was
 end
 

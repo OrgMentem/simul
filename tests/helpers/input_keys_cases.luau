@@ -468,6 +468,79 @@ local function away(R)
 	check("a resumed agent that arrives takes no field", r.ui.editing == 103 and r.ui.open == 103 and r.ui.drafts["103"].buf.text == "hello", tostring(r.ui.editing))
 end
 
+-- A key held down sends a stream of presses: a card's verb acts once, moves
+-- repeat, and a press after a pause acts again.
+local function held_keys(R)
+	local function fresh(lane)
+		lane = lane or "needs"
+		local r = R.init(H.cx, nil)
+		local list = copy(sample.list)
+		list.at = os.time()
+		for _, a in list.agents do
+			a.state, a.lane, a.dialog, a.crew = "idle", lane, nil, nil
+			a.cache = { deadline = os.time() + 3000, ttl = 3600, tone = "warm" }
+		end
+		list.crews = nil
+		R.adopt(r, list, os.time())
+		r.ui.view, r.ui.lane = "agents", lane
+		R.select(r, r.order[lane][1])
+		H.clock += 2000
+		return r
+	end
+	-- A key held down: the first repeat after the delay, then a stream.
+	local function hold(r, k, n, between)
+		H.block.key(r, k, H.cx)
+		H.clock += 500
+		for _ = 1, n do
+			if between ~= nil then between() end
+			H.block.key(r, k, H.cx)
+			H.clock += 40
+		end
+	end
+	local function closing(r)
+		local n = 0
+		for _ in require("../../lib/close_undo").view(r) or {} do n += 1 end
+		return #r.outbox + n
+	end
+	local function dismissals(r)
+		local n = 0
+		for _ in r.leaving_at do n += 1 end
+		return n
+	end
+	local r = fresh()
+	hold(r, { name = "x", text = "x" }, 8)
+	check("a held x closes one agent", dismissals(r) == 1, dismissals(r))
+	H.clock += 700
+	H.block.key(r, { name = "x", text = "x" }, H.cx)
+	check("a second x after a pause closes the next", dismissals(r) == 2, dismissals(r))
+	for _, k in { "d", "s" } do
+		r = fresh()
+		-- The open card hands on to the next one while the key is down.
+		hold(r, { name = k, text = k }, 8, function()
+			for _, pane in r.order.needs do
+				if r.leaving_at[pane] == nil then R.select(r, pane) return end
+			end
+		end)
+		check("a held " .. k .. " acts on one card", dismissals(r) == 1, dismissals(r))
+	end
+	r = fresh("idle")
+	local at = r.ui.open
+	hold(r, { name = "j", text = "j" }, 2)
+	check("a held j keeps moving", r.ui.open ~= at and r.ui.open ~= r.order.idle[2], tostring(r.ui.open))
+
+	-- A deck's verdict decides its card on top only.
+	local Drawer = require("../../lib/drawer")
+	local real, verdicts = Drawer.act, {}
+	Drawer.act = function(_, act) table.insert(verdicts, act); return true end
+	local Route = require("../../lib/route")
+	local key = Route.key
+	Route.key = function(_, k) return { act = "deck", value = if k.name == "left" then "no" else "yes" } end
+	r = fresh()
+	hold(r, { name = "right" }, 8)
+	Route.key, Drawer.act = key, real
+	check("a held deck key gives one verdict", #verdicts == 1 and verdicts[1] == "drawer-yes", #verdicts)
+end
+
 function Cases.run(R)
 	closes(R)
 	replaced(R)
@@ -478,6 +551,7 @@ function Cases.run(R)
 	form_submit(R)
 	big_and_lost()
 	away(R)
+	held_keys(R)
 end
 
 return Cases

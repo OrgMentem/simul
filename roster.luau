@@ -9334,6 +9334,11 @@ tern.block.define("roster", {
 			require("./lib/slow_render").drop_key()
 			return false
 		end
+		-- Notes the key: `hold.held` while it repeats the one before, as a
+		-- key held down does (Kit's rule, lib/kit_state.luau `Kit.repeats`).
+		local hold: any = (roster :: any).key_hold or { api = tern }
+		;(roster :: any).key_hold = hold
+		if type(key) == "table" and type(key.name) == "string" then require("./lib/kit_state").repeats(hold, key) end
 		-- The Return key follows the looks that ended since the last render.
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
@@ -9478,6 +9483,12 @@ tern.block.define("roster", {
 			-- Not ours: the chord goes back to Tern.
 			require("./lib/slow_render").drop_key()
 			return false
+		end
+		-- A held key acts once on a card: the repeats of a close, a dismiss, a
+		-- snooze or a deck's verdict would go on to the next cards. Moves repeat.
+		if hold.held and (command.act == "sheet-close" or command.act == "dismiss" or command.act == "snooze"
+			or command.act == "deck" and command.value ~= "undo" and command.value ~= "restart") then
+			return true
 		end
 		-- Each dock hint in sight for this key counts a use (lib/hints.luau).
 		if roster.settings.key_hints == "learn" and not roster.ui.return_touch then

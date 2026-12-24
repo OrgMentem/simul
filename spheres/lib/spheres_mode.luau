@@ -1074,6 +1074,11 @@ end
 local flush_leaves
 local find_logos
 
+local function draft(st, d)
+	clear(st)
+	st.draft = d
+end
+
 -- What a close wrote leaves the fields of a sheet that stays for text typed
 -- while the write ran.
 local function settle(st, sheet, op)
@@ -1194,6 +1199,8 @@ local function apply(st, job, confirmed)
 			-- the file, and Undo sits in its foot.
 			local typed_since = job.closing and job.back.typed
 			st.sheet = if job.keep or typed_since then job.back else nil
+			-- Only now: a refused write or a closed question leaves no draft behind the sheet.
+			if job.draft then draft(st, job.draft) end
 			if typed_since then settle(st, job.back, job.op) end
 			if job.typed then Text.set(job.typed, "") end
 			if job.back and job.back.field and not st.sheet then st.focus("main.app") end
@@ -1269,11 +1276,6 @@ local function move(st, to, create)
 		op = { kind = "batch", ops = ops }, verb = verb, label = if to == Mode.AUTO then "Auto" else "Move to " .. Mode.label(to),
 		control = if create then "create" else "to:" .. to, back = st.sheet, clear = true,
 	})
-end
-
-local function draft(st, d)
-	clear(st)
-	st.draft = d
 end
 
 local function set_suggestion(st, sug)
@@ -1647,7 +1649,7 @@ end
 -- A value that is not valid keeps the sheet and says why at its field; a
 -- second close with the same text drops it. A typed auto-add goes to the
 -- board's draft, with its count. `moving` is an auto-add (or its removal) that
--- moves cards: it is that draft, once the other fields pass.
+-- moves cards: it is that draft, once the other fields pass and are written.
 local function close_edit(st, sheet, moving)
 	drop_declined(sheet)
 	local typed, control, why = typed_ops(st, sheet, nil)
@@ -1679,16 +1681,18 @@ local function close_edit(st, sheet, moving)
 	end
 	st.focus("main.app")
 	sheet.typed = false
-	if moving then
+	if not moving then
+		if add then draft(st, { add = add, target = sheet.name }) end
+	elseif #ops == 0 then
 		Text.set(sheet.auto, "")
 		draft(st, moving)
-	elseif add then draft(st, { add = add, target = sheet.name }) end
+	end
 	if #ops == 0 then st.sheet = nil; return end
 	local first = ops[1]
 	local label = if #ops == #typed.ops then select(2, typed_job(sheet, typed)) else "Edit " .. sheet.name
 	write(st, { op = if #ops == 1 then first else { kind = "batch", ops = ops }, verb = "Allow again", label = label,
 		control = CONTROL[first.kind] or "item:" .. first.list,
-		back = sheet, closing = true, refuse = text, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
+		back = sheet, closing = true, draft = moving, refuse = text, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
 end
 
 -- An auto-add of the sheet that moves projects: the board's draft shows

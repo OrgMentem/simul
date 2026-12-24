@@ -1332,7 +1332,7 @@ function Cases.run(R)
 	type_over("add", "mcp:typed")
 	type_over("folder", "~/newf")
 	act("sph:auto-remove", "folder|/test/two")
-	check("a moving auto-add shows its draft", st.draft and st.draft.remove == "held" and pending ~= nil)
+	check("a moving auto-add waits for the other values", st.draft == nil and pending ~= nil)
 	persist()
 	check("and the typed folder and item apply", st.sheet == nil and st.draft
 		and read().spheres[1].projects_folder == "~/newf" and items() == "mcp:a mcp:b mcp:c mcp:typed")
@@ -1355,6 +1355,21 @@ function Cases.run(R)
 	for _ = 1, 2 do act("sph:auto-remove", "folder|/test/two") end
 	check("the x pressed again after a refused write keeps the typed folder", st.sheet and st.sheet.kind == "edit"
 		and st.sheet.folder.text == "~/taken" and pending == nil)
+
+	check("a refused write leaves no draft behind the sheet", st.draft == nil)
+
+	-- The other value asks first: no draft until that write succeeds.
+	held(folders("~/two"), [=[,"projects_folder":"/test/one","deny":["free"]]=])
+	type_over("folder", "~/elsewhere")
+	act("sph:auto-remove", "folder|/test/two")
+	check("a moving auto-add asks for the typed folder first", st.sheet.kind == "confirm" and st.draft == nil)
+	act("sph:cancel")
+	check("a closed question leaves no draft behind the sheet", st.sheet.kind == "edit" and st.draft == nil)
+	type_over("folder", "~/other")
+	act("sph:auto-remove", "folder|/test/two")
+	act("sph:confirm")
+	persist()
+	check("the draft comes once the write succeeds", st.sheet == nil and st.draft and st.draft.remove == "held")
 
 	-- Text typed while the closing write runs keeps the sheet.
 	held("")

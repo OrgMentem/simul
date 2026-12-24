@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.1
+
+- An open card shows its text in its full style at once. Since 0.456.1, the start of a message was one plain paragraph until the whole message loaded, and then it changed to headings, lists and code.
+
 ## Changes in 0.476.0
 
 - The built-in quick actions are fewer: **recap**, **hand off** and **test** are gone. **Compact context…** in the card's menu still offers a handoff.

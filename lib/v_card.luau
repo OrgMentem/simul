@@ -985,6 +985,12 @@ local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key
 	return node
 end
 
+-- The list's own text on an open card. It is drawn as the whole message is, so
+-- the message that takes its place only adds to it.
+local function list_text(agent: C.Agent): any
+	return U.md(agent.markdown or agent.text or "", "text", agent.cwd, true)
+end
+
 -- The whole message of the open card, from the detail the block read for it.
 -- With no detail yet the list's own text (at most LIMIT.text) stands in, also
 -- while the whole message loads or when it cannot be read (user, 2026-12-23:
@@ -1004,7 +1010,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local blank = agent.undrawn == true
 	if detail == nil or detail.pane ~= agent.pane then
 		if agent.text ~= nil and agent.text ~= "" then
-			return { VAsks.reply(ctx, agent, "text") or U.text("ar-card-text", agent.text, "text") }
+			return { VAsks.reply(ctx, agent, "text") or list_text(agent) }
 		end
 		return {}
 	end
@@ -1043,7 +1049,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local out: { any } = {}
 	local short = agent.text ~= nil and agent.text ~= ""
 	if short and (detail.pending or detail.unavailable) then
-		table.insert(out, U.text("ar-card-text", agent.text, "text"))
+		table.insert(out, list_text(agent))
 	end
 	if detail.unavailable then
 		if not blank then
@@ -1670,7 +1676,7 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	-- message to read: Tern's last message stands in, so its open card
 	-- is not blank (its current to-do is in the header already).
 	if #body == 0 and agent.undrawn == true and said ~= nil then
-		table.insert(body, U.text("ar-card-text", said, "text"))
+		table.insert(body, list_text(agent))
 	end
 	-- omp aborted the turn (Esc in the pane, or a stop): say so, as the
 	-- turn often has no text and the card would look as if it never replied

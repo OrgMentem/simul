@@ -15,6 +15,7 @@ local cache = require("./cache")
 local simul = require("./simul")
 local Links = require("./links")
 local OmpWords = require("./omp_words")
+local Progress = require("./progress")
 local Feed = require("./feed")
 local Cold = require("./cold")
 local Idle = require("./idle")
@@ -71,7 +72,7 @@ type Derived = {
 	name: string,
 	project: string,
 	message: string?, -- its start (`head`): a stream adds text at the end only
-	source: string?, -- what `text` and `preview` were marked up from
+	source: string?, -- what `text`, `preview` and `markdown` come from
 	program: string?,
 	since: number, -- the spell `text` was chosen for (see of_spell)
 	facts: C.TurnFacts?,
@@ -80,6 +81,7 @@ type Derived = {
 	project_cut: string,
 	text: string?,
 	preview: string?, -- `text` without its tables, when that differs and keeps words
+	markdown: string?, -- C.Agent.markdown
 	need: string?,
 	progress: C.Progress?,
 	tool: C.Tool?,
@@ -215,6 +217,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 	local title = agent.name
 	local text: string? = nil
 	local preview: string? = nil
+	local markdown: string? = nil
 	-- The turn's own text from the transcript comes first: Tern's last message
 	-- can be a notice omp wrote when it resumed the session, which is never
 	-- the agent's text (OmpWords.RESUME_NOTICE).
@@ -245,7 +248,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 	if prev ~= nil and prev.source == source then
 		-- The host's facts change on most polls of a working agent, its text
 		-- does not.
-		text, preview = prev.text, prev.preview
+		text, preview, markdown = prev.text, prev.preview, prev.markdown
 	elseif source ~= nil and source ~= "" then
 		local plain = simul.clip(simul.plain(source), LIMIT.text)
 		if plain ~= "" then
@@ -254,6 +257,8 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 			if prose ~= plain and string.find(prose, "%S") ~= nil then
 				preview = prose
 			end
+			local start = Progress.clip(source, LIMIT.text)
+			markdown = if start ~= plain then start else nil
 		end
 	end
 	local need: string? = nil
@@ -326,6 +331,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 		project_cut = simul.clip(agent.project, LIMIT.project),
 		text = text,
 		preview = preview,
+		markdown = markdown,
 		need = need,
 		progress = progress,
 		tool = tool,
@@ -628,6 +634,7 @@ function WModel.build(input: Input): C.List?
 			model = agent.model,
 			text = d.text,
 			preview = d.preview,
+			markdown = d.markdown,
 			cache = cache_of(agent, now),
 			-- A handoff in progress is the card's step: the last turn's to-dos
 			-- and call are behind it.
@@ -784,7 +791,7 @@ function WModel.build(input: Input): C.List?
 					label = if type(feed.turn) == "table" then feed.turn.say else nil
 				end
 				if type(label) == "string" and string.find(label, "%S") then
-					row.text, row.preview = simul.clip(label, LIMIT.question), nil
+					row.text, row.preview, row.markdown = simul.clip(label, LIMIT.question), nil, nil
 				end
 			end
 		end
@@ -901,7 +908,7 @@ function WModel.key(list: C.List): string
 		local thresholds = agent.context_thresholds
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.sleep), field(agent.since), agent.title,
-			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview),
+			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview), field(agent.markdown),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), if agent.guesses ~= nil then table.concat(agent.guesses, "\1") else "", field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.rewound_undo), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),

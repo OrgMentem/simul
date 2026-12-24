@@ -187,8 +187,13 @@ export function rewindSecretStep(step: SecretStep, temp: string) {
 
 export function runSecretStep(step: SecretStep, resumed: boolean, temp: string, prepare: (next: SecretStep) => void,
 	staged: (point?: "scratch-allocated" | "scratch-written") => void): SecretStep {
-	if (resumed) clearSecretScratch(temp, step);
+	if (resumed) {
+		clearSecretScratch(temp, step);
+		// Forget the old scratch first: a death before the new one is recorded then leaves an empty file.
+		if (step.scratch) prepare(step = { ...step, scratch: undefined });
+	}
 	const allocated = (fd: number) => {
+		staged("scratch-allocated");
 		const info = fs.fstatSync(fd, { bigint: true });
 		prepare({ ...step, scratch: { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) } });
 	};

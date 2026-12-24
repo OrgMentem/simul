@@ -588,3 +588,14 @@ test("The outgoing scan finds a credential under a quoted key in YAML and JSON, 
 	]);
 	expect(JSON.stringify(rows)).not.toContain("Payl04d");
 });
+
+test.skipIf(!tools)(`Finish still works after a second death while it writes a secret step${toolNote}`, () => {
+	const h = harness();
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const { draft } = h.ok(["secret", "move", "-"], { item: h.item }) as unknown as { draft: { id: string; effect: string } };
+		expect(h.run(["apply", draft.id, draft.effect, "--yes"], undefined, { crash: "scratch-written:0" }).crash).toBe("SIGKILL");
+		expect(h.run(["recover", draft.id, "finish", "--yes"], undefined, { crash: "scratch-allocated:0" }).crash).toBe("SIGKILL");
+		expect(h.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+	} finally { h.close(); }
+}, 120_000);

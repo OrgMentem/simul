@@ -748,3 +748,17 @@ test("recover does not call the requested journal missing when only its linked U
 		expect(result.reply?.missing).toBeUndefined();
 	} finally { f.close(); }
 });
+
+for (const kind of ["a patch", "a new file"]) test(`Finish still works after a second death while it writes ${kind}`, () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item"), mcp = json(path.join(f.a, "mcp.json"), { mcpServers: { item: { command: "true" } } });
+		const draft = f.plan(kind === "a patch" ? { op: "edit", path: file, fields: { description: "Kit value" } } : { op: "delete", path: mcp, name: "item", kind: "mcp" });
+		const i = draft.steps.findIndex(step => step.type === (kind === "a patch" ? "patch" : "file"));
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `staged:${i}`).crash).toBe("SIGKILL");
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, `scratch-allocated:${i}`).crash).toBe("SIGKILL");
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(f.undo(draft).phase).toBe("done");
+	} finally { f.close(); }
+}, 120_000);

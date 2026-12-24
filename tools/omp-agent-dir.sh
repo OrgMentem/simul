@@ -42,7 +42,7 @@ omp_normal_path() (
 )
 
 # With --sessions, return omp's session store rather than its config folder;
-# with --root, the folder above the default agent folder (omp's config root).
+# with --data, the folder of omp's databases (stats.db); with --root, the folder above the default agent folder (omp's config root).
 omp_agent_dir() (
 	raw=${OMP_PROFILE-${PI_PROFILE-}}
 	profile=$(omp_profile_name "$raw") || { printf 'Invalid OMP profile "%s"\n' "$raw" >&2; exit 1; }
@@ -66,7 +66,8 @@ omp_agent_dir() (
 		esac
 		dir=$(omp_normal_path "$dir") || exit 1
 	fi
-	if [ "${1:-}" = --sessions ]; then
+	if [ "${1:-}" = --sessions ] || [ "${1:-}" = --data ]; then
+		data=
 		if [ "$dir" = "$default" ] && [ -n "${XDG_DATA_HOME:-}" ]; then
 			case $(uname -s) in
 				Darwin|Linux)
@@ -74,10 +75,10 @@ omp_agent_dir() (
 					case $xdg in /*) ;; *) cwd=$(pwd -P) || exit 1; xdg=$cwd/$xdg ;; esac
 					if [ -n "$profile" ]; then xdg=$xdg/profiles/$profile; fi
 					xdg=$(omp_normal_path "$xdg") || exit 1
-					if [ -e "$xdg" ]; then dir=$xdg; fi ;;
+					if [ -e "$xdg" ]; then data=$xdg; fi ;;
 			esac
 		fi
-		dir=$dir/sessions
+		if [ "$1" = --data ]; then dir=${data:-${root:-/}}; else dir=${data:-$dir}/sessions; fi
 	fi
 	printf '%s\n' "$dir"
 )

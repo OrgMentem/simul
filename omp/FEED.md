@@ -111,6 +111,7 @@ value it stands in for.
 | `cwd` | S? | omp's working directory. | every write | the `cwd` fallback input (`cache.fallback`) |
 | `lineage` | object? | Who spawned this session, from the newest `tern-radar-lineage` custom entry of the session (the `simul_spawn` tool's, or a later leave by your prompt, §4.3, which copies it with `reports_to: "user"` and a new `at`): `{ parent_session: S, parent_pane: N, reports_to: "parent" \| "user", spawn_id: S, at: T }`. `null` when no parent is recorded (the agent reports to the user). Writers before 0.119.0 omit it. | `session_start`, replay | — |
 | `forked_from` | S[] | The sessions this one continues, nearest first, at most 16: the header's `parentSession` (an id, or the old session's file), then that session file's header, and so on. omp's Edit & resend, Rewind to here, `/branch`, `/fork` and a handoff write one; `/new` writes none. `[]` for a session that continues none. Older writers omit it. | `session_start`, a session change | `Links.crews` |
+| `forked_copy` | B? | `true` when the header says that this session rewound nothing: a `forkTrigger` other than `rewind`, `edit` and `retry` (a `/fork`, `--fork` or `/btw` copy, or a `linked` session, which copies nothing), or, without a trigger, a `parentSession` that is an id, not a file (omp 19.4's `/fork`; its turn's **Fork** and `/btw` name a file, so they give no field). Omitted otherwise and by older writers. | with `forked_from` | `Rewound.observe` |
 | `pid` | N | omp process id. | — | — |
 | `pane` | N? | The Tern pane this omp runs in (`TERN_PANE`), `null` outside Tern. Only a session in a pane can stand for a lead (below). Older writers omit it. | every write | — |
 | `omp_version` | S? | omp build, e.g. `"18.16.0"`. | load | `Link.version` (`cache.runtime_version`) |
@@ -658,7 +659,7 @@ code, which can build the form at run time.
 | --- | --- |
 | File | `<session_id>.ask` (mode 0600, temp file and `rename` as §1), JSON `{ schema: 1, session_id: S, pid: N, call: S, html: S }`. At most 262 144 bytes: a larger form gets no file. |
 | Feed key | `ask_file`: `{ call: S, bytes: N, cell?: S }` while the file holds that call's form, else `null`. `call` is the ask's tool call id; `cell`, only for an ask from an `eval` cell, is that cell's call id (each at most 200 bytes, no control characters). A bad value reads as absent. A call id over that limit gets no file. |
-| Removed | At the end of the ask's call (`tool_execution_end`; for an `eval` cell's ask, `tool_result`), at the `tool_execution_end` of the cell that made it, at the next ask's start and at `session_shutdown`. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
+| Removed | At the end of the ask's call (`tool_execution_end`; for an `eval` cell's ask, `tool_result`), at the `tool_execution_end` of the cell that made it (when omp only moved the cell to the background, `details.async.state` is `running`: then once its job no longer runs), at the next ask's start and at `session_shutdown`. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
 | Not written | An `eval` cell's ask whose `tool_call` names no `parentToolCallId`. The transcript path stays for it (lib/transcript.luau `eval_ask`). |
 
 The host reads the file when `ask_file.call` changes, and again every 5 s
@@ -862,7 +863,7 @@ topic list belongs to the old session. A real omp 19.5.1 (2026-12-12) wrote `ent
 later gave its `input` but no topic (omp put the text back in the composer).
 omp gives an extension no other event for a side question. Writers before 0.392.0 omit `side_runs`. The writer drops a run
 600 s after it ended; the size guard keeps `side_runs`. A reader claims a run
-as it claims a compaction run (§4.12); when the row has `qfp`, the reader claims by `qfp`, the fingerprint of its own question.
+as it claims a compaction run (§4.12); when the row has `qfp`, the reader claims by `qfp`, the fingerprint of its own question. omp turns a typed emoticon into an emoji before the input, so when no `qfp` is the reader's and its text can hold an emoticon, it takes a row whose receipt (§4.11: the same `fp` and `at`) has the `loose` of that text and whose `qfp` no other pending send asks; it takes none when such rows have different `qfp`.
 
 ### 4.14 Composer (lib/simul.luau `prediction`)
 

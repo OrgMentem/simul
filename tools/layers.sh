@@ -568,9 +568,11 @@ if [ "$want_git" = 1 ]; then
 		own_filter "$d" && continue
 		# Rename detection reads blobs, which a partial clone may not have
 		# (nothing is fetched): without it those changes still count.
-		s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null) ||
-			s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty --no-renames 2>/dev/null) || continue
-		b=$(printf '%s\n' "$s" | sed -n 's/^# branch\.head //p')
+		s=$(rgit -C "$d" -c core.quotePath=false status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null) ||
+			s=$(rgit -C "$d" -c core.quotePath=false status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty --no-renames 2>/dev/null) || continue
+		# Byte-wise (LC_ALL=C): a name need not be UTF-8, which BSD sed and
+		# awk refuse in a UTF-8 locale.
+		b=$(printf '%s\n' "$s" | LC_ALL=C sed -n 's/^# branch\.head //p')
 		def=false
 		if [ "$b" = '(detached)' ]; then
 			b=$(rgit -C "$d" rev-parse --short HEAD 2>/dev/null) || continue
@@ -582,14 +584,17 @@ if [ "$want_git" = 1 ]; then
 				case $b in main|master) def=true ;; esac
 			fi
 		fi
-		ab=$(printf '%s\n' "$s" | sed -n 's/^# branch\.ab //p')
+		ab=$(printf '%s\n' "$s" | LC_ALL=C sed -n 's/^# branch\.ab //p')
 		a=0
 		if [ -n "$ab" ]; then
 			a=${ab%% *}; a=${a#+}
 		fi
-		# Keep Git's path quoting; for a rename/copy, the path comes before
+		# Paths are as written (core.quotePath=false); Git still quotes one with
+		# a tab, a line break, a quote or a backslash, which keeps the rows
+		# whole. A name that is not UTF-8 reaches the host with U+FFFD (jq),
+		# and lib/layer_sources.luau opens no such path. For a rename/copy, the path comes before
 		# the tab and the source path after it. Count even past the list cap.
-		n=$(printf '%s\n' "$s" | LAYER_DIR=$d awk -v paths="$tmp/git.paths" '
+		n=$(printf '%s\n' "$s" | LAYER_DIR=$d LC_ALL=C awk -v paths="$tmp/git.paths" '
 			/^#/ || !NF { next }
 			{
 				count++
@@ -629,6 +634,33 @@ forgejo_list() {
 	_code=$(limited "$CALL_S" curl -sS -m 10 -H @"$hdr" -o "$2" -w '%{http_code}' "$1" 2>/dev/null) || _code=0
 	case $_code in 2??) ;; *) : >"$2" ;; esac
 }
+# forge_of URL: sets host, o, r and site (empty when the URL names no
+# repository), and succeeds when a forge here reads it.
+forge_of() {
+	_url=$1
+	host= o= r= site=
+	# https://host[:port]/owner/repo, ssh://user@host[:port]/owner/repo, user@host:owner/repo
+	# shellcheck disable=SC2046
+	set -- $(printf '%s\n' "$_url" | sed -E -n 's#^([a-z+]+://)?([^@/]*@)?([^/:]+)(:[0-9]+)?[:/]+([^/]+)/([^/]+)/?$#\3 \5 \6#p')
+	[ $# = 3 ] || return 1
+	case "$1$2${3%.git}" in *[!A-Za-z0-9._-]*) return 1 ;; esac
+	host=$1 o=$2 r=${3%.git}
+	# An https origin's port is its forge's web and API port, and names its
+	# token file; an ssh origin's port is the ssh server's, so that one is
+	# dropped.
+	site=$host
+	case $_url in
+	https://*)
+		at=${_url#https://}; at=${at%%/*}; at=${at##*@}
+		case $at in "$host":*) port=${at#"$host":} ;; *) port= ;; esac
+		case $port in '' | *[!0-9]*) ;; *)
+			# :0443 is :443, the host's own port.
+			while case $port in 0?*) true ;; *) false ;; esac; do port=${port#0}; done
+			[ "$port" = 443 ] || site=$host:$port ;;
+		esac ;;
+	esac
+	[ "$host" = github.com ] || [ -s "$tokens/$site" ]
+}
 : >"$tmp/gh.map"
 if [ "$want_forge" = 1 ]; then
 	set -f
@@ -650,26 +682,16 @@ if [ "$want_forge" = 1 ]; then
 			esac
 			continue
 		}
-		# https://host[:port]/owner/repo, ssh://user@host[:port]/owner/repo, user@host:owner/repo
-		# shellcheck disable=SC2046
-		set -- $(printf '%s\n' "$url" | sed -E -n 's#^([a-z+]+://)?([^@/]*@)?([^/:]+)(:[0-9]+)?[:/]+([^/]+)/([^/]+)/?$#\3 \5 \6#p')
-		[ $# = 3 ] || continue
-		host=$1; o=$2; r=${3%.git}
-		case "$host$o$r" in *[!A-Za-z0-9._-]*) continue ;; esac
-		# An https origin's port is its forge's web and API port, and names its
-		# token file; an ssh origin's port is the ssh server's, so that one is
-		# dropped.
-		site=$host
-		case $url in
-		https://*)
-			at=${url#https://}; at=${at%%/*}; at=${at##*@}
-			case $at in "$host":*) port=${at#"$host":} ;; *) port= ;; esac
-			case $port in '' | *[!0-9]*) ;; *)
-				# :0443 is :443, the host's own port.
-				while case $port in 0?*) true ;; *) false ;; esac; do port=${port#0}; done
-				[ "$port" = 443 ] || site=$host:$port ;;
-			esac ;;
-		esac
+		# The origin as written; Git's insteadOf rewrite only when that names no
+		# forge here (a short form), so a rule for a mirror or an ssh alias keeps
+		# the forge the origin names.
+		if ! forge_of "$url"; then
+			url=$(rgit -C "$d" ls-remote --get-url origin 2>/dev/null) || {
+				printf '%s\n' "$d" >>"$tmp/faildir.git"
+				continue
+			}
+			forge_of "$url" || [ -n "$site" ] || continue
+		fi
 		if [ "$host" = github.com ] && [ "$have_gh" = 1 ]; then
 			q="$q r$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(states: OPEN, $order) { $fields } issues(states: OPEN, $order) { $fields } }"
 			printf 'r%s\t%s\t%s\n' "$i" "$d" "$host/$o/$r" >>"$tmp/gh.map"

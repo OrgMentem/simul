@@ -47,8 +47,10 @@ export type Verbs = {
 	-- `rewound`: the prompt a rewind gave back to omp's composer that the
 	-- text stands for (lib/rewound.luau `Rewound.key`), which then does not
 	-- come back after it. `resend`: the text is a resend's edit
-	-- (lib/resend.luau), which goes only while omp holds that rewind.
-	ask: (cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?) -> (boolean, string?),
+	-- (lib/resend.luau), which goes only while omp holds that rewind. The
+	-- third value is true when Tern holds the text for a pane that is not
+	-- ready (`try_ask`'s "queued"), where it can still fail (`held_prompt`).
+	ask: (cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?) -> (boolean, string?, boolean?),
 	-- omp's own paths for text while it works, through its composer (whatever
 	-- is typed there stays): `steer` is its ⏎, which omp takes at its next
 	-- step; `follow_up` its ⌃Q, which waits in omp's queue until the turn
@@ -170,6 +172,12 @@ export type Verbs = {
 	-- without a switch of the view. False and why when nothing moved.
 	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
+	-- What became of a prompt Tern holds: "failed" (and its delivery error),
+	-- "gone" (the agent exited, and Tern dropped it), "lost" (the window lost
+	-- the pane: it may have the prompt), "typed", "pending" while it is held,
+	-- or typed to an agent that reports no work and is not idle yet; nil when
+	-- it cannot be told.
+	held_prompt: (cx: any, pane: number) -> (string?, string?),
 	-- omp's receipts for the submissions of session `session` in pane
 	-- `pane` (FEED.md §4.11, written by Simul's omp extension), oldest first:
 	-- nil when that session has no fresh feed of that pane's omp, or its
@@ -457,6 +465,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		omp_session = d.omp_session,
 		rewound = d.rewound,
 		resend = d.resend,
+		tern_holds = d.tern_holds,
 		command = d.command,
 	}
 end
@@ -2275,7 +2284,7 @@ end
 -- A slash command or code goes through omp's composer as typed there, idle
 -- or working (Tern's `ask` would send a command as a prompt, and hold code
 -- as a pending prompt that refuses every later `ask`).
-local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
+local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?, boolean?)
 	if literal then
 		return ctx.verbs.ask(cx, pane, text, true)
 	elseif omp_runs(ctx, pane, text, mode) then
@@ -2332,13 +2341,16 @@ local STARTED: { [string]: boolean } = { running = true, done = true, failed = t
 -- §4.12), so a /compact typed in the pane with another method is not it.
 -- A side question's runs match by its question's fingerprint (`qfp`, FEED.md
 -- §4.13) when any run that could be the send's has one (writers from
--- 0.393.0); else, as a compaction's, by time, not by text: omp can change
--- the text before its input hook (an emoticon becomes an emoji). A run omp
+-- 0.393.0); else, as a compaction's, by time, not by text. omp turns a typed
+-- emoticon into an emoji before its input hook, so when no `qfp` is the
+-- send's, a run whose input has its words (`worded`, as a receipt's
+-- `loose`) and whose question no other send asks is, unless runs of two
+-- questions have those words. A run omp
 -- started beats one it refused (omp runs one compaction and one side
 -- question at a time, so of a send and the same command typed in the pane a
 -- moment apart, the started one is the one that ran); then the newest. Nil
 -- when there is none (yet), or the claimed one left omp's list.
-local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, now: number): any?
+local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, now: number, worded: ((any) -> boolean)?): any?
 	local command = assert(d.command)
 	if command.run ~= nil then
 		for _, run in list do
@@ -2356,11 +2368,17 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 	-- "handoff" (and an old writer's `handoffs` rows read as asked so).
 	local asked = command.asked or (if command.name == "handoff" then "handoff" else nil)
 	local claimed: { [number]: boolean } = {}
+	-- The questions other sends still look for.
+	local awaited: { [string]: boolean } = {}
 	for other_id, ack in acks do
 		local other = ack.dispatch
 		local theirs = if other ~= nil then other.command else nil
-		if other_id ~= id and other ~= nil and other.pane == d.pane and theirs ~= nil and theirs.run ~= nil and (theirs.name == "btw") == side then
-			claimed[theirs.run] = true
+		if other_id ~= id and other ~= nil and other.pane == d.pane and theirs ~= nil and (theirs.name == "btw") == side then
+			if theirs.run ~= nil then
+				claimed[theirs.run] = true
+			elseif theirs.qfp ~= nil then
+				awaited[theirs.qfp] = true
+			end
 		end
 	end
 	-- No floor: the feed was missing at the send.
@@ -2373,16 +2391,35 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 			by_qfp = by_qfp or (side and command.qfp ~= nil and run.qfp ~= nil)
 		end
 	end
-	local found: any? = nil
-	for _, run in eligible do
-		if not by_qfp or run.qfp == command.qfp then
-			local better = found == nil
-				or (STARTED[run.state] and not STARTED[found.state])
-				or (STARTED[run.state] == STARTED[found.state] and run.at > found.at)
-			if better then
-				found = run
+	local function best(mine: (any) -> boolean): any?
+		local found: any? = nil
+		for _, run in eligible do
+			if mine(run) then
+				local better = found == nil
+					or (STARTED[run.state] and not STARTED[found.state])
+					or (STARTED[run.state] == STARTED[found.state] and run.at > found.at)
+				if better then
+					found = run
+				end
 			end
 		end
+		return found
+	end
+	local found = best(function(run) return not by_qfp or run.qfp == command.qfp end)
+	if found == nil and by_qfp and worded ~= nil then
+		local function alike(run: any): boolean
+			return not awaited[run.qfp] and worded(run)
+		end
+		-- Two questions with the same words (only short or non-Latin ones
+		-- besides `btw`): which is the send's cannot be told.
+		local asked: string? = nil
+		for _, run in eligible do
+			if alike(run) then
+				if asked ~= nil and run.qfp ~= asked then return nil end
+				asked = run.qfp
+			end
+		end
+		found = best(alike)
 	end
 	return found
 end
@@ -2474,7 +2511,18 @@ end
 -- the question back to its composer.
 local function side_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
 	local list, written = side_runs_for(cx, ctx, d.pane)
-	local run: Feed.SideRun? = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now) else nil
+	local loose = d.loose_fp
+	-- A run's `fp` and `at` are those of its input's receipt, which carries
+	-- the words alone.
+	local worded = if loose == nil then nil else function(run: any): boolean
+		for _, receipt in receipts_for(cx, ctx, d.pane) or {} do
+			if receipt.at == run.at and receipt.fp == run.fp then
+				return receipt.loose == loose
+			end
+		end
+		return false
+	end
+	local run: Feed.SideRun? = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now, worded) else nil
 	keep_run(d, run)
 	if run ~= nil and run.state == "started" then
 		return "sent", nil
@@ -2790,7 +2838,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					d.text_fp, d.loose_fp = Actions.fingerprint(wire), Actions.loose(wire)
 				end
 				-- An agent that stopped working takes a plain prompt.
-				local ok, err = deliver(cx, ctx, d.pane, wire or text, how, d.literal, d.rewound, d.resend)
+				local ok, err, holds = deliver(cx, ctx, d.pane, wire or text, how, d.literal, d.rewound, d.resend)
 				if ok and d.command ~= nil then
 					-- `tick` looks again until the feed gives an outcome
 					-- (user, 2026-11-11: "if i use /handoff the card shows a
@@ -2806,7 +2854,13 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					-- receipts: Tern taking the text is all there is to know.
 					-- A sleeping omp's feed is old until Tern wakes it: its
 					-- receipt, Tern's delivery error or the wait tells (`tick`).
-					state = "sent"
+					-- A text Tern only holds can still fail: not sent until
+					-- Tern typed it (`held_step`).
+					if holds then
+						state, d.tern_holds = "queued", true
+					else
+						state = "sent"
+					end
 				elseif ok then
 					state = "queued"
 				end
@@ -3006,6 +3060,25 @@ local function check_rewinds(cx: any, ctx: Ctx, out: C.Acks): boolean
 	return changed
 end
 
+-- One look at a prompt Tern holds for an agent that keeps no receipts: not
+-- delivered with Tern's words, failed with its exit, sent once Tern typed it.
+-- Tern lists a held prompt and the turn it starts alike, as working, so for
+-- an agent that reports no work a turn that outlasts the wait ends
+-- unconfirmed.
+local function held_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
+	local what, why = ctx.verbs.held_prompt(cx, d.pane)
+	if what == "failed" then
+		return "not_delivered", why
+	elseif what == "gone" then
+		return "failed", "the agent has exited"
+	elseif what == "typed" then
+		return "sent", nil
+	elseif what == "lost" or ctx.now >= d.deadline then
+		return "unconfirmed", nil
+	end
+	return "queued", nil
+end
+
 -- One receipt step: checks at most one pending dispatch against omp's
 -- transcript (`shown`); returns the acks to write and whether they differ.
 -- The dispatch checked longest ago goes first, so one slow receipt never
@@ -3036,8 +3109,13 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 
 	local ack = out.acks[pick]
 	local d = copy_dispatch(ack.dispatch :: C.Dispatch)
-	if d.command ~= nil then
-		local status, said = command_step(cx, ctx, d, pick, out.acks)
+	if d.command ~= nil or d.tern_holds then
+		local status, said
+		if d.tern_holds then
+			status, said = held_step(cx, ctx, d)
+		else
+			status, said = command_step(cx, ctx, d, pick, out.acks)
+		end
 		d.state = status
 		local updated: C.Ack = { status = status, gen = ctx.gen, at = ctx.now, detail = said, dispatch = d }
 		out.acks[pick] = updated

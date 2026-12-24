@@ -289,6 +289,13 @@ function str(value: unknown): string | null {
 	return typeof value === "string" && value !== "" ? value : null;
 }
 
+// The job a tool result names when omp moved the call to the background: the
+// call runs on. Null for a result that ends its call.
+function backgroundJob(details: unknown): string | null {
+	const job = obj(obj(details)?.async);
+	return job?.state === "running" ? str(job.jobId) : null;
+}
+
 function num(value: unknown): number | null {
 	return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -957,6 +964,16 @@ function sessionHeader(file: string): Obj | null | undefined {
 		if (entry?.type === "session") return entry;
 	}
 	return undefined;
+}
+// Whether a session with this header is a copy of the one it continues that
+// took nothing out (`/fork`, `--fork`, `/btw`): no rewind. omp names why in
+// `forkTrigger`; an omp that does not (19.4) names the parent of a fork by id
+// and of a rewind by its file.
+function forkedCopy(header: Obj | undefined): boolean {
+	const parent = str(header?.parentSession);
+	if (parent === null) return false;
+	const trigger = str(header?.forkTrigger);
+	return trigger === null ? !parent.endsWith(".jsonl") : trigger !== "rewind" && trigger !== "edit" && trigger !== "retry";
 }
 function headerParent(file: string): string | null {
 	const known = headerParents.get(file);
@@ -2768,7 +2785,7 @@ class Feed {
 	// on each replay: a resume or a switch may bring another session.
 	lineage: Lineage | null = null;
 	// The sessions this one continues (forkedFrom), for the session they were read for.
-	#forked: { session: string; from: string[] } | undefined;
+	#forked: { session: string; from: string[]; copy: true | undefined } | undefined;
 	// The spawn this process started with, for its first session only: the
 	// lineage when its session entry could not be written.
 	spawned: { session: string | null; lineage: Lineage } | undefined;
@@ -2905,6 +2922,9 @@ class Feed {
 	// The open ask's form file (FEED.md §4.10): its call, size and path, and
 	// for an ask from an `eval` cell the cell's call.
 	askFile: { call: string; bytes: number; path: string; cell: string | null } | null = null;
+	// The `eval` cells omp moved to the background, by call id, with their
+	// job: the call has a result, but an ask the cell made can still be open.
+	cellJobs = new Map<string, string>();
 	tool: { name: string; target: string | null } | null = null;
 	tools: ToolRow[] = [];
 	work: Work | null = null; // omitted until a prompt proves the whole turn is known
@@ -3807,6 +3827,15 @@ class Feed {
 			}
 			const snapshot = obj(this.ctx.getAsyncJobSnapshot());
 			if (!snapshot || !Array.isArray(snapshot.running) || !Array.isArray(snapshot.recent)) return;
+			for (const [cell, job] of this.cellJobs) {
+				if (snapshot.running.some(row => obj(row)?.id === job)) continue;
+				// The cell ended: an ask it left goes with it.
+				this.cellJobs.delete(cell);
+				if (this.askFile?.cell === cell) {
+					this.dropAsk();
+					this.dirty();
+				}
+			}
 			const jobs: Job[] = [];
 			for (const list of [snapshot.running, snapshot.recent]) {
 				for (const value of list) {
@@ -4007,7 +4036,9 @@ class Feed {
 		this.working = true;
 		// Your answer to an ask ends the request; the text that asked it no
 		// longer asks (transcript.luau, the toolResult).
-		if (message.toolName === "ask" || (typeof message.toolCallId === "string" && this.askCalls.has(message.toolCallId))) this.heard();
+		// A cell omp moved to the background still waits for it.
+		if (message.toolName === "ask" || (typeof message.toolCallId === "string" && this.askCalls.has(message.toolCallId)
+			&& backgroundJob(message.details) === null)) this.heard();
 		this.streamCall(message.toolCallId, item => {
 			const out = outputTail(message.content);
 			if (out !== undefined) item.out = out;
@@ -4898,13 +4929,13 @@ class Feed {
 
 	// The sessions `sessionId` continues, read once per session: its header
 	// is omp's, in memory, and names the nearest; older ones are in files.
-	#forkedFor(sessionId: string, sessionFile: string | null): string[] {
+	#forkedFor(sessionId: string, sessionFile: string | null): { from: string[]; copy: true | undefined } {
 		if (this.#forked?.session !== sessionId) {
-			let parent: string | null = null;
-			try { parent = str(obj(this.ctx.sessionManager?.getHeader?.())?.parentSession); } catch {}
-			this.#forked = { session: sessionId, from: forkedFrom(parent, sessionFile) };
+			let header: Obj | undefined;
+			try { header = obj(this.ctx.sessionManager?.getHeader?.()); } catch {}
+			this.#forked = { session: sessionId, from: forkedFrom(str(header?.parentSession), sessionFile), copy: forkedCopy(header) || undefined };
 		}
-		return this.#forked.from;
+		return this.#forked;
 	}
 
 	// The document without the write's own fields (`updated_at`, `seq`, `rev`,
@@ -4922,6 +4953,7 @@ class Feed {
 			: sphereConfigExists() ? { state: "unavailable", reason: "extension_unavailable" }
 			: { state: "not_configured" };
 		const spotlight = spotlightReach(this.ctx);
+		const forked = this.#forkedFor(sessionId, sessionFile);
 		return JSON.stringify({
 			schema: SCHEMA,
 			writer: WRITER,
@@ -4929,7 +4961,8 @@ class Feed {
 			session_file: sessionFile,
 			cwd: str(this.ctx.cwd),
 			lineage: this.lineage,
-			forked_from: this.#forkedFor(sessionId, sessionFile),
+			forked_from: forked.from,
+			forked_copy: forked.copy,
 			pid: process.pid,
 			// The Tern pane this omp runs in; null outside Tern (FEED.md `pane`).
 			pane: /^[0-9]+$/.test(process.env.TERN_PANE ?? "") ? Number(process.env.TERN_PANE) : null,
@@ -6730,6 +6763,11 @@ export default function simulFeed(pi: FeedApi) {
 			if (out !== undefined) item.out = out;
 			if (event.isError === true) item.failed = true;
 		});
+		// omp gives a cell it moves to the background a result while the cell
+		// runs on: its ask stays open until its own `tool_result` or the job's end.
+		const cell = event.toolName === "eval" ? str(event.toolCallId) : null;
+		const job = cell !== null ? backgroundJob(obj(event.result)?.details) : null;
+		if (cell !== null && job !== null) f.cellJobs.set(cell, job);
 		f.pollJobs();
 		if (Object.hasOwn(SIMUL_TOOLS, String(event.toolName)) && event.isError !== true) f.recordHand(obj(event.result)?.details, at);
 		if (event.toolName === "todo") {
@@ -6745,7 +6783,7 @@ export default function simulFeed(pi: FeedApi) {
 		}
 		// The form of the ask this call was, or of an ask the `eval` cell made
 		// that never ran (another extension blocked it).
-		f.dropAsk(event.toolCallId);
+		if (job === null) f.dropAsk(event.toolCallId);
 		f.dirty();
 	});
 

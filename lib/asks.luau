@@ -473,6 +473,17 @@ local function bulk_pick(it: Item): string?
 	return nil
 end
 
+-- Whether "Your call on the rest" has an answer to write: an unanswered
+-- request that takes one (a sign-in takes none).
+function Asks.bulk_left(items: { Item }, answered: { [number]: boolean }): boolean
+	for _, it in items do
+		if ASK[it.group] and not answered[it.n] and bulk_pick(it) ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
 -- The field read back: the pick of each request whose line is there (words
 -- that are not one of the answers' are ones you wrote: `answer`, empty while
 -- you have not written them), your words on those lines, and your other

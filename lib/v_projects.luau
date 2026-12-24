@@ -298,7 +298,7 @@ local function dots_of(list: { string }): any?
 	if #list > MAX_DOTS then table.insert(kids, U.text("ar-pdots-more", "+" .. tostring(#list - MAX_DOTS), "more")) end
 	local said: { string } = {}
 	for _, part in DOT_WORDS do
-		if n[part[1]] > 0 then table.insert(said, tostring(n[part[1]]) .. " " .. part[2]) end
+		if n[part[1]] > 0 then table.insert(said, tostring(n[part[1]]) .. " " .. (if part[1] == "needs" and n.needs == 1 then "needs you" else part[2])) end
 	end
 	local title = table.concat(said, " · ")
 	return U.el("span", { class = "ar-pdots", key = "dots", title = title, attrs = { ["aria-label"] = title } }, kids)
@@ -1210,12 +1210,16 @@ end
 -- The view ---------------------------------------------------------------------------
 
 -- The plan 3.8 states: no model yet, and no agent and no session project at all.
-local function empty_state(list: C.List?): any
+local function empty_state(ctx: C.ViewCtx): any
+	local list = ctx.list
 	if list == nil then
 		return U.div("ar-pempty", { U.text("ar-pempty-t", "Loading agents…", "title") }, "empty") -- c11-ok: C5 first load, before the pane has any content.
 	end
+	-- Agents that run outside the shown spheres are hidden, not absent.
+	local hidden = if ctx.focus_counts ~= nil then ctx.focus_counts.hidden else 0
 	return U.div("ar-pempty", {
-		U.text("ar-pempty-t", "No agents run", "title"),
+		U.text("ar-pempty-t", if hidden > 0 then "No projects in the shown spheres" else "No agents run", "title"),
+		if hidden > 0 then U.text("ar-pempty-t", require("./v_top").hidden_note(hidden), "hidden") else nil,
 	}, "empty")
 end
 
@@ -1400,7 +1404,7 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 	local list = ctx.list
 	if list == nil then
 		if drawn then LayerCards.clear(ctx.ui_root or ctx.ui) end
-		return project_view(ctx, "ar-projects", { empty_state(list) }), NO_LAYER_STOPS
+		return project_view(ctx, "ar-projects", { empty_state(ctx) }), NO_LAYER_STOPS
 	end
 	local rows: { LayerCards.Row } = {}
 	local shown: { [string]: boolean } = {}
@@ -1473,7 +1477,7 @@ function Projects.render(ctx: C.ViewCtx): any
 	end
 	local other = if ctx.closed ~= nil and ctx.closed.on and #ctx.closed.orphans > 0 then ctx.closed.orphans else nil
 	if list == nil or (#boxes == 0 and not Search.active(ctx.ui)) then
-		return project_view(ctx, "ar-projects", { empty_state(list) })
+		return project_view(ctx, "ar-projects", { empty_state(ctx) })
 	end
 	if #boxes == 0 and other == nil then
 		return project_view(ctx, "ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "No matching projects", "title") }, "empty") })

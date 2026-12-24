@@ -689,7 +689,8 @@ local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: 
 	local node = U.button("go", label, if answer ~= nil then nil
 		else "answer-go=" .. agent.pane .. ":" .. AskKeys.id(dialog :: C.Dialog, live :: C.Live), {
 		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
-		caps = if AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
+		-- A field with the caret keeps ⏎ and drops ⌥⏎: no cap then.
+		caps = if ctx.ui.editing == agent.pane then nil elseif AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
 		title = if mine then "Sending your answer" else nil,
 	})
 	if mine then

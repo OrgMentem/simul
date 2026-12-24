@@ -470,3 +470,22 @@ fs.readFileSync = (file: any, ...rest: any[]) => {
 	expect(f.apply(move)).toMatchObject({ outcome: "refused", moved: false, refused: expect.stringContaining('the key "note" is there twice') });
 	expect(fs.existsSync(f.from)).toBe(true);
 });
+
+test.each(["parent alias", "link to the bundle"])("Undo detaches a bundle after a move, attached by a %s", spelling => {
+	const d = f = fixture(), kit = kitCommand(d);
+	const source = path.join(d.from, ".agents"), alias = path.join(d.root, "alias");
+	skill(source, "move-shared");
+	fs.symlinkSync(path.dirname(d.from), alias);
+	const linked = path.join(d.search, "tools");
+	fs.symlinkSync(source, linked);
+	const attached = spelling === "parent alias" ? path.join(alias, "app", ".agents") : linked;
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", bundles: [attached] }, { name: "other", bundles: [] }] });
+	const draft = kit(["plan", "-"], { op: "attach-bundle", destination: attached, spheres: ["other"] });
+	kit(["apply", draft.id, draft.effect, "--yes"]);
+	expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
+	expect(kit(["undo", draft.id, "--yes"])).toMatchObject({ phase: "done" });
+	const [work, other] = JSON.parse(fs.readFileSync(d.spheres, "utf8")).spheres;
+	expect(other.bundles).toEqual([]);
+	// The link moves with its target, so its text stays; the alias names nothing now.
+	expect(work.bundles).toEqual([spelling === "parent alias" ? path.join(d.to, ".agents") : linked]);
+});

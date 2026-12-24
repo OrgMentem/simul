@@ -360,11 +360,16 @@ function Write.seen_picks(st)
 	return items
 end
 
+-- A recovery or a consent must be chosen: esc does not close its sheet.
+function Write.must_choose(st): boolean
+	return (st.recover_id or st.recovery or st.consent_pending) and true or false
+end
+
 -- Drafts and problems need a decision. A direct change leaves only Undo in the foot.
 function Write.hold_sheet(st)
 	local w = st.write
 	if w.form or (st.write_busy and (w.auto or not w.plan)) then return false end
-	if st.recover_id or st.recovery or st.consent_pending then return true end
+	if Write.must_choose(st) then return true end
 	return w.request ~= nil or w.plan ~= nil or w.error ~= nil
 end
 
@@ -2471,7 +2476,10 @@ local function always_act(st, value, item)
 	end
 	local w = st.write
 	if st.recovery or st.consent_pending or w.form or w.request or w.parked and not st.unattended or w.plan or (w.picked and #w.picked > 0) then
-		sheet.errors.alwaysApply = "Apply or cancel the draft in the foot first"
+		-- The foot's own verbs differ: picks have Clear picks, a set-aside draft Resume and Discard.
+		sheet.errors.alwaysApply = if st.recovery or st.consent_pending or w.form or w.request or w.plan then "Apply or cancel the draft in the foot first"
+			elseif w.parked and not st.unattended then "Resume or discard the waiting draft first"
+			else "Clear the picks first"
 		return true
 	end
 	sheet.always_queued = nil
@@ -2766,9 +2774,9 @@ function Write.act(st, act, value, row_item)
 		persist(st)
 		return true
 	end
-	-- A cell or a direct verb pressed while Kit writes waits its turn. A field's own acts, Fix and Rename change
-	-- only the open item's sheet, and a save waits too (`commit_field`).
-	local reads = FIELD_ACTS[act] or act == "kit-w-fix" or act == "kit-w-rename"
+	-- A cell or a direct verb pressed while Kit writes waits its turn. A field's own acts, Fix, Rename and
+	-- Details change only the page, so they pass; a field's save waits too (`commit_field`).
+	local reads = FIELD_ACTS[act] or act == "kit-w-fix" or act == "kit-w-rename" or act == "kit-w-details"
 	if st.write_busy and act:match("^kit%-w%-") and not reads then
 		if act == "kit-w-cell-quick" then
 			if row_item then enqueue_cell(st, row_item, value) end
@@ -3166,6 +3174,10 @@ function Write.act(st, act, value, row_item)
 					st.recover_id = raw.undo
 					Write.act(st, "kit-w-recover")
 				else st.recovery = { id = raw.id, actions = { "finish" } } end
+			elseif raw and raw.phase == "undone" and st.recover_op == "undo" and st.undo and raw.id == st.undo.id then
+				-- The Undo ran, and only its reply was lost.
+				follow_rename(st, raw)
+				st.undo, st.recover_id, st.recover_op = nil, nil, nil
 			elseif raw and raw.phase then st.recover_id, st.recover_op = nil, nil; st.write.error = "There is no unfinished change to recover" end
 			persist(st)
 		end)

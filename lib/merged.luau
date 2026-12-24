@@ -4,17 +4,20 @@
 local C = require("./contracts")
 local WModel = require("./wmodel")
 local Model = require("./model")
+local Links = require("./links")
 local simul = require("./simul")
 local Kv = require("./kv")
 
 local M = {}
 
 export type View = { key: string, list: C.List }
-export type Snapshot = { owner: string, rev: number, at: number, windows: { [string]: View }, ledger: any? }
+-- `times`: when each message of the inputs was sent; a merge depends on its age.
+export type Snapshot = { owner: string, rev: number, at: number, windows: { [string]: View }, ledger: any?, times: { number } }
 
 -- Every target gets its own merge: places, background sessions, duplicate-pane
 -- precedence and remote action routes must stay relative to that target.
--- Unchanged inputs reuse the previous result, including its revision.
+-- Unchanged inputs reuse the previous result, including its revision, until a
+-- message's age says something else than it did when that result was built.
 function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: number, ledger: any?): (Snapshot, boolean)
 	local keys: { [string]: string } = {}
 	local changed = previous == nil or previous.owner ~= owner or not Kv.equal(previous.ledger, ledger)
@@ -34,7 +37,27 @@ function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: num
 		end
 	end
 	if not changed then
-		return previous :: Snapshot, false
+		local held = previous :: Snapshot
+		for _, at in held.times do
+			if Links.fresh(at, now) ~= Links.fresh(at, held.at) or Links.expired(at, now) ~= Links.expired(at, held.at) then
+				changed = true
+				break
+			end
+		end
+		if not changed then
+			return held, false
+		end
+	end
+	local times: { number } = {}
+	for _, edge in Links.read(ledger) do
+		table.insert(times, edge.at)
+	end
+	for _, list in lists do
+		for _, agent in list.agents do
+			for _, hand in agent.hands or {} do
+				table.insert(times, hand.at)
+			end
+		end
 	end
 	local windows: { [string]: View } = {}
 	for _, own in lists do
@@ -46,7 +69,7 @@ function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: num
 		end
 		windows[own.window] = { key = keys[own.window], list = WModel.merge(own, remotes, now, ledger) }
 	end
-	return { owner = owner, rev = if previous ~= nil and previous.owner == owner then previous.rev + 1 else 1, at = now, windows = windows, ledger = ledger }, true
+	return { owner = owner, rev = if previous ~= nil and previous.owner == owner then previous.rev + 1 else 1, at = now, windows = windows, ledger = ledger, times = times }, true
 end
 
 -- A fresh lease is not enough: the file must belong to that holder/revision,

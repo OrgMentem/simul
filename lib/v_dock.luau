@@ -27,9 +27,22 @@ local require = require("./once")(function(path: string): any return (require(pa
 local Dock = {}
 
 -- The KEYS rows whose `when` holds for `ctx`, for the focus under any open
--- sheet (the keys sheet marks them).
+-- sheet (the keys sheet marks them): Tern's own chords always, and Edit
+-- spheres' keys alone while it owns the input.
 function Dock.valid(ctx: C.ViewCtx): { Keys.Key }
-	return Route.rows(Route.state(ctx), true)
+	local editing = require("./v_spheres_edit").mode.get(ctx.ui) ~= nil
+	local out: { Keys.Key } = {}
+	for _, row in Keys do
+		if row.scope == "global" or (editing and row.scope == "Edit spheres") then
+			table.insert(out, row)
+		end
+	end
+	if not editing then
+		for _, row in Route.rows(Route.state(ctx), true) do
+			table.insert(out, row)
+		end
+	end
+	return out
 end
 
 -- The notice (`ui.notice`, a few seconds long), or nil when there is none.
@@ -143,6 +156,28 @@ function Dock.shown(ctx: C.ViewCtx): { Keys.Key }
 		end
 	end
 	return out
+end
+
+-- What an open sheet's layer adds to its class so that it ends above the foot
+-- row, which stands on a dock with hints or a notice (top.css): `over-dock`,
+-- and `over-low` when only `is-low` hints hold the dock up.
+function Dock.under(ctx: C.ViewCtx): string
+	-- Edit spheres draws no dock.
+	if require("./v_spheres_edit").mode.get(ctx.ui) ~= nil then
+		return ""
+	end
+	local list, quiet = entries(ctx, Route.state(ctx))
+	if live_notice(ctx) ~= nil then
+		return " over-dock"
+	elseif quiet or #list == 0 then
+		return ""
+	end
+	for _, e in list do
+		if not is_low(e.row) then
+			return " over-dock"
+		end
+	end
+	return " over-dock over-low"
 end
 
 -- The hint nodes for `list`, and whether one stays at 1100 px or less.

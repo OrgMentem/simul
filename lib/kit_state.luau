@@ -930,8 +930,11 @@ end
 local RECORDS = 512
 function write_records(st, fault, changes, room)
 	local name = if fault then LEFT else SEEN
-	local ok, raw = pcall(st.api.kv.get, name)
-	local records = Kv.shallow(if ok and type(raw) == "table" then raw else (if fault then st.left else st.seen))
+	-- A lost write of this VM goes back first, and a failed read writes nothing
+	-- (lib/kv.luau `fresh`): the records built on either would drop one.
+	local ok, raw = Kv.fresh(st.api, name)
+	if not ok then error(raw, 0) end
+	local records = Kv.shallow(if type(raw) == "table" then raw else (if fault then st.left else st.seen))
 	local undo, ours, size = {}, {}, 0
 	for _ in records do size += 1 end
 	for _, change in changes do
@@ -1246,7 +1249,8 @@ function Kit.act(st, act, value)
 		or act == "kit-chip-pick") then
 		-- A held chip's Deny or Allow is a cell's gesture: it waits behind a write that runs, as a cell does.
 		local cell = (act == "kit-chip-cell" or act == "kit-chip-allow") and Write.queues(st)
-		if st.model.managed_on or (st.write.request and not cell) or st.write.parked then return true end
+		if st.model.managed_on or (st.write.request and not cell) or st.write.parked
+			or (act == "kit-chip-pick" and st.write_busy) then return true end
 		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
 			st.chip_extra, st.selecting, st.write.picked = nil, nil, nil
@@ -1733,7 +1737,7 @@ function Kit.key(st, key, bound)
 		return plain and name ~= "tab"
 	end
 	if st.model and not st.model.managed_on and Write.hold_sheet(st) and not (st.secrets and st.secrets.form) then
-		if plain and name == "escape" and not (st.recover_id or st.recovery or st.consent_pending) then Kit.act(st, "kit-w-clear") end
+		if plain and name == "escape" and not Write.must_choose(st) then Kit.act(st, "kit-w-clear") end
 		return plain and name ~= "tab"
 	end
 	if plain and name == "escape" and st.add_menu then st.add_menu = nil; return true end

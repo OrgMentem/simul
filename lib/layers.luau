@@ -231,16 +231,17 @@ end
 
 local READ_LIST_MAX = 8
 
-local function git_paths_of(raw: any): { { x: string, p: string } }?
+local function git_paths_of(raw: any): { { x: string, p: string, cut: boolean? } }?
 	if type(raw) ~= "table" then return nil end
-	local out: { { x: string, p: string } } = {}
+	local out: { { x: string, p: string, cut: boolean? } } = {}
 	for _, row in ipairs(raw :: { any }) do
 		if type(row) ~= "table" then continue end
 		local x = row.x
 		if type(x) ~= "string" or (x ~= "??" and not string.match(x, "^[.MTADRCU][.MTADRCU]$")) then continue end
 		local p = text_of(row.p, Limits.TEXT)
 		if p == nil then continue end
-		table.insert(out, { x = x, p = p })
+		-- `cut`: `p` is for drawing only, not the file's name (kept on a re-read).
+		table.insert(out, { x = x, p = p, cut = if p ~= row.p or row.cut == true then true else nil })
 		if #out == READ_LIST_MAX then break end
 	end
 	return if #out > 0 then out else nil
@@ -694,6 +695,8 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: 
 		if c.lines and raw_lines ~= nil then
 			local items = items_of(raw_lines[c.id], runnable)
 			if items ~= nil then
+				-- An act names the list its line was drawn from.
+				for _, item in items do item.list = c.id end
 				lines = lines or {}
 				lines[c.id] = items
 			end

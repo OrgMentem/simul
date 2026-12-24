@@ -1,5 +1,38 @@
 # Simul and Spheres changelog
 
+## Changes in 0.480.0
+
+- A reply draft follows its agent when a restart or a folder move gives it a new pane. A message that you type before you resume a session stays in the form until the session opens, and answers on a form card stay after Simul reloads. Simul does not keep a password with them.
+- A form that an agent asks from an `eval` cell can still be answered from the card after omp moves that cell to the background. Restart the omp session to get this.
+- A failed read no longer drops the remembered projects of past sessions. A write that stops half way, as on a full disk, no longer loses a message that waits for a resumed session, or which panes Simul keeps awake.
+- A message that goes by itself no longer closes the field that you type in for another agent. A held message waits for your choice when the prompt cache is cold, and a cancelled one no longer goes later.
+- A key that you hold down, such as `x`, `d` or `s`, no longer runs down the cards: it acts on two at most. Your own quick presses all act, as before. Keys no longer act on the agents behind an omp screen.
+- A `/btw` question with an emoticon is confirmed as sent. The image inbox also offers images on systems with GNU `stat`.
+- A reply that Tern holds for a pane that is not ready stays queued until Tern types it, and gives the text back if it fails. This is for agents without receipts, such as Claude Code and Codex.
+- A click on a provider's line runs that line's own action, not the action of a line with the same key from another list.
+- The Git layer shows changed files with names such as `Überblick.md` as written, and opens them. The Hindsight layer finds memories for a folder whose name has upper-case letters beyond ASCII.
+- The omp usage layer shows the figures of your omp profile or XDG data folder. Forge counts show for an origin written in a short form through Git's `insteadOf`, and the Git tooltip no longer says "0 to push".
+- Settings and confirmation sheets no longer cut the row of controls below them in half while key hints show.
+- When the shown spheres hide every agent, Simul says so. Before, it said "No agents running".
+- **Show the tour** works from Arena, Kit and a project page, and its last step no longer points at an empty line.
+- **Keys** marks the keys that work now: Tern's shortcuts, `f`, a project page's keys and those of **Edit spheres**. Key hints for a question show only the keys that act there, and `j`, `n`, `h` and `l` do nothing where a question has no options or no other question.
+- A new, resumed or forked omp session no longer shows as a rewind with an Undo to the old session.
+- With all windows shown, an agent whose message nobody takes moves to **Needs you**.
+- A notice in the bottom line keeps its words while key hints show. Before, a refused action could show nothing.
+- **Kit** in the bottom row works while Settings or Keys is open, and the Settings tabs show no number while you type in a field. **Return key** in Settings says what **Auto** does, and **Ask marks** and **Auto-dismiss reports** say that they need a classifier model while it is off.
+- **Your call on the rest** shows only while an open question takes it. Projects sorted by **Name** follow the titles that the cards show.
+- A crew card's header dots fill rows of four, so a big crew leaves room for its title. With more than 12 workers, the header shows one mark per state with its count.
+- An open card stays in place when a card that you replied to comes back above it.
+- **Show in Files pane** no longer shows for an agent of another window, where it always failed. A cold card's context tip shows the price again, and refusals of a waiting command and of a restart name a next step that exists.
+- Spheres: **Edit spheres** no longer drops a typed folder, name or list item when an auto-add change opens its preview, and text that you type while it saves and closes stays in the sheet. A remove button removes the entry it names, even if the file changed after it was drawn.
+- Spheres: In Kit, a sheet that appears while you have a hint or panel open responds to its buttons, and controls that cannot act while Kit saves look off. Kit no longer offers Undo for a change that a recovery already took back.
+- Spheres: In Kit, a note that asks you to finish something first names the draft or the picks, a sheet that you must choose from no longer hints `esc`, and the phone no longer says "elsewhere" for a scan notice.
+- Spheres: A new project that needs a sphere says where to install Spheres, an empty projects folder says what to enter, and the folder move sheet names Spheres when Spheres runs it.
+- Spheres: A folder move finishes when a linked worktree was removed during it, and no longer stops your agents or stays open because of an unfinished `omp mv` from earlier; it names the file to look at. A key written twice in the spheres file stops the move before the folder moves.
+- Spheres: The folder move preview lists Git alternates, separate Git folders and locked absent worktrees that you must fix yourself. Bundles, logos and links that use an alias or another letter case follow a folder move. Simul refuses a second move over an unfinished one and gives the command that finishes it.
+- `simul doctor` gives omp a terminal on Linux, and says so when it cannot.
+- Spheres: An item that you dismissed in Kit no longer comes back after a lost save.
+
 ## Changes in 0.479.0
 
 - A message to an agent that Tern hibernated now wakes it and arrives, also a worker's report to a sleeping lead. Restart the sender's omp session to get this.

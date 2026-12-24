@@ -2773,7 +2773,7 @@ function simul.restart_wait_hint(outdated: { Agent }): string
 	elseif #outdated == 1 then
 		return "It cannot restart now: " .. other .. "."
 	end
-	return "None can restart now. Hover an amber version badge to see why."
+	return "None can restart now. Restart older omp in Simul says why for each."
 end
 
 -- Why a restart's `sh` failed, as one reason for the toast: a timeout may have

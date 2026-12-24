@@ -71,6 +71,16 @@ local function button(key, label, act, class, icon, pressed)
 	return node
 end
 
+-- A control that Kit drops while it writes (`Write.act`) draws as off. It keeps its act, so the keyboard's
+-- ring stays on it.
+local function dimmed(node, busy)
+	if busy then
+		node.p.class ..= " is-wait"
+		node.p.attrs["aria-disabled"] = "true"
+	end
+	return node
+end
+
 local selecting = Write.selecting
 
 local function picked(st, item)
@@ -498,7 +508,9 @@ sphere_row = function(st, class)
 	end
 	if not st.model.managed_on and not st.write.parked and (not st.review or #st.visible > 1)
 		and not st.selected and not selecting(st) then
-		table.insert(kids, button("select", "Select", "kit-chip-select", "kit-select"))
+		-- Under a draft that runs, Select does nothing (kit_state).
+		table.insert(kids, dimmed(button("select", "Select", "kit-chip-select", "kit-select"),
+			st.write_busy and st.write.request ~= nil))
 	end
 	return U.div("kit-srow kit-only-ph" .. (class or ""), kids, "srow")
 end
@@ -648,8 +660,12 @@ local function cell_node(st, item, col, phone, bare)
 	local label = item.name .. " in " .. col.name .. ": " .. said
 		.. (if not action then "" elseif not pending then ". " .. press_words(st, item, col, give, phone)
 			elseif phone then "" else waiting_words(st, item, col))
-	return U.el(if action then "button" else "span", { key = key, class = class .. tone,
-		title = title, attrs = { ["aria-label"] = label }, actions = if action then { click = action } else nil,
+	-- A phone's tap opens choices, which Kit drops while it writes: the cell draws as off.
+	local off = phone and action ~= nil and not pending and st.write_busy == true
+	if off then class ..= " is-wait" end
+	return U.el(if action then "button" else "span", { key = key, class = class .. tone, title = title,
+		attrs = { ["aria-label"] = label, ["aria-disabled"] = if off then "true" else nil },
+		actions = if action then { click = action } else nil,
 	}, kids)
 end
 
@@ -723,8 +739,8 @@ local function phone_verbs(st, item, fault)
 	local value = st.stamp .. ":" .. item.index
 	if selecting(st) and not st.model.managed_on then
 		local on = picked(st, item)
-		return U.el("button", { key = "cover", class = "kit-rp kit-ch-ph", attrs = { ["aria-label"] = (if on then "Unpick " else "Pick ") .. item.name,
-			["aria-pressed"] = tostring(on) }, actions = { click = "kit-chip-pick=" .. value } })
+		return dimmed(U.el("button", { key = "cover", class = "kit-rp kit-ch-ph", attrs = { ["aria-label"] = (if on then "Unpick " else "Pick ") .. item.name,
+			["aria-pressed"] = tostring(on) }, actions = { click = "kit-chip-pick=" .. value } }), st.write_busy)
 	end
 	local lead = if fault and fault.key then row_verb("notice", fault.label, fault.act)
 		else (st.review == "new" and not st.model.managed_on and suggested_move(st, item, row_verb))
@@ -994,12 +1010,15 @@ hold_rows = function(st, item, col, cell, value)
 		local restricted = cell.tone == "restricted" and cell.list ~= nil
 		-- Deny and Allow apply at once; Change… opens the choices, a sheet (kit_state `kit-chip-hold`).
 		local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
-		table.insert(rows, { id = if restricted then "kit-chip-allow=" .. value .. ":" .. col.index
-				elseif deny or allow then cell_act else "kit-chip-hold=" .. cell_act,
-			label = (if deny then "Deny in " elseif allow or restricted then "Allow in " else "Change in ") .. col.name
-				.. (if deny or allow or restricted then "" else "…"),
-			icon = if deny then "slash-circle" elseif allow or restricted then "check" else "pen",
-			detail = if allow or restricted then cell.list else nil })
+		-- Kit drops Change… while it writes: the row waits for the next render.
+		if deny or allow or restricted or not st.write_busy then
+			table.insert(rows, { id = if restricted then "kit-chip-allow=" .. value .. ":" .. col.index
+					elseif deny or allow then cell_act else "kit-chip-hold=" .. cell_act,
+				label = (if deny then "Deny in " elseif allow or restricted then "Allow in " else "Change in ") .. col.name
+					.. (if deny or allow or restricted then "" else "…"),
+				icon = if deny then "slash-circle" elseif allow or restricted then "check" else "pen",
+				detail = if allow or restricted then cell.list else nil })
+		end
 	end
 	if #rows == 0 and col then
 		table.insert(rows, { id = "kit-chip-hold=kit-row=" .. value, label = "Change in " .. col.name .. "…", icon = "pen",
@@ -1007,7 +1026,7 @@ hold_rows = function(st, item, col, cell, value)
 	end
 	local reason = Write.handoff_reason(item)
 	table.insert(rows, { id = "kit-chip-hold=kit-w-row-move=" .. value, label = "Move to…", icon = "arrow-right", detail = reason })
-	table.insert(rows, { id = "kit-chip-select=" .. value, label = "Select", icon = "check" })
+	if not st.write_busy then table.insert(rows, { id = "kit-chip-select=" .. value, label = "Select", icon = "check" }) end
 	-- The native menu wraps the action before its detail. Move already gives the full reason.
 	if item.owner and item.owner.link and reason then
 		reason = reason:gsub("^Link to the (.+) repo$", "%1 repo")
@@ -1063,12 +1082,12 @@ local function chip(st, item, col, mixed)
 	local picking = not st.model.managed_on and selecting(st)
 	local act = (if picking then "kit-chip-pick=" else "kit-row=") .. value
 	local hold = if not picking and not st.model.managed_on and not st.write.parked then hold_rows(st, item, col, cell, value) else nil
-	return U.el("button", { key = "c" .. item.index, class = class, title = label,
+	return dimmed(U.el("button", { key = "c" .. item.index, class = class, title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = if picking then tostring(on) else nil },
 		actions = { click = act, hold = hold } },
 		{ U.el("span", { key = "v", class = "kit-chip-v" }, nodes(if glyph then U.icon(glyph) else nil, U.text("kit-chip-t", item.name, "t"),
 			-- Its own box: a long name gives way first, so the bundle stays readable.
-			if bundle then U.text("kit-chip-b", "· " .. bundle, "b") else nil)) })
+			if bundle then U.text("kit-chip-b", "· " .. bundle, "b") else nil)) }), picking and st.write_busy)
 end
 
 -- A kind's heading and its paragraph of chips. The count leaves out the items
@@ -1349,9 +1368,15 @@ local function needs_you(st, col, clashes)
 			named = first
 			table.insert(lines, fault_line(st, first, col, line_name(first)))
 		else
-			local away = total - here
-			table.insert(lines, notice_line("ny-faults", if away > 0 then "Faults" else U.plural(total, "fault", "faults"),
-				if away > 0 then (if here > 0 then here .. " here, " else "") .. away .. " elsewhere" else nil,
+			-- A scan notice that names no item is in no sphere: it has its own word, not "elsewhere".
+			local loose = #(model.orphans or {})
+			local away = total - here - loose
+			local where = {}
+			if here > 0 then table.insert(where, here .. " here") end
+			if away > 0 then table.insert(where, away .. " elsewhere") end
+			if loose > 0 then table.insert(where, U.plural(loose, "scan notice", "scan notices")) end
+			table.insert(lines, notice_line("ny-faults", if here < total then "Faults" else U.plural(total, "fault", "faults"),
+				if here < total then table.concat(where, ", ") else nil,
 				"warn", "Review", "kit-review=fault", true))
 		end
 	end
@@ -2027,7 +2052,7 @@ V.overlay = overlay
 local TOUR = {
 	{ "What Kit shows", "Choose a sphere to see which skills, rules and tools its projects can load. Select an item to see where it comes from." },
 	{ "New learned skills", "Learned skills are available across projects. Select Keep to leave a skill in Learned. It returns to the review if the file changes." },
-	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. The change applies at once; Undo takes it back." },
+	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Pick several items to move them together. The change applies at once; Undo takes it back." },
 }
 
 -- Move to secrets and Use Keychain entry need a value in an MCP server's env
@@ -2325,7 +2350,8 @@ item_detail = function(st)
 	-- Another list for the sphere in view: a quiet link, not a drawer on every tap.
 	-- A sphere that does not get it has no list to change.
 	if col and Write.can_deny(item) and (cell == nil or cell.tone ~= "absent") then
-		table.insert(reach, U.div("kit-acts kit-links", { button("other-list", "Other list…", "kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link") }, "other-list"))
+		table.insert(reach, U.div("kit-acts kit-links", { dimmed(button("other-list", "Other list…",
+			"kit-w-cell-pick=" .. value .. ":" .. col.index, "kit-link"), st.write_busy) }, "other-list"))
 	end
 	local who = U.div("kit-field kit-who", reach, "reach")
 	table.insert(children, who)
@@ -2434,6 +2460,12 @@ local function keys_sheet(st)
 	return overlay("kit-keys", "Keys", "keyboard", "kit-keys-close", { U.div("kit-keys", rows, "keys") }, {})
 end
 
+-- A write's reply can open a sheet over the Kit hint, the display menu or a panel that the reader opened
+-- meanwhile. They go, or `Kit.act` would take the sheet's presses for theirs.
+local function takes_page(st)
+	st.tip, st.display, st.proactive_panel = nil, nil, nil
+end
+
 local function sheet_tree(st)
 	if not st.active or not st.model then return kit_hint(st) end
 	if st.keys then return keys_sheet(st) end
@@ -2442,11 +2474,13 @@ local function sheet_tree(st)
 		or (st.write.plan and not st.recover_id and not (st.write.auto and st.write_busy)
 			and (st.write.plan.kitFolder or st.write.request and st.write.request.op == "move-learned"))
 		or st.write.form then
+		takes_page(st)
 		return Writes.sheet(st, button, overlay, textfield)
 	end
 	if not st.model.managed_on and Write.hold_sheet(st) then
 		local lines, controls = Writes.bar(st, button, "sheet")
 		if lines then
+			takes_page(st)
 			local w = st.write
 			local title = if st.recovery or (st.recover_id and not st.write_busy) or st.consent_pending then "Finish the last change"
 				elseif w.error and not w.plan then "Kit could not make the change"
@@ -2522,7 +2556,8 @@ function V.walk(st, tree)
 			tostring(form and form.serial or st.write.request or ""), st.recovery and st.recovery.id or "" }, ":"),
 			list = Walk.collect(st, tree, "layer", {}) }
 		if st.hints_box then
-			st.hints_box.c = Keys.hints(if form and next(form.buffers) == nil and #Write.choices(st, form) > 0 then "choices" else "sheet")
+			st.hints_box.c = Keys.hints(if form and next(form.buffers) == nil and #Write.choices(st, form) > 0 then "choices"
+				elseif panel.p.key == "kit-draft-sheet" and Write.must_choose(st) then "choose" else "sheet")
 		end
 	end
 	Walk.draw(st, walk, if st.api.now then st.api.now() else nil)

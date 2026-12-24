@@ -65,6 +65,10 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	choices.search = buffer(ui.search)
 	choices.crew_pick = pane_map(ui.crew_pick, false)
 	choices.picks = pane_map(ui.picks, false)
+	-- An open password field does not come back: its text is not saved, and
+	-- the text it opened with may be the password.
+	-- It says so itself: its seed stays after the draft forgot the text.
+	if ui.answer_input ~= nil and ui.answer_input.secret then choices.answer_input = nil end
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		choices.sheet = copy(sheet)
@@ -88,7 +92,8 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	end
 	local selections: any = {}
 	for key, draft in ui.drafts do
-		if draft.buf.anchor ~= nil then
+		-- A selection holds the field's text: never a password's.
+		if draft.buf.anchor ~= nil and not draft.secret then
 			selections[key] = { text = draft.buf.text, anchor = draft.buf.anchor }
 		end
 	end

@@ -97,7 +97,9 @@ export type Extra = {
 	restart_reason: "feed"?,
 	restart_elsewhere: number?,
 	pending: string?,
+	late: { id: string, text: string }?, -- a resume the form no longer waits for, and the message as it was then
 	error: string?,
+	resume_error: boolean?, -- `error` is about a resume: it says itself what failed
 	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
 	background: C.Background?,
 	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)
@@ -119,6 +121,8 @@ export type State = {
 	rewind_card: boolean?, -- the rewind sheet is the one on a card (lib/rewind_card.luau)
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
+	quick_row: boolean?, -- the settings sheet's cursor is on a quick action
+	setting_row: boolean?, -- it is on a setting, not on a quick action nor on the line that adds one
 	editing: boolean,
 	page: boolean, -- a project's page is open (lib/v_page.luau)
 	page_edit: boolean, -- a project page field owns the keys
@@ -168,6 +172,9 @@ export type State = {
 	-- The open card's dialog takes the keys (⇥ put them there): its cursor's
 	-- keys come before the view's.
 	asking: boolean,
+	asking_question: boolean?, -- its dialog shows a question, not the review nor a hidden one
+	asking_button: boolean?, -- its dialog shows a button alone: the review's Submit, a hidden question's Show
+	asking_tabs: boolean?, -- its dialog has more than one question to step through
 	-- The editor is the card's field for omp's note or own answer, open or
 	-- on its way: esc closes it, back to the options.
 	field_back: boolean,
@@ -412,6 +419,8 @@ function Route.state(ctx: C.ViewCtx): State
 		rewind_card = sheet ~= nil and sheet.kind == "rewind" and (sheet :: any).card == true,
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
+		quick_row = sheet ~= nil and sheet.kind == "settings" and Route.quick_row(sheet),
+		setting_row = sheet == nil or sheet.kind ~= "settings" or sheet.sel <= Route.settings_count,
 		editing = editing,
 		page = ui.page ~= nil,
 		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
@@ -454,12 +463,25 @@ function Route.state(ctx: C.ViewCtx): State
 		dialog_other = step == "custom",
 		dialog_note = step == "note",
 		asking = asking,
+		asking_question = asking and shown ~= nil and shown.step == "question",
+		asking_button = asking and shown ~= nil and (shown.step == "review" or shown.step == "hidden"),
+		asking_tabs = asking and shown ~= nil and (shown.step == "review" or (shown.step == "question" and (shown.of or 0) > 1)),
 		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
 		deck = deck ~= nil,
 		resend = editing and draft ~= nil and draft.resend ~= nil and draft.resend.going == nil,
 		rewindable = verbs ~= nil and open == verbs.pane and require("./rewind_page").can(verbs, ui.drafts[tostring(verbs.pane)]),
 		deck_done = deck ~= nil and deck.done,
 	}
+end
+
+-- Whether the settings sheet's cursor is on a quick action (not on a setting
+-- nor on the line that adds one): its keys differ (lib/keys.luau).
+-- `settings_count`: the settings above them (lib/v_sheets.luau sets it).
+Route.settings_count = math.huge
+
+function Route.quick_row(sheet: C.Sheet): boolean
+	local count = (Route.extra(sheet) :: any).qa_count or C.LIMIT.actions
+	return sheet.kind == "settings" and sheet.sel > Route.settings_count and sheet.sel <= Route.settings_count + count
 end
 
 -- Which KEYS rows apply ----------------------------------------------------------
@@ -558,7 +580,11 @@ function Route.holds(state: State, when: string?): boolean
 		return state.asking
 	elseif when == "asking-cursor" then
 		-- A deck shows no cursor: its arrows decide its card on top.
-		return state.asking and state.deck ~= true
+		return state.asking and state.asking_question == true and state.deck ~= true
+	elseif when == "asking-button" then
+		return state.asking and state.asking_button == true
+	elseif when == "asking-tabs" then
+		return state.asking and state.asking_tabs == true and state.deck ~= true
 	elseif when == "asking-send" then
 		return state.asking and (state.deck ~= true or state.deck_done == true)
 	elseif when == "deck" then
@@ -600,6 +626,10 @@ function Route.holds(state: State, when: string?): boolean
 		return state.sheet == "settings" and state.field == "model"
 	elseif kind == "settings-pages" then
 		return state.sheet == "settings" and state.field == nil
+	elseif kind == "settings-row" then
+		return state.sheet == "settings" and state.field == nil and state.setting_row ~= false
+	elseif kind == "settings-quick" then
+		return state.sheet == "settings" and state.field == nil and state.quick_row == true
 	elseif kind == "settings-choice" then
 		-- Every tab has choice rows (lib/v_sheets.luau `SETTINGS`).
 		return state.sheet == "settings" and state.field == nil
@@ -637,6 +667,9 @@ function Route.editor_hint(ctx: C.ViewCtx): string
 	return table.concat(parts, " · ")
 end
 
+-- What a project's page takes from the view under it (`page_key`).
+local PAGE_KEEPS: { [string]: boolean } = { ["new-here"] = true, ["sheet-keys"] = true, ["sheet-settings"] = true }
+
 -- The rows valid in the focus, in the input order: the open sheet's keys, else
 -- the editor's, else both views' keys and the current view's. With `behind`,
 -- an open sheet is ignored (the keys sheet marks the rows of the view under
@@ -644,6 +677,10 @@ end
 function Route.rows(state: State, behind: boolean?): { Keys.Key }
 	local out: { Keys.Key } = {}
 	local sheet = if behind == true then nil else state.sheet
+	if behind == true and state.sheet ~= nil then
+		state = table.clone(state)
+		state.sheet = nil
+	end
 	for _, row in Keys do
 		local scope = row.scope
 		local include = false
@@ -651,7 +688,8 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 			include = row.when ~= nil and string.sub(row.when, 1, 6) == "sheet:"
 		elseif state.page then
 			-- An open page takes the view's place, including while a page field owns the keys.
-			include = scope == "page"
+			-- Outside a field `n`, `?` and `,` keep their meaning (`page_key`).
+			include = scope == "page" or (behind == true and not state.page_edit and row.act ~= nil and PAGE_KEEPS[row.act] == true)
 		elseif state.kit then
 			include = scope == "kit" or scope == "views" and row.act ~= "search"
 		elseif Route.holds(state, "focus-panel") then
@@ -968,6 +1006,9 @@ end
 -- rest (1 2 / , ?) stay the view's.
 local function ask_key(state: State, key: any): Command?
 	local name = key.name
+	-- The keys do what the dialog's step offers, as the KEYS rows' `when` say:
+	-- no cursor on the review or a hidden question, no tabs on a lone one.
+	local cursor, tabs = Route.holds(state, "asking-cursor"), Route.holds(state, "asking-tabs")
 	if ReturnKey.submit(key, state.return_sends ~= false) then
 		return { act = "dialog-send" }
 	end
@@ -975,7 +1016,7 @@ local function ask_key(state: State, key: any): Command?
 		if state.dialog_other or state.dialog_note then
 			return { act = "answer-other" }
 		end
-		return { act = "dialog-tab", n = if key.shift == true then -1 else 1 }
+		return if tabs then { act = "dialog-tab", n = if key.shift == true then -1 else 1 } else none()
 	end
 	if not plain(key) then
 		return nil
@@ -984,18 +1025,18 @@ local function ask_key(state: State, key: any): Command?
 	if is_escape(key) then
 		return { act = "dialog-leave" }
 	elseif k == "j" or name == "down" then
-		return { act = "dialog-move", n = 1 }
+		return if cursor then { act = "dialog-move", n = 1 } else none()
 	elseif k == "k" or name == "up" then
-		return { act = "dialog-move", n = -1 }
+		return if cursor then { act = "dialog-move", n = -1 } else none()
 	elseif k == "h" or name == "left" then
-		return { act = "dialog-tab", n = -1 }
+		return if tabs then { act = "dialog-tab", n = -1 } else none()
 	elseif k == "l" or name == "right" then
-		return { act = "dialog-tab", n = 1 }
+		return if tabs then { act = "dialog-tab", n = 1 } else none()
 	elseif name == "space" or k == " " or name == "enter" then
 		-- ⏎ makes no new line here: when the Return key does not send, it picks.
-		return { act = "dialog-pick" }
+		return if cursor or Route.holds(state, "asking-button") then { act = "dialog-pick" } else none()
 	elseif k == "n" then
-		return { act = "dialog-note" }
+		return if cursor then { act = "dialog-note" } else none()
 	elseif k ~= nil and string.match(k, "^%a$") ~= nil then
 		return none()
 	end

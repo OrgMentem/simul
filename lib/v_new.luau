@@ -659,7 +659,7 @@ function V.form(ctx: C.ViewCtx): any
 		if extra.error ~= nil then
 			table.insert(body, U.el("div", { key = "error", class = "ar-naf-error" }, {
 				U.fail_glyph(U.fresh(ctx.now, extra.error_at), extra.error_at),
-				U.text("ar-naf-error-t", "Could not open the new agent: " .. extra.error, "t"),
+				U.text("ar-naf-error-t", if extra.resume_error then extra.error else "Could not open the new agent: " .. extra.error, "t"),
 			}))
 		end
 		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))

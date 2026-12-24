@@ -75,11 +75,12 @@ Sheets.SETTINGS = {
 	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
 	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session; a sphere can choose None or Folders. Off stops them all", default = "off", page = 4 },
-	{ name = "return_key", label = "Return key", hint = "Auto sends in large panes and adds a line on phones or in small panes", default = "auto", page = 2 },
+	{ name = "return_key", label = "Return key", hint = "Auto sends on the Mac; on a phone, or in a small pane while a phone is connected, it adds a line", default = "auto", page = 2 },
 	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2, head = "Classifier" },
 	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },
 	{ name = "auto_dismiss", label = "Auto-dismiss reports (experimental)", hint = "Moves turns with no request to idle; it can miss one", default = false, page = 2 },
 } :: { Setting }
+Route.settings_count = #Sheets.SETTINGS
 
 local SCOPE_NAMES: { [string]: string } = {
 	views = "Both views",
@@ -103,9 +104,7 @@ end
 -- `qa` drag list, the add line after it does not (lib/v_quick.luau, which
 -- counts the list's rows in `qa_count` at each render).
 function Sheets.row_path(sheet: C.Sheet): string
-	local count = Route.extra(sheet).qa_count or C.LIMIT.actions
-	local quick = sheet.kind == "settings" and sheet.sel > #Sheets.SETTINGS and sheet.sel <= #Sheets.SETTINGS + count
-	return C.path_sheet_row(sheet.sel, sheet.kind, if quick then "qa" else nil)
+	return C.path_sheet_row(sheet.sel, sheet.kind, if Route.quick_row(sheet) then "qa" else nil)
 end
 
 -- A drop in the quick actions list (Tern's `drag`: `{act, item = <row
@@ -341,6 +340,11 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		return ModelPick.row(ctx, sheet, i, field.label, field.hint)
 	end
 	local values: any = ctx.settings
+	-- Both act on what the classifier read (lib/asks.luau, lib/wmodel.luau).
+	if (field.name == "ask_marks" or field.name == "auto_dismiss") and values.classify_model == "off" then
+		field = table.clone(field)
+		field.hint = "Needs a classifier model; it is off"
+	end
 	local options = C.CHOICES[field.name]
 	local choice = options ~= nil
 	local on = values[field.name] == true
@@ -464,7 +468,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	for i, title in Sheets.PAGES do
 		local children = {}
 		local caps = row_for("settings-page-" .. i, "sheet:settings-pages")
-		if caps ~= nil then table.insert(children, U.keycap(caps)) end
+		-- A field with the caret types the digits.
+		if caps ~= nil and not editing_field then table.insert(children, U.keycap(caps)) end
 		table.insert(children, U.text("ar-btn-l", title))
 		table.insert(tabs, U.el("button", {
 			key = "page-" .. i,
@@ -513,8 +518,11 @@ local function keys_sheet(ctx: C.ViewCtx): any
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
 	-- The first-run tour again (lib/tour.luau), where the keys are explained:
-	-- the Mac only, as the tour. The phone's sheet has no foot.
-	local foot = if ctx.ui.return_touch ~= true
+	-- the Mac only, as the tour. The phone's sheet has no foot. The tour
+	-- leaves Edit spheres, so not while that holds a draft, picks or a write.
+	local spheres = require("./v_spheres_edit").mode.get(ctx.ui)
+	local held = spheres ~= nil and (spheres.draft ~= nil or spheres.busy or #(spheres.picks or {}) > 0)
+	local foot = if ctx.ui.return_touch ~= true and not held
 		then Sheets.foot({ U.button("tour", "Show the tour", "show-tour", { title = "Restart the tour from the first step" }) }, nil)
 		else nil
 	return Sheets.panel(ctx, "keys", "keyboard", "Keys", "Bright keys work now",
@@ -776,6 +784,7 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	end
 	-- "layer" is the region's name in the path; the col carries no key.
 	local layer = "ar-sheet-layer is-" .. sheet.kind .. (if sheet.kind == "sessions" and Route.extra(sheet).detail then " is-detail" else "")
+		.. Dock.under(ctx)
 	return U.node("col", nil, { U.div(layer .. C.pane_class((C.desk(ctx.ui))), { content }, "scrim") })
 end
 

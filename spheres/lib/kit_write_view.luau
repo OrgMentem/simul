@@ -27,8 +27,11 @@ function V.pick(st, item, icon)
 	end
 	local on = keys ~= nil and table.find(keys, item.key) ~= nil
 	local label = (if on then "Unpick " else "Pick ") .. item.name
-	return U.el("button", { key = "pick", class = "kit-pick" .. (if on then " is-on" else ""), title = label,
-		attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on) }, actions = { click = act .. st.stamp .. ":" .. item.index },
+	-- Kit drops a pick made while it writes (`Write.act`): the ring draws as off.
+	local off = st.write_busy == true
+	return U.el("button", { key = "pick", class = "kit-pick" .. (if on then " is-on" else "") .. (if off then " is-wait" else ""), title = label,
+		attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on), ["aria-disabled"] = if off then "true" else nil },
+		actions = { click = act .. st.stamp .. ":" .. item.index },
 	}, { U.el("span", { key = "r", class = "kit-pk-r" }, { U.icon("check") }), glyph })
 end
 
@@ -632,6 +635,8 @@ function V.bar(st, button, place, ny)
 		table.insert(lines, U.text("kit-draft-t" .. (if tone then " " .. tone else ""), text, "line" .. #lines))
 	end
 	local action = if st.write_busy then nil else true
+	-- A change that waits for recovery refuses the picks and the parked draft (`Write.act`): their buttons are off.
+	local free = not (st.recover_id or st.consent_pending)
 	local owner = Write.owner_result(st)
 	local changed = not owner and draft and st.write.error and st.write.error:find("The draft changed", 1, true)
 	if changed then line(st.write.error, "kit-write-error") end
@@ -641,7 +646,7 @@ function V.bar(st, button, place, ny)
 		line(if extra > 0 then extra .. " picked · cannot move" else "Pick items")
 	end
 	if (req or #items > 0) and place ~= "sheet" then
-		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action then "kit-w-clear" else nil, "kit-bar-x", "x"))
+		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action and free then "kit-w-clear" else nil, "kit-bar-x", "x"))
 	end
 	if draft then
 		line(Write.summary(st, draft), "kit-strong")
@@ -783,8 +788,8 @@ function V.bar(st, button, place, ny)
 			then tostring(#draft.selection) .. " items" else (draft.selection and draft.selection[1] and draft.selection[1].name or "")) else nil
 		if not st.recover_id and not (st.write.auto and st.write_busy) then table.insert(controls, apply_button(draft, button, action and not owner, verb)) end
 	elseif parked then
-		table.insert(controls, button("resume", "Resume draft", "kit-w-resume", "is-primary" .. dk))
-		table.insert(controls, button("discard", "Discard draft", "kit-w-discard", dk))
+		table.insert(controls, button("resume", "Resume draft", if action and free then "kit-w-resume" else nil, "is-primary" .. dk))
+		table.insert(controls, button("discard", "Discard draft", if action and free then "kit-w-discard" else nil, dk))
 		if ny then dk_controls += 2 end
 	elseif #items > 0 and not (req and owner) then
 		local hidden = 0
@@ -792,13 +797,13 @@ function V.bar(st, button, place, ny)
 		if hidden > 0 then line(tostring(hidden) .. (if hidden == 1 then " pick outside this view" else " picks outside this view")) end
 		local fits = #items <= Write.MOST_PICKS
 		line(tostring(#items) .. " picked" .. (if fits then "" else " · move or delete " .. Write.MOST_PICKS .. " at most"))
-		table.insert(controls, button("move", label.move, if fits then "kit-w-picks-move" else nil))
+		table.insert(controls, button("move", label.move, if fits and free then "kit-w-picks-move" else nil))
 		local seen = Write.seen_picks(st)
 		if #seen > 0 then
 			table.insert(controls, button("seen", if st.review == "new" then "Keep in Learned" else "Dismiss",
 				"kit-seen-picks=" .. Write.pick_token(st, seen), "kit-quiet"))
 		end
-		table.insert(controls, button("delete", "Delete", if fits then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "kit-del"))
+		table.insert(controls, button("delete", "Delete", if fits and free then "kit-w-picks-delete=" .. Write.pick_token(st, items) else nil, "kit-del"))
 	end
 	if st.write.error then
 		if st.write.stage_again and st.recover_id then table.insert(controls, button("stage-again", "Stage again", "kit-w-stage-again")) end

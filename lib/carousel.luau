@@ -204,6 +204,24 @@ function Carousel.above(open: number?, orders: { [string]: { number } }): string
 	return nil
 end
 
+-- Whether a card folded at the last render (`folded`, by pane) shows again
+-- above the open card in its lane: `Carousel.above` cannot see it, as the
+-- list held that card all along.
+function Carousel.returned(open: number?, orders: { [string]: { number } }, folded: { [number]: any }?, now: { [number]: any }?): boolean
+	if open == nil or folded == nil then
+		return false
+	end
+	for _, order in orders do
+		local at = table.find(order, open)
+		for i = 1, (at or 1) - 1 do
+			if folded[order[i]] ~= nil and (now == nil or now[order[i]] == nil) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- The alignment of a reveal: in the agents view the open card's own reveal is
 -- always "start", so no "nearest" one (a list update, a view switch, the
 -- search) leaves it anywhere but under the header of the card before it.

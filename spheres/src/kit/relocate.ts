@@ -32,6 +32,8 @@ export type KitRelocation = {
 	receipts: KitReceipt[];
 	readOnlyPolicy?: true;
 	folderPaths?: Record<string, string>;
+	/** Bundle, logo and adopted-source paths that named the folder by another path and no longer reach it. */
+	aliasPaths?: Record<string, string>;
 } & ({ root: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth"> } | { root?: never; identity?: never });
 
 export const kitReceiptPaths = (ctx: LocalState, receipts: KitReceipt[]) => receipts.map(row =>
@@ -45,6 +47,8 @@ interface Route {
 	links: readonly LinkChange[];
 	drops: readonly { path: string; sphere: string }[];
 	folderPath?(file: string): string;
+	/** The rule for bundle, logo and adopted-source paths. */
+	bundlePath?(file: string): string;
 }
 
 /** Preserve the spelling of paths portable within the same home. */
@@ -85,18 +89,19 @@ export function moveBundleSource(record: Raw, source: string): void {
 function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: NodeEvidence }) {
 	const at = (file: string) => relocatedPath(file, route.from, route.to, route.home);
 	const folder = route.folderPath ?? at;
+	const bundle = route.bundlePath ?? at;
 	const folderRules = (value: unknown) => {
 		if (Array.isArray(value)) for (const rule of value)
 			if (isMap(rule) && rule.kind === "folder" && typeof rule.value === "string") rule.value = folder(rule.value);
 	};
-	const bundleSource = (record: unknown) => { if (isMap(record) && typeof record.source === "string") moveBundleSource(record, at(record.source)); };
+	const bundleSource = (record: unknown) => { if (isMap(record) && typeof record.source === "string") moveBundleSource(record, bundle(record.source)); };
 	const fields = (obj: unknown, ...keys: string[]) => {
 		if (isMap(obj)) for (const key of keys) if (typeof obj[key] === "string") obj[key] = at(obj[key]);
 	};
 	const paths = (obj: unknown, ...keys: string[]) => {
 		if (isMap(obj)) for (const key of keys) {
 			const values = obj[key];
-			if (Array.isArray(values)) obj[key] = values.map(value => typeof value === "string" ? at(value) : value);
+			if (Array.isArray(values)) obj[key] = values.map(value => typeof value === "string" ? bundle(value) : value);
 		}
 	};
 	const linkChanges = new Map(route.links.map(change => [change.path, change]));
@@ -147,7 +152,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		if (!isMap(sphere)) return;
 		if (typeof sphere.projects_folder === "string") sphere.projects_folder = folder(sphere.projects_folder);
 		paths(sphere, "bundles");
-		fields(sphere, "logo");
+		if (typeof sphere.logo === "string") sphere.logo = bundle(sphere.logo);
 		folderRules(sphere.auto_adds);
 	};
 	// The live policy refuses a collision before the rename (move/spheres.ts). An older record, such as a Restore's
@@ -182,7 +187,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		for (const entry of Object.values(basedOn(raw) ?? {})) basedOnEntry(entry);
 		const roles = bundleSources(raw);
 		if (roles) for (const [id, list] of Object.entries(roles))
-			if (Array.isArray(list)) roles[id] = relocateBundleRoles(list, at);
+			if (Array.isArray(list)) roles[id] = relocateBundleRoles(list, bundle);
 		if (isMap(raw.placements)) {
 			const placements: Raw = Object.create(null);
 			for (const [key, value] of Object.entries(raw.placements)) {
@@ -244,7 +249,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 						// A list membership edit keeps the bundle path in its member. Its sides hold only true or false.
 						if (typeof edit.member === "string" && (leaf === "bundles"
 							|| (edit.keys[0] === "editors" && edit.keys[2] === "based_on" && edit.keys[4] === "overrides" && edit.keys[5] === "bundles")))
-							edit.member = at(edit.member);
+							edit.member = bundle(edit.member);
 						// A project entry's key is its folder.
 						if (edit.keys[0] === "projects" && typeof edit.keys[1] === "string") edit.keys[1] = folder(edit.keys[1]);
 						for (const side of [edit.before, edit.after]) {
@@ -256,7 +261,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 							else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
 							else if (edit.keys[0] === "editors" && edit.keys[2] === "based_on") basedOnEntry(side.value);
 							else if (edit.keys[0] === "editors" && edit.keys[2] === "bundle_sources" && Array.isArray(side.value))
-								side.value = relocateBundleRoles(side.value, at);
+								side.value = relocateBundleRoles(side.value, bundle);
 							else if (edit.sphere) sphereRow(side.value);
 						}
 					}
@@ -269,7 +274,7 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 							guard.before = listGuard(guard.before);
 							guard.after = listGuard(guard.after);
 						}
-						if (guard.kind !== "list") fields(guard, "key");
+						if (guard.kind !== "list" && typeof guard.key === "string") guard.key = bundle(guard.key);
 					}
 					for (const image of [step.exact, step.reverseText]) if (image) {
 						image.text = policyText(image.text);

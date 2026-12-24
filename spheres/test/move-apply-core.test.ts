@@ -3,8 +3,8 @@ import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { assertChanges, changesFixture, cli, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 import { kitCommand } from "./move-apply-fixture.ts";
-import type { Journal } from "../src/move/apply.ts";
-import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
+import type { Journal, Result } from "../src/move/apply.ts";
+import { digest, type Hit, type Manual, type Plan, type Search } from "../src/move/common.ts";
 import { updateSpheresFile } from "../src/write.ts";
 
 let f: Fixture | undefined;
@@ -394,4 +394,177 @@ test("a project entry that the destination already has refuses the move before t
 	expect(d.apply(d.plan(), "conflict")).toMatchObject({ outcome: "refused", refused: `A project entry already names ${d.to}` });
 	expect([fs.existsSync(d.from), d.callsCount()]).toEqual([true, 0]);
 	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy);
+});
+
+test.each(["removed", "unmounted"])("a move that stopped before the repair of a %s worktree", state => {
+	f = fixture();
+	const { from, to, spheres, root } = f, wt = path.join(root, "linked");
+	repo(from);
+	git(from, "worktree", "add", "-qb", "linked", wt);
+	put(spheres, { version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } }, projects: { [from]: { deny: ["Private"] } } });
+	const plan = f.plan();
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", state], plan, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	if (state === "removed") {
+		git(to, "worktree", "repair", wt);
+		git(to, "worktree", "remove", "--force", wt);
+	} else fs.renameSync(wt, `${wt}-away`);
+	const result = f.json<Result & { resume: { state: string } }>(["recover", "--exec-id", state]);
+	if (state === "removed") {
+		expect(result).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+		expect(result.done).toEqual(expect.arrayContaining([`wt:${wt}`, "spheres"]));
+		expect(JSON.parse(fs.readFileSync(spheres, "utf8")).projects).toEqual({ [to]: { deny: ["Private"] } });
+	} else {
+		expect(result.failed.map(row => row.id)).toEqual(expect.arrayContaining([`wt:${wt}`, "spheres"]));
+		expect(result.resume.state).toBe("blocked");
+	}
+});
+
+test("Git pointers that no change repairs are work for after the move, until fixed", () => {
+	f = fixture();
+	const { from, to, root } = f, clone = path.join(root, "clone"), sub = path.join(from, "sub"), away = path.join(root, "usb", "wt");
+	repo(from);
+	git(root, "clone", "-q", "--shared", from, clone);
+	git(from, "init", "-q", "--separate-git-dir", path.join(from, "store.git"), sub);
+	git(from, "worktree", "add", "-qb", "usb", away);
+	git(from, "worktree", "lock", away);
+	fs.renameSync(path.dirname(away), `${path.dirname(away)}-unmounted`);
+	const ids = [`git_pointer:${path.join(clone, ".git/objects/info/alternates")}`, `git_pointer:${path.join(sub, ".git")}`, `git_pointer:${away}`].sort();
+	const rows = (manual: Manual[]) => manual.filter(row => row.kind === "git_pointer").map(row => row.id).sort();
+	const plan = f.plan([clone]);
+	expect(rows(plan.manual)).toEqual(ids);
+	for (const file of [path.join(clone, ".git/objects/info/alternates"), path.join(to, "sub/.git")])
+		expect(plan.manual.map(row => row.todo)).toContain(`Change ${from} to ${to} in ${file}`);
+	expect(f.apply(plan, "pointers")).toMatchObject({ outcome: "success", failed: [] });
+	const check = () => f!.json<{ manual: Manual[] }>(["check", "--exec-id", "pointers"]).manual;
+	expect(rows(check())).toEqual(ids);
+	for (const file of [path.join(clone, ".git/objects/info/alternates"), path.join(to, "sub/.git")])
+		put(file, fs.readFileSync(file, "utf8").replace(from, to));
+	fs.renameSync(`${path.dirname(away)}-unmounted`, path.dirname(away));
+	expect(rows(check())).toEqual([`git_pointer:${away}`]);
+	git(to, "worktree", "repair", away);
+	expect(rows(check())).toEqual([]);
+});
+
+test("bundles, logo and adopted sources follow a folder that an alias names", () => {
+	f = fixture();
+	const { from, to, root, spheres } = f, alias = path.join(root, "alias");
+	fs.symlinkSync(path.dirname(from), alias);
+	const spelled = path.join(alias, "app", ".agents");
+	fs.mkdirSync(path.join(from, ".agents"));
+	put(path.join(from, "logo.png"), "png");
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work", bundles: [spelled], logo: path.join(alias, "app", "logo.png") }],
+		editors: { simul: { adopted_bundles: { tool: { source: spelled } } } } });
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+	const after = JSON.parse(fs.readFileSync(spheres, "utf8"));
+	expect(after.spheres[0]).toMatchObject({ bundles: [path.join(to, ".agents")], logo: path.join(to, "logo.png") });
+	expect(after.editors.simul.adopted_bundles.tool.source).toBe(path.join(to, ".agents"));
+});
+
+test("another letter case of the folder follows the move where the volume ignores case", () => {
+	f = fixture();
+	const { from, to, search, spheres } = f, upper = path.join(path.dirname(from), "APP");
+	put(path.join(from, ".agents", "file"), "x");
+	// A case-sensitive volume names a different folder with these letters.
+	if (!fs.existsSync(upper)) return;
+	const link = path.join(search, "case-link");
+	fs.symlinkSync(path.join(upper, ".agents", "file"), link);
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: upper, bundles: [path.join(upper, ".agents")] }] });
+	const plan = f.plan();
+	expect(plan.changes.map(row => row.id)).toContain(`link:${link}`);
+	expect(f.apply(plan)).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readlinkSync(link)).toBe(path.join(to, ".agents", "file"));
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).spheres[0]).toMatchObject({ projects_folder: to, bundles: [path.join(to, ".agents")] });
+});
+
+test("an unfinished move refuses another over its folders until recover settles it", () => {
+	f = fixture();
+	const { from, to, root, search } = f, third = path.join(root, "third"), link = path.join(search, "link");
+	fs.symlinkSync(from, link);
+	const first = f.plan();
+	const onward = () => f!.json<Plan>(["plan", "--from", to, "--to", third]);
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "first"], first, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	const refusal = "Finish move first first: run `simul move recover --exec-id first`";
+	expect(onward().refuse).toBe(refusal);
+	expect(f.apply(onward(), "second")).toMatchObject({ outcome: "refused", refused: refusal, moved: false });
+	expect(f.json<Result>(["recover", "--exec-id", "first"])).toMatchObject({ outcome: "success", failed: [] });
+	expect(f.apply(onward(), "third")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readlinkSync(link)).toBe(third);
+});
+
+test("relative Git pointers that leave the folder are listed until fixed", () => {
+	f = fixture();
+	const { from, root } = f, outside = path.join(root, "store"), child = path.join(from, "child"), moved = path.join(root, "new", "deep", "app");
+	repo(from);
+	repo(outside);
+	fs.mkdirSync(path.join(root, "modules"));
+	git(root, "init", "-q", "--separate-git-dir", path.join(root, "modules", "child"), child);
+	put(path.join(child, ".git"), `gitdir: ${path.relative(child, path.join(root, "modules", "child"))}\n`);
+	const objects = path.join(from, ".git/objects"), alternates = path.join(objects, "info/alternates");
+	put(alternates, `${path.relative(objects, path.join(outside, ".git/objects"))}\n`);
+	fs.mkdirSync(path.dirname(moved), { recursive: true });
+	const plan = f.json<Plan>(["plan", "--from", from, "--to", moved]);
+	const rows = (manual: Manual[]) => manual.filter(row => row.kind === "git_pointer");
+	const ids = [`git_pointer:${alternates}`, `git_pointer:${path.join(child, ".git")}`].sort();
+	expect(rows(plan.manual).map(row => row.id).sort()).toEqual(ids);
+	// The row and the agent's brief show only this text, so it names the file, where it is after the move.
+	expect(rows(plan.manual).map(row => row.todo.split(" so that")[0]).sort()).toEqual(
+		[alternates, path.join(child, ".git")].map(file => `Change the relative path in ${moved}${file.slice(from.length)}`).sort());
+	expect(f.apply(plan, "relative")).toMatchObject({ outcome: "success", failed: [] });
+	const check = () => f!.json<{ manual: Manual[] }>(["check", "--exec-id", "relative"]).manual;
+	expect(rows(check()).map(row => row.id).sort()).toEqual(ids);
+	const next = path.join(moved, ".git/objects");
+	put(path.join(next, "info/alternates"), `${path.relative(next, path.join(outside, ".git/objects"))}\n`);
+	put(path.join(moved, "child/.git"), `gitdir: ${path.relative(path.join(moved, "child"), path.join(root, "modules", "child"))}\n`);
+	expect(rows(check())).toEqual([]);
+});
+
+test("a bundle path that still reaches the moved folder keeps its text", () => {
+	f = fixture();
+	const { from, search, spheres } = f, tools = path.join(search, "tools");
+	fs.mkdirSync(path.join(from, ".agents"), { recursive: true });
+	fs.symlinkSync(path.join(from, ".agents"), tools);
+	const policy = { version: 2, owner: "hand", spheres: [{ name: "work", bundles: [tools] }] };
+	put(spheres, policy);
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(policy);
+	expect(fs.existsSync(tools)).toBe(true);
+});
+
+test("a plan without records of aliased adopted sources still recovers", () => {
+	f = fixture();
+	const { from, root, spheres, moves } = f, alias = path.join(root, "alias");
+	fs.symlinkSync(path.dirname(from), alias);
+	fs.mkdirSync(path.join(from, ".agents"));
+	put(spheres, { version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } }, projects: { [from]: { deny: ["Private"] } },
+		editors: { simul: { adopted_bundles: { tool: { source: path.join(alias, "app", ".agents") } } } } });
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "older"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	// An earlier release planned neither the record nor its new path.
+	const file = path.join(moves, "older.plan"), plan = JSON.parse(fs.readFileSync(file, "utf8")) as Plan;
+	const change = plan.changes.find(row => row.kind === "spheres_file")!;
+	delete change.expected.adopted;
+	delete change.desired.adopted;
+	delete change.kit!.aliasPaths;
+	plan.id = digest(plan);
+	put(file, plan);
+	const journal = path.join(moves, "older.json");
+	put(journal, { ...JSON.parse(fs.readFileSync(journal, "utf8")), id: plan.id });
+	expect(f.json<Result>(["recover", "--exec-id", "older"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+});
+
+test.each(["a missing plan", "a new parent folder"])("an unknown move that recover cannot settle holds no other: %s", state => {
+	f = fixture();
+	const { from, to, root, moves } = f, third = path.join(root, "third");
+	expect(f.apply(f.plan(), "lost", { MOVE_OUTCOME: "unknown" }).outcome).toBe("unknown");
+	fs.rmSync(path.join(to, ".project-move-incomplete.json"));
+	const onward = () => f!.json<Plan>(["plan", "--from", to, "--to", third]).refuse;
+	expect(onward()).toStartWith("Finish move lost first");
+	if (state === "a missing plan") fs.rmSync(path.join(moves, "lost.plan"));
+	else {
+		// The moved folder is still at the new path, under a parent that was made again.
+		fs.renameSync(path.dirname(to), `${path.dirname(to)}-was`);
+		fs.mkdirSync(path.dirname(to));
+		fs.renameSync(path.join(`${path.dirname(to)}-was`, "app"), to);
+		fs.mkdirSync(from);
+	}
+	expect(onward()).toBeNull();
 });

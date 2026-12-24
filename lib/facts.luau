@@ -29,7 +29,7 @@ export type Bit = Sources.Bit
 -- `picks`: the row's bits by picked fact, in pick order (none for a fact
 -- the folder lacks); a list card's columns (lib/v_layer_columns.luau).
 export type Pick = { id: string, bits: { Bit } }
-export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Action?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, every: { Sources.Item }?, actions: { Sources.Action }?, picks: { Pick }?, start: { Bit }?, start_items: { Sources.Item }? }
+export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Action?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, own_items: { Sources.Item }?, lines: { [string]: { Sources.Item } }?, actions: { Sources.Action }?, picks: { Pick }?, start: { Bit }?, start_items: { Sources.Item }? }
 -- `own_rows`: the source's (Sources.Source). `cols`, `totals`
 -- and `view`: the values its card's shapes draw and the card the layer
 -- suggests (C.LayerCol; lib/layer_views.luau puts your choices over it).
@@ -186,7 +186,7 @@ end
 -- The lines under a folder: the source's own items, then the lines of each
 -- fact in the row slot, in its order (a fact's row form: Health's failing
 -- checks, Git's changed files, a provider's `lines`). An item whose key an
--- earlier one took is left out: an act finds its item by key.
+-- earlier one took is left out.
 local function lines_of(fact: Sources.Fact, row: { string }?): { Sources.Item }?
 	local lines = fact.lines
 	if lines == nil then return fact.items end
@@ -233,7 +233,9 @@ local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_
 		parts = fact.parts,
 		own = fact.bits,
 		items = lines_of(fact, slots.row),
-		every = if fact.lines ~= nil then lines_of(fact, nil) else nil,
+		-- Every line of the folder by its list, shown or not (LayerAct.find).
+		own_items = fact.items,
+		lines = fact.lines,
 		actions = fact.actions,
 		picks = picks,
 		-- The start page's facts and lines (LayerViews `start`): the same

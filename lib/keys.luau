@@ -32,7 +32,8 @@
 --   dialog the keys, lib/ask_keys.luau) · asking (it has them; scope
 --   `answer`) · sheet:<kind> · sheet:settings-field (a
 --   quick action of the settings sheet is being edited) · sheet:settings-model
---   (the classifier model row's list has the typing)
+--   (the classifier model row's list has the typing) · sheet:settings-row (the
+--   cursor is on a setting) · sheet:settings-quick (it is on a quick action)
 --   · search (the search editor) · not-search (any other editor)
 --   · page (a project's page is open) · page-edit (one of its fields owns the keys)
 
@@ -139,8 +140,9 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⇥" }, label = "Answer with the keys", act = "dialog-focus", when = "dialog-keys" },
 	-- The dialog's keys (lib/ask_keys.luau), as omp's own dialog takes them.
 	{ scope = "answer", keys = { "j", "k" }, label = "Option (also ↑ ↓)", when = "asking-cursor" },
-	{ scope = "answer", keys = { "h", "l" }, label = "Previous or next question (also ← → ⇧⇥ ⇥)", when = "asking-cursor" },
+	{ scope = "answer", keys = { "h", "l" }, label = "Previous or next question (also ← → ⇧⇥ ⇥)", when = "asking-tabs" },
 	{ scope = "answer", keys = { "space" }, label = "Pick or check the option", act = "dialog-pick", when = "asking-cursor" },
+	{ scope = "answer", keys = { "space" }, label = "Press the button", act = "dialog-pick", when = "asking-button" },
 	{ scope = "answer", keys = { "n" }, label = "A note on the option", act = "dialog-note", when = "asking-cursor" },
 	-- omp's swipe deck (lib/ask.luau `read_deck`), as omp's own deck takes it.
 	{ scope = "answer", keys = { "←", "↑", "→" }, label = "No, skip or yes on the deck's card", when = "deck-card" },
@@ -175,8 +177,8 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "4" }, label = "Projects", act = "settings-page-4", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "Next tab (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "←", "→" }, label = "Change choice or toggle classifier (also h/l)", when = "sheet:settings-choice" },
-	{ scope = "settings sheet", keys = { "⌫" }, label = "Restore default", act = "settings-reset", when = "sheet:settings-pages" },
-	{ scope = "settings sheet", keys = { "⌥", "↑↓" }, label = "Move selected quick action", act = "quick-move", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "⌫" }, label = "Restore default", act = "settings-reset", when = "sheet:settings-row" },
+	{ scope = "settings sheet", keys = { "⌥", "↑↓" }, label = "Move selected quick action", when = "sheet:settings-quick" },
 	{ scope = "settings sheet", keys = { "⏎" }, label = "Change setting (also space)", act = "sheet-change", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "esc" }, label = "Close (also ,)", act = "sheet-cancel", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "Switch quick action fields", when = "sheet:settings-field" },

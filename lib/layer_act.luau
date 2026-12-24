@@ -1,5 +1,6 @@
 --!strict
--- Each layer action has the form `layer-act=<layer>|<folder>|<item key>|<n>`.
+-- Each layer action has the form `layer-act=<layer>|<folder>|<item>|<n>`; an
+-- item is its key, after its list and \31 for a line of a list (LayerAct.ref).
 -- The last field selects the n-th action in the card header (empty folder),
 -- on a folder line (empty key), or on an item. A tap on a line uses a key
 -- or a content hash. The
@@ -46,11 +47,41 @@ function LayerAct.mac_only(act: string?, kind: string?, layer: string?): boolean
 end
 
 local function escape(s: string): string
-	return (string.gsub(s, "[%%|]", function(ch: string): string return string.format("%%%02X", string.byte(ch)) end))
+	return (string.gsub(s, "[%%|\31]", function(ch: string): string return string.format("%%%02X", string.byte(ch)) end))
 end
 
 local function address(layer: string, cwd: string?, item: string?, slot: string): string
 	return "layer-act=" .. escape(layer) .. "|" .. escape(cwd or "") .. "|" .. escape(item or "") .. "|" .. slot
+end
+
+-- How an address names a line: two lists of a folder may hold one key.
+function LayerAct.ref(item: { key: string, list: string? }): string
+	return if item.list ~= nil then item.list .. "\31" .. item.key else item.key
+end
+
+-- The line `ref` names in a folder's cell, and its key. A line that left its
+-- list (the answer changed under the tap) is found in another only when
+-- exactly one holds the key.
+local function line_of(cell: any, ref: string): (any?, string)
+	local list, key = string.match(ref, "^([^\31]*)\31(.*)$")
+	key = key or ref
+	local function held(items: { any }?): any?
+		for _, it in items or {} do
+			if it.key == key then return it end
+		end
+		return nil
+	end
+	local lines = cell.lines
+	if lines == nil then return held(cell.items), key :: string end
+	local there = if list ~= nil then held(lines[list]) else held(cell.own_items)
+	if there ~= nil then return there, key :: string end
+	local found, n = held(cell.own_items), 0
+	if found ~= nil then n = 1 end
+	for _, items in lines do
+		local it = held(items)
+		if it ~= nil then found, n = it, n + 1 end
+	end
+	return if n == 1 then found else nil, key :: string
 end
 
 function LayerAct.id(layer: string, cwd: string?, item: string?, n: number, key: string?): string
@@ -129,11 +160,7 @@ function LayerAct.find(columns: { any }, value: string): (any?, any?, string?, s
 			if item ~= "" and owner ~= nil then
 				-- Every line of the folder, shown or not: a chip in the header
 				-- acts on a line that only its row form shows (a run).
-				local items = owner.every or owner.items
-				owner = nil
-				for _, it in items or {} do
-					if it.key == item then owner = it; break end
-				end
+				owner, item = line_of(owner, item)
 			end
 		end
 		local a: any = nil

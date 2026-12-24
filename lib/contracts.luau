@@ -1667,6 +1667,9 @@ export type Dispatch = {
 	-- ends and a follow-up until the turn ends (its receipt says `held`).
 	mode: Mode?,
 	literal: boolean?, -- a picked answer for the main agent, not composer input
+	-- Tern holds the text for a pane that was not ready, and the agent keeps
+	-- no receipts: `tick` asks Tern's listing what became of it.
+	tern_holds: boolean?,
 	omp_session: string?, -- the `exact_session` the block's list showed for the send
 	-- The prompt a rewind gave back to omp's composer that the text stands
 	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
@@ -1826,6 +1829,9 @@ export type Draft = {
 	pane: number,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
 	buf: any, -- lib/textedit.luau buffer
+	-- `buf` is for a form's password field (roster.luau `answer_field`): it is
+	-- never saved.
+	secret: boolean?,
 	-- The omp console (C.Live.input) the text was typed for, and that text
 	-- (lib/reply.luau `Reply.console`): its field sends only to that console,
 	-- and a reply or another dialog never takes text typed for a console
@@ -2150,7 +2156,7 @@ export type Ui = {
 	-- `before`: the options step the field opened from (a note or Other…).
 	-- `group`: a form option's note on the card, the field (in the shown tab)
 	-- it is on (lib/form_answers.luau).
-	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, form: string?, card: string?, seed: string? }?,
+	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, form: string?, card: string?, seed: string?, secret: boolean? }?,
 	-- A tap on a form the card could not take (no `ask` call's form for it,
 	-- or one that does not match what the pane shows): the open card says
 	-- so above the drawer's buttons while that ask (its drawer's root `id`)
@@ -2877,7 +2883,7 @@ export type Work = {
 -- updated first. Each list has at most eight entries.
 export type LayerGit = {
 	b: string, def: boolean, d: number, a: number, t: number,
-	s: string?, f: { { x: string, p: string } }?, c: { { h: string, s: string } }?,
+	s: string?, f: { { x: string, p: string, cut: boolean? } }?, c: { { h: string, s: string } }?,
 }
 export type LayerForge = {
 	pr: number, is: number, u: string?,
@@ -2927,7 +2933,7 @@ export type LayerBit = { text: string, tone: string?, kind: string?, act: string
 -- mono face, muted unless the lead's `tone` colours it (Git's status
 -- letter, a commit's hash, a PR's number; lib/v_layer_shapes.luau label).
 export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, prompt_from: string?, cwd: string?, path: string?, url: string?, key: string? }
-export type LayerItem = { key: string, text: string, lead: LayerBit?, sub: string?, tone: string?, mark: string?, tap: LayerAction?, actions: { LayerAction }? }
+export type LayerItem = { key: string, list: string?, text: string, lead: LayerBit?, sub: string?, tone: string?, mark: string?, tap: LayerAction?, actions: { LayerAction }? }
 -- `row` (a built-in's): the id this fact takes in the row slot, where it
 -- has another form (Agents' Last session: its age in the header, its line
 -- in the row); one line in the sheet stands for both.

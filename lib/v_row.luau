@@ -406,7 +406,7 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	if open and buf.text ~= "" then
 		clear = U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x"), "row-clear")
 	elseif not open and active then
-		clear = U.ibutton("x", "x", "Clear Find (esc)", "search-clear", "ar-row-x")
+		clear = U.ibutton("x", "x", "Clear Find", "search-clear", "ar-row-x")
 	end
 	return Nav.find({
 		text = buf.text, cursor = TextEdit.cursor16(buf), open = open, active = active,

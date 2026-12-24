@@ -14,6 +14,7 @@
 -- that moment would make Simul's pins look like the user's.
 local C = require("./contracts")
 local Kv = require("./kv")
+local Whole = require("./whole_file")
 local simul = require("./simul")
 
 local Keep = {}
@@ -50,18 +51,24 @@ local function owner_file(api: any): string
 	return api.plugin.data .. "/keep-awake-owner"
 end
 
+local function pins_file(api: any): string
+	return api.plugin.data .. "/keep-awake.json"
+end
+
 local function save(api: any)
-	api.fs.write(api.plugin.data .. "/keep-awake.json", api.json.encode(pins))
+	Whole.write(api, pins_file(api), api.json.encode(pins), Keep.FILE_BYTES)
 end
 
 -- The host became the primary: takes the pins over, and tells a child that an
 -- earlier host's unload left (Keep.unload) to leave them.
 function Keep.claim(api: any)
 	pins, seen, placed, token, busy = {}, {}, {}, nil, false
-	local path = api.plugin.data .. "/keep-awake.json"
-	if api.fs.exists(path) then
-		local ok, raw = pcall(function() return api.json.decode(api.fs.read(path, Keep.FILE_BYTES)) end)
-		if ok and type(raw) == "table" then pins = raw end
+	-- A file that cannot be read raises: the next look claims again.
+	local saved, broken = Whole.read(api, pins_file(api), Keep.FILE_BYTES)
+	if saved ~= nil then pins = saved end
+	if broken then
+		api.log.warn("simul: cannot decode the list of panes kept awake; a copy is in keep-awake.json.broken. "
+			.. "A pane Simul pinned stays awake until `tern keep-awake PANE off`.")
 	end
 	local mine = string.format("%x.%x", os.time(), math.random(0, 0x7fffffff))
 	api.fs.write(owner_file(api), mine)

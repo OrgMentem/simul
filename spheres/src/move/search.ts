@@ -261,7 +261,15 @@ export function linkChange(file: string, from: string, to: string): LinkChange |
 	const old = fs.readlinkSync(file);
 	const resolved = resolveLink(path.dirname(file), old, from);
 	if (!resolved) return null;
-	const inside = isUnder(resolved.destination, from);
+	let inside = isUnder(resolved.destination, from);
+	if (!inside && !resolved.through) {
+		// A volume that ignores case reaches the folder through another spelling of its name.
+		const fold = (p: string) => `${p.normalize("NFC").toLowerCase()}/`;
+		if (fold(resolved.destination).startsWith(fold(from))) {
+			resolved.destination = canonicalPath(resolved.destination);
+			inside = isUnder(resolved.destination, from);
+		}
+	}
 	if (!inside && !resolved.through && (path.isAbsolute(old) || !isUnder(file, from))) return null;
 	const nextFile = rebase(file, from, to), nextTarget = rebase(resolved.destination, from, to);
 	const portal = inside ? undefined : resolved.through;

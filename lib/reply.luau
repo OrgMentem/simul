@@ -974,6 +974,85 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	return true
 end
 
+-- Ends a hold that can no longer send, with why (nothing where there is
+-- none): its text stays in the field and does not read as never sent.
+function Reply.unhold(draft: C.Draft)
+	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.settle_at = nil, nil, nil, nil, nil
+	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent left the list", os.time()
+end
+
+-- Moves each draft whose pane left the list to the pane its agent runs in now
+-- (`moves`: Moves.read of kv `moves_v1`): a restart of an omp that is its
+-- pane's own program, and a folder move, give the agent a new pane. The whole
+-- draft goes, with its images, folded pastes and queued sends' rows. Text
+-- typed in the new card meanwhile stays, after the old text. A send on its
+-- way, on either side, waits for its outcome: the next list tries again. So
+-- does text that goes later by itself in the new card (held for the turn's
+-- end or a stop, a resend under way, `cold`: a cold cache's hold), which
+-- would take the old text with it, and while it edits a message (Cancel
+-- would take it out again). The old card's own hold ends (`unhold`).
+-- True when a draft moved.
+function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: (pane: number) -> boolean): boolean
+	local listed: { [number]: boolean } = {}
+	for _, agent in list.agents do listed[agent.pane] = true end
+	local function busy(draft: C.Draft): boolean
+		local resend = draft.resend
+		if IN_FLIGHT[draft.state] or (resend ~= nil and (resend.going ~= nil or resend.ready == true)) then return true end
+		for _, flight in draft.flights or {} do
+			if Reply.held(flight) then return true end
+		end
+		return false
+	end
+	local moved = false
+	for key, draft in table.clone(ui.drafts) do
+		local old, to = draft.pane, moves[draft.pane]
+		if to == nil or listed[old] or not listed[to] or busy(draft) or cold(old) or cold(to) then continue end
+		local name = tostring(to)
+		local here = ui.drafts[name]
+		-- A field that holds a password now takes no other text.
+		if here ~= nil and (busy(here) or here.secret or here.after_turn or here.stopping or here.resend ~= nil) then continue end
+		if draft.after_turn or draft.stopping then Reply.unhold(draft) end
+		-- A password never becomes part of a reply.
+		if draft.secret then
+			TextEdit.set(draft.buf, "")
+			draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
+		end
+		if here == nil or (blank(Reply.typed(here)) and here.flights == nil) then
+			draft.pane, draft.identity.pane = to, to
+			ui.drafts[name] = draft
+		else
+			local flights = here.flights or {}
+			for _, flight in draft.flights or {} do table.insert(flights, flight) end
+			local id = "carried:" .. key
+			if not blank(Reply.typed(draft)) then
+				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes, state = "not_sent", at = draft.at } :: any)
+			end
+			here.flights = if #flights > 0 then flights else nil
+			-- The old text keeps its warning: a send that failed or may have
+			-- arrived.
+			if Reply.take(here, id) and draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done" then
+				here.state, here.detail, here.failed_at = draft.state, draft.detail, draft.failed_at
+			end
+		end
+		moved = true
+		ui.drafts[key] = nil
+		if ui.open == old then ui.open = to end
+		if ui.editing == old then ui.editing = to end
+		if ui.choosing == old then ui.choosing = to end
+		for lane, pane in ui.cursor do
+			if pane == old then ui.cursor[lane] = to end
+		end
+		local picks = ui.crew_pick
+		if picks ~= nil then
+			for root, pane in table.clone(picks) do
+				if pane == old then picks[root] = to end
+				if root == old then picks[root], picks[to] = nil, picks[root] end
+			end
+		end
+	end
+	return moved
+end
+
 -- Drops queued send `id` (the × of one that did not go through).
 function Reply.drop(draft: C.Draft, id: string)
 	local _, index = flight_of(draft, id)
@@ -1044,12 +1123,14 @@ end
 -- A plain table for the block's `save`.
 function Reply.dump(draft: C.Draft): { [string]: any }
 	local id = draft.identity
+	-- A form's password is never saved.
+	local secret = draft.secret
 	return {
 		pane = draft.pane,
-		text = draft.buf.text,
-		cursor = draft.buf.cursor,
-		images = draft.buf.images,
-		pastes = draft.buf.pastes,
+		text = if secret then "" else draft.buf.text,
+		cursor = if secret then 0 else draft.buf.cursor,
+		images = if secret then nil else draft.buf.images,
+		pastes = if secret then nil else draft.buf.pastes,
 		identity = { pane = id.pane, cwd = id.cwd, session = id.session, state = id.state, since = id.since },
 		id = draft.id,
 		state = draft.state,

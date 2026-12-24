@@ -54,6 +54,16 @@ export interface DoctorResult {
  * one before would share its MCP server too, and start none.
  */
 export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
+	// Without a `script` that doctor knows, omp gets no terminal and a launch would fail for no fault of the extension.
+	const script = Bun.which("script", { PATH: process.env.PATH ?? "" });
+	if (!script) throw new Error("doctor cannot make a terminal: `script` is not on PATH");
+	// util-linux takes the command as one shell string (`-c`); BSD script, which has no `--version`, takes it
+	// after the file.
+	const utilLinux = Bun.spawnSync([script, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 }).stdout.toString().includes("util-linux");
+	if (!utilLinux && process.platform === "linux") throw new Error(`doctor cannot make a terminal: ${script} is not util-linux \`script\``);
+	// util-linux runs the string with $SHELL, whose startup files could replace the scratch variables: /bin/sh
+	// reads none. The string names omp by a variable, so no path needs quoting.
+	const terminal = utilLinux ? `SHELL=/bin/sh "$1" -q -c 'exec "$SIMUL_SPHERES_DOCTOR_OMP" --no-session' /dev/null` : `"$1" -q /dev/null "$2" --no-session`;
 	const root = fs.mkdtempSync(path.join(o.tmp, "simul-spheres-doctor-"));
 	const tag = path.basename(root).slice(-6).toLowerCase().replace(/[^a-z0-9]/g, "x");
 	const skill = `doctor-skill-${tag}`;
@@ -106,7 +116,7 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 		const launchEnv = daemonEnv(String(i));
 		// `script` gives omp a pseudo-terminal. Its stdin must be a real pipe that stays open: Bun's pipes are
 		// sockets (script fails in tcgetattr), and /dev/null ends the session at EOF.
-		const proc = Bun.spawn(["sh", "-c", 'sleep "$0" | script -q /dev/null "$1" --no-session', String(o.timeout + 5), o.omp], { cwd: d("domain", "work"), env: launchEnv, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+		const proc = Bun.spawn(["sh", "-c", `sleep "$0" | ${terminal}`, String(o.timeout + 5), script, o.omp], { cwd: d("domain", "work"), env: { ...launchEnv, SIMUL_SPHERES_DOCTOR_OMP: o.omp }, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 		// The shell, `sleep`, `script` and omp (in its own terminal session): each is recorded while it runs and
 		// stopped by its process id (src/procs.ts), also on a throw and on SIGINT or SIGTERM of the CLI.
 		track(proc.pid);

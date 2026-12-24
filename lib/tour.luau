@@ -33,6 +33,7 @@
 -- and taking no key, while a sheet, form, field, find, page or popover
 -- holds the roster or another view is up; while its card shows, every
 -- other plain key waits.
+local Hints = require("./hints")
 local Kv = require("./kv")
 local Model = require("./model")
 local Pop = require("./pop")
@@ -81,7 +82,8 @@ local function steps(mode: string?, touch: boolean): { Step }
 	if touch then
 		return TOUCH
 	end
-	local last: Step = if mode == "off"
+	-- The dock below the row draws no hints when they are off or learned.
+	local last: Step = if Hints.quiet(mode, Hints.counts(tern))
 		then { title = "Hints off", delta = true, body = {
 			"Point at a button to see its shortcut, if it has one. Press ", { "?" }, " to see the shortcut list.",
 		} }

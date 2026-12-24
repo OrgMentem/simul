@@ -483,7 +483,11 @@ function B.open_setup(ctx: C.ViewCtx, sheet: any, opts: any)
 		if not setup.active() then return end
 		setup.pending = nil
 		setup.can_create = status == "ready"
-		setup.unavailable = if status ~= "ready" then status else nil
+		-- Kit has the button for the two states of Spheres itself (lib/kit_view.luau).
+		setup.unavailable = if status == "ready" then nil
+			elseif status == "Install Spheres" then "To make a sphere here, install Spheres in Arena › Kit"
+			elseif status == "Update Spheres" then "To make a sphere here, update Spheres in Arena › Kit"
+			else status
 		S.rerender()
 	end)
 end
@@ -940,7 +944,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(chips, U.el("span", {
 				key = "m" .. j,
 				class = "ar-chip" .. (if d ~= nil then " is-ok" else ""),
-				title = m .. " · " .. held .. " projects · " .. n .. " omp sessions" .. (if d ~= nil then " · Sphere " .. tostring(J.get(d, "name")) else " · Not a sphere yet"),
+				title = m .. " · " .. U.plural(held, "project", "projects") .. " · " .. U.plural(n, "omp session", "omp sessions") .. (if d ~= nil then " · Sphere " .. tostring(J.get(d, "name")) else " · Not a sphere yet"),
 				text = m .. " · " .. held .. " · " .. n,
 			}))
 		end

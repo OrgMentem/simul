@@ -151,11 +151,11 @@ Sources.SESSION_LINE = "session"
 local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
 	local parts: { [string]: Bit } = {}
 	local needs, working, idle = if n ~= nil then n.needs else 0, if n ~= nil then n.working else 0, if n ~= nil then n.idle else 0
-	if needs > 0 then parts.needs = { text = tostring(needs) .. " need you", tone = "warn", kind = "lane" } end
+	if needs > 0 then parts.needs = { text = tostring(needs) .. (if needs == 1 then " needs you" else " need you"), tone = "warn", kind = "lane" } end
 	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "accent", kind = "lane" } end
 	if idle > 0 then parts.idle = { text = tostring(idle) .. " idle", kind = "lane" } end
 	local titles: { string } = {}
-	if needs + working + idle > 0 then table.insert(titles, string.format("%d need you · %d working · %d idle", needs, working, idle)) end
+	if needs + working + idle > 0 then table.insert(titles, string.format("%d %s · %d working · %d idle", needs, if needs == 1 then "needs you" else "need you", working, idle)) end
 	local week = table.create(7, 0)
 	local last = sessions[1]
 	if last ~= nil then
@@ -211,11 +211,15 @@ local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string
 	local bits = bits_of(parts, GIT_FACTS)
 	if #bits == 0 and not (last and age ~= nil) then return nil end
 	if age ~= nil then parts.last = { text = age } end
-	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
+	local title = string.format("%s · %d changed", g.b, g.d)
+	-- No count at zero: a branch with no upstream has none.
+	if g.a > 0 then title ..= string.format(" · %d to push", g.a) end
 	if age ~= nil then title ..= " · last commit " .. age end
 	local files: { Item } = {}
 	for _, f in g.f or {} do
-		local gone = string.find(f.x, "D", 1, true) ~= nil or string.sub(f.p, 1, 1) == '"'
+		local gone = string.find(f.x, "D", 1, true) ~= nil or string.sub(f.p, 1, 1) == '"' or f.cut == true
+			-- U+FFFD stands for bytes that are not UTF-8: no such file.
+			or string.find(f.p, "\239\191\189", 1, true) ~= nil
 		table.insert(files, {
 			key = "f:" .. f.p, lead = git_lead(f.x), text = f.p,
 			tap = if gone then nil else { kind = "open", label = "", title = "Open " .. f.p, path = cwd .. "/" .. f.p, key = "f:" .. f.p },

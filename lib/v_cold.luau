@@ -98,6 +98,11 @@ local function restore_text(roster: any, pane: number, text: string)
 	if draft ~= nil and draft.buf.text == "" then Reply.replace(draft, text) end
 end
 
+-- Whether a send of `pane`'s card waits on the cold cache.
+function V.pending(ui: any, pane: number): boolean
+	return state(ui).held[pane] ~= nil
+end
+
 function V.cancel(roster: any, pane: number)
 	local s = state(roster.ui)
 	local pending = s.held[pane]
@@ -106,6 +111,8 @@ function V.cancel(roster: any, pane: number)
 		-- A send drawn for a turn the card no longer asks (`still`: a quick
 		-- reply's option or a sign-in's done) leaves no text behind.
 		if pending.still == nil or pending.still() then restore_text(roster, pane, pending.text) end
+		local draft = roster.ui.drafts[tostring(pane)]
+		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 		-- The drawer that held the message closes with it.
@@ -598,7 +605,7 @@ function V.settings_rows(ctx: any): { any }
 			"The judge role in omp checks if your message needs details the agent cannot recover. The recommendation can be wrong.",
 			"When unsure asks if the judge is uncertain or gives no answer. Without an answer, Simul checks which names and paths the summary keeps. If a cached copy is available, Simul weighs cost and room and asks unless you choose Never. A model or role change during the check makes Simul ask.",
 			"Without a plan or a cache-only choice, the judge runs in every mode. It sends the earlier chat, summary, last reply and your message to its provider.",
-			"So far Simul asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends without a plan, and you took its recommendation " .. tostring(counts.accepted or 0) .. " times.",
+			"So far Simul asked on " .. tostring(counts.shown or 0) .. " of " .. U.plural(counts.sends or 0, "send", "sends") .. " without a plan, and you took its recommendation " .. U.plural(counts.accepted or 0, "time", "times") .. ".",
 		}) }, "top"),
 		U.text("ar-set-h", "Ask before keeping the summary or restoring more context", "h") }
 	return {

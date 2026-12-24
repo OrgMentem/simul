@@ -284,9 +284,11 @@ match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"devel
 index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
   id = substr($0, RSTART, RLENGTH)
   err = index($0, "\"isError\":true") ? "\"isError\":true," : ""
+  # The call runs on in the background: this is not its end.
+  bg = index($0, "\"async\":{\"state\":\"running\"") ? "\"details\":{\"async\":{\"state\":\"running\"}}," : ""
   ts = match($0, /^\{[^{]*"timestamp":"[^"]*"/) ? substr($0, RSTART, RLENGTH) : ""
   if (ts != "" && match(ts, /"timestamp":"[^"]*"/)) ts = substr(ts, RSTART, RLENGTH) ","; else ts = ""
-  print "{\"type\":\"message\"," ts "\"message\":{\"role\":\"toolResult\"," err id "}}"
+  print "{\"type\":\"message\"," ts "\"message\":{\"role\":\"toolResult\"," err bg id "}}"
 }' "$dir/raw" > "$dir/cand"
 cp "$dir/cand" "$dir/out"
 if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
@@ -2950,9 +2952,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			fold.before_kinds = nil
 			-- Your answer to an ask (also one an `eval` cell made) ends the
 			-- request; the text that asked it no longer asks (simul-feed.ts
-			-- #foldToolResult).
+			-- #foldToolResult). A cell omp moved to the background has a result,
+			-- but it runs on and its ask still waits for you.
 			local seen_ask = asked[pane]
-			if message.toolName == "ask" or (seen_ask ~= nil and seen_ask.last ~= nil and seen_ask.last.call == message.toolCallId) then
+			local async = if type(message.details) == "table" then message.details.async else nil
+			local runs_on = type(async) == "table" and async.state == "running"
+			if message.toolName == "ask" or (not runs_on and seen_ask ~= nil and seen_ask.last ~= nil and seen_ask.last.call == message.toolCallId) then
 				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
 			end
 			-- A tool result is a turn at work: in a normal turn one never follows
@@ -3021,7 +3026,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			if message.toolName == "todo" then
 				listed(message.details)
-			elseif message.toolName == "ask" or (message.toolName == "eval" and asked[pane] ~= nil and asked[pane].call ~= nil
+			elseif message.toolName == "ask" or (message.toolName == "eval" and not runs_on and asked[pane] ~= nil and asked[pane].call ~= nil
 				and message.toolCallId == asked[pane].call) then
 				-- Its posts were what it asked about; later ones go with the next call.
 				posts[pane] = nil

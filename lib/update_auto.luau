@@ -89,6 +89,9 @@ function Auto.holds(rosters: any, typed: (any) -> string, spheres: (any) -> any)
 		local ui = open.ui
 		-- The new-agent prompt belongs to its sheet.
 		if ui.sheet ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then return true end
+		-- A send on its way, such as a form's between its Submit and the answer.
+		-- A roster past the limit reads no acks: its outbox says nothing.
+		if not open.excess and #open.outbox > 0 then return true end
 		for _, draft in ui.drafts do
 			if typed(draft) ~= "" then return true end
 		end

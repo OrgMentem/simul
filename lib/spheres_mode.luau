@@ -82,6 +82,10 @@ local function cache_value(cache, path, now)
 	return nil
 end
 
+local function trim(text)
+	return string.match(text, "^%s*(.-)%s*$")
+end
+
 local function same(a, b)
 	return a ~= nil and b ~= nil and a.kind == b.kind and a.value == b.value
 end
@@ -1070,6 +1074,22 @@ end
 local flush_leaves
 local find_logos
 
+local function draft(st, d)
+	clear(st)
+	st.draft = d
+end
+
+-- What a close wrote leaves the fields of a sheet that stays for text typed
+-- while the write ran.
+local function settle(st, sheet, op)
+	for _, step in if op.kind == "batch" then op.ops else { op } do
+		local buf = if step.kind == "list_item" then sheet.items[step.list] else nil
+		if buf and trim(buf.text) == step.item then Text.set(buf, "") end
+	end
+	local add = Mode.typed_add(sheet.auto.text, st.home)
+	if add and st.draft and same(st.draft.add, add) then Text.set(sheet.auto, "") end
+end
+
 -- Recompute access for every CAS attempt, including after an approval.
 local function apply(st, job, confirmed)
 	if st.reason then err(st, job.control, st.reason); return end
@@ -1158,6 +1178,7 @@ local function apply(st, job, confirmed)
 			return
 		end
 		st.busy = nil
+		if job.closing then job.back.left = nil end
 		if diverted then
 			job.divert()
 		elseif ask then
@@ -1177,9 +1198,13 @@ local function apply(st, job, confirmed)
 			end
 			-- A control of the sphere's sheet keeps the sheet open: it shows
 			-- the file, and Undo sits in its foot.
-			st.sheet = if job.keep then job.back else nil
+			local typed_since = job.closing and job.back.typed
+			st.sheet = if job.keep or typed_since then job.back else nil
+			-- Only now: a refused write or a closed question leaves no draft behind the sheet.
+			if job.draft then draft(st, job.draft) end
+			if typed_since then settle(st, job.back, job.op) end
 			if job.typed then Text.set(job.typed, "") end
-			if job.back and job.back.field and not job.keep then st.focus("main.app") end
+			if job.back and job.back.field and not st.sheet then st.focus("main.app") end
 			if job.clear then clear(st) end
 			if job.rename then
 				local from, to = job.rename[1], job.rename[2]
@@ -1254,11 +1279,6 @@ local function move(st, to, create)
 	})
 end
 
-local function draft(st, d)
-	clear(st)
-	st.draft = d
-end
-
 local function set_suggestion(st, sug)
 	draft(st, { add = sug.add, suggestion = sug.id, target = sug.sphere or sug.name, new = sug.sphere == nil and sug.name ~= nil })
 end
@@ -1318,9 +1338,6 @@ local function select_target(st, value)
 	end
 end
 
-local function trim(text)
-	return string.match(text, "^%s*(.-)%s*$")
-end
 
 -- What a person typed for an auto-add: a folder (~/… or /…), a Git remote
 -- (host/owner/*; host/owner gets its /*) or a marker (.obsidian, kata:NAME).
@@ -1632,8 +1649,9 @@ end
 -- Leaving the sheet applies what its fields hold; nothing waits for a Save.
 -- A value that is not valid keeps the sheet and says why at its field; a
 -- second close with the same text drops it. A typed auto-add goes to the
--- board's draft, with its count.
-local function close_edit(st, sheet)
+-- board's draft, with its count. `moving` is an auto-add (or its removal) that
+-- moves cards: it is that draft, once the other fields pass and are written.
+local function close_edit(st, sheet, moving)
 	drop_declined(sheet)
 	local typed, control, why = typed_ops(st, sheet, nil)
 	local add, add_why = Mode.typed_add(sheet.auto.text, st.home)
@@ -1663,22 +1681,36 @@ local function close_edit(st, sheet)
 		return
 	end
 	st.focus("main.app")
-	if add then draft(st, { add = add, target = sheet.name }) end
+	-- The keys left the sheet with the close, though sheet.focus still names a field.
+	sheet.typed, sheet.left = false, true
+	if not moving then
+		if add then draft(st, { add = add, target = sheet.name }) end
+	elseif #ops == 0 then
+		Text.set(sheet.auto, "")
+		draft(st, moving)
+	end
 	if #ops == 0 then st.sheet = nil; return end
 	local first = ops[1]
 	local label = if #ops == #typed.ops then select(2, typed_job(sheet, typed)) else "Edit " .. sheet.name
 	write(st, { op = if #ops == 1 then first else { kind = "batch", ops = ops }, verb = "Allow again", label = label,
 		control = CONTROL[first.kind] or "item:" .. first.list,
-		back = sheet, refuse = text, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
+		back = sheet, closing = true, draft = moving, refuse = text, rename = if typed.name ~= sheet.name then { sheet.name, typed.name } else nil })
 end
 
 -- An auto-add of the sheet that moves projects: the board's draft shows
--- them with the count.
+-- them with the count, and the other fields apply as a close applies them.
+-- The draft holds one auto-add, so another one typed here keeps the sheet.
 local function sheet_draft(st, sheet, d)
-	Text.set(sheet.auto, "")
-	st.sheet = nil
-	st.focus("main.app")
-	draft(st, d)
+	-- A diverted write can arrive on its question, which would hide an error.
+	st.sheet = sheet
+	-- This is not a second close: what a write refused stays typed.
+	sheet.refused = nil
+	local typed = trim(sheet.auto.text)
+	if typed ~= "" and not same(Mode.typed_add(typed, st.home), d.add) then
+		err(st, "auto", "Add or clear " .. typed .. " first.")
+		return
+	end
+	close_edit(st, sheet, d)
 end
 
 -- An auto-add (or its removal) of the sheet that moves no project applies
@@ -1982,15 +2014,23 @@ function Mode.act(st, act, value, ev)
 			close_edit(st, sheet)
 		end
 	elseif act == "sph:item" and sheet and sheet.kind == "edit" and not st.save_draft then
-		local i, list = string.match(v, "^(%d+)|(.+)$")
-		local def = if list then st.snap.reg.lists[list] else nil
-		local item = def and def.items[tonumber(i)]
-		if item then
+		-- The × names its entry: another writer may have moved it since it was drawn.
+		local seg, item = string.match(v, "^([^|]+)|(.+)$")
+		for list, def in st.snap.reg.lists do
+			if Mode.segment(list) ~= seg then continue end
+			if not table.find(def.items, item) then err(st, "item:" .. list, item .. " is no longer in " .. list .. "."); return end
 			edit_write(st, sheet, { kind = "list_item", list = list, item = item, on = false }, "item:" .. list, "Remove " .. item .. " from " .. list)
+			return
 		end
 	elseif act == "sph:auto-remove" and sheet and sheet.kind == "edit" and not st.save_draft then
-		local add = sheet.base.auto_adds[tonumber(v) or 0]
-		if not add then return end
+		local kind, value2 = string.match(v, "^(%a+)|(.+)$")
+		if not kind then return end
+		local add = { kind = kind, value = value2 }
+		local found = false
+		for _, held in sheet.base.auto_adds do
+			if same(held, add) then add, found = held, true; break end
+		end
+		if not found then err(st, "auto", "The auto-add " .. Mode.signal_text(add, st.home) .. " is gone."); return end
 		sheet_auto(st, sheet, { add = add, remove = sheet.name }, "Remove " .. Mode.signal_text(add, st.home), {})
 	elseif act == "sph:delete" and sheet and sheet.kind == "edit" then
 		if st.save_draft then return end
@@ -2005,10 +2045,10 @@ function Mode.act(st, act, value, ev)
 				(if at then "Stop using the bundle of " else "Use the bundle of ") .. v .. " in " .. sheet.name)
 		elseif at then table.remove(sheet.also, at) else table.insert(sheet.also, v) end
 	elseif act == "sph:bundle" and sheet and sheet.kind == "edit" then
-		local i = tonumber(v)
-		if not (i and i % 1 == 0 and i >= 1 and i <= #sheet.bundles) then return end
+		local i = table.find(sheet.bundles, v)
+		if not i then err(st, "bundle", Spheres.short(v, st.home) .. " is not a bundle of " .. sheet.name .. "."); return end
 		if st.save_draft then table.remove(sheet.bundles, i)
-		else edit_write(st, sheet, bundle_op(sheet, sheet.name, sheet.bundles[i]), "bundle", "Bundle of " .. sheet.name) end
+		else edit_write(st, sheet, bundle_op(sheet, sheet.name, v), "bundle", "Bundle of " .. sheet.name) end
 	elseif act == "sph:list" and sheet and sheet.kind == "edit" then
 		local mode, list = string.match(v, "^(%a+)|(.+)$")
 		local def = if list then st.snap.reg.lists[list] else nil
@@ -2132,13 +2172,18 @@ function Mode.event(st, ev)
 	local buf, name = field(st, id)
 	if buf == nil then return false end
 	-- The sheet's fields keep taking text and focus while a write runs;
-	-- only their commits wait for it.
-	if st.busy and not (st.sheet and st.sheet.kind == "edit") then return true end
+	-- only their commits wait for it. A sphere being deleted takes no text.
+	if st.busy and (st.busy == "delete" or not (st.sheet and st.sheet.kind == "edit")) then return true end
+	if st.sheet then st.sheet.left = nil end
 	if ev.ev == "focus" then
 		if name == "find" then st.find = true
 		elseif st.sheet and st.sheet.kind == "edit" then leave(st, st.sheet, name)
 		elseif st.sheet then st.sheet.focus = name end
-	elseif Text.native(buf, ev, true) then st.error = nil end
+	else
+		local was = buf.text
+		if Text.native(buf, ev, true) then st.error = nil end
+		if st.sheet and buf.text ~= was then st.sheet.typed = true end
+	end
 	return true
 end
 
@@ -2186,7 +2231,7 @@ function Mode.key(st, key)
 	if plain and name == "tab" and sheet and sheet.kind == "edit" then
 		local order = if st.save_draft or st.reason then { "field", "folder" } else { "field", "folder", "logo", "auto" }
 		local to = order[(table.find(order, sheet.focus or "field") or 0) % #order + 1]
-		st.error = nil
+		st.error, sheet.left = nil, nil
 		leave(st, sheet, to)
 		st.focus(field_path(to))
 		return true
@@ -2194,7 +2239,11 @@ function Mode.key(st, key)
 	local buf = if sheet and sheet.kind == "edit" then sheet_buf(sheet, sheet.focus or "field")
 		elseif sheet then sheet[sheet.focus or "field"] elseif st.find then st.query else nil
 	if buf then
-		if (not st.busy or sheet and sheet.kind == "edit") and Text.key(buf, key, false) then st.error = nil end
+		-- While the close writes, a key is not text of the field it left.
+		if st.busy and sheet and sheet.left then return true end
+		local was = buf.text
+		if (not st.busy or st.busy ~= "delete" and sheet and sheet.kind == "edit") and Text.key(buf, key, false) then st.error = nil end
+		if sheet and buf.text ~= was then sheet.typed = true end
 		return true
 	end
 	if not sheet and (act == "sph:undo" or act == "sph:find") then Mode.act(st, act) end

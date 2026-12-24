@@ -1309,7 +1309,10 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				local feed = if facts ~= nil then facts.feed else nil
 				local fed = type(feed) == "table"
 				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now,
-					if fed then feed.tree else nil, if fed and type(feed.updated_at) == "number" then feed.updated_at else nil)
+					if fed then feed.tree else nil, if fed and type(feed.updated_at) == "number" then feed.updated_at else nil,
+					-- nil: unknown (no feed for this session yet, or an older writer).
+					if fed and feed.session_id == agent.omp_session and type(feed.forked_from) == "table" then feed.forked_from else nil,
+					fed and feed.forked_copy == true)
 				agent.rewound_undo = if Rewound.from(agent.pane) ~= nil then true else nil
 				agent.resend_undo = if Rewound.can_unresend(agent.pane) then true else nil
 			end
@@ -2036,8 +2039,10 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 	local key = Contracts.places_key(cx:window_key())
 	local memory = place_memory
 	if memory == nil then
-		local read_ok, raw = pcall(tern.kv.get, key)
-		local stored = Places.read_memory(if read_ok then raw else nil)
+		-- A failed read is not an empty memory: nothing is stored over it.
+		local read_ok, raw = require("./lib/kv").fresh(tern, key)
+		if not read_ok then return end
+		local stored = Places.read_memory(raw)
 		place_memory_sig = Places.signature(stored)
 		memory = stored
 	end
@@ -3514,7 +3519,7 @@ local function restart_outdated(cx: WindowCx)
 	elseif #outdated == 0 then
 		cx:toast("info", "Every omp agent runs the newest omp")
 	else
-		cx:toast("info", string.format("%d agents run an older omp", #outdated), simul.restart_wait_hint(outdated))
+		cx:toast("info", if #outdated == 1 then "1 agent runs an older omp" else string.format("%d agents run an older omp", #outdated), simul.restart_wait_hint(outdated))
 	end
 end
 
@@ -3975,7 +3980,11 @@ local real_verbs = {
 	-- that text back after the submit (`through_composer`). Not when that text
 	-- holds an attachment (lib/omp_words.luau `has_attachment`): the composer
 	-- path would refuse, and `ask` keeps all of it in omp's recall.
-	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
+	-- Tern 1.0.2's `try_ask` submits as `ask` does and says whether it typed
+	-- the text ("accepted") or only holds it for a pane that is not ready
+	-- ("queued"), where it can still fail: the third value. Tern 1.0.1 has
+	-- `ask` alone.
+	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?, boolean?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		-- The card's own Edit & resend waits for omp (lib/rewound.luau): a
 		-- send now would land in the conversation omp is about to leave.
@@ -4031,17 +4040,29 @@ local real_verbs = {
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 			end, rewound)
 		end
+		local admitted: string? = nil
 		local ok, err = attempt(function()
 			close_btw(cx, pane)
-			cx.agents:ask(pane, text)
+			local conversations: any = cx.agents
+			local has, try_ask = pcall(function() return conversations.try_ask end)
+			if has and try_ask ~= nil then
+				admitted = conversations:try_ask(pane, text).status
+			else
+				conversations:ask(pane, text)
+			end
 		end)
+		if admitted == "busy" then
+			return false, "another message is pending"
+		elseif admitted == "exited" then
+			return false, "the agent has exited"
+		end
 		if ok and consumed then
 			if resend then
 				Rewound.resent(pane, text)
 			end
 			Rewound.forget(pane)
 		end
-		return ok, err
+		return ok, err, admitted == "queued"
 	end,
 	steer = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
@@ -4855,6 +4876,55 @@ local real_verbs = {
 		end
 		return nil
 	end,
+	-- A pane with a prompt Tern holds reads working, and so does the turn it
+	-- starts. Tern typed it once the pane is idle, or the agent itself reports
+	-- work: the row's `progress` (not in the SDK types) holds only what the
+	-- program says, never Tern's own pending prompt, and `paused` is also a
+	-- question before the turn. Tern drops the prompt of an agent that exits.
+	-- A window that lost its session daemon (or a remote host) lists the
+	-- agents there as exited, with an error and no exit status, or not at
+	-- all, while they run on: Tern may have typed the prompt or dropped it,
+	-- and a later look cannot tell which ("lost").
+	held_prompt = function(cx: any, pane: number): (string?, string?)
+		local ok, items = pcall(function()
+			return cx.agents:list()
+		end)
+		if not ok or type(items) ~= "table" then
+			return nil, nil
+		end
+		for _, item in items do
+			if item.pane == pane then
+				local why = str(item.delivery_error)
+				if why ~= nil then
+					return "failed", why
+				end
+				local state = str(item.state)
+				if state == "exited" and str((item :: any).error) ~= nil and type((item :: any).exited) ~= "number" then
+					return "lost", nil
+				end
+				local progress = (item :: any).progress
+				local at_work = type(progress) == "table" and (progress.state == "indeterminate" or progress.state == "set")
+				return if state == "exited" then "gone" elseif state == "idle" or (state == "working" and at_work) then "typed" else "pending", nil
+			end
+		end
+		local Daemon = require("./lib/daemon_panes")
+		local read, raw = pcall(tern.kv.get, Daemon.KEY)
+		if not read then
+			return nil, nil
+		end
+		if not Daemon.holds(raw, pane) then
+			return "gone", nil
+		end
+		-- The daemon's list is up to a poll old. A window that shows another
+		-- live pane of the daemon is attached: this one closed (the next list
+		-- tells) or moved to another window.
+		for _, item in items do
+			if type(item.pane) == "number" and str(item.state) ~= "exited" and Daemon.holds(raw, item.pane) then
+				return nil, nil
+			end
+		end
+		return "lost", nil
+	end,
 	-- omp's receipts from the session's feed file (FEED.md §1, §4.11), read
 	-- here at once: the host's feed poll runs on its own clock.
 	receipts = function(_cx: any, session: string, pane: number): { any }?
@@ -4974,7 +5044,7 @@ local real_verbs = {
 
 -- The same calls over the fixture's stubs, which touch no real pane.
 local fixture_verbs = {
-	ask = function(_cx: any, pane: number, text: string): (boolean, string?)
+	ask = function(_cx: any, pane: number, text: string): (boolean, string?, boolean?)
 		return fixture.verbs.ask(pane, text)
 	end,
 	follow_up = function(_cx: any, pane: number, text: string): (boolean, string?)
@@ -5171,6 +5241,14 @@ local fixture_verbs = {
 	end,
 	delivery_error = function(_cx: any, pane: number): string?
 		return fixture.delivery_error(pane)
+	end,
+	held_prompt = function(_cx: any, pane: number): (string?, string?)
+		local why = fixture.delivery_error(pane)
+		if why ~= nil then
+			return "failed", why
+		end
+		local agent = Model.by_pane(fixture.agents(os.time()), pane)
+		return if agent == nil then "gone" elseif agent.state == "idle" then "typed" else "pending", nil
 	end,
 	agent = function(_cx: any, pane: number): ({ state: string, cwd: string, session: number? }?, string?)
 		local agent = Model.by_pane(fixture.agents(os.time()), pane)
@@ -5740,14 +5818,10 @@ function Cross.load_fills(cx: any)
 	local data = tern.plugin.data
 	if type(data) == "string" then
 		local path = data .. "/" .. Contracts.fills_file(cx:window_key())
-		local ok, exists = pcall(tern.fs.exists, path)
+		local ok, saved, broken = pcall(require("./lib/whole_file").read, tern, path, 64 * Contracts.LIMIT.send_bytes)
 		if not ok then return end
-		if exists then
-			local read_ok, text = pcall(tern.fs.read, path, 64 * Contracts.LIMIT.send_bytes)
-			if not read_ok then return end
-			local decoded, saved = pcall(tern.json.decode, text)
-			Actions.restore_fills(if decoded then saved else nil)
-		end
+		if broken then tern.log.warn("simul: cannot decode the waiting messages; a copy is in " .. path .. ".broken") end
+		Actions.restore_fills(saved)
 	end
 	Cross.fills_read = true
 	Cross.starting = Cross.starting or Actions.watching()
@@ -5763,11 +5837,12 @@ function Cross.save_fills(cx: any)
 	if saved == nil or type(data) ~= "string" then return end
 	local path = data .. "/" .. Contracts.fills_file(cx:window_key())
 	local ok = pcall(function()
+		local Whole = require("./lib/whole_file")
 		if next(saved) ~= nil then
 			tern.fs.mkdir(data)
-			tern.fs.write(path, tern.json.encode(saved))
-		elseif tern.fs.exists(path) then
-			tern.fs.remove(path)
+			Whole.write(tern, path, tern.json.encode(saved), 64 * Contracts.LIMIT.send_bytes)
+		else
+			Whole.remove(tern, path)
 		end
 	end)
 	if ok then Actions.fills_kept() end

@@ -501,8 +501,10 @@ local function add_folder(out: { Entry }, agent: C.Agent, view: string, run: { E
 			table.insert(out, item("git-agent=" .. pane, "Open in git block", "git-agent"))
 			-- Tern's Files pane (the file tree), which also works outside a
 			-- repository: it follows the focused block, so the agent's pane
-			-- comes forward first.
-			table.insert(out, item("files-agent=" .. pane, "Show in Files pane", "files-agent"))
+			-- comes forward first. Another window's agent has no pane here.
+			if agent.window == nil then
+				table.insert(out, item("files-agent=" .. pane, "Show in Files pane", "files-agent"))
+			end
 		end
 	end
 	table.insert(out, "-")

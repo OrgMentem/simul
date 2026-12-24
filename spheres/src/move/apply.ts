@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
 import { files, isUnder, linkTarget } from "../paths.ts";
-import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
+import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, markerAt, markerName, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile, text, markerRefusal, stateDir } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { projectedRelays } from "./search.ts";
 import { applySpheres, kitStartupViews, protectedStore, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
+import { duplicateKey } from "../json-text.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
 import { adoptionInMove, JournalBusy, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
 import { localState, type LocalState } from "../kit/owners/index";
@@ -189,11 +190,7 @@ function save(file: string, value: unknown) {
 	} finally { fs.rmSync(tmp, { force: true }); }
 }
 
-const markerName = ".project-move-incomplete.json";
 const sessionMarker = (plan: Plan) => path.join(plannedSessions(plan), markerName);
-function markerAt(from: string, to: string, session: string | null) {
-	return [session, path.join(to, markerName), path.join(from, markerName)].find(p => p !== null && lstat(p)) ?? null;
-}
 function markerFor(plan: Plan) {
 	return markerAt(plan.from, plan.to, sessionMarker(plan));
 }
@@ -239,9 +236,10 @@ function effect(id: string, fn: () => void) {
 const why = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 function kitRoute(plan: Plan, change: SpheresChange) {
-	const folderPaths = change.kit!.folderPaths, h = home();
+	const { folderPaths, aliasPaths } = change.kit!, h = home();
+	const mapped = (map: Record<string, string>) => (file: string) => Object.hasOwn(map, file) ? map[file] : relocatedPath(file, plan.from, plan.to, h);
 	return { from: plan.from, to: plan.to, parents: change.kit!.parents, home: h, policy: change.target.path, drops: change.drops,
-		folderPath: folderPaths && ((file: string) => Object.hasOwn(folderPaths, file) ? folderPaths[file] : relocatedPath(file, plan.from, plan.to, h)),
+		folderPath: folderPaths && mapped(folderPaths), bundlePath: aliasPaths && mapped(aliasPaths),
 		links: plan.changes.filter((row): row is LinkChange => row.kind === "link") };
 }
 
@@ -429,9 +427,11 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 	const marker = markerFor(plan);
 	const omp = ompPaths();
 	const sessions = plannedSessions(plan);
+	let twice: string | undefined;
 	if (marker) {
-		journal.outcome = "unknown";
-		journal.refused = "omp has an incomplete move marker";
+		// Nothing was asked of omp yet, so the agents can start again at the old path.
+		journal.outcome = "refused";
+		journal.refused = markerRefusal(marker);
 		journal.marker = marker;
 	} else if (plan.refuse || current.refuse || current.from !== from || current.to !== to || !sameIdentity(source, current.source) || !sameIdentity(parent, current.parent)) {
 		journal.outcome = "refused";
@@ -446,6 +446,11 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 	} else if (linkTarget(files().spheresFile) !== lockedSphereFile || !sphereContextMatches(plan, lockedSphereFile, ctx)) {
 		journal.outcome = "refused";
 		journal.refused = "stale_destination";
+	} else if (plan.changes.some(row => row.kind === "spheres_file" && !row.kit?.readOnlyPolicy)
+		&& (twice = duplicateKey(text(lockedSphereFile) ?? "{}"))) {
+		// The repair would refuse to rewrite this file, after the folder moved.
+		journal.outcome = "refused";
+		journal.refused = `In the spheres file ${twice}`;
 	} else {
 		hook("before:omp");
 		if (kit) {
@@ -535,15 +540,8 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 		}, file);
 	} catch (error) {
 		if (!(error instanceof KitRefusal || error instanceof Refused) || journal.intent) throw error;
-		const marker = markerFor(plan);
-		if (marker) {
-			journal.outcome = "unknown";
-			journal.refused = "omp has an incomplete move marker";
-			journal.marker = marker;
-		} else {
-			journal.outcome = "refused";
-			journal.refused = error.message;
-		}
+		journal.outcome = "refused";
+		journal.refused = error.message;
 		save(file, journal);
 	}
 	hook("after:omp");
@@ -616,6 +614,39 @@ function recoveryPosition(plan: Plan, journal: Journal): RecoveryPosition {
 	if (!lstat(from) && canonicalPath(to) === to && sameIdentity(dirIdentity(to), source)) return "moved";
 	if (!lstat(to) && canonicalPath(from) === from && sameIdentity(dirIdentity(from), source)) return "stayed";
 	return { blocked: "Could not verify the original folder at the new path" };
+}
+
+/** A move over the same folders that still has work. A second move would strand that work: its repairs prove the first
+ * destination. A journal that `recover` cannot act on holds nothing, so the refusal always names a command that works. */
+export function unfinishedMove(from: string, to: string, except?: string): `Finish move ${string}` | null {
+	const dir = stateDir();
+	let names: string[];
+	try { names = fs.readdirSync(dir); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
+	}
+	for (const name of names) {
+		const id = name.slice(0, -".json".length);
+		if (!name.endsWith(".json") || name.startsWith(".") || id === except) continue;
+		try {
+			const move = readJournal(path.join(dir, name));
+			if (!move?.from || !move.to || move.outcome === "refused"
+				|| ![move.from, move.to].some(a => [from, to].some(b => isUnder(a, b) || isUnder(b, a)))) continue;
+			const plan = loadJournalPlan(move);
+			requireSupportedMove(plan, move);
+			let open: boolean;
+			// A failed step is a recorded answer; Retry stays on offer, but it holds nothing.
+			if (move.outcome === "success") open = move.steps.some(step =>
+				!step.startsWith("release:") && !move.done.includes(step) && !move.failed.some(row => row.id === step));
+			else {
+				const position = recoveryPosition(plan, move);
+				open = position === "moved" || position === "stayed";
+			}
+			if (open) return `Finish move ${id} first: run \`simul move recover --exec-id ${id}\``;
+		} catch { /* No journal with a plan that this release can read: recover has nothing to do with it. */ }
+	}
+	return null;
 }
 
 function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
@@ -881,7 +912,8 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		save(file, j);
 		if (j.outcome === "pending") {
 			const spheres = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file");
-			const refused = plan.refuse ?? protectedStore(localState(plan.omp_profile), from, to) ?? subtreeCopyRefusal(spheres?.kit?.root, from, plan.changes);
+			const refused = plan.refuse ?? unfinishedMove(from, to, id) ?? protectedStore(localState(plan.omp_profile), from, to)
+				?? subtreeCopyRefusal(spheres?.kit?.root, from, plan.changes);
 			if (refused) { j.outcome = "refused"; j.refused = refused; j.adoption = plan.adoption; save(file, j); return reply(file, j); }
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);

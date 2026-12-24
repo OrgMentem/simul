@@ -438,7 +438,7 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean? } },
+		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } },
 	now: number,
 	watching: number?,
 	away: { [number]: boolean }?
@@ -473,7 +473,12 @@ function simul.track(
 			end
 		end
 		local last = if entry ~= nil then acted(entry) else nil
-		if last ~= nil and row.state ~= "exited" and replaced(last, program, session, row.forked_from, turn_at) then
+		-- `/clear` keeps the session and ends its finished turn. Facts read
+		-- before this spell began may miss the turn that just ended.
+		local emptied = last ~= nil and row.state == "idle" and last.state == "idle" and not row.guessed
+			and (last.from ~= nil or last.alerted == true or last.turn == true)
+			and row.cleared_at ~= nil and row.cleared_at >= last.at + TURN_UNSEEN
+		if last ~= nil and row.state ~= "exited" and (emptied or replaced(last, program, session, row.forked_from, turn_at)) then
 			local fresh: Spell = {
 				state = row.state,
 				at = now,

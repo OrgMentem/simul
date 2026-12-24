@@ -705,6 +705,17 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	return facts
 end
 
+-- When the host read in the feed that `/clear` emptied the conversation and
+-- nothing followed, else nil. A rewind to the first message leaves it empty
+-- too, but Undo brings its turn back (`tree`), and a turn that failed can have
+-- an end before it has an id. A transcript alone does not say as much: it can
+-- be read up to the middle of what followed.
+function Feed.cleared_at(facts: C.TurnFacts): number?
+	local value = facts.feed
+	return if value ~= nil and value.tree == nil and facts.cleared ~= nil
+		and facts.turn == nil and facts.turn_at == nil and facts.turn_started == nil then facts.at else nil
+end
+
 -- What the session ran on, kept when its feed ends (C.TurnFacts.last).
 function Feed.last(value: any): C.LastRun
 	local context = if type(value.context) == "table" then value.context else {}

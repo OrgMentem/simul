@@ -237,6 +237,27 @@ do
 	check("then it goes", gone["2"] == nil and gone["3"] == nil)
 end
 
+-- track: `/clear` after a finished turn leaves nothing that needs you.
+do
+	local function idle(since, now: number, cleared_at: number?)
+		return simul.track(since, { { pane = 1, state = "idle", omp_session = "a", cleared_at = cleared_at } }, now, 100)
+	end
+	local function needs(since): boolean
+		local s = since["1"]
+		return simul.needs_you(agent(1, "idle", s.at, { from = s.from, alerted = s.alerted, dismissed = s.dismissed, turn = s.turn, restarted = s.restarted }))
+	end
+	local worked = simul.track({}, { { pane = 1, state = "working", omp_session = "a" } }, 1000, 100)
+	local ended = idle(worked, 1100)
+	check("a finished turn needs you", needs(ended))
+	local cleared = idle(ended, 1160, 1150)
+	check("after /clear it does not", not needs(cleared) and cleared["1"].from == nil and cleared["1"].at == 1160)
+	check("and the plain spell stays", idle(cleared, 1163, 1150)["1"].at == 1160)
+	-- A short turn after the clear: the facts from before it say "cleared" still.
+	local again = idle(simul.track(cleared, { { pane = 1, state = "working", omp_session = "a" } }, 1200, 100), 1203, 1150)
+	check("a turn after the clear needs you", needs(again) and needs(idle(again, 1206, 1150)))
+	check("a snoozed one goes too", not needs(idle(simul.dismiss(ended, 1, nil, nil, true), 1160, 1150)) and idle(simul.dismiss(ended, 1, nil, nil, true), 1160, 1150)["1"].snoozed == nil)
+end
+
 -- track: a daemon that stands still for minutes. A running window shows its
 -- idle panes as exited, then idle again with the same omp session.
 do

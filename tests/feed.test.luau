@@ -1188,4 +1188,27 @@ do
 	end
 end
 
+-- An empty conversation since `/clear` takes the finished card out of Needs
+-- you (simul.track `cleared_at`); one that can come back does not.
+do
+	local function empty(change)
+		local value: any = sample()
+		value.state, value.wait, value.dialog, value.tool, value.tools = "idle", nil, nil, nil, {}
+		value.turn = { working = false, hands = {}, steers = {}, answers = {} }
+		if change ~= nil then change(value) end
+		local feed = Feed.validate(value, PATH)
+		assert(feed ~= nil, "the feed validates")
+		return Feed.cleared_at(Feed.facts(feed, NOW, { at = NOW - 5, omp_session = "alpha", cleared = "" }))
+	end
+	check("an empty conversation is cleared when it was read", empty() == NOW)
+	check("a rewind to the first message is not: Undo brings the turn back", empty(function(v)
+		v.tree = { from = "e9", at = 990 }
+	end) == nil)
+	check("nor is a turn that began", empty(function(v) v.turn.started_at = 990 end) == nil)
+	check("nor one that failed before omp named it", empty(function(v)
+		v.turn.last = { at = 990, stop = "error", error = "refused", final_chars = 0 }
+	end) == nil)
+	check("nor a transcript alone", Feed.cleared_at({ at = NOW, cleared = "" }) == nil)
+end
+
 T.done()

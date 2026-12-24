@@ -363,5 +363,56 @@ return { run = function(R)
 	R.acks(sent, now + 1)
 	local after = sent.ui.drafts[tostring(target)]
 	T.check("a send queued in another window settles after a reload", queued_row ~= nil and after.flights == nil, after.flights ~= nil and after.flights[1].state or "")
+
+	-- A refused old stop leaves the newer "interrupt and send" waiting.
+	local busy
+	for _, agent in list.agents do
+		if agent.state == "working" then busy = agent break end
+	end
+	cx = table.clone(H.cx)
+	cx.pane = 910
+	cx.save = function() end
+	local stopper = H.block.init(cx, {}, nil)
+	R.adopt(stopper, copy(list), now)
+	table.clear(stopper.outbox)
+	R.perform(stopper, "interrupt", tostring(busy.pane))
+	TextEdit.set(Reply.draft(stopper.ui, busy, now).buf, "Do this instead.")
+	R.send(stopper, busy.pane, nil, "interrupt")
+	local stops = {}
+	for _, r in stopper.outbox do
+		if r.act == "interrupt" then table.insert(stops, r.id) end
+	end
+	R.absorb(stopper, stops[1], { status = "refused", gen = "w", at = now, detail = "it waited too long" })
+	R.absorb(stopper, stops[2], { status = "done", gen = "w", at = now })
+	for _, agent in stopper.list.agents do
+		if agent.pane == busy.pane then agent.state, agent.lane, agent.since = "idle", "needs", now end
+	end
+	R.stopped(stopper)
+	local sends = 0
+	for _, r in stopper.outbox do
+		if r.act == "send" then sends += 1 end
+	end
+	T.check("a refused old stop leaves the newer interrupt and send", #stops == 2 and sends == 1, tostring(sends))
+
+	-- An adopted queued send whose window's ack is gone may have arrived: its
+	-- row says unconfirmed, never `not sent`.
+	cx = table.clone(H.cx)
+	cx.pane = 911
+	local saved_row, gone
+	cx.save = function() saved_row = copy(H.block.save(gone)) end
+	gone = H.block.init(cx, {}, nil)
+	R.adopt(gone, copy(away), now)
+	TextEdit.set(Reply.draft(gone.ui, worker, now).buf, "Also check the docs.")
+	R.send(gone, target, nil, "steer")
+	local sent_record = gone.outbox[#gone.outbox]
+	R.absorb(gone, sent_record.id, { status = "queued", gen = "w", at = now, dispatch = { draft = sent_record.id, state = "queued" } })
+	cx.save()
+	H.values[C.window_ack_key(911, "W2")] = nil
+	gone = H.block.init(cx, {}, saved_row)
+	R.adopt(gone, copy(away), now)
+	R.acks(gone, now + 60)
+	local row = gone.ui.drafts[tostring(target)].flights[1]
+	local said = gone.ui.notice and gone.ui.notice.text or ""
+	T.check("a queued send with no ack left is unconfirmed", row.state == "unconfirmed" and not string.find(said, "ot sent", 1, true), row.state .. " / " .. said)
 	T.done()
 end }

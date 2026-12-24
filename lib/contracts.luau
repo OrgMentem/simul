@@ -1854,6 +1854,9 @@ export type Draft = {
 	-- "interrupt and send": the turn was asked to stop; the text goes as a
 	-- plain reply once the agent is at its prompt.
 	stopping: boolean?,
+	-- That stop's record: only its refusal ends the wait (not saved: a reload
+	-- drops the record).
+	stop_id: string?,
 	-- When this roster first saw the agent still working after the stop, so
 	-- a turn that does not stop gives up after TIME.stop_wait_s (not saved).
 	stop_at: number?,

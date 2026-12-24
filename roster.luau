@@ -2136,7 +2136,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		-- "interrupt and send": a turn that did not stop keeps the text unsent.
 		if record.act == "interrupt" and status ~= "done" and record.pane ~= nil then
 			local draft = ui.drafts[tostring(record.pane)]
-			if draft ~= nil and draft.stopping then
+			if draft ~= nil and draft.stopping and draft.stop_id == id then
 				draft.stopping = nil
 			end
 		end
@@ -2415,6 +2415,13 @@ local function sync_acks(roster: Roster, now: number): boolean
 			if record.act == "start" and not unanswered then
 				ack.detail = "Simul reloaded before the answer came. Look for the agent before you try again.";
 				(ack :: any).unknown = true
+			end
+			-- A queued send's record (adopt_outbox) that its window no longer
+			-- answers for: it took the text, so whether it arrived is unknown.
+			for _, draft in roster.ui.drafts do
+				if unanswered and draft.id ~= record.id and Reply.owns(draft, record.id) then
+					ack = { status = "unconfirmed", gen = ack.gen, at = now, dispatch = { draft = record.id } :: any }
+				end
 			end
 			-- A take-back's id is no draft's: `absorb` finds its row.
 			if unanswered or record.act == "recall" or record.act == "start" then
@@ -4943,10 +4950,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		-- The card stays with its agent through the stop and the send
 		-- (`after_stop`): neither moves it as your act (lib/own_moves.luau).
-		if make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true) == nil then
+		local stop = make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true)
+		if stop == nil then
 			return
 		end
 		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
+		draft.stop_id = stop.id
 		draft.held_session = agent.exact_session
 		-- The stop replaces an earlier hold for the turn's end.
 		draft.after_turn = nil

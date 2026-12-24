@@ -214,6 +214,13 @@ printf '%s\n' "$HD" "$AC" > "$f"
 reader "$f" -1 - $big 65536 262144
 check "hidden messages: a role inside details or arguments does not decide the kind" 'body_is "{\"customType\":\"async-result\",\"type\":\"custom_message\"}" "$AC"'
 
+# A /collab guest's prompt goes whole, and one over the line cap is cut as yours is.
+G='{"type":"custom_message","customType":"collab-prompt","content":"hello","display":true,"details":{"from":"Gus"},"attribution":"user","id":"g1"}'
+GBIG='{"type":"custom_message","customType":"collab-prompt","content":"'"$(head -c 800 /dev/zero | tr '\0' x)"'","details":{"from":"Gus"},"id":"g2"}'
+printf '%s\n' "$G" "$GBIG" > "$f"
+reader "$f" -1 - $big 400 262144
+check "guest prompts: whole, cut at the line cap" 'body_is "$G" "$(printf %s "$GBIG" | head -c 401)"'
+
 # IRC wake matching uses only the bounded details id. The entry's id and body stay out.
 IRC='{"type":"custom_message","customType":"irc:incoming","content":"<irc>work</irc>","details":{"from":"412/Helper","progress":false,"id":"notice:\"42","message":"work"},"id":"entry-1"}'
 IRCBIG='{"type":"custom_message","customType":"irc:incoming","details":{"id":"'"$(head -c 800 /dev/zero | tr '\0' x)"'"},"id":"entry-2"}'

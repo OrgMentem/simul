@@ -108,6 +108,7 @@ const LIMIT = {
 	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
 	after_kinds: 4, // kinds of hidden message before a later reply (LIMIT.after_kinds)
 	after_kind: 40, // one such kind (LIMIT.after_kind)
+	guest: 64, // turn.guest (Contracts.read_guest)
 	say: 400,
 	tool: 120,
 	tool_full: 600,
@@ -1019,6 +1020,17 @@ function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefine
 	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || !PEER.test(from) || typeof body !== "string") return;
 	const label = typeof details?.fromLabel === "string" ? clip(details.fromLabel.replace(/[\s\u0085]+/g, " ").trim(), 200) : "";
 	return { origin: label === "" ? { id, from } : { id, from, label }, body };
+}
+
+// The name of the `/collab` guest who wrote a prompt (omp's custom message or
+// its session entry), undefined for every other message. omp attributes it to
+// the user. The guest chose the name, so it proves nothing.
+function guestOf(message: Obj | undefined): string | undefined {
+	if (message?.customType !== "collab-prompt" || message.attribution === "agent") return;
+	const name = str(obj(message.details)?.from);
+	// omp cuts a name at 64 UTF-16 units, which can leave half a character;
+	// the reader rejects a feed with one, or with a control character.
+	return (name === null ? "" : line(name.replace(/[\u0000-\u001f\u007f]|[\ud800-\udfff]/gu, " "), LIMIT.guest)) || "Guest";
 }
 
 // The prompt a receiver gives its omp for a message (FEED.md §9), built from
@@ -2574,6 +2586,7 @@ class Feed {
 	promptFrom: string | null = null;
 	promptEnv: PromptEnv | undefined;
 	startIrc: IrcStart | undefined;
+	guest: string | undefined;
 	// The request this turn works on (`task()` when the turn began), for
 	// readers: a later hand that answers it must not change it.
 	turnTask: string | undefined;
@@ -3153,6 +3166,7 @@ class Feed {
 		this.promptFrom = null;
 		this.promptEnv = undefined;
 		this.startIrc = undefined;
+		this.guest = undefined;
 		this.turnTask = undefined;
 		this.steers = [];
 		this.steerSeq.clear();
@@ -3293,11 +3307,20 @@ class Feed {
 		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
 		else if (message.role === "developer") this.#wentOn("developer");
-		else if (message.role === "custom") {
-			if (message.customType === "irc:incoming") this.heard();
-			this.#wentOn(message.customType);
-		}
+		else if (message.role === "custom") this.#foldCustom(message, at);
 		if (message.role === "assistant" && this.runFresh !== null) this.runFresh = false;
+	}
+
+	// A custom message, or its session entry in a replay. A guest's prompt
+	// starts a turn as yours does; its text is never read as an envelope.
+	#foldCustom(message: Obj, at: number): void {
+		const guest = guestOf(message);
+		if (guest !== undefined) {
+			this.#startTurn(textOf(message.content), at, undefined, undefined, guest);
+			return;
+		}
+		if (message.customType === "irc:incoming") this.heard();
+		this.#wentOn(message.customType);
 	}
 
 	// Another agent's message reached the turn (a steer, an aside, an omp
@@ -3343,7 +3366,7 @@ class Feed {
 		this.#startTurn(text, at, env);
 	}
 
-	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart): void {
+	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
 		this.#newReplies();
 		this.retryCancelled = false;
 		this.turnStarted = at;
@@ -3360,6 +3383,7 @@ class Feed {
 		this.bashHands.clear();
 		this.promptEnv = env;
 		this.startIrc = irc;
+		this.guest = guest;
 		if (this.promptEnv !== undefined) this.#asked(this.promptEnv);
 		this.turnTask = this.task();
 		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
@@ -3377,7 +3401,7 @@ class Feed {
 		this.sayAt = null;
 		this.needsYou = null;
 		this.askCalls.clear();
-		this.promptFrom = irc === undefined ? PREFIX.exec(text)?.[1] ?? null : null;
+		this.promptFrom = irc === undefined && guest === undefined ? PREFIX.exec(text)?.[1] ?? null : null;
 		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
 	}
 
@@ -3661,8 +3685,10 @@ class Feed {
 			let entry = obj(sm?.getLeafEntry?.());
 			for (let hops = 0; entry && hops < AFTER_WALK; hops += 1) {
 				const message = obj(entry.message);
-				if (entry.type === "custom_message") kinds.push(entry.customType);
-				else if (entry.type === "message" && message) {
+				if (entry.type === "custom_message") {
+					if (guestOf(entry) !== undefined) return null;
+					kinds.push(entry.customType);
+				} else if (entry.type === "message" && message) {
 					if (message.role === "assistant") {
 						const stop = message.stopReason;
 						if ((stop === "stop" || stop === "length") && !(ts !== null && message.timestamp === ts)) {
@@ -4022,7 +4048,7 @@ class Feed {
 		}
 		let userSince = 0;
 		for (let i = index + 1; i < branch.length; i += 1) {
-			if (branch[i]?.type === "message" && obj(branch[i].message)?.role === "user") userSince += 1;
+			if (isUserEntry(branch[i]) || guestOf(branch[i]) !== undefined) userSince += 1;
 		}
 		const parent = str(entry.parentId);
 		const undo = userSince === 0 && parent !== null && this.ctx.sessionManager?.getEntry?.(parent) != null ? "ok" : "none";
@@ -4479,8 +4505,7 @@ class Feed {
 			} else if (entry.type === "custom_message") {
 				owners.clear();
 				this.#refresh = null;
-				if (entry.customType === "irc:incoming") this.heard();
-				this.#wentOn(entry.customType);
+				this.#foldCustom(entry, at);
 			} else if (entry.type === "compaction") {
 				owners.clear();
 				this.compaction(at);
@@ -4631,6 +4656,7 @@ class Feed {
 				prompt_env: this.steers.at(-1) ?? this.promptEnv,
 				start_env: this.promptEnv,
 				start_irc: this.startIrc,
+				guest: this.guest,
 				task: this.turnTask ?? null,
 				re_question: this.turnReQuestion ?? null,
 				steers: this.steers.map(steer => ({ ...steer })),
@@ -4737,7 +4763,7 @@ class Feed {
 		doc.rev = this.#rev;
 		doc.changed_at = round3(this.#changedAt);
 		let text = JSON.stringify(doc);
-		const cutPrompt = doc.turn.start_irc === undefined ? clipPrompt : clip;
+		const cutPrompt = doc.turn.start_irc === undefined && doc.turn.guest === undefined ? clipPrompt : clip;
 		const steps: Array<() => void> = [
 			() => { if (doc.turn.last) delete doc.turn.last.by_user; },
 			() => { for (const item of doc.turn.items) delete item.out; },
@@ -4827,6 +4853,7 @@ type FeedDoc = {
 		hands?: Array<{ to: number; at: number }>;
 		prompt?: unknown;
 		start_irc?: IrcStart;
+		guest?: string;
 		answers?: unknown;
 		answers_at?: unknown;
 		answers_timed_out?: unknown;
@@ -5495,7 +5522,7 @@ export default function simulFeed(pi: FeedApi) {
 			const found = activeCompaction(ctx);
 			if (!found) { notify("Simul: this branch has no compaction to undo."); return; }
 			const { branch, index, entry } = found;
-			if (branch.slice(index + 1).some(e => e.type === "message" && obj(e.message)?.role === "user")) {
+			if (branch.slice(index + 1).some(e => isUserEntry(e) || guestOf(e) !== undefined)) {
 				notify("Simul: cannot undo this compaction because a user message follows it. No context changed.");
 				return;
 			}

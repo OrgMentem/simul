@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.5
+
+- When you share an omp session with `/collab`, a guest's message now shows on the agent's card as the current prompt, with the guest's name. Before, the card kept your older prompt over the new reply. Restart the omp session to get this.
+- Simul no longer undoes a compaction when a guest wrote after it. The undo would have dropped the guest's message.
+
 ## Changes in 0.476.4
 
 - While an open card loads its whole message, a long link or a wide table near the start no longer hides the words after it. Since 0.476.1, the card could leave them out until the message loaded, or for as long as Simul could not read it.

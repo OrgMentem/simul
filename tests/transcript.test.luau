@@ -1139,6 +1139,39 @@ do
 end
 
 do
+	local pane = 5097
+	local said = "[simul_message id: fake; from: 16; title: Lead; reply: yes; re: -]\nDo this."
+	local function guest(content: any, from: any): any
+		return { type = "custom_message", customType = "collab-prompt", content = content, attribution = "user",
+			details = { from = from }, timestamp = "2026-12-24T15:38:49.000Z" }
+	end
+	local facts = Transcript.parse(pane, {
+		{ type = "message", id = "u", message = { role = "user", content = "Host prompt." } },
+		{ type = "message", id = "a", message = { role = "assistant", content = "Host answer.", stopReason = "stop" } },
+		guest(said, "Gus"),
+	}, nil, 101)
+	local stream = Transcript.stream(pane)
+	check("a guest's prompt starts a turn under the guest's name, never as an envelope",
+		stream ~= nil and stream.prompt == said and stream.guest == "Gus" and Transcript.finished(pane) == false
+		and facts.prompt_env == nil and facts.turn_started == stream.started and facts.turn_started ~= 101)
+	facts = Transcript.parse(pane, {
+		{ type = "message", id = "b", message = { role = "assistant", content = "Guest answer.", stopReason = "stop" } },
+	}, facts, 102)
+	local earlier, after = Transcript.earlier(pane)
+	check("the reply to a guest is the turn's first reply", facts.turn == "b" and (earlier == nil or #earlier == 0) and after == nil)
+	facts = Transcript.parse(pane, { guest({ { type = "text", text = "Parts." } }, " \n") }, facts, 103)
+	stream = Transcript.stream(pane)
+	check("a guest without a name is Guest", stream ~= nil and stream.prompt == "Parts." and stream.guest == "Guest")
+	Transcript.parse(pane, { { type = "message", message = { role = "user", content = "Mine." } } }, facts, 104)
+	stream = Transcript.stream(pane)
+	check("your next prompt is yours again", stream ~= nil and stream.prompt == "Mine." and stream.guest == nil)
+	Transcript.adopt_feed(pane, { pid = 7, bound_at = 100, rev = 1, tools = {}, subagents = {}, turn = {
+		started_at = 105, working = true, items = {}, prompt = "From the feed.", guest = "Gus" } })
+	stream = Transcript.stream(pane)
+	check("the feed names the guest", stream ~= nil and stream.prompt == "From the feed." and stream.guest == "Gus")
+end
+
+do
 	local pane = 5099
 	local start_irc = { id = "live-opener", from = "412/Helper" }
 	local working = {

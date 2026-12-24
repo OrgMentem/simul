@@ -3023,7 +3023,7 @@ html.tn-touch .ar-card.is-open {
 	mask-image: linear-gradient(180deg, #000 60%, transparent);
 }
 .ar-prompt-meta > .sf-icon { width: 11px; height: 11px; margin-left: 4px; }
-/* Another agent's prompt: left, neutral, with their name. */
+/* Another agent's or a guest's prompt: left, neutral, with their name. */
 .ar-prompt.is-agent {
 	align-items: flex-start;
 	& .ar-prompt-b {

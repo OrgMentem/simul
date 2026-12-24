@@ -227,6 +227,17 @@ do
 end
 
 do
+	local value: any = sample()
+	value.turn.start_env = nil
+	value.turn.guest = "Gus"
+	check("a guest's turn validates", Feed.validate(value, PATH) ~= nil)
+	for _, bad in { false, "", string.rep("x", 65), "A\nB" } :: { any } do
+		value.turn.guest = bad
+		check("a malformed guest name rejects the feed", Feed.validate(value, PATH) == nil)
+	end
+end
+
+do
 	local steer = { id = "st_1", from_pane = 4, from_title = "Lead", expects_reply = true }
 	local value = sample()
 	value.turn.steers = { steer }

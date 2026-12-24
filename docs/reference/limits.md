@@ -497,6 +497,8 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   another agent's steer, goes when you rewind, as with omp's own page.
 - omp's filter (`f` in omp's pane) is not on the page. Open it in omp's pane.
 - The rewind page reads agents in this Tern window only.
+- The rewind page does not list the prompts of `/collab` guests. A rewind to
+  a message before such a prompt takes the prompt out too.
 - Simul tells omp by the program of the pane's command line. It skips shell
   setup, such as `cd /work && omp`, but not a wrapper script that starts omp
   under another name.

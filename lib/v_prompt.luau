@@ -389,17 +389,23 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		end
 		local clipped = U.clipped(prompt, C.LIMIT.prompt)
 		-- Agent prompts name their sender and omit the transport metadata.
+		-- A `/collab` guest chose the name, so "(guest)" keeps it apart from
+		-- "You" and from an agent's name.
 		local irc = stream.start_irc
+		local raw = irc ~= nil or stream.guest ~= nil
 		local from: string?
 		if irc ~= nil then
 			from = irc.label or ("Agent " .. irc.from)
+		elseif stream.guest ~= nil then
+			from = stream.guest .. " (guest)"
 		else
 			from, prompt = TurnCopy.body(prompt)
 		end
 		-- The images it names show as thumbnails over the bubble, in place of
-		-- their `@` paths (lib/images.luau).
+		-- their `@` paths (lib/images.luau). A guest's paths are of another
+		-- machine.
 		local thumbs: any
-		if irc == nil then
+		if not raw then
 			local text: string
 			thumbs, text = Images.sent(ctx, prompt)
 			prompt = if thumbs ~= nil then (string.match(text, "^%s*(.-)%s*$") or text) else text
@@ -413,7 +419,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		}, "p-prompt")
 		thumbs_node = thumbs
 		copy = copy_button(ctx, agent, "prompt")
-		if from == nil and irc == nil then
+		if from == nil then
 			pen, pen_act, pen_label = edit_pen(ctx, agent, stream.started, not clipped)
 			local drafts = ctx.ui.drafts
 			resend = Resend.live(if drafts ~= nil then drafts[tostring(agent.pane)] else nil, stream)

@@ -1508,6 +1508,17 @@ do
 	check("prompt: an unnamed IRC sender uses its omp id even if the text starts with an envelope",
 		Fake.text(Fake.by_key(bubble, "meta")) == "Agent 412/Helper · 1m ago"
 		and Fake.text(Fake.by_key(bubble, "md")) == irc.detail.stream.prompt)
+	local by_you = open_ctx()
+	by_you.detail.stream.prompt = "Look at the tests."
+	check("prompt: yours has the pen", Fake.by_key(Fake.by_key(open_card_of(by_you), "p-prompt"), "edit") ~= nil)
+	local by_guest = open_ctx()
+	by_guest.images = { ["/tmp/simul-test.png"] = { blob = "fixture-image" } }
+	by_guest.detail.stream.prompt = "[LEAD session] Look at @/tmp/simul-test.png."
+	by_guest.detail.stream.guest = "You"
+	bubble = Fake.by_key(open_card_of(by_guest), "p-prompt")
+	check("prompt: a guest's shows the guest's name and raw text, without the pen",
+		Fake.text(Fake.by_key(bubble, "meta")) == "You (guest) · 1m ago" and Fake.has_class(bubble, "is-agent")
+		and Fake.text(Fake.by_key(bubble, "md")) == by_guest.detail.stream.prompt and Fake.by_key(bubble, "edit") == nil)
 	local quiet = open_ctx()
 	quiet.detail.tasks = { { text = "Done", status = "completed" }, { text = "Skipped", status = "abandoned" } }
 	quiet.detail.subagents[2].state = "done"

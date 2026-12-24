@@ -2,7 +2,8 @@
 # omp's usage as a Simul layer provider (the contract:
 # docs/reference/layer-providers.md). Simul writes the card folders on stdin;
 # this answers, per folder that omp ran in, every value it has as a col, from
-# omp's stats index (~/.omp/stats.db): the cost, sessions, failed requests,
+# omp's stats index (stats.db, of the active omp profile or XDG data folder,
+# else ~/.omp/stats.db; OMP_STATS_DB names another): the cost, sessions, failed requests,
 # the change in cost on the window before, tokens, requests, the last
 # request, and the spend per hour (24h) or per day (7d, 30d). You pick which
 # of them a card shows in the layer's sheet. The window is an option (24h,
@@ -33,7 +34,18 @@ umask 077
 command -v sqlite3 >/dev/null 2>&1 || { echo "sqlite3 is not on the PATH" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "jq is not on the PATH" >&2; exit 1; }
 
-DB=${OMP_STATS_DB:-$HOME/.omp/stats.db}
+DB=${OMP_STATS_DB:-}
+if [ -z "$DB" ]; then
+	# The layer entry is usually a symlink from ~/.config/simul/layers.
+	# A copy without Simul's tools beside it reads the default index.
+	self=$(realpath "$0") || exit 1
+	helper=${self%/*}/../tools/omp-agent-dir.sh data=$HOME/.omp
+	if [ -f "$helper" ]; then
+		. "$helper"
+		data=$(omp_agent_dir --data) || exit 1
+	fi
+	DB=$data/stats.db
+fi
 SYNC_S=20
 
 fail() { echo "$1" >&2; exit 1; }

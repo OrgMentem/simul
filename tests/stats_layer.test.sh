@@ -113,4 +113,28 @@ got=$(q tmp '([.dirs[] | .vals.cost] == [3, 3]) and .totals[0].value == "$3"')
 [ "$got" = true ] || fail "tmp: $got: $(cat "$tmp/tmp.out")"
 ok "a folder under TMPDIR gets the rows of its TMPDIR and /tmp names; the totals count them once"
 
+# Without OMP_STATS_DB the index is where omp puts it: the profile's, or the
+# XDG data folder's. The provider runs through a link, as from the layers folder.
+mkdir -p "$home/.omp/profiles/work" "$tmp/xdg/omp/profiles/work" "$tmp/layers"
+ln -s "$provider" "$tmp/layers/omp"
+index() { # FILE COST
+	HOME="$home" sqlite3 -init /dev/null "$1" "CREATE TABLE messages (folder TEXT, session_file TEXT, agent_type TEXT, timestamp INTEGER,
+		stop_reason TEXT, cost_total REAL, total_tokens INTEGER);
+		INSERT INTO messages VALUES ('-w-edge', 's', 'main', $(at -60), 'stop', $2, 1);" >/dev/null
+}
+index "$home/.omp/stats.db" 1
+index "$home/.omp/profiles/work/stats.db" 9
+index "$tmp/xdg/omp/profiles/work/stats.db" 7
+cost() { # ENV...: the total cost the linked provider reads.
+	printf '{"simul_layer":1,"dirs":["%s"]}' "$home/w/edge" \
+		| env -i HOME="$home" OMP_STATS_NO_SYNC=1 PATH=/usr/bin:/bin "$@" "$tmp/layers/omp" | jq -r '.totals[0].value'
+}
+got="$(cost) $(cost OMP_PROFILE=work) $(cost OMP_PROFILE=work XDG_DATA_HOME="$tmp/xdg") $(cost OMP_PROFILE=work OMP_STATS_DB="$home/.omp/stats.db")"
+[ "$got" = '$1 $9 $7 $1' ] || fail "index place: $got"
+ok "the index of the omp profile and of the XDG data folder; OMP_STATS_DB comes first"
+rm "$tmp/layers/omp" && cp "$provider" "$tmp/layers/omp"
+got=$(cost)
+[ "$got" = '$1' ] || fail "a copied provider: $got"
+ok "a copy without Simul's tools reads the default index"
+
 echo "all checks passed"

@@ -309,18 +309,16 @@ check "a linked parent folder still asks for host consent" $([ "$rc" = 1 ] && [ 
 		kill "$holder"; wait "$holder" 2>/dev/null
 	}
 	save() { printf '%s\n' "$outside" >"$reg.swp" && mv "$reg.swp" "$reg"; }
-	left() { ls -A "$dir" "$q" | grep -cE '\.tmp$|^[0-9]+\.json$|spheres-write|lock'; }
+	left() { ls -A "$dir" "$q" | grep -cE '\.tmp$|^[0-9]+\.json$|spheres-write|spheres-prior|lock'; }
 	outside='{"version":2,"owner":"tools","spheres":[{"name":"typed"}]}'
 	printf '%s\n' '{"version":2,"owner":"tools","spheres":[]}' >"$tmp/start"
-	mkdir -p "$tmp/private"
-	export TMPDIR=$tmp/private
 	window_reg=$reg
 
 	cp "$tmp/start" "$reg"
 	before=$(left)
 	window present save
 	check "a save during the history record: exit 4 and the save stays ($rc)" $([ "$rc" = 4 ] && [ "$(cat "$reg")" = "$outside" ] && echo 0 || echo 1)
-	check "a save during the history record: no record, temp file or lock left" $([ "$(left)" = "$before" ] && [ -z "$(ls -A "$TMPDIR")" ] && echo 0 || echo 1)
+	check "a save during the history record: no record, temp file or lock left" $([ "$(left)" = "$before" ] && echo 0 || echo 1)
 
 	rm -f "$reg"
 	window absent save
@@ -328,7 +326,7 @@ check "a linked parent folder still asks for host consent" $([ "$rc" = 1 ] && [ 
 
 	rm -f "$reg"
 	window absent true
-	check "a first write with history still creates the file ($rc)" $([ "$rc" = 0 ] && [ -f "$reg" ] && [ -z "$(ls -A "$TMPDIR")" ] && echo 0 || echo 1)
+	check "a first write with history still creates the file ($rc)" $([ "$rc" = 0 ] && [ -f "$reg" ] && ! ls -A "$dir" | grep -q spheres-prior && echo 0 || echo 1)
 
 	cp "$tmp/start" "$tmp/one.json"; cp "$tmp/start" "$tmp/two.json"
 	window_reg=$dir/repointed.json
@@ -338,6 +336,19 @@ check "a linked parent folder still asks for host consent" $([ "$rc" = 1 ] && [ 
 	rm -f "$q/enabled"
 	exit $fail
 ) || fail=1
+
+# The writer needs no temp folder of the session.
+t=$(newtmp '{"v":10}')
+printf '%s\n' '{"v":9}' >"$reg"
+printf '%s\n' '{"v":9}' | TMPDIR=$tmp/gone sh "$SCRIPT" "$reg" "$lock" "$t" present
+check "a TMPDIR that is gone does not stop a write" $([ $? = 0 ] && [ "$(cat "$reg")" = '{"v":10}' ] && echo 0 || echo 1)
+
+# A new file takes its place in one step. A writer that dies between a link and its unlink leaves two names.
+printf '%s\n' 'package SimulTestKillLink; BEGIN { *CORE::GLOBAL::link = sub ($$) { CORE::link($_[0], $_[1]); kill "KILL", $$ } } 1;' >"$tmp/SimulTestKillLink.pm"
+rm -f "$reg"
+t=$(newtmp '{"v":11}')
+PERL5LIB=$tmp PERL5OPT=-MSimulTestKillLink sh "$SCRIPT" "$reg" "$lock" "$t" absent </dev/null
+check "a new file is published with one name" $([ $? = 0 ] && [ "$(perl -e 'print((stat shift)[3])' "$reg")" = 1 ] && echo 0 || echo 1)
 
 # The Luau wrapper holds the shared JSON fixtures, byte for byte.
 check "tests/fixtures/spheres/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/spheres/wrap.sh | cmp -s - tests/fixtures/spheres/fixtures.luau && echo 0 || echo 1)

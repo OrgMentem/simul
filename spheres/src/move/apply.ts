@@ -15,7 +15,7 @@ import { adoptionInMove, JournalBusy, save as saveKitState, withJournal, type Op
 import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
-import { abortIntent, recordIntent, recordLanded, withImageQueue } from "../kit/policy-image";
+import { abortIntent, dropImage, recordIntent, recordLanded, withImageQueue } from "../kit/policy-image";
 import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, KitBridgeLinkConflict, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
@@ -658,9 +658,9 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 						save(file, j);
 						hook("allocated:kit-policy");
 					}); } catch (error) { abortIntent(image); throw error; }
-					// A write that did not rename removes its own record.
-					if (!ok) abortIntent(image);
-					else recordLanded(image);
+					// False proves that there was no rename. The temp file is gone, so drop the record itself.
+					if (ok) recordLanded(image);
+					else if (image) dropImage(image.file);
 					return ok;
 				});
 				if (!published) {

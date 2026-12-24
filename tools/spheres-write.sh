@@ -321,13 +321,14 @@ trap 'exit 1' HUP INT TERM
 tmp=$3
 mode=$4
 [ -f "$tmp" ] || fail 1 "no temp file $tmp"
-# The prior text is compared more than once, so it stays in a private file.
-prior=$(mktemp "${TMPDIR:-/tmp}/simul-spheres-prior.XXXXXXXX") && cat >"$prior" || fail 1 "could not keep the prior text"
 policy_file "$1" || fail 1 "could not read the stable policy entry"
 reg=$(resolve_path "$selected") || fail 1 "could not follow $selected"
 fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
 [ ! -e "$fence" ] || check_kit_policy
 [ -d "${reg%/*}" ] || mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
+# The prior text is compared more than once, so it stays in a private file, beside the policy like the other
+# temp files of this write.
+prior=$(mktemp "${reg%/*}/.spheres-prior.XXXXXXXX") && cat >"$prior" || fail 1 "could not keep the prior text"
 lock=$reg.lock
 acquire
 policy_file "$1" || fail 4 ""
@@ -381,7 +382,7 @@ if [ -f "${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images
 fi
 # The policy keeps its mode (0600 when new), and its data and the rename reach the disk. The steps above can take
 # seconds, and an editor holds no lock: the last compare and the rename are one process, after the sync.
-perl -MIO::Handle -MErrno=EEXIST -e '
+perl -MIO::Handle -MErrno=EEXIST -MPOSIX=uname -e '
 	my ($candidate, $reg, $prior, $mode, $selected) = @ARGV;
 	$SIG{__DIE__} = sub { warn @_; exit 1 };
 	sub bytes { open(my $f, "<:raw", $_[0]) or return undef; local $/; return scalar(<$f>) // ""; }
@@ -391,9 +392,18 @@ perl -MIO::Handle -MErrno=EEXIST -e '
 	$f->sync or die "fsync: $!\n";
 	my $conflict = 0;
 	if ($mode eq "absent") {
-		# A link cannot replace a file that appeared.
+		# Neither an exclusive rename nor a link replaces a file that appeared. The rename comes first: a death
+		# between a link and its unlink would leave a file with two names, which Kit refuses.
+		my $arch = (uname())[4];
+		my ($number, $cwd, $flag) = $^O eq "darwin" ? (488, -2, 4)
+			: $^O eq "linux" && $arch eq "x86_64" ? (316, -100, 1)
+			: $^O eq "linux" && $arch eq "aarch64" ? (276, -100, 1) : ();
+		if (defined $number) {
+			exit 0 if syscall($number, $cwd, $candidate, $cwd, $reg, $flag) == 0;
+			exit 4 if $! == EEXIST;
+		}
 		if (link($candidate, $reg)) { unlink $candidate; exit 0; }
-		$conflict = $! == EEXIST || -e $reg || -l $reg; # else a volume with no hard links
+		$conflict = $! == EEXIST || -e $reg || -l $reg; # else a volume that has neither
 	} else {
 		# A link that now names another file, or one in place of the file, is a change too.
 		my @named = stat $selected;

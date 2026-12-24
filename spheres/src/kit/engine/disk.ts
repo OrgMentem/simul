@@ -286,13 +286,21 @@ export function exchange(from: string, to: string) {
  * `file` still holds it. An editor takes no lock, so call this after all other work. False: nothing was written. */
 export function replaceFile(temp: string, file: string, expected: string | Uint8Array | null): boolean {
 	if (expected === null) {
+		// Neither an exclusive rename nor a link replaces a file that appeared. The rename comes first: a death
+		// between a link and its unlink would leave a file with two names, which Kit refuses.
 		try {
-			// A link cannot replace a file that appeared.
+			renameNew(temp, file);
+			return true;
+		} catch (error) {
+			if (!exists(temp)) throw error;
+			if (exists(file)) return false;
+		}
+		try {
 			fs.linkSync(temp, file);
 			fs.unlinkSync(temp);
 			return true;
 		} catch (error) {
-			// Else a volume with no hard links.
+			// Else a volume that has neither.
 			if (errno(error) === "EEXIST" || exists(file)) return false;
 		}
 	} else {

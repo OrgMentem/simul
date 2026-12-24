@@ -373,6 +373,8 @@ test.each([false, true])("a save from outside during the move's spheres write st
 		kit(["apply", setup.id, setup.effect, "--yes"]);
 	}
 	const move = f.plan();
+	const images = path.join(f.home, "state/simul/kit-journal/policy-images");
+	if (withKit) put(path.join(images, "enabled"), { version: 1, snapshot: "start" });
 	// An editor saves after the writer syncs its temp file, the last step before its compare.
 	const save = path.join(f.root, "outside-save.ts");
 	put(save, `const fs = require("node:fs"), path = require("node:path"), file = ${JSON.stringify(f.spheres)};
@@ -390,6 +392,9 @@ fs.fsyncSync = (fd: number) => {
 	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
 	expect(policy.note).toBe("typed");
 	expect(policy.spheres[0].projects_folder).toBe(f.to);
+	// The refused write leaves no record of a text that was never live.
+	if (withKit) expect(fs.readdirSync(images).filter(name => /^\d+\.json$/.test(name))
+		.map(name => JSON.parse(fs.readFileSync(path.join(images, name), "utf8")).state)).toEqual(["landed"]);
 });
 
 test("Kit does not rewrite a spheres file that holds a key twice", () => {

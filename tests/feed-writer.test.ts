@@ -171,6 +171,7 @@ try {
 	const schema = { optional() { return this; }, default(_value: boolean | string) { return this; } };
 	const executed: string[][] = [];
 	let inspectFails = false;
+	let spawnKilled = false;
 	let pane7Session = "/a.jsonl";
 	// The first prompts that spawned omps took; while false, a spawned omp takes none (it lacks Simul).
 	const spawnTaken: Record<string, unknown>[] = [];
@@ -289,6 +290,7 @@ try {
 			assert.equal(command, "tern");
 			executed.push(args);
 			if (args[0] === "new" || args[0] === "split") {
+				if (spawnKilled) return { code: 0, stderr: "", stdout: "", killed: true };
 				childTakes();
 				return { code: 0, stderr: "", stdout: spawnStdout ?? JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			}
@@ -1769,6 +1771,21 @@ try {
 		assert.equal(await guard(command), undefined, command);
 	}
 	console.log("ok   simul_spawn guard: tern new, split, run and send that start a new omp are blocked; a resume and other commands pass");
+	for (const command of ['p="$(tern new tab --json -- omp | jq .block)"', 'echo "got $(tern run 11 "omp")"', "tern new tab -- zsh -l -c 'omp'",
+		"tern new tab -- zsh -i -c omp", "bash -c 'tern new tab -- omp'", "eval 'tern new tab -- omp'", "tern run 9 $'omp'",
+		"((n=1<<4)); tern new tab -- omp", "n=$((1<<4))\ntern new tab -- omp", "tern new tab -- omp --profile work"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
+	}
+	for (const command of ["tern new tab -- omp --version", "tern run 11 'omp --help'", "tern send 11 text 'omp update'", "tern new tab -- omp usage",
+		"tern split 7 right -- omp --profile work stats", "git commit -m \"$(cat <<'EOF'\nit's: tern new tab -- omp\nEOF\n)\"",
+		"TERN_CONFIG_DIR=/x bash -c 'tern new tab -- omp'", "echo '$(tern new tab -- omp)'"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	// The pane guard reads the same forms.
+	for (const command of ["{ tern send 9 text hi; }", "env A=1 tern send 9 text hi", "timeout 5 tern run 9 ls", "bash -c 'tern send 9 text hi'"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_message/, command);
+	}
+	console.log("ok   simul_spawn guard: omp behind quoting, a nested shell or $(…) is blocked; omp's help, version and subcommands pass");
 	// A launcher's options and their values do not hide omp (`env -u NAME`, `nice -n N`, `sudo -u USER`);
 	// an option value named omp is not the command.
 	for (const command of ["tern new tab -- env -u PATH omp", "tern split 7 right -- env -u PATH omp hi", "tern new tab -- nice omp",
@@ -1886,8 +1903,14 @@ try {
 	const taskedResume = record(record(await spawnTool.execute("s7", { resume: "01a1", prompt: "Go on", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
 	assert.deepEqual(spawnTaken.at(-1), { id: taskedResume.id, from_pane: 7, from_title: "Sender; [世界]", kind: "task", expects_reply: true, body: "Go on" });
 	assert.equal(taskedResume.delivered, true);
-	await assert.rejects(spawnTool.execute("s7b", { resume: "receiver", reports_to: "me" }, undefined, undefined, spawnCtx), /already open in a pane/);
+	await assert.rejects(spawnTool.execute("s7b", { resume: "receiver", reports_to: "me" }, undefined, undefined, spawnCtx), /an open session matches receiver/);
 	await assert.rejects(spawnTool.execute("s7c", { resume: "a b", reports_to: "me" }, undefined, undefined, spawnCtx), /not an omp session id/);
+	// omp takes a prefix of the id or of the file name, without case; an id is never an option.
+	await assert.rejects(spawnTool.execute("s7e", { resume: "RECEIVER-B", reports_to: "me" }, undefined, undefined, spawnCtx), /already open in a pane/);
+	await assert.rejects(spawnTool.execute("s7f", { resume: "Recei", reports_to: "me" }, undefined, undefined, spawnCtx), /an open session matches Recei\. Give the full session id/);
+	await assert.rejects(spawnTool.execute("s7g", { resume: "--no-session", reports_to: "me" }, undefined, undefined, spawnCtx), /not an omp session id/);
+	const both = await Promise.allSettled(["s7h", "s7i"].map(call => spawnTool.execute(call, { resume: "01a19999", reports_to: "user" }, undefined, undefined, spawnCtx)));
+	assert.deepEqual(both.map(result => result.status), ["fulfilled", "rejected"], "one session is resumed once at a time");
 	await assert.rejects(spawnTool.execute("s7d", { reports_to: "me" }, undefined, undefined, spawnCtx), /prompt is empty/);
 	console.log("ok   simul_spawn resume: reopens a session with its lineage, takes an optional prompt, refuses a session open in a pane");
 	// A new omp without Simul never takes its first prompt; the call says so (here at once: the call was cancelled).
@@ -1910,6 +1933,14 @@ try {
 		fs.rmSync(kept);
 	}
 	spawnStdout = undefined;
+	// A stopped call (abort, timeout) may have made the pane.
+	spawnKilled = true;
+	const stopped = await spawnTool.execute("s8c", { prompt: "Kept", reports_to: "me" }, undefined, undefined, spawnCtx).then(() => "", err => String(err));
+	spawnKilled = false;
+	assert.match(stopped, /was stopped before it ended, so the pane may exist and take its first prompt, message [a-f0-9]{16}\. Check the panes \(tern inspect\)/);
+	const waiting = path.join(dir, "inbox", ".spawn", `${/message ([a-f0-9]{16})/.exec(stopped)![1]}.json`);
+	assert.ok(fs.existsSync(waiting), "the first prompt waits for the pane that may exist");
+	fs.rmSync(waiting);
 	childStarts = true;
 	console.log("ok   simul_spawn: a tern success with no pane id in its output keeps the first prompt and says the pane may exist");
 	message("toolResult", [], { toolName: "simul_spawn", details: spawnDetails });
@@ -2977,6 +3008,16 @@ try {
 		childHandlers.get("tool_execution_end")!({ toolName: "simul_message", isError: true,
 			result: { details: { id: "child-failed", to: 9, expects_reply: false } } }, childCtx);
 		assert.deepEqual(flush().turn.hands.map(h => h.id), ["child-end", "child-message"]);
+	});
+	await regression("a report lost to a failed tern inspect leaves a note in the worker", async () => {
+		const before = customs.length;
+		inspectFails = true;
+		message("user", "[simul_message id: ask8; from: 16; title: LEAD; reply: yes; re: -]\nAnd another.");
+		message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+		emit("agent_end", {});
+		await new Promise(resolve => setTimeout(resolve, 500));
+		inspectFails = false;
+		assert.match(JSON.stringify(customs.slice(before)), /Your report to pane 16 was not sent: inspect unavailable/);
 	});
 	await regression("a subagent has neither simul_spawn nor simul_message, and its bash guard says why", async () => {
 		const subHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();

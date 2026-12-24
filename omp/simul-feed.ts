@@ -1432,7 +1432,7 @@ function fullOf(value: unknown): string | null {
 	return null;
 }
 
-const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time", "{", "}"]);
 
 // The simple commands of this shell line, each as its words, in execution
 // order; null when the line cannot be read (an unclosed quote, or with
@@ -1440,8 +1440,12 @@ const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "un
 // (`<<EOF`, `<<-'EOF'`) leaves the words of its command, and its body is
 // skipped as data, except where a shell reads it as its script (`bash <<EOF`):
 // that body's commands follow.
-function shellCommands(command: string, textOnly: boolean): string[][] | null {
+// `sub` reads a `$(…)` from `sub.at`, to its unmatched `)`, and leaves its index in `sub.at`.
+function shellCommands(command: string, textOnly: boolean, sub?: { at: number }): string[][] | null {
 	const out: string[][] = [];
+	// The open `(` of a `sub`, and the end of the last `((…))`, in which `<<` is a shift.
+	let parens = 0;
+	let arithmetic = -1;
 	let words: string[] = [];
 	let word: string | null = null;
 	// The here-docs of this line whose bodies start after its newline, and the words of each one's command.
@@ -1458,16 +1462,31 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 		words = [];
 	};
 	const n = command.length;
-	let i = 0;
+	let i = sub?.at ?? 0;
 	while (i < n) {
 		const c = command[i];
+		if (c === "(" && command[i + 1] === "(" && i > arithmetic) {
+			let depth = 0;
+			for (let j = i; j < n; j += 1) {
+				if (command[j] === "(") depth += 1;
+				else if (command[j] === ")" && --depth === 0) {
+					if (command[j - 1] === ")") arithmetic = j;
+					break;
+				}
+			}
+		}
+		if (sub !== undefined && c === "(") parens += 1;
+		if (sub !== undefined && c === ")" && parens-- === 0) {
+			sub.at = i;
+			break;
+		}
 		if (textOnly && c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
 			// A here-string (`<<< word`): its word stays with the command.
 			word = (word ?? "") + "<<<";
 			i += 3;
 			continue;
 		}
-		if (textOnly && c === "<" && command[i + 1] === "<") {
+		if (textOnly && c === "<" && command[i + 1] === "<" && i > arithmetic) {
 			endWord();
 			i += 2;
 			const tabs = command[i] === "-";
@@ -1523,6 +1542,20 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 			const escaped = i + 1 < n ? command[i + 1] : "";
 			if (escaped !== "\n") word = (word ?? "") + escaped;
 			i += 2;
+		} else if (c === "$" && command[i + 1] === "'") {
+			// `$'…'`: a backslash escapes in it.
+			let text = "";
+			let j = i + 2;
+			for (; j < n && command[j] !== "'"; j += 1) {
+				if (command[j] !== "\\") text += command[j];
+				else {
+					const next = command[++j] ?? "";
+					text += next === "n" ? "\n" : next === "r" ? "\r" : next === "t" ? "\t" : next;
+				}
+			}
+			if (j >= n) return null;
+			word = (word ?? "") + text;
+			i = j + 1;
 		} else if (c === "'") {
 			let close = command.indexOf("'", i + 1);
 			if (close < 0) return null;
@@ -1537,6 +1570,15 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 				if (ch === "\\" && (after === '"' || after === "\\" || after === "$" || after === "`")) {
 					parts += after;
 					j += 2;
+					continue;
+				}
+				// A `$(…)` in quotes runs its commands too.
+				const inner = { at: j + 2 };
+				const ran = ch === "$" && after === "(" ? shellCommands(command, textOnly, inner) : null;
+				if (ran !== null && command[inner.at] === ")") {
+					out.push(...ran);
+					parts += command.slice(j, inner.at + 1);
+					j = inner.at + 1;
 				} else {
 					parts += ch;
 					j += 1;
@@ -1573,10 +1615,12 @@ function commandHead(words: string[]): number {
 }
 
 // Every `tern run|send <pane>` in this shell line, in execution order.
-function handsOf(command: string, textOnly = false): number[] {
+function handsOf(command: string, textOnly = false, depth = 0): number[] {
 	const found: number[] = [];
-	for (const words of shellCommands(command, textOnly) ?? []) {
-		const i = commandHead(words);
+	for (const given of shellCommands(command, textOnly) ?? []) {
+		const { words, at: i } = commandName(given);
+		const script = scriptOf(words, i);
+		if (script !== null && depth < 3) found.push(...handsOf(script, textOnly, depth + 1));
 		const verb = words[i + 1];
 		const pane = words[i + 2];
 		if (
@@ -1687,6 +1731,33 @@ function commandName(words: string[]): { words: string[]; at: number; sets: stri
 	return { words, at: i, sets };
 }
 
+// The shell text that this command runs: the `-c` script of a shell, also after
+// other options (`zsh -l -c '…'`, combined `-lc`) and not when it only reads the
+// script (`bash -nc '…'`), or the words of `eval`.
+function scriptOf(words: string[], at: number): string | null {
+	if (words[at] === "eval") return words.slice(at + 1).join(" ");
+	if (words[at] === undefined || !SHELLS.has(path.basename(words[at]))) return null;
+	let command = false;
+	for (let i = at + 1; i < words.length; i += 1) {
+		const word = words[i];
+		if (!/^[-+]./.test(word)) return command ? word : null;
+		if (NOEXEC.test(word)) return null;
+		if (/^-[A-Za-z]*c[A-Za-z]*$/.test(word)) command = true;
+		if (/^[-+][A-Za-z]*o$/.test(word)) i += 1;
+	}
+	return null;
+}
+
+// The first words of an omp run that starts no agent: omp's help, version and
+// license, and its subcommands (`cli-commands.ts`, all but `launch`). The shells
+// (`omp bash -c …`) are not here: what they run is read.
+const OMP_NO_AGENT = new Set(["--help", "-h", "--version", "-v", "help", "--license", "acp", "auth", "auth-broker", "auth-gateway",
+	"agents", "anonymize", "bench", "browser-relay", "cleanse", "collab", "commit", "completions", "__complete", "compress", "config",
+	"debug", "dry-balance", "find", "gc", "grep", "gallery", "git", "grievances", "images", "img", "if-bench", "wm-bench",
+	"size-bench", "install", "join", "login", "models", "mv", "plugin", "plugins", "predict", "ps", "say", "clip", "play", "share",
+	"secrets", "session", "setup", "shell", "read", "render", "render-system", "skill", "skills", "spot", "spotlight", "ssh",
+	"stats", "stream", "update", "usage", "tiny-models", "token", "toks", "ttsr", "worktree", "wt", "search", "q", "web-search"]);
+
 // omp's flags that resume a session (`omp --resume ID`, `-c`, `--restore=ID`).
 const RESUME_FLAG = /^(-r|-c|--resume|--continue|--restore)(=|$)/;
 
@@ -1697,12 +1768,16 @@ function startsOmp(given: string[], depth: number): boolean {
 	const name = words[at];
 	if (name === undefined) return false;
 	const base = path.basename(name);
-	if (base === "omp") return !words.slice(at + 1).some(word => RESUME_FLAG.test(word));
-	// `-c`, also combined (`zsh -lc '…'`), unless it only reads the script (`bash -nc '…'`).
-	if (SHELLS.has(base) && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[at + 1] ?? "") && !NOEXEC.test(words[at + 1]) && words[at + 2] !== undefined) {
-		return textStartsOmp(words[at + 2], depth + 1);
+	if (base === "omp") {
+		const args = words.slice(at + 1);
+		// omp reads `--profile` before it picks the command.
+		const first = args[0] === "--profile" ? 2 : args[0]?.startsWith("--profile=") ? 1 : 0;
+		const command = args[first];
+		if (command !== undefined && SHELLS.has(command)) return startsOmp(args.slice(first), depth + 1);
+		return !OMP_NO_AGENT.has(command ?? "") && !args.includes("--help") && !args.some(word => RESUME_FLAG.test(word));
 	}
-	return false;
+	const script = scriptOf(words, at);
+	return script !== null && textStartsOmp(script, depth + 1);
 }
 
 function textStartsOmp(text: string, depth: number): boolean {
@@ -1724,7 +1799,7 @@ const SANDBOX_VAR = /^TERN_(DAEMON_SOCKET|CONFIG_DIR)$/;
 // passes: the simul_spawn tool can only reach this agent's own
 // Tern, and an omp there is a test, not an agent of this roster. The same text
 // in a comment, an argument or another command does not count.
-function spawnsOmp(command: string): boolean {
+function spawnsOmp(command: string, depth = 0): boolean {
 	// The sandbox variables the line has assigned, and those it has marked for export.
 	const assigned = new Set<string>();
 	const marked = new Set<string>();
@@ -1774,8 +1849,13 @@ function spawnsOmp(command: string): boolean {
 			}
 			continue;
 		}
-		if (builtin !== "tern" && !builtin?.endsWith("/tern")) continue;
+		const script = scriptOf(words, i);
+		if (script === null && builtin !== "tern" && !builtin?.endsWith("/tern")) continue;
 		if (sets.some(name => SANDBOX_VAR.test(name)) || [...assigned].some(name => marked.has(name))) continue;
+		if (script !== null) {
+			if (depth < 3 && spawnsOmp(script, depth + 1)) return true;
+			continue;
+		}
 		const verb = words[i + 1];
 		if (verb === "new" || verb === "split") {
 			const dash = words.indexOf("--", i + 2);
@@ -5161,6 +5241,15 @@ export default function simulFeed(pi: FeedApi) {
 					details: { action } };
 			},
 		});
+		// The resumes that run now.
+		const resuming = new Set<string>();
+		const holdResume = (wanted: string): Disposable => {
+			for (const other of resuming) {
+				if (other.startsWith(wanted) || wanted.startsWith(other)) throw new Error(`simul_spawn: another call resumes ${other} now.`);
+			}
+			resuming.add(wanted);
+			return { [Symbol.dispose]: () => { resuming.delete(wanted); } };
+		};
 		pi.registerTool<SpawnArgs>({
 			name: "simul_spawn", label: "Simul spawn", loadMode: "essential",
 			description: "Start an omp agent in a Tern pane: a new one with its first prompt, or an existing session with resume. "
@@ -5179,7 +5268,7 @@ export default function simulFeed(pi: FeedApi) {
 				const socket = process.env.TERN_PANE_SOCKET;
 				if (!socket) throw new Error("simul_spawn requires a Tern pane (TERN_PANE_SOCKET is missing).");
 				if (params.reports_to !== "me" && params.reports_to !== "user") throw new Error("simul_spawn.reports_to must be \"me\" or \"user\".");
-				if (params.resume !== undefined && !/^[A-Za-z0-9._-]{1,128}$/.test(params.resume)) throw new Error("simul_spawn.resume is not an omp session id.");
+				if (params.resume !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(params.resume)) throw new Error("simul_spawn.resume is not an omp session id.");
 				const prompt = String(params.prompt ?? "").trim();
 				if (prompt === "" && params.resume === undefined) throw new Error("simul_spawn.prompt is empty.");
 				const parentSession = str(ctx?.sessionManager?.getSessionId?.());
@@ -5187,10 +5276,20 @@ export default function simulFeed(pi: FeedApi) {
 				if (params.model !== undefined && !/^[A-Za-z0-9._:/-]{1,100}$/.test(params.model)) throw new Error("simul_spawn.model is not a model name.");
 				const cwd = path.resolve(str(ctx?.cwd) ?? process.cwd(), params.cwd ?? ".");
 				if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`simul_spawn.cwd ${cwd} is not a folder.`);
+				const wanted = params.resume?.toLowerCase();
+				// A second resume of the session in the same batch of calls finds no pane for it yet.
+				using _held = wanted === undefined ? null : holdResume(wanted);
 				const panes = await inspect(true, signal);
-				// omp's session file is `<time>_<session id>.jsonl`: one omp per session.
-				if (params.resume !== undefined && panes.some(pane => isOmp(pane) && path.basename(pane.omp_session_file).includes(`_${params.resume}`)))
-					throw new Error(`simul_spawn: session ${params.resume} is already open in a pane.`);
+				// One omp per session. omp's session file is `<time>_<session id>.jsonl`, and its `--resume`
+				// takes a prefix of that name or of the id, without case.
+				if (wanted !== undefined) {
+					const open = panes.filter(isOmp).map(pane => path.basename(pane.omp_session_file, ".jsonl").toLowerCase())
+						.map(name => [name, name.slice(name.lastIndexOf("_") + 1)])
+						.find(names => names.some(name => name.startsWith(wanted)));
+					if (open !== undefined) throw new Error(open[1] === wanted
+						? `simul_spawn: session ${params.resume} is already open in a pane.`
+						: `simul_spawn: an open session matches ${params.resume}. Give the full session id.`);
+				}
 				const id = randomBytes(8).toString("hex");
 				const toParent = params.reports_to === "me";
 				const lineage: Lineage = { parent_session: parentSession, parent_pane: Number(from),
@@ -5209,7 +5308,11 @@ export default function simulFeed(pi: FeedApi) {
 				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
 				const lock = spawnLock(socket);
 				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
+				const mayExist = (what: string) => new Error(`${what}, so the pane may exist`
+					+ (first === null ? "" : ` and take its first prompt, message ${id}`)
+					+ `. Check the panes (tern inspect) before you call simul_spawn again.`);
 				let stdout: string;
+				let killed = false;
 				try {
 					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
 						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
@@ -5217,7 +5320,8 @@ export default function simulFeed(pi: FeedApi) {
 						...(params.resume !== undefined ? ["--resume", params.resume] : [])],
 						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
 					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`simul_spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
-					if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
+					killed = result.killed === true;
+					if (result.code !== 0 && !killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
 					stdout = result.stdout;
 				} catch (err) {
 					// No new omp: its first prompt goes too.
@@ -5225,13 +5329,13 @@ export default function simulFeed(pi: FeedApi) {
 					throw err;
 				}
 				inspected = undefined;
+				// A stopped call (abort, timeout) can have reached the daemon: the file stays.
+				if (killed) throw mayExist(`simul_spawn: tern ${where[0]} was stopped before it ended`);
 				// Tern succeeded, so the pane may exist and take its first prompt: the file stays.
 				let pane: number | null = null;
 				try { pane = num(obj(JSON.parse(stdout))?.block); } catch {}
 				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) {
-					throw new Error(`tern ${where[0]} succeeded but printed no pane id, so the pane may exist`
-						+ (first === null ? "" : ` and take its first prompt, message ${id}`)
-						+ `. Check the panes (tern inspect) before you call simul_spawn again.`);
+					throw mayExist(`tern ${where[0]} succeeded but printed no pane id`);
 				}
 				const whom = `${params.resume !== undefined ? `Resumed session ${params.resume} in pane ${pane}` : `Spawned pane ${pane}`} in ${cwd}; `
 					+ `it reports to ${toParent ? "you" : "the user"}. `;
@@ -5881,7 +5985,14 @@ export default function simulFeed(pi: FeedApi) {
 			const choice = reportsTo(lineage, session);
 			if (choice.to !== "parent") return skip("reports to the user");
 			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
-			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
+			// The turn counts as reported, so say here that the lead did not get it.
+			const lost = (err: unknown) => {
+				reportedTurns.add(key);
+				pi.sendMessage?.({ customType: "simul-report", display: true,
+					content: simulNote(`Your report to pane ${env.from_pane} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
+				throw err;
+			};
+			const sender = (await inspect(true).catch(lost)).find(pane => num(pane.pane) === env.from_pane);
 			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
 			if (!leads(sessionOfFile(sender.omp_session_file), lineage.parent_session)) return skip("sender pane runs another session");
 			const checked = stale();
@@ -5933,13 +6044,7 @@ export default function simulFeed(pi: FeedApi) {
 			let sent: Obj | undefined;
 			try {
 				sent = obj(await sendMessage({ to, text, expects_reply: false, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) }, ready));
-			} catch (err) {
-				// The turn counts as reported, so say here that the lead did not get it.
-				reportedTurns.add(key);
-				pi.sendMessage?.({ customType: "simul-report", display: true,
-					content: simulNote(`Your report to pane ${to} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
-				throw err;
-			}
+			} catch (err) { lost(err); }
 			if (sent === undefined) return refused ? undefined : skip("not sent");
 			const id = str(obj(sent.details)?.id);
 			if (failed && id !== null) failureReports.add(id);

@@ -47,7 +47,7 @@ modules below directly.
 The extension publishes `globalThis[Symbol.for("simul-spheres.policy")]`
 for its main binding. The bridge has a version, binding, working folder,
 policy state, optional reason, `modelAllowed(plain, routed?)`, `afterRoles(job)`
-and, when the session needs a restart, `restart`. Pass the
+and, when a restart would close items, `restart`. Pass the
 literal `provider/id` as `plain`. Pass omp's routed name as `routed` only
 for an upstream pin. The bridge holds no omp object. The extension replaces
 the bridge when policy changes and removes it on disposal if it still owns

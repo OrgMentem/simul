@@ -88,8 +88,8 @@ omp checks paths before a tool call runs. If the tool names an existing
 path that a sphere holds, omp keeps only the allows that the path also
 has and adds the path's denies. A touch cannot add an allow or take away a deny.
 
-Missing paths, paths outside all spheres and paths inside an attached
-bundle do not change the policy, except where a
+Missing paths do not change the policy. Paths outside all spheres and
+paths inside an attached bundle do not change it either, except where a
 [project entry](../reference/spheres-file.md#project-entries) covers the
 path: its denies apply. Normal subagents share the parent
 session's policy. Isolated tasks keep their startup policy.

@@ -66,8 +66,29 @@ local function reports(half)
 	T.tern.json.encode = encode
 end
 
+-- A hibernated agent's row names no model and no reply: its command line or
+-- its omp session file says what it is (window.luau `agent_rows`).
+local function hibernated(api)
+	T.store["hibernate_v1:main"] = { ["2"] = "asleep" }
+	local rows = api.rows({ window_key = function() return "" end, agents = { list = function()
+		return {
+			{ pane = 1, state = "idle", program = "env SIMUL_SPAWN=ab12 omp" },
+			{ pane = 2, state = "idle", program = "o", omp_session_file = "/s/2.jsonl" },
+			{ pane = 3, state = "idle", program = "htop" },
+			{ pane = 4, state = "idle", program = "zsh" },
+			-- omp crashed in this shell: Tern still names its file.
+			{ pane = 5, state = "idle", program = "zsh", omp_session_file = "/s/5.jsonl" },
+		}
+	end } }, { [4] = { pane = 4, program = "zsh", running = { line = "cd /work && env SIMUL_SPAWN=cd34 omp --resume x" } } })
+	local panes = {}
+	for _, row in rows do table.insert(panes, row.pane) end
+	check("spawned and aliased agents stay listed while they sleep", table.concat(panes, " ") == "1 2 4", table.concat(panes, " "))
+	T.store["hibernate_v1:main"] = nil
+end
+
 function T.run(api, half)
 	reports(half)
+	hibernated(api)
 	T.store.parked = { panes = { ["7"] = entry(7), ["8"] = entry(8), ["9"] = entry(9), ["10"] = entry(10) } }
 	-- 7 to 9 are agents this window lists; 10 is not.
 	local rows = { { pane = 7 }, { pane = 8 }, { pane = 9 } }

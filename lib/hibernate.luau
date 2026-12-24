@@ -175,6 +175,12 @@ function Hibernate.step(api: any, window: string, cli: string?, pane: number, se
 	return nil, nil
 end
 
+-- Whether the host's last look has `pane` asleep.
+function Hibernate.listed_asleep(api: any, cx: any, pane: number): boolean
+	local ok, states = pcall(api.kv.get, key(cx:window_key()))
+	return ok and type(states) == "table" and states[tostring(pane)] == "asleep"
+end
+
 function Hibernate.attach(api: any, cx: any, list: { any }, locals: { [number]: boolean }?)
 	if locals == nil or #list == 0 then return end
 	local ok, states = pcall(api.kv.get, key(cx:window_key()))

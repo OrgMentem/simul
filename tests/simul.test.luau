@@ -701,6 +701,8 @@ do
 	check("a pane title names the agent", simul.name("Fix the build", "claude", "web", 4) == "Fix the build")
 	check("no title falls back to the program", simul.name(nil, "claude --resume", "web", 4) == "claude")
 	check("an empty title falls back to the program", simul.name("", "codex", "web", 4) == "codex")
+	check("nor is the env that started it", simul.name("env", "env A=1 omp", "web", 4) == "omp"
+		and simul.name("/usr/bin/env", "/usr/bin/env A=1 omp", "web", 4) == "omp")
 	check("the program's own path is not a title", simul.name("/usr/local/bin/codex", "/usr/local/bin/codex --full-auto", "web", 4) == "codex")
 	check("a title that is the program's name stays", simul.name("claude", "claude", "web", 4) == "claude")
 	check("a quoted program with spaces", simul.name(nil, '"/Applications/My Tools/bin/claude" --x', "web", 4) == "claude")
@@ -715,6 +717,19 @@ do
 		and simul.program("pushd ~/w || claude") == "claude")
 	check("the program keeps a chain after it", simul.program("omp --x && echo done") == "omp"
 		and simul.program("cd /tmp/a") == "cd")
+	for command, want in {
+		["env SIMUL_SPAWN=ab12 omp --model x"] = "omp",
+		["env 'SIMUL_NOTE=two words' /opt/bin/omp"] = "omp",
+		["/usr/bin/env -i -u FOO -C /work A=1 claude"] = "claude",
+		["cd /work && A=1 env B=2 omp"] = "omp",
+		["env -S 'A=1 omp --x'"] = "omp",
+		["env env A=1 omp"] = "omp",
+		["env -- omp"] = "omp",
+		["env A=1 tern acp agy"] = "agy",
+		["env"] = "env", ["env A=1"] = "env",
+	} do
+		check("program after env: " .. command, simul.program(command) == want, tostring(simul.program(command)))
+	end
 	check("an escaped separator is no chain", simul.program("/tmp/a\\;b/omp --x") == "omp")
 	check("any other title is kept as it is", simul.name("✳ Claude Code", "claude", "web", 4) == "✳ Claude Code")
 end

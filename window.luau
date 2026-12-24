@@ -1378,7 +1378,10 @@ local function pane_program(info: PaneInfo?): string?
 	return simul.program(str(info.program))
 end
 
--- Filter `cx.agents:list()` before anything else reads it (simul.is_agent).
+-- Filter `cx.agents:list()` before anything else reads it (simul.is_agent). A
+-- sleeping row with an omp session file is an omp under any program name (an
+-- alias, a wrapper): Tern names no model or reply for it. An awake one proves
+-- nothing, as a shell keeps the file of an omp that crashed in it.
 -- If a row has no command, use the pane's program when Tern calls it an
 -- agent pane (`infos`, from `pane_infos`). This keeps omp panes whose surface
 -- Tern lost and excludes other programs, such as full-screen dashboards.
@@ -1392,7 +1395,8 @@ local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentB
 		-- tells it better (pane_program).
 		local program = if str(item.command) ~= nil then simul.program(str(item.command))
 			else (if info ~= nil then pane_program(info) else nil) or simul.program(str((item :: any).program))
-		if simul.is_agent(str(item.model), str(item.last_message), program) and not require("./lib/omp_card").hides(tern, item.pane) then
+		if (simul.is_agent(str(item.model), str(item.last_message), program)
+			or (str((item :: any).omp_session_file) ~= nil and Cross.Hibernate.listed_asleep(tern, cx, item.pane))) and not require("./lib/omp_card").hides(tern, item.pane) then
 			table.insert(out, item)
 		end
 	end

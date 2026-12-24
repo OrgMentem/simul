@@ -14,9 +14,9 @@
 -- A rewind is told by a move of the session's active branch whose target
 -- was a message of yours (omp 19.5: the feed's `tree`, omp/FEED.md, with
 -- that message as `prompt`), by a change of the pane's omp session
--- (`omp_session`) to a new one that continues it (omp 19.4: the feed's
--- `forked_from` names it; `/new`, `/resume` of another and a `/fork` are
--- none), or by the card's own Edit & resend (`Rewound.arm`), followed within ARM_S by that text in omp's
+-- (`omp_session`) to one the pane never had (omp 19.4; where the feed's
+-- `forked_from` is known it must name the old session, so `/new`, `/resume`
+-- of another and a `/fork` are none), or by the card's own Edit & resend (`Rewound.arm`), followed within ARM_S by that text in omp's
 -- composer. A return to a session the pane had, or a move that gave nothing
 -- back (omp's Undo, which also puts back what was typed before the rewind),
 -- is none. The text stays linked while omp's composer still holds it, word
@@ -101,6 +101,9 @@ type Pane = {
 	-- The session the pane had before the rewind: omp's `/resume` of it
 	-- undoes the rewind (Rewound.from).
 	from: string?,
+	-- The session left by a session change taken as a rewind while its
+	-- lineage was unknown: the feed, once it tells it, confirms or ends that.
+	unsure: string?,
 	-- The card's own resend asked for this rewind (Rewound.arm with the
 	-- message): no roster marks it as a rewind made in the pane.
 	card: boolean?,
@@ -142,6 +145,13 @@ local function disarm(p: Pane)
 	p.armed, p.before, p.expect, p.want = nil, nil, nil, nil
 end
 
+-- Whether a session that continues `forked` rewound `left`. Unknown lineage
+-- (no feed, or a writer without `forked_from`) counts as a rewind: omp 19.4
+-- without the extension tells nothing else.
+local function rewinds(left: string, forked: { string }?, copied: boolean?): boolean
+	return forked == nil or (not copied and table.find(forked, left) ~= nil)
+end
+
 -- A branch move of omp 19.5 (Tree) in a pane the window already watched.
 local function moved(p: Pane, tree: Tree, now: number)
 	local back = tree.prompt
@@ -172,7 +182,7 @@ local function moved(p: Pane, tree: Tree, now: number)
 	-- A rewind made in the pane: it stays in the session, so it has no
 	-- `from` to resume (Rewound.from).
 	p.armed, p.before, p.expect, p.want, p.text, p.arm_via = now, nil, nil, back, nil, "tree"
-	p.from, p.card = p.session, nil
+	p.from, p.card, p.unsure = p.session, nil, nil
 end
 
 -- One look at a pane: its omp session now (nil: unknown this poll), the
@@ -181,8 +191,9 @@ end
 -- branch and the feed's own clock (`updated_at`). Returns the prompt the
 -- card's field should mirror, the session it showed in (Rewound.key) and
 -- whether the card's own resend asked for it, or nil. `forked`: the
--- sessions `session` continues (the feed's `forked_from`); `copied`: it took
--- nothing out of the one it names first (the feed's `forked_copy`).
+-- sessions `session` continues (the feed's `forked_from`, empty for none;
+-- nil while unknown); `copied`: it took nothing out of the one it names
+-- first (the feed's `forked_copy`).
 function Rewound.observe(pane: number, session: string?, composer: string?, now: number, tree: Tree?, feed_at: number?, forked: { string }?, copied: boolean?): (string?, string?, boolean?)
 	local first = panes[pane] == nil
 	local p = pane_of(pane)
@@ -193,7 +204,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		-- host tells the session change late, so a linked prompt omp's
 		-- composer still holds (or that no read has shown gone) stays.
 		if not first and p.session ~= nil and not p.seen[session] then
-			local rewinds = not copied and forked ~= nil and table.find(forked, p.session) ~= nil
+			local rewound = rewinds(p.session :: string, forked, copied)
 			local linked = p.text ~= nil and (composer == nil or composer == p.text)
 			if p.text ~= nil and p.via == "tree" then
 				-- A link a branch move made belongs to the session it was
@@ -211,10 +222,11 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 				end
 			elseif p.armed == nil and not linked then
 				p.text = nil
-				if rewinds then
+				if rewound then
 					p.armed, p.from, p.arm_via = now, p.session, "session"
+					p.unsure = if forked == nil then p.session else nil
 				end
-			elseif not rewinds then
+			elseif not rewound then
 				-- Another conversation: a wait or a link a rewind made ends.
 				-- The card's own wait is for omp's message, so it stays.
 				if p.arm_via == "session" then
@@ -230,6 +242,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 				-- the pane. (The card's own rewind, seen before the host tells
 				-- the change, showed in the session it left: it stays.)
 				p.from, p.shown_in, p.card, p.via = p.session, session, nil, "session"
+				p.unsure = if forked == nil then p.session else nil
 			end
 		elseif p.armed == nil then
 			p.text = nil
@@ -244,6 +257,23 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			resent.to = session
 		end
 		p.session = session
+	end
+	-- The lineage of a change taken as a rewind arrived.
+	local unsure = p.unsure
+	if unsure ~= nil and forked ~= nil and session == p.session then
+		p.unsure = nil
+		if not rewinds(unsure, forked, copied) then
+			if p.arm_via == "session" then
+				disarm(p)
+			end
+			if p.via == "session" then
+				p.text = nil
+			end
+			local resent = p.resent
+			if resent ~= nil and resent.from == unsure and resent.via == "session" then
+				p.resent = nil
+			end
+		end
 	end
 	-- A move already in the feed when this half first read it, a reload's
 	-- or one a stale feed brings back, is none.
@@ -309,7 +339,7 @@ end
 function Rewound.arm(pane: number, expect: string?, now: number)
 	local p = pane_of(pane)
 	p.armed, p.before, p.expect, p.want, p.text, p.from = now, p.last, expect, nil, nil, p.session
-	p.arm_via, p.arm_at = "card", now
+	p.arm_via, p.arm_at, p.unsure = "card", now, nil
 end
 
 -- The omp session a pane's linked prompt was rewound from, while omp's

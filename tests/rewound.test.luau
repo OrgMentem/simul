@@ -306,8 +306,8 @@ end
 -- and so does a fork, which continues it and takes nothing out.
 do
 	Rewound.observe(20, "a", "", 100)
-	Rewound.observe(20, "b", "", 103, nil, nil, nil)
-	check("/new: a draft typed after it is no rewind", Rewound.observe(20, "b", "deploy it after", 106) == nil and not Rewound.armed(20))
+	Rewound.observe(20, "b", "", 103, nil, nil, {})
+	check("/new: a draft typed after it is no rewind", Rewound.observe(20, "b", "deploy it after", 106, nil, nil, {}) == nil and not Rewound.armed(20))
 	check("/new: and offers no Undo", Rewound.from(20) == nil)
 	Rewound.observe(21, "a", "", 100)
 	Rewound.observe(21, "r", "", 103, nil, nil, { "older" })
@@ -323,8 +323,29 @@ do
 	check("so do two rewinds between two polls", Rewound.from(24) == "a")
 	Rewound.observe(25, "a", "", 100)
 	Rewound.observe(25, "b", "", 103, nil, nil, { "a" })
-	Rewound.observe(25, "n", "", 106)
-	check("/new right after a rewind ends its wait", Rewound.observe(25, "n", "my draft", 109) == nil and not Rewound.armed(25))
+	Rewound.observe(25, "n", "", 106, nil, nil, {})
+	check("/new right after a rewind ends its wait", Rewound.observe(25, "n", "my draft", 109, nil, nil, {}) == nil and not Rewound.armed(25))
+end
+
+-- Unknown lineage (no feed, or one that is a look late) is not "none".
+do
+	Rewound.observe(50, "a", "", 100)
+	Rewound.observe(50, "b", "Fix the parser", 103)
+	check("no feed: a rewind to a new session still shows", Rewound.held(50) == "Fix the parser" and Rewound.from(50) == "a")
+	Rewound.observe(50, "b", "Fix the parser", 105, nil, nil, { "a" })
+	check("a late feed that names the old session keeps it", Rewound.held(50) == "Fix the parser" and Rewound.from(50) == "a")
+	Rewound.observe(51, "a", "", 100)
+	Rewound.observe(51, "n", "deploy it after", 103)
+	Rewound.observe(51, "n", "deploy it after", 105, nil, nil, {})
+	check("/new with a late feed ends the block and its Undo", Rewound.held(51) == nil and Rewound.from(51) == nil)
+	Rewound.observe(52, "a", "", 100)
+	Rewound.observe(52, "n", "", 103)
+	Rewound.observe(52, "n", "", 105, nil, nil, {})
+	check("/new with a late feed ends the wait", Rewound.observe(52, "n", "my draft", 107, nil, nil, {}) == nil and not Rewound.armed(52))
+	Rewound.observe(53, "a", "", 100)
+	Rewound.observe(53, "f", "typed", 103)
+	Rewound.observe(53, "f", "typed", 105, nil, nil, { "a" }, true)
+	check("a late feed that says fork ends it", Rewound.held(53) == nil and Rewound.from(53) == nil)
 end
 
 T.done()

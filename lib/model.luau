@@ -568,6 +568,7 @@ local function read_agent(v: any): C.Agent?
 		released = if bool(t.released) == true then true else nil,
 		unreported = if bool(t.unreported) == true then true else nil,
 		reported = if type(t.reported) == "string" then t.reported else nil,
+		reported_to = str(t.reported_to),
 		cwd_gone = if bool(t.cwd_gone) == true then true else nil,
 		own_lane = if type(t.own_lane) == "string" and LANES[t.own_lane] then t.own_lane else nil,
 		omp = read_omp(t.omp),

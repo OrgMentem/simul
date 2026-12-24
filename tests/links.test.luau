@@ -1002,6 +1002,27 @@ do
 	check("a ledger that names no moved pane is the same value", L.move(ledger, { [9] = 10 }) == ledger)
 end
 
+-- A lead that took a worker's report and then resumed in another pane has
+-- still taken it.
+do
+	local function crew(lead_pane, ledger)
+		local lead = agent(lead_pane, "idle", 10, "LEAD"); lead.omp_session = "lead"
+		local wk = agent(2, "idle", 100, "WK", { { to = 5, at = 110, id = "r1", reply_to = "q1", expects_reply = false, delivered = true } })
+		wk.omp_session, wk.reports_to = "w1", "parent"
+		wk.lineage = { parent_session = "lead", parent_pane = lead_pane, reports_to = "parent", spawn_id = "x", at = 1 }
+		wk.prompt_env = { id = "q1", from_pane = 5, expects_reply = true }
+		local agents = { [lead_pane] = lead, [2] = wk }
+		local turns = L.prepare(agents, ledger)
+		L.project({ agents = { lead, wk }, facts = {} }, {}, {})
+		return wk, { schema = 1, panes = {}, turns = turns }
+	end
+	local before, ledger = crew(5, nil)
+	local resumed, again = crew(9, ledger)
+	local later = crew(9, again)
+	check("a report its lead took stays taken after the lead resumed in another pane",
+		before.released and not before.unreported and resumed.released and not resumed.unreported and not later.unreported,
+		"unreported " .. tostring(resumed.unreported))
+end
 -- A dismissed parent's row without its turn's reason kind (a window of an
 -- older version wrote it) does not say how the turn ended: nothing is released.
 do

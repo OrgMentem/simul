@@ -710,6 +710,7 @@ function WModel.build(input: Input): C.List?
 			user_prompt_at = agent.user_prompt_at,
 			cwd_gone = if input.gone ~= nil and agent.state ~= "exited" and input.gone(agent.pane, agent.cwd) then true else nil,
 			reported = agent.reported,
+			reported_to = agent.reported_to,
 			queue = queue_index[agent.pane],
 			seen = seen,
 			dismissed = agent.dismissed == true,

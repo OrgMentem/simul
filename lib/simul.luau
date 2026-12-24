@@ -153,6 +153,7 @@ export type Agent = {
 	crew_edges: { Links.SavedEdge }?,
 	-- Links.prepare's `reported`, for Links.unreported.
 	reported: string?,
+	reported_to: string?,
 	-- The lead's pane of the crew this agent is in (Links.crews), from
 	-- `simul.place`; nil outside a crew. The bar shows a crew once (`simul.cards`).
 	crew_root: number?,
@@ -1176,7 +1177,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 	for _, a in agents do
 		local p = placed[a.pane]
 		a.placed_lane, a.crew_edges = p.lane, edges
-		a.reported = rows[a.pane].reported
+		a.reported, a.reported_to = rows[a.pane].reported, rows[a.pane].reported_to
 		a.prompt_sender, a.user_prompt_at = rows[a.pane].prompt_sender, rows[a.pane].user_prompt_at
 		if p.kind then
 			local target = if p.target then rows[p.target] else nil

@@ -1286,6 +1286,7 @@ export type Agent = {
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	reported: string?, -- the id of this turn's reply that its turn sender took, kept for the whole turn (Links.prepare)
+	reported_to: string?, -- the omp session that took `reported`
 	task: string?, -- TurnFacts.task: the request this turn works on
 	re_question: boolean?, -- TurnFacts.re_question: the prompt answers a question of this agent (true) or its report or reply (false)
 	crew: number?,

@@ -11,7 +11,7 @@ import { ruleOverlayProblem } from "../deny-policy";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, recordedLastWrite, type ChezmoiConfig } from "../owners/chezmoi";
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
-import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
+import { copyTree, dropAccessList, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
 import { duplicateKey } from "../../json-text";
 import { checkRuleEdit, compare, document, get, parseKitJson, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
@@ -426,6 +426,7 @@ export function clearWriteScratch(temp: string, step: Extract<Step, { type: "fil
 	if (!info.isFile() || info.nlink !== 1n || (owned ? !sameInode(temp, owned)
 		: info.size !== 0n || info.uid !== BigInt(process.getuid!()) || (info.mode & 0o077n) !== 0n)
 		|| (prepared && !matches(evidence(temp), prepared))) changed(temp);
+	dropAccessList(temp);
 	fs.unlinkSync(temp);
 	sync(path.dirname(temp));
 }

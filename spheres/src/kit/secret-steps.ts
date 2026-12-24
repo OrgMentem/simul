@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHmac } from "node:crypto";
-import { exists, hash, KitRefusal, mode, publishText, readText, stat, sync } from "./engine/disk";
+import { dropAccessList, exists, hash, KitRefusal, mode, publishText, readText, stat, sync } from "./engine/disk";
 import { document, get, set, value, type Value } from "./engine/fields";
 
 /** A refusal with a stable code from the secrets contract (dev/kit/secrets-contract.md). */
@@ -174,6 +174,7 @@ export function clearSecretScratch(temp: string, step: SecretStep) {
 	const own = step.scratch ? String(info.dev) === step.scratch.dev && String(info.ino) === step.scratch.ino && String(info.birthtimeNs) === step.scratch.birth
 		: info.size === 0n && info.uid === BigInt(process.getuid!()) && (info.mode & 0o077n) === 0n;
 	if (!info.isFile() || info.nlink !== 1n || !own) changed(temp);
+	dropAccessList(temp);
 	fs.unlinkSync(temp);
 	sync(path.dirname(temp));
 }

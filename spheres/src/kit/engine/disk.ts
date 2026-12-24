@@ -127,6 +127,7 @@ const relative = {
 const renameAt = { args: ["i32", "ptr", "i32", "ptr", "u32"], returns: "i32" } as const;
 const libc = mac ? dlopen("/usr/lib/libSystem.B.dylib", { ...relative, renameatx_np: renameAt, renamex_np: { args: ["ptr", "ptr", "u32"], returns: "i32" },
 	listxattr: { args: ["ptr", "ptr", "usize", "i32"], returns: "i64" },
+	acl_init: { args: ["i32"], returns: "ptr" }, acl_set_link_np: { args: ["ptr", "i32", "ptr"], returns: "i32" },
 	copyfile: { args: ["ptr", "ptr", "ptr", "u32"], returns: "i32" },
 	acl_get_link_np: { args: ["ptr", "i32"], returns: "ptr" }, acl_to_text: { args: ["ptr", "ptr"], returns: "ptr" }, acl_free: { args: ["ptr"], returns: "i32" } })
 	: dlopen("libc.so.6", { ...relative, renameat2: renameAt, llistxattr: { args: ["ptr", "ptr", "usize"], returns: "i64" } });
@@ -152,6 +153,15 @@ export function accessList(file: string): AccessEntry[] {
 		const [kind, ...rest] = flags!.split(",");
 		return { rule: `${uuid} ${kind} ${permissions}`, flags: rest };
 	});
+}
+
+/** Takes the access list off a scratch file that goes: one that denies delete, copied from the file it was to
+ * replace, would keep it. No file, no list, and Linux are no work. */
+export function dropAccessList(file: string) {
+	if (!mac || !exists(file)) return;
+	const sys = libc.symbols, empty = sys.acl_init!(0);
+	sys.acl_set_link_np!(Buffer.from(`${file}\0`), 0x100, empty);
+	sys.acl_free!(empty);
 }
 
 /** The extended attributes of `file` itself (a link's own, never its target's), which a copy of it does not keep.
@@ -339,7 +349,10 @@ export function publishText(file: string, temp: string, text: string, expected: 
 			sync(path.dirname(file));
 		}
 		return true;
-	} finally { fs.rmSync(temp, { force: true }); }
+	} finally {
+		dropAccessList(temp);
+		fs.rmSync(temp, { force: true });
+	}
 }
 export function copyTree(from: string, to: string, preserveDates = false) {
 	const entries = tree(from);

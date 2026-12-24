@@ -118,6 +118,34 @@ test("A spheres file with a byte order mark takes a new sphere, and Undo gives i
 	} finally { f.close(); }
 });
 
+test.skipIf(process.platform !== "darwin")("An access list that denies delete leaves no scratch file, and Finish runs without it", () => {
+	const f = fixture();
+	const chmod = (...argv: string[]) => expect(Bun.spawnSync(["/bin/chmod", ...argv]).exitCode).toBe(0);
+	const file = skill(f.a, "first"), dir = path.dirname(file);
+	const scratch = () => fs.readdirSync(dir).filter(name => name.startsWith(".kit-write-"));
+	try {
+		f.grant(f.a);
+		chmod("+a", "everyone deny delete", file);
+		const draft = f.plan({ op: "edit", path: file, fields: { description: "Changed" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"]).status).toBe(1);
+		expect(scratch()).toEqual([]);
+		// A death after the copy leaves the scratch file with the list: Finish removes it.
+		chmod("-N", file);
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		chmod("+a", "everyone deny delete", file);
+		const next = f.plan({ op: "edit", path: file, fields: { description: "Again" } });
+		expect(f.cli(["apply", next.id, next.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		expect(scratch()).toHaveLength(1);
+		chmod("-N", file);
+		expect(f.ok(["recover", next.id, "finish", "--yes"]).phase).toBe("done");
+		expect(scratch()).toEqual([]);
+		expect(read(file)).toContain('description: "Again"');
+	} finally {
+		for (const name of [file, ...scratch().map(name => path.join(dir, name))]) Bun.spawnSync(["/bin/chmod", "-N", name]);
+		f.close();
+	}
+});
+
 test("A later change to the same file blocks the older Undo and nothing changes", () => {
 	const f = fixture();
 	try {

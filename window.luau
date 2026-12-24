@@ -2458,7 +2458,12 @@ local function poll(cx: WindowCx)
 		end
 	end
 	prev = seen
-	recent = simul.remember(recent, focused_agent, alive, RECENT_KEEP)
+	-- A poll for which Tern lists no agent says nothing about the history: after
+	-- a relaunch it polls a window before it has joined its daemon. The parked
+	-- agents it adds from kv do not count.
+	if #rows > 0 then
+		recent = simul.remember(recent, focused_agent, alive, RECENT_KEEP)
+	end
 	-- Jumps change `back` between polls; the next poll stores it.
 	local history = tern.json.encode({ recent = recent, back = back or tern.json.null })
 	if history ~= history_sent then

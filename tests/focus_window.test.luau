@@ -449,9 +449,17 @@ function T.run(api)
   lose("settings",moved)
   api.change_setting(cx,"pins",{ledger=true})
   assert(T.store.settings.logos.ledger=="/q/ledger/logo.png" and T.store.settings.pins.ledger,"a setting change keeps a lost rekey")
+  -- A relaunch: the poll before Tern joins its daemon lists no agent.
+  local rows=T.agents
+  api.set_history({2,3})
+  for i=#rows,1,-1 do rows[i]=nil end
+  T.store.parked={panes={["77"]={title="p",cwd="/work/b",since=1,seen=2}}}
+  api.poll(pcx)
+  assert(#api.history()==2,"a poll that lists no agent keeps the history of focused agents, a parked one or not")
+  T.store.parked=nil
   T.tern.kv.get,T.tern.kv.set=get,set
   F.poll=focus_poll
-  print("ok production: a failed read of since writes nothing")
+  print("ok production: a failed read of since writes nothing, and an empty poll keeps the history")
  end
  print("focus production window callers passed")
 end

@@ -31,6 +31,8 @@ interface Record {
 	generation: string; skills: string[]; receipt: string; removed?: true; updatedAt?: number; changedFiles?: number;
 }
 interface Pending {
+	/** The record's commit when Check made this: another host can move the record, and the state of this one stays. */
+	base: string;
 	candidate: string; skills: string[]; changes: number; conflicts: number; rename: boolean; commit: string;
 	force?: true;
 	renames?: SourceRename[];
@@ -103,7 +105,13 @@ function managed(ctx: LocalState, scan: Scan, all = false): Managed[] {
 		if (!info?.isFile() || info.size > 64n * 1024n) continue;
 		const record = readOptional<Record>(file);
 		if (record?.kind !== "kit-source" || record?.version !== 1 || !ID.test(record.id) || !GENERATION_ID.test(record.generation) || record.removed && !all) continue;
-		sources.push({ bundle, record, status: statusOf(ctx, record.id) });
+		const status = statusOf(ctx, record.id);
+		// An update made against another commit can take the source back: it is none until a check makes it again.
+		if (status.pending && status.pending.base !== record.commit) {
+			delete status.pending;
+			if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
+		}
+		sources.push({ bundle, record, status });
 	}
 	return sources;
 }
@@ -216,7 +224,7 @@ function sourceInfo(ctx: LocalState, scan: Scan, source: Managed) {
 	const { id, name, remote, commit, receipt, updatedAt, changedFiles } = record;
 	const generation = generationRoot(bundle, record.generation), ref = status.ref ?? record.ref;
 	const journal = readOptional<Journal>(journalPath(ctx, receipt));
-	const pending = status.pending && status.pending.commit !== commit ? status.pending : undefined;
+	const pending = status.pending;
 	return { id, bundle, name, remote, ref, commit, generation, skills: shownSkills(ctx, source), spheres: reachSpheres(scan, bundle),
 		attached: directSpheres(scan, bundle),
 		setting: status.setting ?? "text", login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
@@ -241,7 +249,7 @@ function notices(ctx: LocalState, scan: Scan, sources: Managed[], waiting = fals
 		if (pending.has(id)) continue;
 		const update = status.pending;
 		const health = status.health;
-		if (update && update.commit !== commit) {
+		if (update) {
 			const kind = update.rename ? "renamed" : update.force ? "ref-moved" : update.conflicts > 0 ? "conflict" : "update";
 			const message = kind === "renamed" ? "A chosen skill moved upstream"
 				: kind === "ref-moved" ? "The tracked ref no longer descends from the accepted commit"
@@ -269,8 +277,8 @@ function notices(ctx: LocalState, scan: Scan, sources: Managed[], waiting = fals
 
 export function waitingUpdates(ctx: LocalState, scan: Scan, roots: readonly string[], sphere: string | null) {
 	const attached = new Set(roots);
-	const sources = managed(ctx, scan).filter(({ bundle, status, record }) =>
-		attached.has(bundle) && status.pending && status.pending.commit !== record.commit);
+	const sources = managed(ctx, scan).filter(({ bundle, status }) =>
+		attached.has(bundle) && status.pending);
 	if (!sources.length) return { count: 0, notices: [] };
 	const rows = notices(ctx, scan, sources, true);
 	return { count: rows.length, notices: rows.map(row => ({ ...row, sphere })) };
@@ -545,12 +553,10 @@ function sourceLabel(id: string, bundle: string, { name, remote, ref, commit }: 
 function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string[], spheres: string[], from?: Install & { path: string }) {
 	if (!paths.length) refuse("Choose at least one skill");
 	const previous = managed(ctx, scan).find(source => source.record.remote === resolved.remote);
-	const busy = "This Git source already has a bundle or an open draft";
-	if (previous && (!from || previous.record.commit !== resolved.commit)) refuse(busy);
-	closeDrafts(ctx, [...entries(ctx)].filter(j => j.plan.source?.remote === resolved.remote && holdsDraft(j)));
-	if (previous && openDrafts(ctx, previous.record.id).length ||
-		[...entries(ctx)].some(j => j.plan.source?.remote === resolved.remote && ["source-add", "source-adopt"].includes(j.plan.op) && holdsDraft(j)))
-		refuse(busy);
+	const older = [...entries(ctx)].filter(j => j.plan.source?.remote === resolved.remote && holdsDraft(j));
+	if (previous && (!from || previous.record.commit !== resolved.commit) ||
+		older.some(j => (j.phase === "pending" || j.parent) && (j.plan.source!.id === previous?.record.id || ["source-add", "source-adopt"].includes(j.plan.op))))
+		refuse("This Git source already has a bundle or an open draft");
 	const id = previous?.record.id ?? randomUUID(), receipt = randomUUID();
 	const parent = kitFolderOf(scan.policy, scan.home) ? path.join(ctx.kit, "bundles") : path.join(local(ctx), "bundles");
 	const bundle = previous?.bundle ?? plainPath(path.join(parent, `${resolved.name}-${id.slice(0, 8)}`));
@@ -623,6 +629,8 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 			...lose.length ? [`${lose.join(", ")} ${lose.length === 1 ? "loses" : "lose"} ${name}`] : [],
 			...gain.length ? [`${gain.join(", ")} ${gain.length === 1 ? "gets" : "get"} ${name} too`] : []);
 	} else if (!surprises.length) source.direct = { spheres, fresh };
+	// Only a gesture whose own input passed replaces the drafts before it.
+	closeDrafts(ctx, older);
 	return store(ctx, from ? "adopt" : "add", receipt, source, [...proofs, proof, ...steps.steps, publish, ...policy.steps], [...storeAccess, ...policy.access],
 		policy.warnings, surprises);
 }
@@ -951,7 +959,7 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 				if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
 				const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
 				if (merge.changes.length || renamed || missing || force || available.length) {
-					status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
+					status.pending = { base: record.commit, candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
 						force: force ? true : undefined,
 						renames: renamed ? renames : undefined, available: available.length ? available : undefined,
 						changes: merge.changes.length, conflicts: merge.unresolved };
@@ -1050,11 +1058,11 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (verb === "open") { status.seen = record.generation; return saveInfo(); }
 	if (active.some(j => j.phase === "pending")) refuse("Recover the pending source operation first", "Recover");
 	if (verb === "pin") {
-		closeDrafts(ctx, active);
 		if (request.ref !== undefined && typeof request.ref !== "string") refuse("Choose a Git ref");
 		const ref = request.ref && fetch(ctx, record, request.ref, status.login ?? false);
 		status.ref = ref ? ref.ref : { kind: "commit", name: record.commit };
 		if (ref) fs.rmSync(candidateRoot(ctx, ref.candidate), { recursive: true, force: true });
+		closeDrafts(ctx, active);
 		delete status.pending;
 		delete status.skipped;
 		delete status.checkedAt;
@@ -1069,7 +1077,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	}
 	if (verb === "review" || verb === "follow") {
 		const pending = status.pending;
-		if (!pending || pending.commit === record.commit || verb === "follow" && !pending.rename) refuse("This source has no matching update");
+		if (!pending || verb === "follow" && !pending.rename) refuse("This source has no matching update");
 		if (request.choices !== undefined && (!isMap(request.choices) || Object.values(request.choices).some(choice => choice !== "mine" && choice !== "theirs")))
 			refuse("Choose Keep mine or Take theirs for each conflict");
 		const previous = active.filter(j => j.plan.op === "source-update").sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
@@ -1079,7 +1087,6 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		closeDrafts(ctx, active);
 		return { draft: bridge.draft(draft) };
 	}
-	closeDrafts(ctx, active);
 	const receipt = randomUUID(), view = sourceLabel(record.id, bundle, record, reachSpheres(scan, bundle), shownSkills(ctx, source));
 	if (verb === "attach") {
 		const spheres = approvedSpheres(scan, request.spheres);
@@ -1093,6 +1100,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
 		const surprises = sourceSurprises(scan, policy.policy, record.id, bundle, liveSkills(view.skills, files), new Set(), spheres, policy);
 		if (!surprises.length) view.direct = { spheres, fresh: [] };
+		closeDrafts(ctx, active);
 		return { draft: bridge.draft(store(ctx, "attach", receipt, view, [proof, ...policy.steps], policy.access, policy.warnings, surprises)) };
 	}
 	if (verb === "detach") {
@@ -1104,6 +1112,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		view.detachSpheres = spheres;
 		view.spheres = detach.after;
 		view.applyGeneration = record.generation;
+		closeDrafts(ctx, active);
 		return { draft: bridge.draft(store(ctx, "detach", receipt, view, detach.steps, detach.access, detach.warnings, detach.surprises)) };
 	}
 	if (verb === "remove") {
@@ -1111,6 +1120,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		const remove = removePlan(ctx, scan, receipt, source, view.shown);
 		view.spheres = remove.before;
 		view.applyGeneration = record.generation;
+		closeDrafts(ctx, active);
 		return { draft: bridge.draft(store(ctx, "remove", receipt, view, remove.steps, remove.access, remove.warnings, remove.surprises, remove.loses)) };
 	}
 	if (verb === "clash") {
@@ -1142,6 +1152,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 			policy = sourcePolicySteps(ctx, scan, receipt, edits, { kind: "kit", key: bundle });
 		}
 		view.spheres = [notice.sphere];
+		closeDrafts(ctx, active);
 		return { draft: bridge.draft(store(ctx, "clash", receipt, view, policy.steps, policy.access, policy.warnings)) };
 	}
 	refuse("Use kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close");

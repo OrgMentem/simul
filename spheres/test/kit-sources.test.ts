@@ -553,6 +553,50 @@ test("Kit gets the installed commit again from a branch other than the default o
 	} finally { f.close(); }
 });
 
+test("A waiting update made against an older record is gone until a check makes it again", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		const first = remote.markdown("First.");
+		f.check(before.id);
+		const file = f.rel("state/simul/kit-sources/status", `${before.id}.json`), firstHost = read(file);
+		// A pending of an earlier Kit names no record commit: stale too, and the next check makes it again at the same tip.
+		const earlier = JSON.parse(firstHost);
+		delete earlier.pending.base;
+		write(file, JSON.stringify({ ...earlier, skipped: before.commit }));
+		expect(f.current(before.id).pending).toBeUndefined();
+		expect(f.check(before.id).row.pending?.commit).toBe(first);
+
+		// Another host updates further and the Kit folder syncs back; this host still holds the first update.
+		const second = remote.markdown("Second.");
+		f.check(before.id);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		write(file, firstHost);
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches"), { recursive: true, force: true });
+		expect(f.current(before.id).pending).toBeUndefined();
+		expect(f.list().notices.filter(row => row.kind === "update")).toEqual([]);
+		expect(f.ok(["waiting-updates", "--project", f.aProject, "--json"])).toEqual({ count: 0, notices: [] });
+		expect(f.run(["source", "review", "-", "--json"], { id: before.id }).stdout).toContain("no matching update");
+		expect(f.check(before.id).row).toMatchObject({ commit: second });
+		expect(f.current(before.id).pending).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("A gesture that Kit refuses leaves the draft before it", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), lost = f.prepare(remote.url);
+		const resolved = f.source<{ candidate: string }>("resolve", { input: remote.url });
+		expect(f.run(["source", "add", "-", "--json"], { candidate: resolved.candidate, skills: ["skills/none"], spheres: ["a"] }).status).toBe(1);
+		f.apply(lost);
+		const id = lost.source.id;
+		const { draft } = f.source<{ draft: SourceDraft }>("attach", { id, spheres: ["b"] });
+		expect(f.run(["source", "attach", "-", "--json"], { id, spheres: ["a"] }).status).toBe(1);
+		f.apply(draft);
+	} finally { f.close(); }
+});
+
 test("A new gesture closes a draft that nobody applied", () => {
 	const f = sourceFixture();
 	try {

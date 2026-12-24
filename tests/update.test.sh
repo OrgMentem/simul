@@ -216,10 +216,27 @@ rmdir "$data/update.lock"
 mkdir "$data/update.lock" && echo $$ >"$data/update.lock/pid"
 sh "$script" run install "$rel" "$data" "$cli" 1.3.3
 check "a lock whose run still lives holds" test $? -eq 3
+eval "$(sed -n '/^started() {/,/^}/p' "$script")"
+started $$ >"$data/update.lock/start"
+sh "$script" run install "$rel" "$data" "$cli" 1.3.3
+check "a lock whose run still lives holds, with its start time" test $? -eq 3
+# The PID of a run that is gone, now another process's: it started at another time.
+echo "Thu Jan  1 00:00:00 1970" >"$data/update.lock/start"
+check "a lock whose PID another process has now is taken over" ok_run install "$rel" "$data" "$cli" 1.3.3
+mkdir "$data/update.lock"
 sh -c 'exit 0' & dead=$!; wait "$dead"
 echo "$dead" >"$data/update.lock/pid"
 check "a lock whose run is gone is taken over" ok_run install "$rel" "$data" "$cli" 1.3.3
 check "and goes away after the run" test ! -e "$data/update.lock"
+# Linux: the start time is field 22 of /proc/PID/stat, after a command name that can hold anything.
+mkdir -p "$tmp/proc/7" "$tmp/proc/sys/kernel/random"
+echo boot-1 >"$tmp/proc/sys/kernel/random/boot_id"
+echo "7 (a) (b c) S 1 7 7 0 -1 4194560 10 0 0 0 1 2 0 0 20 0 1 0 8675309 100 2" >"$tmp/proc/7/stat"
+(
+	eval "$(sed -n '/^started() {/,/^}/p' "$script" | sed "s|/proc/|$tmp/proc/|g")"
+	[ "$(started 7)" = boot-1:8675309 ]
+)
+check "a Linux start time is the boot and the ticks since it" test $? -eq 0
 
 # A version that does not start: the old one goes back.
 publish 1.3.4

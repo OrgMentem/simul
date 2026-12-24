@@ -343,7 +343,56 @@ function Cases.run(R)
 	check("the field opens with the password", again.ui.answer_input.seed == "hunter2", again.ui.answer_input.seed)
 	R.adopt(again, copy(idle), os.time())
 	check("an ended ask leaves no password in the saved state", not holds(stored(), "hunter2"))
+
+	-- One list without the pane keeps the answers, for the same session.
+	local Gone = require("../../lib/gone")
+	local away = copy(asked)
+	for i, agent in away.agents do
+		if agent.pane == 101 then table.remove(away.agents, i); break end
+	end
 	FA.source = function() return Form.parse(HTML) end
+	local function answered()
+		local roster, save, reload = block(HTML)
+		R.perform(roster, "answer-field", "101:1:2")
+		return roster, save, reload
+	end
+	local one, save_one, reload_one = answered()
+	R.adopt(one, copy(away), os.time())
+	check("answers stay over a list without their pane", one.forms[101] ~= nil and #save_one().forms == 1)
+	R.adopt(one, copy(asked), os.time())
+	check("and are on the card when it comes back", one.forms[101] ~= nil and one.forms[101].fields[1].edit.picks[2])
+	R.adopt(one, copy(away), os.time())
+	one.absent[101] = os.time() - Gone.LIMIT_S
+	R.adopt(one, copy(away), os.time())
+	check("answers of a pane that is gone go", one.forms[101] == nil)
+	one = answered()
+	R.adopt(one, copy(away), os.time())
+	local restarted = copy(asked)
+	for _, agent in restarted.agents do
+		if agent.pane == 101 then agent.omp_session = "another" end
+	end
+	R.adopt(one, restarted, os.time())
+	check("another session never gets them", one.forms[101] == nil)
+
+	-- No new list: a look still ends the form of a pane that is gone, so it
+	-- holds no update back.
+	one = answered()
+	R.adopt(one, copy(away), os.time())
+	one.outbox, one.ui.drafts = {}, {}
+	local function holds_update()
+		return Guard.holds({ one }, function(draft) return draft.buf.text end, function() return nil end)
+	end
+	check("a form of a missing pane holds an update back while it waits", holds_update())
+	one.absent[101] = os.time() - Gone.LIMIT_S
+	R.look(one)
+	check("a look ends the form of a pane that is gone, and the update goes", one.forms[101] == nil and not holds_update())
+
+	local two, save_two, reload_two = answered()
+	save_two()
+	two = reload_two()
+	R.adopt(two, copy(away), os.time())
+	R.adopt(two, copy(asked), os.time())
+	check("saved answers wait over a list without their pane", two.forms[101] ~= nil and two.forms[101].fields[1].edit.picks[2])
 end
 
 return Cases

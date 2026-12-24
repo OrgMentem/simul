@@ -978,7 +978,7 @@ end
 -- Ends a hold that can no longer send, with why (nothing where there is
 -- none): its text stays in the field and does not read as never sent.
 function Reply.unhold(draft: C.Draft)
-	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.settle_at = nil, nil, nil, nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.settle_at, draft.missed = nil, nil, nil, nil, nil, nil
 	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent left the list", os.time()
 end
 

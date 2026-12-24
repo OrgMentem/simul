@@ -565,10 +565,108 @@ return { run = function(R)
 	} do
 		local block, old = restarted(hold)
 		R.stopped(block)
+		T.check("a " .. name .. " text waits over one list without its pane", old.state ~= "failed"
+			and (old.after_turn == true or old.resend ~= nil), old.detail)
+		block.absent[101] = os.time() - 3600
+		R.stopped(block)
 		T.check("a " .. name .. " text whose pane closed says so", old.after_turn == nil and old.resend == nil
 			and old.state == "failed" and old.detail == gone, old.detail)
 	end
 	H.values[Moves.KEY] = nil
+
+	-- One list without a pane is not the end of its agent.
+	local Daemon = require("../../lib/daemon_panes")
+	local Gone = require("../../lib/gone")
+	local without = copy(list)
+	for i, a in without.agents do
+		if a.pane == 101 then table.remove(without.agents, i); break end
+	end
+	local function holding(mutate)
+		serial += 1
+		cx = table.clone(H.cx)
+		cx.pane = 950 + serial
+		local block = H.block.init(cx, {}, nil)
+		local first = copy(list)
+		if mutate then mutate(first.agents[2]) end
+		R.adopt(block, first, now)
+		local draft = Reply.draft(block.ui, first.agents[2], now)
+		return block, draft, first
+	end
+
+	local block, draft = holding()
+	draft.flights = { { id = "x", text = "A queued follow-up.", mode = "follow_up", state = "not_sent", at = now } }
+	R.adopt(block, copy(without), now)
+	local kept = block.ui.drafts["101"]
+	T.check("queued rows stay over a list without their agent", kept ~= nil and kept.flights ~= nil and #kept.flights == 1)
+
+	H.values[Daemon.KEY] = { panes = { 101 } }
+	block, draft = holding()
+	Reply.replace(draft, "/compact")
+	draft.after_turn = true
+	R.adopt(block, copy(without), now)
+	R.stopped(block)
+	T.check("a held text waits over one list without its pane", draft.after_turn == true and draft.state ~= "failed")
+	local renders = 0
+	for _ = 1, 20 do
+		if R.look(block) then renders += 1 end
+	end
+	T.check("a waiting hold with a missing pane asks for no render", renders == 0, tostring(renders))
+	block.absent[101] = os.time() - Gone.GRACE_S
+	R.stopped(block)
+	T.check("and while the daemon holds the pane", draft.after_turn == true, draft.detail)
+	block.absent[101] = os.time() - Gone.LIMIT_S
+	R.look(block)
+	T.check("but not for ever, with no new list", draft.after_turn == nil and draft.detail == gone, draft.detail)
+	H.values[Daemon.KEY] = { panes = { 104 } }
+	block, draft = holding()
+	Reply.replace(draft, "/compact")
+	draft.after_turn = true
+	R.adopt(block, copy(without), now)
+	R.stopped(block)
+	block.absent[101] = os.time() - Gone.GRACE_S
+	R.stopped(block)
+	T.check("a pane the daemon dropped is gone", draft.after_turn == nil and draft.detail == gone, draft.detail)
+	H.values[Daemon.KEY] = nil
+	local none = { agents = {} }
+	local absent = { [101] = 0 }
+	T.check("an empty list alone says nothing", not Gone.is(absent, none, 101, Gone.GRACE_S, H.tern)
+		and Gone.is(absent, none, 101, Gone.LIMIT_S, H.tern))
+
+	-- Back after the absence: the same session keeps the hold, an unnamed one
+	-- cannot take it.
+	for name, session in { ["the same session"] = "s1", ["no session"] = false } do
+		local first
+		block, draft, first = holding(function(agent)
+			agent.exact_session = session or nil
+			agent.state, agent.lane = "working", "working"
+		end)
+		Reply.replace(draft, "/compact")
+		draft.after_turn, draft.held_session = true, session or nil
+		R.adopt(block, copy(without), now)
+		R.stopped(block)
+		R.adopt(block, copy(first), now)
+		R.stopped(block)
+		T.check("an agent that comes back with " .. name, (draft.after_turn == true) == (session ~= false), draft.detail)
+	end
+
+	do
+		local first
+		block, draft, first = holding(function(agent)
+			agent.exact_session = "s1"
+			agent.state, agent.lane = "working", "working"
+		end)
+		Reply.replace(draft, "/compact")
+		draft.after_turn, draft.held_session = true, "s1"
+		R.adopt(block, copy(without), now)
+		R.stopped(block)
+		R.adopt(block, copy(first), now)
+		R.stopped(block)
+		local unnamed = copy(first)
+		unnamed.agents[2].exact_session = nil
+		R.adopt(block, unnamed, now)
+		R.stopped(block)
+		T.check("a proven return forgets the absence", draft.after_turn == true and draft.missed == nil, draft.detail)
+	end
 
 	-- A release that adds a settings row keeps the quick action you edit.
 	local ViewState = require("../../lib/view_state")

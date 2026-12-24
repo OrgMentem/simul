@@ -1912,6 +1912,7 @@ export type Draft = {
 	stop_at: number?,
 	-- A command such as /compact remote waits in the field until the turn ends
 	-- when lib/commands.luau `check` returns "hold".
+	missed: boolean?, -- a hold's agent was missing from a list (roster.luau `send_stopped`)
 	after_turn: boolean?,
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).

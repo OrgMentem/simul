@@ -208,6 +208,8 @@ type Roster = {
 	forms: { [number]: any },
 	-- The answers a reload gave back, until a list shows their forms again.
 	forms_saved: { any },
+	-- When each pane something waits on was first missing (lib/gone.luau).
+	absent: { [number]: number },
 	-- The last send from a card's field (tern.now() ms): a stop on that card
 	-- right after it does nothing (Route.stop_ignored).
 	sent_tap: Route.Tap?,
@@ -1693,12 +1695,16 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- The cards' own answers to their forms stand in for the new list's
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
+	require("./lib/gone").seen(roster.absent, list)
+	local function gone(pane: number): boolean
+		return require("./lib/gone").is(roster.absent, list, pane, now, tern)
+	end
 	if #roster.forms_saved > 0 then
-		roster.forms_saved = require("./lib/form_answers").restore(roster.forms, roster.forms_saved, list, find_agent)
+		roster.forms_saved = require("./lib/form_answers").restore(roster.forms, roster.forms_saved, list, find_agent, gone)
 	end
 	if next(roster.forms) ~= nil then
 		-- The answers of an ask that ended leave the saved state too.
-		if require("./lib/form_answers").sync(roster.forms, list, find_agent) then save_now(roster) end
+		if require("./lib/form_answers").sync(roster.forms, list, find_agent, gone) then save_now(roster) end
 	end
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
@@ -1750,7 +1756,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			if draft.secret and (agent.state ~= "waiting_input" or (agent.dialog ~= nil and not Model.form_field_open(ui, agent))) then
 				require("./lib/form_answers").forget_secret(draft)
 			end
-		elseif blank(Reply.typed(draft)) and (draft.state == "draft" or draft.state == "sent") then
+		-- Queued rows are text too: they stay as long as a typed draft does.
+		elseif blank(Reply.typed(draft)) and draft.flights == nil and (draft.state == "draft" or draft.state == "sent") then
 			ui.drafts[key] = nil
 		end
 	end
@@ -2844,14 +2851,31 @@ local function look(roster: Roster): boolean
 	if list ~= nil and beat ~= nil and beat > list.at then
 		list.at = beat
 	end
+	-- So do the answers on a card whose pane is missing: kept, they would hold
+	-- back an update.
+	for _, state in roster.forms do
+		if state.missed and list ~= nil then
+			local function gone(pane: number): boolean
+				return require("./lib/gone").is(roster.absent, list, pane, now, tern)
+			end
+			if require("./lib/form_answers").sync(roster.forms, list, find_agent, gone) then
+				save_now(roster)
+				due = true
+			end
+			break
+		end
+	end
 	-- A form's text can arrive after the last new list: saved answers go back
 	-- on it now, before a tap starts an empty store.
 	if #roster.forms_saved > 0 and list ~= nil then
 		local FormAnswers = require("./lib/form_answers")
 		local waiting = #roster.forms_saved
-		roster.forms_saved = FormAnswers.restore(roster.forms, roster.forms_saved, list, find_agent)
+		local function gone(pane: number): boolean
+			return require("./lib/gone").is(roster.absent, list, pane, now, tern)
+		end
+		roster.forms_saved = FormAnswers.restore(roster.forms, roster.forms_saved, list, find_agent, gone)
 		if #roster.forms_saved < waiting then
-			FormAnswers.sync(roster.forms, list, find_agent)
+			FormAnswers.sync(roster.forms, list, find_agent, gone)
 			due = true
 		end
 	end
@@ -2868,6 +2892,11 @@ local function look(roster: Roster): boolean
 			or (draft.resend ~= nil and draft.resend.going ~= nil) then
 			send_stopped(roster)
 			due = true
+			break
+		end
+		-- A hold whose pane is missing ends in time, with no new list.
+		if (draft.after_turn or draft.stopping) and list ~= nil and Model.by_pane(list.agents, draft.pane) == nil then
+			if send_stopped(roster) then due = true end
 			break
 		end
 	end
@@ -4725,6 +4754,7 @@ local function form_store(roster: Roster, agent: C.Agent): any?
 	end
 	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
 	if state ~= nil then
+		state.session, state.since = agent.omp_session, agent.since
 		roster.forms[agent.pane] = state
 		roster.ui.form_refused = nil
 	else
@@ -5239,6 +5269,7 @@ send_stopped = function(roster: Roster): boolean
 			-- window sends it only while omp is still at that rewind.
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil then
+				if not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
 				draft.resend = nil
 				Reply.unhold(draft)
 				save_now(roster)
@@ -5278,9 +5309,18 @@ send_stopped = function(roster: Roster): boolean
 				-- A hold for the turn's end counts its limit from the end.
 				if draft.after_turn then draft.stop_at = nil end
 			end
+			-- Back in its own session: a later list without the name is no doubt.
+			if held ~= nil and agent ~= nil and agent.exact_session == held then draft.missed = nil end
 			if agent == nil and Reply.text(draft) ~= "" then
+				draft.missed = true
 				-- Another send of this draft's ends first.
-				if Reply.in_flight(draft) then continue end
+				if Reply.in_flight(draft) or not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
+				Reply.unhold(draft)
+				save_now(roster)
+				changed = true
+			elseif agent ~= nil and draft.missed and (held == nil or agent.exact_session == nil) then
+				-- Back from a list without it, with no session to tell that it
+				-- is the agent the text was for.
 				Reply.unhold(draft)
 				save_now(roster)
 				changed = true
@@ -8680,6 +8720,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		layers_rev = -1,
 		view_state = view_state,
 		forms = {},
+		absent = {},
 		forms_saved = require("./lib/form_answers").saved(if type(saved) == "table" then saved.forms else nil),
 	}
 end

@@ -174,6 +174,8 @@ function Cases.run(R)
 	take(R, roster, stopped, 2000)
 	check("the stop takes the card along", where(roster) == "needs:105", where(roster))
 	R.stopped(roster)
+	H.clock += 1000
+	R.stopped(roster)
 	record = roster.outbox[#roster.outbox]
 	check("the text goes once the turn stopped", record.act == "send" and record.pane == 105 and held.stopping == nil)
 	check("the text does not fold the card", where(roster) == "needs:105" and roster.leaving_at[105] == nil, where(roster))

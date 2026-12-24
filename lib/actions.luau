@@ -202,7 +202,7 @@ export type Verbs = {
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
 	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
 	-- restart target, except on the pane `start` has just opened.
-	agent: (cx: any, pane: number) -> ({ state: string, cwd: string, session: number? }?, string?),
+	agent: (cx: any, pane: number) -> ({ state: string, cwd: string, session: number?, omp_session_file: string? }?, string?),
 	-- The ask dialog open in the pane, as lib/ask.luau reads its dock (nil:
 	-- none, or the read failed).
 	dialog: (cx: any, pane: number) -> Ask.Read?,
@@ -639,7 +639,7 @@ local ASLEEP = "Tern hibernated the agent just now: try again"
 -- through `cx.agents:ask` (`wakes`) reaches it: Tern keeps the prompt, wakes
 -- the pane and sends it once omp is ready. Keys, slash commands and omp's own
 -- actions need the live pane: `handle` wakes it for them first (`needs_wake`).
-local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean, working_ok: boolean?, wakes: boolean?): (boolean, string?, string?)
+local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean, working_ok: boolean?, wakes: boolean?): (boolean, string?, string?, any?)
 	local now, err = ctx.verbs.agent(cx, pane)
 	if now == nil then
 		return false, err or "the agent could not be read", nil
@@ -665,7 +665,7 @@ local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, t
 	if now.session ~= identity.session then
 		return false, "its session changed", now.state
 	end
-	return true, nil, now.state
+	return true, nil, now.state, now
 end
 
 -- Drops from a memory table what roster `mine` (its pane and a dot, the
@@ -2654,9 +2654,10 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			local wakes = d.literal or not omp_runs(ctx, d.pane, text, nil)
 			local listed = Model.by_pane(ctx.agents, d.pane)
 			local waking = listed ~= nil and listed.sleep == "asleep"
-			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
+			local fresh, why, now_state, row = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
 			local busy = now_state == "working" and not unstarted
-			if fresh and moved_session(listed, d.omp_session) then
+			-- The row read now: the list may predate a new session's file.
+			if fresh and moved_session(row, d.omp_session) then
 				fresh, why = false, "its session changed"
 			end
 			if not fresh then

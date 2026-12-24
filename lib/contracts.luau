@@ -593,6 +593,7 @@ Contracts.TIME = {
 	write_min_ms = 1000, -- at most one list write per second
 	action_expiry_s = 600,
 	receipt_poll_ms = 500,
+	settle_ms = 1000, -- a held text waits this long at omp's prompt (roster.luau `send_stopped`)
 	leave_ms = 200, -- the closed new-agent form slides down within this (new-agent.css `ar-a0`, 180 ms)
 	open_ms = 260, -- the opened new-agent form rises over the roster within this (new-agent.css `ar-a3`, 260 ms)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
@@ -1869,6 +1870,9 @@ export type Draft = {
 	held_source: string?,
 	-- The `exact_session` such a hold began in: it goes to no other.
 	held_session: string?,
+	-- Ms (`tern.now`) from which such a hold may go, set when the agent is
+	-- first listed at its prompt; 0 once passed (not saved).
+	settle_at: number?,
 	-- The answer the marks on the reply last wrote into the field (lib/asks.luau):
 	-- sent as it is, it counts as the agent's option (not saved).
 	composed: string?,

@@ -1529,6 +1529,8 @@ function Cases.held_sends(R)
 		end
 		R.adopt(r, l, os.time())
 		R.stopped(r)
+		H.clock += 1000
+		R.stopped(r)
 		R.stopped(r)
 	end
 	local function setup(text)
@@ -1561,6 +1563,54 @@ function Cases.held_sends(R)
 		R.send(r, pane, nil, if way == "interrupt" then "interrupt" else nil)
 		relist(r, list, "idle", "a")
 		check(way .. ": a held text goes to its own session", sent(r) == d.sent_text and sent(r) ~= "", sent(r))
+	end
+	-- Tern lists omp idle a little before it names a new session's file.
+	local function idle(r, list, state, session)
+		local l = copy(list)
+		l.at = os.time()
+		for _, a in l.agents do
+			if a.pane == pane then a.state, a.exact_session, a.since = state, session, a.since + 1 end
+		end
+		R.adopt(r, l, os.time())
+		R.stopped(r) -- as `look` does for each list it takes in
+		return l
+	end
+	for _, way in { "after the turn", "interrupt" } do
+		local mode = if way == "interrupt" then "interrupt" else nil
+		local text = if way == "interrupt" then "Stop and do this." else "/compact"
+		local r, list, d = setup(text)
+		R.send(r, pane, nil, mode)
+		local first = idle(r, list, "idle", "a")
+		check(way .. ": a held text waits at the first list that shows omp idle", sent(r) == "", sent(r))
+		H.clock += 1000
+		idle(r, first, "idle", "b")
+		check(way .. ": then stays out of the new session named after it", sent(r) == "" and d.buf.text == text
+			and d.detail == "Not sent: its session changed", sent(r))
+		r, list, d = setup(text)
+		R.send(r, pane, nil, mode)
+		first = idle(r, list, "idle", "a")
+		H.clock += 1000
+		idle(r, first, "idle", "a")
+		R.stopped(r)
+		check(way .. ": a held text goes once when the next list shows it idle", sent(r) == text, sent(r))
+		r, list, d = setup(text)
+		R.send(r, pane, nil, mode)
+		idle(r, list, "idle", "a")
+		H.clock += 999
+		R.look(r)
+		check(way .. ": no new list, not yet", sent(r) == "", sent(r))
+		H.clock += 1
+		R.look(r)
+		R.look(r)
+		check(way .. ": no new list after idle, it still goes", sent(r) == text, sent(r))
+		r, list, d = setup(text)
+		R.send(r, pane, nil, mode)
+		first = idle(r, list, "idle", "a")
+		H.clock += 500
+		local again = idle(r, first, "working", "a")
+		H.clock += 1000
+		idle(r, again, "idle", "a")
+		check(way .. ": a new turn starts the wait again", sent(r) == "", sent(r))
 	end
 	local r, list, d = setup("Stop and do this.")
 	R.send(r, pane, nil, "interrupt")

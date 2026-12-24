@@ -381,7 +381,7 @@ local function make_verbs(world)
 			if source == nil then
 				return nil, "no such agent"
 			end
-			return { state = source.state, cwd = source.cwd, session = source.session }, nil
+			return { state = source.state, cwd = source.cwd, session = source.session, omp_session_file = source.omp_session_file }, nil
 		end,
 		delivery_error = function(_cx, pane)
 			log("delivery_error", pane)
@@ -613,7 +613,7 @@ end
 -- A send goes only to the omp session the block's list showed, by the
 -- session file Tern names. The feed's id can be older than that file.
 do
-	local function send(seen: string?, file: string?, extra: { [string]: any }?, at_dispatch: string?)
+	local function send(seen: string?, file: string?, extra: { [string]: any }?, at_dispatch: string?, at_read: string?)
 		Actions.reset()
 		local world = new_world()
 		local ctx = make_ctx(world, { row(5, "idle", 100, { omp_session = "a", omp_session_file = file }) })
@@ -622,6 +622,7 @@ do
 		for k, v in extra or {} do record.payload[k] = v end
 		local acks, _, ids = Actions.handle(nil, roundtrip(box({ record })), nil, ctx)
 		if at_dispatch ~= nil then ctx.agents[1].omp_session_file = at_dispatch end
+		if at_read ~= nil then world.fresh[5] = { state = "idle", cwd = ctx.agents[1].cwd, omp_session_file = at_read } end
 		acks = roundtrip((Actions.dispatch(nil, roundtrip(acks), ctx, ids)))
 		return ack_of(acks, "900.s.1"), count(world, "ask")
 	end
@@ -629,6 +630,8 @@ do
 	check("a send for another omp session does not go", got.status == "not_sent" and got.detail == "its session changed" and sent == 0, show(got))
 	got, sent = send("a", "/x/1_a.jsonl", nil, "/x/1_b.jsonl")
 	check("nor one whose session changes before the call", got.status == "not_sent" and got.detail == "its session changed" and sent == 0, show(got))
+	got, sent = send("a", "/x/1_a.jsonl", nil, nil, "/x/1_b.jsonl")
+	check("nor one whose new session only the read before the call names", got.status == "not_sent" and got.detail == "its session changed" and sent == 0, show(got))
 	local function goes(name: string, ...)
 		local ack, n = send(...)
 		check(name, ack.status ~= "not_sent" and n == 1, show(ack))

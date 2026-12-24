@@ -98,6 +98,8 @@ function Cases.run(R)
 	check("a held text does not count while it waits", held.stopping == true and held.held_source == "typed" and total(counts()) == before)
 	agent(105).state = "idle"
 	R.stopped(roster)
+	H.clock += 1000
+	R.stopped(roster)
 	c = counts()
 	check("a held text counts as what it was when it goes", get(c, "turn", "typed") == 3 and get(c, "working", "typed") == 0, tostring(get(c, "turn", "typed")))
 
@@ -120,6 +122,8 @@ function Cases.run(R)
 	before = total(counts())
 	agent(106).state = "idle"
 	R.stopped(roster)
+	H.clock += 1000
+	R.stopped(roster)
 	c = counts()
 	check("an edited held action counts as typed when it goes", total(c) > before and c.actions[SendCounts.id(compact)] == nil)
 	finish(105)
@@ -127,6 +131,8 @@ function Cases.run(R)
 	local turn_actions = get(counts(), "turn", "action")
 	R.perform(roster, "quick", "105:" .. n_compact)
 	agent(105).state = "idle"
+	R.stopped(roster)
+	H.clock += 1000
 	R.stopped(roster)
 	c = counts()
 	check("an unedited held action counts as that action when it goes", c.actions[SendCounts.id(compact)] == 1 and get(c, "turn", "action") == turn_actions + 1)
@@ -164,6 +170,8 @@ function Cases.run(R)
 	Reply.replace(queued_cmd, "never mind, just stop after this step")
 	local typed_before = get(counts(), "turn", "typed")
 	agent(106).state = "idle"
+	R.stopped(roster)
+	H.clock += 1000
 	R.stopped(roster)
 	check("your reply in its place counts as typed when it goes", get(counts(), "turn", "typed") == typed_before + 1)
 

@@ -4765,7 +4765,7 @@ local real_verbs = {
 	-- when the pane runs no agent, and the listing gives its state and
 	-- directory. A pane in no tab counts as parked unless it waits for input,
 	-- as in the poll. Nil and the reason when any read fails.
-	agent = function(cx: any, pane: number): ({ state: string, cwd: string, session: number? }?, string?)
+	agent = function(cx: any, pane: number): ({ state: string, cwd: string, session: number?, omp_session_file: string? }?, string?)
 		local got, failure = pcall(function()
 			cx.agents:get(pane)
 		end)
@@ -4812,7 +4812,7 @@ local real_verbs = {
 				if parked and state ~= "waiting_input" and not asking then
 					state = "parked"
 				end
-				return { state = state, cwd = str(item.cwd) or "", session = session }, nil
+				return { state = state, cwd = str(item.cwd) or "", session = session, omp_session_file = str((item :: any).omp_session_file) }, nil
 			end
 		end
 		return nil, "the agent is gone"

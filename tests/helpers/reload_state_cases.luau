@@ -388,6 +388,8 @@ return { run = function(R)
 		if agent.pane == busy.pane then agent.state, agent.lane, agent.since = "idle", "needs", now end
 	end
 	R.stopped(stopper)
+	H.clock += 1000
+	R.stopped(stopper)
 	local sends = 0
 	for _, r in stopper.outbox do
 		if r.act == "send" then sends += 1 end

@@ -123,8 +123,12 @@ function Cases.run(R)
 	roster.pasting[waiting.buf] = 1
 	at = #roster.outbox
 	R.stopped(roster)
+	H.clock += 1000
+	R.stopped(roster)
 	check("interrupt and send holds while the image is saved", #roster.outbox == at and waiting.stopping == true, tostring(#roster.outbox - at))
 	roster.pasting[waiting.buf] = nil
+	R.stopped(roster)
+	H.clock += 1000
 	R.stopped(roster)
 	check("and goes once it is saved", #roster.outbox == at + 1 and waiting.stopping == nil, tostring(#roster.outbox - at))
 

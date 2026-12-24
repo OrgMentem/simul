@@ -261,6 +261,10 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 					if e.id then open[e.id] = true end
 					if state == "not_taken" then res = { lane = "needs", kind = "not_taken", target = e.to }; break end
 					if e.awaits or (e.id == nil and e.expects_reply == nil and (e.conversation or frm == e.to)) then
+						-- A receiver whose question you dismissed or snoozed takes nothing
+						-- until you answer it, so what is queued there holds nobody.
+						local r = agents[e.to]
+						if state == "queued" and r.dismissed and r.state == "waiting_input" then continue end
 						if state == "pending" or state == "queued" then table.insert(pending, e.to)
 						elseif state == "taken" then table.insert(taken, e.to) end
 					end

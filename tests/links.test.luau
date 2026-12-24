@@ -1071,6 +1071,16 @@ do
 		local at_send, after = send(case[2], case[3], T0 + 24.5, case[4])
 		check(case[1], at_send == case[5] and after == case[5], `{at_send} then {after}`)
 	end
+	-- A receiver whose question you dismissed waits for you, so the message
+	-- queued behind it does not hold the sender; once it works again it does.
+	local lead = agent(1, "idle", 20, "LEAD", { { to = 2, at = T0 + 24.5, id = "m1", expects_reply = true } }, "awaits")
+	local worker = agent(2, "waiting_input", 1, "WORKER")
+	worker.dismissed, worker.dismissed_at = true, T0 + 15
+	local saved, placed = step({ lead, worker }, nil, T0 + 31)
+	check("a queued message to a dismissed question does not hold the sender", #L.read(saved) == 1 and placed[1].lane == "needs", placed[1].lane)
+	worker.state, worker.lane, worker.dismissed, worker.dismissed_at = "working", "working", false, nil
+	saved, placed = step({ lead, worker }, saved, T0 + 40)
+	check("the sender waits under the receiver once it works again", placed[1].lane == "working" and placed[1].under == 2, placed[1].lane)
 end
 
 T.done()

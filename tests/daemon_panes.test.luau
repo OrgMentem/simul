@@ -141,5 +141,10 @@ local since = { [tostring(B)] = spell }
 for now = 1603, 1609, 3 do since = window(1, since, { { pane = A, state = "idle" } }, {}, now) end
 since = window(2, since, { { pane = B, state = "waiting_input" } }, {}, 1612)
 unchanged("a window that opens second after a relaunch keeps a dismissed question", spell, since[tostring(B)])
+looks[1], looks[2] = { raw = nil }, { raw = nil }
+since = { [tostring(B)] = spell }
+for now = 1603, 1708, 3 do since = window(1, since, { { pane = A, state = "idle" } }, {}, now) end
+since = window(2, since, { { pane = B, state = "waiting_input" } }, {}, 1711)
+unchanged("also one that opens almost two minutes later", spell, since[tostring(B)])
 if failed then error("daemon panes: failed") end
 print("all checks passed")

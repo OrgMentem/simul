@@ -271,9 +271,8 @@ local TURN_UNSEEN = 2
 -- (lib/wmodel.luau).
 local TURN_LATE = 60
 local KEEP_UNSEEN = 120
--- How old `seen` and `kept` are before a window writes `kept` again. Past
--- SEEN_EVERY, so a window that lists the pane renews `seen` first; short of
--- KEEP_UNSEEN, so a daemon that lists nothing for a moment drops no entry.
+-- How old `kept` is before a window writes it again: short of KEEP_UNSEEN, so
+-- a daemon that lists nothing for a moment drops no entry.
 local KEEP_RENEW = 90
 
 export type Counts = { working: number, waiting: number, idle: number }
@@ -432,7 +431,8 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- `state_since` is later, or, without one, if the entry was `kept`, as a
 -- closed window's is. `kept` marks an entry that would have gone without the
 -- daemon's list, so it is not written while the window is `away`: after a
--- sleep, a relaunch or a silent daemon, an absent feed resets nothing.
+-- sleep, a relaunch or a silent daemon, an absent feed resets nothing in a
+-- window that polls again within that time of the first one.
 -- `state_since` has fractions and `seen` whole seconds. Returns the
 -- new map and whether it changed. The `result` of a finished turn stays while
 -- the pane is idle or exited and goes when it works or waits for input.
@@ -621,7 +621,7 @@ function simul.track(
 			local holds: boolean? = nil
 			if daemon ~= nil and pane ~= nil then holds = daemon[pane] end
 			local kept = entry.kept or 0
-			if holds == true and not away and now - math.max(last, kept) >= KEEP_RENEW then
+			if holds == true and not away and now - last >= KEEP_UNSEEN and now - kept >= KEEP_RENEW then
 				local renewed = table.clone(entry)
 				renewed.kept = now
 				out[key] = renewed

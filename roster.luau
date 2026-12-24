@@ -113,7 +113,7 @@ type Roster = {
 	-- A layer whose sheet opened or changed (lib/v_layer_sheet.luau): the
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
-	project_lines: { any }?, -- the projects view's lines at the last list, by file or pane (`repair_projects`)
+	project_lines: { any }?, -- the projects view's lines, by file or pane (`project_order`)
 	ask_shown: string?, -- where the dialog keys' cursor was last scrolled to
 	command_role: string?, -- the last rendered dock's scope for Tern's palette
 	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
@@ -1249,6 +1249,18 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 	keep_open_selected(roster)
 end
 
+-- The projects view's lines now. Each caller moves or keeps the cursor on
+-- them, so they stay the ones that `repair_projects` finds a neighbour in.
+local function project_order(roster: Roster): { any }
+	local order = Projects.order(ctx_of(roster))
+	local lines: { any } = {}
+	for _, entry in order do
+		table.insert(lines, entry.file or entry.pane)
+	end
+	roster.project_lines = lines
+	return order
+end
+
 local function repair_projects(roster: Roster)
 	local ui = roster.ui
 	-- Cards by layer keep an agent's cursor for the way back; a cursor on a
@@ -1258,14 +1270,10 @@ local function repair_projects(roster: Roster)
 	end
 	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
 	if Search.Focus.keep_project(roster) then return end
-	local order = Projects.order(ctx_of(roster))
-	local held: any = ui.cursor_file or ui.cursor.projects
-	local lines: { any } = {}
-	for _, entry in order do
-		table.insert(lines, entry.file or entry.pane)
-	end
 	local prev = roster.project_lines or {}
-	roster.project_lines = lines
+	local order = project_order(roster)
+	local lines = roster.project_lines :: { any }
+	local held: any = ui.cursor_file or ui.cursor.projects
 	if held ~= nil and table.find(lines, held) ~= nil then
 		return
 	end
@@ -3620,7 +3628,7 @@ local function step_card(roster: Roster, step: number)
 	local ui = roster.ui
 	if ui.view == "projects" then
 		-- Use the current reading order, including while a pivot holds its old body.
-		local order = Projects.order(ctx_of(roster))
+		local order = project_order(roster)
 		if #order == 0 then
 			return
 		end
@@ -3703,7 +3711,7 @@ local function set_view(roster: Roster, view: C.View)
 	if view == "projects" then
 		-- Cards by layer have no agent lines. Keep the agent left in Agents
 		-- as the cursor for cards by project.
-		local order = Projects.order(ctx_of(roster))
+		local order = project_order(roster)
 		local found = Projects.pivot(ctx_of(roster)) == "layer" and pane ~= nil
 		for _, entry in order do
 			if pane ~= nil and entry.pane == pane then
@@ -3856,6 +3864,7 @@ local function toggle_fold(roster: Roster, value: string?)
 	ui.folded = set
 	if set[name] then
 		set[name] = nil
+		if ui.view == "projects" then project_order(roster) end
 		return
 	end
 	local index: number? = nil

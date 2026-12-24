@@ -861,17 +861,23 @@ function Cases.boundaries(R)
 	check("hidden row-open leaves selected card and view",u.open==101 and u.view=="projects")
 
 	do
-		-- A close in the projects view hands the cursor to the next line, not to the view's first.
-		r,u=fresh(); u.view="projects"; u.layer_views={agents={row={"-lines"}}}; R.adopt(r,scene(nil),os.time())
-		local before=Projects.order(R.ctx(r))
-		local at=0
-		for i,line in before do if line.pane~=nil then at=i end end
-		local last,near=before[at],before[at+1] or before[at-1]
-		check("the projects view has lines to leave",at>1 and near~=before[1],tostring(at))
-		u.cursor.projects,u.cursor_file=last.pane,nil; R.refilter(r)
-		act(r,"sheet-close",tostring(last.pane))
-		local after=Projects.order(R.ctx(r))
-		check("a close in projects selects the nearest line",#after==#before-1 and u.cursor.projects==near.pane and u.cursor_file==near.file,tostring(u.cursor.projects or u.cursor_file))
+		-- A close in the projects view hands the cursor to the next line, not to
+		-- the view's first, also when no list came since the view or a fold changed.
+		for _,how in {"view","unfold"} do
+			r,u=fresh(); u.view="agents"; u.layer_views={agents={row={"-lines"}}}; R.adopt(r,scene(nil),os.time())
+			if how=="unfold" then u.folded={} for _,p in Model.projects(R.ctx(r).list,os.time()) do u.folded[p.name]=true end end
+			act(r,"view-projects")
+			if how=="unfold" then for name in table.clone(u.folded) do act(r,"fold","p:"..name) end end
+			local before=Projects.order(R.ctx(r))
+			local at=0
+			for i,line in before do if line.pane~=nil then at=i end end
+			local last,near=before[at],before[at+1] or before[at-1]
+			check(how..": the projects view has lines to leave",at>1 and near~=before[1],tostring(at))
+			u.cursor.projects,u.cursor_file=last.pane,nil
+			act(r,"sheet-close",tostring(last.pane))
+			local after=Projects.order(R.ctx(r))
+			check(how..": a close in projects selects the nearest line",#after==#before-1 and u.cursor.projects==near.pane and u.cursor_file==near.file,tostring(u.cursor.projects or u.cursor_file))
+		end
 	end
 	r,u=fresh(); act(r,"sheet-restart")
 	check("restart review excludes hidden outdated agent",#Route.extra(u.sheet).targets==0)

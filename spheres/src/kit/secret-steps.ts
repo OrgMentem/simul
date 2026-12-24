@@ -52,16 +52,34 @@ export function sopsEnv(key: string) {
 	env.XDG_CONFIG_HOME = empty;
 	return env;
 }
-export function sopsBinary() {
-	const bin = Bun.which("sops");
-	if (!bin) secretRefuse("no-sops", "sops is not installed on this host");
-	return bin;
+// The first versions that read and write post-quantum keys (age1pq1…) without a plugin.
+const MINIMUM = { sops: [3, 12], age: [1, 3] } as const;
+type Tool = "sops" | "age" | "age-keygen";
+const current = new Map<string, boolean>();
+/** Why this host cannot use a tool: it is absent, or older than post-quantum keys. An older one counts as absent. */
+export function toolProblem(tool: Tool): string | undefined {
+	const name = tool === "sops" ? "sops" : "age", [major, minor] = MINIMUM[name];
+	const bin = Bun.which(tool);
+	if (!bin) return `${name} is not installed on this host`;
+	let ok = current.get(bin);
+	if (ok === undefined) {
+		// sops asks the network for a newer release unless told not to.
+		const out = Bun.spawnSync([bin, "--version", ...(tool === "sops" ? ["--disable-version-check"] : [])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+		const found = out.success ? /(\d+)\.(\d+)/.exec(out.stdout.toString()) : null;
+		current.set(bin, ok = !!found && (Number(found[1]) > major || Number(found[1]) === major && Number(found[2]) >= minor));
+	}
+	if (!ok) return `${name} on this host is older than ${major}.${minor}: update ${name}`;
+}
+export function toolBinary(tool: Tool) {
+	const problem = toolProblem(tool);
+	if (problem) secretRefuse(tool === "sops" ? "no-sops" : "no-age", problem);
+	return Bun.which(tool)!;
 }
 
 interface Run { stdin?: string; stdout?: "pipe" | "ignore"; cwd?: string; quiet?: boolean }
 /** Run sops. A value goes only through stdin; with `quiet` no sops text reaches the caller, since it may quote input. */
 export function sops(key: string, args: string[], { stdin, stdout = "pipe", cwd, quiet }: Run = {}) {
-	const result = Bun.spawnSync([sopsBinary(), ...args], { env: sopsEnv(key), cwd, stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
+	const result = Bun.spawnSync([toolBinary("sops"), ...args], { env: sopsEnv(key), cwd, stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
 		stdout, stderr: "pipe", timeout: 20_000 });
 	const err = result.stderr.toString();
 	return { ok: result.success, stdout: stdout === "pipe" ? result.stdout.toString() : "", error: quiet ? "" : err.trim().split("\n")[0]?.slice(0, 300) ?? "",
@@ -69,8 +87,7 @@ export function sops(key: string, args: string[], { stdin, stdout = "pipe", cwd,
 }
 
 function age(args: string[], stdin: string) {
-	const bin = Bun.which("age") ?? secretRefuse("no-age", "age is not installed on this host");
-	const out = Bun.spawnSync([bin, ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+	const out = Bun.spawnSync([toolBinary("age"), ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "ignore", timeout: 10_000 });
 	return out.success ? out.stdout.toString() : undefined;
 }
 /** Seal a value to this host's Kit recipient. The value goes through stdin; the result is ASCII-armoured ciphertext. */

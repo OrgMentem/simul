@@ -6,9 +6,10 @@ import { expect, test } from "bun:test";
 import { fixture, json, read, write } from "./kit-engine-fixture";
 import { scanBlobs } from "../src/kit/secrets";
 import { installedOmp, ompNativesDir } from "../src/kit/omp-host";
+import { toolProblem } from "../src/kit/secret-steps";
 
-const tools = Boolean(Bun.which("sops") && Bun.which("age-keygen"));
-const toolNote = tools ? "" : " [skipped: sops or age is not installed]";
+const tools = !(["sops", "age", "age-keygen"] as const).some(toolProblem);
+const toolNote = tools ? "" : " [skipped: needs sops 3.12 and age 1.3 or later]";
 const mac = process.platform === "darwin";
 // A recognisable fixture token. The detector reads it as a GitHub token.
 const TOKEN = "ghp_" + "S8kitFixtureT0ken9w8e7r6t5y4u3i2";
@@ -100,7 +101,7 @@ test.skipIf(!tools)(`Move to secrets stores the token, writes a reference, and U
 		const made = h.ok(["secret", "init-key", "-"], {});
 		const key = h.f.rel("state/simul/kit-age.txt");
 		expect(made).toMatchObject({ created: true, key: { path: key, present: true } });
-		expect(made.key.recipient).toMatch(/^age1/);
+		expect(made.key.recipient).toMatch(/^age1pq1/);
 		expect(fs.statSync(key).mode & 0o777).toBe(0o600);
 		expect(key.startsWith(h.kit)).toBe(false);
 		expect(h.ok(["secret", "init-key", "-"], {}).created).toBe(false);
@@ -364,6 +365,69 @@ test.skipIf(!tools)(`Kit encrypts a name with SOPS's unencrypted suffix and refu
 		h.refused(["secret", "store", "-"], { name: "other", value: "another-value" }, "bad-store");
 		h.refused(["secret", "add-recipient", "-"], { recipient: second }, "bad-store");
 		expect(h.leaks([h.store])).toEqual([]);
+	} finally { h.close(); }
+});
+
+/** A classic X25519 key, as Kit made before post-quantum keys, and its recipient. */
+function classicKey(file: string) {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const made = Bun.spawnSync(["age-keygen", "-pq=false", "-o", file], { stdout: "ignore", stderr: "ignore" });
+	if (!made.success) throw new Error("age-keygen failed");
+	fs.chmodSync(file, 0o600);
+	return /^# public key: (.+)$/m.exec(read(file))![1];
+}
+
+test.skipIf(!tools)(`Kit refuses a classic age key and classic recipients${toolNote}`, () => {
+	const h = harness();
+	try {
+		const key = h.f.rel("state/simul/kit-age.txt");
+		const classic = classicKey(key);
+		expect(h.refused(["secret", "init-key", "-"], {}, "no-key").refused).toContain("classic age key");
+		h.refused(["secret", "store", "-"], { name: "one", value: "a-value" }, "no-key");
+		const old = h.ok(["secret", "status", "-"], {});
+		expect(old.problem).toContain("classic age key");
+		expect(old.key.recipient).toBeNull();
+
+		fs.rmSync(key);
+		const ours = h.ok(["secret", "init-key", "-"], {}).key.recipient;
+		h.refused(["secret", "add-recipient", "-"], { recipient: classic }, "bad-recipient");
+		const { draft } = h.ok(["secret", "store", "-"], { name: "one", value: "a-value" });
+		h.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(h.ok(["secret", "status", "-"], {}).problem).toBeUndefined();
+
+		// A classic recipient added by hand to .sops.yaml, then carried into the store by sops itself.
+		const second = h.ok(["secret", "init-key", "-"], {}, { state: "state-b" }).key.recipient;
+		const config = read(h.config);
+		const refusedAsIs = (file: string) => {
+			const before = [read(h.config), read(h.store)];
+			expect(h.refused(["secret", "store", "-"], { name: "two", value: "b-value" }, "bad-store").refused).toContain(`${file} has a classic age recipient`);
+			h.refused(["secret", "add-recipient", "-"], { recipient: second }, "bad-store");
+			expect(h.ok(["secret", "status", "-"], {}).problem).toContain(file);
+			expect([read(h.config), read(h.store)]).toEqual(before);
+		};
+		write(h.config, config.replace(ours, `${ours},${classic}`));
+		refusedAsIs(".sops.yaml");
+		const updated = Bun.spawnSync([Bun.which("sops")!, "updatekeys", "-y", "secrets.sops.yaml"], { cwd: h.kit, stdout: "ignore", stderr: "ignore",
+			env: { PATH: process.env.PATH!, HOME: h.f.root, XDG_CONFIG_HOME: h.f.rel("no-sops-keys"), SOPS_AGE_KEY_FILE: key } });
+		expect(updated.success).toBe(true);
+		write(h.config, config);
+		refusedAsIs("secrets.sops.yaml");
+	} finally { h.close(); }
+});
+
+test("An age or sops too old for post-quantum keys counts as not installed", () => {
+	const h = harness();
+	try {
+		const old = h.f.rel("old-tools");
+		fs.mkdirSync(old);
+		for (const [tool, version] of [["sops", "sops 3.11.0"], ["age", "v1.2.1"], ["age-keygen", "v1.2.1"]])
+			fs.writeFileSync(path.join(old, tool), `#!/bin/sh\ncase "$1" in --version) echo '${version}';; *) exit 1;; esac\n`, { mode: 0o755 });
+		const env = { ...h.hostEnv(), PATH: `${old}:/usr/bin:/bin` };
+		const run = (args: string[], input: unknown) => JSON.parse(Bun.spawnSync([process.execPath, "-e", code, "--", ...args],
+			{ env, stdin: Buffer.from(JSON.stringify(input)), stdout: "pipe", stderr: "pipe" }).stdout.toString());
+		expect(run(["secret", "status", "-"], {})).toMatchObject({ tools: { sops: false, age: false }, problem: expect.stringContaining("update sops") });
+		expect(run(["secret", "init-key", "-"], {})).toMatchObject({ code: "no-age", refused: expect.stringContaining("update age") });
+		expect(fs.existsSync(h.f.rel("state/simul/kit-age.txt"))).toBe(false);
 	} finally { h.close(); }
 });
 

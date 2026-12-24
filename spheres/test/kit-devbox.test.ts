@@ -33,7 +33,7 @@ function mac() {
 	f.apply(f.plan({ op: "adopt-bundle", path: own }));
 	const kit = f.rel("config/simul/kit");
 	// Kit's secret store and the host key it must never send (slice 8).
-	write(path.join(kit, ".sops.yaml"), "creation_rules:\n  - age: age1fixturerecipient\n");
+	write(path.join(kit, ".sops.yaml"), "creation_rules:\n  - age: age1pq1fixturerecipient\n");
 	write(path.join(kit, "secrets.sops.yaml"), "tools_token: ENC[AES256_GCM,data:fixture-secret-marker,type:str]\n");
 	write(path.join(kit, "age.txt"), "AGE-SECRET-KEY-1FIXTUREHOSTKEYMARKER\n");
 	write(f.rel("state/simul/kit-age.txt"), "AGE-SECRET-KEY-1FIXTUREHOSTKEYMARKER\n");

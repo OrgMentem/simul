@@ -14,7 +14,7 @@ import { save } from "./journal";
 import { authorize, ConsentRequired, type LocalState } from "./owners/index";
 import { checkHostOwners } from "./scan-owners";
 import { ruleSecrets, secretValue } from "./rule-secrets";
-import { checkSecretStep, extractArg, keychainExists, mac, PlaintextSecret, seal, secretRefuse, sops, type Field, type Keychain, type SecretStep } from "./secret-steps";
+import { checkSecretStep, extractArg, keychainExists, mac, PlaintextSecret, seal, secretRefuse, sops, toolBinary, toolProblem, type Field, type Keychain, type SecretStep } from "./secret-steps";
 import { unavailableServers } from "./devbox-unavailable";
 
 export interface ItemRef { path: string; server: string; in: "env" | "headers"; key: string }
@@ -23,7 +23,9 @@ type Reason = "no-key" | "no-sops" | "no-store" | "missing-name" | "not-recipien
 export interface Finding { path: string; line: number; category: string; server?: string; in?: "env" | "headers"; key?: string }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-const RECIPIENT = /^age1[0-9a-z]{50,4000}$/;
+// Post-quantum recipients only: the store goes into Git, which keeps a classic-key ciphertext for a later quantum computer.
+const RECIPIENT = /^age1pq1[0-9a-z]{50,4000}$/;
+const ANY_RECIPIENT = /^age1[0-9a-z]{50,4000}$/;
 const MCP_FILE = /^\.?mcp\.jsonc?$/;
 const GROUPS = ["env", "headers"] as const;
 
@@ -50,25 +52,25 @@ function recipientOf(file: string): string | null {
 	const bin = Bun.which("age-keygen");
 	const out = bin && Bun.spawnSync([bin, "-y", file], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
 	const recipient = out && out.success ? out.stdout.toString().trim().split("\n")[0] : "";
-	if (!RECIPIENT.test(recipient)) secretRefuse("no-key", `Kit cannot read the recipient of its key: ${file}`);
+	if (!ANY_RECIPIENT.test(recipient)) secretRefuse("no-key", `Kit cannot read the recipient of its key: ${file}`);
 	return recipient;
 }
 function keyView(files: SecretFiles) {
 	const recipient = recipientOf(files.key);
 	return { path: files.key, present: recipient !== null, recipient };
 }
+const classicKey = (file: string) => `This host's Kit key is a classic age key, and Kit uses post-quantum keys only. Move ${file} away, then set up secrets again`;
 function requireKey(files: SecretFiles) {
-	return recipientOf(files.key) ?? secretRefuse("no-key", "This host has no Kit key", "Make a Kit key");
+	const recipient = recipientOf(files.key) ?? secretRefuse("no-key", "This host has no Kit key", "Make a Kit key");
+	if (!RECIPIENT.test(recipient)) secretRefuse("no-key", classicKey(files.key));
+	return recipient;
 }
 
 /** Make this host's age key once. The private key goes from age-keygen's stdout to a private file; it is never replaced. */
 export function initKey(files: SecretFiles) {
-	if (stat(files.key)) return { key: keyView(files), created: false };
-	const bin = Bun.which("age-keygen") ?? secretRefuse("no-age", "age is not installed on this host");
-	// A classic X25519 key works with older sops and age on other hosts; age before 1.3 has no -pq flag.
-	let out = Bun.spawnSync([bin, "-pq=false"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
-	if (!out.success) out = Bun.spawnSync([bin], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
-	if (!out.success || !out.stdout.toString().includes("AGE-SECRET-KEY-")) secretRefuse("no-age", "age-keygen could not make a key");
+	if (stat(files.key)) { requireKey(files); return { key: keyView(files), created: false }; }
+	const out = Bun.spawnSync([toolBinary("age-keygen"), "-pq"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+	if (!out.success || !out.stdout.toString().includes("AGE-SECRET-KEY-PQ-1")) secretRefuse("no-age", "age-keygen could not make a key");
 	const dir = path.dirname(files.key);
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const temp = path.join(dir, `.kit-age-${randomUUID()}.tmp`);
@@ -127,8 +129,18 @@ function configRecipients(text: string): string[] {
 	if (!rule || typeof rule.age !== "string") secretRefuse("changed", "Kit cannot read the recipients in .sops.yaml", "Open in editor");
 	return rule.age.split(",").map(r => r.trim()).filter(Boolean);
 }
+/** sops mixes classic and post-quantum recipients without a warning, so Kit refuses a file that has a classic one. */
+function classicIn(config: string | null, store: string | null) {
+	const file = config !== null && configRecipients(config).some(r => !RECIPIENT.test(r)) ? ".sops.yaml"
+		: store !== null && storeRecipients(store).some(r => !RECIPIENT.test(r)) ? "secrets.sops.yaml" : undefined;
+	return file && `${file} has a classic age recipient, and Kit uses post-quantum keys only. Kit leaves the store unchanged`;
+}
+function refuseClassic(config: string | null, store: string | null) {
+	const problem = classicIn(config, store);
+	if (problem) secretRefuse("bad-store", problem, "Open in editor");
+}
 function configText(recipients: string[]) {
-	return `# Kit secrets: one age recipient per host. Add a host with "spheres kit secret add-recipient".
+	return `# Kit secrets: one post-quantum age recipient per host. Add a host with "spheres kit secret add-recipient".
 creation_rules:
   - path_regex: '(^|/)secrets\\.sops\\.yaml$'
     encrypted_regex: '^'
@@ -169,6 +181,7 @@ function encrypt(files: SecretFiles, store: string | null, recipients: string[],
 function storeSteps(files: SecretFiles, name: string, secret: string) {
 	const ours = requireKey(files);
 	const config = current(files.config), stored = current(files.store), store = stored === null ? null : encryptedStore(stored);
+	refuseClassic(config, store);
 	const recipients = config === null ? [ours] : configRecipients(config);
 	if (!recipients.includes(ours) || (store !== null && !storeRecipients(store).includes(ours)))
 		secretRefuse("not-recipient", "This host's Kit key is not a recipient of the store", "Add this host's recipient from another host");
@@ -232,14 +245,14 @@ function readCache(file: string): Cache {
 /** Whether this host can decrypt each name. One `sops -d --extract` per name, value to /dev/null, cached by mtime. */
 export function checkNames(files: SecretFiles, store: string, key: string, names?: string[]) {
 	const result = new Map<string, Readable>();
-	const keyInfo = stat(key), storeInfo = stat(store), bin = Bun.which("sops");
+	const keyInfo = stat(key), storeInfo = stat(store), usable = !toolProblem("sops");
 	const present = storeInfo?.isFile() ? storeNames(readText(store)) : [];
 	const cache = readCache(files.cache);
 	const stamp = storeInfo && keyInfo ? `${storeInfo.mtimeNs}:${storeInfo.size}:${keyInfo.mtimeNs}:${keyInfo.size}` : "";
 	const entry = cache.stores[store]?.stamp === stamp ? cache.stores[store] : { stamp, names: {} };
 	let dirty = cache.stores[store] !== entry;
 	for (const name of names ?? present) {
-		const reason: Reason | undefined = !keyInfo ? "no-key" : !bin ? "no-sops" : !storeInfo ? "no-store" : !present.includes(name) ? "missing-name" : undefined;
+		const reason: Reason | undefined = !keyInfo ? "no-key" : !usable ? "no-sops" : !storeInfo ? "no-store" : !present.includes(name) ? "missing-name" : undefined;
 		if (reason) { result.set(name, { state: "not-readable", reason }); continue; }
 		if (!Object.hasOwn(entry.names, name)) {
 			entry.names[name] = sops(key, ["-d", "--extract", extractArg(name), store], { stdout: "ignore", quiet: true }).ok;
@@ -363,8 +376,13 @@ export function secretStatus(ctx: LocalState, mcpFiles: string[]) {
 		const text = readText(ctx.policy);
 		findings.push(...scanBlobs([{ path: ctx.policy, text }]));
 	}
+	const classic = key.recipient !== null && !RECIPIENT.test(key.recipient);
+	const sopsProblem = toolProblem("sops"), ageProblem = toolProblem("age-keygen") ?? toolProblem("age");
+	// The first thing that stops a secret write on this host.
+	const problem = sopsProblem ?? ageProblem ?? (classic ? classicKey(files.key) : classicIn(config, store));
 	return {
-		key, tools: { sops: Bun.which("sops") !== null, age: Bun.which("age-keygen") !== null },
+		// A classic key has no recipient that another host can add.
+		key: classic ? { ...key, recipient: null } : key, tools: { sops: !sopsProblem, age: !ageProblem }, ...(problem && { problem }),
 		store: { path: files.store, present: store !== null, config: config !== null,
 			recipients: recipients.map(recipient => ({ recipient, thisHost: recipient === key.recipient })), names: store !== null ? storeNames(store) : [] },
 		items, findings,
@@ -479,9 +497,10 @@ function recipientDraft(ctx: LocalState, request: Raw) {
 	const files = secretFiles(ctx);
 	requireKitFolder(ctx);
 	const recipient = typeof request.recipient === "string" ? request.recipient.trim() : "";
-	if (!RECIPIENT.test(recipient)) secretRefuse("bad-recipient", "Give an age recipient (age1…)");
+	if (!RECIPIENT.test(recipient)) secretRefuse("bad-recipient", "Give a post-quantum age recipient (age1pq1…)");
 	const ours = requireKey(files);
 	const config = current(files.config), stored = current(files.store), store = stored === null ? null : encryptedStore(stored);
+	refuseClassic(config, store);
 	const recipients = config === null ? [ours] : configRecipients(config);
 	if (recipients.includes(recipient)) secretRefuse("recipient-present", "The store already has this recipient");
 	const nextConfig = configText([...recipients, recipient]);

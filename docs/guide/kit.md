@@ -249,6 +249,7 @@ The page shows what omp loads, but it has no change actions.
 A Kit command that changes files stops there and names the managing host.
 Make the change on the managing host, then copy the files again.
 An item whose secret the other host cannot read shows **Secret not readable on this host**.
+Kit secrets use post-quantum age keys (`age1pq1…`). A host that reads or writes them needs age 1.3 and sops 3.12 or later.
 
 To link the other host to the copy, run `simul kit init --existing PATH` there with the path to the Kit folder.
 You can also use **Settings › Projects › Kit › Use existing…** in Simul, or **Kit display › Use existing Kit folder** in Spheres.

@@ -2349,6 +2349,8 @@ item_detail = function(st)
 		table.insert(children, field(Write.SECRET_STATES[secret.state],
 			Write.SECRET_REASONS[secret.reason] or (secret.name or (secret.keychain and secret.keychain.service) or ""), "secret"))
 	end
+	local problem = item.kind == "mcp" and not item.unavailable and Write.secret_problem(st)
+	if problem then table.insert(children, field("Secrets on this host", problem, "secret-problem")) end
 	-- Another host's Kit still sets up this host's key and shows its recipient for the owner to add.
 	local key = item.kind == "mcp" and not item.unavailable and (Write.can_item(item) or (item.read_only and item.path:sub(1, 1) == "/")) and Write.secret_key(st)
 	if key and key.present and key.recipient then

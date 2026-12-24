@@ -3299,8 +3299,8 @@ do
 		return data
 	end
 	local raw = servers()
-	local function status(present)
-		return { version = 1, key = { path = "/state/simul/kit-age.txt", present = present, recipient = if present then "age1fixturehost" else nil },
+	local function status(present, problem)
+		return { version = 1, problem = problem, key = { path = "/state/simul/kit-age.txt", present = present, recipient = if present then "age1pq1fixturehost" else nil },
 			tools = { sops = true, age = true }, store = { present = true, config = true, recipients = {}, names = { "github_token" } },
 			items = {
 				{ path = mcp, server = "github", ["in"] = "env", key = "GITHUB_TOKEN", state = "set", name = "github_token" },
@@ -3331,7 +3331,7 @@ do
 		has(panel, "Set up secrets on this host") and not has(panel, "Move to secrets"))
 	Kit.act(page, "kit-w-secret-setup")
 	check("Set up secrets on this host runs init-key", verb() == "init-key")
-	reply({ version = 1, key = { path = "/state/simul/kit-age.txt", present = true, recipient = "age1fixturehost" }, created = true })
+	reply({ version = 1, key = { path = "/state/simul/kit-age.txt", present = true, recipient = "age1pq1fixturehost" }, created = true })
 	check("a new key asks for the status again", verb() == "status")
 	reply(status(true))
 	panel = sheet_or_item(page, wide)
@@ -3353,7 +3353,7 @@ do
 	reply({ version = 1, id = "secret-move-1", op = "secret-move", phase = "done" })
 	local refetched = false
 	while calls[1] do
-		if verb() == "status" then refetched = true; reply(status(true)) else reply(servers()) end
+		if verb() == "status" then refetched = true; reply(status(true, "Fixture: this key is classic")) else reply(servers()) end
 	end
 	Kit.progress(page)
 	check("an applied secret draft offers Undo and the status is read again", page.undo and page.undo.id == "secret-move-1"
@@ -3380,6 +3380,7 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":" .. #raw.items)
 	check("an MCP item offers Store as secret and Add this host",
 		has(sheet_or_item(page, wide) or View.body(page, nil, wide), "Store as secret") and has(View.body(page, nil, wide), "Add this host"))
+	check("an MCP item says why this host cannot write a secret", has(View.body(page, nil, wide), "Fixture: this key is classic"))
 	Kit.act(page, "kit-w-secret-store")
 	type_in("name", "plain_token")
 	type_in("key", "PLAIN_TOKEN")
@@ -3400,12 +3401,12 @@ do
 
 	Kit.act(page, "kit-w-secret-host")
 	check("Add this host asks for the other host's recipient", has(sheet_or_item(page, wide), "Recipient of the other host"))
-	type_in("recipient", "age1otherhost")
+	type_in("recipient", "age1pq1otherhost")
 	Kit.act(page, "kit-w-secret-ok")
-	check("Add this host plans add-recipient", verb() == "add-recipient" and decoded.sent.recipient == "age1otherhost")
+	check("Add this host plans add-recipient", verb() == "add-recipient" and decoded.sent.recipient == "age1pq1otherhost")
 	reply({ version = 1, draft = { version = 1, id = "secret-host-1", op = "secret-add-recipient", effect = "fx", phase = "planned", steps = {},
-		secret = { verb = "add-recipient", recipient = "age1otherhost" } } })
-	check("the Add this host draft shows the recipient and Apply", has(sheet_or_item(page, wide), "age1otherhost") and has(sheet_or_item(page, wide), "Apply"))
+		secret = { verb = "add-recipient", recipient = "age1pq1otherhost" } } })
+	check("the Add this host draft shows the recipient and Apply", has(sheet_or_item(page, wide), "age1pq1otherhost") and has(sheet_or_item(page, wide), "Apply"))
 	Kit.act(page, "kit-w-clear")
 
 	Kit.act(page, "kit-w-row-delete", page.stamp .. ":" .. #raw.items)

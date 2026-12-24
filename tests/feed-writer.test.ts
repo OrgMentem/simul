@@ -3322,6 +3322,7 @@ try {
 			const context = { ...ctx, agent: { kind: "sub", id, name, depth, parentId: "Main" },
 				sessionManager: { ...ctx.sessionManager, getSessionFile: () => `/fixture/time_fixture/${id}.jsonl` } };
 			child.get("session_start")!({}, context);
+			child.get("agent_start")!({}, context);
 			return () => child.get("session_shutdown")!({}, context);
 		}
 		snapshot.running = [
@@ -3352,7 +3353,7 @@ try {
 		install({ on(name, handler) { pairedHandlers.set(name, handler); } });
 		pairedHandlers.get("session_start")!({}, { ...ctx, agent: { kind: "sub", id: "paired", name: "Child" } });
 		const rows = flush().subagents;
-		assert.equal(rows.filter(row => row.state === "starting").length, 0, "no phantom starting row");
+		assert.equal(rows.filter(row => row.state === "starting" && row.id === null).length, 0, "no phantom starting row");
 		assert.equal(rows.find(row => row.id === "paired")?.invocation, "task");
 		assert.equal(typeof rows.find(row => row.id === "paired")?.spawned_at, "number");
 	});
@@ -3394,6 +3395,7 @@ try {
 		install({ on(name, handler) { child.set(name, handler); } });
 		const context = { ...ctx, agent: { kind: "sub", id: "Keeps", name: "task" } };
 		child.get("session_start")!({}, context);
+		child.get("agent_start")!({}, context);
 		const states = () => flush().subagents.filter(row => row.id === "Keeps").map(row => row.state);
 		assert.deepEqual(states(), ["running"]);
 		emit("session_tree");
@@ -3432,6 +3434,56 @@ try {
 			assert.deepEqual(rowsOf("Woken").map(row => [row.state, row.invocation, record(row.tool).name]), [["running", "task", "bash"]]);
 			child("session_shutdown");
 			assert.deepEqual(rowsOf("Woken").map(row => row.state), ["done"]);
+		} finally { Date.now = clock; }
+	});
+	await regression("a finished subagent that omp only opens again stays done", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		emit("before_subagent_spawn", { agent: "task", invocationKind: "task" });
+		let child = bindSub("Viewed");
+		child("session_start");
+		assert.deepEqual(rowsOf("Viewed").map(row => [row.state, row.started_at]), [["starting", null]], "no turn yet");
+		child("agent_start"); child("agent_end"); child("session_shutdown");
+		const finished = rowsOf("Viewed").map(row => [row.state, row.ended_at]);
+		// Focus in the Agent Hub revives the parked session: `session_start`, no turn.
+		child = bindSub("Viewed");
+		child("session_start");
+		emit("agent_start");
+		assert.deepEqual(rowsOf("Viewed").map(row => [row.state, row.ended_at]), finished);
+		child("session_shutdown");
+		const clock = Date.now;
+		Date.now = () => clock() + 700_000;
+		try {
+			child = bindSub("Viewed");
+			child("session_start");
+			emit("agent_start");
+			assert.deepEqual(rowsOf("Viewed"), [], "nothing runs");
+			child("agent_start");
+			assert.deepEqual(rowsOf("Viewed").map(row => row.state), ["running"], "a message wakes it");
+			child("session_shutdown");
+		} finally { Date.now = clock; }
+	});
+	await regression("a subagent bound in the middle of a turn runs", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		const child = bindSub("Midway", { isIdle: () => false });
+		child("tool_execution_start", { toolName: "bash", toolCallId: "b", args: { command: "make" } });
+		assert.deepEqual(rowsOf("Midway").map(row => row.state), ["running"]);
+		child("session_shutdown");
+	});
+	await regression("a spawn that fails before its first turn leaves no running row", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		emit("before_subagent_spawn", { agent: "task", invocationKind: "task" });
+		const child = bindSub("Failed");
+		child("session_start");
+		const clock = Date.now;
+		Date.now = () => clock() + 121_000;
+		try {
+			emit("agent_start");
+			assert.deepEqual(rowsOf("Failed"), []);
+			child("session_shutdown");
+			assert.deepEqual(rowsOf("Failed"), []);
 		} finally { Date.now = clock; }
 	});
 	await regression("after a tree move a starting row stays only while its job runs", async () => {

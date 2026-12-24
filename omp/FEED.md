@@ -522,26 +522,28 @@ and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 
 `subagents` lists at most 16 rows: running and starting first, then the most
 recently changed. A finished row stays 600 s, and a later turn of its session
-lists it again; a spawn with no session after
-120 s is dropped. A tree move and a fork of the whole session keep the rows,
+lists it again. A spawn with no session, or a session with no first turn, after
+120 s is dropped. A session that binds with no spawn (omp opens a parked
+subagent, a `/tan` clone) is listed from its first turn; opening a listed one
+leaves its `state` and `ended_at`. A tree move and a fork of the whole session keep the rows,
 as omp keeps those subagents running (a `starting` row only while its job
 still runs); `/new`, a resume of another session, a
 branch and `/clear` empty them.
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
-| `id` | S? | omp agent registry id (`ctx.agent.id`, e.g. `"0-Explore"`); `null` while `starting`. | — |
-| `name` | S? | The file's base name without `.jsonl` (`OmpFeed`, `Parent.Child`, `ReviewTangent`); the agent definition name while `starting`. | — |
-| `path` | S? | The subagent's session file relative to the session folder, e.g. `OmpFeed.jsonl` or `Parent/Parent.Child.jsonl`. Paths outside the folder use the base name. `null` while `starting`. | `Subagent.path` and the `find` listing |
+| `id` | S? | omp agent registry id (`ctx.agent.id`, e.g. `"0-Explore"`); `null` before the session binds. | — |
+| `name` | S? | The file's base name without `.jsonl` (`OmpFeed`, `Parent.Child`, `ReviewTangent`); the agent definition name before the session binds. | — |
+| `path` | S? | The subagent's session file relative to the session folder, e.g. `OmpFeed.jsonl` or `Parent/Parent.Child.jsonl`. Paths outside the folder use the base name. `null` before the session binds. | `Subagent.path` and the `find` listing |
 | `file` | S? | Absolute path of that file. | — |
 | `agent` | S? | Agent definition (`"task"`, `"explore"`, `"tan"`). A named `/tan` worker keeps its own name; the definition identifies its kind. | — |
 | `invocation` | S? | `"task"` or `"eval"` (from `before_subagent_spawn`); `null` for `/tan` clones. | — |
 | `parent_id` | S? | Registry id of the agent that spawned it. | — |
 | `depth` | N? | `task` nesting depth. | — |
-| `state` | S | `"starting"` (spawn seen, no session yet), `"running"`, `"done"` (its loop ended with no continuation, or its session closed). Map `starting` to the card's `"running"`. | `Subagent.state` (and the `.md`/turn-end test) |
+| `state` | S | `"starting"` (spawn seen, no turn yet), `"running"`, `"done"` (its loop ended with no continuation, or its session closed). Map `starting` to the card's `"running"`. | `Subagent.state` (and the `.md`/turn-end test) |
 | `task` | S? | First line of what the `task` call asked of it (line ≤ 120), for a direct (not nested) subagent whose name matches a task item. | `Subagent.task` |
 | `tool` | object? | While not done: its last tool call, `{ name: S, target: S? }`. | `Subagent.tool` (and the 64 KB tail) |
-| `spawned_at`, `started_at`, `ended_at`, `updated_at` | T? | Spawn, session bind, end, last change. | the files' mtimes |
+| `spawned_at`, `started_at`, `ended_at`, `updated_at` | T? | Spawn, first turn, end, last change. | the files' mtimes |
 
 The reader maps `started_at` (or `spawned_at` when no start exists) to
 `C.Subagent.started`, and `ended_at` to `C.Subagent.ended`.

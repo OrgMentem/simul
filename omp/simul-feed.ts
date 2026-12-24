@@ -2468,6 +2468,13 @@ type Usage = {
 	stop: string | null;
 };
 
+// A subagent's turn runs.
+function subRuns(row: SubRow, at: number): void {
+	row.state = "running";
+	row.started_at ??= at;
+	row.ended_at = null;
+}
+
 let MAIN: Feed | undefined;
 let swept = false;
 
@@ -4445,17 +4452,19 @@ class Feed {
 	}
 
 	// A subagent session bound: pair it with the oldest spawn of its agent.
+	// A bind starts no turn (omp also binds a parked subagent that you only
+	// open), so `agent_start` sets `running`, or a bind in the middle of one.
+	// Without a spawn to announce it, the row is not listed until then.
 	subStarted(ctx: FeedCtx): SubRow | undefined {
 		const agent = ctx.agent;
 		const id = str(agent?.id);
 		if (id === null) return undefined;
 		const at = nowS();
+		// Only an extension reload binds during a turn.
+		const busy = ctx.isIdle?.() === false;
 		const known = this.subs.get(id);
 		if (known) {
-			known.state = "running";
-			known.ended_at = null;
-			known.updated_at = at;
-			this.dirty();
+			if (busy) this.subUpdate(known, subRuns);
 			return known;
 		}
 		const name = str(agent?.name);
@@ -4483,15 +4492,18 @@ class Feed {
 			file,
 			parent_id: str(agent?.parentId),
 			depth: num(agent?.depth),
-			state: "running",
+			state: spawn ? "starting" : "done",
 			tool: null,
 			spawned_at: spawn?.spawned_at ?? null,
-			started_at: at,
+			started_at: null,
 			ended_at: null,
 			updated_at: at,
 		};
-		this.subs.set(id, row);
-		this.dirty();
+		if (spawn) {
+			this.subs.set(id, row);
+			this.dirty();
+		}
+		if (busy) this.subUpdate(row, subRuns);
 		return row;
 	}
 
@@ -4895,7 +4907,9 @@ class Feed {
 		const now = nowS();
 		this.spawns = this.spawns.filter(s => now - (s.spawned_at ?? now) <= LIMIT.spawn_wait_s);
 		for (const [id, row] of this.subs) {
-			if (row.state === "done" && now - (row.ended_at ?? row.updated_at) > LIMIT.sub_keep_s) this.subs.delete(id);
+			// A bound session whose first turn never came (its prompt failed) goes as a spawn does.
+			if (row.state === "done" ? now - (row.ended_at ?? row.updated_at) > LIMIT.sub_keep_s
+				: row.state === "starting" && now - row.updated_at > LIMIT.spawn_wait_s) this.subs.delete(id);
 		}
 		const dir = sessionFile !== null && sessionFile.endsWith(".jsonl") ? `${sessionFile.slice(0, -6)}/` : null;
 		const rows = [...this.subs.values(), ...this.spawns];
@@ -6222,10 +6236,7 @@ export default function simulFeed(pi: FeedApi) {
 			feed.setState();
 			feed.dirty();
 		} else if (r === "sub") {
-			sub(row => {
-				row.state = "running";
-				row.ended_at = null;
-			});
+			sub(subRuns);
 		}
 	});
 

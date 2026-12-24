@@ -1071,9 +1071,15 @@ for case_ in "200:{\"open_pr_counter\":2,\"open_issues_count\":4}:0" "404:{}:0" 
 	esac
 done
 
-# Any other answer that holds no counts is a failed read too: a redirect, a
-# refused request, or a 2xx with an empty or another body.
-for case_ in "301:" "307:" "400:{}" "408:" "200:" "200:{}" "204:"; do
+# A redirect (not followed) is an answer, as a 404: the repository is not there.
+for code in 301 302 307 308; do
+	out=$(CURL_CODE=$code forge_run "$fj_repo")
+	forge_is "Forgejo $code is an answer, not a failure" '.forge == {} and .forge_failed == []'
+done
+
+# Any other answer that holds no counts is a failed read too: a refused
+# request, or a 2xx with an empty or another body.
+for case_ in "400:{}" "408:" "410:" "200:" "200:{}" "204:"; do
 	out=$(CURL_CODE=${case_%%:*} CURL_BODY=${case_#*:} forge_run "$fj_repo")
 	forge_is "Forgejo ${case_%%:*} with no counts (${case_#*:}): the folder is named failed" ".forge == {} and .forge_failed == [\"$fj_repo\"]"
 done

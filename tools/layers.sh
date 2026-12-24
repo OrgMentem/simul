@@ -32,7 +32,7 @@
 # data, or its Forgejo refused the token, was out of reach, or answered
 # anything else without counts) is named in "forge_failed" and has no entry
 # in "forge"; the host keeps that folder's last counts (lib/layers.luau merge)
-# and logs it. A repo a forge does not know (HTTP 404, a GraphQL null) is an
+# and logs it. A repo a forge does not know (HTTP 404 or a redirect, a GraphQL null) is an
 # answer: it has no entry and is not named. A folder whose own config defines
 # a filter driver gets no git facts (see own_filter).
 # The caller's PATH first (the tests put stubs there), then the places the daemon's short PATH lacks.
@@ -697,7 +697,8 @@ if [ "$want_forge" = 1 ]; then
 						| if type == "array" then .[:8] | map(objects | {n: .number, t: .title, u: .html_url}) else [] end;
 					{key: $d, value: ($repo + {prs: ($prs | list), iss: ($iss | list)} | with_entries(select(.value != [])))}
 				' >"$tmp/forge.fj.$i" ;;
-			  404) ;;
+			  # Not followed: the forge has no repository under this name.
+			  3?? | 404) ;;
 			  *) printf '%s\n' "$d" >"$tmp/faildir.fj.$i" ;;
 			  esac ) &
 			i=$((i + 1))

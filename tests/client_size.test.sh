@@ -38,7 +38,7 @@ ceiling() {
 fail=0
 total=0
 for file in *.luau lib/*.luau spheres/*.luau spheres/lib/*.luau; do
-	[ "$file" = tern.d.luau ] && continue
+	[ "${file##*/}" = tern.d.luau ] && continue
 	n=$(grep -o -E "$pattern" "$file" | wc -l | tr -d ' ')
 	max=$(ceiling "$file")
 	total=$((total + n))

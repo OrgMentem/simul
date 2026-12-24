@@ -527,3 +527,26 @@ echo "ok   failures: no server, a refused token, failed or malformed reads, a fa
 run env HINDSIGHT_API_URL=http://env.test HS_STUB_BASE=http://env.test/v1/default/banks/pre-other HINDSIGHT_BANK_ID=other -- "$req"
 ok env
 echo "ok   HINDSIGHT_API_URL and HINDSIGHT_BANK_ID override the config file"
+
+# --- omp's .env files: the agent folder's, the config root's, then ~/.env,
+# after the environment and before the config file.
+root=${agent%/agent}
+printf '#HINDSIGHT_API_TOKEN=no\nHINDSIGHT_API_TOKEN=old\nHINDSIGHT_API_TOKEN_2=no\r\n export HINDSIGHT_API_TOKEN = "from # agent" # note\r\nHINDSIGHT_BANK_ID=\n' >"$agent/.env"
+printf "HINDSIGHT_API_TOKEN=from-root\nHINDSIGHT_BANK_ID='root-bank'\n" >"$root/.env"
+printf 'HINDSIGHT_API_TOKEN=from-home # note\nHINDSIGHT_BANK_ID=home-bank\nHINDSIGHT_API_URL=http://home.test\n' >"$tmp/home/.env"
+stub=http://home.test/v1/default/banks
+run env_agent HS_STUB_TOKEN="from # agent" HS_STUB_BASE="$stub/pre-root-bank" -- "$(act lost "" "")"
+ok env_agent
+jq -r .prompt "$tmp/run/env_agent.out" >"$tmp/env_agent.txt"
+grep -qF "The token is HINDSIGHT_API_TOKEN in your shell's environment" "$tmp/env_agent.txt" || fail "lost: wrong place of the token"
+! grep -q 'from # agent' "$tmp/env_agent.txt" "$tmp/run/env_agent.log" || fail "the .env token is in the draft or on a command line"
+run env_process HINDSIGHT_API_TOKEN=from-process HS_STUB_TOKEN=from-process HS_STUB_BASE="$stub/pre-root-bank" -- "$req"
+ok env_process
+rm "$agent/.env"
+run env_root HS_STUB_TOKEN=from-root HS_STUB_BASE="$stub/pre-root-bank" -- "$req"
+ok env_root
+rm "$root/.env"
+run env_home HS_STUB_TOKEN=from-home HS_STUB_BASE="$stub/pre-home-bank" -- "$req"
+ok env_home
+rm "$tmp/home/.env"
+echo "ok   omp's .env files: agent folder, config root, home; after the environment, before the config file; the token out of the draft"

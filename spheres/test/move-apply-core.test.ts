@@ -418,3 +418,51 @@ test.each(["removed", "unmounted"])("a move that stopped before the repair of a 
 		expect(result.resume.state).toBe("blocked");
 	}
 });
+
+test("Git pointers that no change repairs are work for after the move, until fixed", () => {
+	f = fixture();
+	const { from, to, root } = f, clone = path.join(root, "clone"), sub = path.join(from, "sub"), away = path.join(root, "usb", "wt");
+	repo(from);
+	git(root, "clone", "-q", "--shared", from, clone);
+	git(from, "init", "-q", "--separate-git-dir", path.join(from, "store.git"), sub);
+	git(from, "worktree", "add", "-qb", "usb", away);
+	git(from, "worktree", "lock", away);
+	fs.renameSync(path.dirname(away), `${path.dirname(away)}-unmounted`);
+	const ids = [`git_pointer:${path.join(clone, ".git/objects/info/alternates")}`, `git_pointer:${path.join(sub, ".git")}`, `git_pointer:${away}`].sort();
+	const rows = (manual: Manual[]) => manual.filter(row => row.kind === "git_pointer").map(row => row.id).sort();
+	const plan = f.plan([clone]);
+	expect(rows(plan.manual)).toEqual(ids);
+	expect(f.apply(plan, "pointers")).toMatchObject({ outcome: "success", failed: [] });
+	const check = () => f!.json<{ manual: Manual[] }>(["check", "--exec-id", "pointers"]).manual;
+	expect(rows(check())).toEqual(ids);
+	for (const file of [path.join(clone, ".git/objects/info/alternates"), path.join(to, "sub/.git")])
+		put(file, fs.readFileSync(file, "utf8").replace(from, to));
+	fs.renameSync(`${path.dirname(away)}-unmounted`, path.dirname(away));
+	git(to, "worktree", "repair", away);
+	expect(rows(check())).toEqual([]);
+});
+
+test("relative Git pointers that leave the folder are listed until fixed", () => {
+	f = fixture();
+	const { from, root } = f, outside = path.join(root, "store"), child = path.join(from, "child"), moved = path.join(root, "new", "deep", "app");
+	repo(from);
+	repo(outside);
+	fs.mkdirSync(path.join(root, "modules"));
+	git(root, "init", "-q", "--separate-git-dir", path.join(root, "modules", "child"), child);
+	put(path.join(child, ".git"), `gitdir: ${path.relative(child, path.join(root, "modules", "child"))}\n`);
+	const objects = path.join(from, ".git/objects"), alternates = path.join(objects, "info/alternates");
+	put(alternates, `${path.relative(objects, path.join(outside, ".git/objects"))}\n`);
+	fs.mkdirSync(path.dirname(moved), { recursive: true });
+	const plan = f.json<Plan>(["plan", "--from", from, "--to", moved]);
+	const rows = (manual: Manual[]) => manual.filter(row => row.kind === "git_pointer");
+	const ids = [`git_pointer:${alternates}`, `git_pointer:${path.join(child, ".git")}`].sort();
+	expect(rows(plan.manual).map(row => row.id).sort()).toEqual(ids);
+	for (const row of rows(plan.manual)) expect(row.todo).toStartWith("Change the relative path in this file");
+	expect(f.apply(plan, "relative")).toMatchObject({ outcome: "success", failed: [] });
+	const check = () => f!.json<{ manual: Manual[] }>(["check", "--exec-id", "relative"]).manual;
+	expect(rows(check()).map(row => row.id).sort()).toEqual(ids);
+	const next = path.join(moved, ".git/objects");
+	put(path.join(next, "info/alternates"), `${path.relative(next, path.join(outside, ".git/objects"))}\n`);
+	put(path.join(moved, "child/.git"), `gitdir: ${path.relative(path.join(moved, "child"), path.join(root, "modules", "child"))}\n`);
+	expect(rows(check())).toEqual([]);
+});

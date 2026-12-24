@@ -312,3 +312,65 @@ export function applyRemote(change: RemoteChange, at: (file: string) => string, 
 		fs.unlinkSync(token);
 	}
 }
+
+/** Git pointers that name a place in the folder by its path and that no change repairs: borrowed objects, a separate Git
+ * directory, and a locked worktree whose checkout is away. Rows only; after the move (`moved`) a row stays until fixed. */
+export function pointerRows(repos: Iterable<string>, from: string, to: string, moved: boolean, budget: Budget): Manual[] {
+	const rows: Manual[] = [], seen = new Set<string>();
+	const moves = (file: string) => isUnder(file, from) || moved && isUnder(file, to);
+	// What to change in a pointer that the move breaks. A relative pointer between two places that move together stays
+	// right; one that leaves the folder is read from another place afterwards.
+	const inFolder = `Change ${from} to ${to} in this file`;
+	const breaks = (line: string, base: string): string | null => {
+		const file = path.resolve(base, line), relative = !path.isAbsolute(line);
+		if (isUnder(isUnder(file, from) ? file : canonicalPath(file), from)) return relative && moves(base) ? null : inFolder;
+		if (!relative || !moves(base)) return null;
+		// After the move, a pointer that reaches something was fixed.
+		const was = path.resolve(rebase(base, to, from), line), next = rebase(base, from, to);
+		if (moved ? lstat(file) : path.resolve(next, line) === was) return null;
+		return `Change the relative path in this file so that, from ${next}, it reaches ${was}`;
+	};
+	const gitdirOf = (gitfile: string) => text(gitfile)?.match(/^gitdir: *([^\r\n]+)/)?.[1];
+	const row = (file: string, proof: string, todo: string, why: string) =>
+		rows.push({ id: `git_pointer:${rebase(file, to, from)}`, kind: "git_pointer", file, todo, why, evidence: evidence(proof) });
+	for (const repo of repos) {
+		if (!budget.left) { budget.expire(repo); break; }
+		try {
+			const dot = path.join(repo, ".git"), entry = lstat(dot);
+			let gitdir = entry ? dot : repo;
+			if (entry?.isFile()) {
+				const line = gitdirOf(dot);
+				if (line === undefined) continue;
+				gitdir = path.resolve(repo, line);
+				// A linked worktree has its own repair.
+				const todo = breaks(line, repo);
+				if (todo && !lstat(path.join(gitdir, "commondir")))
+					row(dot, dot, todo, "Its path to the Git directory is wrong after the move, so Git commands fail until then");
+			}
+			const link = text(path.join(gitdir, "commondir"))?.trim();
+			const common = canonicalPath(link ? path.resolve(gitdir, link) : gitdir);
+			if (seen.has(common)) continue;
+			seen.add(common);
+			const objects = path.join(common, "objects"), alternates = path.join(objects, "info", "alternates");
+			let todo: string | null = null;
+			for (const line of text(alternates)?.split("\n") ?? [])
+				if (line && !line.startsWith("#") && (todo = breaks(line, objects))) break;
+			if (todo) row(alternates, alternates, todo, "Git borrows objects through a path that the move breaks, so its commands fail until then");
+			// The moved repository keeps its record, but an absent checkout cannot get the new address.
+			const records = path.join(common, "worktrees");
+			if (!moves(common) || !lstat(records)) continue;
+			for (const record of fs.readdirSync(records)) {
+				if (!budget.left) { budget.expire(records); break; }
+				const admin = path.join(records, record), pointer = path.join(admin, "gitdir"), peer = text(pointer)?.trim();
+				if (!peer || !lstat(path.join(admin, "locked"))) continue;
+				const gitfile = path.resolve(admin, peer), checkout = path.dirname(gitfile);
+				if (moves(checkout)) continue;
+				const line = gitdirOf(gitfile);
+				if (lstat(gitfile) && !(moved && line !== undefined && breaks(line, checkout) !== null)) continue;
+				row(checkout, pointer, `When it is there, run git worktree repair ${checkout} in ${moved ? repo : rebase(repo, from, to)}`,
+					"This locked worktree is away, so the move cannot give it the new address of its repository");
+			}
+		} catch { budget.unread(repo); }
+	}
+	return rows;
+}

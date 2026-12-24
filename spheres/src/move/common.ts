@@ -45,7 +45,7 @@ export interface MoveProvider {
 	id: string; label: string; path: string; sha256: string; holds: boolean; refuse: string | null;
 }
 export type Change = OmpChange | LinkChange | WorktreeChange | RemoteChange | SpheresChange | ProviderChange;
-export type ManualKind = "venv" | "direnv" | "mise" | "uv_tool" | "pipx" | "pip" | "docker" | "cmake" | "poetry" | "pipenv" | "remote_config"
+export type ManualKind = "venv" | "direnv" | "mise" | "uv_tool" | "pipx" | "pip" | "docker" | "cmake" | "poetry" | "pipenv" | "remote_config" | "git_pointer"
 	| "provider" | "provider_unavailable" | "provider_collision" | "chezmoi";
 export const layerManual = (row: Manual) => row.kind === "provider" || row.kind === "provider_unavailable" || row.kind === "provider_collision" || row.kind === "chezmoi";
 export interface Manual {

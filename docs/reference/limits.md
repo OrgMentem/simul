@@ -138,6 +138,8 @@ lists what you change after the move.
 - If you start a new session with `/new` while Simul stops an agent, Simul resumes the previous session at the new path. Both sessions stay on disk.
 - Simul handles one folder move at a time.
 - omp refuses to move a folder across filesystems.
+- Simul does not repair a Git alternates file, a `.git` file that names a separate Git directory, or a locked worktree
+  that is away. The preview lists them under **You change after**. It finds them only for known projects and repositories in the folder.
 - Simul does not move a folder while omp has a marker of an unfinished move, also of another project. The refusal names the marker file.
   Look at that interrupted omp move first, then delete the file.
 - Simul does not move a folder if it cannot check every link and worktree that the folder move changes.

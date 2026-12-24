@@ -1265,6 +1265,12 @@ function Cases.run(R)
 		type_in("field", "journal")
 		key("enter")
 		persist()
+		check("until a list reads the renamed file the old name stays chosen",
+			table.concat(roster.focus_override.spheres, ",") == "lab,notes")
+		local after = table.clone(shown)
+		after.focus_spheres_file = H.files[FILE]
+		R.adopt(roster, after, now)
+		draw()
 		check("a rename keeps the sphere chosen and remembered",
 			table.concat(roster.focus_override.spheres, ",") == "lab,journal" and roster.focus_ended.override.before[1] == "journal")
 	end

@@ -128,7 +128,8 @@ type Roster = {
 	-- All or Choose (lib/focus_view.luau); the block state keeps it (FocusView.dump).
 	focus_override: { all: boolean?, spheres: { string }?, before: { string }? }?,
 	-- The override a reload gave back, until the first list with a Focus resolves it.
-	focus_restored: { identity: string, override: any }?,
+	focus_restored: { identity: string, override: any, renames: { string }? }?,
+	focus_renames: { string }?, -- renames of this roster no list has read yet
 	-- The All or Choose a Focus change ended, and that Focus (lib/focus_view.luau); memory only.
 	focus_ended: { override: any, mode: string? }?,
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off

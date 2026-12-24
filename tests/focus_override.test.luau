@@ -160,4 +160,41 @@ r.settings.follow_focus=true; refresh()
 r.list.focus={mode="Personal",view={"pim"},mapped={"pim"},how="mode"}; refresh()
 check("a Focus change with nothing picked records nothing",r.focus_ended==nil)
 
+-- A rename from Edit spheres: the chosen sphere stays in view through every list.
+do
+	local V=Search.Focus
+	local function file(name) return '{"version":2,"spheres":[{"name":"dev"},{"name":"'..name..'"}]}' end
+	local function named(name)
+		local out=copy(list); out.focus={mode="Work",view=nil,how="mode"}
+		out.focus_spheres_file=file(name)
+		for _,a in out.agents do a.spheres={"dev"} end
+		out.agents[1].spheres={name}
+		return out
+	end
+	local function shown(target) return target.focus_scope.agents[1] ~= nil and #target.focus_scope.agents==1 end
+	local t={list=named("oss"),settings={},ui={drafts={},cursor={},view="agents",search={text="",cursor=0}}}
+	t.focus_override={spheres={"oss"}}; refresh(t)
+	t.focus_ended={override={all=true,before={"oss"}}}
+	V.rename(t,"oss","home"); refresh(t)
+	check("a list from before the rename keeps the chosen sphere in view",shown(t))
+	local saved={focus=V.dump(t,function(x) return x end)}
+	local reloaded={list=t.list,settings={},ui=t.ui,focus_restored=V.load(saved)}
+	refresh(reloaded)
+	check("a reload keeps it in view",shown(reloaded))
+	reloaded.list=named("home"); refresh(reloaded)
+	check("the renamed list shows the sphere under its new name",shown(reloaded)
+		and reloaded.focus_override.spheres[1]=="home" and reloaded.focus_renames==nil)
+	t.list=named("home"); refresh(t)
+	check("the remembered choice follows too",shown(t) and t.focus_ended.override.before[1]=="home")
+	-- Two renames before any new list, then a list that skips the middle name.
+	V.rename(t,"home","lab"); V.rename(t,"lab","den"); refresh(t)
+	check("two pending renames keep the old list's sphere",shown(t))
+	t.list=named("den"); refresh(t)
+	check("a list that skips a name applies both",shown(t) and t.focus_override.spheres[1]=="den" and t.focus_renames==nil)
+	V.rename(t,"den","attic"); V.rename(t,"attic","den"); refresh(t)
+	check("a rename taken back leaves nothing pending",shown(t) and t.focus_renames==nil)
+	V.rename(t,"den","gone"); t.list=named("other"); refresh(t)
+	check("a sphere that goes away ends its record",t.focus_renames==nil)
+end
+
 T.done()

@@ -538,10 +538,15 @@ stub=http://home.test/v1/default/banks
 run env_agent HS_STUB_TOKEN="from # agent" HS_STUB_BASE="$stub/pre-root-bank" -- "$(act lost "" "")"
 ok env_agent
 jq -r .prompt "$tmp/run/env_agent.out" >"$tmp/env_agent.txt"
-grep -qF "The token is HINDSIGHT_API_TOKEN in your shell's environment" "$tmp/env_agent.txt" || fail "lost: wrong place of the token"
+grep -qF "The token is HINDSIGHT_API_TOKEN in $agent/.env (" "$tmp/env_agent.txt" || fail "lost: wrong place of the .env token"
 ! grep -q 'from # agent' "$tmp/env_agent.txt" "$tmp/run/env_agent.log" || fail "the .env token is in the draft or on a command line"
-run env_process HINDSIGHT_API_TOKEN=from-process HS_STUB_TOKEN=from-process HS_STUB_BASE="$stub/pre-root-bank" -- "$req"
+run env_process HINDSIGHT_API_TOKEN=from-process HS_STUB_TOKEN=from-process HS_STUB_BASE="$stub/pre-root-bank" -- "$(act lost "" "")"
 ok env_process
+jq -r .prompt "$tmp/run/env_process.out" | grep -qF "The token is HINDSIGHT_API_TOKEN in your shell's environment (" || fail "lost: wrong place of the environment's token"
+# A byte order mark; a line inside another key's quoted value is no setting.
+printf '\357\273\277HINDSIGHT_API_TOKEN=after-bom\nNOTE="a \\" b\nHINDSIGHT_API_TOKEN=inside\nc" # end\nOPEN="no end\n' >"$agent/.env"
+run env_quoted HS_STUB_TOKEN=after-bom HS_STUB_BASE="$stub/pre-root-bank" -- "$req"
+ok env_quoted
 rm "$agent/.env"
 run env_root HS_STUB_TOKEN=from-root HS_STUB_BASE="$stub/pre-root-bank" -- "$req"
 ok env_root
@@ -549,4 +554,4 @@ rm "$root/.env"
 run env_home HS_STUB_TOKEN=from-home HS_STUB_BASE="$stub/pre-home-bank" -- "$req"
 ok env_home
 rm "$tmp/home/.env"
-echo "ok   omp's .env files: agent folder, config root, home; after the environment, before the config file; the token out of the draft"
+echo "ok   omp's .env files: agent folder, config root, home; after the environment, before the config file; the token out of the draft; a byte order mark and values over several lines"

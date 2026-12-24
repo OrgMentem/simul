@@ -110,6 +110,8 @@ If you already have the source, select **Use in** the named sphere. Kit adds the
 
 **Remove** in a source's details takes the source out of every sphere and out of Kit at once, and **Undo** puts it back. The line beside **Undo** names the spheres that lose its skills. A sphere where a list or an omp setting already keeps the skills off loses nothing. Kit keeps the source's files, so **Undo** restores them as they were. **Remove** shows its draft first when it does more than the details showed: a sphere that they did not show loses the source or still gets it, another copy of one of its skills takes its place, or the installed skills have local changes.
 
+Kit removes an earlier version of a source once no session and no **Undo** needs it. It keeps a version whose files it cannot show to be the ones it installed, for example after an editor saved into it. The source's details name that folder. Delete the folder when you no longer need it.
+
 In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow default branch** and **Pin commit** apply when you select them. A branch or tag that you type applies when you press Return, select **Back** or close the sheet. If Git cannot find the ref, the cause shows under the field.
 
 **Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Deny in** the named sphere to deny it there. The deny applies at once, as from the skill's cell, and **Undo** takes it back. The skill file stays in its bundle.

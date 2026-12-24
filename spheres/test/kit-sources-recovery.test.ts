@@ -335,3 +335,35 @@ test("Move to Kit keeps the exact number in a sibling lock entry", () => {
 		expect(read(setup.lock)).toBe(lock);
 	} finally { f.close(); }
 });
+
+for (const kind of ["update", "add"]) test(`A check after an Undo of a source ${kind} that stopped before it started keeps the installed generation`, () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		let row = before;
+		if (kind === "update") { remote.markdown(); row = f.check(before.id).row; }
+		fs.writeFileSync(skillFile(row), read(skillFile(row)) + "\nMY LOCAL NOTE\n");
+		const run = f.run(["undo", row.undo!, "--yes", "--json"], undefined, { SIMUL_KIT_TEST_CRASH: "undo-saved" });
+		if (run.signal !== "SIGKILL") throw new Error(run.detail);
+		f.source("check", {});
+		expect(read(skillFile(row))).toContain("MY LOCAL NOTE");
+	} finally { f.close(); }
+}, 60_000);
+
+test("An Undo that stopped before it started holds no old generation after later updates", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		remote.markdown("one");
+		const { row } = f.check(before.id);
+		const run = f.run(["undo", row.undo!, "--yes", "--json"], undefined, { SIMUL_KIT_TEST_CRASH: "undo-saved" });
+		if (run.signal !== "SIGKILL") throw new Error(run.detail);
+		remote.markdown("two");
+		f.check(before.id);
+		remote.markdown("three");
+		f.check(before.id);
+		f.check(before.id);
+		expect(fs.existsSync(before.generation)).toBe(false);
+		expect(fs.existsSync(row.generation)).toBe(false);
+	} finally { f.close(); }
+}, 300_000);

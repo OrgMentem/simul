@@ -2,7 +2,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { read, skill } from "./kit-engine-fixture";
-import { skillFile, skillName, sourceFixture, upstreamPath, write, type SourceDraft } from "./kit-source-fixture";
+import { skillFile, skillName, sourceFixture, upstreamPath, write, type Source, type SourceDraft } from "./kit-source-fixture";
+import { scopedSourceSkills } from "../src/source-generation";
+import type { SpheresFile } from "../src/spheres-file";
 
 const additionalName = "additional-skill", additionalPath = `skills/${additionalName}`;
 
@@ -513,3 +515,67 @@ test("A source's add and update commit their generation in the Kit folder's Git,
 		expect(f.git(kit, "status", "--porcelain", "--untracked-files=all")).toBe("");
 	} finally { f.close(); }
 }, 60_000);
+
+const holds = (dir: string, text: string) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
+	.filter(entry => entry.isFile() && fs.readFileSync(path.join(entry.parentPath, entry.name)).includes(text)).length;
+
+test("A check keeps an old generation with local edits and names it, and removes an unedited one", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		remote.markdown("one");
+		const { row } = f.check(before.id);
+		// An editor still has the file of the replaced generation open and saves it.
+		fs.writeFileSync(skillFile(before), read(skillFile(before)) + "\nLATE SAVE\n");
+		remote.markdown("two");
+		f.check(before.id);
+		// The Finder's file in an unedited generation is no edit.
+		fs.writeFileSync(path.join(row.generation, "skills", ".DS_Store"), "finder");
+		remote.markdown("three");
+		f.check(before.id);
+		const third = f.check(before.id);
+		expect(read(skillFile(before))).toContain("LATE SAVE");
+		expect(fs.existsSync(row.generation)).toBe(false);
+		expect(third.notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringContaining(path.basename(before.generation)) }));
+		fs.rmSync(before.generation, { recursive: true });
+		expect(f.check(before.id).notices.some(notice => notice.kind === "kept")).toBe(false);
+	} finally { f.close(); }
+}, 60_000);
+
+test("A check after Undo of an update keeps the generation with a later local edit", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		remote.markdown();
+		const { row } = f.check(before.id);
+		fs.writeFileSync(skillFile(row), read(skillFile(row)) + "\nMY LOCAL NOTE\n");
+		f.undo(row.undo!);
+		f.check(before.id);
+		expect(holds(row.generation, "MY LOCAL NOTE")).toBe(1);
+	} finally { f.close(); }
+}, 60_000);
+
+for (const [left, replaced, leave] of [
+	["a sphere's view of a source with a denied skill", false, (before: Source, f: ReturnType<typeof sourceFixture>) => {
+		const policy = { present: true, raw: { editors: { simul: { source_skill_denies: { [before.id]: { a: ["denied"] } } } } } };
+		expect(path.basename(scopedSourceSkills(before.bundle, policy as unknown as SpheresFile, ["a"])!)).toStartWith("view-");
+		// A stopped write of a view leaves this one.
+		fs.mkdirSync(path.join(before.generation, ".view-00000000-0000-4000-8000-000000000000"));
+	}],
+	// Written after the update, so no recorded digest names it.
+	["a Python cache", true, (before: Source) => write(skillFile(before, "__pycache__/tool.cpython-313.pyc"), "cache")],
+] as const) test(`A check removes an old generation that holds ${left}`, () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		if (!replaced) leave(before, f);
+		remote.markdown("one");
+		f.check(before.id);
+		if (replaced) leave(before, f);
+		remote.markdown("two");
+		f.check(before.id);
+		const { notices } = f.check(before.id);
+		expect(fs.existsSync(before.generation)).toBe(false);
+		expect(notices.some(notice => notice.kind === "kept")).toBe(false);
+	} finally { f.close(); }
+}, 300_000);

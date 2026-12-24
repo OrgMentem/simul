@@ -17,6 +17,9 @@ under the line.
 - A selector sends your choice when you pick it.
 - A form can have radio buttons or checkboxes. Pick a checked option again
   to clear it. **Submit** sends the answers.
+- Answers that you have not sent stay on the card after Simul reloads, while
+  the same question waits. A password field is not kept with them. When you
+  submit, Simul holds the password until the answer has been sent.
 
 ![A question with several options checked](../assets/screenshots/dialog-checks.png)
 

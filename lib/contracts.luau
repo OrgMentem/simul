@@ -1826,6 +1826,9 @@ export type Draft = {
 	pane: number,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
 	buf: any, -- lib/textedit.luau buffer
+	-- `buf` is for a form's password field (roster.luau `answer_field`): it is
+	-- never saved.
+	secret: boolean?,
 	-- The omp console (C.Live.input) the text was typed for, and that text
 	-- (lib/reply.luau `Reply.console`): its field sends only to that console,
 	-- and a reply or another dialog never takes text typed for a console

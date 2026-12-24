@@ -186,6 +186,153 @@ function Cases.run(R)
 	FA.source = function(pane) return Form.parse(if pane == 101 then other else HTML) end
 	R.adopt(roster, copy(list), os.time())
 	other_opens("a changed form does not cost another card's first tap")
+
+	-- A reload keeps the answers you gave and did not send, but never a
+	-- password, and never gives them to another ask.
+	local Guard = require("../../lib/update_auto")
+	local secret_html = string.gsub(HTML, 'type="text" name="comment"', 'type="password" name="comment"')
+	local function holds(v, text)
+		if type(v) == "string" then return string.find(v, text, 1, true) ~= nil end
+		if type(v) ~= "table" then return false end
+		for _, x in v do
+			if holds(x, text) then return true end
+		end
+		return false
+	end
+	local asked = copy(list)
+	local function block(html)
+		FA.source = function() return Form.parse(html) end
+		local cx = table.clone(H.cx)
+		local roster, saved
+		cx.save = function() saved = copy(H.block.save(roster)) end
+		roster = H.block.init(cx, {}, nil)
+		R.adopt(roster, copy(asked), os.time())
+		roster.ui.view, roster.ui.lane, roster.ui.open = "agents", "needs", 101
+		return roster, function()
+			cx:save()
+			return saved
+		end, function()
+			local again = H.block.init(cx, {}, saved)
+			return again
+		end
+	end
+	local function open_field(roster, text)
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		TextEdit.insert(roster.ui.drafts["101"].buf, text)
+	end
+
+	local first, save, reload = block(HTML)
+	local busy
+	local publish = Guard.publish_busy
+	Guard.publish_busy = function(_, _, value)
+		busy = value
+		return false
+	end
+	local function guard()
+		busy = nil
+		for _ = 1, 4 do R.tick() end
+		return busy
+	end
+	first.outbox = { { id = "x", act = "answer", gen = first.ui.gen, at = os.time() } }
+	check("an update waits while a record is on its way", guard() == true, busy)
+	first.excess = true
+	check("a roster past the limit does not hold an update for its outbox", guard() == false and first.excess, busy)
+	first.excess, first.outbox = false, {}
+	R.perform(first, "answer-field", "101:1:2")
+	open_field(first, "after the backup")
+	R.perform(first, "text-leave", "101")
+	R.perform(first, "answer-field", "101:2:1")
+	first.outbox = {}
+	check("an update waits while a form holds answers", guard() == true, busy)
+	Guard.publish_busy = publish
+	save()
+	local again = reload()
+	R.adopt(again, copy(asked), os.time())
+	local back = again.forms[101]
+	check("answers on the card come back after a reload", back ~= nil and back.fields[1].edit.picks[2]
+		and back.fields[2].edit.picks[1] and back.fields[3].edit.text == "after the backup")
+	check("a reload sends nothing by itself", #again.outbox == 0)
+
+	local other = copy(asked)
+	for _, agent in other.agents do
+		if agent.pane == 101 then agent.dialog.tree.id = "a later ask" end
+	end
+	again = reload()
+	R.adopt(again, other, os.time())
+	check("answers to one ask never go on another", again.forms[101] == nil and #H.block.save(again).forms == 0)
+
+	local done = reload()
+	R.adopt(done, copy(asked), os.time())
+	R.perform(done, "drawer-submit", "101")
+	local sent_record
+	for _, r in done.outbox do
+		if r.act == "answer" then sent_record = r end
+	end
+	R.absorb(done, sent_record.id, { status = "done", gen = sent_record.gen, at = os.time() })
+	check("answers that went through are not saved", sent_record.act == "answer" and #H.block.save(done).forms == 0)
+
+	local secret, keep, restart = block(secret_html)
+	R.perform(secret, "answer-field", "101:1:2")
+	open_field(secret, "hunter2")
+	check("an open password field is not saved", not holds(keep(), "hunter2"))
+	secret.ui.drafts["101"].buf.anchor = 0
+	local kept = keep()
+	check("a selection in a password field is not saved", not holds(kept, "hunter2"))
+	check("an open password field does not come back", kept.view_state.choices.answer_input == nil)
+	secret.ui.drafts["101"].buf.anchor = nil
+	R.perform(secret, "answer-field", "101:2:1")
+	local store = secret.forms[101]
+	kept = keep()
+	check("a password answer is in the store and not in the saved state", store.fields[3].edit.text == "hunter2"
+		and not holds(kept, "hunter2") and #kept.forms == 1)
+	table.insert(kept.forms[1].edits, { f = 3, picks = {}, other = false, own = "", text = "planted", notes = {} })
+	local reloaded = restart()
+	R.adopt(reloaded, copy(asked), os.time())
+	check("the other answers come back beside it, and no password does", reloaded.forms[101] ~= nil
+		and reloaded.forms[101].fields[1].edit.picks[2] and reloaded.forms[101].fields[3].edit == nil)
+
+	-- Another omp session, or a later wait, is another ask.
+	for _, field in { "omp_session", "since" } do
+		local changed = copy(asked)
+		for _, agent in changed.agents do
+			if agent.pane == 101 then agent[field] = if field == "since" then agent.since + 1 else "another" end
+		end
+		local after = reload()
+		R.adopt(after, changed, os.time())
+		check("answers do not come back over another " .. field, after.forms[101] == nil)
+	end
+
+	-- The form's text can come after the last new list.
+	local late = reload()
+	local source = FA.source
+	FA.source = function() return nil end
+	R.adopt(late, copy(asked), os.time())
+	FA.source = source
+	check("answers wait for the form's text", late.forms[101] == nil)
+	R.look(late)
+	check("and go back on it with no new list", late.forms[101] ~= nil and late.forms[101].fields[1].edit.picks[2])
+
+	-- A first list on the note step keeps them for the next one.
+	local noting = copy(asked)
+	for _, agent in noting.agents do
+		if agent.pane == 101 then agent.dialog.live.step = "note" end
+	end
+	local after = reload()
+	R.adopt(after, noting, os.time())
+	R.adopt(after, copy(asked), os.time())
+	check("answers come back after a note step", after.forms[101] ~= nil and after.forms[101].fields[1].edit.picks[2])
+
+	local ended, held = block(secret_html)
+	open_field(ended, "hunter2")
+	local idle = copy(asked)
+	for _, agent in idle.agents do
+		if agent.pane == 101 then agent.state, agent.lane, agent.dialog = "idle", "idle", nil end
+	end
+	R.adopt(ended, idle, os.time())
+	local left = ended.ui.drafts["101"]
+	check("a password does not stay as a reply when its ask ends", (left == nil or left.buf.text == "") and not holds(held(), "hunter2"))
+	FA.source = function() return Form.parse(HTML) end
 end
 
 return Cases

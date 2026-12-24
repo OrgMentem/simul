@@ -206,6 +206,8 @@ type Roster = {
 	layer_choices: string?, -- its layer choices as its last save had them (lib/layer_choices.luau)
 	-- The cards' own answers to the forms they show, by pane (lib/form_answers.luau).
 	forms: { [number]: any },
+	-- The answers a reload gave back, until a list shows their forms again.
+	forms_saved: { any },
 	-- The last send from a card's field (tern.now() ms): a stop on that card
 	-- right after it does nothing (Route.stop_ignored).
 	sent_tap: Route.Tap?,
@@ -1684,8 +1686,12 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- The cards' own answers to their forms stand in for the new list's
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
+	if #roster.forms_saved > 0 then
+		roster.forms_saved = require("./lib/form_answers").restore(roster.forms, roster.forms_saved, list, find_agent)
+	end
 	if next(roster.forms) ~= nil then
-		require("./lib/form_answers").sync(roster.forms, list, find_agent)
+		-- The answers of an ask that ended leave the saved state too.
+		if require("./lib/form_answers").sync(roster.forms, list, find_agent) then save_now(roster) end
 	end
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
@@ -1730,6 +1736,10 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, draft.pane)
 		if agent ~= nil then
 			Reply.draft(ui, agent, now)
+			-- A password typed for a field that is gone does not turn into a reply.
+			if draft.secret and (agent.state ~= "waiting_input" or (agent.dialog ~= nil and not Model.form_field_open(ui, agent))) then
+				require("./lib/form_answers").forget_secret(draft)
+			end
 		elseif blank(Reply.typed(draft)) and (draft.state == "draft" or draft.state == "sent") then
 			ui.drafts[key] = nil
 		end
@@ -2262,6 +2272,8 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				if ack.inline == true and record.payload ~= nil and record.payload.form ~= nil then
 					require("./lib/form_answers").drop(roster.forms, record.pane, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane))
 				end
+				-- Answers that went through leave the saved state at once.
+				if record.payload ~= nil and record.payload.form ~= nil then save_now(roster) end
 			end
 			-- The drawer's quiet tab move (lib/drawer.luau `after`) goes again
 			-- by itself: its refusal says nothing. A refusal the card on screen
@@ -2821,6 +2833,17 @@ local function look(roster: Roster): boolean
 	local list = roster.list
 	if list ~= nil and beat ~= nil and beat > list.at then
 		list.at = beat
+	end
+	-- A form's text can arrive after the last new list: saved answers go back
+	-- on it now, before a tap starts an empty store.
+	if #roster.forms_saved > 0 and list ~= nil then
+		local FormAnswers = require("./lib/form_answers")
+		local waiting = #roster.forms_saved
+		roster.forms_saved = FormAnswers.restore(roster.forms, roster.forms_saved, list, find_agent)
+		if #roster.forms_saved < waiting then
+			FormAnswers.sync(roster.forms, list, find_agent)
+			due = true
+		end
 	end
 	if sync_acks(roster, now) then
 		due = true
@@ -4776,6 +4799,8 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 	local opened = (ui.answer_input :: any).form
 	if opened ~= nil and opened ~= state.key then
 		ui.answer_input = nil
+		local held = ui.drafts[tostring(agent.pane)]
+		if held ~= nil and held.secret then require("./lib/form_answers").forget_secret(held) end
 		if ui.editing == agent.pane then
 			leave_editor(roster)
 		end
@@ -4811,7 +4836,7 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 		end
 	end
 	TextEdit.set(draft.buf, "")
-	draft.buf.images, draft.buf.pastes = nil, nil
+	draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
 	ui.answer_input = nil
 	if ui.editing == agent.pane then
 		leave_editor(roster)
@@ -5481,6 +5506,8 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
 		or (held ~= nil and held.form ~= nil and held.form ~= state.key)
 	local draft = Reply.draft(roster.ui, agent, os.time())
+	local asked = state.spec.fields[state.spec.tabs[state.tab].fields[fi]]
+	draft.secret = if asked ~= nil and asked.password then true else nil
 	local seed = if not moved and held ~= nil then held.seed else nil
 	if moved or (draft.buf.text == "" and draft.buf.undo == nil) then
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
@@ -5552,7 +5579,9 @@ local function answer_note(roster: Roster, value: string?)
 			return
 		end
 		-- The field opens with the option's note, as omp's own note editor does.
-		local buf = Reply.draft(roster.ui, agent, os.time()).buf
+		local draft = Reply.draft(roster.ui, agent, os.time())
+		local buf = draft.buf
+		draft.secret = nil
 		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
 		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
 		open_field(roster, agent)
@@ -8434,6 +8463,7 @@ local function dump(roster: Roster): any
 		counter = ui.counter,
 		desk = C.save_desk(ui),
 		drafts = drafts,
+		forms = tern.json.array(require("./lib/form_answers").dump(roster.forms, roster.forms_saved, roster.list, find_agent, ui.answers)),
 		folded = folded,
 		layers = layers,
 		layers_off = layers_off,
@@ -8601,6 +8631,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		layers_rev = -1,
 		view_state = view_state,
 		forms = {},
+		forms_saved = require("./lib/form_answers").saved(if type(saved) == "table" then saved.forms else nil),
 	}
 end
 

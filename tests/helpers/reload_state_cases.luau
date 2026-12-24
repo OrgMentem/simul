@@ -457,6 +457,30 @@ return { run = function(R)
 		local kept = saved_row ~= nil and saved_row.drafts[1] or nil
 		T.check("the saved draft is under the new pane (" .. i .. ")", kept ~= nil and kept.pane == 7777 and kept.text == want)
 	end
+	-- A password typed for a form field does not move with the draft.
+	for i, typed in { "", "Newer words." } do
+		H.values[Moves.KEY] = nil
+		cx = table.clone(H.cx)
+		cx.pane = 940 + i
+		local block = H.block.init(cx, {}, nil)
+		R.adopt(block, copy(list), now)
+		local held = Reply.draft(block.ui, list.agents[2], now)
+		Reply.replace(held, "hunter2")
+		held.secret = true
+		local moved = copy(list)
+		for _, a in moved.agents do
+			if a.pane == 101 then a.pane = 7777 end
+		end
+		if typed ~= "" then
+			R.adopt(block, copy(moved), now)
+			Reply.replace(Reply.draft(block.ui, moved.agents[2], now), typed)
+		end
+		H.values[Moves.KEY] = Moves.record(nil, 101, 7777, os.time(), nil)
+		R.adopt(block, copy(moved), os.time())
+		local draft = block.ui.drafts["7777"]
+		local text = if draft ~= nil then draft.buf.text else ""
+		T.check("a password does not move into a reply (" .. i .. ")", text == typed and block.ui.drafts["101"] == nil, text)
+	end
 	H.values[Moves.KEY] = nil
 
 	T.done()

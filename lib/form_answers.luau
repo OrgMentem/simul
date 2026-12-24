@@ -24,6 +24,7 @@ local Form = require("./form")
 local simul = require("./simul")
 local Progress = require("./progress")
 local OmpWords = require("./omp_words")
+local TextEdit = require("./textedit")
 
 local FormAnswers = {}
 
@@ -895,6 +896,99 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		end
 	end
 	return changed
+end
+
+-- The answers you gave and did not send, as the block saves them for a
+-- reload, after the ones an earlier reload gave back that no list has shown
+-- yet (`waiting`). Each names its ask (the drawer's root id, the omp session
+-- and when the wait began): a root id repeats after omp restarts. A password
+-- field's answer is never saved. `sent`: the panes whose Submit went through.
+function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C.List?, find: (C.List?, number?) -> C.Agent?, sent: { [string]: C.Answering }?): { any }
+	local out: { any } = table.clone(waiting)
+	for pane, state in states do
+		local agent = find(list, pane)
+		local answer = if sent ~= nil then sent[tostring(pane)] else nil
+		if agent == nil or (answer ~= nil and answer.done) then continue end
+		local edits: { any } = {}
+		for fi, field in state.spec.fields do
+			local value = state.fields[fi].edit
+			if value == nil or field.password then continue end
+			local picks: { number } = {}
+			for i in field.options do
+				if value.picks[i] then table.insert(picks, i) end
+			end
+			table.insert(edits, { f = fi, picks = picks, other = value.other, own = value.own, text = value.text, notes = table.clone(value.notes) })
+		end
+		if #edits > 0 then
+			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = agent.omp_session, since = agent.since, tab = state.tab, edits = edits })
+		end
+	end
+	return out
+end
+
+-- The saved answers that have the shape `dump` writes.
+function FormAnswers.saved(raw: any): { any }
+	local out: { any } = {}
+	for _, item in if type(raw) == "table" then raw else {} do
+		if type(item) == "table" and type(item.pane) == "number" and type(item.key) == "string" and type(item.edits) == "table" then
+			table.insert(out, item)
+		end
+	end
+	return out
+end
+
+-- Puts saved answers back on the forms `list` shows; returns those whose form
+-- it cannot read yet. Answers to another ask, and of an agent that is gone or
+-- no longer waits, go.
+function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list: C.List, find: (C.List?, number?) -> C.Agent?): { any }
+	local left: { any } = {}
+	for _, item in waiting do
+		if states[item.pane] ~= nil then continue end
+		local agent = find(list, item.pane)
+		if agent == nil then
+			if #list.agents == 0 then table.insert(left, item) end
+			continue
+		end
+		if agent.state ~= "waiting_input" or agent.omp_session ~= item.session or agent.since ~= item.since then continue end
+		local dialog = agent.dialog
+		local live = if dialog ~= nil then dialog.live else nil
+		local spec = FormAnswers.source(item.pane)
+		if dialog == nil or live == nil or spec == nil then
+			table.insert(left, item)
+			continue
+		end
+		if ask_of(dialog) ~= item.ask then continue end
+		local state = FormAnswers.start(spec, dialog, live)
+		if state == nil then
+			-- The same ask on a step the store cannot start from (a note).
+			table.insert(left, item)
+			continue
+		end
+		if state.key ~= item.key then continue end
+		for _, edit in item.edits do
+			local field = if type(edit) == "table" then state.spec.fields[edit.f] else nil
+			if field == nil or field.password or type(edit.text) ~= "string" or type(edit.own) ~= "string" then continue end
+			local value: Value = { picks = {}, other = edit.other == true, own = edit.own, text = edit.text, notes = {} }
+			for _, i in if type(edit.picks) == "table" then edit.picks else {} do
+				if type(i) == "number" and field.options[i] ~= nil then value.picks[i] = true end
+			end
+			for i, note in if type(edit.notes) == "table" then edit.notes else {} do
+				if type(note) == "string" then value.notes[tostring(i)] = note end
+			end
+			state.fields[edit.f].edit = value
+			update_review(state, edit.f)
+		end
+		if type(item.tab) == "number" and item.tab >= 1 and item.tab <= tab_count(state) + 1 then state.tab = item.tab end
+		states[item.pane] = state
+	end
+	return left
+end
+
+-- Takes a password field's text out of the reply draft that held it while the
+-- card's field was open (`Draft.secret`).
+function FormAnswers.forget_secret(draft: C.Draft)
+	TextEdit.set(draft.buf, "")
+	draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
 end
 
 return FormAnswers

@@ -997,7 +997,13 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }): boole
 		if to == nil or listed[old] or not listed[to] or busy(draft) then continue end
 		local name = tostring(to)
 		local here = ui.drafts[name]
-		if here ~= nil and busy(here) then continue end
+		-- A field that holds a password now takes no other text.
+		if here ~= nil and (busy(here) or here.secret) then continue end
+		-- A password never becomes part of a reply.
+		if draft.secret then
+			TextEdit.set(draft.buf, "")
+			draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
+		end
 		if here == nil or (blank(Reply.typed(here)) and here.flights == nil) then
 			draft.pane, draft.identity.pane = to, to
 			ui.drafts[name] = draft
@@ -1100,12 +1106,14 @@ end
 -- A plain table for the block's `save`.
 function Reply.dump(draft: C.Draft): { [string]: any }
 	local id = draft.identity
+	-- A form's password is never saved.
+	local secret = draft.secret
 	return {
 		pane = draft.pane,
-		text = draft.buf.text,
-		cursor = draft.buf.cursor,
-		images = draft.buf.images,
-		pastes = draft.buf.pastes,
+		text = if secret then "" else draft.buf.text,
+		cursor = if secret then 0 else draft.buf.cursor,
+		images = if secret then nil else draft.buf.images,
+		pastes = if secret then nil else draft.buf.pastes,
 		identity = { pane = id.pane, cwd = id.cwd, session = id.session, state = id.state, since = id.since },
 		id = draft.id,
 		state = draft.state,

@@ -118,7 +118,7 @@ check("automatic patch installs are off by default", not defaults.update_auto)
 check("a non-boolean setting cannot opt in", not simul.settings({ update_auto = "true" }).update_auto)
 do
 	local function window(): any
-		return { ui = { drafts = {} }, forms = {} }
+		return { ui = { drafts = {} }, forms = {}, outbox = {} }
 	end
 	local edit: any = nil
 	local function holds(open: any): boolean

@@ -615,8 +615,14 @@ local function attempt(io: Io, job: any, tries: number)
 		elseif status == 4 then
 			finish(false, "another program keeps changing the spheres file; try again")
 		elseif status == 3 then
-			local pid = string.match(result.stdout or "", "%S+") or "?"
-			finish(false, "the spheres file is locked by " .. (if pid == "?" then "another program" else "process " .. pid) .. " (" .. paths.lock .. "); try again when it is done")
+			-- Only digits are a process. Other text says what the person must do.
+			local words = string.match(result.stdout or "", "^%s*(.-)%s*$") or ""
+			if words ~= "" and words ~= "?" and not string.match(words, "^%d+$") then
+				finish(false, words)
+			else
+				local holder = if string.match(words, "^%d+$") then "process " .. words else "another program"
+				finish(false, "the spheres file is locked by " .. holder .. " (" .. paths.lock .. "); try again when it is done")
+			end
 		else
 			pcall(io.fs.remove, tmp)
 			local words = string.match(result.stdout or "", "^%s*(.-)%s*$") or ""

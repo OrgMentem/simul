@@ -309,6 +309,18 @@ do
 	check("a held lock leaves no temp file", temps == 0)
 end
 
+-- A lock with no recorded owner: the script's words reach the person, not a process made from their first word.
+do
+	Store.reset()
+	local w = world(ENV)
+	local words = "The lock " .. REG .. ".lock has no recorded owner. Remove it only when no writer runs."
+	w.answers = { { status = 3, stdout = words .. "\n", stderr = "" } }
+	local ok, why = write(w, {}, function(t)
+		return (select(2, Spheres.add(t, "~/@dev", HOME)))
+	end)
+	check("a lock with no owner: the script's text, as it is", ok == false and why == words, why)
+end
+
 -- A repeated key: a rewrite would drop the first value, so the board refuses and names the key.
 do
 	Store.reset()

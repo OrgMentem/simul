@@ -4913,6 +4913,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if literal and record.payload ~= nil then record.payload.literal = true end
+	-- The omp session the card showed: the window sends to no other.
+	if record.payload ~= nil then record.payload.omp_session = agent.omp_session end
 	-- A reply to a released worker (its lead closed or finished with it)
 	-- makes it report to you, as Leave crew does, with no button; a command
 	-- (`/…`) does not (CONTEXT.md: released worker).

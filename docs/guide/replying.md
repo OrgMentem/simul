@@ -295,6 +295,11 @@ does not know goes as a message, and the card says so.
 The card's right-click menu has the same [context and model
 actions](../reference/menus.md#change-omps-context-or-model).
 
+A message goes to the omp session that the card showed. If the agent moves to
+another session first (`/new`, `/resume`), Simul does not send the message and
+keeps it in the field. This includes a message or command that waits for the
+turn to end.
+
 ### Commands that run in the pane
 
 In omp, a message that starts with `!` runs in the shell, and one that starts

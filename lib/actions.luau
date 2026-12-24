@@ -384,6 +384,18 @@ function Actions.identity_ok(agent: any?, id: C.Identity): (boolean, string?)
 	return true, nil
 end
 
+-- Whether the pane runs another omp session than `seen`, the one the block's
+-- list named. Only when Tern's session file and the feed agree on the new
+-- one: without that file the id is a guess from the folder (host.luau
+-- "cwd"), which can change while the pane's session does not.
+local function moved_session(agent: any?, seen: any): boolean
+	if type(seen) ~= "string" or agent == nil or agent.omp_session == nil or agent.omp_session == seen
+		or agent.omp_session_file == nil then
+		return false
+	end
+	return require("./move_panes").session_id(agent.omp_session_file) == agent.omp_session
+end
+
 -- A send goes only to an agent at its prompt, or to a working one with a
 -- delivery mode (C.Mode).
 local NOT_IDLE: { [string]: string } = {
@@ -423,6 +435,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		state = d.state,
 		mode = d.mode,
 		literal = d.literal,
+		omp_session = d.omp_session,
 		rewound = d.rewound,
 		resend = d.resend,
 		command = d.command,
@@ -735,6 +748,11 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if agent.state ~= "idle" and agent.state ~= "working" then
 		return make_ack(ctx, "not_sent", "the agent changed")
 	end
+	-- A resend has its own guard (the rewind), which can start a session.
+	local seen = if payload ~= nil and payload.rewound == nil and type(payload.omp_session) == "string" then payload.omp_session else nil
+	if moved_session(agent, seen) then
+		return make_ack(ctx, "not_sent", "its session changed")
+	end
 
 	local draft = if payload ~= nil and type(payload.draft) == "string" then payload.draft else record.id
 	-- A draft this half has dispatched never gets a second dispatch.
@@ -755,6 +773,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		state = "sending",
 		mode = mode,
 		literal = if literal then true else nil,
+		omp_session = seen,
 		rewound = if payload ~= nil and type(payload.rewound) == "string" then payload.rewound else nil,
 		resend = if payload ~= nil and payload.resend == true and type(payload.rewound) == "string" then true else nil,
 	}
@@ -2582,6 +2601,9 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			local waking = listed ~= nil and listed.sleep == "asleep"
 			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
 			local busy = now_state == "working" and not unstarted
+			if fresh and moved_session(listed, d.omp_session) then
+				fresh, why = false, "its session changed"
+			end
 			if not fresh then
 				state, detail = "not_sent", why
 			else

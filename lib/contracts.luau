@@ -1590,6 +1590,7 @@ export type Dispatch = {
 	-- ends and a follow-up until the turn ends (its receipt says `held`).
 	mode: Mode?,
 	literal: boolean?, -- a picked answer for the main agent, not composer input
+	omp_session: string?, -- the omp session the block's list showed for the send
 	-- The prompt a rewind gave back to omp's composer that the text stands
 	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
 	-- omp's composer still holds it, does not come back after the send.

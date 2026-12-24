@@ -610,6 +610,38 @@ local function final_count(acks): number
 	return n
 end
 
+-- A send goes only to the omp session the block's list showed, when Tern's
+-- session file and the feed agree that the pane runs another.
+do
+	local function send(seen: string?, session: string, file: string?, extra: { [string]: any }?, at_dispatch: string?)
+		Actions.reset()
+		local world = new_world()
+		local ctx = make_ctx(world, { row(5, "idle", 100, { omp_session = session, omp_session_file = file }) })
+		local record = send_rec("900.s.1", 5, "hello")
+		record.payload.omp_session = seen
+		for k, v in extra or {} do record.payload[k] = v end
+		local acks, _, ids = Actions.handle(nil, roundtrip(box({ record })), nil, ctx)
+		if at_dispatch ~= nil then
+			ctx.agents[1].omp_session, ctx.agents[1].omp_session_file = at_dispatch, "/x/1_" .. at_dispatch .. ".jsonl"
+		end
+		acks = roundtrip((Actions.dispatch(nil, roundtrip(acks), ctx, ids)))
+		return ack_of(acks, "900.s.1"), count(world, "ask")
+	end
+	local got, sent = send("a", "b", "/x/1_b.jsonl")
+	check("a send for another omp session does not go", got.status == "not_sent" and got.detail == "its session changed" and sent == 0, show(got))
+	got, sent = send("a", "a", "/x/1_a.jsonl", nil, "b")
+	check("nor one whose session changes before the call", got.status == "not_sent" and got.detail == "its session changed" and sent == 0, show(got))
+	local function goes(name: string, ...)
+		local ack, n = send(...)
+		check(name, ack.status ~= "not_sent" and n == 1, show(ack))
+	end
+	goes("the session the card showed takes it", "a", "a", "/x/1_a.jsonl")
+	goes("a card that knew no session yet sends", nil, "b", "/x/1_b.jsonl")
+	goes("a session guessed from the folder refuses nothing", "a", "b", nil)
+	goes("nor one Tern's file does not agree with", "a", "b", "/x/1_a.jsonl")
+	goes("a resend keeps its own guard", "a", "b", "/x/1_b.jsonl", { rewound = "key", resend = true })
+end
+
 -- A reply to a pane Tern hibernated goes by `ask`: Tern keeps it, wakes the
 -- pane and sends it once omp is ready. A slash command needs the live pane:
 -- it waits, unacked, while Simul wakes it, and the pane's later records too.

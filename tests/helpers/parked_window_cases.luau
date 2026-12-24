@@ -213,6 +213,21 @@ function reads(api)
 		if row.context == nil then without += 1 end
 	end
 	check("every pane gets a surface read within three polls", without == 0)
+	-- An Edit & resend waits for its prompt in pane 1's composer: the pane is
+	-- read at every poll, however lately it was read.
+	local Rewound = require("../../lib/rewound")
+	Rewound.arm(1, nil, os.time())
+	local every = true
+	for _ = 1, 4 do
+		T.ms += 3000
+		read = {}
+		list = {}
+		for i = 1, n do table.insert(list, agent(i)) end
+		api.contexts(cx, list, nil)
+		every = every and read[1] == true
+	end
+	check("a pane that waits for its rewound prompt is read at every poll", every)
+	Rewound.forget(1)
 	T.ms += 3000
 	local asleep = agent(1, "asleep")
 	api.contexts(cx, { asleep }, nil)

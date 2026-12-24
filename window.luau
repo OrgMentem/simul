@@ -1219,11 +1219,12 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	local Feed = require("./lib/feed")
 	local Rewound = require("./lib/rewound")
 	local now = os.time()
-	-- The budget reaches only some panes: waiting ones first, then unread
-	-- ones, then the oldest read.
+	-- The budget reaches only some panes: waiting ones and those with a
+	-- rewound prompt first, then unread ones, then the oldest read.
 	local function read_at(agent: Agent): number
 		local held = contexts[agent.pane]
-		return if agent.state == "waiting_input" then -2 elseif held == nil then -1 else held.at
+		return if agent.state == "waiting_input" or Rewound.armed(agent.pane) or Rewound.held(agent.pane) ~= nil then -2
+			elseif held == nil then -1 else held.at
 	end
 	local order = table.clone(list)
 	table.sort(order, function(a: Agent, b: Agent): boolean

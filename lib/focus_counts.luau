@@ -31,10 +31,17 @@ function Counts.build(roster: any, now: number, repos: { C.LayerRepo }?): State
 		by[sphere.name] = entry
 		table.insert(out.spheres, entry)
 	end
+	-- The view splits a crew: each side counts it once, by a member of that
+	-- side that itself needs you, in that member's display sphere.
+	local shown_crews: { [number]: boolean }, hidden_crews: { [number]: boolean } = {}, {}
 	for _, agent in list.agents do
 		local hidden = not C.in_view(agent.spheres, view)
-		-- A crew counts once, by its lead's display sphere.
-		local need = agent.lane == "needs" and not agent.hidden_in_crew
+		local need = (agent.own_lane or agent.lane) == "needs"
+		if need and agent.crew ~= nil then
+			local crews = if hidden then hidden_crews else shown_crews
+			need = not crews[agent.crew]
+			crews[agent.crew] = true
+		end
 		local name = if agent.spheres ~= nil then agent.spheres[1] else nil
 		local entry = (if name ~= nil then by[name] else nil) or out.other
 		entry.agents += 1

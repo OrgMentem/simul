@@ -1101,7 +1101,7 @@ function WModel.key(list: C.List): string
 	for _, other in facts.others do
 		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
 		if list.focus ~= nil then
-			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",")) end
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",") .. ":" .. field(row.crew)) end
 		end
 	end
 	table.insert(
@@ -1284,23 +1284,15 @@ function WModel.summary(list: C.List): C.Summary
 		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
 	}
 	if list.focus ~= nil then
-		-- One row per count (Contracts.lane_counts): an agent outside needs
-		-- you by its own lane, and each card in needs you once (a crew there
-		-- by its lead's spheres).
-		local rows: { { spheres: { string }, lane: C.Lane } } = {}
-		local view = list.focus.view
-		summary.needs, summary.working, summary.idle = 0, 0, 0
-		local function add(agent: C.Agent, lane: C.Lane)
-			table.insert(rows, { spheres = agent.spheres or {}, lane = lane })
-			if C.in_view(agent.spheres, view) then
-				(summary :: any)[lane] += 1
-			end
-		end
+		-- One row per agent by its own lane: a view splits a crew, so who in
+		-- it needs you decides the count (Contracts.count_rows).
+		local rows: { C.FocusRow } = {}
 		for _, agent in list.agents do
 			local own = agent.own_lane or agent.lane
-			if own ~= "needs" then add(agent, own) end
-			if agent.lane == "needs" and not agent.hidden_in_crew then add(agent, "needs") end
+			table.insert(rows, { spheres = agent.spheres or {}, lane = own, crew = if own == "needs" then agent.crew else nil } :: C.FocusRow)
 		end
+		summary.needs, summary.working, summary.idle = 0, 0, 0
+		C.count_rows(summary, rows, list.focus.view)
 		summary.focus_agents = rows
 	end
 	return summary
@@ -1314,11 +1306,7 @@ function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
 		local row = table.clone(other)
 		if other.focus_agents ~= nil or focus.view ~= nil then
 			row.needs, row.working, row.idle = 0, 0, 0
-			for _, agent in other.focus_agents or {} do
-				if C.in_view(agent.spheres, focus.view) then
-					(row :: any)[agent.lane] += 1
-				end
-			end
+			C.count_rows(row, other.focus_agents or {}, focus.view)
 		end
 		table.insert(out, row)
 	end

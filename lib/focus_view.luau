@@ -164,6 +164,24 @@ function V.stop(roster: any, ended: any?)
 	roster.focus_view = nil
 end
 
+-- A rename made in this roster's Edit spheres: the chosen and remembered
+-- names follow it. The list in hand keeps the old name until the next poll,
+-- so the view stays as it is until then.
+function V.rename(roster: any, from: string, to: string)
+	local function swap(names: { string }?): { string }?
+		local at = if names ~= nil then table.find(names, from) else nil
+		if names == nil or at == nil then return names end
+		local out = table.clone(names)
+		out[at] = to
+		return out
+	end
+	local function follow(override: any)
+		if override ~= nil then override.spheres, override.before = swap(override.spheres), swap(override.before) end
+	end
+	follow(roster.focus_override)
+	follow(if roster.focus_ended ~= nil then roster.focus_ended.override else nil)
+end
+
 -- No IO and no UI bindings. The roster refreshes once after a successful act.
 function V.change(roster: any, act: string, name: string?): boolean
 	if roster.focus_view == nil then return false end
@@ -306,9 +324,7 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 		local copy = table.clone(other)
 		if other.focus_agents ~= nil or view ~= nil then
 			copy.needs, copy.working, copy.idle = 0, 0, 0
-			for _, a in other.focus_agents or {} do
-				if C.in_view(a.spheres, view) then (copy :: any)[a.lane] += 1 end
-			end
+			C.count_rows(copy, other.focus_agents or {}, view)
 		end
 		table.insert(out, copy)
 	end

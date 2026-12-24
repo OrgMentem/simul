@@ -44,7 +44,7 @@ local merged=W.merge(list,{remote},sample.now)
 r.list=merged; r.focus_override=nil; s=refresh()
 check("all windows deduplicates panes",#merged.agents==4)
 check("all windows keeps a remote no-sphere agent in view",s.hidden==1 and s.need==1 and sum(s)==1 and s.other.once_need==0 and s.other.agents==2)
--- A crew needs you once, by its card: its lead counts (whatever its own lane), a member hidden in the card does not.
+-- A crew needs you once: by the member that needs you, not by a lead that only shows the crew's lane.
 r.list=copy(list); r.list.agents[2].own_lane="working"; r.list.agents[2].crew=r.list.agents[2].pane
 local member=copy(list.agents[2]); member.pane=777; member.crew=r.list.agents[2].pane; member.hidden_in_crew=true; member.own_lane="needs"
 table.insert(r.list.agents,member); s=refresh()
@@ -57,5 +57,33 @@ Spheres.which=function(...) which+=1; return original(...) end
 r.list=copy(list); r.list.focus=nil; r.focus_override={all=true}; refresh()
 check("a list with no focus does no counting or sphere computation",builds==0 and which==0 and r.focus_counts==nil and r.focus_override==nil)
 Search.Counts.build=build; Spheres.which=original
+
+-- A view splits a crew: the eye and another window's note count what is on each side of it.
+local Links=require("../lib/links")
+local function crew(view, lead_lane, worker_lane)
+	local l=copy(list); l.focus={mode="Work",view=view,mapped=view}; l.places={}; l.folder_spheres={}
+	local lead,worker=copy(sample.list.agents[2]),copy(sample.list.agents[3])
+	lead.spheres,worker.spheres={"dev"},{"pim"}
+	lead.lane,worker.lane=lead_lane,worker_lane
+	lead.state,worker.state="working","working"
+	lead.omp_session,worker.omp_session="lead","worker"
+	worker.lineage={parent_session="lead"}; worker.reports_to="parent"
+	l.agents={lead,worker}
+	Links.project(l,{})
+	local roster={list=l,settings={},ui={cursor={},drafts={}}}
+	Search.refresh(roster,{},nil,sample.now,true)
+	local note=W.others({{window="o",needs=0,working=0,idle=0,bar=false,focus_agents=W.summary(l).focus_agents}},l.focus)[1]
+	return roster.focus_counts.need, note.needs
+end
+for _, case in {
+	-- view, lead's own lane, worker's own lane, hidden need, need in view
+	{"dev","working","needs",1,0}, {"dev","needs","needs",1,1}, {"dev","needs","working",0,1},
+	{"pim","working","needs",0,1}, {"pim","needs","needs",1,1}, {"pim","needs","working",1,0},
+} do
+	local eye,note=crew({case[1]},case[2],case[3])
+	local name=case[1].." lead "..case[2].." worker "..case[3]
+	check("split crew eye: "..name, eye==case[4])
+	check("split crew note: "..name, note==case[5])
+end
 
 T.done()

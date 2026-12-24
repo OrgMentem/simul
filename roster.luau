@@ -6270,6 +6270,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					function() pcall(function() roster.cx:render() end) end,
 					function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
 				st.authorize = check
+				st.renamed = function(from: string, to: string)
+					Search.Focus.rename(roster, from, to)
+					pcall(function() roster.cx:save() end)
+				end
 			end
 			roster.cx:render()
 		end, {

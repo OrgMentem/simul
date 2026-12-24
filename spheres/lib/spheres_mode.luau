@@ -1173,6 +1173,7 @@ local function apply(st, job, confirmed)
 			if job.clear then clear(st) end
 			if job.rename then
 				local from, to = job.rename[1], job.rename[2]
+				if st.renamed then st.renamed(from, to) end
 				st.folds[to], st.folds[from] = st.folds[from], nil
 				st.more[to], st.more[from] = st.more[from], nil
 				local d = st.draft

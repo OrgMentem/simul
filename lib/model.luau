@@ -605,12 +605,12 @@ local function read_agent(v: any): C.Agent?
 	}
 end
 
-function Model.read_focus_agents(raw: any): { { spheres: { string }, lane: C.Lane } }?
+function Model.read_focus_agents(raw: any): { C.FocusRow }?
 	if type(raw) ~= "table" then return nil end
-	local out: { { spheres: { string }, lane: C.Lane } } = {}
+	local out: { C.FocusRow } = {}
 	for _, row in raw do
 		if type(row) == "table" and LANES[row.lane] then
-			table.insert(out, { spheres = read_spheres(row.spheres) or {}, lane = row.lane :: C.Lane })
+			table.insert(out, { spheres = read_spheres(row.spheres) or {}, lane = row.lane :: C.Lane, crew = num(row.crew) } :: C.FocusRow)
 		end
 	end
 	return out

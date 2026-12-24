@@ -2019,10 +2019,13 @@ local function export_step(window: string, now: number, focused: number?)
 	local queue = simul.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.spheres else nil)
 	local elsewhere: number? = nil
 	if snapshot ~= nil then
-		elsewhere = 0
-		for _, agent in simul.cards(simul.attention(agents, now)) do
-			if not Cross.matches(agent.pane) then elsewhere += 1 end
+		-- Filter first: a crew's card can stand for a member in view while
+		-- another of its members needs you out of it.
+		local hidden = {}
+		for _, agent in agents do
+			if not Cross.matches(agent.pane) then table.insert(hidden, agent) end
 		end
+		elsewhere = #simul.cards(simul.attention(hidden, now))
 	end
 	local step = simul.lease_step(held, OWNER, now, #queue, listed)
 	if step == "yield" then

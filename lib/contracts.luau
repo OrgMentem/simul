@@ -1395,8 +1395,12 @@ export type Agent = {
 	window: string?,
 }
 
+-- One agent of a window's summary, by its own lane. `crew` names the crew of
+-- one that needs you: a view counts that crew once (Contracts.count_rows).
+export type FocusRow = { spheres: { string }, lane: Lane, crew: number? }
+
 -- Another window's counts, for the note.
-export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { spheres: { string }, lane: Lane } }? }
+export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { FocusRow }? }
 
 export type Facts = {
 	-- Needs you counts cards (a crew once: Contracts.lane_counts); working and
@@ -1440,6 +1444,20 @@ function Contracts.lane_counts(agents: { Agent }): { needs: number, working: num
 		if agent.lane == "needs" and not agent.hidden_in_crew then out.needs += 1 end
 	end
 	return out
+end
+
+-- Adds the summary rows inside `view` to `out`. A crew needs you once there,
+-- if any of its members that need you is in the view.
+function Contracts.count_rows(out: any, rows: { FocusRow }, view: { string }?)
+	local crews: { [number]: boolean } = {}
+	for _, row in rows do
+		if not Contracts.in_view(row.spheres, view) then continue end
+		if row.lane == "needs" and row.crew ~= nil then
+			if crews[row.crew] then continue end
+			crews[row.crew] = true
+		end
+		out[row.lane] += 1
+	end
 end
 
 -- A Tern session's project (lib/places.luau) that no agent's project names: a
@@ -1500,7 +1518,7 @@ export type Summary = {
 	needs: number,
 	working: number,
 	idle: number,
-	focus_agents: { { spheres: { string }, lane: Lane } }?,
+	focus_agents: { FocusRow }?,
 	lists: { [string]: number }?,
 }
 

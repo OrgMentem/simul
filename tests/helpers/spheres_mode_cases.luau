@@ -1244,6 +1244,30 @@ function Cases.run(R)
 		check("and the folder stays: " .. item, st.sheet == nil and read().spheres[1].projects_folder == "/test/one"
 			and table.find(read().lists["client data"].items, item) ~= nil)
 	end
+
+	-- A rename in Edit spheres keeps the sphere chosen in this roster.
+	do
+		while st and st.sheet do act("sph:cancel") end
+		act("sph:done")
+		H.files[FILE] = FIXTURE
+		Store.forget()
+		local shown = table.clone(list)
+		shown.focus, shown.focus_spheres_file, shown.focus_home = { view = nil }, FIXTURE, "/test"
+		R.adopt(roster, shown, now)
+		roster.focus_override = { spheres = { "lab", "notes" } }
+		draw()
+		roster.focus_ended = { override = { all = true, before = { "notes" } } }
+		roster.ui.view = "projects"
+		act("sph:open")
+		st = Mode.get(roster.ui)
+		flush_probes()
+		act("sph:edit", "notes")
+		type_in("field", "journal")
+		key("enter")
+		persist()
+		check("a rename keeps the sphere chosen and remembered",
+			table.concat(roster.focus_override.spheres, ",") == "lab,journal" and roster.focus_ended.override.before[1] == "journal")
+	end
 end
 
 return Cases

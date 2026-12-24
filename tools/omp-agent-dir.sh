@@ -41,15 +41,17 @@ omp_normal_path() (
 	printf '%s\n' "${head:-/}"
 )
 
-# With --sessions, return omp's session store rather than its config folder.
+# With --sessions, return omp's session store rather than its config folder;
+# with --root, the folder above the default agent folder (omp's config root).
 omp_agent_dir() (
 	raw=${OMP_PROFILE-${PI_PROFILE-}}
 	profile=$(omp_profile_name "$raw") || { printf 'Invalid OMP profile "%s"\n' "$raw" >&2; exit 1; }
 	root=$(omp_normal_path "$HOME/${PI_CONFIG_DIR:-.omp}") || exit 1
 	root=${root%/}
+	[ -z "$profile" ] || root=$root/profiles/$profile
+	if [ "${1:-}" = --root ]; then printf '%s\n' "${root:-/}"; exit 0; fi
 	default=$root/agent
 	if [ -n "$profile" ]; then
-		default=$root/profiles/$profile/agent
 		dir=$default
 	else
 		dir=${PI_CODING_AGENT_DIR:-$default}

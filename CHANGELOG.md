@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.7
+
+- The Hindsight layer reads `HINDSIGHT_API_TOKEN` and its other settings from the `.env` files that omp loads, such as `~/.omp/agent/.env`. Before, Hindsight refused the layer with error 401 when the token was only there.
+
 ## Changes in 0.476.6
 
 - **Edit spheres** and the Spheres pages show your last known projects at once, also after Simul starts again, and update them when the scan ends.

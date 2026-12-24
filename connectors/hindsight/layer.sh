@@ -29,8 +29,9 @@
 # folders and the folders of omp's session store that still exist.
 #
 # It reads omp's settings as omp does: HINDSIGHT_API_URL, HINDSIGHT_API_TOKEN,
-# HINDSIGHT_BANK_ID and HINDSIGHT_SCOPING first, then the hindsight block of
-# the active omp profile's main config. It needs per-project-tagged scoping
+# HINDSIGHT_BANK_ID and HINDSIGHT_SCOPING first, from the environment or else
+# from the .env files that omp loads, then the hindsight block of the active
+# omp profile's main config. It needs per-project-tagged scoping
 # (omp's default); with another scoping the describe call fails, so Simul
 # shows no chip. The token goes to curl in a file, never on the command line.
 #
@@ -103,15 +104,46 @@ setting() {
 			gsub(/^["\047]|["\047]$/, ""); print; exit
 		}' "$config"
 }
-url=${HINDSIGHT_API_URL:-$(setting apiUrl)}
+# env_setting NAME: the variable NAME as omp sees it: from the environment,
+# else the first .env file that sets it, by omp's rules (the last line of a
+# file wins, an empty value counts as unset, an unreadable file is skipped).
+# A project's own .env does not count: this is one answer for every folder.
+config_root=$(omp_agent_dir --root) || exit 1
+env_setting() {
+	eval "value=\${$1:-}"
+	for file in "$agent_dir/.env" "$config_root/.env" "$HOME/.env"; do
+		[ -z "$value" ] || break
+		[ -f "$file" ] && [ -r "$file" ] || continue
+		value=$(awk -v key="$1" '
+			{ sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/^export[ \t]+/, "") }
+			index($0, key) == 1 {
+				rest = substr($0, length(key) + 1)
+				if (rest !~ /^[ \t]*=/) next
+				sub(/^[ \t]*=[ \t]*/, "", rest)
+				quote = substr(rest, 1, 1)
+				if (quote ~ /["\047`]/ && (end = index(substr(rest, 2), quote))) value = substr(rest, 2, end - 1)
+				else { sub(/#.*$/, "", rest); sub(/[ \t]+$/, "", rest); value = rest }
+			}
+			END { print value }' "$file")
+	done
+	printf '%s\n' "$value"
+}
+url=$(env_setting HINDSIGHT_API_URL)
+url=${url:-$(setting apiUrl)}
 url=${url:-http://localhost:8888}
 url=${url%/}
-token=${HINDSIGHT_API_TOKEN:-$(setting apiToken)}
-bank=${HINDSIGHT_BANK_ID:-$(setting bankId)}
+# Where the agent that takes a draft finds the token: omp puts its .env files
+# in the environment of the agent's shell.
+token=$(env_setting HINDSIGHT_API_TOKEN)
+token_at="HINDSIGHT_API_TOKEN in your shell's environment"
+[ -n "$token" ] || { token=$(setting apiToken); token_at="hindsight.apiToken in $config"; }
+bank=$(env_setting HINDSIGHT_BANK_ID)
+bank=${bank:-$(setting bankId)}
 bank=${bank:-omp}
 prefix=$(setting bankIdPrefix)
 [ -z "$prefix" ] || bank="$prefix-$bank"
-scoping=${HINDSIGHT_SCOPING:-$(setting scoping)}
+scoping=$(env_setting HINDSIGHT_SCOPING)
+scoping=${scoping:-$(setting scoping)}
 scoping=${scoping:-per-project-tagged}
 [ "$scoping" = per-project-tagged ] || fail "omp's Hindsight scoping is $scoping; project tags need per-project-tagged"
 
@@ -503,14 +535,14 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 # --- Drafts that need the picture: the lost-tag fix and a split-tag merge.
 if [ "$act" = lost ] || [ "$act" = merge ]; then
 	jq -c --arg act "$act" --arg dir "$act_dir" --arg item "$act_item" --arg api "$api" --arg home "$HOME" \
-		--arg config "$config" --arg sessions "$sessions_dir" '
+		--arg token_at "$token_at" --arg sessions "$sessions_dir" '
 		def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
 		def steps: "For each tag:\n"
 			+ "1. Show me the plan first (old tag → new tag, the number of documents) and wait for my yes before any write.\n"
 			+ "2. List the documents with the old tag: GET \($api)/documents?tags=<old>&limit=1000 (page with offset).\n"
 			+ "3. Add the new tag to each, keeping the old one: PATCH \($api)/documents/<id> with {\"add_tags\": [\"<new>\"]}.\n"
 			+ "4. Count the memories left only under the old tag before and after: GET \($api)/memories/list?tags=<old>&tags_match=exact&limit=1. Observations rebuild after a tag change; if the count does not drop, tell me. Delete nothing.\n"
-			+ "The token is hindsight.apiToken in \($config) (Authorization: Bearer); never print it.";
+			+ "The token is \($token_at) (Authorization: Bearer); never print it.";
 		if $act == "lost" then
 			{ simul_layer: 3, cwd: $home, prompt: (
 				"Some of omp'"'"'s Hindsight memories sit under project tags that no folder on this Mac uses any more, so no session recalls them. omp tags a folder project: + the lower-case name of its main Git checkout.\n\n"

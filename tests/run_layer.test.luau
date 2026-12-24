@@ -358,6 +358,41 @@ do
 	local before = #calls
 	check("start: other commands start without a check", Runs.act(cx, { op = "run", cwd = "/r", key = "npm:dev", label = "dev", cmd = "npm run dev" }) == true
 		and tabs == 3 and #calls == before, "tabs " .. tabs)
+
+	-- `dev_addr` in a site's configuration: Simul checks and opens an address
+	-- on this machine or a private network only; for another host it starts
+	-- the command. An address you type yourself is checked as you wrote it.
+	local folders = 0
+	local function run_site(dev_addr: string?, cmd: string): string
+		folders += 1
+		api.fs.read = function(path: string, _n: number): string?
+			return if dev_addr ~= nil and string.find(path, "mkdocs.yml", 1, true) then "site_name: x\ndev_addr: '" .. dev_addr .. "'\n" else nil
+		end
+		answers = { res(0, "200 http://localhost:9/") }
+		table.clear(opened)
+		table.clear(toasts)
+		local had_tabs, had_calls = tabs, #calls
+		Runs.act(cx, { op = "run", cwd = "/site" .. folders, key = "docs", label = "docs", cmd = cmd })
+		return "checks " .. (#calls - had_calls) .. " opened " .. #opened .. " toasts " .. #toasts .. " started " .. (tabs - had_tabs)
+	end
+	local started, checked = "checks 0 opened 0 toasts 0 started 1", "checks 1 opened 1 toasts 1 started 0"
+	for _, dev_addr in {
+		"site.example:80", "203.0.113.7:8000", "127.0.0.1@site.example", "10.site.example:80", "127.0.0.1.site.example",
+		"site.local.example", "0177.0.0.1:8000", "0x7f.0.0.1:8000", "2130706433:8000", "172.32.0.1:80", "100.128.0.1:80",
+		"[2001:db8::1]:80", "[::ffff:203.0.113.7]:80", "site.example\\@127.0.0.1", "{site.example,127.0.0.1}:80",
+	} do
+		local got = run_site(dev_addr, "mkdocs serve")
+		check("start: a configured address off this network is not requested: " .. dev_addr, got == started, got)
+	end
+	for _, dev_addr in {
+		"localhost:8000", "127.0.0.1:8100", "0.0.0.0:8000", "10.1.2.3:8000", "172.16.0.9:8000", "172.31.255.1:80",
+		"100.64.0.1:8000", "169.254.3.4:8000", "[::1]:8000", "[::]:8000", "[fd12:3456::1]:8000", "[fe80::1]:8000", "Studio.local:8000",
+	} do
+		local got = run_site(dev_addr, "mkdocs serve")
+		check("start: a configured address on this machine or network is checked: " .. dev_addr, got == checked and calls[#calls][#calls[#calls]] == "http://" .. dev_addr .. "/", got)
+	end
+	local typed_addr = run_site("127.0.0.1:8100", "mkdocs serve -a site.example:80")
+	check("start: an address you typed is checked as before", typed_addr == checked and calls[#calls][#calls[#calls]] == "http://site.example:80/", typed_addr)
 	getfenv(Runs.act).tern = nil
 end
 

@@ -187,15 +187,44 @@ local function open(cx: any, url: string)
 	pcall(function() cx:toast("error", "Simul cannot open " .. url, tostring(err)) end)
 end
 
--- The address a site server takes (`zensical serve`, `mkdocs serve`): its
--- `-a` or `--dev-addr`, else `dev_addr` in the site's configuration
--- (`config`), else localhost:8000. nil for any other command.
+-- Whether `addr`, a `host` or `host:port`, names this machine or a private
+-- network: localhost, a `.local` name, a loopback, unspecified, private,
+-- carrier-grade NAT or link-local IPv4 address, or a bracketed loopback,
+-- unspecified, unique local or link-local IPv6 address. Anything else is no:
+-- a user part, another spelling of a number (octal, hex, one integer).
+local function private_addr(addr: string): boolean
+	local v6 = string.match(addr, "^%[([%x:]+)%]$") or string.match(addr, "^%[([%x:]+)%]:%d+$")
+	if v6 ~= nil then
+		local first = string.lower(string.match(v6, "^(%x*)") :: string)
+		return v6 == "::1" or v6 == "::" or (#first == 4 and (string.find(first, "^f[cd]") ~= nil or string.find(first, "^fe[89ab]") ~= nil))
+	end
+	local host = string.match(addr, "^([%w%.%-_]+)$") or string.match(addr, "^([%w%.%-_]+):%d+$")
+	if host == nil then return false end
+	host = string.lower(host)
+	if host == "localhost" or string.find(host, "%.local$") ~= nil then return true end
+	local parts = { string.match(host, "^(%d+)%.(%d+)%.(%d+)%.(%d+)$") }
+	if #parts ~= 4 then return false end
+	for _, part in parts do
+		-- A leading 0 makes curl read the part as octal.
+		if tonumber(part) :: number > 255 or string.find(part, "^0%d") ~= nil then return false end
+	end
+	local a, b = tonumber(parts[1]) :: number, tonumber(parts[2]) :: number
+	return host == "0.0.0.0" or a == 127 or a == 10 or (a == 172 and b >= 16 and b <= 31) or (a == 192 and b == 168)
+		or (a == 100 and b >= 64 and b <= 127) or (a == 169 and b == 254)
+end
+
+-- The address Simul checks before it starts a site server (`zensical serve`,
+-- `mkdocs serve`): its `-a` or `--dev-addr`, else `dev_addr` in the site's
+-- configuration (`config`), else localhost:8000. nil for any other command,
+-- and for a configured address off this machine and private networks
+-- (`private_addr`): a repository's file does not choose what Simul requests.
 function Runs.serve_addr(cmd: string, config: string?): string?
 	local s = " " .. cmd .. " "
 	if string.find(s, "%szensical%s+serve%s") == nil and string.find(s, "%smkdocs%s+serve%s") == nil then return nil end
 	local addr = string.match(s, "%s%-a%s+['\"]?([^%s'\"]+)") or string.match(s, "%s%-%-dev%-addr[=%s]+['\"]?([^%s'\"]+)")
 	if addr == nil and config ~= nil then
 		addr = string.match("\n" .. config, "\n%s*dev_addr%s*[:=]%s*['\"]?([^'\"%s#]+)")
+		if addr ~= nil and not private_addr(addr) then return nil end
 	end
 	local host: string = if addr ~= nil then addr else "localhost:8000"
 	return "http://" .. host .. "/"

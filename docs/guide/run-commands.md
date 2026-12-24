@@ -97,6 +97,13 @@ A timeout or a failed redirect can also count as an occupied port. The
 server need not be Zensical or MkDocs. Starting a second site server could
 empty the first server's site.
 
+A `dev_addr` in `mkdocs.yml` or `zensical.toml` comes from the repository, so
+Simul checks it only if it names this machine or a private network:
+`localhost`, a `.local` name, or a loopback, unspecified, private,
+carrier-grade NAT or link-local IP address. For any other host, Simul starts
+the command without a check. An address that you give the command with `-a` or
+`--dev-addr` is always checked.
+
 The stop control interrupts the command with `⌃C`. Restarting an ended run
 uses a new terminal. After Simul sends the command there, it can close the
 old terminal if it is still parked and idle and you never opened it from

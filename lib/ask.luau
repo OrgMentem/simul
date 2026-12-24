@@ -78,6 +78,23 @@
 -- Its prompt for a pasted secret is a hook-select with a row role
 -- omp.hook-select.field: it takes a typed name, so the card does not read it.
 --
+-- omp's approval of a tool call (approval mode; omp 19.8.12, Tern 1.0.3;
+-- recorded from a real omp on 2026-12-24, tests/samples/approvals.luau), in the
+-- composer's slot: col role omp.approval >
+--   col omp.approval.term > row omp.approval.bar (text omp.approval.title, the
+--       tool's name; button "expand" while omp shows only a summary, "Show
+--       less" after it), text omp.approval.notes ("# Origin: …", "# Reason: …"),
+--       and col omp.approval.details: a bash call is a `shell` node, whose
+--       `presentation.rows` are omp's Pseudo view of the command (a segment's
+--       `expanded` is the source its badge stands for, shown after it), then a text
+--       omp.approval.segment per checked part; another tool a text per line.
+--   list omp.approval.choices of items: "remember" (a toggle, its box in a span
+--       of its own, "accent" when on), "grant<i>" and "session". select answers.
+--   row omp.actions > buttons "deny" and "approve", each its own action.
+-- omp drops an approval in the dialog's first 500 ms. The card shows what the
+-- pane shows, which can be omp's own summary until Show all; when it cannot
+-- show all of that, it offers no approval.
+--
 -- omp's console (omp 19.7.0, Tern 0.9.58; probed from a plugin with a real
 -- omp on 2026-12-16; tests/samples/consoles.luau): a bash call with
 -- `pty: true` runs its program in a console. While the program waits for
@@ -133,6 +150,8 @@ export type Item = {
 	-- The action that picks it: omp 19's pill ("pick:<i>:<o>") or a confirm's
 	-- button ("pick:<i>").
 	act: string?,
+	-- An option that changes the dialog and does not answer it.
+	step: boolean?,
 }
 
 -- One field of an ask card: a choice or a text field. The open field has a
@@ -194,6 +213,9 @@ export type Read = {
 	selector: ("picker" | "card")?,
 	-- omp's console (`read_console`, `Ask.read_minimized`).
 	console: Console?,
+	-- omp's approval of a tool call (`read_approval`): a fingerprint of all of
+	-- it, which an answer must name.
+	key: string?,
 }
 
 -- omp's console waiting for input (see the header). `screen`: its last
@@ -297,7 +319,7 @@ local function find_root(tree: any, budget: { n: number }, dock: boolean?, conso
 		each(region, budget, function(node: any): boolean?
 			local p = node.p
 			local hit = if console then type(p) == "table" and p.role == "omp.overlay.console"
-				else type(p) == "table" and (p.role == "omp.overlay.hook-select" or p.role == "omp.overlay.hook-confirm"
+				else type(p) == "table" and (p.role == "omp.overlay.hook-select" or p.role == "omp.overlay.hook-confirm" or p.role == "omp.approval"
 					or (not dock and (p.role == "omp.ask.card" or is_picker(node))))
 			if hit then
 				found = node
@@ -777,11 +799,247 @@ local function unmarked(label: any): (any, string?)
 	return table.move(label, 2, #label, 1, {}), style
 end
 
+-- Characters with no ink outside the ranges `Ask.visible` names: the soft
+-- hyphen, the joiners and the blank letters.
+local INVISIBLE: { [number]: boolean } = {
+	[0x00AD] = true, [0x034F] = true, [0x115F] = true, [0x1160] = true, [0x17B4] = true, [0x17B5] = true,
+	[0x180B] = true, [0x180C] = true, [0x180D] = true, [0x180E] = true, [0x180F] = true, [0x2800] = true, [0x3164] = true, [0xFFA0] = true,
+}
+
+-- `text` with each character that hides or reorders text written as its code:
+-- controls, zero-width characters and direction marks.
+function Ask.visible(text: string): string
+	if string.find(text, "[^\t\n\32-\126]") == nil or utf8.len(text) == nil then
+		return text
+	end
+	local made = string.gsub(text, utf8.charpattern, function(char: string): string?
+		local code = utf8.codepoint(char)
+		if (code < 0x20 and code ~= 0x0A and code ~= 0x09) or (code >= 0x7F and code < 0xA0) or code == 0x061C
+			or (code >= 0x200B and code <= 0x200F) or (code >= 0x2028 and code <= 0x202E)
+			or (code >= 0x2060 and code <= 0x206F) or code == 0xFEFF or (code >= 0xFFF0 and code <= 0xFFFB)
+			or (code >= 0xE0000 and code <= 0xE0FFF) or INVISIBLE[code] then
+			return string.format("‹U+%04X›", code)
+		end
+		return nil
+	end)
+	return made
+end
+
+local function row_text(row: any): string
+	local parts: { string } = {}
+	for _, seg in row.segments do
+		if type(seg) == "table" and type(seg.text) == "string" then
+			table.insert(parts, seg.text)
+		end
+	end
+	return table.concat(parts)
+end
+
+-- omp's Pseudo view of a command as lines of text, or nil when a part of it
+-- cannot be read.
+local function shell_text(presentation: any): string?
+	local rows = if type(presentation) == "table" then presentation.rows else nil
+	if type(rows) ~= "table" or #rows == 0 then
+		return nil
+	end
+	local lines: { string } = {}
+	-- Whether the deeper rows after row `at` show every line of `source` (an
+	-- inline script under its command), so its badge need not repeat it.
+	local function shown_below(at: number, source: string): boolean
+		local below: { [string]: boolean } = {}
+		local depth = rows[at].depth or 0
+		for i = at + 1, #rows do
+			local row = rows[i]
+			if type(row) ~= "table" or type(row.segments) ~= "table" or (row.depth or 0) <= depth then
+				break
+			end
+			below[trim(row_text(row))] = true
+		end
+		-- The badge's source has its quotes, the rows do not.
+		local inner = string.match(source, "^'(.*)'$") or string.match(source, '^"(.*)"$') or source
+		for _, line in string.split(inner, "\n") do
+			if trim(line) ~= "" and not below[trim(line)] then
+				return false
+			end
+		end
+		return next(below) ~= nil
+	end
+	for at, row in rows do
+		if type(row) ~= "table" or type(row.segments) ~= "table" then
+			return nil
+		end
+		local parts: { string } = {}
+		for _, effect in (if type(row.effects) == "table" then row.effects else {}) :: { any } do
+			if type(effect) == "table" and type(effect.glyph) == "string" then
+				table.insert(parts, effect.glyph .. " ")
+			end
+		end
+		for _, seg in row.segments do
+			if type(seg) ~= "table" or type(seg.text) ~= "string" then
+				return nil
+			end
+			table.insert(parts, seg.text)
+			if type(seg.expanded) == "string" and seg.expanded ~= "" and not shown_below(at, seg.expanded) then
+				table.insert(parts, " ‹" .. string.gsub(seg.expanded, "\n", " ⏎ ") .. "›")
+			end
+		end
+		local line = string.gsub(table.concat(parts), "\r?\n$", "")
+		table.insert(lines, string.rep("  ", if type(row.depth) == "number" then row.depth else 0) .. line)
+	end
+	return table.concat(lines, "\n")
+end
+
+-- A fingerprint of `text`: two hashes of 31 bits.
+local function fingerprint(text: string): string
+	local a, b = 5381, 52711
+	for i = 1, #text do
+		local byte = string.byte(text, i)
+		a = (a * 33 + byte) % 2147483647
+		b = (b * 131 + byte) % 2147483629
+	end
+	return string.format("%x-%x-%x", #text, a, b)
+end
+
+-- omp's approval of a tool call (see the header). Approve and Deny come first,
+-- then what approves more than this call. Nil when a part of the call or a
+-- button cannot be read.
+local function read_approval(root: any): Read?
+	if simul.cut({ main = root }) then
+		return nil
+	end
+	local read = new_read("question")
+	read.selector = "card"
+	local title: string? = nil
+	local lines: { string } = {}
+	local buttons: { [string]: any } = {}
+	local choices: { any } = {}
+	local whole, details = true, false
+	-- Only this layout is read: a part Simul does not know may matter.
+	local function role(node: any): string?
+		return if type(node) == "table" and type(node.p) == "table" then str(node.p.role) else nil
+	end
+	local function take_button(node: any): boolean
+		local act = if type(node) == "table" and node.k == "button" and type(node.p) == "table" and type(node.p.actions) == "table" then str(node.p.actions.click) else nil
+		if act == nil or type(node.id) ~= "string" then
+			return false
+		end
+		buttons[act] = node
+		return true
+	end
+	local function take_details(node: any)
+		details = true
+		for _, kid in children(node) do
+			-- A bash call: "$", then the command.
+			if role(kid) == "omp.approval.cmd" then
+				local parts = children(kid)
+				whole = whole and #parts == 2 and role(parts[1]) == "omp.approval.ps1"
+				kid = parts[2]
+			end
+			local p = if type(kid) == "table" and type(kid.p) == "table" then kid.p else {}
+			local text = if type(kid) ~= "table" then nil elseif kid.k == "shell" then shell_text(p.presentation) elseif kid.k == "text" then spans_text(p.spans or p.text) else nil
+			whole = whole and text ~= nil
+			table.insert(lines, text or "")
+		end
+	end
+	for _, part in children(root) do
+		local r = role(part)
+		if r == "omp.approval.term" then
+			for _, node in children(part) do
+				local nr = role(node)
+				if nr == "omp.approval.bar" then
+					for _, kid in children(node) do
+						local kr = role(kid)
+						if kr == "omp.approval.title" then
+							title = trim(spans_text(kid.p.spans or kid.p.text))
+						elseif kr ~= "omp.approval.icon" and kr ~= "omp.approval.timer" then
+							whole = take_button(kid) and whole
+						end
+					end
+				elseif nr == "omp.approval.notes" then
+					table.insert(lines, (string.gsub(string.gsub(spans_text(node.p.spans or node.p.text), "^# ", ""), "\n# ", "\n")))
+				elseif nr == "omp.approval.code" then
+					for _, kid in children(node) do
+						if role(kid) == "omp.approval.details" then take_details(kid) else whole = false end
+					end
+				else
+					whole = false
+				end
+			end
+		elseif r == "omp.approval.choices" then
+			read.list = str(part.id)
+			choices = children(part)
+		elseif r == "omp.actions" then
+			for _, node in children(part) do
+				if node.k == "button" then
+					whole = take_button(node) and whole
+				elseif node.k ~= "spacer" and node.k ~= "elapsed" and role(node) ~= "omp.approval.hint" then
+					whole = false
+				end
+			end
+		else
+			whole = false
+		end
+	end
+	local approve, deny = buttons.approve, buttons.deny
+	if title == nil or title == "" or approve == nil or deny == nil or not details or not whole then
+		return nil
+	end
+	local text = Ask.visible(table.concat(lines, "\n"))
+	local fits = (utf8.len(text) or math.huge) <= LIMIT.approval
+	title = Ask.visible(title)
+	read.question = if string.find(title, "%s") == nil then "Allow " .. title .. "?" else title
+	read.text = Progress.clip(text, LIMIT.approval)
+	if not fits then
+		read.notice = "Too long for the card to show it all"
+	end
+	local function add(id: any, label: any, act: string?, picked: boolean, step: boolean)
+		local name = trim(Ask.visible(spans_text(label)))
+		if type(id) == "string" and name ~= "" then
+			table.insert(read.items, {
+				id = id,
+				kind = "option" :: "option" | "other",
+				n = #read.items + 1,
+				label = name,
+				picked = picked,
+				recommended = false,
+				act = act,
+				step = if step then true else nil,
+			})
+		end
+	end
+	if fits then
+		add(approve.id, approve.p.text, "approve", false, false)
+	end
+	add(deny.id, deny.p.text, "deny", false, false)
+	local expand = buttons.expand
+	if expand ~= nil then
+		add(expand.id, expand.p.text, "expand", false, true)
+	end
+	if fits and read.list ~= nil then
+		for _, item in choices do
+			local p = if type(item) == "table" then item.p else nil
+			if type(p) == "table" and type(item.id) == "string" and p.disabled ~= true then
+				local spans, mark = unmarked(p.label)
+				add(item.id, spans, nil, mark == "accent", string.match(item.id, "/remember$") ~= nil)
+			end
+		end
+	end
+	local parts = { Ask.signature(read), text }
+	for _, item in read.items do
+		table.insert(parts, item.label)
+	end
+	read.key = fingerprint(table.concat(parts, "\1"))
+	return read
+end
+
 -- omp's selector (see the header): one question, a row per option that is
 -- not disabled, numbered in order; a pick answers it.
 local function read_selector(root: any): Read?
-	local read = new_read("question")
 	local p = root.p
+	if p.role == "omp.approval" then
+		return read_approval(root)
+	end
+	local read = new_read("question")
 	local lines: { string } = {}
 	local function line(spans: any)
 		local text = trim(spans_text(spans))
@@ -1086,10 +1344,11 @@ function Ask.read_layer(surface: (opts: { [string]: any }) -> any): Read?
 end
 
 -- The composer's slot of the dock, which holds omp's selector while one is
--- open (25 nodes, omp 19.8.12). The whole dock is no safe read for it: omp
+-- open (25 nodes, omp 19.8.12), and its approval of a tool call, which has a
+-- node for each line of the call. The whole dock is no safe read for it: omp
 -- draws its subagent tray first, and 42 subagents fill MAX_NODES (lib/simul.luau
 -- `COMPOSER_READ`).
-Ask.SLOT_READ = { as = "table", root = "dock/composer", nodes = Ask.MAX_NODES } :: { [string]: any }
+Ask.SLOT_READ = { as = "table", root = "dock/composer", nodes = simul.DOCK_NODES } :: { [string]: any }
 Ask.DOCK_READ = { as = "table", root = "dock", nodes = Ask.MAX_NODES } :: { [string]: any }
 
 -- The dialog a pane shows, through `surface` as for `Ask.read_card`: a selector
@@ -1178,6 +1437,14 @@ function Ask.dialog(read: Read): C.Dialog
 		deck = if read.deck ~= nil then table.clone(read.deck) else nil,
 		bare = if read.selector ~= nil or read.console ~= nil then true else nil,
 	}
+	if read.key ~= nil then
+		live.key, live.screen, live.notice = read.key, read.text, read.notice
+		local steps: { boolean } = {}
+		for i = 1, #options do
+			steps[i] = read.items[i].step == true
+		end
+		live.steps = steps
+	end
 	local console = read.console
 	if console ~= nil then
 		live.screen = console.screen
@@ -1671,6 +1938,10 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	-- checked in deck_plan) and its card (`at`) name what it is for.
 	local queued = read.deck ~= nil and payload.after == true and payload.undo == true and payload.ask ~= nil
 	if not queued and not Ask.same(read, payload.question, payload.step) then
+		return nil, "the question changed"
+	end
+	-- An approval is for the call the card showed, and no other.
+	if read.key ~= payload.key then
 		return nil, "the question changed"
 	end
 	if read.deck ~= nil then

@@ -1457,7 +1457,8 @@ local function advance_answers(roster: Roster, now: number): boolean
 				dialog, live = Model.live(agent)
 			end
 			-- The options a back stands in with (`back_to`) are not omp's move.
-			local moved = dialog == nil or live == nil or ((dialog :: any).back ~= true and (dialog.question ~= answer.question or live.step ~= answer.step))
+			local moved = dialog == nil or live == nil or ((dialog :: any).back ~= true and (dialog.question ~= answer.question or live.step ~= answer.step or live.key ~= answer.key
+				or (live.key ~= nil and agent ~= nil and agent.since ~= answer.since)))
 			local gone = if answer.done
 				then moved or now - answer.at > C.TIME.answer_wait_s
 				else dialog == nil or now - answer.at > C.TIME.receipt_timeout_s
@@ -1664,7 +1665,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
 		local asked = Model.by_pane(if list ~= nil then list.agents else nil, ui.ask_keys.pane)
-		if asked == nil or asked.dialog == nil then
+		if asked == nil or asked.dialog == nil or require("./lib/ask_keys").stale(ui, asked.dialog) then
 			ui.ask_keys = nil
 		end
 	end
@@ -1711,6 +1712,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	end
 	advance_answers(roster, now)
+	Model.note_calls(ui, if list ~= nil then list.agents else nil, tern.now() :: number)
 	-- A back on its way: the options it returns to stand in for omp's field
 	-- until the list shows them (roster.luau `answer_back`).
 	for key, answer in ui.answers or {} do
@@ -5075,7 +5077,7 @@ end
 -- answers do not come here: the card holds them until Submit (`form_change`).
 -- False when no record went.
 local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?, note: number?): boolean
-	payload.question, payload.step = dialog.question, live.step
+	payload.question, payload.step, payload.key = dialog.question, live.step, live.key
 	-- A deck's card on top: a verdict that crossed another one refuses (lib/ask.luau
 	-- `deck_plan`). The drawer's acts name the card they were drawn for.
 	if live.deck ~= nil and payload.at == nil then
@@ -5090,16 +5092,18 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	require("./lib/saving").drop(roster.ui, roster.list, find_agent, agent.pane, true)
 	-- A deck's verdict decides one card: the crew moves on at its Submit.
 	local deck_step = live.deck ~= nil and payload.submit ~= true and payload.cancel ~= true
-	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil and not deck_step then
+	-- An option that only changes omp's approval leaves the card where it is.
+	local step_only = live.steps ~= nil and type(payload.pick) == "number" and live.steps[payload.pick] == true
+	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil and not deck_step and not step_only then
 		Route.Crew.clear(roster.ui, Search.current(roster, os.time()), agent.pane)
 	end
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	local shown = agent.dialog or dialog
-	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time() }
+	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time(), key = if shown.live ~= nil then shown.live.key else live.key, since = agent.since }
 	-- The Review's Submit, or the pick or checks of an ask's only question
 	-- (a deck's card is one of several, whatever it shows).
-	local only = live.step == "question" and (live.of or 1) <= 1 and live.deck == nil
+	local only = live.step == "question" and (live.of or 1) <= 1 and live.deck == nil and not step_only
 	if payload.submit == true or (only and (type(payload.pick) == "number" or payload.picks ~= nil)) then
 		fold_sent(roster, agent, record.id)
 	end
@@ -5128,8 +5132,14 @@ local function answer_option(roster: Roster, value: string?, n: number?)
 	if agent == nil or dialog == nil or live == nil or live.step ~= "question" then
 		return
 	end
-	local at = tonumber(string.match(value or "", "^%d+:(%d+)$")) or n
+	local row, drawn = string.match(value or "", "^%d+:(%d+):?(.*)$")
+	local at = tonumber(row) or n
 	if at == nil or dialog.options[at] == nil then
+		return
+	end
+	local refused = Model.call_refusal(roster.ui, agent, live, drawn, tern.now() :: number)
+	if refused ~= nil then
+		notice(roster, refused)
 		return
 	end
 	if live.multi then
@@ -5428,7 +5438,7 @@ local function ask_pick(roster: Roster)
 	elseif live.form then
 		answer_form_option(roster, string.format("%s:%d:%d", pane, stop.fi :: number, stop.n :: number))
 	else
-		answer_option(roster, string.format("%s:%d", pane, stop.n :: number))
+		answer_option(roster, string.format("%s:%d:%s", pane, stop.n :: number, live.key or ""))
 	end
 end
 

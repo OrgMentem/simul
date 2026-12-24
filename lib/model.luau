@@ -281,6 +281,14 @@ local function read_live(v: any): C.Live?
 		fields = out
 	end
 	local deck: C.Deck? = nil
+	local steps: { boolean }? = nil
+	local held_steps = tbl(t.steps)
+	if held_steps ~= nil then
+		steps = {}
+		for i = 1, #held_steps do
+			(steps :: { boolean })[i] = held_steps[i] == true
+		end
+	end
 	local held_deck = tbl(t.deck)
 	if held_deck ~= nil and num(held_deck.at) ~= nil and num(held_deck.of) ~= nil then
 		deck = { at = num(held_deck.at) :: number, of = num(held_deck.of) :: number, done = held_deck.done == true }
@@ -310,6 +318,8 @@ local function read_live(v: any): C.Live?
 		screen = str(t.screen),
 		job = str(t.job),
 		input = str(t.input),
+		key = str(t.key),
+		steps = steps,
 	}
 end
 
@@ -1602,11 +1612,56 @@ end
 function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
 	local answers = ui.answers
 	local answer = if answers ~= nil then answers[tostring(agent.pane)] else nil
-	local dialog = Model.live(agent)
-	if answer == nil or dialog == nil or answer.question ~= dialog.question then
+	local dialog, live = Model.live(agent)
+	if answer == nil or dialog == nil or live == nil or answer.question ~= dialog.question or answer.key ~= live.key
+		-- An approval of an equal call, which omp asked for later.
+		or (live.key ~= nil and answer.since ~= agent.since) then
 		return nil
 	end
 	return answer
+end
+
+-- When the list first showed each approval omp waits on (`ui.calls`), after a
+-- new list. `ms`: tern.now().
+function Model.note_calls(ui: C.Ui, agents: { C.Agent }?, ms: number)
+	local before, now = ui.calls or {}, {}
+	for _, agent in agents or {} do
+		local _, live = Model.live(agent)
+		if live ~= nil and live.key ~= nil then
+			local pane = tostring(agent.pane)
+			local held = before[pane]
+			now[pane] = if held ~= nil and held.key == live.key and held.since == agent.since then held else { key = live.key, since = agent.since, at = ms }
+		end
+	end
+	ui.calls = now
+end
+
+-- Why an option of the dialog takes no answer now, or nil. `drawn`: the key of
+-- the approval the tapped row was drawn for ("" for another dialog's row, nil
+-- for a key press).
+function Model.call_refusal(ui: C.Ui, agent: C.Agent, live: C.Live, drawn: string?, ms: number): string?
+	if drawn ~= nil and drawn ~= (live.key or "") then
+		return "Not answered: the agent asks something else now"
+	elseif live.key == nil then
+		return nil
+	elseif Model.unread_call(ui, agent, live) then
+		return "Open the card to read the whole call first"
+	end
+	local held = if ui.calls ~= nil then ui.calls[tostring(agent.pane)] else nil
+	if held == nil or held.key ~= live.key or ms - held.at < C.LIMIT.approval_arm_ms then
+		return "Not answered: this call just appeared. Read it first"
+	end
+	return nil
+end
+
+-- Whether a closed card shows only the start of the call omp asks to approve
+-- (C.LIMIT.approval_closed): it then takes no answer until the card opens.
+function Model.unread_call(ui: C.Ui, agent: C.Agent, live: C.Live): boolean
+	if live.key == nil or live.screen == nil or C.open_pane(ui) == agent.pane then
+		return false
+	end
+	local _, breaks = string.gsub(live.screen, "\n", "")
+	return breaks >= C.LIMIT.approval_closed or #live.screen > C.LIMIT.question
 end
 
 -- Whether `held` (ui.answer_input) is for the dialog the card shows: the same

@@ -1425,7 +1425,7 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	-- omp gives an answer no receipt: `check_answers` waits to see the dialog
 	-- change, and says so when it does not.
 	local ack = make_ack(ctx, "confirming", nil)
-	ack.check = { pane = pane, sig = Ask.signature(read :: Ask.Read), at = ctx.now }
+	ack.check = { pane = pane, sig = Ask.signature(read :: Ask.Read), at = ctx.now, since = (record.identity :: C.Identity).since, call = if (read :: Ask.Read).key ~= nil then true else nil }
 	return ack
 end
 
@@ -2833,10 +2833,14 @@ local function check_answers(cx: any, ctx: Ctx, out: C.Acks): boolean
 			status = "done"
 		else
 			local read = ctx.verbs.dialog(cx, check.pane)
-			if read == nil or Ask.signature(read) ~= check.sig then
+			-- The agent went on and asks the same again: a second, equal call.
+			local agent = if check.call then Model.by_pane(ctx.agents, check.pane) else nil
+			if read == nil or Ask.signature(read) ~= check.sig or (agent ~= nil and agent.since ~= check.since) then
 				status = "done"
 			elseif ctx.now - check.at >= Actions.ANSWER_CHECK_S then
-				status, detail = "failed", "omp did not take the answer"
+				status = "failed"
+				-- Two equal calls of one message come with nothing between them.
+				detail = if check.call then "omp still asks this. It can be a second, equal call: look at its pane" else "omp did not take the answer"
 			end
 		end
 		if status ~= nil then

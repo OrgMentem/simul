@@ -19,6 +19,9 @@ If a parent leaves the list, its child can head a crew with its own workers.
 The header starts with the lead's project mark, as the lead's own card
 does: a badge on the mark shows the lead's reason or a spinner shows that
 it works. The dots at the right end show the workers, then their count.
+The dots fill rows of four. With more than 12 workers, the header shows one
+mark for each state, with the number of workers in that state if there is
+more than one. Point at a mark to see their names.
 The header keeps the lead's full title when you switch tabs.
 Each tab shows the member's short name. Its messages appear below the tabs.
 

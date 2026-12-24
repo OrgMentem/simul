@@ -441,11 +441,47 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	return Card.finish(ctx, root, kids, class, place, nil, main, heading, wake, whole)
 end
 
+-- The most workers whose marks the header draws one by one: three rows of
+-- four (cards.css `.ar-crew-marks`).
+local MARKS_MAX = 12
+-- The order of the lanes' marks past that, after those that need you.
+local STATES = { "is-working", "is-waits", "is-idle" }
+
+-- One mark per state, with how many workers share it when more than one:
+-- first each kind that needs you, in queue order, then the lanes. A mark's
+-- title names its workers.
+local function state_marks(workers: { C.Agent }, palette: string?, said: (C.Agent) -> string): { any }
+	local groups: { [string]: { C.Agent } }, order = {}, {}
+	for _, member in workers do
+		local look = U.lane_look(member.lane, member, palette)
+		if groups[look] == nil then
+			groups[look] = {}
+			if member.lane == "needs" then table.insert(order, look) end
+		end
+		table.insert(groups[look], member)
+	end
+	for _, look in STATES do
+		if groups[look] ~= nil then table.insert(order, look) end
+	end
+	local out = {}
+	for _, look in order do
+		local group, lines = groups[look], {}
+		for _, member in group do table.insert(lines, said(member)) end
+		local first = group[1]
+		local parts = { U.lane_mark(first.lane, first, palette, "ar-crew-dot", "mark") }
+		if #group > 1 then table.insert(parts, U.text("ar-crew-state-n", tostring(#group), "n")) end
+		table.insert(out, U.el("span", { key = look, class = "ar-crew-state", title = table.concat(lines, "\n") }, parts))
+	end
+	return out
+end
+
 -- The crew header's right end: a mark per worker (U.lane_mark: its lane's
 -- dot, or the kind's icon of one that needs you, its reason in the title),
--- and their count. On an open card these toggle the member list.
+-- and their count; past MARKS_MAX workers, a mark per state with its own
+-- count (state_marks). On an open card these toggle the member list.
 function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, picked: number?): any
-	local kids, policies, failed = {}, nil, false
+	local palette = ctx.settings.palette
+	local workers: { C.Agent }, policies, failed = {}, nil, false
 	for _, pane in Crew.order(crew) do
 		local member = Crew.agent(ctx.list, pane)
 		if member ~= nil and pane ~= picked then
@@ -456,16 +492,24 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 				failed = failed or Marks.policy_failed(member)
 			end
 		end
-		if pane == crew.root then continue end
-		if member ~= nil then
-			local lane = member.lane
-			local said = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on another agent" else lane
-			local name = names[pane] or Crew.short(member)
-			table.insert(kids, U.lane_mark(lane, member, ctx.settings.palette, "ar-crew-dot", "d" .. pane, name .. ": " .. said))
-		end
+		if pane ~= crew.root and member ~= nil then table.insert(workers, member) end
+	end
+	local function said(member: C.Agent): string
+		local lane = member.lane
+		local state = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on another agent" else lane
+		return (names[member.pane] or Crew.short(member)) .. ": " .. state
 	end
 	local n = #crew.members - 1
-	table.insert(kids, U.text("ar-crew-n", tostring(n), "n"))
+	local kids: { any }
+	if #workers > MARKS_MAX then
+		kids = { U.el("span", { key = "marks", class = "ar-crew-marks is-states" }, state_marks(workers, palette, said)) }
+	else
+		local marks = {}
+		for _, member in workers do
+			table.insert(marks, U.lane_mark(member.lane, member, palette, "ar-crew-dot", "d" .. member.pane, said(member)))
+		end
+		kids = { U.el("span", { key = "marks", class = "ar-crew-marks" }, marks), U.text("ar-crew-n", tostring(n), "n") }
+	end
 	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
 	if policies ~= nil then table.insert(out, 1, Marks.policy_mark(table.concat(policies, "\n"), failed)) end
 	if picked ~= nil then

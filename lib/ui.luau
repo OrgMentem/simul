@@ -242,6 +242,16 @@ function U.waits(lane: string, agent: C.Agent): boolean
 	return lane == "working" and agent.state ~= "working" and agent.handing_off == nil
 end
 
+-- What tells one lane mark (U.lane_mark) from another: agents with the same
+-- look get the same mark.
+function U.lane_look(lane: string, agent: C.Agent, palette: string?): string
+	if lane ~= "needs" then
+		return U.lane_class(lane, agent, palette)
+	end
+	local mark = Palette.mark(palette, agent.reason)
+	return "is-kind is-t-" .. mark.tone .. " " .. (mark.icon or "hand")
+end
+
 -- An agent's mark in a row of marks that each stand for one agent (crew tabs
 -- and lamps, the new-agent form): the lane is a dot (U.lane_class: filled,
 -- ring, grey), and one that needs you shows its kind instead, the reason's

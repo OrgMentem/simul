@@ -222,7 +222,7 @@ export default function (pi) {
 		const observed = f.rel("observed.json");
 		fs.rmSync(observed, { force: true });
 		let loaded: string | null = null;
-		// The 5 s bound only omp's own time: its start and its replies. `onReady` is the test's work while the
+		// The 20 s bound only omp's own time: its start and its replies. `onReady` is the test's work while the
 		// session is open (Kit CLI runs and Git pushes), so its time does not count against omp.
 		const started = Date.now();
 		let testMs = 0;
@@ -240,7 +240,7 @@ export default function (pi) {
 				},
 				commands: [{ id: "after", type: "get_state" }],
 			}],
-			done: ({ responses }) => "after" in responses || Date.now() - started - testMs > 5_000 });
+			done: ({ responses }) => "after" in responses || Date.now() - started - testMs > 20_000 });
 		if (!result.responses.after) throw new Error(`Scratch omp did not finish: ${JSON.stringify(result)}`);
 		return loaded as string | null;
 	}

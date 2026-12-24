@@ -16,12 +16,15 @@ The menu can show **Agents**, **Git**, [**Run**](run-commands.md),
 [**Health** and **Context**](#compare-health-and-context), **Forge** and
 [layer providers](../reference/layer-providers.md) you install.
 
+Simul keeps your layer choices, **Group by** and the sorts, also when you
+close its tab and open Simul again. Panes that are open at the same time keep
+their own. A new pane starts like the one where you last changed a choice.
+
 ### Change the order of layers
 
 Dragging a layer by its grip reorders its facts, rows and layer card. On the
 phone, hold the grip before dragging. The
 [layout file](../reference/layout-file.md) can order header facts separately.
-Simul keeps your layer choices.
 
 ## Place a layer and shape its card
 

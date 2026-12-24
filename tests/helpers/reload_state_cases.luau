@@ -7,6 +7,7 @@ local Arena = require("../../lib/kit_arena")
 local Write = require("../../lib/kit_write")
 local Sheets = require("../../lib/v_sheets")
 local Update = require("../../lib/update")
+local C = require("../../lib/contracts")
 local sample = require("../samples/model")
 local T = require("./check")
 
@@ -113,5 +114,51 @@ return { run = function(R)
 	local again = block(950, { "take", "900" }, copy(H.block.save(fresh)))
 	T.check("its own saved state wins on the next reload", Reply.draft(again.ui, list.agents[2], now).buf.text == "Later.")
 	T.check("an old roster that is gone gives a plain new one", block(951, { "take", "77777" }).ui.page == nil)
+
+	-- Tern drops a block's saved state with its pane, so the layer choices also
+	-- outlive the block (lib/layer_choices.luau). kv holds a copy, as Tern's does,
+	-- and Tern saves a block right after its init and each event.
+	H.tern.kv.set = function(key, value) H.values[key] = copy(value) end
+	local function mount(id, saved)
+		local live = block(id, {}, saved)
+		H.block.save(live)
+		return live
+	end
+	local function press(live, act, value)
+		H.block.event(live, { ev = "action", act = act, value = value }, live.cx)
+		return copy(H.block.save(live))
+	end
+	local function view(ui, id) return (ui.layer_views or {})[id] or {} end
+	H.values[C.LAYER_CHOICES_KEY] = nil
+	local first, kept = mount(960), nil
+	press(first, "view-projects")
+	-- A new pane after each choice, so one that did not go out shows at once.
+	for i, case in {
+		{ "a layer you turned on", "layer", "git", function(ui) return ui.layers.git == true end },
+		{ "a layer you turned off", "layer", "agents", function(ui) return (ui.layers_off or {}).agents == true end },
+		{ "the layers' order", "layer-view", "git:order:git,agents", function(ui) return table.concat(ui.layer_order or {}, ",") == "git,agents" end },
+		{ "a card's shape", "layer-view", "git:shape:bars", function(ui) return view(ui, "git").shape == "bars" end },
+		{ "a second choice in the same sheet", "layer-view", "git:shape:table", function(ui) return view(ui, "git").shape == "table" end },
+		{ "a layer's option", "layer-view", "usage:opt:window=30d", function(ui) return (view(ui, "usage").opts or {}).window == "30d" end },
+		{ "a layer card's sort", "vm-lines", "git:pick:project", function(ui) return ((ui.vm_lines or {}).git or {}).key == "project" end },
+		{ "the projects' sort", "layers", "sort:name", function(ui) return ui.vm_sort == "name" end },
+		{ "the grouping", "pivot", "layer", function(ui) return ui.pivot == "layer" end },
+	} do
+		kept = press(first, case[2], case[3])
+		T.check("a new Simul has " .. case[1], case[4](mount(960 + i).ui))
+	end
+
+	-- Side by side, each keeps its own; the last change counts, not the last reload.
+	local second = mount(970)
+	press(second, "layer", "git")
+	T.check("an open Simul keeps its own layers", first.ui.layers.git == true)
+	mount(960, kept)
+	T.check("a reload does not bring older layer choices into a new Simul", mount(971).ui.layers.git == nil)
+
+	-- Choices saved with a block before Simul shared them.
+	H.values[C.LAYER_CHOICES_KEY] = nil
+	mount(972)
+	mount(960, kept)
+	T.check("choices from before an update reach a new Simul, past an empty pane", mount(973).ui.layers.git == true)
 	T.done()
 end }

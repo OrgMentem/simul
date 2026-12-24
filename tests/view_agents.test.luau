@@ -369,6 +369,10 @@ do
 	bare.markdown = "## Done\n\n- **Two** files"
 	local early = drawn(card_of(app_of(wait), bare))
 	check("the message's start is styled before the whole message arrives, with no Run", early.p.text == bare.markdown and early.p.run == false)
+	wait.detail = nil
+	local none = drawn(card_of(app_of(wait), bare))
+	check("and before the card has any detail", none ~= nil and none.p.text == bare.markdown)
+	wait.detail = { pane = 101, cut = false, unavailable = false, pending = true }
 	bare.markdown = nil
 	bare.text = nil
 	local bare_card = card_of(app_of(wait), bare)
@@ -1829,6 +1833,11 @@ do
 	local sphere = Fake.by_key(card, "undrawn")
 	local restart = if sphere ~= nil then Fake.by_key(sphere, "restart") else nil
 	check("the open undrawn card says why its pane looks blank", sphere ~= nil and string.find(text_of(sphere), "Tern stopped drawing this agent", 1, true) ~= nil)
+	local cut_off = by_pane(open.list, 101)
+	cut_off.state, cut_off.markdown = "working", "**Half** done"
+	open.detail = { pane = 101, cut = false, unavailable = false, pending = false }
+	check("its message is styled mid-turn too, when there is no whole message to read",
+		Fake.find(card_of(app_of(open), cut_off), function(n) return n.k == "md" and n.p.text == "**Half** done" end) ~= nil)
 	check("its restart names that agent", restart ~= nil and Fake.act(restart) == "restart=101")
 	check("it has no reply field and no quick replies", Fake.path(root, C.path_editor("needs", 101)) == nil and Fake.by_key(card, "reply") == nil and Fake.by_key(card, "quick") == nil)
 	do

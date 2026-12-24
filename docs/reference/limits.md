@@ -217,7 +217,8 @@ See [Simul keys](keys.md) for lane navigation and
   successive retries become due 2, 5 and 10 seconds after each failed read.
   Another pending text request or a busy outbox can delay a retry. If all
   retries fail, the card reports that the message is unavailable. Until the
-  whole message arrives, an idle card shows its first 600 characters at most.
+  whole message arrives, an idle card shows its start: about 600 characters,
+  more when the message has long links or tables.
 - Simul remembers your place only in long omp replies, separately on each client and on each crew tab.
 - Working cards, dialogs and parked cards keep no reading position.
 - A new reply clears the position. So does a move to another lane or a change to the agent's crew.

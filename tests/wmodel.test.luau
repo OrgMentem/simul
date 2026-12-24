@@ -352,13 +352,13 @@ end
 
 do
 	local function prompt(state: string, updated: number, label: string, say: string?): C.Agent
-		local agent = mk(1, "waiting_input", NOW - 10, { last_message = "Previous message" })
+		local agent = mk(1, "waiting_input", NOW - 10, { last_message = "**Previous** message" })
 		return find(build({ agent }, { [1] = tf({ feed = {
 			state = state, updated_at = updated, turn = { say = say }, wait = { kind = "approval", label = label, since = NOW - 10 },
 		} }) }), 1)
 	end
 	local row = prompt("waiting-for-input", NOW, "Allow the preview build?")
-	check("a current approval prompt replaces the previous message", row.text == "Allow the preview build?" and row.dialog == nil)
+	check("a current approval prompt replaces the previous message", row.text == "Allow the preview build?" and row.markdown == nil and row.dialog == nil)
 	check("a stale approval is not a current prompt", prompt("waiting-for-input", NOW - 1000, "Old?").text == "Previous message")
 	check("an ended wait cannot supply a prompt", prompt("working", NOW, "Old?").text == "Previous message")
 	check("a generic wait label never replaces a message", prompt("waiting-for-input", NOW, "waiting for user input").text == "Previous message")
@@ -483,8 +483,57 @@ do
 	check("text keeps the table as one line", got.text == "The server accepted it. Plan · Old; Basic · $10 Receipt saved.", got.text)
 	check("the preview drops it", got.preview == "The server accepted it. Receipt saved.", got.preview)
 	check("the open card's start keeps its lines and marks", got.markdown == reply, got.markdown)
-	local long = find(build({ finished(1, since, { last_message = "**Done**\n\n" .. string.rep("word ", 400) }) }), 1)
-	check("that start is cut at the text's limit", utf8.len(long.markdown) == C.LIMIT.text and string.sub(long.markdown, 1, 10) == "**Done**\n\n", long.markdown)
+	local function start(message: string): string?
+		return find(build({ finished(1, since, { last_message = message }) }), 1).markdown
+	end
+	local lines = string.rep("- **one** more line\n", 200)
+	local long = start(lines) or ""
+	check("a long message's start ends after a whole line", #long < 3 * C.LIMIT.text and string.sub(long, -25) == "\n- **one** more line\n\n…", long)
+	local address = "https://example.com/" .. string.rep("a", 700)
+	local link = "Please [sign in](" .. address .. "), then tell me.\n\nI also need the id."
+	check("a long link address leaves out no words", start(link) == link, start(link))
+	local rows = "| A | B |\n|---|---|\n" .. string.rep("| 1" .. string.rep(" ", 90) .. "| 2 |\n", 10) .. "\nApprove the deploy."
+	check("nor do a table's padded cells", start(rows) == rows, start(rows))
+	check("nor do blank lines", string.find(start(string.rep("\n", 620) .. "Hello") or "Hello", "Hello", 1, true) ~= nil)
+	local function host(text: string): string?
+		return find(build({ finished(1, since, { last_message = "x" }) }, { [1] = tf({ turn_at = since, text = text }) }), 1).markdown
+	end
+	check("a link the host's cut left open keeps its words alone", host("**Next:** [sign in](https://example.com/aa…") == "**Next:** sign in…", host("**Next:** [sign in](https://example.com/aa…"))
+	check("a cut address is dropped", host("**Open** https://example.com/aa…") == "**Open** example.com…")
+	check("nor is a link's own address in its words", host("Go [https://a.com/x](https://a.com/x…") == "Go a.com…", host("Go [https://a.com/x](https://a.com/x…"))
+	for _, whole in { "**A** [deploy guide](https://e.com/a)…", "**A** [deploy guide](https://e.com/a),…", "Read [the plan](https://e.com/a)…" } do
+		check("a whole last link stays: " .. whole, host(whole) == whole, host(whole))
+	end
+	for cut, left in {
+		["https://acc.example/auth?to=http://localhost:8080/cb&scope=openid…"] = "acc.example…",
+		["tern-forge://queue…"] = "queue…",
+		["file:///Users/x/a…"] = "/Users/x/a…",
+		["(https://www.e.com/a…"] = "(e.com…",
+	} do
+		check("a cut address in short: " .. cut, host("**A** " .. cut) == "**A** " .. left, host("**A** " .. cut))
+	end
+	local sources = start(string.rep("- [Release notes](https://docs.example.com/" .. string.rep("a", 60) .. ")\n", 75))
+	check("a long list of links has a limit too", sources ~= nil and #sources < 5200, sources and #sources)
+	local complete = "**Build** " .. string.rep("word ", 150) .. "end.\n"
+	check("a whole message gets no cut mark", start(complete) == complete, start(complete))
+	for name, unit in { words = "word ", letters = "語", paragraphs = string.rep("word ", 300) .. "\n\n" } do
+		local text, seen, changes = "**Go** " .. string.rep(unit, 8000 // #unit), nil, 0
+		for size = 4 * C.LIMIT.text + 200, #text, 200 do
+			local now = start(string.sub(text, 1, (utf8.offset(text, 0, size) or 1) - 1))
+			if now ~= seen then
+				seen, changes = now, changes + 1
+			end
+		end
+		check("a stream of " .. name .. " stops changing the start", changes == 1 and #(seen or "") <= 4 * C.LIMIT.text + 4, changes .. " changes, " .. #(seen or "") .. " bytes")
+	end
+	check("a whole link before the cut stays", host("See [docs](https://example.com/a) and mo…") == "See [docs](https://example.com/a) and mo…")
+
+	local agent = finished(1, since, { last_message = reply })
+	build({ agent })
+	check("new facts with the same text keep the start", find(build({ agent }, { [1] = tf({ turn_started = since }) }), 1).markdown == reply)
+	local one, other = build({ agent }), build({ agent })
+	find(other, 1).markdown = "other"
+	check("the start is in the change key", WModel.key(one) ~= WModel.key(other))
 	local only = find(build({ finished(1, since, { last_message = "| A | B |\n|---|---|\n| 1 | 2 |" }) }), 1)
 	check("a reply that is only a table keeps it in the preview", only.preview == nil and only.text == "A · B; 1 · 2", only.text)
 	local prose = find(build({ finished(1, since, { last_message = "No table here." }) }), 1)

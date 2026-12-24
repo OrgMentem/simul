@@ -1222,8 +1222,9 @@ export type Agent = {
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
 	preview: string?, -- `text` without its tables, for a closed card; nil when the same or blank
-	-- The start of the last message as written, at most LIMIT.text, for an open
-	-- card until its whole message is read; nil when `text` is the same.
+	-- The start of the last message as written, for an open card until its whole
+	-- message is read: it holds at least the words of `text`; nil when `text` is
+	-- the same.
 	markdown: string?,
 	reason: Reason?, -- set for needs-you agents
 	dialog: Dialog?,

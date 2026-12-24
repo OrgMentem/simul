@@ -2083,6 +2083,29 @@ do
 	check("no turn time keeps it", simul.track(set, row("idle"), t + 90)["1"].dismissed == true)
 end
 
+-- The turn's time counts only in the session the dismissal saw, or one that
+-- continues it: a `/resume` to another session brings no turn to the pane.
+do
+	local t = os.time()
+	local idle: simul.Since = { ["1"] = { state = "idle", at = t - 100, seen = t, from = "working", from_at = t - 200 } }
+	local function row(session: string?, forked: { string }?)
+		return { { pane = 1, state = "idle", turn_at = t + 50, omp_session = session, forked_from = forked } }
+	end
+	for _, snooze in { false, true } do
+		local set = simul.since(simul.dismiss(idle, 1, nil, nil, snooze, nil, "a"))
+		local what = if snooze then "snoozed" else "dismissed"
+		local resumed = simul.track(set, row("b", { "c" }), t + 90)["1"]
+		check("a resume of another session keeps a " .. what .. " spell", resumed.dismissed == true and resumed.at == t - 100,
+			string.format("at %d dismissed %s from %s", resumed.at - t, tostring(resumed.dismissed), tostring(resumed.from)))
+		check("a turn in the same session ends a " .. what .. " spell", simul.track(set, row("a"), t + 90)["1"].dismissed == nil)
+		check("a turn in a fork of it ends a " .. what .. " spell", simul.track(set, row("b", { "c", "a" }), t + 90)["1"].dismissed == nil)
+	end
+	local old = simul.dismiss(idle, 1)
+	check("a dismissal with no session keeps the turn's time rule", simul.track(old, row("b"), t + 90)["1"].dismissed == nil)
+	local moved = simul.move_spell({ ["1"] = simul.dismiss(idle, 1, nil, nil, nil, nil, "a")["1"], ["2"] = { state = "idle", at = t, seen = t } }, 1, 2, nil, t) :: simul.Since
+	check("a restart in a new pane keeps the dismissal's session", simul.track(moved, { { pane = 2, state = "idle", turn_at = t + 50, omp_session = "b" } }, t + 90)["2"].dismissed == true)
+end
+
 -- A dismissal or snooze from a card names the spell the card showed, so a late
 -- one does nothing to a newer spell or to a request the card did not show.
 do

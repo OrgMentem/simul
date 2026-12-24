@@ -394,6 +394,12 @@ local function moved_session(agent: any?, seen: string?): boolean
 	return now ~= nil and now ~= seen
 end
 
+-- Whether omp's feed and Tern's session file both name another session than
+-- `seen`: the feed read now is the new session's.
+local function left_session(agent: any?, seen: string?): boolean
+	return agent ~= nil and agent.omp_session ~= seen and moved_session(agent, seen)
+end
+
 -- A send goes only to an agent at its prompt, or to a working one with a
 -- delivery mode (C.Mode).
 local NOT_IDLE: { [string]: string } = {
@@ -3010,7 +3016,11 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		d.state, detail = "not_delivered", err
 	elseif receipt ~= nil then
 		d.receipt, d.lost = receipt.at, nil
-		if receipt.state == "taken" then
+		-- /new and /resume drop omp's queue, and a free omp then counts what
+		-- it held as taken: only a message it took stands there.
+		if (receipt.state ~= "taken" or receipt.via == "free") and left_session(Model.by_pane(ctx.agents, d.pane), d.omp_session) then
+			d.state, detail = "not_sent", "its session changed"
+		elseif receipt.state == "taken" then
 			d.state = "sent"
 		elseif receipt.state == "back" then
 			d.state, detail = "refused", "omp put it back in its composer"

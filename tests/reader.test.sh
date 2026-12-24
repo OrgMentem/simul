@@ -78,6 +78,15 @@ printf '%s\n' "$S" "$XB" "$XA" > "$tmp/start.jsonl"
 reader "$tmp/start.jsonl" -1 - $big 65536 262144
 check "an ask call's start is a stub with its call id; another tool's start is left out" 'body_is "$XA_STUB"'
 
+# The user's to-do edit.
+TE='{"type":"custom","customType":"user_todo_edit","data":{"phases":[]},"id":"e1"}'
+printf '%s\n' "$S" "$TE" > "$tmp/edit.jsonl"
+reader "$tmp/edit.jsonl" -1 - $big 65536 262144
+check "a to-do edit passes whole" 'body_is "$TE"'
+{ printf '%s\n' "$TE"; numbered 60; } > "$tmp/edit.jsonl"
+reader "$tmp/edit.jsonl" -1 - $big 65536 2000
+check "a cut read keeps the last to-do edit" '[ "$(head -n 1 "$tmp/body")" = "$TE" ]'
+
 # A provider's refusal: omp keeps only a `provider_refusal` entry (omp
 # 19.4.10, as written on 2026-12-10), and the reader turns it into the
 # assistant message that ended the turn with an error, with omp's words.

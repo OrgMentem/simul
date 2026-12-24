@@ -365,15 +365,17 @@ detail and keeps that stream through same-revision heartbeats.
 
 ### 4.4 To-do list (lib/progress.luau)
 
-`todo` is `null` until a `todo` tool result with valid details was seen. The
-writer keeps the list across prompts; the reader drops one whose tasks all
+`todo` is `null` until a `todo` tool result with valid details, or a
+`user_todo_edit` entry (omp's own change outside the tool: `/todo`,
+`tool.todo()` in eval), was seen. The writer keeps the list across prompts;
+the reader drops one whose tasks all
 closed before `turn.started_at` (`todo.at < turn.started_at`,
 `Feed.stale_todo`), as `Transcript.parse` does at a prompt: it is the last
 turn's plan, not this turn's progress.
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
-| `todo.at` | T | When that result came. | — |
+| `todo.at` | T | When that result or entry came. | — |
 | `todo.progress` | object | `{ done: N, total: N, phase: S?, phase_i: N?, phase_n: N?, current: S? }`, computed exactly as `Progress.from_details(details, false)`. | `TurnFacts.progress` |
 | `todo.phases` | object[]? | omp's phases in its own shape, `{ name: S, tasks: { { content: S, status: S, blocker: S? } } }`, texts as lines of ≤ 200. Pass `{ phases = todo.phases }` to `Progress.from_details(…, true)` for the task list and to `Progress.blocked` for the reasons: the results equal those from the raw details. `null` when the list has more than 100 tasks or the size guard dropped it. | `Transcript.tasks(pane)` |
 | `todo.phases_omitted` | B | `todo.phases` is `null` for one of those reasons; `progress` and `blocked` are still exact. | — |

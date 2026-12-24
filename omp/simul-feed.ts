@@ -340,6 +340,8 @@ const REPORTED = "simul-answered";
 // omp's session entry for a refused message (omp 19.4.10 PROVIDER_REFUSAL_CUSTOM_TYPE):
 // it keeps no assistant message for it.
 const PROVIDER_REFUSAL = "provider_refusal";
+// omp's entry for a to-do list changed outside the `todo` tool.
+const TODO_EDIT = "user_todo_edit";
 type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
 function lineageOf(value: unknown): Lineage | null {
 	const v = obj(value);
@@ -4012,6 +4014,15 @@ class Feed {
 				this.ttls.clear();
 				continue;
 			}
+			// omp's own list outside the tool (`/todo`, `tool.todo()` in eval). The
+			// scan is late, so an older edit does not replace a newer result.
+			if (entry?.type === "custom" && entry.customType === TODO_EDIT) {
+				const at = isoToS(entry.timestamp) ?? nowS();
+				if (at >= (this.todo?.at ?? 0)) {
+					this.setTodo(entry.data, at);
+					changed = true;
+				}
+			}
 			if (entry?.type === "compaction") {
 				this.#refresh = null;
 				this.#cleared = true;
@@ -4567,9 +4578,13 @@ class Feed {
 			if (Array.isArray(got)) branch = got;
 		} catch {}
 		const from = Math.max(0, branch.length - REPLAY_ENTRIES);
-		// The newest to-do result before the window, so a long turn keeps its list.
+		// The newest to-do list before the window, so a long turn keeps it.
 		for (let i = from - 1; i >= 0; i -= 1) {
 			const entry = obj(branch[i]);
+			if (entry?.type === "custom" && entry.customType === TODO_EDIT && phasesOf(entry.data) !== null) {
+				this.setTodo(entry.data, isoToS(entry.timestamp) ?? 0);
+				break;
+			}
 			const message = entry?.type === "message" ? obj(entry.message) : undefined;
 			if (message?.role === "toolResult" && message.toolName === "todo" && phasesOf(message.details) !== null) {
 				this.#foldToolResult(message, isoToS(entry?.timestamp) ?? 0);
@@ -4621,6 +4636,8 @@ class Feed {
 				const ts = num(data?.timestamp);
 				this.foldMessage({ role: "assistant", stopReason: "error", errorMessage: data?.errorMessage, content: [], timestamp: ts },
 					at, ts !== null ? `ts:${ts}` : str(entry.id));
+			} else if (entry.type === "custom" && entry.customType === TODO_EDIT) {
+				this.setTodo(entry.data, at);
 			} else if (entry.type === "custom" && entry.customType === REPORTED) {
 				const data = obj(entry.data);
 				const answered = str(data?.reply_to);

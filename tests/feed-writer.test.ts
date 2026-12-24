@@ -3124,6 +3124,24 @@ try {
 		assert.equal(rows.find(row => row.id === "paired")?.invocation, "task");
 		assert.equal(typeof rows.find(row => row.id === "paired")?.spawned_at, "number");
 	});
+	const shownFeed = () => JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"));
+	const watch = () => {
+		for (const each of [...intervals.values()].filter(interval => interval.ms === 2000)) each.callback();
+		if ([...timers.values()].some(timer => timer.ms === 250)) flush();
+	};
+	const list = (...statuses: string[]) => ({ phases: [{ name: "Work", tasks: statuses.map((status, i) => ({ content: `Task ${i}`, status })) }] });
+	await regression("a to-do list omp saves outside the tool reaches the feed, live and after a replay", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		message("user", "Plan it");
+		message("toolResult", "ok", { toolName: "todo", toolCallId: "todo-1", details: list("completed", "in_progress") });
+		flush();
+		persist({ type: "custom", customType: "user_todo_edit", data: list("completed", "completed") });
+		watch();
+		assert.equal(shownFeed().todo.progress.done, 2, "live");
+		emit("session_tree"); flush();
+		assert.equal(shownFeed().todo.progress.done, 2, "after a replay");
+	});
 	await regression("the size guard holds 61 440 bytes for wide prompts, answers, job commands and the catalog", async () => {
 		const wide = (n: number) => "界".repeat(n);
 		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
@@ -3234,6 +3252,9 @@ try {
 		const prices = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
 		let current: unknown = row("x".repeat(61500), "N".repeat(61500), prices);
 		Object.assign(ctx, { models: { current: () => current, resolve: () => undefined } });
+		// The byte sums below need a session without an earlier test's to-do list.
+		branch = [];
+		emit("session_switch"); flush();
 		try {
 			// One model with a 61 500-character id: no row (the reader's key cap is 160 bytes), and the write goes on.
 			message("user", "Models prompt one");

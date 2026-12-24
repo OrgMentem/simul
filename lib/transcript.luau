@@ -257,6 +257,11 @@ function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, 
   for (k = 1; k <= cuts; k++) { out = out substr(line, at, from[k] - at) "null"; at = to[k] }
   return out substr(line, at)
 }
+# omp\047s to-do list changed outside the tool.
+index($0, "{\"type\":\"custom\",\"customType\":\"user_todo_edit\"") == 1 {
+  if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+  next
+}
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 (index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"simul_message\"") || index($0, "\"toolName\":\"simul_spawn\""))) {
   c = (index($0, "\"role\":\"assistant\"") && (index($0, "\"name\":\"ask\"") || index($0, "tool.ask("))) ? ask_cap : cap
@@ -283,7 +288,7 @@ if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
   gap=1
   tail -c $((out_cap + 1)) "$dir/cand" | tail -n +2 > "$dir/kept"
   hidden=$(( $(wc -l < "$dir/cand" | tr -d ' ') - $(wc -l < "$dir/kept" | tr -d ' ') ))
-  last=$(grep -nF '"toolName":"todo"' "$dir/cand" | tail -n 1 | cut -d: -f1)
+  last=$(grep -nE '"toolName":"todo"|^\{"type":"custom","customType":"user_todo_edit"' "$dir/cand" | tail -n 1 | cut -d: -f1)
   if [ -n "$last" ] && [ "$last" -le "$hidden" ]; then
     { sed -n "${last}p" "$dir/cand"; cat "$dir/kept"; } > "$dir/out"
   else
@@ -342,7 +347,8 @@ end
 -- unavailable), a lost prompt (a new turn began), a lost ask answer (the
 -- turn's posts belong to the answered call), or a line of no consequence.
 local function stub(prefix: string): string
-	if string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"todo"', 1, true) then
+	if string.find(prefix, '{"type":"custom","customType":"user_todo_edit"', 1, true) == 1
+		or (string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"todo"', 1, true)) then
 		return '{"gap":"todo"}'
 	elseif string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"ask"', 1, true) then
 		return '{"gap":"answer"}'
@@ -2265,6 +2271,20 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		end
 	end
 
+	-- A to-do list omp saved: a `todo` result's details, or the data of its
+	-- `user_todo_edit` entry.
+	local function listed(details: any)
+		local full = Progress.from_details(details, true)
+		if full ~= nil then
+			memo.tasks = full.tasks
+			local r = read_of(pane)
+			r.tasks, r.tasks_seen = full.tasks, true
+			memo.blocked = Progress.blocked(details)
+			full.tasks = nil
+			facts.progress = full
+		end
+	end
+
 	for _, entry in entries do
 		if type(entry) ~= "table" then
 			continue
@@ -2329,6 +2349,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- failure may no longer be the last turn's, so the card makes no claim.
 				if gap == "line" then facts.stop, facts.error = nil, nil end
 			end
+			continue
+		end
+		if entry.type == "custom" and entry.customType == "user_todo_edit" then
+			listed(entry.data)
 			continue
 		end
 		if entry.type == "tool_start" then
@@ -2692,15 +2716,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 			end
 			if message.toolName == "todo" then
-				local full = Progress.from_details(message.details, true)
-				if full ~= nil then
-					memo.tasks = full.tasks
-					local r = read_of(pane)
-					r.tasks, r.tasks_seen = full.tasks, true
-					memo.blocked = Progress.blocked(message.details)
-					full.tasks = nil
-					facts.progress = full
-				end
+				listed(message.details)
 			elseif message.toolName == "ask" or (message.toolName == "eval" and asked[pane] ~= nil and asked[pane].call ~= nil
 				and message.toolCallId == asked[pane].call) then
 				-- Its posts were what it asked about; later ones go with the next call.

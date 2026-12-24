@@ -2840,4 +2840,13 @@ do
 	Transcript.forget(pane)
 end
 
+-- parse: the user's to-do edit ----------------------------------------------
+
+do
+	local todo_line = lines_of(todo_basic)[10]
+	local edit = '{"type":"custom","customType":"user_todo_edit","data":{"phases":[{"name":"Work","tasks":[{"content":"One","status":"completed"}]}]},"id":"e1"}'
+	local edited = Transcript.parse(61, decode({ todo_line, edit }), nil, 100)
+	check("a user_todo_edit entry replaces the list", edited.progress ~= nil and edited.progress.total == 1 and edited.progress.done == 1, show(edited.progress))
+end
+
 T.done()

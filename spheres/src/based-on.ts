@@ -375,6 +375,13 @@ export interface PrepareOptions {
 	createLink?: string;
 }
 
+// Only bundles have an order that a sphere's choice decides. A list that the
+// person turns back on goes to the end of the row; the link keeps its place.
+function sameChoice(field: string, row: unknown, link: unknown) {
+	return field === "allow" || field === "deny" || field === "modes" || field === "also_use"
+		? isDeepStrictEqual(new Set(strings(row)), new Set(strings(link))) : isDeepStrictEqual(row, link);
+}
+
 // Keep an explicit edit to the child when its template disappears in the same
 // save. Unedited fields keep the policy the child actually had before the save.
 function freezeChild(row: Raw, shown: Raw, effective: Raw) {
@@ -449,7 +456,7 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 				for (const field of fields) {
 					if (isDeepStrictEqual(previousOverrides[field], overrides[field])) setField(overrides, field, derived[field]);
 					else if (!isDeepStrictEqual(shown[field], row[field]) && !isDeepStrictEqual(derived[field], overrides[field]) &&
-						!isDeepStrictEqual(withOverrides(basis, derived, bundleKey)[field], withOverrides(basis, overrides, bundleKey)[field]))
+						!sameChoice(field, withOverrides(basis, derived, bundleKey)[field], withOverrides(basis, overrides, bundleKey)[field]))
 						throw new Error(`Conflicting edits to ${name}.${field} and its template exception`);
 				}
 				nextLinks[name] = { ...link };

@@ -237,12 +237,17 @@ local function undo_delta(live: any, wanted: any, written: any, depth: number, m
 	return nil, false
 end
 
+-- The resolver writes these on a sphere with a live link; the link holds the
+-- sphere's own choices. An Undo that puts an older value back there would make
+-- the writer keep it as a permanent exception.
+local inherited = { "also_use", "bundles", "allow", "deny", "modes", "settings", "discover" }
+
 -- The resolver publishes inherited fields again. For a linked edit, the
 -- exception is the inverse, not the old value of the effective child field.
 local function undo_links(old: any, new: any, ordinary: Op, published: any?): Op
 	type Keys = { [string]: boolean }
 	local changes: { [string]: { before: any, after: any, override: boolean, lists: Keys, frozen: any?, frozen_source: any? } } = {}
-	local frozen_fields = { "template_id", "also_use", "bundles", "allow", "deny", "modes", "settings", "discover" }
+	local frozen_fields = { "template_id", table.unpack(inherited) }
 	local covered: { [string]: Keys } = {}
 	for _, obj in { old or J.obj(), new or J.obj() } do
 		for _, name in obj.keys do
@@ -1211,8 +1216,97 @@ local function problems(tree: any, home: string): number
 	return #Spheres.read(J.encode(tree), home).problems
 end
 
+-- The live links of `tree`, by the ID of the sphere that each one fills.
+local function live_links(tree: any): { [string]: any }
+	local out, links = {}, Spheres.based_on(tree)
+	if J.is_obj(links) then
+		for _, name in links.keys do
+			local link = J.get(links, name)
+			local id = J.get(link, "child_id")
+			if type(id) == "string" and J.get(link, "detached") ~= true then out[id] = link end
+		end
+	end
+	return out
+end
+
+-- `value` without what the resolver writes on the `live` spheres.
+local function authored(value: any, live: { [string]: any }): any
+	if J.is_arr(value) then
+		local out = {}
+		for i, item in value.items do out[i] = authored(item, live) end
+		return J.arr(out)
+	end
+	if not J.is_obj(value) then return value end
+	local out, id = J.obj(), J.get(value, "template_id")
+	local row = type(id) == "string" and live[id] ~= nil
+	for _, key in value.keys do
+		if row and table.find(inherited, key) then continue end
+		local child = J.get(value, key)
+		if key == "bundle_sources" and J.is_obj(child) then
+			local kept = J.obj()
+			for _, source in child.keys do
+				if not live[source] then J.set(kept, source, J.get(child, source)) end
+			end
+			if #kept.keys == 0 then continue end
+			child = kept
+		end
+		J.set(out, key, authored(child, live))
+	end
+	return out
+end
+
+-- Whether a change at `path` is one of the values the resolver writes.
+local function resolved_value(tree: any, path: { any }, live: { [string]: any }): boolean
+	if path[1] == "spheres" and table.find(inherited, path[3]) then
+		local arr = J.get(tree, "spheres")
+		local at = index_of(arr, path[2])
+		local id = if at then J.get(arr.items[at], "template_id") else nil
+		return type(id) == "string" and live[id] ~= nil
+	end
+	return path[3] == "bundle_sources" and live[path[4]] ~= nil
+end
+
+local function put_back(work: any, c: Change)
+	local key = c.path[#c.path]
+	if c.order then
+		reorder(J.get(work, "spheres"), c.before)
+	elseif key == nil then
+		local copy = J.copy(c.before)
+		work.keys, work.map = copy.keys, copy.map
+	elseif type(key) == "string" then
+		put(parent_of(work, c.path), { key = key, value = J.copy(c.before), at = c.at_before })
+	else
+		local parent = parent_of(work, c.path)
+		parent.items[index_of(parent, key) :: number] = J.copy(c.before)
+	end
+end
+
 function Edits.revert(changes: { Change }): Op
 	return restore(function(tree, home)
+		-- Removals first; then the old indices place the keys that return.
+		local order = table.clone(changes)
+		table.sort(order, function(x: Change, y: Change)
+			if (x.before == nil) ~= (y.before == nil) then return x.before == nil end
+			return (x.at_before or 0) < (y.at_before or 0)
+		end)
+		-- A link that is live now and after this Undo derives its sphere's
+		-- values. Saved steps hold them too: neither check nor put them back.
+		local live = live_links(tree)
+		if next(live) ~= nil then
+			local linked = J.copy(tree)
+			local applied = pcall(function()
+				for _, c in order do
+					if c.path[1] ~= "spheres" then put_back(linked, c) end
+				end
+			end)
+			if applied then
+				local after = live_links(linked)
+				for id in live do live[id] = after[id] end
+			end
+		end
+		local function unchanged(now: any, expected: any): boolean
+			return same(now, expected) or (next(live) ~= nil and same(authored(now, live), authored(expected, live)))
+		end
 		for _, c in changes do
 			local key = c.path[#c.path]
 			if c.order then
@@ -1221,12 +1315,13 @@ function Edits.revert(changes: { Change }): Op
 				continue
 			end
 			if key == nil then
-				if not same(tree, c.after) then return nil, changed end
+				if not unchanged(tree, c.after) then return nil, changed end
 				continue
 			end
+			if resolved_value(tree, c.path, live) then continue end
 			local parent = parent_of(tree, c.path)
 			if parent == nil or (if type(key) == "string" then not J.is_obj(parent) else not J.is_arr(parent))
-				or not same(child_of(parent, key), c.after) then return nil, changed end
+				or not unchanged(child_of(parent, key), c.after) then return nil, changed end
 		end
 		-- The spheres whose projects folder the revert may set, by index,
 		-- with the folder they hold now.
@@ -1239,24 +1334,27 @@ function Edits.revert(changes: { Change }): Op
 		end
 		-- A refusal leaves the file as it was: work on a copy.
 		local work = J.copy(tree)
-		-- Removals first; then the old indices place the keys that return.
-		local order = table.clone(changes)
-		table.sort(order, function(x: Change, y: Change)
-			if (x.before == nil) ~= (y.before == nil) then return x.before == nil end
-			return (x.at_before or 0) < (y.at_before or 0)
-		end)
 		for _, c in order do
-			local key = c.path[#c.path]
-			if c.order then
-				reorder(J.get(work, "spheres"), c.before)
-			elseif key == nil then
-				local copy = J.copy(c.before)
-				work.keys, work.map = copy.keys, copy.map
-			elseif type(key) == "string" then
-				put(parent_of(work, c.path), { key = key, value = J.copy(c.before), at = c.at_before })
-			else
-				local parent = parent_of(work, c.path)
-				parent.items[index_of(parent, key) :: number] = J.copy(c.before)
+			if not resolved_value(tree, c.path, live) then put_back(work, c) end
+		end
+		-- A whole row that came back keeps the values its live link derives
+		-- now. `also_use` is not inherited: the link alone names it.
+		if next(live) ~= nil then
+			local now = {}
+			for _, node in J.get(tree, "spheres").items do
+				local id = J.get(node, "template_id")
+				if type(id) == "string" then now[id] = node end
+			end
+			for _, node in J.get(work, "spheres").items do
+				local id = J.get(node, "template_id")
+				local link = if type(id) == "string" then live[id] else nil
+				if not link then continue end
+				for _, field in inherited do
+					local value = if field == "also_use"
+						then J.get(J.get(J.get(link, "overrides"), field), "add")
+						else J.get(now[id], field)
+					if value == nil then J.del(node, field) else J.set(node, field, J.copy(value)) end
+				end
 			end
 		end
 		-- As the folder edit's own Undo: a folder that comes back must not

@@ -565,4 +565,63 @@ do
 	check(J.get(J.get(J.get(t, "lists"), "open"), "items").items[1] == "tool:b", "Undo puts the last item back")
 end
 
+do
+	-- Saved Undo of a linked graph, as the writer publishes it: a sphere with a
+	-- live link holds its template's values, which Undo must not put back.
+	local function graph(parent: string, child: string, link: string?, names: string?): any
+		return tree('{"version":2,"owner":"tools","spheres":[{"name":"a","template_id":"a",' .. parent
+			.. '},{"name":"c","template_id":"c",' .. child .. '}' .. (names or "")
+			.. '],"lists":{"closed":{"items":[]},"quiet":{"items":[]}},"editors":{"simul":{"based_on":{"c":'
+			.. (link or '{"sphere":"a","template_id":"a","child_id":"c"}') .. '}}}}')
+	end
+	local function saved(before: any, after: any): Edits.Op
+		local text = J.encode(Edits.encode_changes(Edits.diff(before, after)))
+		return Edits.revert(assert(Edits.decode_changes(J.decode(text))))
+	end
+	local function values(t: any, name: string, field: string): string
+		local arr = J.get((Spheres.find(t, name)), field)
+		return if arr then table.concat(arr.items, " ") else ""
+	end
+	local one, two = '"deny":["closed"]', '"deny":["closed","quiet"]'
+	local op = saved(graph(one, one), graph(two, two))
+	-- The child keeps what it shows now, so the writer derives it again and
+	-- records no exception.
+	local t = graph(two, two)
+	run(t, op)
+	check(values(t, "a", "deny") == "closed" and values(t, "c", "deny") == "closed quiet",
+		"Saved Undo of a template edit leaves a linked sphere's values to its link")
+	t = graph(two, two .. ',"allow":["quiet"]')
+	run(t, op)
+	check(values(t, "c", "allow") == "quiet", "A newer template value on the child does not stop the Undo")
+
+	-- The child's own choice is in the link, and Undo takes it back.
+	local kept = '{"sphere":"a","template_id":"a","child_id":"c","overrides":{"deny":{"remove":["closed"]}}}'
+	op = saved(graph(one, one), graph(one, '"deny":[]', kept))
+	t = graph(one, '"deny":[]', kept)
+	run(t, op)
+	check(J.encode(Spheres.based_on(t)) == J.encode(Spheres.based_on(graph(one, one))) and values(t, "c", "deny") == "",
+		"Saved Undo of a child's choice removes the exception only")
+
+	-- A step that holds every sphere, after the child's derived values changed.
+	local extra = ',{"name":"x"}'
+	op = saved(graph(one, one, nil, extra), graph(one, one))
+	t = graph(one, two)
+	run(t, op)
+	check(Spheres.find(t, "x") ~= nil and values(t, "c", "deny") == "closed quiet",
+		"Saved Undo of a deleted sphere keeps a linked sphere's current values")
+
+	-- A detached sphere owns its values: a newer change to them stays.
+	local loose = '{"sphere":"a","template_id":"a","child_id":"c","detached":true}'
+	local function orphan(child: string): any
+		local t = graph(one, child, loose)
+		table.remove(J.get(t, "spheres").items, 1)
+		return t
+	end
+	op = saved(graph(one, one), orphan(one))
+	t = orphan(two)
+	local text = J.encode(t)
+	local _, why = Edits.apply(t, op, HOME)
+	check(why ~= nil and J.encode(t) == text, "Saved Undo refuses to link again a sphere whose values changed")
+end
+
 print("ok " .. count .. " sphere edit checks")

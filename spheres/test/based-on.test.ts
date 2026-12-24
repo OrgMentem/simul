@@ -915,6 +915,22 @@ test("Edit spheres cannot revive an orphan link when it reuses the child's name"
 	} finally { f.close(); }
 });
 
+test("a list that a child turns off and on again is no conflict, and keeps the link's order", () => {
+	const origin = { spheres: [{ name: "a", deny: ["closed", "quiet"], allow: ["private", "audit"] }] };
+	const graph = prepareBasedOn(origin, stageBasedOn(origin, { name: "client" }, "a"));
+	for (const field of ["deny", "allow"] as const) {
+		const values = origin.spheres[0]![field];
+		const off = JSON.parse(JSON.stringify(graph));
+		off.spheres[1][field] = values.slice(1);
+		off.editors.simul.based_on.client.overrides = { [field]: { remove: values.slice(0, 1) } };
+		const without = prepareBasedOn(graph, off, "effective");
+		const on = JSON.parse(JSON.stringify(without));
+		on.spheres[1][field] = [values[1], values[0]];
+		on.editors.simul.based_on.client.overrides = { [field]: { add: values.slice(0, 1) } };
+		expect((prepareBasedOn(without, on, "effective").spheres as Raw[])[1]![field]).toEqual(values);
+	}
+});
+
 test("a simultaneous local edit and a template exception keep each independent choice", () => {
 	const origin = { spheres: [{ name: "a", allow: ["Private"], discover: "folders" }] };
 	const graph = prepareBasedOn(origin, stageBasedOn(origin, { name: "client" }, "a"));

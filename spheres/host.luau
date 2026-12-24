@@ -287,6 +287,15 @@ local block = {
 		local st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()
 			return refresh(ctx)
 		end)
+		-- A chosen sphere stays chosen under its new name, in every page of this plugin.
+		st.renamed = function(from: string, to: string)
+			for page in pages do
+				if page.scope and page.scope[from] then
+					page.scope[from], page.scope[to] = nil, true
+					pcall(function() page.cx:save() end)
+				end
+			end
+		end
 		if type(saved.checkouts) == "table" then
 			st.checkouts, st.entry_changed = saved.checkouts, true
 		end
@@ -434,6 +443,7 @@ local block = {
 		elseif act == "sph:scope-choice" and st.snap.names[value] then
 			ctx.scope = ctx.scope or {}
 			ctx.scope[value] = not ctx.scope[value] or nil
+			if next(ctx.scope) == nil then ctx.scope = nil end
 		elseif act == "sph:project" and st.snap.by_id[value] then
 			ctx.active, ctx.pane_error = if ctx.active == value then nil else value, nil
 			if ctx.inventory_selected and (not ctx.active or not table.find(st.snap.by_id[value].inventory.folders, ctx.inventory_selected)) then

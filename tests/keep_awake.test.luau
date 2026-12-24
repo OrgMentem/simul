@@ -20,12 +20,14 @@ local function world(kv)
 	local w = { kv = kv or {}, sent = {}, files = {}, warned = {}, status = 0, owner = true }
 	w.api = {
 		plugin = { data = "/data" },
+		log = { warn = function(text) table.insert(w.warned, text) end },
 		-- The files hold values, not text.
 		json = { encode = copy, decode = copy },
 		fs = {
 			exists = function(path) return w.files[path] ~= nil end,
 			read = function(path) return w.files[path] end,
 			write = function(path, text) w.files[path] = text end,
+			remove = function(path) w.files[path] = nil end,
 		},
 		kv = {
 			get = function(key)
@@ -229,6 +231,38 @@ do
 	local full = world(needing(1))
 	full.api.fs.write = function() error("disk full") end
 	check("a pin that cannot be recorded is not set", not pcall(full.look, { row(1) }) and #full.sent == 0)
+end
+
+-- A write that stops half way (a full disk) loses no pin.
+do
+	for _, failing in { PINS .. ".new", PINS } do
+		local w = world(needing(1))
+		w.look({ row(1) })
+		w.kv["needs_panes_v1:main"] = { ["1"] = true, ["2"] = true }
+		local write = w.api.fs.write
+		w.api.fs.write = function(path, text)
+			if path ~= failing then return write(path, text) end
+			w.files[path] = "{half"
+			error("disk full")
+		end
+		pcall(w.look, { row(1, true), row(2) }, 1)
+		w.api.fs.write = write
+		Keep.claim(w.api)
+		w.kv["needs_panes_v1:main"] = nil
+		local sent = w.look({ row(1, true), row(2) }, LATE)
+		check("a pin survives a write of " .. failing .. " that stops half way", string.find(sent, "off:1", 1, true) ~= nil, sent)
+	end
+	local left = world(needing(1))
+	left.files[PINS .. ".new"] = { ["7"] = { window = "", want = "on", at = 1 } }
+	Keep.claim(left.api)
+	check("a spare with no file beside it holds no pin", left.look({ row(7, true) }, 1) == "" and left.pin(7) == nil)
+	left.look({ row(1) }, 2)
+	check("and the next write clears it", left.files[PINS .. ".new"] == nil and left.pin(1) ~= nil)
+	local w = world(needing(1))
+	w.files[PINS] = "{half"
+	Keep.claim(w.api)
+	check("a file that does not decode is kept aside and said, not taken as no pins silently",
+		w.files[PINS .. ".broken"] == "{half" and #w.warned == 1)
 end
 
 -- The unload.

@@ -227,6 +227,29 @@ rm "$direct"
 mv "$tmp/moved" "$direct"
 echo 'ok   Discovery rechecks cached scopes and real paths before a partial publication'
 
+# A git that fails is no answer: the card keeps its commit time and the pass
+# is partial. A .git folder with no HEAD is no repository and has no commit.
+failing="$tmp/failing"
+mkdir -p "$failing/proj" "$failing/empty/.git" "$tmp/failing-bin"
+git init -q "$failing/proj" && git -C "$failing/proj" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+printf '#!/bin/sh\nexit 1\n' >"$tmp/failing-bin/git" && chmod +x "$tmp/failing-bin/git"
+failing_request=$(jq -nc --argjson at "$(date +%s)" --arg root "$failing" --arg home "$HOME" '{at:$at,input:[7,[$root],[],[],$home]}')
+failing_out=$(sh tools/layers.sh repos '' <<<"$failing_request")
+jq -e --arg p "$failing/proj" '(.repos | map(.c)) == [$p] and (.repos_partial | not)' <<<"$failing_out" >/dev/null || { echo "FAIL a .git folder with no HEAD: $failing_out"; exit 1; }
+failing_next=$(jq -c --argjson request "$failing_request" '$request + {at:($request.at + 200), scan:.scan}' <<<"$failing_out")
+broken_out=$(PATH="$tmp/failing-bin:$PATH" sh tools/layers.sh repos '' <<<"$failing_next")
+jq -e --arg p "$failing/proj" --argjson old "$failing_out" '(.repos | map([.c, .t])) == ($old.repos | map([.c, .t])) and .repos_partial' <<<"$broken_out" >/dev/null || { echo "FAIL a failing git: $broken_out"; exit 1; }
+echo 'ok   a git that fails keeps the card and its commit time, and the list counts as partial'
+# A git that runs and fails there: the repository is gone, and so is its card.
+git init -q --separate-git-dir "$tmp/gone-gitdir" "$failing/moved"
+git -C "$failing/moved" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+gone_out=$(sh tools/layers.sh repos '' <<<"$failing_request")
+rm -rf "$tmp/gone-gitdir"
+gone_next=$(jq -c --argjson request "$failing_request" '$request + {at:($request.at + 200), scan:.scan}' <<<"$gone_out")
+gone_after=$(sh tools/layers.sh repos '' <<<"$gone_next")
+jq -e --arg p "$failing/moved" --argjson before "$gone_out" '([$before.repos[].c] | index($p)) and ([.repos[].c] | index($p) | not) and (.repos_partial | not)' <<<"$gone_after" >/dev/null || { echo "FAIL a .git file with no target: $gone_after"; exit 1; }
+echo 'ok   a .git file whose target went away drops the card'
+
 # A full activity cache of inactive checkouts must not keep a new active
 # checkout out. Seed the cache directly to avoid a thousand Git processes.
 full_request=$(jq -nc --argjson at "$stamp" --arg late "$late" --arg home "$HOME" \
@@ -979,6 +1002,23 @@ out=$(GH_MODE=fail forge_run "$gh_repo")
 forge_is 'gh failing: no counts for the folder, the folder named failed' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
 out=$(GH_MODE=errors forge_run "$gh_repo")
 forge_is 'gh answering with errors and no data is a failure' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+# A git that does not run fails `config` with the status of a missing key, and
+# a config git cannot parse is no "no origin" either. A repo with no origin, a
+# folder that is no repository or is gone, and a .git file that is empty or
+# points nowhere are answers.
+mkdir -p "$tmp/dead-git" "$tmp/no-origin" "$tmp/plain" "$tmp/empty-file" "$tmp/nowhere"
+git init -q "$tmp/no-origin/repo"
+git init -q "$tmp/bad-config" && echo '[broken' >>"$tmp/bad-config/.git/config"
+: >"$tmp/empty-file/.git"
+echo "gitdir: $tmp/no-such-folder" >"$tmp/nowhere/.git"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/dead-git/git"
+chmod +x "$tmp/dead-git/git"
+out=$(PATH="$tmp/dead-git:$PATH" GH_MODE=data forge_run "$gh_repo")
+forge_is 'a git that does not run: the folder is named failed' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=data forge_run "$tmp/bad-config")
+forge_is 'a config git cannot parse: the folder is named failed' ".forge == {} and .forge_failed == [\"$tmp/bad-config\"]"
+out=$(GH_MODE=data forge_run "$tmp/no-origin/repo" "$tmp/plain" "$tmp/empty-file" "$tmp/nowhere" "$tmp/no-such-folder")
+forge_is 'no origin, no repository or no folder are answers, not failures' '.forge == {} and .forge_failed == []'
 out=$(GH_MODE=data forge_run "$gh_repo")
 forge_is 'gh answering: the counts, nothing failed' ".forge[\"$gh_repo\"] == {pr:3, is:5, u:\"github.com/acme/widget\"} and .forge_failed == []"
 out=$(GH_MODE=lists forge_run "$gh_repo")

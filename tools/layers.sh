@@ -28,7 +28,7 @@
 # Discovery returns only the selected repos, its partial flag and the
 # private scan cursor. Discovery never reads status.
 # A forge read that FAILED is not one that answered with nothing. A folder
-# whose read failed (gh gave no data, or its Forgejo refused the token, was out
+# whose read failed (git does not run or cannot parse its config, gh gave no data, or its Forgejo refused the token, was out
 # of reach or had a server error) is named in "forge_failed" and has no entry
 # in "forge"; the host keeps that folder's last counts (lib/layers.luau merge)
 # and logs it. A repo a forge does not know (HTTP 404, a GraphQL null) is an
@@ -245,6 +245,7 @@ sub main_checkout {
 	return defined($real) && git_marker($real) ? $real : $dir;
 }
 
+my $git_runs;
 sub last_commit {
 	my ($dir) = @_;
 	my $pid = open my $git, '-|';
@@ -268,6 +269,12 @@ sub last_commit {
 		kill 'KILL', $pid;
 		close $git;
 		return undef;
+	}
+	# A git that does not run (asked once a pass) says nothing about the last
+	# commit. One that runs and fails here has a broken repository: none.
+	if ($?) {
+		$git_runs //= system('git --version >/dev/null 2>&1') == 0 ? 1 : 0;
+		return $git_runs ? 0 : undef;
 	}
 	return defined($stamp) && $stamp =~ /^(\d+)\s*$/ ? 0 + $1 : 0;
 }
@@ -629,8 +636,18 @@ if [ "$want_forge" = 1 ]; then
 	i=0
 	order='first: 8, orderBy: {field: UPDATED_AT, direction: DESC}'
 	fields='totalCount nodes { number title url }'
+	# A git that does not run (a broken developer folder) fails `config` with
+	# the status of a missing key: then every folder's read failed.
+	git --version >/dev/null 2>&1 || { printf '%s\n' "$@" >"$tmp/faildir.git"; set --; }
 	for d do
-		url=$(rgit -C "$d" config --get remote.origin.url 2>/dev/null) || continue
+		url=$(rgit -C "$d" config --get remote.origin.url 2>/dev/null) || {
+			# 1 is no such key. A folder that is gone or has no repository is
+			# an answer too; a config git cannot parse is a failed read.
+			[ $? -eq 1 ] || case $(LC_ALL=C rgit -C "$d" config --get remote.origin.url 2>&1 >/dev/null) in
+			*'bad config'*) printf '%s\n' "$d" >>"$tmp/faildir.git" ;;
+			esac
+			continue
+		}
 		# https://host[:port]/owner/repo, ssh://user@host[:port]/owner/repo, user@host:owner/repo
 		# shellcheck disable=SC2046
 		set -- $(printf '%s\n' "$url" | sed -E -n 's#^([a-z+]+://)?([^@/]*@)?([^/:]+)(:[0-9]+)?[:/]+([^/]+)/([^/]+)/?$#\3 \5 \6#p')

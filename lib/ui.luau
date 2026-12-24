@@ -75,6 +75,19 @@ function U.clipped(text: string, limit: number): boolean
 	return #text >= limit and string.sub(text, -#"…") == "…" and utf8.len(text) == limit
 end
 
+-- A hidden link to each picture file Markdown `text` names, beside its node.
+-- A phone or a browser reads such a file from the Mac, but Tern 1.0.3 only
+-- queues the read: the picture pulses until some other file answer from the
+-- Mac arrives. Tern asks the Mac about each new link to a path as it draws
+-- it, hidden or not, and that answer starts the queued reads. nil without one.
+function U.picture_wake(text: string): any?
+	local spans: { any } = {}
+	for _, path in Code.pictures(text) do
+		table.insert(spans, { t = ".", href = path })
+	end
+	return if #spans > 0 then U.div("ar-wake", { U.node("text", { key = "t", spans = spans }) }, "wake") else nil
+end
+
 -- Keep the text in one Markdown node so references, lists and fences share
 -- one parser. Path spans resolve under the node's `cwd`, a cut text's too; link
 -- and image destinations are written in full (Code.paths). Run never falls back
@@ -84,12 +97,17 @@ function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
 	local folder = if Code.folder(cwd) then cwd else nil
 	local runs = folder ~= nil and not cut
 	local md = Code.paths(Directives.tern(text), cwd)
-	return U.div("ar-md", { U.builders().md(if runs then Code.path_runs(md) else md, {
+	local kids: { any } = { U.builders().md(if runs then Code.path_runs(md) else md, {
 		cwd = folder,
 		run = if runs then nil else false,
 		icons = true,
 		head = "always",
-	}) }, key)
+	}) }
+	local wake = U.picture_wake(md)
+	if wake ~= nil then
+		table.insert(kids, wake)
+	end
+	return U.div("ar-md", kids, key)
 end
 
 

@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.11
+
+- On the phone and in the browser, a picture in an agent's message now loads. Before, its line could pulse without end when the message named no other file.
+
 ## Changes in 0.476.10
 
 - When Simul cannot save your layer choices, for example on a full disk, it tries again later. That later try no longer replaces a newer choice from another Simul pane. If the first save after an update failed, your next choice is no longer missing when you open Simul again.

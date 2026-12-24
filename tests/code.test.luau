@@ -94,6 +94,16 @@ check("a folder with a space takes the angle form; no folder changes nothing",
 	Code.paths("![a](x.png) [b](<y z.md>)", "/my dir") == "![a](</my dir/x.png>) [b](</my dir/y z.md>)"
 		and Code.paths("![a](x.png)", nil) == "![a](x.png)" and Code.paths("![a](x.png)", "rel") == "![a](x.png)")
 check("a cut card still resolves its paths", U.md("[a](x.md)", nil, "/repo", true).c[1].p.text == "[a](/repo/x.md)")
+check("the picture files of a text are its image paths, each once, without addresses, inline data and plain links",
+	table.concat(Code.pictures("![a](/a.gif) ![b](</my dir/b.png> \"t\") ![a](/a.gif) [c](/c.md)\n<img alt=\"x\" src=\"/d.png\" width=\"4\"> <IMG SRC='~/e.png'>"
+		.. " <img src=file:///f.png> ![g](https://x.io/g.png) <img src=\"data:image/png;base64,AA\"> ![h](#top) ![]()"), "|")
+		== "/a.gif|/my dir/b.png|/d.png|~/e.png|file:///f.png")
+do
+	local card = U.md("<img src=\"docs/a.gif\" alt=\"A\">", nil, "/repo", true)
+	check("a text with a picture holds a hidden link to its file, so a phone loads it; one without holds none",
+		#card.c == 2 and card.c[2].p.class == "ar-wake" and card.c[2].c[1].p.spans[1].href == "/repo/docs/a.gif"
+			and #U.md("See [a](/a.md) and ![b](https://x.io/b.png)", nil, "/repo", true).c == 1)
+end
 
 local function all(list: { string }, pred: (string) -> boolean): boolean
 	for _, s in list do

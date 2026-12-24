@@ -91,5 +91,21 @@ touch "$T/in2/old.png"
 out=$(run scan "$T/in2" 1800 "$T/trash2")
 check "scan: a file whose time changed is judged by its new time" "$([ -e "$T/in2/old.png" ] && [ ! -e "$T/trash2/old.png" ] && echo ok || echo bad)"
 
+# GNU stat: -c gives the time; -f is filesystem status, which prints and fails.
+mkdir "$T/bin"
+cat > "$T/bin/stat" <<'SH'
+#!/bin/sh
+if [ "$1" = -c ] && [ "$2" = %Y ]; then exec /usr/bin/stat -f %m "$3"; fi
+echo "  File: \"$3\""
+echo "stat: cannot read file system information for '$2'" >&2
+exit 1
+SH
+chmod +x "$T/bin/stat"
+printf o > "$T/in2/old.png"; touch -t "$(date -v-31M +%Y%m%d%H%M.%S)" "$T/in2/old.png"
+# Both the stat on PATH and /usr/bin/stat are GNU's there.
+sed "s|/usr/bin/stat|$T/bin/stat|g" "$SCRIPT" > "$T/inbox-gnu.sh"
+out=$(PATH="$T/bin:$PATH" /bin/bash "$T/inbox-gnu.sh" scan "$T/in2" 1800 "$T/trash3" 2>"$T/err")
+check "scan: GNU stat gives the times too" "$([ -e "$T/trash3/old.png" ] && [ "$(printf '%s\n' "$out" | cut -f2 | sort | tr '\n' ,)" = "edge.png,new.png," ] && echo ok || echo bad)" "$out"
+
 [ $failures -eq 0 ] || exit 1
 echo "all checks passed"

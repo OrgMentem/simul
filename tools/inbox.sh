@@ -56,6 +56,10 @@ offered() {
 	[ -f "$inbox/$1" ] && [ ! -L "$inbox/$1" ]
 }
 
+# GNU first: GNU stat -f is filesystem status and prints to stdout before it
+# fails, while BSD stat -c fails with nothing on stdout.
+mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
 case $mode in
 scan)
 	max=${1:-1800}
@@ -68,10 +72,10 @@ scan)
 	for path in "$inbox"/*; do
 		name=${path##*/}
 		offered "$name" || continue
-		mtime=$(/usr/bin/stat -f %m "$path" 2>/dev/null) || continue
+		mtime=$(mtime_of "$path") || continue
 		if [ $((now - mtime)) -gt "$max" ]; then
 			# Read again at the move: a file replaced since is judged anew.
-			if offered "$name" && mtime=$(/usr/bin/stat -f %m "$path" 2>/dev/null) && [ $(($(date +%s) - mtime)) -gt "$max" ]; then
+			if offered "$name" && mtime=$(mtime_of "$path") && [ $(($(date +%s) - mtime)) -gt "$max" ]; then
 				if [ "$trash" = trash ]; then
 					/usr/bin/trash "$path" >/dev/null 2>&1 || echo "could not move $name to the Trash" >&2
 				elif [ "$trash" != keep ]; then

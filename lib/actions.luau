@@ -2335,7 +2335,8 @@ local STARTED: { [string]: boolean } = { running = true, done = true, failed = t
 -- 0.393.0); else, as a compaction's, by time, not by text. omp turns a typed
 -- emoticon into an emoji before its input hook, so when no `qfp` is the
 -- send's, a run whose input has its words (`worded`, as a receipt's
--- `loose`) and whose question no other send asks is. A run omp
+-- `loose`) and whose question no other send asks is, unless runs of two
+-- questions have those words. A run omp
 -- started beats one it refused (omp runs one compaction and one side
 -- question at a time, so of a send and the same command typed in the pane a
 -- moment apart, the started one is the one that ran); then the newest. Nil
@@ -2397,7 +2398,19 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 	end
 	local found = best(function(run) return not by_qfp or run.qfp == command.qfp end)
 	if found == nil and by_qfp and worded ~= nil then
-		found = best(function(run) return not awaited[run.qfp] and worded(run) end)
+		local function alike(run: any): boolean
+			return not awaited[run.qfp] and worded(run)
+		end
+		-- Two questions with the same words (only short or non-Latin ones
+		-- besides `btw`): which is the send's cannot be told.
+		local asked: string? = nil
+		for _, run in eligible do
+			if alike(run) then
+				if asked ~= nil and run.qfp ~= asked then return nil end
+				asked = run.qfp
+			end
+		end
+		found = best(alike)
 	end
 	return found
 end

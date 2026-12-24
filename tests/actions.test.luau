@@ -1457,6 +1457,15 @@ do
 	acks = tick(tick(acks, ctx), ctx)
 	local first, second = ack_of(acks, "900.b1.1"), ack_of(acks, "900.b1.2")
 	check("side: the run of an equal question goes to the send that asked it so", first.dispatch.command.run == nil and second.status == "sent", show(first) .. show(second))
+
+	-- Short questions share their words: with a run of each, words name none.
+	world, ctx, acks = setup("/btw is it ok :)")
+	world.unreceipted = true
+	input(world, "20:0000000000000004", "btw", "no \u{1F642}", NOW + 0.3)
+	table.insert(world.side_runs[5], { fp = "17:0000000000000005", qfp = Actions.fingerprint("is it ok \u{1F642}"), at = NOW + 0.4, state = "not_started" })
+	table.insert(world.sends[5], { fp = "17:0000000000000005", loose = Actions.fingerprint("btw"), at = NOW + 0.4, state = "back" })
+	local short = ack_of(tick(acks, ctx), "900.b1.1")
+	check("side: words that two questions share claim neither", short.status == "confirming" and short.dispatch.command.run == nil, show(short))
 end
 
 -- Every other command (`/model`, `/switch`, an unknown one, code) ends by

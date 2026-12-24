@@ -14,8 +14,8 @@ import { readActivePolicy, ruleProfileSupport, selectRulePolicy } from "../deny-
 import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState, type Owner } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, under } from "./disk";
-import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, consentFolder, CopyPolicyEdit, folderOwnerChecks, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, publishText, sameNode, stat, sync, under } from "./disk";
+import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, consentFolder, CopyPolicyEdit, folderOwnerChecks, trash, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, completedMove, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
@@ -48,7 +48,7 @@ function show(journal: Journal) {
 		lostReach: journal.plan.lostReach, shadowing: journal.plan.shadowing, loses: journal.plan.loses, surprises: journal.plan.surprises, restore: journal.plan.restore,
 		renamed: journal.plan.renamed,
 		keptFolders: journal.keptFolders?.length ? journal.keptFolders : undefined,
-		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path),
+		closed: journal.closed, remaining: journal.reachProgress?.remaining, kept: journal.retained?.map(notice => notice.path), retained: journal.retained,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...(step.type === "link" && { target: step.original ? step.target : path.resolve(path.dirname(step.path), step.target) }),
 			...(step.type === "hold-original" && step.link !== undefined && { target: step.copy }), ...ownerCommand(step) })) };
@@ -431,6 +431,8 @@ function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
 		if (j.phase === "kept") {
 			parent.phase = "kept";
 			parent.keptFolders = j.keptFolders;
+			// The reply to Keep by the change's own ID is this journal: it names what the inverse left.
+			for (const notice of j.retained ?? []) retain(parent, notice.path, notice.message);
 		}
 	} else {
 		parent.phase = "undone";
@@ -793,6 +795,44 @@ function cancelReturn(ctx: LocalState, j: Journal) {
 	return previous!;
 }
 
+function retain(j: Journal, file: string, message: string) {
+	if (!j.retained?.some(notice => notice.path === file && notice.message === message)) (j.retained ??= []).push({ path: file, message });
+}
+
+/** An MCP server that the change took out of a file, and that no file of the change holds, lives only in the journal.
+ * Keep leaves the files as they are, so it puts that entry in the Trash, as Delete does. */
+function exportDisplaced(ctx: LocalState, j: Journal) {
+	const servers = (file: string): unknown[] => {
+		try {
+			const found = stat(file)?.isFile() ? document(readText(file), "mcp").data.mcpServers : undefined;
+			return isMap(found) ? Object.values(found) : [];
+		} catch { return []; }
+	};
+	// A disk that cannot say keeps the entry: an extra copy loses nothing.
+	const published = (step: Extract<Step, { type: "patch" }>, i: number) => {
+		try { return patchHasPublished(j, step, i); } catch { return true; }
+	};
+	const taken = j.plan.steps.flatMap((step, i) => step.type === "patch" && step.format === "mcp" && published(step, i) ? step.edits.flatMap(edit =>
+		edit.keys.length === 2 && edit.keys[0] === "mcpServers" && edit.before.present ? [{ file: step.path, name: String(edit.keys[1]), value: edit.before.value }] : []) : []);
+	if (!taken.length) return;
+	const held = j.plan.steps.flatMap(step => step.type === "patch" && step.format === "mcp" || step.type === "file" ? servers(step.path) : []);
+	for (const [i, { file, name, value }] of taken.entries()) {
+		if (held.some(other => equal(other, value))) continue;
+		try {
+			const t = trash(`${file}.${name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80)}.json`, `${j.plan.id.slice(0, 8)}-${i}`, new Date(j.createdAt ?? Date.now()));
+			for (const [target, text] of [[t.info, t.text], [t.target, `${JSON.stringify({ mcpServers: { [name]: value } })}\n`]]) {
+				if (!target || exists(target)) continue;
+				fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+				publishText(target, path.join(path.dirname(target), `.kit-write-${randomUUID()}`), text!, undefined, 0o600);
+			}
+			retain(j, t.target, `Kit put the replaced MCP server ${name} in the Trash: ${t.target}`);
+		} catch {
+			const journal = journalPath(ctx, j.plan.id);
+			retain(j, journal, `Kit could not put the replaced MCP server ${name} in the Trash. Its entry is in ${journal}`);
+		}
+	}
+}
+
 function keepRecovery(ctx: LocalState, j: Journal) {
 	if (j.phase !== "kept") {
 		// A secret step's scratch can hold the restored plaintext of an interrupted Undo.
@@ -800,6 +840,7 @@ function keepRecovery(ctx: LocalState, j: Journal) {
 		j.keptFolders = j.plan.steps.flatMap(step =>
 			step.type === "hold-folders" && exists(step.to) ? [step.to]
 				: step.type === "return-folder" && folderStillHeld(step) ? [step.from] : []);
+		exportDisplaced(ctx, j);
 		j.phase = "kept";
 		j.appliedAt = Date.now();
 		save(journalPath(ctx, j.plan.id), j);
@@ -831,6 +872,7 @@ function recoveryView(ctx: LocalState, j: Journal) {
 	const next = j.plan.steps[j.intent ?? j.cursor];
 	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" &&
 		(folderOperation(j) && j.intent !== undefined || j.plan.secret !== undefined && !j.parent ||
+			next?.type === "patch" && j.intent !== undefined && !patchHasPublished(j, next, j.intent) ||
 			(next?.type === "deploy" ? deploymentRollback(j.plan.steps, j) : j.intent === undefined || next?.type === "stow-check"))) actions.push("put-back");
 	return { ...show(j), actions };
 }
@@ -1314,6 +1356,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 						save(journalPath(ctx, j.plan.id), j);
 					});
 				}
+				// A patch that has not published left only its scratch file.
+				const at = j.intent, present = at === undefined ? undefined : j.plan.steps[at];
+				if (present?.type === "patch" && !patchHasPublished(j, present, at!)) checked(ctx, j, () => {
+					clearWriteScratch(tempFor(j, present, at!), present);
+					delete j.intent;
+					save(journalPath(ctx, j.plan.id), j);
+				});
 				const source = deploymentRollback(j.plan.steps, j);
 				if (!source && j.plan.steps[j.intent ?? j.cursor]?.type === "deploy")
 					refuse("Finish the owner deployment before putting it back", "Finish", "Keep the disk as it is");

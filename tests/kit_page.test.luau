@@ -313,6 +313,14 @@ finish({ version = 1, id = "new-sphere", phase = "kept", keptFolders = { "/home/
 check("Keep shows where Undo moved the original folder", saved.write.error == "Kept folder: /home/.kit-held"
 	and saved.undo.id == "move-plan" and not saved.recover_id)
 finish(scan(9))
+writer.recover_id, writer.recover_op = "replace", "apply"
+writer.recovery = { id = "replace", phase = "pending" }
+Kit.act(writer, "kit-w-recover-choice", "keep")
+local trashed = "Kit put the replaced MCP server one in the Trash: /home/.Trash/mcp.json"
+finish({ version = 1, id = "replace", phase = "kept", kept = { "/home/.Trash/mcp.json" },
+	retained = { { path = "/home/.Trash/mcp.json", message = trashed } } })
+check("Keep says what Kit did with a replaced server", saved.write.error == trashed)
+finish(scan(9))
 writer.recover_id, writer.recover_op = "newer-batch", "apply"
 writer.recovery = { id = "newer-batch", phase = "pending" }
 Kit.act(writer, "kit-w-recover-choice", "put-back")

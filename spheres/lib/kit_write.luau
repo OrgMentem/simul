@@ -942,9 +942,16 @@ end
 
 local function kept_notice(st, raw)
 	if not raw or not raw.kept or #raw.kept == 0 then return end
-	st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ")
+	-- `retained` says what each path is: a hidden copy, or an entry that Kit put in the Trash.
+	local said, lines, other = {}, {}, {}
+	for _, notice in raw.retained or {} do said[notice.path] = notice.message end
+	for _, file in raw.kept do
+		if said[file] then table.insert(lines, said[file]) else table.insert(other, file) end
+	end
+	if #other > 0 then table.insert(lines, "Kept changed files at " .. table.concat(other, ", ")) end
+	st.write.error = table.concat(lines, " · ")
 	if st.model then
-		for _, file in raw.kept do table.insert(st.model.notices, { path = file, message = "Kit kept the original" }) end
+		for _, file in raw.kept do table.insert(st.model.notices, { path = file, message = said[file] or "Kit kept the original" }) end
 	end
 end
 

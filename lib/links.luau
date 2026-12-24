@@ -109,9 +109,18 @@ local function dismissed_over(s: any, at: number): boolean
 	return s ~= nil and s.dismissed == true and (type(s.dismissed_at) ~= "number" or at < s.dismissed_at + 1)
 end
 
+-- The two tests of a message's age. They alone make a merge depend on the
+-- time: lib/merged.luau builds again when one of them flips.
+function L.fresh(at: number, now: number): boolean
+	return now - at < L.GRACE
+end
+function L.expired(at: number, now: number): boolean
+	return now - at > L.KEEP
+end
+
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
-	if not live(a) or not live(r) or dismissed_over(a, e.at) or dismissed_over(r, e.at) or now - e.at > L.KEEP then return "closed" end
+	if not live(a) or not live(r) or dismissed_over(a, e.at) or dismissed_over(r, e.at) or L.expired(e.at, now) then return "closed" end
 	if (a.user_prompt_at and a.user_prompt_at > e.at)
 		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or e.to_turn ~= nil)) then return "closed" end
 	if e.id then
@@ -119,7 +128,7 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 		if took(r, e.id, e.from) or (e.to_turn and e.to_turn == r.turn_started) then return "taken" end
 		if e.to_turn then return "taken" end
 		if busy(r) then return "queued" end
-		return if now - e.at < L.GRACE then "pending" else "not_taken"
+		return if L.fresh(e.at, now) then "pending" else "not_taken"
 	end
 	if r.start_irc ~= nil and e.to_turn ~= nil then return if e.awaits then "taken" else "closed" end
 	if shell_delivered(r, e.at) then
@@ -127,7 +136,7 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 		return "taken"
 	end
 	if busy(r) then return "queued" end
-	return if now - e.at < L.GRACE then "pending" else "not_taken"
+	return if L.fresh(e.at, now) then "pending" else "not_taken"
 end
 
 -- Reconcile the host-owned ledger. Turn provenance survives later replies, but
@@ -272,7 +281,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 					local d = agents[e.from]
 					if busy(d) and d.turn_started and e.at >= d.turn_started and a.turn_started
 						and (if e.id then delivered(e, a) else shell_delivered(a, e.at)) then driver = e.from end
-					if e.id == nil and a.turn_started and e.at > a.turn_started and now - e.at < L.GRACE then reply = true end
+					if e.id == nil and a.turn_started and e.at > a.turn_started and L.fresh(e.at, now) then reply = true end
 				end
 			end
 			-- A silent receiver is a failure even while a live driver could hide it.

@@ -69,4 +69,45 @@ check("malformed snapshot falls back", M.select({ owner = "holder", rev = 1, win
 local read = simul.lease(lease)
 check("lease parsing preserves merged publication fields", read ~= nil and read.rev == lease.rev and read.merged_at == lease.merged_at and read.merged_until == lease.merged_until)
 
+-- A merged view changes when only time passes: a message nobody took turns
+-- into a failure after GRACE, and closes after KEEP. The next build after
+-- that second rebuilds, the builds before it do not.
+do
+	local Links = require("../lib/links")
+	local function at(window: string, agent: any, now: number): C.List
+		agent.name, agent.project, agent.cwd, agent.focused, agent.alert = "agent", window, "/" .. window, false, false
+		return WModel.build({ window = window, gen = "gen-" .. window, now = now, agents = { agent }, queue = {}, others = {}, places = {} })
+	end
+	local function lists(now: number): { C.List }
+		return {
+			at("main", { pane = 1, state = "idle", since = 96, turn_started = 90,
+				hands = { { to = 2, at = 95, id = "m1", expects_reply = true } } }, now),
+			at("2", { pane = 2, state = "idle", since = 80, turn_started = 50 }, now),
+		}
+	end
+	local function lane(view: any): string
+		for _, agent in view.windows.main.list.agents do
+			if agent.pane == 1 then return agent.lane end
+		end
+		return "gone"
+	end
+	local function step(previous: any, now: number): (any, boolean)
+		return M.build(previous, "holder", lists(now), now)
+	end
+	local first = step(nil, 100)
+	check("a message just sent holds its sender in working", lane(first) == "working", lane(first))
+	local held, held_changed = step(first, 95 + Links.GRACE - 1)
+	check("the second before GRACE ends reuses the view", held == first and not held_changed)
+	local late, late_changed = step(first, 95 + Links.GRACE)
+	check("GRACE ended: the sender needs you", late_changed and late.rev == first.rev + 1 and lane(late) == "needs", lane(late))
+	local same, same_changed = step(late, 95 + Links.GRACE + 600)
+	check("then the view is reused", same == late and not same_changed)
+	local back, back_changed = step(late, 95 + Links.GRACE - 1)
+	check("a clock set back before GRACE rebuilds", back_changed and lane(back) == "working", lane(back))
+	local last, last_changed = step(late, 95 + Links.KEEP)
+	check("at KEEP the message is still open", last == late and not last_changed)
+	local closed, closed_changed = step(late, 95 + Links.KEEP + 1)
+	check("past KEEP it closes", closed_changed and lane(closed) == "idle", lane(closed))
+end
+
 T.done()

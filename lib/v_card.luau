@@ -459,7 +459,10 @@ local DIALOG_LOAD_S = 6
 -- The line for a waiting agent whose dialog the card cannot show: loading
 -- while the read may still come, else where to answer it.
 local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
-	local loading = ctx.now - agent.since < DIALOG_LOAD_S
+	local until_s = agent.since + DIALOG_LOAD_S
+	local loading = ctx.now < until_s
+	-- The list may not change by then: the roster's look draws the card again.
+	if loading then ctx.ui.loading_until = math.min(ctx.ui.loading_until or until_s, until_s) end
 	return if loading then U.div("ar-card-note", { U.wait_spinner("Loading the question") }, "answer")
 		else U.text("ar-card-note", "Answer in its pane", "answer")
 end

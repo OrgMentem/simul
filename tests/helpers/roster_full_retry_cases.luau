@@ -113,6 +113,43 @@ local function covered_model_picker(R)
 		renders == 0 and starts == 0, tostring(renders) .. " renders, " .. tostring(starts) .. " reads")
 end
 
+-- A dialog the window has not read yet shows as loading for a few seconds; the
+-- card draws again when they are over, though nothing in the list changed.
+local function question_loading(R)
+	local Fake = require("./fake_ui")
+	local now = os.time()
+	local clock = setmetatable({ time = function() return now end }, { __index = os })
+	getfenv(R.look).os = clock
+	local cx = table.clone(H.cx)
+	local roster = H.block.init(cx, {}, nil)
+	local list = copy(sample.list)
+	list.at = now
+	local agent = list.agents[1]
+	agent.state, agent.lane, agent.since, agent.text, agent.dialog = "waiting_input", "needs", now, "", nil
+	list.agents = { agent }
+	R.adopt(roster, list, now)
+	roster.ui.view = "agents"
+	local function loading()
+		return Fake.find(H.block.view(roster, cx).main, function(node)
+			for _, value in node.p do
+				if value == "Loading the question" then return true end
+			end
+			return false
+		end) ~= nil
+	end
+	check("a new wait with no dialog yet loads its question", loading())
+	R.look(roster)
+	roster.minute = now // 60
+	check("no draw while it may still load", not R.look(roster))
+	now += 7
+	roster.minute = now // 60
+	check("the card draws again when the load time is over", R.look(roster))
+	check("and says where to answer", not loading() and string.find(Fake.text(H.block.view(roster, cx).main), "Answer in its pane", 1, true) ~= nil)
+	roster.minute = now // 60
+	check("and draws once", not R.look(roster))
+	getfenv(R.look).os = os
+end
+
 function Cases.run(R)
 	local retries = #C.TIME.full_retry_s
 	local roster = R.init(H.cx, nil)
@@ -206,6 +243,7 @@ function Cases.run(R)
 	check("a full outbox refuses the retry", #text_records(roster) == 0)
 	check("a refused retry waits again, without a render at each look", quiet(R, roster) and #text_records(roster) == 0)
 	covered_model_picker(R)
+	question_loading(R)
 end
 
 return Cases

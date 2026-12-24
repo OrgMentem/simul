@@ -2885,6 +2885,11 @@ local function look(roster: Roster): boolean
 		roster.stream_second = now
 		due = true
 	end
+	-- A card's "Loading the question" has run out of time.
+	if roster.ui.loading_until ~= nil and roster.ui.loading_until <= now then
+		roster.ui.loading_until = nil
+		due = true
+	end
 	local shown = roster.ui.notice
 	if shown ~= nil and shown.expires <= now then
 		roster.ui.notice = nil

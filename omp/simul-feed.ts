@@ -1750,7 +1750,9 @@ function shellCommands(command: string, sub?: { at: number }, read: { failed: nu
 			i += 1;
 		} else if (c === "&" && ((command[i - 1] === ">" || command[i - 1] === "<") && i - 1 !== escapedAt || command[i + 1] === ">")
 			|| c === "|" && command[i - 1] === ">" && i - 1 !== escapedAt) {
-			// Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of a command.
+			// Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of
+			// a command. `&>` ends the word before it (`omp&>file`).
+			if (c === "&" && (command[i - 1] !== ">" && command[i - 1] !== "<" || i - 1 === escapedAt)) endWord();
 			word = (word ?? "") + c;
 			i += 1;
 		} else if (c === "|" && command[i + 1] !== "|") {

@@ -729,7 +729,9 @@ function Transcript.shell_sends(command: string): { number }
 			i += 2
 		elseif (c == "&" and ((i - 1 ~= escaped_at and string.match(string.sub(command, i - 1, i - 1), "^[<>]") ~= nil) or string.sub(command, i + 1, i + 1) == ">"))
 			or (c == "|" and i - 1 ~= escaped_at and string.sub(command, i - 1, i - 1) == ">") then
-			-- Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of a command.
+			-- Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of
+			-- a command. `&>` ends the word before it (`omp&>file`).
+			if c == "&" and (i - 1 == escaped_at or string.match(string.sub(command, i - 1, i - 1), "^[<>]") == nil) then end_word() end
 			add(c)
 			i += 1
 		elseif c == "|" and string.sub(command, i + 1, i + 1) ~= "|" then

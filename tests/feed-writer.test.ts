@@ -950,6 +950,9 @@ try {
 		["x=$(cat <<''\ndata\n)\ntern run 9 go", true],
 		["echo \\>& tern run 9 go", true],
 		["echo \\>| tern run 9 go", true],
+		["tern run 9&>/dev/null ls", true],
+		["tern run 9&>>out ls", true],
+		["echo \\>&>out tern run 9 go", false],
 	];
 	const wrong: string[] = [];
 	for (const [n, [command, runs]] of heredocs.entries()) {
@@ -1990,7 +1993,8 @@ try {
 	console.log("ok   simul_spawn guard: a here-document of bash -n is data");
 	// What bash runs stays stopped: CRLF text, a shell behind a launcher, the end of a `$(…)`, an escaped `>`.
 	for (const command of ["tern new tab -- omp\ncat > f <<'EOF'\r\nit's\r\nEOF\r\n", "env -S 'bash -s' <<'EOF'\ntern new tab -- omp\nEOF",
-		"x=$(cat <<EOF\nfix\nEOF)\ntern new tab -- omp", "echo \\>& tern new tab -- omp"]) {
+		"x=$(cat <<EOF\nfix\nEOF)\ntern new tab -- omp", "echo \\>& tern new tab -- omp",
+		"tern new -- omp&>/dev/null", "tern new tab -- omp&>>out"]) {
 		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
 	}
 	assert.match(String(record(await guard("tern send 9 text hi\ncat > f <<'EOF'\r\nit's\r\nEOF\r\n")).reason), /simul_message tool/);

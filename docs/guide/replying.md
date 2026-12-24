@@ -56,6 +56,10 @@ Plain `⏎` follows [**Settings › Replies › Return key**](settings.md#replie
 You can scroll through a long draft without moving the cursor. When you
 type or move the cursor, the field scrolls to show it again.
 
+The field can close while you type, for example when the agent asks a question
+or exits. The keys you then type do not act on a card, and the draft stays.
+This lasts until you stop typing for a second, press `esc` or tap.
+
 The other editor keys are on [Simul keys](../reference/keys.md#editor).
 
 ## Edit and resend a prompt

@@ -926,8 +926,17 @@ local function leave_editor(roster: Roster, keep_search: boolean?)
 		Search.close(roster.ui, false)
 		blur_search(roster)
 	end
-	if roster.ui.editing ~= nil then
+	local pane = roster.ui.editing
+	if pane ~= nil then
 		roster.ui.editing = nil
+		-- It closed while you typed, and the screen does not show why (a card
+		-- that stays open shows its question).
+		if require("./lib/text_leave").cut_off(roster, tern.now()) == pane then
+			local gone = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) == nil
+			if gone or not C.card_on_screen(roster.ui, pane) then
+				notice(roster, "The field closed: " .. (if gone then "the agent is gone" else "its card closed"))
+			end
+		end
 		-- Tern keeps its own focus on the editor node, so the next click would
 		-- send no focus event; moving its focus to the root frees it.
 		queue_frame(roster, nil, "main.app")
@@ -5707,6 +5716,14 @@ local function edit_key(roster: Roster, key: any)
 		ui.choosing = nil
 	end
 	local quick = if result ~= nil then tonumber(string.match(result, "^quick:(%d+)$")) else nil
+	-- A field that closes while you type keeps your next keys off the card
+	-- (lib/text_leave.luau); your own send or esc is no such close.
+	local TextLeave = require("./lib/text_leave")
+	if result == "send" or result == "leave" or quick ~= nil then
+		TextLeave.release(roster)
+	elseif TextLeave.typing(key) then
+		TextLeave.typed(roster, agent.pane, tern.now())
+	end
 	if result == "send" then
 		do_send(roster, agent.pane, nil, nil, nil, nil, nil, "field")
 	elseif quick ~= nil then
@@ -5810,6 +5827,7 @@ local function paste_into(roster: Roster, key: any): boolean
 		end
 		return true
 	end
+	if draft ~= nil then require("./lib/text_leave").typed(roster, draft.pane, tern.now()) end
 	local path = Images.pasted_path(text)
 	local long = text ~= "" and path == nil and require("./lib/pastes").big(text)
 	if text ~= "" and path == nil and not long then
@@ -9144,6 +9162,10 @@ tern.block.define("roster", {
 		require("./lib/own_moves").touched(roster.acted_at) -- a prompt in a pane you jumped to is no longer yours
 		require("./lib/read").touch(roster.read, tern.now()) -- input for a card's read
 		check_editing(roster)
+		if require("./lib/text_leave").held(roster, key, tern.now()) then
+			cx:render()
+			return true
+		end
 		-- A click on the open card's text left its field; what a Mac's keys type
 		-- next goes back into it, and esc only ends the wait
 		-- (lib/text_leave.luau).
@@ -9348,6 +9370,7 @@ tern.block.define("roster", {
 			cx:render()
 			return
 		end
+		if ev.ev == "action" then require("./lib/text_leave").release(roster) end
 		-- Hyper+A asked for a card, or ⌃⌥⌘n for a dismissal of the open one
 		-- (lib/queue_open.luau): not input either.
 		local Q = if ev.ev == "action" then require("./lib/queue_open") else nil
@@ -9543,6 +9566,9 @@ tern.block.define("roster", {
 				function(_) focus_search(roster) end)
 				and not require("./lib/spheres_editor").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
 				return
+			end
+			if ev.ev == "edit" and roster.ui.editing ~= nil and (ev.text ~= "" or ev.from ~= ev.to) then
+				require("./lib/text_leave").typed(roster, roster.ui.editing, tern.now())
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
 			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil

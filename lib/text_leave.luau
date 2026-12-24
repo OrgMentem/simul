@@ -106,6 +106,54 @@ function TextLeave.field_shows(ui: any, pane: number, draft: any?, typed: boolea
 	return (flights == nil or #flights <= 2) and (images == nil or next(images) == nil)
 end
 
+-- A reply or dialog field can also close with no act of yours: the agent
+-- asks or exits, or another card opens. What you were still typing must then
+-- not become a card's shortcut, an answer or a sheet's ⏎. While you keep
+-- typing, those keys go nowhere (the draft stays as it is). It ends at a
+-- pause, `esc` or a tap.
+TextLeave.PAUSE_MS = 1000
+
+-- By roster: the last key typed into a reply or dialog field (tern.now() ms).
+local typed: { [any]: { pane: number, at: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+function TextLeave.typed(roster: any, pane: number, now: number)
+	typed[roster] = { pane = pane, at = now }
+end
+
+-- An act of yours: a tap, or a key that leaves the field.
+function TextLeave.release(roster: any)
+	typed[roster] = nil
+end
+
+-- The pane whose field closed while you typed in it, or nil.
+function TextLeave.cut_off(roster: any, now: number): number?
+	local last = typed[roster]
+	if last == nil or now - last.at >= TextLeave.PAUSE_MS or roster.ui.editing ~= nil or roster.ui.search_open then
+		return nil
+	end
+	return last.pane
+end
+
+-- Whether `key` goes nowhere for that reason.
+function TextLeave.held(roster: any, key: any, now: number): boolean
+	local pane = TextLeave.cut_off(roster, now)
+	if pane == nil or type(key) ~= "table" then
+		return false
+	end
+	local name = key.name
+	if name == "escape" and not key.ctrl and not key.meta and not key.alt and not key.shift then
+		TextLeave.release(roster)
+		return true
+	end
+	-- ⌃1–⌃8 answer a question or send a quick reply from the card.
+	if not (TextLeave.typing(key) or name == "enter" or name == "tab"
+		or (key.ctrl and type(name) == "string" and string.match(name, "^%d$") ~= nil)) then
+		return false
+	end
+	TextLeave.typed(roster, pane, now)
+	return true
+end
+
 -- Whether `key` edits text.
 function TextLeave.typing(key: any): boolean
 	if type(key) ~= "table" or key.ctrl or key.meta or key.alt then

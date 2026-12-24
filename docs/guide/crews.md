@@ -100,4 +100,5 @@ a minus takes the place of its project mark.
 **Join parent's crew**, in the menu of a crew tab or of a separate card,
 makes a child report to its parent, even if it has
 always reported to you. Joining does not restore cancelled messages. If a
-parent closes, its worker can appear on a separate card.
+parent closes, its worker can appear on a separate card. A child whose
+parent is closed cannot join: Simul says so and changes nothing.

@@ -446,6 +446,20 @@ local function finished(p: C.Agent, a: C.Agent, edges: { SavedEdge }): boolean
 	return true
 end
 
+-- Every window's omp sessions and the sessions each one continues, from the
+-- host's facts (they cover the machine): a parent only another window lists
+-- is alive.
+function L.sessions(panes: { [string]: C.TurnFacts }): { [string]: boolean }
+	local sessions: { [string]: boolean } = {}
+	for _, facts in panes do
+		if type(facts) == "table" and type(facts.omp_session) == "string" then
+			sessions[facts.omp_session] = true
+			for _, old in C.read_forked_from(facts.forked_from) or {} do sessions[old] = true end
+		end
+	end
+	return sessions
+end
+
 -- A released worker (CONTEXT.md): a live, idle worker that still reports to
 -- its parent when the parent closed, or ended a turn with a done report (no
 -- reason, `done` or `finished`) with no open message between them, whether

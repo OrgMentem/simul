@@ -1088,4 +1088,38 @@ do
 	check("the sender waits under the receiver once it works again", placed[1].lane == "working" and placed[1].under == 2, placed[1].lane)
 end
 
+-- Joining a crew needs a parent that is open in some window.
+do
+	local Choice = require("../lib/crew_choice")
+	local Store = require("../lib/store")
+	local get = Store.get
+	local T0 = 100
+	local function join(agents, turns: any, leaving: boolean?): (boolean, string?)
+		local held: { [string]: any } = {}
+		local api = { kv = { get = function(key) return held[key] end, set = function(key, value) held[key] = value end } }
+		Store.get = function() return turns end
+		local said: string?
+		local saved = Choice.save(api, { agents = agents } :: any, agents[1], leaving == true, function(text) said = text end, function() end)
+		Store.get = get
+		local row = C.read_report(held[C.report_key("s2")])
+		check("a choice is saved only when it says so", saved == (row ~= nil))
+		return saved, said
+	end
+	local child = spawned(agent(2, "idle", T0, "child"), 1, "user")
+	local parent = agent(1, "idle", T0, "parent")
+	local function sessions(names) return { panes = { ["9"] = { at = T0, omp_session = names } } } end
+	check("a child joins its open parent", (join({ child, parent }, nil)))
+	local elsewhere = join({ child }, sessions("s1"))
+	check("also one that only another window shows", elsewhere)
+	local saved, said = join({ child }, sessions("s7"))
+	check("with its parent closed it does not join, and Simul says why", not saved and said == "Its parent is closed: there is no crew to join", tostring(said))
+	parent.state = "parked"
+	check("a parked parent runs on: it joins", (join({ child, parent }, sessions("s7"))))
+	parent.state = "exited"
+	check("an exited one is closed", not (join({ child, parent }, sessions("s7"))))
+	check("with no facts to tell, it joins", (join({ child }, nil)))
+	child.reports_to = "parent"
+	check("a child of a closed parent can still leave", (join({ child }, sessions("s7"), true)))
+end
+
 T.done()

@@ -239,6 +239,32 @@ function Cases.run()
 	check("the map of a window that closed for good links nothing", host.links()[7] == nil)
 	H.values["omp_v1:2"] = nil
 
+	-- The quick terminal and a window past the ninth report panes too.
+	H.tern.pane.list = function()
+		local out = {}
+		for pane = 5, 13 do table.insert(out, { pane = pane, title = "omp" }) end
+		return out
+	end
+	for pane = 12, 13 do
+		local folder = root .. "/--w-p" .. pane .. "--"
+		H.files[folder] = ""
+		table.insert(lines, folder .. "\t" .. folder .. "/2026-12-01T00-00-00-000Z_p" .. pane .. ".jsonl\t/w/p" .. pane)
+	end
+	listing = { status = 0, stdout = table.concat(lines, "\n") .. "\n", stderr = "" }
+	inspected = '{"clients":[{"kind":"window","window":""},{"kind":"window","window":"12"}],"panes":[]}'
+	answers, second = false, '{"panes":[]}'
+	H.values["omp_v1:quick"] = { ["12"] = "/w/p12" }
+	H.values["omp_v1:12"] = { ["13"] = "/w/p13" }
+	H.clock += 11000
+	host.tick()
+	soon()
+	check("the quick terminal's and window 12's omp panes link",
+		host.links()[12] ~= nil and host.links()[13] ~= nil, tostring(host.links()[12] ~= nil) .. " " .. tostring(host.links()[13] ~= nil))
+	before = #looks
+	H.values["omp_files_v1:quick"] = { ["12"] = "/s/q.jsonl" }
+	soon()
+	check("and a new session file there asks for a look at once", #looks == before + 1, tostring(#looks - before))
+
 end
 
 return Cases

@@ -263,6 +263,7 @@ local Proc = {
 	look_closed = function(_info: any, _started: number) end,
 	keep_awake = function(_window: string, _rows: { any }, _started: number) end,
 	closed_busy = false,
+	window_keys = function(): { string } return {} end,
 	-- The panes of the other open windows' last answers, by window key.
 	others = {} :: { [string]: { any } },
 	every_pane = function(info: any): any return info end,
@@ -373,6 +374,19 @@ local function folder_of(cwd: string): string?
 	return nil
 end
 
+-- The window keys whose omp maps to read: the numbered ones, as far as the
+-- background look probes, the quick terminal's, and any other open one.
+function Proc.window_keys(): { string }
+	local keys = simul.background_keys({}, math.max(#Contracts.WINDOW_NAMES, background_high))
+	table.insert(keys, "quick")
+	for key in background_windows do
+		if not table.find(keys, key) then
+			table.insert(keys, key)
+		end
+	end
+	return keys
+end
+
 -- The omp panes the windows reported (pane and working directory), from kv:
 -- each window's map, of panes Tern lists. A closed window's map is its last
 -- word, so once a background look read that window, only the panes it found
@@ -412,9 +426,9 @@ local function omp_panes(): { { pane: number, cwd: string } }
 		end
 	end
 	take(OMP_KEY)
+	local windows = Proc.window_keys()
 	for _, open_ones in { false, true } do
-		for _, name in Contracts.WINDOW_NAMES do
-			local window = Contracts.window_arg(name)
+		for _, window in windows do
 			-- Before the first inspect no window is known to be closed.
 			local open = next(background_windows) == nil or background_windows[window] == true
 			if open == open_ones and (open or not gone[window]) then
@@ -4956,8 +4970,8 @@ local function step()
 		end
 	end
 	report(Contracts.OMP_FILES_KEY)
-	for _, name in Contracts.WINDOW_NAMES do
-		report(Contracts.omp_files_key(Contracts.window_arg(name)))
+	for _, window in Proc.window_keys() do
+		report(Contracts.omp_files_key(window))
 	end
 	if sound then
 		if Proc.files ~= nil and not require("./lib/kv").equal(Proc.files, map) then

@@ -402,6 +402,158 @@ do
 	check("a question outranks an offer", both.kind == "asks")
 	local only_fence = Reasons.rules(one("```\nWhat is this?\n```\nThe fix is in."), {})
 	check("a question mark inside a code fence does not ask", only_fence.kind == "done" and only_fence.need == nil)
+	-- Everyday endings: a report is done, a question asks, a wait awaits.
+	local endings = {
+		done = {
+			"I fixed the race. This should improve startup time.",
+			"Done. The cache should invalidate on the next read.",
+			"The list should include the new rows now.",
+			"Users should install the update.",
+			"The report presents the result after a short wait.",
+			"The consent screen waits for an answer from the user.",
+			"The absent file no longer delays the reply while we wait.",
+			"Marshall in the logs is only a host name.",
+			"The type is now `string?`.",
+			"All 42 tests pass.",
+			"The branch is pushed and the build is green.",
+			"I will not wait for the reply that I sent.",
+			"I cannot wait on the result of the job I sent.",
+			"Nothing else is left to do.",
+			"The outlet me knowledge base uses is unchanged.",
+			"Whichever way, the build passes.",
+			"He asked \"can we drop the old table?\"",
+			"The open point is ‘which port do we use?’",
+			"The last one is “do we keep the flag?”",
+			"Is the helper still `unused?`",
+			"The field is now `string?`",
+			"- Changed `id` from `string` to `string?`",
+			"- The type is `number?`",
+			"- `Transcript.feed(pane): any?`",
+			"The new parameter is optional (`limit: number?`)",
+			"- Added a `?` after `name` (`name?`)",
+			"The pattern now accepts `https?`",
+			"Fixed the regex (it was `colou?r?`)",
+			"The URL ends with `/search?`",
+			"The button now reads \"Delete this file?\"",
+			"- Renamed the title to “Are you sure?”",
+			"- The dialog says **Delete 3 files?**",
+			"The label was \"Which file?\" and is now \"Which folder?\"",
+			"It closes issue 12 (\"Why is the list empty?\")",
+			"The answer to \"do we retry?\" is in the docs: yes, (see \"When do we retry?\")",
+			"**Why did it fail?**\nThe cache was stale. It is fixed now.",
+			"**What changed?**\n- The reader keeps the id.",
+			"**Which** files changed: a, b.",
+			"*Do the tests need a longer timeout?*",
+			"The dialog has two texts now:\n- \"Delete this file?\"\n- \"Delete all files?\"",
+			"The new labels are:\n1. “Delete this file?”\n2. “Empty the bin?”",
+			"The title is now:\n\n\"Are you sure?\"",
+			"The new labels are:\n- **Delete this file?**\n- **Empty the bin?**",
+			"_Why did it fail?_\nThe cache was stale.",
+			"It closes issue 12 (Why is the list empty?)",
+			"I added a section to the guide (How do I sign in?)",
+			"The guide has a new page [How do I sign in?]",
+			"**What changed?**\n| File | Change |\n|---|---|\n| a | b |",
+			"**Which files changed**\n| File | Change |\n|---|---|\n| a | b |",
+			"**What does it print now?**\n```\nok\n```",
+			"**What runs now?**\n~~~sh\nmake\n~~~",
+			"**Which command is it?**\n\n```sh\nmake test\n```\n",
+			"**Title** is now **Delete 3 files?**",
+			"**Before:** `Go` → **After: Go on?**",
+			"- **Delete this file?** (one file)\n- **Delete all files?**",
+			"- Title: *Bin*\n- **Empty the bin?**",
+			"I changed the button text to\n**Delete 3 files?**",
+		},
+		asks = {
+			"Should we merge it now?",
+			"The branch is ready. **Should we merge it now?**",
+			"__Is the date format right?__",
+			"Ready to push (or should we hold the release?)",
+			"The log is clean [or did you expect a warning?]",
+			"**Which option do you prefer**",
+			"Should I push it.",
+			"Shall I open the pull request.",
+			"Do you want the long form.",
+			"(Should I?)",
+			"**Should I** delete the old branch.",
+			"What should I do next",
+		},
+		awaits = {
+			"I sent the build to the runner and wait for its result.",
+			"I handed the review to Ana and I am waiting for her reply.",
+			"I delegated the sweep and await the answers.",
+			"I resent the request and wait for the replying agent's result.",
+			"Sent. Awaiting the reply is all that is left after I sent it and await a reply.",
+			"I have sent both jobs and I am awaiting their results.",
+			"I sent both questions; both are still unanswered, so I wait.",
+			"I redelegated the job and wait for its result.",
+		},
+		offers = {
+			"I can start now.",
+			"Let me know.",
+			"If you agree, I will go on.",
+			"If you want, I can add a test.",
+			"The diff is up for you to review.",
+			"If you wanted, I could add a test too.",
+			"If you agreed, I would start on it.",
+		},
+	}
+	local rows = 0
+	for kind, list in endings do
+		for _, text in list do
+			rows += 1
+			local r = Reasons.rules(one(text), {})
+			check("ending: " .. text, r.kind == kind, r.kind)
+		end
+	end
+	check("the table of endings has 40 rows or more", rows >= 40)
+	-- The cut of a long reply falls inside a code block: the block stays open.
+	local block = "Here is the log.\n```\n" .. string.rep("log line 0123456789?\n", 400) .. "```\n"
+	local after = Reasons.rules(one(block .. "The fix is ready. Do you want me to push it?"), {})
+	check("a question after a long code block", after.kind == "asks" and after.need == "Do you want me to push it?", after.kind)
+	local later = Reasons.rules({ { text = "Done." }, { text = block .. "Should we ship it?" } }, {})
+	check("a question after a long code block in a later reply", later.kind == "asks" and later.need == "Should we ship it?", later.kind)
+	local inside = Reasons.rules(one("```\n" .. string.rep("why this?\n", 800) .. "```\nDone."), {})
+	check("the lines of a cut code block stay code", inside.kind == "done", inside.kind)
+	-- Fences before the cut: a list line opens a block, inline marks do not,
+	-- and a block that nothing closes hides nothing.
+	local long = string.rep("The reader keeps the id now.\n", 300)
+	local listed = "1. ```sh\n   make\n   ```\n"
+	for name, start in { list = listed, inline = "```npm test``` passes.\n", unclosed = "```\n" } do
+		for text, kind in { ["Should I push it?"] = "asks", ["Let me know."] = "offers" } do
+			local r = Reasons.rules(one(start .. long .. text), {})
+			check("after an odd fence (" .. name .. "): " .. text, r.kind == kind, r.kind)
+			local second = Reasons.rules({ { text = "Done." }, { text = start .. long .. text } }, {})
+			check("after an odd fence in a later reply (" .. name .. "): " .. text, second.kind == kind, second.kind)
+		end
+	end
+	local middle = string.rep("The reader keeps the id now.\n", 80)
+	for name, text in {
+		["two list blocks"] = listed .. middle .. "Should I run these?\n" .. listed,
+		["two list blocks, then a report"] = listed .. middle .. "Should I run these?\n" .. listed .. "That is all.",
+		["two inline marks"] = "```npm test``` ok.\n" .. middle .. "Should I push it?\n```npm run x``` is next.",
+	} do
+		local r = Reasons.rules({ { text = "Done." }, { text = text } }, {})
+		check("between two fences: " .. name, r.kind == "asks", r.kind)
+	end
+	-- A mark after other text opens a block only when a bare fence closes it.
+	-- Left as they are: a fence line that holds a second mark after a space
+	-- ("```js ```x") is read as inline code, so a question after it can be lost.
+	for name, text in {
+		["a mention on a list line"] = "- ``` opens a block.\n- Should I count it?",
+		["a mark alone in a list"] = "The marks are:\n- ```\nShould I count it?",
+		["an info string"] = "* ```lua is the info string now.\nShould I keep it?",
+		["a list mark inside a diff block"] = "```diff\n- ```\n+ ~~~\n```\nShould I apply it?",
+		["a list mark inside an md block"] = "```md\n- ```\n```\nShould I apply it?",
+		["a list mark inside a yaml block"] = "```yaml\n- ```\n```\nShould I apply it?",
+	} do
+		local r = Reasons.rules(one(text), {})
+		check("a fence mark in prose or code: " .. name, r.kind == "asks", r.kind)
+	end
+	for _, opener in { "Run this: ```sh", "**Run:** ```sh", "1) ```sh" } do
+		local text = opener .. "\nmake\n```\n" .. middle .. "Should I push it?\n```\nok\n```"
+		local r = Reasons.rules({ { text = "Done." }, { text = text } }, {})
+		check("a later reply whose block opens after text: " .. opener, r.kind == "asks", r.kind)
+	end
 	local whichever = Reasons.rules(one("Whichever way, the build passes."), {})
 	check("which starts a question only as a whole word", whichever.kind == "done")
 	local cut_ask = Reasons.rules(one("Should I " .. string.rep("go ", C.LIMIT.need) .. "?"), {})

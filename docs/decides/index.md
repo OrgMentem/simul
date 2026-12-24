@@ -115,7 +115,13 @@ when [**Settings › Replies › Classifier model**](../guide/settings.md#classi
 is **Off**.
 
 Simul checks the rows in order and stops at the first match. It checks
-only some sentences and matches phrases without regard to case.
+only some sentences and matches phrases without regard to case. A phrase
+starts a word: “present” does not count as “sent”. Text in a code block does not
+count. A question may also end a reply in bold: one bold sentence that ends the
+last line, not in a list, after a sentence that ends with `.`, `!` or `?`, or
+alone. It may end in brackets that start with “or” (“(or should we wait?)”). A
+`?` before a closing quote, italic mark, code mark or other bracket asks
+nothing.
 
 | Example match | Reason |
 | --- | --- |

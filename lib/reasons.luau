@@ -37,17 +37,90 @@ local function tail(s: string, limit: number): string
 	return (Progress.tail(s, limit))
 end
 
+-- A line with a code fence mark: its first byte; whether only white space
+-- stands before the mark, whether only a list marker does, whether it starts
+-- with ">", and whether nothing follows the mark.
+type Fence = { bol: number, mark: string, start: boolean, listed: boolean, quote: boolean, bare: boolean }
+
+-- The lines of `text` with a fence mark, in order. A line that holds the mark
+-- again (```npm test```) is inline code and none.
+local function fence_lines(text: string): { Fence }
+	local out: { Fence } = {}
+	for _, mark in { "```", "~~~" } do
+		local past = if mark == "```" then "[^`]" else "[^~]"
+		local at = string.find(text, mark, 1, true)
+		while at ~= nil do
+			local stop = string.find(text, "\n", at, true) or #text + 1
+			local rest = string.find(text, past, at) or #text + 1
+			local again = string.find(text, mark, rest, true)
+			if again == nil or again >= stop then
+				local bol = at
+				while bol > 1 and string.byte(text, bol - 1) ~= 10 do
+					bol -= 1
+				end
+				local before = trim(string.sub(text, bol, at - 1))
+				table.insert(out, {
+					bol = bol, mark = mark, start = before == "",
+					listed = string.find(before, "^[%-%*%+]$") ~= nil or string.find(before, "^%d+%.$") ~= nil,
+					quote = string.sub(before, 1, 1) == ">",
+					bare = rest >= stop or string.find(string.sub(text, rest, stop - 1), "%S") == nil,
+				})
+			end
+			at = string.find(text, mark, stop, true)
+		end
+	end
+	table.sort(out, function(a: Fence, b: Fence): boolean
+		return a.bol < b.bol
+	end)
+	return out
+end
+
+-- One forward scan of `text`: the lines that open or close a code block, by
+-- their first byte ("fence": the line is left out; "after": it is read, then
+-- the block opens), and whether a block is open after byte `cut`. A fence at
+-- the start of a line opens or closes. One after other text only opens, and
+-- only when the next fence at a line start is bare, so it closes that block.
+-- A block that nothing closes says the scan is wrong: none is open at `cut`.
+local function fences(text: string, cut: number): ({ [number]: string }, boolean)
+	local lines = fence_lines(text)
+	local toggles: { [number]: string } = {}
+	local open, at_cut = false, false
+	local ahead = 1 -- the first line-start fence after line `i`, or past the end
+	for i, line in lines do
+		while ahead <= i or (ahead <= #lines and not lines[ahead].start) do
+			ahead += 1
+		end
+		local next_start = lines[ahead]
+		if line.start then
+			toggles[line.bol] = "fence"
+		elseif not open and not line.quote and next_start ~= nil and next_start.bare and next_start.mark == line.mark then
+			toggles[line.bol] = if line.listed then "fence" else "after"
+		else
+			continue
+		end
+		open = not open
+		if line.bol <= cut then
+			at_cut = not at_cut
+		end
+	end
+	return toggles, at_cut and not open
+end
+
 -- The message's sentences for the phrase rules: code fences, table rows,
--- headings and list markers left out; the last Contracts.LIMIT.reply_tail
--- characters only; at most Contracts.LIMIT.rule_sentences, the last. Each
+-- headings and list markers left out; the last `limit` characters only
+-- (Contracts.LIMIT.reply_tail), with a code block that began before them
+-- still open; at most Contracts.LIMIT.rule_sentences, the last. Each
 -- sentence is a trimmed stretch of one line of the message, so it can be
 -- copied back as written.
-function Reasons.sentences(text: string): { string }
+function Reasons.sentences(text: string, limit: number?): { string }
 	local out: { string } = {}
-	local fenced = false
-	for line in string.gmatch(tail(text, C.LIMIT.reply_tail), "[^\n]+") do
+	local kept = tail(text, limit or C.LIMIT.reply_tail)
+	local cut = #text - #kept
+	local toggles, fenced = fences(text, cut)
+	for pos, line in string.gmatch(kept, "()([^\n]+)") do
 		local s = trim(line)
-		if string.find(s, "^```") or string.find(s, "^~~~") then
+		local toggle = toggles[cut + (pos :: any)]
+		if toggle == "fence" then
 			fenced = not fenced
 		elseif not fenced and s ~= "" and string.sub(s, 1, 1) ~= "|" and not string.find(s, "^[%-%*_=:%s]+$") then
 			s = string.gsub(s, "^[%-%*%+]%s+", "")
@@ -71,6 +144,9 @@ function Reasons.sentences(text: string): { string }
 				table.insert(out, rest)
 			end
 		end
+		if toggle == "after" then
+			fenced = not fenced
+		end
 	end
 	local first = math.max(1, #out - C.LIMIT.rule_sentences + 1)
 	if first == 1 then
@@ -88,7 +164,7 @@ function Reasons.turn_sentences(turn: { C.Reply }): { string }
 		return out
 	end
 	for i = 2, #turn do
-		for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.reply_later)) do
+		for _, sentence in Reasons.sentences(turn[i].text, C.LIMIT.reply_later) do
 			table.insert(out, sentence)
 		end
 	end
@@ -526,16 +602,69 @@ function Reasons.midturn_seed(raw: any): C.Reason?
 	return raw
 end
 
-local ASK_PHRASES = { "do you want", "should i", "shall i" }
-local OFFER_PHRASES = { "for you to review", "i can start", "let me know", "if you agree", "if you want" }
+-- The phrases below are Lua patterns without other magic characters. A
+-- phrase starts a word (`%f[%w]`) so "sent" is not found in "present"; where
+-- it also ends one (`%f[%W]`), "should i" is not found in "should improve".
+local ASK_PHRASES = { "%f[%w]do you want%f[%W]", "%f[%w]should i%f[%W]", "%f[%w]shall i%f[%W]" }
+local OFFER_PHRASES = {
+	"%f[%w]for you to review%f[%W]", "%f[%w]i can start%f[%W]", "%f[%w]let me know%f[%W]",
+	"%f[%w]if you agree", "%f[%w]if you want",
+}
+local HANDED_PHRASES = { "%f[%w]handed%f[%W]", "%f[%w]sent%f[%W]", "%f[%w]resent%f[%W]", "%f[%w]delegated%f[%W]",
+	"%f[%w]redelegated%f[%W]" }
+-- These may go on: "waiting", "replying", "results".
+local WAIT_PHRASES = { "%f[%w]wait", "%f[%w]await" }
+local REPLY_PHRASES = { "%f[%w]reply", "%f[%w]answer", "%f[%w]result", "%f[%w]unanswered" }
+-- Inside a word too: "cannot wait" is no wait.
+local NO_WAIT_PHRASES = { "not wait", "not await", "without wait", "without await", "don't wait", "won't wait" }
 
 local function holds(lower: string, phrases: { string }): boolean
 	for _, phrase in phrases do
-		if string.find(lower, phrase, 1, true) then
+		if string.find(lower, phrase) then
 			return true
 		end
 	end
 	return false
+end
+
+-- A sentence wrapped whole in bold, without the marks.
+local function unbold(sentence: string): string?
+	return string.match(sentence, "^%*%*(.+)%*%*$") or string.match(sentence, "^__(.+)__$")
+end
+
+-- The last line of `text` with something on it, trimmed.
+local function last_line(text: string): string
+	local stop = #text
+	while stop > 0 and string.find(text, "^%s", stop) do
+		stop -= 1
+	end
+	local from = stop
+	while from > 1 and string.byte(text, from - 1) ~= 10 do
+		from -= 1
+	end
+	return trim(string.sub(text, from, stop))
+end
+
+-- Whether the sentence at `index` asks by itself; `reply` is the turn's last
+-- reply. Two marks may close a question: the brackets of "(or should we
+-- wait?)", and bold around one sentence that ends the reply's last line, not
+-- in a list, after a full sentence. A heading, a label, a quote, italics or a
+-- title in brackets report a text.
+local function asks(sentences: { string }, index: number, reply: string): boolean
+	local sentence = sentences[index]
+	if string.sub(sentence, -1) == "?" or string.find(string.lower(sentence), "^which%f[%W]")
+		or string.find(sentence, "%([Oo]r%f[%W][^()]*%?%)$") or string.find(sentence, "%[[Oo]r%f[%W][^%[%]]*%?%]$") then
+		return true
+	end
+	local bare = if index == #sentences then unbold(sentence) else nil
+	if bare == nil or string.find(bare, "**", 1, true)
+		or not (string.sub(bare, -1) == "?" or string.find(string.lower(bare), "^which%f[%W]"))
+		or (index > 1 and not string.find(sentences[index - 1], "[%.%?!]$")) then
+		return false
+	end
+	local line = last_line(reply)
+	return string.sub(line, -#sentence) == sentence
+		and not string.find(line, "^[%-%*%+]%s") and not string.find(line, "^%d+[%.%)]%s")
 end
 
 -- The phrase-rule reason (source "rules") of a finished turn (its complete
@@ -551,7 +680,7 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	for index = #sentences, 1, -1 do
 		local sentence = sentences[index]
 		local lower = string.lower(sentence)
-		if string.sub(sentence, -1) == "?" or holds(lower, ASK_PHRASES) or string.find(lower, "^which%f[%W]") then
+		if asks(sentences, index, turn[#turn].text) or holds(lower, ASK_PHRASES) then
 			return { kind = "asks", source = "rules", need = head(sentence, C.LIMIT.need) }
 		end
 	end
@@ -572,17 +701,15 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	if from > 1 then
 		awaited = {}
 		for i = from, #turn do
-			for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.reply_later)) do
+			for _, sentence in Reasons.sentences(turn[i].text, C.LIMIT.reply_later) do
 				table.insert(awaited, sentence)
 			end
 		end
 	end
 	for _, sentence in awaited do
 		local lower = string.lower(sentence)
-		if (string.find(lower, "handed", 1, true) or string.find(lower, "sent", 1, true) or string.find(lower, "delegated", 1, true))
-			and (string.find(lower, "wait", 1, true) or string.find(lower, "await", 1, true))
-			and not holds(lower, { "not wait", "not await", "without wait", "without await", "don't wait", "won't wait" })
-			and (string.find(lower, "reply", 1, true) or string.find(lower, "answer", 1, true) or string.find(lower, "result", 1, true)) then
+		if holds(lower, HANDED_PHRASES) and holds(lower, WAIT_PHRASES) and not holds(lower, NO_WAIT_PHRASES)
+			and holds(lower, REPLY_PHRASES) then
 			return { kind = "awaits", source = "rules", need = head(sentence, C.LIMIT.need) }
 		end
 	end
@@ -600,9 +727,11 @@ end
 -- as the request. The card shows the requests from the earlier classified
 -- turn. This changes neither the lane, the queue nor the classifier.
 local BACK_PHRASES = {
-	"last message", "previous message", "earlier message", "last reply", "previous reply", "earlier reply",
-	"last turn", "previous turn", "last update", "previous update", "last report", "previous report",
-	"still need your", "still needs your", "still waiting for your", "still waiting on your", "still awaiting your",
+	"%f[%w]last message", "%f[%w]previous message", "%f[%w]earlier message", "%f[%w]last reply",
+	"%f[%w]previous reply", "%f[%w]earlier reply", "%f[%w]last turn", "%f[%w]previous turn", "%f[%w]last update",
+	"%f[%w]previous update", "%f[%w]last report", "%f[%w]previous report", "%f[%w]still need your",
+	"%f[%w]still needs your", "%f[%w]still waiting for your", "%f[%w]still waiting on your",
+	"%f[%w]still awaiting your",
 }
 
 -- Whether a classified `asks` points back to an earlier message: its need or a

@@ -452,6 +452,21 @@ test.if(hasOmp)("a rule or command of a provider that omp has switched off is no
 	expect(cells.some(c => c.path === unlisted)).toBe(false);
 }, 60_000);
 
+test("the light refresh finds a new file that has only a fault, and agrees with a check", () => {
+	const f = fixture("broken-file");
+	const kit = (args: string[]) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin" } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	const before = kit(["--refresh"]);
+	const bad = put(path.join(f.agentDir, "rules", "bad.md"), "---\nbad: [unclosed\n---\nx\n");
+	const added = kit(["--refresh", before.fingerprint]);
+	expect(added.notices).toContainEqual({ path: bad, message: "Cannot read frontmatter" });
+	expect(kit(["--reach"]).fingerprint).toBe(added.fingerprint);
+});
+
 test("the lightweight estimate carries the member that restricts a skill", () => {
 	const f = fixture("estimate-restriction");
 	const cli = path.join(repo, "bin", "simul");

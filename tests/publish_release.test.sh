@@ -166,6 +166,12 @@ ok '--preflight checks the package'
 
 git rm -q note.txt
 git commit -qm 'Remove the note'
+sed -i.bak 's|styles/a.css|styles/missing.css|' plugin.toml && rm plugin.toml.bak
+commit 'Name a missing style'
+run tools/publish-release --preflight HEAD
+[ "$rc" = 1 ] && [[ $out != *'Preflight passed'* ]] || fail "preflight of a missing style: $out"
+git reset -q --hard HEAD~1
+ok '--preflight stops when it cannot measure the styles'
 git reset -q --soft "$next"
 git commit -qm 'Release 1.0.2'
 final=$(git rev-parse HEAD)

@@ -60,8 +60,8 @@ function gitTop(dir: string): string | null {
 }
 
 /**
- * The start folder of a session. A task copy `<worktrees>/t<hex>/m/<relative>` holds no source path:
- * omp makes `m` from the repo root of the settings cwd (task/worktree.ts ensureIsolation), so map it there.
+ * The start folder of a session. A task copy (taskCopyRelative) holds no source path: omp makes it
+ * from the repo root of the settings cwd (task/isolation-runner.ts), so map it there.
  */
 function startFolder(cwd: string, settingsCwd: string): { start: string; isolated: boolean } {
 	const c = canonicalPath(path.resolve(cwd));

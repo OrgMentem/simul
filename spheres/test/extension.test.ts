@@ -78,13 +78,13 @@ mock.module("../src/kit/deny-policy.ts", () => ({
 const { default: extension } = await import("../extension/simul-spheres.ts");
 
 type Handler = (event: Raw, ctx: object) => unknown;
-function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: string[] } = {}) {
+function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: string[]; settingsCwd?: string } = {}) {
 	const settings: FakeSettings = {
 		base: {
 			modelRoles: { default: "studio/locked" }, "retry.fallbackChains": { default: ["studio/open", "local/safe"] },
 			extensions: [], disabledExtensions: [], "skills.ignoredSkills": [], "task.disabledAgents": [], "skills.customDirectories": [], disabledProviders: [],
 		},
-		overlay: {}, getCwd: () => cwd, getProjectSettings: () => ({}), getGlobalSettings: () => ({}),
+		overlay: {}, getCwd: () => opts.settingsCwd ?? cwd, getProjectSettings: () => ({}), getGlobalSettings: () => ({}),
 		overlayLayers: () => ({ overrides: settings.overlay }), hasRuntimeOverride: () => true,
 	};
 	const events = new Map<string, Handler[]>();
@@ -337,6 +337,36 @@ test("a bundle module that failed to bind during a folder move keeps needs_resta
 		await h.emit("session_switch", { reason: "new" });
 		await checkState(h, "degraded", "needs_restart");
 	} finally { await h.emit("session_shutdown"); }
+}));
+
+// omp 19.8 with ovnfs: the copy is a checkout outside the worktrees dir, and the settings stay the parent's.
+test("an isolated task in an ovnfs checkout takes the parent folder's denies and its touches stay its own", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client"), copy = path.join(dir, "checkouts", "omp-s-ae5e40");
+	for (const folder of [cwd, other, copy]) fs.mkdirSync(folder, { recursive: true });
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	worktreesRoot = path.join(dir, "wt");
+	const record = path.join(worktreesRoot, "t00c4f3a1b2d9e8f7");
+	fs.mkdirSync(record, { recursive: true });
+	fs.writeFileSync(path.join(record, ".omp-ovnfs-checkout.json"), JSON.stringify({ command: "ovnfs", checkout: "omp-s-ae5e40" }));
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: cwd, deny: ["no-grep"] }, { name: "client", projects_folder: other, deny: ["no-write"] }],
+		lists: { "no-grep": { items: ["tool:grep"] }, "no-write": { items: ["tool:write"] } },
+	}));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		const child = host(copy, { child: true, settingsCwd: cwd });
+		await child.bind();
+		await child.emit("session_start");
+		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
+		await child.emit("tool_call", { toolName: "read", input: { path: touched } });
+		expect(await parent.emit("tool_call", { toolName: "write", input: { path: path.join(cwd, "new.txt"), content: "" } })).toBeUndefined();
+	} finally {
+		worktreesRoot = "/no-task-copies";
+		await parent.emit("session_shutdown");
+	}
 }));
 
 test("running and new workers follow parent narrowing but worker touches do not narrow", () => scratch(async (dir, file) => {

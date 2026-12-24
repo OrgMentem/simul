@@ -230,9 +230,12 @@ function repository(dir: string, fresh = request.fresh) {
 	if (!root) return undefined;
 	if (checked.has(root)) return checked.get(root) ?? undefined;
 	const dirs = gitDirs(root);
+	// The main checkout of a git folder that is not in it (an ovnfs checkout, a
+	// submodule, --separate-git-dir): only its .git names the two together.
+	const apart = !!dirs && dirs.own === dirs.common && real(dirs.own, false) !== path.join(root, ".git");
 	const mine = fresh || !dirs ? undefined : checkouts[root];
 	const known = mine && gitRepos[mine.key];
-	if (dirs && known && Array.isArray(known.repo?.trees) && mine.stamp === ownStamp(dirs.own)) {
+	if (dirs && known && Array.isArray(known.repo?.trees) && !(apart && known.repo.primary !== root) && mine.stamp === ownStamp(dirs.own)) {
 		let shared = sharedSeen.get(dirs.common);
 		if (shared === undefined) { shared = sharedStamp(dirs.common); sharedSeen.set(dirs.common, shared); }
 		if (known.stamp === shared) {
@@ -259,13 +262,16 @@ function repository(dir: string, fresh = request.fresh) {
 	const key = abs(common) && real(common, false);
 	if (!key) { gaps.add("Git checkout relationships"); return undefined; }
 	let repo = repos.get(key);
-	if (!repo) {
+	if (!repo || (apart && repo.primary !== root)) {
 		const list = git(root, "worktree", "list", "--porcelain", "-z");
 		const trees: Tree[] = [];
+		// Only Git's first record can be the primary checkout. A bare common
+		// directory has none: do not mistake its first linked checkout for one.
+		let primary: string | undefined;
 		const heads = new Set<string>();
 		let unborn = false;
 		if (list?.exitCode === 0) {
-			for (const record of list.stdout.toString().split("\0\0")) {
+			for (const [i, record] of list.stdout.toString().split("\0\0").entries()) {
 				const fields = record.split("\0");
 				const spelling = fields[0].startsWith("worktree ") ? fields[0].slice(9) : undefined;
 				if (!abs(spelling) || fields.includes("bare")) continue;
@@ -274,15 +280,15 @@ function repository(dir: string, fresh = request.fresh) {
 					if (head && /^0+$/.test(head)) unborn = true;
 					else if (head) heads.add(head);
 				}
-				const actual = real(spelling);
+				let actual = real(spelling);
+				// Git names such a main checkout by its git folder. From a linked
+				// checkout, nothing says where it is.
+				if (actual === key) { if (!apart) continue; actual = root; }
 				const branch = fields.find(f => f.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "");
 				trees.push({ path: actual ?? spelling, exists: !!actual, branch });
+				if (i === 0) primary = actual;
 			}
 		} else if (list !== undefined) gaps.add("Git checkout relationships");
-		const first = trees[0];
-		// A bare common directory has no primary checkout. Do not mistake its
-		// first linked checkout for a primary merely because the bare row is skipped.
-		const primary = first?.exists && list && !list.stdout.toString().split("\0\0", 1)[0].split("\0").includes("bare") ? first.path : undefined;
 		// Checkouts on unborn branches only: no commit, so no time to ask Git for.
 		const stamp = heads.size > 0 ? git(root, "show", "-s", "--format=%ct", ...heads) : unborn ? undefined : git(root, "log", "-1", "--format=%ct");
 		let at = 0;
@@ -301,8 +307,6 @@ function repository(dir: string, fresh = request.fresh) {
 			const own = tree.exists ? gitDirs(tree.path)?.own : undefined;
 			if (own) owns.set(tree.path, ownStamp(own));
 		}
-		// Git lists a checkout with its git folder elsewhere by that folder.
-		if (complete && dirs) owns.set(root, ownStamp(dirs.own));
 		const shared = complete && dirs ? sharedStamp(dirs.common) : undefined;
 		if (dirs && shared && before === `${ownStamp(dirs.own)}\n${shared}`) {
 			gitRepos[key] = { stamp: shared, checked: Date.now(), repo: { ...repo, trees: trees.map(t => ({ ...t })) } };
@@ -455,7 +459,8 @@ if (![TIME, "omp history scan limit", "omp session folder limit", "omp session f
 // too. It has time of its own, so a long history cannot keep it from running.
 for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }
 const roots = new Map<string, string>();
-for (const [root, repo] of checked) if (repo) roots.set(repo.key, root);
+// From the primary checkout where this pass has it: a linked one may not find it.
+for (const [root, repo] of checked) if (repo && roots.get(repo.key) !== repo.primary) roots.set(repo.key, root);
 const old = [...roots.keys()].filter(key => gitRepos[key] && Date.now() - gitRepos[key].checked >= GIT_TTL)
 	.sort((a, b) => gitRepos[a].checked - gitRepos[b].checked);
 deadline += GIT_RECHECK_MS;

@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.8
+
+- **Edit spheres** and the Spheres pages show the folder of a checkout made with `ovnfs`, and of a submodule, in place of its internal Git folder.
+
 ## Changes in 0.476.7
 
 - The Hindsight layer reads `HINDSIGHT_API_TOKEN` and its other settings from the `.env` files that omp loads, such as `~/.omp/agent/.env`. Before, Hindsight refused the layer with error 401 when the token was only there.

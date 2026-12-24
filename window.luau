@@ -3826,7 +3826,7 @@ end
 -- replaces the field's whole text, its offsets in UTF-16 units). With
 -- `rewound` (the prompt a rewind gave back that the card's text stands
 -- for, lib/rewound.luau `Rewound.key`), that prompt does not come back.
-local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> (), rewound: string?): (boolean, string?)
+local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> (), rewound: string?, follow_up: boolean?): (boolean, string?)
 	local Rewound = require("./lib/rewound")
 	if Rewound.rewinding(pane) then
 		return false, Rewound.WAIT
@@ -3834,7 +3834,7 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	local field, why, dock = read_composer(cx, pane)
 	-- A sleeping pane's frozen dock proves nothing about where omp sends.
 	local listed = Model.by_pane(agents, pane)
-	local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, "send")
+	local away = if listed ~= nil and listed.sleep == "asleep" then nil else simul.elsewhere(dock, if follow_up then nil else simul.submit_use(text))
 	if away ~= nil then
 		return false, away
 	end
@@ -3851,6 +3851,8 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	local saved = field.text
 	local consumed = Rewound.consumes(pane, saved, rewound)
 	local back = if consumed then "" else saved
+	-- Made before the send: it notes the receipts omp has so far.
+	local watch = require("./lib/draft_back").watch(tern, pane, text, back, listed)
 	local ok, err = attempt(function()
 		close_btw(cx, pane)
 		local saved_len = Ask.utf16_len(saved)
@@ -3863,28 +3865,11 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	if ok and consumed then
 		Rewound.forget(pane)
 	end
-	-- omp clears its field again when it runs a slash command, after the
-	-- restore above (omp 19.8.14 `clearSubmittedText`; `#clearDraft` for an
-	-- extension command). Looks a few times and puts the draft back into a
-	-- field that is empty; it stops at any other text.
-	if ok and back ~= "" and string.sub(text, 1, 1) == "/" then
-		local waits = { 200, 600, 1500, 4000 }
-		local function look(i: number)
-			tern.timer(waits[i], function(later: any?)
-				if later == nil then
-					return
-				end
-				local now = read_composer(later, pane)
-				if now ~= nil and now.text == "" then
-					attempt(function()
-						later.session:event(pane, { ev = "edit", id = now.id, from = 0, to = 0, text = back, cursor = Ask.utf16_len(back), len = 0, sf = now.sf })
-					end)
-				elseif (now == nil or now.text == back) and i < #waits then
-					look(i + 1)
-				end
-			end)
-		end
-		look(1)
+	if ok and watch ~= nil then
+		watch(function(cx: any): simul.Composer?
+			local field = read_composer(cx, pane)
+			return field
+		end)
 	end
 	return ok, err
 end
@@ -3958,17 +3943,11 @@ local real_verbs = {
 		local field = nil
 		if not asleep then
 			local found, _, dock = read_composer(cx, pane)
-			local away = simul.elsewhere(dock, "send")
+			local away = simul.elsewhere(dock, simul.submit_use(text))
 			if away ~= nil then
 				return false, away
 			end
 			field = if literal then nil else found
-		end
-		if listed == nil or listed.program == nil or listed.program == "omp" then
-			local marked = require("./lib/omp_words").queue_mark(text)
-			if marked ~= nil then
-				return false, marked
-			end
 		end
 		local typed = if field ~= nil then field.text else ""
 		-- The prompt a rewind gave back (lib/rewound.luau), when the card's
@@ -4019,10 +3998,6 @@ local real_verbs = {
 	end,
 	steer = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
-		local marked = require("./lib/omp_words").queue_mark(text)
-		if marked ~= nil then
-			return false, marked
-		end
 		return through_composer(cx, pane, text, function(field: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = field.id, act = "submit", sf = field.sf })
 		end, rewound)
@@ -4033,13 +4008,21 @@ local real_verbs = {
 		-- otherwise): another key would leave the text in omp's field.
 		local OmpKeys = require("./lib/omp_keys")
 		local found, record = pcall(tern.kv.get, "omp_keys")
+		-- The pane's own omp names its keys in its feed; kv holds those of
+		-- whichever omp wrote last.
+		local listed = Model.by_pane(agents, pane)
+		local session = if listed ~= nil then listed.omp_session else nil
+		local feed = if session ~= nil then require("./lib/feed").read_file(tern, session) else nil
+		if type(feed) == "table" and (feed.pane == nil or feed.pane == pane) and type(feed.keys) == "table" then
+			found, record = true, feed.keys
+		end
 		local _, bytes = OmpKeys.typeable(OmpKeys.read(if found then record else nil).follow_up)
 		if bytes == nil then
 			return false, "Simul cannot type omp's follow-up key: send the follow-up in the pane"
 		end
 		return through_composer(cx, pane, text, function(_field: simul.Composer)
 			cx:run(pane, bytes :: string)
-		end, rewound)
+		end, rewound, true)
 	end,
 	-- omp's Edit puts its newest queued message before the composer's text
 	-- (omp 19.8.14 `#restoreEntriesToEditor`: the two joined by a blank line,

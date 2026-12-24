@@ -4036,6 +4036,20 @@ do
 	check("identity_ok: another directory", ok == false and reason ~= nil)
 end
 
+-- Two texts omp records in one millisecond take a receipt each.
+do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "first text"), send_rec("900.b1.2", 5, "second text") }), nil, ctx)
+	world.sends[5] = { { fp = Actions.fingerprint("first text"), at = NOW + 1, state = "taken" }, { fp = Actions.fingerprint("second text"), at = NOW + 1, state = "taken" } }
+	ctx.now = NOW + C.TIME.receipt_timeout_s + 1
+	acks = tick(tick(tick(acks, ctx), ctx), ctx)
+	check("receipts of one millisecond are claimed by their own texts", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.2").status == "sent",
+		ack_of(acks, "900.b1.1").status .. " " .. ack_of(acks, "900.b1.2").status)
+end
+
 -- omp sends the emoji for a typed emoticon: the receipt's words claim the send,
 -- once each, and an older feed without them leaves it unconfirmed.
 do

@@ -1979,20 +1979,34 @@ function simul.composer(tree: any): Composer?
 	return nil
 end
 
--- Why `use` of omp's composer goes wrong now, or nil. omp 19.8 sends a submit
--- and its follow-up key to the subagent it shows (`omp.composer.focus`), to
--- the agent the draft is addressed to (`omp.composer.to`), to a focused /btw
--- note (`omp.editor.btw`) or tangent (its mode row, the only one besides a
--- note's whose click is `interrupt`). Its Esc leaves a subagent, note or
--- tangent and stops no turn, but stops the main turn over an address: "stop"
--- passes that. Its model and thinking keys ("keys") act on the subagent it
--- shows, nothing else here. "send" also refuses while omp takes dictation (the
--- row is red while it records and has no click while it transcribes): it drops
--- a submit then. A tree with none of these, and no tree, gives nil.
-function simul.elsewhere(tree: any, use: ("send" | "stop" | "keys")?): string?
+-- What omp's submit does with `text`: a slash command or code runs, any other
+-- text is a plain message (`simul.elsewhere`).
+function simul.submit_use(text: string): "send" | "run"
+	local C = require("./contracts")
+	return if string.sub(C.composer_body(text, 1), 1, 1) == "/" or C.runs_code(text) ~= nil then "run" else "send"
+end
+
+-- Why `use` of omp's composer goes wrong now, or nil. While omp 19.8 shows a
+-- subagent (`omp.composer.focus`), what you send, recall or edit goes to it.
+-- A draft addressed to an agent (`omp.composer.to`) takes a submit there, and
+-- the words Simul puts back would lose the address. A focused /btw note
+-- (`omp.editor.btw`) or tangent (its mode row, the only one besides a note's
+-- whose click is `interrupt`) takes a plain submit only: commands, code, the
+-- follow-up key and recall still act on the main session. Esc leaves a
+-- subagent, note or tangent and stops no turn, but stops the main turn over
+-- an address. The model and thinking keys act on the subagent omp shows.
+-- While omp takes dictation (the row is red while it records and has no
+-- click while it transcribes) it drops every submit.
+--
+-- `use`: "send" a plain submit, "run" a submit of a command or code, "stop"
+-- Esc, "keys" the model and thinking chords, nil what submits nothing (the
+-- follow-up key, recall, edit). A tree with none of these, and no tree, gives
+-- nil.
+function simul.elsewhere(tree: any, use: ("send" | "run" | "stop" | "keys")?): string?
 	if type(tree) ~= "table" then
 		return nil
 	end
+	local aside = use == "send" or use == "stop"
 	local stack: { any } = {}
 	for _, region in { tree.layer, tree.dock, tree.main } do
 		if type(region) == "table" then
@@ -2012,11 +2026,11 @@ function simul.elsewhere(tree: any, use: ("send" | "stop" | "keys")?): string?
 				-- Only the viewed session matters to them.
 			elseif role == "omp.composer.to" and use ~= "stop" then
 				return "omp's draft is addressed to an agent: clear the address in the pane first"
-			elseif role == "omp.editor.btw" then
+			elseif aside and role == "omp.editor.btw" then
 				return "omp's field is on a side question: go back to the chat in the pane first"
-			elseif role == "omp.composer.mode" and type(props.actions) == "table" and props.actions.click == "interrupt" then
+			elseif aside and role == "omp.composer.mode" and type(props.actions) == "table" and props.actions.click == "interrupt" then
 				return "omp's field is on a tangent: go back to Main in the pane first"
-			elseif use == "send" and role == "omp.composer.dictation" and (props.tone == "error" or props.actions == nil) then
+			elseif (use == "send" or use == "run") and role == "omp.composer.dictation" and (props.tone == "error" or props.actions == nil) then
 				return "omp is taking dictation: finish it in the pane first"
 			end
 		end

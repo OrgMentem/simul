@@ -542,13 +542,25 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 		end
 		return nil
 	end
-	local claimed: { [number]: boolean } = {}
+	-- The sends that claimed a receipt of each time: two of omp's inputs can share
+	-- one millisecond, so a time alone takes no other text's receipt.
+	local claimed: { [number]: { C.Dispatch } } = {}
+	local function taken(receipt: Feed.Receipt): boolean
+		for _, other in claimed[receipt.at] or {} do
+			if receipt.fp == other.text_fp or (other.loose_fp ~= nil and receipt.loose == other.loose_fp) then
+				return true
+			end
+		end
+		return false
+	end
 	local awaited: { [string]: boolean } = {}
 	for other_id, ack in acks do
 		local other = ack.dispatch
 		if other_id ~= id and other ~= nil and other.pane == d.pane then
 			if other.receipt ~= nil then
-				claimed[other.receipt] = true
+				local at = claimed[other.receipt] or {}
+				table.insert(at, other)
+				claimed[other.receipt] = at
 			else
 				awaited[other.text_fp] = true
 			end
@@ -556,13 +568,13 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 	end
 	local floor = d.floor or -1
 	for _, receipt in list do
-		if receipt.fp == d.text_fp and receipt.at > floor and not claimed[receipt.at] then
+		if receipt.fp == d.text_fp and receipt.at > floor and not taken(receipt) then
 			return receipt
 		end
 	end
 	if loose ~= nil then
 		for _, receipt in list do
-			if receipt.loose == loose and receipt.at > floor and not claimed[receipt.at] and not awaited[receipt.fp] then
+			if receipt.loose == loose and receipt.at > floor and not taken(receipt) and not awaited[receipt.fp] then
 				return receipt
 			end
 		end

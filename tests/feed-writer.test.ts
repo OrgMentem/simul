@@ -180,6 +180,10 @@ try {
 	let spawnStdout: string | undefined;
 	// While set, `tern inspect` waits for it (a slow pane list).
 	let inspectHold: Promise<void> | undefined;
+	// The `tern wake` calls; how the lead's pane (16) wakes while it is hibernated; the clock's advance.
+	const wakes: string[] = [];
+	let leadWake: "refused" | "slow" | undefined;
+	let skew = 0;
 	// The lock utility before each spawn's `tern` (command and its arguments).
 	const locks: string[][] = [];
 	// While set, a locked call runs this command under the real lock utility instead of `tern`.
@@ -210,6 +214,7 @@ try {
 	const posted = (session: string) => inboxFiles(session).map(file => record(JSON.parse(fs.readFileSync(file, "utf8"))) as Posted);
 	const taken: Array<{ session: string } & Posted> = [];
 	const takeInbox = (session: string) => {
+		if (session === "lead-session" && leadWake !== undefined) return; // it sleeps
 		for (const file of inboxFiles(session)) {
 			const msg = record(JSON.parse(fs.readFileSync(file, "utf8"))) as Posted;
 			const refused = msg.body.endsWith("refuse me");
@@ -296,8 +301,22 @@ try {
 			}
 			// Pane 31's omp wakes and takes its inbox; pane 32 cannot wake; pane 33 is in window "2".
 			if (args[0] === "wake") {
-				if (args.join(" ") === "wake 31") takeInbox("asleep-lead");
-				else if (args.join(" ") === "wake --window 2 33") takeInbox("asleep-far");
+				wakes.push(args.join(" "));
+				// Pane 35's wake starts and fails later (the clock passes Tern's limit), as does the lead's when `leadWake` is "slow".
+				if (args.at(-1) === "35" || (args.at(-1) === "16" && leadWake === "slow")) {
+					setTimeout(() => { skew += 40_000; }, 300);
+					return { code: 0, stderr: "", stdout: "" };
+				}
+				// A woken omp reads its inbox from then on.
+				const up = (session: string) => {
+					const folder = path.join(dir, "inbox", session);
+					fs.mkdirSync(folder, { recursive: true });
+					// Polled, as its reader does: a watch started now can miss the message.
+					const poll = setInterval(() => takeInbox(session), 100);
+					watchers.push({ close: () => clearInterval(poll) } as fs.FSWatcher);
+				};
+				if (args.join(" ") === "wake 31") up("asleep-lead");
+				else if (args.join(" ") === "wake --window 2 33") up("asleep-far");
 				else return { code: 1, stderr: args.at(-1) === "32" ? "tern: Session file was moved or deleted\n" : "tern: no block\n", stdout: "" };
 				return { code: 0, stderr: "", stdout: "" };
 			}
@@ -309,6 +328,8 @@ try {
 					{ pane: 31, title: "Asleep", hibernated: true, exited: null, omp_session_file: path.join(root, "2026-11-07T00-00-00-000Z_asleep-named.jsonl") },
 					{ pane: 32, title: "Stuck", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_asleep-stuck.jsonl" },
 					{ pane: 33, title: "Far", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_asleep-far.jsonl" },
+					{ pane: 35, title: "Slow", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_asleep-slow.jsonl" },
+					{ pane: 36, title: "Twice", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-taker.jsonl" },
 					{ pane: 34, title: "Ended", exited: 0, cwd: "/work", omp_session_file: "/s/2026-11-07T00-00-00-000Z_ended-session.jsonl" },
 					{ pane: 7, title: "Sender; [世界]", omp_session_file: pane7Session },
 					{ pane: 9, title: "Receiver", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receiver-b.jsonl" },
@@ -317,7 +338,7 @@ try {
 					{ pane: 14, title: "Taker", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-taker.jsonl" },
 					{ pane: 15, title: "Silent", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-silent.jsonl" },
 					// The fixture session's parent (its lineage names "lead-session") and a worker of it.
-					{ pane: 16, title: "LEAD: Ship it", omp_session_file: "/s/2026-11-07T00-00-00-000Z_lead-session.jsonl" },
+					{ pane: 16, title: "LEAD: Ship it", ...(leadWake === undefined ? {} : { hibernated: true }), omp_session_file: "/s/2026-11-07T00-00-00-000Z_lead-session.jsonl" },
 					{ pane: 17, title: "W1: Check the notes", omp_session_file: "/s/2026-11-07T00-00-00-000Z_w1-session.jsonl" },
 					{ pane: 18, title: "Queue", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-queue.jsonl" },
 					{ pane: 19, title: "Renamed", omp_session_file: "/s/renamed.jsonl" },
@@ -1775,6 +1796,17 @@ try {
 	assert.deepEqual(inboxFiles("asleep-stuck"), [], "a message that was not sent does not wait for a later wake");
 	const far = record(record(await messageTool.execute("far", { to: "33", text: "x" })).details);
 	assert.equal(taken.find(item => item.id === far.id)?.session, "asleep-far", "a pane of another window wakes with --window");
+	const clock = Date.now;
+	Date.now = () => clock() + skew;
+	try {
+		await assert.rejects(messageTool.execute("slow", { to: "35", text: "x" }), /could not wake it \(it is still hibernated after 30 s\), so the message was not sent/);
+	} finally { Date.now = clock; }
+	assert.deepEqual(inboxFiles("asleep-slow"), []);
+	const wakesBefore = wakes.length;
+	const twice = record(await messageTool.execute("twice", { to: "36", text: "x" }));
+	assert.equal(record(twice.details).delivered, true);
+	assert.doesNotMatch(JSON.stringify(twice.content), /woke/);
+	assert.equal(wakes.length, wakesBefore, "a live omp of the session takes it, and nothing wakes");
 	await assert.rejects(messageTool.execute("ended", { to: "34", text: "x" }), /has ended, so the message was not sent\. simul_spawn\(resume="ended-session", cwd="\/work"/);
 	const guard = async (command: string) => handlers.get("tool_call")!({ toolName: "bash", input: { command } }, ctx);
 	for (const command of ["tern send 9 text 'hello' && tern send 9 keys enter", "tern send 9 paste 'a\nb'", "tern run 9 'hello'"]) {
@@ -2807,6 +2839,40 @@ try {
 		assert.match(note.message.content, /^<simul-note>\n.*\nYour report to pane 16 was not sent: Pane 16 runs an omp without a current Simul inbox/);
 		assert.deepEqual(note.options, { triggerTurn: false });
 		receiverFeed("lead-session");
+	});
+	await regression("a report to a sleeping lead that does not wake leaves the request open", async () => {
+		const clock = Date.now;
+		for (const [how, ask] of [["refused", "ask20"], ["slow", "ask21"]] as const) {
+			// The worker asks about the request first: its lead's answers then work on it.
+			receiverFeed("lead-session");
+			message("user", `[simul_message id: ${ask}; from: 16; title: LEAD; reply: yes; re: -]\nOne more check.`);
+			message("toolResult", [], { toolName: "simul_message", details: { id: `q-${ask}`, to: 16, expects_reply: true, delivered: true } });
+			message("assistant", [{ type: "text", text: "Asked." }], { stopReason: "stop" });
+			emit("agent_end", {});
+			fs.rmSync(path.join(dir, "lead-session.json"), { force: true });
+			leadWake = how;
+			Date.now = () => clock() + skew;
+			const before = customs.length;
+			try {
+				message("user", `[simul_message id: yes-${ask}; from: 16; title: LEAD; reply: no; re: q-${ask}]\nYes.`);
+				message("assistant", [{ type: "text", text: "Checked." }], { stopReason: "stop" });
+				emit("agent_end", {});
+				await until(() => customs.length > before);
+			} finally {
+				Date.now = clock;
+				leadWake = undefined;
+			}
+			assert.match(customs.at(-1)!.message.content, /Your report to pane 16 was not sent: .*could not wake it/);
+			assert.ok(!appended.some(item => item.customType === "simul-answered" && record(item.data).reply_to === ask), how);
+			// The request is still open: a later turn's report answers it.
+			receiverFeed("lead-session");
+			const mark = taken.length;
+			message("user", `[simul_message id: go-${ask}; from: 16; title: LEAD; reply: no; re: q-${ask}]\nGo on.`);
+			message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+			emit("agent_end", {});
+			await until(() => reports("lead-session", mark).length > 0);
+			assert.equal(reports("lead-session", mark)[0]?.reply_to, ask, how);
+		}
 	});
 	await regression("the inbox gives omp one message at a time as an agent's aside, and refuses a broken one", async () => {
 		const inbox = path.join(dir, "inbox", "fixture");

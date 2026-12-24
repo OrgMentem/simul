@@ -1181,6 +1181,11 @@ function sleepingTarget(sessionFile: string): InboxTarget | undefined {
 	return { feedFile: path.join(FEED_DIR, `${session}.json`), session };
 }
 
+// A message that a hibernated receiver certainly did not get.
+class NotSent extends Error {}
+// Tern's limit for a wake: a pane it still shows hibernated after this did not wake.
+const TERN_WAKE_MS = 30_000;
+
 // A message file goes into its folder as a temp file and a rename in that
 // folder, so the reader reads a whole message or none. Inbox names sort in
 // send order: the time (monotonic in this process), this process, a counter,
@@ -5270,11 +5275,12 @@ export default function simulFeed(pi: FeedApi) {
 	// report passes `ready`, its last check right before the message goes,
 	// with the session that the receiving pane runs then; the report goes
 	// nowhere when that check fails.
-	let sendMessage: ((params: MessageArgs, ready: (session: string, id: string) => boolean) => Promise<unknown>) | undefined;
+	type Ready = (session: string, id: string, woken: boolean) => boolean;
+	let sendMessage: ((params: MessageArgs, ready: Ready) => Promise<unknown>) | undefined;
 	if (pi.registerTool && pi.zod) {
 		const z = pi.zod;
 		const senderTitle = (panes: Obj[], from: string) => clip(str(panes.find(pane => String(pane.pane) === from)?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200);
-		const deliver = async (params: MessageArgs, ready: ((session: string, id: string) => boolean) | undefined, signal?: AbortSignal) => {
+		const deliver = async (params: MessageArgs, ready: Ready | undefined, signal?: AbortSignal) => {
 			const from = process.env.TERN_PANE;
 			if (!from || !/^[0-9]+$/.test(from)) throw new Error("message requires a Tern pane (TERN_PANE is missing).");
 			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
@@ -5293,41 +5299,62 @@ export default function simulFeed(pi: FeedApi) {
 			const expects = params.expects_reply === true;
 			const kind: MessageKind = ready ? "report" : expects ? "request" : params.reply_to !== undefined ? "reply" : "message";
 			// Only a live writer that announces this inbox takes messages (FEED.md §9).
-			// A hibernated pane has none until it wakes: its message waits for it.
-			const asleep = target.hibernated === true;
-			const receiver = asleep ? sleepingTarget(target.omp_session_file) : inboxTarget(target.omp_session_file);
-			if (receiver === undefined && asleep) {
-				throw new Error(`Tern hibernated the agent in pane ${params.to} and its session file names no session, so the message was not sent.`);
+			// A hibernated pane has none unless a second pane runs its session: else wake it first.
+			let receiver = inboxTarget(target.omp_session_file);
+			let wokeAt: number | undefined;
+			if (receiver === undefined && target.hibernated === true) {
+				receiver = sleepingTarget(target.omp_session_file);
+				if (receiver === undefined) {
+					throw new NotSent(`Tern hibernated the agent in pane ${params.to} and its session file names no session, so the message was not sent.`);
+				}
+				if (signal?.aborted) throw new NotSent("Message cancelled before delivery.");
+				try { await wake(params.to, signal); }
+				catch (err) {
+					if (signal?.aborted) throw new NotSent("Message cancelled before delivery.");
+					const why = (err instanceof Error ? err.message : String(err)).trim();
+					throw new NotSent(`Tern hibernated the agent in pane ${params.to} and could not wake it (${why}), so the message was not sent.`);
+				}
+				wokeAt = Date.now();
+				inspected = undefined;
 			}
 			if (receiver === undefined) {
 				throw new Error(`Pane ${params.to} runs an omp without a current Simul inbox (it started before Simul 0.213.0, or it does not load Simul's extension), `
 					+ `so the message was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
 			}
 			if (signal?.aborted) throw new Error("Message cancelled before delivery.");
-			if (ready && !ready(receiver.session, id)) return undefined;
+			if (ready && !ready(receiver.session, id, wokeAt !== undefined)) return undefined;
 			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
 				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
-			if (asleep) {
-				try { await wake(params.to, signal); }
-				catch (err) {
-					// Not woken: take the message back, unless the omp woke by itself and has it.
-					let back = true;
-					try { fs.rmSync(file); }
-					catch (gone) {
-						if (obj(gone)?.code !== "ENOENT") throw gone;
-						back = false;
-					}
-					if (back) {
-						if (signal?.aborted) throw new Error("Message cancelled before delivery.");
-						const why = (err instanceof Error ? err.message : String(err)).trim();
-						throw new Error(`Tern hibernated the agent in pane ${params.to} and could not wake it (${why}), so the message was not sent.`);
-					}
-				}
-				inspected = undefined;
-			}
 			// A woken omp needs as long to start as a spawned one.
-			const within = asleep ? SPAWN_TAKE_MS : 3000;
-			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal, within);
+			const within = wokeAt === undefined ? 3000 : SPAWN_TAKE_MS;
+			let outcome = await inboxReceipt(receiver.feedFile, file, id, signal, within);
+			// `tern wake` only starts the wake, which can still fail: Tern then shows the
+			// pane hibernated again, and nobody reads the message.
+			let awake = wokeAt !== undefined && outcome.kind !== "unread";
+			while (wokeAt !== undefined && outcome.kind === "unread" && !signal?.aborted) {
+				const pane = await inspect(true, signal).then(all => all.find(each => String(each.pane) === params.to), () => null);
+				if (pane === null) break; // no pane list: nothing to tell
+				if (pane?.hibernated === false && pane.exited == null) {
+					awake = true;
+					break;
+				}
+				const left = wokeAt + TERN_WAKE_MS - Date.now();
+				if (left > 0) {
+					outcome = await inboxReceipt(receiver.feedFile, file, id, signal, left);
+					awake = outcome.kind !== "unread";
+					continue;
+				}
+				try { fs.rmSync(file); }
+				catch (gone) {
+					if (obj(gone)?.code !== "ENOENT") throw gone;
+					// Taken just now.
+					outcome = await inboxReceipt(receiver.feedFile, file, id, signal, 0);
+					awake = true;
+					break;
+				}
+				const why = pane === undefined ? "the pane closed" : pane.exited != null ? "its omp ended" : `it is still hibernated after ${TERN_WAKE_MS / 1000} s`;
+				throw new NotSent(`Tern hibernated the agent in pane ${params.to} and could not wake it (${why}), so the message was not sent.`);
+			}
 			if (outcome.kind === "refused") {
 				throw new Error(`Pane ${params.to} did not take message ${id}: ${outcome.reason}. `
 					+ `Check the pane (tern capture ${params.to}) before you send it again.`);
@@ -5339,7 +5366,7 @@ export default function simulFeed(pi: FeedApi) {
 						+ `(an open ask form waits for the user). Do not resend it.`
 					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within ${within / 1000} s. `
 						+ `Do not resend it; if no answer comes, check the pane (tern capture ${params.to}).`;
-			const receipt = asleep ? `${sentence} Tern had hibernated that agent and woke it.` : sentence;
+			const receipt = awake ? `${sentence} Tern had hibernated that agent and woke it.` : sentence;
 			return { content: [{ type: "text", text: receipt }],
 				details: { id, to: Number(params.to), expects_reply: expects, delivered: outcome.kind === "started",
 					...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
@@ -5356,7 +5383,7 @@ export default function simulFeed(pi: FeedApi) {
 				return handed(await deliver(params, undefined, signal), callId, ctx);
 			},
 		});
-		sendMessage = (params: MessageArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
+		sendMessage = (params: MessageArgs, ready: Ready) => deliver(params, ready);
 		// Returns at once. The main session's fold opens the request from the
 		// call (FEED.md `turn.needs_you`); a subagent's call and a call from
 		// inside another call (an eval cell) are not in that session's
@@ -6183,6 +6210,13 @@ export default function simulFeed(pi: FeedApi) {
 			// report's id: the lead's answer to it asks nothing). The id is known before the receipt
 			// wait, so an answer that comes during it still finds it.
 			let refused = false;
+			// What `ready` marked answered, for a woken lead that never got the report.
+			let answered: { at: number; ask: (typeof f.asks)[number] } | undefined;
+			let entry: Obj | undefined; // the `REPORTED` entry not written yet
+			const writeReported = () => {
+				if (entry !== undefined && str(ctx?.sessionManager?.getSessionId?.()) === session) pi.appendEntry?.(REPORTED, entry);
+				entry = undefined;
+			};
 			const refusal = (receiver: string): string | undefined => {
 				if (!leads(receiver, lineage.parent_session)) return "receiver pane runs another session";
 				const why = stale();
@@ -6194,7 +6228,7 @@ export default function simulFeed(pi: FeedApi) {
 				if (failed && f.retryCancelled) return "retry cancelled";
 				return undefined;
 			};
-			const ready = (receiver: string, id: string) => {
+			const ready = (receiver: string, id: string, woken: boolean) => {
 				const why = refusal(receiver);
 				if (why !== undefined) {
 					refused = true;
@@ -6204,8 +6238,14 @@ export default function simulFeed(pi: FeedApi) {
 				reportedTurns.add(key);
 				f.remember(id, false);
 				if (failed) f.failedSeq = ++f.seq;
-				if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
-				pi.appendEntry?.(REPORTED, { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) });
+				const at = replyTo === undefined ? -1 : f.asks.findIndex(item => item.id === replyTo);
+				if (at >= 0) {
+					answered = { at, ask: f.asks[at] };
+					f.asks = f.asks.toSpliced(at, 1);
+				}
+				entry = { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) };
+				// A woken lead may still not get the report: its entry waits for the receipt.
+				if (!woken) writeReported();
 				return true;
 			};
 			let sent: Obj | undefined;
@@ -6214,8 +6254,15 @@ export default function simulFeed(pi: FeedApi) {
 			} catch (err) {
 				// The send may have gone: the turn counts as reported.
 				reportedTurns.add(key);
+				if (!(err instanceof NotSent)) writeReported();
+				// The lead's request is open again.
+				else if (answered !== undefined && !f.closed && str(ctx?.sessionManager?.getSessionId?.()) === session) {
+					f.asks = f.asks.toSpliced(answered.at, 0, answered.ask);
+					f.dirty();
+				}
 				lost(err);
 			}
+			writeReported();
 			if (sent === undefined) return refused ? undefined : skip("not sent");
 			const id = str(obj(sent.details)?.id);
 			if (failed && id !== null) failureReports.add(id);

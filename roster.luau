@@ -4951,6 +4951,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		-- plain text: the block cannot tell omp from another agent, and the
 		-- window sends omp's code through its composer whichever way it is.
 		mode = "steer"
+	elseif mode == nil and prompt ~= nil then
+		-- Simul's own words (a crew's Land) are not in the field, so a choice
+		-- of mode could not send them: they wait for the turn to end.
+		mode = "follow_up"
 	elseif mode == nil then
 		ui.choosing = pane
 		reveal_reply(roster, agent)

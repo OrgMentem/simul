@@ -25,7 +25,8 @@ Each tab shows the member's short name. Its messages appear below the tabs.
 - Tap the header dots on an open crew to see all titles. Select a row to switch tabs.
   The lead's row comes first, and the workers' rows sit under it, indented.
   When the lead never took a worker's report and did not use it, that row has
-  **Land**: it asks the lead to land the worker's work.
+  **Land**: it asks the lead to land the worker's work. A lead that works gets
+  the request when its turn ends.
   Each row has an **×** that closes only that agent. Simul asks before it
   closes the lead, and the workers stay open.
   The list grows down to the reply field as its rows need, then scrolls.

@@ -30,11 +30,13 @@ function Cases.run()
 	H.values[Primary.KEY] = { w = "old-host", at = now, since = now, daemon = true, pid = 31 }
 	H.values.settings = { classify_model = "@smol" }
 	H.values.tern = "/opt/tern"
-	H.files["/test/.omp/run/simul/irc.json"] = "fixture feed"
+	-- The feed file's bytes: each write of the feed changes them.
+	local FEED = "/test/.omp/run/simul/irc.json"
+	H.files[FEED] = "fixture feed 1"
 	H.tern.on = function() end
 	H.tern.pane = { list = function() return { { pane = 7, title = "Review" } } end }
 	H.tern.json.decode = function(text)
-		if text == "fixture feed" then return feed end
+		if string.match(text, "^fixture feed %d+$") then return feed end
 		return json.decode(text)
 	end
 	local prompts = {}
@@ -84,6 +86,7 @@ function Cases.run()
 			replies = replies,
 			steers = steers or {},
 		}
+		H.files[FEED] = "fixture feed " .. feed.seq
 		H.clock += 1000
 		host.tick()
 	end

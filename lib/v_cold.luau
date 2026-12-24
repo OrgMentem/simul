@@ -207,8 +207,7 @@ local function plan_of(s: any, pane: number, f: Cold.Facts): any?
 	if pl ~= nil and (f.summary == nil or pl.summary ~= (f.summary :: Cold.Compaction).id) then s.plan[pane] = nil; return nil end
 	return pl
 end
--- Runs a plan for a held message, in order: the role switch (omp's Ctrl+P,
--- as the menu's, lib/role_switch.luau), the step, then the message. A
+-- Runs a plan for a held message, in order: the step, then the message. A
 -- failure cancels and the message stays in the field.
 local function run_plan(roster: any, pane: number, pending: any, plan: any)
 	local s = state(roster.ui)

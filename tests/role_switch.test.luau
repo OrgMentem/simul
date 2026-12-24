@@ -47,6 +47,28 @@ do
 		and ModelRole.target(roles, "default", "max", "max", nil) == "default · d:max")
 end
 
+-- Whether a switch of `pane` still runs: a second one is then refused, and
+-- else ends at once, as its agent is gone.
+local function busy(pane: number): boolean
+	local refused = false
+	RoleSwitch.start(pane, "slow", { agent = function() return nil end, refuse = function() refused = true end } :: any)
+	return refused
+end
+
+do
+	local sent, notes, toasts = {}, {}, {}
+	local deps: any = {
+		roles = user, keys = keys, press = function(chord: string) table.insert(sent, chord); return true end,
+		agent = function() return { current_model = OPUS, model_role = "default", effort_configured = "low", omp_session = "s" } end,
+		refuse = function(text: string, toast: boolean?) table.insert(notes, text); table.insert(toasts, toast == true) end,
+		now = function() return 0 end, after = function() end, effort = "high",
+	}
+	RoleSwitch.start(29, "high", deps)
+	deps.effort = "max"
+	RoleSwitch.start(29, "max", deps)
+	check("a second pick while a change runs is refused out loud", #sent == 1 and notes[1] == "Level not set: another change is still running" and toasts[1], notes[1])
+end
+
 -- A pane Tern hibernated wakes first, and no press goes by what the list
 -- showed before its omp is back.
 do
@@ -73,7 +95,7 @@ do
 		if fn ~= nil then fn() end
 	end
 	start(31, "slow")
-	check("a switch on a hibernated agent wakes it and presses nothing", #sent == 0 and asked == 1 and RoleSwitch.waking(31) and RoleSwitch.busy(31))
+	check("a switch on a hibernated agent wakes it and presses nothing", #sent == 0 and asked == 1 and RoleSwitch.waking(31) and busy(31))
 	done(nil)
 	tick()
 	check("the list from before the wake moves nothing", #sent == 0 and RoleSwitch.waking(31))
@@ -85,39 +107,39 @@ do
 	check("the first press goes by the live feed", #sent == 1 and sent[1] == "alt+p" and not RoleSwitch.waking(31), table.concat(sent, " "))
 	agent = { current_model = OPUS, model_role = "slow", omp_session = "a" }
 	tick()
-	check("the switch ends on the role", not RoleSwitch.busy(31) and #sent == 1 and #notes == 0)
+	check("the switch ends on the role", not busy(31) and #sent == 1 and #notes == 0)
 
 	start(32, "low", { effort = "low" })
 	done(nil)
 	agent = { current_model = OPUS, model_role = "default", effort_configured = "low", omp_session = "a" }
 	tick()
-	check("an agent that wakes on the level needs no press", #sent == 0 and #notes == 0 and not RoleSwitch.busy(32))
+	check("an agent that wakes on the level needs no press", #sent == 0 and #notes == 0 and not busy(32))
 
 	start(33, "slow")
 	done("the agent did not wake: Session file was moved or deleted")
 	check("a wake that fails ends the switch, with why", notes[1] == "Role not switched: the agent did not wake: Session file was moved or deleted" and #sent == 0
-		and not RoleSwitch.busy(33) and not RoleSwitch.waking(33), notes[1])
+		and not busy(33) and not RoleSwitch.waking(33), notes[1])
 	start(33, "low", { effort = "low" })
 	done(nil)
 	agent = {}
 	tick()
 	tick(RoleSwitch.STEP_S + 1)
-	check("an omp that never reports ends it too", string.find(notes[1] or "", "^Level not set: ") ~= nil and #sent == 0 and not RoleSwitch.busy(33), notes[1])
+	check("an omp that never reports ends it too", string.find(notes[1] or "", "^Level not set: ") ~= nil and #sent == 0 and not busy(33), notes[1])
 	start(33, "slow", { wake = function() return nil end })
-	check("a wake that cannot go leaves no switch behind", not RoleSwitch.busy(33) and not RoleSwitch.waking(33))
+	check("a wake that cannot go leaves no switch behind", not busy(33) and not RoleSwitch.waking(33))
 
 	-- The roster that asked can go before it reads the answer.
 	start(33, "slow")
 	late[1]()
-	check("a wake with no answer ends the switch in time", notes[1] == "Role not switched: the agent did not wake in time" and not RoleSwitch.busy(33) and not RoleSwitch.waking(33), notes[1])
+	check("a wake with no answer ends the switch in time", notes[1] == "Role not switched: the agent did not wake in time" and not busy(33) and not RoleSwitch.waking(33), notes[1])
 	done(nil)
-	check("and its late answer starts nothing", #queue == 0 and #sent == 0 and not RoleSwitch.busy(33))
+	check("and its late answer starts nothing", #queue == 0 and #sent == 0 and not busy(33))
 	start(33, "slow")
 	done(nil)
 	agent = { current_model = OPUS, model_role = "default", omp_session = "b" }
 	tick()
 	late[1]()
-	check("another session opened in the pane meanwhile gets no press", #sent == 0 and #notes == 1 and notes[1] == "Role not switched: its session changed" and not RoleSwitch.busy(33), notes[1])
+	check("another session opened in the pane meanwhile gets no press", #sent == 0 and #notes == 1 and notes[1] == "Role not switched: its session changed" and not busy(33), notes[1])
 	-- Between two presses too: the first moved the role, then a /resume.
 	start(34, "slow")
 	done(nil)
@@ -126,7 +148,7 @@ do
 	local first = #sent
 	agent = { current_model = GLM, model_role = "smol", omp_session = "b" }
 	tick()
-	check("a session opened between two presses gets no press", first == 1 and #sent == 1 and notes[1] == "Role not switched: its session changed" and not RoleSwitch.busy(34), first .. " " .. #sent .. " " .. tostring(notes[1]))
+	check("a session opened between two presses gets no press", first == 1 and #sent == 1 and notes[1] == "Role not switched: its session changed" and not busy(34), first .. " " .. #sent .. " " .. tostring(notes[1]))
 	-- The old feed goes before the pane's new session is known.
 	start(36, "slow")
 	done(nil)
@@ -134,12 +156,12 @@ do
 	tick()
 	agent = { omp_session = "a" }
 	tick()
-	check("a feed that ends between two presses gets no press", #sent == 1 and RoleSwitch.busy(36), tostring(#sent))
+	check("a feed that ends between two presses gets no press", #sent == 1 and busy(36), tostring(#sent))
 	tick(RoleSwitch.STEP_S + 1)
-	check("and the switch ends in time", #sent == 1 and notes[1] == "Could not confirm the role switch" and not RoleSwitch.busy(36), notes[1])
+	check("and the switch ends in time", #sent == 1 and notes[1] == "Could not confirm the role switch" and not busy(36), notes[1])
 	local before = asked
 	start(35, "slow", { agent = function() return { sleep = "asleep", current_model = OPUS, model_role = "default" } end })
-	check("an agent whose session is not known does not wake for a switch", asked == before and #sent == 0 and #notes == 1 and not RoleSwitch.busy(35) and not RoleSwitch.waking(35), notes[1])
+	check("an agent whose session is not known does not wake for a switch", asked == before and #sent == 0 and #notes == 1 and not busy(35) and not RoleSwitch.waking(35), notes[1])
 end
 
 -- The steps: one press, then wait for the feed to show the change.

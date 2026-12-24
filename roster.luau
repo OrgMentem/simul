@@ -5995,7 +5995,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 				-- session the switch began in; a short notice too when that
 				-- field is not in sight: another card is open, or this one draws
 				-- a dialog or no field (lib/v_card.luau answer_area).
-				refuse = function(text: string)
+				refuse = function(text: string, toast: boolean?)
 					local agent = current()
 					local same = agent ~= nil and session ~= nil and session_of(agent) == session
 					if same then
@@ -6003,7 +6003,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					end
 					local on_card = same and C.card_on_screen(roster.ui, pane) and agent.undrawn ~= true
 						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
-					if not on_card then notice(roster, text) end
+					if toast or not on_card then notice(roster, text) end
 					pcall(function() roster.cx:render() end)
 				end,
 				now = function(): number return tern.now() / 1000 end,

@@ -203,7 +203,7 @@ Focus, when a Focus change ends the override, or when you select a dim
 **Follow Focus**.
 
 With following off, a Focus change does not end your choice. Outside the
-Find field, `e` switches between **All** and your last **Choose** selection.
+Find field, `f` switches between **All** and your last **Choose** selection.
 **Follow Focus** turns following back on. **Edit mapping** opens
 [**Settings › Projects › Focus**](settings.md#focus) without changing the
 mapping or whether Simul follows Focus.

@@ -64,7 +64,7 @@ Before you write a new file in a bundle by hand, read the bundle's `owner` in `s
 Kit previews every change, writes it with a journal and can undo it. Use it for moves, removals, denies and new bundles. A change alters what many sessions get: show the preview to the user and get a yes before you apply it.
 
 1. Write the request as JSON and plan it: `echo '{"op": "move", "path": "/abs/skills/x/SKILL.md", "destination": "/abs/@life/.agents"}' | simul kit plan -`
-2. Read the reply: `before`, `after`, `reach`, `lostReach`, `shadowing` and `warnings`. Tell the user what changes.
+2. Read the reply: `before`, `after`, `reach`, `lostReach`, `loses`, `shadowing` and `warnings`. `loses` names each sphere that loses items. Tell the user what changes.
 3. Apply only after the user agrees: `simul kit apply ID EFFECT --yes`, with the `id` and `effect` from the plan.
 4. To reverse it: `simul kit undo ID --yes`.
 

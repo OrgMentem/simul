@@ -89,7 +89,9 @@ path that a sphere holds, omp keeps only the allows that the path also
 has and adds the path's denies. A touch cannot add an allow or take away a deny.
 
 Missing paths, paths outside all spheres and paths inside an attached
-bundle do not change the policy. Normal subagents share the parent
+bundle do not change the policy, except where a
+[project entry](../reference/spheres-file.md#project-entries) covers the
+path: its denies apply. Normal subagents share the parent
 session's policy. Isolated tasks keep their startup policy.
 If omp cannot switch to an allowed model at a touch, it refuses the call.
 See [Known limits](../reference/limits.md#spheres-in-omp) for exceptions.

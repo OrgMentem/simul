@@ -2053,6 +2053,36 @@ do
 	check("midturn: not for the pane you look at", #simul.newly_asking(before, simul.asking({ asking }), { asking }) == 0)
 end
 
+-- A dismissed card and a turn no poll saw work: the turn's end ends the
+-- dismissal, from `agent_finished` or from the turn's time.
+do
+	local function row(state: string, turn_at: number?)
+		return { { pane = 1, state = state, turn_at = turn_at } }
+	end
+	local t = os.time()
+	local idle: simul.Since = { ["1"] = { state = "idle", at = t - 100, seen = t, from = "working", from_at = t - 200 } }
+	for _, snooze in { false, true } do
+		local set = simul.dismiss(idle, 1, nil, nil, snooze)
+		local what = if snooze then "snoozed" else "dismissed"
+		local ended = simul.finish(set, 1, "failed", t + 5)["1"]
+		check("a turn that ends unseen ends a " .. what .. " spell", ended.dismissed == nil and ended.snoozed == nil and ended.at == t + 5 and ended.from == "working" and ended.result == "failed",
+			string.format("at %d dismissed %s result %s", ended.at - t, tostring(ended.dismissed), tostring(ended.result)))
+		local missed = simul.track(set, row("idle", t + 50.5), t + 90)["1"]
+		check("a turn that ran with no window ends a " .. what .. " spell", missed.dismissed == nil and missed.snoozed == nil and missed.at == t + 50 and missed.from == "working",
+			string.format("at %d dismissed %s", missed.at - t, tostring(missed.dismissed)))
+	end
+	local set = simul.dismiss(idle, 1, true)
+	check("a second window's event for the dismissed turn leaves it dismissed", simul.finish(set, 1, "done", t + 1)["1"].dismissed == true)
+	check("an exit is no new turn", simul.finish(set, 1, "exited", t + 50)["1"].dismissed == true)
+	-- Compaction, a resume (omp's empty aborted message is no turn) and a
+	-- handoff's new session leave the turn's time or take it away; a rewind
+	-- moves it back.
+	for what, turn_at in { same = t - 100, rewind = t - 500, ["just before"] = t + 1 } do
+		check("a turn time not after the dismissal (" .. what .. ") keeps it", simul.track(set, row("idle", turn_at), t + 90)["1"].dismissed == true)
+	end
+	check("no turn time keeps it", simul.track(set, row("idle"), t + 90)["1"].dismissed == true)
+end
+
 -- A dismissal or snooze from a card names the spell the card showed, so a late
 -- one does nothing to a newer spell or to a request the card did not show.
 do

@@ -2180,7 +2180,7 @@ local function poll(cx: WindowCx)
 			rows[i] = item
 		end
 		local extra = item :: any
-		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true })
+		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil })
 	end
 	local stored = load_since()
 	if prev == nil then

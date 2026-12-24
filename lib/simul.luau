@@ -249,6 +249,9 @@ export type Since = { [string]: Spell }
 -- is kept, in seconds. Each renewal rewrites the shared `since` map (and the
 -- plugin's whole kv.json); half of KEEP_UNSEEN still keeps a listed pane.
 local SEEN_EVERY = 60
+-- How long after a dismissal a turn's end, or its last message, must come to
+-- be another turn than the one dismissed, in seconds.
+local TURN_UNSEEN = 2
 local KEEP_UNSEEN = 120
 
 export type Counts = { working: number, waiting: number, idle: number }
@@ -329,7 +332,10 @@ function simul.since(raw: any): Since
 end
 
 -- Records when each listed pane entered its current state, and the state it
--- left. Keeps the time of a pane whose state did not change, stamps `now` on a
+-- left. A dismissed or snoozed idle pane whose last message (`turn_at`, the
+-- transcript's) is newer than the dismissal ran a turn no poll saw, also with
+-- no window open: a new idle spell begins. Compaction, a resume and a handoff
+-- write no such message, and a rewind goes back to an older one. Keeps the time of a pane whose state did not change, stamps `now` on a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
 -- may still list a pane this one does not). `watching` is when this window
@@ -362,7 +368,7 @@ end
 --     a safe point mark the spell after another window saw it clear.
 function simul.track(
 	since: Since,
-	panes: { { pane: number, state: string, focused: boolean?, alert: boolean? } },
+	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number? } },
 	now: number,
 	watching: number?
 ): (Since, boolean)
@@ -372,7 +378,21 @@ function simul.track(
 		local key = tostring(row.pane)
 		local entry = since[key]
 		local before = if entry ~= nil then entry.state else nil
-		if entry and entry.state == row.state then
+		local turn_at = row.turn_at
+		if entry ~= nil and entry.state == "idle" and row.state == "idle" and entry.dismissed_at ~= nil
+			and turn_at ~= nil and turn_at >= entry.dismissed_at + TURN_UNSEEN then
+			local at = math.floor(turn_at)
+			out[key] = {
+				state = "idle",
+				at = at,
+				seen = now,
+				from = "working",
+				from_at = at,
+				looked = if row.focused == true then true else nil,
+				alerted = if row.alert == true then true else nil,
+			}
+			changed = true
+		elseif entry and entry.state == row.state then
 			local looked = entry.looked or row.focused == true
 			local marked = entry.alerted == true
 				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and entry.returned ~= true)
@@ -635,6 +655,10 @@ end
 -- again and ended a turn before a poll saw it idle), the pane is stored as
 -- working since the exit, and the next idle spell is a finished turn; in a
 -- spell that came back (`returned`), a new idle spell after a turn begins.
+-- So does one in an idle spell dismissed or snoozed at least TURN_UNSEEN
+-- seconds ago: a turn that began and ended between two polls. A second
+-- window's event for the turn you dismissed comes sooner. Not in a restart's
+-- idle, where `simul.track` judges by the turn's time.
 function simul.finish(since: Since, pane: number, result: string, now: number): Since
 	local key = tostring(pane)
 	local entry = since[key]
@@ -645,7 +669,8 @@ function simul.finish(since: Since, pane: number, result: string, now: number): 
 		out[key] = { state = state, at = now, seen = now, result = result }
 	elseif turn and entry.state == "exited" and entry.held ~= nil then
 		out[key] = { state = "working", at = now, seen = now, from = entry.state, from_at = entry.at, result = result }
-	elseif turn and entry.returned == true then
+	elseif turn and (entry.returned == true or (entry.state == "idle" and entry.restarted ~= true
+		and entry.dismissed_at ~= nil and now - entry.dismissed_at >= TURN_UNSEEN)) then
 		out[key] = { state = entry.state, at = now, seen = now, from = "working", from_at = now, result = result }
 	else
 		local marked = table.clone(entry)

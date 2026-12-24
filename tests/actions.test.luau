@@ -1427,6 +1427,36 @@ do
 	table.insert(world.side_runs[5], { fp = "y", qfp = Actions.fingerprint("other"), at = NOW + 0.3, state = "started", started_at = NOW + 0.4 })
 	local none = ack_of(tick(acks, ctx), "900.b1.1")
 	check("side: another question's run is not the send's", none.status == "confirming" and none.dispatch.command.run == nil, show(none))
+
+	-- omp sends the emoji for a typed emoticon, so the run's `qfp` is not the
+	-- send's: its input's receipt has the send's words. A near question's run
+	-- does not, and the exact question of a later send stays that send's.
+	local function input(world: any, fp: string, words: string, question: string, at: number)
+		world.sends[5] = world.sends[5] or {}
+		table.insert(world.sends[5], { fp = fp, loose = Actions.fingerprint(words), at = at, state = "taken", via = "free" })
+		table.insert(world.side_runs[5], { fp = fp, qfp = Actions.fingerprint(question), at = at, state = "started", started_at = at + 0.1 })
+	end
+	world, ctx, acks = setup("/btw is this right :)")
+	world.unreceipted = true
+	input(world, "20:0000000000000001", "btw that right", "is that right \u{1F642}", NOW + 0.4)
+	local near = ack_of(tick(acks, ctx), "900.b1.1")
+	check("side: an emoticon takes no near question's run", near.status == "confirming" and near.dispatch.command.run == nil, show(near))
+	input(world, "20:0000000000000002", "btw this right", "is this right \u{1F642}", NOW + 0.3)
+	local emoji = ack_of(tick(acks, ctx), "900.b1.1")
+	check("side: omp's emoji for an emoticon is claimed by its words", emoji.status == "sent" and emoji.dispatch.command.run == NOW + 0.3, show(emoji))
+
+	world, ctx, acks = setup("/btw is this right :)")
+	world.unreceipted = true
+	local later = send_rec("900.b1.2", 5, "/btw is this right")
+	later.payload.draft = "900.b1.2"
+	acks = cycle(box({ later }), acks, ctx)
+	input(world, "18:0000000000000003", "btw this right", "is this right", NOW + 0.5)
+	-- A tick looks at the send that waited longest.
+	acks = tick(acks, ctx)
+	ctx.now += 1
+	acks = tick(tick(acks, ctx), ctx)
+	local first, second = ack_of(acks, "900.b1.1"), ack_of(acks, "900.b1.2")
+	check("side: the run of an equal question goes to the send that asked it so", first.dispatch.command.run == nil and second.status == "sent", show(first) .. show(second))
 end
 
 -- Every other command (`/model`, `/switch`, an unknown one, code) ends by

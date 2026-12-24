@@ -2332,13 +2332,15 @@ local STARTED: { [string]: boolean } = { running = true, done = true, failed = t
 -- §4.12), so a /compact typed in the pane with another method is not it.
 -- A side question's runs match by its question's fingerprint (`qfp`, FEED.md
 -- §4.13) when any run that could be the send's has one (writers from
--- 0.393.0); else, as a compaction's, by time, not by text: omp can change
--- the text before its input hook (an emoticon becomes an emoji). A run omp
+-- 0.393.0); else, as a compaction's, by time, not by text. omp turns a typed
+-- emoticon into an emoji before its input hook, so when no `qfp` is the
+-- send's, a run whose input has its words (`worded`, as a receipt's
+-- `loose`) and whose question no other send asks is. A run omp
 -- started beats one it refused (omp runs one compaction and one side
 -- question at a time, so of a send and the same command typed in the pane a
 -- moment apart, the started one is the one that ran); then the newest. Nil
 -- when there is none (yet), or the claimed one left omp's list.
-local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, now: number): any?
+local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, now: number, worded: ((any) -> boolean)?): any?
 	local command = assert(d.command)
 	if command.run ~= nil then
 		for _, run in list do
@@ -2356,11 +2358,17 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 	-- "handoff" (and an old writer's `handoffs` rows read as asked so).
 	local asked = command.asked or (if command.name == "handoff" then "handoff" else nil)
 	local claimed: { [number]: boolean } = {}
+	-- The questions other sends still look for.
+	local awaited: { [string]: boolean } = {}
 	for other_id, ack in acks do
 		local other = ack.dispatch
 		local theirs = if other ~= nil then other.command else nil
-		if other_id ~= id and other ~= nil and other.pane == d.pane and theirs ~= nil and theirs.run ~= nil and (theirs.name == "btw") == side then
-			claimed[theirs.run] = true
+		if other_id ~= id and other ~= nil and other.pane == d.pane and theirs ~= nil and (theirs.name == "btw") == side then
+			if theirs.run ~= nil then
+				claimed[theirs.run] = true
+			elseif theirs.qfp ~= nil then
+				awaited[theirs.qfp] = true
+			end
 		end
 	end
 	-- No floor: the feed was missing at the send.
@@ -2373,16 +2381,23 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 			by_qfp = by_qfp or (side and command.qfp ~= nil and run.qfp ~= nil)
 		end
 	end
-	local found: any? = nil
-	for _, run in eligible do
-		if not by_qfp or run.qfp == command.qfp then
-			local better = found == nil
-				or (STARTED[run.state] and not STARTED[found.state])
-				or (STARTED[run.state] == STARTED[found.state] and run.at > found.at)
-			if better then
-				found = run
+	local function best(mine: (any) -> boolean): any?
+		local found: any? = nil
+		for _, run in eligible do
+			if mine(run) then
+				local better = found == nil
+					or (STARTED[run.state] and not STARTED[found.state])
+					or (STARTED[run.state] == STARTED[found.state] and run.at > found.at)
+				if better then
+					found = run
+				end
 			end
 		end
+		return found
+	end
+	local found = best(function(run) return not by_qfp or run.qfp == command.qfp end)
+	if found == nil and by_qfp and worded ~= nil then
+		found = best(function(run) return not awaited[run.qfp] and worded(run) end)
 	end
 	return found
 end
@@ -2474,7 +2489,18 @@ end
 -- the question back to its composer.
 local function side_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
 	local list, written = side_runs_for(cx, ctx, d.pane)
-	local run: Feed.SideRun? = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now) else nil
+	local loose = d.loose_fp
+	-- A run's `fp` and `at` are those of its input's receipt, which carries
+	-- the words alone.
+	local worded = if loose == nil then nil else function(run: any): boolean
+		for _, receipt in receipts_for(cx, ctx, d.pane) or {} do
+			if receipt.at == run.at and receipt.fp == run.fp then
+				return receipt.loose == loose
+			end
+		end
+		return false
+	end
+	local run: Feed.SideRun? = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now, worded) else nil
 	keep_run(d, run)
 	if run ~= nil and run.state == "started" then
 		return "sent", nil

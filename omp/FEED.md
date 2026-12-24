@@ -863,7 +863,7 @@ topic list belongs to the old session. A real omp 19.5.1 (2026-12-12) wrote `ent
 later gave its `input` but no topic (omp put the text back in the composer).
 omp gives an extension no other event for a side question. Writers before 0.392.0 omit `side_runs`. The writer drops a run
 600 s after it ended; the size guard keeps `side_runs`. A reader claims a run
-as it claims a compaction run (§4.12); when the row has `qfp`, the reader claims by `qfp`, the fingerprint of its own question.
+as it claims a compaction run (§4.12); when the row has `qfp`, the reader claims by `qfp`, the fingerprint of its own question. omp turns a typed emoticon into an emoji before the input, so when no `qfp` is the reader's and its text can hold an emoticon, it takes a row whose receipt (§4.11: the same `fp` and `at`) has the `loose` of that text and whose `qfp` no other pending send asks.
 
 ### 4.14 Composer (lib/simul.luau `prediction`)
 

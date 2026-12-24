@@ -8,12 +8,13 @@ import policy from "../../tests/fixtures/spheres/policy.json";
 import seed from "../../tests/fixtures/spheres/seed.json";
 import focus from "../../tests/fixtures/spheres/focus.json";
 import folder from "../../tests/fixtures/spheres/projects-folder.json";
+import ovnfs from "../../tests/fixtures/spheres/ovnfs.json";
 import {
 	canonicalPath, focusLooks, focusMatches, focusMode, focusView, hasSkippedDeny, isMap, itemDecision, knownModes,
 	type DegradedReason, type Item, type ModelName, type PathClass, type Plan, type Problem, type Raw, type SettingView,
 	type SpheresFile, type UnavailableReason, startState, transition,
 	seedMerge, startOnlyItems, unavailable, updateSpheresFile, validFocus, whichExplain, writeFocus, writeMode,
-	modelAllowed, parseSpheresFile, planPolicy, planStartup, policyState, Refused,
+	modelAllowed, ovnfsSource, ovnfsSources, parseSpheresFile, planPolicy, planStartup, policyState, Refused,
 } from "../src/index.ts";
 
 const text = (x: unknown) => x === null ? null : typeof x === "string" ? x : JSON.stringify(x);
@@ -52,6 +53,10 @@ for (const c of registry.cases) test(`spheres file: ${c.name}`, () => {
 for (const c of membership.cases) for (const q of c.queries) test(`membership: ${q.name}`, () => {
 	const w = whichExplain(q.project, parse(c.file, c.home), c.home);
 	expect({ holding: w.hits.map(({ name, rank }) => ({ sphere: name, rank })), display: w.in_sphere }).toEqual(q.expect);
+});
+
+for (const c of ovnfs.cases) for (const q of c.queries) test(`ovnfs: ${q.name}`, () => {
+	expect(ovnfsSource(q.path, c.mount, ovnfsSources(text(c.state)!))).toBe(q.source);
 });
 
 for (const c of folder.cases) test(`projects folder: ${c.name}`, () => {

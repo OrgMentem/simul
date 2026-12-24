@@ -2127,6 +2127,110 @@ return {
           }
         }
       ]
+    },
+    {
+      "name": "An ovnfs checkout",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "work",
+            "projects_folder": "~/work"
+          },
+          {
+            "name": "checkouts",
+            "projects_folder": "~/checkouts"
+          },
+          {
+            "name": "source",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "example.test/team/*"
+              }
+            ]
+          },
+          {
+            "name": "hand"
+          }
+        ],
+        "placements": {
+          "~/work/placed": "hand"
+        }
+      },
+      "queries": [
+        {
+          "name": "A checkout is in its source folder's sphere and in its own",
+          "project": {
+            "folder": "~/checkouts/fix/src",
+            "anchors": [
+              "~/checkouts/fix/src",
+              "~/work/app/src"
+            ],
+            "remotes": [
+              "https://example.test/team/app"
+            ],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": [
+              "~/checkouts/fix",
+              "~/work/app"
+            ]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "work",
+                "rank": 3
+              },
+              {
+                "sphere": "checkouts",
+                "rank": 3
+              },
+              {
+                "sphere": "source",
+                "rank": 2
+              }
+            ],
+            "display": "work"
+          }
+        },
+        {
+          "name": "A checkout takes its source folder's placement",
+          "project": {
+            "folder": "~/checkouts/p",
+            "anchors": [
+              "~/checkouts/p",
+              "~/work/placed"
+            ],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": [
+              "~/checkouts/p",
+              "~/work/placed"
+            ]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "hand",
+                "rank": 4
+              },
+              {
+                "sphere": "work",
+                "rank": 3
+              },
+              {
+                "sphere": "checkouts",
+                "rank": 3
+              }
+            ],
+            "display": "hand"
+          }
+        }
+      ]
     }
   ]
 }
@@ -8661,6 +8765,163 @@ return {
       },
       "expect": [],
       "probes": [{ "key": "~/work/app", "item": "mcp:notion", "was": "restricted", "now": "allow" }]
+    }
+  ]
+}
+]==],
+	["ovnfs"] = [==[
+{
+  "about": "Find the source folder of a path in an ovnfs checkout from ovnfs's state.",
+  "cases": [
+    {
+      "name": "A state with checkouts",
+      "mount": "/home/user/checkouts",
+      "state": {
+        "version": 6,
+        "bases": [
+          {
+            "id": "b_1",
+            "dir": "/home/user/work/app"
+          },
+          {
+            "id": "b_2",
+            "dir": "/home/user/checkouts/loop"
+          },
+          {
+            "id": "b_3",
+            "dir": "/"
+          }
+        ],
+        "checkouts": [
+          {
+            "name": "fix",
+            "base": "b_1",
+            "git": true,
+            "parent": null
+          },
+          {
+            "name": "fork",
+            "base": "b_1",
+            "git": true,
+            "parent": "s2"
+          },
+          {
+            "name": "notes",
+            "base": "b_1",
+            "git": false,
+            "parent": null
+          },
+          {
+            "name": "orphan",
+            "base": "b_9"
+          },
+          {
+            "name": "loop",
+            "base": "b_2"
+          },
+          {
+            "name": "top",
+            "base": "b_3"
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "The checkout itself",
+          "path": "/home/user/checkouts/fix",
+          "source": "/home/user/work/app"
+        },
+        {
+          "name": "A path below it keeps its place",
+          "path": "/home/user/checkouts/fix/src/a.ts",
+          "source": "/home/user/work/app/src/a.ts"
+        },
+        {
+          "name": "A fork names the first source",
+          "path": "/home/user/checkouts/fork/src",
+          "source": "/home/user/work/app/src"
+        },
+        {
+          "name": "A folder without Git",
+          "path": "/home/user/checkouts/notes",
+          "source": "/home/user/work/app"
+        },
+        {
+          "name": "The mount is no checkout",
+          "path": "/home/user/checkouts",
+          "source": null
+        },
+        {
+          "name": "A name that only starts like a checkout",
+          "path": "/home/user/checkouts/fix-2/src",
+          "source": null
+        },
+        {
+          "name": "A folder outside the mount with a checkout's name",
+          "path": "/home/user/other/fix/src",
+          "source": null
+        },
+        {
+          "name": "The source is not a checkout",
+          "path": "/home/user/work/app/src",
+          "source": null
+        },
+        {
+          "name": "A base that the state does not have",
+          "path": "/home/user/checkouts/orphan",
+          "source": null
+        },
+        {
+          "name": "A source inside the mount",
+          "path": "/home/user/checkouts/loop",
+          "source": null
+        },
+        {
+          "name": "The root folder as the source",
+          "path": "/home/user/checkouts/top/etc",
+          "source": "/etc"
+        }
+      ]
+    },
+    {
+      "name": "Text that is not JSON",
+      "mount": "/home/user/checkouts",
+      "state": "{\"checkouts\": [",
+      "queries": [
+        {
+          "name": "Text that is not JSON names no source",
+          "path": "/home/user/checkouts/fix",
+          "source": null
+        }
+      ]
+    },
+    {
+      "name": "Another shape",
+      "mount": "/home/user/checkouts",
+      "state": {
+        "checkouts": {
+          "fix": "/home/user/checkouts"
+        }
+      },
+      "queries": [
+        {
+          "name": "Another shape names no source",
+          "path": "/home/user/checkouts/fix",
+          "source": null
+        }
+      ]
+    },
+    {
+      "name": "An empty state",
+      "mount": "/home/user/checkouts",
+      "state": {},
+      "queries": [
+        {
+          "name": "An empty state names no source",
+          "path": "/home/user/checkouts/fix",
+          "source": null
+        }
+      ]
     }
   ]
 }

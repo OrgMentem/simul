@@ -192,7 +192,7 @@ A project entry adds denies to one folder. Use this key in each entry:
 
 The entry applies to every path in its folder, also when the folder is in
 no sphere. In a linked Git worktree, the entry of the primary checkout
-applies too. The denies of the entry join the denies of every sphere that
+applies too. In an ovnfs checkout, so does the entry of its source folder. The denies of the entry join the denies of every sphere that
 holds the folder. A project entry has no `allow`.
 
 A session applies the entry when it starts in the folder. It also applies
@@ -289,6 +289,15 @@ path in the primary checkout as the second anchor. For placements,
 check the real project root first, then the primary checkout's root.
 Use the active checkout's Git top-level folder as its project root.
 Outside Git, use the folder itself.
+
+An ovnfs checkout is also in the spheres of its source folder, the folder
+you opened it on. Add the anchors and project roots of the same place in
+the source folder after the checkout's own. Remotes and markers come from
+the checkout. Take the source only from ovnfs's `state.json`, in
+`$OVNFS_STATE` or the `ovnfs` folder of `$XDG_STATE_HOME`
+(`~/.local/state`). Checkouts are the folders in `$OVNFS_MOUNT` or
+`~/checkouts`. If the state does not name the checkout, or its source
+folder is gone, use the checkout alone.
 
 To normalise a path, expand `~/`, resolve `..` and remove repeated slashes,
 `.` segments and trailing slashes. A folder contains its own path and

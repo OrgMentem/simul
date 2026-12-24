@@ -202,6 +202,51 @@ do
 	check("a marker link outside the checkout does not match", #outside.root_entries == 0)
 end
 
+for _, case in cases("ovnfs") do
+	local sources = Spheres.ovnfs_sources(text(J.get(case, "state")))
+	for _, query in J.get(case, "queries").items do
+		local got = Spheres.ovnfs_source(J.get(query, "path"), J.get(case, "mount"), sources)
+		check("ovnfs: " .. J.get(query, "name"), (got or J.null) == J.get(query, "source"), tostring(got))
+	end
+end
+
+do
+	local files = {
+		["/u/checkouts/fix/.git"] = "gitdir: /u/.local/state/ovnfs/git/fix\n",
+		["/u/linked"] = "", ["/u/linked/.git"] = "gitdir: /u/work/app/.git/worktrees/linked\n",
+		["/u/work/app/.git/worktrees/linked/commondir"] = "../..\n",
+		["/u/work/app/.git"] = "", ["/u/work/notes"] = "", ["/u/checkouts/notes"] = "",
+	}
+	local function state(source)
+		files["/u/.local/state/ovnfs/state.json"] = '{"bases":[{"id":"b","dir":"' .. source .. '"},{"id":"n","dir":"/u/work/notes"}],'
+			.. '"checkouts":[{"name":"fix","base":"b"},{"name":"notes","base":"n"}]}'
+	end
+	local reads = 0
+	local fs = {
+		exists = function(path) return files[path] ~= nil end,
+		read = function(path)
+			if string.find(path, "state.json", 1, true) then reads += 1 end
+			return assert(files[path], path)
+		end,
+	}
+	local reg = Spheres.read('{"version":2,"spheres":[{"name":"work","projects_folder":"~/work"}]}', "/u")
+	local function at(path, roots) return Spheres.project_facts(path, nil, fs, reg, roots) end
+	local function shape(facts) return table.concat(facts.anchors, " ") .. " | " .. table.concat(facts.project_keys, " ") end
+	check("an ovnfs checkout without a state is an ordinary folder", shape(at("/u/checkouts/fix/src")) == "/u/checkouts/fix/src | /u/checkouts/fix")
+	state("/u/linked")
+	local roots = {}
+	reads = 0
+	local fix = at("/u/checkouts/fix/src", roots)
+	check("an ovnfs checkout takes its source folder and that folder's primary checkout",
+		shape(fix) == "/u/checkouts/fix/src /u/linked/src /u/work/app/src | /u/checkouts/fix /u/linked /u/work/app", shape(fix))
+	check("an ovnfs checkout is in its source folder's sphere", Spheres.which(fix, reg, "/u").display == "work")
+	local notes = at("/u/checkouts/notes/a", roots)
+	check("an ovnfs checkout without Git takes its source folder", shape(notes) == "/u/checkouts/notes/a /u/work/notes/a | /u/checkouts/notes/a /u/work/notes/a", shape(notes))
+	check("one poll reads the ovnfs state once", reads == 1, tostring(reads))
+	state("/u/gone")
+	check("a checkout whose source folder is gone is an ordinary folder", shape(at("/u/checkouts/fix")) == "/u/checkouts/fix | /u/checkouts/fix")
+end
+
 for _, source in { '[ project ]\n"name" = "example"', "[project]\n'name' = 'example'",
 	[[[project]
 "\u006e\U00000061me" = "example"]] } do

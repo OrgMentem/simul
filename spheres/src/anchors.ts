@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { ANY_PROJECT, type ProjectPolicy, type SpheresFile } from "./spheres-file.ts";
 import { isUnder } from "./paths.ts";
@@ -45,6 +46,7 @@ export function canonicalExisting(p: string): { path: string; exists: boolean } 
 }
 
 const FACT_BYTES = 128 * 1024;
+const OVNFS_BYTES = 4 * 1024 * 1024;
 
 // Undefined means absent. Null means the file exists but cannot safely supply facts.
 export function readText(p: string, limit = FACT_BYTES, within?: string): string | null | undefined {
@@ -83,6 +85,8 @@ export interface Anchors {
 	/** Primary checkout and worktree top, when the path is in a linked git worktree. */
 	worktree: { top: string; primary: string } | null;
 	repo: { top: string; common: string } | null;
+	/** In an ovnfs checkout, the same place in the folder it was opened on. */
+	source?: string;
 	/**
 	 * In a worktree whose gitdir is gone, the same place in the primary checkout that its `.git` file still names.
 	 * Unverified, so it only keeps a project deny: it never places the path or grants an allow.
@@ -135,13 +139,69 @@ function repository(dir: string): { top: string; common: string; worktree: Ancho
 	}
 }
 
-/** The path itself (symlinks resolved) and, in a linked git worktree, the same place in the primary checkout. */
+/**
+ * The place of `p` in the folder that its ovnfs checkout was opened on, from ovnfs's own state file; null for
+ * any other path. The state is the only evidence: a name or a file in the checkout could claim another folder.
+ */
+export function ovnfsSource(p: string, mount: string, sources: ReadonlyMap<string, string>): string | null {
+	if (p === mount || !isUnder(p, mount)) return null;
+	const [name, ...rest] = path.relative(mount, p).split("/");
+	const source = sources.get(name);
+	return source === undefined || isUnder(source, mount) ? null : path.join(source, ...rest);
+}
+
+/** The source folder of each checkout in an ovnfs state file, by checkout name. */
+export function ovnfsSources(text: string): Map<string, string> {
+	const out = new Map<string, string>();
+	try {
+		const state = JSON.parse(text);
+		const dirs = new Map<unknown, unknown>(state.bases.map((b: { id: unknown; dir: unknown }) => [b.id, b.dir]));
+		for (const { name, base } of state.checkouts) {
+			const dir = dirs.get(base);
+			if (typeof name === "string" && typeof dir === "string" && dir.startsWith("/")) out.set(name, dir);
+		}
+	} catch { return new Map(); }
+	return out;
+}
+
+let ovnfsState: { file: string; stamp: string; sources: Map<string, string> } | undefined;
+
+/** ovnfsSource with this machine's ovnfs folders; null also when the source folder is gone. */
+function checkoutSource(real: string): string | null {
+	const env = process.env, home = os.homedir();
+	const mount = canonicalPath(env.OVNFS_MOUNT || path.join(home, "checkouts"));
+	if (!isUnder(real, mount)) return null;
+	const file = path.join(env.OVNFS_STATE || path.join(env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
+	const info = fs.statSync(file, { throwIfNoEntry: false });
+	if (!info) return null;
+	const stamp = `${info.ino} ${info.size} ${info.mtimeMs}`;
+	if (ovnfsState?.file !== file || ovnfsState.stamp !== stamp) {
+		const text = readText(file, OVNFS_BYTES);
+		if (typeof text !== "string") return null;
+		ovnfsState = { file, stamp, sources: ovnfsSources(text) };
+	}
+	const root = ovnfsSource(path.join(mount, path.relative(mount, real).split("/")[0]), mount, ovnfsState.sources);
+	return root !== null && fs.existsSync(root) ? canonicalPath(ovnfsSource(real, mount, ovnfsState.sources)!) : null;
+}
+
+/**
+ * The path itself (symlinks resolved); in a linked git worktree, the same place in the primary checkout; and in
+ * an ovnfs checkout, the anchors of the same place in its source folder.
+ */
 export function anchorsFor(p: string): Anchors {
 	return anchorsOfCanonical(canonicalPath(p));
 }
 
 /** anchorsFor for a path already through canonicalPath. */
 export function anchorsOfCanonical(first: string): Anchors {
+	const own = gitAnchors(first);
+	const source = checkoutSource(first);
+	if (source === null) return own;
+	const from = gitAnchors(source);
+	return { ...own, source, anchors: [...new Set([...own.anchors, ...from.anchors])], ...(from.denyAnchor && { denyAnchor: from.denyAnchor }) };
+}
+
+function gitAnchors(first: string): Anchors {
 	const repo = repository(existingDir(first));
 	const worktree = repo?.worktree ?? null;
 	const stale = repo?.stale;
@@ -193,7 +253,7 @@ const initMarkers: Record<string, true> = { ".git": true, ".git/HEAD": true, ".g
 
 export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"]; kataUnavailable?: true } {
 	const real = canonicalPath(p);
-	const { anchors, repo, worktree, denyAnchor } = newRepo ? { anchors: [real], repo: null, worktree: null, denyAnchor: undefined } : anchorsOfCanonical(real);
+	const { anchors, repo, worktree, denyAnchor, source }: Anchors = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
 	let root = repo?.top ?? real;
 	if (!repo) {
 		try {
@@ -210,8 +270,14 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 			if (typeof toml.project?.name === "string") kata_project = toml.project.name;
 		} catch { kataUnavailable = true; }
 		const markers = new Map<string, string | null>();
+		const keys = worktree ? [root, worktree.primary] : [root];
+		const sourceRoot = source === undefined ? null : checkoutSource(root);
+		if (sourceRoot !== null) {
+			const from = gitAnchors(sourceRoot);
+			keys.push(from.repo?.top ?? sourceRoot, ...(from.worktree ? [from.worktree.primary] : []));
+		}
 		facts = {
-			project_keys: worktree ? [root, worktree.primary] : [root],
+			project_keys: keys,
 			remotes: git && repo ? gitRemotes(repo.common) : [],
 			kata_project,
 			...(kataUnavailable && { kataUnavailable: true as const }),

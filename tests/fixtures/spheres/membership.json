@@ -1063,6 +1063,110 @@
           }
         }
       ]
+    },
+    {
+      "name": "An ovnfs checkout",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "work",
+            "projects_folder": "~/work"
+          },
+          {
+            "name": "checkouts",
+            "projects_folder": "~/checkouts"
+          },
+          {
+            "name": "source",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "example.test/team/*"
+              }
+            ]
+          },
+          {
+            "name": "hand"
+          }
+        ],
+        "placements": {
+          "~/work/placed": "hand"
+        }
+      },
+      "queries": [
+        {
+          "name": "A checkout is in its source folder's sphere and in its own",
+          "project": {
+            "folder": "~/checkouts/fix/src",
+            "anchors": [
+              "~/checkouts/fix/src",
+              "~/work/app/src"
+            ],
+            "remotes": [
+              "https://example.test/team/app"
+            ],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": [
+              "~/checkouts/fix",
+              "~/work/app"
+            ]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "work",
+                "rank": 3
+              },
+              {
+                "sphere": "checkouts",
+                "rank": 3
+              },
+              {
+                "sphere": "source",
+                "rank": 2
+              }
+            ],
+            "display": "work"
+          }
+        },
+        {
+          "name": "A checkout takes its source folder's placement",
+          "project": {
+            "folder": "~/checkouts/p",
+            "anchors": [
+              "~/checkouts/p",
+              "~/work/placed"
+            ],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": [
+              "~/checkouts/p",
+              "~/work/placed"
+            ]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "hand",
+                "rank": 4
+              },
+              {
+                "sphere": "work",
+                "rank": 3
+              },
+              {
+                "sphere": "checkouts",
+                "rank": 3
+              }
+            ],
+            "display": "hand"
+          }
+        }
+      ]
     }
   ]
 }

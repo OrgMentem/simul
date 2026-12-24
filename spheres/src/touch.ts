@@ -461,7 +461,7 @@ function taskCheckouts(worktrees: string): Set<unknown> {
 /**
  * The place of `p` in a task copy, relative to the copy root ("" for the root); null for any other path.
  * A copy is `<worktrees>/t<hex>/m`, or an ovnfs checkout anywhere that a task record names. A checkout
- * with no record, such as one from `ovnfs new`, is an ordinary folder.
+ * with no record, such as one from `ovnfs new`, is an ordinary folder whose anchors include its source (anchors.ts).
  */
 export function taskCopyRelative(p: string, worktrees: string): string | null {
 	const parts = p.split("/");
@@ -492,7 +492,7 @@ export interface PathClass {
 	/** The search root an sphere folder below it came through; null for a touched path. */
 	via: string | null;
 	kind: Kind;
-	/** realpath, task copy mapped to its source, plus the primary-checkout anchor of a linked worktree. */
+	/** realpath, task copy mapped to its source, plus the anchors of a linked worktree's primary checkout and of an ovnfs checkout's source. */
 	anchors: string[];
 	spheres: string[];
 	/** inSphere: the path's allow (CONTRACT §3 rule 3); otherwise []. */

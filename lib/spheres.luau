@@ -1277,6 +1277,81 @@ end
 type MarkerPaths = { [string]: string | false }
 export type RootFacts = { remotes: { string }, root_entries: { string }, kata_project: string?, primary: string?, marker_paths: MarkerPaths? }
 
+-- The place of `path` in the folder that its ovnfs checkout was opened on, nil
+-- for any other path. ovnfs's state is the only evidence: a name or a file in
+-- the checkout could claim another folder.
+function Spheres.ovnfs_source(path: string, mount: string, sources: { [string]: string }): string?
+	if path == mount or not Spheres.under(path, mount) then return nil end
+	local name, rest = string.match(string.sub(path, if mount == "/" then 2 else #mount + 2), "^([^/]+)(.*)$")
+	local source = if name then sources[name] else nil
+	if source == nil or Spheres.under(source, mount) then return nil end
+	return if source == "/" and rest ~= "" then rest else source .. rest
+end
+
+-- The source folder of each checkout in an ovnfs state file, by checkout name.
+-- `decode`: Tern's own JSON decoder, much faster than ojson; both forms work.
+function Spheres.ovnfs_sources(text: string, decode: ((string) -> any)?): { [string]: string }
+	local ok, state = pcall(decode or J.decode, text)
+	local function get(from: any, key: string): any
+		if type(from) ~= "table" then return nil end
+		return if J.is_obj(from) then J.get(from, key) else from[key]
+	end
+	local function list(key: string): { any }
+		local value = if ok then get(state, key) else nil
+		if J.is_arr(value) then return value.items end
+		return if type(value) == "table" and value ~= J.null then value else {}
+	end
+	local dirs: { [string]: string } = {}
+	for _, base in list("bases") do
+		local id, dir = get(base, "id"), get(base, "dir")
+		if type(id) == "string" and type(dir) == "string" and string.sub(dir, 1, 1) == "/" then dirs[id] = Spheres.norm(dir, "") :: string end
+	end
+	local out: { [string]: string } = {}
+	for _, checkout in list("checkouts") do
+		local name, base = get(checkout, "name"), get(checkout, "base")
+		if type(name) == "string" and type(base) == "string" then out[name] = dirs[base] end
+	end
+	return out
+end
+
+type Ovnfs = { mount: string, file: string, sources: { [string]: string }? }
+-- One read of the state for each root cache, so for each poll.
+local ovnfs_of: { [any]: Ovnfs } = setmetatable({}, { __mode = "k" }) :: any
+local ovnfs_text: string?, ovnfs_last: { [string]: string } = nil, {}
+
+-- ovnfs_source with this machine's ovnfs folders; nil also when the source
+-- folder is gone. A caller that keeps an answer for `path` must keep this too:
+-- a checkout's name can come back with another source.
+function Spheres.checkout_source(path: string, fs: any, home: string, by_root: { [string]: RootFacts }?): string?
+	if fs == nil or home == "" then return nil end
+	local host: any = tern
+	local known: Ovnfs? = if by_root then ovnfs_of[by_root] else nil
+	if known == nil then
+		local function env(key: string): string?
+			local value = if host and host.getenv then host.getenv(key) else nil
+			return if value ~= "" then value else nil
+		end
+		known = {
+			mount = Spheres.norm(env("OVNFS_MOUNT") or "~/checkouts", home) or "",
+			file = (env("OVNFS_STATE") or (env("XDG_STATE_HOME") or home .. "/.local/state") .. "/ovnfs") .. "/state.json",
+		}
+		if by_root then ovnfs_of[by_root] = known end
+	end
+	local ovnfs = known :: Ovnfs
+	if ovnfs.mount == "" or path == ovnfs.mount or not Spheres.under(path, ovnfs.mount) then return nil end
+	if ovnfs.sources == nil then
+		local text = read_text(fs, ovnfs.file, 4 * 1024 * 1024)
+		if text ~= ovnfs_text then
+			ovnfs_text = text
+			ovnfs_last = if text then Spheres.ovnfs_sources(text, if host and host.json then host.json.decode else nil) else {}
+		end
+		ovnfs.sources = ovnfs_last
+	end
+	local sources = ovnfs.sources :: { [string]: string }
+	local name = string.match(string.sub(path, #ovnfs.mount + 2), "^[^/]+")
+	return if name and sources[name] and exists(fs, sources[name]) then Spheres.ovnfs_source(path, ovnfs.mount, sources) else nil
+end
+
 -- Use the window's known primary anchor when it has one. A linked checkout
 -- supplies its own root entries, and shares the common repository config.
 function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: SpheresFile, by_root: { [string]: RootFacts }?,
@@ -1365,6 +1440,21 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 	local anchor = counterpart or (if primary then primary .. current_suffix else nil)
 	if anchor and anchor ~= path then table.insert(facts.anchors, anchor) end
 	if primary and primary ~= root then table.insert(facts.project_keys, primary) end
+	-- An ovnfs checkout is also in the spheres of its source folder, with the
+	-- source's own primary checkout when that is a linked one.
+	local source = Spheres.checkout_source(path, fs, reg.home, by_root)
+	local source_root = if source then Spheres.checkout_source(root, fs, reg.home, by_root) else nil
+	if source and source_root then
+		local bare: any = { home = reg.home, markers = {}, has_remotes = false }
+		local from = Spheres.project_facts(source, nil, fs, bare, nil, nil, nil, real_folder)
+		local keys = if source_root ~= source then Spheres.project_facts(source_root, nil, fs, bare, nil, nil, nil, real_folder).project_keys else from.project_keys
+		for _, anchor_path in from.anchors do
+			if not table.find(facts.anchors, anchor_path) then table.insert(facts.anchors, anchor_path) end
+		end
+		for _, key in keys do
+			if not table.find(facts.project_keys, key) then table.insert(facts.project_keys, key) end
+		end
+	end
 	return facts, root_facts.marker_paths
 end
 

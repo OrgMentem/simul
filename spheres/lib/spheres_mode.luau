@@ -497,7 +497,7 @@ local function probe_record(st, path, entry, reg, roots, resolve, marker_cache, 
 		for i, raw in array do
 			if raw ~= path and raw ~= entry.primary then array[i] = observe(raw) or raw end
 		end
-		if array[2] == array[1] then array[2] = nil end
+		if array[2] == array[1] then table.remove(array, 2) end
 	end
 	resolve_derived(facts.project_keys)
 	resolve_derived(facts.anchors)

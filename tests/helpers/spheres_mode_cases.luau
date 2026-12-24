@@ -1049,6 +1049,28 @@ function Cases.run(R)
 			and inherited and inherited.status == "opened" and pending == nil)
 	leave()
 
+	-- A sphere says "0 projects" only once the scan and the remotes are in.
+	local function count_of(name)
+		return Fake.by_key(Fake.by_key(Fake.by_key(draw(), "g-" .. name), "fold"), "count").p.text
+	end
+	local cloned = "/test/just-cloned"
+	remote_config[cloned] = "https://github.com/fresh/app.git"
+	local by_remote = '"auto_adds":[{"kind":"remote","value":"github.com/fresh/*"}]'
+	local read_rows, unread = InventoryHost.read, { gaps = {}, history = {}, host = "fixture", pending = true, unread = true }
+	local none, no_paths = {}, {}
+	InventoryHost.read = function() return none, no_paths, unread end
+	scene(by_remote, { { name = "one", cwd = cloned } })
+	check("no sphere shows a project count before the first scan", count_of("client") == "…" and count_of("destination") == "…")
+	InventoryHost.read = read_rows
+	delay.signals = true
+	draw()
+	flush_probes()
+	check("a sphere that takes a remote waits for the remotes, and one without auto-adds is empty",
+		count_of("client") == "…" and count_of("destination") == "0 projects")
+	finish_paths()
+	check("the count follows the remotes", count_of("client") == "1 project" and count_of("destination") == "0 projects")
+	leave()
+
 	local from_archive, from_past = "/test/other/archive", "/test/other/past"
 	Archive.set({ { file = "/tmp/archive-only.jsonl", at = now, cwd = from_archive, title = "Archive only" } })
 	Past.set({ [from_past] = { { file = "/tmp/claimed.jsonl", at = now, title = "Claimed", cwd = from_past } } })

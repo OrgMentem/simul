@@ -89,7 +89,7 @@ local api = {
 }
 local function finish(i)
 	local snapshot = table.clone(input)
-	snapshot.v, snapshot.gaps = Inventory.VERSION, {}
+	snapshot.v, snapshot.gaps, snapshot.at = Inventory.VERSION, {}, now * 1000
 	payloads["scan" .. i] = snapshot
 	runs[i]({ status = 0, stdout = "scan" .. i })
 end
@@ -99,7 +99,7 @@ assert(Edits.apply(hide_tree, { kind = "hide", path = "/clone/demo", on = true }
 local hide_bytes = J.encode(hide_tree)
 local place_bytes = string.gsub(bytes, '"/explicit":null', '"/explicit":null,"/other":null')
 local first, _, info = Host.read(api, ctx, reg, home, bytes)
-assert(#first == 0 and info.pending and #runs == 1)
+assert(#first == 0 and info.pending and info.unread and #runs == 1)
 finish(1)
 local scanned = by_dir((Host.read(api, ctx, reg, home, bytes)))
 assert(scanned["/clone/demo"] and scanned["/src/demo"])
@@ -107,7 +107,7 @@ local after_hide, _, hide_info = Host.read(api, ctx, Spheres.read(hide_bytes, ho
 local kept = by_dir(after_hide)
 assert(not kept["/clone/demo"] and kept["/src/demo"] and #hide_info.gaps == 0 and #runs == 1)
 local placed, _, place_info = Host.read(api, ctx, Spheres.read(place_bytes, home), home, place_bytes)
-assert(by_dir(placed)["/src/demo"] and place_info.pending and #place_info.gaps == 1 and #runs == 2)
+assert(by_dir(placed)["/src/demo"] and place_info.pending and not place_info.unread and #place_info.gaps == 1 and #runs == 2)
 finish(2)
 local _, _, done_info = Host.read(api, ctx, Spheres.read(place_bytes, home), home, place_bytes)
 assert(not done_info.pending and #done_info.gaps == 0)

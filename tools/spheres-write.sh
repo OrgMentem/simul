@@ -4,7 +4,7 @@
 #        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
 # Exit: 0 complete; 3 held (stdout: pid); 4 changed; 1 error (stdout: cause).
 PATH=/usr/bin:/bin
-tmp= work= held= lock=
+tmp= prior= work= held= lock=
 
 # Canonicalize the parent, then follow links at the leaf, including dangling
 # ones. The last component may be a file that does not exist yet.
@@ -74,6 +74,7 @@ release() {
 		rm -rf "$queue"
 	fi
 	[ -z "$tmp" ] || rm -f "$tmp"
+	[ -z "$prior" ] || rm -f "$prior"
 	[ -z "$work" ] || rm -rf "$work"
 }
 
@@ -309,12 +310,19 @@ check_kit_policy() {
 	message=$("$bun" "$check" "$reg" "$reg" 2>&1) || fail 1 "$message"
 }
 
+# Whether the file still is what this change was computed from.
+unchanged() {
+	if [ "$mode" = absent ]; then [ ! -e "$reg" ]; else cmp -s "$prior" "$reg"; fi
+}
+
 trap release EXIT
 trap 'exit 1' HUP INT TERM
 
 tmp=$3
 mode=$4
 [ -f "$tmp" ] || fail 1 "no temp file $tmp"
+# The prior text is compared more than once, so it stays in a private file.
+prior=$(mktemp "${TMPDIR:-/tmp}/simul-spheres-prior.XXXXXXXX") && cat >"$prior" || fail 1 "could not keep the prior text"
 policy_file "$1" || fail 1 "could not read the stable policy entry"
 reg=$(resolve_path "$selected") || fail 1 "could not follow $selected"
 fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
@@ -324,11 +332,7 @@ lock=$reg.lock
 acquire
 policy_file "$1" || fail 4 ""
 [ "$(resolve_path "$selected")" = "$reg" ] || fail 4 ""
-if [ "$mode" = absent ]; then
-	[ -e "$reg" ] && fail 4 ""
-else
-	cmp -s - "$reg" || fail 4 ""
-fi
+unchanged || fail 4 ""
 if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
 	local $/;
 	my $raw = eval { decode_json(<>) };
@@ -349,7 +353,11 @@ else
 fi
 if [ -n "$5" ]; then
 	PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
-		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || fail 1 "Could not resolve the sphere links"
+		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || {
+			# The resolver reads the file again, so a save since the compare can be what stopped it.
+			unchanged || fail 4 ""
+			fail 1 "Could not resolve the sphere links"
+		}
 fi
 # Spheres file history (slice 15): with the host flag on, record the after-image before the rename and mark it
 # landed after it, both under the lock. A failed record stops the write; a lost mark only delays the commit.
@@ -371,18 +379,38 @@ if [ -f "${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images
 		fail 1 "${image:-could not record the spheres file history}"
 	fi
 fi
-# The policy keeps its mode (0600 when new), and its data and the rename reach the disk.
-perl -MIO::Handle -MPOSIX -e '
-	my ($candidate, $reg) = @ARGV;
+# The policy keeps its mode (0600 when new), and its data and the rename reach the disk. The steps above can take
+# seconds, and an editor holds no lock: the last compare and the rename are one process, after the sync.
+perl -MIO::Handle -MErrno=EEXIST -e '
+	my ($candidate, $reg, $prior, $mode, $selected) = @ARGV;
+	$SIG{__DIE__} = sub { warn @_; exit 1 };
+	sub bytes { open(my $f, "<:raw", $_[0]) or return undef; local $/; return scalar(<$f>) // ""; }
 	my @s = stat $reg;
 	chmod((@s ? $s[2] & 07777 : 0600), $candidate) or die "chmod: $!\n";
 	open(my $f, "<", $candidate) or die "open: $!\n";
 	$f->sync or die "fsync: $!\n";
-' -- "$candidate" "$reg" || fail 1 "could not prepare $candidate"
-# A failed rename removes its own record before the candidate goes (release).
-if ! mv -f "$candidate" "$reg"; then
+	my $conflict = 0;
+	if ($mode eq "absent") {
+		# A link cannot replace a file that appeared.
+		if (link($candidate, $reg)) { unlink $candidate; exit 0; }
+		$conflict = $! == EEXIST || -e $reg || -l $reg; # else a volume with no hard links
+	} else {
+		# A link that now names another file, or one in place of the file, is a change too.
+		my @named = stat $selected;
+		my @now = lstat $reg;
+		my $old = bytes($prior) // die "read $prior: $!\n";
+		my $new = @now && -f _ ? bytes($reg) : undef;
+		$conflict = !(defined($new) && $new eq $old && @named && $named[0] == $now[0] && $named[1] == $now[1]);
+	}
+	exit 4 if $conflict;
+	rename($candidate, $reg) or die "rename: $!\n";
+' -- "$candidate" "$reg" "$prior" "$mode" "$selected"
+status=$?
+if [ "$status" != 0 ]; then
+	# A write that did not happen removes its own record before the candidate goes (release).
 	[ -z "$image" ] || PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" abort "$image" >/dev/null || true
-	fail 1 "could not rename $candidate over $reg"
+	[ "$status" != 4 ] || fail 4 ""
+	fail 1 "could not replace $reg with $candidate"
 fi
 perl -MIO::Handle -MPOSIX -e '
 	my $fd = POSIX::open($ARGV[0], O_RDONLY) // die "open: $!\n";

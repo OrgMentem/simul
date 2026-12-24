@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -340,4 +340,24 @@ describe("simul edit (brief 4C2A)", () => {
 		expect(kept().length).toBe(1);
 		noLock();
 	});
+});
+
+const inProcess = (env: string) => ({ file: spheresFile(), editsDir: editsDir(), home: "/h", env: { PATH: process.env.PATH, EDITOR: env }, out: () => {}, err: () => {} });
+
+test("a save from outside during the write itself stays; the person's text is kept", () => {
+	const mine = `${JSON.stringify({ ...START, note: "mine" }, null, 2)}\n`, outside = `${JSON.stringify({ ...START, note: "outside" })}\n`;
+	for (const first of [true, false]) {
+		fs.rmSync(path.dirname(spheresFile()), { recursive: true, force: true });
+		fs.rmSync(editsDir(), { recursive: true, force: true });
+		if (!first) writeStart();
+		else fs.mkdirSync(path.dirname(spheresFile()), { recursive: true });
+		// The writer syncs its temp file after its compare under the lock: the latest point an editor can save.
+		const sync = fs.fsyncSync;
+		const spy = spyOn(fs, "fsyncSync").mockImplementationOnce(fd => { sync(fd); fs.writeFileSync(spheresFile(), outside); });
+		try { expect(editSpheresFile(inProcess(writes(mine)))).toBe(1); }
+		finally { spy.mockRestore(); }
+		expect(fs.readFileSync(spheresFile(), "utf8")).toBe(outside);
+		expect(kept().map(k => fs.readFileSync(k, "utf8"))).toEqual([mine]);
+		expect(fs.readdirSync(path.dirname(spheresFile()))).toEqual(["spheres.json"]);
+	}
 });

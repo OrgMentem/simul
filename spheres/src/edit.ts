@@ -122,7 +122,7 @@ export function editSpheresFile(io: EditIo): number {
 			if (now === null || before === null ? now !== before : !now.equals(before)) return "changed";
 			if (now !== null && now.equals(Buffer.from(text))) return "same";
 			if (now !== null) rawForWrite(io.file, now.toString("utf8"));
-			withImage(io.file, text, "simul edit", temp => writeTextAtomic(io.file, text, temp));
+			withImage(io.file, text, "simul edit", temp => writeTextAtomic(io.file, text, temp, before));
 			return "wrote";
 		});
 	} catch (e) {
@@ -131,9 +131,12 @@ export function editSpheresFile(io: EditIo): number {
 			keep();
 			return 2;
 		}
-		refused(e.message);
-		keep();
-		return e.code === "lock-busy" ? 3 : 1;
+		if (e.code !== "target-changed") {
+			refused(e.message);
+			keep();
+			return e.code === "lock-busy" ? 3 : 1;
+		}
+		result = "changed";
 	}
 	if (result === "changed") {
 		refused("the spheres file changed during the edit; nothing written; run simul edit again");

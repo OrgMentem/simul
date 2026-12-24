@@ -39,6 +39,8 @@ export interface Journal extends Result {
 	provider_calls?: ProviderCall[];
 	repairs?: Record<string, RepairReceipt>;
 	kit_receipts?: Record<string, string>;
+	/** A save from outside met the Kit policy publish: the step runs on the new text, and receipts keep the old one. */
+	kit_policy_outside?: true;
 	kit_policy?: { scratch: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth">; published?: NodeEvidence };
 	kit_bridge?: MoveBridge;
 }
@@ -631,7 +633,8 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 		applySpheres(change, plan.from, plan.to, at, {
 			move: file,
 			policyEntry: j.kit_bridge?.policy,
-			publish(target, raw) {
+			outside: () => j.kit_policy_outside === true,
+			publish(target, raw, base) {
 				const old = j.kit_policy;
 				if (old && lstat(old.scratch)) {
 					if (!sameInode(old.scratch, old.identity)) throw new Error(`The policy scratch file changed: ${old.scratch}`);
@@ -639,9 +642,9 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				}
 				hook("before:kit-policy");
 				const scratch = path.join(path.dirname(target), `.move-policy-${randomUUID()}.tmp`);
-				const base = readText(target), text = JSON.stringify(raw, null, 2) + "\n";
+				const text = JSON.stringify(raw, null, 2) + "\n";
 				// The spheres file history records this write like any other, so the sweep does not take it for an outside edit.
-				withImageQueue(target, () => {
+				const published = withImageQueue(target, () => {
 					let image: ReturnType<typeof recordIntent> = undefined;
 					let ok: boolean;
 					try { ok = publishText(target, scratch, text, base, mode(lstat(target)!), temp => {
@@ -657,16 +660,23 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 					}); } catch (error) { abortIntent(image); throw error; }
 					// A write that did not rename removes its own record.
 					if (!ok) abortIntent(image);
-					if (!ok) throw new Error(`The spheres file changed: ${target}`);
-					recordLanded(image);
+					else recordLanded(image);
+					return ok;
 				});
+				if (!published) {
+					j.kit_policy_outside = true;
+					save(file, j);
+					return false;
+				}
 				hook("published:kit-policy");
+				return true;
 			},
 			finish(target) {
 				const current = evidence(target);
 				if (!current || !matches(current, j.kit_policy?.published ?? kit.policy)) throw new Error(`The spheres file changed: ${target}`);
 				const receipts = j.kit_receipts ??= {};
-				rebaseKitReceipts(ctx, route, kit, current, receipts, (key, hash) => {
+				// After an outside save the receipts keep the policy that they know, so Undo sees that change.
+				rebaseKitReceipts(ctx, route, kit, j.kit_policy_outside ? kit.policy : current, receipts, (key, hash) => {
 					receipts[key] = hash;
 					save(file, j);
 					hook("prepared:kit-receipt");

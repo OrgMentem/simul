@@ -282,6 +282,31 @@ export function exchange(from: string, to: string) {
 	sync(path.dirname(to));
 	if (path.dirname(to) !== path.dirname(from)) sync(path.dirname(from));
 }
+/** The last step of a write computed from `expected` (null: no file): `temp` takes the place of `file` only while
+ * `file` still holds it. An editor takes no lock, so call this after all other work. False: nothing was written. */
+export function replaceFile(temp: string, file: string, expected: string | Uint8Array | null): boolean {
+	if (expected === null) {
+		try {
+			// A link cannot replace a file that appeared.
+			fs.linkSync(temp, file);
+			fs.unlinkSync(temp);
+			return true;
+		} catch (error) {
+			// Else a volume with no hard links.
+			if (errno(error) === "EEXIST" || exists(file)) return false;
+		}
+	} else {
+		let now: Buffer;
+		try { now = fs.readFileSync(file, { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW }); }
+		catch (error) {
+			if (errno(error) === "ENOENT" || errno(error) === "ELOOP") return false;
+			throw error;
+		}
+		if (!now.equals(Buffer.from(expected))) return false;
+	}
+	fs.renameSync(temp, file);
+	return true;
+}
 export function publishText(file: string, temp: string, text: string, expected: string | undefined, perms: number, staged?: (path: string) => void,
 	allocated?: (fd: number) => void) {
 	const fd = fs.openSync(temp, "wx", 0o600);

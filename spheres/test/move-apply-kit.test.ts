@@ -364,3 +364,30 @@ test("Undo of a project deny still works after its folder moves", () => {
 	expect(kit(["undo", deny.id, "--yes"]).phase).toBe("done");
 	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).projects).toBeUndefined();
 });
+
+test.each([false, true])("a save from outside during the move's spheres write stays, and the step runs on it (Kit: %j)", withKit => {
+	f = fixture();
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	if (withKit) {
+		const kit = kitCommand(f), setup = kit(["plan", "-"], { op: "setup-folder" });
+		kit(["apply", setup.id, setup.effect, "--yes"]);
+	}
+	const move = f.plan();
+	// An editor saves after the writer syncs its temp file, the last step before its compare.
+	const save = path.join(f.root, "outside-save.ts");
+	put(save, `const fs = require("node:fs"), path = require("node:path"), file = ${JSON.stringify(f.spheres)};
+const sync = fs.fsyncSync;
+let saved = false;
+fs.fsyncSync = (fd: number) => {
+	sync(fd);
+	if (saved || !fs.readdirSync(path.dirname(file)).some((name: string) => name.endsWith(".tmp"))) return;
+	saved = true;
+	fs.writeFileSync(file + ".swp", JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), note: "typed" }));
+	fs.renameSync(file + ".swp", file);
+};`);
+	f.env.BUN_OPTIONS = `--preload=${save}`;
+	expect(f.apply(move)).toMatchObject({ outcome: "success", failed: [] });
+	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+	expect(policy.note).toBe("typed");
+	expect(policy.spheres[0].projects_folder).toBe(f.to);
+});

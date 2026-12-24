@@ -280,6 +280,65 @@ out=$(sh "$SCRIPT" "$consentdir/kit/spheres.json" "$consentdir/kit/spheres.json.
 rc=$?
 check "a linked parent folder still asks for host consent" $([ "$rc" = 1 ] && [ "$out" = "No local consent to change $consentdir/real/spheres.json" ] && [ "$(cat "$consentdir/real/spheres.json")" = "$policy" ] && echo 0 || echo 1)
 
+# An editor takes no lock: it can save while the writer records history, long after the first compare. The writer's
+# wait for the history queue holds that window open.
+(
+	export HOME=$tmp/history-home
+	mkdir -p "$HOME/.bun/bin" && ln -s "$(command -v bun)" "$HOME/.bun/bin/bun"
+	q=$XDG_STATE_HOME/simul/kit-journal/policy-images
+	mkdir -p "$q"
+	echo '{"version":1,"snapshot":"x"}' >"$q/enabled"
+	# window MODE: a write waits for the queue; "$@" runs as the outside program; rc is the writer's exit.
+	window() {
+		mode=$1; shift
+		sleep 30 &
+		holder=$!
+		sh "$SCRIPT" --lock "$q/queue.lock" "$holder" 100
+		t=$(newtmp '{"version":2,"owner":"tools","spheres":[{"name":"board"}]}')
+		if [ "$mode" = absent ]; then sh "$SCRIPT" "$window_reg" "$window_reg.lock" "$t" absent </dev/null & else
+			sh "$SCRIPT" "$window_reg" "$window_reg.lock" "$t" present <"$tmp/start" & fi
+		writer=$!
+		for (( i=0; i<1000; i++ )); do
+			compgen -G "$q/.spheres-lock.*" >/dev/null && break
+			sleep 0.01
+		done
+		"$@"
+		rm -rf "$q/queue.lock"
+		wait "$writer"
+		rc=$?
+		kill "$holder"; wait "$holder" 2>/dev/null
+	}
+	save() { printf '%s\n' "$outside" >"$reg.swp" && mv "$reg.swp" "$reg"; }
+	left() { ls -A "$dir" "$q" | grep -cE '\.tmp$|^[0-9]+\.json$|spheres-write|lock'; }
+	outside='{"version":2,"owner":"tools","spheres":[{"name":"typed"}]}'
+	printf '%s\n' '{"version":2,"owner":"tools","spheres":[]}' >"$tmp/start"
+	mkdir -p "$tmp/private"
+	export TMPDIR=$tmp/private
+	window_reg=$reg
+
+	cp "$tmp/start" "$reg"
+	before=$(left)
+	window present save
+	check "a save during the history record: exit 4 and the save stays ($rc)" $([ "$rc" = 4 ] && [ "$(cat "$reg")" = "$outside" ] && echo 0 || echo 1)
+	check "a save during the history record: no record, temp file or lock left" $([ "$(left)" = "$before" ] && [ -z "$(ls -A "$TMPDIR")" ] && echo 0 || echo 1)
+
+	rm -f "$reg"
+	window absent save
+	check "a file made during a first write: exit 4 and that file stays ($rc)" $([ "$rc" = 4 ] && [ "$(cat "$reg")" = "$outside" ] && echo 0 || echo 1)
+
+	rm -f "$reg"
+	window absent true
+	check "a first write with history still creates the file ($rc)" $([ "$rc" = 0 ] && [ -f "$reg" ] && [ -z "$(ls -A "$TMPDIR")" ] && echo 0 || echo 1)
+
+	cp "$tmp/start" "$tmp/one.json"; cp "$tmp/start" "$tmp/two.json"
+	window_reg=$dir/repointed.json
+	ln -s "$tmp/one.json" "$window_reg"
+	window present ln -sfn "$tmp/two.json" "$window_reg"
+	check "a link that names another file by the time of the rename: exit 4, both files stay ($rc)" $([ "$rc" = 4 ] && cmp -s "$tmp/one.json" "$tmp/start" && cmp -s "$tmp/two.json" "$tmp/start" && echo 0 || echo 1)
+	rm -f "$q/enabled"
+	exit $fail
+) || fail=1
+
 # The Luau wrapper holds the shared JSON fixtures, byte for byte.
 check "tests/fixtures/spheres/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/spheres/wrap.sh | cmp -s - tests/fixtures/spheres/fixtures.luau && echo 0 || echo 1)
 

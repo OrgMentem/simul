@@ -337,8 +337,10 @@ See [Kit list commands](../guide/spheres-in-omp.md#kit-list-commands).
    compare the bytes with the original. Stop if they differ.
 6. Change only your own keys.
 7. Write a temporary file in the same folder with two-space indents and a final newline.
-8. Rename it over the real file.
-9. Once you hold the main lock, remove it on every exit, even if the bytes differ.
+8. An editor takes no lock, so compare again with the original just before the next step. Stop if they differ.
+   For a new file, do not replace a file that appeared.
+9. Rename it over the real file.
+10. Once you hold the main lock, remove it on every exit, even if the bytes differ.
 
 With [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file),
 you can edit the whole text. The command keeps the keys and values

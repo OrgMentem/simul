@@ -2285,7 +2285,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- A finished start has no draft. Save the closed form before its ack goes.
 				save_now(roster)
 			elseif status ~= "done" then
-				roster.cx:toast("error", "Simul could not open the new agent", detail or status)
+				-- No form holds the message now (Esc, ×, a reload): give it back.
+				copy_text(roster, record.payload and record.payload.prompt)
+				roster.cx:toast("error", "Simul could not open the new agent", (detail or status) .. ". Your message is on the clipboard.")
 			end
 			-- The new agent's card drops in where it lands: the feedback of a
 			-- start (user, 2026-11-09, C11), so no notice says so.
@@ -2395,9 +2397,9 @@ local function sync_acks(roster: Roster, now: number): boolean
 					else (if record.act == "recall" then "" else "not sent: ") .. "Simul reloaded",
 			}
 			-- A take-back's id is no draft's: `absorb` finds its row.
-			if unanswered or record.act == "recall" then
+			if unanswered or record.act == "recall" or record.act == "start" then
 				-- The same bookkeeping as for the window's own failure: the
-				-- notice, the draft, the answer's card.
+				-- notice, the draft, the answer's card, a start's message.
 				absorb(roster, record.id, ack)
 			else
 				for _, draft in roster.ui.drafts do
@@ -8182,22 +8184,27 @@ local function dump(roster: Roster): any
 end
 
 -- Adopts the outbox a previous generation of this block left: only the
--- records whose sends are still in flight stay (their acks are still coming);
--- the new generation's records are never handled by older ones.
+-- records whose sends are still in flight stay (their acks are still coming),
+-- and a start's, which gives its message back if it fails; the new
+-- generation's records are never handled by older ones.
 local function adopt_outbox(roster: Roster)
 	local ok, raw = pcall(tern.kv.get, C.out_key(roster.pane))
 	if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.records) == "table" then
 		for _, record in raw.records do
 			if type(record) == "table" and type(record.id) == "string" and type(record.gen) == "string" and type(record.act) == "string" and type(record.at) == "number" then
+				local keep = record.act == "start"
 				for _, draft in roster.ui.drafts do
 					-- A take-back names the queued send it is for.
 					local recalls = if record.act == "recall" and record.pane == draft.pane and type(record.payload) == "table"
 						then record.payload.draft else nil
-					local mine = draft.id == record.id or (type(recalls) == "string" and Reply.owns(draft, recalls))
-					if mine and #roster.outbox < C.LIMIT.out_records then
-						if recalls ~= nil then draft.recalling = recalls end
-						table.insert(roster.outbox, record :: C.Action)
+					if type(recalls) == "string" and Reply.owns(draft, recalls) and #roster.outbox < C.LIMIT.out_records then
+						draft.recalling = recalls
+						keep = true
 					end
+					keep = keep or draft.id == record.id
+				end
+				if keep and #roster.outbox < C.LIMIT.out_records then
+					table.insert(roster.outbox, record :: C.Action)
 				end
 			end
 		end

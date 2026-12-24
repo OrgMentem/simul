@@ -240,6 +240,41 @@ function Cases.run(R)
 	tap("sheet-cancel")
 	settle()
 	Past.set({})
+
+	-- A start that fails with no form for it (Esc, ×, a reload) gives the
+	-- message back: the clipboard, and the toast says so.
+	local copied, said = nil, nil
+	local copy_was, toast_was = (H.cx :: any).copy, H.cx.toast
+	;(H.cx :: any).copy = function(_self, text) copied = text end
+	H.cx.toast = function(_self, _level, _title, body) said = body end
+	local function start_then_leave(message)
+		ui.sheet, ui.leaving, ui.page = nil, nil, nil
+		tap("new-here", "/work/papyrus")
+		local form = ui.sheet
+		TextEdit.set(Route.extra(form).form.prompt, message)
+		tap("sheet-do")
+		local started = Route.extra(form).pending
+		tap("sheet-cancel")
+		settle()
+		copied, said = nil, nil
+		return started
+	end
+	local failed = { status = "failed", detail = "no folder", gen = "window", at = os.time() }
+	R.absorb(r, start_then_leave("a long first message"), failed)
+	check("a start that fails after Esc puts the message on the clipboard", copied == "a long first message" and said == "no folder. Your message is on the clipboard.", tostring(copied) .. " / " .. tostring(said))
+
+	local kept = start_then_leave("kept over a reload")
+	R.flush(r)
+	table.clear(r.outbox)
+	local stored = nil
+	for _, value in H.values do
+		if type(value) == "table" and type(value.records) == "table" then stored = value end
+	end
+	check("the start's record is stored", stored ~= nil and #stored.records > 0)
+	R.adopt_outbox(r)
+	R.absorb(r, kept, failed)
+	check("a start that fails after a reload gives the message back", copied == "kept over a reload", tostring(copied))
+	;(H.cx :: any).copy, H.cx.toast = copy_was, toast_was
 end
 
 return Cases

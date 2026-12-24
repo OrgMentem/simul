@@ -4396,7 +4396,7 @@ local real_verbs = {
 			return false, blocked
 		end
 		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
-		local started, err = pcall(tern.process.run, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
 				if idle and result.status == 5 and not result.timed_out then
 					-- Not shown idle: its row works until the host half's next
@@ -4464,7 +4464,7 @@ local real_verbs = {
 			return false, "the host half has not found the Tern CLI"
 		end
 		local args = { "/bin/sh", "-c", CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane) }
-		local started, err = pcall(tern.process.run, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
 				return

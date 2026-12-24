@@ -27,7 +27,7 @@ Read one JSON object from standard input. Simul runs the program with no argumen
 In a describe call, `dirs` and `forge` are empty. Set `label`, `icon`, `title`, `every`, `wants` and `options` in the answer. Include `"forge": {}` to offer **Forge** counts.
 
 Simul sets `PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:~/.local/bin` in the environment it gives the program, with `~` expanded.
-Each call has 30 seconds. Simul runs up to four programs at once and one call per provider. It gives the free slot to the provider that has waited longest.
+Each call has 30 seconds. Then Simul stops the program and the processes in its process group. When the program exits, Simul reads its answer and does not wait for processes that it left in the background. Simul runs up to four programs at once and one call per provider. It gives the free slot to the provider that has waited longest.
 See [When Simul calls it](layer-providers.md#when-simul-calls-it) for timing and failure handling.
 
 ## The answer

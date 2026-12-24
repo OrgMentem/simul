@@ -324,7 +324,7 @@ local function start_check(api: any, now: number, asked: boolean)
 		pcall(Kv.shared, api, Update.KEY, record)
 		if retry and answer == "yes" then S.retry_record = record end
 	end
-	local started = pcall(api.process.run, argv, { timeout_ms = Update.CHECK_MS, env = env(api) }, function(result: any)
+	local started = pcall(require("./deadline").run, api, argv, { timeout_ms = Update.CHECK_MS, env = env(api) }, function(result: any)
 		finish(if type(result.stdout) == "string" then result.stdout else "")
 	end)
 	if not started then finish("") end

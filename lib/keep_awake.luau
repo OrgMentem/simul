@@ -185,7 +185,7 @@ function Keep.look(rt: any, api: any, cli: string?, window: string, rows: { any 
 	local batch = pins
 	busy = true
 	-- `cwd`: the plugin's folder may be gone (an update, a removal).
-	local started_ok, why = pcall(rt.process.run, args, { timeout_ms = Keep.TIMEOUT_S * 1000, cwd = "/" }, function(result: any)
+	local started_ok, why = pcall(require("./deadline").run, rt, args, { timeout_ms = Keep.TIMEOUT_S * 1000, cwd = "/" }, function(result: any)
 		-- A new tenure took over.
 		if pins ~= batch then return end
 		busy = false

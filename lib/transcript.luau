@@ -88,8 +88,9 @@ fi
 if [ -z "$st" ]; then printf '@@ gone\n'; exit 0; fi
 size=${st%% *}
 id=${st#* }
-dir=$(mktemp -d) || exit 1
+dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-reader.XXXXXX") || exit 1
 trap 'rm -rf "$dir"' EXIT
+trap 'exit 1' HUP INT TERM
 restart=0; gap=0; skip=0
 start=$offset
 if [ "$id" != "$seen" ] || [ "$offset" -lt 0 ] || [ "$offset" -gt "$size" ]; then
@@ -311,6 +312,20 @@ end
 -- A state for a file not read yet.
 function Transcript.start(path: string): ReadState
 	return { path = path, offset = -1, id = nil, size = 0 }
+end
+
+-- A reader that was killed outright leaves its folder, with up to
+-- `progress_first_bytes` of a session in it. Older ones go once per host VM,
+-- by a `find` that nobody waits for. A live read is done in seconds.
+local SWEEP = [==[
+find "${TMPDIR:-/tmp}/" -maxdepth 1 -type d -name 'simul-reader.??????' -mmin +5 -exec rm -rf {} + </dev/null >/dev/null 2>&1 &
+]==]
+local swept = false
+
+function Transcript.sweep(run: (...any) -> ...any)
+	if swept then return end
+	swept = true
+	pcall(run, { "/bin/sh", "-c", SWEEP }, { timeout_ms = 10000 }, function() end)
 end
 
 -- The reader's argv for the next read: `sh -c` with a byte cap on the read, a

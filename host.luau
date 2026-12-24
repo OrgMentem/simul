@@ -2117,8 +2117,9 @@ kick_extract = function()
 	local began = tern.now()
 	extracting = true
 	Proc.last_read = pane
+	Transcript.sweep(tern.process.run)
 	local started, err = pcall(function()
-		tern.process.run(Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
 			local function done()
 				extracting = false
 				if wanted ~= nil and link.want_blocks == wanted then
@@ -2544,7 +2545,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 	end
 	versions_busy = true
 	local started, err = pcall(function()
-		tern.process.run(args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			versions_busy = false
 			if result.status ~= 0 or result.timed_out then
 				-- The panes' last looks stand; these are looked at again in 30 s.
@@ -2691,6 +2692,8 @@ local BACKGROUND_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; shift
 err=$(mktemp) || exit 1
+trap 'rm -f "$err"' EXIT
+trap 'exit 1' HUP INT TERM
 for k in "$@"; do
   if out=$("$cli" inspect --window "$k" --json 2>"$err"); then
     printf '@@ [%s] ' "$k"
@@ -2700,7 +2703,6 @@ for k in "$@"; do
     printf '@@- [%s]\n' "$k"
   fi
 done
-rm -f "$err"
 ]==]
 
 -- Pins one window's panes in Needs you against hibernation
@@ -2816,7 +2818,7 @@ function Proc.look_closed(info: any, started_s: number)
 	Proc.closed_busy = true
 	local others_at = os.time()
 	local started = pcall(function()
-		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
 			-- An answer for windows that have changed since is not this
 			-- layout's: its panes count for nothing live.
@@ -2900,7 +2902,7 @@ local function run_background(asked: boolean)
 	-- under: one that started before they changed leaves the next look due.
 	local launched, launched_s = tern.now(), os.time()
 	local started, err = pcall(function()
-		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			background_busy = false
 			background_at = if Proc.closed_layout_at > launched then -math.huge else tern.now()
 			if result.status ~= 0 then
@@ -3273,7 +3275,12 @@ local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { bus
 	end
 	job.busy = true
 	local started, err = pcall(function()
-		tern.process.run(argv, { stdin = stdin, timeout_ms = if args[1] == "repos" then 3000 else LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		-- `repos` is one Perl process with its own, shorter deadline.
+		local opts = { stdin = stdin, timeout_ms = if args[1] == "repos" then 3000 else LAYERS_TIMEOUT_MS }
+		local run = if args[1] == "repos" then tern.process.run else function(a, o, done)
+			require("./lib/deadline").run(tern, a, o, done)
+		end
+		run(argv, opts, function(result: ProcessResult, _cx: any)
 			job.busy = false
 			if result.status ~= 0 or result.timed_out then
 				if result.timed_out and on_timeout ~= nil then on_timeout() end
@@ -3391,7 +3398,7 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 		end
 	end
 	local started, err = pcall(function()
-		tern.process.run({ entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, finish)
+		require("./lib/deadline").run(tern, { entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, finish)
 	end)
 	if started and full then Layers.run_started(id, options) end
 	if not started then
@@ -3449,7 +3456,7 @@ wait "$pid"
 			warn_once("list:" .. dir, "cannot list", dir)
 		end
 	end
-	local ok, err = pcall(tern.process.run, { "/bin/sh", "-c", script, "simul-list", config, state }, { timeout_ms = 5000 }, function(result: ProcessResult)
+	local ok, err = pcall(require("./lib/deadline").run, tern, { "/bin/sh", "-c", script, "simul-list", config, state }, { timeout_ms = 5000 }, function(result: ProcessResult)
 		Providers.listing = false
 		apply(config, result.stdout, Providers.take_programs)
 		apply(state, result.stderr, Providers.take_pushed)
@@ -4447,7 +4454,11 @@ function Probing.run(mode: string, args: { string }, cwd: string, timeout_ms: nu
 	local wrapped: { string } = { "/bin/bash", "-c", Probing.Move.PROBE_CARRIER, "sh", receipt }
 	table.move(argv, 1, #argv, #wrapped + 1, wrapped)
 	local started, err = pcall(function()
-		tern.process.run(wrapped, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
+		-- A removal is left to finish: a stop part way leaves half a tree.
+		local run = if mode == "remove" then tern.process.run else function(a, o, finish)
+			require("./lib/deadline").run(tern, a, o, finish)
+		end
+		run(wrapped, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
 			if generation ~= Probing.generation then return end
 			if not primary.owns() then Probing.reset(); return end
 			local ok, failure = pcall(function()

@@ -80,12 +80,22 @@ refuse_own_filter() {
 	fi
 }
 
+# The time limit of a look (lib/deadline.luau) stops the script's group with
+# TERM. Its folders go then too, and so does a `limited` call, which is in a
+# group of its own that the TERM does not reach.
+scratch= base= limited_group=
+cleanup() {
+	[ -z "$limited_group" ] || kill -KILL -- "-$limited_group" 2>/dev/null
+	[ -z "$scratch" ] || /bin/rm -rf -- "$scratch"
+	[ -z "$base" ] || /bin/rm -rf -- "$base"
+}
+trap cleanup EXIT
+trap 'exit 143' HUP INT TERM
+
 # A folder for the ovnfs calls' output, removed when the script exits.
-scratch=
 scratch_dir() {
 	[ -z "$scratch" ] || return 0
 	scratch=$(mktemp -d "${TMPDIR:-/tmp}/simul-probe.XXXXXX") || return 1
-	trap '/bin/rm -rf -- "$scratch"' EXIT
 }
 
 # Runs a command for at most OVNFS_SECONDS (then TERM, and KILL a second
@@ -96,6 +106,7 @@ limited() {
 	local began=$SECONDS
 	/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@" >"$scratch/out" 2>"$scratch/err" &
 	local pid=$!
+	limited_group=$pid
 	rm -f -- "$scratch/late"
 	# The signals do not depend on the mark: a full disk still stops the call.
 	(sleep "$OVNFS_SECONDS" && { : >"$scratch/late"; kill -TERM -- "-$pid"; sleep 1; kill -KILL -- "-$pid"; }) >/dev/null 2>&1 &
@@ -112,6 +123,7 @@ limited() {
 		kill -KILL -- "-$pid" 2>/dev/null
 		status=124
 	fi
+	limited_group=
 	return $status
 }
 

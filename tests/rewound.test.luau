@@ -167,6 +167,8 @@ do
 	check("an omp without the pen says so", pen == nil and why == "its omp has no Edit & resend: update omp", why)
 	pen, _, why = Rewound.target({ main = { c = {} } }, read, "x")
 	check("a pane with no message of yours says so", pen == nil and why == "its pane shows no message of yours", why)
+	pen, _, why = Rewound.target(top, read, "\u{1F4F7} #1 Old omp")
+	check("a message with an image chip says why", pen == nil and why == "its newest message holds an attachment: edit it in the pane", why)
 	-- A resend's check: omp left the message once its newest one is another.
 	top.main.c[5] = nil
 	check("left: the newest message is the held one, so omp did not rewind", not Rewound.left(top, read, "Second prompt"))

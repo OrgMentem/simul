@@ -34,6 +34,12 @@ function Daemon.reset()
 	written = nil
 end
 
+-- Whether the daemon's list `raw` holds `pane`: it is not closed, also when a
+-- window cannot show it.
+function Daemon.holds(raw: any, pane: number): boolean
+	return type(raw) == "table" and type(raw.panes) == "table" and table.find(raw.panes, pane) ~= nil
+end
+
 -- What one window knows across its polls: when it began to list panes (again),
 -- the last list it read, and whether it was away at the last look.
 export type Look = { since: number?, raw: any, away: boolean? }

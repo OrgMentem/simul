@@ -25,6 +25,7 @@
 -- (lib/move_keys.luau).
 local C = require("./contracts")
 local Code = require("./code")
+local Daemon = require("./daemon_panes")
 local Kv = require("./kv")
 local Model = require("./model")
 local Move = require("./folder_move")
@@ -59,6 +60,8 @@ local state = {
 	-- When the window first listed a pane, and the polls that did since.
 	listed_at = nil :: number?,
 	listed = 0,
+	-- When the window last showed none of its daemon's panes (`out_of_reach`).
+	away_at = 0,
 	-- The runs whose pane this window has listed.
 	here = {} :: { [string]: boolean },
 	name = "main",
@@ -112,6 +115,29 @@ local function lists_panes(cx: any): boolean
 	local ok, panes = pcall(function() return cx.session:panes() end)
 	return ok and type(panes) == "table" and #panes > 1
 end
+
+-- Whether the run's pane lives in the session daemon but out of this window's
+-- reach: the daemon does not answer (the window shows none of its panes), or
+-- it is back since less than GRACE_S and Tern still lists its panes. The run
+-- goes on, so it is neither dropped nor started again. In a window that shows
+-- the daemon's other panes this one closed or moved to another window. A
+-- failed read of the daemon's list holds the run.
+local function out_of_reach(cx: any, r: Run): boolean
+	if pane_info(cx, r.pane) ~= nil then return false end
+	local ok, raw = pcall(tern.kv.get, Daemon.KEY)
+	if not ok then return true end
+	if not Daemon.holds(raw, r.pane) then return false end
+	local t = now_s()
+	local listed, panes = pcall(function() return cx.session:panes() end)
+	for _, info in (if listed and type(panes) == "table" then panes else {}) :: { any } do
+		if type(info) == "table" and Daemon.holds(raw, info.pane) then
+			return t - math.max(state.away_at, state.loaded_at) < Runs.GRACE_S
+		end
+	end
+	state.away_at = t
+	return true
+end
+local OUT_OF_REACH = "Its terminal is not in this window now. Try again in a moment."
 
 local function live(r: Run): boolean
 	return r.status == "running" or r.status == "starting"
@@ -315,6 +341,7 @@ local function start(cx: any, p: any): (boolean, string?)
 		return false, "not a folder or a command Simul can type"
 	end
 	local old = find(cwd, key)
+	if old ~= nil and live(old) and out_of_reach(cx, old) then return false, OUT_OF_REACH end
 	-- A run whose pane is gone, and which the next polls drop, starts again.
 	if old ~= nil and live(old) and (pane_info(cx, old.pane) ~= nil or not lists_panes(cx)) then
 		show(cx, old)
@@ -337,7 +364,9 @@ local function start(cx: any, p: any): (boolean, string?)
 			open(c, if kind == "ready" and url ~= nil then url else addr)
 			return
 		end
-		local ok, err = launch(c, p)
+		local now = find(cwd, key)
+		local ok, err = false, OUT_OF_REACH :: string?
+		if now == nil or not live(now) or not out_of_reach(c, now) then ok, err = launch(c, p) end
 		if not ok then pcall(function() c:toast("error", "Simul could not run " .. label, tostring(err)) end) end
 	end)
 	if started then return true, nil end
@@ -515,13 +544,22 @@ function Runs.act(cx: any, p: any): (boolean, string?)
 	elseif op == "up" then
 		return pin(p, true)
 	elseif op == "stop-all" then
-		for _, r in state.runs do if not Move.fenced(r.cwd) then stop(cx, r) end end
+		local missed = false
+		for _, r in state.runs do
+			if live(r) and out_of_reach(cx, r) then
+				missed = true
+			elseif not Move.fenced(r.cwd) then
+				stop(cx, r)
+			end
+		end
 		state.dirty = true
+		if missed then return false, "Some runs go on: their terminals are not in this window now. Try again in a moment." end
 		return true, nil
 	end
 	local r, i = by_id(p.run)
 	if r == nil then return false, "that run is gone" end
 	if Move.fenced(r.cwd) then return false, "This folder is moving" end
+	if op ~= "open" and out_of_reach(cx, r) then return false, OUT_OF_REACH end
 	if op == "stop" then
 		if pane_info(cx, r.pane) == nil and lists_panes(cx) then
 			table.remove(state.runs, i :: number)
@@ -621,7 +659,7 @@ local function look(cx: any)
 		local info = pane_info(cx, r.pane)
 		if info ~= nil then
 			state.here[r.id] = true
-		elseif awaited(r) then
+		elseif out_of_reach(cx, r) or awaited(r) then
 			continue
 		end
 		if not Runs.step(r, info, t) then
@@ -654,7 +692,7 @@ end
 -- Drops this VM's runs as a reload does; kv keeps them.
 function Runs.forget()
 	state.runs, state.rev, state.dirty, state.loaded = {}, 0, false, false
-	state.listed_at, state.listed = nil, 0
+	state.listed_at, state.listed, state.away_at = nil, 0, 0
 	table.clear(state.here)
 end
 
@@ -780,7 +818,8 @@ function Runs.widget_action(ev: any, cx: any): boolean
 	if ev.widget ~= Runs.WIDGET then return false end
 	for _, r in state.runs do
 		if string.sub(r.id, 1, 64) == ev.row then
-			Runs.act(cx, { op = ev.act, run = r.id })
+			local ok, why = Runs.act(cx, { op = ev.act, run = r.id })
+			if not ok then pcall(function() cx:toast("info", "Simul left " .. r.label .. " as it is", why) end) end
 			Runs.tick(cx)
 			break
 		end

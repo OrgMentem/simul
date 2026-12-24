@@ -498,6 +498,98 @@ do
 	check("relaunch: the first poll that lists a pane drops nothing", left() == "a", left())
 	at(3001 + Runs.GRACE_S)
 	check("relaunch: a second one past the grace does", left() == "", left())
+
+	-- A silent daemon: the window lists its own two panes, but no run's. What
+	-- the daemon's host half last stored says which panes live on.
+	local KEY = require("../lib/daemon_panes").KEY
+	local toasts = {}
+	cx.toast = function(_self: any, _kind: string, title: string) table.insert(toasts, title) end
+	store[KEY] = { panes = { 7, 8 } }
+	clock = 4000
+	relaunch({ "a", "b", "c" }) -- c's pane 9 is closed
+	listed = true
+	at(4001)
+	at(4001 + Runs.ATTACH_S)
+	check("silent daemon: its runs stay past every wait, a closed one goes", left() == "a,b", left())
+	local before = tabs
+	local run_a = { op = "run", cwd = "/p", key = "a", label = "a", cmd = "bun a" }
+	local stopped, why = Runs.act(cx, { op = "stop", run = "a" })
+	check("silent daemon: Stop keeps the run and says why", stopped == false and why ~= nil and left() == "a,b", left())
+	check("silent daemon: so does Close", Runs.act(cx, { op = "close", run = "a" }) == false and left() == "a,b", left())
+	check("silent daemon: Run does not start it again", Runs.act(cx, run_a) == false and tabs == before, "tabs " .. tabs)
+	check("silent daemon: Stop all says that some go on", Runs.act(cx, { op = "stop-all" }) == false)
+	Runs.widget_action({ widget = Runs.WIDGET, row = "a", act = "stop" }, cx)
+	check("silent daemon: a widget button says so too", #toasts == 1 and left() == "a,b", table.concat(toasts, ","))
+
+	-- Tern stays open: the pane was listed until the daemon went silent, and an
+	-- act can come before any poll sees that.
+	local pane_of, panes_of = cx.session.pane, cx.session.panes
+	-- The window shows pane `shown` of the daemon's, or only its own two.
+	local function shows(shown: number?)
+		cx.session.panes = function(): { any } return { { pane = 1 }, { pane = shown or 2 } } end
+		cx.session.pane = function(_self: any, pane: number): any return if pane == shown then { program = "zsh", parked = true } else nil end
+	end
+	clock = 5000
+	relaunch({ "a" })
+	listed = true
+	shows(7)
+	at(5001)
+	shows(nil)
+	check("silent daemon: Stop just after it, before a poll", Runs.act(cx, { op = "stop", run = "a" }) == false and left() == "a", left())
+	at(5004)
+	at(5300)
+	check("silent daemon: a run listed before stays", left() == "a", left())
+	shows(7)
+	at(5303)
+	check("silent daemon: back again, it is still there", left() == "a", left())
+	shows(8)
+	at(5306)
+	check("silent daemon: back again, a pane listed late keeps its run", left() == "a", left())
+	check("silent daemon: and Stop leaves it", Runs.act(cx, { op = "stop", run = "a" }) == false and left() == "a", left())
+	shows(7)
+	at(5309)
+	-- The window shows the daemon's pane 8; 7 moved to another window.
+	shows(8)
+	at(5320)
+	check("a pane that moved to another window takes its run at once", left() == "", left())
+
+	clock = 5400
+	relaunch({ "a" })
+	listed = true
+	shows(nil)
+	at(5401)
+	store[KEY] = { panes = { 8 } }
+	at(5404)
+	at(5404 + Runs.GRACE_S)
+	check("a pane that closed while the daemon was silent takes its run", left() == "", left())
+	store[KEY] = { panes = { 7 } }
+	clock = 5500
+	relaunch({ "a" })
+	listed = true
+	local get = api.kv.get
+	api.kv.get = function(k: string): any return if k == KEY then error("busy") else get(k) end
+	at(5501)
+	at(5900)
+	check("a daemon list that cannot be read drops no run", left() == "a", left())
+	api.kv.get = get
+
+	-- The daemon goes silent while curl looks at a site server's address.
+	clock = 6000
+	store[KEY] = { panes = { 7 } }
+	relaunch({})
+	listed = true
+	shows(nil)
+	local answer: any = nil
+	api.process = { run = function(_argv: any, _opts: any, done: any) answer = done end }
+	before = tabs
+	local site = { op = "run", cwd = "/p", key = "docs", label = "docs", cmd = "mkdocs serve" }
+	Runs.act(cx, site)
+	store[C.runs_key("main")] = { rev = 9, runs = { { id = "d", cwd = "/p", key = "docs", label = "docs", cmd = "mkdocs serve", pane = 7, started = 1, status = "running", seen = true } } }
+	Runs.forget()
+	Runs.load(cx)
+	answer({ status = 7, stdout = "" }, cx)
+	check("silent daemon: a check on its way starts no second run", tabs == before, "tabs " .. tabs)
+	cx.session.pane, cx.session.panes = pane_of, panes_of
 	Runs.forget()
 	env.tern, env.os = nil, nil
 end

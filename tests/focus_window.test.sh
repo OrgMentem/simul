@@ -17,7 +17,7 @@ LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
 return {
- ask=real_verbs.ask, steer=real_verbs.steer,
+ ask=real_verbs.ask, steer=real_verbs.steer, recall=real_verbs.recall,
  start_command=Cross.start_command,
  setup=function(rows,focus)
   agents=rows; listed=#rows; Cross.Focus=focus

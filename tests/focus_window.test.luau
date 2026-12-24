@@ -87,6 +87,14 @@ function T.run(api)
    "side questions submit in the actual composer and restore its draft")
   assert(api.ask(host,5,"?help",true))
   assert(#actions==3 and #prompts==1 and prompts[1]=="?help","a literal option reaches the main prompt even with a composer draft")
+  -- omp trimmed the queued message, so its Edit puts back the shorter text.
+  local row={k="row",p={role="omp.queue.item",title="Steering"},c={{k="text",p={text="see @/tmp/a.png"}},{id="edit",k="row",p={role="omp.queue.edit"}}}}
+  table.insert(dock.main.c,1,row)
+  table.clear(actions)
+  assert(api.recall(host,5,"see @/tmp/a.png \u{A0}\n"))
+  local now="see @/tmp/a.png\n\nexisting pane draft"
+  assert(#actions==2 and actions[2].len==#now and actions[2].to==#now and actions[2].text=="existing pane draft",
+   "a recalled text that ends in white space leaves the pane's draft")
  end
  do
   local getenv, fs, data = T.tern.getenv, T.tern.fs, T.tern.plugin.data

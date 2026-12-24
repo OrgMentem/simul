@@ -4012,14 +4012,17 @@ local real_verbs = {
 			return false, "its pane shows no omp composer"
 		end
 		local last = simul.queue_next(simul.queue(tree))
+		-- omp trimmed the message when it took it (JavaScript's trim): its row
+		-- and its Edit give it without the white space at its ends.
+		local queued = Contracts.composer_body(text, 1)
 		if last == nil or last.edit == nil then
 			return false, "omp holds no queued message"
-		elseif last.text ~= require("./lib/omp_words").queue_text(text) then
+		elseif last.text ~= require("./lib/omp_words").queue_text(queued) then
 			return false, "it is not omp's newest queued message"
 		end
 		return attempt(function()
 			local saved = field.text
-			local now = if string.find(saved, "%S") ~= nil then text .. "\n\n" .. saved else text
+			local now = if string.find(saved, "%S") ~= nil then queued .. "\n\n" .. saved else queued
 			local len = Ask.utf16_len(now)
 			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit", sf = field.sf })
 			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })

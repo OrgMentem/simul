@@ -38,6 +38,15 @@
 	& .sf-ov-body { padding: 0; overflow: hidden; }
 	& .ar-sheet-f { padding: 0; border: 0; width: 100%; }
 }
+/* The dock (33px) lifts the foot row; the phone's own `bottom` still wins. */
+.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer:where(.over-dock) { bottom: 89px; }
+@media (max-width: 1100px) {
+	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer:where(.over-low) { bottom: 56px; }
+}
+/* pane copy (tools/pane_css.py) */
+.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer:where(.over-low):where(.pw-1100) { bottom: 56px; }
+/* end pane copy */
+
 /* Tern fills the foot with --ov-face (--panel in a pane, the Mac's Dock layout
    too); on the phone the card's home-bar padding then shows as a second strip
    below it. Every sheet of both plugins, Spheres' non-Kit sheets included. */

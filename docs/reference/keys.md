@@ -143,6 +143,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `j` `k` | Option (also ↑ ↓) |
 | `h` `l` | Previous or next question (also ← → ⇧⇥ ⇥) |
 | `space` | Pick or check the option |
+| `space` | Press the button |
 | `n` | A note on the option |
 | `←` `↑` `→` | No, skip or yes on the deck's card |
 | `⌫` | Undo the last card |

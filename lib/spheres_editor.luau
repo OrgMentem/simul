@@ -940,7 +940,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(chips, U.el("span", {
 				key = "m" .. j,
 				class = "ar-chip" .. (if d ~= nil then " is-ok" else ""),
-				title = m .. " · " .. held .. " projects · " .. n .. " omp sessions" .. (if d ~= nil then " · Sphere " .. tostring(J.get(d, "name")) else " · Not a sphere yet"),
+				title = m .. " · " .. U.plural(held, "project", "projects") .. " · " .. U.plural(n, "omp session", "omp sessions") .. (if d ~= nil then " · Sphere " .. tostring(J.get(d, "name")) else " · Not a sphere yet"),
 				text = m .. " · " .. held .. " · " .. n,
 			}))
 		end

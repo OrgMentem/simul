@@ -16,6 +16,11 @@ local Top = {}
 -- Lane names as the bar, the lane toggle and the lane headers show them.
 Top.LABEL = { needs = "Needs you", working = "Working", idle = "Idle" } :: { [string]: string }
 
+-- Why a view is empty while agents run outside the shown spheres.
+function Top.hidden_note(hidden: number): string
+	return U.plural(hidden, "agent is", "agents are") .. " hidden. The eye beside Find shows them"
+end
+
 -- The lane of a closed window's agent (0.133.0).
 function Top.background_lane(row: C.Background): C.Lane
 	return if row.needs then "needs" elseif row.working then "working" else "idle"

@@ -186,4 +186,25 @@ ui.view = "agents"
 seen = run(ui)
 check("the steps follow kv when the first card shows", seen == "Three lanes, Open card, Arena and settings", seen)
 
+-- The last Mac step points at the dock only while the dock draws hints.
+local function last_step(mode: string?, learned: any): string
+	table.clear(store)
+	store.hints_learned = learned
+	local ui2 = fresh(false)
+	local steps_seen = ""
+	for _ = 1, 8 do
+		local root2 = app()
+		Tour.decorate(root2, ui2, mode)
+		local text = Fake.text(root2)
+		if text ~= "" then steps_seen = text end
+		if Fake.by_key(root2, "next") == nil then break end
+		tap(root2, ui2, "next")
+	end
+	return steps_seen
+end
+local BASE = { ["agents|Lane (also ← →)"] = 3, ["agents|Card (also ↑ ↓)"] = 3, ["views|Keys"] = 1 }
+check("hints that show: the step points at them", string.find(last_step("learn", nil), "Look below", 1, true) ~= nil)
+check("hints learned: no step points at an empty line", string.find(last_step("learn", BASE), "Look below", 1, true) == nil)
+check("hints always on: the step points at them", string.find(last_step("always", BASE), "Look below", 1, true) ~= nil)
+
 T.done()

@@ -929,6 +929,9 @@ do
 		table.concat(ids(crew), " ") == "snooze=31 sheet-new=/work/ledger terminal=/work/ledger git-agent=31 files-agent=31 copy-path=a31|/work/ledger copy",
 		table.concat(ids(crew), " "))
 	check("the crew header's entries are acts the roster runs, its header the lead's title", wellformed(crew) and crew[1].header == "agent 31")
+	local away = table.clone(lead)
+	away.window = "2"
+	check("another window's agent has no pane here to follow in Files", string.find(table.concat(ids(Menus.agent(away, "agents", NOW) or {}), " "), "files-agent", 1, true) == nil)
 	local tab = Menus.agent(lead, "agents", NOW, nil, nil, nil, nil, nil, nil, true) or {}
 	check("a member's tab: its own menu without the crew's snooze",
 		not has(tab, "snooze=31") and has(tab, "dismiss=31") and has(tab, "crew-join=31") and has(tab, "copy-text=31"))

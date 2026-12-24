@@ -331,4 +331,15 @@ do
 	check("a render after the glide's time carries it again", transition(fx) == "layout")
 end
 
+-- A card folded at its send shows again above the open card when the send
+-- moved nothing: the open card is placed again (roster.luau).
+do
+	local orders = { needs = { 11, 12, 13 }, working = { 21 } }
+	check("a folded card back above the open one", Carousel.returned(12, orders, { [11] = true }, nil))
+	check("still folded: nothing moved", not Carousel.returned(12, orders, { [11] = true }, { [11] = true }))
+	check("back below the open one: nothing moved", not Carousel.returned(12, orders, { [13] = true }, nil))
+	check("left the lane: adopt sees that", not Carousel.returned(12, { needs = { 12, 13 } }, { [11] = true }, nil))
+	check("no open card", not Carousel.returned(nil, orders, { [11] = true }, nil))
+end
+
 T.done()

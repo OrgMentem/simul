@@ -23,6 +23,7 @@ local function make(over)
 		cursor = over.cursor or { needs = 101 },
 		drafts = over.drafts or {},
 		sheet = over.sheet,
+		page = over.page,
 		editing = over.editing,
 		open = over.open,
 		open_in_projects = over.open_in_projects,
@@ -241,8 +242,10 @@ do
 		return act_of(command) .. (if command ~= nil and command.n ~= nil then ":" .. command.n else "")
 	end
 	check("j k ↑ ↓ move the cursor", ask(asking, { name = "j", text = "j" }) == "dialog-move:1" and ask(asking, { name = "up" }) == "dialog-move:-1")
-	check("h l ← → ⇥ ⇧⇥ go to the previous or next question", ask(asking, { name = "l", text = "l" }) == "dialog-tab:1" and ask(asking, { name = "left" }) == "dialog-tab:-1"
-		and ask(asking, { name = "tab" }) == "dialog-tab:1" and ask(asking, { name = "tab", shift = true }) == "dialog-tab:-1")
+	local tabbed = at(with_live({ step = "question", multi = false, picked = { false, false }, other = true, at = 1, of = 2 }), { open = 102, ask_keys = held })
+	check("h l ← → ⇥ ⇧⇥ go to the previous or next question", ask(tabbed, { name = "l", text = "l" }) == "dialog-tab:1" and ask(tabbed, { name = "left" }) == "dialog-tab:-1"
+		and ask(tabbed, { name = "tab" }) == "dialog-tab:1" and ask(tabbed, { name = "tab", shift = true }) == "dialog-tab:-1")
+	check("a question alone has no other question to go to", ask(asking, { name = "l", text = "l" }) == "none" and ask(asking, { name = "tab" }) == "none")
 	check("space picks", ask(asking, { name = "space", text = " " }) == "dialog-pick")
 	check("⏎ sends where the Return key sends", ask(asking, { name = "enter" }) == "dialog-send" and ask(asking, { name = "enter", meta = true }) == "dialog-send")
 	local touch = at(single, { open = 102, ask_keys = held, return_touch = true })
@@ -257,6 +260,19 @@ do
 		asking_rows[row.label] = true
 	end
 	check("the dock lists the dialog keys, not the lanes'", asking_rows["Send the answer"] == true and asking_rows["Option (also ↑ ↓)"] == true and asking_rows["Card (also ↑ ↓)"] == nil)
+	local TABS, OPTION, NOTE, BUTTON = "Previous or next question (also ← → ⇧⇥ ⇥)", "Option (also ↑ ↓)", "A note on the option", "Press the button"
+	local function named(ctx)
+		local out = {}
+		for _, row in Route.rows(Route.state(ctx)) do out[row.label] = true end
+		return out
+	end
+	check("the dock names the question keys only where there is another question", asking_rows[TABS] == nil and named(tabbed)[TABS] == true)
+	local reviewing, unseen = at(review, { open = 102, ask_keys = held }), at(hidden, { open = 102, ask_keys = held })
+	check("the review names its button and its questions, no option", named(reviewing)[BUTTON] == true and named(reviewing)[TABS] == true
+		and named(reviewing)[OPTION] == nil and named(reviewing)[NOTE] == nil and asking_rows[BUTTON] == nil)
+	check("a hidden question names its button alone", named(unseen)[BUTTON] == true and named(unseen)[TABS] == nil and named(unseen)[OPTION] == nil)
+	check("space presses the review's button and a hidden question's", ask(reviewing, { name = "space", text = " " }) == "dialog-pick" and ask(unseen, { name = "space", text = " " }) == "dialog-pick")
+	check("j and n do nothing on the review", ask(reviewing, { name = "j", text = "j" }) == "none" and ask(reviewing, { name = "n", text = "n" }) == "none")
 	check("⌃ answers stop while an answer is on its way", route(at(single, { answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", pick = 1, done = false, at = 0 } } }), { name = "2", ctrl = true }) == nil)
 	-- omp's swipe deck: ⇥ gives it the dialog keys, then ← ↑ → ⌫ as omp's own deck, ⏎ at the tally.
 	local deck = with_live({ step = "question", multi = false, picked = { false, false, false }, other = false, deck = { at = 2, of = 3, done = false } })
@@ -753,6 +769,9 @@ do
 	check("an open confirmation shows only its own keys", has(sheet_rows, "sheet-confirm") and has(sheet_rows, "sheet-cancel") and not has(sheet_rows, "view-agents"))
 	local behind = Route.rows(Route.state(make({ sheet = Route.sheet("keys") })), true)
 	check("behind a sheet the rows of the view under it count", has(behind, "view-agents") and not has(behind, "sheet-cancel"))
+	local on_page = Route.rows(Route.state(make({ sheet = Route.sheet("keys"), view = "projects", page = { cwd = "/work" } })), true)
+	check("behind a sheet a project's page keeps n, ? and ,", has(on_page, "page-close") and has(on_page, "new-here") and has(on_page, "sheet-keys") and has(on_page, "sheet-settings") and not has(on_page, "view-agents"))
+	check("behind a sheet f is the spheres' key", has(behind, "focus-toggle-all"))
 	local global = false
 	for _, row in Route.rows(Route.state(make())) do
 		if row.scope == "global" then
@@ -801,6 +820,11 @@ do
 					full.resend = true
 					if Route.holds(full, row.when) then seen = true end
 					full.resend = false
+					full.asking_question, full.asking_button, full.asking_tabs = true, true, true
+					if Route.holds(full, row.when) then seen = true end
+					full.quick_row = true
+					if Route.holds(full, row.when) then seen = true end
+					full.asking_question, full.asking_button, full.asking_tabs, full.quick_row = nil, nil, nil, nil
 					full.rewind_card = true
 					if Route.holds(full, row.when) then seen = true end
 					full.rewind_card = nil

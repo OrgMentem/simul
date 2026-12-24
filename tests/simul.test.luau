@@ -1589,7 +1589,7 @@ do
 	local lone = simul.restart_wait_hint({ list[7] })
 	check("a lone blocked agent's hint names its real reason", string.find(lone, "session file", 1, true) ~= nil and string.find(lone, "None is idle", 1, true) == nil, lone)
 	check("busy agents only: the hint says none is idle", simul.restart_wait_hint({ list[2], list[3] }) == "None is idle. Agents that work or wait for input are not restarted.")
-	check("several with another reason point to the badges", string.find(simul.restart_wait_hint({ list[2], list[7] }), "version badge", 1, true) ~= nil)
+	check("several with another reason point to the review that lists them", string.find(simul.restart_wait_hint({ list[2], list[7] }), "Restart older omp", 1, true) ~= nil)
 
 	-- restart_command: the own-program relaunch keeps flags, drops the first
 	-- prompt, and runs the newest omp by its path.

@@ -760,7 +760,7 @@ function M.line(ctx: any, agent: any, node: any): any
 	local name = NAME[id] or id
 	node.p.role = (string.gsub(node.p.role or "ar.context", "%.model", ""))
 	node.p.total = "before send: " .. string.lower(name)
-	if string.sub(node.p.title or "", 1, 6) ~= "Cold ·" then node.p.title = "Cold · before send: " .. name end
+	if string.sub(node.p.title or "", 1, #"Cold ·") ~= "Cold ·" then node.p.title = "Cold · before send: " .. name end
 	node.p.actions = { click = "compact-open=" .. tostring(agent.pane) .. ":auto" }
 	return node
 end

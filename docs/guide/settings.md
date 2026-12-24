@@ -331,7 +331,7 @@ Separate entries in `SIMUL_ROOTS` with colons (`:`).
 On desktop, the [Settings sheet keys](../reference/keys.md#settings-sheet)
 select tabs, change settings and restore the selected setting to its
 default. **(default)** marks a setting at its default. On **Projects**,
-only **Start budget** takes the row cursor. The **Spheres**, **Kit** and
+only **Start budget** and **Discovery** take the row cursor. The **Spheres**, **Kit** and
 **Focus** controls need direct selection.
 
 While you edit a quick action, digit keys enter text and the field-switch

@@ -113,4 +113,30 @@ for _, view in { "agents", "projects" } do
 	end
 end
 
+-- The sheet's layer ends above the foot row, which stands on the dock's hints
+-- (styles/top.css): without the class the sheet cut the row in half.
+do
+	local sheets = { page = {}, on = make("agents", "") }
+	local ctx = sheets.on
+	ctx.ui.search_open, ctx.ui.focus_panel = false, false
+	ctx.ui.sheet = Route.sheet("settings")
+	ctx.settings.key_hints = "always"
+	check("a sheet over a dock with hints ends above both", Dock.under(ctx) == " over-dock")
+	ctx.settings.key_hints = "off"
+	check("a sheet over a folded dock ends above the row alone", Dock.under(ctx) == "")
+	ctx.ui.notice = { text = "Not sent", expires = ctx.now + 5 }
+	check("a notice holds the dock up too", Dock.under(ctx) == " over-dock")
+end
+-- "Bright keys work now": the keys sheet marks Tern's chords in every view.
+do
+	local ctx = make("agents", "")
+	ctx.ui.search_open, ctx.ui.focus_panel = false, false
+	ctx.ui.sheet = Route.sheet("keys")
+	local now = {}
+	for _, row in Dock.valid(ctx) do now[row.scope .. "|" .. row.label] = true end
+	check("Tern's chords work now", now["global|Show Simul"] == true)
+	check("the card keys work now", now["agents|Card (also ↑ ↓)"] == true)
+	check("Edit spheres' keys do not outside its mode", now["Edit spheres|Apply draft"] == nil)
+end
+
 T.done()

@@ -1388,7 +1388,10 @@ function Cases.override_surfaces(R)
 		r.ui.open=nil; r.ui.cursor={}; r.ui.lane="needs"
 		ctx=R.ctx(r)
 		check(kind.." empty Choose all-clear counts",Top.counts(ctx.list).needs==0 and #ctx.list.agents==0)
-		check(kind.." empty Choose drawing",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="No agents running" end)~=nil)
+		check(kind.." empty Choose drawing",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="No agents in the shown spheres" end)~=nil)
+		r.ui.view="projects"
+		R.perform(r,"show-tour",nil,nil,nil)
+		check(kind.." Show the tour goes to the lanes it points at",r.ui.view=="agents")
 	end
 	Past.set({}); Layers.reset()
 end
@@ -1697,7 +1700,7 @@ function Cases.held_sends(R)
 	r.ui.notice = nil
 	R.perform(r, "quick", pane .. ":1")
 	check("a held quick action beside a draft says why it does nothing", sent(r) == "" and d.buf.text == "half a note"
-		and not d.after_turn and r.ui.notice ~= nil and r.ui.notice.text == "omp refuses this while it works: send it when the turn ends")
+		and not d.after_turn and r.ui.notice ~= nil and r.ui.notice.text == "omp refuses this while it works: choose it again when the turn ends")
 end
 
 return Cases

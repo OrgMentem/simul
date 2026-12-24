@@ -593,6 +593,10 @@ do
 	check("no agents: the projects node stays", Fake.path(empty, "main.app.body.projects") ~= nil and box_count(empty) == 0)
 	local title = Fake.path(empty, "main.app.body.projects.inner.empty.title")
 	check("no agents: the copy", title ~= nil and title.p.text == "No agents run")
+	local hidden_ctx = ctx_of(list_of({}))
+	hidden_ctx.focus_counts = { hidden = 3 }
+	local hidden = Fake.text(tree(hidden_ctx))
+	check("agents outside the shown spheres are hidden, not absent", string.find(hidden, "No agents run", 1, true) == nil and string.find(hidden, "3 agents are hidden", 1, true) ~= nil, hidden)
 	check("no agents: the common inline form owns the launcher", Fake.path(empty, "main.app.body.projects.inner.empty.start") == nil)
 	check("no agents: nothing to move over", #Projects.order(empty_ctx) == 0)
 end

@@ -3514,7 +3514,7 @@ local function restart_outdated(cx: WindowCx)
 	elseif #outdated == 0 then
 		cx:toast("info", "Every omp agent runs the newest omp")
 	else
-		cx:toast("info", string.format("%d agents run an older omp", #outdated), simul.restart_wait_hint(outdated))
+		cx:toast("info", if #outdated == 1 then "1 agent runs an older omp" else string.format("%d agents run an older omp", #outdated), simul.restart_wait_hint(outdated))
 	end
 end
 

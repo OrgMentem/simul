@@ -80,6 +80,7 @@ Sheets.SETTINGS = {
 	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },
 	{ name = "auto_dismiss", label = "Auto-dismiss reports (experimental)", hint = "Moves turns with no request to idle; it can miss one", default = false, page = 2 },
 } :: { Setting }
+Route.settings_rows = #Sheets.SETTINGS
 
 local SCOPE_NAMES: { [string]: string } = {
 	views = "Both views",
@@ -103,9 +104,7 @@ end
 -- `qa` drag list, the add line after it does not (lib/v_quick.luau, which
 -- counts the list's rows in `qa_count` at each render).
 function Sheets.row_path(sheet: C.Sheet): string
-	local count = Route.extra(sheet).qa_count or C.LIMIT.actions
-	local quick = sheet.kind == "settings" and sheet.sel > #Sheets.SETTINGS and sheet.sel <= #Sheets.SETTINGS + count
-	return C.path_sheet_row(sheet.sel, sheet.kind, if quick then "qa" else nil)
+	return C.path_sheet_row(sheet.sel, sheet.kind, if Route.quick_row(sheet) then "qa" else nil)
 end
 
 -- A drop in the quick actions list (Tern's `drag`: `{act, item = <row
@@ -776,6 +775,7 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	end
 	-- "layer" is the region's name in the path; the col carries no key.
 	local layer = "ar-sheet-layer is-" .. sheet.kind .. (if sheet.kind == "sessions" and Route.extra(sheet).detail then " is-detail" else "")
+		.. Dock.under(ctx)
 	return U.node("col", nil, { U.div(layer .. C.pane_class((C.desk(ctx.ui))), { content }, "scrim") })
 end
 

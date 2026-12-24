@@ -598,7 +598,7 @@ function V.settings_rows(ctx: any): { any }
 			"The judge role in omp checks if your message needs details the agent cannot recover. The recommendation can be wrong.",
 			"When unsure asks if the judge is uncertain or gives no answer. Without an answer, Simul checks which names and paths the summary keeps. If a cached copy is available, Simul weighs cost and room and asks unless you choose Never. A model or role change during the check makes Simul ask.",
 			"Without a plan or a cache-only choice, the judge runs in every mode. It sends the earlier chat, summary, last reply and your message to its provider.",
-			"So far Simul asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends without a plan, and you took its recommendation " .. tostring(counts.accepted or 0) .. " times.",
+			"So far Simul asked on " .. tostring(counts.shown or 0) .. " of " .. U.plural(counts.sends or 0, "send", "sends") .. " without a plan, and you took its recommendation " .. U.plural(counts.accepted or 0, "time", "times") .. ".",
 		}) }, "top"),
 		U.text("ar-set-h", "Ask before keeping the summary or restoring more context", "h") }
 	return {

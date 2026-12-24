@@ -1630,6 +1630,12 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 		end
 	end
 	ctx.leaving = keep(roster.leaving_at, LEAVING_MS)
+	-- A folded card that shows again above the open one pushes it down, as an
+	-- arrival there does (adopt): bring the open card back into place.
+	if require("./lib/carousel").returned(roster.ui.open, roster.order, (roster :: any).folded, ctx.leaving) then
+		place_open(roster)
+	end
+	;(roster :: any).folded = ctx.leaving
 	local fresh = keep(roster.attached_at, ATTACHED_MS)
 	if fresh ~= nil and ctx.images ~= nil then
 		local images: { [string]: { blob: string, size: string?, fresh: boolean? } } = {}
@@ -5015,7 +5021,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			leave_editor(roster)
 			return
 		elseif verdict == "hold" then
-			notice(roster, "omp refuses this while it works: send it when the turn ends")
+			-- Nothing holds this one: the field keeps its own text.
+			notice(roster, "omp refuses this while it works: choose it again when the turn ends")
 			return
 		end
 	end
@@ -5834,7 +5841,7 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		else
 			-- The field keeps your text, so the command cannot wait in it.
 			notice(roster, if Reply.in_flight(draft) then "The last send is still on its way"
-				else "omp refuses this while it works: send it when the turn ends")
+				else "omp refuses this while it works: choose it again when the turn ends")
 		end
 		return
 	end
@@ -7179,9 +7186,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		close_sheet(roster)
 	elseif act == "show-tour" then
 		-- The keys sheet's Show the tour (lib/tour.luau): from its first step,
-		-- in this roster.
+		-- in this roster. The tour points at the lanes, so it goes to them.
 		require("./lib/tour").restart(ui)
 		close_sheet(roster)
+		local spheres = SphereView.mode.get(ui)
+		if spheres then SphereView.mode.act(spheres, "sph:done", nil, nil) end
+		set_view(roster, "agents")
 	elseif act == "settings-page" or string.match(act, "^settings%-page%-%d$") ~= nil then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "settings" then

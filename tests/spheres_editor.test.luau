@@ -120,7 +120,7 @@ B.use(io)
 Store.reset()
 
 local function ctx_of(roots: string?): any
-	return { list = nil, ui = { sheet = nil }, settings = { actions = {}, project_root = nil }, now = 0, roots_env = roots }
+	return { list = nil, ui = { sheet = nil, view = "projects", lane = "needs", cursor = {}, drafts = {} }, settings = { actions = {}, project_root = nil }, now = 0, roots_env = roots }
 end
 
 local function tree(): any

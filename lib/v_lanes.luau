@@ -415,10 +415,12 @@ function Lanes.render(ctx: C.ViewCtx): any
 	if #list.agents == 0 and #Top.background(ctx, list) == 0 and not (ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0)
 		and not RecentClosed.has(ctx, "idle") then
 		local filtered = ctx.matched_projects ~= nil
+		-- Agents that run outside the shown spheres are hidden, not absent.
+		local hidden = if ctx.focus_counts ~= nil then ctx.focus_counts.hidden else 0
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
-			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",
-			title = if filtered then "No matching agents" else "No agents running",
-			text = if filtered then "Change or clear Find" else "Use ＋ new agent to begin",
+			key = "empty", role = "ar.native-empty", icon = if filtered then "search" elseif hidden > 0 then "eye" else "users",
+			title = if filtered then "No matching agents" elseif hidden > 0 then "No agents in the shown spheres" else "No agents running",
+			text = if filtered then "Change or clear Find" elseif hidden > 0 then Top.hidden_note(hidden) else "Use ＋ new agent to begin",
 			variant = "center", grow = 1,
 		}) }, "lanes", ctx.ui.search_open == true)
 	end

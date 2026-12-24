@@ -97,6 +97,7 @@ do
 	check("a sheet opened again starts closed", #Fake.by_class(Sheet.layer({ ui = roster.ui, list = roster.list, now = NOW }, a), "cpx-row") == 0)
 	local ui: any = roster.ui
 	local line = Sheet.line({ ui = ui, list = roster.list, now = NOW }, a, { p = { role = "ar.context", title = "Cold · next send 410K tokens" } })
+	check("the line's tip keeps its price", line.p.title == "Cold · next send 410K tokens", line.p.title)
 	check("the context line names it", line.p.total == "before send: shake" and line.p.actions.click == "compact-open=4:auto")
 	local none = agent({ cache = COLD, context_tokens = 410000, cold_plan = {} })
 	local plain = Sheet.line({ ui = ui, list = { agents = { none } }, now = NOW }, none, { p = { role = "ar.context", total = "cold 410K" } })

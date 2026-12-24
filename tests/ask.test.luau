@@ -90,6 +90,13 @@ do
 	check("a note enters the open editor and saves", events == "edit y.input 0-0/0 9 only CI ✓ | action v.actions/save-note save-note", events)
 	events = plan(note, { question = dialog.question, step = "note", back = true })
 	check("back keeps the prior note", events == "action v.actions/cancel cancel", events)
+	do
+		local AskKeys = require("../lib/ask_keys")
+		local form, note = Ask.dialog(card("start")), Ask.dialog(card("note"))
+		local ui: any = {}
+		AskKeys.focus(ui, { pane = 5 } :: any, form, form.live :: C.Live)
+		check("a note that omp opens on a form keeps the dialog keys", not AskKeys.stale(ui, note, false))
+	end
 	local saved_note = (Ask.dialog(card("noted")).live :: C.Live).fields or {}
 	check("a saved note remains on an unchecked option", saved_note[2].notes ~= nil and saved_note[2].notes["1"] ~= nil)
 	local main = { main = { id = "main", k = "col", c = { { id = "r", k = "card", p = { role = "omp.user" } }, { id = "v", k = "col", p = { role = "omp.ask.card" } } } } }

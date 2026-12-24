@@ -68,9 +68,9 @@ end
 -- What the cursor's stop belongs to: a form's tab by its number, or a form
 -- without tabs by its card in omp (the card's copy of a form may word its
 -- question otherwise than omp, and a note on it swaps the copy for omp's
--- dialog), else the question, with the call an approval is for.
+-- dialog, whose note step has no fields), else the question, with the call an approval is for.
 local function place(dialog: C.Dialog, live: C.Live): string
-	if live.form then
+	if live.form or live.step == "note" then
 		return if live.at ~= nil then "tab " .. live.at else "form " .. (if type(dialog.tree) == "table" then tostring((dialog.tree :: any).id) else "")
 	end
 	return if live.key ~= nil then dialog.question .. "\n" .. live.key else dialog.question

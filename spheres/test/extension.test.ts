@@ -96,7 +96,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: s
 	let current = models[0];
 	let command!: { handler(args: string, ctx: object): Promise<void> };
 	const ctx = {
-		cwd, agent: { id: opts.child ? "child" : "main", kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
+		cwd, sessionManager: { getEntries: () => [] }, agent: { id: opts.child ? "child" : "main", kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
 		...(opts.skills ? { skills: opts.skills.map(name => ({ name })) } : {}),
 		modelRegistry: { getAvailable: () => models, awaitInitialBackgroundRefresh: () => Promise.resolve(), isBackgroundRefreshPending: () => false },
 		models: { current: () => current, list: () => models, resolve: (s: string) => {
@@ -132,8 +132,8 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: s
 	};
 }
 
-async function startWorker(cwd: string) {
-	const child = host(cwd, { child: true });
+async function startWorker(cwd: string, settingsCwd?: string) {
+	const child = host(cwd, { child: true, settingsCwd });
 	const actual = { ...workerThreads };
 	mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
 	try { await child.bind(); }
@@ -339,6 +339,66 @@ test("a bundle module that failed to bind during a folder move keeps needs_resta
 	} finally { await h.emit("session_shutdown"); }
 }));
 
+/** The task record omp keeps for an ovnfs checkout, in a scratch worktrees dir. */
+function taskRecord(dir: string, checkout: string) {
+	worktreesRoot = path.join(dir, "wt");
+	const record = path.join(worktreesRoot, "t00c4f3a1b2d9e8f7");
+	fs.mkdirSync(record, { recursive: true });
+	fs.writeFileSync(path.join(record, ".omp-ovnfs-checkout.json"), JSON.stringify({ command: "ovnfs", checkout }));
+}
+
+test("an isolated task starts under the denies its parent's touches added", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client"), copy = path.join(dir, "checkouts", "omp-s-ae5e40");
+	for (const folder of [cwd, other, copy]) fs.mkdirSync(folder, { recursive: true });
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	taskRecord(dir, "omp-s-ae5e40");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: cwd }, { name: "client", projects_folder: other, deny: ["no-grep"] }],
+		lists: { "no-grep": { items: ["tool:grep"] } },
+	}));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		await parent.emit("tool_call", { toolName: "read", input: { path: touched } });
+		const child = host(copy, { child: true, settingsCwd: cwd });
+		await child.bind();
+		await child.emit("session_start");
+		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
+		const worker = await startWorker(copy, cwd);
+		expect(await worker.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
+	} finally {
+		worktreesRoot = "/no-task-copies";
+		await parent.emit("session_shutdown");
+	}
+}));
+
+test("a normal subagent of a session started in a kept task checkout still narrows its parent", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "checkouts", "omp-s-ae5e40"), other = path.join(dir, "client");
+	for (const folder of [cwd, other]) fs.mkdirSync(folder, { recursive: true });
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	taskRecord(dir, "omp-s-ae5e40");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "client", projects_folder: other, deny: ["no-write"] }],
+		lists: { "no-write": { items: ["tool:write"] } },
+	}));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		const child = host(cwd, { child: true });
+		await child.bind();
+		await child.emit("session_start");
+		await child.emit("tool_call", { toolName: "read", input: { path: touched } });
+		expect(await parent.emit("tool_call", { toolName: "write", input: {} })).toMatchObject({ block: true });
+	} finally {
+		worktreesRoot = "/no-task-copies";
+		await parent.emit("session_shutdown");
+	}
+}));
+
 // omp 19.8 with ovnfs: the copy is a checkout outside the worktrees dir, and the settings stay the parent's.
 test("an isolated task in an ovnfs checkout takes the parent folder's denies and its touches stay its own", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client"), copy = path.join(dir, "checkouts", "omp-s-ae5e40");
@@ -535,7 +595,7 @@ test("an isolated worker without a snapshot or spheres file keeps its tools", ()
 	const cwd = path.join(worktreesRoot, "tabc", "m");
 	fs.mkdirSync(cwd, { recursive: true });
 	delete process.env.SIMUL_SPHERES_STARTUP;
-	const child = host(cwd, { child: true });
+	const child = host(cwd, { child: true, settingsCwd: dir });
 	const actual = { ...workerThreads };
 	mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
 	try {

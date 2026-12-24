@@ -263,6 +263,10 @@ describe("class of a path", () => {
 		}
 		const [task] = one(`${W}/checkouts/omp-s-ae5e40/deep/x/f.ts`);
 		expect([task.anchors[0], task.spheres[0]]).toEqual([`${W}/dev/pub/r/deep/x/f.ts`, "deep"]);
+		// The record names no repository: a copy of another one, here inside a sphere, keeps its own rules.
+		fs.mkdirSync(`${W}/clients/omp-s-ae5e40`, { recursive: true });
+		fs.writeFileSync(`${W}/clients/omp-s-ae5e40/f.ts`, "");
+		expect(one(`${W}/clients/omp-s-ae5e40/f.ts`).map(c => [c.spheres[0], c.deny])).toContainEqual(["clients", ["student"]]);
 		const [own] = one(`${W}/checkouts/omp-mine-123abc/deep/x/f.ts`);
 		expect([own.anchors[0], own.unchanged]).toEqual([`${W}/checkouts/omp-mine-123abc/deep/x/f.ts`, "no sphere"]);
 	});

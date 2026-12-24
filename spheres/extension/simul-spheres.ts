@@ -65,8 +65,15 @@ function gitTop(dir: string): string | null {
  */
 function startFolder(cwd: string, settingsCwd: string): { start: string; isolated: boolean } {
 	const c = canonicalPath(path.resolve(cwd));
-	const rel = taskCopyRelative(c, canonicalPath(path.resolve(getWorktreesDir())));
+	const worktrees = canonicalPath(path.resolve(getWorktreesDir()));
+	const rel = taskCopyRelative(c, worktrees);
 	if (rel === null) return { start: c, isolated: false };
+	// A task's settings cwd is its parent's folder. In the same copy, the user started omp in a copy that
+	// omp kept: that session and its normal subagents are no isolated task.
+	const s = canonicalPath(path.resolve(settingsCwd));
+	const settingsRel = taskCopyRelative(s, worktrees);
+	const copyRoot = (p: string, below: string) => (below ? p.slice(0, -below.length - 1) : p);
+	if (settingsRel !== null && copyRoot(s, settingsRel) === copyRoot(c, rel)) return { start: c, isolated: false };
 	const root = gitTop(settingsCwd) ?? settingsCwd;
 	return { start: canonicalPath(path.join(root, rel)), isolated: true };
 }
@@ -558,7 +565,15 @@ function globModel(spec: string, models: readonly ModelRef[]): ModelRef | undefi
 	return models.find(m => glob.match(`${m.provider}/${m.id}`.toLowerCase()) || glob.match(m.id.toLowerCase()));
 }
 
-function registerFixedTools(pi: ExtensionAPI, file: SpheresFile, { allow, deny }: Pick<Plan, "allow" | "deny">): void {
+/**
+ * The rules an isolated task keeps: those of its start folder, under what the touches of the session tree
+ * have left in force when it starts. Its parent can pass it text that the parent read.
+ */
+function registerFixedTools(pi: ExtensionAPI, file: SpheresFile, start: Pick<Plan, "allow" | "deny">): void {
+	// A worker thread has no tree: it reads the parent's published tool rules.
+	const parent = (globalThis as Record<symbol, Tree | undefined>)[TREE]?.state ?? readWorkerStartup({})?.tools;
+	const allow = parent ? start.allow.filter(list => parent.allow.includes(list)) : start.allow;
+	const deny = parent ? [...new Set([...start.deny, ...parent.deny])] : start.deny;
 	registerToolChecks(pi, id => itemDecision(file, allow, deny, { kind: "tool", id }));
 }
 

@@ -526,14 +526,14 @@ export interface ClassContext {
  * folder below a search root it is that folder's place below the root as the tool sees it (in a task copy
  * or a linked worktree, not in the source checkout).
  */
-function classOne(p: string, via: string | null, ctx: ClassContext, read = p): PathClass {
+function classOne(p: string, via: string | null, ctx: ClassContext, read = p, mapCopy = true): PathClass {
 	const none = { path: p, via, spheres: [], allow: [], deny: [], denySpheres: {}, unchangedBy: null };
 	if (!ctx.spheresFile.present) return { ...none, kind: "unchanged", unchanged: "no spheres file", anchors: [p] }; // R8: no spheres file, no change
 	// Judged where the tool reads, before a task copy maps to its source: the copy is what the tool reads.
 	const found = canonicalExisting(read);
 	if (!found.exists) return { ...none, kind: "unchanged", unchanged: "missing", anchors: [found.path] };
 	let real = read === p ? found.path : canonicalPath(p);
-	const rel = ctx.taskCopies ? taskCopyRelative(real, ctx.taskCopies.worktrees) : null;
+	const rel = mapCopy && ctx.taskCopies ? taskCopyRelative(real, ctx.taskCopies.worktrees) : null;
 	if (rel !== null) real = canonicalPath(path.join(ctx.taskCopies!.source, rel));
 	const facts = projectFacts(real, ctx.facts, ctx.remotes);
 	const { anchors } = facts;
@@ -602,6 +602,17 @@ export function classify(paths: readonly ToolPath[], ctx: ClassContext): PathCla
 			continue;
 		}
 		out.push(root);
+		// A task record does not name the repository that its ovnfs checkout copies, and every session shares
+		// the records. So class the checkout itself too: its own remotes and folder still apply.
+		if (ctx.taskCopies && ctx.spheresFile.present) {
+			try {
+				const real = canonicalPath(tp.path);
+				const { worktrees } = ctx.taskCopies;
+				if (!isUnder(real, worktrees) && taskCopyRelative(real, worktrees) !== null) out.push(classOne(tp.path, null, ctx, tp.path, false));
+			} catch (error) {
+				out.push(unknown(tp.path, null, error));
+			}
+		}
 		if (!tp.tree || !ctx.spheresFile.present) continue;
 		const seen = new Set<string>();
 		try {

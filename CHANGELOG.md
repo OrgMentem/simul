@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.3
+
+- Simul keeps your layer choices when you close its tab and open Simul again: the layers that are on, their order, facts, card shapes and options, **Group by** and the sorts. Before, a new Simul started without them. With two Simul panes, a new one starts like the pane where you last changed a choice.
+
 ## Changes in 0.476.2
 
 - **Edit spheres** no longer shows **0 projects** on a sphere while it still reads your projects. The count shows **…** until Simul knows it.

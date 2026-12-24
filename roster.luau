@@ -202,6 +202,7 @@ type Roster = {
 	past_rev: number, -- the Past revision last rendered
 	layers_rev: number, -- the Layers revision last rendered
 	view_state: ViewState.State,
+	layer_choices: string?, -- its layer choices as its last save had them (lib/layer_choices.luau)
 	-- The cards' own answers to the forms they show, by pane (lib/form_answers.luau).
 	forms: { [number]: any },
 	-- The last send from a card's field (tern.now() ms): a stop on that card
@@ -380,6 +381,9 @@ local function restore(saved: any, ui: C.Ui)
 	-- The project sort and each card by layer's line order.
 	require("./lib/project_sort").read(ui, saved.sort)
 	require("./lib/line_order").read(ui, saved.line_orders)
+	-- Only the shared choices name the pivot here; a block's own state has it
+	-- in `view_state`.
+	if saved.pivot == "layer" then ui.pivot = "layer" end
 	if saved.layer_schema ~= LayerViews.SCHEMA then
 		LayerViews.fold_history(ui, type(saved.layers_off) == "table" and table.find(saved.layers_off, "history") ~= nil)
 	end
@@ -8209,7 +8213,8 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		gen = new_gen(),
 		counter = 1,
 	}
-	restore(saved, ui)
+	-- A pane with no state of its own starts with the shared layer choices.
+	restore(if saved ~= nil then saved else require("./lib/layer_choices").last(tern), ui)
 	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui, Sheets.layout())
 	-- A new-agent form saved open puts its search in the row on a narrow pane.
 	if ui.sheet ~= nil and ui.sheet.kind == "new" then
@@ -8863,7 +8868,9 @@ tern.block.define("roster", {
 	end,
 
 	save = function(roster: Roster): any
-		return dump(roster)
+		local saved = dump(roster)
+		require("./lib/layer_choices").share(tern, roster, saved)
+		return saved
 	end,
 
 	-- The phone's keyboard makes the window short as it opens (and a phone

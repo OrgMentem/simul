@@ -384,6 +384,11 @@ Contracts.RECENT_CLOSED_KEY = "recent_closed_v1"
 Contracts.RECENT_CLOSED_SEEN_KEY = "recent_closed_seen_v1"
 Contracts.RECENT_CLOSED_CLEARED_KEY = "recent_closed_cleared_v1"
 
+-- The layer choices of the Simul pane where you last changed one
+-- (lib/layer_choices.luau), in the shape a roster saves them; a new pane
+-- starts with them. Writers: the rosters (`Kv.shared`).
+Contracts.LAYER_CHOICES_KEY = "layer_choices_v1"
+
 -- A window half's paused hooks, as Tern's `budget` events told it (a block
 -- hears no such event): `{ schema, gen, hook, paused_until, at }`, the hook
 -- of the longest pause and when (`os.time()`) that pause ends. The roster

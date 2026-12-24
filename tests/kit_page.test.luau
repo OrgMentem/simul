@@ -5742,3 +5742,68 @@ do
 	check("its Undo works from the sheet", page.local_undo == nil)
 	Kit.leave(page)
 end
+
+-- A press that waits behind a write follows its item to another bundle, never to one of two namesakes.
+for _, twins in { false, true } do
+	local Write = require("../lib/kit_write")
+	table.clear(requests)
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	open_page(page)
+	finish(scan(1))
+	drain_secrets()
+	local item = page.model.items[4]
+	Write.act(page, "kit-w-cell-quick", "1", item)
+	Write.act(page, "kit-w-delete", nil, item)
+	finish({ version = 1, id = page.recover_id, op = "deny", phase = "done", selection = { inputs.request },
+		warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
+	local moved = scan(1)
+	moved.items[4] = { name = "annotation", kind = "skill", path = "/home/alpha/.agents/skills/annotation/SKILL.md",
+		bundle = "/home/alpha/.agents" }
+	if twins then
+		table.insert(moved.items, { name = "annotation", kind = "skill", path = "/home/beta/.agents/skills/annotation/SKILL.md",
+			bundle = "/home/beta/.agents" })
+	end
+	table.clear(inputs)
+	finish(moved)
+	if twins then
+		check("a waiting Delete goes to neither of two namesakes", page.cell_queue == nil and inputs.request == nil)
+	else
+		check("a waiting Delete follows its moved item",
+			inputs.request and inputs.request.op == "delete" and inputs.request.path == moved.items[4].path)
+	end
+	Kit.leave(page)
+end
+
+-- An unchanged reply clears a failed timer check, and only that.
+do
+	local ticks = {}
+	local mine = table.clone(api)
+	mine.timer = function(delay, callback) if delay == 10000 then table.insert(ticks, callback) end end
+	table.clear(requests)
+	local page = Kit.init({}, mine, nil, { render = function() end, focus = function() end, reveal = function() end })
+	open_page(page)
+	finish(scan(1))
+	drain_secrets()
+	local function tick() table.remove(ticks, 1)() end
+	local function fail() table.remove(requests, 1).done({ status = 1, stderr = "too long" }) end
+	local function unchanged() finish({ version = 1, unchanged = true }) end
+	tick()
+	fail()
+	check("a failed timer check says so", page.error ~= nil)
+	tick()
+	unchanged()
+	check("a later unchanged check clears it", page.error == nil)
+
+	Kit.act(page, "kit-refresh")
+	fail()
+	tick()
+	unchanged()
+	check("an unchanged check keeps a failed full check", page.error ~= nil)
+	tick()
+	fail()
+	tick()
+	unchanged()
+	check("also after a later timer check failed over it", page.error ~= nil)
+	Kit.leave(page)
+end

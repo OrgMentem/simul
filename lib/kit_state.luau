@@ -378,13 +378,14 @@ local function receive(st, data, mode)
 		-- An item that a change moved to another bundle: its details stay open, and what the reader typed goes along.
 		local held = { [st.selected or ""] = true, [st.fields and st.fields.item or ""] = true }
 		for _, sheet in st.left_fields or {} do held[sheet.item] = true end
+		for _, row in st.cell_queue or {} do held[row.key] = true end
 		for _, drafts in { st.field_drafts, st.project_drafts } do
 			for key in drafts do held[key] = true end
 		end
 		for key in held do
 			local to = moved_to(st, key)
 			local item = to and st.model.items[st.model.by_key[to]]
-			if item then Write.moved(st, key, to, item.name, item.kind) end
+			if item then Write.moved(st, key, to, item.name, item.kind, item.path) end
 		end
 		for _, drafts in if mode == "full" then { st.field_drafts, st.project_drafts } else {} do
 			for key in drafts do
@@ -565,11 +566,13 @@ local function apply(st, data, mode)
 		local light = mode == "light"
 		if data.sourceSupport then Sources.refresh(st, light) end
 		Git.refresh(st, light)
+		-- The rows still hold, so a failed timer check says nothing now. A failed full scan stays.
+		if st.light_error then st.error, st.light_error = nil, nil end
 		if not light and st.needs_secrets then Write.secret_status(st) end
 		return
 	end
 	if mode == "probe" then queue(st, "full"); return end
-	if not complete(data, mode) then st.error = "Update the Simul CLI on this host"; return end
+	if not complete(data, mode) then st.light_error, st.error = nil, "Update the Simul CLI on this host"; return end
 	local light = mode == "light"
 	if light and not st.model then return end
 	data.omp = data.omp or st.model.omp
@@ -667,6 +670,7 @@ function scan(st, mode)
 				-- A failed probe, or a scan from before this visit that failed: check again now.
 				queue(st, "full")
 			else
+				st.light_error = mode == "light" and (st.error == nil or st.light_error) or nil
 				st.error = why or "Update the Simul CLI on this host"
 				-- The check after a change failed: its pending marks and the cells clicked behind it go.
 				if mode == "full" then st.optimistic = nil; Write.drop_waiting(st) end

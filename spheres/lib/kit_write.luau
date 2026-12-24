@@ -1107,7 +1107,7 @@ local function applied(st, raw)
 	local plan = st.write.plan
 	local mine = plan and plan.id == raw.id
 	-- A change in the journal is the newest: its Undo replaces a set-aside's.
-	st.local_undo = nil
+	if st.local_undo and st.local_undo.older then st.local_undo = nil end
 	close_later(st, raw.id)
 	if not raw.closed then
 		st.undo = { id = raw.id, op = raw.op, gesture = applied_gesture(st, raw, if mine then plan else nil) }
@@ -1116,7 +1116,7 @@ local function applied(st, raw)
 			if st.write.what then st.undo.what = st.write.what else Write.name_undo(st, plan) end
 		end
 	elseif st.undo and st.undo.id == raw.id then st.undo = nil end
-	st.write = { source_only = st.write.source_only }
+	st.write = { source_only = st.write.source_only, parked = st.write.parked }
 	if st.git then st.git.result = nil end
 	-- A phone's picks of items that cannot move go with the others: Undo takes the foot.
 	st.chip_extra, st.selecting = nil, nil
@@ -1248,7 +1248,7 @@ local function undo_instead(st, flight, ended, fallback)
 	change(st, "undo", id, nil, true, function(raw, why)
 		if raw and not why then
 			ended(true)
-			st.local_undo = nil
+			if st.local_undo and st.local_undo.older then st.local_undo = nil end
 			if flight then flight.done = true end
 			return
 		end
@@ -1646,6 +1646,8 @@ end
 -- The operation is saved before the call that can write it, so a reload or a crash finds it (`Write.restore`).
 function begin_write(st, id, op)
 	st.recover_id, st.recover_op = id, op
+	-- A set-aside made while this write runs is newer than it, and keeps its Undo.
+	if st.local_undo then st.local_undo.older = true end
 	if persist(st) then return true end
 	st.recover_id, st.recover_op = nil, nil
 	return false
@@ -1671,7 +1673,7 @@ function settled(st, cmd, id, choice, exact, complete)
 				and (cmd == "undo" and id == st.undo.id or cmd == "recover" and raw.parent == st.undo.id)) then
 				st.undo = nil
 			end
-			if from_apply and choice == "put-back" then st.write = { source_only = write.source_only } end
+			if from_apply and choice == "put-back" then st.write = { source_only = write.source_only, parked = write.parked } end
 			st.recovery, st.recover_id = nil, nil
 			st.recover_op = nil
 			kept_notice(st, raw)
@@ -2799,7 +2801,7 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-details"
 		and act ~= "kit-w-refusal-open" then return true end
 	-- A form with typed text opens over a parked draft: each keeps its own (`reopen`).
-	if write.parked and not sheet and act ~= "kit-w-resume" and act ~= "kit-w-discard"
+	if write.parked and not sheet and not write.request and not write.plan and act ~= "kit-w-resume" and act ~= "kit-w-discard"
 		and act ~= "kit-w-undo" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
 		and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing" then return true end
 	if sheet and act ~= "kit-w-close" and act ~= "kit-w-refusal-open" and not form_actions[sheet.kind][act] then return true end
@@ -2819,14 +2821,14 @@ function Write.act(st, act, value, row_item)
 		-- Cancel draft takes back the draft alone: its picks stay for another verb (esc, the phone's
 		-- pull), and so does closing a refusal. With neither it is Clear picks.
 		local draft = write.request ~= nil or write.plan ~= nil or write.error ~= nil
-		st.write = { form = write.pending, picked = if draft then write.picked else nil }
+		st.write = { form = write.pending, picked = if draft then write.picked else nil, parked = write.parked }
 		if not draft then st.selecting, st.chip_extra = nil, nil end
 		st.write_focus = nil
 		Write.resume_edit(st)
 		st.callbacks.focus("main.app")
 	elseif act == "kit-w-close" then
 		if sheet and sheet.kind == "consent" then
-			if sheet.retry then st.write = { form = write.pending }; Write.resume_edit(st)
+			if sheet.retry then st.write = { form = write.pending, parked = write.parked }; Write.resume_edit(st)
 			else write.form = nil end
 		elseif sheet and sheet.kind == "journal" then write.form = nil
 		elseif Write.has_input(sheet) then
@@ -2834,7 +2836,7 @@ function Write.act(st, act, value, row_item)
 			st.write = { parked = sheet, picked = write.picked }
 		else
 			keep(st, sheet, false)
-			st.write = { picked = write.picked }
+			st.write = { picked = write.picked, parked = write.parked }
 		end
 		st.write_focus = nil
 		st.callbacks.focus("main.app")
@@ -3024,7 +3026,7 @@ function Write.act(st, act, value, row_item)
 		if quick and waiting and (waiting.op == "deny" or waiting.op == "lift" or waiting.op == "allow") and waiting.path == item.path
 			and waiting.name == item.name and waiting.kind == item.kind and waiting.spheres and waiting.spheres[1] == col.name then
 			-- A second click on the cell takes its draft back. The picks stay.
-			st.write = { picked = write.picked }
+			st.write = { picked = write.picked, parked = write.parked }
 			st.write_focus = nil
 		elseif quick and not waiting and not cell.manual and (cell.tone == "open" or lift) then
 			-- A denied cell opens in this sphere only: other spheres that deny the same list keep the deny.
@@ -3295,7 +3297,7 @@ local function secret_draft(st, verb, input)
 		if why or not raw or type(raw.draft) ~= "table" then return end
 		local sec = secrets(st)
 		sec.form = nil
-		st.write = { request = { op = raw.draft.op, secret = true }, plan = raw.draft, picked = st.write.picked }
+		st.write = { request = { op = raw.draft.op, secret = true }, plan = raw.draft, picked = st.write.picked, parked = st.write.parked }
 	end)
 end
 

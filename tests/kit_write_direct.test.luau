@@ -689,3 +689,86 @@ do
 	end
 end
 
+
+do
+	local function buffer(text)
+		local buf = { text = "", cursor = 0 }
+		Edit.set(buf, text)
+		return buf
+	end
+	-- A New bundle draft set aside in the foot.
+	local function set_aside_draft()
+		local st, calls = fixture(1)
+		local parked = { kind = "new-bundle", buffers = { name = buffer("Demos") }, order = { "name" },
+			original = { name = "" }, spheres = {} }
+		st.drafts, st.write = {}, { parked = parked }
+		return st, calls, parked
+	end
+	local function save_description(st, from, to)
+		local item = st.model.items[1]
+		st.fields = { item = item.key, order = { "description" }, conditions = {}, errors = {}, lists = {},
+			buffers = { description = buffer(to) }, original = { description = from }, values = { description = from },
+			presence = { description = true } }
+		st.selected = item.key
+		assert(Write.commit_field(st, "description"))
+	end
+	local function surprised(call)
+		call.done({ phase = "planned", id = direct_id(call), effect = "hash", op = "edit", surprises = { "Codex loses it" },
+			selection = { call.input }, warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
+	end
+
+	local st, calls, parked = set_aside_draft()
+	save_description(st, "old", "new")
+	written(calls[1], direct_id(calls[1]))
+	assert(st.write.parked == parked, "a field save keeps the draft that was set aside")
+	print("ok a field save keeps the parked draft")
+
+	st, calls, parked = set_aside_draft()
+	save_description(st, "old", "new")
+	surprised(calls[1])
+	local id = st.write.plan.id
+	Write.act(st, "kit-w-apply", id .. ":hash")
+	assert(#calls == 2 and calls[2].cmd == "apply" and calls[2].args[1] == id, "Apply works beside a parked draft")
+	written({ input = calls[1].input, done = calls[2].done }, id)
+	assert(st.write.parked == parked)
+
+	st, calls, parked = set_aside_draft()
+	save_description(st, "old", "new")
+	surprised(calls[1])
+	Write.act(st, "kit-w-clear")
+	assert(st.write.plan == nil and st.write.request == nil and st.write.parked == parked, "Cancel takes the plan alone")
+	print("ok a surprise beside a parked draft can be applied and cancelled")
+
+	st, calls, parked = set_aside_draft()
+	assert(Write.secret_move(st, { path = "/omp/mcp.json", server = "one", ["in"] = "env", key = "TOKEN", line = 1 }))
+	calls[1].done({ draft = { op = "secret-move", id = "secret" } })
+	assert(st.write.plan.id == "secret" and st.write.parked == parked)
+	print("ok Move to secrets keeps the parked draft")
+
+	st, calls = fixture(1)
+	delete(st, 1)
+	Write.local_change(st, "Dismiss skill-1", {})
+	written(calls[1], direct_id(calls[1]))
+	assert(st.local_undo and st.local_undo.what == "Dismiss skill-1", "a set-aside made during a write keeps its Undo")
+
+	st, calls = fixture(1)
+	Write.local_change(st, "Dismiss skill-1", {})
+	delete(st, 1)
+	written(calls[1], direct_id(calls[1]))
+	assert(st.local_undo == nil, "a later change still takes an older set-aside's Undo")
+
+	-- The same while the gesture takes the last change back with its Undo.
+	for _, older in { false, true } do
+		st, calls = fixture(1)
+		local item = st.model.items[1]
+		st.undo = { id = "last", op = "edit", gesture = { name = item.name, kind = item.kind, path = item.path,
+			fields = { description = true }, before = { description = "old" }, after = { description = "new" } } }
+		if older then Write.local_change(st, "Dismiss skill-1", {}) end
+		save_description(st, "new", "old")
+		assert(calls[1].cmd == "undo")
+		if not older then Write.local_change(st, "Dismiss skill-1", {}) end
+		calls[1].done({ id = "last", phase = "undone" })
+		assert((st.local_undo ~= nil) == not older, "an exact Undo keeps only a newer set-aside")
+	end
+	print("ok only a set-aside older than the write loses its Undo")
+end

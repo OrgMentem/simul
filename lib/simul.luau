@@ -364,6 +364,13 @@ local function replaced(spell: Spell, program: string?, session: string?, forked
 	if spell.program ~= nil and program ~= nil and program ~= spell.program then
 		return true
 	end
+	-- A spell that never ran a turn and saw no session: a turn written well
+	-- after it began, in a session first named now, is one you resumed.
+	if spell.session == nil and session ~= nil and spell.state == "idle" and spell.dismissed ~= true and spell.alerted ~= true
+		and spell.restarted ~= true and spell.from ~= "working" and spell.from ~= "waiting_input"
+		and turn_at ~= nil and turn_at >= spell.at + TURN_UNSEEN then
+		return true
+	end
 	if spell.session == nil or session == nil or session == spell.session
 		or (forked_from ~= nil and table.find(forked_from, spell.session) ~= nil) then
 		return false

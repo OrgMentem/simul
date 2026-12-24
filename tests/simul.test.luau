@@ -2208,6 +2208,11 @@ do
 	local other = go(remote, 1101, "idle", nil, nil, { program = "claude", remote = true })
 	check("a remote pane with the same id takes no card", needs(go(other, 1103, "idle", "a", 1099)))
 
+	-- /resume in an omp that ran nothing: another pane's turn is no card here.
+	local unused = go({}, 1000, "idle")
+	local resumed = go(unused, 1200, "idle", "b", 1100)
+	check("a resume in an unused omp makes no finished turn", not needs(resumed) and not needs(go(resumed, 1202, "idle", "b", 1100)))
+
 	-- A folder guess gives no card and takes none.
 	local guess = { guessed = true }
 	local fresh = go(go({}, 1000, "idle"), 1110, "idle")

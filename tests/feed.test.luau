@@ -826,6 +826,32 @@ check("Tern's idle ends the spell", Feed.settle(11, idle_feed(900, 1100), "idle"
 check("no feed keeps Tern's working", Feed.settle(15, nil, "working", NOW) == "working"
 	and Feed.settle(15, nil, "working", NOW + 600) == "working")
 
+-- A moved, reloaded or reopened window has no spell of its own: the stored
+-- idle spell says Tern's working is a prompt omp never began.
+do
+	local simul = require("../lib/simul")
+	local function row(pane, state)
+		return { pane = pane, state = state, unstarted = Feed.unstarted(pane) or nil }
+	end
+	Feed.settle(31, idle_feed(900, 1000), "working", 1000)
+	local state = Feed.settle(31, idle_feed(900, 1030), "working", 1030)
+	local since = simul.track({ ["31"] = { state = "working", at = 1000, seen = 1000 } }, { row(31, state) }, 1030)
+	since = simul.since(simul.dismiss(since, 31))
+	-- Pane 32 stands for the same pane in the new VM.
+	since["32"] = since["31"]
+	state = Feed.settle(32, idle_feed(900, 1100), "working", 1100, since["32"])
+	since = simul.track(since, { row(32, state) }, 1100)
+	check("a new VM keeps a prompt omp never began idle and dismissed",
+		state == "idle" and since["32"].dismissed == true and Feed.unstarted(32), state)
+	state = Feed.settle(33, sample(), "working", NOW, since["32"])
+	check("a turn omp began since shows working at once", state == "working", state)
+	-- A spell Tern itself called idle: a prompt sent just before the reload,
+	-- which omp has not written yet, is working.
+	since = simul.track(since, { { pane = 32, state = "idle" } }, 1110)
+	state = Feed.settle(34, idle_feed(900, 1110), "working", 1110, since["32"])
+	check("a prompt just sent to an idle agent shows working at once", state == "working", state)
+end
+
 local persisted = { loads = 0, writes = 0 }
 local durable, durableIO = rig(persisted)
 check("liveness load is lazy", persisted.loads == 0 and persisted.writes == 0)

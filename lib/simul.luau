@@ -210,7 +210,9 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- when that restart came during a finished turn (see `simul.settle_restarts`).
 -- `alerted` once Tern raised its alert during an idle spell (`simul.track`),
 -- and `returned` when the spell came back after an exit or began with another
--- agent in the pane (Tern's alerts during it are not kept). `session` is the
+-- agent in the pane (Tern's alerts during it are not kept). `unstarted` on an
+-- idle spell that Tern still lists as working: omp never began that prompt
+-- (lib/feed.luau `Feed.settle`). `session` is the
 -- omp session and `program` the agent program the spell belongs to, when known
 -- (`replaced`). `guess` is the session a folder match last named for it
 -- (`row.guessed`), which only says whether a dismissal's turn went on. `result` is how the last finished turn ended
@@ -242,6 +244,7 @@ export type Spell = {
 	turn: boolean?,
 	alerted: boolean?,
 	returned: boolean?,
+	unstarted: boolean?,
 	result: string?,
 	session: string?,
 	guess: string?,
@@ -329,6 +332,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		turn = if entry.turn == true then true else nil,
 		alerted = if entry.alerted == true then true else nil,
 		returned = if entry.returned == true then true else nil,
+		unstarted = if entry.unstarted == true then true else nil,
 		result = if type(entry.result) == "string" then entry.result else nil,
 		session = if type(entry.session) == "string" then entry.session else nil,
 		guess = if type(entry.guess) == "string" then entry.guess else nil,
@@ -449,7 +453,7 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } },
+		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean? } },
 	now: number,
 	watching: number?,
 	daemon: { [number]: boolean }?
@@ -496,6 +500,7 @@ function simul.track(
 				seen = now,
 				looked = if row.focused == true then true else nil,
 				returned = if row.state == "idle" then true else nil,
+				unstarted = row.unstarted,
 				session = session,
 				guess = guess,
 				program = program,
@@ -520,6 +525,7 @@ function simul.track(
 				from_at = at,
 				looked = if row.focused == true then true else nil,
 				alerted = if row.alert == true then true else nil,
+				unstarted = row.unstarted,
 				session = session or entry.session,
 				guess = guess or entry.guess,
 				program = program or entry.program,
@@ -531,11 +537,13 @@ function simul.track(
 				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and entry.returned ~= true)
 			local renamed = row.state ~= "exited" and ((session ~= nil and session ~= entry.session) or (program ~= nil and program ~= entry.program)
 				or (guess ~= nil and guess ~= entry.guess and entry.dismissed ~= true))
-			if now - entry.seen >= renew_s or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) or renamed then
+			if now - entry.seen >= renew_s or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) or renamed
+				or row.unstarted ~= entry.unstarted then
 				local renewed = table.clone(entry)
 				renewed.seen = now
 				renewed.looked = if looked then true else nil
 				renewed.alerted = if marked then true else nil
+				renewed.unstarted = row.unstarted
 				if renamed then
 					renewed.session = session or entry.session
 					renewed.program = program or entry.program
@@ -552,6 +560,7 @@ function simul.track(
 			back.seen = now
 			back.looked = if back.looked or row.focused == true then true else nil
 			back.returned = true
+			back.unstarted = row.unstarted
 			out[key] = back
 			changed = true
 		else
@@ -574,6 +583,7 @@ function simul.track(
 				from_at = if entry then entry.at else nil,
 				looked = if row.focused == true then true else nil,
 				alerted = if row.state == "idle" and row.alert == true and before ~= "exited" then true else nil,
+				unstarted = row.unstarted,
 				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
 				session = session or (if entry ~= nil then entry.session else nil),
 				guess = guess or (if entry ~= nil then entry.guess else nil),

@@ -2234,11 +2234,15 @@ local function poll(cx: WindowCx)
 	local turns = read_turns()
 	Perf.mark(perf, "turns")
 	part()
+	-- A failed read is not an empty map: the poll then goes on with this VM's
+	-- last good times and writes nothing, so no dismissal or snooze is lost.
+	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
+	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
-		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
+		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now, stored[tostring(item.pane)])
 		if state ~= item.state then
 			local updated: any = table.clone(item)
 			updated.state = state
@@ -2251,12 +2255,9 @@ local function poll(cx: WindowCx)
 			guessed = if facts ~= nil then facts.guessed else nil,
 			cleared_at = if facts ~= nil then Feed.cleared_at(facts) else nil,
 			remote = locals ~= nil and not locals[item.pane],
+			unstarted = if Feed.unstarted(item.pane) then true else nil,
 			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
-	-- A failed read is not an empty map: the poll then goes on with this VM's
-	-- last good times and writes nothing, so no dismissal or snooze is lost.
-	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
-	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
 	if prev == nil and since_read then
 		prev = simul.stored_states(stored)
 	end

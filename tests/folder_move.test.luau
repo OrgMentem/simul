@@ -80,7 +80,7 @@ local function harness(controller)
 	local io = {
 		controller = controller,
 		load = function() return copy(h.view, h.protected and protected) end,
-		save = function(view) h.view = copy(view); h.queue_api.kv.set(Move.KEY, h.view) end,
+		save = function(view) h.saves = (h.saves or 0) + 1; h.view = copy(view); h.queue_api.kv.set(Move.KEY, h.view) end,
 		request_api = h.queue_api,
 		cancelled = function(gen)
 			return h.cancel_api.kv.get(Move.CANCEL .. gen) == true
@@ -318,7 +318,11 @@ local function harness(controller)
 			if h.timeout_repair then return done(nil, "repair timeout") end
 			done(result)
 		end,
-		check = function(r, done) log("check", r.id); done({ id = r.plan.id, found = {} }, nil, h.shells_closed) end,
+		check = function(r, done)
+			log("check", r.id)
+			if h.check_answer then return done(h.check_answer()) end
+			done({ id = r.plan.id, found = {} }, nil, h.shells_closed)
+		end,
 	}
 	io.discover = function(done) done(true, nil, copy(h.panes, h.protected and protected)) end
 	io.checkpoint = function(r, done)
@@ -1560,6 +1564,31 @@ do
 	assert(h.path("check") == "pending" and #h.view.records == 20 and h.view.records[20].id == "settled-20")
 	h.tick(8)
 	assert(h.count("check") == 1)
+end
+
+-- An open leftover is checked for as long as it stays: less often while the
+-- answer is the same, and an unchanged answer is not saved.
+do
+	local h = harness()
+	h.view = { records = { { id = "open", from = FROM, to = TO, disk = { outcome = "success" },
+		plan = { id = "p" }, manual = { { id = "m", kind = "chezmoi" } }, failed = {}, marked = {} } } }
+	local checks = {}
+	h.check_answer = function()
+		table.insert(checks, h.time)
+		return { id = "p", manual = { { id = "m", kind = "chezmoi" } }, found = h.hits or {}, searched = { complete = true, ms = #checks } }
+	end
+	h.tick(200) -- about ten minutes
+	assert(#checks >= 45, "every ten seconds while you may work on it: " .. #checks)
+	h.tick(200)
+	local before = #checks
+	h.tick(200)
+	assert(#checks - before >= 8 and #checks - before <= 11, "then about one check a minute: " .. #checks - before)
+	local saves = h.saves
+	h.tick(60)
+	assert(h.saves == saves, "a check that says the same is not saved")
+	h.hits = { { file = "/tmp/new-hit" } }
+	h.tick(30)
+	assert(h.saves > saves and h.view.records[1].check.found[1].file == "/tmp/new-hit", "a new answer is saved")
 end
 
 -- Tern's KV can protect the metatables of the stored request and view.

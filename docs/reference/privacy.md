@@ -66,6 +66,35 @@ Check these files to see what Simul keeps or reads on your device.
   dialog waits, the feed can save its full form to `<session>.ask` in the same folder.
   The file permissions give the owner read and write access only (`0600`).
   The feed removes the file when the dialog ends.
+  The status files hold prompt and reply text.
+  The feed removes a session's file when omp closes it.
+  After a crash, the next omp that starts removes the file.
+- Messages between agents, and the first prompt of a spawned agent, wait in
+  `inbox/` in the feed folder. The receiving omp removes a message when it takes it.
+  If nobody takes a message, omp can remove it after 24 hours, when it next starts.
+- Tern keeps Simul's state in its key-value store and in `store-*.json` files
+  in Simul's plugin data folder. This state includes prompt and agent reply text,
+  reasons why an agent needs you, conversation turns from the rewind page,
+  queued sends, session titles and folder paths.
+  Simul replaces these values as your agents change.
+  A `store-*.json` value can keep its previous version until the next change.
+  When you close the Simul pane, Simul removes its queued sends, agent list and rewind turns.
+  Simul drops a closed session from the recent list after 24 hours.
+- Tern keeps your unsent replies in the saved state of the Simul pane.
+  A queued or unconfirmed send stays there until its result arrives.
+  A sent reply can stay there with your next draft to the same agent,
+  until you send another reply or close the agent from Simul.
+- A send or first prompt that is too long for the key-value store goes to
+  `outbox/send-*.txt` in Simul's plugin data folder.
+  Simul removes the file when it is done with the send.
+  If a file stays behind, Simul removes it after one day, at the next long send.
+- Pasted images, long pasted texts and images taken from Simul's inbox go to
+  a private `simul` folder in your temporary folder. The name can end in your user ID.
+  Simul does not delete these files. They stay until you or your system removes them.
+- To list your projects, Simul keeps project and checkout paths, branches and
+  session file paths in `project-inventory.json` and `project-inventory-last.json`
+  in `~/.cache/simul/`, or in `simul/` under `XDG_CACHE_HOME`.
+  The path of a removed folder stays while an omp session file names it.
 - While a Git view shows a repository, Simul reads the times and file paths in
   `changes.jsonl`, the change log omp keeps for each open session, to
   [name the agent that changed each file](../guide/agents-view.md#see-which-agent-changed-a-file).

@@ -236,9 +236,10 @@ function effect(id: string, fn: () => void) {
 const why = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 function kitRoute(plan: Plan, change: SpheresChange) {
-	const folderPaths = change.kit!.folderPaths, h = home();
+	const { folderPaths, aliasPaths } = change.kit!, h = home();
+	const mapped = (map: Record<string, string>) => (file: string) => Object.hasOwn(map, file) ? map[file] : relocatedPath(file, plan.from, plan.to, h);
 	return { from: plan.from, to: plan.to, parents: change.kit!.parents, home: h, policy: change.target.path, drops: change.drops,
-		folderPath: folderPaths && ((file: string) => Object.hasOwn(folderPaths, file) ? folderPaths[file] : relocatedPath(file, plan.from, plan.to, h)),
+		folderPath: folderPaths && mapped(folderPaths), bundlePath: aliasPaths && mapped(aliasPaths),
 		links: plan.changes.filter((row): row is LinkChange => row.kind === "link") };
 }
 

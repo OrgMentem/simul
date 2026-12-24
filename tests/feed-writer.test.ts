@@ -3462,6 +3462,35 @@ try {
 			emit("session_switch"); flush();
 		}
 	});
+	// omp gives a session a new file and keeps its subagents in the old folder:
+	// `/fork` says so, and a move off a file another process owns says nothing.
+	for (const [how, fork] of [["a fork", true], ["a move to a new file", false]] as const) {
+		await regression(`a subagent that wakes after ${how} has a row`, async () => {
+			branch = [];
+			emit("session_switch"); flush();
+			const child = bindSub("Stays");
+			child("session_start"); child("agent_start");
+			assert.deepEqual(rowsOf("Stays").map(row => row.state), ["running"]);
+			child("agent_end");
+			const current = ctx.sessionManager.getSessionFile, clock = Date.now;
+			ctx.sessionManager.getSessionFile = () => "/fixture/next_fixture.jsonl";
+			Date.now = () => clock() + 700_000;
+			try {
+				if (fork) emit("session_switch", { reason: "fork" });
+				else emit("agent_start");
+				assert.deepEqual(rowsOf("Stays"), [], "a finished row leaves");
+				child("agent_start");
+				assert.deepEqual(rowsOf("Stays").map(row => row.state), ["running"]);
+				child("agent_end");
+				assert.deepEqual(rowsOf("Stays").map(row => row.state), ["done"]);
+			} finally {
+				ctx.sessionManager.getSessionFile = current;
+				Date.now = clock;
+				child("session_shutdown");
+				emit("session_switch"); flush();
+			}
+		});
+	}
 	await regression("a finished subagent that omp only opens again stays done", async () => {
 		branch = [];
 		emit("session_switch"); flush();

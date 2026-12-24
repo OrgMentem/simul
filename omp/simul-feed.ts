@@ -138,6 +138,7 @@ const LIMIT = {
 	blocked: 8,
 	sub_rows: 16,
 	sub_keep_s: 600, // a finished subagent row stays this long
+	session_files: 16, // the newest files of one session whose subagents still count
 	spawn_wait_s: 120, // a spawn with no child session by then is dropped
 	task_lines: 64,
 };
@@ -2963,6 +2964,9 @@ class Feed {
 	taskLines = new Map<string, string | null>();
 	subs = new Map<string, SubRow>();
 	spawns: SubRow[] = [];
+	// The session files this session has had: omp can give it a new one and
+	// keep a subagent in the folder of an old one.
+	#sessionFiles = new Set<string>();
 
 	// `writtenPath`: the file a retired binding of this process wrote, so a
 	// session change still removes it.
@@ -3444,7 +3448,10 @@ class Feed {
 		this.retryCancelled = false;
 		this.runFresh = null;
 		this.firstRunMessage = false;
-		if (!jobsKept) this.subs.clear();
+		if (!jobsKept) {
+			this.subs.clear();
+			this.#sessionFiles.clear();
+		}
 		// A child that has not bound yet ends no row of its own: a starting row
 		// stays only while omp still runs its job (Edit and Retry cancel it).
 		this.spawns = jobsKept ? this.spawns.filter(spawn => this.#jobRuns(spawn.key)) : [];
@@ -4524,10 +4531,13 @@ class Feed {
 	}
 
 	// As omp's tray (`isSessionTreeRef`): a subagent belongs to the session in
-	// whose folder its file is, and to any while either file is unknown.
+	// whose folder its file is, and to any while either file is unknown. The
+	// folders of the session's earlier files count too.
 	#ownsSub(file: string | null): boolean {
 		const root = str(this.ctx.sessionManager?.getSessionFile?.());
-		return file === null || root === null || !root.endsWith(".jsonl") || file.startsWith(`${root.slice(0, -6)}/`);
+		if (file === null || root === null || !root.endsWith(".jsonl")) return true;
+		const inside = (session: string) => session.endsWith(".jsonl") && file.startsWith(`${session.slice(0, -6)}/`);
+		return inside(root) || [...this.#sessionFiles].some(inside);
 	}
 
 	// Write ------------------------------------------------------------------
@@ -4918,6 +4928,10 @@ class Feed {
 
 	#subRows(sessionFile: string | null): unknown[] {
 		const now = nowS();
+		if (sessionFile !== null) {
+			this.#sessionFiles.add(sessionFile);
+			if (this.#sessionFiles.size > LIMIT.session_files) this.#sessionFiles.delete(this.#sessionFiles.values().next().value!);
+		}
 		this.spawns = this.spawns.filter(s => now - (s.spawned_at ?? now) <= LIMIT.spawn_wait_s);
 		for (const [id, row] of this.subs) {
 			// A bound session whose first turn never came (its prompt failed) goes as a spawn does.

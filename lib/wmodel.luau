@@ -56,6 +56,9 @@ export type Input = {
 	-- before the first safe point, more with the display off). True stops
 	-- the build: its facts went old while it waited.
 	pause: (() -> boolean)?,
+	-- Told of an agent whose text Tern stopped a build in, which is left out
+	-- for `seconds` (see `held`).
+	on_held: ((agent: simul.Agent, seconds: number) -> ())?,
 }
 
 local LIMIT = C.LIMIT
@@ -67,7 +70,8 @@ local TURN_SLACK = 60
 type Derived = {
 	name: string,
 	project: string,
-	message: string?,
+	message: string?, -- its start (`head`): a stream adds text at the end only
+	source: string?, -- what `text` and `preview` were marked up from
 	program: string?,
 	since: number, -- the spell `text` was chosen for (see of_spell)
 	facts: C.TurnFacts?,
@@ -119,6 +123,53 @@ local function head(text: string): string
 	return string.sub(text, 1, (utf8.offset(text, 0, SOURCE_BYTES + 1) or 1) - 1)
 end
 
+-- Tern stops a window call past its budget in the middle of whatever it does,
+-- and pauses the hook that made it. The next poll met the same agent and was
+-- stopped again, so one agent's text kept every card from working. `deriving`
+-- names the pane whose strings are worked on now; `derive` never waits, so a
+-- build that finds it set follows one that ended there, stopped or failed.
+-- That agent then shows its title only for a while.
+local deriving: number? = nil
+
+type Held = {
+	until_at: number,
+	since: number, -- the agent's spell: a new state has new text, tried at once
+	stopped_at: number,
+}
+local held: { [number]: Held } = {}
+
+-- The first hold is short, as the agent may only have been the last of a slow
+-- call. A stop soon after an earlier one holds for longer than the 10 minutes
+-- in which Tern doubles a hook's pause.
+local HOLD_S = 60
+local HOLD_AGAIN_S = 15 * 60
+
+-- Holds the agent the last build ended in, if any.
+local function hold_stopped(input: Input)
+	local pane = deriving
+	deriving = nil
+	if pane == nil then
+		return
+	end
+	for _, agent in input.agents do
+		if agent.pane == pane then
+			local last = held[pane]
+			local again = last ~= nil and input.now - last.stopped_at < 2 * HOLD_AGAIN_S
+			local seconds = if again then HOLD_AGAIN_S else HOLD_S
+			held[pane] = { until_at = input.now + seconds, since = agent.since, stopped_at = input.now }
+			if input.on_held ~= nil then
+				input.on_held(agent, seconds)
+			end
+			return
+		end
+	end
+end
+
+local function is_held(agent: simul.Agent, now: number): boolean
+	local hold = held[agent.pane]
+	return hold ~= nil and now < hold.until_at and hold.since == agent.since
+end
+
 local function clip_opt(text: string?, max: number): string?
 	if text == nil then
 		return nil
@@ -157,16 +208,17 @@ local function of_spell(agent: simul.Agent, facts: C.TurnFacts?): boolean
 	return type(written) == "number" and written >= agent.since - TURN_SLACK
 end
 
-local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
+-- `message` is the start of the agent's last message, `prev` what the pane's
+-- strings came to before.
+local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?, prev: Derived?): Derived
 	-- The card shows the session title as omp names it, icon and tag included.
 	local title = agent.name
 	local text: string? = nil
 	local preview: string? = nil
-	local message = agent.last_message
 	-- The turn's own text from the transcript comes first: Tern's last message
 	-- can be a notice omp wrote when it resumed the session, which is never
 	-- the agent's text (OmpWords.RESUME_NOTICE).
-	local source = if message ~= nil then head(message) else nil
+	local source = message
 	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == OmpWords.RESUME_NOTICE then
 		source = nil
 	elseif source ~= nil and agent.program == "omp" then
@@ -189,8 +241,12 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		local reply = if type(last) == "table" and type(last.text) == "string" then last.text else nil
 		source = if facts ~= nil and type(facts.text) == "string" then facts.text else reply
 	end
-	if source ~= nil and source ~= "" then
-		source = head(source)
+	source = if source ~= nil then head(source) else nil
+	if prev ~= nil and prev.source == source then
+		-- The host's facts change on most polls of a working agent, its text
+		-- does not.
+		text, preview = prev.text, prev.preview
+	elseif source ~= nil and source ~= "" then
 		local plain = simul.clip(simul.plain(source), LIMIT.text)
 		if plain ~= "" then
 			text = plain
@@ -261,6 +317,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		name = agent.name,
 		project = agent.project,
 		message = message,
+		source = source,
 		program = agent.program,
 		since = agent.since,
 		facts = facts,
@@ -277,6 +334,19 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		interrupted = interrupted,
 		failed = failed,
 		failure = failure,
+	}
+end
+
+-- A held agent's strings: its title and project, and no text.
+local function bare(agent: simul.Agent, facts: C.TurnFacts?): Derived
+	return {
+		name = agent.name,
+		project = agent.project,
+		since = agent.since,
+		facts = facts,
+		stamp = builds,
+		title = simul.clip(head(agent.name), LIMIT.title),
+		project_cut = simul.clip(head(agent.project), LIMIT.project),
 	}
 end
 
@@ -492,17 +562,26 @@ function WModel.build(input: Input): C.List?
 		queue_index[agent.pane] = i
 	end
 
+	hold_stopped(input)
 	local memos: { [number]: Derived } = {}
 	for _, agent in input.agents do
 		local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
-		local d = memo[agent.pane]
-		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message
-			or d.program ~= agent.program or d.since ~= agent.since or d.facts ~= facts then
-			d = derive(agent, facts)
-			memo[agent.pane] = d
+		if is_held(agent, now) then
+			memo[agent.pane] = nil
+			memos[agent.pane] = bare(agent, facts)
+		else
+			local message = if agent.last_message ~= nil then head(agent.last_message) else nil
+			local d = memo[agent.pane]
+			if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= message
+				or d.program ~= agent.program or d.since ~= agent.since or d.facts ~= facts then
+				deriving = agent.pane
+				d = derive(agent, facts, message, d)
+				deriving = nil
+				memo[agent.pane] = d
+			end
+			d.stamp = builds
+			memos[agent.pane] = d
 		end
-		d.stamp = builds
-		memos[agent.pane] = d
 		if pause ~= nil and pause() then
 			return nil
 		end
@@ -512,6 +591,11 @@ function WModel.build(input: Input): C.List?
 	for pane, d in memo do
 		if d.stamp ~= builds then
 			memo[pane] = nil
+		end
+	end
+	for pane in held do
+		if memos[pane] == nil then
+			held[pane] = nil
 		end
 	end
 

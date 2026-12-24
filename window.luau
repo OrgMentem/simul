@@ -954,6 +954,10 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		pause = function(): boolean
 			return superseded() or Cross.placed ~= placed
 		end,
+		on_held = function(agent: Agent, seconds: number)
+			tern.log.warn(string.format("simul: a poll ended in the text of agent %d (last message: %d bytes); its card shows no text for %d s",
+				agent.pane, #(agent.last_message or ""), seconds))
+		end,
 	})
 	if built == nil or superseded() or Cross.placed ~= placed then
 		return

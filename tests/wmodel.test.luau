@@ -689,6 +689,61 @@ do
 	simul.plain = plain
 end
 
+-- A stream that grows past the cut, or new host facts, mark nothing up again.
+do
+	local plain, calls = simul.plain, 0
+	simul.plain = function(text: string, prose: boolean?): string
+		calls += 1
+		return plain(text, prose)
+	end
+	local long = string.rep("word ", 4000)
+	local a = mk(1, "working", NOW - 100, { program = "omp", last_message = long })
+	local first = find(build({ a }, { [1] = tf({ tool = { name = "bash", target = "ls" } }) }), 1)
+	local before = calls
+	a.last_message = long .. "more"
+	local second = find(build({ a }, { [1] = tf({ tool = { name = "edit", target = "x" } }) }), 1)
+	check("a longer stream with new facts marks nothing up again", before > 0 and calls == before)
+	check("it keeps its text and shows the new facts", second.text == first.text and (second.tool :: C.Tool).name == "edit")
+	a.last_message = "New reply"
+	check("a new reply shows at once", find(build({ a }), 1).text == "New reply")
+	simul.plain = plain
+end
+
+-- Tern stops a call in the middle of an agent's text: the next build leaves
+-- that text out and lists every agent.
+do
+	local plain, tries = simul.plain, 0
+	simul.plain = function(text: string, prose: boolean?): string
+		if string.find(text, "BAD", 1, true) then
+			tries += 1
+			error("tern: timer exceeded 50 ms")
+		end
+		return plain(text, prose)
+	end
+	local told: { number } = {}
+	local bad = mk(91, "working", NOW - 100, { name = "SLOW: Stream", last_message = "BAD 1" })
+	local good = finished(2, NOW - 100, { last_message = "Done" })
+	local function run(at: number): (boolean, any)
+		return pcall(WModel.build, {
+			window = "main", gen = "g", now = at, agents = { bad, good }, queue = {}, others = {},
+			on_held = function(_, seconds: number) table.insert(told, seconds) end,
+		} :: any)
+	end
+	check("the stopped build gives no list", run(NOW) == false)
+	local ok, list = run(NOW + 5)
+	check("the next one lists every agent", ok and #list.agents == 2 and find(list, 2).text == "Done")
+	check("the stopped agent has its title and no text", ok and find(list, 91).title == "SLOW: Stream" and find(list, 91).text == nil)
+	check("the window hears of it once", #told == 1 and told[1] == 60)
+	bad.last_message = "BAD 2"
+	check("its growing text is not tried again", run(NOW + 30) == true and tries == 1)
+	check("it is tried again after the hold", run(NOW + 70) == false and tries == 2)
+	check("a second stop holds past Tern's 10 minutes", run(NOW + 75) == true and told[2] == 900 and run(NOW + 700) == true and tries == 2)
+	bad.state, bad.since, bad.last_message = "idle", NOW + 710, "All done"
+	ok, list = run(NOW + 711)
+	check("a new state shows its text at once", ok and find(list, 91).text == "All done")
+	simul.plain = plain
+end
+
 -- Memo: a changed message shows at once; an unchanged one gives the same text.
 do
 	local a = finished(1, NOW - 100, { last_message = "First **message**" })

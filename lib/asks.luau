@@ -298,6 +298,7 @@ function Asks.turn_key(agent: C.Agent): string
 	local parts = { tostring(agent.turn_started or "") }
 	for _, it in Asks.items(agent) do
 		table.insert(parts, it.quote)
+		table.insert(parts, it.need or "")
 		for _, option in it.options or {} do
 			table.insert(parts, option)
 		end

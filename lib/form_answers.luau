@@ -15,7 +15,7 @@
 -- refusal keeps the store for another Submit.
 --
 -- Pure apart from `FormAnswers.source`, which the roster sets: the whole form
--- (and its call id, when the feed names it) of the pane's open ask (lib/transcript.luau `Transcript.ask_form`, or the
+-- of the pane's open ask (lib/transcript.luau `Transcript.ask_form`, or the
 -- fixture's).
 
 local C = require("./contracts")
@@ -64,7 +64,6 @@ export type State = {
 	review: Review?,
 	truth: C.Dialog?, -- the dialog the list read from the pane
 	key: string, -- the form's key (`key_of`): a new ask's form has another
-	call: string?, -- the `ask` call it answers, when the feed names it
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
 	flat: boolean?,
 }
@@ -90,7 +89,7 @@ export type TargetField = {
 export type Target = { ask: string?, tabs: { string }, fields: { TargetField } }
 
 -- The whole form of a pane's open ask, or nil (set by the roster).
-FormAnswers.source = function(_pane: number): (Form.Spec?, string?)
+FormAnswers.source = function(_pane: number): Form.Spec?
 	return nil
 end
 
@@ -429,7 +428,7 @@ function FormAnswers.dialog(state: State): C.Dialog
 	(dialog :: any).answers = true
 	-- omp's drawer as the pane last drew it (lib/v_drawer.luau).
 	dialog.tree = if state.truth ~= nil then state.truth.tree else nil
-	dialog.call = state.call
+	dialog.form = state.key
 	-- omp 19's card keeps every field in one tab (`start`), as the card shows.
 	if state.flat and dialog.live ~= nil then
 		dialog.live.all = true
@@ -607,11 +606,49 @@ local function key_of(spec: Form.Spec): string
 		context(field.lead)
 		context(field.after)
 	end
-	return table.concat(parts, "\1")
+	-- Two sums stand for the text: the open field's mark is saved with the view.
+	local text = table.concat(parts, "\1")
+	local a, b = 0, 0
+	for i = 1, #text do
+		local c = string.byte(text, i)
+		a = (a * 31 + c) % 4294967296
+		b = (b * 131 + c) % 4294967291
+	end
+	return string.format("%08x%08x", a, b)
 end
 
--- The ask a dialog's card belongs to: its root id (nil when the card is too
--- large to copy; then `key_of` tells forms apart).
+-- Whether two looks at a pane can show one ask: the same question, field
+-- names and, where neither folds a field, options. omp folds and opens fields
+-- and gives the card a new root id while one ask is open, so neither the
+-- card's nodes nor its id tell. The form itself is compared apart (`key_of`):
+-- a feed that still names the last ask can join two only when the pane shows
+-- them alike.
+local function same_look(was: C.Dialog, now: C.Dialog): boolean
+	if was.question ~= now.question then
+		return false
+	end
+	local a = if was.live ~= nil then was.live.fields else nil
+	local b = if now.live ~= nil then now.live.fields else nil
+	if a == nil or b == nil then
+		return true -- omp's note shows no fields
+	end
+	if #a ~= #b then
+		return false
+	end
+	for i, field in a do
+		local other = b[i]
+		if field.label ~= other.label then
+			return false
+		end
+		if not field.folded and not other.folded and table.concat(field.options, "\0") ~= table.concat(other.options, "\0") then
+			return false
+		end
+	end
+	return true
+end
+
+-- A dialog's card root id (nil when the card is too large to copy), which the
+-- Submit record names for the window to compare.
 local function ask_of(dialog: C.Dialog?): string?
 	local tree = if dialog ~= nil then dialog.tree else nil
 	return if type(tree) == "table" and type(tree.id) == "string" then tree.id else nil
@@ -620,7 +657,7 @@ end
 -- A store of the form the pane shows (`dialog`, as the list read it), from the
 -- whole form; nil when the form does not match what the pane shows. The shown
 -- tab's fields start as the pane shows them, the others as the form sets them.
-function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live, call: string?): State?
+function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): State?
 	if spec == nil or #spec.tabs == 0 then
 		return nil
 	end
@@ -634,7 +671,7 @@ function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live, cal
 		end
 		spec = { tabs = { { label = "", fields = all, texts = spec.tabs[1].texts } }, fields = spec.fields }
 	end
-	local state: State = { spec = spec :: Form.Spec, key = key, call = call, flat = live.all == true or nil, tab = 1, fields = {}, truth = dialog }
+	local state: State = { spec = spec :: Form.Spec, key = key, flat = live.all == true or nil, tab = 1, fields = {}, truth = dialog }
 	for fi, field in (spec :: Form.Spec).fields do
 		state.fields[fi] = { pane = new_value(field), known = false }
 	end
@@ -859,12 +896,6 @@ end
 -- still shows its form (also omp's note on it, or its Review); it goes once
 -- the agent no longer waits, the pane shows no dialog or another one, or the
 -- ask's form is a new one. True when a store goes.
---
--- One ask is told by its call id when the store and the feed both know it
--- (omp gives the card a new root id when it describes its surface again),
--- else by the card's root id. The feed can name the last ask for a moment
--- after the pane shows the next: the words of an identical form are all that
--- tell those two apart until it catches up.
 function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.List?, number?) -> C.Agent?): boolean
 	local changed = false
 	for pane, state in table.clone(states) do
@@ -872,16 +903,9 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local shown = if agent ~= nil then agent.dialog else nil
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
-		local source, call = FormAnswers.source(pane)
-		local one: boolean
-		if state.call ~= nil and call ~= nil then
-			one = state.call == call
-		else
-			local was, now = ask_of(state.truth), ask_of(truth)
-			one = was == nil or now == nil or was == now
-		end
+		local source = FormAnswers.source(pane)
 		local same = live ~= nil
-			and one
+			and (state.truth == nil or same_look(state.truth, truth :: C.Dialog))
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
 			and source ~= nil and (source == state.spec or key_of(source) == state.key)
@@ -896,7 +920,6 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 				read_pane(state, truth, live, false)
 			end
 			state.truth = truth
-			state.call = state.call or call
 			agent.dialog = FormAnswers.dialog(state)
 		end
 	end

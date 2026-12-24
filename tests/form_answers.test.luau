@@ -214,23 +214,24 @@ do
 		tree.id ..= suffix
 		return made
 	end
-	local function after(next_dialog: C.Dialog, next_intro: string, first_call: string?, next_call: string?): boolean
+	local function after(next_dialog: C.Dialog, next_intro: string): boolean
 		local first = shown("")
 		local source = form("Delete the staging database?")
-		local call = first_call
-		FormAnswers.source = function() return source, call end
-		local state = assert(FormAnswers.start(source, first, first.live :: C.Live, call))
+		FormAnswers.source = function() return source end
+		local state = assert(FormAnswers.start(source, first, first.live :: C.Live))
 		FormAnswers.apply(state, { field = 2, pick = 1 })
 		local agent = { pane = 5, state = "waiting_input", dialog = first } :: any
 		local states = { [5] = state }
-		source, call = form(next_intro), next_call
+		source = form(next_intro)
 		agent.dialog = next_dialog
 		FormAnswers.sync(states, { agents = { agent } } :: any, function() return agent end)
 		return states[5] == nil
 	end
-	check("sync: a new ask's card drops the edits", after(shown("-next"), "Delete the staging database?"))
-	check("sync: the same call keeps the edits when the card's id moves", not after(shown("-next"), "Delete the staging database?", "one", "one"))
-	check("sync: another call drops the edits on an equal card", after(shown(""), "Delete the staging database?", "one", "two"))
+	check("sync: one ask keeps the edits when the card's id moves", not after(shown("-next"), "Delete the staging database?"))
+	check("sync: another form drops the edits on an equal card", after(shown(""), "Delete the production database?"))
+	local asked = shown("")
+	asked.question = "Another question"
+	check("sync: another question on the pane drops the edits", after(asked, "Delete the staging database?"))
 	local bare = shown("")
 	bare.tree = nil
 	check("sync: a card with no tree is told by its words", after(bare, "Delete the production database?"))

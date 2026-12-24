@@ -112,7 +112,7 @@ function Cases.run(R)
 	roster.ui.editing = nil
 	local following = copy(list)
 	for _, agent in following.agents do
-		if agent.pane == 101 then agent.dialog.tree.id ..= "-next" end
+		if agent.pane == 101 then agent.dialog.question ..= " again" end
 	end
 	R.adopt(roster, following, os.time())
 	check("an open field does not pass to the next ask", not Model.form_field_open(roster.ui, card()))
@@ -125,8 +125,22 @@ function Cases.run(R)
 	FA.source = function() return Form.parse(other) end
 	R.adopt(roster, copy(list), os.time())
 	R.perform(roster, "drawer-submit", "101")
-	check("text typed for a form that went is never sent", sent() == nil and roster.ui.drafts["101"].buf.text == "", sent())
+	check("text typed for a form that went is never sent", sent() == nil and roster.ui.drafts["101"].buf.text == "yes, wipe staging", sent())
+	R.perform(roster, "drawer-submit", "101")
+	check("the next Submit goes without it", record() ~= nil and sent() == nil)
 	FA.source = function() return Form.parse(HTML) end
+
+	-- One look without the dialog, or an ask that ends, takes no typed text.
+	open("a long answer")
+	local gone = copy(list)
+	for _, agent in gone.agents do
+		if agent.pane == 101 then agent.dialog = nil end
+	end
+	R.adopt(roster, gone, os.time())
+	check("a store that goes leaves the typed text", roster.ui.drafts["101"].buf.text == "a long answer")
+	R.adopt(roster, copy(list), os.time())
+	R.perform(roster, "drawer-submit", "101")
+	check("the same ask shows again and takes it", sent() == "a long answer", sent())
 
 	-- Another card's field that cannot be kept now names its agent.
 	local second

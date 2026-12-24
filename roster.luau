@@ -1666,22 +1666,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
 	if next(roster.forms) ~= nil then
-		local field = ui.answer_input
-		local open = field ~= nil and roster.forms[field.pane] ~= nil
 		require("./lib/form_answers").sync(roster.forms, list, find_agent)
-		-- A field of a form that went takes its text with it: the next ask
-		-- never gets it.
-		if field ~= nil and open and roster.forms[field.pane] == nil then
-			local draft = ui.drafts[tostring(field.pane)]
-			if draft ~= nil then
-				TextEdit.set(draft.buf, "")
-				draft.buf.pastes = nil
-			end
-			ui.answer_input = nil
-			if ui.editing == field.pane then
-				leave_editor(roster)
-			end
-		end
 	end
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
@@ -4605,8 +4590,7 @@ local function form_store(roster: Roster, agent: C.Agent): any?
 		notice(roster, "Answer this form in its pane")
 		return nil
 	end
-	local spec, call = FormAnswers.source(agent.pane)
-	local state = FormAnswers.start(spec, dialog, live, call)
+	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
 	if state ~= nil then
 		roster.forms[agent.pane] = state
 		roster.ui.form_refused = nil
@@ -4682,6 +4666,21 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 	local group = Model.answer_input_group(ui, agent)
 	if field == nil and (note == nil or group == nil) then
 		return false
+	end
+	-- A field opened for another form keeps its text in its draft, and that
+	-- text never goes to this one.
+	local state = form_store(roster, agent)
+	if state == nil then
+		return true
+	end
+	local opened = (ui.answer_input :: any).form
+	if opened ~= nil and opened ~= state.key then
+		ui.answer_input = nil
+		if ui.editing == agent.pane then
+			leave_editor(roster)
+		end
+		notice(roster, "The question changed")
+		return not leaving
 	end
 	local draft = Reply.draft(ui, agent, os.time())
 	-- TextEdit.set seeds the editor and clears its history. A Save is
@@ -5305,14 +5304,16 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	end
 	-- The card's field starts from the card's answer (also when it was on
 	-- another field).
+	local held = roster.ui.answer_input
 	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
+		or (held ~= nil and held.form ~= nil and held.form ~= state.key)
 	local draft = Reply.draft(roster.ui, agent, os.time())
-	local seed = if not moved and roster.ui.answer_input ~= nil then roster.ui.answer_input.seed else nil
+	local seed = if not moved and held ~= nil then held.seed else nil
 	if moved or (draft.buf.text == "" and draft.buf.undo == nil) then
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
 		seed = draft.buf.text
 	end
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, call = dialog.call, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed }
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, form = state.key, seed = seed }
 	open_field(roster, agent)
 end
 
@@ -5380,7 +5381,7 @@ local function answer_note(roster: Roster, value: string?)
 		-- The field opens with the option's note, as omp's own note editor does.
 		local buf = Reply.draft(roster.ui, agent, os.time()).buf
 		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
-		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, call = dialog.call, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, form = state.key, seed = buf.text }
 		open_field(roster, agent)
 		return
 	end
@@ -8550,7 +8551,7 @@ end
 -- The whole form of a pane's open ask, which the cards' own answers to it
 -- start from (lib/form_answers.luau): the transcript's ask call, or the
 -- fixture's.
-require("./lib/form_answers").source = function(pane: number): (any, string?)
+require("./lib/form_answers").source = function(pane: number): any
 	if fixture.enabled then
 		return fixture.ask_form(pane)
 	end

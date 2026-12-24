@@ -1521,9 +1521,8 @@ end
 -- `html` in the transcript (lib/form.luau), or for an `eval` cell's ask the
 -- file it read the form from. The roster's cards keep their own answers to
 -- the form from it (lib/form_answers.luau, which checks it against the form
--- the pane shows). With the feed's form, also its call id: the transcript
--- names only the cell of an `eval` cell's asks.
-function Transcript.ask_form(pane: number): (any?, string?)
+-- the pane shows).
+function Transcript.ask_form(pane: number): any?
 	local fed = fed_asks[pane]
 	local seen = asked[pane]
 	-- The transcript holds the calling `eval` cell's code. The code can build
@@ -1535,7 +1534,7 @@ function Transcript.ask_form(pane: number): (any?, string?)
 			fed.form = if ok and form ~= nil then form else false
 		end
 		if fed.form ~= false then
-			return fed.form, fed.call
+			return fed.form
 		end
 	end
 	if seen ~= nil and seen.call ~= nil and seen.html == nil and seen.file ~= nil then

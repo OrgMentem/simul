@@ -32,7 +32,6 @@ type Hooks = {
 	find_agent: (list: any, pane: number?) -> any?,
 	drop_form: (roster: any, pane: number, agent: any?) -> (),
 	blocked: (roster: any, agent: any) -> (),
-	blocked: (roster: any, agent: any) -> (),
 }
 local hooks: Hooks? = nil
 
@@ -63,8 +62,7 @@ function Drawer.commit_open(roster: any, pane: number, key: string?, group: numb
 	if agent == nil or not Model.form_field_open(roster.ui, agent) then
 		return true
 	end
-	(hooks :: Hooks).commit(roster, agent)
-	local kept = not Model.form_field_open(roster.ui, agent)
+	local kept = (hooks :: Hooks).commit(roster, agent) and not Model.form_field_open(roster.ui, agent)
 	if not kept and held.pane ~= pane then
 		(hooks :: Hooks).blocked(roster, agent)
 	end

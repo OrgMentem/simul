@@ -418,26 +418,33 @@ export type Pause = { gen: string, hook: string, paused_until: number, at: numbe
 -- The jump link -----------------------------------------------------------------
 
 -- A block cannot move a window's view, so the roster jumps by opening this link
--- (`cx:open`): Tern hands it to the `tern.route.link` of the windows of the
--- roster's pane, and each shows the agent (lib/jump.luau). A roster that runs
--- on the Mac reaches the Mac's window, also for a tap on the phone. `session`
--- is the agent's Tern session when the list knows it.
-function Contracts.jump_url(pane: number, session: number?): string
+-- (`cx:open`): Tern hands it to the `tern.route.link` of the window whose tap
+-- or key it is, the phone's too, and that window shows the agent
+-- (lib/jump.luau). Opened without one, it goes to every window that shows the
+-- roster's pane. `session` is the agent's Tern session when the list knows it.
+-- `roster`: the roster's pane, for a jump you tapped there; the phone follows
+-- no other.
+function Contracts.jump_url(pane: number, session: number?, roster: number?): string
 	local url = "simul:jump?pane=" .. tostring(pane)
 	if session ~= nil then
 		url ..= "&session=" .. tostring(session)
 	end
+	if roster ~= nil then
+		url ..= "&roster=" .. tostring(roster)
+	end
 	return url
 end
 
--- The pane and the session a jump link names; nil for any other URL.
-function Contracts.parse_jump(url: string): (number?, number?)
+-- The pane, the session and the roster a jump link names; nil for any other
+-- URL.
+function Contracts.parse_jump(url: string): (number?, number?, number?)
 	local pane = string.match(url, "^simul:jump%?pane=(%d+)")
 	if pane == nil then
-		return nil, nil
+		return nil, nil, nil
 	end
 	local session = string.match(url, "&session=(%d+)")
-	return tonumber(pane), if session ~= nil then tonumber(session) else nil
+	local roster = string.match(url, "&roster=(%d+)")
+	return tonumber(pane), if session ~= nil then tonumber(session) else nil, if roster ~= nil then tonumber(roster) else nil
 end
 
 -- The roster's wake-up after it stored a new outbox record: Tern hands this

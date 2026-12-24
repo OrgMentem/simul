@@ -78,8 +78,8 @@ card. To go to the agent's pane, hold the header and choose **Open pane**.
   message scrolls it and keeps the keyboard. A touch and hold there keeps
   the field.
 - **Open pane** shows the pane on the phone. It needs
-  [Simul on the iPhone](#open-simul-on-the-iphone). A parked agent and an
-  agent of another window do not have it.
+  [Simul on the iPhone](#open-simul-on-the-iphone). A parked agent does not
+  have it.
 - Tap a nearby header to switch cards. A double tap does not open a pane.
   You can copy text as soon as the card opens.
 
@@ -103,7 +103,7 @@ hides the bottom bar and quick replies. A quick reply sends at once, and its
 An omp [dialog](dialogs.md#choose-an-answer) puts the question below the
 agent's message. A command that waits for typed input shows its last lines
 ([Answer a command that waits for input](dialogs.md#answer-a-command-that-waits-for-input)).
-If the card says **Answer in its pane**, use the agent's pane on the Mac.
+If the card says **Answer in its pane**, tap it to go to the agent's pane.
 
 ![A dialog with answer options](../assets/screenshots/phone-dialog-options.png)
 

@@ -6195,7 +6195,7 @@ end
 local function jump_to(roster: Roster, pane: number)
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if Search.Focus.hidden(roster, pane) then return end
-	local url = C.jump_url(pane, if agent ~= nil then agent.session else nil)
+	local url = C.jump_url(pane, if agent ~= nil then agent.session else nil, require("./lib/jump").window_number(roster.pane))
 	local ok, err = pcall(function()
 		roster.cx:open(url)
 	end)
@@ -8976,7 +8976,9 @@ require("./lib/queue_open").wire({
 		return SphereView.mode.get(roster.ui) ~= nil or (page ~= nil and page.edit ~= nil)
 	end,
 	-- As `jump_to`, without its Focus check: Hyper+A's head comes from the
-	-- window's queue, which the roster's own Focus choice may hide.
+	-- window's queue, which the roster's own Focus choice may hide. It names no
+	-- roster: the tick can open it, for every window, and the phone must not
+	-- follow a key on the Mac (Jump.on_phone).
 	jump = function(roster: Roster, pane: number)
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		local ok, err = pcall(function()

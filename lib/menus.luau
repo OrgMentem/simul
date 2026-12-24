@@ -543,10 +543,9 @@ end
 function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?, list: C.List?, member: boolean?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
-	-- A small pane may be the phone, which has no ⏎ to jump with. Not for a
-	-- pane in no tab, nor for another window's agent: the phone shows the
-	-- sessions of this window only.
-	if not mac_window(place) and agent.window == nil and agent.parked ~= true and agent.state ~= "parked" and agent.state ~= "exited" then
+	-- A small pane may be the phone, which has no ⏎ to jump with. The phone
+	-- shows the sessions of every window. Not for a pane in no tab.
+	if not mac_window(place) and agent.parked ~= true and agent.state ~= "parked" and agent.state ~= "exited" then
 		table.insert(out, item("jump=" .. pane, "Open pane"))
 		table.insert(out, "-")
 	end

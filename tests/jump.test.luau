@@ -30,8 +30,11 @@ do
 	local pane, session = C.parse_jump(url)
 	check("a jump link uses the Simul scheme", string.sub(url, 1, 11) == "simul:jump?", url)
 	check("a jump link names its pane and session exactly", pane == AGENT and session == SESSION, tostring(pane) .. " " .. tostring(session))
-	local bare, none = C.parse_jump(C.jump_url(AGENT, nil))
-	check("a jump link without a session names only the pane", bare == AGENT and none == nil)
+	local bare, none, nobody = C.parse_jump(C.jump_url(AGENT, nil))
+	check("a jump link without a session names only the pane", bare == AGENT and none == nil and nobody == nil)
+	local _, with, roster = C.parse_jump(C.jump_url(AGENT, SESSION, ROSTER))
+	local _, without, alone = C.parse_jump(C.jump_url(AGENT, nil, 2 ^ 53 - 1))
+	check("a tapped jump link names its roster exactly", with == SESSION and roster == ROSTER and without == nil and alone == 2 ^ 53 - 1)
 	check("other links are not jump links", C.parse_jump("https://example.com/?pane=3") == nil and C.parse_jump("simul:jumpy?pane=3") == nil)
 end
 
@@ -75,29 +78,64 @@ do
 		Jump.pane_here(AGENT, ROSTER) == AGENT and Jump.pane_here(AGENT, packed(0, 0x7268d7, 5)) == AGENT)
 	check("a pane the Mac has on another host has no number here", Jump.pane_here(packed(1, 7, 1), packed(1, 9, 4)) == nil)
 
-	local from = packed(1, 9, 4)
+	check("a block's own pane gets the number windows give it, packed past block 2^20",
+		Jump.window_number(ROSTER) == ROSTER and Jump.window_number(native(0x100002, 4)) == packed(0, 0x100002, 4))
+
+	-- `ROSTER` and `AGENT` on the Mac in slot 1, and the panes the phone has:
+	-- `open` maps a pane to its block kind, or to "parked".
+	local from = Jump.pane_here(ROSTER, packed(1, 0, 0)) :: number
 	local there = Jump.pane_here(AGENT, from) :: number
-	local function phone(open: { [number]: boolean }, focused: number?): any
+	local other = from + 2 ^ 46 -- the same numbers on a second Mac, in slot 2
+	local other_agent = there + 2 ^ 46
+	local function phone(open: { [number]: string }, focused: number?): any
 		local cx = window()
 		cx.focused = {}
 		cx.session = {
 			focused = function() return focused end,
-			pane = function(_, id: number) return if open[id] then { pane = id } else nil end,
+			panes = function()
+				local out = {}
+				for id, block in open do
+					table.insert(out, { pane = id, block = block })
+				end
+				return out
+			end,
+			tab_of = function(_, id: number) return if open[id] ~= nil and open[id] ~= "parked" then 1 else nil end,
 		}
 		cx.layout = { focus = function(_, id: number) table.insert(cx.focused, id) end }
 		return cx
 	end
 	local route = Jump.route(Jump.on_phone)
-	local cx = phone({ [there] = true })
-	route({ url = C.jump_url(AGENT, SESSION), pane = from }, cx)
-	check("the phone focuses the agent's pane by its own number", #cx.focused == 1 and cx.focused[1] == there and #cx.toasts == 0)
-	local bare = phone({ [there] = true }, from)
-	route({ url = C.jump_url(AGENT, SESSION) }, bare)
-	check("a link without its pane goes by the focused roster", bare.focused[1] == there)
-	local gone = phone({ [AGENT] = true })
-	local answer = route({ url = C.jump_url(AGENT, SESSION), pane = from }, gone)
+	-- What a tap in the roster does on such a phone: the panes focused, and
+	-- the toasts. `link.pane` is the phone's focused pane, as Tern gives it.
+	local function tap(open: { [number]: string }, focused: number?): ({ number }, { any })
+		local cx = phone(open, focused)
+		local answer = route({ url = C.jump_url(AGENT, SESSION, ROSTER), pane = focused }, cx)
+		check("the phone claims the jump link", answer ~= nil and answer.handled == true)
+		return cx.focused, cx.toasts
+	end
+	local function refused(focused: { number }, toasts: { any }): boolean
+		return #focused == 0 and #toasts == 1 and toasts[1].level == "error"
+	end
+	local shown, toasts = tap({ [from] = "simul.roster", [there] = "terminal" }, from)
+	check("the phone focuses the agent's pane by its own number", #shown == 1 and shown[1] == there and #toasts == 0)
 	check("a pane the phone does not hold says so, and focuses nothing",
-		answer.handled == true and #gone.focused == 0 and #gone.toasts == 1 and gone.toasts[1].level == "error")
+		refused(tap({ [from] = "simul.roster", [AGENT] = "terminal" }, from)))
+	check("a parked pane says so and stays parked", refused(tap({ [from] = "simul.roster", [there] = "parked" }, from)))
+
+	-- Two Macs: you went to the second one's tab before the link arrived.
+	local moved = packed(2, 0x55, 7)
+	local both = { [from] = "simul.roster", [there] = "terminal", [moved] = "terminal", [other_agent] = "terminal" }
+	shown = tap(both, moved)
+	check("the jump goes to the Mac whose roster you tapped, not the one on screen", #shown == 1 and shown[1] == there)
+	both[other] = "simul.roster"
+	shown = tap(both, from)
+	check("rosters of the same number: the focused one decides", #shown == 1 and shown[1] == there)
+	check("rosters of the same number and neither focused: no guess", refused(tap(both, moved)))
+
+	local still = phone({ [from] = "simul.roster", [there] = "terminal" }, from)
+	local claimed = route({ url = C.jump_url(AGENT, SESSION), pane = from }, still)
+	check("a jump nobody tapped (Hyper+A on the Mac) leaves the phone where it is, without a toast",
+		claimed.handled == true and #still.focused == 0 and #still.toasts == 0)
 end
 
 do

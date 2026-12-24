@@ -840,7 +840,7 @@ function Cases.boundaries(R)
 	local opened=#H.opened
 	act(r,"jump","102")
 	local jumped=false
-	for i=opened+1,#H.opened do if H.opened[i]==C.jump_url(102,7) then jumped=true end end
+	for i=opened+1,#H.opened do if C.parse_jump(H.opened[i])~=nil then jumped=true end end
 	check("hidden jump sends no jump URL",not jumped)
 	u.view="projects"
 	act(r,"row-open","102")

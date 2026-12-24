@@ -725,11 +725,11 @@ do
 	local function opens(state: string, extra: { [string]: any }?): boolean
 		return has(Menus.agent(agent(50, "idle", state, extra or {}), "agents", NOW, nil, nil, small) or {}, "jump=50")
 	end
-	check("a small pane opens the pane of a live agent, also from a crew member's tab",
-		opens("idle") and opens("working") and opens("waiting_input")
+	check("a small pane opens the pane of a live agent, also of another window's and from a crew member's tab",
+		opens("idle") and opens("working") and opens("waiting_input") and opens("idle", { window = "2" })
 			and has(Menus.agent(needs, "agents", NOW, nil, nil, small, nil, nil, nil, true) or {}, "jump=7"))
-	check("no Open pane where the phone cannot show one: parked, exited, another window's agent",
-		not opens("parked", { parked = true }) and not opens("idle", { parked = true }) and not opens("exited") and not opens("idle", { window = "2" }))
+	check("no Open pane for a pane in no tab: parked or exited",
+		not opens("parked", { parked = true }) and not opens("idle", { parked = true }) and not opens("exited"))
 	check("a small pane's project, past and background menus have none either",
 		not mac(Menus.project(facts, small) or {}) and not mac(Menus.past(past, facts, small))
 			and table.concat(ids(Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, small) or {}), " ") == "copy-path=g4|/work/ledger copy")

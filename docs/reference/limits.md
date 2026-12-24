@@ -548,6 +548,8 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   first version.
 - The mark of a rewind in the pane shows only while omp's field holds the
   prompt as the rewind gave it back.
+- With omp 19.4, a rewind in the pane fills the card's field only when that
+  omp runs Simul's omp extension, which says which session the rewind left.
 - With omp 19.5, if you edit the card's copy of a rewound prompt and use
   omp's own **Undo** within the same second, a send from the card can still
   clear omp's restored draft when that draft has the same words.

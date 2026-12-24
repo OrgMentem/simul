@@ -958,6 +958,16 @@ function sessionHeader(file: string): Obj | null | undefined {
 	}
 	return undefined;
 }
+// Whether a session with this header is a copy of the one it continues that
+// took nothing out (`/fork`, `--fork`, `/btw`): no rewind. omp names why in
+// `forkTrigger`; an omp that does not (19.4) names the parent of a fork by id
+// and of a rewind by its file.
+function forkedCopy(header: Obj | undefined): boolean {
+	const parent = str(header?.parentSession);
+	if (parent === null) return false;
+	const trigger = str(header?.forkTrigger);
+	return trigger === null ? !parent.endsWith(".jsonl") : trigger !== "rewind" && trigger !== "edit" && trigger !== "retry";
+}
 function headerParent(file: string): string | null {
 	const known = headerParents.get(file);
 	if (known !== undefined) return known;
@@ -2768,7 +2778,7 @@ class Feed {
 	// on each replay: a resume or a switch may bring another session.
 	lineage: Lineage | null = null;
 	// The sessions this one continues (forkedFrom), for the session they were read for.
-	#forked: { session: string; from: string[] } | undefined;
+	#forked: { session: string; from: string[]; copy: true | undefined } | undefined;
 	// The spawn this process started with, for its first session only: the
 	// lineage when its session entry could not be written.
 	spawned: { session: string | null; lineage: Lineage } | undefined;
@@ -4898,13 +4908,13 @@ class Feed {
 
 	// The sessions `sessionId` continues, read once per session: its header
 	// is omp's, in memory, and names the nearest; older ones are in files.
-	#forkedFor(sessionId: string, sessionFile: string | null): string[] {
+	#forkedFor(sessionId: string, sessionFile: string | null): { from: string[]; copy: true | undefined } {
 		if (this.#forked?.session !== sessionId) {
-			let parent: string | null = null;
-			try { parent = str(obj(this.ctx.sessionManager?.getHeader?.())?.parentSession); } catch {}
-			this.#forked = { session: sessionId, from: forkedFrom(parent, sessionFile) };
+			let header: Obj | undefined;
+			try { header = obj(this.ctx.sessionManager?.getHeader?.()); } catch {}
+			this.#forked = { session: sessionId, from: forkedFrom(str(header?.parentSession), sessionFile), copy: forkedCopy(header) || undefined };
 		}
-		return this.#forked.from;
+		return this.#forked;
 	}
 
 	// The document without the write's own fields (`updated_at`, `seq`, `rev`,
@@ -4922,6 +4932,7 @@ class Feed {
 			: sphereConfigExists() ? { state: "unavailable", reason: "extension_unavailable" }
 			: { state: "not_configured" };
 		const spotlight = spotlightReach(this.ctx);
+		const forked = this.#forkedFor(sessionId, sessionFile);
 		return JSON.stringify({
 			schema: SCHEMA,
 			writer: WRITER,
@@ -4929,7 +4940,8 @@ class Feed {
 			session_file: sessionFile,
 			cwd: str(this.ctx.cwd),
 			lineage: this.lineage,
-			forked_from: this.#forkedFor(sessionId, sessionFile),
+			forked_from: forked.from,
+			forked_copy: forked.copy,
 			pid: process.pid,
 			// The Tern pane this omp runs in; null outside Tern (FEED.md `pane`).
 			pane: /^[0-9]+$/.test(process.env.TERN_PANE ?? "") ? Number(process.env.TERN_PANE) : null,

@@ -1309,7 +1309,8 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				local feed = if facts ~= nil then facts.feed else nil
 				local fed = type(feed) == "table"
 				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now,
-					if fed then feed.tree else nil, if fed and type(feed.updated_at) == "number" then feed.updated_at else nil)
+					if fed then feed.tree else nil, if fed and type(feed.updated_at) == "number" then feed.updated_at else nil,
+					agent.forked_from, fed and feed.forked_copy == true)
 				agent.rewound_undo = if Rewound.from(agent.pane) ~= nil then true else nil
 				agent.resend_undo = if Rewound.can_unresend(agent.pane) then true else nil
 			end

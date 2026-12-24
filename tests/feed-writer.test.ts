@@ -387,6 +387,30 @@ try {
 	console.log("ok   lineage: a spawned omp stores its parent and report line in its session and its feed");
 	assert.deepEqual(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).forked_from, ["fixture-mid", "fixture-old"]);
 	console.log("ok   forked_from: the feed names the sessions this one continues, nearest first, from the session headers");
+
+	{
+		const { getSessionId, getHeader } = ctx.sessionManager;
+		const cases: [string | undefined, string, boolean | undefined][] = [
+			[undefined, path.join(root, "sessions", "t_left.jsonl"), undefined], // omp 19.4's rewind
+			[undefined, "left", true], // omp 19.4's fork
+			["rewind", path.join(root, "sessions", "t_left.jsonl"), undefined],
+			["edit", path.join(root, "sessions", "t_left.jsonl"), undefined],
+			["fork", path.join(root, "sessions", "t_left.jsonl"), true], // a turn's Fork names the file
+		];
+		for (const [index, [forkTrigger, parentSession, copy]] of cases.entries()) {
+			const id = `copy-${index}`;
+			ctx.sessionManager.getSessionId = () => id;
+			ctx.sessionManager.getHeader = () => ({ type: "session", id, parentSession, forkTrigger });
+			emit("session_switch");
+			flush(id);
+			assert.equal(record(JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), "utf8"))).forked_copy, copy, `${forkTrigger} ${parentSession}`);
+		}
+		ctx.sessionManager.getSessionId = getSessionId;
+		ctx.sessionManager.getHeader = getHeader;
+		emit("session_switch");
+		flush();
+		console.log("ok   forked_copy: a fork says that it rewound nothing, a rewind does not");
+	}
 	// Its first prompt joins its inbox, first in line, and reaches omp as the lead's task, not the user's.
 	assert.deepEqual(fs.readdirSync(path.join(dir, "inbox", ".spawn")), []);
 	tick();

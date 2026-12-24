@@ -5,35 +5,40 @@ local Rewound = require("../lib/rewound")
 local T = require("./helpers/check")
 local check = T.check
 
+-- A look at a session the pane reached by a rewind of `left` (omp 19.4).
+local function branch(pane: number, session: string, composer: string?, now: number, left: string): (string?, string?, boolean?)
+	return Rewound.observe(pane, session, composer, now, nil, nil, { left })
+end
+
 -- An Edit & resend in the pane: the session changes, then omp's composer
 -- shows the prompt, which stays linked while the composer holds it.
 do
 	check("first sight tells no rewind", Rewound.observe(1, "s1", "typed before", 100) == nil)
 	check("text in the composer without a session change is no rewind", Rewound.observe(1, "s1", "typed before", 103) == nil)
-	check("a session change alone gives nothing yet", Rewound.observe(1, "s2", "", 106) == nil)
-	check("the composer's text after the change is the prompt", Rewound.observe(1, "s2", "Fix the parser", 109) == "Fix the parser")
-	check("a poll that did not read the composer keeps it", Rewound.observe(1, "s2", nil, 112) == "Fix the parser")
-	check("it stays while the composer holds it", Rewound.observe(1, "s2", "Fix the parser", 115) == "Fix the parser")
+	check("a session change alone gives nothing yet", branch(1, "s2", "", 106, "s1") == nil)
+	check("the composer's text after the change is the prompt", branch(1, "s2", "Fix the parser", 109, "s1") == "Fix the parser")
+	check("a poll that did not read the composer keeps it", branch(1, "s2", nil, 112, "s1") == "Fix the parser")
+	check("it stays while the composer holds it", branch(1, "s2", "Fix the parser", 115, "s1") == "Fix the parser")
 	check("held gives it to a send", Rewound.held(1) == "Fix the parser")
 	check("from names the session the rewind left", Rewound.from(1) == "s1")
-	check("an edit in the pane ends it", Rewound.observe(1, "s2", "Fix the parser now", 118) == nil)
-	check("it does not come back with the same text", Rewound.observe(1, "s2", "Fix the parser", 121) == nil)
+	check("an edit in the pane ends it", branch(1, "s2", "Fix the parser now", 118, "s1") == nil)
+	check("it does not come back with the same text", branch(1, "s2", "Fix the parser", 121, "s1") == nil)
 	check("no linked prompt names no session", Rewound.from(1) == nil)
 end
 
 -- The prompt must show within ARM_S of the session change.
 do
 	Rewound.observe(2, "a", "", 100)
-	Rewound.observe(2, "b", "", 103)
-	check("an empty composer past ARM_S ends the wait", Rewound.observe(2, "b", "", 103 + Rewound.ARM_S + 1) == nil)
-	check("text typed later is no rewind", Rewound.observe(2, "b", "later words", 103 + Rewound.ARM_S + 4) == nil)
+	branch(2, "b", "", 103, "a")
+	check("an empty composer past ARM_S ends the wait", branch(2, "b", "", 103 + Rewound.ARM_S + 1, "a") == nil)
+	check("text typed later is no rewind", branch(2, "b", "later words", 103 + Rewound.ARM_S + 4, "a") == nil)
 end
 
 -- A prompt with an attachment stays in the pane: its marker cannot travel.
 do
 	Rewound.observe(3, "a", "", 100)
-	Rewound.observe(3, "b", nil, 101)
-	check("an attachment's marker is not mirrored", Rewound.observe(3, "b", "look at [Image #1]", 103) == nil)
+	branch(3, "b", nil, 101, "a")
+	check("an attachment's marker is not mirrored", branch(3, "b", "look at [Image #1]", 103, "a") == nil)
 end
 
 -- The card's own Edit & resend shows the prompt as soon as omp's composer
@@ -42,19 +47,19 @@ do
 	Rewound.observe(11, "a", "", 100)
 	Rewound.arm(11, "Go on", 101)
 	check("the card's prompt counts before the session change", Rewound.observe(11, "a", "Go on", 102) == "Go on" and not Rewound.rewinding(11))
-	check("the session change keeps it linked", Rewound.observe(11, "b", "Go on", 105) == "Go on")
+	check("the session change keeps it linked", branch(11, "b", "Go on", 105, "a") == "Go on")
 	check("the card's rewind left the session it armed in", Rewound.from(11) == "a")
-	check("a card's rewind says so", select(3, Rewound.observe(11, "b", "Go on", 106)) == true)
+	check("a card's rewind says so", select(3, branch(11, "b", "Go on", 106, "a")) == true)
 end
 
 -- A rewind in the pane is no card's; a second rewind that gives back the
 -- same words left another session, which Undo then returns to.
 do
 	Rewound.observe(12, "a", "", 100)
-	Rewound.observe(12, "b", "", 101)
-	local text, _, card = Rewound.observe(12, "b", "Go on", 102)
+	branch(12, "b", "", 101, "a")
+	local text, _, card = branch(12, "b", "Go on", 102, "a")
 	check("a pane rewind is no card's", text == "Go on" and card ~= true)
-	Rewound.observe(12, "c", "Go on", 105)
+	branch(12, "c", "Go on", 105, "b")
 	check("a second rewind with the same words leaves from its own session", Rewound.held(12) == "Go on" and Rewound.from(12) == "b")
 end
 
@@ -66,10 +71,10 @@ do
 	Rewound.arm(4, "Rename the module", 101)
 	check("the card's arm shows nothing yet", Rewound.held(4) == nil and Rewound.armed(4))
 	check("the old session's composer text does not count", Rewound.observe(4, "a", "typed in the pane", 102) == nil)
-	check("the text from before does not count after the change", Rewound.observe(4, "b", "typed in the pane", 103) == nil and Rewound.armed(4))
-	check("other text than the chosen message does not count", Rewound.observe(4, "b", "something else", 104) == nil and Rewound.armed(4))
-	check("omp's text of the chosen message counts", Rewound.observe(4, "b", "Rename the module ", 105) == "Rename the module ")
-	check("then it is linked as a pane rewind is", not Rewound.armed(4) and Rewound.observe(4, "b", "", 107) == nil)
+	check("the text from before does not count after the change", branch(4, "b", "typed in the pane", 103, "a") == nil and Rewound.armed(4))
+	check("other text than the chosen message does not count", branch(4, "b", "something else", 104, "a") == nil and Rewound.armed(4))
+	check("omp's text of the chosen message counts", branch(4, "b", "Rename the module ", 105, "a") == "Rename the module ")
+	check("then it is linked as a pane rewind is", not Rewound.armed(4) and branch(4, "b", "", 107, "a") == nil)
 
 	Rewound.observe(5, "a", "", 100)
 	Rewound.arm(5, "Try again", 101)
@@ -78,7 +83,7 @@ do
 	Rewound.observe(6, "a", "", 100)
 	Rewound.arm(6, "Try again", 101)
 	Rewound.forget(6)
-	check("a send from the card ends the wait; a later rewind still counts", Rewound.held(6) == nil and not Rewound.armed(6) and Rewound.observe(6, "b", "x", 102) == "x")
+	check("a send from the card ends the wait; a later rewind still counts", Rewound.held(6) == nil and not Rewound.armed(6) and branch(6, "b", "x", 102, "a") == "x")
 end
 
 -- A rewind in the pane: omp fills its composer seconds before the host
@@ -87,38 +92,38 @@ end
 do
 	Rewound.observe(9, "a", "", 100)
 	check("the prompt before the change tells nothing yet", Rewound.observe(9, "a", "Fix the parser", 101) == nil)
-	check("the change then links it", Rewound.observe(9, "b", "Fix the parser", 104) == "Fix the parser")
+	check("the change then links it", branch(9, "b", "Fix the parser", 104, "a") == "Fix the parser")
 end
 
 -- omp's Undo goes back to the session the pane had, with what was typed
 -- before the rewind in its composer: no rewind.
 do
 	Rewound.observe(8, "a", "my own draft", 100)
-	check("the rewind's prompt", Rewound.observe(8, "b", "Fix the parser", 101) == "Fix the parser")
+	check("the rewind's prompt", branch(8, "b", "Fix the parser", 101, "a") == "Fix the parser")
 	check("Undo ends it and tells no new one", Rewound.observe(8, "a", "my own draft", 104) == nil and not Rewound.armed(8))
-	check("a later rewind to a new session counts again", Rewound.observe(8, "c", "Fix the parser", 107) == "Fix the parser")
+	check("a later rewind to a new session counts again", branch(8, "c", "Fix the parser", 107, "a") == "Fix the parser")
 end
 
 -- A send consumes omp's copy only when it stands for that very prompt.
 do
 	Rewound.observe(10, "a", "", 100)
-	Rewound.observe(10, "b", "Prompt B", 101)
+	branch(10, "b", "Prompt B", 101, "a")
 	check("a send that stands for the held prompt consumes it", Rewound.consumes(10, "Prompt B", Rewound.key("Prompt B", "b")))
 	check("a send for an earlier rewind's prompt does not", not Rewound.consumes(10, "Prompt B", Rewound.key("Prompt A", "b")))
 	check("the same words of an earlier rewind do not", not Rewound.consumes(10, "Prompt B", Rewound.key("Prompt B", "a")))
 	check("a send that stands for nothing does not", not Rewound.consumes(10, "Prompt B", nil))
 	check("omp's composer that holds other text is not consumed", not Rewound.consumes(10, "my draft", Rewound.key("Prompt B", "b")))
-	Rewound.observe(10, "b", "", 102)
+	branch(10, "b", "", 102, "a")
 	Rewound.arm(10, "Prompt B", 103)
 	check("the card's own rewind holds sends while it waits", Rewound.rewinding(10))
-	Rewound.observe(10, "c", "Prompt B", 104)
+	branch(10, "c", "Prompt B", 104, "b")
 	check("and lets them go once omp shows the prompt", not Rewound.rewinding(10))
 end
 
 -- Panes no longer listed go.
 do
 	Rewound.observe(7, "a", "", 100)
-	Rewound.observe(7, "b", "Old prompt", 101)
+	branch(7, "b", "Old prompt", 101, "a")
 	Rewound.keep({ [1] = true })
 	check("keep drops the panes not listed", Rewound.held(7) == nil)
 	check("a pane seen again starts at first sight", Rewound.observe(7, "c", "Old prompt", 102) == nil)
@@ -187,10 +192,10 @@ do
 	Rewound.forget(30)
 	local from, why = Rewound.resent_from(30)
 	check("resent: before the host tells the new session, Undo waits", from == nil and why ~= nil, why)
-	Rewound.observe(30, "b", "", 110)
+	branch(30, "b", "", 110, "a")
 	local back, sent = Rewound.resent_from(30)
 	check("resent: in the new session, Undo goes back to the old one", back == "a" and sent == "Fix it better" and Rewound.can_unresend(30))
-	Rewound.observe(30, "c", "", 120)
+	branch(30, "c", "", 120, "b")
 	from = Rewound.resent_from(30)
 	check("resent: once omp moved on, Undo refuses", from == nil)
 	Rewound.observe(31, "x", "", 100)
@@ -294,6 +299,32 @@ do
 	check("a move in the same second it already knew is not it either", not Rewound.moved_after(60, 1000, Rewound.move_key(60)))
 	Rewound.observe(60, "A", "", 1002, { from = "b", to = "c", at = 1001.4 }, 900)
 	check("a new move after it is", Rewound.moved_after(60, 1000, before))
+end
+
+-- Only a session that continues the one the pane was in is a rewind (omp
+-- 19.4): /new, /resume of another session and a new omp leave a draft alone,
+-- and so does a fork, which continues it and takes nothing out.
+do
+	Rewound.observe(20, "a", "", 100)
+	Rewound.observe(20, "b", "", 103, nil, nil, nil)
+	check("/new: a draft typed after it is no rewind", Rewound.observe(20, "b", "deploy it after", 106) == nil and not Rewound.armed(20))
+	check("/new: and offers no Undo", Rewound.from(20) == nil)
+	Rewound.observe(21, "a", "", 100)
+	Rewound.observe(21, "r", "", 103, nil, nil, { "older" })
+	check("/resume of another session is no rewind", Rewound.observe(21, "r", "my draft", 106, nil, nil, { "older" }) == nil and Rewound.from(21) == nil)
+	Rewound.observe(22, "a", "", 100)
+	Rewound.observe(22, "f", "", 103, nil, nil, { "a" }, true)
+	check("/fork is no rewind", Rewound.observe(22, "f", "my draft", 106, nil, nil, { "a" }, true) == nil and Rewound.from(22) == nil)
+	Rewound.observe(23, "a", "", 100)
+	Rewound.observe(23, "b", "Fix the parser", 103, nil, nil, { "a" })
+	check("a rewind to a new session still counts", Rewound.held(23) == "Fix the parser" and Rewound.from(23) == "a")
+	Rewound.observe(24, "a", "", 100)
+	Rewound.observe(24, "c", "Fix the parser", 103, nil, nil, { "b", "a" })
+	check("so do two rewinds between two polls", Rewound.from(24) == "a")
+	Rewound.observe(25, "a", "", 100)
+	Rewound.observe(25, "b", "", 103, nil, nil, { "a" })
+	Rewound.observe(25, "n", "", 106)
+	check("/new right after a rewind ends its wait", Rewound.observe(25, "n", "my draft", 109) == nil and not Rewound.armed(25))
 end
 
 T.done()

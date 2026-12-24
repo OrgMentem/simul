@@ -14,8 +14,9 @@
 -- A rewind is told by a move of the session's active branch whose target
 -- was a message of yours (omp 19.5: the feed's `tree`, omp/FEED.md, with
 -- that message as `prompt`), by a change of the pane's omp session
--- (`omp_session`) to one the pane never had (omp 19.4), or by the card's own
--- Edit & resend (`Rewound.arm`), followed within ARM_S by that text in omp's
+-- (`omp_session`) to a new one that continues it (omp 19.4: the feed's
+-- `forked_from` names it; `/new`, `/resume` of another and a `/fork` are
+-- none), or by the card's own Edit & resend (`Rewound.arm`), followed within ARM_S by that text in omp's
 -- composer. A return to a session the pane had, or a move that gave nothing
 -- back (omp's Undo, which also puts back what was typed before the rewind),
 -- is none. The text stays linked while omp's composer still holds it, word
@@ -71,7 +72,7 @@ type Pane = {
 	-- Epoch s a rewind began, while its text has not shown in omp's composer.
 	armed: number?,
 	-- How the rewind that is armed, or whose prompt is linked, was told: a
-	-- change to a session the pane never had (omp 19.4), a branch move in the
+	-- change to a session that rewound this one (omp 19.4), a branch move in the
 	-- same session (omp 19.5), or the card's own Edit & resend while neither
 	-- was told yet. Only a session change gives Undo (Rewound.from), and a
 	-- later session change ends a link a branch move made.
@@ -179,8 +180,10 @@ end
 -- from the feed (nil: no fresh feed) the newest move of the session's active
 -- branch and the feed's own clock (`updated_at`). Returns the prompt the
 -- card's field should mirror, the session it showed in (Rewound.key) and
--- whether the card's own resend asked for it, or nil.
-function Rewound.observe(pane: number, session: string?, composer: string?, now: number, tree: Tree?, feed_at: number?): (string?, string?, boolean?)
+-- whether the card's own resend asked for it, or nil. `forked`: the
+-- sessions `session` continues (the feed's `forked_from`); `copied`: it took
+-- nothing out of the one it names first (the feed's `forked_copy`).
+function Rewound.observe(pane: number, session: string?, composer: string?, now: number, tree: Tree?, feed_at: number?, forked: { string }?, copied: boolean?): (string?, string?, boolean?)
 	local first = panes[pane] == nil
 	local p = pane_of(pane)
 	if session ~= nil and session ~= p.session then
@@ -190,6 +193,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		-- host tells the session change late, so a linked prompt omp's
 		-- composer still holds (or that no read has shown gone) stays.
 		if not first and p.session ~= nil and not p.seen[session] then
+			local rewinds = not copied and forked ~= nil and table.find(forked, p.session) ~= nil
 			local linked = p.text ~= nil and (composer == nil or composer == p.text)
 			if p.text ~= nil and p.via == "tree" then
 				-- A link a branch move made belongs to the session it was
@@ -206,7 +210,19 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 					p.text = nil
 				end
 			elseif p.armed == nil and not linked then
-				p.armed, p.text, p.from, p.arm_via = now, nil, p.session, "session"
+				p.text = nil
+				if rewinds then
+					p.armed, p.from, p.arm_via = now, p.session, "session"
+				end
+			elseif not rewinds then
+				-- Another conversation: a wait or a link a rewind made ends.
+				-- The card's own wait is for omp's message, so it stays.
+				if p.arm_via == "session" then
+					disarm(p)
+				end
+				if linked and p.from ~= p.shown_in then
+					p.text = nil
+				end
 			elseif linked and p.from ~= p.shown_in then
 				-- The prompt showed in a session the pane reached by a rewind:
 				-- this is a second rewind that gave back the same words. It is

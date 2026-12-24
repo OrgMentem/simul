@@ -30,7 +30,9 @@
 --
 -- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
 -- the session file an omp agent writes (`omp_session_file`). That is the exact
--- link ("exact"). The windows' agent lists name the same file, and they report
+-- link ("exact"). `tern inspect` answers for one window, so the other open
+-- windows' panes come from one `tern inspect --window` each (Proc.look_closed).
+-- The windows' agent lists name the same file, and they report
 -- it (`omp_files` in `tern.kv`): a change there only asks for an inspect at once,
 -- so a new session links early. When Tern names none for an omp agent the window
 -- told this half about (`omp` in `tern.kv`), the newest transcript of the pane's
@@ -260,6 +262,9 @@ local Proc = {
 	look_closed = function(_info: any, _started: number) end,
 	keep_awake = function(_window: string, _rows: { any }, _started: number) end,
 	closed_busy = false,
+	-- The panes of the other open windows' last answers, by window key.
+	others = {} :: { [string]: { any } },
+	every_pane = function(info: any): any return info end,
 	closed_windows = "", -- the open windows of the last look, encoded
 	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
 	background_ok = -math.huge, -- when the last background look that finished well started (tern.now() ms)
@@ -609,6 +614,31 @@ local function note_programs(info: any)
 	Proc.program = seen
 end
 
+-- The first window's inspect answer with the other open windows' panes: its
+-- own word wins for a pane that moved to it since their answers.
+function Proc.every_pane(info: any): any
+	if next(Proc.others) == nil or type(info.panes) ~= "table" then
+		return info
+	end
+	-- A decoded answer's table can be protected: `table.clone` refuses it.
+	local rows: { any } = {}
+	local first: { [any]: boolean } = {}
+	for _, row in info.panes do
+		table.insert(rows, row)
+		if type(row) == "table" and row.pane ~= nil then
+			first[row.pane] = true
+		end
+	end
+	for _, panes in Proc.others do
+		for _, row in panes do
+			if type(row) == "table" and not first[row.pane] then
+				table.insert(rows, row)
+			end
+		end
+	end
+	return { panes = rows }
+end
+
 local function run_inspect()
 	inspect_busy = true
 	Proc.look_due = false
@@ -623,8 +653,18 @@ local function run_inspect()
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no
 		-- pane's facts blank until it is read again.
+		local all = info
 		if info ~= nil then
-			exact = cache.sessions(info)
+			local open = simul.open_windows(info)
+			if open ~= nil then
+				for window in Proc.others do
+					if not open[window] then
+						Proc.others[window] = nil
+					end
+				end
+			end
+			all = Proc.every_pane(info)
+			exact = cache.sessions(all)
 			inspected = true
 		else
 			-- No answer: the live sessions of every window are unknown.
@@ -643,7 +683,7 @@ local function run_inspect()
 			if not ok_windows then
 				warn_once("windows", "cannot note the open windows", tostring(failure_windows))
 			end
-			local ok_programs, failure_programs = pcall(note_programs, info)
+			local ok_programs, failure_programs = pcall(note_programs, all)
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
 			end
@@ -2619,9 +2659,11 @@ end
 -- background look's `background`) and, when other windows are open, their
 -- panes from one `tern inspect --window` each (BACKGROUND_SCRIPT, one `sh`).
 -- An open window that gives no answer leaves its panes unknown, so the look
--- infers nothing then. `started_s`: when the inspect started, epoch s.
+-- infers nothing then; its sessions stay linked as it last said. A VM that is
+-- not the primary looks too, for its own links, and publishes nothing.
+-- `started_s`: when the inspect started, epoch s.
 function Proc.look_closed(info: any, started_s: number)
-	if not primary.owns() or type(info) ~= "table" or type(info.panes) ~= "table" then
+	if type(info) ~= "table" or type(info.panes) ~= "table" then
 		return
 	end
 	local panes: { any } = {}
@@ -2731,8 +2773,22 @@ function Proc.look_closed(info: any, started_s: number)
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
+					Proc.others[window :: string] = other.panes
 					add(other.panes, window :: string, others_at)
 					got += 1
+				end
+			end
+			local all = Proc.every_pane(info)
+			local sessions = cache.sessions(all)
+			local ok_programs, failure_programs = pcall(note_programs, all)
+			if not ok_programs then
+				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
+			end
+			if not require("./lib/kv").equal(sessions, exact) then
+				exact = sessions
+				local ok_link, failure_link = pcall(relink)
+				if not ok_link then
+					warn_once("relink", "cannot link transcripts", tostring(failure_link))
 				end
 			end
 			if got ~= #others then

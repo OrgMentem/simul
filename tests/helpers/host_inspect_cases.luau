@@ -20,7 +20,14 @@ function Cases.run()
 	-- What the host half needs of Tern beyond the fake's: events, the pane list.
 	H.tern.on = function() end
 	H.tern.pane = { list = function() return {} end }
-	H.tern.json.decode = json.decode
+	-- Tern's decoded tables can have a protected metatable.
+	H.tern.json.decode = function(text)
+		local value = json.decode(text)
+		if type(value) == "table" and type(value.panes) == "table" then
+			setmetatable(value.panes, { __metatable = "protected" })
+		end
+		return value
+	end
 	-- kv `tern` names the CLI; its first read raises.
 	H.values.tern = "/opt/tern"
 	local failures = 1
@@ -141,6 +148,47 @@ function Cases.run()
 	check("and causes one more look when that one ends", #looks == running + 1, tostring(#looks - running))
 	soon()
 	check("only one", #looks == running + 1, tostring(#looks - running))
+
+	-- Two open windows: `tern inspect` answers for the first, and one
+	-- `inspect --window` for each other. Pane 8 is of a window that closed.
+	local two = dir .. "/2026-12-02T00-00-00-000Z_two.jsonl"
+	local closed = dir .. "/2026-12-03T00-00-00-000Z_closed.jsonl"
+	local clients = '"clients":[{"kind":"window","window":""},{"kind":"window","window":"2"}]'
+	inspected = '{' .. clients .. ',"panes":[{"pane":5,"omp_session_file":"' .. path .. '"}]}'
+	local second = '{"panes":[{"pane":7,"omp_session_file":"' .. two .. '"}]}'
+	local answers = true
+	local skipped = nil
+	local previous = H.tern.process.run
+	H.tern.process.run = function(argv, opts, callback)
+		if argv[1] == "/bin/sh" and string.find(argv[3], "inspect --window", 1, true) then
+			local asked = table.find(argv, "2", 6) ~= nil
+			callback({ status = 0, stdout = if answers and asked then "@@ [2] " .. second .. "\n" else "", stderr = "" }, H.cx)
+		elseif opts.stdin ~= nil and string.find(opts.stdin, ".jsonl", 1, true) then
+			skipped = opts.stdin
+			callback({ status = 0, stdout = "", stderr = "" }, H.cx)
+		else
+			previous(argv, opts, callback)
+		end
+	end
+	H.tern.pane.list = function() return { { pane = 5, title = "omp" }, { pane = 7, title = "omp" }, { pane = 8, title = "omp" } } end
+	listing = { status = 0, stdout = "", stderr = "" }
+	H.values.background = { closed = { "3" }, panes = { ["8"] = { window = "3", file = closed, cwd = "/w/app" } } }
+	require("../../lib/past").want(900, { "/w/app" })
+	H.clock += 11000
+	host.tick()
+	local other = host.links()[7]
+	check("a second window's omp gets its exact link with the first look",
+		other ~= nil and other.via == "exact" and other.path == two, if other then other.via else "no link")
+	answers = false
+	H.clock += 11000
+	host.tick()
+	check("a window that gives no answer keeps its links", host.links()[7] ~= nil and host.links()[7].via == "exact")
+
+	-- The second window closes: its answers go with it.
+	inspected = '{"clients":[{"kind":"window","window":""}],"panes":[]}'
+	H.clock += 11000
+	host.tick()
+	check("a closed window's last answer links nothing", host.links()[7] == nil)
 end
 
 return Cases

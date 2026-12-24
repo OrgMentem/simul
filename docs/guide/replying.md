@@ -161,7 +161,8 @@ of when the message lands. **steer** and **after the turn** need omp.
 | **interrupt and send** | `⌃3` | Simul stops the turn, then sends. The stop symbol shows that your message waits. |
 
 `esc` closes the choices and keeps the draft, and **×** cancels a pending
-send. If the turn does not stop, the draft stays and the card says
+send. A waiting message goes as you edit it. Another Send of the field, or
+emptying the field, ends the wait. If the turn does not stop, the draft stays and the card says
 `The turn did not stop`.
 
 With the field empty, its send button is a stop: a tap interrupts the turn

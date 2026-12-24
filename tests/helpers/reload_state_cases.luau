@@ -679,5 +679,58 @@ return { run = function(R)
 	T.check("an unsaved quick action edit moves with the rows", restored.sheet ~= nil and restored.sheet.sel == count + 3
 		and restored.sheet.edit ~= nil and restored.sheet.edit.label.text == "typed")
 
+	-- A Send of the field while "interrupt and send" waits ends that wait: what
+	-- you type next stays in the field when the turn ends.
+	for _, mode in { "steer", "follow_up", "command" } do
+		local first
+		block, draft, first = holding(function(agent)
+			agent.state, agent.lane = "working", "working"
+		end)
+		block.ui.view, block.ui.lane, block.ui.open = "agents", "working", 101
+		Reply.replace(draft, "stop and do X")
+		R.send(block, 101, nil, "interrupt")
+		T.check("interrupt and send waits (" .. mode .. ")", draft.stopping == true)
+		if mode == "command" then
+			Reply.replace(draft, "/compact")
+			R.send(block, 101, nil, nil)
+			T.check("a command held for the turn's end replaces the stop's wait", draft.after_turn == true and draft.stopping == nil)
+		else
+			R.send(block, 101, nil, mode)
+			Reply.insert(draft, " unfinished")
+			T.check("a Send as " .. mode .. " ends the wait", draft.stopping == nil and draft.state == "sending", draft.state)
+			local record
+			for _, r in block.outbox do
+				if r.act == "send" then record = r end
+			end
+			R.absorb(block, record.id, { status = "queued", gen = record.gen, at = now, dispatch = { draft = record.id, state = "queued" } })
+			local idle = copy(first)
+			for _, a in idle.agents do
+				if a.pane == 101 then a.state, a.lane = "idle", "idle" end
+			end
+			R.adopt(block, idle, now)
+			R.stopped(block)
+			local sends = 0
+			for _, r in block.outbox do
+				if r.act == "send" and r.id ~= record.id then sends += 1 end
+			end
+			T.check("the turn's end sends nothing you did not send (" .. mode .. ")", sends == 0 and string.find(draft.buf.text, "unfinished", 1, true) ~= nil, draft.buf.text)
+		end
+	end
+
+	-- The cold cache takes a Send too: the stop's wait ends with it.
+	do
+		local Cold = require("../../lib/v_cold")
+		local hold = Cold.hold
+		block, draft = holding(function(agent)
+			agent.state, agent.lane = "working", "working"
+		end)
+		Reply.replace(draft, "stop and do X")
+		R.send(block, 101, nil, "interrupt")
+		Cold.hold = function() return true end
+		R.send(block, 101, nil, "steer")
+		Cold.hold = hold
+		T.check("a Send the cold cache holds ends the stop's wait", draft.stopping == nil and draft.after_turn == nil)
+	end
+
 	T.done()
 end }

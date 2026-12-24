@@ -1057,4 +1057,22 @@ do
 	check("take: omp's guess does not join a send that comes back", draft.buf.text == "queued words" and draft.predicted == nil, draft.buf.text)
 end
 
+-- A hold ends where its text leaves the field: it never sends another one.
+for name, act in {
+	emptied = function(draft) Reply.replace(draft, "") end,
+	["joined by a send taken back"] = function(draft)
+		draft.flights = { { id = "f", text = "queued words", state = "not_sent", at = 1 } }
+		Reply.take(draft, "f")
+	end,
+} do
+	for _, held in { "stopping", "after_turn" } do
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(9), 1000)
+		Reply.replace(draft, "stop and do X")
+		draft[held], draft.held_source = true, "typed"
+		act(draft)
+		check("hold: " .. held .. " ends when the field is " .. name, draft[held] == nil and draft.held_source == nil)
+	end
+end
+
 T.done()

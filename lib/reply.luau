@@ -113,6 +113,19 @@ local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
 end
 
+-- Ends a hold's wait (a stop's, or the turn's end): it sends only the text
+-- you pressed Send for, as you edit it. A Send of the field, a send taken
+-- back into it, emptying it or a dialog's own text there ends it.
+function Reply.release(draft: C.Draft)
+	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+end
+
+-- Empties the field after a dialog's answer: what waited there is gone.
+function Reply.empty(draft: C.Draft)
+	Reply.release(draft)
+	TextEdit.set(draft.buf, "")
+end
+
 -- A change of the text after a failed or finished send makes it a plain draft
 -- again, and an edited prediction is your own text from then on: the guess
 -- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
@@ -136,7 +149,9 @@ local function touched(draft: C.Draft, start: number?)
 		draft.from_rewind = nil
 	end
 	draft.armed, draft.unsure_seen = nil, nil
-	if draft.held_source ~= nil or draft.after_turn or draft.stopping then
+	if blank(draft.buf.text) then
+		Reply.release(draft)
+	elseif draft.held_source ~= nil or draft.after_turn or draft.stopping then
 		draft.held_source = "typed"
 	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
@@ -967,6 +982,7 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	-- omp's guess in the field is not your text.
 	local rest = Reply.typed(draft)
 	local joined = if blank(rest) then text else text .. "\n" .. rest
+	Reply.release(draft)
 	TextEdit.set(draft.buf, joined)
 	draft.buf.cursor = utf8.len(text) or #text
 	draft.buf.images = if #images > 0 then images else nil

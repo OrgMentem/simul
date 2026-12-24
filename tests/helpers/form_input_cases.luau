@@ -6,6 +6,7 @@ local Ask = require("../../lib/ask")
 local Form = require("../../lib/form")
 local FA = require("../../lib/form_answers")
 local Model = require("../../lib/model")
+local Reply = require("../../lib/reply")
 local TextEdit = require("../../lib/textedit")
 local json = require("./json")
 local cards = require("../samples/cards")
@@ -413,6 +414,26 @@ function Cases.run(R)
 	R.adopt(two, copy(away), os.time())
 	R.adopt(two, copy(asked), os.time())
 	check("saved answers wait over a list without their pane", two.forms[101] ~= nil and two.forms[101].fields[1].edit.picks[2])
+
+	-- A form's field takes the reply field: a held reply does not send its text.
+	local held = block(HTML)
+	local reply = Reply.draft(held.ui, Model.by_pane(held.list.agents, 101), os.time())
+	TextEdit.set(reply.buf, "stop and do X")
+	reply.stopping, reply.held_source = true, "typed"
+	H.clock += 1000
+	R.focus(held, FIELD)
+	check("a form's field ends a held reply", reply.stopping == nil, reply.buf.text)
+
+	-- So do a form's note field and Back from one of its fields.
+	held = block(HTML)
+	reply = Reply.draft(held.ui, Model.by_pane(held.list.agents, 101), os.time())
+	TextEdit.set(reply.buf, "stop and do X")
+	reply.stopping, reply.held_source = true, "typed"
+	R.perform(held, "answer-note", "101:1:2")
+	check("a form's note field ends a held reply", held.ui.answer_input ~= nil and reply.stopping == nil, reply.buf.text)
+	reply.stopping, reply.held_source = true, "typed"
+	R.perform(held, "answer-back", "101")
+	check("Back from a field ends a held reply", held.ui.answer_input == nil and reply.stopping == nil and reply.buf.text == "")
 end
 
 return Cases

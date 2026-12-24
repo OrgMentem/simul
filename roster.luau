@@ -4879,7 +4879,7 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 			return true
 		end
 	end
-	TextEdit.set(draft.buf, "")
+	Reply.empty(draft)
 	draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
 	ui.answer_input = nil
 	if ui.editing == agent.pane then
@@ -5059,7 +5059,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		elseif verdict == "hold" and prompt == nil then
 			-- The field's arrow carries it, not an earlier quick reply's chip.
-			draft.after_turn, draft.held_source, draft.quick = true, source, nil
+			-- The hold for the turn's end replaces one for a stop.
+			draft.stopping, draft.after_turn, draft.held_source, draft.quick = nil, true, source, nil
 			draft.held_session, draft.settle_at, draft.stop_at = agent.exact_session, nil, nil
 			draft.feed_working = agent.exact_session ~= nil
 				and require("./lib/feed").turn(tern, agent.exact_session, pane, os.time()) == "working"
@@ -5155,7 +5156,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true) end, still) then
 		-- The cold cache holds the text now, for your pick: a hold for the
 		-- turn's end would send it again at the next look.
-		if prompt == nil then draft.after_turn, draft.held_source = nil, nil end
+		if prompt == nil then Reply.release(draft) end
 		save_now(roster)
 		leave()
 		return
@@ -5200,7 +5201,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		-- A menu's command sent beside a hold leaves that hold in place.
 		if prompt == nil then
-			draft.after_turn, draft.held_source = nil, nil
+			Reply.release(draft)
 		end
 		if source ~= nil and answer == nil then
 			local kind, key = string.match(source, "^(action):(.+)$")
@@ -5595,6 +5596,7 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	draft.secret = if asked ~= nil and asked.password then true else nil
 	local seed = if not moved and held ~= nil then held.seed else nil
 	if moved or (draft.buf.text == "" and draft.buf.undo == nil) then
+		Reply.release(draft)
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
 		seed = draft.buf.text
 	end
@@ -5667,6 +5669,7 @@ local function answer_note(roster: Roster, value: string?)
 		local draft = Reply.draft(roster.ui, agent, os.time())
 		local buf = draft.buf
 		draft.secret = nil
+		Reply.release(draft)
 		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
 		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
 		open_field(roster, agent)
@@ -5701,7 +5704,9 @@ local function answer_note(roster: Roster, value: string?)
 	end
 	-- The field opens with the option's note, as omp's own note editor does
 	-- (user, 2026-11-13: a second note on the same option opened blank).
-	TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, if live.note ~= nil and live.note.n == at then live.note.text else "")
+	local noted = Reply.draft(roster.ui, agent, os.time())
+	Reply.release(noted)
+	TextEdit.set(noted.buf, if live.note ~= nil and live.note.n == at then live.note.text else "")
 	open_field(roster, agent)
 end
 
@@ -5727,7 +5732,7 @@ answer_back = function(roster: Roster, value: string?)
 		if roster.ui.editing == waiting.pane then
 			leave_editor(roster)
 		end
-		TextEdit.set(Reply.draft(roster.ui, waiting, os.time()).buf, "")
+		Reply.empty(Reply.draft(roster.ui, waiting, os.time()))
 		return
 	end
 	local pending = if waiting ~= nil then Model.answering(roster.ui, waiting) else nil
@@ -5736,7 +5741,7 @@ answer_back = function(roster: Roster, value: string?)
 		if roster.ui.editing == waiting.pane then
 			leave_editor(roster)
 		end
-		TextEdit.set(Reply.draft(roster.ui, waiting, os.time()).buf, "")
+		Reply.empty(Reply.draft(roster.ui, waiting, os.time()))
 		return
 	end
 	local agent, dialog, live = dialog_target(roster, value)
@@ -5751,7 +5756,7 @@ answer_back = function(roster: Roster, value: string?)
 	local held = roster.ui.answer_input
 	local before = if held ~= nil and held.pane == agent.pane and held.before ~= nil and held.before.question == dialog.question then held.before else nil
 	if send_answer(roster, agent, dialog, live, { back = true }, "back") then
-		TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, "")
+		Reply.empty(Reply.draft(roster.ui, agent, os.time()))
 		local answer = if roster.ui.answers ~= nil then roster.ui.answers[tostring(agent.pane)] else nil
 		if before ~= nil and answer ~= nil then
 			local shown = table.clone(before);

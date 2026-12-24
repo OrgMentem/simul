@@ -2416,10 +2416,10 @@ local function sync_acks(roster: Roster, now: number): boolean
 				ack.detail = "Simul reloaded before the answer came. Look for the agent before you try again.";
 				(ack :: any).unknown = true
 			end
-			-- A queued send's record (adopt_outbox) that its window no longer
-			-- answers for: it took the text, so whether it arrived is unknown.
+			-- A queued send's record (adopt_outbox) with no ack left: its window
+			-- took the text, so whether it arrived is unknown.
 			for _, draft in roster.ui.drafts do
-				if unanswered and draft.id ~= record.id and Reply.owns(draft, record.id) then
+				if draft.id ~= record.id and Reply.owns(draft, record.id) then
 					ack = { status = "unconfirmed", gen = ack.gen, at = now, dispatch = { draft = record.id } :: any }
 				end
 			end

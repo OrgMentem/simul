@@ -394,25 +394,36 @@ return { run = function(R)
 	end
 	T.check("a refused old stop leaves the newer interrupt and send", #stops == 2 and sends == 1, tostring(sends))
 
-	-- An adopted queued send whose window's ack is gone may have arrived: its
-	-- row says unconfirmed, never `not sent`.
-	cx = table.clone(H.cx)
-	cx.pane = 911
-	local saved_row, gone
-	cx.save = function() saved_row = copy(H.block.save(gone)) end
-	gone = H.block.init(cx, {}, nil)
-	R.adopt(gone, copy(away), now)
-	TextEdit.set(Reply.draft(gone.ui, worker, now).buf, "Also check the docs.")
-	R.send(gone, target, nil, "steer")
-	local sent_record = gone.outbox[#gone.outbox]
-	R.absorb(gone, sent_record.id, { status = "queued", gen = "w", at = now, dispatch = { draft = sent_record.id, state = "queued" } })
-	cx.save()
-	H.values[C.window_ack_key(911, "W2")] = nil
-	gone = H.block.init(cx, {}, saved_row)
-	R.adopt(gone, copy(away), now)
-	R.acks(gone, now + 60)
-	local row = gone.ui.drafts[tostring(target)].flights[1]
-	local said = gone.ui.notice and gone.ui.notice.text or ""
-	T.check("a queued send with no ack left is unconfirmed", row.state == "unconfirmed" and not string.find(said, "ot sent", 1, true), row.state .. " / " .. said)
+	-- An adopted queued send whose ack is gone may have arrived: its row says
+	-- unconfirmed, never `not sent`, whether the window stays silent (30 s) or
+	-- only this block's own look finds no ack (20 s).
+	for i, case in { { "W2", 25 }, { "W2", 60 }, { nil, 25 }, { nil, 60 } } do
+		local window, wait = case[1], case[2]
+		local where = copy(list)
+		local agent
+		for _, a in where.agents do
+			if a.pane == busy.pane then agent = a break end
+		end
+		agent.window = window
+		cx = table.clone(H.cx)
+		cx.pane = 910 + i
+		local saved_row, gone
+		cx.save = function() saved_row = copy(H.block.save(gone)) end
+		gone = H.block.init(cx, {}, nil)
+		R.adopt(gone, copy(where), now)
+		TextEdit.set(Reply.draft(gone.ui, agent, now).buf, "Also check the docs.")
+		R.send(gone, agent.pane, nil, "steer")
+		local sent_record = gone.outbox[#gone.outbox]
+		R.absorb(gone, sent_record.id, { status = "queued", gen = "w", at = now, dispatch = { draft = sent_record.id, state = "queued" } })
+		cx.save()
+		H.values[if window ~= nil then C.window_ack_key(cx.pane, window) else C.ack_key(cx.pane)] = nil
+		gone = H.block.init(cx, {}, saved_row)
+		R.adopt(gone, copy(where), now)
+		R.acks(gone, now + wait)
+		local row = gone.ui.drafts[tostring(agent.pane)].flights[1]
+		local said = gone.ui.notice and gone.ui.notice.text or ""
+		T.check("a queued send with no ack left is unconfirmed (" .. (window or "home") .. ", " .. wait .. " s)",
+			row.state == "unconfirmed" and not string.find(said, "ot sent", 1, true), row.state .. " / " .. tostring(row.detail) .. " / " .. said)
+	end
 	T.done()
 end }

@@ -127,6 +127,28 @@ do
 	ctx.ui.notice = { text = "Not sent", expires = ctx.now + 5 }
 	check("a notice holds the dock up too", Dock.under(ctx) == " over-dock")
 end
+-- Settings rows and quick actions have their own keys; the add line neither.
+do
+	local rows = Route.settings_rows
+	Route.settings_rows = 20
+	local ctx = make("agents", "")
+	ctx.ui.search_open, ctx.ui.focus_panel = false, false
+	local sheet = Route.sheet("settings")
+	ctx.ui.sheet = sheet
+	Route.extra(sheet).qa_count = 2
+	local function shown(sel)
+		sheet.sel = sel
+		local state = Route.state(ctx)
+		return Route.holds(state, "sheet:settings-row"), Route.holds(state, "sheet:settings-quick")
+	end
+	local reset, move = shown(20)
+	check("a setting resets and does not move", reset and not move)
+	reset, move = shown(22)
+	check("a quick action moves and does not reset", move and not reset)
+	reset, move = shown(23)
+	check("the add line does neither", not move and not reset)
+	Route.settings_rows = rows
+end
 -- "Bright keys work now": the keys sheet marks Tern's chords in every view.
 do
 	local ctx = make("agents", "")

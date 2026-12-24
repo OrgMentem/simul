@@ -122,6 +122,7 @@ export type State = {
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
 	quick_row: boolean?, -- the settings sheet's cursor is on a quick action
+	setting_row: boolean?, -- it is on a setting, not on a quick action nor on the line that adds one
 	editing: boolean,
 	page: boolean, -- a project's page is open (lib/v_page.luau)
 	page_edit: boolean, -- a project page field owns the keys
@@ -419,6 +420,7 @@ function Route.state(ctx: C.ViewCtx): State
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		quick_row = sheet ~= nil and sheet.kind == "settings" and Route.quick_row(sheet),
+		setting_row = sheet == nil or sheet.kind ~= "settings" or sheet.sel <= Route.settings_rows,
 		editing = editing,
 		page = ui.page ~= nil,
 		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
@@ -625,7 +627,7 @@ function Route.holds(state: State, when: string?): boolean
 	elseif kind == "settings-pages" then
 		return state.sheet == "settings" and state.field == nil
 	elseif kind == "settings-row" then
-		return state.sheet == "settings" and state.field == nil and state.quick_row ~= true
+		return state.sheet == "settings" and state.field == nil and state.setting_row ~= false
 	elseif kind == "settings-quick" then
 		return state.sheet == "settings" and state.field == nil and state.quick_row == true
 	elseif kind == "settings-choice" then

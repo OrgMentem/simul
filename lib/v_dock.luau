@@ -162,6 +162,10 @@ end
 -- row, which stands on a dock with hints or a notice (top.css): `over-dock`,
 -- and `over-low` when only `is-low` hints hold the dock up.
 function Dock.under(ctx: C.ViewCtx): string
+	-- Edit spheres draws no dock.
+	if require("./v_spheres_edit").mode.get(ctx.ui) ~= nil then
+		return ""
+	end
 	local list, quiet = entries(ctx, Route.state(ctx))
 	if live_notice(ctx) ~= nil then
 		return " over-dock"

@@ -512,8 +512,11 @@ local function keys_sheet(ctx: C.ViewCtx): any
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
 	-- The first-run tour again (lib/tour.luau), where the keys are explained:
-	-- the Mac only, as the tour. The phone's sheet has no foot.
-	local foot = if ctx.ui.return_touch ~= true
+	-- the Mac only, as the tour. The phone's sheet has no foot. The tour
+	-- leaves Edit spheres, so not while that holds a draft, picks or a write.
+	local spheres = require("./v_spheres_edit").mode.get(ctx.ui)
+	local held = spheres ~= nil and (spheres.draft ~= nil or spheres.busy or #(spheres.picks or {}) > 0)
+	local foot = if ctx.ui.return_touch ~= true and not held
 		then Sheets.foot({ U.button("tour", "Show the tour", "show-tour", { title = "Restart the tour from the first step" }) }, nil)
 		else nil
 	return Sheets.panel(ctx, "keys", "keyboard", "Keys", "Bright keys work now",

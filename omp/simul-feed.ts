@@ -1536,37 +1536,55 @@ function readsScript(given: string[]): boolean {
 
 // The simple commands of this shell line, each as its words, in execution
 // order; null when the line cannot be read (an unclosed quote). A here-doc
-// (`<<EOF`, `<<-'EOF'`) with a later delimiter line leaves the words of its
-// command, and its body is skipped as data, except where a shell reads it as
-// its script (`readsScript`; `bash <<EOF`, `cat <<EOF | sh`): that body's
-// commands follow. lib/transcript.luau `shell_sends` follows the same rules.
+// (`<<EOF`, `<<-'EOF'`) leaves the words of its command, and its body is
+// skipped as data, except where a shell reads it as its script (`readsScript`;
+// `bash <<EOF`, `cat <<EOF | sh`): that body's commands follow. The body ends
+// as in bash: at the delimiter line, in `$(…)` or backticks also at `EOF)` or
+// `` EOF` ``, else at the end of the text. A `<<` with no blank before it and
+// no delimiter line is a shift (`x=1<<2`). A line's trailing CR does not count.
+// lib/transcript.luau `shell_sends` follows the same rules.
 // `sub` reads a `$(…)` from `sub.at`, to its unmatched `)`, and leaves its index in `sub.at`.
-// `failed` counts the reads of a `$(…)` that did not end, over the whole line.
-function shellCommands(command: string, sub?: { at: number }, failed = { reads: 0 }): string[][] | null {
+// The reads of one text share `read`: `failed` counts the reads of a `$(…)`
+// that did not end, and `lines` holds where the last line with each text starts,
+// as written (" ") and without its leading tabs ("-"); also up to its first `)`
+// or backtick.
+function shellCommands(command: string, sub?: { at: number }, read: { failed: number; lines?: Map<string, number> } = { failed: 0 }): string[][] | null {
 	const out: string[][] = [];
-	// The open `(` of a `sub`, and the end of the last `((…))`, in which `<<` is a shift.
-	let parens = 0;
+	// The open `(`, true for a `$(`; how many of those are open; whether
+	// backticks are; an escaped character, which starts no redirection; and the
+	// end of the last `((…))`, in which `<<` is a shift.
+	const opens: boolean[] = [];
+	let substitutions = 0;
+	let ticks = false;
+	let escapedAt = -1;
 	let arithmetic = -1;
 	let words: string[] = [];
 	let word: string | null = null;
 	// The here-docs of this line whose bodies start after its newline: the words
 	// of each one's command, and of the command it pipes into.
 	const docs: Array<{ end: string; tabs: boolean; owner: string[]; into?: string[] }> = [];
-	// Where the last line with each text starts, as written and without its
-	// leading tabs: whether a here-doc's delimiter line follows.
-	let last: Map<string, number> | undefined;
+	// What may follow the delimiter on a here-doc's last line, inside `$(…)` or backticks.
+	const closer = () => ticks ? "`" : sub !== undefined || substitutions > 0 ? ")" : "";
+	// Whether a delimiter line follows.
 	const closes = (from: number, end: string, tabs: boolean): boolean => {
-		if (last === undefined) {
-			last = new Map();
+		let lines = read.lines;
+		if (lines === undefined) {
+			lines = read.lines = new Map();
+			const add = (text: string, at: number) => {
+				lines!.set(` ${text}`, at);
+				lines!.set(`-${text.replace(/^\t+/, "")}`, at);
+			};
 			for (let at = command.indexOf("\n"); at >= 0;) {
 				const next = command.indexOf("\n", at + 1);
-				const text = command.slice(at + 1, next < 0 ? command.length : next);
-				last.set(` ${text}`, at);
-				last.set(`-${text.replace(/^\t+/, "")}`, at);
+				const text = command.slice(at + 1, next < 0 ? command.length : next).replace(/\r$/, "");
+				add(text, at);
+				const stop = text.search(/[)`]/);
+				if (stop >= 0) add(text.slice(0, stop + 1), at);
 				at = next;
 			}
 		}
-		return (last.get((tabs ? "-" : " ") + end) ?? -1) >= from;
+		const key = (tabs ? "-" : " ") + end;
+		return (lines.get(key) ?? -1) >= from || closer() !== "" && (lines.get(key + closer()) ?? -1) >= from;
 	};
 	const endWord = () => {
 		if (word !== null) {
@@ -1593,10 +1611,16 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 				}
 			}
 		}
-		if (sub !== undefined && c === "(") parens += 1;
-		if (sub !== undefined && c === ")" && parens-- === 0) {
-			sub.at = i;
-			break;
+		if (c === "(") {
+			opens.push(command[i - 1] === "$");
+			if (command[i - 1] === "$") substitutions += 1;
+		} else if (c === ")") {
+			const open = opens.pop();
+			if (open) substitutions -= 1;
+			else if (open === undefined && sub !== undefined) {
+				sub.at = i;
+				break;
+			}
 		}
 		if (c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
 			// A here-string (`<<< word`): its word stays with the command.
@@ -1609,6 +1633,7 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 			let j = i + (tabs ? 3 : 2);
 			while (command[j] === " " || command[j] === "\t") j += 1;
 			// The delimiter: one word, its quotes removed.
+			const start = j;
 			let end = "";
 			while (j < n && !" \t\r\n;&|()<>".includes(command[j])) {
 				const q = command[j];
@@ -1625,12 +1650,12 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 					j += 1;
 				}
 			}
-			if (end !== "" && closes(j, end, tabs)) {
+			if (j > start && (i === 0 || " \t\n;&|(".includes(command[i - 1]) || closes(j, end, tabs))) {
 				endWord();
 				docs.push({ end, tabs, owner: words });
 				i = j;
 			} else {
-				// A shift (`let x=1<<2`), or no line ends it.
+				// A shift (`let x=1<<2`), or no delimiter.
 				word = (word ?? "") + "<<";
 				i += 2;
 			}
@@ -1639,15 +1664,22 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 		if (c === "\n" && docs.length > 0) {
 			endCommand();
 			i += 1;
-			// Each body runs to the line that is its delimiter (or to the end).
+			// Each body runs to the line that is its delimiter, or to the end.
+			const last = closer();
 			for (const doc of docs) {
 				const from = i;
 				let to = i;
+				let closed = false;
 				while (i < n) {
 					const nl = command.indexOf("\n", i);
-					const text = command.slice(i, nl < 0 ? n : nl);
-					i = nl < 0 ? n : nl + 1;
-					if ((doc.tabs ? text.replace(/^\t+/, "") : text) === doc.end) break;
+					const stop = nl < 0 ? n : nl;
+					const text = command.slice(i, stop > i && command[stop - 1] === "\r" ? stop - 1 : stop);
+					const line = doc.tabs ? text.replace(/^\t+/, "") : text;
+					closed = last !== "" && line.startsWith(doc.end + last);
+					// `EOF)`: the line goes on after the delimiter.
+					if (closed) i += text.length - line.length + doc.end.length;
+					else i = nl < 0 ? n : nl + 1;
+					if (closed || line === doc.end) break;
 					to = i;
 				}
 				const passes = ["cat", "tee"].includes(path.basename(doc.owner[programAt(doc.owner)] ?? ""));
@@ -1655,6 +1687,7 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 					const script = shellCommands(command.slice(from, to));
 					if (script) out.push(...script);
 				}
+				if (closed) break;
 			}
 			docs.length = 0;
 			continue;
@@ -1662,6 +1695,7 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 		if (c === "\\") {
 			const escaped = i + 1 < n ? command[i + 1] : "";
 			if (escaped !== "\n") word = (word ?? "") + escaped;
+			escapedAt = i + 1;
 			i += 2;
 		} else if (c === "$" && command[i + 1] === "'") {
 			// `$'…'`: a backslash escapes in it.
@@ -1695,15 +1729,15 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 				}
 				// A `$(…)` in quotes runs its commands too.
 				const inner = { at: j + 2 };
-				if (ch === "$" && after === "(" && failed.reads < NESTED_FAILURES) {
-					const ran = shellCommands(command, inner, failed);
+				if (ch === "$" && after === "(" && read.failed < NESTED_FAILURES) {
+					const ran = shellCommands(command, inner, read);
 					if (ran !== null && command[inner.at] === ")") {
 						out.push(...ran);
 						parts += command.slice(j, inner.at + 1);
 						j = inner.at + 1;
 						continue;
 					}
-					failed.reads += 1;
+					read.failed += 1;
 				}
 				parts += ch;
 				j += 1;
@@ -1714,8 +1748,8 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 		} else if (c === " " || c === "\t" || c === "\r") {
 			endWord();
 			i += 1;
-		} else if (c === "&" && (command[i - 1] === ">" || command[i - 1] === "<" || command[i + 1] === ">")
-			|| c === "|" && command[i - 1] === ">") {
+		} else if (c === "&" && ((command[i - 1] === ">" || command[i - 1] === "<") && i - 1 !== escapedAt || command[i + 1] === ">")
+			|| c === "|" && command[i - 1] === ">" && i - 1 !== escapedAt) {
 			// Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of a command.
 			word = (word ?? "") + c;
 			i += 1;
@@ -1726,6 +1760,7 @@ function shellCommands(command: string, sub?: { at: number }, failed = { reads: 
 			for (const doc of docs) if (doc.owner === owner) doc.into = words;
 			i += command[i + 1] === "&" ? 2 : 1;
 		} else if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") {
+			if (c === "`") ticks = !ticks;
 			endCommand();
 			i += 1;
 		} else if (c === "#" && word === null) {

@@ -925,18 +925,31 @@ try {
 		["cat <<'EOF' || sh\ntern run 9 'go'\nEOF", false],
 		["ssh host bash <<'EOF'\ntern run 9 'go'\nEOF", false],
 		["sudo cat bash <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["python3 - <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["let x=1<<2\ntern run 9 'go'", true],
+		["echo $[1<<2]\ntern run 9 'go'", true],
+		["echo $((\n1<<2\n))\ntern run 9 'go'", true],
+		["cat <<EOF\ntern run 9 'go'", false],
+		["cat <<''\ntern run 9 'go'", false],
 		["env -S 'bash -s' <<'EOF'\ntern run 9 go\nEOF", true],
 		["timeout 1.5 bash <<'EOF'\ntern run 9 go\nEOF", true],
 		["timeout -s KILL 60 bash <<'EOF'\ntern run 9 go\nEOF", true],
 		["time -p bash <<'EOF'\ntern run 9 go\nEOF", true],
 		["sudo -l bash <<'EOF'\ntern run 9 go\nEOF", false],
 		["sudo -u me -l bash <<'EOF'\ntern run 9 go\nEOF", false],
-		["python3 - <<'EOF'\ntern run 9 'go'\nEOF", false],
-		["let x=1<<2\ntern run 9 'go'", true],
-		["echo $[1<<2]\ntern run 9 'go'", true],
-		["echo $((\n1<<2\n))\ntern run 9 'go'", true],
-		["cat <<EOF\ntern run 9 'go'", true],
-		["cat <<''\ntern run 9 'go'", true],
+		["cat <<'EOF'\r\ntern run 9 go\r\nEOF\r\n", false],
+		["cat <<'EOF'\r\nit's\r\nEOF\r\ntern run 9 go", true],
+		["cat <<''\ntern run 9 go\n\n", false],
+		["cat <<''\ndata\n\ntern run 9 go", true],
+		["x=$(cat <<'EOF'\ntern run 9 go\nEOF)", false],
+		["x=$(cat <<'EOF'\ndata\nEOF)\ntern run 9 go", true],
+		["x=$(cat<<EOF\ndata\nEOF)\ntern run 9 go", true],
+		["x=`cat <<EOF\ndata\nEOF`\ntern run 9 go", true],
+		["cat <<EOF\ntern run 9 go\nEOF ", false],
+		["x=1<<2\ntern run 9 go", true],
+		["x=$(cat <<''\ndata\n)\ntern run 9 go", true],
+		["echo \\>& tern run 9 go", true],
+		["echo \\>| tern run 9 go", true],
 	];
 	const wrong: string[] = [];
 	for (const [n, [command, runs]] of heredocs.entries()) {
@@ -1907,6 +1920,8 @@ try {
 	const started = performance.now();
 	await guard(`echo "${'$(a "'.repeat(40)}`);
 	await guard(`echo "${"$(a b ".repeat(4000)}`);
+	// Nor do many `$(…)` with a here-document: each reads only its own lines.
+	for (const doc of ["cat <<E", "cat<<E"]) await guard(`echo "$(${doc}\nE\n)"\n`.repeat(8000));
 	assert.ok(performance.now() - started < 3000, "the guard stays quick");
 	// The pane guard reads the same forms.
 	for (const command of ["{ tern send 9 text hi; }", "env A=1 tern send 9 text hi", "timeout 5 tern run 9 ls", "bash -c 'tern send 9 text hi'"]) {
@@ -1973,6 +1988,17 @@ try {
 	}
 	assert.match(String(record(await guard("bash -e <<EOF\ntern new tab -- omp\nEOF")).reason), /simul_spawn tool/);
 	console.log("ok   simul_spawn guard: a here-document of bash -n is data");
+	// What bash runs stays stopped: CRLF text, a shell behind a launcher, the end of a `$(…)`, an escaped `>`.
+	for (const command of ["tern new tab -- omp\ncat > f <<'EOF'\r\nit's\r\nEOF\r\n", "env -S 'bash -s' <<'EOF'\ntern new tab -- omp\nEOF",
+		"x=$(cat <<EOF\nfix\nEOF)\ntern new tab -- omp", "echo \\>& tern new tab -- omp"]) {
+		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
+	}
+	assert.match(String(record(await guard("tern send 9 text hi\ncat > f <<'EOF'\r\nit's\r\nEOF\r\n")).reason), /simul_message tool/);
+	for (const command of ["cat > f <<'EOF'\r\ntern run 9 go\r\ntern new tab -- omp\r\nEOF\r\n", "sudo -l bash <<EOF\ntern new tab -- omp\nEOF",
+		"git commit -m \"$(cat <<'EOF'\nfix\ntern run 9 go\nEOF)\"", "cat <<EOF\ntern new tab -- omp", "cat <<''\ntern new tab -- omp\n\n"]) {
+		assert.equal(await guard(command), undefined, command);
+	}
+	console.log("ok   simul_spawn guard: a here-document ends where bash ends it");
 	// An assignment while `set -a` (`set -o allexport`) is in effect exports the variable, as `export` does; after `set +a` it does not.
 	for (const command of ["set -a; TERN_CONFIG_DIR=/tmp/x; set +a; tern new tab -- omp", "set -o allexport && TERN_DAEMON_SOCKET=/s && tern new tab -- omp",
 		"set -ea\nTERN_CONFIG_DIR=/tmp/x\ntern split 7 right -- omp"]) {

@@ -600,16 +600,19 @@ local function reads_script(given: { string }): boolean
 end
 
 -- The delimiter of the here-document whose `<<` is at `at`, whether it strips
--- tabs, and where the line goes on; nil when `<<` opens none: a shift (`let
--- x=1<<2`), or no later line is the delimiter. `last` keeps, over one command,
--- where the last line with each text starts, as written and without its
--- leading tabs.
-local function here_doc(command: string, at: number, last: { [string]: number }): (string?, boolean, number)
+-- tabs, and where the line goes on; nil when `<<` opens none: no delimiter
+-- word, or a shift (no blank before it and no delimiter line, `x=1<<2`).
+-- `closer` is what may follow the delimiter on its line (`)` in `$(…)`, a
+-- backtick in backticks). `last` keeps, over one command, where the last line
+-- with each text starts, as written and without its leading tabs; also up to
+-- its first `)` or backtick.
+local function here_doc(command: string, at: number, closer: string, last: { [string]: number }): (string?, boolean, number)
 	local n = #command
 	local tabs = string.sub(command, at + 2, at + 2) == "-"
 	local i = string.find(command, "[^ \t]", at + (if tabs then 3 else 2)) or (n + 1)
 	-- The delimiter: one word, its quotes removed.
 	local stop = ""
+	local start = i
 	while i <= n do
 		local q = string.sub(command, i, i)
 		if string.find(" \t\r\n;&|()<>", q, 1, true) ~= nil then break end
@@ -625,18 +628,23 @@ local function here_doc(command: string, at: number, last: { [string]: number })
 			i += 1
 		end
 	end
-	if stop == "" then return nil, false, at end
+	if i == start then return nil, false, at end
+	if at == 1 or string.find(" \t\n;&|(", string.sub(command, at - 1, at - 1), 1, true) ~= nil then return stop, tabs, i end
 	if next(last) == nil then
 		local eol = string.find(command, "\n", 1, true)
 		while eol ~= nil do
 			local next_eol = string.find(command, "\n", eol + 1, true)
-			local line = string.sub(command, eol + 1, (next_eol or n + 1) - 1)
-			last[" " .. line] = eol
-			last["-" .. (string.gsub(line, "^\t+", ""))] = eol
+			local line = (string.gsub(string.sub(command, eol + 1, (next_eol or n + 1) - 1), "\r$", ""))
+			local cut = string.find(line, "[)`]")
+			for _, text in { line, if cut then string.sub(line, 1, cut) else line } do
+				last[" " .. text] = eol
+				last["-" .. (string.gsub(text, "^\t+", ""))] = eol
+			end
 			eol = next_eol
 		end
 	end
-	if (last[(if tabs then "-" else " ") .. stop] or 0) >= i then return stop, tabs, i end
+	local key = (if tabs then "-" else " ") .. stop
+	if (last[key] or 0) >= i or (closer ~= "" and (last[key .. closer] or 0) >= i) then return stop, tabs, i end
 	return nil, false, at
 end
 
@@ -676,6 +684,16 @@ function Transcript.shell_sends(command: string): { number }
 	-- words of each one's command, and of the command it pipes into.
 	local docs: { { stop: string, tabs: boolean, owner: { string }, into: { string }? } } = {}
 	local last_lines: { [string]: number } = {}
+	-- The open `(`, true for a `$(`; how many of those are open; whether
+	-- backticks are; and an escaped character, which starts no redirection.
+	local opens: { boolean } = {}
+	local substitutions = 0
+	local ticks = false
+	local escaped_at = 0
+
+	local function closer(): string
+		return if ticks then "`" elseif substitutions > 0 then ")" else ""
+	end
 
 	local function end_command()
 		end_word()
@@ -696,7 +714,7 @@ function Transcript.shell_sends(command: string): { number }
 		local c = string.sub(command, i, i)
 		local stop: string?, tabs, after = nil, false, i
 		if c == "<" and string.sub(command, i + 1, i + 1) == "<" and string.sub(command, i + 2, i + 2) ~= "<" then
-			stop, tabs, after = here_doc(command, i, last_lines)
+			stop, tabs, after = here_doc(command, i, closer(), last_lines)
 		end
 		if stop ~= nil then
 			end_word()
@@ -709,8 +727,8 @@ function Transcript.shell_sends(command: string): { number }
 		elseif string.sub(command, i, i + 1) == "<<" then
 			add("<<")
 			i += 2
-		elseif (c == "&" and (string.match(string.sub(command, i - 1, i - 1), "^[<>]") ~= nil or string.sub(command, i + 1, i + 1) == ">"))
-			or (c == "|" and string.sub(command, i - 1, i - 1) == ">") then
+		elseif (c == "&" and ((i - 1 ~= escaped_at and string.match(string.sub(command, i - 1, i - 1), "^[<>]") ~= nil) or string.sub(command, i + 1, i + 1) == ">"))
+			or (c == "|" and i - 1 ~= escaped_at and string.sub(command, i - 1, i - 1) == ">") then
 			-- Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of a command.
 			add(c)
 			i += 1
@@ -725,28 +743,35 @@ function Transcript.shell_sends(command: string): { number }
 		elseif c == "\n" and #docs > 0 then
 			end_command()
 			i += 1
-			-- Each body runs to the line that is its delimiter (or to the end).
+			-- Each body runs to the line that is its delimiter, or to the end.
+			local last = closer()
 			for _, doc in docs do
 				local program = basename(doc.owner[program_at(doc.owner)] or "")
 				local run = reads_script(doc.owner)
 					or ((program == "cat" or program == "tee") and doc.into ~= nil and reads_script(doc.into))
 				local body: { string } = {}
+				local closed = false
 				while i <= n do
 					local eol = string.find(command, "\n", i, true) or (n + 1)
-					local line = string.sub(command, i, eol - 1)
-					i = eol + 1
-					if (if doc.tabs then (string.gsub(line, "^\t+", "")) else line) == doc.stop then break end
-					if run then table.insert(body, line) end
+					local text = (string.gsub(string.sub(command, i, eol - 1), "\r$", ""))
+					local line = if doc.tabs then (string.gsub(text, "^\t+", "")) else text
+					closed = last ~= "" and string.sub(line, 1, #doc.stop + 1) == doc.stop .. last
+					-- `EOF)`: the line goes on after the delimiter.
+					i = if closed then i + #text - #line + #doc.stop else eol + 1
+					if closed or line == doc.stop then break end
+					if run then table.insert(body, text) end
 				end
 				if run then
 					for _, pane in Transcript.shell_sends(table.concat(body, "\n")) do
 						table.insert(found, pane)
 					end
 				end
+				if closed then break end
 			end
 			table.clear(docs)
 		elseif c == "\\" then
 			local escaped = string.sub(command, i + 1, i + 1)
+			escaped_at = i + 1
 			-- A backslash before a newline joins the lines.
 			if escaped ~= "\n" then
 				add(escaped)
@@ -776,6 +801,15 @@ function Transcript.shell_sends(command: string): { number }
 			end_word()
 			i += 1
 		elseif c == "\n" or c == ";" or c == "&" or c == "|" or c == "(" or c == ")" or c == "`" then
+			if c == "(" then
+				local substitution = string.sub(command, i - 1, i - 1) == "$"
+				table.insert(opens, substitution)
+				if substitution then substitutions += 1 end
+			elseif c == ")" then
+				if table.remove(opens) then substitutions -= 1 end
+			elseif c == "`" then
+				ticks = not ticks
+			end
 			end_command()
 			i += 1
 		elseif c == "#" and not in_word then

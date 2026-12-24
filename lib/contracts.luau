@@ -2136,7 +2136,7 @@ export type Ui = {
 	-- under it as it fades for C.TIME.open_ms (`is-new-opening`); then nil.
 	-- Not saved.
 	opening: Sheet?,
-	full: { pane: number, since: number, id: string, text: string?, cut: boolean? }?, -- a pending or answered full-text request (`full_of`); since: the idle spell it asked in; cut: the window cut the text at LIMIT.full_text
+	full: { pane: number, since: number, id: string, head: string?, text: string?, cut: boolean? }?, -- a pending or answered full-text request (`full_of`); since: the idle spell it asked in; head: the list's text then; cut: the window cut the text at LIMIT.full_text
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,
@@ -3175,6 +3175,17 @@ end
 function Contracts.full_of(ui: Ui, agent: { pane: number, since: number })
 	local full = ui.full
 	return if full ~= nil and full.pane == agent.pane and full.since == agent.since then full else nil
+end
+
+--- The whole last message held for idle `agent`. Its start can move while the
+--- message stays (a resumed session, a turn with no reply), and no open card
+--- asks again then: the same text in the list is the same message.
+function Contracts.full_message(ui: Ui, agent: { pane: number, since: number, text: string? }): string?
+	local full = ui.full
+	if full == nil or full.pane ~= agent.pane or (full.since ~= agent.since and (full.head == nil or full.head ~= agent.text)) then
+		return nil
+	end
+	return full.text
 end
 
 -- Whether `pane`'s open card is what the view on screen draws: its open

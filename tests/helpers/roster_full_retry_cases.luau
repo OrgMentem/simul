@@ -182,7 +182,16 @@ local function copy_after_a_new_turn(R)
 	R.perform(roster, "copy-text", "101")
 	check("Copy response gives the whole message the card asked for", clip == "TURN A: tests fail", tostring(clip))
 	R.perform(roster, "close-card")
-	local ended = copy(list)
+	-- The start moves, the message stays.
+	local moved = copy(list)
+	moved.rev += 1
+	for _, agent in moved.agents do
+		if agent.pane == 101 then agent.since += 100 end
+	end
+	R.adopt(roster, moved, os.time())
+	R.perform(roster, "copy-text", "101")
+	check("Copy response keeps the whole message when only its age moved", clip == "TURN A: tests fail", tostring(clip))
+	local ended = copy(moved)
 	ended.rev += 1
 	for _, agent in ended.agents do
 		if agent.pane == 101 then

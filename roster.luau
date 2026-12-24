@@ -2586,7 +2586,7 @@ local function ensure_full(roster: Roster)
 	-- has none, and an older turn's text is not what it asked with.
 	local record = make_action(roster, "text", agent.pane, nil, if agent.state == "waiting_input" then { newest = true } else nil)
 	if record ~= nil then
-		ui.full = { pane = agent.pane, since = agent.since, id = record.id, text = nil }
+		ui.full = { pane = agent.pane, since = agent.since, id = record.id, head = agent.text, text = nil }
 	elseif failed ~= nil and failed.pane == agent.pane and failed.since == agent.since then
 		-- A retry the outbox refused (full, or its write failed) waits its
 		-- wait again rather than being due at every look.
@@ -7422,8 +7422,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				text = if fixture.enabled then local_text(agent.pane)
 					elseif Transcript.finished(agent.pane) then Transcript.full_final_text(agent.pane) else nil
 				if text == nil then
-					local full = C.full_of(ui, agent)
-					text = if full ~= nil then full.text else nil
+					text = C.full_message(ui, agent)
 				end
 				if text ~= nil then
 					text, shortened = cut_text(text)

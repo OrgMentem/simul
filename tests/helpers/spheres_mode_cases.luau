@@ -1371,6 +1371,24 @@ function Cases.run(R)
 	persist()
 	check("the draft comes once the write succeeds", st.sheet == nil and st.draft and st.draft.remove == "held")
 
+	-- A key after esc is not text of the field the close left.
+	held("")
+	type_over("folder", "~/newf")
+	key("escape")
+	key("u", "u")
+	check("a key while the close writes stays out of the left field", pending ~= nil and st.sheet.folder.text == "~/newf")
+	persist()
+	check("and the sheet closes with what was typed", st.sheet == nil and read().spheres[1].projects_folder == "~/newf")
+
+	held("")
+	type_over("folder", "~/newf")
+	key("escape")
+	type_over("add", "mcp:back")
+	key("u", "u")
+	persist()
+	check("a key after a return to a field is text again", st.sheet and st.sheet.items.free.text ~= "mcp:back"
+		and st.sheet.items.free.text:find("u", 1, true) ~= nil)
+
 	-- Text typed while the closing write runs keeps the sheet.
 	held("")
 	type_over("field", "kept")

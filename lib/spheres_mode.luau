@@ -1178,6 +1178,7 @@ local function apply(st, job, confirmed)
 			return
 		end
 		st.busy = nil
+		if job.closing then job.back.left = nil end
 		if diverted then
 			job.divert()
 		elseif ask then
@@ -1680,7 +1681,8 @@ local function close_edit(st, sheet, moving)
 		return
 	end
 	st.focus("main.app")
-	sheet.typed = false
+	-- The keys left the sheet with the close, though sheet.focus still names a field.
+	sheet.typed, sheet.left = false, true
 	if not moving then
 		if add then draft(st, { add = add, target = sheet.name }) end
 	elseif #ops == 0 then
@@ -2172,6 +2174,7 @@ function Mode.event(st, ev)
 	-- The sheet's fields keep taking text and focus while a write runs;
 	-- only their commits wait for it. A sphere being deleted takes no text.
 	if st.busy and (st.busy == "delete" or not (st.sheet and st.sheet.kind == "edit")) then return true end
+	if st.sheet then st.sheet.left = nil end
 	if ev.ev == "focus" then
 		if name == "find" then st.find = true
 		elseif st.sheet and st.sheet.kind == "edit" then leave(st, st.sheet, name)
@@ -2228,7 +2231,7 @@ function Mode.key(st, key)
 	if plain and name == "tab" and sheet and sheet.kind == "edit" then
 		local order = if st.save_draft or st.reason then { "field", "folder" } else { "field", "folder", "logo", "auto" }
 		local to = order[(table.find(order, sheet.focus or "field") or 0) % #order + 1]
-		st.error = nil
+		st.error, sheet.left = nil, nil
 		leave(st, sheet, to)
 		st.focus(field_path(to))
 		return true
@@ -2236,6 +2239,8 @@ function Mode.key(st, key)
 	local buf = if sheet and sheet.kind == "edit" then sheet_buf(sheet, sheet.focus or "field")
 		elseif sheet then sheet[sheet.focus or "field"] elseif st.find then st.query else nil
 	if buf then
+		-- While the close writes, a key is not text of the field it left.
+		if st.busy and sheet and sheet.left then return true end
 		local was = buf.text
 		if (not st.busy or st.busy ~= "delete" and sheet and sheet.kind == "edit") and Text.key(buf, key, false) then st.error = nil end
 		if sheet and buf.text ~= was then sheet.typed = true end

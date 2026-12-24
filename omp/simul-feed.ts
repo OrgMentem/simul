@@ -3223,8 +3223,10 @@ class Feed {
 		}
 	}
 
-	// A switch, branch or tree move: the facts belong to another history.
-	resetSession(): void {
+	// A switch, branch, tree move or `/clear`: the facts belong to another
+	// history. `jobsKept`: omp leaves its subagents running (a tree move, a
+	// fork of the whole session).
+	resetSession(jobsKept = false): void {
 		this.#cancelStart();
 		this.#needsReplay = true;
 		this.#lastBody = undefined;
@@ -3245,8 +3247,10 @@ class Feed {
 		this.retryCancelled = false;
 		this.runFresh = null;
 		this.firstRunMessage = false;
-		this.subs.clear();
-		this.spawns = [];
+		if (!jobsKept) {
+			this.subs.clear();
+			this.spawns = [];
+		}
 		this.taskLines.clear();
 		this.requested.clear();
 		this.#clearFacts();
@@ -5629,13 +5633,15 @@ export default function simulFeed(pi: FeedApi) {
 		}
 	});
 
-	const resession = (f: Feed, ctx: FeedCtx | undefined) => {
-		f.resetSession();
+	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false) => {
+		f.resetSession(jobsKept);
 		f.agentActive = ctx?.isIdle?.() === false;
 		f.setState();
 		f.outlineDirty();
 	};
-	main("session_switch", (f, _event, ctx) => resession(f, ctx));
+	// A whole-session fork, and a resume of the file already open, cancel no job.
+	main("session_switch", (f, event, ctx) => resession(f, ctx, event.reason === "fork"
+		|| (event.reason === "resume" && event.previousSessionFile === ctx?.sessionManager?.getSessionFile?.())));
 	main("session_clear", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
 	// The entry a tree move goes to (omp's `preparation.targetId`); the
@@ -5645,7 +5651,7 @@ export default function simulFeed(pi: FeedApi) {
 		treeTarget = str(obj(event.preparation)?.targetId);
 	});
 	main("session_tree", (f, event, ctx) => {
-		resession(f, ctx);
+		resession(f, ctx, true);
 		f.tree = treeMove(event, treeTarget, ctx);
 		treeTarget = null;
 	});
@@ -5683,7 +5689,7 @@ export default function simulFeed(pi: FeedApi) {
 				const result = await ctx.navigateTree(parent, { summarize: false });
 				if (result.cancelled) { notify("Simul: context restoration was cancelled. No context changed."); return; }
 				if (feed && bind(ctx) === "main") {
-					resession(feed, ctx);
+					resession(feed, ctx, true);
 					feed.restore = { from: str(entry.id) ?? "", outcome: mode === "full" ? "done" : "running", at: nowS() };
 					feed.flush(false);
 				}
@@ -5706,7 +5712,7 @@ export default function simulFeed(pi: FeedApi) {
 				notify(`Simul: snapcompact refused; the full context stays restored: ${err instanceof Error ? err.message : String(err)}`);
 			} finally {
 				if (feed && bind(ctx) === "main") {
-					resession(feed, ctx);
+					resession(feed, ctx, true);
 					feed.restore = { from: str(entry.id) ?? "", outcome, at: nowS() };
 					feed.dirty();
 				}

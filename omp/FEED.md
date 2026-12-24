@@ -512,7 +512,9 @@ and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 
 `subagents` lists at most 16 rows: running and starting first, then the most
 recently changed. A finished row stays 600 s; a spawn with no session after
-120 s is dropped.
+120 s is dropped. A tree move and a fork of the whole session keep the rows,
+as omp keeps those subagents running; `/new`, a resume of another session, a
+branch and `/clear` empty them.
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |

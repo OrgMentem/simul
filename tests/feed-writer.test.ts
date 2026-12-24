@@ -3154,6 +3154,24 @@ try {
 		const cleared = shownFeed();
 		assert.deepEqual([cleared.turn.prompt ?? null, cleared.turn.started_at, cleared.turn.last, cleared.todo?.progress.total], [null, null, null, 2]);
 	});
+	await regression("a tree move and a whole-session fork keep running subagents", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		emit("before_subagent_spawn", { agent: "task", invocationKind: "task" });
+		const child = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+		install({ on(name, handler) { child.set(name, handler); } });
+		const context = { ...ctx, agent: { kind: "sub", id: "Keeps", name: "task" } };
+		child.get("session_start")!({}, context);
+		const states = () => flush().subagents.filter(row => row.id === "Keeps").map(row => row.state);
+		assert.deepEqual(states(), ["running"]);
+		emit("session_tree");
+		assert.deepEqual(states(), ["running"], "a tree move");
+		emit("session_switch", { reason: "fork" });
+		assert.deepEqual(states(), ["running"], "a fork");
+		emit("session_switch", { reason: "new" });
+		assert.deepEqual(states(), [], "a new session cancels them");
+		child.get("session_shutdown")!({}, context);
+	});
 	await regression("the size guard holds 61 440 bytes for wide prompts, answers, job commands and the catalog", async () => {
 		const wide = (n: number) => "界".repeat(n);
 		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");

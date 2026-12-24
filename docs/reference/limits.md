@@ -149,12 +149,13 @@ the session.
 
 An ACP host is `omp acp` or `omp --mode acp`, which an editor such as Zed starts. One process holds its sessions.
 
-- In the first session, skill, rule, agent, MCP server and extension denies and restricted lists do not apply. Sphere bundles and settings do not load.
+- In the first session, skill, rule, agent, MCP server and extension denies and restricted lists do not apply. Sphere settings, and the skills, rules, agents and commands of sphere bundles, do not load. Extension modules of a bundle do load.
 - A later session in the same start folder gets the full policy.
-- A later session in another folder counts as a touch of that folder: its tool and model denies apply to every open session, and it gets the settings of the first folder. Its own skill, rule, agent, MCP server and extension denies, bundles and settings do not apply.
-- A session can therefore have denies of another folder that is open in the same process. A session in a folder outside all spheres keeps the allows of the first folder.
-- The session says at its first prompt what stays open, and the policy state is degraded.
-- When the first session closes, the other open sessions lose the sphere rules until a new session starts.
+- A later session in another folder counts as a touch of that folder: its tool denies and the check of the selected model apply to every open session, and it gets the settings of the first folder. Its own skill, rule, agent, MCP server and extension denies, bundles and settings do not apply.
+- A session can therefore have denies of another folder that was open in the same process. A session in a folder outside all spheres keeps the allows of the first folder.
+- In the first session and in a session of another folder, retry chains and model roles can still use a denied model.
+- The session says at its first prompt what stays open. The policy state is degraded when a denied item stays open.
+- When the first session closes, the other open sessions have no sphere rules until a new session starts. A session then gets the tool and model rules of its own folder back at its next prompt.
 
 ### Model restrictions
 
@@ -190,6 +191,7 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - A path outside every sphere does not change what the session can use.
   A sphere with no allows for that folder can take away allows on a touch.
 - A write to a new path adds no denies, even if the same call reads it.
+- A normal subagent that starts in another folder than the session counts as a touch of that folder.
 - A read of an isolated task's copy counts as a read of the source path only in the main session or a subagent that runs in it.
 - An isolated task keeps the same restrictions throughout. Its tool calls do not count as touches.
 - A subagent in a worker thread takes its parent's updated tool denies at its next tool call. It keeps the last set it could read.

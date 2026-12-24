@@ -403,6 +403,85 @@ test("a normal subagent of a session started in a kept task checkout still narro
 	}
 }));
 
+for (const [change, edit] of [
+	["emptied list", (file: string, doc: Raw) => fs.writeFileSync(file, JSON.stringify({ ...doc, lists: { "no-write": { items: [] } } }))],
+	["broken file", (file: string) => fs.writeFileSync(file, "{")],
+	["removed file", (file: string) => fs.rmSync(file)],
+] as const) test(`an isolated task keeps its parent's denies after an edit of the spheres file: ${change}`, () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), copy = path.join(dir, "checkouts", "omp-s-ae5e40");
+	for (const folder of [cwd, copy]) fs.mkdirSync(folder, { recursive: true });
+	taskRecord(dir, "omp-s-ae5e40");
+	const doc = { version: 2, spheres: [{ name: "work", projects_folder: cwd, deny: ["no-write"] }], lists: { "no-write": { items: ["tool:write"] } } };
+	fs.writeFileSync(file, JSON.stringify(doc));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		edit(file, doc);
+		const child = host(copy, { child: true, settingsCwd: cwd });
+		await child.bind();
+		await child.emit("session_start");
+		expect(await child.emit("tool_call", { toolName: "write", input: {} })).toMatchObject({ block: true });
+		const worker = await startWorker(copy, cwd);
+		expect(await worker.emit("tool_call", { toolName: "write", input: {} })).toMatchObject({ block: true });
+	} finally {
+		worktreesRoot = "/no-task-copies";
+		await parent.emit("session_shutdown");
+	}
+}));
+
+test("an isolated task cannot start a subagent on a model the tree denies", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), copy = path.join(dir, "checkouts", "omp-s-ae5e40");
+	for (const folder of [cwd, copy]) fs.mkdirSync(folder, { recursive: true });
+	taskRecord(dir, "omp-s-ae5e40");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: cwd, deny: ["no-model"] }],
+		lists: { "no-model": { items: ["model:studio/locked"] } },
+	}));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		const child = host(copy, { child: true, settingsCwd: cwd });
+		await child.bind();
+		await child.emit("session_start");
+		expect(await child.emit("before_subagent_spawn", { patterns: ["studio/locked", "studio/open"], agent: "pinned" })).toEqual({ model: "studio/open" });
+	} finally {
+		worktreesRoot = "/no-task-copies";
+		await parent.emit("session_shutdown");
+	}
+}));
+
+test("an ACP session joins again the tree that a new first session starts", () => scratch(async (dir, file) => {
+	const work = path.join(dir, "work"), sec = path.join(dir, "sec");
+	fs.mkdirSync(work); fs.mkdirSync(sec);
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "sec", projects_folder: sec, deny: ["no-sec"] }],
+		lists: { "no-sec": { items: ["tool:write", "model:studio/locked"] } },
+	}));
+	const realArgv = process.argv;
+	process.argv = [...realArgv.slice(0, 2), "acp"];
+	// omp's `pi.pi.settings` is one object for every session of the process.
+	const first = host(work, { id: "acp:1" }), next = host(work, { id: "acp:3", root: first.settings });
+	try {
+		await first.bind();
+		await first.emit("session_start");
+		const other = host(sec, { id: "acp:2", root: first.settings });
+		await other.bind();
+		await other.emit("session_start");
+		await first.emit("session_shutdown");
+		await next.bind();
+		await next.emit("session_start");
+		await other.pi.setModel({ provider: "studio", id: "locked" });
+		await other.emit("before_agent_start");
+		expect(other.changes.at(-1)).toBe("studio/open");
+		expect(await other.emit("tool_call", { toolName: "write", input: {} })).toMatchObject({ block: true });
+	} finally {
+		process.argv = realArgv;
+		await next.emit("session_shutdown");
+	}
+}));
+
 // omp 19.8 with ovnfs: the copy is a checkout outside the worktrees dir, and the settings stay the parent's.
 test("an isolated task in an ovnfs checkout takes the parent folder's denies and its touches stay its own", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client"), copy = path.join(dir, "checkouts", "omp-s-ae5e40");

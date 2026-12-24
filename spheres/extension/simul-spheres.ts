@@ -105,14 +105,14 @@ function settingDenies(file: SpheresFile, { allow, deny }: Pick<Plan, "allow" | 
 function acpNotice(pi: ExtensionAPI, open: readonly string[], unloaded: boolean): void {
 	const parts = [
 		...(open.length ? [`these stay open: ${[...new Set(open)].join(", ")}`] : []),
-		...(unloaded ? ["sphere bundles and settings of this folder do not load"] : []),
+		...(unloaded ? ["skills, rules, agents and commands of this folder's sphere bundles, and its sphere settings, do not load"] : []),
 	];
 	if (!parts.length) return;
 	let told = false;
 	pi.on("before_agent_start", (_event, ctx) => {
 		if (told || ctx.agent.kind !== "main") return undefined;
 		told = true;
-		return { message: { customType: "simul-spheres", content: `simul-spheres: in this ACP session ${parts.join("; ")}. Tool and model denies stay on.`, display: true } };
+		return { message: { customType: "simul-spheres", content: `simul-spheres: in this ACP session ${parts.join("; ")}. Tool denies and the check of the selected model stay on. Retry chains and model roles can still use a denied model.`, display: true } };
 	});
 }
 
@@ -252,7 +252,19 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 
 	// The touch handlers (dev/spheres/design-history.md "The touch rule at run time"), registered before any write: a throw here
 	// ends the factory before the first allowance. A worker and an isolated child register none (brief 3B2).
-	if (role === "child") registerTouch(pi, () => gt[TREE]);
+	// A later session of the process, or a subagent, that starts in another folder than the tree joins it.
+	let skipped = false;
+	if (role === "child") registerTouch(pi, () => gt[TREE], undefined, async tree => {
+		const current = g[STATE];
+		if (!current || start === current.start) return;
+		await join(tree, start);
+		if (skipped || prior!.acpSkipped) {
+			current.acpSkipped = true;
+			tree.onPolicy?.(undefined, "deny_skipped");
+		}
+	});
+	// An isolated task starts no touches, but its subagents must not get a model the tree denies.
+	if (role === "isolated-child") registerSpawnCheck(pi, () => gt[TREE]);
 	// `/why` (dev/spheres/design-history.md "See the policy" §4): the main call registers it before any write, also with no spheres file, so
 	// the text `/why` never becomes a prompt to a model.
 	if (role === "main") registerWhy(pi, () => g[STATE], () => gt[TREE]);
@@ -273,7 +285,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		if (role === "worker") {
 			if (isolated) {
 				const fixed = plan();
-				if (fixed.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
+				registerFixedTools(pi, fixed);
 				trace({ role, cwd, start, status: fixed.plan ? "applied" : fixed.spheresFile.present ? "failed" : fixed.spheresFile.reason, wrote: [], bound: [] });
 				return;
 			}
@@ -315,18 +327,11 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				const settings = new Set(first.sources.settings.map(s => JSON.stringify([s.id, s.value])));
 				acpNotice(pi, open, other.plan.bundles.some(b => !bundles.has(b))
 					|| other.plan.sources.settings.some(s => !settings.has(JSON.stringify([s.id, s.value]))));
-				if (open.length) prior!.acpSkipped = true;
+				if (open.length) skipped = prior!.acpSkipped = true;
 			}
-			// After registerTouch's own handler, so the session has its entry in the tree.
-			pi.on("session_start", async () => {
-				const tree = gt[TREE];
-				if (!tree) return;
-				await join(tree, start);
-				if (prior!.acpSkipped) tree.onPolicy?.(undefined, "deny_skipped");
-			});
 		}
 		const fixed = role === "isolated-child" ? plan() : null;
-		if (fixed?.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
+		if (fixed) registerFixedTools(pi, fixed);
 		trace({ role, cwd, start, status: prior!.status, wrote: [], bound: modules, ...(fixed?.plan ? { spheres: fixed.plan.start.spheres } : {}) });
 		return;
 	}
@@ -634,15 +639,31 @@ function globModel(spec: string, models: readonly ModelRef[]): ModelRef | undefi
 }
 
 /**
- * The rules an isolated task keeps: those of its start folder, under what the touches of the session tree
- * have left in force when it starts. Its parent can pass it text that the parent read.
+ * The tool rules of an isolated task, fixed when it starts. A call must pass what the session tree has in
+ * force now, judged by the lists the tree started with, and the plan of the task's own folder. So the
+ * parent's touches hold in the task (the parent can pass it text), and a later edit of the spheres file
+ * opens nothing.
  */
-function registerFixedTools(pi: ExtensionAPI, file: SpheresFile, start: Pick<Plan, "allow" | "deny">): void {
+function registerFixedTools(pi: ExtensionAPI, own: { spheresFile: SpheresFile; plan: Plan | null }): void {
+	const rules: (Pick<Plan, "allow" | "deny"> & { file: SpheresFile })[] = [];
+	if (own.plan) rules.push({ file: own.spheresFile, allow: own.plan.allow, deny: own.plan.deny });
+	const tree = (globalThis as Record<symbol, Tree | undefined>)[TREE];
 	// A worker thread has no tree: it reads the parent's published tool rules.
-	const parent = (globalThis as Record<symbol, Tree | undefined>)[TREE]?.state ?? readWorkerStartup({})?.tools;
-	const allow = parent ? start.allow.filter(list => parent.allow.includes(list)) : start.allow;
-	const deny = parent ? [...new Set([...start.deny, ...parent.deny])] : start.deny;
-	registerToolChecks(pi, id => itemDecision(file, allow, deny, { kind: "tool", id }));
+	const tools = tree ? undefined : readWorkerStartup({})?.tools;
+	if (tree) rules.push({ file: tree.classContext.spheresFile, allow: tree.state.allow, deny: tree.state.deny });
+	else if (tools) rules.push({ file: spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME), allow: tools.allow, deny: tools.deny });
+	// As for a normal worker: the parent applied a policy and this thread cannot read it.
+	const lost = !isMainThread && !tree && !tools && process.env.SIMUL_SPHERES_STARTUP === "applied";
+	if (!rules.length && !lost) return;
+	registerToolChecks(pi, id => {
+		let decision: ItemDecision = { open: false, reason: "deny", list: null };
+		if (lost) return decision;
+		for (const { file, allow, deny } of rules) {
+			decision = itemDecision(file, allow, deny, { kind: "tool", id });
+			if (!decision.open) break;
+		}
+		return decision;
+	});
 }
 
 function activeToolFilter(pi: ExtensionAPI, open: (id: string) => boolean, order: string[] = []): () => Promise<void> {
@@ -670,7 +691,17 @@ function registerToolChecks(pi: ExtensionAPI, decide: (id: string) => ItemDecisi
 	});
 }
 
-function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishStart?: (ctx: ExtensionContext) => Promise<void>): void {
+function registerSpawnCheck(pi: ExtensionAPI, tree: () => Tree | undefined): void {
+	pi.on("before_subagent_spawn", async (event, ctx) => {
+		const t = tree();
+		if (!t) return undefined;
+		return spawn(t, event, spec => ctx.models.resolve(spec) ?? globModel(spec, ctx.models.list()));
+	});
+}
+
+/** `onTree`: runs once the session has its entry in a tree, also in a later tree (the first session closed, a new one started). */
+function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishStart?: (ctx: ExtensionContext) => Promise<void>, onTree?: (tree: Tree) => Promise<void>): void {
+	let own: { tree: Tree; entry: Entry } | undefined;
 	// The main session's wait for omp's first background model refresh (dev/spheres/design-history.md "A model list that grows" §2).
 	let refresh: AbortController | null = null;
 	pi.on("session_start", async (_event, ctx) => {
@@ -678,7 +709,10 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishSta
 		try {
 			const t = tree();
 			if (!t) return;
-			const filterTools = activeToolFilter(pi, id => itemDecision(t.classContext.spheresFile, t.state.allow, t.state.deny, { kind: "tool", id }).open, pi.getActiveTools());
+			const filterTools = activeToolFilter(pi, id => {
+				const current = own?.tree ?? t;
+				return itemDecision(current.classContext.spheresFile, current.state.allow, current.state.deny, { kind: "tool", id }).open;
+			}, pi.getActiveTools());
 			const entry: Entry = {
 				id: ctx.agent.id,
 				main,
@@ -705,6 +739,8 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishSta
 				await register(t, entry);
 				await filterTools();
 			}
+			own = { tree: t, entry };
+			await onTree?.(t);
 			trace({ role: "tree", event: "session", id: entry.id, main, selector: entry.selector, sessions: t.sessions.size });
 		} finally {
 			if (main) await finishStart?.(ctx);
@@ -720,13 +756,15 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishSta
 		if (!t) return undefined;
 		return touch(t, event.toolName, event.input, ctx.cwd);
 	});
-	pi.on("before_subagent_spawn", async (event, ctx) => {
-		const t = tree();
-		if (!t) return undefined;
-		return spawn(t, event, spec => ctx.models.resolve(spec) ?? globModel(spec, ctx.models.list()));
-	});
+	registerSpawnCheck(pi, tree);
 	pi.on("before_agent_start", async (_event, ctx) => {
 		const t = tree();
+		if (t && own && own.tree !== t) {
+			own.tree = t;
+			await register(t, own.entry);
+			await onTree?.(t);
+			await own.entry.filterTools?.();
+		}
 		const entry = t?.sessions.get(ctx.agent.id);
 		if (t && entry) {
 			// A later refresh of omp's list (dev/spheres/design-history.md "A model list that grows" §9): a changed count queues the check first.

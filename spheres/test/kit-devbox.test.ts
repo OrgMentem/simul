@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { kitPlan } from "../src/kit/scan.ts";
 import { parseSpheresFile } from "../src/spheres-file.ts";
+import { scratch } from "./scratch.ts";
 
 // PLAN slice 10: omp-devbox-sync sends the Kit folder and the spheres file to the devbox,
 // and Kit is read-only on every host but the one that set it up. The script lives in the
@@ -67,7 +68,7 @@ function sessionSkills(policy: string, home: string, project: string) {
 }
 
 test.skipIf(!staging)("the devbox gets the Kit rewritten to its home, with no secret file or value, and loads the Mac's skills", () => {
-	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-"))), home = path.join(root, "dev");
+	const f = mac(), root = fs.realpathSync(scratch("devbox")), home = path.join(root, "dev");
 	try {
 		const staged = Bun.spawnSync(["/bin/bash", script, "kit-stage", home, home], { env: { ...f.env, OMP_DEVBOX_SYNC_BUN: process.execPath, OMP_DEVBOX_SYNC_SIMUL: simul } });
 		expect(staged.stderr.toString()).toBe("");
@@ -100,7 +101,7 @@ test.skipIf(!staging)("the devbox gets the Kit rewritten to its home, with no se
 });
 
 test.skipIf(!staging)("a server whose Kit secret stays on the Mac is not in the devbox copy omp loads, and Kit still shows it and why", () => {
-	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-"))), home = path.join(root, "dev");
+	const f = mac(), root = fs.realpathSync(scratch("devbox")), home = path.join(root, "dev");
 	try {
 		const file = path.join(f.kit, "bundles/a/mcp.json"), mcp = JSON.parse(read(file));
 		const ref = `!SOPS_AGE_KEY_FILE="$HOME/state/simul/kit-age.txt" sops -d --extract '["vault_key"]' "$HOME/config/simul/kit/secrets.sops.yaml"`;
@@ -124,7 +125,7 @@ test.skipIf(!staging)("a server whose Kit secret stays on the Mac is not in the 
 });
 
 test.skipIf(!staging)("a credential in the Kit folder stages nothing and names only its place", () => {
-	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-"))), home = path.join(root, "dev");
+	const f = mac(), root = fs.realpathSync(scratch("devbox")), home = path.join(root, "dev");
 	try {
 		const token = "ghp_" + "Q".repeat(36);
 		write(path.join(f.kit, "bundles/a/skills/item/notes.md"), `Use ${token}\n`);
@@ -138,7 +139,7 @@ test.skipIf(!staging)("a credential in the Kit folder stages nothing and names o
 });
 
 test("Kit on a host that did not set it up refuses every write verb and says which host manages it", () => {
-	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	const f = mac(), root = fs.realpathSync(scratch("devbox"));
 	try {
 		// The copy the push delivers: the spheres file names the Kit folder and its owner.
 		const d = devbox(root);
@@ -174,7 +175,7 @@ test("Kit on a host that did not set it up refuses every write verb and says whi
 
 /** A copy of the Mac's config on a second host, as the push delivers it. */
 function copied(f: ReturnType<typeof mac>, host?: string) {
-	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	const root = fs.realpathSync(scratch("devbox"));
 	const d = devbox(root, host);
 	fs.cpSync(f.rel("config"), d.rel("config"), { recursive: true, verbatimSymlinks: true });
 	return { ...d, root, snapshot: () => tree(d.rel("config")).map(file => [file, fs.lstatSync(file).isFile() ? read(file) : fs.lstatSync(file).isSymbolicLink() ? fs.readlinkSync(file) : ""]) };
@@ -202,7 +203,7 @@ test("a host that does not manage the Kit still links itself to the copy, and on
 });
 
 test("a delivered Kit link: project links go through the stable path, and the Kit's own attachment stays the owner's", () => {
-	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	const f = mac(), root = fs.realpathSync(scratch("devbox"));
 	try {
 		// omp-devbox-sync's layout: the spheres file and the Kit folder path are links into the live generation.
 		const d = devbox(root), gen = d.rel("gens/current/config/simul");
@@ -292,7 +293,7 @@ test("the claiming host finishes a stopped claim and a stopped Undo of it, for t
 });
 
 test("a linked clone claims the Kit without Kit folder consent, which every other write still needs", () => {
-	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	const f = mac(), root = fs.realpathSync(scratch("devbox"));
 	try {
 		const d = devbox(root), clone = d.rel("clone");
 		fs.cpSync(f.kit, clone, { recursive: true, verbatimSymlinks: true });
@@ -341,7 +342,7 @@ test.skipIf(!chez)("kit owner claim refuses a spheres file chezmoi deploys, befo
 });
 
 test("kit owner claim refuses a Kit that omp-devbox-sync delivers", () => {
-	const f = mac(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-devbox-")));
+	const f = mac(), root = fs.realpathSync(scratch("devbox"));
 	try {
 		const d = devbox(root), gen = d.rel(".local/state/omp-devbox-sync/kit/current/config/simul");
 		fs.cpSync(f.rel("config/simul"), gen, { recursive: true, verbatimSymlinks: true });

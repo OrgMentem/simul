@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { installedOmp } from "../src/kit/omp-host";
 import { isolatedCommand } from "../src/kit/discovery-isolation";
 import "./omp-natives";
+import { scratch } from "./scratch.ts";
 
 const hasOmp = Boolean(installedOmp(os.tmpdir()) && isolatedCommand([process.execPath]));
 type Change = { items: { name: string; path: string; before: string; after: string }[] };
@@ -14,7 +15,7 @@ type Change = { items: { name: string; path: string; before: string; after: stri
 type Home = ReturnType<typeof home>;
 /** A throwaway home with one sphere of `bundles`, and the CLI in it. */
 function home() {
-	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-ignore-")));
+	const root = fs.realpathSync(scratch("ignore"));
 	const p = (...parts: string[]) => path.join(root, ...parts);
 	const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
 	const rule = (bundle: string, name: string) => put(path.join(bundle, "rules", `${name}.md`), `---\ndescription: The ${name} rule.\n---\nText.\n`);

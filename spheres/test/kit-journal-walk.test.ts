@@ -1,10 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { scratch } from "./scratch.ts";
 
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-walk-")));
-afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+const root = fs.realpathSync(scratch("walk"));
 
 // Journals are never removed, so a scan parses only those of the operation that it reads.
 test("a scan reads its closed adoption and parses no journal of another operation", () => {

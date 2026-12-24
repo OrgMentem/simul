@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { scratch } from "./scratch.ts";
 
 interface Invocation {
 	cmd: string[];
@@ -48,7 +49,7 @@ if (import.meta.main) {
 }
 
 export class KitOracleTransport {
-	readonly #dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-cli-"));
+	readonly #dir = scratch("cli");
 	#count = 0;
 
 	async run(request: Invocation, command: string): Promise<Reply> {

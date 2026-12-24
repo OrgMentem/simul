@@ -3,9 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { providerMoves } from "../src/kit/engine/module-closure.ts";
+import { scratch } from "./scratch.ts";
 
 function bundle(files: Record<string, string>) {
-	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-closure-")));
+	const root = fs.realpathSync(scratch("closure"));
 	const source = path.join(root, "project", ".agents");
 	for (const [name, text] of Object.entries(files)) {
 		const file = path.join(root, name);

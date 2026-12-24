@@ -187,8 +187,41 @@ function Cases.run()
 	host.tick()
 	check("a window that gives no answer keeps its links", host.links()[7] ~= nil and host.links()[7].via == "exact")
 
+	-- Each window reports its own omp panes; an older window half wrote `omp`.
+	inspected = '{"clients":[{"kind":"window","window":""},{"kind":"window","window":"2"}],"panes":[]}'
+	answers, second = true, '{"panes":[]}'
+	H.tern.pane.list = function()
+		local out = {}
+		for pane = 5, 10 do table.insert(out, { pane = pane, title = "omp" }) end
+		return out
+	end
+	-- One folder per pane, each with its own transcript.
+	local lines = {}
+	for pane = 5, 11 do
+		local folder = root .. "/--w-p" .. pane .. "--"
+		H.files[folder] = ""
+		table.insert(lines, folder .. "\t" .. folder .. "/2026-12-01T00-00-00-000Z_p" .. pane .. ".jsonl\t/w/p" .. pane)
+	end
+	listing = { status = 0, stdout = table.concat(lines, "\n") .. "\n", stderr = "" }
+	H.values.omp = { ["6"] = "/w/p6" }
+	H.values["omp_v1:main"] = { ["5"] = "/w/p5" }
+	H.values["omp_v1:2"] = { ["7"] = "/w/p7" }
+	-- Window 3 closed: 8 still runs omp there, 9's ended. Window 4 closed and
+	-- no look has read it yet: 10 counts; 11's program is gone.
+	H.values["omp_v1:3"] = { ["8"] = "/w/p8", ["9"] = "/w/p9" }
+	H.values["omp_v1:4"] = { ["10"] = "/w/p10", ["11"] = "/w/p11" }
+	H.clock += 11000
+	host.tick()
+	soon()
+	local linked = {}
+	for pane in host.links() do table.insert(linked, pane) end
+	table.sort(linked)
+	check("every window's omp panes link, dead and ended ones not",
+		table.concat(linked, ",") == "5,6,7,8,10", table.concat(linked, ","))
+
 	-- The second window closes: its answers go with it.
 	inspected = '{"clients":[{"kind":"window","window":""}],"panes":[]}'
+	H.values["omp_v1:2"] = nil
 	H.clock += 11000
 	host.tick()
 	check("a closed window's last answer links nothing", host.links()[7] == nil)

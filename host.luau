@@ -32,11 +32,12 @@
 -- the session file an omp agent writes (`omp_session_file`). That is the exact
 -- link ("exact"). `tern inspect` answers for one window, so the other open
 -- windows' panes come from one `tern inspect --window` each (Proc.look_closed).
--- The windows' agent lists name the same file, and they report
--- it (`omp_files` in `tern.kv`): a change there only asks for an inspect at once,
--- so a new session links early. When Tern names none for an omp agent the window
--- told this half about (`omp` in `tern.kv`), the newest transcript of the pane's
--- directory counts for an agent that is alone in its directory ("cwd"); two
+-- The windows' agent lists name the same file, and each reports it
+-- (`omp_files_v1:<window>` in `tern.kv`): a change there only asks for an
+-- inspect at once, so a new session links early. When Tern names none for an omp
+-- agent a window told this half about (`omp_v1:<window>`), the newest
+-- transcript of the pane's directory counts for an agent that is alone in its
+-- directory ("cwd"); two
 -- agents in one directory that Tern cannot tell apart are "ambiguous", and a
 -- window shows that agent's cache as unknown.
 --
@@ -372,17 +373,51 @@ local function folder_of(cwd: string): string?
 	return nil
 end
 
--- The omp panes the windows reported (pane and working directory), from kv.
+-- The omp panes the windows reported (pane and working directory), from kv:
+-- each window's map, of panes Tern lists. A closed window's map is its last
+-- word, so once a background look read that window, only the panes it found
+-- an omp in count. An open window's map wins over a closed one's, and both
+-- over `omp`, which a window half of an older Simul still writes.
 local function omp_panes(): { { pane: number, cwd: string } }
-	local out: { { pane: number, cwd: string } } = {}
-	local raw = tern.kv.get(OMP_KEY)
-	if type(raw) == "table" then
-		for key, cwd in raw do
-			local pane = tonumber(key)
-			if pane ~= nil and type(cwd) == "string" and cwd ~= "" then
-				table.insert(out, { pane = pane, cwd = cwd })
+	local bg = tern.kv.get(BACKGROUND_KEY)
+	local looked: { [string]: boolean } = {}
+	local running: any = {}
+	if type(bg) == "table" and type(bg.closed) == "table" and type(bg.panes) == "table" then
+		running = bg.panes
+		for _, key in bg.closed do
+			looked[key] = true
+		end
+	end
+	local cwds: { [number]: string } = {}
+	local function take(key: string, closed: string?)
+		local raw = tern.kv.get(key)
+		if type(raw) ~= "table" then
+			return
+		end
+		for text, cwd in raw do
+			local pane = tonumber(text)
+			if pane ~= nil and listed[pane] and type(cwd) == "string" and cwd ~= "" then
+				local row = if closed ~= nil then running[text] else nil
+				if closed == nil or (type(row) == "table" and row.window == closed) then
+					cwds[pane] = cwd
+				end
 			end
 		end
+	end
+	take(OMP_KEY)
+	for _, open_ones in { false, true } do
+		for _, name in Contracts.WINDOW_NAMES do
+			local window = Contracts.window_arg(name)
+			-- Before the first inspect no window is known to be closed.
+			local open = next(background_windows) == nil or background_windows[window] == true
+			if open == open_ones then
+				take(Contracts.omp_key(window), if not open and looked[window] then window else nil)
+			end
+		end
+	end
+	local out: { { pane: number, cwd: string } } = {}
+	for pane, cwd in cwds do
+		table.insert(out, { pane = pane, cwd = cwd })
 	end
 	table.sort(out, function(a: { pane: number, cwd: string }, b: { pane: number, cwd: string }): boolean
 		return a.pane < b.pane
@@ -4897,9 +4932,21 @@ local function step()
 	-- A changed report of session files asks for a look. One already running may
 	-- be older than the change, so the wish stays until a look starts. The map
 	-- found at the first step needs none: the first look follows anyway.
-	local ok_files, files = pcall(tern.kv.get, Contracts.OMP_FILES_KEY)
-	if ok_files and (files == nil or type(files) == "table") then
-		local map = files or {}
+	local map: { [string]: any } = {}
+	local sound = true
+	local function report(key: string)
+		local ok, files = pcall(tern.kv.get, key)
+		if ok and type(files) == "table" then
+			map[key] = files
+		elseif not ok or files ~= nil then
+			sound = false
+		end
+	end
+	report(Contracts.OMP_FILES_KEY)
+	for _, name in Contracts.WINDOW_NAMES do
+		report(Contracts.omp_files_key(Contracts.window_arg(name)))
+	end
+	if sound then
 		if Proc.files ~= nil and not require("./lib/kv").equal(Proc.files, map) then
 			Proc.look_due = true
 		end

@@ -18,8 +18,8 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, set_agents = function(list) agents = list end }
+return { wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, report_omp = report_omp, set_agents = function(list) agents = list end }
 end
-T.run(entry(T.tern))
+T.run(entry(T.tern), function() return entry(T.tern) end)
 LUA
 luau "$file"

@@ -1576,8 +1576,9 @@ end
 -- Tells the host which panes are omp agents and where, for the match by
 -- directory (it cannot tell an agent from any other pane), and the session file
 -- Tern lists for each, parked ones too: a change there makes the host look at
--- once. Each map is written when it changes, never per poll.
-local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
+-- once. Each map is this window's, written when it changes, never per poll. The
+-- first write empties the one map for all windows that an older Simul left.
+local function report_omp(window: string, list: { Agent }, locals: { [number]: boolean }?)
 	local omp: { [string]: string } = {}
 	local files: { [string]: string } = {}
 	for _, agent in list do
@@ -1589,14 +1590,22 @@ local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
 			files[key] = agent.omp_session_file
 		end
 	end
+	if omp_sent.panes == "" then
+		for _, key in { OMP_KEY, Contracts.OMP_FILES_KEY } do
+			local ok, old = pcall(tern.kv.get, key)
+			if ok and type(old) == "table" and next(old) ~= nil then
+				require("./lib/kv").shared(tern, key, {})
+			end
+		end
+	end
 	local encoded = tern.json.encode(omp)
 	if encoded ~= omp_sent.panes then
-		require("./lib/kv").shared(tern, OMP_KEY, omp)
+		require("./lib/kv").set(tern, Contracts.omp_key(window), omp)
 		omp_sent.panes = encoded
 	end
 	encoded = tern.json.encode(files)
 	if encoded ~= omp_sent.files then
-		require("./lib/kv").shared(tern, Contracts.OMP_FILES_KEY, files)
+		require("./lib/kv").set(tern, Contracts.omp_files_key(window), files)
 		omp_sent.files = encoded
 	end
 end
@@ -2321,7 +2330,7 @@ local function poll(cx: WindowCx)
 	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	-- The transcript may have moved a start back (`simul.state_began`).
 	simul.sort(list)
-	report_omp(list, locals)
+	report_omp(cx:window_key(), list, locals)
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, view, found)
 	-- Experimental (the `auto_dismiss` setting): a finished turn the judge reads

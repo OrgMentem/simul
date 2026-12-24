@@ -220,9 +220,19 @@ export type Run = {
 -- The window keys a home window probes for summaries (no key listing exists).
 Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
--- The session file Tern's agent list names for each local omp pane, by pane.
--- Writers: the windows (`Kv.shared`; the last one wins). Only a hint: when it
--- changes, the host half runs `tern inspect` at once.
+-- A window's local omp panes and their folders, by pane. The host half takes
+-- the union (host.luau `omp_panes`). Writer: that window. Window halves before
+-- these keys wrote one map for all windows, `omp` (and `omp_files`): still read.
+function Contracts.omp_key(window_key: string?): string
+	return "omp_v1:" .. Contracts.window_name(window_key)
+end
+
+-- The session file Tern's agent list names for each local omp pane of a window,
+-- by pane. Writer: that window. Only a hint: when it changes, the host half
+-- runs `tern inspect` at once.
+function Contracts.omp_files_key(window_key: string?): string
+	return "omp_files_v1:" .. Contracts.window_name(window_key)
+end
 Contracts.OMP_FILES_KEY = "omp_files"
 
 -- Transcript facts per pane. Writer: the host half.

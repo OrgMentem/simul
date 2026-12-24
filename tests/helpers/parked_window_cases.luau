@@ -35,7 +35,31 @@ local function cx_of(infos, raises)
 	end } }
 end
 
-function T.run(api)
+-- Each window half stores its own omp panes (window.luau `report_omp`), so one
+-- window's report never drops another's.
+local function reports(half)
+	local encode = T.tern.json.encode
+	T.tern.json.encode = function(t)
+		local out = {}
+		for k, v in t do table.insert(out, tostring(k) .. "=" .. tostring(v)) end
+		table.sort(out)
+		return "{" .. table.concat(out, ",") .. "}"
+	end
+	local function agent(pane)
+		return { pane = pane, program = "omp", state = "idle", cwd = "/work/" .. pane, omp_session_file = "/s/" .. pane .. ".jsonl" }
+	end
+	T.store.omp = { ["3"] = "/work/old" }
+	half().report_omp("", { agent(1) })
+	half().report_omp("2", { agent(2) })
+	local first, second = T.store["omp_v1:main"], T.store["omp_v1:2"]
+	check("two windows keep their omp panes side by side", first ~= nil and first["1"] == "/work/1" and second ~= nil and second["2"] == "/work/2")
+	check("and their session files", T.store["omp_files_v1:main"]["1"] == "/s/1.jsonl" and T.store["omp_files_v1:2"]["2"] == "/s/2.jsonl")
+	check("the older shared map is emptied", next(T.store.omp) == nil)
+	T.tern.json.encode = encode
+end
+
+function T.run(api, half)
+	reports(half)
 	T.store.parked = { panes = { ["7"] = entry(7), ["8"] = entry(8), ["9"] = entry(9), ["10"] = entry(10) } }
 	-- 7 to 9 are agents this window lists; 10 is not.
 	local rows = { { pane = 7 }, { pane = 8 }, { pane = 9 } }

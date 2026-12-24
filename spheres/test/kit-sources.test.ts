@@ -451,6 +451,26 @@ test("A warning from an earlier check goes when the waiting update is checked ag
 	} finally { f.close(); }
 });
 
+test("A daily check that refuses a newer commit keeps the waiting update", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		const waiting = remote.markdown();
+		f.check(before.id);
+		f.git(remote.cwd, "update-index", "--add", "--cacheinfo", `160000,${remote.initial},${upstreamPath}/submodule`);
+		f.git(remote.cwd, "commit", "-qm", "Add a submodule inside the chosen skill");
+		f.git(remote.cwd, "push", "-q", "origin", "main");
+		const status = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+		write(status, JSON.stringify({ ...JSON.parse(read(status)), checkedAt: 0 }));
+		const daily = f.source<{ notices: { kind: string }[] }>("check");
+		expect(daily.notices).toContainEqual(expect.objectContaining({ kind: "check-refused" }));
+		expect(f.current(before.id).pending?.commit).toBe(waiting);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		expect(f.current(before.id).commit).toBe(waiting);
+	} finally { f.close(); }
+});
+
 test("A source's add and update commit their generation in the Kit folder's Git, and Undo and cleanup leave it clean", () => {
 	const f = sourceFixture();
 	try {

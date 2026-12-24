@@ -664,7 +664,7 @@ function mergeUpdate(ctx: LocalState, source: Managed, next: Resolved, paths: st
 function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolved, choices: Raw, additions: string[],
 	prepared?: { receipt: string; merge: ReturnType<typeof mergeUpdate> }) {
 	const { record, bundle, status } = source;
-	const pending = status.pending!, receipt = prepared?.receipt ?? randomUUID();
+	const receipt = prepared?.receipt ?? randomUUID();
 	// Move to Kit can add a skill while an update waits, so the waiting update's own skill list can be short.
 	const current = inspectUpdate(ctx, source, next);
 	const paths = [...current.paths, ...additions];
@@ -844,8 +844,9 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 		if (next.commit === record.commit) delete status.pending;
 		else if (status.pending?.commit !== next.commit) {
 			// Upstream moved on from the waiting commit: never offer what it withdrew, also when it went back to a skipped one.
-			delete status.pending;
-			if (status.skipped !== next.commit) {
+			// The old one goes only once the new commit is read: a refusal of the new commit keeps it on offer.
+			if (status.skipped === next.commit) delete status.pending;
+			else {
 				const { paths, renames, missing, available } = inspectUpdate(ctx, source, next);
 				const renamed = renames.length > 0;
 				const force = !descends(path.join(root, "git"), record.commit, next.commit);
@@ -864,7 +865,7 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 						bridge.apply(draft);
 						delete status.pending;
 					}
-				}
+				} else delete status.pending;
 			}
 		} else if (priorHealth?.kind === "ref-moved" || priorHealth?.kind === "renamed") {
 			// Only these two describe the waiting commit; any other warning of an earlier check is over.

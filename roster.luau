@@ -8318,7 +8318,10 @@ local function adopt_outbox(roster: Roster)
 						draft.recalling = recalls
 						keep = true
 					end
-					keep = keep or draft.id == record.id
+					-- A queued send's own record (`flights`) too: its ack is still
+					-- coming, under another window's key when the agent is that
+					-- window's, which only the record makes sync_acks read.
+					keep = keep or Reply.owns(draft, record.id)
 				end
 				if keep and #roster.outbox < C.LIMIT.out_records then
 					table.insert(roster.outbox, record :: C.Action)

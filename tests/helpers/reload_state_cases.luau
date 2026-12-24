@@ -2,6 +2,7 @@
 -- Run with: bash tests/reload_state.test.sh
 local H = require("./focus_runtime")
 local Reply = require("../../lib/reply")
+local TextEdit = require("../../lib/textedit")
 local Kit = require("../../lib/kit_state")
 local Arena = require("../../lib/kit_arena")
 local Write = require("../../lib/kit_write")
@@ -331,5 +332,36 @@ return { run = function(R)
 	local adopted = held.recalling == "900.h.1" and asked()
 	R.look(stuck)
 	T.check("a take-back nobody answers is given up", adopted and held.recalling == nil and not asked(), tostring(held.recalling))
+
+	-- A queued send to another window's agent keeps its record over a reload,
+	-- so the window's later word still arrives.
+	local away = copy(list)
+	local worker
+	for _, agent in away.agents do
+		if agent.state == "working" then worker = agent break end
+	end
+	worker.window = "W2"
+	local cx = table.clone(H.cx)
+	cx.pane = 904
+	local kept, sent
+	cx.save = function() kept = copy(H.block.save(sent)) end
+	sent = H.block.init(cx, {}, nil)
+	R.adopt(sent, copy(away), now)
+	local target = worker.pane
+	TextEdit.set(Reply.draft(sent.ui, worker, now).buf, "Also check the docs.")
+	R.send(sent, target, nil, "steer")
+	local record = sent.outbox[#sent.outbox]
+	local key = C.window_ack_key(904, "W2")
+	local queued_ack = { status = "queued", gen = "w", at = now, dispatch = { draft = record.id, state = "queued" } }
+	H.values[key] = { schema = C.SCHEMA, window = "w", gen = "w", acks = { [record.id] = queued_ack } }
+	R.absorb(sent, record.id, queued_ack)
+	local queued_row = sent.ui.drafts[tostring(target)].flights
+	cx.save()
+	sent = H.block.init(cx, {}, kept)
+	R.adopt(sent, copy(away), now)
+	H.values[key].acks[record.id] = { status = "sent", gen = "w", at = now + 1, dispatch = { draft = record.id, state = "sent" } }
+	R.acks(sent, now + 1)
+	local after = sent.ui.drafts[tostring(target)]
+	T.check("a send queued in another window settles after a reload", queued_row ~= nil and after.flights == nil, after.flights ~= nil and after.flights[1].state or "")
 	T.done()
 end }

@@ -3189,7 +3189,10 @@ do
 	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }
 	check("a closed crew with no need shows the lead's step", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Draft the changelog", 1, true) ~= nil)
 	root.state, root.progress, w2.lane = "idle", nil, "working"
+	check("an idle lead that waits for nothing has no line for a working worker", #Fake.by_class(app_of(ctx), "ar-crew-preview") == 0)
+	ctx.list.crews[1].edges = { { from = 106, to = w2.pane, at = 1, awaits = true } }
 	check("an idle lead's line names the workers it waits on", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Waits on", 1, true) ~= nil)
+	ctx.list.crews[1].edges = {}
 	-- A one-line idle row keeps its mark after the title.
 	local ictx = ctx_of({ lane = "idle" })
 	local row, parent = by_pane(ictx.list, 109), by_pane(ictx.list, 101)

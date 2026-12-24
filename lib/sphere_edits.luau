@@ -1109,7 +1109,7 @@ end
 -- later reorder of the file does not change. An `order` change holds only the
 -- names of the spheres, before and after a move. The first change also holds
 -- `live`: the IDs of the spheres that had a live link before and after the
--- edit. A step saved before 0.481.0 has none.
+-- edit. A step that an older version saved has none.
 export type Change = { path: { any }, before: any, after: any, at_before: number?, at_after: number?, order: boolean?, live: { string }? }
 
 local function names_of(arr: any): any

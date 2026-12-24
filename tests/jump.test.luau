@@ -56,6 +56,50 @@ do
 	check("a jump that fails says so in a toast, and the link stays claimed", answer ~= nil and answer.handled == true and #cx.toasts == 1 and cx.toasts[1].level == "error" and cx.toasts[1].sub == "no such pane", #cx.toasts > 0 and cx.toasts[1].sub or "no toast")
 end
 
+-- The phone numbers the Mac's panes by the Mac's host slot there: the packed
+-- form of Tern's `lua_id`, here for slots 1 and 63.
+do
+	local function packed(slot: number, block: number, place: number): number
+		return 2 ^ 52 + slot * 2 ^ 46 + block * 2 ^ 20 + place
+	end
+	local function native(block: number, place: number): number
+		return block * 2 ^ 32 + place
+	end
+	check("a pane of the Mac gets the phone's number for it, past 32 bits too",
+		Jump.pane_here(native(0x10d2, 2), packed(1, 9, 4)) == packed(1, 0x10d2, 2)
+			and Jump.pane_here(native(0xfffff, 0xfffff), packed(63, 9, 4)) == packed(63, 0xfffff, 0xfffff))
+	check("a pane of the Mac past block 2^20, which the Mac packs itself, does too",
+		Jump.pane_here(packed(0, 0x7268d7, 5), packed(1, 9, 4)) == packed(1, 0x7268d7, 5)
+			and Jump.pane_here(packed(0, 0x3ffffff, 0xfffff), packed(63, 9, 4)) == packed(63, 0x3ffffff, 0xfffff))
+	check("a roster of this machine keeps the number, also when its own is packed",
+		Jump.pane_here(AGENT, ROSTER) == AGENT and Jump.pane_here(AGENT, packed(0, 0x7268d7, 5)) == AGENT)
+	check("a pane the Mac has on another host has no number here", Jump.pane_here(packed(1, 7, 1), packed(1, 9, 4)) == nil)
+
+	local from = packed(1, 9, 4)
+	local there = Jump.pane_here(AGENT, from) :: number
+	local function phone(open: { [number]: boolean }, focused: number?): any
+		local cx = window()
+		cx.focused = {}
+		cx.session = {
+			focused = function() return focused end,
+			pane = function(_, id: number) return if open[id] then { pane = id } else nil end,
+		}
+		cx.layout = { focus = function(_, id: number) table.insert(cx.focused, id) end }
+		return cx
+	end
+	local route = Jump.route(Jump.on_phone)
+	local cx = phone({ [there] = true })
+	route({ url = C.jump_url(AGENT, SESSION), pane = from }, cx)
+	check("the phone focuses the agent's pane by its own number", #cx.focused == 1 and cx.focused[1] == there and #cx.toasts == 0)
+	local bare = phone({ [there] = true }, from)
+	route({ url = C.jump_url(AGENT, SESSION) }, bare)
+	check("a link without its pane goes by the focused roster", bare.focused[1] == there)
+	local gone = phone({ [AGENT] = true })
+	local answer = route({ url = C.jump_url(AGENT, SESSION), pane = from }, gone)
+	check("a pane the phone does not hold says so, and focuses nothing",
+		answer.handled == true and #gone.focused == 0 and #gone.toasts == 1 and gone.toasts[1].level == "error")
+end
+
 do
 	local url = C.act_url(ROSTER)
 	local roster = C.parse_act(url)

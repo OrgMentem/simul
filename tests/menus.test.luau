@@ -26,6 +26,7 @@ local NOW: number = sample.now
 
 -- The acts roster.luau's `perform` runs for a click; a menu entry's id must be one.
 local ACTS: { [string]: boolean } = {
+	jump = true,
 	["sheet-close"] = true,
 	["crew-leave"] = true,
 	["crew-join"] = true,
@@ -403,7 +404,7 @@ do
 		mac == "snooze=7 dismiss=7 sheet-new=/work/ledger layer-act terminal=/work/ledger git-agent=7 files-agent=7 copy-path=a7|/work/ledger copy-text=7 copy", mac)
 	local phone = table.concat(ids(Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true }, nil, run) or {}), " ")
 	check("an agent's menu on a small pane: one Run entry stays in the menu itself, after New agent here",
-		phone == "snooze=7 dismiss=7 sheet-new=/work/ledger layer-act=run|/work/ledger|docs|mrun copy-path=a7|/work/ledger copy-text=7 copy", phone)
+		phone == "jump=7 snooze=7 dismiss=7 sheet-new=/work/ledger layer-act=run|/work/ledger|docs|mrun copy-path=a7|/work/ledger copy-text=7 copy", phone)
 	-- Two or more: the Run submenu, as on the Mac.
 	local two = { run[1], { id = "layer-act=run|/work/ledger|test|mrun", label = "test" } }
 	local phone_two = Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true }, nil, two) or {}
@@ -720,7 +721,15 @@ do
 	end
 	local narrow_agent = Menus.agent(needs, "agents", NOW, nil, nil, small) or {}
 	check("a small pane's agent menu keeps copy path and message, without terminal, git block or Files pane",
-		table.concat(ids(narrow_agent), " ") == "snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 copy", table.concat(ids(narrow_agent), " "))
+		table.concat(ids(narrow_agent), " ") == "jump=7 snooze=7 dismiss=7 sheet-new=/work/ledger copy-path=a7|/work/ledger copy-text=7 copy", table.concat(ids(narrow_agent), " "))
+	local function opens(state: string, extra: { [string]: any }?): boolean
+		return has(Menus.agent(agent(50, "idle", state, extra or {}), "agents", NOW, nil, nil, small) or {}, "jump=50")
+	end
+	check("a small pane opens the pane of a live agent, also from a crew member's tab",
+		opens("idle") and opens("working") and opens("waiting_input")
+			and has(Menus.agent(needs, "agents", NOW, nil, nil, small, nil, nil, nil, true) or {}, "jump=7"))
+	check("no Open pane where the phone cannot show one: parked, exited, another window's agent",
+		not opens("parked", { parked = true }) and not opens("idle", { parked = true }) and not opens("exited") and not opens("idle", { window = "2" }))
 	check("a small pane's project, past and background menus have none either",
 		not mac(Menus.project(facts, small) or {}) and not mac(Menus.past(past, facts, small))
 			and table.concat(ids(Menus.background({ pane = 4, title = "bg", cwd = "/work/ledger" } :: any, small) or {}), " ") == "copy-path=g4|/work/ledger copy")

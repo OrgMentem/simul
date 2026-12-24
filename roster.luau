@@ -6190,9 +6190,8 @@ local function unattach(roster: Roster, value: string?)
 	end
 end
 
--- Jumps to an agent by opening the jump link (`C.jump_url`): the windows of
--- this roster's pane show the agent (lib/jump.luau). For a roster that runs on
--- the Mac that is the Mac's window, also for a tap on the phone.
+-- Jumps to an agent by opening the jump link (`C.jump_url`): the window whose
+-- tap or key this is shows the agent (lib/jump.luau), on the phone too.
 local function jump_to(roster: Roster, pane: number)
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if Search.Focus.hidden(roster, pane) then return end

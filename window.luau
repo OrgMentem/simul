@@ -48,10 +48,7 @@ if tern.runtime.os == "ios" then
 			end
 		end,
 	})
-	tern.route.link(Jump.route(function(cx: WindowCx, pane: number, session: number?)
-		Jump.switch_to(cx, pane, session)
-		cx.layout:focus(pane)
-	end))
+	tern.route.link(Jump.route(Jump.on_phone))
 	return
 end
 

@@ -71,12 +71,15 @@ for the drag grip.
 
 An open card scrolls its message without moving the lane. The headers above
 and below it open the previous and next cards. Its own header folds the
-card. On some cards, a tap on the message opens the pane on the Mac.
+card. To go to the agent's pane, hold the header and choose **Open pane**.
 
 - While the card's reply field has focus, a tap on its header only puts the
   keyboard away. A tap on the message puts it away too. A drag on the
   message scrolls it and keeps the keyboard. A touch and hold there keeps
   the field.
+- **Open pane** shows the pane on the phone. It needs
+  [Simul on the iPhone](#open-simul-on-the-iphone). A parked agent and an
+  agent of another window do not have it.
 - Tap a nearby header to switch cards. A double tap does not open a pane.
   You can copy text as soon as the card opens.
 

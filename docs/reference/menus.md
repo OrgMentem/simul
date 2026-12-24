@@ -27,6 +27,7 @@ also has the copies.
 
 | Command | Does |
 | --- | --- |
+| **Open pane** | Go to the agent's pane, on the device where you choose it. Only small panes and the phone show it; elsewhere, press `⏎`. A parked or exited agent and an agent of another window do not have it. |
 | **Snooze** | Move an agent's card from **Needs you** to **Idle** until it wakes. |
 | **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |

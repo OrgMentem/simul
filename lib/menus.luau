@@ -543,6 +543,13 @@ end
 function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?, list: C.List?, member: boolean?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
+	-- A small pane may be the phone, which has no ⏎ to jump with. Not for a
+	-- pane in no tab, nor for another window's agent: the phone shows the
+	-- sessions of this window only.
+	if not mac_window(place) and agent.window == nil and agent.parked ~= true and agent.state ~= "parked" and agent.state ~= "exited" then
+		table.insert(out, item("jump=" .. pane, "Open pane"))
+		table.insert(out, "-")
+	end
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
 	-- is here (user, 2026-11-06: "change the tick to a cancel x in the
 	-- header - it will kill the session. if the user wants to mark as done

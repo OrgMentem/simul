@@ -2,7 +2,8 @@
 
 Every card in the [Agents view](agents-view.md) has its own reply field, so you
 can answer an agent without visiting its pane. Each card keeps its own draft,
-and a mark shows which cards hold one. What a send does depends on the agent:
+and a mark shows which cards hold one. When a restart or a folder move gives
+the agent a new pane, its draft goes with it. What a send does depends on the agent:
 a reply to an idle agent starts a turn, while a working agent offers a choice
 of when the message lands. The draft stays in the field until Simul confirms
 the send, or until omp takes the message into its queue.

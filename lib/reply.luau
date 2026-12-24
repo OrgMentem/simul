@@ -974,6 +974,62 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	return true
 end
 
+-- Moves each draft whose pane left the list to the pane its agent runs in now
+-- (`moves`: Moves.read of kv `moves_v1`): a restart of an omp that is its
+-- pane's own program, and a folder move, give the agent a new pane. The whole
+-- draft goes, with its images, folded pastes and queued sends' rows. Text
+-- typed in the new card meanwhile stays, after the old text. A send on its
+-- way, on either side, waits for its outcome: the next list tries again.
+-- True when a draft moved.
+function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }): boolean
+	local listed: { [number]: boolean } = {}
+	for _, agent in list.agents do listed[agent.pane] = true end
+	local function busy(draft: C.Draft): boolean
+		if IN_FLIGHT[draft.state] then return true end
+		for _, flight in draft.flights or {} do
+			if Reply.held(flight) then return true end
+		end
+		return false
+	end
+	local moved = false
+	for key, draft in table.clone(ui.drafts) do
+		local old, to = draft.pane, moves[draft.pane]
+		if to == nil or listed[old] or not listed[to] or busy(draft) then continue end
+		local name = tostring(to)
+		local here = ui.drafts[name]
+		if here ~= nil and busy(here) then continue end
+		if here == nil or (blank(Reply.typed(here)) and here.flights == nil) then
+			draft.pane, draft.identity.pane = to, to
+			ui.drafts[name] = draft
+		else
+			local flights = here.flights or {}
+			for _, flight in draft.flights or {} do table.insert(flights, flight) end
+			local id = "carried:" .. key
+			if not blank(Reply.typed(draft)) then
+				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes, state = "not_sent", at = draft.at } :: any)
+			end
+			here.flights = if #flights > 0 then flights else nil
+			Reply.take(here, id)
+		end
+		moved = true
+		ui.drafts[key] = nil
+		if ui.open == old then ui.open = to end
+		if ui.editing == old then ui.editing = to end
+		if ui.choosing == old then ui.choosing = to end
+		for lane, pane in ui.cursor do
+			if pane == old then ui.cursor[lane] = to end
+		end
+		local picks = ui.crew_pick
+		if picks ~= nil then
+			for root, pane in table.clone(picks) do
+				if pane == old then picks[root] = to end
+				if root == old then picks[root], picks[to] = nil, picks[root] end
+			end
+		end
+	end
+	return moved
+end
+
 -- Drops queued send `id` (the × of one that did not go through).
 function Reply.drop(draft: C.Draft, id: string)
 	local _, index = flight_of(draft, id)

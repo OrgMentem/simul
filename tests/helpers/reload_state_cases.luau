@@ -427,5 +427,37 @@ return { run = function(R)
 		T.check("a queued send with no ack left is unconfirmed (" .. (window or "home") .. ", " .. wait .. " s)",
 			row.state == "unconfirmed" and not string.find(said, "ot sent", 1, true), row.state .. " / " .. tostring(row.detail) .. " / " .. said)
 	end
+
+	-- A restart or a folder move gives an agent a new pane (`moves_v1`): its
+	-- saved draft follows it, and text typed in the new card stays.
+	local Moves = require("../../lib/moves")
+	for i, typed in { "", "Newer words." } do
+		H.values[Moves.KEY] = nil
+		cx = table.clone(H.cx)
+		cx.pane = 930 + i
+		local saved_row, block
+		cx.save = function() saved_row = copy(H.block.save(block)) end
+		block = H.block.init(cx, {}, nil)
+		R.adopt(block, copy(list), now)
+		Reply.replace(Reply.draft(block.ui, list.agents[2], now), "Older words.")
+		local moved = copy(list)
+		for _, a in moved.agents do
+			if a.pane == 101 then a.pane = 7777 end
+		end
+		if typed ~= "" then
+			R.adopt(block, copy(moved), now)
+			Reply.replace(Reply.draft(block.ui, moved.agents[2], now), typed)
+		end
+		H.values[Moves.KEY] = Moves.record(nil, 101, 7777, os.time(), nil)
+		R.adopt(block, copy(moved), os.time())
+		local draft = block.ui.drafts["7777"]
+		local want = if typed == "" then "Older words." else "Older words.\n" .. typed
+		T.check("a draft follows its agent's new pane (" .. i .. ")", draft ~= nil and draft.buf.text == want
+			and draft.pane == 7777 and block.ui.drafts["101"] == nil, draft and draft.buf.text)
+		local kept = saved_row ~= nil and saved_row.drafts[1] or nil
+		T.check("the saved draft is under the new pane (" .. i .. ")", kept ~= nil and kept.pane == 7777 and kept.text == want)
+	end
+	H.values[Moves.KEY] = nil
+
 	T.done()
 end }

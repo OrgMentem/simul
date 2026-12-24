@@ -1705,6 +1705,15 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	end
 	derive_search(roster)
+	-- A draft whose pane is gone goes to the pane its agent runs in now.
+	for _, draft in ui.drafts do
+		if find_agent(list, draft.pane) == nil and (not blank(Reply.typed(draft)) or draft.flights ~= nil) then
+			local Moves = require("./lib/moves")
+			local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
+			if ok_moves and Reply.carry(ui, list, (Moves.read(raw_moves, now))) then save_now(roster) end
+			break
+		end
+	end
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
 	for key, draft in ui.drafts do
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, draft.pane)

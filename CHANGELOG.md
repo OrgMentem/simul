@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.476.13
+
+- The project scan notices changes again in a bare repository with worktrees. Since 0.476.8, it could keep old facts about one.
+- When you move or replace the main folder of a checkout that keeps its Git folder elsewhere, **Edit spheres** follows it.
+- The scan asks Git less often about such checkouts, and a Git command that fails no longer hides a repository's other checkouts.
+
 ## Changes in 0.476.12
 
 - On the phone, dark gaps no longer show beside a header while you touch and hold it. On an open card, the header's background stays in place and only its contents shrink. A project card shrinks as a whole, as a closed agent card does.

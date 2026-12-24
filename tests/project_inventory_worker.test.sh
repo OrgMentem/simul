@@ -145,6 +145,158 @@ last="$HOME/.cache/simul/project-inventory-last.json"
 rm -rf "$root/projects/apart" "$root/apart.git"
 printf 'ok old Git facts answer at once and the last whole answer is saved\n'
 
+# Which checkout is the primary one, and when Git is asked again. `ask PATH
+# FOLDER…` runs one pass over these folders with a cache of its own.
+facts="$root/facts/simul/project-inventory.json"
+ask() {
+  local use=$1; shift
+  jq -nc '{v: 1, deep: true, panes: [], roots: [], fixed: [$ARGS.positional[] | {path: ., explicit: true}]}' --args "$@" |
+    env -i HOME="$root/nobody" XDG_CACHE_HOME="$root/facts" PATH="$use" "$root/bin/bun" spheres/tools/project-inventory.ts > "$root/asked"
+}
+old() { jq -c '.repos |= map_values(.checked = 1)' "$facts" > "$root/aged"; cp "$root/aged" "$facts"; }
+# Passes with git until no fact is old.
+asked_again() {
+  for _ in 1 2 3 4 5 6 7 8; do
+    ask "$PATH" "$@"
+    if jq -e 'all(.repos[]; .checked > 1)' "$facts" >/dev/null; then return 0; fi
+  done
+  return 1
+}
+primary() { jq -e --arg end "$1" '.gaps == [] and (.repos | length) == 1 and (.repos[0].primary // "none" | endswith($end))' "$root/asked" >/dev/null; }
+commit() { git -C "$1" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm Fixture; }
+c="$root/cases"
+mkdir -p "$root/nobody" "$c/store/named"
+# A bare repository has no primary checkout; its old facts are asked about too.
+git init -q -b main "$c/seed"; commit "$c/seed"
+git clone -q --bare "$c/seed" "$c/bare.git"
+git -C "$c/bare.git" worktree add -qb linked "$c/bare-linked"
+ask "$PATH" "$c/bare-linked"; old
+asked_again "$c/bare-linked"; primary none
+rm -rf "$root/facts"
+# A git folder that is itself named .git is cached.
+git init -q -b main --separate-git-dir "$c/store/named/.git" "$c/named"; commit "$c/named"
+ask "$PATH" "$c/named"
+ask "$root/bin" "$c/named"
+jq -e '.gaps == [] and all(.rows[]; .repo)' "$root/asked" >/dev/null
+rm -rf "$root/facts"
+# A linked checkout read alone keeps the primary one a past pass found, also
+# after Git is asked again.
+git init -q -b main --separate-git-dir "$c/main.git" "$c/main"; commit "$c/main"
+git -C "$c/main" worktree add -qb side "$c/side"
+ask "$PATH" "$c/side"; primary none
+ask "$PATH" "$c/side" "$c/main"; primary /cases/main
+old
+asked_again "$c/side"; primary /cases/main
+rm -rf "$root/facts"
+# A second list that fails keeps the facts from the first.
+printf '#!/bin/sh\n[ "$2 $3" = "%s worktree" ] && exit 1\nexec "%s" "$@"\n' "$(cd "$c/main" && pwd -P)" "$(command -v git)" > "$root/half"
+mkdir "$root/partly"; program "$root/partly/git" < "$root/half"
+ask "$root/partly:$root/bin" "$c/side" "$c/main"
+jq -e '.gaps == ["Git checkout relationships"] and any(.repos[0].trees[]; .branch == "side")' "$root/asked" >/dev/null
+rm -rf "$root/facts"
+# So does the primary one when only the commit time is missing.
+printf '#!/bin/sh\n[ "$3" = show ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$root/half"
+mkdir "$root/timeless"; program "$root/timeless/git" < "$root/half"
+ask "$root/timeless:$root/bin" "$c/side" "$c/main"; primary /cases/main
+rm -rf "$root/facts"
+# Old facts from the linked one alone: asking again from there keeps the primary
+# that an answer without a time gave.
+ask "$PATH" "$c/side"; old
+printf '#!/bin/sh\n[ "$3" = show ] && [ ! -e "%s" ] && { : > "%s"; exit 1; }\nexec "%s" "$@"\n' "$root/once" "$root/once" "$(command -v git)" > "$root/half"
+mkdir "$root/first"; program "$root/first/git" < "$root/half"
+ask "$root/first:$root/bin" "$c/main" "$c/side"; primary /cases/main
+rm -rf "$root/facts"
+# A main checkout whose core.worktree is another folder cannot answer for the
+# linked one that this pass read.
+mkdir "$c/else"
+git init -q -b main "$c/plain"; commit "$c/plain"
+git -C "$c/plain" worktree add -qb plain-side "$c/plain-side"
+ask "$PATH" "$c/plain-side"; primary /cases/plain
+git -C "$c/plain" config core.worktree "$c/else"
+ask "$PATH" "$c/plain-side"; old
+asked_again "$c/plain-side"
+jq -e '.gaps == []' "$root/asked" >/dev/null
+old
+asked_again "$c/plain" "$c/plain-side"
+jq -e '.gaps == []' "$root/asked" >/dev/null
+rm -rf "$root/facts"
+# A main and a linked checkout share facts when .git is a symbolic link.
+git init -q -b main "$c/link"; commit "$c/link"
+mv "$c/link/.git" "$c/link.git"; ln -s "$c/link.git" "$c/link/.git"
+git -C "$c/link" worktree add -qb link-side "$c/link-side"
+ask "$PATH" "$c/link-side" "$c/link"
+ask "$root/bin" "$c/link-side" "$c/link"; primary /cases/link
+rm -rf "$root/facts"
+# A core.worktree that starts to name another folder leaves the primary known.
+git init -q -b main --separate-git-dir "$c/turn.git" "$c/turn"; commit "$c/turn"
+git -C "$c/turn" worktree add -qb turn-side "$c/turn-side"
+ask "$PATH" "$c/turn" "$c/turn-side"
+printf '[core]\n\tworktree = %s\n' "$c/else" >> "$c/turn.git/config"
+old
+asked_again "$c/turn" "$c/turn-side"; primary /cases/turn
+ask "$root/bin" "$c/turn" "$c/turn-side"; primary /cases/turn
+jq -e 'all(.rows[]; .repo)' "$root/asked" >/dev/null
+rm -rf "$root/facts"
+# A moved main checkout is known by its new folder, also behind a link at the
+# old one. Once its .git names another repository, it is no longer the primary.
+git init -q -b main --separate-git-dir "$c/gone.git" "$c/gone"; commit "$c/gone"
+git -C "$c/gone" worktree add -qb gone-side "$c/gone-side"
+ask "$PATH" "$c/gone" "$c/gone-side"
+mv "$c/gone" "$c/moved"; ln -s "$c/moved" "$c/gone"
+ask "$PATH" "$c/moved" "$c/gone-side"; primary /cases/moved
+ask "$root/bin" "$c/moved" "$c/gone-side"; primary /cases/moved
+rm "$c/moved/.git"
+git init -q -b main "$c/moved"; commit "$c/moved"
+ask "$root/bin" "$c/gone-side"; primary none
+jq -e 'all(.rows[]; .repo)' "$root/asked" >/dev/null
+ask "$PATH" "$c/gone-side" "$c/moved"
+jq -e '.gaps == [] and all(.repos[]; (.key | endswith("/gone.git")) == (.primary == null))' "$root/asked" >/dev/null
+rm -rf "$root/facts"
+# A cache from before 0.476.8 names the git folder as the primary checkout: it
+# answers without git, and asking again keeps the right one.
+git init -q -b main --separate-git-dir "$c/late.git" "$c/late"; commit "$c/late"
+git -C "$c/late" worktree add -qb late-side "$c/late-side"
+ask "$PATH" "$c/late" "$c/late-side"
+jq -c '.repos |= map_values(.repo.key as $key | .repo.primary as $was | .repo.primary = $key | .repo.trees |= map(if .path == $was then .path = $key else . end))' "$facts" > "$root/aged"
+cp "$root/aged" "$facts"
+ask "$root/bin" "$c/late-side" "$c/late"; primary /cases/late
+jq -e 'all(.rows[]; .repo)' "$root/asked" >/dev/null
+ask "$root/bin" "$c/late-side"; primary /cases/late
+old
+asked_again "$c/late-side"; primary /cases/late
+rm -rf "$root/facts"
+# A .git file that names its folder through a link is cached too.
+ln -s "$c" "$root/lnk"
+printf 'gitdir: %s\n' "$root/lnk/main.git" > "$c/main/.git"
+ask "$PATH" "$c/side" "$c/main"
+ask "$root/bin" "$c/side" "$c/main"; primary /cases/main
+rm -rf "$root/facts"
+# The newest answer gives the commit time, also when it is an earlier one.
+git init -q -b main --separate-git-dir "$c/time.git" "$c/time"
+GIT_COMMITTER_DATE='1700000100 +0000' commit "$c/time"
+git -C "$c/time" worktree add -qb f/x "$c/time-side"
+GIT_COMMITTER_DATE='1700000200 +0000' commit "$c/time-side"
+ask "$PATH" "$c/time-side"
+git -C "$c/time" update-ref refs/heads/f/x main
+ask "$PATH" "$c/time-side" "$c/time"; primary /cases/time
+jq -e '.repos[0].at == 1700000100' "$root/asked" >/dev/null
+rm -rf "$root/facts"
+# The old folder of a main checkout can lead to an unrelated repository.
+ask "$PATH" "$c/time" "$c/time-side"
+mv "$c/time" "$c/time-off"; ln -s "$c/plain-side" "$c/time"
+ask "$root/bin" "$c/time-side"; primary none
+jq -e '.repos[0].trees | length == 1' "$root/asked" >/dev/null
+# A link there to a linked checkout does not hide that one.
+rm "$c/time"; ln -s "$c/time-side" "$c/time"
+ask "$root/bin" "$c/time-side"; primary none
+jq -e '[.repos[0].trees[].path | endswith("/time-side")] == [true]' "$root/asked" >/dev/null
+rm -rf "$root/facts"
+# Two folders that name one git folder do not replace each other.
+mkdir "$c/twin"; cp "$c/main/.git" "$c/twin/.git"
+ask "$PATH" "$c/main" "$c/twin"; ask "$PATH" "$c/main" "$c/twin"
+primary /cases/main
+printf 'ok the primary checkout stays known when its git folder is elsewhere\n'
+
 # A live pane's session file names its store. omp keeps each cwd's sessions in
 # a folder named for the cwd inside the store, so the walk lists the whole store
 # and finds sessions of other folders there.

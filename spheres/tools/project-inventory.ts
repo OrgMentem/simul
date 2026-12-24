@@ -46,7 +46,8 @@ const { headers, checkouts } = cache;
 const gitRepos = cache.repos;
 // What this pass changed, for the merge under the lock.
 // `kept`: facts Git gave no new answer about, by the time of their last one.
-const touched = { headers: new Set<string>(), pruned: new Set<string>(), checkouts: new Set<string>(), repos: new Set<string>(), kept: new Map<string, number>() };
+// `renamed`: facts whose primary checkout got its own folder without Git.
+const touched = { headers: new Set<string>(), pruned: new Set<string>(), checkouts: new Set<string>(), repos: new Set<string>(), kept: new Map<string, number>(), renamed: new Set<string>() };
 const alive = () => performance.now() < deadline;
 // The one gap for a pass that ran out of time. lib/inventory.luau names it
 // as passing: the next pass starts with this pass's caches and goes further.
@@ -201,10 +202,11 @@ function mtime(p: string) { try { return fs.statSync(p).mtimeMs; } catch { retur
 function gitDirs(root: string) {
 	const dot = path.join(root, ".git");
 	try {
-		if (fs.statSync(dot).isDirectory()) return { own: dot, common: dot };
+		// Resolved, as linked checkouts name it, so all of them stamp one path.
+		if (fs.statSync(dot).isDirectory()) { const own = fs.realpathSync(dot); return { own, common: own }; }
 		const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, "utf8"))?.[1];
 		if (!link) return undefined;
-		const own = path.resolve(root, link.trim());
+		const own = fs.realpathSync(path.resolve(root, link.trim()));
 		// Only a linked checkout has a commondir: git init --separate-git-dir
 		// also leaves a .git file, and its git folder is the shared one.
 		const shared = path.join(own, "commondir");
@@ -223,6 +225,11 @@ function sharedStamp(common: string) {
 	try { for (const name of fs.readdirSync(linked).sort()) parts.push(name, mtime(path.join(linked, name)), mtime(path.join(linked, name, "gitdir"))); } catch {}
 	return parts.join(":");
 }
+// Whether `root` is the main checkout of the git folder `key`.
+function names(root: string, key: string) {
+	const dirs = gitDirs(root);
+	return dirs?.own === key && dirs.common === key;
+}
 // One shared stamp per repository per pass for cache checks.
 const sharedSeen = new Map<string, string>();
 function repository(dir: string, fresh = request.fresh) {
@@ -232,24 +239,41 @@ function repository(dir: string, fresh = request.fresh) {
 	const dirs = gitDirs(root);
 	// The main checkout of a git folder that is not in it (an ovnfs checkout, a
 	// submodule, --separate-git-dir): only its .git names the two together.
-	const apart = !!dirs && dirs.own === dirs.common && real(dirs.own, false) !== path.join(root, ".git");
+	// Git takes a folder named .git for the one inside a checkout.
+	const apart = !!dirs && dirs.own === dirs.common && path.basename(dirs.own) !== ".git";
 	const mine = fresh || !dirs ? undefined : checkouts[root];
 	const known = mine && gitRepos[mine.key];
-	if (dirs && known && Array.isArray(known.repo?.trees) && !(apart && known.repo.primary !== root) && mine.stamp === ownStamp(dirs.own)) {
+	if (dirs && known && Array.isArray(known.repo?.trees) && mine.stamp === ownStamp(dirs.own)) {
 		let shared = sharedSeen.get(dirs.common);
 		if (shared === undefined) { shared = sharedStamp(dirs.common); sharedSeen.set(dirs.common, shared); }
 		if (known.stamp === shared) {
 			let repo = repos.get(known.repo.key);
 			if (!repo) {
 				// A checkout can go without a write in the git folders (mv, rm -r).
-				const trees = known.repo.trees.map(t => { const actual = real(t.path); return { ...t, path: actual ?? t.path, exists: !!actual }; });
-				const primary = trees.some(t => t.exists && t.path === known.repo.primary) ? known.repo.primary : undefined;
+				// The folder of a primary checkout can name another repository by now.
+				const key = known.repo.key;
+				const last = known.repo.primary && real(known.repo.primary);
+				const good = !!last && (path.basename(key) === ".git" || names(last, key));
+				const trees = known.repo.trees.filter(t => good || !last || t.path !== known.repo.primary)
+					.map(t => { const actual = real(t.path); return { ...t, path: actual ?? t.path, exists: !!actual }; });
+				const primary = good && trees.some(t => t.exists && t.path === last) ? last : undefined;
 				repo = { ...known.repo, primary, trees };
 				repos.set(repo.key, repo);
 			}
-			const checkout = { ...repo, root };
-			checked.set(root, checkout);
-			return checkout;
+			// Caches from before 0.476.8 list this checkout by its git folder.
+			const listed = apart && !repo.primary ? known.repo.trees.find(t => t.path === known.repo.key) : undefined;
+			if (listed) {
+				repo = { ...repo, primary: root, trees: [{ ...listed, path: root, exists: true }, ...repo.trees] };
+				repos.set(repo.key, repo);
+				known.repo = { ...known.repo, primary: root, trees: known.repo.trees.map(t => t === listed ? { ...t, path: root } : t) };
+				touched.renamed.add(repo.key);
+			}
+			// Facts read from a linked checkout can lack the primary one: this one.
+			if (!apart || repo.primary) {
+				const checkout = { ...repo, root };
+				checked.set(root, checkout);
+				return checkout;
+			}
 		}
 	}
 	if (!alive()) { gaps.add(TIME); return undefined; }
@@ -262,7 +286,7 @@ function repository(dir: string, fresh = request.fresh) {
 	const key = abs(common) && real(common, false);
 	if (!key) { gaps.add("Git checkout relationships"); return undefined; }
 	let repo = repos.get(key);
-	if (!repo || (apart && repo.primary !== root)) {
+	if (!repo || (apart && !repo.primary)) {
 		const list = git(root, "worktree", "list", "--porcelain", "-z");
 		const trees: Tree[] = [];
 		// Only Git's first record can be the primary checkout. A bare common
@@ -281,9 +305,15 @@ function repository(dir: string, fresh = request.fresh) {
 					else if (head) heads.add(head);
 				}
 				let actual = real(spelling);
-				// Git names such a main checkout by its git folder. From a linked
-				// checkout, nothing says where it is.
-				if (actual === key) { if (!apart) continue; actual = root; }
+				// Git names such a main checkout by its git folder: it is the one
+				// known before, or this one. Otherwise nothing says where it is.
+				if (actual === key) {
+					// Resolved: a renamed folder can still answer to its old path.
+					const was = gitRepos[key]?.repo.primary;
+					const last = was && real(was);
+					actual = last && names(last, key) ? last : apart ? root : undefined;
+					if (!actual) continue;
+				}
 				const branch = fields.find(f => f.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "");
 				trees.push({ path: actual ?? spelling, exists: !!actual, branch });
 				if (i === 0) primary = actual;
@@ -293,7 +323,8 @@ function repository(dir: string, fresh = request.fresh) {
 		const stamp = heads.size > 0 ? git(root, "show", "-s", "--format=%ct", ...heads) : unborn ? undefined : git(root, "log", "-1", "--format=%ct");
 		let at = 0;
 		if (stamp?.exitCode === 0) for (const time of stamp.stdout.toString().trim().split(/\s+/)) at = Math.max(at, Number(time) || 0);
-		repo = { key, primary, root, trees, at };
+		// Without a list or a time, the facts this pass already has are better.
+		if (!repo || list?.exitCode === 0) repo = { key, primary, root, trees, at: stamp?.exitCode === 0 ? at : repo?.at ?? 0 };
 		repos.set(key, repo);
 		for (const tree of trees) if (tree.exists) checked.set(tree.path, { ...repo, root: tree.path });
 		// A failed Git command keeps nothing, so the next pass asks again. Each
@@ -307,6 +338,8 @@ function repository(dir: string, fresh = request.fresh) {
 			const own = tree.exists ? gitDirs(tree.path)?.own : undefined;
 			if (own) owns.set(tree.path, ownStamp(own));
 		}
+		// Git can list this checkout by another folder.
+		if (complete && dirs) owns.set(root, ownStamp(dirs.own));
 		const shared = complete && dirs ? sharedStamp(dirs.common) : undefined;
 		if (dirs && shared && before === `${ownStamp(dirs.own)}\n${shared}`) {
 			gitRepos[key] = { stamp: shared, checked: Date.now(), repo: { ...repo, trees: trees.map(t => ({ ...t })) } };
@@ -459,8 +492,7 @@ if (![TIME, "omp history scan limit", "omp session folder limit", "omp session f
 // too. It has time of its own, so a long history cannot keep it from running.
 for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }
 const roots = new Map<string, string>();
-// From the primary checkout where this pass has it: a linked one may not find it.
-for (const [root, repo] of checked) if (repo && roots.get(repo.key) !== repo.primary) roots.set(repo.key, root);
+for (const [root, repo] of checked) if (repo) roots.set(repo.key, root);
 const old = [...roots.keys()].filter(key => gitRepos[key] && Date.now() - gitRepos[key].checked >= GIT_TTL)
 	.sort((a, b) => gitRepos[a].checked - gitRepos[b].checked);
 deadline += GIT_RECHECK_MS;
@@ -472,6 +504,8 @@ for (const key of old) {
 	const [checkout, repo] = [checked.get(root)!, repos.get(key)!];
 	checked.delete(root);
 	repos.delete(key);
+	// This pass can know the primary from an answer it could not keep.
+	if (repo.primary) gitRepos[key].repo = { ...gitRepos[key].repo, primary: repo.primary };
 	repository(root, true);
 	if (touched.repos.has(key)) continue;
 	// No whole answer (a slow Git, a write meanwhile): the facts matched their
@@ -516,6 +550,7 @@ if (Object.values(touched).some(set => set.size > 0)) {
 		for (const file of touched.pruned) delete now.headers[file];
 		for (const place of touched.checkouts) now.checkouts[place] = checkouts[place];
 		for (const key of touched.repos) if (!(now.repos[key]?.checked > gitRepos[key].checked)) now.repos[key] = gitRepos[key];
+		for (const key of touched.renamed) if (now.repos[key]?.checked === gitRepos[key].checked && now.repos[key].repo.primary === key) now.repos[key].repo = gitRepos[key].repo;
 		for (const [key, before] of touched.kept) if (now.repos[key]?.checked === before) now.repos[key].checked = Date.now();
 		for (const key of Object.keys(now.repos)) if (!fs.existsSync(key)) delete now.repos[key];
 		for (const [place, entry] of Object.entries(now.checkouts)) if (!now.repos[entry?.key] || !fs.existsSync(place)) delete now.checkouts[place];

@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, ompPaths, ordered, rebase, sameIdentity, text } from "./common.ts";
+import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, markerAt, markerName, ompPaths, ordered, rebase, sameIdentity, text, markerRefusal } from "./common.ts";
 import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
@@ -117,6 +117,9 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: omp.dir, omp_sessions: omp.sessions, omp_env: omp.env, projects,
 		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
 		sync: [], changes: [], manual: [], found: [], searched: discovery.search([]) };
+	const marker = plan.refuse ? null : markerAt(from, to, path.join(omp.sessions, markerName));
+	// omp would refuse to move, but only after the agents stopped.
+	if (marker) plan.refuse = markerRefusal(marker);
 	const ctx = plan.refuse ? undefined : localState(omp.dir);
 	if (ctx) plan.refuse = protectedStore(ctx, from, to);
 	if (ctx && !plan.refuse) {

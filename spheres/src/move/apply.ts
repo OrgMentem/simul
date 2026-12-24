@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
 import { files, isUnder, linkTarget } from "../paths.ts";
-import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
+import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, markerAt, markerName, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile, text, markerRefusal, stateDir } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { projectedRelays } from "./search.ts";
 import { applySpheres, kitStartupViews, protectedStore, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
+import { duplicateKey } from "../json-text.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
 import { adoptionInMove, JournalBusy, save as saveKitState, withJournal, type OpenAdoption } from "../kit/journal";
 import { localState, type LocalState } from "../kit/owners/index";
@@ -189,11 +190,7 @@ function save(file: string, value: unknown) {
 	} finally { fs.rmSync(tmp, { force: true }); }
 }
 
-const markerName = ".project-move-incomplete.json";
 const sessionMarker = (plan: Plan) => path.join(plannedSessions(plan), markerName);
-function markerAt(from: string, to: string, session: string | null) {
-	return [session, path.join(to, markerName), path.join(from, markerName)].find(p => p !== null && lstat(p)) ?? null;
-}
 function markerFor(plan: Plan) {
 	return markerAt(plan.from, plan.to, sessionMarker(plan));
 }
@@ -429,9 +426,11 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 	const marker = markerFor(plan);
 	const omp = ompPaths();
 	const sessions = plannedSessions(plan);
+	let twice: string | undefined;
 	if (marker) {
-		journal.outcome = "unknown";
-		journal.refused = "omp has an incomplete move marker";
+		// Nothing was asked of omp yet, so the agents can start again at the old path.
+		journal.outcome = "refused";
+		journal.refused = markerRefusal(marker);
 		journal.marker = marker;
 	} else if (plan.refuse || current.refuse || current.from !== from || current.to !== to || !sameIdentity(source, current.source) || !sameIdentity(parent, current.parent)) {
 		journal.outcome = "refused";
@@ -446,6 +445,11 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 	} else if (linkTarget(files().spheresFile) !== lockedSphereFile || !sphereContextMatches(plan, lockedSphereFile, ctx)) {
 		journal.outcome = "refused";
 		journal.refused = "stale_destination";
+	} else if (plan.changes.some(row => row.kind === "spheres_file" && !row.kit?.readOnlyPolicy)
+		&& (twice = duplicateKey(text(lockedSphereFile) ?? "{}"))) {
+		// The repair would refuse to rewrite this file, after the folder moved.
+		journal.outcome = "refused";
+		journal.refused = `In the spheres file ${twice}`;
 	} else {
 		hook("before:omp");
 		if (kit) {
@@ -535,15 +539,8 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 		}, file);
 	} catch (error) {
 		if (!(error instanceof KitRefusal || error instanceof Refused) || journal.intent) throw error;
-		const marker = markerFor(plan);
-		if (marker) {
-			journal.outcome = "unknown";
-			journal.refused = "omp has an incomplete move marker";
-			journal.marker = marker;
-		} else {
-			journal.outcome = "refused";
-			journal.refused = error.message;
-		}
+		journal.outcome = "refused";
+		journal.refused = error.message;
 		save(file, journal);
 	}
 	hook("after:omp");

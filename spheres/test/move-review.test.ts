@@ -156,7 +156,7 @@ test("a linked policy cycle blocks a folder move during planning and final prefl
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(cycle);
 });
 
-test.each(["existing", "existing-xdg", "after-rename"])("the omp sessions marker keeps a move unknown: %s", when => {
+test.each(["existing", "existing-xdg", "after-rename"])("an omp sessions marker stops a move, and only one that omp left is unknown: %s", when => {
 	f = fixture();
 	const named = when !== "existing";
 	const env = named ? { OMP_PROFILE: "marker-fixture", MOVE_OUTCOME: "session-marker" } : {};
@@ -167,12 +167,16 @@ test.each(["existing", "existing-xdg", "after-rename"])("the omp sessions marker
 	expect(plan.omp_profile).toBe(profile);
 	expect(plan.omp_sessions).toBe(sessions);
 	const marker = path.join(sessions, ".project-move-incomplete.json");
-	if (when !== "after-rename") put(marker);
+	const before = when !== "after-rename", outcome = before ? "refused" : "unknown";
+	if (before) {
+		put(marker);
+		expect(f.plan([], env).refuse).toBe(`omp has an incomplete move marker: ${marker}. Look at that interrupted omp move first, then delete this file`);
+	}
 	const r = f.apply(plan, "marked-session", env);
-	expect(r).toMatchObject({ outcome: "unknown", moved: false, marker, done: [] });
+	expect(r).toMatchObject({ outcome, moved: false, marker, done: [], resume: { state: before ? "allowed" : "blocked" } });
 	expect(fs.existsSync(f.from)).toBe(when !== "after-rename");
 	expect(fs.existsSync(marker)).toBe(true);
-	expect(f.apply(plan, "marked-session", env).outcome).toBe("unknown");
+	expect(f.apply(plan, "marked-session", env).outcome).toBe(outcome);
 	expect(f.callsCount()).toBe(when === "after-rename" ? 1 : 0);
 });
 
@@ -362,4 +366,15 @@ test("Dropbox excludes ignored data and omits sizes when xattr cannot read it", 
 	expect(unknown.end).toBe("into");
 	expect(unknown).not.toHaveProperty("size");
 	expect(unknown).not.toHaveProperty("generated");
+});
+
+test("a key written twice after the plan stops a move before the folder moves", () => {
+	f = fixture();
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(f.to) }], placements: { [f.from]: "work" } });
+	const plan = f.plan();
+	put(f.spheres, fs.readFileSync(f.spheres, "utf8").replace('"version":2', '"version":2,"note":1,"note":2'));
+	const r = f.apply(plan, "twice");
+	expect(r).toMatchObject({ outcome: "refused", moved: false, resume: { state: "allowed" } });
+	expect(r.refused).toStartWith("In the spheres file ");
+	expect([fs.existsSync(f.from), f.callsCount()]).toEqual([true, 0]);
 });

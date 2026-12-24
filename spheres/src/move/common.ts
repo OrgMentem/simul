@@ -10,7 +10,7 @@ import type { KitRelocation } from "../kit/relocate";
 
 export interface Identity { dev: string; ino: string }
 export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider" | "kit_adoption"
-	| `In the spheres file ${string}` | "The spheres file lock must stay outside the move" | "The Kit folder must stay outside the move";
+	| `In the spheres file ${string}` | `omp has an incomplete move marker: ${string}` | "The spheres file lock must stay outside the move" | "The Kit folder must stay outside the move";
 export interface Operand<T, V> { target: T; expected: V; desired: V }
 export interface OmpChange extends Operand<string, { source: Identity; parent: Identity } | { destination: Identity }> {
 	id: "omp"; kind: "omp_mv";
@@ -94,6 +94,14 @@ export const managedDirectoryNames: Readonly<Record<string, true>> = {
 export const pythonVenvLabel = "Python virtual environments";
 
 export const home = () => os.homedir();
+export const markerName = ".project-move-incomplete.json";
+// omp refuses every move while the marker is there, and nothing removes it for the user.
+export const markerRefusal = (marker: string) =>
+	`omp has an incomplete move marker: ${marker}. Look at that interrupted omp move first, then delete this file` as const;
+/** The marker that an interrupted `omp mv` leaves, of this move or an earlier one. */
+export function markerAt(from: string, to: string, session: string | null) {
+	return [session, path.join(to, markerName), path.join(from, markerName)].find(p => p !== null && lstat(p)) ?? null;
+}
 export const cmp = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 export const ordered = (xs: Iterable<string>) => [...new Set(xs)].sort(cmp);
 export const envPath = (p: string) => path.resolve(p === "~" || p.startsWith("~/") ? home() + p.slice(1) : p);

@@ -204,7 +204,7 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 		};
 		// The exact Undo can run while the lists and what decides the item are as the change left them.
 		if ([...made.keys()].every(list => equal(view(now, list), view(left, list))) && policyFootprint(now, guard) === guard.after) return step;
-		const changed = (): never => { throw new ChangedSince(`The lists that decide ${item.id} changed`); };
+		const changed = (): never => { throw new ChangedSince(`The lists that decide ${item.id} changed since Kit's change with ${guard.key}`); };
 		/** The lists that stay, with their attachments: they hold what the change did not write. */
 		const kept = new Set<string>();
 		const normal = structuredClone(now);

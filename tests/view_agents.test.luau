@@ -1452,6 +1452,15 @@ do
 	check("stream: a subagent's own task job is not listed or counted twice", Fake.by_key(twin_card, "jFix") == nil and Fake.by_key(twin_card, "aFix2") ~= nil
 		and Fake.by_key(twin_card, "jLone") ~= nil and Fake.text(Fake.by_key(twin_card, "s-activity")) == "3"
 		and Fake.text(Fake.by_key(Fake.by_key(twin_card, "hc"), "meta")) == "1 subagent · 2 jobs running")
+	-- A failed or cancelled task's job says how its subagent ended; a later turn
+	-- of the same agent says more than the old job.
+	for _, case in { { "failed", -10, "is-failed" }, { "cancelled", -10, "is-cancelled" }, { "failed", -20, "is-done" } } do
+		local ended = open_ctx()
+		table.insert(ended.detail.jobs, { id = "MapReader", kind = "task", label = "Map", status = case[1], started = NOW - 30, ended = NOW + case[2] })
+		Stream.pick(ended.ui, "105:activity")
+		local row = Fake.by_key(Fake.by_key(open_card_of(ended), "aMapReader1"), "r")
+		check("stream: a subagent's row after a " .. case[1] .. " task " .. case[3], Fake.has_class(row, case[3]), row.p.class)
+	end
 	-- The prompt sits at the top of the card's text, the response after it.
 	local top = Fake.by_key(Fake.by_key(open_card_of(c), "body"), "inner").c
 	check("prompt: first in the open card's text", top[1].p.key == "p-prompt"

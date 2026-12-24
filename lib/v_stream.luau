@@ -511,6 +511,21 @@ local function own_jobs(detail: C.Detail): { C.Job }
 	return out
 end
 
+-- A subagent's row says only that it stopped; its task job, while omp lists
+-- it, says whether it failed or was cancelled. A row that stopped after the
+-- job did ran another turn since.
+local function sub_state(sub: C.Subagent, detail: C.Detail): string
+	if sub.state ~= "running" then
+		for _, job in detail.jobs or {} do
+			if job.kind == "task" and job.id == sub.name and (job.status == "failed" or job.status == "cancelled")
+				and (sub.ended == nil or job.ended == nil or sub.ended <= job.ended + 1) then
+				return job.status
+			end
+		end
+	end
+	return sub.state
+end
+
 -- The subagents and jobs that run now.
 local function running(detail: C.Detail): (number, number)
 	local agents, jobs = 0, 0
@@ -590,7 +605,7 @@ local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 		end
 		table.insert(agents, {
 			key = "a" .. (sub.path or sub.name .. tostring(i)),
-			state = sub.state,
+			state = sub_state(sub, detail),
 			name = sub.name .. (if sub.kind == "tan" then " · background" else ""),
 			detail = line,
 			started = sub.started,

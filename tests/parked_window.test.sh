@@ -1,6 +1,7 @@
 #!/bin/bash
 # The window half's parked agents (window.luau `parked_agents`), their snooze
-# and dismissal across polls, and its wake of an agent when Tern's CLI is missing, on the production window chunk, with
+# and dismissal across polls, its surface reads and context meter, and its wake
+# of an agent when Tern's CLI is missing, on the production window chunk, with
 # an injected host.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,7 +20,7 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, report_omp = report_omp, rows = agent_rows, versions = attach_versions, poll = poll, Cross = Cross,
+return { wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, report_omp = report_omp, rows = agent_rows, versions = attach_versions, poll = poll, contexts = refresh_contexts, Cross = Cross,
 	agents = function() return agents end, set_agents = function(list) agents = list end }
 end
 T.run(entry(T.tern), function() return entry(T.tern) end)

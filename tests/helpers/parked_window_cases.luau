@@ -7,7 +7,7 @@
 -- it. The window's own pane list decides for the agents it lists.
 local T = { store = {} }
 local noop = function() end
-local polls
+local polls, reads
 T.tern = {
 	runtime = { os = "macos" }, plugin = { id = "simul", dir = "/tmp/parked-window" },
 	getenv = function() return nil end, now = function() return T.ms or 10000 end,
@@ -176,6 +176,37 @@ function polls(api)
 	T.store = {}
 end
 
+-- Surface reads within the poll's budget, and the meter of a hibernated agent.
+function reads(api)
+	local n = 20
+	local panes, list = {}, {}
+	for i = 1, n do
+		panes[i] = { pane = i, tab = 1, kind = "agent" }
+	end
+	local function agent(pane, sleep)
+		return { pane = pane, program = "omp", state = "idle", model = "m", sleep = sleep }
+	end
+	-- Each read takes a millisecond, so one poll's budget reaches 8 panes.
+	local cx = full_cx(panes, {}, function()
+		T.ms += 1
+		return { dock = { p = {}, c = {
+			{ p = { role = "omp.composer.line" }, c = { { k = "editor", id = "ed", p = { text = "" } } } },
+			{ p = { role = "omp.composer.context", value = 0.42 }, c = {} },
+		} } }
+	end)
+	for _ = 1, 3 do
+		T.ms += 3000
+		list = {}
+		for i = 1, n do table.insert(list, agent(i)) end
+		api.contexts(cx, list, nil)
+	end
+	local without = 0
+	for _, row in list do
+		if row.context == nil then without += 1 end
+	end
+	check("every pane gets a surface read within three polls", without == 0)
+end
+
 function T.run(api, half)
 	reports(half)
 	hibernated(api)
@@ -256,6 +287,7 @@ function T.run(api, half)
 	check("when the window cannot read its panes, the stored list stands", unread[7] == true and unread[8] == true)
 
 	polls(api)
+	reads(api)
 
 	-- `wake` for an act on an agent that may sleep, before the host half found
 	-- Tern's CLI: only an omp that still runs is awake.

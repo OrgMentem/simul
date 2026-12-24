@@ -372,6 +372,7 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-links .kit-link { min-height: 28px; padding: 0 10px; background: none; box-shadow: inset 0 0 0 1px var(--l2); color: var(--t2); font-size: 12.5px; }
 :is(.sf-region.sf-region, .sf-layer.sf-layer) .kit-links .kit-link:hover { background: var(--sf-shade); color: var(--t1); }
 .kit-link .sf-icon { width: 12px; height: 12px; }
+.kit-pick.is-wait, .kit-st.is-wait, .kit-link.is-wait, .kit-select.is-wait, .kit-chip-i.is-wait, .kit-rp.is-wait { opacity: 0.45; }
 /* A project's deny changes policy: a button with its glyph, which breathes while Kit plans the draft (C11). */
 .kit-pc .sf-icon { width: 12px; height: 12px; }
 .kit-pc.is-flying { pointer-events: none; }

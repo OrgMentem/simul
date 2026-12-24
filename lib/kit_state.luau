@@ -1246,7 +1246,8 @@ function Kit.act(st, act, value)
 		or act == "kit-chip-pick") then
 		-- A held chip's Deny or Allow is a cell's gesture: it waits behind a write that runs, as a cell does.
 		local cell = (act == "kit-chip-cell" or act == "kit-chip-allow") and Write.queues(st)
-		if st.model.managed_on or (st.write.request and not cell) or st.write.parked then return true end
+		if st.model.managed_on or (st.write.request and not cell) or st.write.parked
+			or (act == "kit-chip-pick" and st.write_busy) then return true end
 		if act == "kit-chip-select" and not value then st.selecting = true; return true end
 		if act == "kit-chip-clear" then
 			st.chip_extra, st.selecting, st.write.picked = nil, nil, nil

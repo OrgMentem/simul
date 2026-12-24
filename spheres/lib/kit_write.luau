@@ -2774,9 +2774,9 @@ function Write.act(st, act, value, row_item)
 		persist(st)
 		return true
 	end
-	-- A cell or a direct verb pressed while Kit writes waits its turn. A field's own acts, Fix and Rename change
-	-- only the open item's sheet, and a save waits too (`commit_field`).
-	local reads = FIELD_ACTS[act] or act == "kit-w-fix" or act == "kit-w-rename"
+	-- A cell or a direct verb pressed while Kit writes waits its turn. A field's own acts, Fix, Rename and
+	-- Details change only the page, so they pass; a field's save waits too (`commit_field`).
+	local reads = FIELD_ACTS[act] or act == "kit-w-fix" or act == "kit-w-rename" or act == "kit-w-details"
 	if st.write_busy and act:match("^kit%-w%-") and not reads then
 		if act == "kit-w-cell-quick" then
 			if row_item then enqueue_cell(st, row_item, value) end
@@ -3174,6 +3174,10 @@ function Write.act(st, act, value, row_item)
 					st.recover_id = raw.undo
 					Write.act(st, "kit-w-recover")
 				else st.recovery = { id = raw.id, actions = { "finish" } } end
+			elseif raw and raw.phase == "undone" and st.recover_op == "undo" and st.undo and raw.id == st.undo.id then
+				-- The Undo ran, and only its reply was lost.
+				follow_rename(st, raw)
+				st.undo, st.recover_id, st.recover_op = nil, nil, nil
 			elseif raw and raw.phase then st.recover_id, st.recover_op = nil, nil; st.write.error = "There is no unfinished change to recover" end
 			persist(st)
 		end)

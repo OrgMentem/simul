@@ -1,0 +1,223 @@
+--!nonstrict
+-- Presses made while a write plans, runs or waits for recovery, on the drawn page: none is lost without a sign.
+local Kit = require("../lib/kit_state")
+local View = require("../lib/kit_view")
+local Write = require("../lib/kit_write")
+
+local calls, inputs, count = {}, {}, 0
+local api = { plugin = { id = "spheres", dir = "/s" }, getenv = function() return nil end,
+	kv = { get = function() return 1 end, set = function() end },
+	json = { null = {}, encode = function(v) count += 1; inputs["t" .. count] = v; return "t" .. count end,
+		decode = function(t) return inputs[t] end },
+	process = { run = function(argv, _, done) table.insert(calls, { argv = argv, done = done }) end } }
+
+local function call(word)
+	for i, c in calls do if table.find(c.argv, word) then return table.remove(calls, i) end end
+	error("no call " .. word)
+end
+local function answer(word, raw) call(word).done({ status = 0, stdout = api.json.encode(raw) }) end
+
+local function scan(denied)
+	local items, cells = {}, {}
+	for i, name in { "one", "two" } do
+		items[i] = { name = name, kind = "skill", path = "/h/a/.agents/skills/" .. name .. "/SKILL.md", bundle = "/h/a/.agents" }
+		cells[tostring(i)] = if denied then { state = "closed", list = "L" } else { state = "open" }
+	end
+	return { version = 1, home = "/h", notices = {}, omp = { status = "ready", version = "1" },
+		bundles = { { kind = "sphere", path = "/h/a/.agents", owner = { kind = "consented" } } }, items = items,
+		columns = { { name = "a", project = "/h/a", checked = true, cells = cells } } }
+end
+
+local function page(denied)
+	table.clear(calls)
+	local st = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function() end })
+	Kit.open(st)
+	answer("--reach", scan(denied))
+	return st
+end
+
+local function draw(st)
+	View.body(st)
+	return View.sheet(st)
+end
+
+-- The button with this label, as drawn: its action, or false when it is off.
+local function button(tree, label)
+	if type(tree) ~= "table" then return nil end
+	local p = tree.p
+	if p and p.title == label or p and p.attrs and p.attrs["aria-label"] == label then return p.actions and p.actions.click or false end
+	for _, child in tree.c or {} do
+		local found = button(child, label)
+		if found ~= nil then return found end
+	end
+	return nil
+end
+
+local function planned(id, surprises)
+	return { version = 1, id = id, op = "deny", effect = "h", phase = "planned", surprises = surprises,
+		selection = { { kind = "skill", name = "one", path = "/h/a/.agents/skills/one/SKILL.md" } }, warnings = {}, steps = {},
+		before = { projects = {} }, after = { projects = {} } }
+end
+
+-- A direct deny of the first item that plans now.
+local function deny(st)
+	Kit.act(st, "kit-w-cell-row", st.stamp .. ":1:1")
+	draw(st)
+	for _, c in calls do
+		for _, arg in c.argv do
+			local id = arg:match("^%-%-direct=(.+)$")
+			if id then return id end
+		end
+	end
+	error("no direct plan")
+end
+
+local function done(st, id)
+	local reply = planned(id, {})
+	reply.phase = "done"
+	answer("plan", reply)
+	answer("--reach", scan())
+	draw(st)
+end
+
+for _, open in { "the Spheres list", "the Kit hint", "the display menu" } do
+	local st = page()
+	local id = deny(st)
+	if open == "the Spheres list" then Kit.act(st, "kit-cost", "pick")
+	else
+		Kit.act(st, "kit-display")
+		if open == "the Kit hint" then Kit.act(st, "kit-info") end
+	end
+	draw(st)
+	answer("plan", planned(id, { "Codex loses it" }))
+	draw(st)
+	Kit.act(st, "kit-w-apply", id .. ":h")
+	assert(st.write_busy, "Apply on the draft sheet starts, over " .. open)
+	print("ok the draft sheet takes its press over " .. open)
+end
+
+-- The first control with this act (a prefix), as drawn.
+local function control(tree, act)
+	if type(tree) ~= "table" then return nil end
+	local click = tree.p and tree.p.actions and tree.p.actions.click
+	if click and click:sub(1, #act) == act then return tree end
+	for _, child in tree.c or {} do
+		local found = control(child, act)
+		if found then return found end
+	end
+	return nil
+end
+
+do
+	local function off(st, act)
+		local node = assert(control(View.body(st), act) or control({ c = View.footer(st) }, act), "no control " .. act)
+		return node.p.attrs["aria-disabled"] == "true"
+	end
+	local function cell(st) return "kit-w-cell-pick=" .. st.stamp .. ":2:" end
+
+	local st = page()
+	assert(not off(st, "kit-w-pick=") and not off(st, "kit-chip-select"), "the pick ring and Select take a press")
+	deny(st)
+	assert(off(st, "kit-w-pick=") and off(st, "kit-chip-select"), "both are off during a write")
+	Kit.act(st, "kit-w-pick", st.stamp .. ":2")
+	Kit.act(st, "kit-chip-select")
+	assert(not st.write.picked and not st.cell_queue and not st.selecting, "and neither acts or waits")
+
+	-- A phone's row has a cell where the sphere does not get the item as it is.
+	st = page(true)
+	assert(not off(st, cell(st)), "the phone's cell takes a tap")
+	deny(st)
+	assert(off(st, cell(st)), "and is off during a write")
+	Kit.act(st, "kit-w-cell-pick", st.stamp .. ":2:1")
+	assert(not st.write.form and not st.cell_queue, "its tap neither acts nor waits")
+	print("ok a control that Kit drops during a write draws as off")
+
+	st = page()
+	Kit.act(st, "kit-row", st.stamp .. ":2")
+	draw(st)
+	deny(st)
+	local link = assert(control(View.body(st), "kit-w-cell-pick=" .. st.stamp .. ":2:"), "no Other list…")
+	assert(link.p.attrs["aria-disabled"] == "true", "Other list… is off during a write")
+	print("ok Other list… draws as off during a write")
+
+	st = page()
+	local id = deny(st)
+	answer("plan", planned(id, { "Codex loses it" }))
+	draw(st)
+	Kit.act(st, "kit-w-apply", id .. ":h")
+	Kit.act(st, "kit-w-details")
+	assert(st.write.details, "Details opens while Apply runs")
+	print("ok Details opens while Apply runs")
+end
+
+do
+	local st = page()
+	Kit.act(st, "kit-w-pick", st.stamp .. ":1")
+	local tree = draw(st)
+	Kit.act(st, "kit-w-picks-delete", Write.pick_token(st, Write.picks(st)))
+	call("plan").done({ status = 1, stdout = "" })
+	call("recover").done({ status = 1, timed_out = true, stdout = "" })
+	tree = draw(st)
+	assert(st.recover_id and button(tree, "Recover…"), "the recovery sheet shows")
+	assert(button(tree, "Move to…") == false and button(tree, "Delete") == false, "its pick verbs are off")
+	print("ok the recovery sheet offers no pick verb that it would refuse")
+end
+
+do
+	local st = page()
+	done(st, deny(st))
+	Kit.act(st, "kit-w-undo", st.undo.id)
+	local id = st.undo.id
+	call("undo").done({ status = 1, timed_out = true, stdout = "" })
+	Kit.act(st, "kit-w-recover")
+	answer("recover", { version = 1, phase = "undone", id = id, op = "deny" })
+	assert(st.undo == nil and st.recover_id == nil and st.write.error == nil, "the change is undone: no Undo stays")
+	print("ok Recover after a lost Undo reply drops the Undo line")
+end
+
+local function body(st) return View.body(st) end
+
+do
+	local st = page()
+	Kit.act(st, "kit-chip-select")
+	local function chip() return assert(control(body(st), "kit-chip-pick=" .. st.stamp .. ":2"), "no chip") end
+	assert(not chip().p.attrs["aria-disabled"], "a chip in Select mode takes a tap")
+	deny(st)
+	assert(chip().p.attrs["aria-disabled"] == "true", "and draws as off during a write")
+	print("ok a chip in Select mode draws as off during a write")
+
+	-- An Undo holds no request, and an item that cannot move has no other guard.
+	st = page()
+	st.model.items[2].read_only = true
+	st.write_busy = true
+	Kit.act(st, "kit-chip-pick", st.stamp .. ":2")
+	assert(not st.chip_extra and not st.write.picked and not st.selecting, "a chip pick drawn as off does not act")
+	print("ok a chip pick does not act while Kit writes")
+
+	st = page()
+	st.write = { parked = { kind = "new-bundle", buffers = {} } }
+	local function bar() return { c = View.footer(st) } end
+	assert(button(bar(), "Resume draft") and button(bar(), "Discard draft"), "a parked draft offers both")
+	st.write_busy = true
+	assert(button(bar(), "Resume draft") == false and button(bar(), "Discard draft") == false, "both are off while Kit writes")
+	print("ok a parked draft's buttons are off while Kit writes")
+
+	st = page()
+	-- A deny that a pattern holds: the hold menu has Change… for it.
+	st.model.columns[1].cells["2"] = { tone = "deny", label = "Denied", manual = true, reason = "A hand-written pattern closes it" }
+	local function menu()
+		local ids = {}
+		for _, row in assert(control(body(st), "kit-row=" .. st.stamp .. ":2").p.actions.hold, "no hold menu") do
+			table.insert(ids, row.id:match("^[^=]+=[^=]+"))
+		end
+		return ids
+	end
+	local rows = menu()
+	assert(table.find(rows, "kit-chip-hold=kit-chip-cell") and table.find(rows, "kit-chip-select=" .. st.stamp .. ":2"),
+		"the menu offers Change… and Select")
+	st.write_busy = true
+	rows = menu()
+	assert(not table.find(rows, "kit-chip-hold=kit-chip-cell") and not table.find(rows, "kit-chip-select=" .. st.stamp .. ":2"),
+		"and neither while Kit writes")
+	print("ok the hold menu offers no Change… or Select while Kit writes")
+end

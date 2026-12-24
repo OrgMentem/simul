@@ -2330,6 +2330,13 @@ for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name
 	check(name .. ": an agent that exits takes it with it", gone.status == "failed" and gone.detail == "the agent has exited", show(gone))
 
 	world, first, look = held()
+	world.held = "lost"
+	local lost = look()
+	world.held = "typed"
+	local back = look(2)
+	check(name .. ": a window that lost the pane cannot confirm it, also once it is back", lost.status == "unconfirmed" and back.status == "unconfirmed" and count(world, "ask") == 1, show(back))
+
+	world, first, look = held()
 	local late = look(C.TIME.receipt_timeout_s)
 	check(name .. ": after the wait it is not confirmed, and never asked again", late.status == "unconfirmed" and look(C.TIME.receipt_timeout_s + 1).status == "unconfirmed" and count(world, "ask") == 1, show(late))
 end

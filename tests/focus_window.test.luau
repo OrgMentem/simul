@@ -110,6 +110,9 @@ function T.run(api)
    {{{pane=5,state="waiting_input"}},"pending"},
    {{{pane=5,state="idle"}},"typed"},
    {{{pane=5,state="exited"}},"gone"},
+   {{{pane=5,state="exited",exited=1,error="program ended"}},"gone"},
+   -- The window lost its session daemon: the agent runs on.
+   {{{pane=5,state="exited",error="session daemon went away"}},"lost"},
    {{{pane=6,state="idle"}},"gone"},
    {{{pane=5,state="waiting_input",delivery_error="update omp"}},"failed","update omp"},
   } do
@@ -119,6 +122,21 @@ function T.run(api)
   end
   rows=nil
   assert(api.held_prompt(host,5)==nil,"an unread listing tells nothing")
+  -- A window that lost its session daemon lists no panes at all.
+  rows={}
+  T.store.daemon_panes_v1={panes={5,6}}
+  assert(api.held_prompt(host,5)=="lost","a pane the daemon still holds has not closed")
+  assert(api.held_prompt(host,7)=="gone","a pane the daemon does not hold has closed")
+  rows={{pane=6,state="idle"}}
+  assert(api.held_prompt(host,5)==nil,"in an attached window the next daemon list tells")
+  rows={{pane=6,state="exited",error="session daemon went away"}}
+  assert(api.held_prompt(host,5)=="lost","panes that all went away are no attached window")
+  rows={}
+  local get=T.tern.kv.get
+  T.tern.kv.get=function(key) if key=="daemon_panes_v1" then error("kv") end return get(key) end
+  assert(api.held_prompt(host,7)==nil,"an unread daemon list tells nothing")
+  T.tern.kv.get=get
+  T.store.daemon_panes_v1=nil
  end
  do
   local actions, prompts = {}, {}

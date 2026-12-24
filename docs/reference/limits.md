@@ -427,8 +427,9 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   agent reports that it works, or is idle again. An agent that reports no
   work looks the same while Tern holds the reply and while it works on it: a
   turn of more than 60 seconds then ends in `Delivery not confirmed`, so check
-  the pane before you send again. Tern 1.0.1 cannot tell that it holds a
-  reply: it shows as sent, and can still fail.
+  the pane before you send again. The same applies when Tern loses its
+  connection to that pane while it holds the reply. Tern 1.0.1 cannot tell
+  that it holds a reply: it shows as sent, and can still fail.
 - omp can refuse a command while another command runs. See
   [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
 - A `/handoff`, a `/compact` or a `/btw` question that omp does not start

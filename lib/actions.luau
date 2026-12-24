@@ -173,9 +173,10 @@ export type Verbs = {
 	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- What became of a prompt Tern holds: "failed" (and its delivery error),
-	-- "gone" (the agent exited, and Tern dropped it), "typed", "pending" while
-	-- it is held, or typed to an agent that reports no work and is not idle
-	-- yet; nil when it cannot be told.
+	-- "gone" (the agent exited, and Tern dropped it), "lost" (the window lost
+	-- the pane: it may have the prompt), "typed", "pending" while it is held,
+	-- or typed to an agent that reports no work and is not idle yet; nil when
+	-- it cannot be told.
 	held_prompt: (cx: any, pane: number) -> (string?, string?),
 	-- omp's receipts for the submissions of session `session` in pane
 	-- `pane` (FEED.md §4.11, written by Simul's omp extension), oldest first:
@@ -3072,7 +3073,7 @@ local function held_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
 		return "failed", "the agent has exited"
 	elseif what == "typed" then
 		return "sent", nil
-	elseif ctx.now >= d.deadline then
+	elseif what == "lost" or ctx.now >= d.deadline then
 		return "unconfirmed", nil
 	end
 	return "queued", nil

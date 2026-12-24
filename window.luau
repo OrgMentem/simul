@@ -4881,6 +4881,10 @@ local real_verbs = {
 	-- work: the row's `progress` (not in the SDK types) holds only what the
 	-- program says, never Tern's own pending prompt, and `paused` is also a
 	-- question before the turn. Tern drops the prompt of an agent that exits.
+	-- A window that lost its session daemon (or a remote host) lists the
+	-- agents there as exited, with an error and no exit status, or not at
+	-- all, while they run on: Tern may have typed the prompt or dropped it,
+	-- and a later look cannot tell which ("lost").
 	held_prompt = function(cx: any, pane: number): (string?, string?)
 		local ok, items = pcall(function()
 			return cx.agents:list()
@@ -4895,12 +4899,31 @@ local real_verbs = {
 					return "failed", why
 				end
 				local state = str(item.state)
+				if state == "exited" and str((item :: any).error) ~= nil and type((item :: any).exited) ~= "number" then
+					return "lost", nil
+				end
 				local progress = (item :: any).progress
 				local at_work = type(progress) == "table" and (progress.state == "indeterminate" or progress.state == "set")
 				return if state == "exited" then "gone" elseif state == "idle" or (state == "working" and at_work) then "typed" else "pending", nil
 			end
 		end
-		return "gone", nil
+		local Daemon = require("./lib/daemon_panes")
+		local read, raw = pcall(tern.kv.get, Daemon.KEY)
+		if not read then
+			return nil, nil
+		end
+		if not Daemon.holds(raw, pane) then
+			return "gone", nil
+		end
+		-- The daemon's list is up to a poll old. A window that shows another
+		-- live pane of the daemon is attached: this one closed (the next list
+		-- tells) or moved to another window.
+		for _, item in items do
+			if type(item.pane) == "number" and str(item.state) ~= "exited" and Daemon.holds(raw, item.pane) then
+				return nil, nil
+			end
+		end
+		return "lost", nil
 	end,
 	-- omp's receipts from the session's feed file (FEED.md §1, §4.11), read
 	-- here at once: the host's feed poll runs on its own clock.

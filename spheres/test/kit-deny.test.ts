@@ -394,8 +394,10 @@ export default function (pi) {
 	const r = await rpcSession({ omp: omp!, cwd, env: {
 		HOME: f.root, PATH: process.env.PATH ?? "/usr/bin:/bin", TMPDIR: f.root, PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.env.PI_CODING_AGENT_DIR,
 		XDG_CONFIG_HOME: f.env.XDG_CONFIG_HOME, XDG_STATE_HOME: f.env.XDG_STATE_HOME, XDG_DATA_HOME: f.env.XDG_DATA_HOME, XDG_CACHE_HOME: f.rel("cache"), KIT_RULE_OUT: output,
+		// The user's unpacked omp addon (./omp-natives): without it the first start in each fixture unpacks 130 MB, about 2 s.
+		...(f.env.PI_NATIVES_DIR && { PI_NATIVES_DIR: f.env.PI_NATIVES_DIR }),
 	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-prewalk", "--no-session", "--model", "fixture/fixture-model", "--extension", input],
-	commands: [{ id: "state", type: "get_state" }], until: () => fs.existsSync(output), timeoutMs: 4000, settleMs: 0 });
+	commands: [{ id: "state", type: "get_state" }], until: () => fs.existsSync(output), timeoutMs: 10_000, settleMs: 0 });
 	if (!fs.existsSync(output)) throw new Error(`Scratch omp did not finish: ${r.stderr}`);
 	return JSON.parse(read(output)) as { rules: string[]; disabled: string[] };
 }
@@ -429,7 +431,7 @@ test.if(Boolean(omp))("scratch omp applies direct rule lists, restrictions and o
 		const restricted = await boot(f, f.bProject, "b");
 		expect(restricted.disabled).toEqual(expect.arrayContaining(["rule:same", "rule:untouched", "rule:base-off"]));
 	} finally { f.close(); }
-}, 12_000);
+}, 30_000);
 
 test.if(Boolean(omp && previous))("the previous extension loads the compatible policy after an actual package rollback", async () => {
 	const f = fixture();
@@ -459,4 +461,4 @@ test.if(Boolean(omp && previous))("the previous extension loads the compatible p
 		expect(undone.rules).toContain("same");
 		expect(undone.rules).not.toContain("untouched");
 	} finally { f.close(); }
-}, 12_000);
+}, 30_000);

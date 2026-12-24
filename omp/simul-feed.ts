@@ -3415,7 +3415,17 @@ class Feed {
 			this.#refresh = null;
 			this.#startTurn(opening.body, at, undefined, opening.origin);
 			this.runFresh = false; // a Simul aside already has a turn to join
-		} else this.foldMessage(message, at, null);
+		} else this.foldMessage(this.#outdatedTodo(message) ? { ...message, details: undefined } : message, at, null);
+	}
+
+	// omp emits a `todo` result's message only once every earlier call of its
+	// batch has one: a newer list (`/todo` meanwhile) stays. A replay keeps the
+	// entry order, as omp restores the list from the last entry.
+	#outdatedTodo(message: Obj): boolean {
+		if (message.role !== "toolResult" || message.toolName !== "todo") return false;
+		this.#watchCacheRefresh();
+		const made = msToS(message.timestamp);
+		return made !== null && this.todo !== null && made < this.todo.at;
 	}
 
 	// Fold (Transcript.parse, one message at a time) ---------------------------

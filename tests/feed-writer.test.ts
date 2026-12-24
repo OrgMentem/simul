@@ -3184,6 +3184,18 @@ try {
 		snapshot.running = [];
 		emit("session_switch"); flush();
 	});
+	await regression("a to-do result omp held back does not replace a newer /todo edit", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		message("user", "Plan it");
+		const made = Date.now() - 30_000;
+		emit("tool_execution_end", { toolCallId: "held", toolName: "todo", result: { details: list("completed", "in_progress") } });
+		persist({ type: "custom", customType: "user_todo_edit", data: list("completed", "completed") });
+		await new Promise(resolve => setTimeout(resolve, 5)); // omp emits the held result later
+		message("toolResult", "ok", { toolName: "todo", toolCallId: "held", details: list("completed", "in_progress"), timestamp: made });
+		watch();
+		assert.equal(shownFeed().todo.progress.done, 2);
+	});
 	await regression("a switch back to the cache's model ends its reset, a compaction meanwhile does not", async () => {
 		branch = [];
 		emit("session_switch"); flush();

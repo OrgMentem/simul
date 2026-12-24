@@ -138,6 +138,21 @@ r = derive("cron")
 check("closed: nothing live matches, so the chip is on by itself", r.closed.auto and r.closed.on and #r.closed.all == 2)
 check("closed: a match goes on its project's card, the other on other folders", #r.past["/work/ledger-app"] == 1 and r.past["/work/ledger-app"][1].file == "/s/c1.jsonl"
 	and #r.closed.orphans == 1 and r.closed.orphans[1].file == "/s/c2.jsonl" and r.projects["ledger-app"] ~= nil)
+do
+	-- A card's folder with matches that share a file: each file once.
+	Archive.set({
+		{ file = "/s/m1.jsonl", at = sample.now - 3, cwd = "/work/ledger-app", title = "Move the cron" },
+		{ file = "/s/m2.jsonl", at = sample.now - 2, cwd = "/work/ledger-app", title = "Move the cron" },
+		{ file = "/s/m1.jsonl", at = sample.now - 1, cwd = "/work/ledger-app", title = "Move the cron" },
+	})
+	local lines = derive("cron").past["/work/ledger-app"]
+	check("closed: a file shows once on its card", #lines == 2 and lines[1].file ~= lines[2].file, tostring(#lines))
+end
+Archive.set({
+	{ file = "past-a", at = sample.now - 1, cwd = "/work/ledger-app", title = "Old migration" },
+	{ file = "/s/c1.jsonl", at = sample.now - 86400, cwd = "/work/ledger-app", title = "Move the cron", prompt = "The nightly cron skips a day" },
+	{ file = "/s/c2.jsonl", at = sample.now - 2 * 86400, cwd = "/elsewhere/scratch", title = "Try a parser", prompt = "Compare two cron parsers" },
+})
 ui.closed_refused = true
 r = derive("cron")
 check("closed: turned off, it stays off for the search", not r.closed.on and #r.closed.all == 2 and #r.closed.orphans == 0)

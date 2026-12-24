@@ -41,9 +41,9 @@ check "take: two files taken, the rest skipped" "$([ "$n" = 2 ] && echo ok || ec
 first=$(printf '%s\n' "$out" | sed -n 1p | cut -f1)
 second=$(printf '%s\n' "$out" | sed -n 2p | cut -f1)
 check "take: each line names the file it took" "$([ "$(printf '%s\n' "$out" | sed -n 2p | cut -f2-)" = "$odd" ] && echo ok || echo bad)" "$out"
-check "take: into the private folder under a paste's name" "$(case $first in "$T/tmp/simul/"[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-??????.png) echo ok ;; *) echo bad ;; esac)" "$first"
+check "take: into the private folder under a paste's name" "$(case $first in ("$T/tmp/simul/"[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-??????.png) echo ok ;; (*) echo bad ;; esac)" "$first"
 check "take: the files moved, with their bytes" "$([ "$(cat "$first")" = a ] && [ "$(cat "$second")" = b ] && [ ! -e "$T/in/a.png" ] && [ ! -e "$T/in/$odd" ] && echo ok || echo bad)"
-check "take: the odd name's extension lower-cased" "$(case $second in *.png) echo ok ;; *) echo bad ;; esac)" "$second"
+check "take: the odd name's extension lower-cased" "$(case $second in (*.png) echo ok ;; (*) echo bad ;; esac)" "$second"
 check "take: a subfolder's file, a link, a text file and an outside file stay" "$([ -e "$T/in/sub/c.png" ] && [ -L "$T/in/link.png" ] && [ -e "$T/other/d.png" ] && [ -e "$T/in/notes.txt" ] && echo ok || echo bad)"
 check "take: no mktemp file is left" "$([ "$(ls "$T/tmp/simul" | grep -vc '\.png$')" = 0 ] && echo ok || echo bad)" "$(ls "$T/tmp/simul")"
 out=$(run take "$T/in" a.png)

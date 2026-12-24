@@ -421,7 +421,8 @@ function V.prepare(roster: any, past: any, layers: any)
 			if anchor ~= nil then anchor_real = resolve(anchor) or anchor end
 		end
 		if hit == nil then
-			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil)
+			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil,
+				nil, if #reg.spheres > 0 then resolve else nil)
 			hit = Spheres.display_names(facts, reg, cache.home or "")
 			if not dynamic then cache.spheres[key] = hit end
 		end

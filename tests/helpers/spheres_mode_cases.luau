@@ -1274,6 +1274,23 @@ function Cases.run(R)
 		check("a rename keeps the sphere chosen and remembered",
 			table.concat(roster.focus_override.spheres, ",") == "lab,journal" and roster.focus_ended.override.before[1] == "journal")
 	end
+
+	-- The roster's folder memberships resolve a worktree's main checkout too.
+	do
+		H.files["/test/wts/feature/.git"] = "gitdir: /test/Code/app/.git/worktrees/feature\n"
+		path_aliases["/test/Code/app"] = "/test/code/app"
+		local shown = table.clone(list)
+		shown.agents, shown.places, shown.folder_spheres = {}, {}, nil
+		shown.focus_home = "/test"
+		shown.focus_spheres_file = '{"version":2,"spheres":[{"name":"work","projects_folder":"/test/code"}]}'
+		local viewer = { list = shown, focus_view = {} }
+		local V = require("../../lib/focus_view")
+		local layers = { repos = { { n = "feature", c = "/test/wts/feature" } } }
+		V.prepare(viewer, {}, layers)
+		V.prepare(viewer, {}, layers)
+		check("a worktree's main checkout matches its sphere by the name on disk",
+			viewer.focus_folders.folders["/test/wts/feature"][1] == "work")
+	end
 end
 
 return Cases

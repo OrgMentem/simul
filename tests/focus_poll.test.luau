@@ -299,4 +299,17 @@ do
 	assert(F.current.spheres[4][1] == nil and F.current.spheres[5][1] == "folder",
 		"after its cache expires, a retargeted folder link changes static membership without a file edit")
 	print("ok   path aliases expire and invalidate static membership")
+
+	-- A worktree's .git file still spells its main checkout in another letter case.
+	files["/wts/feature/.git"] = "gitdir: /Disk/Repo/.git/worktrees/feature\n"
+	files[config] = [[{"version":2,"spheres":[{"name":"work","projects_folder":"/disk/repo"}]}]]
+	paths["/Disk/Repo"] = "/disk/repo"
+	active[5] = { pane = 5, cwd = "/wts/feature" }
+	spare = "/wts/feature"
+	clock += Store.CACHE_MS
+	poll()
+	poll()
+	assert(F.current.spheres[5][1] == "work" and F.current.folder_spheres[spare][1] == "work",
+		"a worktree matches its main checkout's sphere by the name on disk")
+	print("ok   a worktree's main checkout resolves like any folder")
 end

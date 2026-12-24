@@ -91,7 +91,7 @@ The context note above the reply field tracks the same events:
 | Note | Meaning |
 | --- | --- |
 | `compacts in 9m` | omp plans to compact in nine minutes, with the first method of the timer step (its title names it). The countdown appears in the cache's last quarter. |
-| `compaction due` | omp has reached the planned time. A draft in omp's own editor can delay compaction. |
+| `compaction due` | omp has reached the planned time. A draft in omp's own editor can delay compaction. The note goes when the cache expires. |
 | `compacted 420K→37K · full context 5m` | omp shortened the context to 37K tokens; the full context stays cached for about five more minutes. |
 | `summary 420K→37K` | The full context's cache has expired too, so the next send pays for input again. |
 

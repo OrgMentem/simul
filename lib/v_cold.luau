@@ -531,7 +531,8 @@ function V.line(ctx: any, agent: any): any
 	local at = if type(cache) == "table" then cache.compacts_at else nil
 	local deadline = if type(cache) == "table" then cache.deadline else nil
 	local ttl = if type(cache) == "table" then cache.ttl else nil
-	if at ~= nil and deadline ~= nil and ttl ~= nil and at < deadline and deadline - ctx.now <= ttl / 4 then
+	local left_s = if deadline ~= nil then deadline - ctx.now else 0
+	if at ~= nil and deadline ~= nil and ttl ~= nil and at < deadline and left_s > 0 and left_s <= ttl / 4 then
 		local until_s = at - ctx.now
 		node.p.role = "ar.context.model" .. neutral
 		-- Past its point omp has not compacted yet (it waits while a draft sits in its editor).

@@ -853,6 +853,9 @@ try {
 	message("assistant", [{ type: "toolCall", id: "commit-text", name: "bash",
 		arguments: { command: "git commit -m \"$(cat <<'EOF'\nFix\n\ntern run 9 ls\nEOF\n)\"" } }], { stopReason: "toolUse" });
 	assert.deepEqual(flush().turn.hands, [], "a here-document in $(…) is data, not a hand");
+	message("assistant", [{ type: "toolCall", id: "nested-doc", name: "bash",
+		arguments: { command: "bash -c 'cat > x.sh <<EOF\ntern run 9 ls\nEOF'" } }], { stopReason: "toolUse" });
+	assert.deepEqual(flush().turn.hands, [], "a here-document in a bash -c script is data, not a hand");
 	console.log("ok   writer: fan-out keeps every target, finished turns retain hands, prompts reset them");
 
 	message("user", "Count this turn");
@@ -3028,7 +3031,7 @@ try {
 		assert.match(JSON.stringify(customs.slice(before)), /Your report to pane 16 was not sent: inspect unavailable/);
 	});
 	await regression("a failed inspect of an ended run leaves the final report and one note", async () => {
-		for (const [id, again] of [["ask91", "wakes"], ["ask93", "ends twice"]]) {
+		for (const [id, again] of [["ask91", "wakes"], ["ask93", "ends twice"], ["ask95", "wakes later"]]) {
 			const notes = customs.length, entries = appended.length;
 			emit("agent_start");
 			message("user", `[simul_message id: ${id}; from: 16; title: LEAD; reply: yes; re: -]\nAnd another.`);
@@ -3037,6 +3040,11 @@ try {
 			inspectHold = hold.promise;
 			inspectFails = true;
 			emit("agent_end", {});
+			// The later wake: the inspect fails first, while the ended turn is at rest.
+			if (again === "wakes later") {
+				hold.resolve();
+				await new Promise(resolve => setTimeout(resolve, 100));
+			}
 			emit("agent_start");
 			if (again === "ends twice") {
 				message("assistant", [{ type: "text", text: "More." }], { stopReason: "stop" });
@@ -3046,11 +3054,11 @@ try {
 			await new Promise(resolve => setTimeout(resolve, 100));
 			inspectFails = false;
 			inspectHold = undefined;
-			if (again === "wakes") {
+			if (again !== "ends twice") {
 				message("assistant", [{ type: "text", text: "Build passed. Final result." }], { stopReason: "stop" });
 				emit("agent_end", {});
 				await new Promise(resolve => setTimeout(resolve, 500));
-				assert.equal(customs.length, notes, "no note for a run that went on");
+				assert.equal(customs.length, notes + (again === "wakes later" ? 1 : 0), "a note only for a run that ended");
 				assert.ok(JSON.stringify(appended.slice(entries)).includes(`"reply_to":"${id}"`), "the final report went");
 			} else assert.equal(customs.length, notes + 1, "one note");
 		}

@@ -1619,7 +1619,7 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 // Every `tern run|send <pane>` in this shell line, in execution order.
 function handsOf(command: string, textOnly = false, depth = 0): number[] {
 	const found: number[] = [];
-	for (const given of shellCommands(command, textOnly) ?? []) {
+	for (const given of shellCommands(command, textOnly || depth > 0) ?? []) {
 		const { words, at: i } = commandName(given);
 		const script = scriptOf(words, i);
 		if (script !== null && depth < 3) found.push(...handsOf(script, textOnly, depth + 1));
@@ -5987,9 +5987,8 @@ export default function simulFeed(pi: FeedApi) {
 			const choice = reportsTo(lineage, session);
 			if (choice.to !== "parent") return skip("reports to the user");
 			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
-			// The turn counts as reported, so say here that the lead did not get it.
+			// Say here that the lead did not get it.
 			const lost = (err: unknown) => {
-				reportedTurns.add(key);
 				pi.sendMessage?.({ customType: "simul-report", display: true,
 					content: simulNote(`Your report to pane ${env.from_pane} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
@@ -6050,7 +6049,11 @@ export default function simulFeed(pi: FeedApi) {
 			let sent: Obj | undefined;
 			try {
 				sent = obj(await sendMessage({ to, text, expects_reply: false, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) }, ready));
-			} catch (err) { lost(err); }
+			} catch (err) {
+				// The send may have gone: the turn counts as reported.
+				reportedTurns.add(key);
+				lost(err);
+			}
 			if (sent === undefined) return refused ? undefined : skip("not sent");
 			const id = str(obj(sent.details)?.id);
 			if (failed && id !== null) failureReports.add(id);

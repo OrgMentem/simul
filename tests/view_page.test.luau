@@ -128,7 +128,7 @@ do
 	local busy_start = Fake.by_key(tree(busy), "start")
 	check("start: while the host checks, a wait mark breathes in the head", busy_start ~= nil and Fake.by_key(busy_start, "g") ~= nil)
 	local asked = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { at = NOW - 500 }) })
-	asked.ui.page.asked = NOW - 5
+	asked.ui.page.asked, asked.ui.page.asked_cwd = NOW - 5, CWD
 	check("start: right after a request the wait mark breathes too", Fake.by_key(Fake.by_key(tree(asked), "start"), "g") ~= nil)
 	check("start: at rest no wait mark", Fake.by_key(Fake.by_key(root, "start"), "g") == nil)
 	local failed = ctx_of("raven-kit", nil, { [CWD] = { at = NOW, ok = false, error = "omp is not installed" } })
@@ -713,7 +713,18 @@ do
 	check("poll: a fresh failure is not asked for again", store.probe_requests == nil)
 	store.probes_v1 = { schema = 1, projects = { [CWD] = { at = os.time() - Page.RETRY_S - 10, ok = false, error = "x" } } }
 	roster.ui.page.asked = os.time() - Page.WAIT_S - 1
-	-- Focus hides the project: the page draws nothing and keeps no folder.
+	-- Make primary while a check of the old folder is on its way: the new
+	-- folder is checked at the next poll, and only its own ask shows as a wait.
+	store.probe_requests, store.probes_v1 = nil, nil
+	Page.request(roster, CWD)
+	store.probe_requests = nil
+	roster.ui.page.cwd = "/work/raven-kit-wt"
+	Page.poll(roster)
+	check("poll: another folder of the page is asked for at once",
+		store.probe_requests ~= nil and store.probe_requests["/work/raven-kit-wt"] ~= nil)
+	roster.ui.page.cwd = CWD
+	store.probes_v1 = { schema = 1, projects = { [CWD] = probe(CWD, {}) } }
+	roster.ui.page.asked, store.probe_requests = os.time() - Page.WAIT_S - 1, nil
 	local hidden: any = ctx_of("raven-kit")
 	hidden.ui.page = roster.ui.page
 	hidden.focus_view = { spheres = {} }

@@ -1963,7 +1963,7 @@ export type Saving = { id: string, question: string, n: number, text: string, ba
 -- asks for it again when it is due (Page.due).
 -- `confirm.stamp`: an ovnfs checkout's Checks.Fix stamp when the first tap
 -- asked; a new look at the checkout asks again.
-export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: string, stamp: string? }?, passing: boolean?, asked: number?, back_at: string?, cwd: string? }
+export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: string, stamp: string? }?, passing: boolean?, asked: number?, asked_cwd: string?, back_at: string?, cwd: string? }
 -- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
 -- turn; folded (nil: folded until the first tap on a mark), whether a tap on
 -- a mark unfolded it (`auto`: a phone keeps it behind its ask button), and

@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { activePolicyFile, files, policyAddress } from "../../paths";
 import { absolute, equal, exists, KitRefusal, nodeId, plainPath, readText, real, refuse, sameNode, stat, under } from "../engine/disk";
-import { kitFolderOf, readSpheresFile } from "../../spheres-file";
+import { kitFolderOf, readSpheresFile, type Raw } from "../../spheres-file";
+import { parseKitJson } from "../engine/fields";
 import { checkMoveFence, entries, hostId } from "../journal";
 import { sameInode } from "../engine/folder-steps";
 import { gitOwner } from "./git";
@@ -301,7 +302,7 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "link" | 
 	}
 	if (use === "policy") {
 		const physical = real(file);
-		const raw = exists(physical) ? JSON.parse(readText(physical)) : null;
+		const raw = exists(physical) ? parseKitJson(readText(physical), "The spheres file is not valid JSON") as Raw : null;
 		if (raw?.owner !== "tools" && (raw !== null || physical !== file) ||
 			(physical !== path.join(ctx.config, "spheres.json") && physical !== path.join(real(ctx.kit), "spheres.json")))
 			refuse(`The spheres file needs exact owner enrollment: ${file}`, "Open in editor", "Enroll source, target and adapter");

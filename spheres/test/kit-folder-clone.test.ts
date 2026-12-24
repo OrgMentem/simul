@@ -184,6 +184,20 @@ test("Another host links the clone without granting consent or writing its polic
 	} finally { f.close(); }
 });
 
+test("Another host takes the spheres file from a clone whose copy starts with a byte order mark", () => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone");
+		skill(path.join(clone, "shelf"), "kept");
+		fs.mkdirSync(path.join(clone, "bundles"));
+		const text = JSON.stringify({ version: 2, owner: "tools", spheres: f.spheres, editors: { simul: { kit_folder: "~/config/simul/kit" } } });
+		write(path.join(clone, "policy/spheres.json"), `\uFEFF${text}`);
+		fs.rmSync(f.policy);
+		f.ok(["init", "--existing", clone]);
+		expect(read(f.policy)).toBe(text);
+	} finally { f.close(); }
+});
+
 test("Linking a clone keeps the local Shelf visible and does not redirect its older Undo", () => {
 	const f = fixture();
 	try {

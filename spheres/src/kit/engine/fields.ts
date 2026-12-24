@@ -19,10 +19,11 @@ export function checkRuleEdit(text: string, edits?: unknown) {
 }
 
 export function document(text: string, format: Format): { data: Raw; render: () => string } {
-	// The JSON readers refuse a byte order mark; the text written back keeps it.
+	// The JSON readers refuse a byte order mark. The text written back keeps it, except in the spheres file: its
+	// loaders refuse one too.
 	if (text.startsWith("\uFEFF") && format !== "markdown" && format !== "rule") {
 		const doc = document(text.slice(1), format);
-		return { data: doc.data, render: () => `\uFEFF${doc.render()}` };
+		return format === "policy" ? doc : { data: doc.data, render: () => `\uFEFF${doc.render()}` };
 	}
 	if (format === "mcp") {
 		const original: unknown = Bun.JSONC.parse(text);

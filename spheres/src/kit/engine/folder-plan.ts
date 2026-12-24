@@ -371,7 +371,8 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	const linked = path.join(phys, "spheres.json"), snapshot = path.join(phys, "policy", "spheres.json");
 	const cloned = exists(snapshot) ? snapshot : linked;
 	const present = scan.policy.present;
-	const policyText = present || !exists(cloned) ? null : readText(plainPath(cloned));
+	// Without its byte order mark: the spheres file loaders refuse one, and this text becomes the host's file.
+	const policyText = present || !exists(cloned) ? null : readText(plainPath(cloned)).replace(/^\uFEFF/, "");
 	const policy: SpheresFile = present ? scan.policy : parseSpheresFile(policyText, scan.home);
 	const kit = checkedKitFolder(policy, scan.home);
 	if (!kit || policy.problems.length) refuse("This host needs the spheres file with the Kit folder and adopted bundles", "Copy the spheres file from the first host");

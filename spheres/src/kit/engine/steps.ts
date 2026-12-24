@@ -13,7 +13,7 @@ import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owne
 import type { Owner } from "../owners/index";
 import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
 import { duplicateKey } from "../../json-text";
-import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
+import { checkRuleEdit, compare, document, get, parseKitJson, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
@@ -642,7 +642,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						reverseText = baseline !== undefined ? { digest: hash(candidate), text: baseline }
 							: step.format === "policy" ? { digest: hash(candidate), text: EMPTY_SPHERES_FILE } : undefined;
 						if (step.format === "policy") {
-							const result = spheresFileFrom(JSON.parse(candidate), os.homedir());
+							const result = spheresFileFrom(parseKitJson(candidate, "The spheres file is not valid JSON") as Raw, os.homedir());
 							if (!result.present || result.problems.length) refuse(`The policy edit is invalid: ${step.path}`);
 							// Undo can refresh stale linked rows. Save the footprint of
 							// the policy we publish before recovery can see these rows.

@@ -104,6 +104,20 @@ test("A field edit and its Undo keep a byte order mark, extended attributes and 
 	} finally { f.close(); }
 });
 
+test("A spheres file with a byte order mark takes a new sphere, and Undo gives its bytes back", () => {
+	const f = fixture();
+	try {
+		write(f.policy, `\uFEFF${read(f.policy)}`);
+		const before = read(f.policy);
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		// The loaders refuse a byte order mark, so the write leaves none.
+		expect(JSON.parse(read(f.policy)).spheres.map((sphere: { name: string }) => sphere.name)).toContain("clients");
+		f.undo(draft);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
 test("A later change to the same file blocks the older Undo and nothing changes", () => {
 	const f = fixture();
 	try {

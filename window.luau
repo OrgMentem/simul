@@ -2962,7 +2962,7 @@ local function bring_back(cx: WindowCx, pane: number): boolean
 	end
 	if not moved then
 		-- Short: the dock's notice gives way to the key hints on a narrow window.
-		error("out of reach · X closes it", 0)
+		error("out of reach · x closes it", 0)
 	end
 	unparked[pane] = os.time()
 	reveal(cx, pane)
@@ -5518,7 +5518,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 			end
 			local in_first, key = pcall(function() return cx:window_key() end)
 			if not in_first or key ~= "" then
-				error("out of reach here · b in the first window, or X closes it", 0)
+				error("out of reach here · b in the first window, or x closes it", 0)
 			end
 			if entry.working == true then
 				error("out of reach while it works · b again when it is idle", 0)
@@ -5543,7 +5543,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 						end
 					end
 					local why = if live == nil or live.file ~= file then "it is no longer the parked agent"
-						elseif exited then "its omp has exited · X closes it"
+						elseif exited then "its omp has exited · x closes it"
 						elseif live.working then "it started working · b again when it is idle"
 						elseif now_cx == nil then "no window to resume it in"
 						else nil

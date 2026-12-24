@@ -340,8 +340,9 @@ for history outside the project's folder.
 - On the phone, a new agent's tab opens on the Mac. The same applies when
   you [resume a past session](../guide/find-sessions.md#resume-a-past-session).
 - On the phone, a terminal, git block, Files pane, a run's terminal or the
-  prompt for a new command that you open from Simul also opens in a tab on the Mac. Simul then says so. Tern gives a plugin no
-  way to change the tab that the phone shows.
+  prompt for a new command that you open from Simul also opens on the Mac.
+  Simul then says so. Tern gives a plugin no way to change the tab that the
+  phone shows.
 - On the phone, a web page that you open from Simul opens in Simul's tab. The
   Mac shows it beside Simul until you close it. If the phone's Tern opens web
   links in the default browser, that browser cannot reach a run's address.

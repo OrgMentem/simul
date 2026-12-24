@@ -468,7 +468,7 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 				view.link_retryable = graph.transient
 				view.effective_text = graph.effective or (if view.link_pending or graph.transient then graph.display else nil)
 				view.link_issue = graph.error or (if not graph.effective then "Reading sphere links…" else nil)
-				view.readonly = view.link_issue
+				view.readonly = view.link_issue and Store.link_text(view.link_issue)
 				if view.effective_text then
 					view.reg = Spheres.read(view.effective_text, home)
 				else

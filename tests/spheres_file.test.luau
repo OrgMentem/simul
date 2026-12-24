@@ -793,6 +793,7 @@ do
 	w = fresh("policy")
 	view = Store.view(w.io, {}, HOME)
 	check("a policy error blocks the view", not view.writable and view.link_issue ~= nil and w.runs_() == 1)
+	check("the read-only reason names no resolver code", view.readonly == "Sphere links form a cycle at /a; A sphere link is not valid at /b", view.readonly)
 	check("every diagnostic uses the page terms", Store.link_text(view.link_issue) == "Sphere links form a cycle at /a; A sphere link is not valid at /b")
 	w.clock = w.clock + Store.CACHE_MS + Store.RETRY_MS + 1
 	view = Store.view(w.io, {}, HOME)

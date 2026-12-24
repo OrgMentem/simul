@@ -57,7 +57,7 @@ is lost. There, **Bring back** restores the existing pane if possible.
 If Tern lost the tab, the same action closes the old pane and resumes the
 saved omp session in a new tab, but only when the agent is idle.
 
-- `out of reach here · b in the first window, or X closes it`: use
+- `out of reach here · b in the first window, or x closes it`: use
   **Bring back** in the first Tern window, which may not be the window that
   parked the pane.
 - `out of reach while it works · b again when it is idle`: wait until the

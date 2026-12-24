@@ -434,6 +434,24 @@ test.if(hasOmp)("a check names the file's own cause when omp skips it, and a ski
 	expect(cell(badRule)?.cause).toBeUndefined();
 }, 60_000);
 
+test.if(hasOmp)("a rule or command of a provider that omp has switched off is not one that Git ignores", async () => {
+	const f = fixture("provider-off");
+	const config = path.join(f.agentDir, "config.yml");
+	fs.writeFileSync(config, Bun.YAML.stringify({ ...Bun.YAML.parse(fs.readFileSync(config, "utf8")) as object, disabledProviders: ["agents", "cursor"] }));
+	const offRule = rule(path.join(f.home, ".agents"), "off-rule", "Off rule.");
+	const offCommand = put(path.join(f.home, ".agents", "commands", "off-cmd.md"), "---\ndescription: Off.\n---\nx\n");
+	// A file that Kit's scan does not list gets no row from a provider that is off.
+	const unlisted = put(path.join(f.projects, ".cursor", "rules", "unlisted.mdc"), "---\nalwaysApply: true\n---\nx\n");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	const { cells } = await discoverKit("alpha", { project: f.projects }, kit);
+	for (const file of [offRule, offCommand]) {
+		const cell = cells.find(c => c.path === file);
+		expect(cell).toMatchObject({ state: "closed", reason: "omp does not load it" });
+		expect(cell?.cause).toBeUndefined();
+	}
+	expect(cells.some(c => c.path === unlisted)).toBe(false);
+}, 60_000);
+
 test("the lightweight estimate carries the member that restricts a skill", () => {
 	const f = fixture("estimate-restriction");
 	const cli = path.join(repo, "bin", "simul");
@@ -1274,7 +1292,7 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 
 test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estimates and worker reasons; the oracle retries a real deadline once: one omp start for three projects", () => {
 	// One omp start checks the three projects. A failed job and the jobs past the deadline keep their estimates.
-	const checked: WorkerResult = { active: [], candidates: [], spheres: ["alpha"], allow: [], deny: [], bundles: [], startupSources: [], warnings: 0,
+	const checked: WorkerResult = { active: [], candidates: [], switchedOff: [], spheres: ["alpha"], allow: [], deny: [], bundles: [], startupSources: [], warnings: 0,
 		removals: [], disabled: [], ignoredSkills: [], disabledAgents: [] };
 	const { scan } = fakeOmpScan("batch", `process.stdout.write(${JSON.stringify(`\u001esimul-kit ${JSON.stringify({ result: [checked, "boom", null] })}\n`)}); await Bun.sleep(5000);`);
 	expect(scan()).toMatchObject([

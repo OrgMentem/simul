@@ -79,7 +79,8 @@ function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerRe
 	// omp reads rule and command files with the same pattern as the scan, but leaves out the files that Git ignores:
 	// a file that omp did not even find is one of those.
 	if ((item.kind === "rule" || item.kind === "command") && !result.candidates.some(candidate =>
-		candidate.kind === item.kind && canonicalPath(candidate.path) === canonicalPath(item.path))) {
+		candidate.kind === item.kind && canonicalPath(candidate.path) === canonicalPath(item.path))
+		&& !result.switchedOff.some(file => canonicalPath(file) === canonicalPath(item.path))) {
 		return { ...item, state: "closed", reason: SKIPPED["git-ignored"], cause: "git-ignored" };
 	}
 	const other = result.active.find(candidate => candidate.kind === item.kind && candidate.name === item.name);

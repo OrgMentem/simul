@@ -151,7 +151,7 @@ interface EntryOpts {
 	query: boolean;
 	/** `read`, `write`, `edit`: an archive member or a database row (`a.zip:dir/f`, `data.db:users`) is its file. */
 	members: boolean;
-	/** `write`: unwrap a hashline `[PATH#TAG]` header. */
+	/** `write` and `edit`: unwrap a hashline `[PATH#TAG]` header. */
 	hashline: boolean;
 	rootIsCwd: boolean;
 }
@@ -330,6 +330,37 @@ function walkStrings(v: unknown, field: string, home: string, out: ToolPath[], l
 }
 
 /**
+ * The files a textual `edit` payload names. omp derives `path` from hashline headers only: the sloppy,
+ * apply_patch and magic modes send `input` alone. The first non-blank row picks the dialect. A payload
+ * that starts with `[` is hashline and names nothing here.
+ */
+function payloadPaths(input: string): string[] {
+	const out: string[] = [];
+	if (/^\s*@@:open /.test(input)) {
+		for (const [, raw] of input.matchAll(/(?:^|\n)@@:open ([^\n]*)/g)) {
+			const p = raw.trim();
+			out.push(p.startsWith('"') ? JSON.parse(p) : p);
+		}
+	} else if (/^\s*# /.test(input)) {
+		let fenced = false;
+		for (const line of input.split("\n")) {
+			const header = fenced ? null : /^# +(\S[^\n]*)/.exec(line);
+			if (header) out.push(header[1]);
+			else if (/^\s*```/.test(line)) fenced = !fenced;
+		}
+	} else if (!/^\s*\[/.test(input)) {
+		// Inside an update, an indented header is a context line.
+		let update = false;
+		for (const [, indent, verb, p] of input.matchAll(/(?:^|\n)([ \t]*)\*\*\*[ \t]+(?:(Add|Update|Delete)[ \t]+File[ \t]*:|Move[ \t]+to:)([^\n]*)/g)) {
+			if (indent && (update || !verb)) continue;
+			if (verb) update = verb === "Update";
+			out.push(p.trim());
+		}
+	}
+	return out;
+}
+
+/**
  * The paths a tool call touches: a pure function of the tool name, its input and the session cwd
  * (disk facts come through `env.exists`). Malformed input gives `[]`; it never throws.
  * A nested `xd://` device event carries the inner tool's name, so it is read by that name.
@@ -361,10 +392,16 @@ export function toolPaths(tool: string, input: unknown, cwd: string, env: PathsE
 			case "write":
 				if (typeof a.path === "string") entryPaths(a.path, opts("write.path", { hashline: true, members: true }), out);
 				break;
-			case "edit":
-				if (typeof a.path === "string") entryPaths(a.path, opts("edit.path", { members: true }), out);
+			case "edit": {
+				if (typeof a.path === "string") entryPaths(a.path, opts("edit.path", { hashline: true, members: true }), out);
 				each(a.paths, opts("edit.paths", { members: true }));
+				const payload = a.input ?? a._input;
+				if (typeof payload === "string")
+					for (const p of payloadPaths(payload)) entryPaths(p, opts("edit.input", { hashline: true, members: true }), out);
+				if (Array.isArray(a.edits))
+					for (const e of a.edits) if (typeof e?.rename === "string") entryPaths(e.rename, opts("edit.rename", { hashline: true, members: true }), out);
 				break;
+			}
 			case "grep":
 				search(a.path ?? a.paths, opts("grep.path", { tree: true, list: true, selectors: true, exclusions: [] }));
 				break;

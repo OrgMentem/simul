@@ -80,6 +80,30 @@ describe("paths of a tool call", () => {
 		expect(paths("read", { path: "/a/{b,c};/d" })).toEqual(["/a/{b,c}", "/d"]);
 	});
 
+	test("an edit that sends its input alone names the files of its headers", () => {
+		const edit = (input: string) => paths("edit", { input });
+		expect(edit('@@:open /a/x.ts\r\n@@:find\r\n\\@@:open /quoted\r\n@@:rep\r\ny\r\n@@:open "/b/y z.ts"\r\n@@:find\r\n')).toEqual(["/a/x.ts", "/b/y z.ts"]);
+		expect(edit("@@:open /a/x\n@@:find\n*** Update File: /quoted\n")).toEqual(["/a/x"]);
+		expect(edit("*** Begin Patch\n*** Update File: /a/x\r\n*** Move to: /a/y\r\n@@\n *** Update File: /context\n-@@:open /quoted\n*** Delete File: rel/z\n*** Add File: /a/new\n*** End Patch\n"))
+			.toEqual(["/a/x", "/a/y", `${CWD}/rel/z`, "/a/new"]);
+		expect(edit("  *** Begin Patch\n  *** Update File: /a/x\n@@\n-a\n+b\n")).toEqual(["/a/x"]);
+		expect(edit("# /a/x.ts\n- Rename it.\n```\n# /in/code\n```\n# b.ts\n- Drop it.")).toEqual(["/a/x.ts", `${CWD}/b.ts`]);
+		expect(paths("edit", { _input: "@@:open /a/x\n" })).toEqual(["/a/x"]);
+		// omp takes a hashline header as the file name in every mode.
+		expect(edit("@@:open [/a/x#1A2B]\n")).toEqual(["/a/x"]);
+		expect(edit("*** Begin Patch\n*** Update File: [/a/x#1A2B]\n*** Move to: [/a/y#1A2B]\n")).toEqual(["/a/x", "/a/y"]);
+		expect(paths("edit", { path: "[/a/x#1A2B]", edits: [{ rename: "[/b/y#1A2B]" }] })).toEqual(["/a/x", "/b/y"]);
+		// A hashline payload: omp gives `path`, and a body row names nothing.
+		expect(paths("edit", { path: "/a/x", paths: ["/a/x"], input: "\n[/a/x#1A2B]\nPUT 1.=1:\n*** Update File: /c/x.ts\n" })).toEqual(["/a/x"]);
+		expect(paths("edit", { path: "/a/x", edits: [{ op: "update", rename: "/b/y", diff: "" }] })).toEqual(["/a/x", "/b/y"]);
+	});
+
+	test("a long row of spaces in a header does not stall the parse", () => {
+		const start = performance.now();
+		expect(paths("edit", { input: `# a${" ".repeat(1_000_000)}b` })).toHaveLength(1);
+		expect(performance.now() - start).toBeLessThan(2000);
+	}, 10_000);
+
 	test("write and edit: hashline headers and derived paths", () => {
 		expect(paths("write", { path: "[/a/b.ts#ABCD]", content: "x" })).toEqual(["/a/b.ts"]);
 		expect(paths("write", { path: "notes/x.md", content: "x" })).toEqual([`${CWD}/notes/x.md`]);

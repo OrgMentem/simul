@@ -639,6 +639,37 @@ freshIO.callbacks[2]({ status = 0, stdout = "44", timed_out = false })
 local rebound, reboundKey = freshReader:read(PATH, NOW + 60)
 check("new writer may reset revision", rebound == writer and reboundKey == "44:1010:1")
 
+-- Two panes on one session: the older omp writes the shared file again once
+-- the newer one is gone.
+for _, restart in { false, true } do
+	local store: any = { loads = 0, writes = 0 }
+	local shared, sharedIO = rig(store)
+	shared:poll({ PATH }, NOW)
+	sharedIO.callbacks[1]({ status = 0, stdout = "42", timed_out = false })
+	local newer = sample(PATH, 44)
+	newer.bound_at = NOW + 10
+	newer.updated_at = NOW + 10
+	sharedIO.values["/feeds/alpha.json"] = newer
+	shared:poll({ PATH }, NOW + 10)
+	shared:poll({ PATH }, NOW + 11)
+	sharedIO.callbacks[#sharedIO.calls]({ status = 0, stdout = "44", timed_out = false })
+	if restart then
+		shared, sharedIO = rig(store)
+	end
+	local again = sample()
+	again.updated_at, again.seq = NOW + 60, 6
+	sharedIO.values["/feeds/alpha.json"] = again
+	shared:poll({ PATH }, NOW + 60)
+	check("the older writer waits while the newer one may still run", shared:read(PATH, NOW + 60) == nil)
+	local later = sample()
+	later.updated_at, later.seq = NOW + 120, 7
+	sharedIO.values["/feeds/alpha.json"] = later
+	shared:poll({ PATH }, NOW + 120)
+	sharedIO.callbacks[#sharedIO.calls]({ status = 0, stdout = "42", timed_out = false })
+	check("the older writer returns after the newer one is silent" .. (if restart then " (after a reload)" else ""),
+		shared:read(PATH, NOW + 120) ~= nil)
+end
+
 local restart, restartIO = rig()
 restart:poll({ PATH }, NOW)
 check("reload requires own liveness check", restart:read(PATH, NOW) == nil and #restartIO.calls == 1)

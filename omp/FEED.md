@@ -76,7 +76,10 @@ The custom types `tern-radar-crew`, `tern-radar-workers` and
 4. **Changes.** `rev` grows by one with every write whose content changed; `seq`
    with every write. The pair (`pid`, `bound_at`) names one writer: a new pair
    is a new omp process or an extension reload. Re-run the folds that depend
-   on the content only when (`pid`, `bound_at`, `rev`) changed.
+   on the content only when (`pid`, `bound_at`, `rev`) changed. Two panes on
+   one session share the file: the writer with the older `bound_at` is accepted
+   again only when its `updated_at` is 90 s or more past the newer one's last,
+   and a pane takes no feed whose `pane` names another pane.
 5. **Freshness.** Adoption requires age below 90 s and a known live pid.
    Timestamps at most one second ahead tolerate `os.time()` rounding;
    farther-future timestamps fail validation before changing reader state.

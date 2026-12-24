@@ -154,6 +154,13 @@ function Cases.run()
 		"/clear ends the turn and its reason")
 	print("ok   host: /clear ends the turn and its needs-you reason")
 
+	-- Two panes on one session share the file; a restart into a new pane reads
+	-- its own omp's first write.
+	local other = write(function(value) value.pane, value.bound_at = 9, now end)
+	assert(other.feed_value == nil, "another pane's feed is not this pane's")
+	local own = write(function(value) value.pane, value.bound_at = 7, now end)
+	assert(own.feed_value ~= nil and own.feed_value.pane == 7, "the pane's own omp shows at once")
+	print("ok   host: a pane reads only its own omp's feed")
 end
 
 return Cases

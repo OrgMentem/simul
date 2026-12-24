@@ -872,16 +872,20 @@ function Feed.new(io: IO)
 		if not value or value.updated_at > now + 1 or now - value.updated_at > 120 then return entry end
 		local old = entry.good
 		if old then
-			if value.bound_at < old.bound_at then return entry end
 			if value.pid == old.pid and value.bound_at == old.bound_at then
 				if value.rev < old.rev or value.seq < old.seq or value.updated_at < old.updated_at then return entry end
-			elseif value.bound_at <= old.bound_at then return entry end
+			elseif value.bound_at <= old.bound_at
+				and (value.pid == old.pid or value.updated_at - old.updated_at < Feed.FRESH_S) then
+				-- An older writer of the same session (two panes) returns only
+				-- once the newer one is silent.
+				return entry
+			end
 		end
 		local writer = tostring(value.pid) .. ":" .. tostring(value.bound_at)
 		if old == nil and entry.writer ~= nil and entry.writer ~= writer then
 			local _, boundText = string.match(entry.writer, "^(%d+):([%d%.]+)$")
 			local bound = tonumber(boundText)
-			if bound ~= nil and value.bound_at <= bound then return entry end
+			if bound ~= nil and value.bound_at <= bound and value.updated_at - (entry.checked or now) < Feed.FRESH_S then return entry end
 		end
 		if entry.writer ~= writer then
 			entry.writer = writer

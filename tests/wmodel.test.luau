@@ -147,6 +147,15 @@ do
 		and read.dismissed_alert == "10")
 end
 
+-- A waiting agent whose tab is closed keeps its state and lane: only its
+-- parked flag says so, and the roster draws it.
+do
+	local function waiting(parked: boolean?): C.List
+		return build({ mk(2, "waiting_input", NOW - 100, { parked = parked }) })
+	end
+	check("parking a waiting agent updates the roster", WModel.key(waiting(nil)) ~= WModel.key(waiting(true)))
+end
+
 -- A build that waits at its safe points (`pause`, once after each agent in
 -- each pass) gives the same list as one in one go, also when another build
 -- runs while it waits.

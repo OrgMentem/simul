@@ -752,6 +752,12 @@ do
 		check("program after env: " .. command, simul.program(command) == want, tostring(simul.program(command)))
 	end
 	check("an escaped separator is no chain", simul.program("/tmp/a\\;b/omp --x") == "omp")
+	-- The answers are kept: many other lines and an empty one between two asks.
+	local prompt = "cd /work && omp 'fix a; b && c \\' \"d ' e\" || claude; " .. string.rep("x y ", 2000)
+	local before = simul.program(prompt)
+	for i = 1, 600 do simul.program("cd /w && tool" .. i) end
+	check("a kept answer stays the line's own", before == "omp" and simul.program(prompt) == "omp" and simul.program("cd /w && tool7") == "tool7"
+		and simul.program(" ") == nil and simul.program(" ") == nil)
 	check("any other title is kept as it is", simul.name("✳ Claude Code", "claude", "web", 4) == "✳ Claude Code")
 end
 

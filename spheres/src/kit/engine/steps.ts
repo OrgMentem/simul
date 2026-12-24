@@ -12,6 +12,7 @@ import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, r
 import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
+import { duplicateKey } from "../../json-text";
 import { checkRuleEdit, compare, document, get, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
@@ -608,6 +609,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				let reverseText = step.reverseText;
 				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
 				if (side === "before") {
+					const twice = step.format === "policy" && baseline !== undefined && duplicateKey(baseline);
+					if (twice) refuse(`${step.path}: ${twice}`, "Open source");
 					if (step.remove && (step.format === "policy" ? compare(value(doc.data), value(JSON.parse(EMPTY_SPHERES_FILE))) :
 						Object.keys(doc.data).length === 1 && Object.keys(doc.data.mcpServers as object).length === 0)) {
 						if (readText(step.path) !== baseline) continue;

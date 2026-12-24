@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
-import { numericValue, parseWriterJson } from "./json-text.ts";
+import { duplicateKey, numericValue, parseWriterJson } from "./json-text.ts";
 import { prepareBasedOn } from "./based-on.ts";
 import { assertKitPolicyConsent, ConsentRequired, localState } from "./kit/owners/index.ts";
 import { activePolicyFile, files, linkTarget } from "./paths.ts";
@@ -113,8 +113,9 @@ export function readForWrite(file: string): Raw | null {
 	return rawForWrite(file, text);
 }
 
-/** The raw spheres file from its text, for writing. Refused when a program cannot write it. */
-export function rawForWrite(file: string, text: string): Raw {
+/** The raw spheres file from its text, for writing. Refused when a program cannot write it. `duplicates: "keep"`:
+ * `simul edit` opens a file with a repeated key so that the person can remove it. */
+export function rawForWrite(file: string, text: string, duplicates: "refuse" | "keep" = "refuse"): Raw {
 	let raw: unknown;
 	try {
 		raw = parseWriterJson(text);
@@ -124,6 +125,8 @@ export function rawForWrite(file: string, text: string): Raw {
 	if (!isMap(raw) || numericValue(raw.version) !== 2 || !Array.isArray(raw.spheres))
 		throw new Refused("unreadable", `${file} is not a version 2 spheres file; not writing`);
 	if (raw.owner !== "tools") throw new Refused("owner-hand", `${file} has owner "${raw.owner ?? "hand"}"; programs do not write it`);
+	const twice = duplicates === "refuse" && duplicateKey(text);
+	if (twice) throw new Refused("unreadable", `${file}: ${twice}; not writing`);
 	if (isMap(raw.editors) && isMap(raw.editors.simul) && typeof raw.editors.simul.kit_folder === "string") {
 		const physical = linkTarget(file);
 		try { assertKitPolicyConsent(localState(physical, file), physical); }

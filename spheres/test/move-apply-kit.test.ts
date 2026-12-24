@@ -391,3 +391,13 @@ fs.fsyncSync = (fd: number) => {
 	expect(policy.note).toBe("typed");
 	expect(policy.spheres[0].projects_folder).toBe(f.to);
 });
+
+test("Kit does not rewrite a spheres file that holds a key twice", () => {
+	f = fixture();
+	const text = `{"version":2,"owner":"tools","spheres":[{"name":"work","projects_folder":${JSON.stringify(f.from)}}],"note":"a","note":"b"}`;
+	fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+	fs.writeFileSync(f.spheres, text);
+	expect(() => kitCommand(f)(["plan", "-"], { op: "new-sphere", name: "clients", template: "work",
+		destination: path.join(f.root, "clients"), createFolder: true })).toThrow("is there twice");
+	expect(fs.readFileSync(f.spheres, "utf8")).toBe(text);
+});

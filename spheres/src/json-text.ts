@@ -55,6 +55,12 @@ export function layoutJson(text: string, pointer = false): { text: string; dupli
 	return { text: `${out}\n`, duplicates };
 }
 
+/** Why a program must not rewrite this valid JSON: one object holds a key twice, and a rewrite keeps only the last. */
+export function duplicateKey(text: string): string | null {
+	const [twice] = layoutJson(text).duplicates;
+	return twice ? `the key ${JSON.stringify(twice.key)} is there twice` : null;
+}
+
 /** Keep a non-round-tripping number with its JSON text on the writer path only. */
 export function parseWriterJson(text: string): unknown {
 	return JSON.parse(text, (_key, value, context?: { source: string }) =>

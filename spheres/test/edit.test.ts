@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { editSpheresFile } from "../src/edit.ts";
+import { updateSpheresFile } from "../src/write.ts";
 
 // Every run: a scratch XDG_CONFIG_HOME and XDG_STATE_HOME, and a fake editor (a shell script that rewrites the file);
 // VISUAL and EDITOR of the person's shell never reach the command.
@@ -360,4 +361,13 @@ test("a save from outside during the write itself stays; the person's text is ke
 		expect(kept().map(k => fs.readFileSync(k, "utf8"))).toEqual([mine]);
 		expect(fs.readdirSync(path.dirname(spheresFile()))).toEqual(["spheres.json"]);
 	}
+});
+
+test("a duplicate key: programs refuse to rewrite the file, and simul edit can still remove it", () => {
+	const twice = startText.replace('"name": "oss",', '"name": "oss",\n      "deny": ["a"],\n      "deny": ["b"],');
+	writeStart(twice);
+	expect(() => updateSpheresFile(spheresFile(), raw => raw!)).toThrow('the key "deny" is there twice');
+	expect(fs.readFileSync(spheresFile(), "utf8")).toBe(twice);
+	expect(editSpheresFile(inProcess(writes(startText)))).toBe(0);
+	expect(fs.readFileSync(spheresFile(), "utf8")).toBe(startText);
 });

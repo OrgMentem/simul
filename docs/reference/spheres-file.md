@@ -342,6 +342,10 @@ See [Kit list commands](../guide/spheres-in-omp.md#kit-list-commands).
 9. Rename it over the real file.
 10. Once you hold the main lock, remove it on every exit, even if the bytes differ.
 
+When one object holds a key twice, readers use the last value. A rewrite would
+drop the first one, so Edit spheres, Kit and Simul's commands do not write such a
+file and name the key. Remove one with your editor or `simul edit`.
+
 With [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file),
 you can edit the whole text. The command keeps the keys and values
 in your text, including unknown keys. It does not restore deleted keys.

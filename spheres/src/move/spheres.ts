@@ -9,7 +9,7 @@ import { rawForWrite, Refused, withLock, writeJsonAtomic } from "../write.ts";
 import { withImage } from "../kit/policy-image.ts";
 import { Budget, type LinkChange, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 import { linkChange } from "./search.ts";
-import { parseWriterJson } from "../json-text.ts";
+import { duplicateKey, parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
 import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocateBundleRoles, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
@@ -419,6 +419,8 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			const source = current?.toString();
 			const raw = source === undefined ? null : kit ? parseWriterJson(source) : rawForWrite(file, source);
 			if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);
+			const twice = kit && duplicateKey(source!);
+			if (twice) throw new Error(`${file}: ${twice}`);
 			const actual = operands(raw, from, to, knownKeys, names);
 			let next: Raw;
 			if (equal(actual, change.desired)) {

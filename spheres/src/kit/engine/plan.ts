@@ -29,7 +29,7 @@ import { refusePlaintextWrites, scanBlobs } from "../secrets";
 import { PlaintextSecret } from "../secret-steps";
 import { snapshotOf } from "../kit-git";
 import { SNAPSHOT } from "../policy-image";
-import { parseWriterJson } from "../../json-text";
+import { duplicateKey, parseWriterJson } from "../../json-text";
 
 /** Refuse spheres file text with a secret the scan finds, before a draft or a response holds any of it. `file` keeps
  * its `.json` name so the scan also decodes the JSON (a `\u005f` escape inside a token); `commit` names a snapshot. */
@@ -345,6 +345,8 @@ class Planner {
 	patch(file: string, owner: Owner, format: Format, edits: Edit[], create = false, policyGuard?: PolicyGuard) {
 		const physical = owner.kind === "chezmoi" && !create ? plainEntry(owner.enrollment.config, file).source : owner.physical;
 		if (physical !== owner.physical) refuse(`The chezmoi source changed: ${file}, ${physical}`);
+		const twice = format === "policy" && exists(physical) && duplicateKey(readText(physical));
+		if (twice) refuse(`${file}: ${twice}`, "Open source");
 		// Apply takes the policy lock in this directory before rebuilding the draft.
 		if ((owner.kind !== "chezmoi" || !create) && !(format === "policy" && path.dirname(physical) === path.dirname(real(this.ctx.policy))))
 			this.builder.mkdir(path.dirname(physical));

@@ -45,7 +45,7 @@ export function editSpheresFile(io: EditIo): number {
 		// A symbolic link stays a link: the reads, the lock and the write are at the file that it names.
 		io = { ...io, file: linkTarget(io.file) };
 		before = readBytes(io.file);
-		if (before !== null) rawForWrite(io.file, before.toString("utf8"));
+		if (before !== null) rawForWrite(io.file, before.toString("utf8"), "keep");
 	} catch (e) {
 		if (!(e instanceof Refused)) refused(`cannot read ${io.file}: ${(e as Error).message}`);
 		else refused(e.code === "owner-hand" ? `${e.message}; edit it with any editor` : e.message);
@@ -121,7 +121,7 @@ export function editSpheresFile(io: EditIo): number {
 			const now = readBytes(io.file);
 			if (now === null || before === null ? now !== before : !now.equals(before)) return "changed";
 			if (now !== null && now.equals(Buffer.from(text))) return "same";
-			if (now !== null) rawForWrite(io.file, now.toString("utf8"));
+			if (now !== null) rawForWrite(io.file, now.toString("utf8"), "keep");
 			withImage(io.file, text, "simul edit", temp => writeTextAtomic(io.file, text, temp, before));
 			return "wrote";
 		});

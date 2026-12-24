@@ -309,6 +309,19 @@ do
 	check("a held lock leaves no temp file", temps == 0)
 end
 
+-- A repeated key: a rewrite would drop the first value, so the board refuses and names the key.
+do
+	Store.reset()
+	local w = world(ENV)
+	local text = '{"version":2,"owner":"tools","spheres":[{"name":"a","deny":["secrets"],"deny":["social"]}],"editors":{"simul":{"seeded":1}}}'
+	w.files[REG] = text
+	local ok, why = write(w, {}, function(t)
+		return (select(2, Spheres.add(t, "~/@dev", HOME)))
+	end)
+	check("a duplicate key: the edit is refused and names it", ok == false and why ~= nil and string.find(why, '"deny" is there twice', 1, true) ~= nil, why)
+	check("a duplicate key: the file is unchanged and still shows", w.files[REG] == text and w.runs == 0 and Store.view(w.io, {}, HOME).reg.spheres[1].name == "a")
+end
+
 local function temps(w: any): number
 	local n = 0
 	for path in w.files do

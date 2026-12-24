@@ -567,6 +567,15 @@ local function attempt(io: Io, job: any, tries: number)
 		finish(false, why)
 		return
 	end
+	if text then
+		-- A rewrite keeps only the last of a repeated key: the person's other value would go.
+		local _, _, duplicate = J.decode(text, true)
+		if duplicate then
+			local key = string.gsub(string.gsub(string.match(duplicate, "[^/]*$") :: string, "~1", "/"), "~0", "~")
+			finish(false, "the key " .. J.quote(key) .. " is there twice in the spheres file; remove one, then try again")
+			return
+		end
+	end
 	local tree = Store.seed(reg.tree, job.entries, job.home)
 	if tree == nil then
 		tree = Spheres.fresh()

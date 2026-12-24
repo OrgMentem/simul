@@ -363,7 +363,7 @@ function Cases.run(R)
 	has_button(refused, "go", nil)
 	r.plan.refuse, r.plan.refuse_at, r.plan.changes_complete = nil, nil, true
 	for code, words in { no_parent = "There is no folder at ", cross_fs = " is on another disk", not_dir = " is not a folder now",
-		symlink = "A link stands at ", same = "The folder is already at ", inside = " is inside the folder that would move" } do
+		symlink = "A link stands at ", same = "The folder is already at ", inside = " is inside the folder that would move", stale_destination = "The spheres file changed after the check" } do
 		r.plan.refuse = code
 		local told = sheet()
 		has(told, words)

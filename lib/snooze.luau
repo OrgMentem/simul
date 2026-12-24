@@ -329,7 +329,7 @@ function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 	end
 	local wake_s = Snooze.alert_s(ctx, agent)
 	local when = if left ~= nil
-		then "Wakes in " .. Model.age(math.max(0, left - wake_s)) .. ", " .. math.floor(wake_s / 60) .. " min before its cache goes cold"
+		then (if left - wake_s < 60 then "Wakes now" else "Wakes in " .. Model.age(left - wake_s)) .. ", " .. math.floor(wake_s / 60) .. " min before its cache goes cold"
 			.. (if under then ", before omp compacts it" else "")
 		else "Its cache is cold: it wakes when its state changes"
 	return U.div("ar-wake", {

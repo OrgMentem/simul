@@ -733,9 +733,11 @@ function V.parked_card(controller, shown, home, state)
 		local name = req.project or req.id
 		local label = if req.op == "retry" then (if req.label then "Retry " .. req.label else "Retry")
 			elseif req.op == "rollback-retry" then "Restore folder links" elseif req.op == "retry-resume" then "Check again" else "Folder move"
+		-- The rejected request keeps no paths for the words of a bare engine code (`code_words`); the review says them.
+		local why = if type(req.reason) == "string" and string.match(req.reason, "^[a-z_]+$") then "The move cannot start now. Review it again" else req.reason
 		return U.div("ar-mv-check", {
 			U.div("ar-mv-parked-body", { U.text("ar-mv-parked-label", if name then name .. " · " .. label else label, "name"),
-				U.text("ar-mv-parked-detail", req.reason, "reason") }, "body"),
+				U.text("ar-mv-parked-detail", why, "reason") }, "body"),
 			U.button("dismiss", "Dismiss", "move-dismiss=" .. req.token),
 		}, req.token)
 	end
@@ -862,6 +864,7 @@ local function code_words(r, code, short)
 		elseif code == "same" then "The folder is already at " .. short(r.to)
 		elseif code == "inside" then short(r.to) .. " is inside the folder that would move"
 		elseif code == "never_launched" then "The move did not start. The folder is still at " .. short(r.from)
+		elseif code == "stale_destination" then "The spheres file changed after the check. Review the move again"
 		elseif code == "kit_adoption" then "Finish the bundle move to Kit before moving this folder"
 		elseif code == "changes_incomplete" then (r.controller or "Simul") .. " could not check every link and worktree"
 			.. (if type(at) == "string" then " in " .. short(at) else "") .. ", so it cannot move the folder"

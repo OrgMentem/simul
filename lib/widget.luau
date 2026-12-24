@@ -180,7 +180,7 @@ function W.card(queue: { simul.Agent }, counts: Counts, now: number): { CardRow 
 	local head = queue[1]
 	if head ~= nil then
 		local head_cache = cache.state(head.cache, now)
-		local head_text = if head_cache.state == "unknown" then "Head " .. W.short(head) .. " · no cache yet"
+		local head_text = if head_cache.state == "unknown" then "Head " .. W.short(head) .. " · cache unknown"
 			elseif head_cache.state == "cold" then "Head " .. W.short(head) .. " · cache cold"
 			else string.format(
 				"Head %s · %dm left of %dm",

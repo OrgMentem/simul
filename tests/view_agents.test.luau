@@ -1287,6 +1287,11 @@ do
 	local whole_box = Fake.by_key(open_card_of(clipped), "i2")
 	check("stream: a reply made whole that ends in an ellipsis is no cut", Fake.by_key(whole_box, "cut") == nil
 		and Fake.find(whole_box, function(n) return n.k == "md" end).p.text == clipped.detail.stream.items[2].text)
+	local parallel = open_ctx()
+	parallel.detail.stream.items[4].started = NOW - 50 -- the second read runs beside the first
+	parallel.detail.stream.items[5].started = NOW - 50
+	local beside = Fake.text(Fake.by_key(Fake.by_key(open_card_of(parallel), "body"), "g3"))
+	check("stream: calls that run together count each second once", string.find(beside, "Worked 42s", 1, true) == 1, beside)
 	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
 	local scroller = Fake.by_key(body, "inner")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)

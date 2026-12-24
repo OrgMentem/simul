@@ -2053,4 +2053,25 @@ do
 	check("midturn: not for the pane you look at", #simul.newly_asking(before, simul.asking({ asking }), { asking }) == 0)
 end
 
+-- A dismissal or snooze from a card names the spell the card showed, so a late
+-- one does nothing to a newer spell or to a request the card did not show.
+do
+	local since: simul.Since = { ["1"] = { state = "waiting_input", at = 122, seen = 122, from = "working", from_at = 120 } }
+	local waiting = agent(1, "waiting_input", 122)
+	check("a card of an earlier spell is late", simul.card_late(since, waiting, { since = 110, state = "idle" }))
+	check("a card of the same second in another state is late", simul.card_late(since, waiting, { since = 122, state = "idle" }))
+	check("a card of this spell is not", not simul.card_late(since, waiting, { since = 122, state = "waiting_input" }))
+	local first: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100 } }
+	check("the first spell's card can show an earlier start", not simul.card_late(first, agent(1, "idle", 80), { since = 80, state = "idle" }))
+	local parked: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working" } }
+	check("a parked card names Tern's state", not simul.card_late(parked, agent(1, "parked", 100, { parked_state = "idle" }), { since = 100, state = "parked" }))
+	local asking = agent(1, "working", 120, { midturn = { kind = "midturn", source = "signal", at = 140 } })
+	local working: simul.Since = { ["1"] = { state = "working", at = 120, seen = 120, from = "idle" } }
+	check("a request the card did not show makes it late", simul.card_late(working, asking, { since = 120, state = "working" }))
+	check("the request it showed does not", not simul.card_late(working, asking, { since = 120, state = "working", request = 140 }))
+	check("an unlisted agent has no spell to name", not simul.card_late({}, agent(1, "idle", 5, { unlisted = true }), { since = 1, state = "idle" }))
+	check("with no stored spell the window's agent decides", not simul.card_late({}, agent(1, "idle", 5), { since = 5, state = "idle" })
+		and simul.card_late({}, agent(1, "idle", 9), { since = 5, state = "idle" }))
+end
+
 T.done()

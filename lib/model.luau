@@ -1581,6 +1581,13 @@ function Model.steers(agent: C.Agent): boolean
 	return agent.state == "working"
 end
 
+-- `payload` with the spell the card of `agent` shows: a press that reaches the
+-- window after the pane moved on does nothing (`simul.card_late`).
+function Model.on_card(agent: C.Agent, payload: { [string]: any }): { [string]: any }
+	payload.since, payload.state = agent.since, agent.state
+	return payload
+end
+
 -- The mid-turn request of a working agent in needs you (simul.mid_turn): its
 -- `midturn` reason, else nil. Its card is a working card that also shows
 -- the need.

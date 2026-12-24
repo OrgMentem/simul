@@ -489,15 +489,40 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	return put_acted(since, key, entry, marked)
 end
 
+-- Whether `target` is the spell a card showed that began at `at`, in `state`
+-- when the card names it. The first spell a window recorded for a pane has no
+-- `from`, and the card's start can be earlier than its `at` (the transcript's
+-- time, `simul.state_began`): that spell matches any `at` up to its own.
+local function same_spell(target: Spell, at: number, state: string?): boolean
+	return (state == nil or target.state == state) and (target.at == at or (target.from == nil and at <= target.at))
+end
+
+-- The spell a card showed when you pressed its dismiss or snooze, with the
+-- mid-turn request it showed, by its `at`.
+export type Card = { since: number, state: string, request: number? }
+
+-- Whether that press is too late: the pane has moved to another spell, or
+-- asks mid-turn for something the card did not show. It then does nothing.
+-- An unlisted agent has no spell to compare.
+function simul.card_late(since: Since, agent: Agent, card: Card): boolean
+	if agent.unlisted then
+		return false
+	end
+	-- A parked card's state is "parked"; the stored spell keeps Tern's.
+	local state = if card.state == "parked" then agent.parked_state or card.state else card.state
+	local entry = since[tostring(agent.pane)]
+	local same = if entry ~= nil then same_spell(acted(entry), card.since, state)
+		else agent.since == card.since and agent.state == card.state
+	local request = agent.midturn
+	return not same or (request ~= nil and simul.mid_turn(agent) and request.at ~= card.request)
+end
+
 -- `since` with the pane's current spell marked `read`: you read its card in
 -- Simul (lib/read.luau), so it counts as seen (`simul.seen`) until its state
 -- changes, which `simul.track` makes a new spell without the mark. `at` is
 -- the card's spell start: when the stored spell began at another time (a
 -- newer spell, or another window recorded one while the action waited),
--- nothing changes. The first spell a window recorded for a pane has no
--- `from`, and the card's start can be earlier than its `at` (the
--- transcript's time, `simul.state_began`): that spell matches any `at` up to
--- its own. With `state`, the spell must be in that state too (two spells can
+-- nothing changes (`same_spell`). With `state`, the spell must be in that state too (two spells can
 -- begin in the same second). Unchanged when the pane has no entry or the
 -- spell is read already. During an exit, the held idle spell is the one
 -- marked (`acted`). The second result: the spell is read now (it was
@@ -509,7 +534,7 @@ function simul.mark_read(since: Since, pane: number, at: number, state: string?)
 		return since, false
 	end
 	local target = acted(entry)
-	if (state ~= nil and target.state ~= state) or not (target.at == at or (target.from == nil and at <= target.at)) then
+	if not same_spell(target, at, state) then
 		return since, false
 	end
 	if target.read == true then

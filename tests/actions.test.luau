@@ -547,8 +547,8 @@ local function make_ctx(world, agents, gen: string?)
 		entry.verb, entry.pane = verb, pane
 		table.insert(world.calls, entry)
 	end
-	ctx.dismiss = function(_cx, pane, mode, alert, group, at)
-		log("dismiss", pane, { mode = mode, alert = alert, group = group, at = at })
+	ctx.dismiss = function(_cx, pane, mode, alert, group, at, card)
+		log("dismiss", pane, { mode = mode, alert = alert, group = group, at = at, card = card })
 	end
 	ctx.mark_read = function(_cx, pane, at, state, request)
 		log("read", pane, { at = at, state = state, request = request })
@@ -3579,6 +3579,16 @@ do
 	}), acks, ctx)
 	local woke = last_call(world, "dismiss")
 	check("acts: a wake gives the dismissal it judged", woke.mode == "wake" and woke.at == 1234 and woke.group ~= nil and woke.group.id == "", show(woke))
+
+	-- A dismissal or snooze names the spell its card showed; an older roster's
+	-- names none.
+	acks = cycle(box({
+		rec("900.b1.16", "dismiss", { pane = 6, payload = { mode = "snooze", since = 77, state = "idle", request = 80 } }),
+	}), acks, ctx)
+	local named = last_call(world, "dismiss")
+	check("acts: a snooze gives the spell its card showed", named.card ~= nil and named.card.since == 77 and named.card.state == "idle" and named.card.request == 80, show(named))
+	acks = cycle(box({ rec("900.b1.17", "dismiss", { pane = 6 }) }), acks, ctx)
+	check("acts: a dismissal without one names none", last_call(world, "dismiss").card == nil)
 
 	-- A read (0.388.0) names the card's spell; one without it marks nothing.
 	acks = cycle(box({

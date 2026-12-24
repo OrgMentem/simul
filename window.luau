@@ -5048,8 +5048,13 @@ tern.route.open(function(req, cx) return require("./lib/own_tab").file(req, cx) 
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
 -- snoozed goes back into the queue), "alert" (a snoozed agent's own wake
 -- time, `alert`), or "crew-snooze" (a snooze of one of `group`'s members).
-local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?, card: simul.Card?)
 	local agent = Model.by_pane(agents, pane)
+	-- A press on a card that the pane has moved past does nothing: the card
+	-- comes back with what it shows now.
+	if card ~= nil and agent ~= nil and simul.card_late(if fixture.enabled then {} else load_since(), agent, card) then
+		return
+	end
 	-- A crew's snooze sends one per member (lib/snooze.luau). One that lands
 	-- after a member of its group woke is dropped: the group is back. One
 	-- that left the queue because another member's snooze closed its message

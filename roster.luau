@@ -5878,11 +5878,12 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 				table.insert(panes, member.pane)
 			end
 			for _, member in targets do
-				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes }) ~= nil or sent
+				local request = Model.mid_turn(member)
+				sent = make_action(roster, "dismiss", member.pane, nil, Model.on_card(member, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes, request = if request ~= nil then request.at else nil })) ~= nil or sent
 			end
 		else
 			local request = Model.mid_turn(agent)
-			sent = make_action(roster, "dismiss", pane, nil, if request ~= nil and request.at ~= nil then { mode = "request", at = request.at } else nil) ~= nil
+			sent = make_action(roster, "dismiss", pane, nil, if request ~= nil and request.at ~= nil then { mode = "request", at = request.at } else Model.on_card(agent, {})) ~= nil
 		end
 		if sent then
 			Lanes.release(roster.ui)
@@ -5898,8 +5899,8 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	local request = if agent ~= nil and (mode == nil or mode == "snooze") then Model.mid_turn(agent) else nil
 	if request ~= nil and request.at ~= nil then
 		payload = { mode = "request", at = request.at }
-	elseif mode == "snooze" and agent ~= nil then
-		payload.alert = require("./lib/snooze").start_alert(ctx_of(roster), agent)
+	elseif agent ~= nil then
+		payload = Model.on_card(agent, { mode = mode, alert = if mode == "snooze" then require("./lib/snooze").start_alert(ctx_of(roster), agent) else nil })
 	end
 	if agent == nil or agent.lane ~= "needs" then
 		if make_action(roster, "dismiss", pane, nil, payload) ~= nil then

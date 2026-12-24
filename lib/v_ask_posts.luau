@@ -12,6 +12,7 @@
 local C = require("./contracts")
 local Model = require("./model")
 local U = require("./ui")
+local trim = require("./trim")
 
 local VAskPosts = {}
 
@@ -47,7 +48,7 @@ function VAskPosts.lead(text: string): string
 	local fenced = false
 	local heading: string? = nil
 	for line in string.gmatch(text, "[^\n]+") do
-		local l = string.match(line, "^%s*(.-)%s*$") or ""
+		local l = trim(line)
 		if string.sub(l, 1, 3) == "```" or string.sub(l, 1, 3) == "~~~" then
 			fenced = not fenced
 		elseif not fenced and string.match(l, "^#+%s") ~= nil then

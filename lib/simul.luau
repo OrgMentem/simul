@@ -8,6 +8,7 @@ local Contracts = require("./contracts")
 local Links = require("./links")
 local OmpWords = require("./omp_words")
 local Pane = require("./move_panes")
+local trim = require("./trim")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local simul = {}
@@ -1740,10 +1741,17 @@ end
 
 -- A table row's cells with words, joined by " · ".
 local function table_cells(line: string): string
-	local inner = string.match(line, "^%s*|?(.-)|?%s*$") or line
+	-- One `|` off each end of the trimmed line.
+	local inner = trim(line)
+	if string.byte(inner, 1) == 124 then
+		inner = string.sub(inner, 2)
+	end
+	if string.byte(inner, -1) == 124 then
+		inner = string.sub(inner, 1, -2)
+	end
 	local cells: { string } = {}
 	for _, cell in string.split(inner, "|") do
-		local words = string.match(cell, "^%s*(.-)%s*$") or cell
+		local words = trim(cell)
 		if words ~= "" then
 			table.insert(cells, words)
 		end

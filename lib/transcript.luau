@@ -41,6 +41,7 @@ local Failure = require("./failure")
 local Reasons = require("./reasons")
 local Steps = require("./steps")
 local Kv = require("./kv")
+local trim = require("./trim")
 local OmpWords = require("./omp_words")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
@@ -1873,7 +1874,8 @@ local function ends_with_parts(whole: string, parts: { string }, m: number, floo
 	local e = #whole
 	while e > floor and string.byte(whole, e) == 10 do e -= 1 end
 	for x = m, 1, -1 do
-		local part = string.match(parts[x], "^\n*(.-)\n*$") :: string
+		local from = string.find(parts[x], "[^\n]")
+		local part = if from == nil then "" else string.match(parts[x], "^.*[^\n]", from) :: string
 		local s = e - #part + 1
 		if s - 1 <= floor or string.sub(whole, s, e) ~= part then return nil end
 		e = s - 1
@@ -1883,6 +1885,7 @@ local function ends_with_parts(whole: string, parts: { string }, m: number, floo
 	-- A cut part is longer than its head.
 	return if e > floor then e else nil
 end
+Transcript.ends_with_parts = ends_with_parts
 
 -- The stream's cut text items whole, where they are replies of its turn that
 -- the feed cut (LIMIT.stream_text). A reply can stand anywhere in the stream:
@@ -2775,7 +2778,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- place of answers. An omp that exits ends the call with other
 				-- words, and its restore asks again.
 				local cancelled = message.isError == true and passwords ~= nil and message.toolName == "ask"
-					and string.match(text_of(message.content), "^%s*(.-)%s*$") == OmpWords.ASK_CANCELLED
+					and trim(text_of(message.content)) == OmpWords.ASK_CANCELLED
 				if cancelled then answers = {} end
 				if type(message.toolCallId) == "string" then
 					ended_asks[pane] = message.toolCallId

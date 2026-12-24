@@ -597,7 +597,7 @@ function Runs.url_in(lines: { string }): string?
 		local line = string.gsub(lines[i], "\27%[[%d;]*m", "")
 		for found in string.gmatch(line, "https?://[%w%.%-%[%]:@]+[^%s\"'<>]*") do
 			-- A sentence's closing mark is no part of the address.
-			local url = string.gsub(found, "[%.,;)]+$", "")
+			local url = string.match(found, "^.*[^%.,;)]") :: string
 			local scheme, authority, rest = string.match(url, "^(https?://)([^/?#]+)(.*)$")
 			if authority == nil or string.find(authority, "@", 1, true) then continue end
 			-- The host, then no port or a colon and its digits.

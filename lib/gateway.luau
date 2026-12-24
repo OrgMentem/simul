@@ -33,6 +33,7 @@
 -- (`unload`); the next VM reads the turns they held again.
 local C = require("./contracts")
 local OmpAgent = require("./omp_agent")
+local trim = require("./trim")
 
 local Gateway = {}
 
@@ -74,9 +75,11 @@ function Gateway.object_of(text: any, decode: (string) -> any): { [string]: any 
 	if type(text) ~= "string" then
 		return nil
 	end
-	local t = string.match(text, "^%s*(.-)%s*$") or ""
+	local t = trim(text)
 	t = string.gsub(t, "^```[%a]*%s*", "")
-	t = string.gsub(t, "%s*```$", "")
+	if string.sub(t, -3) == "```" then
+		t = string.match(string.sub(t, 1, -4), "^.*%S") or ""
+	end
 	local function object(s: string): { [string]: any }?
 		local ok, v = pcall(decode, s)
 		if ok and type(v) == "table" and v[1] == nil then

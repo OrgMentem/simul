@@ -52,14 +52,15 @@ local function short_path(target: string): string
 end
 
 -- The command without what only sets the scene: `set -e;`, `cd DIR &&`,
--- `export X=…;`, `X=1 `, `sudo `, `time `, `env `.
+-- `export X=…;`, `X=1 `, `sudo `, `time `, `env `. Each pattern is linear: a
+-- lazy run before `%s*` is not (the first `;&|` ends the scene anyway).
 local function bare(command: string): string
 	local out = command
 	local patterns = {
-		"^%s*set%s+[%+%-]%a+%s*[;&]+%s*(.*)$",
-		"^%s*cd%s+[^;&|]-%s*&&%s*(.*)$",
-		"^%s*cd%s+[^;&|]-%s*;%s*(.*)$",
-		"^%s*export%s+[^;&|]-%s*[;&]+%s*(.*)$",
+		"^%s*set%s+[%+%-]%a+%f[%A]%s*[;&]+%s*(.*)$",
+		"^%s*cd%s[^;&|]*&&%s*(.*)$",
+		"^%s*cd%s[^;&|]*;%s*(.*)$",
+		"^%s*export%s[^;&|]*[;&]+%s*(.*)$",
 		"^%s*[%a_][%w_]*=[^%s]*%s+(.*)$",
 		"^%s*sudo%s+(.*)$",
 		"^%s*time%s+(.*)$",
@@ -79,6 +80,8 @@ local function bare(command: string): string
 		end
 	end
 end
+
+Steps.bare = bare
 
 local SEARCH: { [string]: boolean } = { rg = true, grep = true, ag = true, fd = true, find = true, ack = true }
 local READ: { [string]: boolean } = { cat = true, head = true, tail = true, less = true, bat = true, wc = true, sed = true, awk = true, jq = true, nl = true }

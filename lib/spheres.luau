@@ -2,6 +2,7 @@
 -- Spheres file reads, membership and editor changes. Writers keep the raw tree.
 
 local J = require("./ojson")
+local trim = require("./trim")
 
 local Spheres = {}
 
@@ -1249,7 +1250,7 @@ function Spheres.kata_project(text: string): string?
 	for _, line in string.split(text, "\n") do
 		local section = string.match(line, "^%s*%[([^%]]+)%]")
 		if section then
-			section = string.match(section, "^%s*(.-)%s*$") :: string
+			section = trim(section)
 			project = section == "project" or section == '"project"' or section == "'project'"
 		elseif project then
 			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$")

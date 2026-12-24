@@ -16,6 +16,7 @@ local Keys = require("./keys")
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
 local RoleSwitch = require("./role_switch")
+local trim = require("./trim")
 local U = require("./ui")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
@@ -66,7 +67,7 @@ local HEADER_MAX = 40
 
 function Menus.clip(text: string, fallback: string): string
 	local line = string.match(text, "[^\r\n]+") or ""
-	line = string.match(line, "^%s*(.-)%s*$") or ""
+	line = trim(line)
 	if line == "" then
 		return fallback
 	end

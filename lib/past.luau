@@ -29,6 +29,7 @@
 
 local C = require("./contracts")
 local Cache = require("./cache")
+local trim = require("./trim")
 
 local Past = {}
 
@@ -118,7 +119,7 @@ local function clean(value: any): string?
 	end
 	local first = string.match(value, "^[^\r\n]*") or ""
 	first = string.gsub(first, "[%z\1-\31\127]", "")
-	first = string.match(first, "^%s*(.-)%s*$") or ""
+	first = trim(first)
 	if first == "" then
 		return nil
 	end
@@ -369,16 +370,26 @@ end
 
 -- Decode the text up to its closing quote or the byte cap. Drop any partial
 -- escape or UTF-8 character before adding an ellipsis to cut text.
+-- The backslashes that end `body` at byte `last` (as a pattern, `(\\*)$` is
+-- quadratic in a run that does not end there).
+local function slashes(body: string, last: number): number
+	local at = last
+	while at > 0 and string.byte(body, at) == 92 do
+		at -= 1
+	end
+	return last - at
+end
+
 -- The second result distinguishes a byte cut from a literal trailing ellipsis.
 local function json_text(body: string, decode: (string) -> any): (string?, boolean)
 	local cut = true
-	if string.sub(body, -1) == '"' and #(string.match(body, '(\\*)"$') or "") % 2 == 0 then
+	if string.sub(body, -1) == '"' and slashes(body, #body - 1) % 2 == 0 then
 		body, cut = string.sub(body, 1, -2), false
 	end
 	if cut then
 		body = string.gsub(body, "\\[uU][dD][89abAB]%x%x$", "")
 		body = string.gsub(body, "\\u%x?%x?%x?$", "")
-		if #(string.match(body, "(\\*)$") or "") % 2 == 1 then
+		if slashes(body, #body) % 2 == 1 then
 			body = string.sub(body, 1, -2)
 		end
 		for _ = 1, 3 do
@@ -392,7 +403,7 @@ local function json_text(body: string, decode: (string) -> any): (string?, boole
 	if not ok or type(value) ~= "table" or type(value[1]) ~= "string" then
 		return nil, cut
 	end
-	local text = string.match(value[1], "^%s*(.-)%s*$") or ""
+	local text = trim(value[1])
 	if text == "" then
 		return nil, cut
 	end

@@ -763,6 +763,45 @@ function Contracts.request_answer(v: any): RequestAnswer?
 	return if v == "yes_no" or v == "choice" or v == "open" or v == "several" then v :: RequestAnswer else nil
 end
 
+-- `text` with each Markdown link `[label](target)` on one line as its label.
+-- One pass: as a pattern, a run of `[`, or of `[a](` with no `)`, is
+-- quadratic.
+local function unlink(text: string): string
+	if string.find(text, "](", 1, true) == nil then
+		return text
+	end
+	local out: { string } = {}
+	local copied, at = 1, 1
+	local unclosed = 0 -- no `)` ends a target that starts at or before this
+	while true do
+		local open = string.find(text, "[", at, true)
+		if open == nil then
+			break
+		end
+		local close = string.find(text, "[%]\n]", open + 1)
+		if close == nil then
+			break
+		end
+		-- A `[` before `close` shares it, so none of them does better.
+		at = close + 1
+		if close > open + 1 and close >= unclosed and string.find(text, "^%]%(", close) ~= nil then
+			local stop = string.find(text, "[%)\n]", close + 2)
+			if stop ~= nil and string.byte(text, stop) == 41 then
+				table.insert(out, string.sub(text, copied, open - 1))
+				table.insert(out, string.sub(text, open + 1, close - 1))
+				copied, at = stop + 1, stop + 1
+			else
+				unclosed = stop or #text
+			end
+		end
+	end
+	if copied == 1 then
+		return text
+	end
+	table.insert(out, string.sub(text, copied))
+	return table.concat(out)
+end
+
 -- `text` without its inline markdown marks: bold (`**`, `__x__`), inline
 -- code and links (their text stays). Single `*` and `_` stay: they also
 -- appear in plain text and identifiers.
@@ -770,8 +809,7 @@ function Contracts.unmark(text: string): string
 	local out = string.gsub(text, "%*%*", "")
 	out = string.gsub(out, "__([^_\n]+)__", "%1")
 	out = string.gsub(out, "`+", "")
-	out = string.gsub(out, "%[([^%]\n]+)%]%([^%)\n]*%)", "%1")
-	return out
+	return unlink(out)
 end
 
 -- One option or recommendation as the card shows and sends it: trimmed,

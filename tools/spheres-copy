@@ -29,7 +29,7 @@ OWNER = (
 )
 SUPPORT = ("lib/once.luau", "lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit.luau", "lib/inspect.luau", "lib/primary.luau",
            "lib/packed.luau",
-           "lib/logo_image.luau", "styles/top.css", "styles/info.css", "styles/view-menu.css")
+           "lib/logo_image.luau", "lib/trim.luau", "styles/top.css", "styles/info.css", "styles/view-menu.css")
 # Simul draws Kit and Edit spheres from its own copies of the views, with the
 # styles of the installed Spheres (kit.css, spheres-edit.css, standalone.css),
 # and both plugins write the same spheres file. Simul opens them only with a

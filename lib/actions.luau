@@ -28,6 +28,7 @@ local Model = require("./model")
 local OmpWords = require("./omp_words")
 local Spill = require("./spill")
 local StartOptions = require("./start_options")
+local trim = require("./trim")
 local simul = require("./simul")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
@@ -348,10 +349,6 @@ end
 -- the plain `luau` CLI has no `tern`.
 Actions.sha256 = function(data: string): string
 	return tern.sha256(data)
-end
-
-local function trim(text: string): string
-	return (string.gsub(string.gsub(text, "^%s+", ""), "%s+$", ""))
 end
 
 -- A short fingerprint of a text: its length in bytes and the first 64 bits

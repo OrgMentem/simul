@@ -482,10 +482,14 @@ do
 	local got = find(build({ finished(1, since, { last_message = reply }) }), 1)
 	check("text keeps the table as one line", got.text == "The server accepted it. Plan · Old; Basic · $10 Receipt saved.", got.text)
 	check("the preview drops it", got.preview == "The server accepted it. Receipt saved.", got.preview)
+	check("the open card's start keeps its lines and marks", got.markdown == reply, got.markdown)
+	local long = find(build({ finished(1, since, { last_message = "**Done**\n\n" .. string.rep("word ", 400) }) }), 1)
+	check("that start is cut at the text's limit", utf8.len(long.markdown) == C.LIMIT.text and string.sub(long.markdown, 1, 10) == "**Done**\n\n", long.markdown)
 	local only = find(build({ finished(1, since, { last_message = "| A | B |\n|---|---|\n| 1 | 2 |" }) }), 1)
 	check("a reply that is only a table keeps it in the preview", only.preview == nil and only.text == "A · B; 1 · 2", only.text)
 	local prose = find(build({ finished(1, since, { last_message = "No table here." }) }), 1)
 	check("no table, no separate preview", prose.preview == nil)
+	check("a reply that reads the same as written is sent once", prose.markdown == nil)
 end
 
 -- Tern's flattened preview is only a fallback for omp's own reply.

@@ -351,18 +351,25 @@ do
 
 	local gone = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = true, pending = false } })
 	local said = by_pane(gone.list, 101).text
+	local function drawn(card: any): any
+		return Fake.find(Fake.by_key(card, "text"), function(n) return n.k == "md" end)
+	end
 	local gone_card = card_of(app_of(gone), by_pane(gone.list, 101))
 	check("an unavailable message says so under the list's text", string.find(text_of(gone_card), "Whole message unavailable · open the pane", 1, true) ~= nil
-		and Fake.by_key(gone_card, "text").p.text == said)
+		and drawn(gone_card).p.text == said)
 
 	local wait = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = false, pending = true } })
 	local wait_card = card_of(app_of(wait), by_pane(wait.list, 101))
 	local cue = Fake.by_key(Fake.by_key(wait_card, "note"), "wait")
 	check("a pending message shows a spinner inside the card", cue ~= nil and cue.p.title == "Loading the message"
 		and Fake.find(cue, function(n) return n.k == "spinner" end) ~= nil)
-	check("and the list's text over it", said ~= nil and said ~= "" and Fake.by_key(wait_card, "text").p.text == said)
+	check("and the list's text over it", said ~= nil and said ~= "" and drawn(wait_card).p.text == said)
 
 	local bare = by_pane(wait.list, 101)
+	bare.markdown = "## Done\n\n- **Two** files"
+	local early = drawn(card_of(app_of(wait), bare))
+	check("the message's start is styled before the whole message arrives, with no Run", early.p.text == bare.markdown and early.p.run == false)
+	bare.markdown = nil
 	bare.text = nil
 	local bare_card = card_of(app_of(wait), bare)
 	check("with no text in the list the spinner stands alone", Fake.by_key(bare_card, "text") == nil and Fake.by_key(Fake.by_key(bare_card, "note"), "wait") ~= nil)

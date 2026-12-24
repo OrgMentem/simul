@@ -639,6 +639,45 @@ function T.run(api)
   F.poll=focus_poll
   print("ok production: a failed read of since writes nothing, and an empty poll keeps the history")
  end
+ do
+  -- The waiting messages of resumed sessions are written whole or not at all.
+  local files,fail_at={},nil
+  local fs,json,data=T.tern.fs,T.tern.json,T.tern.plugin.data
+  local J=require("./helpers/json")
+  T.tern.plugin.data="/data"
+  T.tern.json={encode=J.encode,decode=J.decode,null=json.null,array=json.array}
+  T.tern.fs={exists=function(p) return files[p]~=nil end,read=function(p) return files[p] end,mkdir=function() end,remove=function(p) files[p]=nil end,
+   write=function(p,text) if fail_at and fail_at(p) then files[p]=string.sub(text,1,5) error("disk full") end files[p]=text end}
+  local Actions=api.actions
+  local saved,kept,restore=Actions.fills_saved,Actions.fills_kept,Actions.restore_fills
+  local waiting,restored={["7"]={text="first",at=1}},nil
+  Actions.fills_saved=function() return waiting end
+  Actions.fills_kept=function() end
+  Actions.restore_fills=function(v) restored=v end
+  local fcx={window_key=function() return "main" end}
+  local path="/data/"..require("../lib/contracts").fills_file("main")
+  api.unread_fills(); api.load_fills(fcx); api.save_fills(fcx)
+  for _,target in {path..".new",path} do
+   waiting={["7"]={text="first",at=1}}; api.save_fills(fcx)
+   waiting={["7"]={text="second",at=2}}
+   fail_at=function(p) return p==target end
+   api.save_fills(fcx)
+   fail_at=nil; restored=nil
+   api.unread_fills(); api.load_fills(fcx)
+   local text=restored and restored["7"] and restored["7"].text
+   assert(text=="first" or text=="second","a write of "..target.." that stops half way keeps a whole message")
+  end
+  files={[path]="{half"}; restored=nil
+  api.unread_fills(); api.load_fills(fcx)
+  waiting={["8"]={text="later",at=3}}; api.save_fills(fcx)
+  assert(files[path..".broken"]=="{half","a file that does not decode is set aside, not overwritten")
+  waiting={}; api.save_fills(fcx)
+  assert(files[path]==nil and files[path..".new"]==nil,"no waiting message leaves no file")
+  Actions.fills_saved,Actions.fills_kept,Actions.restore_fills=saved,kept,restore
+  T.tern.fs,T.tern.json,T.tern.plugin.data=fs,json,data
+  api.unread_fills()
+  print("ok production: waiting messages are written whole or set aside")
+ end
  print("focus production window callers passed")
 end
 return T

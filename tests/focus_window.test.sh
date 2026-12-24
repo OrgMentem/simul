@@ -51,6 +51,7 @@ return {
  dismiss=dismiss,restart_outdated=restart_outdated,
  restart_reader=function(named,read,polled) real_verbs.agent=read; return Cross.restart_reader(named,polled) end,
  change_setting=change_setting,
+ save_fills=function(cx) Cross.save_fills(cx) end,load_fills=function(cx) Cross.load_fills(cx) end,unread_fills=function() Cross.fills_read=nil end,
  poll=poll,agents=function() return agents end,history=function() return recent end,set_history=function(list) recent=list end,
  finished=T.events.agent_finished,
 }

@@ -5795,14 +5795,10 @@ function Cross.load_fills(cx: any)
 	local data = tern.plugin.data
 	if type(data) == "string" then
 		local path = data .. "/" .. Contracts.fills_file(cx:window_key())
-		local ok, exists = pcall(tern.fs.exists, path)
+		local ok, saved, broken = pcall(require("./lib/whole_file").read, tern, path, 64 * Contracts.LIMIT.send_bytes)
 		if not ok then return end
-		if exists then
-			local read_ok, text = pcall(tern.fs.read, path, 64 * Contracts.LIMIT.send_bytes)
-			if not read_ok then return end
-			local decoded, saved = pcall(tern.json.decode, text)
-			Actions.restore_fills(if decoded then saved else nil)
-		end
+		if broken then tern.log.warn("simul: cannot decode the waiting messages; a copy is in " .. path .. ".broken") end
+		Actions.restore_fills(saved)
 	end
 	Cross.fills_read = true
 	Cross.starting = Cross.starting or Actions.watching()
@@ -5818,11 +5814,12 @@ function Cross.save_fills(cx: any)
 	if saved == nil or type(data) ~= "string" then return end
 	local path = data .. "/" .. Contracts.fills_file(cx:window_key())
 	local ok = pcall(function()
+		local Whole = require("./lib/whole_file")
 		if next(saved) ~= nil then
 			tern.fs.mkdir(data)
-			tern.fs.write(path, tern.json.encode(saved))
-		elseif tern.fs.exists(path) then
-			tern.fs.remove(path)
+			Whole.write(tern, path, tern.json.encode(saved), 64 * Contracts.LIMIT.send_bytes)
+		else
+			Whole.remove(tern, path)
 		end
 	end)
 	if ok then Actions.fills_kept() end

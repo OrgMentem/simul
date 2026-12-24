@@ -472,7 +472,10 @@ local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?,
 			at = request.at,
 		}
 	end
-	if agent.result == "failed" then
+	-- `result` is missing when no window got the turn's `agent_finished`: its
+	-- stop says the same (the guard of `derive`'s "Failed" block).
+	if agent.result == "failed" or (facts ~= nil and facts.stop == "error" and of_spell(agent, facts)
+		and (facts.turn_started == nil or (facts.turn_at :: number) >= facts.turn_started)) then
 		return { kind = "failed", source = "signal", open_todos = open }
 	elseif agent.link_reason then
 		return agent.link_reason

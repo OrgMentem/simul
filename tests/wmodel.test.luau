@@ -316,6 +316,11 @@ do
 	check("a judged reason beats finished", reason_of(plain, 1).kind == "asks")
 	check("a finished turn with no facts is finished", reason_of(build({ finished(1, NOW - 100) }, {}), 1).kind == "finished")
 	check("a finished turn with no turns at all is finished", reason_of(build({ finished(1, NOW - 100) }), 1).kind == "finished")
+	-- A missed `agent_finished`: the turn's stop says it failed.
+	local errored = build({ finished(1, NOW - 100) }, { [1] = tf({ turn_at = NOW - 100, stop = "error", error = "429" }) })
+	check("an error stop with no result is failed", reason_of(errored, 1).kind == "failed", reason_of(errored, 1).kind)
+	local before = build({ finished(1, NOW - 100) }, { [1] = tf({ turn_at = NOW - 100, turn_started = NOW - 90, stop = "error" }) })
+	check("the turn before's error stop is not", reason_of(before, 1).kind == "finished")
 end
 
 -- The agents in the sessions of closed windows go into the list as they are,

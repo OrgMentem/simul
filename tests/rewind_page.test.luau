@@ -864,7 +864,8 @@ do
 	check("card: another sender's message is not counted as yours", string.find(shown(), "Takes out 1 message of yours", 1, true) ~= nil)
 	RewindPage.act(ui, "rwp-pick", "2", nil, log.hooks)
 	check("card: an answer before another sender's message is a point to rewind to",
-		string.find(shown(), "omp is here now", 1, true) == nil and string.find(shown(), "Keeps every message of yours", 1, true) ~= nil)
+		string.find(shown(), "omp is here now", 1, true) == nil
+		and string.find(shown(), "Keeps every message of yours and takes out 1 message from others", 1, true) ~= nil)
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	check("card: and Rewind here asks for it", sent[#sent].act == "rewind-to" and sent[#sent].payload.target == "a1")
 	RC.goings[7] = nil

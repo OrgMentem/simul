@@ -443,6 +443,7 @@ local function cut_node(x: X, data: Data, agent: C.Agent): any
 		elseif t.messages == 0 then "Keeps every message of yours"
 		elseif t.messages == 1 then "Takes out 1 message of yours"
 		else "Takes out " .. t.messages .. " messages of yours"
+	if t.others > 0 then words ..= " and takes out " .. U.plural(t.others, "message", "messages") .. " from others" end
 	if t.steps > 0 then words ..= " and " .. U.plural(t.steps, "step", "steps") end
 	if t.edits > 0 then words ..= " · " .. U.plural(t.edits, "file edit stays", "file edits stay") .. " on disk" end
 	local lines: { any } = {}

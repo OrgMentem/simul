@@ -1510,26 +1510,19 @@ function programAt(words: string[]): number {
 // Whether a command is a shell that runs its standard input as its script,
 // also behind a launcher (`sudo -u me bash -euo pipefail`): no script operand
 // (unless `-s`), no `-c`, no `-n`.
-function readsScript(words: string[]): boolean {
-	let i = programAt(words);
-	let launched = false;
-	for (; i < words.length; i += 1) {
-		const name = path.basename(words[i]);
-		if (SHELLS.has(name)) break;
-		if (REDIRECTION.test(words[i])) {
-			if (REDIRECTION_ALONE.test(words[i])) i += 1;
-		} else if (LAUNCHERS.has(name)) launched = true;
-		// A launcher's options, their values, its operands.
-		else if (!launched || !(words[i].startsWith("-") || words[i - 1].startsWith("-") || ASSIGNMENT.test(words[i]) || /^\d+[smhd]?$/.test(words[i]))) return false;
+function readsScript(given: string[]): boolean {
+	const bare: string[] = [];
+	for (let i = 0; i < given.length; i += 1) {
+		if (!REDIRECTION.test(given[i])) bare.push(given[i]);
+		else if (REDIRECTION_ALONE.test(given[i])) i += 1;
 	}
-	if (i >= words.length) return false;
+	const { words, at } = commandName(bare);
+	if (words[at] === undefined || !SHELLS.has(path.basename(words[at]))) return false;
 	let stdin = false;
 	let ended = false;
-	for (i += 1; i < words.length; i += 1) {
+	for (let i = at + 1; i < words.length; i += 1) {
 		const arg = words[i];
-		if (REDIRECTION.test(arg)) {
-			if (REDIRECTION_ALONE.test(arg)) i += 1;
-		} else if (arg === "--") ended = true;
+		if (arg === "--") ended = true;
 		else if (arg === "-") continue;
 		else if (!ended && /^[-+]./.test(arg)) {
 			if (arg === "--noexec" || /^-[A-Za-z]*[cn][A-Za-z]*$/.test(arg)) return false;

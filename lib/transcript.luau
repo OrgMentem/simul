@@ -519,23 +519,60 @@ local function program_at(words: { string }): number
 	return i
 end
 
+-- Sudo's modes that run no command (`-l`, `--help`; simul-feed.ts `LAUNCHERS`).
+local SUDO_STOPS: { [string]: boolean } = {
+	["--list"] = true, ["--validate"] = true, ["--remove-timestamp"] = true, ["--version"] = true,
+	["--edit"] = true, ["--help"] = true,
+}
+
+local function sudo_stops(option: string): boolean
+	if SUDO_STOPS[option] then return true end
+	if string.match(option, "^%-[^-]") == nil then return false end
+	for i = 2, #option do
+		local letter = string.sub(option, i, i)
+		if string.find("lvKVe", letter, 1, true) ~= nil then return true end
+		-- `-h` alone is help; with a value in its word, a host.
+		if letter == "h" then return i == #option end
+		if string.find("CDgpRrTtUuc", letter, 1, true) ~= nil then break end
+	end
+	return false
+end
+
 -- Whether a command is a shell that runs its standard input as its script
 -- (simul-feed.ts `readsScript`).
-local function reads_script(words: { string }): boolean
-	local i = program_at(words)
-	local launched = false
+local function reads_script(given: { string }): boolean
+	local words: { string } = {}
+	local i = 1
+	while given[i] ~= nil do
+		local skip = redirection(given[i])
+		if skip == 0 then table.insert(words, given[i]) end
+		i += math.max(skip, 1)
+	end
+	i = 1
+	local launcher: string? = nil
 	while words[i] ~= nil and not SHELLS[basename(words[i])] do
 		local word = words[i]
-		local skip = redirection(word)
-		if skip > 0 then
-			i += skip
+		local split = if launcher == "env" then string.match(word, "^%-S(.*)$") or string.match(word, "^%-%-split%-string=?(.*)$") else nil
+		if split ~= nil then
+			-- `env -S 'bash -s'`: the words of the string follow.
+			table.remove(words, i)
+			if split == "" then split = table.remove(words, i) or "" end
+			local at = i
+			for part in string.gmatch(split :: string, "%S+") do
+				table.insert(words, at, part)
+				at += 1
+			end
 			continue
 		end
 		if SHELL_LAUNCHERS[basename(word)] then
-			launched = true
+			launcher = basename(word)
+		elseif launcher == nil then
+			if not (assignment(word) or SHELL_KEYWORDS[word] or word == "{") then return false end
+		elseif launcher == "sudo" and sudo_stops(word) then
+			return false
 		-- A launcher's options, their values, its operands.
-		elseif not launched or not (string.sub(word, 1, 1) == "-" or string.sub(words[i - 1], 1, 1) == "-" or assignment(word)
-			or string.match(word, "^%d+[smhd]?$") ~= nil) then
+		elseif not (string.sub(word, 1, 1) == "-" or string.sub(words[i - 1], 1, 1) == "-" or assignment(word)
+			or string.match(word, "^%d+[smhd]?$") ~= nil or string.match(word, "^%d*%.%d+[smhd]?$") ~= nil) then
 			return false
 		end
 		i += 1
@@ -545,11 +582,6 @@ local function reads_script(words: { string }): boolean
 	i += 1
 	while words[i] ~= nil do
 		local arg = words[i]
-		local skip = redirection(arg)
-		if skip > 0 then
-			i += skip
-			continue
-		end
 		if arg == "--" then
 			ended = true
 		elseif arg ~= "-" then

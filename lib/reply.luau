@@ -977,9 +977,11 @@ end
 
 -- Ends a hold that can no longer send, with why (nothing where there is
 -- none): its text stays in the field and does not read as never sent.
-function Reply.unhold(draft: C.Draft)
+-- `agent`: its row, when the list still has one (it exited, or is parked).
+function Reply.unhold(draft: C.Draft, agent: C.Agent?)
 	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.settle_at, draft.missed = nil, nil, nil, nil, nil, nil
-	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent left the list", os.time()
+	local why = if agent == nil then "the agent left the list" elseif agent.state == "parked" then "the agent is parked" else "the agent has exited"
+	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: " .. why, os.time()
 end
 
 -- Moves each draft whose pane left the list to the pane its agent runs in now

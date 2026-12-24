@@ -5272,14 +5272,12 @@ send_stopped = function(roster: Roster): boolean
 			-- listed as working), or fails after TIME.stop_wait_s. The
 			-- window sends it only while omp is still at that rewind.
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
-			if agent == nil then
-				if not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
+			if agent == nil or agent.state == "exited" or agent.state == "parked" then
+				if agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
 				draft.resend = nil
-				Reply.unhold(draft)
+				Reply.unhold(draft, agent)
 				save_now(roster)
 				changed = true
-			elseif agent.state == "exited" or agent.state == "parked" then
-				draft.resend = nil
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				draft.resend = nil
 				local text = resend.text or draft.buf.text
@@ -5315,11 +5313,11 @@ send_stopped = function(roster: Roster): boolean
 			end
 			-- Back in its own session: a later list without the name is no doubt.
 			if held ~= nil and agent ~= nil and agent.exact_session == held then draft.missed = nil end
-			if agent == nil and Reply.text(draft) ~= "" then
-				draft.missed = true
+			if Reply.text(draft) ~= "" and (agent == nil or agent.state == "exited" or agent.state == "parked") then
+				if agent == nil then draft.missed = true end
 				-- Another send of this draft's ends first.
-				if Reply.in_flight(draft) or not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
-				Reply.unhold(draft)
+				if Reply.in_flight(draft) or (agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern)) then continue end
+				Reply.unhold(draft, agent)
 				save_now(roster)
 				changed = true
 			elseif agent ~= nil and draft.missed and (held == nil or agent.exact_session == nil) then
@@ -5328,7 +5326,7 @@ send_stopped = function(roster: Roster): boolean
 				Reply.unhold(draft)
 				save_now(roster)
 				changed = true
-			elseif agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
+			elseif Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 				changed = true
 			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then

@@ -6,6 +6,7 @@
 local H = require("./focus_runtime")
 local Images = require("../../lib/images")
 local Pastes = require("../../lib/pastes")
+local Reply = require("../../lib/reply")
 local sample = require("../samples/model")
 local Cases = {}
 
@@ -637,7 +638,35 @@ local function under_omp_card(R)
 	check("esc closes the omp screen", #r.outbox == 1 and r.outbox[1].act == "omp-card-close" and r.ui.open == 105, #r.outbox)
 end
 
+-- A message held for the turn's end, and an edit whose rewind came back, when
+-- the agent exits or is parked: the text stays, and the card says why.
+local function held_agent_ends(R)
+	for state, why in { exited = "the agent has exited", parked = "the agent is parked" } do
+		for _, how in { "after_turn", "resend" } do
+			local r = R.init(H.cx, nil)
+			local list = list_with(nil)
+			local agent
+			for _, a in list.agents do
+				if a.pane == 101 then agent = a end
+			end
+			agent.state = "working"
+			R.adopt(r, copy(list), os.time())
+			local draft = Reply.draft(r.ui, agent, os.time())
+			Reply.replace(draft, "Run the tests after this.")
+			if how == "after_turn" then draft.after_turn = true
+			else draft.resend = { prompt = "Run the tests.", turn = "1.000", going = os.time(), ready = true, key = "k", text = draft.buf.text } end
+			agent.state = state
+			R.adopt(r, copy(list), os.time())
+			R.stopped(r)
+			check("a held message (" .. how .. ") whose agent is " .. state .. " says why it did not go", draft.after_turn == nil and draft.resend == nil
+				and draft.state == "failed" and draft.detail == "Not sent: " .. why and draft.buf.text == "Run the tests after this." and #r.outbox == 0,
+				draft.state .. " " .. tostring(draft.detail))
+		end
+	end
+end
+
 function Cases.run(R)
+	held_agent_ends(R)
 	closes(R)
 	replaced(R)
 	cuts(R)

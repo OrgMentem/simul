@@ -188,11 +188,84 @@ local function seen(befores: { any }, value: any): boolean
 	return false
 end
 
--- Repair a lost value at most TRIES times. A new value/stamp gets a fresh budget.
--- Log suppression is separate: report each repaired key only once per VM.
+-- What a repair outside Kv.check put back, for the next check to report.
+local unsaid: { [any]: { string } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- One look at the guard of `key`: writes a lost value again, at most TRIES
+-- times. A new value/stamp gets a fresh budget. Returns whether kv is as far as
+-- this VM can bring it: false when a read or a write it needed failed. When it
+-- read the value and left it as it is, also `true` and that value.
+local function repair(api: any, key: string, at: number, note: (string) -> ()): (boolean, boolean?, any)
+	local held = guards_of(api)
+	local guard = held[key]
+	if guard == nil then return true end
+	local allowed = if fences[api] then fences[api][key] else nil
+	if allowed ~= nil then
+		local ok, owns = pcall(allowed, at)
+		if not ok or not owns then held[key] = nil; return true end
+	end
+	if at - guard.at > Kv.GUARD_S then
+		held[key] = nil
+		return true
+	end
+	-- Keep an exhausted guard until it expires, so repeated sets of the
+	-- same one-writer value cannot reset its repair budget. A half repair
+	-- (below) still gets its one completion.
+	if guard.tries >= Kv.TRIES and not guard.half then return true end
+	if guard.stamp ~= nil then
+		-- A shared key: its stamp says whose write the file holds.
+		local ok_s, stamp = pcall(api.kv.get, Kv.stamp_key(key))
+		local ok_v, current = pcall(api.kv.get, key)
+		if not ok_s or not ok_v then
+			return false
+		end
+		if equal(stamp, guard.stamp) then
+			if not equal(current, guard.value) and (guard.tries < Kv.TRIES or guard.half) then
+				-- Completing a half repair is free once; any other repair
+				-- spends a try.
+				if guard.half then guard.half = false else guard.tries += 1 end
+				if not pcall(api.kv.set, key, guard.value) then return false end
+				note(key)
+				return true
+			end
+			return true, true, current
+		end
+		if not seen(guard.befores, stamp) then
+			held[key] = nil
+			return true, true, current
+		end
+		-- Past the budget only the completion above may run.
+		if guard.tries >= Kv.TRIES then return true end
+		guard.tries += 1
+		-- Stamp first, as in Kv.shared: a half repair leaves this VM's stamp,
+		-- which the branch above completes on the next check, even after the
+		-- last try. Every repair here spends a try, so the budget holds.
+		if not pcall(api.kv.set, Kv.stamp_key(key), guard.stamp) then return false end
+		if not pcall(api.kv.set, key, guard.value) then
+			guard.half = true
+			return false
+		end
+		guard.half = false
+		note(key)
+		return true
+	end
+	local ok, current = pcall(api.kv.get, key)
+	if not ok then return false end
+	if equal(current, guard.value) then return true, true, current end
+	if not seen(guard.befores, current) then
+		held[key] = nil
+		return true, true, current
+	end
+	guard.tries += 1
+	if not pcall(api.kv.set, key, guard.value) then return false end
+	note(key)
+	return true
+end
+
+-- Repairs every lost value (`repair`). Log suppression is separate: returns
+-- each repaired key only once per VM.
 function Kv.check(api: any, now: number?): { string }
 	local at = now or os.time()
-	local held = guards_of(api)
 	local wrote: { string } = {}
 	local logged = reported[api]
 	if logged == nil then logged = {}; reported[api] = logged end
@@ -202,72 +275,43 @@ function Kv.check(api: any, now: number?): { string }
 			table.insert(wrote, key)
 		end
 	end
-	for key, guard in held do
-		local allowed = if fences[api] then fences[api][key] else nil
-		if allowed ~= nil then
-			local ok, owns = pcall(allowed, at)
-			if not ok or not owns then held[key] = nil; continue end
-		end
-		if at - guard.at > Kv.GUARD_S then
-			held[key] = nil
-			continue
-		end
-		-- Keep an exhausted guard until it expires, so repeated sets of the
-		-- same one-writer value cannot reset its repair budget. A half repair
-		-- (below) still gets its one completion.
-		if guard.tries >= Kv.TRIES and not guard.half then continue end
-		if guard.stamp ~= nil then
-			-- A shared key: its stamp says whose write the file holds.
-			local ok_s, stamp = pcall(api.kv.get, Kv.stamp_key(key))
-			local ok_v, current = pcall(api.kv.get, key)
-			if not ok_s or not ok_v then
-				continue
-			end
-			if equal(stamp, guard.stamp) then
-				if not equal(current, guard.value) and (guard.tries < Kv.TRIES or guard.half) then
-					-- Completing a half repair is free once; any other repair
-					-- spends a try.
-					if guard.half then guard.half = false else guard.tries += 1 end
-					if pcall(api.kv.set, key, guard.value) then
-						note(key)
-					end
-				end
-				continue
-			end
-			if not seen(guard.befores, stamp) then
-				held[key] = nil
-				continue
-			end
-			-- Past the budget only the completion above may run.
-			if guard.tries >= Kv.TRIES then continue end
-			guard.tries += 1
-			-- Stamp first, as in Kv.shared: a half repair leaves this VM's stamp,
-			-- which the branch above completes on the next check, even after the
-			-- last try. Every repair here spends a try, so the budget holds.
-			if pcall(api.kv.set, Kv.stamp_key(key), guard.stamp) then
-				if pcall(api.kv.set, key, guard.value) then
-					guard.half = false
-					note(key)
-				else
-					guard.half = true
-				end
-			end
-			continue
-		end
-		local ok, current = pcall(api.kv.get, key)
-		if not ok or equal(current, guard.value) then
-			continue
-		end
-		if not seen(guard.befores, current) then
-			held[key] = nil
-			continue
-		end
-		guard.tries += 1
-		if pcall(api.kv.set, key, guard.value) then
-			note(key)
-		end
-	end
+	for _, key in unsaid[api] or {} do note(key) end
+	unsaid[api] = nil
+	for key in table.clone(guards_of(api)) do repair(api, key, at, note) end
 	return wrote
+end
+
+-- Reads `key` to write it again: a lost write of this VM goes back first.
+-- False and why when kv could not be read; then nothing may be written.
+function Kv.fresh(api: any, key: string): (boolean, any)
+	local settled, read, value = repair(api, key, os.time(), function(name: string)
+		local list = unsaid[api] or {}
+		unsaid[api] = list
+		table.insert(list, name)
+	end)
+	if not settled then return false, "could not read " .. key end
+	if read then return true, value end
+	return pcall(api.kv.get, key)
+end
+
+-- `put` returns this to leave the key as it is.
+Kv.KEEP = table.freeze({})
+
+-- Changes a key several VMs write: `put` gets the value kv holds now and
+-- returns the next one (nil deletes the key, Kv.KEEP writes nothing). A read,
+-- a change and a write in two steps lost data in two ways: a failed read
+-- counted as an empty value, so the write kept only the change; and a write
+-- built on a value that another process had just put back got a new stamp,
+-- which ended the guard of the lost write (Kv.check). So a lost write of
+-- this VM goes back first, and a failed read writes nothing: false and why.
+-- A lost write of ANOTHER VM still has its guard there, out of reach here.
+function Kv.change(api: any, key: string, put: (any) -> any): (boolean, string?)
+	local ok, current = Kv.fresh(api, key)
+	if not ok then return false, tostring(current) end
+	local value = put(current)
+	if value == Kv.KEEP then return true, nil end
+	local stored, why = pcall(Kv.shared, api, key, value)
+	return stored, if stored then nil else tostring(why)
 end
 
 return Kv

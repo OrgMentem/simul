@@ -357,7 +357,12 @@ end
 
 -- A writer must merge every setting from the same successful read.
 local function load_shared(for_write: boolean?): any
-	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
+	local ok, value = false, nil :: any
+	if for_write then
+		ok, value = require("./lib/kv").fresh(tern, SETTINGS_KEY)
+	else
+		ok, value = pcall(tern.kv.get, SETTINGS_KEY)
+	end
 	if not ok and for_write then error("could not read the saved settings", 0) end
 	if fixture.enabled then
 		value = if ok and type(value) == "table" then table.clone(value) else {}
@@ -448,6 +453,11 @@ local Cross: {
 	-- The window that holds each agent of another window the last merge listed,
 	-- by pane: where a jump goes.
 	owner: { [number]: string },
+	-- Changes a shared key, and the stored times; both raise (below).
+	change: (key: string, put: (any) -> any) -> (),
+	change_since: (put: (simul.Since) -> simul.Since) -> (),
+	-- The times of this VM's last good read of `since`.
+	since_good: simul.Since?,
 	-- What this window last stored as its whole list, for the rosters of the
 	-- other windows: the change key, the rev, and when (ms and s) it was written.
 	written: { key: string, rev: number, ms: number, s: number }?,
@@ -559,6 +569,24 @@ local Cross: {
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
+
+-- Changes a shared key (lib/kv.luau `change`); raises when it cannot be read
+-- or written, as a failed write alone did: nothing is built on an empty value.
+function Cross.change(key: string, put: (any) -> any)
+	local stored, why = require("./lib/kv").change(tern, key, put)
+	if not stored then error(why, 0) end
+end
+
+-- The same for the stored times; a `put` that changes nothing writes nothing.
+function Cross.change_since(put: (simul.Since) -> simul.Since)
+	Cross.change(SINCE_KEY, function(raw: any): any
+		local before = simul.since(raw)
+		local after = put(before)
+		if after == before then return require("./lib/kv").KEEP end
+		Cross.since_good = after
+		return after
+	end)
+end
 
 function Cross.visible(): { Agent }
 	return Cross.Focus.visible(agents)
@@ -2198,18 +2226,27 @@ local function poll(cx: WindowCx)
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil,
 			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil })
 	end
-	local stored = load_since()
-	if prev == nil then
+	-- A failed read is not an empty map: the poll then goes on with this VM's
+	-- last good times and writes nothing, so no dismissal or snooze is lost.
+	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
+	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
+	if prev == nil and since_read then
 		prev = simul.stored_states(stored)
 	end
 	watching = watching or now
 	local times, changed = simul.track(stored, states, now, watching)
-	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
+	if since_read or Cross.since_good ~= nil then
+		Cross.since_good = times
+	end
+	changed = changed and since_read
+	local ok_restarts, raw_restarts = false, nil :: any
+	if since_read then ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY) end
 	local pending_restarts = simul.restarts(if ok_restarts then raw_restarts else nil)
 	if next(pending_restarts) ~= nil then
 		local settled, left, moved = simul.settle_restarts(times, pending_restarts, now, RESTART_SETTLE_S, RESTART_GRACE_S)
 		if moved then
 			times, changed = settled, true
+			Cross.since_good = times
 			Perf.timed(perf, "set.restarts", require("./lib/kv").shared, tern, RESTARTS_KEY, left)
 		end
 	end
@@ -2311,7 +2348,8 @@ local function poll(cx: WindowCx)
 	-- spell the exit holds (`simul.acted`).
 	local current = times
 	if waited then
-		current = load_since()
+		local ok, raw = require("./lib/kv").fresh(tern, SINCE_KEY)
+		if ok then current = simul.since(raw) end
 		for _, agent in list do
 			local entry = current[tostring(agent.pane)]
 			if entry ~= nil and agent.state ~= "exited" then
@@ -2345,21 +2383,27 @@ local function poll(cx: WindowCx)
 	-- a new one while this poll waited, `simul.dismiss` leaves it alone.
 	-- Tern's own alert stays: clearing it passes the focus through the pane.
 	local auto = WModel.auto_dismissals(list, view, settings.auto_dismiss)
-	if #auto > 0 then
+	if #auto > 0 and since_read then
 		-- The dismissal keeps the alert setting: read it fresh, as another
 		-- window may have changed it since this one last read the settings.
 		load_shared()
-		local stored = current
-		for _, agent in auto do
-			local built = times[tostring(agent.pane)]
-			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert, agent.omp_session)
-			if marked ~= stored then
-				stored = marked
+		local dismissed: { Agent } = {}
+		-- A failed read or write leaves them in the queue for the next poll.
+		local ok = pcall(Perf.timed, perf, "set.since", Cross.change_since, function(stored)
+			for _, agent in auto do
+				local built = times[tostring(agent.pane)]
+				local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert, agent.omp_session)
+				if marked ~= stored then
+					stored = marked
+					table.insert(dismissed, agent)
+				end
+			end
+			return stored
+		end)
+		if ok and #dismissed > 0 then
+			for _, agent in dismissed do
 				agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed = true, os.time(), settings.snooze_alert, true
 			end
-		end
-		if stored ~= current then
-			Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, stored)
 			simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 			WModel.mark_reasons(list, view, found)
 		end
@@ -3151,7 +3195,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		if fixture.enabled then
 			fixture.mark_request(agent.pane, "request_dismissed", request.at)
 		else
-			require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), agent.pane, "request_dismissed", request.at))
+			Cross.change_since(function(since) return simul.mark_request(since, agent.pane, "request_dismissed", request.at) end)
 		end
 		agent.request_dismissed = request.at
 		simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
@@ -3165,7 +3209,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
 		else
-			require("./lib/kv").shared(tern, SINCE_KEY, simul.snooze_alert(load_since(), agent.pane, alert))
+			Cross.change_since(function(since) return simul.snooze_alert(since, agent.pane, alert) end)
 		end
 		agent.snooze_alert = alert
 	elseif mode == "wake" then
@@ -3178,14 +3222,13 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			-- it there, and polls here copy that snooze.
 			if agent.unlisted then
 				local Background = require("./lib/background")
-				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-				require("./lib/kv").shared(tern, Background.DONE_KEY, Background.unmark_done(if ok then raw else nil, agent.pane, os.time(), at))
+				Cross.change(Background.DONE_KEY, function(raw) return Background.unmark_done(raw, agent.pane, os.time(), at) end)
 			end
-			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
+			Cross.change_since(function(since) return simul.wake(since, agent.pane) end)
 			-- The group's mark stops its late snoozes, also once this member
 			-- began a new spell (simul.woke_mark).
 			if agent.snooze_group ~= nil then
-				require("./lib/kv").shared(tern, Contracts.CREW_WOKE_KEY, simul.woke_mark(tern.kv.get(Contracts.CREW_WOKE_KEY), agent.snooze_group, os.time()))
+				Cross.change(Contracts.CREW_WOKE_KEY, function(raw) return simul.woke_mark(raw, agent.snooze_group, os.time()) end)
 			end
 		end
 		agent.woke_group = agent.snooze_group or agent.woke_group
@@ -3205,17 +3248,18 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			-- Tern does not list it, so it has no `since` entry: its done goes
 			-- where a closed window's agent's does (lib/background.luau).
 			local Background = require("./lib/background")
-			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, agent.pane, os.time()))
+			Cross.change(Background.DONE_KEY, function(raw) return Background.mark_done(raw, agent.pane, os.time()) end)
 		else
-			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze", settings.snooze_alert, agent.omp_session)
-			if mode == "snooze" and alert ~= nil then
-				since = simul.snooze_alert(since, agent.pane, alert)
-			end
-			if mode == "snooze" and group ~= nil then
-				since = simul.snooze_group(since, agent.pane, group.id, group.panes)
-			end
-			require("./lib/kv").shared(tern, SINCE_KEY, since)
+			Cross.change_since(function(stored)
+				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert, agent.omp_session)
+				if mode == "snooze" and alert ~= nil then
+					since = simul.snooze_alert(since, agent.pane, alert)
+				end
+				if mode == "snooze" and group ~= nil then
+					since = simul.snooze_group(since, agent.pane, group.id, group.panes)
+				end
+				return since
+			end)
 			Alert.clear(cx, agent.pane)
 		end
 		agent.dismissed = true
@@ -3384,7 +3428,7 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read
 		cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
 		read_agent = read_agent,
 		restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
-		load_since = load_since, versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
+		versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
 	})
 end
 
@@ -3677,7 +3721,7 @@ end
 -- Records how a turn ended on the pane's state spell (`simul.finish`), for the
 -- reason on its card, and keeps it in the shared times.
 local function record_finish(pane: number, result: string)
-	require("./lib/kv").shared(tern, SINCE_KEY, simul.finish(load_since(), pane, result, os.time()))
+	Cross.change_since(function(since) return simul.finish(since, pane, result, os.time()) end)
 end
 
 -- A turn that ends is announced from its event, as it happens. Only `done` and
@@ -5431,7 +5475,9 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 					if fixture.enabled then
 						fixture.mark_request(read_pane, "request_read", request.at)
 					else
-						require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), read_pane, "request_read", request.at))
+						if not pcall(Cross.change_since, function(since) return simul.mark_request(since, read_pane, "request_read", request.at) end) then
+							return false
+						end
 					end
 					agent.request_read = request.at
 					export(read_cx, os.time(), read_cx.session:focused())
@@ -5448,13 +5494,16 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 			if fixture.enabled then
 				fixture.read(read_pane)
 			else
-				local stored = load_since()
-				local marked, ok = simul.mark_read(stored, read_pane, at, simul.activity(agent))
-				if not ok then
+				local found, changed = false, false
+				local stored = pcall(Cross.change_since, function(since)
+					local marked, ok = simul.mark_read(since, read_pane, at, simul.activity(agent))
+					found, changed = ok, ok and marked ~= since
+					return if ok then marked else since
+				end)
+				if not stored or not found then
 					return false
 				end
-				if marked ~= stored then
-					require("./lib/kv").shared(tern, SINCE_KEY, marked)
+				if changed then
 					Alert.clear(read_cx, read_pane)
 				end
 			end

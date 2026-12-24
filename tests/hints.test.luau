@@ -77,4 +77,17 @@ check("only Learning counts", Hints.counts(api)["editor|Send"] == before)
 Hints.reset(api)
 check("Start over shows every hint again", Hints.keep(CARD, "learn", Hints.counts(api)) and Hints.keep(CLOSE, "learn", Hints.counts(api)))
 
+-- A failed read is not an empty map.
+for _ = 1, Hints.LEARN do Hints.learn(api, { SEND }, { name = "enter" }, "learn") end
+local get, sets = api.kv.get, 0
+local set = api.kv.set
+api.kv.get = function(key)
+	if key == Hints.KEY then error("Too many open files") end
+	return get(key)
+end
+api.kv.set = function(key, value) sets += 1; set(key, value) end
+Hints.learn(api, { CARD }, { name = "j", text = "j" }, "learn")
+api.kv.get, api.kv.set = get, set
+check("a failed read learns nothing and forgets nothing", sets == 0 and not Hints.keep(SEND, "learn", Hints.counts(api)))
+
 T.done()

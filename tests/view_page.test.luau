@@ -34,6 +34,12 @@ Page.api = {
 	},
 	log = { warn = function(...: any) table.insert(warned, table.concat({ ... }, " ")) end },
 }
+-- An empty kv for the next case, under a new api: lib/kv.luau keeps its
+-- guards per api, and would put a write of the last case back.
+local function reset()
+	store = {}
+	Page.api = table.clone(Page.api)
+end
 
 local SETTINGS: C.Settings = {
 	sound = true,
@@ -634,7 +640,7 @@ do
 		Messages.install(api, { owns = function() return owner end }, host, Page)
 	end
 	local cx = { hosts = { send = function(_, _, data) ack = receive({ data = data }) end } }
-	store = {}
+	reset()
 	install(true)
 	Page.ask({ CWD })
 	MoveKeys.request_probes(api, { to = "/moved" })
@@ -652,10 +658,26 @@ do
 	Page.wake_probes = nil
 end
 
+-- A failed read of the probe requests adds none: the ones waiting stay.
+do
+	local waiting = { ["/waiting"] = 1 }
+	reset()
+	store = { probe_requests = waiting }
+	local get = Page.api.kv.get
+	Page.api.kv.get = function(key: string): any
+		if key == "probe_requests" then error("Too many open files") end
+		return get(key)
+	end
+	local before = #warned
+	Page.ask({ CWD })
+	Page.api.kv.get = get
+	check("a failed read keeps the probes that wait, and is logged", store.probe_requests == waiting and waiting[CWD] == nil and #warned == before + 1)
+end
+
 -- A layer's row opens the page of its folder's project, at the section
 -- that layer sums up (`page-at`, lib/health_layers.luau).
 do
-	store = {}
+	reset()
 	local ctx = ctx_of(nil)
 	local roster, hooks, log = harness(ctx)
 	Page.act(roster, "page-at", "start:" .. CWD, hooks)
@@ -672,26 +694,30 @@ do
 end
 
 do
-	store = {}
+	reset()
 	local ctx = ctx_of(nil, { pins = { other = true } })
 	local roster, hooks, log = harness(ctx)
 	check("open: another act is not the page's", not Page.act(roster, "view-agents", nil, hooks))
 	check("open: page-open opens the page", Page.act(roster, "page-open", "raven-kit", hooks) and roster.ui.page ~= nil and roster.ui.page.name == "raven-kit")
 	check("open: with no probe it asks the host for one of the primary folder", store.probe_requests ~= nil and store.probe_requests[CWD] ~= nil and roster.ui.page.asked ~= nil)
 	check("open: its own writes carry a stamp for the lost-update guard", store["probe_requests~w"] ~= nil)
+	reset()
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = probe(CWD, { at = os.time() - 60 }) } } }
 	Page.act(roster, "page-close", nil, hooks)
 	Page.act(roster, "page-open", "raven-kit", hooks)
 	check("open: a fresh probe is read and not asked for again", roster.probes ~= nil and roster.probes[CWD] ~= nil and store.probe_requests == nil)
 	Page.act(roster, "page-close", nil, hooks)
+	reset()
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = probe(CWD, { at = os.time() - Page.STALE_S - 10 }) } } }
 	Page.act(roster, "page-open", "raven-kit", hooks)
 	check("open: a probe over a day old is asked for again", store.probe_requests ~= nil and store.probe_requests[CWD] ~= nil)
 	Page.act(roster, "page-close", nil, hooks)
+	reset()
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = { at = os.time() - 60, ok = false, error = "x" } } } }
 	Page.act(roster, "page-open", "raven-kit", hooks)
 	check("open: a failed probe under RETRY_S old is not asked for again", store.probe_requests == nil)
 	Page.act(roster, "page-close", nil, hooks)
+	reset()
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = { at = os.time() - Page.RETRY_S - 10, ok = false, error = "x" } } }, probe_requests = { ["/other"] = 5 } }
 	Page.act(roster, "page-open", "raven-kit", hooks)
 	check("open: a failed probe over RETRY_S old is asked for again, keeping other folders' requests",
@@ -763,7 +789,7 @@ end
 -- The fixes --------------------------------------------------------------------------------------------------
 
 do
-	store = {}
+	reset()
 	local ctx = ctx_of("raven-kit")
 	local value = probe(CWD)
 	local roster, hooks, log = harness(ctx, { [CWD] = value })
@@ -802,7 +828,7 @@ do
 		end
 		return nil
 	end
-	store = {}
+	reset()
 	roster.probes, ctx.probes = { [CWD] = both }, { [CWD] = both }
 	local place = remove_id(both, WT .. "t1111111111") :: string
 	check("two leftovers: the second tap's place is the one the second leftover takes after the first goes", remove_id(only_second, WT .. "t2222222222") == place)
@@ -843,7 +869,7 @@ do
 	local MOUNT = "/Users/me/checkouts/kit-trash"
 	local hand = probe(CWD, { orphans = { { path = MOUNT, kind = "ovnfs-checkout", parentRepo = CWD, reason = "No pane runs the omp session that opened it, and its folder lacks some of its work",
 		checkout = { name = "kit-trash", id = "IDk", touched = "2026-12-18T15:06:35Z", files = { "lib/kit_state.luau" }, more = 2 } } } })
-	store = {}
+	reset()
 	roster.ui.page.confirm = nil
 	roster.probes, ctx.probes = { [CWD] = hand }, { [CWD] = hand }
 	local spot = remove_id(hand, MOUNT) :: string
@@ -870,7 +896,7 @@ do
 	-- same second, with the same time and note, so the page may not have drawn
 	-- again. The first leftover's old button still sends its place in the list,
 	-- which now holds the armed second leftover: that tap must queue nothing.
-	store = {}
+	reset()
 	roster.probes, ctx.probes = { [CWD] = both }, { [CWD] = both }
 	local place2 = remove_id(both, WT .. "t2222222222") :: string
 	check("two leftovers: the buttons carry the path they show", place2 ~= place)
@@ -885,11 +911,13 @@ do
 	check("the button now at that place removes the armed leftover by its own path", store.probe_actions ~= nil and #store.probe_actions == 1 and store.probe_actions[1].path == WT .. "t2222222222")
 	-- A probe that changes only the leftovers (same time, note and result)
 	-- draws the page again.
+	reset()
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = both } } }
 	roster.probes_sig = nil
 	Page.poll(roster)
 	local fewer: any = table.clone(both)
 	fewer.orphans = only_second.orphans
+	reset()
 	store = { probes_v1 = { schema = 1, projects = { [CWD] = fewer } } }
 	check("poll: a probe with other leftovers and the same time draws again", Page.poll(roster) == true)
 	roster.ui.page.confirm = nil

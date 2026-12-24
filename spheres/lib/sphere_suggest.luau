@@ -11,8 +11,7 @@ export type Suggestion = { id: string, add: Spheres.AutoAdd, sphere: string?, na
 type Dismissed = { [string]: boolean }
 type Mark = { keys: { string }, common: { string } }
 
-local function read(api: any): Dismissed
-	local raw = api.kv.get(DISMISSED)
+local function of(raw: any): Dismissed
 	local out: Dismissed = {}
 	if type(raw) == "table" then
 		for id, on in raw do
@@ -20,6 +19,10 @@ local function read(api: any): Dismissed
 		end
 	end
 	return out
+end
+
+local function read(api: any): Dismissed
+	return of(api.kv.get(DISMISSED))
 end
 
 function Suggest.use(api: any)
@@ -37,8 +40,9 @@ end
 function Suggest.dismiss(id: string, on: boolean, expected: boolean?): (boolean?, string?)
 	local api = test_api or tern
 	if api == nil then return nil, "Cannot save suggestions" end
-	local ok, current = pcall(read, api)
+	local ok, raw = Kv.fresh(api, DISMISSED)
 	if not ok then return nil, "Cannot read dismissed suggestions" end
+	local current = of(raw)
 	local before = current[id] == true
 	if expected ~= nil and before ~= expected then return nil, "The dismissal changed" end
 	if before == on then return before, nil end

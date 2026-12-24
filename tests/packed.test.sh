@@ -46,6 +46,15 @@ assert(store.probes_v1 == nil, "an absent key is not made")
 Probing.save_history("/b", { snap(2) })
 assert(history()["/a"][1].total == 1 and history()["/b"][1].total == 2, "a save keeps the other folders")
 
+-- Another process's write puts back what the key held before the last save:
+-- the next save restores that save first, then builds on it.
+local old, old_stamp = store.probe_history_v1, store["probe_history_v1~w"]
+Probing.save_history("/lost", { snap(4) })
+store.probe_history_v1, store["probe_history_v1~w"] = old, old_stamp
+Probing.save_history("/after", { snap(5) })
+assert(history()["/lost"] and history()["/lost"][1].total == 4 and history()["/after"], "a lost save is repaired before the next one")
+print("ok   probe history: a lost save is repaired before the next one builds on it")
+
 local before = store.probe_history_v1
 broken = true
 Probing.save_history("/c", { snap(3) })
@@ -53,7 +62,8 @@ assert(Probing.history("/a") == nil, "a failed read is no empty history")
 broken = false
 assert(store.probe_history_v1 == before and history()["/a"][1].total == 1, "a failed read leaves the other folders")
 
-store.probe_history_v1 = "{broken"
+-- Another writer's value, with a stamp of its own.
+store.probe_history_v1, store["probe_history_v1~w"] = "{broken", { w = "other", n = 1 }
 Probing.save_history("/c", { snap(3) })
 assert(history()["/c"][1].total == 3 and warned == 2, "a value that does not decode is logged and replaced")
 print("ok   probe history: a failed read writes nothing; a value that does not decode is replaced")
@@ -64,12 +74,15 @@ local function probes()
 	return (if type(value) == "string" then json.decode(value) else value).projects
 end
 broken_key = "probes_v1"
+local writes = 0
 for _, ending in {
 	function() Probing.store("/a", "1.0.0", nil, "x", nil) end,
 	function() Probing.settle("/a", nil, "x") end,
 	function() Probing.mark("/a", false) end,
 } do
 	store.probes_v1 = json.encode({ schema = 1, projects = { ["/a"] = { at = now, busy = true }, ["/b"] = { at = now, busy = true } } })
+	writes += 1
+	store["probes_v1~w"] = { w = "other", n = writes }
 	Probing.loaded, Probing.running = true, nil
 	broken = true
 	ending()

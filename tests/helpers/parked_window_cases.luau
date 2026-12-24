@@ -18,6 +18,14 @@ T.tern = {
 	fs = { exists = function() return false end },
 }
 
+-- Writes `key` as another window does, with a stamp of its own: lib/kv.luau
+-- would put this window's last write back over a bare change.
+local writes_of_others = 0
+local function other_wrote(key, value)
+	writes_of_others += 1
+	T.store[key], T.store[key .. "~w"] = value, { w = "other", n = writes_of_others }
+end
+
 local function check(name, ok)
 	assert(ok, name)
 	print("ok parked window: " .. name)
@@ -77,10 +85,10 @@ function T.run(api, half)
 	-- mark's time, so a dismissal inside the alert time stays dismissed
 	-- (lib/snooze.luau `dismissed_before_wake`) instead of returning each poll.
 	T.store.parked.panes["10"].seen = 120
-	T.store.background_done = { ["10"] = 150 }
+	other_wrote("background_done", { ["10"] = 150 })
 	local marked = api.parked(cx_of(infos), rows)
 	check("a done mark dismisses an unlisted pane at the mark's time", marked[1].dismissed == true and marked[1].dismissed_at == 150)
-	T.store.background_done = { ["10"] = 110 }
+	other_wrote("background_done", { ["10"] = 110 })
 	local spent = api.parked(cx_of(infos), rows)
 	check("a mark from before seen leaves it undismissed", spent[1].dismissed == nil and spent[1].dismissed_at == nil)
 	T.store.background_done = nil
@@ -92,22 +100,33 @@ function T.run(api, half)
 	local t = os.time()
 	local card = { pane = 10, state = "parked", parked = true, unlisted = true, dismissed = true, dismissed_at = t - 20, since = 100 }
 	api.set_agents({ card })
-	T.store.background_done = { ["10"] = t - 20, ["11"] = t - 30 }
+	other_wrote("background_done", { ["10"] = t - 20, ["11"] = t - 30 })
 	-- A window that lists the pane snoozed it in `since`; polls here copy that.
-	T.store.since = { ["10"] = { state = "idle", at = 100, dismissed = true, dismissed_at = t - 20, snoozed = true } }
+	other_wrote("since", { ["10"] = { state = "idle", at = 100, dismissed = true, dismissed_at = t - 20, snoozed = true } })
 	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
 	check("a Return takes the unlisted card's mark back and keeps the others", T.store.background_done["10"] == nil and T.store.background_done["11"] == t - 30)
 	check("a Return also wakes the pane's since entry", T.store.since["10"] ~= nil and T.store.since["10"].dismissed == nil and T.store.since["10"].snoozed == nil)
 	T.store.since = nil
 	card.dismissed, card.dismissed_at = true, t - 20
-	T.store.background_done = { ["10"] = t - 5 }
+	other_wrote("background_done", { ["10"] = t - 5 })
 	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
 	check("a Return judged on an earlier dismissal keeps a newer mark", T.store.background_done["10"] == t - 5 and card.dismissed == true)
 	-- A snooze from `since` (another window lists the pane) is judged on
 	-- `since`: a newer mark does not hold its wake up, and stays.
-	T.store.since = { ["10"] = { state = "idle", at = 100, dismissed = true, dismissed_at = t - 20, snoozed = true } }
+	other_wrote("since", { ["10"] = { state = "idle", at = 100, dismissed = true, dismissed_at = t - 20, snoozed = true } })
 	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
 	check("a wake of a since snooze runs past a newer mark and keeps it", T.store.since["10"].dismissed == nil and T.store.background_done["10"] == t - 5)
+	T.store.since, T.store.background_done = nil, nil
+	-- A Return with a failed read of `since` writes nothing and says why.
+	local get = T.tern.kv.get
+	card.dismissed, card.dismissed_at = true, t - 20
+	other_wrote("background_done", { ["10"] = t - 20 })
+	other_wrote("since", { ["10"] = { state = "idle", at = 100, dismissed = true, dismissed_at = t - 20, snoozed = true }, ["11"] = { state = "idle", at = 1 } })
+	local stored = T.store.since
+	T.tern.kv.get = function(k) if k == "since" then error("Too many open files") end return get(k) end
+	local ok, why = pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, nil)
+	T.tern.kv.get = get
+	check("a Return with a failed read keeps the stored times and raises", not ok and T.store.since == stored and string.find(tostring(why), "since") ~= nil)
 	T.store.since, T.store.background_done = nil, nil
 	local _, unread = api.parked(cx_of(infos, true), rows)
 	check("when the window cannot read its panes, the stored list stands", unread[7] == true and unread[8] == true)

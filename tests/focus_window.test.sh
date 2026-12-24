@@ -50,6 +50,7 @@ return {
  dismiss=dismiss,restart_outdated=restart_outdated,
  restart_reader=function(named,read,polled) real_verbs.agent=read; return Cross.restart_reader(named,polled) end,
  change_setting=change_setting,
+ poll=poll,agents=function() return agents end,
  finished=T.events.agent_finished,
 }
 end

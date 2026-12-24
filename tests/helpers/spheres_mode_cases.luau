@@ -681,6 +681,7 @@ function Cases.run(R)
 	J.set(foreign, "dismiss", "other-suggestion")
 	table.insert(J.get(stored, "steps").items, foreign)
 	H.values.spheres_undo_v1 = J.encode(stored)
+	H.values["spheres_undo_v1~w"] = { w = "other", n = 1 }
 	local before_push = H.values.spheres_undo_v1
 	act("sph:discover", "none")
 	persist()
@@ -688,8 +689,21 @@ function Cases.run(R)
 	for _, row in stored_steps() do table.insert(ids, J.get(row, "id")) end
 	check("a step keeps the one another VM wrote before it", #ids == 3 and ids[2] == "other-vm-1")
 	H.values.spheres_undo_v1 = before_push
+	H.values["spheres_undo_v1~w"] = { w = "other", n = 2 }
 	draw()
 	check("a write from another process that had not read the new step does not drop it", #stored_steps() == 3 and #st.undo == 3)
+	-- A failed read of the stored list is not an empty list.
+	local kept_steps, kv_get = H.values.spheres_undo_v1, H.tern.kv.get
+	H.tern.kv.get = function(k)
+		if k == "spheres_undo_v1" then error("Too many open files") end
+		return kv_get(k)
+	end
+	act("sph:discover", "git")
+	persist()
+	check("a failed read keeps the stored Undo steps", H.values.spheres_undo_v1 == kept_steps)
+	H.tern.kv.get = kv_get
+	draw()
+	check("the step made meanwhile goes in once kv reads again", #stored_steps() == 4 and #st.undo == 4)
 	act("sph:cancel")
 	patch(function(tree) J.del((node_named(tree, "lab")), "discover") end)
 	finished_move("move-2")

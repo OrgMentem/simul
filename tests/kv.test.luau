@@ -391,4 +391,94 @@ do
 		getmetatable(writable) == nil and writable.task == child and stored[1] == "one" and writable[1] == "two")
 end
 
+-- Kv.change: a read, a change and a write of a shared key.
+local function add(name: string): (any) -> any
+	return function(current: any): any
+		local out = if type(current) == "table" then current else {}
+		out[name] = true
+		return out
+	end
+end
+
+do
+	local api, store, sets = fake()
+	store.map = { a = true, b = true }
+	local get = api.kv.get
+	api.kv.get = function(key: string): any
+		if key == "map" then error("Too many open files") end
+		return get(key)
+	end
+	local ok, why = Kv.change(api, "map", add("c"))
+	check("change: a failed read writes nothing and says why",
+		not ok and why ~= nil and #sets == 0 and store.map.a and store.map.b and store.map.c == nil)
+end
+
+do
+	local api, store = fake()
+	Kv.shared(api, "map", { old = true })
+	local old_map, old_stamp = store.map, store["map~w"]
+	Kv.shared(api, "map", { moved = true })
+	-- Another process's whole-file write puts the old pair back.
+	store.map, store["map~w"] = old_map, old_stamp
+	local got: any
+	Kv.change(api, "map", function(current: any): any
+		got = current.moved
+		return add("c")(current)
+	end)
+	check("change: a put-back value is repaired before `put` sees it", got == true and store.map.moved and store.map.c and store.map.old == nil)
+	check("change: the repair is reported by the next check", table.concat(Kv.check(api, NOW), ",") == "map")
+end
+
+do
+	local api, store, sets = fake()
+	store.map = { a = true }
+	local ok = Kv.change(api, "map", function(): any return Kv.KEEP end)
+	check("change: KEEP writes nothing", ok and #sets == 0 and store.map.a)
+	check("change: nil deletes the key", Kv.change(api, "map", function(): any return nil end) and store.map == nil)
+end
+
+do
+	-- Another window's stamp ends the guard: its value is not repaired over.
+	local api, store = fake()
+	local other = { kv = api.kv }
+	Kv.shared(api, "map", { mine = true })
+	Kv.shared(other, "map", { theirs = true })
+	Kv.change(api, "map", add("c"))
+	check("change: a superseded guard is not repaired over another window's write",
+		store.map.theirs and store.map.c and store.map.mine == nil)
+end
+
+do
+	-- The repair's write fails: nothing new is written and the guard stays.
+	local api, store = fake()
+	Kv.shared(api, "map", { old = true })
+	local old_map, old_stamp = store.map, store["map~w"]
+	Kv.shared(api, "map", { moved = true })
+	store.map, store["map~w"] = old_map, old_stamp
+	local set = api.kv.set
+	api.kv.set = function() error("disk full") end
+	local ok = Kv.change(api, "map", add("c"))
+	check("change: a failed repair writes nothing", not ok and store.map.old and store.map.c == nil)
+	api.kv.set = set
+	Kv.check(api, NOW)
+	check("change: and does not lose the guard", store.map.moved and store.map.old == nil)
+end
+
+do
+	local api, store = fake()
+	local reads = 0
+	local get = api.kv.get
+	api.kv.get = function(key: string): any
+		reads += 1
+		return get(key)
+	end
+	store.map = 1
+	Kv.fresh(api, "map")
+	check("fresh: a key this VM holds no guard for is read once", reads == 1)
+	Kv.shared(api, "map", 2)
+	reads = 0
+	local ok, value = Kv.fresh(api, "map")
+	check("fresh: a guarded key that holds the write costs one read of the value and one of its stamp", ok and value == 2 and reads == 2)
+end
+
 T.done()

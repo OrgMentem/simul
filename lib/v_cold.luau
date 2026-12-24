@@ -85,12 +85,12 @@ end
 -- The counters in Settings › Replies (Cold cache): sends with the idle summary and no
 -- plan, the ones Simul asked about, and the recommendations taken.
 local function count(shown: number, accepted: number, sends: number)
-	local raw = get(Cold.COUNTS_KEY)
-	local before = if type(raw) == "table" then raw else {}
 	local function n(v: any): number return if type(v) == "number" then v else 0 end
-	Kv.shared(tern, Cold.COUNTS_KEY, {
-		shown = n(before.shown) + shown, accepted = n(before.accepted) + accepted, sends = n(before.sends) + sends,
-	})
+	local stored, why = Kv.change(tern, Cold.COUNTS_KEY, function(raw: any): any
+		local before = if type(raw) == "table" then raw else {}
+		return { shown = n(before.shown) + shown, accepted = n(before.accepted) + accepted, sends = n(before.sends) + sends }
+	end)
+	if not stored then tern.log.warn("simul: cannot count a cold return", tostring(why)) end
 end
 
 local function restore_text(roster: any, pane: number, text: string)
@@ -645,10 +645,13 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		s.plan[pane] = plan_for(f, way)
 		s.pop[pane] = nil
 	elseif act == "cold-set" then
-		local settings = Cold.settings(get(Cold.SETTINGS_KEY))
 		local name, choice = string.match(value or "", "^(%a+):(.+)$")
-		if name ~= nil then (settings :: any)[name] = tonumber(choice) or choice end
-		Kv.shared(tern, Cold.SETTINGS_KEY, Cold.settings(settings))
+		local stored = Kv.change(tern, Cold.SETTINGS_KEY, function(raw: any): any
+			local settings = Cold.settings(raw)
+			if name ~= nil then (settings :: any)[name] = tonumber(choice) or choice end
+			return Cold.settings(settings)
+		end)
+		if not stored then roster.ui.notice = { text = "Could not save the cold cache setting, try again.", expires = os.time() + 4 } end
 	else return false end
 	return true
 end

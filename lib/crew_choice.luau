@@ -20,7 +20,8 @@ function CrewChoice.save(api: any, list: C.List?, agent: C.Agent, leaving: boole
 		return false
 	end
 	local key = C.report_key(agent.omp_session :: string)
-	local ok, raw = pcall(api.kv.get, key)
+	local Kv = require("./kv")
+	local ok, raw = Kv.fresh(api, key)
 	if not ok then
 		notice("Could not read the crew choice, try again")
 		return false
@@ -49,7 +50,7 @@ function CrewChoice.save(api: any, list: C.List?, agent: C.Agent, leaving: boole
 	-- Rounded up: a choice must order after a lineage stamped in the same second.
 	local row = { reports_to = if leaving then "user" else "parent", at = os.time() + 1,
 		cancelled = if #cancelled > 0 then cancelled else nil }
-	if not pcall(require("./kv").shared, api, key, row) then
+	if not pcall(Kv.shared, api, key, row) then
 		notice("Could not save the crew change")
 		return false
 	end

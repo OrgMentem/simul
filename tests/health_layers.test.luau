@@ -23,6 +23,12 @@ Page.api = {
 	},
 	log = { warn = function(...: any) end },
 }
+-- An empty kv for the next case, under a new api: lib/kv.luau keeps its
+-- guards per api, and would put a write of the last case back.
+local function reset()
+	store = {}
+	Page.api = table.clone(Page.api)
+end
 
 local NOW = 1000000
 local CWD = "/work/dev/ledger"
@@ -186,7 +192,7 @@ end
 
 do
 	local ui = {} :: any
-	store = {}
+	reset()
 	local folders: { string } = {}
 	for i = 1, 8 do table.insert(folders, "/work/p" .. i) end
 	table.insert(folders, "/private/tmp/q")
@@ -205,7 +211,7 @@ do
 	check("ask: a fresh or running probe is not asked for", first["/work/p1"] == nil and first["/work/p3"] == nil)
 	check("ask: macOS's /private/tmp folder finds its /tmp probe", first["/tmp/q"] == nil and first["/private/tmp/q"] == nil)
 	check("ask: at most ASK_MAX at a time", n == HealthLayers.ASK_MAX, tostring(n))
-	store = {}
+	reset()
 	HealthLayers.ask(ui, probes, NOW + 1, true)
 	check("ask: nothing more while the batch is on its way (the host clears the map it reads)", store.probe_requests == nil)
 	for cwd in first do probes[cwd] = { at = NOW + 2, ok = true } end
@@ -222,7 +228,7 @@ do
 	for cwd in second do probes[cwd] = { at = NOW + 4, ok = true } end
 	local failed_at = NOW + 5
 	probes["/work/p1"] = { at = failed_at, ok = false, error = "omp took too long" }
-	store = {}
+	reset()
 	HealthLayers.ask(ui, probes, failed_at + Page.RETRY_S - 1, true)
 	check("ask: a failed read is not asked for again at once", store.probe_requests == nil)
 	HealthLayers.ask(ui, probes, failed_at + Page.RETRY_S + 1, true)
@@ -236,7 +242,7 @@ end
 
 do
 	local now = NOW + 3 * HealthLayers.BATCH_S
-	store = {}
+	reset()
 	local a, b, c = {} :: any, {} :: any, {} :: any
 	local function folders(prefix: string): { string }
 		local out = {}
@@ -247,7 +253,7 @@ do
 	HealthLayers.HEALTH.answer({ ui = a, folders = a_folders, now = now })
 	HealthLayers.ask(a, {}, now, true)
 	local first: { [string]: any } = store.probe_requests or {}
-	store = {} -- The host took A's batch and filled the rest of its queue with page probes.
+	reset() -- The host took A's batch and filled the rest of its queue with page probes.
 	HealthLayers.CONTEXT.answer({ ui = b, folders = b_folders, now = now })
 	HealthLayers.ask(b, {}, now, true)
 	local second: { [string]: any } = store.probe_requests or {}
@@ -280,13 +286,13 @@ end
 do
 	local now = NOW + 10 * HealthLayers.BATCH_S
 	local a, b = {} :: any, {} :: any
-	store = {}
+	reset()
 	HealthLayers.HEALTH.answer({ui = a, now = now, folders = {
 		"/turn/a1", "/turn/a2", "/turn/a3", "/turn/a4", "/turn/a5", "/turn/a6", "/turn/a7", "/turn/a8",
 	}})
 	HealthLayers.ask(a, {}, now, true)
 	local first: { [string]: any } = store.probe_requests or {}
-	store = {}
+	reset()
 	HealthLayers.ask(a, {}, now + 1, true)
 	HealthLayers.HEALTH.answer({ui = b, now = now, folders = {"/turn/b1", "/turn/b2", "/turn/b3", "/turn/b4"}})
 	HealthLayers.ask(b, {}, now + 1, true)

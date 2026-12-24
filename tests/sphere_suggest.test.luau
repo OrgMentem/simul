@@ -79,6 +79,7 @@ assert(#shown == 3)
 for _, suggestion in shown do assert(suggestion.id ~= notes.id) end
 -- A later write from another VM must survive Undo of this one dismissal.
 data[key] = table.freeze({ [notes.id] = true, elsewhere = true, later = true })
+data[Kv.stamp_key(key)] = { w = "other", n = 1 }
 local changed, why = Suggest.dismiss(notes.id, true, false)
 assert(changed == nil and why ~= nil and data[key].later, "reject a stale undo guard")
 assert(Suggest.dismiss(notes.id, previous, true) == true)

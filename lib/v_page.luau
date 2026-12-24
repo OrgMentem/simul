@@ -519,9 +519,7 @@ export type Hooks = {
 -- Kv.shared): `put` gets the map now and returns the one to write.
 local function append(key: string, put: (current: any) -> any)
 	local api = Page.api or tern
-	local ok, current = pcall(api.kv.get, key)
-	local next_value = put(if ok then current else nil)
-	local written, err = pcall(require("./kv").shared, api, key, next_value)
+	local written, err = require("./kv").change(api, key, put)
 	if not written then
 		api.log.warn("simul page: cannot write " .. key, tostring(err))
 	end

@@ -209,14 +209,16 @@ end
 function Keys.apply(api, r)
 	local issues = {}
 	for _, key in { C.RUN_CMDS_KEY, C.RUN_PINS_KEY, "probe_history_v1", "probes_v1", "settings" } do
-		-- The probe keys may be packed (lib/packed.luau). A raise of kv.get ends
-		-- the step, so that it runs again.
-		local raw
+		-- A lost write of this window goes back first (Packed.raw, the read of a
+		-- writer): the rekey builds on it. The probe keys may be packed
+		-- (lib/packed.luau). A read that raises ends the step, so that it runs
+		-- again.
 		local packed = key == "probe_history_v1" or key == "probes_v1"
+		local raw
 		if packed then
 			raw = Packed.read(api, key)
 		else
-			raw = api.kv.get(key)
+			raw = Packed.raw(api, key)
 		end
 		if type(raw) ~= "table" then continue end
 		local next_value
@@ -241,9 +243,12 @@ function Keys.apply(api, r)
 end
 
 function Keys.request_probes(api, r)
-	local requests = api.kv.get("probe_requests") or {}
-	requests[r.to] = os.time()
-	Kv.shared(api, "probe_requests", requests)
+	local stored, why = Kv.change(api, "probe_requests", function(raw)
+		local requests = raw or {}
+		requests[r.to] = os.time()
+		return requests
+	end)
+	if not stored then error(why, 0) end
 	api.timer(0, require("./move_messages").probes)
 end
 

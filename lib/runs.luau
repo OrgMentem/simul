@@ -322,10 +322,16 @@ local function start(cx: any, p: any): (boolean, string?)
 	return launch(cx, p)
 end
 
--- Your own commands, by folder (kv `run_cmds_v1`).
-local function own(): { [string]: any }
-	local ok, raw = pcall(tern.kv.get, C.RUN_CMDS_KEY)
-	return if ok and type(raw) == "table" then raw else {}
+-- Changes your own commands of `cwd` (kv `run_cmds_v1`, by folder). Nothing
+-- is written while a folder move rekeys them, as for a pin (`pin`).
+local function change_own(cwd: string, put: ({ any }) -> { any }): (boolean, string?)
+	if Move.rekey_pending() then return false, "A folder move is updating your commands. Try again when it ends." end
+	return Kv.change(tern, C.RUN_CMDS_KEY, function(raw: any): any
+		local all = if type(raw) == "table" then raw else {}
+		local kept = put(if type(all[cwd]) == "table" then all[cwd] else {})
+		all[cwd] = if #kept > 0 then kept else nil
+		return all
+	end)
 end
 
 -- `name: command`, or a bare command named by its first two words.
@@ -356,41 +362,39 @@ local function add(cx: any, p: any): (boolean, string?)
 			if later ~= nil then pcall(function() later:toast("error", "Simul cannot run that command", "One line, with no tab or escape") end) end
 			return
 		end
-		local all = own()
-		local list = if type(all[cwd]) == "table" then all[cwd] else {}
-		local kept = {}
-		for _, c in list do
-			if type(c) == "table" and c.label ~= label then table.insert(kept, c) end
-		end
-		table.insert(kept, { label = label, cmd = cmd })
-		all[cwd] = kept
-		Kv.shared(tern, C.RUN_CMDS_KEY, all)
+		local stored, why = change_own(cwd, function(list: { any }): { any }
+			local kept = {}
+			for _, c in list do
+				if type(c) == "table" and c.label ~= label then table.insert(kept, c) end
+			end
+			table.insert(kept, { label = label, cmd = cmd })
+			return kept
+		end)
+		if not stored and later ~= nil then pcall(function() later:toast("error", "Simul did not save that command", why) end) end
 	end)
 	return true, nil
 end
 
 local function forget(p: any): (boolean, string?)
-	local all = own()
 	local cwd = p.cwd
-	if type(cwd) ~= "string" or type(all[cwd]) ~= "table" then return true, nil end
-	local kept = {}
-	for _, c in all[cwd] do
-		if type(c) == "table" and c.label ~= p.label then table.insert(kept, c) end
-	end
-	all[cwd] = if #kept > 0 then kept else nil
-	Kv.shared(tern, C.RUN_CMDS_KEY, all)
-	return true, nil
+	if type(cwd) ~= "string" then return true, nil end
+	return change_own(cwd, function(list: { any }): { any }
+		local kept = {}
+		for _, c in list do
+			if type(c) == "table" and c.label ~= p.label then table.insert(kept, c) end
+		end
+		return kept
+	end)
 end
 
 -- Your pins as kv holds them now, ready to change; nil when kv cannot
--- be read. `Kv.check` first: when another process's write lost a folder
+-- be read. `Kv.fresh`: when another process's write lost a folder
 -- move's rekey that this window made (lib/move_keys.luau), it puts the
 -- rekey back before a pin builds on the older value. A move that another
 -- Tern window ran keeps its guard there, where this window cannot see it;
 -- `pin` waits for the move to end instead.
 local function pins_now(): { [string]: { string } }?
-	pcall(Kv.check, tern)
-	local ok, raw = pcall(tern.kv.get, C.RUN_PINS_KEY)
+	local ok, raw = Kv.fresh(tern, C.RUN_PINS_KEY)
 	if not ok then return nil end
 	return if type(raw) == "table" then raw else {}
 end

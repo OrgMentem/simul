@@ -1176,7 +1176,7 @@ for _, form in { "table", "packed" } do
 	assert(probes("probe_history_v1")[TO][1].at == 3)
 	assert(type(data.probes_v1) == "string" and type(data.probe_history_v1) == "string")
 	-- A value that does not decode has no path to move.
-	data.probes_v1 = "{broken"
+	data.probes_v1, data["probes_v1~w"] = "{broken", { w = "other", n = 1 }
 	assert(#Keys.apply(api, move) == 1 and data.probes_v1 == "{broken")
 	-- A read that fails ends the step, which then runs again.
 	local get = api.kv.get

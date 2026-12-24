@@ -285,6 +285,8 @@ do
 	store[C.runs_key("main")] = { rev = 1, runs = {
 		{ id = "7-docs", cwd = "/p", key = "docs", label = "docs", cmd = "zensical serve", pane = 7, started = 1, status = "running" },
 	} }
+	-- Tern polls a window before it has joined its daemon: pane 9 is not there yet.
+	local attached, closed = false, false
 	local answers: { any } = {}
 	local calls: { { string } } = {}
 	local clock = 0
@@ -494,6 +496,42 @@ do
 	store.folder_moves_v1 = {}
 	check("pins: a pin writes once the move ended", Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:c", on = true }) == true
 		and table.concat(store.run_pins_v1["/w/x"], ",") == "npm:a,npm:b,npm:c", pins())
+
+	-- Your own commands: a failed read is not an empty map, a lost rekey is
+	-- put back first, and none are written while a move rekeys them.
+	local toasts: { string } = {}
+	local typed = "lint: make lint"
+	local pcx: any = { window_key = function() return "main" end,
+		prompt = function() return { next = function(_self: any, done: (string?, string?, any) -> ())
+			done(typed, nil, { toast = function(_t: any, _level: string, title: string) table.insert(toasts, title) end })
+		end } end }
+	local function cmds(): string return encode(store.run_cmds_v1) end
+	store.run_cmds_v1 = { ["/w/a"] = { { label = "docs", cmd = "zensical serve" } }, ["/w/x"] = { { label = "test", cmd = "make test" } } }
+	local held_cmds = store.run_cmds_v1
+	local get = api.kv.get
+	api.kv.get = function(k: string): any
+		if k == "run_cmds_v1" then error("Too many open files") end
+		return get(k)
+	end
+	Runs.act(pcx, { op = "add", cwd = "/w/x" })
+	check("commands: a failed read adds nothing, keeps every folder's commands and says so",
+		store.run_cmds_v1 == held_cmds and #toasts == 1, cmds())
+	local ok_forget = Runs.act(pcx, { op = "forget", cwd = "/w/x", label = "test" })
+	check("commands: nor does it forget one", ok_forget == false and store.run_cmds_v1 == held_cmds, cmds())
+	api.kv.get = get
+	moving({ disk = { outcome = "success" } })
+	Runs.act(pcx, { op = "add", cwd = "/w/x" })
+	ok_forget = Runs.act(pcx, { op = "forget", cwd = "/w/x", label = "test" })
+	check("commands: nothing is written while a folder move may still rekey them",
+		ok_forget == false and store.run_cmds_v1 == held_cmds and #toasts == 2, cmds())
+	store.folder_moves_v1 = {}
+	Kv.shared(api, "run_cmds_v1", held_cmds)
+	local old_cmds, old_cmd_stamp = store.run_cmds_v1, store["run_cmds_v1~w"]
+	Kv.shared(api, "run_cmds_v1", { ["/w/moved"] = { { label = "docs", cmd = "zensical serve" } } })
+	store.run_cmds_v1, store["run_cmds_v1~w"] = old_cmds, old_cmd_stamp
+	Runs.act(pcx, { op = "add", cwd = "/w/x" })
+	check("commands: a command added after a lost rekey keeps the rekey",
+		store.run_cmds_v1["/w/a"] == nil and store.run_cmds_v1["/w/moved"] ~= nil and store.run_cmds_v1["/w/x"][1].label == "lint", cmds())
 	getfenv(Move.active_fence).tern = nil
 	getfenv(Runs.act).tern = nil
 end

@@ -399,6 +399,25 @@ do
 		if saved ~= nil then Fake.text(saved) else "")
 end
 
+-- The cold cache settings: a failed read is not the defaults.
+do
+	local roster, _, _, _, _, _, store = make()
+	local key = "cold_settings_v1"
+	store[key] = { cost = 2, ask = "follow" }
+	local held = store[key]
+	local api = getfenv(V.act).tern
+	local get = api.kv.get
+	api.kv.get = function(k)
+		if k == key then error("Too many open files") end
+		return get(k)
+	end
+	V.act(roster, "cold-set", "cost:5", function() end)
+	api.kv.get = get
+	check("a failed read keeps the cold cache settings and says so", store[key] == held and held.cost == 2 and roster.ui.notice ~= nil)
+	V.act(roster, "cold-set", "cost:5", function() end)
+	check("with kv read again, the pick is saved over the other settings", store[key].cost == 5 and store[key].ask == "follow")
+end
+
 -- The open card while a send is held: no row of its own. The reply field
 -- shows the step, and the quick row stays in place, inert.
 do

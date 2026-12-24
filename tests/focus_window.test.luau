@@ -65,6 +65,13 @@ local held={owner="other",at=100,dir="/tmp",n=0,rev=1,merged_at=100,merged_until
 assert(R.lease_step(held,"g",101,2,4)=="take","visible queue wins independently of merged freshness")
 assert(R.lease_merged_fresh(held,101) and not R.lease_merged_fresh(held,121),"merged read freshness fence stays intact")
 Spheres.which=which
+-- Writes `key` as another window does, with a stamp of its own: lib/kv.luau
+-- would put this window's last write back over a bare change.
+local writes_of_others = 0
+local function other_wrote(key, value)
+ writes_of_others += 1
+ T.store[key], T.store[key .. "~w"] = value, { w = "other", n = writes_of_others }
+end
 function T.run(api)
  api.setup(T.agents,F)
  do
@@ -289,7 +296,7 @@ function T.run(api)
  -- There was one slot left when both pages opened. Only the first save gets it.
  local paths={}
  for i=1,C.LIMIT.logos-1 do paths["old"..i]="/old.png" end
- T.store.settings={logos=paths}
+ other_wrote("settings",{logos=paths})
  api.change_setting(cx,"appearance",first)
  saved=T.store.settings
  assert(not pcall(api.change_setting,cx,"appearance",second) and writes==5 and T.store.settings==saved
@@ -299,7 +306,7 @@ function T.run(api)
  assert(writes==7 and T.store.settings.logos.second=="/two.png","clearing a path frees a slot")
  -- Roster A edits the name. Roster B selects an icon for the same project
  -- from its older page. Neither page claims the other's fields.
- T.store.settings={logos=table.freeze({same="~/saved.png"}),unknown="untouched"}
+ other_wrote("settings",{logos=table.freeze({same="~/saved.png"}),unknown="untouched"})
  local a={project="same",label="Name from A"}
  local b={project="same",kind="icon",icon="terminal"}
  api.change_setting(cx,"appearance",a)
@@ -393,6 +400,58 @@ function T.run(api)
   T.store[C.BLOCKS_KEY],T.store[out],T.store[ack],T.store[list],T.store[C.closed_key("main")]=nil,nil,nil,nil,nil
   T.tern.now=clock
   print("ok production: wind_down keeps a moved roster's outbox and clears a closed one's at list_stale_s")
+ end
+ do
+  local focus_poll=F.poll
+  F.poll=function() end
+  -- A failed read of `since` is not an empty map (lib/kv.luau): the times,
+  -- dismissals and snoozes of every agent stay as they are.
+  local get,set=T.tern.kv.get,T.tern.kv.set
+  local broken,writes=false,0
+  T.tern.kv.get=function(k) if broken and k=="since" then error("Too many open files") end return get(k) end
+  T.tern.kv.set=function(k,v) if k=="since" then writes+=1 end set(k,v) end
+  local pcx={window_key=function() return "main" end,session={focused=function() return nil end,pane=function() return nil end,
+   panes=function() return {} end,surface=function() return nil end}}
+  local now=os.time()
+  other_wrote("since",{["1"]={state="waiting_input",at=now-50,seen=now,dismissed=true,dismissed_at=now-40},
+   ["2"]={state="waiting_input",at=now-90,seen=now,dismissed=true,dismissed_at=now-80,snoozed=true}})
+  local stored=T.store.since
+  broken=true
+  api.poll(pcx)
+  assert(writes==0 and T.store.since==stored,"a first poll with a failed read writes no times")
+  broken=false
+  api.poll(pcx)
+  local function agent(pane) for _,a in api.agents() do if a.pane==pane then return a end end return nil end
+  assert(agent(1).dismissed==true and agent(2).snoozed==true)
+  stored,writes=T.store.since,0
+  broken=true
+  api.poll(pcx)
+  assert(writes==0 and T.store.since==stored,"a failed read writes no times")
+  assert(agent(1).dismissed==true and agent(2).snoozed==true,"and the poll keeps the last good dismissals and snoozes")
+  api.finished({pane=1,result="done"},pcx)
+  assert(writes==0 and T.store.since==stored,"nor does a finished turn")
+  broken=false
+  -- Another process's write puts back what a key held before this window's
+  -- write: the next change restores the write first, then builds on it.
+  local Kv=api.kv
+  local function lose(key,value)
+   local old,old_stamp=T.store[key],T.store[key.."~w"]
+   Kv.shared(T.tern,key,value)
+   T.store[key],T.store[key.."~w"]=old,old_stamp
+  end
+  local snoozed=table.clone(T.store.since)
+  snoozed["9"]={state="idle",at=now-5,seen=now,dismissed=true,snoozed=true}
+  lose("since",snoozed)
+  api.finished({pane=1,result="done"},pcx)
+  assert(T.store.since["9"].snoozed==true and T.store.since["1"].result=="done","a finished turn keeps a lost snooze")
+  local moved=table.clone(T.store.settings)
+  moved.logos={ledger="/q/ledger/logo.png"}
+  lose("settings",moved)
+  api.change_setting(cx,"pins",{ledger=true})
+  assert(T.store.settings.logos.ledger=="/q/ledger/logo.png" and T.store.settings.pins.ledger,"a setting change keeps a lost rekey")
+  T.tern.kv.get,T.tern.kv.set=get,set
+  F.poll=focus_poll
+  print("ok production: a failed read of since writes nothing")
  end
  print("focus production window callers passed")
 end

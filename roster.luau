@@ -6947,8 +6947,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(value)
 		if pane ~= nil then
 			local Background = require("./lib/background")
-			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, pane, os.time()))
+			if not require("./lib/kv").change(tern, Background.DONE_KEY, function(raw) return Background.mark_done(raw, pane, os.time()) end) then
+				notice(roster, "Could not mark the agent done, try again")
+			end
 		end
 	elseif act == "closed-toggle" then
 		-- Find's "+N closed" chip (lib/v_row.luau). Off holds until the search

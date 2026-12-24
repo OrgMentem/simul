@@ -514,9 +514,10 @@ end
 local function chips(agent: C.Agent, it: Asks.Item, picks: { [number]: string }, typed: { [number]: string }?): any
 	local set = if picks[it.n] == "set" then Asks.members(it, (typed or {})[it.n] or "") or {} else {}
 	local kids: { any } = {}
+	local turn = Asks.turn_key(agent)
 	for _, c in Asks.choices(it) do
 		local on = if c.toggle then set[c.option :: number] == true else picks[it.n] == c.id
-		local act = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, c.id)
+		local act = string.format("ask-pick=%d:%d:%s:%s", agent.pane, it.n, c.id, turn)
 		local writes = c.id == "answer" or c.id == "fails"
 		local title = (if on then "Picked: a tap takes it back · " else "Puts in the field: ") .. Asks.words(it) .. ": " .. (if c.id == "answer" then "(you write)" else Asks.word(it, c.id) or c.label)
 			.. (if c.rec then " · the agent recommends it" else "")
@@ -580,7 +581,7 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 			key = "a",
 			class = "ar-mk-pick is-on",
 			title = "Take this answer back",
-			actions = { click = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, pick) },
+			actions = { click = string.format("ask-pick=%d:%d:%s:%s", agent.pane, it.n, pick, Asks.turn_key(agent)) },
 		}, { U.icon("check"), U.text("ar-mk-pick-l", Asks.label(it, pick, typed[it.n]), "l") }))
 		table.insert(kids, U.div("ar-mk-top", top, "top"))
 		return U.div("ar-mk-item is-done", kids, "i" .. it.n)

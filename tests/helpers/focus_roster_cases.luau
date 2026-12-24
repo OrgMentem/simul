@@ -1145,7 +1145,7 @@ function Cases.form_states(R)
 		rr.forms[104]=store
 		F.show(store,aa)
 		rr.ui.editing=104
-		rr.ui.answer_input={pane=104,question=aa.dialog.question,key="f3"}
+		rr.ui.answer_input={pane=104,question=aa.dialog.question,key="f3",seed=aa.dialog.live.fields[3].value}
 		local draft=Reply.draft(rr.ui,aa,os.time())
 		TextEdit.set(draft.buf,aa.dialog.live.fields[3].value)
 		return rr,store,draft

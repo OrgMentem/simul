@@ -279,12 +279,12 @@ function Asks.pick_key(it: Item, k: number): string?
 	return hex(it.quote .. "\0" .. o)
 end
 
--- What the bar's "done" for a sign-in names, so a tap that comes after the
--- card asks another sign-in sends nothing: the sign-in's words, when its turn
--- began (`turn_started`, from the transcript) and two sums of the reply's
--- text, which tell two turns that ask in the same words apart (the state
--- time alone does not: a turn that ends between two polls keeps it); in hex.
-function Asks.signin_key(agent: C.Agent, it: Item): string
+-- What tells one turn from the next: when it began (`turn_started`, from the
+-- transcript) and two sums of the reply's text, which tell two turns that ask
+-- in the same words apart (the state time alone does not: a turn that ends
+-- between two polls keeps it). A chip's act names it, so a tap that comes
+-- after the card shows another turn writes nothing.
+local function turn_words(agent: C.Agent): string
 	local a, b = 0, 0
 	local text = agent.text or ""
 	for i = 1, #text do
@@ -292,7 +292,18 @@ function Asks.signin_key(agent: C.Agent, it: Item): string
 		a = (a * 31 + c) % 4294967296
 		b = (b * 131 + c) % 4294967291
 	end
-	return hex(table.concat({ it.quote, it.need or "", tostring(agent.turn_started or ""), string.format("%08x%08x", a, b) }, "\0"))
+	return string.format("%s\0%08x%08x", tostring(agent.turn_started or ""), a, b)
+end
+
+function Asks.turn_key(agent: C.Agent): string
+	return hex(turn_words(agent))
+end
+
+-- What the bar's "done" for a sign-in names, so a tap that comes after the
+-- card asks another sign-in sends nothing: the sign-in's words and its turn's
+-- (`turn_words`), in hex.
+function Asks.signin_key(agent: C.Agent, it: Item): string
+	return hex(table.concat({ it.quote, it.need or "", turn_words(agent) }, "\0"))
 end
 
 -- The words an answer puts in the reply; nil for an id the request does

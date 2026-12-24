@@ -10,8 +10,9 @@
 -- the form as omp does (`check`); with no error it sends the fields it
 -- changed (`target`) as one `answer` record, and the window brings omp's form
 -- to them and presses Submit (lib/ask.luau `Ask.converge`). omp's Submit is
--- the last check: a refusal drops the store, and the card shows omp's form,
--- which then holds the card's answers and omp's errors.
+-- the last check: a refusal with errors on omp's fields drops the store, and
+-- the card shows omp's form, which then holds the card's answers. Any other
+-- refusal keeps the store for another Submit.
 --
 -- Pure apart from `FormAnswers.source`, which the roster sets: the whole form
 -- of the pane's open ask (lib/transcript.luau `Transcript.ask_form`, or the
@@ -576,21 +577,30 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 	return true
 end
 
--- What tells one form from another: its tabs, and each field's name, kind and
--- options (a parse of the same `html` gives the same key).
+-- What tells one form from another: its tabs and their text, and each field's
+-- name, words, kind and options (a parse of the same `html` gives the same
+-- key).
 local function key_of(spec: Form.Spec): string
 	local parts: { string } = {}
 	for _, tab in spec.tabs do
 		table.insert(parts, tab.label)
+		table.insert(parts, table.concat(tab.texts, "\3"))
 	end
 	for _, field in spec.fields do
 		local options: { string } = {}
 		for _, option in field.options do
 			table.insert(options, option.label)
 		end
-		table.insert(parts, table.concat({ field.name, field.kind, table.concat(options, "\3") }, "\2"))
+		table.insert(parts, table.concat({ field.name, field.label, field.question, field.kind, table.concat(options, "\3") }, "\2"))
 	end
 	return table.concat(parts, "\1")
+end
+
+-- The ask a dialog's card belongs to: its root id (nil when the card is too
+-- large to copy; then `key_of` tells forms apart).
+local function ask_of(dialog: C.Dialog?): string?
+	local tree = if dialog ~= nil then dialog.tree else nil
+	return if type(tree) == "table" and type(tree.id) == "string" then tree.id else nil
 end
 
 -- A store of the form the pane shows (`dialog`, as the list read it), from the
@@ -714,6 +724,9 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			value.own, value.other = change.text, other
 			if field.kind == "one" and other then
 				table.clear(value.picks)
+			elseif field.kind == "one" and next(value.picks) == nil and not entry.pane.other then
+				-- omp cannot clear a radio: the card shows what omp keeps.
+				entry.edit = nil
 			end
 		else
 			return nil
@@ -787,9 +800,7 @@ function FormAnswers.target(state: State): Target
 			end
 		end
 	end
-	local tree = if state.truth ~= nil then state.truth.tree else nil
-	local ask = if type(tree) == "table" and type(tree.id) == "string" then tree.id else nil
-	return { ask = ask, tabs = tabs, fields = fields }
+	return { ask = ask_of(state.truth), tabs = tabs, fields = fields }
 end
 
 -- The card shows the store on `agent`'s card now (after a change).
@@ -842,7 +853,9 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
 		local source = FormAnswers.source(pane)
+		local was, now = ask_of(state.truth), ask_of(truth)
 		local same = live ~= nil
+			and (was == nil or now == nil or was == now)
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
 			and source ~= nil and (source == state.spec or key_of(source) == state.key)

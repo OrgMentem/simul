@@ -1677,9 +1677,11 @@ function Model.unread_call(ui: C.Ui, agent: C.Agent, live: C.Live): boolean
 end
 
 -- Whether `held` (ui.answer_input) is for the dialog the card shows: the same
--- question (a form's, as the card's own answers word it: lib/form_answers.luau).
-local function holds(held: { question: string }, dialog: C.Dialog): boolean
-	return held.question == dialog.question
+-- question (a form's, as the card's own answers word it: lib/form_answers.luau)
+-- and, for a form's field, the same ask (the card's root id).
+local function holds(held: { question: string, ask: string? }, dialog: C.Dialog): boolean
+	local tree = dialog.tree
+	return held.question == dialog.question and (held.ask == nil or tree == nil or held.ask == tostring((tree :: any).id))
 end
 
 -- Whether the card's own field of a form is open: a text field's or Other's

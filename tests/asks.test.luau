@@ -310,7 +310,7 @@ local overlay = if layer ~= nil then layer.c[1] else nil
 check("popover: an overlay hung from the card's context line, not the mark, with that request's answers",
 	overlay ~= nil and overlay.k == "overlay" and overlay.p.anchor.node == "main.app.a7.ctx" and overlay.p.anchor.side == "below"
 		and Fake.by_key(overlay, "answer") ~= nil and string.find(Fake.text(overlay), "1 of 2", 1, true) ~= nil)
-check("popover: write and answer are field taps, so the phone's keyboard comes up", Fake.by_key(Fake.by_key(overlay, "answer"), "keep-ask-pick=7:2:answer") ~= nil)
+check("popover: write and answer are field taps, so the phone's keyboard comes up", Fake.by_key(Fake.by_key(overlay, "answer"), "keep-ask-pick=7:2:answer:" .. Asks.turn_key(agent)) ~= nil)
 Asks.act(ctx.ui, agent, "ask-open", "7:1", "", TEXT)
 local step_layer = VAsks.popover(ctx, agent, "main.app.a7")
 check("popover: a step's has a problem only (the agent cannot do this one) and no ← n of N →",

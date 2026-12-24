@@ -185,6 +185,47 @@ do
 	else
 		check("other: a store starts", false)
 	end
+
+	local blank = FormAnswers.start(Form.parse(html), dialog, dialog.live :: C.Live)
+	if blank ~= nil then
+		FormAnswers.apply(blank, { field = 1, text = "nightly" })
+		FormAnswers.apply(blank, { field = 1, text = "" })
+		local channel = ((FormAnswers.dialog(blank).live :: C.Live).fields or {})[1]
+		check("other: a radio's Other erased shows the pick omp keeps",
+			channel.picked[1] == true and channel.own == nil and #FormAnswers.target(blank).fields == 0)
+	else
+		check("other: a store starts", false)
+	end
+end
+
+-- The agent's next ask with the same fields does not take the edits.
+do
+	local function form(intro: string): any
+		return (Form.parse('<form><p>' .. intro .. '</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'))
+	end
+	local function shown(suffix: string): C.Dialog
+		local made = Ask.dialog(assert(Ask.read(json.decode(cards.start))))
+		local tree = made.tree :: any
+		tree.id ..= suffix
+		return made
+	end
+	local function after(next_dialog: C.Dialog, next_intro: string): boolean
+		local first = shown("")
+		local source = form("Delete the staging database?")
+		FormAnswers.source = function() return source end
+		local state = assert(FormAnswers.start(source, first, first.live :: C.Live))
+		FormAnswers.apply(state, { field = 2, pick = 1 })
+		local agent = { pane = 5, state = "waiting_input", dialog = first } :: any
+		local states = { [5] = state }
+		source = form(next_intro)
+		agent.dialog = next_dialog
+		FormAnswers.sync(states, { agents = { agent } } :: any, function() return agent end)
+		return states[5] == nil
+	end
+	check("sync: a new ask's card drops the edits", after(shown("-next"), "Delete the staging database?"))
+	local bare = shown("")
+	bare.tree = nil
+	check("sync: a card with no tree is told by its words", after(bare, "Delete the production database?"))
 end
 
 T.done()

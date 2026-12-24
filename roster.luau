@@ -2224,9 +2224,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 			if record.pane ~= nil then
 				require("./lib/saving").on_ack(ui, roster.list, find_agent, record.pane, id, status, os.time())
-				-- A form's answers that omp did not take: the card shows omp's
-				-- form, which holds them with omp's errors.
-				if status ~= "done" and record.payload ~= nil and record.payload.form ~= nil then
+				-- A form's answers that omp refused with errors on its fields: the
+				-- card shows omp's form, which holds them. Any other refusal
+				-- keeps the card's answers for another Submit.
+				if ack.inline == true and record.payload ~= nil and record.payload.form ~= nil then
 					require("./lib/form_answers").drop(roster.forms, record.pane, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane))
 				end
 			end
@@ -4668,7 +4669,7 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 	local draft = Reply.draft(ui, agent, os.time())
 	-- TextEdit.set seeds the editor and clears its history. A Save is
 	-- explicit even when its text and the prefill look identical.
-	if leaving and draft.buf.undo == nil then
+	if leaving and draft.buf.undo == nil and draft.buf.text == (ui.answer_input :: any).seed then
 		if field ~= nil then
 			form_change(roster, agent, { field = field, other = false })
 		end
@@ -4688,7 +4689,9 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 	TextEdit.set(draft.buf, "")
 	draft.buf.pastes = nil
 	ui.answer_input = nil
-	leave_editor(roster)
+	if ui.editing == agent.pane then
+		leave_editor(roster)
+	end
 	return true
 end
 
@@ -5214,6 +5217,9 @@ local function answer_go(roster: Roster, value: string?)
 	if held ~= nil then
 		local _, shown = Model.live(held)
 		if shown ~= nil and shown.form == true and (shown.step == "question" or shown.step == "review") then
+			if not require("./lib/drawer").commit_open(roster, held.pane) then
+				return
+			end
 			form_change(roster, held, if shown.step == "review" then { submit = true } else { go = true })
 			return
 		end
@@ -5253,7 +5259,7 @@ end
 local function answer_form_option(roster: Roster, value: string?)
 	local pane, fi, n = string.match(value or "", "^(%d+):(%d+):(%d+)$")
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane))
-	if agent == nil or fi == nil or n == nil then
+	if agent == nil or fi == nil or n == nil or not require("./lib/drawer").commit_open(roster, agent.pane) then
 		return
 	end
 	form_change(roster, agent, { field = tonumber(fi), pick = tonumber(n) })
@@ -5265,6 +5271,9 @@ end
 -- omp does (a radio's pick leaves it); a field that closes blank puts the
 -- pick back (`form_text`, `answer_back`).
 local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
+	if not require("./lib/drawer").commit_open(roster, agent.pane, "f" .. fi, nil, true) then
+		return
+	end
 	local state = form_store(roster, agent)
 	if state == nil then
 		return
@@ -5280,11 +5289,13 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	-- The card's field starts from the card's answer (also when it was on
 	-- another field).
 	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi }
 	local draft = Reply.draft(roster.ui, agent, os.time())
-	if moved or draft.buf.text == "" then
+	local seed = if not moved and roster.ui.answer_input ~= nil then roster.ui.answer_input.seed else nil
+	if moved or (draft.buf.text == "" and draft.buf.undo == nil) then
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
+		seed = draft.buf.text
 	end
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed }
 	open_field(roster, agent)
 end
 
@@ -5304,7 +5315,7 @@ local function answer_other(roster: Roster, value: string?)
 		return
 	end
 	if live.step == "question" then
-		if not live.other then
+		if not live.other or not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then
 			return
 		end
 		local target, d, l = dialog_target(roster, tostring(agent.pane))
@@ -5332,6 +5343,9 @@ local function answer_note(roster: Roster, value: string?)
 	local form_pane, fi, on = string.match(value or "", "^(%d+):(%d+):(%d+)$")
 	if form_pane ~= nil then
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(form_pane))
+		if agent ~= nil and not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then
+			return
+		end
 		local state = if agent ~= nil then form_store(roster, agent) else nil
 		if agent == nil or state == nil then
 			if agent == nil then
@@ -5346,9 +5360,10 @@ local function answer_note(roster: Roster, value: string?)
 		if dialog == nil or field == nil or field.options[at] == nil then
 			return
 		end
-		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group }
 		-- The field opens with the option's note, as omp's own note editor does.
-		TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
+		local buf = Reply.draft(roster.ui, agent, os.time()).buf
+		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
 		open_field(roster, agent)
 		return
 	end
@@ -5365,6 +5380,9 @@ local function answer_note(roster: Roster, value: string?)
 	-- that text, which the send's ack then clears (Reply.on_ack).
 	if Reply.in_flight(Reply.draft(roster.ui, agent, os.time())) then
 		notice(roster, "The last note is still on its way")
+		return
+	end
+	if not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then
 		return
 	end
 	send_answer(roster, agent, dialog, live, { note = at, label = label }, "note", at)
@@ -5519,6 +5537,9 @@ local function tab_step(roster: Roster, pane: number, n: number)
 	if form_agent ~= nil then
 		local _, shown = Model.live(form_agent)
 		if shown ~= nil and shown.form == true then
+			if not require("./lib/drawer").commit_open(roster, pane) then
+				return
+			end
 			form_change(roster, form_agent, { tab = n })
 			return
 		end
@@ -6614,6 +6635,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
 		if agent ~= nil then
 			local Asks = require("./lib/asks")
+			-- A chip writes only in the turn it was drawn for (Asks.turn_key).
+			if act == "ask-pick" then
+				local pick, turn = string.match(value or "", "^(.*):(%x+)$")
+				if turn ~= Asks.turn_key(agent) then
+					notice(roster, "The agent asks something else now")
+					return
+				end
+				value = pick
+			end
 			local draft = Reply.draft(ui, agent, os.time())
 			local effect = Asks.act(ui, agent, act, value, Reply.typed(draft), Asks.text(build_detail(roster), agent))
 			if effect.text ~= nil then

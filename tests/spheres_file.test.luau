@@ -519,8 +519,8 @@ do
 	Spheres.toggle_mode(tree, "dev", "Work")
 	check("modes: removal drops all exact duplicates only", J.encode(J.get(Spheres.find(tree, "dev"), "modes")) == J.encode(J.arr({ false, "", J.num(17), "work" })))
 	check("modes: unrelated ordered keys stay intact", J.encode(J.get(Spheres.find(tree, "dev"), "unknown")) == unknown)
-	Spheres.toggle_mode(tree, "pim", "Work")
-	check("modes: a non-list becomes a list on add", J.encode(J.get(Spheres.find(tree, "pim"), "modes")) == J.encode(J.arr({ "Work" })))
+	local refused = Spheres.toggle_mode(tree, "pim", "Work")
+	check("modes: a value that is not a list stays", refused ~= nil and J.get(Spheres.find(tree, "pim"), "modes") == false)
 end
 
 -- A retained pattern sphere loses its `from` mark, but not the reason it

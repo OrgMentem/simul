@@ -97,6 +97,12 @@ do
 		local reason = Mode.reason({ writable = false, readonly = issue, reg = Spheres.read(nil, home), link_issue = issue })
 		check("the Spheres page says " .. case.words, reason == case.words)
 	end
+	-- The next list change would write an array over the value.
+	for _, value in { '"client data"', "null", "{}" } do
+		local reg = Spheres.read('{"version":2,"owner":"tools","spheres":[{"name":"a","deny":' .. value .. '}]}', home)
+		check("Edit spheres makes no change while a deny is " .. value,
+			Mode.reason({ writable = true, reg = reg }) == "The spheres file has an invalid value at /spheres/0/deny")
+	end
 	check("the Spheres page keeps a plain read-only reason", Mode.reason({ writable = false, readonly = "Read only by hand",
 		reg = Spheres.read(nil, home) }) == "Read only by hand")
 end

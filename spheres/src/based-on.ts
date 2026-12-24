@@ -10,6 +10,9 @@ const fields = [...arrays, "settings", "discover"] as const;
 const namePattern = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const map = (v: unknown): v is Raw => v !== null && typeof v === "object" && !Array.isArray(v) && !JSON.isRawJSON(v);
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
+// Publishing replaces the inherited fields: a value that reads as empty only because of its type would be lost.
+const readable = (row: Raw) => arrays.every(field => row[field] == null || Array.isArray(row[field])) &&
+	(row.settings == null || map(row.settings));
 export function isInheritedField(field: string) { return fields.some(key => key === field); }
 
 function entries(raw: Raw) {
@@ -333,12 +336,21 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 		const connected = link.detached !== true && sameChild(name, link, owners) && sameTemplate(link, owners);
 		const base = connected ? visit(parent) : undefined;
 		const roles: BundleRole[] = [];
+		let unreadable = base !== undefined && !(readable(child) && readable(base));
 		if (base) {
 			inherit(base, roles);
 			for (const other of strings(base.also_use)) {
 				const row = visit(other);
-				if (row) inherit(row, roles);
+				if (!row) continue;
+				unreadable ||= row.bundles != null && !Array.isArray(row.bundles);
+				inherit(row, roles);
 			}
+		}
+		if (unreadable) {
+			visiting.delete(name);
+			problems.push({ code: "invalid_based_on", at: at(name) });
+			current.set(name, child);
+			return child;
 		}
 		visiting.delete(name);
 		const state = connected && (states[name]?.state === "cycle" || states[parent]?.state === "cycle")

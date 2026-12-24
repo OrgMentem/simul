@@ -294,6 +294,12 @@ for _, case in cases("seed") do
 		and J.equal(ordered(tree), ordered(J.get(expected, "file"))), J.encode(tree))
 end
 
+do
+	local tree = J.decode('{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev","auto_adds":"~/kept"}]}')
+	local merged = Spheres.merge(tree, { J.decode('{"name":"dev","projects_folder":"~/dev","auto_adds":[{"kind":"folder","value":"~/x"}]}') }, "seed", "/Users/u")
+	check("seed keeps auto_adds that are not a list", J.get(Spheres.find(merged, "dev"), "auto_adds") == "~/kept")
+end
+
 -- The editor's changes keep what it does not own.
 do
 	local home = "/Users/u"

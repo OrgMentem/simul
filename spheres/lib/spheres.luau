@@ -219,6 +219,11 @@ function Spheres.list_item_error(item: string): string?
 	return nil
 end
 
+local list_keys = {
+	{ "auto_adds", "invalid_auto_add" }, { "bundles", "invalid_bundle" },
+	{ "also_use", "unknown_sphere" }, { "allow", "unknown_list" }, { "deny", "unknown_list" },
+}
+
 local function absent(home: string, why: string?, code: string?, at: string?): SpheresFile
 	return {
 		present = false, state = if why then "unavailable" else "missing", why = why,
@@ -285,6 +290,15 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 		else
 			seen[name] = true
 			table.insert(indices, index)
+			-- A writer replaces a list it cannot read: report it, so that
+			-- editors make no change.
+			for _, key in list_keys do
+				local value = J.get(node, key[1])
+				-- Null holds nothing to lose; for allow and deny it is still a mistake.
+				if value ~= nil and not J.is_arr(value) and (value ~= J.null or key[2] == "unknown_list") then
+					problem(key[2], at .. "/" .. key[1])
+				end
+			end
 			local folder, from, settings = J.get(node, "projects_folder"), J.get(node, "from"), J.get(node, "settings")
 			if folder == J.null then folder = nil end
 			if folder ~= nil and not folder_path(folder, base) then
@@ -346,6 +360,7 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 		end
 	end
 	local placements = J.get(tree, "placements")
+	if placements ~= nil and placements ~= J.null and not J.is_obj(placements) then problem("invalid_placement_path", "/placements") end
 	for _, path in keys(placements) do
 		local normal, name = folder_path(path, base), J.get(placements, path)
 		local at = J.pointer("/placements", path)
@@ -483,6 +498,9 @@ function Spheres.toggle_mode(tree: any, name: string, mode: string): string?
 		return "a Focus has a name"
 	end
 	local cur = J.get(node, "modes")
+	if cur ~= nil and cur ~= J.null and not J.is_arr(cur) then
+		return "the modes of " .. name .. " are not a list"
+	end
 	local items: { any } = if J.is_arr(cur) then cur.items else {}
 	local kept: { any } = {}
 	local found = false
@@ -760,7 +778,8 @@ function Spheres.merge(tree: any, entries: { any }, source: string, home: string
 				local n = if J.get(add, "kind") == "folder" then folder_path(J.get(add, "value"), home) else nil
 				if n ~= nil then seen[n] = true end
 			end
-			for _, add in items(J.get(entry, "auto_adds")) do
+			-- A value here that is not a list stays as written.
+			for _, add in (if have == nil or have == J.null or J.is_arr(have) then items(J.get(entry, "auto_adds")) else {}) do
 				local n = if J.get(add, "kind") == "folder" then folder_path(J.get(add, "value"), home) else nil
 				if n ~= nil and not seen[n] then
 					if not J.is_arr(have) then

@@ -397,6 +397,20 @@ test("The resolver uses the first duplicate sphere, like the policy readers", ()
 	expect(effective[2].bundles).toEqual(["/first"]);
 });
 
+test.each([
+	["template", "deny", "client data"], ["template", "also_use", "b"], ["template", "settings", "x"], ["child", "deny", "client data"],
+])("A %s whose %s cannot be read publishes nothing over the child's policy", (side, field, value) => {
+	const id = "f31993bb-d9fb-4954-915c-c005ff93746f", child = "e89a7504-e2c1-4a48-a12c-96adc12044ec";
+	const raw = { version: 2, spheres: [{ name: "a", template_id: id, deny: ["d"] }, { name: "child", template_id: child, deny: ["d"] },
+		{ name: "b" }], lists: { d: { items: ["tool:x"] } },
+		editors: { simul: { based_on: { child: { sphere: "a", template_id: id, child_id: child } } } } };
+	Object.assign(raw.spheres[side === "template" ? 0 : 1], { [field]: value });
+	const result = resolveBasedOn(raw);
+	expect(result.problems).toEqual([{ code: "invalid_based_on", at: "/editors/simul/based_on/child" }]);
+	expect((result.raw.spheres as Raw[])[1]).toBe(raw.spheres[1]);
+	expect(() => prepareBasedOn(raw, structuredClone(raw))).toThrow("invalid_based_on");
+});
+
 test("A name-only link, a foreign ID and an ambiguous ID all keep the last published policy", () => {
 	const id = "f31993bb-d9fb-4954-915c-c005ff93746f", other = "59e95341-3a07-438b-ad26-298744da8d84";
 	for (const [parent, link, sibling] of [[undefined, undefined, undefined], [id, undefined, undefined], [other, id, undefined], [id, id, id]]) {

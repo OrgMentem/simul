@@ -314,6 +314,8 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 			if (rewritten) converted.push(policyEdit(p, field, normalized));
 			continue;
 		}
+		const uses = get(scan.policy.raw, [...keys, "also_use"]);
+		if (uses.value != null && !Array.isArray(uses.value)) refuse(`The also_use of ${sphere.name} is not a list`, "Fix the spheres file");
 		const alsoUse = policyEdit(p, [...keys, "also_use"], [...new Set([...sphere.also_use, own[0].name])]);
 		converted.push(policyEdit(p, field, kept), alsoUse);
 		converts.push({ keys: field, before: value(normalized), after: value(kept) }, alsoUse);

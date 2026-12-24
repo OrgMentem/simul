@@ -1054,6 +1054,105 @@
           }
         ]
       }
+    },
+    {
+      "name": "A value that should be a list or a map and is not is reported",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "a",
+            "auto_adds": "x",
+            "also_use": "a",
+            "bundles": {},
+            "allow": null,
+            "deny": "client data"
+          },
+          {
+            "name": "b",
+            "modes": "Work",
+            "bundles": null,
+            "also_use": null,
+            "auto_adds": null
+          }
+        ],
+        "placements": [],
+        "lists": {
+          "client data": {
+            "items": [
+              "tool:web_search"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [
+            {
+              "name": "a",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            },
+            {
+              "name": "b",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {},
+          "lists": {
+            "client data": {
+              "restricted": false,
+              "items": [
+                "tool:web_search"
+              ]
+            }
+          }
+        },
+        "problems": [
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds"
+          },
+          {
+            "code": "invalid_bundle",
+            "at": "/spheres/0/bundles"
+          },
+          {
+            "code": "unknown_sphere",
+            "at": "/spheres/0/also_use"
+          },
+          {
+            "code": "unknown_list",
+            "at": "/spheres/0/allow"
+          },
+          {
+            "code": "unknown_list",
+            "at": "/spheres/0/deny"
+          },
+          {
+            "code": "invalid_placement_path",
+            "at": "/placements"
+          }
+        ]
+      }
     }
   ]
 }

@@ -90,6 +90,13 @@ Use absolute or `~/` paths for folders and placements. Missing arrays
 and `settings` mean no entries. Readers ignore unknown keys. Writers
 keep them unless you edit the whole file.
 
+Readers report `auto_adds`, `bundles`, `also_use`, `allow` or `deny` that
+is not an array, and `placements` that is not an object. `null` is
+reported only for `allow` and `deny`.
+Edit spheres makes no change while the file has a reported value. A sphere
+with such a value, or with a template that has one, takes nothing new from
+its template.
+
 ### Based on
 
 `editors.simul.based_on` maps a sphere name to its template. For example:

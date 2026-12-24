@@ -49,11 +49,16 @@ end
 -- The notice for a paste that tools/clip-image.sh could not save. The script
 -- says why on stderr when its private folder fails (tools/private-dir.sh names
 -- the folder and what is wrong with it): that line is shown, with what to do.
+-- The script's own `clip-image:` lines name no folder.
 -- A failure that says nothing gets the plain notice.
 function Images.save_failure(stderr: string): string
 	local why = string.match(stderr, "^%s*(%S[^\n]*)")
 	if why == nil then
 		return "Could not save the clipboard's image"
+	end
+	local own = string.match(why, "^clip%-image: (.*)")
+	if own ~= nil then
+		return "Could not save the clipboard's image: " .. string.sub(own, 1, 200) .. ". Paste the image file instead."
 	end
 	return "Could not save the clipboard's image: " .. string.sub(why, 1, 200) .. ". Check that folder's owner and mode, or paste the image file instead."
 end
@@ -159,6 +164,10 @@ function Images.tokens(text: string): { number }
 	return out
 end
 
+-- What a send or a Save says while a pasted image is still being saved: it
+-- would go without the image.
+Images.PASTING = "The image is still being saved: try again in a moment"
+
 -- `text` as it is sent: each token of a known image becomes its mention.
 function Images.expand(text: string, images: { string }?): string
 	if images == nil or #images == 0 then
@@ -173,6 +182,14 @@ function Images.expand(text: string, images: { string }?): string
 		return "@" .. (if string.find(path, "%s") ~= nil then '"' .. path .. '"' else path)
 	end)
 	return out
+end
+
+-- What a cut or copy of `text` from the field `buf` puts on the clipboard:
+-- each image as its mention and each long paste as its text, so a token never
+-- names another field's image or paste. A paste whose file is gone keeps its
+-- own token.
+function Images.copied(text: string, buf: any): string
+	return Pastes.expand_each(Images.expand(text, buf.images), buf.pastes)
 end
 
 -- `text` without the tokens of image `n` (and the space after each).
@@ -191,8 +208,9 @@ end
 
 -- The editor decorations that draw each token in the accent colour (UTF-16
 -- offsets, as the editor's `decor` takes them), a long paste's too
--- (lib/pastes.luau).
-function Images.decor(text: string): { any }?
+-- (lib/pastes.luau). With the field's `buf`, each token also says what Tern's
+-- own cut or copy puts on the clipboard for it (`plain`).
+function Images.decor(text: string, buf: any?): { any }?
 	local out: { any }? = nil
 	local at = 1
 	while true do
@@ -202,11 +220,13 @@ function Images.decor(text: string): { any }?
 		end
 		local from = utf16(string.sub(text, 1, first - 1))
 		local list = out or {}
-		table.insert(list, { from = from, to = from + utf16(string.sub(text, first, last :: number)), s = "accent" })
+		local found = string.sub(text, first, last :: number)
+		local plain = if buf ~= nil then Images.expand(found, buf.images) else found
+		table.insert(list, { from = from, to = from + utf16(found), s = "accent", plain = if plain ~= found then plain else nil })
 		out = list
 		at = (last :: number) + 1
 	end
-	return Pastes.decor(text, out)
+	return Pastes.decor(text, out, if buf ~= nil then buf.pastes else nil)
 end
 
 -- A PNG's size from its header ("721x1568"), or nil.

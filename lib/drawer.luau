@@ -15,6 +15,7 @@ local VDrawer = require("./v_drawer")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Drawer = {}
+local STALE = "Not answered: the agent asks something else now"
 
 -- The roster's functions the drawer's controls call (roster.luau `wire`, after
 -- `perform`).
@@ -30,7 +31,9 @@ type Hooks = {
 	-- `form_text`); false when no form field is open.
 	commit: (roster: any, agent: any) -> boolean,
 	find_agent: (list: any, pane: number?) -> any?,
+	notice: (roster: any, text: string) -> (),
 	drop_form: (roster: any, pane: number, agent: any?) -> (),
+	blocked: (roster: any, agent: any) -> (),
 }
 local hooks: Hooks? = nil
 
@@ -46,17 +49,39 @@ local function agent_of(roster: any, pane: number?): C.Agent?
 end
 
 -- omp's drawer keeps typed text where it is: a field of the card's own that is
--- open (a text field, Other's answer, a note) goes into the card's answers
--- before anything else the drawer does, except going on in that same field.
-local function commit_open(roster: any, agent: C.Agent, keep: string?)
-	local ui = roster.ui
-	if hooks == nil or ui.editing ~= agent.pane or not Model.answer_field(ui, agent) then
-		return
+-- open (a text field, Other's answer, a note), with the keys or not, goes into
+-- the card's answers before anything acts on card `pane`. A caller that opens a
+-- field passes `any`: another card's field goes too. The field (`key`, `group`)
+-- of `pane` stays open. False when its text could not be kept (the answers are
+-- on their way, a paste is gone): the caller stops, and the card of another
+-- pane's such field opens (`blocked`).
+function Drawer.commit_open(roster: any, pane: number, key: string?, group: number?, any: boolean?): boolean
+	local held = roster.ui.answer_input
+	if held == nil or (held.pane ~= pane and not any) or (held.pane == pane and held.key == key and held.group == group) then
+		return true
 	end
-	if keep ~= nil and Model.answer_input_key(ui, agent) == keep then
-		return
+	local agent = agent_of(roster, held.pane)
+	if agent == nil or not Model.form_field_open(roster.ui, agent) then
+		return true
 	end
-	(hooks :: Hooks).commit(roster, agent)
+	-- No form left to take the text (none can start, or another one): it stays
+	-- in its draft, and only its own card stops. A tap that goes on says
+	-- nothing: the notice would name no card, and nothing stopped.
+	local said = roster.ui.notice
+	if not (hooks :: Hooks).commit(roster, agent) then
+		if held.pane == pane then
+			return false
+		end
+		roster.ui.notice = said
+		return true
+	end
+	if not Model.form_field_open(roster.ui, agent) then
+		return true
+	end
+	if held.pane ~= pane then
+		(hooks :: Hooks).blocked(roster, agent)
+	end
+	return false
 end
 
 -- The dialog the pane shows (a form store's truth, else the list's own).
@@ -191,10 +216,26 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 			return true
 		end
 	end
+	-- A plain drawer's Next, Submit and Cancel name their question
+	-- (`<pane>:<AskKeys.id>`): a tap drawn for an earlier one answers nothing.
+	local named = string.match(value or "", "^%d+:(%x+%-[%x%-]+)$")
+	if named ~= nil and (dialog == nil or live == nil or named ~= AskKeys.id(dialog, live)) then
+		h.notice(roster, STALE)
+		return true
+	end
+	-- A form's name its ask (`<pane>:ask:<root id>`).
+	local form_ask = string.match(value or "", "^%d+:ask:(.+)$")
+	if form_ask ~= nil and form_ask ~= ask_of(dialog) then
+		h.notice(roster, STALE)
+		return true
+	end
 	local field = tonumber(string.match(value or "", "^%d+:(%d+)$"))
 	-- Typed text in the card's open field stays: it goes into the answers
 	-- first, as omp's drawer keeps it.
-	commit_open(roster, agent, if act == "drawer-other" and field ~= nil then "f" .. field else nil)
+	local kept = Drawer.commit_open(roster, pane, if act == "drawer-other" and field ~= nil then "f" .. field else nil)
+	if not kept and act ~= "drawer-hide" and act ~= "drawer-show" and act ~= "drawer-cancel" then
+		return true
+	end
 	dialog, live = Model.live(agent)
 	if act == "drawer-hide" then
 		local tree = if dialog ~= nil then dialog.tree else nil
@@ -222,7 +263,7 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 			h.perform(roster, "answer-note", if j ~= nil then string.format("%d:%d:%d", pane, j, n) else string.format("%d:%d", pane, n))
 		end
 	elseif act == "drawer-next" then
-		h.perform(roster, "answer-go", tostring(pane))
+		h.perform(roster, "answer-go", value)
 		local next_dialog, next_live = Model.live(agent)
 		if live.form and next_dialog ~= nil and next_live ~= nil and next_live.step == "question" and next_live.at ~= live.at then
 			for fi, field in next_live.fields or {} do
@@ -276,7 +317,7 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 				h.form_change(roster, agent, { submit = true })
 			end
 		else
-			h.perform(roster, "answer-go", tostring(pane))
+			h.perform(roster, "answer-go", value)
 		end
 	elseif act == "drawer-tab" then
 		local index = tonumber(string.match(value or "", ":(%d+)$"))
@@ -309,6 +350,11 @@ function Drawer.select(roster: any, ev: any): boolean
 	local h = hooks :: Hooks
 	local pane, node, row = VDrawer.target(roster.ui, ev.id, if type(ev.item) == "string" then ev.item else nil)
 	if pane == nil or node == nil then
+		-- A row or list of options that another question's replaced.
+		if string.match(ev.id, "%.opts%.m[%w_]*%-q%x[%x%-]*$") ~= nil then
+			h.notice(roster, STALE)
+			return true
+		end
 		return false
 	end
 	if node.kind == "tabs" then
@@ -329,7 +375,9 @@ function Drawer.select(roster: any, ev: any): boolean
 		Drawer.act(roster, "drawer-other", if row.form then string.format("%d:%d", pane, row.field :: number) else tostring(pane))
 		return true
 	end
-	commit_open(roster, agent, nil)
+	if not Drawer.commit_open(roster, pane) then
+		return true
+	end
 	VDrawer.touch(roster.ui, pane, row.field or 0, row.n :: number)
 	if row.form then
 		h.perform(roster, "answer-field", string.format("%d:%d:%d", pane, row.field :: number, row.n :: number))
@@ -361,10 +409,6 @@ function Drawer.focus(roster: any, id: string): boolean
 	end
 	local field = tonumber(string.match(key, "^f(%d+)$"))
 	local note = tonumber(string.match(key, "^note(%d+)$"))
-	-- A field of the form that is open elsewhere keeps its text first.
-	if field ~= nil or (note ~= nil and group ~= nil) then
-		commit_open(roster, agent, key)
-	end
 	if field ~= nil then
 		h.answer_form_field(roster, agent, field)
 	elseif note ~= nil and group ~= nil then

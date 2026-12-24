@@ -1,5 +1,38 @@
 # Simul and Spheres changelog
 
+## Changes in 0.478.0
+
+- A failed read of Simul's saved state no longer drops snoozes, dismissals, your commands, settings or hints, and a change made just after another window's save no longer undoes that save.
+- A run goes on, and does not start twice, when Tern's session daemon does not answer for minutes.
+- Agents in **Needs you** stay there when Tern's session daemon does not answer for some minutes. A new agent in a pane no longer starts with the previous agent's finished badge, age, dismissal or snooze, and a turn that ended while Simul was closed shows its question or failure and its real age.
+- An agent that another agent started keeps its card while Tern hibernates it.
+- A relaunch of Tern keeps your runs and the **Previous agent** history.
+- Text typed into a form field stays when you submit, move to another field or choose from a menu. Unsent form answers no longer carry over to the agent's next question, and a form that could not be sent keeps them for another try.
+- You can submit a form with a password from the card. An erased **Other** answer shows the choice that will be sent.
+- An image in a form field or note now reaches the agent, and a send waits for a pasted image to finish saving. A refused command gives back its pasted text and images, and you can take back a queued reply with an image, with spaces or tabs at its end, or when the pane's field is empty.
+- A command or **interrupt and send** text that Simul holds stays with its omp session after `/new`, and goes as soon as omp ends its turn, also in `/loop`. Known limits names the two cases that are left. A queued reply that `/new` or `/resume` drops now fails on its card with its text; before, it vanished.
+- If a reply field closes while you type, the next keys no longer act on cards. A tap or key meant for one question no longer answers the question that replaced it.
+- A queued message to an agent shows its true state after Simul reloads. A late **Edit & resend**, resume, stop or answer no longer runs after Simul gave up on it.
+- A new agent that fails to open after you close its form puts your message on the clipboard, and a reload during a start no longer lets the form start a second agent.
+- Cutting or copying a pasted-text or image token puts the text or the `@` mention on the clipboard.
+- Closing a parked agent no longer stops it if it started to work after you asked.
+- Agents in a second open window, in the quick terminal and in windows past the ninth keep their live feed, cache facts and transcript details. An agent that still runs in another or a closed window no longer shows as a past session.
+- A to-do list that you change with `/todo`, or that code changes, shows on the card. `/clear` empties the agent's card and its needs-you reason. Running subagents stay on the card after a tree move or a fork. Restart the omp session to get this.
+- A session open in two panes keeps a live card after the newer omp exits. If you switch the model back, the card shows the warm prompt cache again.
+- A card that cannot read a question says **Answer in its pane** after six seconds, and a waiting agent's card shows at once when you close or bring back its tab.
+- After you dismiss or snooze a card, the next one shows at once.
+- A Git, omp or layer program that hangs no longer stops the layers, project checks and version checks: Simul ends it at its time limit. Simul's window does less work each time that it saves its state.
+- A `git` that cannot run no longer removes project cards or clears pull request and issue counts.
+- Removing one leftover Git checkout no longer deletes the records of other checkouts whose folders are missing. A new file that Git's settings hide counts as an uncommitted change, so the removal stops.
+- **Run** no longer contacts a public host that a project's `mkdocs.yml` or `zensical.toml` names; it starts the command instead.
+- A spawn that stops early keeps its first prompt and says that the pane may exist, resuming by a short session ID finds open sessions correctly, and a worker hears when its report could not be sent.
+- `simul doctor` says when omp itself does not run, and shows omp's error. A clipboard image that cannot be saved is no longer reported as "no image".
+- A Hindsight URL with a user and password works without its password on command lines, in errors or in draft prompts. The privacy page lists where Simul keeps message text and local paths, and when each goes away.
+- Spheres: Saving the spheres file in your editor while Simul writes it, or during a folder move, no longer loses your save or stops the move. Simul no longer rewrites a spheres file that holds a key twice; it names the key so that you can remove one.
+- Spheres: On macOS, a sphere folder typed in another letter case now matches its projects, as it does in omp. A sphere that you chose in the eye menu stays chosen when you rename it, and each side of a crew that spheres split counts its own agents that need you.
+- Spheres: Kit secrets now use post-quantum age keys only, and need age 1.3 and sops 3.12 or later. Kit shows why the secret status failed.
+- Spheres: In Kit, the Faults review lists each fault that its count includes when the Shelf is hidden, and a config file that is not a regular file no longer blocks a check.
+
 ## Changes in 0.477.0
 
 - Before Simul sends a reply, or a reply or command that waited for a turn to end, it now checks that the pane still has the omp session that the card showed. After `/new` or `/resume`, the text stays in the field and the card says why. In rare cases, a command that waits can still go to the new session if you change it just as the turn ends.

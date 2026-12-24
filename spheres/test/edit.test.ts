@@ -1,8 +1,9 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { editSpheresFile } from "../src/edit.ts";
+import { updateSpheresFile } from "../src/write.ts";
 
 // Every run: a scratch XDG_CONFIG_HOME and XDG_STATE_HOME, and a fake editor (a shell script that rewrites the file);
 // VISUAL and EDITOR of the person's shell never reach the command.
@@ -340,4 +341,33 @@ describe("simul edit (brief 4C2A)", () => {
 		expect(kept().length).toBe(1);
 		noLock();
 	});
+});
+
+const inProcess = (env: string) => ({ file: spheresFile(), editsDir: editsDir(), home: "/h", env: { PATH: process.env.PATH, EDITOR: env }, out: () => {}, err: () => {} });
+
+test("a save from outside during the write itself stays; the person's text is kept", () => {
+	const mine = `${JSON.stringify({ ...START, note: "mine" }, null, 2)}\n`, outside = `${JSON.stringify({ ...START, note: "outside" })}\n`;
+	for (const first of [true, false]) {
+		fs.rmSync(path.dirname(spheresFile()), { recursive: true, force: true });
+		fs.rmSync(editsDir(), { recursive: true, force: true });
+		if (!first) writeStart();
+		else fs.mkdirSync(path.dirname(spheresFile()), { recursive: true });
+		// The writer syncs its temp file after its compare under the lock: the latest point an editor can save.
+		const sync = fs.fsyncSync;
+		const spy = spyOn(fs, "fsyncSync").mockImplementationOnce(fd => { sync(fd); fs.writeFileSync(spheresFile(), outside); });
+		try { expect(editSpheresFile(inProcess(writes(mine)))).toBe(1); }
+		finally { spy.mockRestore(); }
+		expect(fs.readFileSync(spheresFile(), "utf8")).toBe(outside);
+		expect(kept().map(k => fs.readFileSync(k, "utf8"))).toEqual([mine]);
+		expect(fs.readdirSync(path.dirname(spheresFile()))).toEqual(["spheres.json"]);
+	}
+});
+
+test("a duplicate key: programs refuse to rewrite the file, and simul edit can still remove it", () => {
+	const twice = startText.replace('"name": "oss",', '"name": "oss",\n      "deny": ["a"],\n      "deny": ["b"],');
+	writeStart(twice);
+	expect(() => updateSpheresFile(spheresFile(), raw => raw!)).toThrow('the key "deny" is there twice');
+	expect(fs.readFileSync(spheresFile(), "utf8")).toBe(twice);
+	expect(editSpheresFile(inProcess(writes(startText)))).toBe(0);
+	expect(fs.readFileSync(spheresFile(), "utf8")).toBe(startText);
 });

@@ -340,6 +340,8 @@ const REPORTED = "simul-answered";
 // omp's session entry for a refused message (omp 19.4.10 PROVIDER_REFUSAL_CUSTOM_TYPE):
 // it keeps no assistant message for it.
 const PROVIDER_REFUSAL = "provider_refusal";
+// omp's entry for a to-do list changed outside the `todo` tool.
+const TODO_EDIT = "user_todo_edit";
 type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
 function lineageOf(value: unknown): Lineage | null {
 	const v = obj(value);
@@ -788,7 +790,7 @@ function sideFiles(feedFile: string): string[] {
 }
 
 export type RewindAnswer =
-	| { ok: true; leaf: string | null; gave?: string; kept?: true; undo?: true }
+	| { ok: true; leaf: string | null; gave?: string; attached?: boolean; kept?: true; undo?: true }
 	| { ok: false; why: string };
 // The last rewind of this omp, while nothing moved since: Undo returns to `from`.
 // `nonce`: the request of that rewind, which its Undo names.
@@ -1432,7 +1434,11 @@ function fullOf(value: unknown): string | null {
 	return null;
 }
 
-const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
+// After this many `$(…)` that did not end, the rest read as text: nested ones would
+// else read the same text again at each level.
+const NESTED_FAILURES = 32;
+
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time", "{", "}"]);
 
 // The simple commands of this shell line, each as its words, in execution
 // order; null when the line cannot be read (an unclosed quote, or with
@@ -1440,8 +1446,13 @@ const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "un
 // (`<<EOF`, `<<-'EOF'`) leaves the words of its command, and its body is
 // skipped as data, except where a shell reads it as its script (`bash <<EOF`):
 // that body's commands follow.
-function shellCommands(command: string, textOnly: boolean): string[][] | null {
+// `sub` reads a `$(…)` from `sub.at`, to its unmatched `)`, and leaves its index in `sub.at`.
+// `failed` counts the reads of a `$(…)` that did not end, over the whole line.
+function shellCommands(command: string, textOnly: boolean, sub?: { at: number }, failed = { reads: 0 }): string[][] | null {
 	const out: string[][] = [];
+	// The open `(` of a `sub`, and the end of the last `((…))`, in which `<<` is a shift.
+	let parens = 0;
+	let arithmetic = -1;
 	let words: string[] = [];
 	let word: string | null = null;
 	// The here-docs of this line whose bodies start after its newline, and the words of each one's command.
@@ -1458,16 +1469,31 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 		words = [];
 	};
 	const n = command.length;
-	let i = 0;
+	let i = sub?.at ?? 0;
 	while (i < n) {
 		const c = command[i];
+		if (c === "(" && command[i + 1] === "(" && i > arithmetic) {
+			let depth = 0;
+			for (let j = i; j < n; j += 1) {
+				if (command[j] === "(") depth += 1;
+				else if (command[j] === ")" && --depth === 0) {
+					if (command[j - 1] === ")") arithmetic = j;
+					break;
+				}
+			}
+		}
+		if (sub !== undefined && c === "(") parens += 1;
+		if (sub !== undefined && c === ")" && parens-- === 0) {
+			sub.at = i;
+			break;
+		}
 		if (textOnly && c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
 			// A here-string (`<<< word`): its word stays with the command.
 			word = (word ?? "") + "<<<";
 			i += 3;
 			continue;
 		}
-		if (textOnly && c === "<" && command[i + 1] === "<") {
+		if (textOnly && c === "<" && command[i + 1] === "<" && i > arithmetic) {
 			endWord();
 			i += 2;
 			const tabs = command[i] === "-";
@@ -1523,6 +1549,20 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 			const escaped = i + 1 < n ? command[i + 1] : "";
 			if (escaped !== "\n") word = (word ?? "") + escaped;
 			i += 2;
+		} else if (c === "$" && command[i + 1] === "'") {
+			// `$'…'`: a backslash escapes in it.
+			let text = "";
+			let j = i + 2;
+			for (; j < n && command[j] !== "'"; j += 1) {
+				if (command[j] !== "\\") text += command[j];
+				else {
+					const next = command[++j] ?? "";
+					text += next === "n" ? "\n" : next === "r" ? "\r" : next === "t" ? "\t" : next;
+				}
+			}
+			if (j >= n) return null;
+			word = (word ?? "") + text;
+			i = j + 1;
 		} else if (c === "'") {
 			let close = command.indexOf("'", i + 1);
 			if (close < 0) return null;
@@ -1537,10 +1577,23 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 				if (ch === "\\" && (after === '"' || after === "\\" || after === "$" || after === "`")) {
 					parts += after;
 					j += 2;
-				} else {
-					parts += ch;
-					j += 1;
+					continue;
 				}
+				// A `$(…)` in quotes runs its commands too.
+				const inner = { at: j + 2 };
+				// Its here-documents are data in every mode (a commit message).
+				if (ch === "$" && after === "(" && failed.reads < NESTED_FAILURES) {
+					const ran = shellCommands(command, true, inner, failed);
+					if (ran !== null && command[inner.at] === ")") {
+						out.push(...ran);
+						parts += command.slice(j, inner.at + 1);
+						j = inner.at + 1;
+						continue;
+					}
+					failed.reads += 1;
+				}
+				parts += ch;
+				j += 1;
 			}
 			if (j === n) return null;
 			word = (word ?? "") + parts;
@@ -1565,18 +1618,13 @@ function shellCommands(command: string, textOnly: boolean): string[][] | null {
 	return out;
 }
 
-// The index of a command's name: past its variable assignments and keywords.
-function commandHead(words: string[]): number {
-	let i = 0;
-	while (i < words.length && (ASSIGNMENT.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
-	return i;
-}
-
 // Every `tern run|send <pane>` in this shell line, in execution order.
-function handsOf(command: string, textOnly = false): number[] {
+function handsOf(command: string, textOnly = false, depth = 0): number[] {
 	const found: number[] = [];
-	for (const words of shellCommands(command, textOnly) ?? []) {
-		const i = commandHead(words);
+	for (const given of shellCommands(command, textOnly || depth > 0) ?? []) {
+		const { words, at: i } = commandName(given);
+		const script = scriptOf(words, i);
+		if (script !== null && depth < 3) found.push(...handsOf(script, textOnly, depth + 1));
 		const verb = words[i + 1];
 		const pane = words[i + 2];
 		if (
@@ -1687,6 +1735,33 @@ function commandName(words: string[]): { words: string[]; at: number; sets: stri
 	return { words, at: i, sets };
 }
 
+// The shell text that this command runs: the `-c` script of a shell, also after
+// other options (`zsh -l -c '…'`, combined `-lc`) and not when it only reads the
+// script (`bash -nc '…'`), or the words of `eval`.
+function scriptOf(words: string[], at: number): string | null {
+	if (words[at] === "eval") return words.slice(at + 1).join(" ");
+	if (words[at] === undefined || !SHELLS.has(path.basename(words[at]))) return null;
+	let command = false;
+	for (let i = at + 1; i < words.length; i += 1) {
+		const word = words[i];
+		if (!/^[-+]./.test(word)) return command ? word : null;
+		if (NOEXEC.test(word)) return null;
+		if (/^-[A-Za-z]*c[A-Za-z]*$/.test(word)) command = true;
+		if (/^[-+][A-Za-z]*o$/.test(word)) i += 1;
+	}
+	return null;
+}
+
+// The first words of an omp run that starts no agent: omp's help, version and
+// license, and its subcommands (`cli-commands.ts`, all but `launch`). The shells
+// (`omp bash -c …`) are not here: what they run is read.
+const OMP_NO_AGENT = new Set(["--help", "-h", "--version", "-v", "help", "--license", "acp", "auth", "auth-broker", "auth-gateway",
+	"agents", "anonymize", "bench", "browser-relay", "cleanse", "collab", "commit", "completions", "__complete", "compress", "config",
+	"debug", "dry-balance", "find", "gc", "grep", "gallery", "git", "grievances", "images", "img", "if-bench", "wm-bench",
+	"size-bench", "install", "join", "login", "models", "mv", "plugin", "plugins", "predict", "ps", "say", "clip", "play", "share",
+	"secrets", "session", "setup", "shell", "read", "render", "render-system", "skill", "skills", "spot", "spotlight", "ssh",
+	"stats", "stream", "update", "usage", "tiny-models", "token", "toks", "ttsr", "worktree", "wt", "search", "q", "web-search"]);
+
 // omp's flags that resume a session (`omp --resume ID`, `-c`, `--restore=ID`).
 const RESUME_FLAG = /^(-r|-c|--resume|--continue|--restore)(=|$)/;
 
@@ -1697,12 +1772,16 @@ function startsOmp(given: string[], depth: number): boolean {
 	const name = words[at];
 	if (name === undefined) return false;
 	const base = path.basename(name);
-	if (base === "omp") return !words.slice(at + 1).some(word => RESUME_FLAG.test(word));
-	// `-c`, also combined (`zsh -lc '…'`), unless it only reads the script (`bash -nc '…'`).
-	if (SHELLS.has(base) && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[at + 1] ?? "") && !NOEXEC.test(words[at + 1]) && words[at + 2] !== undefined) {
-		return textStartsOmp(words[at + 2], depth + 1);
+	if (base === "omp") {
+		const args = words.slice(at + 1);
+		// omp reads `--profile` before it picks the command.
+		const first = args[0] === "--profile" ? 2 : args[0]?.startsWith("--profile=") ? 1 : 0;
+		const command = args[first];
+		if (command !== undefined && SHELLS.has(command)) return startsOmp(args.slice(first), depth + 1);
+		return !OMP_NO_AGENT.has(command ?? "") && !args.includes("--help") && !args.some(word => RESUME_FLAG.test(word));
 	}
-	return false;
+	const script = scriptOf(words, at);
+	return script !== null && textStartsOmp(script, depth + 1);
 }
 
 function textStartsOmp(text: string, depth: number): boolean {
@@ -1724,7 +1803,7 @@ const SANDBOX_VAR = /^TERN_(DAEMON_SOCKET|CONFIG_DIR)$/;
 // passes: the simul_spawn tool can only reach this agent's own
 // Tern, and an omp there is a test, not an agent of this roster. The same text
 // in a comment, an argument or another command does not count.
-function spawnsOmp(command: string): boolean {
+function spawnsOmp(command: string, depth = 0): boolean {
 	// The sandbox variables the line has assigned, and those it has marked for export.
 	const assigned = new Set<string>();
 	const marked = new Set<string>();
@@ -1774,8 +1853,13 @@ function spawnsOmp(command: string): boolean {
 			}
 			continue;
 		}
-		if (builtin !== "tern" && !builtin?.endsWith("/tern")) continue;
+		const script = scriptOf(words, i);
+		if (script === null && builtin !== "tern" && !builtin?.endsWith("/tern")) continue;
 		if (sets.some(name => SANDBOX_VAR.test(name)) || [...assigned].some(name => marked.has(name))) continue;
+		if (script !== null) {
+			if (depth < 3 && spawnsOmp(script, depth + 1)) return true;
+			continue;
+		}
 		const verb = words[i + 1];
 		if (verb === "new" || verb === "split") {
 			const dash = words.indexOf("--", i + 2);
@@ -2168,7 +2252,10 @@ type CacheFacts = {
 	provider: string | null;
 	model: string | null;
 	ttl_requested: number | null;
-	reset: string | null;
+	reset: string | null; // "compaction" or "miss"
+	// The model was switched away from this cache's; the feed says
+	// `reset: "model"` while it is and nothing else reset the cache.
+	switched?: boolean;
 };
 
 type SubRow = {
@@ -2184,6 +2271,8 @@ type SubRow = {
 	started_at: number | null;
 	ended_at: number | null;
 	updated_at: number;
+	// A starting row's `spawnKey`: the id of the job that runs it. Not written.
+	key?: string | null;
 };
 
 type Wait = { kind: "ask" | "approval" | "plan_review"; label: string; since: number };
@@ -3139,8 +3228,10 @@ class Feed {
 		}
 	}
 
-	// A switch, branch or tree move: the facts belong to another history.
-	resetSession(): void {
+	// A switch, branch, tree move or `/clear`: the facts belong to another
+	// history. `jobsKept`: omp leaves its subagents running (a tree move, a
+	// fork of the whole session).
+	resetSession(jobsKept = false): void {
 		this.#cancelStart();
 		this.#needsReplay = true;
 		this.#lastBody = undefined;
@@ -3161,11 +3252,22 @@ class Feed {
 		this.retryCancelled = false;
 		this.runFresh = null;
 		this.firstRunMessage = false;
-		this.subs.clear();
-		this.spawns = [];
+		if (!jobsKept) this.subs.clear();
+		// A child that has not bound yet ends no row of its own: a starting row
+		// stays only while omp still runs its job (Edit and Retry cancel it).
+		this.spawns = jobsKept ? this.spawns.filter(spawn => this.#jobRuns(spawn.key)) : [];
 		this.taskLines.clear();
 		this.requested.clear();
 		this.#clearFacts();
+	}
+
+	#jobRuns(key: string | null | undefined): boolean {
+		try {
+			const running = obj(this.ctx.getAsyncJobSnapshot?.())?.running;
+			return key != null && Array.isArray(running) && running.some(job => job?.id === key || job?.agentId === key);
+		} catch {
+			return false;
+		}
 	}
 
 	#clearFacts(): void {
@@ -3313,7 +3415,17 @@ class Feed {
 			this.#refresh = null;
 			this.#startTurn(opening.body, at, undefined, opening.origin);
 			this.runFresh = false; // a Simul aside already has a turn to join
-		} else this.foldMessage(message, at, null);
+		} else this.foldMessage(this.#outdatedTodo(message) ? { ...message, details: undefined } : message, at, null);
+	}
+
+	// omp emits a `todo` result's message only once every earlier call of its
+	// batch has one: a newer list (`/todo` meanwhile) stays. A replay keeps the
+	// entry order, as omp restores the list from the last entry.
+	#outdatedTodo(message: Obj): boolean {
+		if (message.role !== "toolResult" || message.toolName !== "todo") return false;
+		this.#watchCacheRefresh();
+		const made = msToS(message.timestamp);
+		return made !== null && this.todo !== null && made < this.todo.at;
 	}
 
 	// Fold (Transcript.parse, one message at a time) ---------------------------
@@ -3886,7 +3998,7 @@ class Feed {
 		const sentAt = num(refresh?.sentAt);
 		const provider = str(entry.provider), model = str(entry.model);
 		if (!usage || sentAt === null || sentAt <= 0 || typeof refresh?.hit !== "boolean" || provider === null || model === null
-			|| (last && last.reset !== "model" && (provider !== last.provider || model !== last.model))
+			|| (last && !last.switched && (provider !== last.provider || model !== last.model))
 			|| sentAt / 1000 < this.#lastOutcome) return false;
 		const sent = sentAt / 1000, cached = refresh.hit || (num(usage.cacheWrite) ?? 0) > 0;
 		const before = this.#refresh;
@@ -3895,7 +4007,7 @@ class Feed {
 		const ttl = (cached ? measuredTtl(usage.cttl) : null) ?? prior?.ttl ?? null;
 		const touched = cached ? sent : prior?.touched ?? null;
 		this.#refresh = { sent, touched, provider, model, missed: !cached, ttl };
-		if (this.#cleared || (last?.reset && last.reset !== "miss")) return false;
+		if (this.#cleared || last?.switched || (last?.reset && last.reset !== "miss")) return false;
 		if (last) {
 			if (cached) last.at = sent;
 			last.reset = cached ? null : "miss";
@@ -3929,6 +4041,15 @@ class Feed {
 				this.#cleared = true;
 				this.ttls.clear();
 				continue;
+			}
+			// omp's own list outside the tool (`/todo`, `tool.todo()` in eval). The
+			// scan is late, so an older edit does not replace a newer result.
+			if (entry?.type === "custom" && entry.customType === TODO_EDIT) {
+				const at = isoToS(entry.timestamp) ?? nowS();
+				if (at >= (this.todo?.at ?? 0)) {
+					this.setTodo(entry.data, at);
+					changed = true;
+				}
 			}
 			if (entry?.type === "compaction") {
 				this.#refresh = null;
@@ -4073,7 +4194,7 @@ class Feed {
 	}
 
 	// A `model_change` to `model` ("provider/id"): the cache of the last
-	// request is cold unless it names that request's own model.
+	// request is cold while it names another model than that request's.
 	modelChange(model: string | null, at: number): void {
 		this.#watchCacheRefresh();
 		this.writtenAt = at;
@@ -4083,12 +4204,13 @@ class Feed {
 
 	#resetCacheModel(model: string | null): boolean {
 		const last = this.cache;
-		if (last === null || model === null || last.reset === "model") return false;
+		if (last === null || model === null) return false;
 		const lm = last.model ?? "";
 		const full = last.provider !== null ? `${last.provider}/${lm}` : lm;
-		if (model === full || model === lm) return false;
-		last.reset = "model";
-		this.#refresh = null;
+		const switched = model !== full && model !== lm;
+		if (switched === (last.switched === true)) return false;
+		last.switched = switched;
+		if (switched) this.#refresh = null;
 		return true;
 	}
 
@@ -4116,6 +4238,7 @@ class Feed {
 			parent_id: null,
 			depth: null,
 			state: "starting",
+			key: str(event.spawnKey),
 			tool: null,
 			spawned_at: at,
 			started_at: null,
@@ -4484,10 +4607,17 @@ class Feed {
 			const got = this.ctx.sessionManager?.getBranch?.();
 			if (Array.isArray(got)) branch = got;
 		} catch {}
-		const from = Math.max(0, branch.length - REPLAY_ENTRIES);
-		// The newest to-do result before the window, so a long turn keeps its list.
+		// `/clear` keeps the entries before it on the branch: the conversation
+		// starts at its boundary.
+		const boundary = branch.findLastIndex(entry => obj(entry)?.type === "reset_boundary");
+		const from = Math.max(0, boundary, branch.length - REPLAY_ENTRIES);
+		// The newest to-do list before the window, so a long turn keeps it.
 		for (let i = from - 1; i >= 0; i -= 1) {
 			const entry = obj(branch[i]);
+			if (entry?.type === "custom" && entry.customType === TODO_EDIT && phasesOf(entry.data) !== null) {
+				this.setTodo(entry.data, isoToS(entry.timestamp) ?? 0);
+				break;
+			}
 			const message = entry?.type === "message" ? obj(entry.message) : undefined;
 			if (message?.role === "toolResult" && message.toolName === "todo" && phasesOf(message.details) !== null) {
 				this.#foldToolResult(message, isoToS(entry?.timestamp) ?? 0);
@@ -4539,6 +4669,8 @@ class Feed {
 				const ts = num(data?.timestamp);
 				this.foldMessage({ role: "assistant", stopReason: "error", errorMessage: data?.errorMessage, content: [], timestamp: ts },
 					at, ts !== null ? `ts:${ts}` : str(entry.id));
+			} else if (entry.type === "custom" && entry.customType === TODO_EDIT) {
+				this.setTodo(entry.data, at);
 			} else if (entry.type === "custom" && entry.customType === REPORTED) {
 				const data = obj(entry.data);
 				const answered = str(data?.reply_to);
@@ -4751,7 +4883,7 @@ class Feed {
 						model: bounded(cache.model),
 						ttl_measured: this.ttls.get(cache.provider ?? "") ?? null,
 						ttl_requested: cache.ttl_requested,
-						reset: cache.reset,
+						reset: cache.reset ?? (cache.switched ? "model" : null),
 					}
 				: null,
 			written_at: round3(this.writtenAt),
@@ -5161,6 +5293,15 @@ export default function simulFeed(pi: FeedApi) {
 					details: { action } };
 			},
 		});
+		// The resumes that run now.
+		const resuming = new Set<string>();
+		const holdResume = (wanted: string): Disposable => {
+			for (const other of resuming) {
+				if (other.startsWith(wanted) || wanted.startsWith(other)) throw new Error(`simul_spawn: another call resumes ${other} now.`);
+			}
+			resuming.add(wanted);
+			return { [Symbol.dispose]: () => { resuming.delete(wanted); } };
+		};
 		pi.registerTool<SpawnArgs>({
 			name: "simul_spawn", label: "Simul spawn", loadMode: "essential",
 			description: "Start an omp agent in a Tern pane: a new one with its first prompt, or an existing session with resume. "
@@ -5179,7 +5320,7 @@ export default function simulFeed(pi: FeedApi) {
 				const socket = process.env.TERN_PANE_SOCKET;
 				if (!socket) throw new Error("simul_spawn requires a Tern pane (TERN_PANE_SOCKET is missing).");
 				if (params.reports_to !== "me" && params.reports_to !== "user") throw new Error("simul_spawn.reports_to must be \"me\" or \"user\".");
-				if (params.resume !== undefined && !/^[A-Za-z0-9._-]{1,128}$/.test(params.resume)) throw new Error("simul_spawn.resume is not an omp session id.");
+				if (params.resume !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(params.resume)) throw new Error("simul_spawn.resume is not an omp session id.");
 				const prompt = String(params.prompt ?? "").trim();
 				if (prompt === "" && params.resume === undefined) throw new Error("simul_spawn.prompt is empty.");
 				const parentSession = str(ctx?.sessionManager?.getSessionId?.());
@@ -5187,10 +5328,20 @@ export default function simulFeed(pi: FeedApi) {
 				if (params.model !== undefined && !/^[A-Za-z0-9._:/-]{1,100}$/.test(params.model)) throw new Error("simul_spawn.model is not a model name.");
 				const cwd = path.resolve(str(ctx?.cwd) ?? process.cwd(), params.cwd ?? ".");
 				if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`simul_spawn.cwd ${cwd} is not a folder.`);
+				const wanted = params.resume?.toLowerCase();
+				// A second resume of the session in the same batch of calls finds no pane for it yet.
+				using _held = wanted === undefined ? null : holdResume(wanted);
 				const panes = await inspect(true, signal);
-				// omp's session file is `<time>_<session id>.jsonl`: one omp per session.
-				if (params.resume !== undefined && panes.some(pane => isOmp(pane) && path.basename(pane.omp_session_file).includes(`_${params.resume}`)))
-					throw new Error(`simul_spawn: session ${params.resume} is already open in a pane.`);
+				// One omp per session. omp's session file is `<time>_<session id>.jsonl`, and its `--resume`
+				// takes a prefix of that name or of the id, without case.
+				if (wanted !== undefined) {
+					const open = panes.filter(isOmp).map(pane => path.basename(pane.omp_session_file, ".jsonl").toLowerCase())
+						.map(name => [name, name.slice(name.lastIndexOf("_") + 1)])
+						.find(names => names.some(name => name.startsWith(wanted)));
+					if (open !== undefined) throw new Error(open[1] === wanted
+						? `simul_spawn: session ${params.resume} is already open in a pane.`
+						: `simul_spawn: an open session matches ${params.resume}. Give the full session id.`);
+				}
 				const id = randomBytes(8).toString("hex");
 				const toParent = params.reports_to === "me";
 				const lineage: Lineage = { parent_session: parentSession, parent_pane: Number(from),
@@ -5209,7 +5360,11 @@ export default function simulFeed(pi: FeedApi) {
 				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
 				const lock = spawnLock(socket);
 				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
+				const mayExist = (what: string) => new Error(`${what}, so the pane may exist`
+					+ (first === null ? "" : ` and take its first prompt, message ${id}`)
+					+ `. Check the panes (tern inspect) before you call simul_spawn again.`);
 				let stdout: string;
+				let killed = false;
 				try {
 					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
 						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
@@ -5217,7 +5372,8 @@ export default function simulFeed(pi: FeedApi) {
 						...(params.resume !== undefined ? ["--resume", params.resume] : [])],
 						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
 					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`simul_spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
-					if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
+					killed = result.killed === true;
+					if (result.code !== 0 && !killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
 					stdout = result.stdout;
 				} catch (err) {
 					// No new omp: its first prompt goes too.
@@ -5225,13 +5381,13 @@ export default function simulFeed(pi: FeedApi) {
 					throw err;
 				}
 				inspected = undefined;
+				// A stopped call (abort, timeout) can have reached the daemon: the file stays.
+				if (killed) throw mayExist(`simul_spawn: tern ${where[0]} was stopped before it ended`);
 				// Tern succeeded, so the pane may exist and take its first prompt: the file stays.
 				let pane: number | null = null;
 				try { pane = num(obj(JSON.parse(stdout))?.block); } catch {}
 				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) {
-					throw new Error(`tern ${where[0]} succeeded but printed no pane id, so the pane may exist`
-						+ (first === null ? "" : ` and take its first prompt, message ${id}`)
-						+ `. Check the panes (tern inspect) before you call simul_spawn again.`);
+					throw mayExist(`tern ${where[0]} succeeded but printed no pane id`);
 				}
 				const whom = `${params.resume !== undefined ? `Resumed session ${params.resume} in pane ${pane}` : `Spawned pane ${pane}`} in ${cwd}; `
 					+ `it reports to ${toParent ? "you" : "the user"}. `;
@@ -5503,13 +5659,16 @@ export default function simulFeed(pi: FeedApi) {
 		}
 	});
 
-	const resession = (f: Feed, ctx: FeedCtx | undefined) => {
-		f.resetSession();
+	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false) => {
+		f.resetSession(jobsKept);
 		f.agentActive = ctx?.isIdle?.() === false;
 		f.setState();
 		f.outlineDirty();
 	};
-	main("session_switch", (f, _event, ctx) => resession(f, ctx));
+	// A whole-session fork, and a resume of the file already open, cancel no job.
+	main("session_switch", (f, event, ctx) => resession(f, ctx, event.reason === "fork"
+		|| (event.reason === "resume" && event.previousSessionFile === ctx?.sessionManager?.getSessionFile?.())));
+	main("session_clear", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
 	// The entry a tree move goes to (omp's `preparation.targetId`); the
 	// `session_tree` event names only the leaves.
@@ -5518,7 +5677,7 @@ export default function simulFeed(pi: FeedApi) {
 		treeTarget = str(obj(event.preparation)?.targetId);
 	});
 	main("session_tree", (f, event, ctx) => {
-		resession(f, ctx);
+		resession(f, ctx, true);
 		f.tree = treeMove(event, treeTarget, ctx);
 		treeTarget = null;
 	});
@@ -5556,7 +5715,7 @@ export default function simulFeed(pi: FeedApi) {
 				const result = await ctx.navigateTree(parent, { summarize: false });
 				if (result.cancelled) { notify("Simul: context restoration was cancelled. No context changed."); return; }
 				if (feed && bind(ctx) === "main") {
-					resession(feed, ctx);
+					resession(feed, ctx, true);
 					feed.restore = { from: str(entry.id) ?? "", outcome: mode === "full" ? "done" : "running", at: nowS() };
 					feed.flush(false);
 				}
@@ -5579,7 +5738,7 @@ export default function simulFeed(pi: FeedApi) {
 				notify(`Simul: snapcompact refused; the full context stays restored: ${err instanceof Error ? err.message : String(err)}`);
 			} finally {
 				if (feed && bind(ctx) === "main") {
-					resession(feed, ctx);
+					resession(feed, ctx, true);
 					feed.restore = { from: str(entry.id) ?? "", outcome, at: nowS() };
 					feed.dirty();
 				}
@@ -5674,7 +5833,12 @@ export default function simulFeed(pi: FeedApi) {
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);
 		undo = leaf === null ? undefined : { session: sessionId, nonce, from: leaf, to: now, gave: kept ? null : gave ?? null };
-		return kept && gave !== undefined ? { ok: true, leaf: now, gave, kept: true } : gave !== undefined ? { ok: true, leaf: now, gave } : { ok: true, leaf: now };
+		if (gave === undefined) return { ok: true, leaf: now };
+		// Images and other non-text parts: `gave` has no trace of them, and omp's
+		// composer drops them at its submit.
+		const content = obj(entry?.message)?.content;
+		const attached = Array.isArray(content) && content.some(part => obj(part)?.type !== "text");
+		return { ok: true, leaf: now, gave, attached, ...(kept ? { kept: true as const } : {}) };
 	}
 	pi.registerShortcut?.(REWIND_CHORD, {
 		description: "Simul: rewind to the point its card picked",
@@ -5881,7 +6045,17 @@ export default function simulFeed(pi: FeedApi) {
 			const choice = reportsTo(lineage, session);
 			if (choice.to !== "parent") return skip("reports to the user");
 			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
-			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
+			// Say here that the lead did not get it.
+			const lost = (err: unknown) => {
+				pi.sendMessage?.({ customType: "simul-report", display: true,
+					content: simulNote(`Your report to pane ${env.from_pane} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
+				throw err;
+			};
+			const sender = (await inspect(true).catch(err => {
+				// A turn that went on keeps its report for its new end.
+				if (stale() === undefined) lost(err);
+				throw err;
+			})).find(pane => num(pane.pane) === env.from_pane);
 			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
 			if (!leads(sessionOfFile(sender.omp_session_file), lineage.parent_session)) return skip("sender pane runs another session");
 			const checked = stale();
@@ -5934,11 +6108,9 @@ export default function simulFeed(pi: FeedApi) {
 			try {
 				sent = obj(await sendMessage({ to, text, expects_reply: false, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) }, ready));
 			} catch (err) {
-				// The turn counts as reported, so say here that the lead did not get it.
+				// The send may have gone: the turn counts as reported.
 				reportedTurns.add(key);
-				pi.sendMessage?.({ customType: "simul-report", display: true,
-					content: simulNote(`Your report to pane ${to} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
-				throw err;
+				lost(err);
 			}
 			if (sent === undefined) return refused ? undefined : skip("not sent");
 			const id = str(obj(sent.details)?.id);

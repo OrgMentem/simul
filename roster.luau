@@ -128,7 +128,8 @@ type Roster = {
 	-- All or Choose (lib/focus_view.luau); the block state keeps it (FocusView.dump).
 	focus_override: { all: boolean?, spheres: { string }?, before: { string }? }?,
 	-- The override a reload gave back, until the first list with a Focus resolves it.
-	focus_restored: { identity: string, override: any }?,
+	focus_restored: { identity: string, override: any, renames: { string }? }?,
+	focus_renames: { string }?, -- renames of this roster no list has read yet
 	-- The All or Choose a Focus change ended, and that Focus (lib/focus_view.luau); memory only.
 	focus_ended: { override: any, mode: string? }?,
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off
@@ -925,8 +926,17 @@ local function leave_editor(roster: Roster, keep_search: boolean?)
 		Search.close(roster.ui, false)
 		blur_search(roster)
 	end
-	if roster.ui.editing ~= nil then
+	local pane = roster.ui.editing
+	if pane ~= nil then
 		roster.ui.editing = nil
+		-- It closed while you typed, and the screen does not show why (a card
+		-- that stays open shows its question).
+		if require("./lib/text_leave").cut_off(roster, tern.now()) == pane then
+			local gone = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) == nil
+			if gone or not C.card_on_screen(roster.ui, pane) then
+				notice(roster, "The field closed: " .. (if gone then "the agent is gone" else "its card closed"))
+			end
+		end
 		-- Tern keeps its own focus on the editor node, so the next click would
 		-- send no focus event; moving its focus to the root frees it.
 		queue_frame(roster, nil, "main.app")
@@ -1670,7 +1680,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
 		local asked = Model.by_pane(if list ~= nil then list.agents else nil, ui.ask_keys.pane)
-		if asked == nil or asked.dialog == nil or require("./lib/ask_keys").stale(ui, asked.dialog) then
+		local answered = ui.answers ~= nil and ui.answers[tostring(ui.ask_keys.pane)] ~= nil
+		if asked == nil or asked.dialog == nil or require("./lib/ask_keys").stale(ui, asked.dialog, answered) then
 			ui.ask_keys = nil
 		end
 	end
@@ -1704,6 +1715,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			ui.drafts[key] = nil
 		end
 	end
+	-- The cards whose answer is on its way, before the passes below end it: the
+	-- question it leads to took no one's place (lib/model.luau `note_calls`).
+	local answered = table.clone(ui.answers or {})
 	-- esc while a note or Other… was on its way (`cancel`): omp's field now
 	-- shows, so the back goes (roster.luau `answer_back`).
 	for key, answer in table.clone(ui.answers or {}) do
@@ -1717,7 +1731,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	end
 	advance_answers(roster, now)
-	Model.note_calls(ui, if list ~= nil then list.agents else nil, tern.now() :: number)
+	Model.note_calls(ui, if list ~= nil then list.agents else nil, tern.now() :: number, answered)
 	-- A back on its way: the options it returns to stand in for omp's field
 	-- until the list shows them (roster.luau `answer_back`).
 	for key, answer in ui.answers or {} do
@@ -2135,7 +2149,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		-- "interrupt and send": a turn that did not stop keeps the text unsent.
 		if record.act == "interrupt" and status ~= "done" and record.pane ~= nil then
 			local draft = ui.drafts[tostring(record.pane)]
-			if draft ~= nil and draft.stopping then
+			if draft ~= nil and draft.stopping and draft.stop_id == id then
 				draft.stopping = nil
 			end
 		end
@@ -2223,9 +2237,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 			if record.pane ~= nil then
 				require("./lib/saving").on_ack(ui, roster.list, find_agent, record.pane, id, status, os.time())
-				-- A form's answers that omp did not take: the card shows omp's
-				-- form, which holds them with omp's errors.
-				if status ~= "done" and record.payload ~= nil and record.payload.form ~= nil then
+				-- A form's answers that omp refused with errors on its fields: the
+				-- card shows omp's form, which holds them. Any other refusal
+				-- keeps the card's answers for another Submit.
+				if ack.inline == true and record.payload ~= nil and record.payload.form ~= nil then
 					require("./lib/form_answers").drop(roster.forms, record.pane, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane))
 				end
 			end
@@ -2285,7 +2300,22 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- A finished start has no draft. Save the closed form before its ack goes.
 				save_now(roster)
 			elseif status ~= "done" then
-				roster.cx:toast("error", "Simul could not open the new agent", detail or status)
+				-- No form holds the message now (Esc, ×, a reload): give it
+				-- back, from its file when it was long (lib/spill.luau).
+				local full = require("./lib/spill").load(record, function(path: string, max: number): string?
+					local ok, text = pcall(tern.fs.read, path, max)
+					return if ok then text else nil
+				end, tern.plugin.data)
+				local prompt = if full ~= nil and full.payload ~= nil then full.payload.prompt else nil
+				local copied = type(prompt) == "string" and prompt ~= "" and pcall(function()
+					roster.cx:copy(prompt :: string)
+				end)
+				local unknown = (ack :: any).unknown == true
+				local said = if unknown then detail :: string else detail or status
+				if copied then
+					said ..= (if unknown then " " else ". ") .. "Your message is on the clipboard."
+				end
+				roster.cx:toast("error", if unknown then "Simul does not know if the new agent opened" else "Simul could not open the new agent", said)
 			end
 			-- The new agent's card drops in where it lands: the feedback of a
 			-- start (user, 2026-11-09, C11), so no notice says so.
@@ -2394,10 +2424,22 @@ local function sync_acks(roster: Roster, now: number): boolean
 					then (if record.act == "send" then "not sent: " else "") .. "window " .. tostring(record.window) .. " does not answer"
 					else (if record.act == "recall" then "" else "not sent: ") .. "Simul reloaded",
 			}
+			-- A start with no answer may have opened its agent: say only that.
+			if record.act == "start" and not unanswered then
+				ack.detail = "Simul reloaded before the answer came. Look for the agent before you try again.";
+				(ack :: any).unknown = true
+			end
+			-- A queued send's record (adopt_outbox) with no ack left: its window
+			-- took the text, so whether it arrived is unknown.
+			for _, draft in roster.ui.drafts do
+				if draft.id ~= record.id and Reply.owns(draft, record.id) then
+					ack = { status = "unconfirmed", gen = ack.gen, at = now, dispatch = { draft = record.id } :: any }
+				end
+			end
 			-- A take-back's id is no draft's: `absorb` finds its row.
-			if unanswered or record.act == "recall" then
+			if unanswered or record.act == "recall" or record.act == "start" then
 				-- The same bookkeeping as for the window's own failure: the
-				-- notice, the draft, the answer's card.
+				-- notice, the draft, the answer's card, a start's message.
 				absorb(roster, record.id, ack)
 			else
 				for _, draft in roster.ui.drafts do
@@ -2655,7 +2697,7 @@ end
 -- Sends each draft held for "interrupt and send", or held as a command omp
 -- refuses while it works, once its agent stopped working (defined after
 -- `do_send`).
-local send_stopped: (roster: Roster) -> ()
+local send_stopped: (roster: Roster) -> boolean
 
 -- One look at the keys. Returns whether the view must render. The list
 -- (about 22 KB) is stored only when it changes; its window's summary (a few
@@ -2732,9 +2774,18 @@ local function look(roster: Roster): boolean
 	-- A stop that does not come gives up on time (`send_stopped`), also while
 	-- the list stands still, as for an agent stuck at working.
 	for _, draft in roster.ui.drafts do
-		if (draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s) or (draft.resend ~= nil and draft.resend.going ~= nil) then
+		if (draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s)
+			or (draft.resend ~= nil and draft.resend.going ~= nil) then
 			send_stopped(roster)
 			due = true
+			break
+		end
+	end
+	-- A held text whose wait at omp's prompt is due (`send_stopped`): a new
+	-- look at omp's feed, with no new list.
+	for _, draft in roster.ui.drafts do
+		if (draft.stopping or draft.after_turn) and draft.settle_at ~= nil and draft.settle_at > 0 and tern.now() >= draft.settle_at then
+			if send_stopped(roster) then due = true end
 			break
 		end
 	end
@@ -2862,6 +2913,11 @@ local function look(roster: Roster): boolean
 	-- Stream durations tick even when the feed has no new content.
 	if roster.stream_clock and roster.stream_second ~= now then
 		roster.stream_second = now
+		due = true
+	end
+	-- A card's "Loading the question" has run out of time.
+	if roster.ui.loading_until ~= nil and roster.ui.loading_until <= now then
+		roster.ui.loading_until = nil
 		due = true
 	end
 	local shown = roster.ui.notice
@@ -4255,6 +4311,11 @@ end
 -- good. A paste whose file is gone keeps the form open (the form says so).
 local function resume_from_form(roster: Roster, form: C.Sheet, file: string)
 	local fields = Route.extra(form).form
+	if fields ~= nil and roster.pasting[fields.prompt] ~= nil then
+		roster.ui.sheet = form
+		notice(roster, Images.PASTING)
+		return
+	end
 	local text = if fields ~= nil then string.match(fields.prompt.text, "^%s*(.-)%s*$") :: string else ""
 	local message: string? = nil
 	if fields ~= nil and text ~= "" then
@@ -4359,7 +4420,7 @@ local function field_key(roster: Roster, key: any)
 		local buf = if filtering then extra.filter else extra.form.prompt
 		if buf == nil then return end
 		local result, payload = (TextEdit.key :: any)(buf, key, not filtering)
-		if result == "cut" then copy_text(roster, payload) end
+		if result == "cut" then copy_text(roster, Images.copied(payload, buf)) end
 		if filtering then
 			-- A key on the Mac reaches the search (or the name): its pill is active.
 			extra.searching = true
@@ -4454,6 +4515,13 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	local sheet = held or ui.sheet
 	if sheet == nil or (sheet.kind == "new" and Route.extra(sheet).pending ~= nil) then
 		return
+	end
+	if sheet.kind == "new" then
+		local fields = Route.extra(sheet).form
+		if fields ~= nil and roster.pasting[fields.prompt] ~= nil then
+			notice(roster, Images.PASTING)
+			return
+		end
 	end
 	if Route.confirmation(sheet.kind) and sheet.cancel then
 		close_sheet(roster)
@@ -4585,7 +4653,8 @@ end
 -- Submit with no error the card can see: the fields the card changed go as
 -- one `answer` record (`payload.form`), which the window brings into omp's
 -- form before it presses Submit (lib/actions.luau `act_form`). The card shows
--- them on their way until omp's form goes, or a refusal drops the store.
+-- them on their way until omp's form goes; a refusal with errors on omp's
+-- fields drops the store.
 local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil then
@@ -4639,20 +4708,43 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 	if field == nil and (note == nil or group == nil) then
 		return false
 	end
+	-- A field opened for another form keeps its text in its draft, and that
+	-- text never goes to this one.
+	local state = form_store(roster, agent)
+	if state == nil then
+		return not leaving
+	end
+	local opened = (ui.answer_input :: any).form
+	if opened ~= nil and opened ~= state.key then
+		ui.answer_input = nil
+		if ui.editing == agent.pane then
+			leave_editor(roster)
+		end
+		notice(roster, "The question changed")
+		return not leaving
+	end
 	local draft = Reply.draft(ui, agent, os.time())
+	if roster.pasting[draft.buf] ~= nil then
+		notice(roster, Images.PASTING)
+		return true
+	end
 	-- TextEdit.set seeds the editor and clears its history. A Save is
 	-- explicit even when its text and the prefill look identical.
-	if leaving and draft.buf.undo == nil then
+	if leaving and draft.buf.undo == nil
+		-- No seed: a field open while Simul updated, not typed in since.
+		and ((ui.answer_input :: any).seed == nil or draft.buf.text == (ui.answer_input :: any).seed) then
 		if field ~= nil then
 			form_change(roster, agent, { field = field, other = false })
 		end
 	else
-		-- A long paste goes into the answer as its text (lib/pastes.luau).
+		-- A long paste goes into the answer as its text (lib/pastes.luau), an
+		-- image as omp's mention (lib/images.luau).
 		local full, missing = require("./lib/pastes").expand(draft.buf.text, draft.buf.pastes)
 		if full == nil then
 			notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
 			return true
 		end
+		full = Images.expand(full, draft.buf.images)
 		local change = if field ~= nil then { field = field, text = full }
 			else { field = group, note = note, text = full }
 		if form_change(roster, agent, change) == nil then
@@ -4660,9 +4752,11 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 		end
 	end
 	TextEdit.set(draft.buf, "")
-	draft.buf.pastes = nil
+	draft.buf.images, draft.buf.pastes = nil, nil
 	ui.answer_input = nil
-	leave_editor(roster)
+	if ui.editing == agent.pane then
+		leave_editor(roster)
+	end
 	return true
 end
 
@@ -4702,6 +4796,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	if stale_now(roster) then
 		notice(roster, "Not updating, try again later")
+		return
+	end
+	-- The image would miss the message.
+	if prompt == nil and submitted == nil and ui.drafts[tostring(pane)] ~= nil and roster.pasting[ui.drafts[tostring(pane)].buf] ~= nil then
+		notice(roster, Images.PASTING)
 		return
 	end
 	-- The window would deliver it with the wake, before the switch's first key.
@@ -4821,7 +4920,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		elseif verdict == "hold" and prompt == nil then
 			-- The field's arrow carries it, not an earlier quick reply's chip.
 			draft.after_turn, draft.held_source, draft.quick = true, source, nil
-			draft.held_session = agent.exact_session
+			draft.held_session, draft.settle_at, draft.stop_at = agent.exact_session, nil, nil
+			draft.feed_working = agent.exact_session ~= nil
+				and require("./lib/feed").turn(tern, agent.exact_session, pane, os.time()) == "working"
 			Reply.keep_guess(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
@@ -4873,11 +4974,15 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		-- The card stays with its agent through the stop and the send
 		-- (`after_stop`): neither moves it as your act (lib/own_moves.luau).
-		if make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true) == nil then
+		local stop = make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true)
+		if stop == nil then
 			return
 		end
 		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
-		draft.held_session = agent.exact_session
+		draft.stop_id = stop.id
+		draft.held_session, draft.settle_at = agent.exact_session, nil
+		draft.feed_working = agent.exact_session ~= nil
+			and require("./lib/feed").turn(tern, agent.exact_session, pane, os.time()) == "working"
 		-- The stop replaces an earlier hold for the turn's end.
 		draft.after_turn = nil
 		-- The guess is your pick now: a new one does not replace it.
@@ -4998,9 +5103,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if not waiting_for_note then dispatch() end
 end
 
-send_stopped = function(roster: Roster)
+send_stopped = function(roster: Roster): boolean
+	local changed = false
 	if roster.list == nil then
-		return
+		return changed
 	end
 	require("./lib/after_dialog").run(roster)
 	for _, draft in roster.ui.drafts do
@@ -5042,8 +5148,14 @@ send_stopped = function(roster: Roster)
 			-- The hold is for the omp session it began in (/new, /resume).
 			local held = draft.held_session
 			local moved = agent ~= nil and held ~= nil and agent.exact_session ~= nil and agent.exact_session ~= held
+			if agent == nil or Model.steers(agent) or not Model.can_send(agent) then
+				draft.settle_at = nil
+				-- A hold for the turn's end counts its limit from the end.
+				if draft.after_turn then draft.stop_at = nil end
+			end
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
+				changed = true
 			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.
@@ -5052,7 +5164,40 @@ send_stopped = function(roster: Roster)
 				draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
 				draft.state, draft.detail, draft.failed_at = "failed", "Not sent: its session changed", os.time()
 				save_now(roster)
+				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
+				-- An image still being saved: the hold stays, "interrupt and
+				-- send" too.
+				if roster.pasting[draft.buf] ~= nil then continue end
+				-- Tern lists omp idle a little before it names a new
+				-- session's file (/new). omp's feed tells: a turn it ended
+				-- reads idle and the hold goes at once; through /new the old
+				-- feed stays working, then goes. With no fresh feed the hold
+				-- goes only if the agent is still at its prompt, in this
+				-- session, TIME.settle_ms later. The window then reads the
+				-- session file again before it types. `look` calls this again
+				-- at `settle_at` (0: nothing more to wait for).
+				local said = if held ~= nil then require("./lib/feed").turn(tern, held, draft.pane, os.time()) else nil
+				if said == "working" or (said == "gone" and draft.feed_working) then
+					draft.feed_working = true
+					local now = os.time()
+					draft.stop_at = draft.stop_at or now
+					if now - draft.stop_at < C.TIME.stop_wait_s then
+						draft.settle_at = tern.now() + C.TIME.feed_again_ms
+					else
+						draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+						draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop", now
+						save_now(roster)
+						changed = true
+					end
+					continue
+				end
+				draft.feed_working = nil
+				if said ~= "idle" then
+					draft.settle_at = draft.settle_at or tern.now() + C.TIME.settle_ms
+					if tern.now() < draft.settle_at then continue end
+				end
+				draft.settle_at = 0
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.
@@ -5060,6 +5205,7 @@ send_stopped = function(roster: Roster)
 				-- while the agent worked: the card stays with its agent.
 				local after_stop = draft.stopping == true or draft.after_turn == true
 				draft.stopping, draft.stop_at = nil, nil
+				changed = true
 				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source, after_stop)
 			elseif draft.stopping then
 				-- The interrupt's ack says only that omp got its esc: a turn
@@ -5071,10 +5217,12 @@ send_stopped = function(roster: Roster)
 				if now - draft.stop_at >= C.TIME.stop_wait_s then
 					draft.stopping, draft.stop_at = nil, nil
 					draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop", now
+					changed = true
 				end
 			end
 		end
 	end
+	return changed
 end
 
 -- Answers ---------------------------------------------------------------------------------------
@@ -5188,12 +5336,22 @@ local function answer_go(roster: Roster, value: string?)
 	if held ~= nil then
 		local _, shown = Model.live(held)
 		if shown ~= nil and shown.form == true and (shown.step == "question" or shown.step == "review") then
+			if not require("./lib/drawer").commit_open(roster, held.pane) then
+				return
+			end
 			form_change(roster, held, if shown.step == "review" then { submit = true } else { go = true })
 			return
 		end
 	end
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil then
+		return
+	end
+	-- `answer-go=<pane>:<id>` names the question its button was drawn for.
+	local refused = if live.key == nil and live.step ~= "console"
+		then Model.call_refusal(roster.ui, agent, live, string.match(value or "", "^%d+:(.+)$"), tern.now() :: number) else nil
+	if refused ~= nil then
+		notice(roster, refused)
 		return
 	end
 	if live.step == "question" and live.multi then
@@ -5227,7 +5385,7 @@ end
 local function answer_form_option(roster: Roster, value: string?)
 	local pane, fi, n = string.match(value or "", "^(%d+):(%d+):(%d+)$")
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane))
-	if agent == nil or fi == nil or n == nil then
+	if agent == nil or fi == nil or n == nil or not require("./lib/drawer").commit_open(roster, agent.pane) then
 		return
 	end
 	form_change(roster, agent, { field = tonumber(fi), pick = tonumber(n) })
@@ -5239,6 +5397,9 @@ end
 -- omp does (a radio's pick leaves it); a field that closes blank puts the
 -- pick back (`form_text`, `answer_back`).
 local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
+	if not require("./lib/drawer").commit_open(roster, agent.pane, "f" .. fi, nil, true) then
+		return
+	end
 	local state = form_store(roster, agent)
 	if state == nil then
 		return
@@ -5253,12 +5414,16 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	end
 	-- The card's field starts from the card's answer (also when it was on
 	-- another field).
+	local held = roster.ui.answer_input
 	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi }
+		or (held ~= nil and held.form ~= nil and held.form ~= state.key)
 	local draft = Reply.draft(roster.ui, agent, os.time())
-	if moved or draft.buf.text == "" then
+	local seed = if not moved and held ~= nil then held.seed else nil
+	if moved or (draft.buf.text == "" and draft.buf.undo == nil) then
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
+		seed = draft.buf.text
 	end
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed }
 	open_field(roster, agent)
 end
 
@@ -5278,7 +5443,7 @@ local function answer_other(roster: Roster, value: string?)
 		return
 	end
 	if live.step == "question" then
-		if not live.other then
+		if not live.other or not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then
 			return
 		end
 		local target, d, l = dialog_target(roster, tostring(agent.pane))
@@ -5306,6 +5471,9 @@ local function answer_note(roster: Roster, value: string?)
 	local form_pane, fi, on = string.match(value or "", "^(%d+):(%d+):(%d+)$")
 	if form_pane ~= nil then
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(form_pane))
+		if agent ~= nil and not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then
+			return
+		end
 		local state = if agent ~= nil then form_store(roster, agent) else nil
 		if agent == nil or state == nil then
 			if agent == nil then
@@ -5320,9 +5488,10 @@ local function answer_note(roster: Roster, value: string?)
 		if dialog == nil or field == nil or field.options[at] == nil then
 			return
 		end
-		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group }
 		-- The field opens with the option's note, as omp's own note editor does.
-		TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
+		local buf = Reply.draft(roster.ui, agent, os.time()).buf
+		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
 		open_field(roster, agent)
 		return
 	end
@@ -5339,6 +5508,9 @@ local function answer_note(roster: Roster, value: string?)
 	-- that text, which the send's ack then clears (Reply.on_ack).
 	if Reply.in_flight(Reply.draft(roster.ui, agent, os.time())) then
 		notice(roster, "The last note is still on its way")
+		return
+	end
+	if not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then
 		return
 	end
 	send_answer(roster, agent, dialog, live, { note = at, label = label }, "note", at)
@@ -5493,6 +5665,9 @@ local function tab_step(roster: Roster, pane: number, n: number)
 	if form_agent ~= nil then
 		local _, shown = Model.live(form_agent)
 		if shown ~= nil and shown.form == true then
+			if not require("./lib/drawer").commit_open(roster, pane) then
+				return
+			end
 			form_change(roster, form_agent, { tab = n })
 			return
 		end
@@ -5557,6 +5732,11 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 	local via = "action:" .. require("./lib/send_counts").id(a)
 	if steering and C.is_command(wanted) and require("./lib/commands").check(wanted, true) == "hold" then
 		if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
+			-- The field would keep the command while an image is saved.
+			if roster.pasting[draft.buf] ~= nil then
+				notice(roster, Images.PASTING)
+				return
+			end
 			Reply.replace(draft, text)
 			do_send(roster, pane, nil, nil, nil, nil, nil, via)
 		else
@@ -5592,6 +5772,14 @@ local function edit_key(roster: Roster, key: any)
 		ui.choosing = nil
 	end
 	local quick = if result ~= nil then tonumber(string.match(result, "^quick:(%d+)$")) else nil
+	-- A field that closes while you type keeps your next keys off the card
+	-- (lib/text_leave.luau); your own send or esc is no such close.
+	local TextLeave = require("./lib/text_leave")
+	if result == "send" or result == "leave" or quick ~= nil then
+		TextLeave.release(roster)
+	elseif TextLeave.typing(key) then
+		TextLeave.typed(roster, agent.pane, tern.now())
+	end
 	if result == "send" then
 		do_send(roster, agent.pane, nil, nil, nil, nil, nil, "field")
 	elseif quick ~= nil then
@@ -5608,7 +5796,7 @@ local function edit_key(roster: Roster, key: any)
 		-- resize hook does too, but it does not always come).
 		place_open(roster)
 	elseif result == "cut" then
-		copy_text(roster, payload)
+		copy_text(roster, Images.copied(payload, draft.buf))
 	elseif result == nil then
 		-- The field grows a line at a time as text comes in.
 		reveal_reply(roster, agent)
@@ -5695,6 +5883,7 @@ local function paste_into(roster: Roster, key: any): boolean
 		end
 		return true
 	end
+	if draft ~= nil then require("./lib/text_leave").typed(roster, draft.pane, tern.now()) end
 	local path = Images.pasted_path(text)
 	local long = text ~= "" and path == nil and require("./lib/pastes").big(text)
 	if text ~= "" and path == nil and not long then
@@ -5945,7 +6134,13 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
 			local draft = Reply.draft(roster.ui, agent, os.time())
-			if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
+			-- With an image still being saved the command cannot go through
+			-- the field (`do_send` keeps it there): it goes beside it, and one
+			-- omp would hold for the turn's end waits to be picked again.
+			local pasting = roster.pasting[draft.buf] ~= nil
+			if pasting and Model.steers(agent) and require("./lib/commands").check(C.reply_text(agent.program, text), true) == "hold" then
+				notice(roster, Images.PASTING)
+			elseif not pasting and Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
 				Reply.replace(draft, text)
 				do_send(roster, agent.pane, nil)
 			else
@@ -6056,6 +6251,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- Every other act ends the wait for keys after a click on the card's text
 	-- (lib/text_leave.luau).
 	require("./lib/text_leave").stop(roster)
+	-- Your own send or esc from the field, which closes it: your next keys act.
+	if act == "send" or act == "send-mode" or act == "leave-editor" or act == "answer-back" or act == "resend-cancel" then
+		require("./lib/text_leave").release(roster)
+	end
 	-- Taps outside a popover are filtered at the event boundary
 	-- (lib/pop.luau `outside`); here a trigger may replace the open one.
 	-- `pop-stay` (a tap inside a popover) and `pop-close` (the app root
@@ -6151,9 +6350,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 						before = entry
 					end
 				end,
-				fill = function(agent: C.Agent, text: string, linked: boolean): boolean
+				fill = function(agent: C.Agent, text: string, linked: boolean, attached: boolean?): boolean
 					local now = os.time()
-					return Reply.fill_rewound(Reply.draft(roster.ui, agent, now), text, agent.omp_session, now, linked)
+					return Reply.fill_rewound(Reply.draft(roster.ui, agent, now), text, agent.omp_session, now, linked, attached)
 				end,
 				unfill = function(pane: number, text: string)
 					local draft = roster.ui.drafts[tostring(pane)]
@@ -6250,6 +6449,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					function() pcall(function() roster.cx:render() end) end,
 					function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
 				st.authorize = check
+				st.renamed = function(from: string, to: string)
+					Search.Focus.rename(roster, from, to)
+					pcall(function() roster.cx:save() end)
+				end
 			end
 			roster.cx:render()
 		end, {
@@ -6584,6 +6787,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local agent = if pane ~= nil then Route.Crew.agent(Search.current(roster, os.time()), pane) else nil
 		if agent ~= nil then
 			local Asks = require("./lib/asks")
+			-- A chip writes only in the turn it was drawn for (Asks.turn_key).
+			if act == "ask-pick" then
+				local pick, turn = string.match(value or "", "^(.*):(%x+)$")
+				if turn ~= Asks.turn_key(agent) then
+					notice(roster, "The agent asks something else now")
+					return
+				end
+				value = pick
+			end
 			local draft = Reply.draft(ui, agent, os.time())
 			local effect = Asks.act(ui, agent, act, value, Reply.typed(draft), Asks.text(build_detail(roster), agent))
 			if effect.text ~= nil then
@@ -6830,8 +7042,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(value)
 		if pane ~= nil then
 			local Background = require("./lib/background")
-			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, pane, os.time()))
+			if not require("./lib/kv").change(tern, Background.DONE_KEY, function(raw) return Background.mark_done(raw, pane, os.time()) end) then
+				notice(roster, "Could not mark the agent done, try again")
+			end
 		end
 	elseif act == "closed-toggle" then
 		-- Find's "+N closed" chip (lib/v_row.luau). Off holds until the search
@@ -8182,27 +8395,44 @@ local function dump(roster: Roster): any
 end
 
 -- Adopts the outbox a previous generation of this block left: only the
--- records whose sends are still in flight stay (their acks are still coming);
--- the new generation's records are never handled by older ones.
+-- records whose sends are still in flight stay (their acks are still coming),
+-- and a start's, which the restored new-agent form waits on again, or which
+-- gives its message back if it fails; the new generation's records are never
+-- handled by older ones.
 local function adopt_outbox(roster: Roster)
 	local ok, raw = pcall(tern.kv.get, C.out_key(roster.pane))
 	if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.records) == "table" then
 		for _, record in raw.records do
 			if type(record) == "table" and type(record.id) == "string" and type(record.gen) == "string" and type(record.act) == "string" and type(record.at) == "number" then
+				local keep = record.act == "start"
 				for _, draft in roster.ui.drafts do
 					-- A take-back names the queued send it is for.
 					local recalls = if record.act == "recall" and record.pane == draft.pane and type(record.payload) == "table"
 						then record.payload.draft else nil
-					local mine = draft.id == record.id or (type(recalls) == "string" and Reply.owns(draft, recalls))
-					if mine and #roster.outbox < C.LIMIT.out_records then
-						if recalls ~= nil then draft.recalling = recalls end
-						table.insert(roster.outbox, record :: C.Action)
+					if type(recalls) == "string" and Reply.owns(draft, recalls) and #roster.outbox < C.LIMIT.out_records then
+						draft.recalling = recalls
+						keep = true
 					end
+					-- A queued send's own record (`flights`) too: its ack is still
+					-- coming, under another window's key when the agent is that
+					-- window's, which only the record makes sync_acks read.
+					keep = keep or Reply.owns(draft, record.id)
+				end
+				if keep and #roster.outbox < C.LIMIT.out_records then
+					table.insert(roster.outbox, record :: C.Action)
 				end
 			end
 		end
 	end
 	flush_outbox(roster)
+	-- A new-agent form saved while its start waited (lib/view_state.luau).
+	local form: any = roster.ui.sheet
+	if form ~= nil and form.kind == "new" and form.reloaded ~= nil then
+		if record_of(roster, form.reloaded) ~= nil then
+			form.pending, form.error = form.reloaded, nil
+		end
+		form.reloaded = nil
+	end
 	-- A restored send with neither a record nor an ack never ran: the draft
 	-- comes back with its text and says so (a send whose ack shows `sent` is
 	-- cleared by the first look, with `last_sent`).
@@ -8475,6 +8705,15 @@ end
 
 -- What the controls of omp's drawer in the open card call (lib/drawer.luau).
 require("./lib/drawer").wire({
+	-- Another card's field could not be kept: that card opens, and the line
+	-- that said why names its agent.
+	blocked = function(roster, agent)
+		local said = roster.ui.notice
+		select_pane(roster, agent.pane)
+		if said ~= nil then
+			notice(roster, said.text .. " (" .. agent.title .. ")")
+		end
+	end,
 	perform = perform,
 	form_change = form_change,
 	send_answer = send_answer,
@@ -8484,6 +8723,7 @@ require("./lib/drawer").wire({
 	open_field = open_field,
 	commit = function(roster, agent) return form_text(roster, agent, true) end,
 	find_agent = find_agent,
+	notice = notice,
 	drop_form = function(roster: any, pane: number, agent: any?)
 		require("./lib/form_answers").drop(roster.forms, pane, agent)
 	end,
@@ -8983,6 +9223,10 @@ tern.block.define("roster", {
 		require("./lib/own_moves").touched(roster.acted_at) -- a prompt in a pane you jumped to is no longer yours
 		require("./lib/read").touch(roster.read, tern.now()) -- input for a card's read
 		check_editing(roster)
+		if require("./lib/text_leave").held(roster, key, tern.now()) then
+			cx:render()
+			return true
+		end
 		-- A click on the open card's text left its field; what a Mac's keys type
 		-- next goes back into it, and esc only ends the wait
 		-- (lib/text_leave.luau).
@@ -9187,6 +9431,8 @@ tern.block.define("roster", {
 			cx:render()
 			return
 		end
+		-- A `select` is a tap on a row (omp's drawer, a list).
+		if ev.ev == "action" or ev.ev == "select" then require("./lib/text_leave").release(roster) end
 		-- Hyper+A asked for a card, or ⌃⌥⌘n for a dismissal of the open one
 		-- (lib/queue_open.luau): not input either.
 		local Q = if ev.ev == "action" then require("./lib/queue_open") else nil
@@ -9382,6 +9628,9 @@ tern.block.define("roster", {
 				function(_) focus_search(roster) end)
 				and not require("./lib/spheres_editor").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
 				return
+			end
+			if ev.ev == "edit" and roster.ui.editing ~= nil and (ev.text ~= "" or ev.from ~= ev.to) then
+				require("./lib/text_leave").typed(roster, roster.ui.editing, tern.now())
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
 			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil

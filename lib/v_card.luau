@@ -459,7 +459,10 @@ local DIALOG_LOAD_S = 6
 -- The line for a waiting agent whose dialog the card cannot show: loading
 -- while the read may still come, else where to answer it.
 local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
-	local loading = ctx.now - agent.since < DIALOG_LOAD_S
+	local until_s = agent.since + DIALOG_LOAD_S
+	local loading = ctx.now < until_s
+	-- The list may not change by then: the roster's look draws the card again.
+	if loading then ctx.ui.loading_until = math.min(ctx.ui.loading_until or until_s, until_s) end
 	return if loading then U.div("ar-card-note", { U.wait_spinner("Loading the question") }, "answer")
 		else U.text("ar-card-note", "Answer in its pane", "answer")
 end
@@ -543,10 +546,9 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	local act: string? = nil
 	if answer == nil then
 		act = string.format(if live.multi then "answer-check=%d:%d" else "answer=%d:%d", agent.pane, n)
-		-- An approval's row names its call, so a tap never goes to the next one.
-		if live.key ~= nil then
-			act = act .. ":" .. live.key
-		end
+		-- The row names its question (an approval's: its call), so a tap never
+		-- goes to the next one.
+		act = act .. ":" .. AskKeys.id(Model.live(agent) :: C.Dialog, live)
 	end
 	local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
 	local text: { any } = { U.text("ar-ask-label", label, "label") }
@@ -654,7 +656,8 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	if state ~= nil then
 		table.insert(kids, state)
 	end
-	table.insert(kids, field_editor(ctx, agent, draft, editing, text, if note and not active then "" else placeholder, active))
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, if note and not active then "" else placeholder, active,
+		if editing then Images.decor(text, draft.buf) else nil))
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
 		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
@@ -682,7 +685,9 @@ end
 -- ⌥⏎, or the Return key setting's send key while the dialog has the keys.
 local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?): any
 	local mine = answer ~= nil and answer.pick == nil and not answer.done
-	local node = U.button("go", label, if answer ~= nil then nil else "answer-go=" .. agent.pane, {
+	local dialog, live = Model.live(agent)
+	local node = U.button("go", label, if answer ~= nil then nil
+		else "answer-go=" .. agent.pane .. ":" .. AskKeys.id(dialog :: C.Dialog, live :: C.Live), {
 		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
 		caps = if AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
 		title = if mine then "Sending your answer" else nil,
@@ -1344,7 +1349,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	if worded then
 		placeholder = (mark :: ComposerMark.Mark).words
 	end
-	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text)))
+	table.insert(kids, field_editor(ctx, agent, draft, editing, text, placeholder, true, Images.decor(text, if editing then draft.buf else nil)))
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then
 		table.insert(kids, images)

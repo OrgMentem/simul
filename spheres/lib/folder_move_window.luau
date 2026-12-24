@@ -627,9 +627,12 @@ local function resume_agent(cx, cmd, done)
 				local candidate = detail
 				if not standalone then simul.restart.record_move(entry.pane, candidate, entry.session) end
 				if moved then
-					local notes = Move.notes()
-					notes[entry.session] = { id = r.id, from = r.from, to = r.to }
-					Kv.shared(tern, Move.NOTES, notes)
+					local stored, unsaved = Kv.change(tern, Move.NOTES, function(raw: any): any
+						local notes = if type(raw) == "table" then raw else {}
+						notes[entry.session] = { id = r.id, from = r.from, to = r.to }
+						return notes
+					end)
+					if not stored then error(unsaved, 0) end
 				end
 				if candidate == (launched or entry.replacement) and candidate ~= entry.pane then
 					local old = fresh.session:pane(entry.pane)

@@ -34,4 +34,18 @@ function Search.merge(record, check)
 	return result
 end
 
+-- Whether two checks say the same: the time a search took is no news.
+function Search.same(a, b)
+	if a == nil or b == nil then return a == b end
+	local function said(check)
+		local out = Kv.shallow(check)
+		if type(out.searched) == "table" then
+			out.searched = Kv.shallow(out.searched)
+			out.searched.ms = nil
+		end
+		return out
+	end
+	return Kv.equal(said(a), said(b))
+end
+
 return Search

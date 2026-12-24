@@ -180,11 +180,16 @@ local function marker_resolver(now: number, batch: { string }): (string) -> stri
 	return function(path) return Store.lookup_path(marker_aliases, path, now, batch) end
 end
 
-local function display(cwd: string, counterpart: string?, reg: Spheres.SpheresFile, fs: any, roots: { [string]: Spheres.RootFacts }, marker_path: ((string) -> string?)?): { string }
+local function folder_resolver(now: number, batch: { string }): (string) -> string?
+	return function(path) return Store.lookup_path(aliases, path, now, batch) end
+end
+
+local function display(cwd: string, counterpart: string?, reg: Spheres.SpheresFile, fs: any, roots: { [string]: Spheres.RootFacts },
+	marker_path: ((string) -> string?)?, folder_path: ((string) -> string?)?): { string }
 	if #reg.spheres == 0 then return {} end
 	local path = aliases.values[cwd] or cwd
 	local primary = if counterpart then aliases.values[counterpart] or counterpart else nil
-	return Spheres.display_names(Spheres.project_facts(path, primary, fs, reg, roots, marker_path), reg, reg.home)
+	return Spheres.display_names(Spheres.project_facts(path, primary, fs, reg, roots, marker_path, nil, folder_path), reg, reg.home)
 end
 
 -- Contract §1. Fixtures fail closed unless their state directory is temporary.
@@ -249,7 +254,8 @@ function F.memberships(agents: { any }, io: any?, locals: { [number]: boolean }?
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "")
 			local hit = used[anchor] or (if dynamic then nil else which_cache[anchor])
 			if hit == nil then
-				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots, marker_path)
+				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots, marker_path,
+					if runtime then folder_resolver(now, awaiting) else nil)
 			end
 			spheres[agent.pane] = hit
 			used[anchor] = hit
@@ -346,7 +352,8 @@ function F.folder_memberships(snapshot: any, places: { any }, background: { any 
 				if hit then
 					out[cwd] = hit.names
 				else
-					out[cwd] = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots, marker_path)
+					out[cwd] = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots, marker_path,
+						if snapshot.real then folder_resolver(snapshot.now, snapshot.paths) else nil)
 				end
 				if not snapshot.dynamic then used[cwd] = hit or { names = out[cwd], counterpart = counterpart } end
 			end

@@ -253,7 +253,7 @@ local function probing(page: C.PageUi, probe: any, now: number): boolean
 		return true
 	end
 	local at = if type(probe) == "table" and type(probe.at) == "number" then probe.at else 0
-	return page.asked ~= nil and at < page.asked and now - page.asked < Page.WAIT_S
+	return page.asked_cwd == page.cwd and page.asked ~= nil and at < page.asked and now - page.asked < Page.WAIT_S
 end
 
 -- Checks ----------------------------------------------------------------------------
@@ -519,9 +519,7 @@ export type Hooks = {
 -- Kv.shared): `put` gets the map now and returns the one to write.
 local function append(key: string, put: (current: any) -> any)
 	local api = Page.api or tern
-	local ok, current = pcall(api.kv.get, key)
-	local next_value = put(if ok then current else nil)
-	local written, err = pcall(require("./kv").shared, api, key, next_value)
+	local written, err = require("./kv").change(api, key, put)
 	if not written then
 		api.log.warn("simul page: cannot write " .. key, tostring(err))
 	end
@@ -555,7 +553,7 @@ function Page.request(roster: any, cwd: string)
 	Page.ask({ cwd })
 	local page = roster.ui.page
 	if page ~= nil then
-		page.asked = os.time()
+		page.asked, page.asked_cwd = os.time(), cwd
 	end
 end
 
@@ -610,7 +608,8 @@ function Page.poll(roster: any): boolean
 	local page = roster.ui.page
 	if page ~= nil and page.cwd ~= nil then
 		local now = os.time()
-		if Page.due(if map ~= nil then map[page.cwd] else nil, now) and (page.asked == nil or now - page.asked > Page.WAIT_S) then
+		if Page.due(if map ~= nil then map[page.cwd] else nil, now)
+			and (page.asked == nil or page.asked_cwd ~= page.cwd or now - page.asked > Page.WAIT_S) then
 			Page.request(roster, page.cwd)
 			redraw = true
 		end
@@ -779,7 +778,7 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 					table.insert(out, { cwd = cwd, op = "remove-worktree", path = fix.path, stamp = fix.stamp, at = os.time() })
 					return out
 				end)
-				page.asked = os.time()
+				page.asked, page.asked_cwd = os.time(), cwd
 			end
 		elseif fix.kind == "open-file" then
 			hooks.action("open-file", { path = fix.path })

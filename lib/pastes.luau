@@ -263,6 +263,16 @@ function Pastes.expand(text: string, pastes: { C.Paste }?): (string?, number?)
 	return out, nil
 end
 
+-- `text` with each paste token that reads expanded; one whose file is gone
+-- stays, alone.
+function Pastes.expand_each(text: string, pastes: { C.Paste }?): string
+	local out = (string.gsub :: any)(text, Pastes.ICON .. "#%d+ ?", function(found: string): string?
+		local full = Pastes.expand(found, pastes)
+		return full
+	end)
+	return out
+end
+
 -- `text` with each paste token's number raised by `offset` (`Reply.take`: a
 -- queued send's pastes come back after the field's own).
 function Pastes.shift(text: string, offset: number): string
@@ -283,10 +293,18 @@ local function utf16(text: string): number
 	return count
 end
 
+-- A paste's text for `plain` below, read once: its file does not change.
+local copied: { [C.Paste]: { mode: string, text: string? } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Tern gets a field's decorations whole with each change: past this many
+-- bytes of pasted text in one field, a token's `plain` is its file's path.
+local PLAIN_BYTES = 16 * 1024
+
 -- Adds the editor decorations that draw each paste token in the accent
--- colour (UTF-16 offsets) to `out`.
-function Pastes.decor(text: string, out: { any }?): { any }?
-	local at = 1
+-- colour (UTF-16 offsets) to `out`. With the field's `pastes`, `plain` is
+-- what Tern's cut or copy of the token puts on the clipboard.
+function Pastes.decor(text: string, out: { any }?, pastes: { C.Paste }?): { any }?
+	local at, room = 1, PLAIN_BYTES
 	while true do
 		local first, last = string.find(text, Pastes.ICON .. "#%d+", at)
 		if first == nil then
@@ -294,7 +312,24 @@ function Pastes.decor(text: string, out: { any }?): { any }?
 		end
 		local from = utf16(string.sub(text, 1, first - 1))
 		local list = out or {}
-		table.insert(list, { from = from, to = from + utf16(string.sub(text, first, last :: number)), s = "accent" })
+		local entry = if pastes ~= nil then pastes[tonumber(string.match(text, "^%d+", first + #Pastes.ICON + 1)) :: number] else nil
+		local plain: string? = nil
+		if entry ~= nil then
+			if entry.chars <= room then
+				local held = copied[entry]
+				if held == nil or held.mode ~= entry.mode or held.text == nil then
+					held = { mode = entry.mode, text = body(entry) }
+					copied[entry] = held
+				end
+				plain = held.text
+			end
+			if plain ~= nil and #plain <= room then
+				room -= #plain
+			elseif is_own(entry.path) then
+				plain = entry.path
+			end
+		end
+		table.insert(list, { from = from, to = from + utf16(string.sub(text, first, last :: number)), s = "accent", plain = plain })
 		out = list
 		at = (last :: number) + 1
 	end

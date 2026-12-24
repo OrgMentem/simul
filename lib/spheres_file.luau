@@ -567,6 +567,15 @@ local function attempt(io: Io, job: any, tries: number)
 		finish(false, why)
 		return
 	end
+	if text then
+		-- A rewrite keeps only the last of a repeated key: the person's other value would go.
+		local _, _, duplicate = J.decode(text, true)
+		if duplicate then
+			local key = string.gsub(string.gsub(string.match(duplicate, "[^/]*$") :: string, "~1", "/"), "~0", "~")
+			finish(false, "the key " .. J.quote(key) .. " is there twice in the spheres file; remove one, then try again")
+			return
+		end
+	end
 	local tree = Store.seed(reg.tree, job.entries, job.home)
 	if tree == nil then
 		tree = Spheres.fresh()
@@ -606,8 +615,14 @@ local function attempt(io: Io, job: any, tries: number)
 		elseif status == 4 then
 			finish(false, "another program keeps changing the spheres file; try again")
 		elseif status == 3 then
-			local pid = string.match(result.stdout or "", "%S+") or "?"
-			finish(false, "the spheres file is locked by " .. (if pid == "?" then "another program" else "process " .. pid) .. " (" .. paths.lock .. "); try again when it is done")
+			-- Only digits are a process. Other text says what the person must do.
+			local words = string.match(result.stdout or "", "^%s*(.-)%s*$") or ""
+			if words ~= "" and words ~= "?" and not string.match(words, "^%d+$") then
+				finish(false, words)
+			else
+				local holder = if string.match(words, "^%d+$") then "process " .. words else "another program"
+				finish(false, "the spheres file is locked by " .. holder .. " (" .. paths.lock .. "); try again when it is done")
+			end
 		else
 			pcall(io.fs.remove, tmp)
 			local words = string.match(result.stdout or "", "^%s*(.-)%s*$") or ""

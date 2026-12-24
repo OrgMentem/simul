@@ -1688,7 +1688,8 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 			if settled and fold_shows(have.value or "", text) then
 				return
 			end
-		elseif (have.value or "") == text then
+		elseif (have.value or "") == text or (settled and text ~= "" and have.value == OmpWords.mask(text)) then
+			-- An open password field shows only its mask.
 			return
 		end
 		if have.editor ~= nil then

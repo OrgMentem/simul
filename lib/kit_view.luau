@@ -1245,9 +1245,8 @@ local function heavy_verbs(st, item, col)
 end
 
 -- The phone's loadout (Kit.loadout): what a session in the sphere gets, by
--- kind, across bundles. Notices lead; one line names the bundles; what the
--- sphere does not get waits in "Not loaded" at the end. The Mac keeps its
--- table.
+-- kind, across bundles. Notices lead; what the sphere does not get waits in
+-- "Not loaded" at the end. The Mac keeps its table.
 local LOADOUT_SHOW = 12
 -- A fault of the item in the sphere in view: its file (a scan notice, a
 -- fault omp reports, off in its file), or its state there (a loss).
@@ -2028,7 +2027,7 @@ V.overlay = overlay
 local TOUR = {
 	{ "What Kit shows", "Choose a sphere to see which skills, rules and tools its projects can load. Select an item to see where it comes from." },
 	{ "New learned skills", "Learned skills are available across projects. Select Keep to leave a skill in Learned. It returns to the review if the file changes." },
-	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. Review the change before you apply it." },
+	{ "Move to…", "Move a skill to a bundle when only the projects that use that bundle need it. Select several item icons to move them together. The change applies at once; Undo takes it back." },
 }
 
 -- Move to secrets and Use Keychain entry need a value in an MCP server's env
@@ -2349,6 +2348,8 @@ item_detail = function(st)
 		table.insert(children, field(Write.SECRET_STATES[secret.state],
 			Write.SECRET_REASONS[secret.reason] or (secret.name or (secret.keychain and secret.keychain.service) or ""), "secret"))
 	end
+	local problem = item.kind == "mcp" and not item.unavailable and Write.secret_problem(st)
+	if problem then table.insert(children, field("Secrets on this host", problem, "secret-problem")) end
 	-- Another host's Kit still sets up this host's key and shows its recipient for the owner to add.
 	local key = item.kind == "mcp" and not item.unavailable and (Write.can_item(item) or (item.read_only and item.path:sub(1, 1) == "/")) and Write.secret_key(st)
 	if key and key.present and key.recipient then

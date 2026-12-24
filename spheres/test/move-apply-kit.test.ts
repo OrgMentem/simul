@@ -364,3 +364,109 @@ test("Undo of a project deny still works after its folder moves", () => {
 	expect(kit(["undo", deny.id, "--yes"]).phase).toBe("done");
 	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).projects).toBeUndefined();
 });
+
+test.each([false, true])("a save from outside during the move's spheres write stays, and the step runs on it (Kit: %j)", withKit => {
+	f = fixture();
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	if (withKit) {
+		const kit = kitCommand(f), setup = kit(["plan", "-"], { op: "setup-folder" });
+		kit(["apply", setup.id, setup.effect, "--yes"]);
+	}
+	const move = f.plan();
+	const images = path.join(f.home, "state/simul/kit-journal/policy-images");
+	if (withKit) put(path.join(images, "enabled"), { version: 1, snapshot: "start" });
+	// An editor saves after the writer syncs its temp file, the last step before its compare.
+	const save = path.join(f.root, "outside-save.ts");
+	put(save, `const fs = require("node:fs"), path = require("node:path"), file = ${JSON.stringify(f.spheres)};
+const sync = fs.fsyncSync;
+let saved = false;
+fs.fsyncSync = (fd: number) => {
+	sync(fd);
+	if (saved || !fs.readdirSync(path.dirname(file)).some((name: string) => name.endsWith(".tmp"))) return;
+	saved = true;
+	fs.writeFileSync(file + ".swp", JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), note: "typed" }));
+	fs.renameSync(file + ".swp", file);
+};`);
+	f.env.BUN_OPTIONS = `--preload=${save}`;
+	expect(f.apply(move)).toMatchObject({ outcome: "success", failed: [] });
+	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+	expect(policy.note).toBe("typed");
+	expect(policy.spheres[0].projects_folder).toBe(f.to);
+	// The refused write leaves no record of a text that was never live.
+	if (withKit) expect(fs.readdirSync(images).filter(name => /^\d+\.json$/.test(name))
+		.map(name => JSON.parse(fs.readFileSync(path.join(images, name), "utf8")).state)).toEqual(["landed"]);
+});
+
+test("Kit does not rewrite a spheres file that holds a key twice", () => {
+	f = fixture();
+	const text = `{"version":2,"owner":"tools","spheres":[{"name":"work","projects_folder":${JSON.stringify(f.from)}}],"note":"a","note":"b"}`;
+	fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+	fs.writeFileSync(f.spheres, text);
+	expect(() => kitCommand(f)(["plan", "-"], { op: "new-sphere", name: "clients", template: "work",
+		destination: path.join(f.root, "clients"), createFolder: true })).toThrow("is there twice");
+	expect(fs.readFileSync(f.spheres, "utf8")).toBe(text);
+});
+
+/** A move whose omp runs `outside` on the spheres file just before it moves the folder. */
+function duringOmp(outside: (policy: any) => void) {
+	f = fixture();
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(f.from) }],
+		projects: { [f.from]: { deny: ["kept"] } }, lists: { kept: { items: [] }, other: { items: [] } } };
+	put(f.spheres, policy);
+	const move = f.plan(), before = fs.readFileSync(f.spheres), changed = structuredClone(policy);
+	outside(changed);
+	const next = path.join(f.root, "next-policy.json");
+	put(next, changed);
+	const stub = fs.readFileSync(f.omp, "utf8"), saving = stub.replace(/\nmv "\$2" "\$3" &&/,
+		`\ncp '${next}' '${f.spheres}.swp' && mv '${f.spheres}.swp' '${f.spheres}'\nmv "$2" "$3" &&`);
+	expect(saving).not.toBe(stub);
+	fs.writeFileSync(f.omp, saving);
+	const restore = () => { fs.writeFileSync(`${f!.spheres}.swp`, before); fs.renameSync(`${f!.spheres}.swp`, f!.spheres); };
+	return { move, restore, read: () => JSON.parse(fs.readFileSync(f!.spheres, "utf8")) };
+}
+
+test.each([["an edit elsewhere in the file", (policy: any) => { policy.note = "typed"; }], ["the same bytes", () => {}]])(
+	"a save during omp mv does not stop the policy step: %s", (_name, outside) => {
+		const d = duringOmp(outside);
+		expect(f!.apply(d.move)).toMatchObject({ outcome: "success", failed: [] });
+		expect(Object.keys(d.read().projects)).toEqual([f!.to]);
+		expect(d.read().note).toBe(outside.length ? "typed" : undefined);
+	});
+
+test.each([
+	["a changed deny", (policy: any) => { Object.values<any>(policy.projects)[0].deny = ["other"]; }],
+	["a removed project entry", (policy: any) => { policy.projects = {}; }],
+	["a new placement under the old folder", (policy: any) => { policy.placements = { [path.join(f!.from, "sub")]: "work" }; }],
+	["a new sphere with a folder under the old folder", (policy: any) => { policy.spheres.push({ name: "late", projects_folder: f!.from }); }],
+])("a save during omp mv that the move cannot follow stops the policy step until it is undone: %s", (_name, outside) => {
+	const d = duringOmp(outside);
+	const stopped = f!.apply(d.move);
+	expect(stopped).toMatchObject({ outcome: "success", failed: [{ id: "spheres" }] });
+	d.restore();
+	expect(f!.apply(d.move, "test-exec", {}, ["spheres"])).toMatchObject({ failed: [] });
+	expect(Object.keys(d.read().projects)).toEqual([f!.to]);
+});
+
+test.each([false, true])("a key held twice refuses the plan before the folder moves (project entry: %j)", projects => {
+	f = fixture();
+	const entry = projects ? `,"projects":{${JSON.stringify(f.from)}:{"deny":[]}}` : "";
+	fs.mkdirSync(path.dirname(f.spheres), { recursive: true });
+	fs.writeFileSync(f.spheres, `{"version":2,"owner":"tools","spheres":[{"name":"work","projects_folder":${JSON.stringify(f.from)}}],"note":"a","note":"b"${entry}}`);
+	expect(f.plan()).toMatchObject({ refuse: 'In the spheres file the key "note" is there twice' });
+});
+
+test("a key that appears twice after the move's last check refuses the move and leaves nothing pending", () => {
+	f = fixture();
+	put(f.spheres, { version: 2, owner: "tools", spheres: [], projects: { [f.from]: { deny: [] } } });
+	const move = f.plan(), save = path.join(f.root, "late-duplicate.ts");
+	// Only the proof just before the fence sees the second key: the earlier checks passed.
+	put(save, `const fs = require("node:fs"), read = fs.readFileSync;
+fs.readFileSync = (file: any, ...rest: any[]) => {
+	const out = read(file, ...rest);
+	return file === ${JSON.stringify(f.spheres)} && typeof out === "string" && new Error().stack!.includes("proveKitMove")
+		? out.replace('"owner"', '"note":"a","note":"b","owner"') : out;
+};`);
+	f.env.BUN_OPTIONS = `--preload=${save}`;
+	expect(f.apply(move)).toMatchObject({ outcome: "refused", moved: false, refused: expect.stringContaining('the key "note" is there twice') });
+	expect(fs.existsSync(f.from)).toBe(true);
+});

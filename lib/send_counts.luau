@@ -96,7 +96,7 @@ function SendCounts.add(api: any, agent: C.Agent, source: string, id: string?, a
 	if not SOURCE_SET[source] then
 		return
 	end
-	local ok, raw = pcall(function() return api.kv.get(SendCounts.KEY) end)
+	local ok, raw = Kv.fresh(api, SendCounts.KEY)
 	if not ok then
 		return
 	end

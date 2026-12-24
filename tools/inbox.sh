@@ -48,9 +48,11 @@ fi
 # NAME is an image file Simul may offer or take.
 offered() {
 	case $1 in '' | .* | */* | *$'\n'*) return 1 ;; esac
-	local lower
-	lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-	case $lower in *.png | *.jpg | *.jpeg | *.gif | *.webp) ;; *) return 1 ;; esac
+	# No process here: a scan asks for each file in the folder.
+	case $1 in
+		*.[pP][nN][gG] | *.[jJ][pP][gG] | *.[jJ][pP][eE][gG] | *.[gG][iI][fF] | *.[wW][eE][bB][pP]) ;;
+		*) return 1 ;;
+	esac
 	[ -f "$inbox/$1" ] && [ ! -L "$inbox/$1" ]
 }
 

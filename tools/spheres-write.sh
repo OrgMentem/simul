@@ -4,7 +4,7 @@
 #        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
 # Exit: 0 complete; 3 held (stdout: pid); 4 changed; 1 error (stdout: cause).
 PATH=/usr/bin:/bin
-tmp= work= held= lock=
+tmp= prior= work= held= lock=
 
 # Canonicalize the parent, then follow links at the leaf, including dangling
 # ones. The last component may be a file that does not exist yet.
@@ -74,6 +74,7 @@ release() {
 		rm -rf "$queue"
 	fi
 	[ -z "$tmp" ] || rm -f "$tmp"
+	[ -z "$prior" ] || rm -f "$prior"
 	[ -z "$work" ] || rm -rf "$work"
 }
 
@@ -266,13 +267,32 @@ if [ "$1" = --folders ] || [ "$1" = --markers ]; then
 			}
 			return $real;
 		}
+		# A macOS volume finds a name in any letter case, and abs_path keeps the
+		# typed one; omp compares the names on disk. getattrlist(2) gives a
+		# folder its path on disk (ATTR_CMN_FULLPATH) without opening it. A file
+		# keeps its name: a hard link could answer with another one.
+		sub disk_case {
+			my ($path) = @_;
+			return $path if $^O ne "darwin" || $path eq "/";
+			if (-d $path) {
+				my ($name, $want, $out) = ($path, pack("SSL5", 5, 0, 0x08000000, 0, 0, 0, 0), "\0" x 4096);
+				if (syscall(220, $name, $want, $out, 4096, 0) == 0) {
+					my ($at, $length) = unpack("x4lL", $out);
+					return substr($out, 4 + $at, $length - 1);
+				}
+			}
+			my ($parent, $leaf) = $path =~ m{^(.*)/([^/]+)$};
+			return $path unless defined $leaf;
+			$parent = disk_case($parent || "/");
+			return ($parent eq "/" ? "" : $parent) . "/" . $leaf;
+		}
 		my $strict = shift @ARGV eq "--markers";
 		$| = 1;
 		local $/ = "\0";
 		while (defined(my $path = <STDIN>)) {
 			chomp $path;
 			my $real = $strict ? (-e $path ? abs_path($path) : undef) : resolve_folder($path, 0);
-			print($real // "", "\0");
+			print(defined $real ? disk_case($real) : "", "\0");
 		}
 	' -- "$1"
 fi
@@ -290,6 +310,11 @@ check_kit_policy() {
 	message=$("$bun" "$check" "$reg" "$reg" 2>&1) || fail 1 "$message"
 }
 
+# Whether the file still is what this change was computed from.
+unchanged() {
+	if [ "$mode" = absent ]; then [ ! -e "$reg" ]; else cmp -s "$prior" "$reg"; fi
+}
+
 trap release EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -301,15 +326,14 @@ reg=$(resolve_path "$selected") || fail 1 "could not follow $selected"
 fence=${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/.folder-move
 [ ! -e "$fence" ] || check_kit_policy
 [ -d "${reg%/*}" ] || mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
+# The prior text is compared more than once, so it stays in a private file, beside the policy like the other
+# temp files of this write.
+prior=$(mktemp "${reg%/*}/.spheres-prior.XXXXXXXX") && cat >"$prior" || fail 1 "could not keep the prior text"
 lock=$reg.lock
 acquire
 policy_file "$1" || fail 4 ""
 [ "$(resolve_path "$selected")" = "$reg" ] || fail 4 ""
-if [ "$mode" = absent ]; then
-	[ -e "$reg" ] && fail 4 ""
-else
-	cmp -s - "$reg" || fail 4 ""
-fi
+unchanged || fail 4 ""
 if [ -e "$fence" ] || { [ -f "$reg" ] && perl -MJSON::PP -e '
 	local $/;
 	my $raw = eval { decode_json(<>) };
@@ -330,7 +354,11 @@ else
 fi
 if [ -n "$5" ]; then
 	PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
-		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || fail 1 "Could not resolve the sphere links"
+		bun "$5" "$reg" "$candidate" "$mode" "${6-}" "${7-}" || {
+			# The resolver reads the file again, so a save since the compare can be what stopped it.
+			unchanged || fail 4 ""
+			fail 1 "Could not resolve the sphere links"
+		}
 fi
 # Spheres file history (slice 15): with the host flag on, record the after-image before the rename and mark it
 # landed after it, both under the lock. A failed record stops the write; a lost mark only delays the commit.
@@ -352,18 +380,47 @@ if [ -f "${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images
 		fail 1 "${image:-could not record the spheres file history}"
 	fi
 fi
-# The policy keeps its mode (0600 when new), and its data and the rename reach the disk.
-perl -MIO::Handle -MPOSIX -e '
-	my ($candidate, $reg) = @ARGV;
+# The policy keeps its mode (0600 when new), and its data and the rename reach the disk. The steps above can take
+# seconds, and an editor holds no lock: the last compare and the rename are one process, after the sync.
+perl -MIO::Handle -MErrno=EEXIST -MPOSIX=uname -e '
+	my ($candidate, $reg, $prior, $mode, $selected) = @ARGV;
+	$SIG{__DIE__} = sub { warn @_; exit 1 };
+	sub bytes { open(my $f, "<:raw", $_[0]) or return undef; local $/; return scalar(<$f>) // ""; }
 	my @s = stat $reg;
 	chmod((@s ? $s[2] & 07777 : 0600), $candidate) or die "chmod: $!\n";
 	open(my $f, "<", $candidate) or die "open: $!\n";
 	$f->sync or die "fsync: $!\n";
-' -- "$candidate" "$reg" || fail 1 "could not prepare $candidate"
-# A failed rename removes its own record before the candidate goes (release).
-if ! mv -f "$candidate" "$reg"; then
+	my $conflict = 0;
+	if ($mode eq "absent") {
+		# Neither an exclusive rename nor a link replaces a file that appeared. The rename comes first: a death
+		# between a link and its unlink would leave a file with two names, which Kit refuses.
+		my $arch = (uname())[4];
+		my ($number, $cwd, $flag) = $^O eq "darwin" ? (488, -2, 4)
+			: $^O eq "linux" && $arch eq "x86_64" ? (316, -100, 1)
+			: $^O eq "linux" && $arch eq "aarch64" ? (276, -100, 1) : ();
+		if (defined $number) {
+			exit 0 if syscall($number, $cwd, $candidate, $cwd, $reg, $flag) == 0;
+			exit 4 if $! == EEXIST;
+		}
+		if (link($candidate, $reg)) { unlink $candidate; exit 0; }
+		$conflict = $! == EEXIST || -e $reg || -l $reg; # else a volume that has neither
+	} else {
+		# A link that now names another file, or one in place of the file, is a change too.
+		my @named = stat $selected;
+		my @now = lstat $reg;
+		my $old = bytes($prior) // die "read $prior: $!\n";
+		my $new = @now && -f _ ? bytes($reg) : undef;
+		$conflict = !(defined($new) && $new eq $old && @named && $named[0] == $now[0] && $named[1] == $now[1]);
+	}
+	exit 4 if $conflict;
+	rename($candidate, $reg) or die "rename: $!\n";
+' -- "$candidate" "$reg" "$prior" "$mode" "$selected"
+status=$?
+if [ "$status" != 0 ]; then
+	# A write that did not happen removes its own record before the candidate goes (release).
 	[ -z "$image" ] || PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" bun "$history" abort "$image" >/dev/null || true
-	fail 1 "could not rename $candidate over $reg"
+	[ "$status" != 4 ] || fail 4 ""
+	fail 1 "could not replace $reg with $candidate"
 fi
 perl -MIO::Handle -MPOSIX -e '
 	my $fd = POSIX::open($ARGV[0], O_RDONLY) // die "open: $!\n";

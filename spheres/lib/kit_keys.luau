@@ -10,7 +10,7 @@ Keys.rows = {
 	{ scope = "kit", keys = { "⏎" }, label = "Open item details", act = "kit-cursor-open" },
 	{ scope = "kit", keys = { "x" }, label = "Deny or allow in the sphere", act = "kit-x" },
 	{ scope = "kit", keys = { "o" }, label = "Choices for that sphere", act = "kit-o" },
-	{ scope = "kit", keys = { "r" }, label = "Reviews: faults, new skills, off", act = "kit-review-next" },
+	{ scope = "kit", keys = { "r" }, label = "Reviews: faults, new skills, all items", act = "kit-review-next" },
 	{ scope = "kit", keys = { "/" }, label = "Find items (⏎ goes to the first match)", act = "kit-find" },
 	{ scope = "kit", keys = { "a" }, label = "Add source or import skills", act = "kit-add" },
 	{ scope = "kit", keys = { "v" }, label = "Kit display: group, Shelf, Recent changes (on a Spheres page also the folder setup)", act = "kit-display" },

@@ -260,9 +260,10 @@ local last_error: string? = nil
 local outage_open = false
 -- tern.now() of the last poll.
 local last_poll = -math.huge
--- os.time() of this window half's first poll: `simul.track` keeps the spells
--- of panes not listed yet for a while past it.
-local watching: number? = nil
+-- When this window half first polled, or got its daemon back
+-- (lib/daemon_panes.luau `look`): `simul.track` keeps the spells of panes not
+-- listed yet for a while past it.
+local watching: { since: number?, raw: any, away: boolean? } = { raw = nil }
 -- The newest omp binary, as the host half last found it (`versions`).
 local versions_bin: string? = nil
 -- The parked panes this window brought back or closed: when.
@@ -357,7 +358,12 @@ end
 
 -- A writer must merge every setting from the same successful read.
 local function load_shared(for_write: boolean?): any
-	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
+	local ok, value = false, nil :: any
+	if for_write then
+		ok, value = require("./lib/kv").fresh(tern, SETTINGS_KEY)
+	else
+		ok, value = pcall(tern.kv.get, SETTINGS_KEY)
+	end
 	if not ok and for_write then error("could not read the saved settings", 0) end
 	if fixture.enabled then
 		value = if ok and type(value) == "table" then table.clone(value) else {}
@@ -448,6 +454,11 @@ local Cross: {
 	-- The window that holds each agent of another window the last merge listed,
 	-- by pane: where a jump goes.
 	owner: { [number]: string },
+	-- Changes a shared key, and the stored times; both raise (below).
+	change: (key: string, put: (any) -> any) -> (),
+	change_since: (put: (simul.Since) -> simul.Since) -> (),
+	-- The times of this VM's last good read of `since`.
+	since_good: simul.Since?,
 	-- What this window last stored as its whole list, for the rosters of the
 	-- other windows: the change key, the rev, and when (ms and s) it was written.
 	written: { key: string, rev: number, ms: number, s: number }?,
@@ -492,6 +503,7 @@ local Cross: {
 	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
 	-- a list build that waited stops when it moved meanwhile.
 	placed: number,
+	acted: boolean?, -- an act of yours publishes now: its list does not wait (`act_now`)
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
 	-- Checks a roster's rewind on the card every 100 ms while it waits
@@ -558,6 +570,24 @@ local Cross: {
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
+
+-- Changes a shared key (lib/kv.luau `change`); raises when it cannot be read
+-- or written, as a failed write alone did: nothing is built on an empty value.
+function Cross.change(key: string, put: (any) -> any)
+	local stored, why = require("./lib/kv").change(tern, key, put)
+	if not stored then error(why, 0) end
+end
+
+-- The same for the stored times; a `put` that changes nothing writes nothing.
+function Cross.change_since(put: (simul.Since) -> simul.Since)
+	Cross.change(SINCE_KEY, function(raw: any): any
+		local before = simul.since(raw)
+		local after = put(before)
+		if after == before then return require("./lib/kv").KEEP end
+		Cross.since_good = after
+		return after
+	end)
+end
 
 function Cross.visible(): { Agent }
 	return Cross.Focus.visible(agents)
@@ -1018,7 +1048,8 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		local state = list_written[pane]
 		local key = WModel.key(shown)
 		local changed = state == nil or state.key ~= key
-		local free = state == nil or ms - state.ms >= TIME.write_min_ms
+		-- An act of yours shows at once: its list does not wait out the minimum.
+		local free = state == nil or Cross.acted or ms - state.ms >= TIME.write_min_ms
 		if opened == pane or (changed and free) then
 			local rev = if state ~= nil then state.rev else previous_rev(Contracts.list_key(pane))
 			shown.rev = if changed then rev + 1 else rev
@@ -1347,7 +1378,10 @@ local function pane_program(info: PaneInfo?): string?
 	return simul.program(str(info.program))
 end
 
--- Filter `cx.agents:list()` before anything else reads it (simul.is_agent).
+-- Filter `cx.agents:list()` before anything else reads it (simul.is_agent). A
+-- sleeping row with an omp session file is an omp under any program name (an
+-- alias, a wrapper): Tern names no model or reply for it. An awake one proves
+-- nothing, as a shell keeps the file of an omp that crashed in it.
 -- If a row has no command, use the pane's program when Tern calls it an
 -- agent pane (`infos`, from `pane_infos`). This keeps omp panes whose surface
 -- Tern lost and excludes other programs, such as full-screen dashboards.
@@ -1361,7 +1395,8 @@ local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentB
 		-- tells it better (pane_program).
 		local program = if str(item.command) ~= nil then simul.program(str(item.command))
 			else (if info ~= nil then pane_program(info) else nil) or simul.program(str((item :: any).program))
-		if simul.is_agent(str(item.model), str(item.last_message), program) and not require("./lib/omp_card").hides(tern, item.pane) then
+		if (simul.is_agent(str(item.model), str(item.last_message), program)
+			or (str((item :: any).omp_session_file) ~= nil and Cross.Hibernate.listed_asleep(tern, cx, item.pane))) and not require("./lib/omp_card").hides(tern, item.pane) then
 			table.insert(out, item)
 		end
 	end
@@ -1576,8 +1611,9 @@ end
 -- Tells the host which panes are omp agents and where, for the match by
 -- directory (it cannot tell an agent from any other pane), and the session file
 -- Tern lists for each, parked ones too: a change there makes the host look at
--- once. Each map is written when it changes, never per poll.
-local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
+-- once. Each map is this window's, written when it changes, never per poll. The
+-- first write empties the one map for all windows that an older Simul left.
+local function report_omp(window: string, list: { Agent }, locals: { [number]: boolean }?)
 	local omp: { [string]: string } = {}
 	local files: { [string]: string } = {}
 	for _, agent in list do
@@ -1589,14 +1625,22 @@ local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
 			files[key] = agent.omp_session_file
 		end
 	end
+	if omp_sent.panes == "" then
+		for _, key in { OMP_KEY, Contracts.OMP_FILES_KEY } do
+			local ok, old = pcall(tern.kv.get, key)
+			if ok and type(old) == "table" and next(old) ~= nil then
+				require("./lib/kv").shared(tern, key, {})
+			end
+		end
+	end
 	local encoded = tern.json.encode(omp)
 	if encoded ~= omp_sent.panes then
-		require("./lib/kv").shared(tern, OMP_KEY, omp)
+		require("./lib/kv").set(tern, Contracts.omp_key(window), omp)
 		omp_sent.panes = encoded
 	end
 	encoded = tern.json.encode(files)
 	if encoded ~= omp_sent.files then
-		require("./lib/kv").shared(tern, Contracts.OMP_FILES_KEY, files)
+		require("./lib/kv").set(tern, Contracts.omp_files_key(window), files)
 		omp_sent.files = encoded
 	end
 end
@@ -2010,10 +2054,13 @@ local function export_step(window: string, now: number, focused: number?)
 	local queue = simul.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.spheres else nil)
 	local elsewhere: number? = nil
 	if snapshot ~= nil then
-		elsewhere = 0
-		for _, agent in simul.cards(simul.attention(agents, now)) do
-			if not Cross.matches(agent.pane) then elsewhere += 1 end
+		-- Filter first: a crew's card can stand for a member in view while
+		-- another of its members needs you out of it.
+		local hidden = {}
+		for _, agent in agents do
+			if not Cross.matches(agent.pane) then table.insert(hidden, agent) end
 		end
+		elsewhere = #simul.cards(simul.attention(hidden, now))
 	end
 	local step = simul.lease_step(held, OWNER, now, #queue, listed)
 	if step == "yield" then
@@ -2170,7 +2217,7 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "turns")
 	part()
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
@@ -2182,20 +2229,35 @@ local function poll(cx: WindowCx)
 		end
 		local extra = item :: any
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil,
-			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil })
+			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil,
+			guessed = if facts ~= nil then facts.guessed else nil,
+			remote = locals ~= nil and not locals[item.pane],
+			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
-	local stored = load_since()
-	if prev == nil then
+	-- A failed read is not an empty map: the poll then goes on with this VM's
+	-- last good times and writes nothing, so no dismissal or snooze is lost.
+	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
+	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
+	if prev == nil and since_read then
 		prev = simul.stored_states(stored)
 	end
-	watching = watching or now
-	local times, changed = simul.track(stored, states, now, watching)
-	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
+	-- `away`: the daemon's panes while this window shows none of them. Their
+	-- spells stay, and an empty list says nothing about its agents.
+	local ok_daemon, raw_daemon = pcall(tern.kv.get, require("./lib/daemon_panes").KEY)
+	local watched, away = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
+	local times, changed = simul.track(stored, states, now, watched, away)
+	if since_read or Cross.since_good ~= nil then
+		Cross.since_good = times
+	end
+	changed = changed and since_read
+	local ok_restarts, raw_restarts = false, nil :: any
+	if since_read then ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY) end
 	local pending_restarts = simul.restarts(if ok_restarts then raw_restarts else nil)
 	if next(pending_restarts) ~= nil then
 		local settled, left, moved = simul.settle_restarts(times, pending_restarts, now, RESTART_SETTLE_S, RESTART_GRACE_S)
 		if moved then
 			times, changed = settled, true
+			Cross.since_good = times
 			Perf.timed(perf, "set.restarts", require("./lib/kv").shared, tern, RESTARTS_KEY, left)
 		end
 	end
@@ -2297,7 +2359,8 @@ local function poll(cx: WindowCx)
 	-- spell the exit holds (`simul.acted`).
 	local current = times
 	if waited then
-		current = load_since()
+		local ok, raw = require("./lib/kv").fresh(tern, SINCE_KEY)
+		if ok then current = simul.since(raw) end
 		for _, agent in list do
 			local entry = current[tostring(agent.pane)]
 			if entry ~= nil and agent.state ~= "exited" then
@@ -2321,7 +2384,7 @@ local function poll(cx: WindowCx)
 	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	-- The transcript may have moved a start back (`simul.state_began`).
 	simul.sort(list)
-	report_omp(list, locals)
+	if away == nil or #rows > 0 then report_omp(cx:window_key(), list, locals) end
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, view, found)
 	-- Experimental (the `auto_dismiss` setting): a finished turn the judge reads
@@ -2331,21 +2394,27 @@ local function poll(cx: WindowCx)
 	-- a new one while this poll waited, `simul.dismiss` leaves it alone.
 	-- Tern's own alert stays: clearing it passes the focus through the pane.
 	local auto = WModel.auto_dismissals(list, view, settings.auto_dismiss)
-	if #auto > 0 then
+	if #auto > 0 and since_read then
 		-- The dismissal keeps the alert setting: read it fresh, as another
 		-- window may have changed it since this one last read the settings.
 		load_shared()
-		local stored = current
-		for _, agent in auto do
-			local built = times[tostring(agent.pane)]
-			local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert, agent.omp_session)
-			if marked ~= stored then
-				stored = marked
+		local dismissed: { Agent } = {}
+		-- A failed read or write leaves them in the queue for the next poll.
+		local ok = pcall(Perf.timed, perf, "set.since", Cross.change_since, function(stored)
+			for _, agent in auto do
+				local built = times[tostring(agent.pane)]
+				local marked = simul.dismiss(stored, agent.pane, true, built or { state = "", at = -1 }, nil, settings.snooze_alert)
+				if marked ~= stored then
+					stored = marked
+					table.insert(dismissed, agent)
+				end
+			end
+			return stored
+		end)
+		if ok and #dismissed > 0 then
+			for _, agent in dismissed do
 				agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed = true, os.time(), settings.snooze_alert, true
 			end
-		end
-		if stored ~= current then
-			Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, stored)
 			simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 			WModel.mark_reasons(list, view, found)
 		end
@@ -2400,7 +2469,16 @@ local function poll(cx: WindowCx)
 		end
 	end
 	prev = seen
-	recent = simul.remember(recent, focused_agent, alive, RECENT_KEEP)
+	-- A poll for which Tern lists no agent says nothing about the history: after
+	-- a relaunch it polls a window before it has joined its daemon. The parked
+	-- agents it adds from kv do not count. The daemon's agents stay in it while
+	-- the window lists only others.
+	for pane in away or {} do
+		alive[pane] = true
+	end
+	if #rows > 0 then
+		recent = simul.remember(recent, focused_agent, alive, RECENT_KEEP)
+	end
 	-- Jumps change `back` between polls; the next poll stores it.
 	local history = tern.json.encode({ recent = recent, back = back or tern.json.null })
 	if history ~= history_sent then
@@ -3108,11 +3186,10 @@ end
 local function jump_recent(cx: WindowCx)
 	poll_if_due(cx)
 	local focused = cx.session:focused()
-	local history = {}
-	for _, pane in recent do
-		if Cross.matches(pane) then table.insert(history, pane) end
-	end
-	local pane = simul.previous_agent(history, focused)
+	-- The history can hold the daemon's agents while this window is without it.
+	local pane = simul.previous_agent(recent, focused, function(other: number): boolean
+		return Cross.matches(other) and Model.by_pane(agents, other) ~= nil
+	end)
 	local target = if pane ~= nil then Model.by_pane(agents, pane) else nil
 	if target == nil then
 		cx:toast("info", "No previous agent yet")
@@ -3137,7 +3214,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		if fixture.enabled then
 			fixture.mark_request(agent.pane, "request_dismissed", request.at)
 		else
-			require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), agent.pane, "request_dismissed", request.at))
+			Cross.change_since(function(since) return simul.mark_request(since, agent.pane, "request_dismissed", request.at) end)
 		end
 		agent.request_dismissed = request.at
 		simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
@@ -3151,7 +3228,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
 		else
-			require("./lib/kv").shared(tern, SINCE_KEY, simul.snooze_alert(load_since(), agent.pane, alert))
+			Cross.change_since(function(since) return simul.snooze_alert(since, agent.pane, alert) end)
 		end
 		agent.snooze_alert = alert
 	elseif mode == "wake" then
@@ -3164,14 +3241,13 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			-- it there, and polls here copy that snooze.
 			if agent.unlisted then
 				local Background = require("./lib/background")
-				local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-				require("./lib/kv").shared(tern, Background.DONE_KEY, Background.unmark_done(if ok then raw else nil, agent.pane, os.time(), at))
+				Cross.change(Background.DONE_KEY, function(raw) return Background.unmark_done(raw, agent.pane, os.time(), at) end)
 			end
-			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
+			Cross.change_since(function(since) return simul.wake(since, agent.pane) end)
 			-- The group's mark stops its late snoozes, also once this member
 			-- began a new spell (simul.woke_mark).
 			if agent.snooze_group ~= nil then
-				require("./lib/kv").shared(tern, Contracts.CREW_WOKE_KEY, simul.woke_mark(tern.kv.get(Contracts.CREW_WOKE_KEY), agent.snooze_group, os.time()))
+				Cross.change(Contracts.CREW_WOKE_KEY, function(raw) return simul.woke_mark(raw, agent.snooze_group, os.time()) end)
 			end
 		end
 		agent.woke_group = agent.snooze_group or agent.woke_group
@@ -3191,17 +3267,18 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			-- Tern does not list it, so it has no `since` entry: its done goes
 			-- where a closed window's agent's does (lib/background.luau).
 			local Background = require("./lib/background")
-			local ok, raw = pcall(tern.kv.get, Background.DONE_KEY)
-			require("./lib/kv").shared(tern, Background.DONE_KEY, Background.mark_done(if ok then raw else nil, agent.pane, os.time()))
+			Cross.change(Background.DONE_KEY, function(raw) return Background.mark_done(raw, agent.pane, os.time()) end)
 		else
-			local since = simul.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze", settings.snooze_alert, agent.omp_session)
-			if mode == "snooze" and alert ~= nil then
-				since = simul.snooze_alert(since, agent.pane, alert)
-			end
-			if mode == "snooze" and group ~= nil then
-				since = simul.snooze_group(since, agent.pane, group.id, group.panes)
-			end
-			require("./lib/kv").shared(tern, SINCE_KEY, since)
+			Cross.change_since(function(stored)
+				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
+				if mode == "snooze" and alert ~= nil then
+					since = simul.snooze_alert(since, agent.pane, alert)
+				end
+				if mode == "snooze" and group ~= nil then
+					since = simul.snooze_group(since, agent.pane, group.id, group.panes)
+				end
+				return since
+			end)
 			Alert.clear(cx, agent.pane)
 		end
 		agent.dismissed = true
@@ -3370,7 +3447,7 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read
 		cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
 		read_agent = read_agent,
 		restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
-		load_since = load_since, versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
+		versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
 	})
 end
 
@@ -3663,7 +3740,7 @@ end
 -- Records how a turn ended on the pane's state spell (`simul.finish`), for the
 -- reason on its card, and keeps it in the shared times.
 local function record_finish(pane: number, result: string)
-	require("./lib/kv").shared(tern, SINCE_KEY, simul.finish(load_since(), pane, result, os.time()))
+	Cross.change_since(function(since) return simul.finish(since, pane, result, os.time()) end)
 end
 
 -- A turn that ends is announced from its event, as it happens. Only `done` and
@@ -3935,17 +4012,36 @@ local real_verbs = {
 			return false, "its pane shows no omp composer"
 		end
 		local last = simul.queue_next(simul.queue(tree))
+		-- omp trimmed the message when it took it (JavaScript's trim): its row
+		-- and its Edit give it without the white space at its ends.
+		local held = Contracts.composer_body(text, 1)
 		if last == nil or last.edit == nil then
 			return false, "omp holds no queued message"
-		elseif last.text ~= require("./lib/omp_words").queue_text(text) then
+		elseif last.text ~= require("./lib/omp_words").queue_text(held) then
 			return false, "it is not omp's newest queued message"
 		end
+		local saved = field.text
+		-- omp merges a follow-up with a queued draft into one numbered list.
+		if not last.steer and string.match(saved, "^%s*[-=]>") ~= nil then
+			return false, "omp's field holds a queued draft: send or clear it in the pane first"
+		end
 		return attempt(function()
-			local saved = field.text
-			local now = if string.find(saved, "%S") ~= nil then text .. "\n\n" .. saved else text
-			local len = Ask.utf16_len(now)
 			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit", sf = field.sf })
-			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })
+			local function put_back(now: string)
+				local len = Ask.utf16_len(now)
+				cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })
+			end
+			if saved ~= "" then
+				put_back(held .. "\n\n" .. saved)
+			else
+				-- omp gives a follow-up back into an empty field as `=> text`,
+				-- a command or skill as it is; only the edit with the field's
+				-- own length applies.
+				if not last.steer then
+					put_back("=> " .. held)
+				end
+				put_back(held)
+			end
 		end)
 	end,
 	-- omp's Edit & resend on its newest user message, when that message is
@@ -4162,6 +4258,7 @@ local real_verbs = {
 			Cross.poll_soon(0)
 			return status, detail, {
 				card = true, nonce = check.nonce, gave = gave, long = if long then true else nil,
+				attached = if type(answer.attached) == "boolean" then answer.attached else nil,
 				kept = if answer.kept == true then true else nil,
 			}
 		end
@@ -4384,7 +4481,7 @@ local real_verbs = {
 			return false, blocked
 		end
 		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
-		local started, err = pcall(tern.process.run, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
 				if idle and result.status == 5 and not result.timed_out then
 					-- Not shown idle: its row works until the host half's next
@@ -4452,7 +4549,7 @@ local real_verbs = {
 			return false, "the host half has not found the Tern CLI"
 		end
 		local args = { "/bin/sh", "-c", CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane) }
-		local started, err = pcall(tern.process.run, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
 				return
@@ -4687,7 +4784,7 @@ local real_verbs = {
 	-- when the pane runs no agent, and the listing gives its state and
 	-- directory. A pane in no tab counts as parked unless it waits for input,
 	-- as in the poll. Nil and the reason when any read fails.
-	agent = function(cx: any, pane: number): ({ state: string, cwd: string, session: number? }?, string?)
+	agent = function(cx: any, pane: number): ({ state: string, cwd: string, session: number?, omp_session_file: string? }?, string?)
 		local got, failure = pcall(function()
 			cx.agents:get(pane)
 		end)
@@ -4734,7 +4831,7 @@ local real_verbs = {
 				if parked and state ~= "waiting_input" and not asking then
 					state = "parked"
 				end
-				return { state = state, cwd = str(item.cwd) or "", session = session }, nil
+				return { state = state, cwd = str(item.cwd) or "", session = session, omp_session_file = str((item :: any).omp_session_file) }, nil
 			end
 		end
 		return nil, "the agent is gone"
@@ -5416,7 +5513,9 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 					if fixture.enabled then
 						fixture.mark_request(read_pane, "request_read", request.at)
 					else
-						require("./lib/kv").shared(tern, SINCE_KEY, simul.mark_request(load_since(), read_pane, "request_read", request.at))
+						if not pcall(Cross.change_since, function(since) return simul.mark_request(since, read_pane, "request_read", request.at) end) then
+							return false
+						end
 					end
 					agent.request_read = request.at
 					export(read_cx, os.time(), read_cx.session:focused())
@@ -5433,13 +5532,16 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 			if fixture.enabled then
 				fixture.read(read_pane)
 			else
-				local stored = load_since()
-				local marked, ok = simul.mark_read(stored, read_pane, at, simul.activity(agent))
-				if not ok then
+				local found, changed = false, false
+				local stored = pcall(Cross.change_since, function(since)
+					local marked, ok = simul.mark_read(since, read_pane, at, simul.activity(agent))
+					found, changed = ok, ok and marked ~= since
+					return if ok then marked else since
+				end)
+				if not stored or not found then
 					return false
 				end
-				if marked ~= stored then
-					require("./lib/kv").shared(tern, SINCE_KEY, marked)
+				if changed then
 					Alert.clear(read_cx, read_pane)
 				end
 			end
@@ -5892,7 +5994,10 @@ function Cross.act_now(cx: WindowCx, pane: number)
 	act_for(cx, pane)
 	if dirty then
 		dirty = false
-		publish_rosters(cx)
+		Cross.acted = true
+		local ok, err = pcall(publish_rosters, cx)
+		Cross.acted = nil
+		if not ok then error(err, 0) end
 	end
 end
 

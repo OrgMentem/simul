@@ -21,8 +21,9 @@ import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom, type Raw } from "../src/spheres-file.ts";
 import { basedOn, prepareBasedOn, stageBasedOn } from "../src/based-on.ts";
 import { editSpheresFile } from "../src/edit.ts";
+import { scratch } from "./scratch.ts";
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-scan-"));
+const root = scratch("scan");
 let stopFuzz: (() => Promise<unknown>) | undefined;
 afterAll(async () => {
 	// Bun can time out the test while an async discovery or RPC still runs.

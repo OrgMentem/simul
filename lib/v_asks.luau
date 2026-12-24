@@ -127,13 +127,17 @@ local function token_end(src: string, s: number, e: number): number?
 	if s > 1 and string.find(string.sub(src, s - 1, s - 1), "^[%s%(%[{\"'%*_~]") == nil then
 		return nil
 	end
+	-- Closing brackets without an opening one, counted once per kind.
+	local round: number?, square: number? = nil, nil
 	while e >= s do
 		local last = string.sub(src, e, e)
 		local unopened = false
-		if last == ")" or last == "]" then
-			local t = string.sub(src, s, e)
-			local open = if last == ")" then "%(" else "%["
-			unopened = select(2, string.gsub(t, "%" .. last, "")) > select(2, string.gsub(t, open, ""))
+		if last == ")" then
+			local n = round or select(2, string.gsub(word, "%)", "")) - select(2, string.gsub(word, "%(", ""))
+			unopened, round = n > 0, n - 1
+		elseif last == "]" then
+			local n = square or select(2, string.gsub(word, "%]", "")) - select(2, string.gsub(word, "%[", ""))
+			unopened, square = n > 0, n - 1
 		end
 		if unopened or string.find(last, "[%.,;:!%?\"']") ~= nil then
 			e -= 1
@@ -173,47 +177,111 @@ local INLINE: { Rule } = {
 -- the elements `tags` (outermost first), a link to `href` when it has one,
 -- drawn as a file's path when `path`.
 type Seg = { s: number, e: number, tags: { string }, href: string?, path: boolean? }
-type Match = { s: number, e: number, cs: number, ce: number, rule: Rule, href: string?, path: boolean }
+-- A match of a rule that stands: its first and last byte and its content's.
+-- `href` and `path` are the rule's target, read once (`linked`).
+type Hit = { s: number, e: number, cs: number, ce: number, c: string, rule: Rule, linked: boolean, href: string?, path: boolean }
+-- One rule's search over a text, shared by all its pieces: the first match at
+-- or after byte `from` (`s` is math.huge: none), and by a match's first byte
+-- the first one from there on that stands (false: none). So a long line is
+-- searched once, not once per piece.
+type Scan = { from: number, s: number, e: number, cs: any, c: any, ce: any, hits: { [number]: Hit | false } }
+
+-- The match of `rule` as it stands, or nil when `fit` or `ok` refuses it.
+local function judge(rule: Rule, src: string, s: number, e: number, cs: number, c: string, ce: number, cwd: string?): Hit?
+	local fit = rule.fit
+	if fit ~= nil then
+		-- A bare token is one only as a link.
+		local cut = fit(src, s, e)
+		if cut == nil then
+			return nil
+		end
+		local link, path = (rule.href :: any)(src, s, cut, c, cwd)
+		if link == nil then
+			return nil
+		end
+		return { s = s, e = cut, cs = s, ce = cut, c = c, rule = rule, linked = true, href = link, path = path == true }
+	end
+	if c == "" or (rule.ok ~= nil and not (rule.ok :: any)(src, s, e, c)) then
+		return nil
+	end
+	return { s = s, e = e, cs = cs, ce = ce - 1, c = c, rule = rule, linked = false, path = false }
+end
+
+-- The first match of `rule` from byte `at` that stands. A refused bare token
+-- is skipped whole (no word starts inside it), another match by one byte.
+local function next_hit(scan: Scan, rule: Rule, src: string, at: number, cwd: string?): Hit?
+	if at < scan.from or at > scan.s then
+		local s, e, cs, c, ce = string.find(src, rule.pat, at)
+		scan.from, scan.s, scan.e, scan.cs, scan.c, scan.ce = at, s or math.huge, (e or 0) :: number, cs, c, ce
+	end
+	if scan.s == math.huge then
+		return nil
+	end
+	local known = scan.hits[scan.s]
+	if known ~= nil then
+		return known or nil
+	end
+	local s: number?, e: any, cs: any, c: any, ce: any = scan.s, scan.e, scan.cs, scan.c, scan.ce
+	local passed: { number } = {}
+	local hit: Hit | false = false
+	while s ~= nil do
+		local seen = scan.hits[s]
+		if seen ~= nil then
+			hit = seen
+			break
+		end
+		table.insert(passed, s)
+		local stands = judge(rule, src, s, e, cs, c, ce, cwd)
+		if stands ~= nil then
+			hit = stands
+			break
+		end
+		s, e, cs, c, ce = string.find(src, rule.pat, if rule.fit ~= nil then e + 1 else s + 1)
+	end
+	for _, p in passed do
+		scan.hits[p] = hit
+	end
+	return hit or nil
+end
 
 -- The visible pieces of bytes `from` to `to` of `src`, in order; the
 -- Markdown marks themselves are in no piece. Text inside a link keeps to
 -- that link (`href`), as in Tern's Markdown: no bare word in it links.
-local function parse(src: string, from: number, to: number, tags: { string }, out: { Seg }, cwd: string?, href: string?)
+-- `scans`: the rules' searches over `src`, made by the outermost call.
+local function parse(src: string, from: number, to: number, tags: { string }, out: { Seg }, cwd: string?, href: string?, scans: { Scan }?)
+	local searches: { Scan } = scans or {}
+	if scans == nil then
+		for k in INLINE do
+			searches[k] = { from = 1, s = 0, e = 0, hits = {} } :: Scan
+		end
+	end
 	local i = from
 	while i <= to do
-		local best: Match? = nil
-		for _, rule in INLINE do
-			local fit = rule.fit
-			local at = if fit ~= nil and href ~= nil then to + 1 else i
-			while true do
-				local s, e, cs, c, ce = string.find(src, rule.pat, at)
-				if s == nil or (e :: number) > to or (best ~= nil and (s :: number) >= best.s) then
-					break
-				end
-				local cut = if fit ~= nil then fit(src, s :: number, e :: number) else e
-				if cut ~= nil and c ~= "" and (rule.ok == nil or (rule.ok :: any)(src, s, e, c)) then
-					local link, path = href, false
-					if link == nil and rule.href ~= nil then
-						link, path = (rule.href :: any)(src, s, cut, c, cwd)
-					end
-					-- A bare token is one only as a link.
-					if fit == nil or link ~= nil then
-						if fit ~= nil then
-							best = { s = s :: number, e = cut :: number, cs = s :: number, ce = cut :: number, rule = rule, href = link, path = path == true }
-						else
-							best = { s = s :: number, e = e :: number, cs = (cs :: any) :: number, ce = (ce :: any) - 1, rule = rule, href = link, path = path == true }
-						end
-						break
-					end
-				end
-				-- A refused token is skipped whole: no word starts inside it.
-				at = if fit ~= nil then (e :: number) + 1 else (s :: number) + 1
+		local best: Hit? = nil
+		for k, rule in INLINE do
+			if rule.fit ~= nil and href ~= nil then
+				continue
+			end
+			local hit = next_hit(searches[k], rule, src, i, cwd)
+			if hit ~= nil and hit.e <= to and (best == nil or hit.s < best.s) then
+				best = hit
 			end
 		end
 		if best == nil then
 			break
 		end
-		local b = best :: Match
+		local b = best :: Hit
+		local link, path = href, false
+		if link == nil then
+			if not b.linked then
+				b.linked = true
+				if b.rule.href ~= nil then
+					local target, is_path = (b.rule.href :: any)(src, b.s, b.e, b.c, cwd)
+					b.href, b.path = target, is_path == true
+				end
+			end
+			link, path = b.href, b.path
+		end
 		if b.s > i then
 			table.insert(out, { s = i, e = b.s - 1, tags = tags, href = href })
 		end
@@ -222,9 +290,9 @@ local function parse(src: string, from: number, to: number, tags: { string }, ou
 			table.insert(inner, t)
 		end
 		if b.rule.flat then
-			table.insert(out, { s = b.cs, e = b.ce, tags = inner, href = b.href, path = b.path })
+			table.insert(out, { s = b.cs, e = b.ce, tags = inner, href = link, path = path })
 		else
-			parse(src, b.cs, b.ce, inner, out, cwd, b.href)
+			parse(src, b.cs, b.ce, inner, out, cwd, link, searches)
 		end
 		i = b.e + 1
 	end
@@ -446,9 +514,10 @@ end
 local function chips(agent: C.Agent, it: Asks.Item, picks: { [number]: string }, typed: { [number]: string }?): any
 	local set = if picks[it.n] == "set" then Asks.members(it, (typed or {})[it.n] or "") or {} else {}
 	local kids: { any } = {}
+	local turn = Asks.turn_key(agent)
 	for _, c in Asks.choices(it) do
 		local on = if c.toggle then set[c.option :: number] == true else picks[it.n] == c.id
-		local act = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, c.id)
+		local act = string.format("ask-pick=%d:%d:%s:%s", agent.pane, it.n, c.id, turn)
 		local writes = c.id == "answer" or c.id == "fails"
 		local title = (if on then "Picked: a tap takes it back · " else "Puts in the field: ") .. Asks.words(it) .. ": " .. (if c.id == "answer" then "(you write)" else Asks.word(it, c.id) or c.label)
 			.. (if c.rec then " · the agent recommends it" else "")
@@ -512,7 +581,7 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 			key = "a",
 			class = "ar-mk-pick is-on",
 			title = "Take this answer back",
-			actions = { click = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, pick) },
+			actions = { click = string.format("ask-pick=%d:%d:%s:%s", agent.pane, it.n, pick, Asks.turn_key(agent)) },
 		}, { U.icon("check"), U.text("ar-mk-pick-l", Asks.label(it, pick, typed[it.n]), "l") }))
 		table.insert(kids, U.div("ar-mk-top", top, "top"))
 		return U.div("ar-mk-item is-done", kids, "i" .. it.n)

@@ -47,7 +47,7 @@ export function canonicalExisting(p: string): { path: string; exists: boolean } 
 const FACT_BYTES = 128 * 1024;
 
 // Undefined means absent. Null means the file exists but cannot safely supply facts.
-function readText(p: string, limit = FACT_BYTES, within?: string): string | null | undefined {
+export function readText(p: string, limit = FACT_BYTES, within?: string): string | null | undefined {
 	let fd: number | undefined, found = false;
 	try {
 		let info = fs.lstatSync(p, { throwIfNoEntry: false });

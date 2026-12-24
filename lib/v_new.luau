@@ -621,7 +621,7 @@ function V.form(ctx: C.ViewCtx): any
 				text = form.prompt.text,
 				cursor = TextEdit.cursor16(form.prompt),
 				followCursor = active and require("./composer_scroll").follow(ctx, form.prompt, nil, ctx.ui.settings_rows),
-				decor = Images.decor(form.prompt.text),
+				decor = Images.decor(form.prompt.text, form.prompt),
 				placeholder = "What should the agent do?",
 				maxLines = 99,
 			}),

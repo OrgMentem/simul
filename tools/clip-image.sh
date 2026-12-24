@@ -56,20 +56,25 @@ done_as() {
 	exit 0
 }
 
-types=$(/usr/bin/osascript -e 'clipboard info' 2>/dev/null)
+types=$(/usr/bin/osascript -e 'clipboard info' 2>/dev/null) || { echo "clip-image: cannot read the clipboard" >&2; exit 1; }
+# A listed flavour whose save failed: there is an image, so not exit 2.
+failed=
 case "$types" in
 *PNGf*)
-	[ "$(save png)" = png ] && done_as png
+	wrote=$(save png) || failed=1
+	[ "$wrote" = png ] && done_as png
 	;;
 esac
 case "$types" in
 *JPEG*)
-	[ "$(save jpg)" = jpg ] && done_as jpg
+	wrote=$(save jpg) || failed=1
+	[ "$wrote" = jpg ] && done_as jpg
 	;;
 esac
 case "$types" in
 *TIFF*)
-	if [ "$(save tiff)" = tiff ]; then
+	wrote=$(save tiff) || failed=1
+	if [ "$wrote" = tiff ]; then
 		mv -f "$base" "$base.tiff" || exit 1
 		/usr/bin/sips -s format png "$base.tiff" --out "$base.png" >/dev/null 2>&1
 		status=$?
@@ -79,4 +84,5 @@ case "$types" in
 	fi
 	;;
 esac
+[ -z "$failed" ] || { echo "clip-image: cannot save the clipboard's image" >&2; exit 1; }
 exit 2

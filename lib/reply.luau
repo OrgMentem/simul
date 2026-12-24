@@ -8,6 +8,7 @@
 
 local C = require("./contracts")
 local Images = require("./images")
+local OmpWords = require("./omp_words")
 local Pastes = require("./pastes")
 local Commands = require("./commands")
 local TextEdit = require("./textedit")
@@ -252,8 +253,23 @@ end
 -- follows that composer as for a rewind in the pane (Reply.sync_rewound),
 -- and holds it until the window reads that composer, up to Rewound.ARM_S.
 -- An untouched linked copy of an earlier rewind's message counts as empty.
+-- `attached`: the message held images (the extension's answer; nil when it is
+-- too old to say). A message with attachment markers in its text stays in
+-- omp's composer, when that holds it; otherwise the field takes the words and
+-- the field's mark says the images are not kept (lib/composer_mark.luau).
 -- Whether the field took it.
-function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean): boolean
+function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean, attached: boolean?): boolean
+	local marked = attached ~= false and OmpWords.has_marker(text)
+	if marked or attached then
+		-- The armed text is never sent: this warns, and gates nothing.
+		draft.armed = { text = "", said = if marked and linked
+			then "This message holds an attachment: send it from omp's field in the pane"
+			else "Rewound without the message's images: attach them again, or Undo" }
+	end
+	if (marked and linked) or blank(text) then
+		return false
+	end
+	linked = linked and not OmpWords.has_attachment(text)
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
 		return false
 	end
@@ -282,6 +298,9 @@ end
 -- the field's untouched copy (Reply.fill_rewound) leaves too, before the
 -- window reads that composer again.
 function Reply.unfill_rewound(draft: C.Draft, text: string)
+	if draft.armed ~= nil and draft.armed.text == "" then
+		draft.armed = nil
+	end
 	if draft.rewound_fill ~= text or draft.buf.text ~= text or IN_FLIGHT[draft.state] then
 		return
 	end
@@ -654,6 +673,11 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	draft.sent_edited, draft.unsure_seen = nil, nil
 	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
 	draft.sent_pastes = pastes
+	local images = draft.buf.images
+	draft.sent_images = nil
+	if text == nil and images ~= nil and #Images.tokens(sent) > 0 then
+		draft.sent_images = table.clone(images)
+	end
 	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = if draft.guesses ~= nil then draft.guesses[1] else draft.predicted
@@ -703,21 +727,17 @@ end
 -- The sent text leaves the field: it empties, unless it was typed on after
 -- the send, when only the new text stays. A field edited in any other way
 -- since the send (`sent_edited`, set by `touched`) stays whole, also when it
--- still begins with the sent text (`ok` typed over as `okay now`). Returns
--- the field's images when it emptied.
-local function release(draft: C.Draft): { string }?
+-- still begins with the sent text (`ok` typed over as `okay now`).
+local function release(draft: C.Draft)
 	local sent = draft.sent_text or draft.buf.text
 	if draft.buf.text == sent then
-		local images = draft.buf.images
 		TextEdit.set(draft.buf, "")
 		draft.buf.images, draft.buf.pastes = nil, nil
-		return images
 	elseif not draft.sent_edited and string.sub(draft.buf.text, 1, #sent) == sent then
 		-- Typed on after the send: only the new text stays.
 		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
 		TextEdit.set(draft.buf, rest)
 	end
-	return nil
 end
 
 -- The draft's send leaves the field for the pinned queue once omp holds it
@@ -725,16 +745,16 @@ end
 -- was edited meanwhile, and takes the next text.
 local function pin(draft: C.Draft, status: C.Status)
 	local sent = draft.sent_text or draft.buf.text
-	-- The send's pastes, as they were when it went, go with it, also when the
-	-- field keeps text typed on after it (a recall needs them to know the
-	-- text omp holds).
-	local pastes = draft.sent_pastes
-	local images = release(draft)
+	-- The send's images and pastes, as they were when it went, go with it,
+	-- also when the field keeps text typed on after it (a recall needs them to
+	-- know the text omp holds).
+	local pastes, images = draft.sent_pastes, draft.sent_images
+	release(draft)
 	local flights = draft.flights or {}
 	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = nil, "draft", nil, nil, nil
-	draft.sent_pastes, draft.sent_edited = nil, nil
+	draft.sent_pastes, draft.sent_images, draft.sent_edited = nil, nil, nil
 end
 
 -- An ack for a queued send: its state, gone once the transcript shows it.
@@ -768,6 +788,7 @@ end
 local function restore(draft: C.Draft, released: boolean)
 	if released and draft.sent_text ~= nil and blank(draft.buf.text) then
 		TextEdit.set(draft.buf, draft.sent_text)
+		draft.buf.images, draft.buf.pastes = draft.sent_images, draft.sent_pastes
 	end
 end
 
@@ -808,7 +829,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		draft.state, draft.detail = status, if command then ack.detail else nil
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
-		draft.sent_pastes = nil
+		draft.sent_pastes, draft.sent_images = nil, nil
 		-- A console's answer (a password, maybe) is not kept as the last send.
 		local answered = draft.sent_console == true
 		draft.sent_console = nil
@@ -1038,6 +1059,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		sent_edited = draft.sent_edited,
 		sent_console = draft.sent_console,
 		sent_pastes = draft.sent_pastes,
+		sent_images = draft.sent_images,
 		predicted = draft.predicted,
 		console = draft.console,
 		dropped = draft.dropped,
@@ -1112,6 +1134,10 @@ function Reply.restore(raw: any): C.Draft?
 		sent_edited = if raw.sent_edited == true then true else nil,
 		sent_console = if raw.sent_console == true then true else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),
+		-- A send in flight saved before `sent_images` has its images in
+		-- the field still.
+		sent_images = read_images(raw.sent_images)
+			or (if IN_FLIGHT[raw.state] and type(raw.sent_text) == "string" and #Images.tokens(raw.sent_text) > 0 then read_images(raw.images) else nil),
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		console = if type(raw.console) == "table" and type(raw.console.id) == "string" and raw.console.text == raw.text
 			then { id = raw.console.id, text = raw.text } else nil,

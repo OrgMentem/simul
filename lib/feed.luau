@@ -625,6 +625,20 @@ function Feed.read_file(api: any, session: string): any?
 	return if decoded then value else nil
 end
 
+-- What the feed of `session` says about the turn of the omp in pane `pane`:
+-- "idle" once omp ended it, "working" until then (also while it waits for
+-- you), "gone" with no file; nil when the file cannot tell (stale, or another
+-- pane's).
+function Feed.turn(api: any, session: string, pane: number, now: number): string?
+	local value = Feed.read_file(api, session)
+	if value == nil then return "gone" end
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed" or value.session_id ~= session
+		or not Feed.fresh(value, now) or (value.pane ~= nil and value.pane ~= pane) then
+		return nil
+	end
+	return if value.state == "idle" then "idle" else "working"
+end
+
 function Feed.obs(value: Value): any
 	local cache = value.cache
 	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,
@@ -651,12 +665,19 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	-- A steer never replaces the envelope that began the turn.
 	local steers = value.turn.steers
 	local start_irc = C.read_start_irc(value.turn.start_irc)
+	-- An idle session with no turn holds the mark until a reply has text.
+	local cleared: string? = nil
+	if (last == nil or last.text == nil) and ((value.turn.started_at == nil and value.state == "idle")
+		or (previous ~= nil and previous.cleared ~= nil and previous.omp_session == value.session_id)) then
+		cleared = value.turn.say or ""
+	end
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
 		-- Only the user's abort and a failure give a stop (FEED.md
 		-- `turn.last.by_user`, `turn.last.error`): omp's own aborts, an older
 		-- writer's and every other stop give none.
 		text = if last then last.text else nil,
+		cleared = cleared,
 		stop = if last ~= nil and last.stop == "aborted" and last.by_user == true then "aborted"
 			elseif last ~= nil and last.stop == "error" then "error" else nil,
 		error = if last ~= nil and last.stop == "error" then Failure.text(last.error) else nil,
@@ -695,13 +716,20 @@ function Feed.last(value: any): C.LastRun
 	}
 end
 
--- `facts` without `last` when the pane's transcript at `path` is another
--- session's: until its first read, the pane still has the old one's facts.
-function Feed.kept(facts: C.TurnFacts, path: string?): C.TurnFacts
-	if facts.last == nil or path == nil then return facts end
+-- The facts as they are stored for a pane whose link is `path`, found `via`:
+-- marked `guessed` when only the pane's folder matched it, and without `last`
+-- when the transcript is another session's (until its first read, the pane
+-- still has the old one's facts).
+function Feed.kept(facts: C.TurnFacts, path: string?, via: string?): C.TurnFacts
+	local out = facts
+	if (via == "cwd" or via == "ambiguous") and out.guessed ~= true then
+		out = table.clone(out)
+		out.guessed = true
+	end
+	if out.last == nil or path == nil then return out end
 	local session = Feed.session_id(path)
-	if session == nil or session == facts.omp_session then return facts end
-	local out = table.clone(facts)
+	if session == nil or session == out.omp_session then return out end
+	out = table.clone(out)
 	out.last = nil
 	return out
 end
@@ -871,16 +899,20 @@ function Feed.new(io: IO)
 		if not value or value.updated_at > now + 1 or now - value.updated_at > 120 then return entry end
 		local old = entry.good
 		if old then
-			if value.bound_at < old.bound_at then return entry end
 			if value.pid == old.pid and value.bound_at == old.bound_at then
 				if value.rev < old.rev or value.seq < old.seq or value.updated_at < old.updated_at then return entry end
-			elseif value.bound_at <= old.bound_at then return entry end
+			elseif value.bound_at <= old.bound_at
+				and (value.pid == old.pid or value.updated_at - old.updated_at < Feed.FRESH_S) then
+				-- An older writer of the same session (two panes) returns only
+				-- once the newer one is silent.
+				return entry
+			end
 		end
 		local writer = tostring(value.pid) .. ":" .. tostring(value.bound_at)
 		if old == nil and entry.writer ~= nil and entry.writer ~= writer then
 			local _, boundText = string.match(entry.writer, "^(%d+):([%d%.]+)$")
 			local bound = tonumber(boundText)
-			if bound ~= nil and value.bound_at <= bound then return entry end
+			if bound ~= nil and value.bound_at <= bound and value.updated_at - (entry.checked or now) < Feed.FRESH_S then return entry end
 		end
 		if entry.writer ~= writer then
 			entry.writer = writer

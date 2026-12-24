@@ -5,11 +5,11 @@ import { files, isUnder, linkTarget, normalize, policyPaths } from "../paths.ts"
 import { array, isMap, kitAttachmentPath, kitFolderOf, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
 import { basedOn, bundleSources, prepareBasedOn } from "../based-on.ts";
-import { readForWrite, withLock, writeJsonAtomic } from "../write.ts";
+import { rawForWrite, Refused, withLock, writeJsonAtomic } from "../write.ts";
 import { withImage } from "../kit/policy-image.ts";
 import { Budget, type LinkChange, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 import { linkChange } from "./search.ts";
-import { parseWriterJson } from "../json-text.ts";
+import { duplicateKey, parseWriterJson } from "../json-text.ts";
 import { evidence, matches } from "../kit/engine/disk";
 import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocateBundleRoles, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
@@ -391,8 +391,26 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 	return prepareBasedOn(null, raw);
 }
 
+/** Whether a sphere still has a rule or a bundle under `from`. The move rewrites these, so one that is left came
+ * from a save after the plan, in a sphere that the operands do not cover. */
+function leftBehind(raw: Raw, from: string, to: string): boolean {
+	const h = home();
+	const relocate = (value: string) => relocatedPath(value, from, to, h);
+	const moved = (value: unknown) => typeof value === "string" && relocate(value) !== value;
+	const folder = (value: unknown) => typeof value === "string" && relocatedFolderPath(value, from, to, h) !== value;
+	return array(raw.spheres).some(sphere => isMap(sphere) && (folder(sphere.projects_folder) || moved(sphere.logo)
+			|| array(sphere.bundles).some(moved) || array(sphere.auto_adds).some(add => isMap(add) && add.kind === "folder" && folder(add.value))))
+		|| Object.values(basedOn(raw) ?? {}).some(link => isMap(link) && isMap(link.overrides) && isMap(link.overrides.bundles)
+			&& Object.values(link.overrides.bundles).some(list => array(list).some(moved)))
+		|| Object.values(bundleSources(raw) ?? {}).some(roles => !equal(roles, relocateBundleRoles(array(roles), relocate)));
+}
+
 export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string,
-	kit?: { move: string; policyEntry?: PolicyEntryMove; publish(file: string, raw: Raw): void; finish(file: string): void }) {
+	kit?: { move: string; policyEntry?: PolicyEntryMove;
+		/** Whether the planned policy bytes went before this step wrote them: a save from outside. */
+		arrived(file: string): boolean;
+		/** False: the file no longer holds `base`, and nothing was written. */
+		publish(file: string, raw: Raw, base: string): boolean; finish(file: string): void }) {
 	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
 	const knownKeys = new Set([change.expected, change.desired].flatMap(side => [...Object.keys(side.placements), ...Object.keys(side.projects ?? {})]));
@@ -406,32 +424,56 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			if (current !== kit.policyEntry.stage && current !== file) throw new Error(`${kit.policyEntry.entry} no longer names the Kit policy`);
 		} else if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
 		if (change.kit?.readOnlyPolicy) {
+			if (kit!.arrived(file)) {
+				const raw = parseWriterJson(text(file) ?? "null");
+				if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names), change.desired) || leftBehind(raw, from, to))
+					throw new Error(`${file} has different placement or folder rules`);
+			}
 			kit!.finish(file);
 			return;
 		}
-		const currentText = kit ? text(file) : null;
-		const raw = kit ? currentText && parseWriterJson(currentText) : readForWrite(file);
-		if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);
-		const actual = operands(raw, from, to, knownKeys, names);
-		let next: Raw;
-		if (equal(actual, change.desired)) {
-			if (!patchBundlePaths(raw, change)) { kit?.finish(file); return; }
-			next = prepareBasedOn(null, raw);
-		} else {
-			if (!equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
-			if (change.kit && !matches(evidence(file), change.kit.policy)) throw new Error(`${file} changed since the Kit move plan`);
-			next = patchMovePolicy(raw, change);
-		}
-		if (change.drops.length) {
-			const policy = canonicalSpheresFile(spheresFileFrom({ ...next, placements: {} }, home()));
-			for (const drop of change.drops) {
-				if (which([drop.path], policy, home()).in_sphere !== drop.sphere)
-					throw new Error(`${drop.path} no longer has the planned display sphere`);
+		// A save from outside between the read and the write: make the change again on the new text.
+		for (let attempt = 0; attempt < 5; attempt++) {
+			// The whole file can differ from the plan: the operands below decide.
+			const outside = kit && change.kit && kit.arrived(file);
+			const current = kit ? text(file) : fs.readFileSync(file);
+			const source = current?.toString();
+			const raw = source === undefined ? null : kit ? parseWriterJson(source) : rawForWrite(file, source);
+			if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);
+			const twice = kit && duplicateKey(source!);
+			if (twice) throw new Error(`${file}: ${twice}`);
+			const actual = operands(raw, from, to, knownKeys, names);
+			let next: Raw;
+			if (equal(actual, change.desired)) {
+				if (!patchBundlePaths(raw, change)) { kit?.finish(file); return; }
+				next = prepareBasedOn(null, raw);
+			} else {
+				if (!equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
+				next = patchMovePolicy(raw, change);
 			}
+			if (outside && leftBehind(next, from, to)) throw new Error(`${file} has different placement or folder rules`);
+			if (change.drops.length) {
+				const policy = canonicalSpheresFile(spheresFileFrom({ ...next, placements: {} }, home()));
+				for (const drop of change.drops) {
+					if (which([drop.path], policy, home()).in_sphere !== drop.sphere)
+						throw new Error(`${drop.path} no longer has the planned display sphere`);
+				}
+			}
+			if (kit) {
+				if (!kit.publish(file, next, source!)) continue;
+				kit.finish(file);
+				return;
+			}
+			try {
+				withImage(file, JSON.stringify(next, null, 2) + "\n", "folder move", temp => writeJsonAtomic(file, next, temp, current));
+			} catch (error) {
+				if (error instanceof Refused && error.code === "target-changed") continue;
+				throw error;
+			}
+			syncFile(file);
+			syncFile(path.dirname(file));
+			return;
 		}
-		if (kit) { kit.publish(file, next); kit.finish(file); return; }
-		withImage(file, JSON.stringify(next, null, 2) + "\n", "folder move", temp => writeJsonAtomic(file, next, temp));
-		syncFile(file);
-		syncFile(path.dirname(file));
+		throw new Error(`The spheres file changed: ${file}`);
 	}, { move: kit?.move });
 }

@@ -28,7 +28,13 @@
 #                                removes one leftover (HOW: prunable | worktree
 #                                | clone). Never git's --force, never `omp
 #                                worktree clear` (that one is global). Prints
-#                                "@@ ok" with an optional consequence, or "@@ refused <cause>". A clone
+#                                "@@ ok" with an optional consequence, or "@@ refused <cause>". A
+#                                prunable record goes alone (never a file of its
+#                                folder), and stays when it is locked, its folder
+#                                has a .git, it keeps a submodule repository, its
+#                                index differs from its HEAD, or its detached HEAD
+#                                has a commit that no ref, stash or other checkout
+#                                holds. A clone
 #                                with uncommitted changes, with a submodule (its
 #                                repository kept or checked out), or with a
 #                                commit or a stash that no remote holds, stays;
@@ -68,7 +74,9 @@ refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 # refuses a clone that defines one, or that has a checked-out submodule. A
 # missing object is not fetched (the repo's config names what a fetch runs);
 # git before 2.45 ignores that and is allowed no transport instead.
-git() { GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+# status.showUntrackedFiles=no hides a new file from each clean check before a
+# deletion (`worktree remove` runs one too).
+git() { GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= command git -c core.fsmonitor=false -c log.showSignature=false -c status.showUntrackedFiles=normal "$@"; }
 
 # A filter driver in the repo's own config (of the folder $1) is a command
 # `status` runs on a file whose stat differs from the index (git has no switch
@@ -80,12 +88,22 @@ refuse_own_filter() {
 	fi
 }
 
+# The time limit of a look (lib/deadline.luau) stops the script's group with
+# TERM. Its folders go then too, and so does a `limited` call, which is in a
+# group of its own that the TERM does not reach.
+scratch= base= limited_group=
+cleanup() {
+	[ -z "$limited_group" ] || kill -KILL -- "-$limited_group" 2>/dev/null
+	[ -z "$scratch" ] || /bin/rm -rf -- "$scratch"
+	[ -z "$base" ] || /bin/rm -rf -- "$base"
+}
+trap cleanup EXIT
+trap 'exit 143' HUP INT TERM
+
 # A folder for the ovnfs calls' output, removed when the script exits.
-scratch=
 scratch_dir() {
 	[ -z "$scratch" ] || return 0
 	scratch=$(mktemp -d "${TMPDIR:-/tmp}/simul-probe.XXXXXX") || return 1
-	trap '/bin/rm -rf -- "$scratch"' EXIT
 }
 
 # Runs a command for at most OVNFS_SECONDS (then TERM, and KILL a second
@@ -96,6 +114,7 @@ limited() {
 	local began=$SECONDS
 	/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV or exit 127' -- "$@" >"$scratch/out" 2>"$scratch/err" &
 	local pid=$!
+	limited_group=$pid
 	rm -f -- "$scratch/late"
 	# The signals do not depend on the mark: a full disk still stops the call.
 	(sleep "$OVNFS_SECONDS" && { : >"$scratch/late"; kill -TERM -- "-$pid"; sleep 1; kill -KILL -- "-$pid"; }) >/dev/null 2>&1 &
@@ -112,6 +131,7 @@ limited() {
 		kill -KILL -- "-$pid" 2>/dev/null
 		status=124
 	fi
+	limited_group=
 	return $status
 }
 
@@ -263,7 +283,87 @@ remove)
 	[ -z "$backend" ] || refuse "the $backend backend must remove this folder"
 	case $how in
 	prunable)
-		out=$(git -C "$folder" worktree prune 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
+		# This record only: `git worktree prune` deletes every record whose folder
+		# is missing, a volume that is not mounted included. The record holds the
+		# checkout's HEAD and index, so work that only they hold keeps it.
+		# A folder with no .git is not the checkout (made again, or half
+		# deleted): its record goes, its files stay.
+		[ ! -e "$target/.git" ] && [ ! -L "$target/.git" ] || refuse "its folder is there"
+		path= head= detached= locked= prunable=
+		set -- # the HEADs of the other checkouts
+		# No -z (Git 2.36): the page reads lines too, so sends no path with a newline.
+		while IFS= read -r line; do
+			case $line in
+			'worktree '*) path=${line#worktree } ;;
+			'HEAD '*)
+				if [ "$path" = "$target" ]; then
+					head=${line#HEAD }
+				else
+					case ${line#HEAD } in *[!0]*) set -- "$@" "${line#HEAD }" ;; esac
+				fi
+				;;
+			detached) [ "$path" != "$target" ] || detached=1 ;;
+			locked|'locked '*) [ "$path" != "$target" ] || locked=1 ;;
+			prunable|'prunable '*) [ "$path" != "$target" ] || prunable=1 ;;
+			esac
+		done < <(git -C "$folder" worktree list --porcelain 2>/dev/null)
+		[ -z "$locked" ] || refuse "it is locked"
+		[ -n "$prunable" ] || refuse "Git does not list it as prunable"
+		if [ -n "$detached" ]; then
+			# Not `--all`: that counts this record's own HEAD.
+			if git -C "$folder" rev-parse -q --verify refs/stash >/dev/null 2>&1; then
+				stashes=$(git -C "$folder" log -g --format=%H refs/stash 2>&1) || refuse "git cannot read it: $(printf '%s' "$stashes" | one_line)"
+				set -- "$@" $stashes
+			fi
+			unique=$(git -C "$folder" rev-list -n 1 "$head" --not --glob=refs/ "$@" 2>&1) || refuse "git cannot read it: $(printf '%s' "$unique" | one_line)"
+			[ -z "$unique" ] || refuse "its detached HEAD has a commit that exists nowhere else"
+		fi
+		common=$(git -C "$folder" rev-parse --path-format=absolute --git-common-dir 2>&1) || refuse "git cannot read it: $(printf '%s' "$common" | one_line)"
+		record= named=
+		for d in "$common"/worktrees/*; do
+			IFS= read -r link 2>/dev/null <"$d/gitdir" || continue
+			raw=$link
+			# Relative (worktree.useRelativePaths): from the record's folder.
+			case $link in
+			/*) ;;
+			*) link=$(/usr/bin/perl -e 'my @p; for (split m{/}, "@ARGV") { if ($_ eq "..") { pop @p } elsif ($_ ne "" && $_ ne ".") { push @p, $_ } } print "/", join("/", @p)' -- "$d/$link") ;;
+			esac
+			[ "$link" = "$target/.git" ] || continue
+			[ -z "$record" ] || refuse "Git has two records of it"
+			record=$d named=$raw
+		done
+		[ -n "$record" ] || refuse "Git's record of it was not found"
+		# Its submodule repositories live in the record.
+		[ ! -e "$record/modules" ] || refuse "it has a submodule, whose work this check does not read"
+		# Staged work: the record's index against its HEAD (the empty tree for a
+		# branch with no commit). No index: nothing was checked out or staged.
+		if [ -f "$record/index" ]; then
+			case $head in
+			*[!0]*) ;;
+			*) head=$(git -C "$folder" hash-object -t tree /dev/null) ;;
+			esac
+			git --git-dir="$record" diff-index --cached --quiet --ignore-submodules=none "$head" -- >/dev/null 2>&1
+			case $? in
+			0) ;;
+			1)
+				# A branch moved by another writer leaves the index at the
+				# commit that this checkout last had: nothing staged.
+				last=$(awk 'END { print $2 }' "$record/logs/HEAD" 2>/dev/null)
+				[ -n "$last" ] && git --git-dir="$record" diff-index --cached --quiet --ignore-submodules=none "$last" -- >/dev/null 2>&1 || refuse "its index differs from its HEAD"
+				;;
+			*) refuse "git cannot read its index" ;;
+			esac
+		fi
+		# Not `git worktree remove`: that deletes the folder too, ignored files
+		# and all, when it came back after the checks above. Only the record
+		# goes, checked once more.
+		[ ! -e "$target/.git" ] && [ ! -L "$target/.git" ] || refuse "its folder is there"
+		[ ! -e "$record/locked" ] || refuse "it is locked"
+		[ -d "$record" ] && [ ! -L "$record" ] && [ "${record%/*}" = "$common/worktrees" ] || refuse "Git's record of it is not a folder of its own"
+		link=
+		IFS= read -r link 2>/dev/null <"$record/gitdir"
+		[ "$link" = "$named" ] || refuse "Git's record of it changed"
+		rm -rf -- "$record" || refuse "rm failed"
 		printf '@@ ok\n'
 		;;
 	worktree)

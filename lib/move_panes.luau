@@ -48,9 +48,74 @@ function Pane.basename(path: string): string
 	return string.match(path, "([^/\\]+)[/\\]*$") or path
 end
 
+-- The words of one command, without their quotes; a quote can start inside a
+-- word (`--prompt="two words"`).
+local function words(command: string): { string }
+	local out: { string } = {}
+	local word: string?, quote: string? = nil, nil
+	for i = 1, #command do
+		local c = string.sub(command, i, i)
+		if quote ~= nil then
+			if c == quote then quote = nil else word = (word or "") .. c end
+		elseif c == '"' or c == "'" then
+			word, quote = word or "", c
+		elseif string.find(c, "%s") then
+			if word ~= nil then table.insert(out, word) end
+			word = nil
+		else
+			word = (word or "") .. c
+		end
+	end
+	if word ~= nil then table.insert(out, word) end
+	return out
+end
+
+-- The options of `env` that take a value in the next word.
+local ENV_VALUES: { [string]: boolean } = {
+	["-u"] = true, ["--unset"] = true, ["-C"] = true, ["--chdir"] = true, ["-P"] = true,
+}
+
+-- Where in `list` (`words`) the program is: past `NAME=value` settings and an
+-- `env` before it (`env NAME=value omp`, how simul_spawn starts an agent),
+-- whose `-S` splits its text into the words that follow. An `env` that starts
+-- nothing is the program itself.
+local function program_at(list: { string }): number
+	local at, env = 1, nil :: number?
+	while true do
+		local word = list[at]
+		if word == nil then return env or at end
+		if string.match(word, "^[%a_][%w_]*=") ~= nil then
+			at += 1
+		elseif Pane.basename(word) ~= "env" then
+			return at
+		else
+			env = at
+			at += 1
+			while list[at] ~= nil and string.sub(list[at], 1, 1) == "-" do
+				local option = list[at]
+				local split = string.match(option, "^%-S(.+)$") or string.match(option, "^%-%-split%-string=(.*)$")
+				if option == "-S" or option == "--split-string" then
+					table.remove(list, at)
+					split = list[at] or ""
+				end
+				if split ~= nil then
+					table.remove(list, at)
+					for i, part in words(split) do
+						table.insert(list, at + i - 1, part)
+					end
+					break
+				end
+				at += if ENV_VALUES[option] then 2 else 1
+				if option == "--" then break end
+			end
+		end
+	end
+end
+
 -- The first word of a command line that is the program: past `NAME=value`
--- settings, quotes honored. Nil for an empty command.
-local function first_word(command: string): string?
+-- settings and `env` (with `raw` an `env` counts), quotes honored. Nil for an
+-- empty command.
+local function first_word(command: string, raw: boolean?): string?
 	local rest = command
 	while true do
 		rest = string.match(rest, "^%s*(.-)$") or rest
@@ -69,6 +134,9 @@ local function first_word(command: string): string?
 		end
 		if quote ~= '"' and quote ~= "'" and string.match(word, "^[%a_][%w_]*=") then
 			rest = string.sub(rest, #word + 1)
+		elseif raw ~= true and Pane.basename(word) == "env" then
+			local list = words(rest)
+			return list[program_at(list)]
 		else
 			return word
 		end
@@ -118,28 +186,6 @@ local function program_name(word: string): string
 	return string.match(name, "^(.+)%.[eE][xX][eE]$") or name
 end
 
--- The words of one command, without their quotes; a quote can start inside a
--- word (`--prompt="two words"`).
-local function words(command: string): { string }
-	local out: { string } = {}
-	local word: string?, quote: string? = nil, nil
-	for i = 1, #command do
-		local c = string.sub(command, i, i)
-		if quote ~= nil then
-			if c == quote then quote = nil else word = (word or "") .. c end
-		elseif c == '"' or c == "'" then
-			word, quote = word or "", c
-		elseif string.find(c, "%s") then
-			if word ~= nil then table.insert(out, word) end
-			word = nil
-		else
-			word = (word or "") .. c
-		end
-	end
-	if word ~= nil then table.insert(out, word) end
-	return out
-end
-
 -- The `tern acp` options that take a value in the next word.
 local ACP_VALUES: { [string]: boolean } = {
 	["--resume"] = true, ["--fork"] = true, ["--model"] = true, ["--effort"] = true,
@@ -151,10 +197,7 @@ local ACP_VALUES: { [string]: boolean } = {
 -- shell wrapper). Nil for any other `tern` command.
 local function acp_agent(command: string): string?
 	local list = words(command)
-	local at = 2 -- `acp` right after the program, past `NAME=value` settings
-	while list[at - 1] ~= nil and string.match(list[at - 1], "^[%a_][%w_]*=") do
-		at += 1
-	end
+	local at = program_at(list) + 1
 	if list[at] ~= "acp" then
 		return nil
 	end
@@ -214,7 +257,7 @@ end
 -- not name anything, so it counts as no title.
 function Pane.name(title: string?, command: string?, project: string, pane: number): string
 	if title ~= nil and title ~= "" then
-		local first = if command ~= nil then first_word(command) else nil
+		local first = if command ~= nil then first_word(command, true) else nil
 		if first == nil or (title ~= first and title ~= Pane.basename(first)) then
 			return title
 		end

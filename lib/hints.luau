@@ -53,10 +53,8 @@ local function learned(counts: Counts, key: string): boolean
 	return (counts[key] or 0) >= needed(key)
 end
 
--- The counts kv holds now (another window or process may have added some).
-function Hints.counts(api: any): Counts
-	local ok, raw = pcall(function() return api.kv.get(Hints.KEY) end)
-	if not ok or type(raw) ~= "table" then
+local function counts_of(raw: any): Counts
+	if type(raw) ~= "table" then
 		return {}
 	end
 	local out: Counts = {}
@@ -66,6 +64,12 @@ function Hints.counts(api: any): Counts
 		end
 	end
 	return out
+end
+
+-- The counts kv holds now (another window or process may have added some).
+function Hints.counts(api: any): Counts
+	local ok, raw = pcall(function() return api.kv.get(Hints.KEY) end)
+	return counts_of(if ok then raw else nil)
 end
 
 -- Whether the dock shows this KEYS row in `mode` (Settings.key_hints).
@@ -199,7 +203,12 @@ function Hints.learn(api: any, rows: { any }, key: any, mode: string?)
 	if mode ~= "learn" or type(key) ~= "table" then
 		return
 	end
-	local counts = Hints.counts(api)
+	-- A failed read writes nothing: an empty map would forget what is learned.
+	local read, raw = Kv.fresh(api, Hints.KEY)
+	if not read then
+		return
+	end
+	local counts = counts_of(raw)
 	local changed = false
 	for _, row in rows do
 		if Hints.keep(row, mode, counts) and Hints.matches(row, key) then

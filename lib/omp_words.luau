@@ -64,24 +64,33 @@ OmpWords.ASK_CANCELLED = "Ask tool was cancelled by the user"
 
 -- Composer -------------------------------------------------------------------
 
+-- Whether a text holds omp's `[Image #1…]`, `[Video #1…]` or `[Paste #1…]`
+-- marker. In a stored message only these mark an attachment: the chip words
+-- below are how the composer draws one.
+function OmpWords.has_marker(text: string): boolean
+	return string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil
+end
+
 -- Whether a composer text holds an attachment: an image, a video or a folded
 -- paste, as omp shows it there: its `[Image #1…]`, `[Video #1…]` or
 -- `[Paste #1…]` marker, or the chip of its icon presets (`chip.image`,
--- `chip.video`, `chip.paste` in `symbols.ts`: 🖼 🎞 📄, the nerd font's
+-- `chip.video`, `chip.paste` in pi-tui's `symbols.json`: 📷 🎬 📄 (older
+-- omp: 🖼 🎞), the nerd font's
 -- U+F03E U+F008 U+F15C, the ASCII preset's `img`, `vid`, `txt`) and ` #1`. A
 -- send through the composer replaces the text and puts back the words only,
 -- and omp drops at its submit every attachment whose marker the submitted
 -- text lacks (`#compactDraftImages`), so such a draft would lose it.
--- Checked: omp 18.20.3 (`composer-attachments.ts`, `symbols.ts`), 2026-11-16.
+-- Checked: omp 18.20.3 (`composer-attachments.ts`, `symbols.ts`), 2026-11-16;
+-- the chips against omp 19.8.14 (`symbols.json`), 2026-12-25.
 -- Used by: window.luau `through_composer` and `real_verbs.ask`,
 -- lib/rewound.luau `Rewound.observe`.
 -- Structured source: none in omp 19.5.1's extension API
 -- (`ctx.ui.getEditorText()` gives the text only).
 function OmpWords.has_attachment(text: string): boolean
-	if string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil then
+	if OmpWords.has_marker(text) then
 		return true
 	end
-	for _, chip in { "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do
+	for _, chip in { "📷", "🎬", "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do
 		local at = string.find(text, chip, 1, true)
 		while at ~= nil do
 			local rest = string.sub(text, at + #chip)
@@ -111,14 +120,28 @@ end
 -- mode).
 OmpWords.QUEUE_STEERING = "Steering"
 
--- A message as omp's queue shows it: line breaks (and the space around them)
--- as " ↵ ", trimmed.
--- Checked: omp 18.16 (`queued-messages.ts`), 2026-11-04.
+-- The white space other than a line break that JavaScript's `\s` takes past
+-- ASCII, each as the space omp draws for it.
+local WIDE_SPACES: { [string]: string } = {}
+for _, range in { { 0xA0, 0xA0 }, { 0x1680, 0x1680 }, { 0x2000, 0x200A }, { 0x2028, 0x2029 }, { 0x202F, 0x202F }, { 0x205F, 0x205F }, { 0x3000, 0x3000 }, { 0xFEFF, 0xFEFF } } do
+	for code = range[1], range[2] do
+		WIDE_SPACES[utf8.char(code)] = " "
+	end
+end
+
+-- A message as omp's queue shows it, on one row: a tab and every run of
+-- white space as one space, each line break as " ↵ " (blank lines one each),
+-- trimmed. omp keeps and gives back the message as it was.
+-- Checked: omp 19.8.14 (`ui/dock/queue.tsx`, `atoms/format.ts`), 2026-12-25.
 -- Used by: window.luau `real_verbs.recall` (whether omp's newest queued row
 -- is the card's message).
 -- Structured source: none in omp 19.5.1's extension API.
 function OmpWords.queue_text(text: string): string
-	local shown = string.gsub(text, "%s*\r?\n%s*", " ↵ ")
+	local shown = if string.find(text, "[\128-\255]") then (string.gsub :: any)(text, utf8.charpattern, WIDE_SPACES) else text
+	shown = string.gsub(shown, "\r\n?", "\n")
+	shown = string.gsub(shown, "[ \t\v\f]+", " ")
+	shown = string.gsub(shown, " ?\n ?", " ↵ ")
+	shown = string.gsub(shown, "  +", " ")
 	return (string.match(shown, "^%s*(.-)%s*$") :: string)
 end
 

@@ -76,7 +76,10 @@ The custom types `tern-radar-crew`, `tern-radar-workers` and
 4. **Changes.** `rev` grows by one with every write whose content changed; `seq`
    with every write. The pair (`pid`, `bound_at`) names one writer: a new pair
    is a new omp process or an extension reload. Re-run the folds that depend
-   on the content only when (`pid`, `bound_at`, `rev`) changed.
+   on the content only when (`pid`, `bound_at`, `rev`) changed. Two panes on
+   one session share the file: the writer with the older `bound_at` is accepted
+   again only when its `updated_at` is 90 s or more past the newer one's last,
+   and a pane takes no feed whose `pane` names another pane on the same session.
 5. **Freshness.** Adoption requires age below 90 s and a known live pid.
    Timestamps at most one second ahead tolerate `os.time()` rounding;
    farther-future timestamps fail validation before changing reader state.
@@ -276,6 +279,12 @@ subagent or from inside another call (an eval cell) is not in the main
 session's messages: the tool opens the request then, with the time of the
 call, and only while the main session's turn works and that outer call still runs. The transcript fold reads the call the same way (`Transcript.needs_you`).
 
+After `/clear` (omp's `session_clear`, a `reset_boundary` entry) the writer
+replays from the boundary: the turn is empty until the next prompt, and the
+to-do list stays. From an idle feed with no `turn.started_at` and no
+`turn.last` until a `turn.last` with text, the reader shows `turn.say` in place
+of Tern's last message.
+
 `turn.hands` resets at the next prompt that starts a turn and stays after the turn finishes.
 Shell hands track shell calls. A failed shell result retracts the attempted
 sends. Inbox tool entries appear only after the message reaches the
@@ -310,10 +319,10 @@ The inbox JSON stays the same. The receiver builds the prompt, so old and new
 writers can still exchange messages through the inbox.
 
 The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
-A second guard refuses a bash call that starts a new omp in a Tern pane (`tern new|split … -- omp`, also through a launcher with its options (`env -u NAME`, `exec`, `nice -n N`, `sudo`, `nohup`, `setsid`, `stdbuf`, `time`, `timeout`) or `sh -c`, or `omp` typed with `tern run` or `tern send … text|paste`; a here-document on the line does not hide its command, and its body is data unless a shell reads it as its script): the `simul_spawn` tool does that and records the lineage. A resume passes (`omp` with `--resume`, `-r`, `--continue`, `-c` or `--restore`, also `--resume=ID`): it reopens a session that exists. Such a resume records no new lineage; `simul_spawn` with `resume` does.
+A second guard refuses a bash call that starts a new omp in a Tern pane (`tern new|split … -- omp`, also through a launcher with its options (`env -u NAME`, `exec`, `nice -n N`, `sudo`, `nohup`, `setsid`, `stdbuf`, `time`, `timeout`), `sh -c` (also `zsh -l -c`), `eval` or a `$(…)` in double quotes, or `omp` typed with `tern run` or `tern send … text|paste`; a here-document on the line does not hide its command, and its body is data unless a shell reads it as its script): the `simul_spawn` tool does that and records the lineage. A resume passes (`omp` with `--resume`, `-r`, `--continue`, `-c` or `--restore`, also `--resume=ID`): it reopens a session that exists. Such a resume records no new lineage; `simul_spawn` with `resume` does. An omp run that starts no agent also passes (`--help`, `--version`, `--license` or a subcommand such as `update`, `usage` or `stats`).
 A subagent session (`ctx.agent.kind == "sub"`: a `task` subagent, an eval `agent()` or a `/tan` clone) has neither tool: its `session_start` removes `simul_spawn` and `simul_message` from the active tools, both tools refuse a call from it (an eval cell can still name them), and both bash guards refuse with a reason that says a subagent cannot do it. Its pane and inbox belong to the main session: a subagent's spawn named the subagent's own session as `lineage.parent_session`, which no feed lists, and its message went out from the main session's pane, so the reply reached the main session.
 The `simul_spawn` tool runs `/bin/sh -c '<lock>' sh <lock file> tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env SIMUL_SPAWN=<lineage JSON> [SIMUL_FEED_DIR=<dir>] [SIMUL_START_MODEL=M] omp [--resume ID]`; the new omp's extension reads the variables once at load, removes them from its environment and stores the lineage as the session's `tern-radar-lineage` entry, unless the newest such entry already has this `spawn_id`. A model goes as `SIMUL_START_MODEL`, not `--model` (§9.1). A `SIMUL_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
-With `resume` (an omp session id or id prefix), the tool reopens that session: `cwd` must be the session's folder, and the call fails when a live omp pane already runs a session file whose name holds `_<resume>`. The resumed session's new lineage entry is its newest, so it replaces an older spawn's. `prompt` is optional then: without one, no first prompt goes, `details` has no `id` and `expects_reply` (so no hand), and `details.delivered` is false.
+With `resume` (an omp session id or id prefix), the tool reopens that session: `cwd` must be the session's folder, and the call fails when `resume` is, without case, a prefix of the session file name or of the session id in a live omp pane (as omp's `--resume` matches them), or while another `resume` call for it runs. A `tern new|split` that is stopped (abort, timeout) may have made the pane: the first prompt stays, and the error says to check `tern inspect`. The resumed session's new lineage entry is its newest, so it replaces an older spawn's. `prompt` is optional then: without one, no first prompt goes, `details` has no `id` and `expects_reply` (so no hand), and `details.delivered` is false.
 The lock file is `plugin-data/simul/spawn.lock` beside the pane's daemon socket (`TERN_PANE_SOCKET` with links resolved; a spawn outside a Tern pane is refused), so the spawns that reach one Tern daemon call `tern new|split` one at a time. Tern 0.9.30 loses a tab when two such calls run at the same moment: one pane keeps running in no tab, and Simul shows it as parked. The `<lock>` script opens the file on fd 9, takes an OS lock on it and execs `tern`, which inherits fd 9: the kernel holds the lock until that Tern process exits, also when the omp or the shell was killed first, and the file is never removed. On Linux it waits with `flock -E 75 -w 20 9`. On macOS it tries `lockf -s -t 0 9` every 50 ms for 20 s, because `lockf -t` on a descriptor retries without sleeping. A spawn that waited 20 s for the lock fails with `spawn: another spawn held <lock file> for 20 s.`; the whole call stops after 25 s, so a hung Tern call can hold the lock that long.
 
 Three messages and one leave follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Simul's leave or join choice (`reports_v1.<session>` in `plugin-data/simul/kv.json`, beside Tern's daemon socket with links resolved, as for the spawn lock; a choice counts while it is newer than the lineage). The extension only reads that file: Tern's app and daemon each rewrite it whole. The parent's session is the one `lineage.parent_session` names while a live feed in a Tern pane runs it, else the live one in a pane whose `forked_from` names it nearest (on a tie the lower pane), as Simul's cards pick the lead: a lead that edited its own prompt, rewound, branched, forked or handed off goes on in a new session and keeps its workers. "Its session" below means that session.
@@ -365,15 +374,17 @@ detail and keeps that stream through same-revision heartbeats.
 
 ### 4.4 To-do list (lib/progress.luau)
 
-`todo` is `null` until a `todo` tool result with valid details was seen. The
-writer keeps the list across prompts; the reader drops one whose tasks all
+`todo` is `null` until a `todo` tool result with valid details, or a
+`user_todo_edit` entry (omp's own change outside the tool: `/todo`,
+`tool.todo()` in eval), was seen. The writer keeps the list across prompts and
+`/clear`; the reader drops one whose tasks all
 closed before `turn.started_at` (`todo.at < turn.started_at`,
 `Feed.stale_todo`), as `Transcript.parse` does at a prompt: it is the last
 turn's plan, not this turn's progress.
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
-| `todo.at` | T | When that result came. | — |
+| `todo.at` | T | When that result or entry came. | — |
 | `todo.progress` | object | `{ done: N, total: N, phase: S?, phase_i: N?, phase_n: N?, current: S? }`, computed exactly as `Progress.from_details(details, false)`. | `TurnFacts.progress` |
 | `todo.phases` | object[]? | omp's phases in its own shape, `{ name: S, tasks: { { content: S, status: S, blocker: S? } } }`, texts as lines of ≤ 200. Pass `{ phases = todo.phases }` to `Progress.from_details(…, true)` for the task list and to `Progress.blocked` for the reasons: the results equal those from the raw details. `null` when the list has more than 100 tasks or the size guard dropped it. | `Transcript.tasks(pane)` |
 | `todo.phases_omitted` | B | `todo.phases` is `null` for one of those reasons; `progress` and `blocked` are still exact. | — |
@@ -397,7 +408,7 @@ turn's plan, not this turn's progress.
 | `effort_configured` | S? | What the session's thinking is set to: `auto` or a fixed level (`off` … `max`). The newest `thinking_level_change` on the active branch: its `configured`, else its `thinkingLevel` (omp 19.2.1 writes `configured: null` for a start flag: `--thinking low`, the level of `--model slow`); a branch with none runs omp's `defaultThinkingLevel` setting. Under `auto`, `effort` is the level auto chose last and can change at the next prompt. Neither a role nor a model decides it: Ctrl+P into a role with no level keeps the level, and Shift+Tab changes it with no role change. `null` when unknown. | — (new) |
 | `cache.ttl_measured` | N? | The newest lifetime that provider's answers measured (`usage.cttl`): 300 or 3600 s; `null` when none did. Same rule as `cache.observe`. | `Obs.ttl` |
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
-| `cache.reset` | S? | `"compaction"` or `"model"` after a compaction or model change; `"miss"` after a confirmed refresh miss without a cache write. | `Obs.reset` |
+| `cache.reset` | S? | `"compaction"` or `"model"` after a compaction, or while the model differs from the cached request's (a switch back clears it; a compaction meanwhile stays); `"miss"` after a confirmed refresh miss without a cache write. | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
 | `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100: omp 19.5.1 reports more than 100 after a large tool result, so the writer clamps it to 0..100, and a reader rejects a `percent` above 100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. The watcher never reads `getContextUsage()` itself: that call can be costly on a long session, so an unchanged tick reads no usage. From 0.392.0 omp's compaction marker (a `message_start` of a custom message with `customType` `idle-compaction-marker`, any `trigger`; §4.12) also refreshes usage through the same coalesced write: omp 19.5.1 sends it after a `/shake`, a `/compact shake` or `/compact spotlight` and an idle compaction that changed the history. `context.at` (T) is when the writer read the usage. A reader takes a feed with `context.at` as the source and omp's meter only without it. | the window's context meter |
 
@@ -490,6 +501,11 @@ such a move: omp's own Undo and its rewind page undo it.
 | `tree.at` | T | When the writer saw the move. |
 | `tree.prompt` | S? | The user message omp put back in its composer (cut at `LIMIT.prompt` = 2000): the move's target (`session_before_tree`'s `preparation.targetId`) when that is a user message, which omp 19.5 gives back as it goes to its parent (Edit & resend, the rewind page, `/tree` on a prompt). `null` for any other target: a `/tree` pick of an answer, omp's Undo. |
 
+The card's **Rewind here** gets its answer in `<session>.rewound`. When it
+gives a message of yours back (`gave`, its text parts), `attached` says that
+the message also held parts that are not text, such as images. Older writers
+omit it, which means unknown.
+
 
 `tools/cold-recommend` accepts one JSON object on stdin:
 `{"session_file":"…","compaction_id":"…","message":"…"}`. It prints one JSON
@@ -505,7 +521,10 @@ and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 
 `subagents` lists at most 16 rows: running and starting first, then the most
 recently changed. A finished row stays 600 s; a spawn with no session after
-120 s is dropped.
+120 s is dropped. A tree move and a fork of the whole session keep the rows,
+as omp keeps those subagents running (a `starting` row only while its job
+still runs); `/new`, a resume of another session, a
+branch and `/clear` empty them.
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |

@@ -62,11 +62,57 @@ function V.following(roster: any): boolean
 	return roster.settings == nil or roster.settings.follow_focus ~= false
 end
 
+-- A rename made in this roster's Edit spheres. The chosen and remembered
+-- names must match the agents of the list in hand, so they follow only when a
+-- list reads the renamed file (V.resolve): until then, and for good when no
+-- window is left to publish one, the old name stays. `roster.focus_renames`
+-- holds the pending pairs in order: from, to, from, to.
+function V.rename(roster: any, from: string, to: string)
+	local pending = roster.focus_renames or {}
+	local n = #pending
+	if n > 0 and pending[n - 1] == to and pending[n] == from then
+		pending[n], pending[n - 1] = nil, nil
+	else
+		table.insert(pending, from)
+		table.insert(pending, to)
+	end
+	roster.focus_renames = if #pending > 0 then pending else nil
+end
+
+-- Applies each pending rename whose old name the list's file no longer holds,
+-- or whose new one it does. A sphere that has gone ends its record this way too.
+local function settle(roster: any, list: any)
+	local pending = roster.focus_renames
+	if pending == nil or list.focus_spheres_file == nil then return end
+	local names = {}
+	for _, sphere in Spheres.read(list.focus_spheres_file, list.focus_home).spheres do table.insert(names, sphere.name) end
+	while pending[1] ~= nil do
+		local from, to = pending[1], pending[2]
+		if table.find(names, from) ~= nil and table.find(names, to) == nil then return end
+		local function swap(chosen: { string }?): { string }?
+			local at = if chosen ~= nil then table.find(chosen, from) else nil
+			if chosen == nil or at == nil then return chosen end
+			local out = table.clone(chosen)
+			out[at] = to
+			return out
+		end
+		local function follow(override: any)
+			if override ~= nil then override.spheres, override.before = swap(override.spheres), swap(override.before) end
+		end
+		follow(roster.focus_override)
+		follow(if roster.focus_ended ~= nil then roster.focus_ended.override else nil)
+		table.remove(pending, 1)
+		table.remove(pending, 1)
+	end
+	roster.focus_renames = nil
+end
+
 -- Called only by Search.refresh, before any roster projection.
 function V.resolve(roster: any)
 	local list = roster.list
 	if list == nil or list.focus == nil then
 		roster.focus_override, roster.focus_view, roster.focus_counts, roster.focus_ended = nil, nil, nil, nil
+		roster.focus_renames = nil
 		if roster.ui ~= nil then roster.ui.focus_panel, roster.ui.focus_cursor = nil, nil end
 		-- A list with no Focus clears what a reload kept too; no list yet keeps it.
 		if list ~= nil then roster.focus_restored = nil end
@@ -85,6 +131,7 @@ function V.resolve(roster: any)
 	local restored = roster.focus_restored
 	roster.focus_restored = nil
 	if previous == nil and restored ~= nil then
+		roster.focus_renames = restored.renames
 		if restored.identity == identity then
 			roster.focus_override = restored.override
 		elseif follow and restored.identity ~= "off" then
@@ -98,6 +145,7 @@ function V.resolve(roster: any)
 		roster.focus_override = nil
 	end
 	if not follow then roster.focus_ended = nil end
+	settle(roster, list)
 	local override = roster.focus_override
 	local kind = if override == nil then (if follow then "follow" else "all") elseif override.all then "all" else "choose"
 	local spheres = if override == nil then (if follow then file.mapped else nil) elseif override.all then nil else override.spheres
@@ -120,22 +168,22 @@ end
 -- record a reload gave back goes out again. `array` marks JSON arrays, so an
 -- empty Choose stays a list.
 function V.dump(roster: any, array: (any) -> any): any?
-	local identity, override = nil, roster.focus_override
+	local identity, override, renames = nil, roster.focus_override, roster.focus_renames
 	if roster.focus_view ~= nil then
 		identity = roster.focus_view.identity
 	elseif roster.focus_restored ~= nil then
-		identity, override = roster.focus_restored.identity, roster.focus_restored.override
+		identity, override, renames = roster.focus_restored.identity, roster.focus_restored.override, roster.focus_restored.renames
 	end
 	if identity == nil or override == nil then return nil end
 	local function names(list: { string }?): any?
 		return if list ~= nil then array(table.clone(list)) else nil
 	end
-	if override.all then return { identity = identity, all = true, before = names(override.before) } end
-	return { identity = identity, spheres = names(override.spheres) }
+	if override.all then return { identity = identity, all = true, before = names(override.before), renames = names(renames) } end
+	return { identity = identity, spheres = names(override.spheres), renames = names(renames) }
 end
 
 -- The record V.dump saved, or nil when it is not one. V.resolve gives it back.
-function V.load(saved: any): { identity: string, override: any }?
+function V.load(saved: any): { identity: string, override: any, renames: { string }? }?
 	local raw = if type(saved) == "table" then saved.focus else nil
 	if type(raw) ~= "table" then return nil end
 	local saved_identity: any = (raw :: any).identity
@@ -149,9 +197,11 @@ function V.load(saved: any): { identity: string, override: any }?
 		end
 		return out
 	end
-	if raw.all == true then return { identity = identity, override = { all = true, before = names(raw.before) } } end
+	local renames = names(raw.renames)
+	if renames ~= nil and (#renames == 0 or #renames % 2 ~= 0) then renames = nil end
+	if raw.all == true then return { identity = identity, override = { all = true, before = names(raw.before) }, renames = renames } end
 	local spheres = names(raw.spheres)
-	if spheres then return { identity = identity, override = { spheres = spheres } } end
+	if spheres then return { identity = identity, override = { spheres = spheres }, renames = renames } end
 	return nil
 end
 
@@ -306,9 +356,7 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 		local copy = table.clone(other)
 		if other.focus_agents ~= nil or view ~= nil then
 			copy.needs, copy.working, copy.idle = 0, 0, 0
-			for _, a in other.focus_agents or {} do
-				if C.in_view(a.spheres, view) then (copy :: any)[a.lane] += 1 end
-			end
+			C.count_rows(copy, other.focus_agents or {}, view)
 		end
 		table.insert(out, copy)
 	end
@@ -373,7 +421,8 @@ function V.prepare(roster: any, past: any, layers: any)
 			if anchor ~= nil then anchor_real = resolve(anchor) or anchor end
 		end
 		if hit == nil then
-			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil)
+			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil,
+				nil, if #reg.spheres > 0 then resolve else nil)
 			hit = Spheres.display_names(facts, reg, cache.home or "")
 			if not dynamic then cache.spheres[key] = hit end
 		end

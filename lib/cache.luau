@@ -239,11 +239,16 @@ end
 --     gives the request time, provider and model;
 --   * the newest lifetime measured (`usage.cttl`) for that provider gives `ttl`;
 --   * a compaction, or a switch to another model, after that turn gives `reset`
---     (the cache is per model, and a compaction rewrites the history).
+--     (the cache is per model, and a compaction rewrites the history); a switch
+--     back to that turn's model ends the switch's reset.
 -- Nil when no turn used the cache.
 function cache.observe(entries: { any }): Obs?
 	local last: { at: number, provider: string?, model: string? }? = nil
 	local reset: string? = nil
+	-- A model_change names another model than `last`'s. Kept apart from
+	-- `reset`: a switch back finds the cache warm, unless something else
+	-- reset it meanwhile.
+	local switched = false
 	local ttls: { [string]: number } = {}
 	local last_outcome = 0
 	local latest: { provider: string, model: string, sent: number, touched: number?, missed: boolean, ttl: number? }? = nil
@@ -262,12 +267,13 @@ function cache.observe(entries: { any }): Obs?
 					last = { at = math.max(at, if refresh then refresh.touched or 0 else 0), provider = provider, model = model }
 					last_outcome = if refresh then refresh.sent else at
 					reset = if refresh and refresh.missed then "miss" else nil
+					switched = false
 					cleared = false
 					local ttl = (if refresh then refresh.ttl else nil) or cache.measured(message.usage.cttl)
 					if ttl ~= nil then ttls[provider or ""] = ttl end
 				end
 			elseif kind == "model_usage" and type(entry.usage) == "table"
-				and (not last or reset == "model" or (entry.provider == last.provider and entry.model == last.model)) then
+				and (not last or switched or (entry.provider == last.provider and entry.model == last.model)) then
 				local outcome = entry.cacheRefresh
 				local ms = if type(outcome) == "table" then number_or_nil(outcome.sentAt) else nil
 				local provider, model = text_or_nil(entry.provider), text_or_nil(entry.model)
@@ -279,7 +285,7 @@ function cache.observe(entries: { any }): Obs?
 					local touched = if cached then sent elseif prior then prior.touched else nil
 					local ttl = (if cached then cache.measured(entry.usage.cttl) else nil) or (if prior then prior.ttl else nil)
 					latest = { provider = provider, model = model, sent = sent, touched = touched, ttl = ttl, missed = not cached }
-					if not cleared and (reset == nil or reset == "miss") and (last or cached) then
+					if not cleared and not switched and (reset == nil or reset == "miss") and (last or cached) then
 						if cached then last = { at = sent, provider = provider, model = model } end
 						last_outcome = sent
 						reset = if cached then nil else "miss"
@@ -289,7 +295,7 @@ function cache.observe(entries: { any }): Obs?
 			elseif kind == "message" and type(entry.message) == "table" and entry.message.role ~= "assistant" then
 				latest = nil
 			elseif kind == "reset_boundary" then
-				last, reset, latest, cleared = nil, nil, nil, true
+				last, reset, latest, cleared, switched = nil, nil, nil, true, false
 				last_outcome = 0
 				table.clear(ttls)
 			elseif kind == "compaction" then
@@ -302,10 +308,8 @@ function cache.observe(entries: { any }): Obs?
 				if last ~= nil and model ~= nil then
 					local lm = last.model or ""
 					local full = if last.provider ~= nil then last.provider .. "/" .. lm else lm
-					if model ~= full and model ~= lm then
-						latest = nil
-						reset = "model"
-					end
+					switched = model ~= full and model ~= lm
+					if switched then latest = nil end
 				end
 			end
 		end
@@ -317,7 +321,8 @@ function cache.observe(entries: { any }): Obs?
 	if last.provider ~= nil then
 		key = last.provider
 	end
-	return { at = last.at, ttl = ttls[key], provider = last.provider, model = last.model, reset = reset }
+	return { at = last.at, ttl = ttls[key], provider = last.provider, model = last.model,
+		reset = reset or (if switched then "model" else nil) }
 end
 
 -- Bounded transcript tail, newest `keep` ordinary cache records plus their

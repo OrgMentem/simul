@@ -480,6 +480,11 @@ function Rewound.target(top: any, read: (id: string) -> any, shown: string): (st
 	elseif status == "none" then
 		return nil, nil, "its pane shows no message of yours"
 	end
+	-- omp draws an attachment as a chip the card's text lacks (or the other way
+	-- round), and its prompt stays in the pane (Rewound.observe).
+	if text ~= nil and (OmpWords.has_attachment(text) or OmpWords.has_attachment(shown)) then
+		return nil, nil, "its newest message holds an attachment: edit it in the pane"
+	end
 	if text == nil or not Rewound.matches(text, shown) then
 		return nil, nil, "that is no longer its newest message"
 	end

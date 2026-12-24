@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, ompPaths, ordered, rebase, sameIdentity } from "./common.ts";
+import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, ompPaths, ordered, rebase, sameIdentity, text } from "./common.ts";
 import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
@@ -9,6 +9,7 @@ import { protectedStore, sphereChange } from "./spheres.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
 import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./providers.ts";
 import { chezmoiRows } from "./chezmoi.ts";
+import { duplicateKey } from "../json-text.ts";
 import { adoptionInMove } from "../kit/journal";
 import { localState } from "../kit/owners/index";
 import { subtreeCopyRefusal } from "../kit/move-bridge";
@@ -171,6 +172,10 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		if (!plan.changes_complete) {
 			plan.refuse = "changes_incomplete";
 			plan.refuse_at = discovery.incomplete.values().next().value!;
+		} else if (spheres && !spheres.kit?.readOnlyPolicy) {
+			// The repair would refuse to rewrite this file, after the folder moved.
+			const twice = duplicateKey(text(spheres.target.path) ?? "{}");
+			if (twice) plan.refuse = `In the spheres file ${twice}`;
 		}
 		report({ links: "done" });
 		const sync = new Budget(1600);

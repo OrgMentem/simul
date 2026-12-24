@@ -7,6 +7,7 @@ import "./omp-natives";
 import type { Plan } from "../src/kit/engine/steps";
 import type { CopyListEdit } from "../src/kit/deny";
 import type { ChezmoiOwner } from "../src/kit/scan-owners";
+import { scratch } from "./scratch.ts";
 type Change = { id: string; op: string; draft: { selection?: { name: string }[] } };
 export type HistoryRow = Change & { blocked?: string; by?: Change };
 export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; consentTargets?: string[]; before: unknown;
@@ -44,7 +45,7 @@ export function manifest(roots: string[]) {
 
 export type Fixture = ReturnType<typeof fixture>;
 export function fixture() {
-	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-engine-")));
+	const root = fs.realpathSync(scratch("engine"));
 	const rel = (...p: string[]) => path.join(root, ...p);
 	const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: rel("config"), XDG_CONFIG_DIRS: rel("config-dirs"), XDG_STATE_HOME: rel("state"),
 		XDG_DATA_HOME: rel("data"), XDG_DATA_DIRS: rel("data-dirs"), XDG_CACHE_HOME: rel("cache"), OMP_PROFILE: "", PI_CODING_AGENT_DIR: rel("omp"),

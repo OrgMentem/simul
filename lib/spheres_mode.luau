@@ -34,7 +34,7 @@ local UNDO_STEPS, UNDO_BYTES, UNDO_GONE, RECENT_MS = 10, 32768, 64, 30000
 -- `list`: the steps every Edit spheres of this VM shows (st.undo), refreshed
 -- in place. `ops`: this VM's own inverses by step id, more exact than the
 -- stored data. `recent`: this VM's operations of the last RECENT_MS.
-local Undo = { text = nil, list = {}, ops = {}, recent = {}, n = 0 }
+local Undo = { text = nil, list = {}, ops = {}, recent = {}, n = 0, moves = nil, pending = nil }
 local BAR = "main.app.row."
 local FIELD = "layer.scrim.sheet.body.inner."
 Mode.OTHER, Mode.NEW, Mode.AUTO, Mode.TARGETS = "-", "+", "~", "*"
@@ -111,9 +111,11 @@ local function now_ms()
 	return if tern then tern.now() else 0
 end
 
+-- Whether kv could be read, and the stored list's text. A lost write of this
+-- VM goes back first (lib/kv.luau `fresh`): a change then builds on it.
 local function stored_undo()
-	local ok, text = pcall(function() return tern.kv.get(UNDO_KEY) end)
-	return if ok and type(text) == "string" then text else nil
+	local ok, text = Kv.fresh(tern, UNDO_KEY)
+	return ok, if ok and type(text) == "string" then text else nil
 end
 
 local function strings(value)
@@ -125,12 +127,12 @@ local function strings(value)
 end
 
 -- The ids of the finished folder moves in this plugin's records, as the
--- move views read them (lib/folder_move.luau).
+-- move views read them (lib/folder_move.luau); nil when kv cannot be read.
 local function finished_moves()
 	local ids = {}
 	local FolderMove = require("./folder_move")
 	local ok, view, parked = pcall(function() return tern.kv.get(FolderMove.KEY), tern.kv.get(FolderMove.PARKED) end)
-	if not ok then return ids end
+	if not ok then return nil end
 	local function add(r)
 		if type(r) == "table" and type(r.id) == "string" and r.phase == "finished" and type(r.disk) == "table"
 			and r.disk.outcome == "success" and not table.find(ids, r.id) then table.insert(ids, r.id) end
@@ -145,8 +147,7 @@ end
 
 -- The stored list: rows { id, at, json } oldest first, and the ids of the
 -- steps that left it and of the moves it has seen.
-local function read_undo()
-	local text = stored_undo()
+local function read_undo(text)
 	local saved = if text then J.decode(text) else nil
 	local steps = J.get(saved, "steps")
 	local stack = { text = text, rows = {}, gone = strings(J.get(saved, "gone")), moves = strings(J.get(saved, "moves")) }
@@ -213,15 +214,20 @@ end
 -- move the list has not seen, and applies this VM's recent operations
 -- again where another write dropped them.
 local function update_undo(change)
-	local stack = read_undo()
-	local moves = finished_moves()
+	-- A failed read is not an empty list: nothing is written, and the next
+	-- look applies this VM's recent operations (`Undo.pending`).
+	local read, stored = stored_undo()
+	local moves = if read then finished_moves() else nil
+	Undo.pending = moves == nil
+	if moves == nil then return end
+	local stack = read_undo(stored)
 	for _, id in moves do
 		if not table.find(stack.moves, id) then
 			for i = #stack.rows, 1, -1 do drop_step(stack, i) end
 			break
 		end
 	end
-	stack.moves = moves
+	stack.moves, Undo.moves = moves, moves
 	local now = now_ms()
 	for i = #Undo.recent, 1, -1 do
 		if now > Undo.recent[i].until_ms then table.remove(Undo.recent, i) end
@@ -250,27 +256,31 @@ end
 
 local function undo_op(op)
 	op.until_ms = now_ms() + RECENT_MS
+	local function seen(moves)
+		op.moves = {}
+		for _, id in moves do op.moves[id] = true end
+	end
 	update_undo(function(stack)
-		if op.kind == "push" then
-			op.moves = {}
-			for _, id in stack.moves do op.moves[id] = true end
-		end
+		if op.kind == "push" then seen(stack.moves) end
 		replay(stack, op)
 	end)
+	-- Not applied: it goes in later, against the moves the last read saw.
+	if op.kind == "push" and op.moves == nil then seen(Undo.moves or {}) end
 	table.insert(Undo.recent, op)
 end
 
 -- The list as stored, once it changed: this VM's recent operations go in
 -- again where a write from another process dropped them.
 local function refresh_undo()
-	if stored_undo() == Undo.text then return end
-	if #Undo.recent > 0 then update_undo(nil) else show_undo(read_undo()) end
+	local read, text = stored_undo()
+	if not read or (text == Undo.text and not Undo.pending) then return end
+	if #Undo.recent > 0 then update_undo(nil) else show_undo(read_undo(text)) end
 end
 
 -- Drops this VM's Edit spheres as a reload does; kv keeps the Undo steps.
 function Mode.forget()
 	table.clear(states)
-	Undo.text = nil
+	Undo.text, Undo.moves, Undo.pending = nil, nil, nil
 	table.clear(Undo.list)
 	table.clear(Undo.ops)
 	table.clear(Undo.recent)
@@ -1173,6 +1183,7 @@ local function apply(st, job, confirmed)
 			if job.clear then clear(st) end
 			if job.rename then
 				local from, to = job.rename[1], job.rename[2]
+				if st.renamed then st.renamed(from, to) end
 				st.folds[to], st.folds[from] = st.folds[from], nil
 				st.more[to], st.more[from] = st.more[from], nil
 				local d = st.draft

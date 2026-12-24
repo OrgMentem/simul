@@ -3184,7 +3184,7 @@ end
 Write.SECRET_STATES = { set = "Secret · set", keychain = "Secret · Keychain", ["not-readable"] = "Secret not readable on this host" }
 Write.SECRET_REASONS = {
 	["no-key"] = "This host has no Kit key. Set up secrets on this host.",
-	["no-sops"] = "sops is not installed on this host.",
+	["no-sops"] = "This host needs sops 3.12 or later. Install or update sops.",
 	["no-store"] = "The Kit folder has no secrets file.",
 	["missing-name"] = "The secrets file has no entry with this name.",
 	["not-recipient"] = "This host's key cannot read the secrets file. Add this host from a host that has a key.",
@@ -3212,6 +3212,12 @@ end
 function Write.secret_key(st)
 	local status = st.secrets and st.secrets.status
 	return status and status.key
+end
+
+-- Why this host cannot write a secret (an old tool, a classic age key), or why the status itself was refused.
+function Write.secret_problem(st)
+	local sec = st.secrets
+	return sec and (sec.error or sec.status and sec.status.problem)
 end
 
 -- Detector findings of the status: by file and line, or all of an MCP server.
@@ -3249,7 +3255,7 @@ function Write.secret_status(st, data)
 		sec.loading = nil
 		if st.secrets ~= sec then return end
 		if raw and not why and type(raw.items) == "table" then
-			sec.status = { key = raw.key, store = raw.store, tools = raw.tools,
+			sec.status = { key = raw.key, store = raw.store, tools = raw.tools, problem = raw.problem,
 				findings = if type(raw.findings) == "table" then raw.findings else {} }
 			sec.by_item, sec.error = {}, nil
 			for _, entry in raw.items do

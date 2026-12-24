@@ -30,11 +30,14 @@
 --
 -- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
 -- the session file an omp agent writes (`omp_session_file`). That is the exact
--- link ("exact"). The windows' agent lists name the same file, and they report
--- it (`omp_files` in `tern.kv`): a change there only asks for an inspect at once,
--- so a new session links early. When Tern names none for an omp agent the window
--- told this half about (`omp` in `tern.kv`), the newest transcript of the pane's
--- directory counts for an agent that is alone in its directory ("cwd"); two
+-- link ("exact"). `tern inspect` answers for one window, so the other open
+-- windows' panes come from one `tern inspect --window` each (Proc.look_closed).
+-- The windows' agent lists name the same file, and each reports it
+-- (`omp_files_v1:<window>` in `tern.kv`): a change there only asks for an
+-- inspect at once, so a new session links early. When Tern names none for an omp
+-- agent a window told this half about (`omp_v1:<window>`), the newest
+-- transcript of the pane's directory counts for an agent that is alone in its
+-- directory ("cwd"); two
 -- agents in one directory that Tern cannot tell apart are "ambiguous", and a
 -- window shows that agent's cache as unknown.
 --
@@ -245,6 +248,8 @@ local Proc = {
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
 	look_due = false,
+	identify_at = nil :: number?, -- tern.now() of the last identity probe
+	identify = nil :: any,
 	latest_at = -math.huge,
 	version_at = -math.huge,
 	dirty = false,
@@ -260,6 +265,12 @@ local Proc = {
 	look_closed = function(_info: any, _started: number) end,
 	keep_awake = function(_window: string, _rows: { any }, _started: number) end,
 	closed_busy = false,
+	window_keys = function(): { string } return {} end,
+	-- The panes of the other open windows' last answers, by window key.
+	others = {} :: { [string]: { any } },
+	-- The first window's newest answer: what a late one of theirs joins.
+	first = nil :: any,
+	every_pane = function(info: any): any return info end,
 	closed_windows = "", -- the open windows of the last look, encoded
 	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
 	background_ok = -math.huge, -- when the last background look that finished well started (tern.now() ms)
@@ -367,17 +378,71 @@ local function folder_of(cwd: string): string?
 	return nil
 end
 
--- The omp panes the windows reported (pane and working directory), from kv.
+-- The window keys whose omp maps to read: the numbered ones, as far as the
+-- background look probes, the quick terminal's, and any other open one.
+function Proc.window_keys(): { string }
+	local keys = simul.background_keys({}, math.max(#Contracts.WINDOW_NAMES, background_high))
+	table.insert(keys, "quick")
+	for key in background_windows do
+		if not table.find(keys, key) then
+			table.insert(keys, key)
+		end
+	end
+	return keys
+end
+
+-- The omp panes the windows reported (pane and working directory), from kv:
+-- each window's map, of panes Tern lists. A closed window's map is its last
+-- word, so once a background look read that window, only the panes it found
+-- an omp in count; that of a window it found no sessions kept for counts for
+-- nothing. An open window's map wins over a closed one's, and both
+-- over `omp`, which a window half of an older Simul still writes.
 local function omp_panes(): { { pane: number, cwd: string } }
-	local out: { { pane: number, cwd: string } } = {}
-	local raw = tern.kv.get(OMP_KEY)
-	if type(raw) == "table" then
-		for key, cwd in raw do
-			local pane = tonumber(key)
-			if pane ~= nil and type(cwd) == "string" and cwd ~= "" then
-				table.insert(out, { pane = pane, cwd = cwd })
+	local bg = tern.kv.get(BACKGROUND_KEY)
+	local looked: { [string]: boolean } = {}
+	local running: any = {}
+	local gone: { [string]: boolean } = {}
+	if type(bg) == "table" and type(bg.gone) == "table" then
+		for _, key in bg.gone do
+			gone[key] = true
+		end
+	end
+	if type(bg) == "table" and type(bg.closed) == "table" and type(bg.panes) == "table" then
+		running = bg.panes
+		for _, key in bg.closed do
+			looked[key] = true
+		end
+	end
+	local cwds: { [number]: string } = {}
+	local function take(key: string, closed: string?)
+		local raw = tern.kv.get(key)
+		if type(raw) ~= "table" then
+			return
+		end
+		for text, cwd in raw do
+			local pane = tonumber(text)
+			if pane ~= nil and listed[pane] and type(cwd) == "string" and cwd ~= "" then
+				local row = if closed ~= nil then running[text] else nil
+				if closed == nil or (type(row) == "table" and row.window == closed) then
+					cwds[pane] = cwd
+				end
 			end
 		end
+	end
+	take(OMP_KEY)
+	local windows = Proc.window_keys()
+	for _, open_ones in { false, true } do
+		for _, window in windows do
+			-- Before the first inspect no window is known to be closed.
+			local open = next(background_windows) == nil or background_windows[window] == true
+			if open == open_ones and (open or not gone[window]) then
+				take(Contracts.omp_key(window), if not open and looked[window] then window else nil)
+			end
+		end
+	end
+	local out: { { pane: number, cwd: string } } = {}
+	for pane, cwd in cwds do
+		table.insert(out, { pane = pane, cwd = cwd })
 	end
 	table.sort(out, function(a: { pane: number, cwd: string }, b: { pane: number, cwd: string }): boolean
 		return a.pane < b.pane
@@ -609,6 +674,31 @@ local function note_programs(info: any)
 	Proc.program = seen
 end
 
+-- The first window's inspect answer with the other open windows' panes: its
+-- own word wins for a pane that moved to it since their answers.
+function Proc.every_pane(info: any): any
+	if next(Proc.others) == nil or type(info.panes) ~= "table" then
+		return info
+	end
+	-- A decoded answer's table can be protected: `table.clone` refuses it.
+	local rows: { any } = {}
+	local first: { [any]: boolean } = {}
+	for _, row in info.panes do
+		table.insert(rows, row)
+		if type(row) == "table" and row.pane ~= nil then
+			first[row.pane] = true
+		end
+	end
+	for _, panes in Proc.others do
+		for _, row in panes do
+			if type(row) == "table" and not first[row.pane] then
+				table.insert(rows, row)
+			end
+		end
+	end
+	return { panes = rows }
+end
+
 local function run_inspect()
 	inspect_busy = true
 	Proc.look_due = false
@@ -623,8 +713,19 @@ local function run_inspect()
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no
 		-- pane's facts blank until it is read again.
+		local all = info
 		if info ~= nil then
-			exact = cache.sessions(info)
+			Proc.first = info
+			local open = simul.open_windows(info)
+			if open ~= nil then
+				for window in Proc.others do
+					if not open[window] then
+						Proc.others[window] = nil
+					end
+				end
+			end
+			all = Proc.every_pane(info)
+			exact = cache.sessions(all)
 			inspected = true
 		else
 			-- No answer: the live sessions of every window are unknown.
@@ -643,7 +744,7 @@ local function run_inspect()
 			if not ok_windows then
 				warn_once("windows", "cannot note the open windows", tostring(failure_windows))
 			end
-			local ok_programs, failure_programs = pcall(note_programs, info)
+			local ok_programs, failure_programs = pcall(note_programs, all)
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
 			end
@@ -1104,13 +1205,13 @@ local function publish_turns()
 	local facts_of: { [number]: Contracts.TurnFacts } = {}
 	for pane, link in sources() do
 		if link.facts ~= nil then
-			facts_of[pane] = moves.facts(Feed.kept(link.facts :: Contracts.TurnFacts, link.path), Proc.moves)
+			facts_of[pane] = moves.facts(Feed.kept(link.facts :: Contracts.TurnFacts, link.path, link.via), Proc.moves)
 		end
 	end
 	for pane, facts in carried_turns do
 		if facts_of[pane] == nil then
 			local link = sources()[pane]
-			facts_of[pane] = moves.facts(Feed.kept(facts, if link ~= nil then link.path else nil), Proc.moves)
+			facts_of[pane] = moves.facts(Feed.kept(facts, if link ~= nil then link.path else nil, if link ~= nil then link.via else nil), Proc.moves)
 		end
 	end
 	local order: { number } = {}
@@ -2018,8 +2119,9 @@ kick_extract = function()
 	local began = tern.now()
 	extracting = true
 	Proc.last_read = pane
+	Transcript.sweep(tern.process.run)
 	local started, err = pcall(function()
-		tern.process.run(Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
 			local function done()
 				extracting = false
 				if wanted ~= nil and link.want_blocks == wanted then
@@ -2445,7 +2547,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 	end
 	versions_busy = true
 	local started, err = pcall(function()
-		tern.process.run(args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			versions_busy = false
 			if result.status ~= 0 or result.timed_out then
 				-- The panes' last looks stand; these are looked at again in 30 s.
@@ -2592,6 +2694,8 @@ local BACKGROUND_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; shift
 err=$(mktemp) || exit 1
+trap 'rm -f "$err"' EXIT
+trap 'exit 1' HUP INT TERM
 for k in "$@"; do
   if out=$("$cli" inspect --window "$k" --json 2>"$err"); then
     printf '@@ [%s] ' "$k"
@@ -2601,7 +2705,6 @@ for k in "$@"; do
     printf '@@- [%s]\n' "$k"
   fi
 done
-rm -f "$err"
 ]==]
 
 -- Pins one window's panes in Needs you against hibernation
@@ -2614,14 +2717,22 @@ function Proc.keep_awake(window: string, rows: { any }, started: number)
 	if not ok then warn_once("keep-awake-look", "cannot keep the agents in Needs you awake", tostring(why)) end
 end
 
+-- The limit of a look at `count` windows, one `tern inspect` after another: a
+-- Tern that takes a second for each still answers for all.
+function Proc.look_ms(count: number): number
+	return math.max(BACKGROUND_TIMEOUT_MS, 1500 * count)
+end
+
 -- The idle lane's closed sessions (lib/recent_closed.luau): every pane of an
 -- inspect answer (the first window's), the closed windows' running omps (the
 -- background look's `background`) and, when other windows are open, their
 -- panes from one `tern inspect --window` each (BACKGROUND_SCRIPT, one `sh`).
 -- An open window that gives no answer leaves its panes unknown, so the look
--- infers nothing then. `started_s`: when the inspect started, epoch s.
+-- infers nothing then; its sessions stay linked as it last said. A VM that is
+-- not the primary looks too, for its own links, and publishes nothing.
+-- `started_s`: when the inspect started, epoch s.
 function Proc.look_closed(info: any, started_s: number)
-	if not primary.owns() or type(info) ~= "table" or type(info.panes) ~= "table" then
+	if type(info) ~= "table" or type(info.panes) ~= "table" then
 		return
 	end
 	local panes: { any } = {}
@@ -2715,7 +2826,7 @@ function Proc.look_closed(info: any, started_s: number)
 	Proc.closed_busy = true
 	local others_at = os.time()
 	local started = pcall(function()
-		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = Proc.look_ms(#args - 5) }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
 			-- An answer for windows that have changed since is not this
 			-- layout's: its panes count for nothing live.
@@ -2731,8 +2842,22 @@ function Proc.look_closed(info: any, started_s: number)
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
+					Proc.others[window :: string] = other.panes
 					add(other.panes, window :: string, others_at)
 					got += 1
+				end
+			end
+			local all = Proc.every_pane(Proc.first)
+			local sessions = cache.sessions(all)
+			local ok_programs, failure_programs = pcall(note_programs, all)
+			if not ok_programs then
+				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
+			end
+			if not require("./lib/kv").equal(sessions, exact) then
+				exact = sessions
+				local ok_link, failure_link = pcall(relink)
+				if not ok_link then
+					warn_once("relink", "cannot link transcripts", tostring(failure_link))
 				end
 			end
 			if got ~= #others then
@@ -2756,14 +2881,16 @@ end
 -- window asked (its `at` then tells the window the look is newer than its act).
 -- `closed` (the keys Tern keeps sessions under for a closed window) goes with
 -- it: a window drops such a window's summary from its note at once, not when
--- the summary goes stale a minute later.
-local function publish_background(found: { [string]: any }, closed: { string }, now: number, asked: boolean)
+-- the summary goes stale a minute later. `gone`: the keys no window has any
+-- more, whose omp pane maps count for nothing (omp_panes).
+local function publish_background(found: { [string]: any }, closed: { string }, gone: { string }, now: number, asked: boolean)
 	if not primary.owns() then return end
 	table.sort(closed)
-	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",")
+	table.sort(gone)
+	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",") .. "\n" .. table.concat(gone, ",")
 	if encoded ~= background_published or asked then
 		background_published = encoded
-		require("./lib/kv").set(host_api, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
+		require("./lib/kv").set(host_api, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), gone = tern.json.array(gone), panes = found })
 	end
 end
 
@@ -2783,7 +2910,7 @@ local function run_background(asked: boolean)
 	-- under: one that started before they changed leaves the next look due.
 	local launched, launched_s = tern.now(), os.time()
 	local started, err = pcall(function()
-		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = Proc.look_ms(#args - 5) }, function(result: ProcessResult, _cx: any)
 			background_busy = false
 			background_at = if Proc.closed_layout_at > launched then -math.huge else tern.now()
 			if result.status ~= 0 then
@@ -2804,10 +2931,14 @@ local function run_background(asked: boolean)
 			-- The keys that answered (sessions, or none): what the closed
 			-- sessions take as evidence for a closed window's pane.
 			local answered: { [string]: boolean } = {}
+			local gone: { string } = {}
 			for line in string.gmatch(result.stdout, "[^\n]+") do
 				local none = string.match(line, "^@@%- %[([^%]]*)%]$")
 				if none ~= nil then
 					answered[none] = true
+					if not open[none] then
+						table.insert(gone, none)
+					end
 				end
 				local key, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
 				local ok, info = false, nil
@@ -2856,7 +2987,7 @@ local function run_background(asked: boolean)
 			local panes: { [number]: boolean } = {}
 			for pane in since do panes[pane] = true end
 			Background.keep(panes, looked, open)
-			Background.last = { found = found, closed = closed }
+			Background.last = { found = found, closed = closed, gone = gone }
 			-- Every closed window's key answered: its running sessions are known.
 			local complete = true
 			for i = 6, #args do
@@ -2878,7 +3009,7 @@ local function run_background(asked: boolean)
 					Proc.live = nil
 				end
 			end
-			local published, failure = pcall(publish_background, found, closed, now, asked)
+			local published, failure = pcall(publish_background, found, closed, gone, now, asked)
 			if published then
 				Proc.background_ok = math.max(Proc.background_ok, launched)
 				Proc.background_gen += 1
@@ -2916,7 +3047,7 @@ local function check_background()
 	local last = Background.last
 	if last ~= nil and ok_done and Background.apply_done(done) then
 		Background.refresh(last.found, os.time())
-		local stored, failure = pcall(publish_background, last.found, last.closed, os.time(), true)
+		local stored, failure = pcall(publish_background, last.found, last.closed, last.gone, os.time(), true)
 		if not stored then
 			warn_once("background-publish", "cannot store the background agents", tostring(failure))
 		end
@@ -3002,6 +3133,16 @@ local function run_past(now: number)
 	for pane, link in links do
 		if listed[pane] and link.path ~= nil and link.via ~= "exact" then
 			table.insert(live, link.path)
+		end
+	end
+	-- A closed window's omps write theirs too (the last background look).
+	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
+	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
+		for key, row in bg.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and listed[pane] and exact[pane] == nil and type(row) == "table" and type(row.file) == "string" and row.file ~= "" then
+				table.insert(live, row.file)
+			end
 		end
 	end
 	table.sort(live)
@@ -3142,7 +3283,12 @@ local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { bus
 	end
 	job.busy = true
 	local started, err = pcall(function()
-		tern.process.run(argv, { stdin = stdin, timeout_ms = if args[1] == "repos" then 3000 else LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		-- `repos` is one Perl process with its own, shorter deadline.
+		local opts = { stdin = stdin, timeout_ms = if args[1] == "repos" then 3000 else LAYERS_TIMEOUT_MS }
+		local run = if args[1] == "repos" then tern.process.run else function(a, o, done)
+			require("./lib/deadline").run(tern, a, o, done)
+		end
+		run(argv, opts, function(result: ProcessResult, _cx: any)
 			job.busy = false
 			if result.status ~= 0 or result.timed_out then
 				if result.timed_out and on_timeout ~= nil then on_timeout() end
@@ -3260,7 +3406,7 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 		end
 	end
 	local started, err = pcall(function()
-		tern.process.run({ entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, finish)
+		require("./lib/deadline").run(tern, { entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, finish)
 	end)
 	if started and full then Layers.run_started(id, options) end
 	if not started then
@@ -3318,7 +3464,7 @@ wait "$pid"
 			warn_once("list:" .. dir, "cannot list", dir)
 		end
 	end
-	local ok, err = pcall(tern.process.run, { "/bin/sh", "-c", script, "simul-list", config, state }, { timeout_ms = 5000 }, function(result: ProcessResult)
+	local ok, err = pcall(require("./lib/deadline").run, tern, { "/bin/sh", "-c", script, "simul-list", config, state }, { timeout_ms = 5000 }, function(result: ProcessResult)
 		Providers.listing = false
 		apply(config, result.stdout, Providers.take_programs)
 		apply(state, result.stderr, Providers.take_pushed)
@@ -3833,6 +3979,13 @@ local function poll_feeds(now: number)
 		if link.via == "exact" and link.path ~= nil then
 			value, key = feed_reader:read(link.path, now)
 		end
+		-- Two panes on one session share the file: the feed of the other one is
+		-- not this pane's. A `pane` that no such pane matches is a stale TERN_PANE
+		-- (a terminal multiplexer), and the feed is this pane's.
+		if value ~= nil and value.pane ~= nil and value.pane ~= pane then
+			local other = links[value.pane]
+			if other ~= nil and other.via == "exact" and other.path == link.path then value, key = nil, nil end
+		end
 		-- The open ask's form from its file beside the feed (FEED.md §4.10):
 		-- the card's form does not wait on a transcript read. A pane with no
 		-- fresh feed (a lost feed, another session) holds none.
@@ -4137,7 +4290,21 @@ function Probing.stored(key: string): { [string]: any }?
 end
 
 function Probing.write(key: string, projects: { [string]: any })
-	require("./lib/kv").shared(host_api, key, { schema = 1, projects = projects })
+	local value = require("./lib/packed").pack(host_api, { schema = 1, projects = projects })
+	require("./lib/kv").shared(host_api, key, value)
+end
+
+-- An older release stored both keys as tables. Rewrite each once, so that no
+-- window keeps paying for the tree until the next probe writes it.
+function Probing.pack_old()
+	for _, key in { Probing.PUBLISHED, Probing.HISTORY } do
+		local ok, why = pcall(function()
+			local Packed = require("./lib/packed")
+			local raw = Packed.raw(host_api, key)
+			if type(raw) == "table" then require("./lib/kv").shared(host_api, key, Packed.pack(host_api, raw)) end
+		end)
+		if not ok then warn_once("probe-pack-" .. key, "cannot rewrite", key, tostring(why)) end
+	end
 end
 
 -- Writes `projects` as kv `probes_v1`: a probe older than Probe.KEEP_S goes,
@@ -4309,7 +4476,11 @@ function Probing.run(mode: string, args: { string }, cwd: string, timeout_ms: nu
 	local wrapped: { string } = { "/bin/bash", "-c", Probing.Move.PROBE_CARRIER, "sh", receipt }
 	table.move(argv, 1, #argv, #wrapped + 1, wrapped)
 	local started, err = pcall(function()
-		tern.process.run(wrapped, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
+		-- A removal is left to finish: a stop part way leaves half a tree.
+		local run = if mode == "remove" then tern.process.run else function(a, o, finish)
+			require("./lib/deadline").run(tern, a, o, finish)
+		end
+		run(wrapped, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
 			if generation ~= Probing.generation then return end
 			if not primary.owns() then Probing.reset(); return end
 			local ok, failure = pcall(function()
@@ -4751,7 +4922,7 @@ require("./lib/move_messages").install(tern, primary, Probing, require("./lib/v_
 -- Fence repairs as well as publishers, including Store's pointer and legacy
 -- keys. The separate host_api leaves the roster's own shared writes alone.
 primary.protect({
-	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY, Contracts.RECENT_CLOSED_KEY,
+	"cache", "parked", "cli", require("./lib/daemon_panes").KEY, BACKGROUND_KEY, Contracts.FEED_PIDS_KEY, Contracts.RECENT_CLOSED_KEY,
 	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
 	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY, Probing.Move.STOP_REPLY, Probing.Move.PARKED,
@@ -4762,11 +4933,13 @@ local function elect_primary()
 	local owns = primary.tick()
 	if owns and not was_primary then
 		Probing.reset()
+		Probing.pack_old()
 		-- A promotion must not trust signatures or reasons from before the
 		-- other VM's tenure. Keep local transcript/detail models intact.
 		Proc.restored = { turns = false, cache = false, past = fixture.enabled }
 		Proc.restore_at = -math.huge
 		published, turns_published, parked_published, versions_published, background_published, cli_published = "", "", "", "", "", ""
+		require("./lib/daemon_panes").reset()
 		turns_dirty, Proc.dirty = true, true
 		stored, settled, attempted, pending, missed_turns = {}, {}, {}, {}, {}
 		past_at, versions_at, background_at = -math.huge, -math.huge, -math.huge
@@ -4780,6 +4953,7 @@ end
 
 local function step()
 	elect_primary()
+	if Proc.identify_at ~= nil and not primary.identified() and tern.now() - Proc.identify_at >= 60000 then pcall(Proc.identify) end
 	-- Persist pane progress even if a later transcript or crew update fails.
 	if was_primary then
 		local ok, why = pcall(Probing.pane_store)
@@ -4799,6 +4973,10 @@ local function step()
 		end
 	end
 	listed = seen
+	if was_primary and primary.in_daemon() then
+		local ok, why = pcall(require("./lib/daemon_panes").publish, host_api, seen)
+		if not ok then warn_once("daemon-panes", "cannot store the daemon's panes", tostring(why)) end
+	end
 	-- A new omp pane the windows reported counts as fresh, too.
 	local panes = omp_panes()
 	local key = tern.json.encode(panes)
@@ -4831,9 +5009,21 @@ local function step()
 	-- A changed report of session files asks for a look. One already running may
 	-- be older than the change, so the wish stays until a look starts. The map
 	-- found at the first step needs none: the first look follows anyway.
-	local ok_files, files = pcall(tern.kv.get, Contracts.OMP_FILES_KEY)
-	if ok_files and (files == nil or type(files) == "table") then
-		local map = files or {}
+	local map: { [string]: any } = {}
+	local sound = true
+	local function report(key: string)
+		local ok, files = pcall(tern.kv.get, key)
+		if ok and type(files) == "table" then
+			map[key] = files
+		elseif not ok or files ~= nil then
+			sound = false
+		end
+	end
+	report(Contracts.OMP_FILES_KEY)
+	for _, window in Proc.window_keys() do
+		report(Contracts.omp_files_key(window))
+	end
+	if sound then
 		if Proc.files ~= nil and not require("./lib/kv").equal(Proc.files, map) then
 			Proc.look_due = true
 		end
@@ -5076,8 +5266,10 @@ tern.on("unload", function(_cx: any)
 end)
 
 -- PPID identifies the host process across plugin reloads. Probe once, not
--- once per tick; failures retain the unknown-identity election rules.
-pcall(function()
+-- once per tick, and after a failure again each minute (`step`); until then
+-- the unknown-identity election rules hold.
+function Proc.identify()
+	Proc.identify_at = tern.now()
 	tern.process.run({ "/bin/sh", "-c", 'echo "PPID=$PPID"; ps -o pid=,args= -p $PPID' }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
 		if result.status ~= 0 or result.timed_out or not primary.identify(result.stdout) then return end
 		pcall(function() require("./lib/move_notes").start(tern, result.stdout, primary.owns) end)
@@ -5092,4 +5284,5 @@ pcall(function()
 		end)
 		if not ok then warn_once("identity-step", "cannot resume the host after identifying its process", tostring(failure)) end
 	end)
-end)
+end
+pcall(Proc.identify)

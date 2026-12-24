@@ -286,7 +286,7 @@ local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 			-- The read covered only the file's tail and found no reply (one may cross
 			-- its cut): say so, not nothing.
 			table.insert(kids, U.text("ar-ses-k", "Last reply", "k-outcome"))
-			table.insert(kids, U.text("ar-ses-none", string.format("no reply found in the last %d KB read; resume it to read all of it", C.LIMIT.summary_tail // 1024), "cut"))
+			table.insert(kids, U.text("ar-ses-none", string.format("no reply found in the last %d MB read; resume it to read all of it", C.LIMIT.summary_tail_max // 1048576), "cut"))
 		end
 		local files = summary.files
 		if files ~= nil and #files > 0 then

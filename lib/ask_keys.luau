@@ -89,12 +89,31 @@ function AskKeys.at(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): n
 	return math.clamp(at, 1, count)
 end
 
--- Whether the keys were given to a card that now asks to approve another call,
--- or shows more or less of the same one: the caller takes them back, so a
--- key pressed for the old rows never lands on Approve.
-function AskKeys.stale(ui: C.Ui, dialog: C.Dialog): boolean
+-- Which question an option or button was drawn for: an approval's call key,
+-- else a fingerprint of the question and its options.
+function AskKeys.id(dialog: C.Dialog, live: C.Live): string
+	if live.key ~= nil then
+		return live.key
+	end
+	local text = dialog.question .. "\0" .. table.concat(dialog.options, "\0")
+	local a, b = 5381, 52711
+	for i = 1, #text do
+		local byte = string.byte(text, i)
+		a = (a * 33 + byte) % 2147483647
+		b = (b * 131 + byte) % 2147483629
+	end
+	return string.format("%x-%x", a, b)
+end
+
+-- Whether the keys were given to a card that now asks something else: another
+-- call to approve (or more or less of the same one), or a question that no
+-- answer of the card's (`answered`: one is on its way) led to. The caller takes
+-- them back, so a key pressed for the old rows never lands on the new ones. A
+-- form's tabs are the card's own.
+function AskKeys.stale(ui: C.Ui, dialog: C.Dialog, answered: boolean): boolean
 	local held, live = ui.ask_keys, dialog.live
-	return held ~= nil and live ~= nil and live.key ~= nil and held.question ~= place(dialog, live)
+	return held ~= nil and live ~= nil and (live.key ~= nil or (not live.form and not answered))
+		and held.question ~= place(dialog, live)
 end
 
 -- The cursor moved by `delta` stops (it stops at the ends), kept for the

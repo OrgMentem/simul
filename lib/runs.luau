@@ -25,6 +25,7 @@
 -- (lib/move_keys.luau).
 local C = require("./contracts")
 local Code = require("./code")
+local Daemon = require("./daemon_panes")
 local Kv = require("./kv")
 local Model = require("./model")
 local Move = require("./folder_move")
@@ -41,6 +42,12 @@ Runs.CURL_MS = 3000 -- the longest one curl check of a run's address may take
 -- A server that answers its address only with an error status (an API with
 -- no page at `/`) gets its address after this many seconds of answers.
 Runs.ERROR_GRACE_S = 30
+-- How long a kept run waits for its pane while the window has not joined its
+-- daemon (`lists_panes`) after a load: Tern waits up to 180 s for a silent session daemon (tern
+-- session/attach.rs AWAIT). Once it lists panes, the others follow within
+-- GRACE_S and a second poll.
+Runs.ATTACH_S = 200
+Runs.GRACE_S = 10
 
 export type Run = C.Run
 
@@ -49,6 +56,14 @@ local state = {
 	rev = 0,
 	dirty = false,
 	loaded = false,
+	loaded_at = 0,
+	-- When the window first listed a pane, and the polls that did since.
+	listed_at = nil :: number?,
+	listed = 0,
+	-- When the window last showed none of its daemon's panes (`out_of_reach`).
+	away_at = 0,
+	-- The runs whose pane this window has listed.
+	here = {} :: { [string]: boolean },
 	name = "main",
 	scanned = {} :: { [string]: number },
 	-- Per run id, kept out of kv: the address its output named (`found`), a
@@ -91,6 +106,38 @@ local function pane_info(cx: any, pane: number): any?
 	local ok, info = pcall(function() return cx.session:pane(pane) end)
 	return if ok then info else nil
 end
+
+-- False before the window has joined its daemon: a pane it cannot see then
+-- is not a closed one. Until then Tern already lists the temporary tab it
+-- opened at launch, so one pane proves nothing. A window that really holds one
+-- pane waits Runs.ATTACH_S.
+local function lists_panes(cx: any): boolean
+	local ok, panes = pcall(function() return cx.session:panes() end)
+	return ok and type(panes) == "table" and #panes > 1
+end
+
+-- Whether the run's pane lives in the session daemon but out of this window's
+-- reach: the daemon does not answer (the window shows none of its panes), or
+-- it is back since less than GRACE_S and Tern still lists its panes. The run
+-- goes on, so it is neither dropped nor started again. In a window that shows
+-- the daemon's other panes this one closed or moved to another window. A
+-- failed read of the daemon's list holds the run.
+local function out_of_reach(cx: any, r: Run): boolean
+	if pane_info(cx, r.pane) ~= nil then return false end
+	local ok, raw = pcall(tern.kv.get, Daemon.KEY)
+	if not ok then return true end
+	if not Daemon.holds(raw, r.pane) then return false end
+	local t = now_s()
+	local listed, panes = pcall(function() return cx.session:panes() end)
+	for _, info in (if listed and type(panes) == "table" then panes else {}) :: { any } do
+		if type(info) == "table" and Daemon.holds(raw, info.pane) then
+			return t - math.max(state.away_at, state.loaded_at) < Runs.GRACE_S
+		end
+	end
+	state.away_at = t
+	return true
+end
+local OUT_OF_REACH = "Its terminal is not in this window now. Try again in a moment."
 
 local function live(r: Run): boolean
 	return r.status == "running" or r.status == "starting"
@@ -187,15 +234,45 @@ local function open(cx: any, url: string)
 	pcall(function() cx:toast("error", "Simul cannot open " .. url, tostring(err)) end)
 end
 
--- The address a site server takes (`zensical serve`, `mkdocs serve`): its
--- `-a` or `--dev-addr`, else `dev_addr` in the site's configuration
--- (`config`), else localhost:8000. nil for any other command.
+-- Whether `addr`, a `host` or `host:port`, names this machine or a private
+-- network: a name without a dot (localhost, this machine's own name), a
+-- `.localhost` or `.local` name, a loopback, unspecified, private,
+-- carrier-grade NAT or link-local IPv4 address, or a bracketed loopback,
+-- unspecified, unique local or link-local IPv6 address. Anything else is no:
+-- a user part, another spelling of a number (octal, hex, one integer).
+local function private_addr(addr: string): boolean
+	local v6 = string.match(addr, "^%[([%x:]+)%]$") or string.match(addr, "^%[([%x:]+)%]:%d+$")
+	if v6 ~= nil then
+		local first = string.lower(string.match(v6, "^(%x*)") :: string)
+		return v6 == "::1" or v6 == "::" or string.find(v6, "^0+:0+:0+:0+:0+:0+:0+:0*1$") ~= nil or (#first == 4 and (string.find(first, "^f[cd]") ~= nil or string.find(first, "^fe[89ab]") ~= nil))
+	end
+	local host = string.match(addr, "^([%w%.%-_]+)$") or string.match(addr, "^([%w%.%-_]+):%d+$")
+	if host == nil then return false end
+	host = string.lower(host)
+	if string.find(host, "^%a[%w%-_]*$") ~= nil or string.find(host, "%.localhost$") ~= nil or string.find(host, "%.local$") ~= nil then return true end
+	local parts = { string.match(host, "^(%d+)%.(%d+)%.(%d+)%.(%d+)$") }
+	if #parts ~= 4 then return false end
+	for _, part in parts do
+		-- A leading 0 makes curl read the part as octal.
+		if tonumber(part) :: number > 255 or string.find(part, "^0%d") ~= nil then return false end
+	end
+	local a, b = tonumber(parts[1]) :: number, tonumber(parts[2]) :: number
+	return host == "0.0.0.0" or a == 127 or a == 10 or (a == 172 and b >= 16 and b <= 31) or (a == 192 and b == 168)
+		or (a == 100 and b >= 64 and b <= 127) or (a == 169 and b == 254)
+end
+
+-- The address Simul checks before it starts a site server (`zensical serve`,
+-- `mkdocs serve`): its `-a` or `--dev-addr`, else `dev_addr` in the site's
+-- configuration (`config`), else localhost:8000. nil for any other command,
+-- and for a configured address off this machine and private networks
+-- (`private_addr`): a repository's file does not choose what Simul requests.
 function Runs.serve_addr(cmd: string, config: string?): string?
 	local s = " " .. cmd .. " "
 	if string.find(s, "%szensical%s+serve%s") == nil and string.find(s, "%smkdocs%s+serve%s") == nil then return nil end
 	local addr = string.match(s, "%s%-a%s+['\"]?([^%s'\"]+)") or string.match(s, "%s%-%-dev%-addr[=%s]+['\"]?([^%s'\"]+)")
 	if addr == nil and config ~= nil then
 		addr = string.match("\n" .. config, "\n%s*dev_addr%s*[:=]%s*['\"]?([^'\"%s#]+)")
+		if addr ~= nil and not private_addr(addr) then return nil end
 	end
 	local host: string = if addr ~= nil then addr else "localhost:8000"
 	return "http://" .. host .. "/"
@@ -240,6 +317,7 @@ local function launch(cx: any, p: any): (boolean, string?)
 		end
 	end
 	table.insert(state.runs, run)
+	state.here[run.id] = true
 	state.dirty = true
 	if not typed then
 		run.status, run.ended, run.code = "failed", now_s(), nil
@@ -263,7 +341,9 @@ local function start(cx: any, p: any): (boolean, string?)
 		return false, "not a folder or a command Simul can type"
 	end
 	local old = find(cwd, key)
-	if old ~= nil and live(old) then
+	if old ~= nil and live(old) and out_of_reach(cx, old) then return false, OUT_OF_REACH end
+	-- A run whose pane is gone, and which the next polls drop, starts again.
+	if old ~= nil and live(old) and (pane_info(cx, old.pane) ~= nil or not lists_panes(cx)) then
 		show(cx, old)
 		return true, nil
 	end
@@ -284,7 +364,9 @@ local function start(cx: any, p: any): (boolean, string?)
 			open(c, if kind == "ready" and url ~= nil then url else addr)
 			return
 		end
-		local ok, err = launch(c, p)
+		local now = find(cwd, key)
+		local ok, err = false, OUT_OF_REACH :: string?
+		if now == nil or not live(now) or not out_of_reach(c, now) then ok, err = launch(c, p) end
 		if not ok then pcall(function() c:toast("error", "Simul could not run " .. label, tostring(err)) end) end
 	end)
 	if started then return true, nil end
@@ -292,10 +374,16 @@ local function start(cx: any, p: any): (boolean, string?)
 	return launch(cx, p)
 end
 
--- Your own commands, by folder (kv `run_cmds_v1`).
-local function own(): { [string]: any }
-	local ok, raw = pcall(tern.kv.get, C.RUN_CMDS_KEY)
-	return if ok and type(raw) == "table" then raw else {}
+-- Changes your own commands of `cwd` (kv `run_cmds_v1`, by folder). Nothing
+-- is written while a folder move rekeys them, as for a pin (`pin`).
+local function change_own(cwd: string, put: ({ any }) -> { any }): (boolean, string?)
+	if Move.rekey_pending() then return false, "A folder move is updating your commands. Try again when it ends." end
+	return Kv.change(tern, C.RUN_CMDS_KEY, function(raw: any): any
+		local all = if type(raw) == "table" then raw else {}
+		local kept = put(if type(all[cwd]) == "table" then all[cwd] else {})
+		all[cwd] = if #kept > 0 then kept else nil
+		return all
+	end)
 end
 
 -- `name: command`, or a bare command named by its first two words.
@@ -326,41 +414,39 @@ local function add(cx: any, p: any): (boolean, string?)
 			if later ~= nil then pcall(function() later:toast("error", "Simul cannot run that command", "One line, with no tab or escape") end) end
 			return
 		end
-		local all = own()
-		local list = if type(all[cwd]) == "table" then all[cwd] else {}
-		local kept = {}
-		for _, c in list do
-			if type(c) == "table" and c.label ~= label then table.insert(kept, c) end
-		end
-		table.insert(kept, { label = label, cmd = cmd })
-		all[cwd] = kept
-		Kv.shared(tern, C.RUN_CMDS_KEY, all)
+		local stored, why = change_own(cwd, function(list: { any }): { any }
+			local kept = {}
+			for _, c in list do
+				if type(c) == "table" and c.label ~= label then table.insert(kept, c) end
+			end
+			table.insert(kept, { label = label, cmd = cmd })
+			return kept
+		end)
+		if not stored and later ~= nil then pcall(function() later:toast("error", "Simul did not save that command", why) end) end
 	end)
 	return true, nil
 end
 
 local function forget(p: any): (boolean, string?)
-	local all = own()
 	local cwd = p.cwd
-	if type(cwd) ~= "string" or type(all[cwd]) ~= "table" then return true, nil end
-	local kept = {}
-	for _, c in all[cwd] do
-		if type(c) == "table" and c.label ~= p.label then table.insert(kept, c) end
-	end
-	all[cwd] = if #kept > 0 then kept else nil
-	Kv.shared(tern, C.RUN_CMDS_KEY, all)
-	return true, nil
+	if type(cwd) ~= "string" then return true, nil end
+	return change_own(cwd, function(list: { any }): { any }
+		local kept = {}
+		for _, c in list do
+			if type(c) == "table" and c.label ~= p.label then table.insert(kept, c) end
+		end
+		return kept
+	end)
 end
 
 -- Your pins as kv holds them now, ready to change; nil when kv cannot
--- be read. `Kv.check` first: when another process's write lost a folder
+-- be read. `Kv.fresh`: when another process's write lost a folder
 -- move's rekey that this window made (lib/move_keys.luau), it puts the
 -- rekey back before a pin builds on the older value. A move that another
 -- Tern window ran keeps its guard there, where this window cannot see it;
 -- `pin` waits for the move to end instead.
 local function pins_now(): { [string]: { string } }?
-	pcall(Kv.check, tern)
-	local ok, raw = pcall(tern.kv.get, C.RUN_PINS_KEY)
+	local ok, raw = Kv.fresh(tern, C.RUN_PINS_KEY)
 	if not ok then return nil end
 	return if type(raw) == "table" then raw else {}
 end
@@ -458,15 +544,28 @@ function Runs.act(cx: any, p: any): (boolean, string?)
 	elseif op == "up" then
 		return pin(p, true)
 	elseif op == "stop-all" then
-		for _, r in state.runs do if not Move.fenced(r.cwd) then stop(cx, r) end end
+		local missed = false
+		for _, r in state.runs do
+			if live(r) and out_of_reach(cx, r) then
+				missed = true
+			elseif not Move.fenced(r.cwd) then
+				stop(cx, r)
+			end
+		end
 		state.dirty = true
+		if missed then return false, "Some runs go on: their terminals are not in this window now. Try again in a moment." end
 		return true, nil
 	end
 	local r, i = by_id(p.run)
 	if r == nil then return false, "that run is gone" end
 	if Move.fenced(r.cwd) then return false, "This folder is moving" end
+	if op ~= "open" and out_of_reach(cx, r) then return false, OUT_OF_REACH end
 	if op == "stop" then
-		stop(cx, r)
+		if pane_info(cx, r.pane) == nil and lists_panes(cx) then
+			table.remove(state.runs, i :: number)
+		else
+			stop(cx, r)
+		end
 	elseif op == "log" then
 		show(cx, r)
 	elseif op == "hide" then
@@ -539,11 +638,33 @@ end
 
 local function look(cx: any)
 	local t = now_s()
+	local listing: boolean? = nil
+	-- Whether a kept run's pane this window never listed may still come.
+	local function awaited(r: Run): boolean
+		if state.here[r.id] then return false end
+		if listing == nil then
+			listing = lists_panes(cx)
+			if listing then
+				state.listed_at = state.listed_at or t
+				state.listed += 1
+			end
+		end
+		local since = state.listed_at
+		if since == nil then return t - state.loaded_at < Runs.ATTACH_S end
+		return state.listed < 2 or t - since < Runs.GRACE_S
+	end
 	for i = #state.runs, 1, -1 do
 		local r = state.runs[i]
 		local before = view_key(r)
-		if not Runs.step(r, pane_info(cx, r.pane), t) then
+		local info = pane_info(cx, r.pane)
+		if info ~= nil then
+			state.here[r.id] = true
+		elseif out_of_reach(cx, r) or awaited(r) then
+			continue
+		end
+		if not Runs.step(r, info, t) then
 			-- You closed its pane: the run went with it.
+			state.here[r.id] = nil
 			table.remove(state.runs, i)
 			state.found[r.id], state.erring[r.id], state.scanned[r.id] = nil, nil, nil
 			state.dirty = true
@@ -568,6 +689,13 @@ local function look(cx: any)
 	end
 end
 
+-- Drops this VM's runs as a reload does; kv keeps them.
+function Runs.forget()
+	state.runs, state.rev, state.dirty, state.loaded = {}, 0, false, false
+	state.listed_at, state.listed, state.away_at = nil, 0, 0
+	table.clear(state.here)
+end
+
 -- The runs this window kept in kv: a reload keeps them, as their panes
 -- outlive the window half. Read again until a read works.
 function Runs.load(cx: any)
@@ -575,7 +703,7 @@ function Runs.load(cx: any)
 	state.name = C.window_name(cx:window_key())
 	local ok, kept = pcall(tern.kv.get, C.runs_key(state.name))
 	if not ok then return end
-	state.loaded = true
+	state.loaded, state.loaded_at = true, now_s()
 	if type(kept) == "table" and type(kept.runs) == "table" then
 		state.runs = kept.runs
 		state.rev = tonumber(kept.rev) or 0
@@ -690,7 +818,8 @@ function Runs.widget_action(ev: any, cx: any): boolean
 	if ev.widget ~= Runs.WIDGET then return false end
 	for _, r in state.runs do
 		if string.sub(r.id, 1, 64) == ev.row then
-			Runs.act(cx, { op = ev.act, run = r.id })
+			local ok, why = Runs.act(cx, { op = ev.act, run = r.id })
+			if not ok then pcall(function() cx:toast("info", "Simul left " .. r.label .. " as it is", why) end) end
 			Runs.tick(cx)
 			break
 		end

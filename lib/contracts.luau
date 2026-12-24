@@ -220,9 +220,19 @@ export type Run = {
 -- The window keys a home window probes for summaries (no key listing exists).
 Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
--- The session file Tern's agent list names for each local omp pane, by pane.
--- Writers: the windows (`Kv.shared`; the last one wins). Only a hint: when it
--- changes, the host half runs `tern inspect` at once.
+-- A window's local omp panes and their folders, by pane. The host half takes
+-- the union (host.luau `omp_panes`). Writer: that window. Window halves before
+-- these keys wrote one map for all windows, `omp` (and `omp_files`): still read.
+function Contracts.omp_key(window_key: string?): string
+	return "omp_v1:" .. Contracts.window_name(window_key)
+end
+
+-- The session file Tern's agent list names for each local omp pane of a window,
+-- by pane. Writer: that window. Only a hint: when it changes, the host half
+-- runs `tern inspect` at once.
+function Contracts.omp_files_key(window_key: string?): string
+	return "omp_files_v1:" .. Contracts.window_name(window_key)
+end
 Contracts.OMP_FILES_KEY = "omp_files"
 
 -- Transcript facts per pane. Writer: the host half.
@@ -559,6 +569,7 @@ Contracts.LIMIT = {
 	past_bytes = 49152, -- the host's `past` value in tern.kv, encoded
 	-- A session explorer's summaries (lib/past.luau SUMMARY_SCRIPT), per session file:
 	summary_tail = 262144, -- bytes read from the end (the last reply and the end time)
+	summary_tail_max = 4194304, -- the longest tail read, when a shorter one holds no reply
 	summary_text = 16384, -- bytes of the first prompt and of the last reply
 	summary_scan = 134217728, -- a larger file gets no turn count and no file list (no whole-file scan)
 	summary_files = 40, -- files edited or written, listed
@@ -582,6 +593,8 @@ Contracts.TIME = {
 	write_min_ms = 1000, -- at most one list write per second
 	action_expiry_s = 600,
 	receipt_poll_ms = 500,
+	settle_ms = 1000, -- a held text with no fresh feed waits this long at omp's prompt (roster.luau `send_stopped`)
+	feed_again_ms = 200, -- and reads a feed that says the turn still runs again after this
 	leave_ms = 200, -- the closed new-agent form slides down within this (new-agent.css `ar-a0`, 180 ms)
 	open_ms = 260, -- the opened new-agent form rises over the roster within this (new-agent.css `ar-a3`, 260 ms)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
@@ -931,7 +944,7 @@ export type Reason = {
 -- (lib/ask.luau), which the card answers (act `answer`).
 -- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
 -- the open card draws again (lib/v_drawer.luau); nil without one.
-export type Dialog = { question: string, options: { string }, live: Live?, tree: any? }
+export type Dialog = { question: string, options: { string }, live: Live?, tree: any?, form: string? } -- `form`: the key of the form a card store answers
 
 -- What the dialog in the pane shows now (omp 18.15, read through
 -- `cx.session:surface`). `step`: question (its options), custom (omp's own
@@ -1384,8 +1397,12 @@ export type Agent = {
 	window: string?,
 }
 
+-- One agent of a window's summary, by its own lane. `crew` names the crew of
+-- one that needs you: a view counts that crew once (Contracts.count_rows).
+export type FocusRow = { spheres: { string }, lane: Lane, crew: number? }
+
 -- Another window's counts, for the note.
-export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { spheres: { string }, lane: Lane } }? }
+export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { FocusRow }? }
 
 export type Facts = {
 	-- Needs you counts cards (a crew once: Contracts.lane_counts); working and
@@ -1429,6 +1446,20 @@ function Contracts.lane_counts(agents: { Agent }): { needs: number, working: num
 		if agent.lane == "needs" and not agent.hidden_in_crew then out.needs += 1 end
 	end
 	return out
+end
+
+-- Adds the summary rows inside `view` to `out`. A crew needs you once there,
+-- if any of its members that need you is in the view.
+function Contracts.count_rows(out: any, rows: { FocusRow }, view: { string }?)
+	local crews: { [number]: boolean } = {}
+	for _, row in rows do
+		if not Contracts.in_view(row.spheres, view) then continue end
+		if row.lane == "needs" and row.crew ~= nil then
+			if crews[row.crew] then continue end
+			crews[row.crew] = true
+		end
+		out[row.lane] += 1
+	end
 end
 
 -- A Tern session's project (lib/places.luau) that no agent's project names: a
@@ -1489,7 +1520,7 @@ export type Summary = {
 	needs: number,
 	working: number,
 	idle: number,
-	focus_agents: { { spheres: { string }, lane: Lane } }?,
+	focus_agents: { FocusRow }?,
 	lists: { [string]: number }?,
 }
 
@@ -1646,9 +1677,14 @@ export type TurnFacts = {
 	feed: any?, -- validated schema-1 feed payload; consumers enforce freshness
 	turn: string?, -- id of the last finished turn (its last assistant message)
 	turn_at: number?, -- epoch s that message was written; a reason applies to the idle spell it began
+	guessed: boolean?, -- the transcript was matched by the pane's folder alone (`Feed.kept`)
 	-- The text of `turn` as written, cut at LIMIT.text. Cards take it over Tern's
 	-- last message, which can be a notice omp wrote when it resumed the session.
 	text: string?,
+	-- Set from `/clear` (or a new session) until a reply of this conversation
+	-- has text: Tern's last message is not this conversation's, so the card
+	-- shows this instead, the turn's own newest text ("" while it has none).
+	cleared: string?,
 	progress: Progress?,
 	tool: Tool?,
 	step: Step?,
@@ -1770,6 +1806,7 @@ export type Draft = {
 	-- A send with long pastes (lib/pastes.luau): its pastes as they went (a
 	-- queued send keeps them).
 	sent_pastes: { Paste }?,
+	sent_images: { string }?,
 	-- The agent's prediction while the editor holds it unedited (Reply.sync):
 	-- the card styles it apart and sends it as it is. Any edit makes it text.
 	predicted: string?,
@@ -1820,6 +1857,9 @@ export type Draft = {
 	-- "interrupt and send": the turn was asked to stop; the text goes as a
 	-- plain reply once the agent is at its prompt.
 	stopping: boolean?,
+	-- That stop's record: only its refusal ends the wait (not saved: a reload
+	-- drops the record).
+	stop_id: string?,
 	-- When this roster first saw the agent still working after the stop, so
 	-- a turn that does not stop gives up after TIME.stop_wait_s (not saved).
 	stop_at: number?,
@@ -1831,6 +1871,12 @@ export type Draft = {
 	held_source: string?,
 	-- The `exact_session` such a hold began in: it goes to no other.
 	held_session: string?,
+	-- Ms (`tern.now`) at which such a hold at omp's prompt is looked at again;
+	-- 0 once it has nothing more to wait for (not saved).
+	settle_at: number?,
+	-- omp's feed showed the turn of such a hold working, so a feed file that
+	-- is then gone is a new session's doing (not saved).
+	feed_working: boolean?,
 	-- The answer the marks on the reply last wrote into the field (lib/asks.luau):
 	-- sent as it is, it counts as the agent's option (not saved).
 	composed: string?,
@@ -1880,7 +1926,7 @@ export type ClosedSession = { file: string, at: number, cwd: string, title: stri
 -- edit and write calls named, first named first (`more`: there were more than
 -- LIMIT.summary_files). nil fields were not found; `turns` and `files` are nil
 -- for a file over LIMIT.summary_scan. `tail_cut`: the file is longer than
--- LIMIT.summary_tail and its tail held no assistant text, so `outcome` is nil
+-- LIMIT.summary_tail_max and its tail held no assistant text, so `outcome` is nil
 -- because the read was bounded, not because the session had no reply (one may
 -- cross the tail's cut).
 export type PastSummary = {
@@ -1930,7 +1976,7 @@ export type Saving = { id: string, question: string, n: number, text: string, ba
 -- asks for it again when it is due (Page.due).
 -- `confirm.stamp`: an ovnfs checkout's Checks.Fix stamp when the first tap
 -- asked; a new look at the checkout asks again.
-export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: string, stamp: string? }?, passing: boolean?, asked: number?, back_at: string?, cwd: string? }
+export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: string, stamp: string? }?, passing: boolean?, asked: number?, asked_cwd: string?, back_at: string?, cwd: string? }
 -- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
 -- turn; folded (nil: folded until the first tap on a mark), whether a tap on
 -- a mark unfolded it (`auto`: a phone keeps it behind its ask button), and
@@ -1940,9 +1986,10 @@ export type Ui = {
 	return_touch: boolean?,
 	-- omp's approval each card asks for (C.Live.key) and when the list first
 	-- showed it (tern.now() ms): Model.call_refusal. Never saved.
-	calls: { [string]: { key: string, since: number, at: number } }?,
+	calls: { [string]: { key: string, question: string, since: number, at: number, replaced: boolean } }?,
 	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
 	closed_all: boolean?, -- the open fold shows every closed session, not the first five
+	loading_until: number?, -- when the first "Loading the question" a card drew lapses (lib/v_card.luau); the look draws again
 	closed_drawn: number?, -- the newest row id the open fold drew (lib/v_recent_closed.luau); the look marks it seen
 	-- When the pane took the phone's size it has (tern.now() ms; nil while
 	-- the size is not a phone's): Contracts.note_size. Never saved.
@@ -2062,7 +2109,7 @@ export type Ui = {
 	-- `before`: the options step the field opened from (a note or Other…).
 	-- `group`: a form option's note on the card, the field (in the shown tab)
 	-- it is on (lib/form_answers.luau).
-	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number? }?,
+	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, form: string?, card: string?, seed: string? }?,
 	-- A tap on a form the card could not take (no `ask` call's form for it,
 	-- or one that does not match what the pane shows): the open card says
 	-- so above the drawer's buttons while that ask (its drawer's root `id`)

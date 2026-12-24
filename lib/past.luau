@@ -294,7 +294,7 @@ end
 -- "a session explorer modal so the user can view session summaries before
 -- reviving"), read from each file only while an explorer lists it. Arguments:
 -- the byte caps (the first prompt and the last reply; a scan; the end of the
--- file read backwards), how many file paths, the operating system as
+-- file read backwards, at first and at most), how many file paths, the operating system as
 -- `tern.runtime.os` names it, then the files.
 -- Prints per file "@@@ sum <path>" and, when the file is there, one line per
 -- fact, a letter and a space first:
@@ -310,19 +310,21 @@ end
 -- scan cap; the last message and reply come from the file's last
 -- LIMIT.summary_tail bytes read backwards (`tail -c` then `tail -r`, `tac` on
 -- Linux; the first line of a longer file left out when the cut splits it) and stop at the first
--- match, so a large session costs no more than a small one. A JSON string
--- holds no raw newline, so a fact is one line, and no line of a session can
--- pose as a marker.
+-- match, so a large session costs no more than a small one. A tail with no
+-- assistant text (a reply's line can be longer than it: hidden provider data)
+-- is read again four times as long, up to LIMIT.summary_tail_max. A JSON
+-- string holds no raw newline, so a fact is one line, and no line of a session
+-- can pose as a marker.
 Past.SUMMARY_SCRIPT = [==[
 PATH=/usr/bin:/bin
 LC_ALL=C
 export LC_ALL
 set -f
-textb=$1; scan=$2; tailb=$3; nfiles=$4; os=$5; shift 5
+textb=$1; scan=$2; tailb=$3; tailmax=$4; nfiles=$5; os=$6; shift 6
 back() {
-  if [ "$size" -le "$tailb" ]; then cat -- "$1"
-  elif [ "$(tail -c $((tailb + 1)) -- "$1" | head -c 1 | od -An -tx1 | tr -d ' \n')" = 0a ]; then tail -c "$tailb" -- "$1"
-  else tail -c "$tailb" -- "$1" | sed 1d; fi \
+  if [ "$size" -le "$2" ]; then cat -- "$1"
+  elif [ "$(tail -c $(($2 + 1)) -- "$1" | head -c 1 | od -An -tx1 | tr -d ' \n')" = 0a ]; then tail -c "$2" -- "$1"
+  else tail -c "$2" -- "$1" | sed 1d; fi \
     | if [ "$os" = macos ]; then tail -r; else tac; fi
 }
 text='"(content|text)":"([^"\\]|\\.)*"?'
@@ -333,8 +335,13 @@ for f in "$@"; do
   case $size in '' | *[!0-9]*) continue ;; esac
   printf 'S %s\n' "$size"
   printf 'A %s\n' "$(grep -m 1 -F '"role":"user"' -- "$f" | head -c $((textb + 4096)) | grep -oE "$text" | head -n 1 | head -c "$textb")"
-  printf 'E %s\n' "$(back "$f" | grep -m 1 -F '"type":"message"' | grep -oE '"timestamp":"[0-9][0-9T:.Z-]*"' | head -n 1)"
-  last=$(back "$f" | grep -F '"role":"assistant"' | grep -m 1 -F '"type":"text"')
+  n=$tailb
+  while :; do
+    last=$(back "$f" "$n" | grep -F '"role":"assistant"' | grep -m 1 -F '"type":"text"')
+    [ -z "$last" ] && [ "$n" -lt "$size" ] && [ "$n" -lt "$tailmax" ] || break
+    n=$((n * 4))
+  done
+  printf 'E %s\n' "$(back "$f" "$n" | grep -m 1 -F '"type":"message"' | grep -oE '"timestamp":"[0-9][0-9T:.Z-]*"' | head -n 1)"
   if [ -n "$last" ]; then
     printf 'O %s\n' "$(printf '%s\n' "$last" | grep -oE '"type":"text","text":"([^"\\]|\\.)*"' | tail -n 1 | head -c "$textb")"
     printf 'M %s\n' "$(printf '%s\n' "$last" | grep -oE '"model":"[^"]*"' | head -n 1)"
@@ -353,7 +360,7 @@ exit 0
 -- The summary script's command line for `files` on operating system `os`.
 function Past.summary_argv(files: { string }, os: string): { string }
 	local L = C.LIMIT
-	local args: { string } = { "/bin/sh", "-c", Past.SUMMARY_SCRIPT, "sh", tostring(L.summary_text), tostring(L.summary_scan), tostring(L.summary_tail), tostring(L.summary_files), os }
+	local args: { string } = { "/bin/sh", "-c", Past.SUMMARY_SCRIPT, "sh", tostring(L.summary_text), tostring(L.summary_scan), tostring(L.summary_tail), tostring(L.summary_tail_max), tostring(L.summary_files), os }
 	for _, file in files do
 		table.insert(args, file)
 	end
@@ -418,7 +425,7 @@ function Past.parse_summaries(out: string, decode: (string) -> any): { [string]:
 	local files: { string } = {}
 	local size = 0
 	local function flush()
-		local cut = size > C.LIMIT.summary_tail and sum.outcome == nil
+		local cut = size > C.LIMIT.summary_tail_max and sum.outcome == nil
 		if file ~= nil and (sum.prompt ~= nil or sum.outcome ~= nil or cut) then
 			if cut then
 				sum.tail_cut = true

@@ -1279,7 +1279,7 @@ export type RootFacts = { remotes: { string }, root_entries: { string }, kata_pr
 -- Use the window's known primary anchor when it has one. A linked checkout
 -- supplies its own root entries, and shares the common repository config.
 function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: SpheresFile, by_root: { [string]: RootFacts }?,
-	resolve: ((string) -> string?)?, track_markers: boolean?): (ProjectFacts, MarkerPaths?)
+	resolve: ((string) -> string?)?, track_markers: boolean?, real_folder: ((string) -> string?)?): (ProjectFacts, MarkerPaths?)
 	local path = Spheres.norm(cwd, reg.home)
 	if path == nil then return { anchors = {}, project_keys = {} }, nil end
 	counterpart = Spheres.norm(counterpart, reg.home)
@@ -1346,6 +1346,9 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 	end
 	local root_facts = known :: RootFacts
 	local primary = root_facts.primary
+	-- A .git file keeps the letter case or link it was written with; the
+	-- sphere folders it must match are resolved.
+	if primary ~= nil and real_folder then primary = real_folder(primary) or primary end
 	local current_suffix = if root == "/" and root ~= path then path else string.sub(path, #root + 1)
 	if primary == nil and counterpart ~= nil and dot_git ~= nil then
 		if current_suffix == "" then

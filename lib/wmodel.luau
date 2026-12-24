@@ -282,7 +282,9 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 	elseif source ~= nil and agent.program == "omp" then
 		source = C.without_omp_turn_usage(source)
 	end
-	if facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
+	if facts ~= nil and facts.cleared ~= nil then
+		source = facts.cleared
+	elseif facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
 		source = facts.text
 	end
 	-- omp 19.5 moves its branch inside the session file (a rewind, its Undo,
@@ -382,8 +384,8 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 		since = agent.since,
 		facts = facts,
 		stamp = builds,
-		title = simul.clip(title, LIMIT.title),
-		project_cut = simul.clip(agent.project, LIMIT.project),
+		title = simul.clip(head(title), LIMIT.title),
+		project_cut = simul.clip(head(agent.project), LIMIT.project),
 		text = text,
 		preview = preview,
 		markdown = markdown,
@@ -970,7 +972,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.sleep), field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview), field(agent.markdown),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
+			field(agent.queue), field(agent.parked), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), if agent.guesses ~= nil then table.concat(agent.guesses, "\1") else "", field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.rewound_undo), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
@@ -1101,7 +1103,7 @@ function WModel.key(list: C.List): string
 	for _, other in facts.others do
 		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
 		if list.focus ~= nil then
-			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",")) end
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",") .. ":" .. field(row.crew)) end
 		end
 	end
 	table.insert(
@@ -1284,23 +1286,15 @@ function WModel.summary(list: C.List): C.Summary
 		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
 	}
 	if list.focus ~= nil then
-		-- One row per count (Contracts.lane_counts): an agent outside needs
-		-- you by its own lane, and each card in needs you once (a crew there
-		-- by its lead's spheres).
-		local rows: { { spheres: { string }, lane: C.Lane } } = {}
-		local view = list.focus.view
-		summary.needs, summary.working, summary.idle = 0, 0, 0
-		local function add(agent: C.Agent, lane: C.Lane)
-			table.insert(rows, { spheres = agent.spheres or {}, lane = lane })
-			if C.in_view(agent.spheres, view) then
-				(summary :: any)[lane] += 1
-			end
-		end
+		-- One row per agent by its own lane: a view splits a crew, so who in
+		-- it needs you decides the count (Contracts.count_rows).
+		local rows: { C.FocusRow } = {}
 		for _, agent in list.agents do
 			local own = agent.own_lane or agent.lane
-			if own ~= "needs" then add(agent, own) end
-			if agent.lane == "needs" and not agent.hidden_in_crew then add(agent, "needs") end
+			table.insert(rows, { spheres = agent.spheres or {}, lane = own, crew = if own == "needs" then agent.crew else nil } :: C.FocusRow)
 		end
+		summary.needs, summary.working, summary.idle = 0, 0, 0
+		C.count_rows(summary, rows, list.focus.view)
 		summary.focus_agents = rows
 	end
 	return summary
@@ -1314,11 +1308,7 @@ function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
 		local row = table.clone(other)
 		if other.focus_agents ~= nil or focus.view ~= nil then
 			row.needs, row.working, row.idle = 0, 0, 0
-			for _, agent in other.focus_agents or {} do
-				if C.in_view(agent.spheres, focus.view) then
-					(row :: any)[agent.lane] += 1
-				end
-			end
+			C.count_rows(row, other.focus_agents or {}, focus.view)
 		end
 		table.insert(out, row)
 	end

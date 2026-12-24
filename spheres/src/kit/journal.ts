@@ -184,12 +184,16 @@ export function load(ctx: LocalState, id: string): Journal {
 }
 
 /** A journal for another host cannot be resumed here, so it must not block this host's work. */
-export function* entries(ctx: LocalState) {
+export function* entries(ctx: LocalState, op?: Journal["plan"]["op"]) {
 	if (!stat(ctx.dir)) return;
 	for (const file of fs.readdirSync(ctx.dir)) {
 		const hit = journalFile.exec(file);
 		if (!hit) continue;
-		const j = read(hit[1], path.join(ctx.dir, file));
+		const at = path.join(ctx.dir, file);
+		// No journal is removed, and a parse costs far more than a read. `save` writes an operation's name as it is,
+		// so a walk for one operation parses no journal that lacks it. Only a reader may ask for one.
+		if (op && !readText(at).includes(`"${op}"`)) continue;
+		const j = read(hit[1], at);
 		if (j.host === ctx.host) yield j;
 	}
 }

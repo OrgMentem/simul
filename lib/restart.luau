@@ -23,19 +23,26 @@ function Restart.plan(cli, launch, pane, bin)
 	return nil
 end
 
+-- Changes a shared key; raises when it cannot be read or written, so the
+-- callers below fail as a whole and write nothing built on an empty value.
+local function change(api, key, put)
+	local stored, why = Kv.change(api, key, put)
+	if not stored then error(why, 0) end
+end
+
 function Restart.record_move(old, new, session, api)
 	if new == old then return end
 	api = api or tern
-	local stored = api.kv.get(Moves.KEY)
-	Kv.shared(api, Moves.KEY, Moves.record(stored, old, new, os.time(), session))
+	change(api, Moves.KEY, function(stored) return Moves.record(stored, old, new, os.time(), session) end)
 end
 
 local function forget(api, pane, key)
-	local marks = Simul.restarts(api.kv.get(key))
-	if marks[tostring(pane)] then
+	change(api, key, function(raw)
+		local marks = Simul.restarts(raw)
+		if not marks[tostring(pane)] then return Kv.KEEP end
 		marks[tostring(pane)] = nil
-		Kv.shared(api, key, marks)
-	end
+		return marks
+	end)
 end
 
 -- Keep the lock in the shell while the window reads the same live agent
@@ -86,12 +93,12 @@ function Restart.normal(cx, targets, opts)
 		local argv = if opts.locals == nil or opts.locals[pane] then Restart.plan(opts.cli, launch, pane, opts.bin) else nil
 		local reason = blocker or (if opts.restarting[pane] then "already restarting" elseif not argv then "the host half has not found the Tern CLI for this pane" else nil)
 		if reason then table.insert(failed, { name = name, reason = reason }); continue end
-		pcall(function()
-			local marks = Simul.restarts(api.kv.get(opts.key))
+		pcall(change, api, opts.key, function(raw)
+			local marks = Simul.restarts(raw)
 			local mark = Simul.restart_mark(agent, os.time())
 			mark.split = if not launch.shell then true else nil
 			marks[tostring(pane)] = mark
-			Kv.shared(api, opts.key, marks)
+			return marks
 		end)
 		opts.restarting[pane] = true
 		pending += 1
@@ -102,21 +109,33 @@ function Restart.normal(cx, targets, opts)
 				table.insert(done, name)
 				local new = if not launch.shell then tonumber(string.match(result.stdout, "%d+")) else nil
 				local marked, why = pcall(function()
-					local held = Simul.restarts(api.kv.get(opts.key))
-					local mark, carried = held[tostring(pane)], false
+					if new and new ~= pane then Restart.record_move(pane, new, Feed.session_id(launch.file), api) end
+					local read, raw = Kv.fresh(api, opts.key)
+					if not read then error(raw, 0) end
+					local mark, carried = Simul.restarts(raw)[tostring(pane)], false
 					if new and new ~= pane then
-						Restart.record_move(pane, new, Feed.session_id(launch.file), api)
-						local spells = Simul.move_spell(opts.load_since(), pane, new, mark, os.time())
-						if spells then carried = true; Kv.shared(api, opts.since_key, spells) end
+						local stored, unread = Kv.change(api, opts.since_key, function(since)
+							local spells = Simul.move_spell(Simul.since(since), pane, new, mark, os.time())
+							if not spells then return Kv.KEEP end
+							carried = true
+							return spells
+						end)
+						-- The new pane's mark below then carries the restart.
+						if not stored then carried = false; api.log.warn("simul restart bookkeeping", tostring(unread)) end
 					end
 					if mark then
-						mark.done = os.time()
-						if new and not carried then
-							local moved = Kv.shallow(mark)
-							moved.done, moved.from = nil, if new ~= pane then pane else nil
-							held[tostring(new)] = moved
-						end
-						Kv.shared(api, opts.key, held)
+						change(api, opts.key, function(now_raw)
+							local held = Simul.restarts(now_raw)
+							local current = held[tostring(pane)]
+							if not current then return Kv.KEEP end
+							current.done = os.time()
+							if new and not carried then
+								local moved = Kv.shallow(current)
+								moved.done, moved.from = nil, if new ~= pane then pane else nil
+								held[tostring(new)] = moved
+							end
+							return held
+						end)
 					end
 				end)
 				if not marked then api.log.warn("simul restart bookkeeping", tostring(why)) end

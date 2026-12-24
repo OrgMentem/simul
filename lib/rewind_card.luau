@@ -643,7 +643,8 @@ function RC.absorb_undo(record: C.Action, ack: any, final: boolean, h: any)
 	if pane == nil or u == nil or u.going ~= record.id or not final then return end
 	if ack.status == "done" then
 		RC.undos[pane] = nil
-		if u.fill ~= nil then h.unfill(pane, u.fill) end
+		-- Also with nothing filled: the warning about lost images goes.
+		h.unfill(pane, u.fill or "")
 	else
 		u.going, u.cause, u.cause_at = nil, "Not undone: " .. (if type(ack.detail) == "string" then ack.detail else ack.status), h.now()
 	end
@@ -759,7 +760,7 @@ function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolea
 	if x ~= nil then h.close() end
 	local agent = h.agent(pane)
 	if agent ~= nil and going.user then
-		if gave ~= nil and h.fill(agent, gave, told.kept ~= true) then undo.fill = gave end
+		if gave ~= nil and h.fill(agent, gave, told.kept ~= true, told.attached) then undo.fill = gave end
 		h.field(agent)
 	end
 end

@@ -202,7 +202,7 @@ export type Verbs = {
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
 	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
 	-- restart target, except on the pane `start` has just opened.
-	agent: (cx: any, pane: number) -> ({ state: string, cwd: string, session: number? }?, string?),
+	agent: (cx: any, pane: number) -> ({ state: string, cwd: string, session: number?, omp_session_file: string? }?, string?),
 	-- The ask dialog open in the pane, as lib/ask.luau reads its dock (nil:
 	-- none, or the read failed).
 	dialog: (cx: any, pane: number) -> Ask.Read?,
@@ -392,6 +392,12 @@ local function moved_session(agent: any?, seen: string?): boolean
 	if seen == nil or type(file) ~= "string" then return false end
 	local now = require("./move_panes").session_id(file)
 	return now ~= nil and now ~= seen
+end
+
+-- Whether omp's feed and Tern's session file both name another session than
+-- `seen`: the feed read now is the new session's.
+local function left_session(agent: any?, seen: string?): boolean
+	return agent ~= nil and agent.omp_session ~= seen and moved_session(agent, seen)
 end
 
 -- A send goes only to an agent at its prompt, or to a working one with a
@@ -639,7 +645,7 @@ local ASLEEP = "Tern hibernated the agent just now: try again"
 -- through `cx.agents:ask` (`wakes`) reaches it: Tern keeps the prompt, wakes
 -- the pane and sends it once omp is ready. Keys, slash commands and omp's own
 -- actions need the live pane: `handle` wakes it for them first (`needs_wake`).
-local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean, working_ok: boolean?, wakes: boolean?): (boolean, string?, string?)
+local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean, working_ok: boolean?, wakes: boolean?): (boolean, string?, string?, any?)
 	local now, err = ctx.verbs.agent(cx, pane)
 	if now == nil then
 		return false, err or "the agent could not be read", nil
@@ -665,7 +671,7 @@ local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, t
 	if now.session ~= identity.session then
 		return false, "its session changed", now.state
 	end
-	return true, nil, now.state
+	return true, nil, now.state, now
 end
 
 -- Drops from a memory table what roster `mine` (its pane and a dot, the
@@ -950,6 +956,32 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return launch(cx, ctx, cwd, prompt, options, nil)
 end
 
+-- How old an edit's record may be: its block gives up WAKE_S and its own 15 s
+-- after the send (roster.luau), or those 15 s alone when it saw the pane
+-- awake.
+local EDIT_WAKE_S = 50
+local EDIT_LOOK_S = 8
+
+-- A record its block has given up on must not run late: omp would rewind
+-- after the card said it did not, a second resume would open the same session
+-- file, a stop would land after `The turn did not stop`, and a late answer
+-- would go before the one you gave next. The age (s) is just under the
+-- block's own limit. Nil: no limit but
+-- TIME.action_expiry_s.
+local function late_after(record: C.Action): number?
+	local act = record.act
+	if act == "resume" then
+		return C.TIME.resume_wait_s - 5
+	elseif act == "interrupt" then
+		return C.TIME.stop_wait_s - 5
+	elseif act == "answer" then
+		return C.TIME.receipt_timeout_s - 5
+	elseif act == "edit-turn" then
+		return if record.payload ~= nil and record.payload.wake == true then EDIT_WAKE_S else EDIT_LOOK_S
+	end
+	return nil
+end
+
 -- A resumed session's message that cannot reach omp: on the clipboard, whole,
 -- and the toast's words that say so ("" with no message or no clipboard).
 local function give_back(cx: any, ctx: Ctx, text: string?): string
@@ -1118,8 +1150,10 @@ end
 -- Close for a parked agent. The window cannot read a pane in no tab that
 -- another window parked (`cx.agents:get` raises), so there is no fresh read:
 -- the agent must still be in the list as parked, in the directory the block
--- saw. The host half lists parked panes again within seconds, and `tern close`
--- itself fails on a pane that is gone.
+-- saw, and not at work since a later time than the block saw (a confirmed
+-- close of one that already worked goes through). The host half lists
+-- parked panes again within seconds, and `tern close` itself fails on a pane
+-- that is gone.
 local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local identity = record.identity :: C.Identity
 	local agent = Model.by_pane(ctx.agents, record.pane)
@@ -1131,6 +1165,9 @@ local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	if agent.cwd ~= identity.cwd then
 		return make_ack(ctx, "refused", "its directory changed")
+	end
+	if agent.parked_state == "working" and agent.since ~= identity.since then
+		return make_ack(ctx, "refused", "its state changed")
 	end
 	local worked, err = ctx.verbs.close_parked(cx, record.pane :: number)
 	return verb_ack(ctx, worked, err)
@@ -1978,13 +2015,8 @@ local function needs_wake(cx: any, record: C.Action, ctx: Ctx): boolean
 	return agent.sleep == "asleep" or (agent.state == "idle" and ctx.verbs.unsure(cx, agent.pane, ctx.now))
 end
 
--- How old a record may be when its wake ends (s): each limit that applies.
--- An edit's block gives up WAKE_S and its own 15 s after the send
--- (roster.luau), or those 15 s alone when it saw the pane awake (`unsure`).
--- A block takes a record of another window as unanswered after
--- TIME.list_stale_s.
-local EDIT_WAKE_S = 50
-local EDIT_LOOK_S = 8
+-- How old a record of another window may be when its wake ends (s): its block
+-- takes it as unanswered after TIME.list_stale_s.
 local REMOTE_WAKE_S = C.TIME.list_stale_s - 5
 
 -- One look at a record's wake: nil while it goes on, else the record's ack.
@@ -2098,7 +2130,19 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	local waiting: { [number]: boolean } = {}
 	local count, bytes, texts = usage(map)
 	for _, record in records do
-		if record.gen ~= box_gen or map[record.id] ~= nil then
+		if record.gen ~= box_gen then
+			continue
+		end
+		local stored = map[record.id]
+		if stored ~= nil then
+			-- `dispatch`'s write of what became of a send was lost: the key
+			-- still says `sending`, and the module knows better.
+			local d = stored.dispatch
+			local kept = if d ~= nil and d.state == "sending" then memo[record.id] else nil
+			if kept ~= nil and kept.dispatch ~= nil and kept.dispatch.state ~= "sending" then
+				map[record.id] = kept
+				changed = true
+			end
 			continue
 		end
 		if record.pane ~= nil and waiting[record.pane] then
@@ -2122,10 +2166,23 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		local ack: C.Ack?
 		-- A long text waits in a file beside the outbox (lib/spill.luau).
 		local full, gone = Spill.load(record, ctx.read, ctx.data or "")
-		if ctx.now - record.at > C.TIME.action_expiry_s then
+		-- A record already at work (a wait, a form, a wake) has its own limits.
+		local late = late_after(record)
+		if late ~= nil and (ctx.now - record.at <= late or waits[record.id] ~= nil or forms[record.id] ~= nil or wakes[record.id] ~= nil) then
+			late = nil
+		end
+		-- An expired resume is late too: its message goes to the clipboard.
+		if ctx.now - record.at > C.TIME.action_expiry_s and record.act ~= "resume" then
 			ack = make_ack(ctx, "refused", "expired")
 		elseif full == nil then
 			ack = make_ack(ctx, "failed", gone)
+		elseif late ~= nil then
+			local why = "it waited too long"
+			if full.act == "resume" and ctx.toast ~= nil then
+				local text = if full.payload ~= nil and type(full.payload.text) == "string" and trim(full.payload.text) ~= "" then full.payload.text else nil
+				ctx.toast(cx, "Simul could not resume a session", why .. give_back(cx, ctx, text))
+			end
+			ack = make_ack(ctx, "refused", why)
 		elseif ctx.listed == false and (full.identity ~= nil or full.act == "restart" or full.act == "read") then
 			-- A window half that just loaded has no list yet, so every agent
 			-- would read as gone: a send right after a release was refused as
@@ -2517,11 +2574,12 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 	local changed = stale_header(acks, ctx)
 	-- The starts that wait for a process (git init, a sandbox's guard) go on
 	-- when it has ended: omp opens, or the start fails with the reason. A start
-	-- whose record the block no longer holds (the roster reloaded and dropped
-	-- it: `handle` forgets it) or that this half knows nothing of fails
-	-- without opening omp, so the sheet that came back cannot start a second
-	-- agent beside it. An ended start keeps its ack, replayed while the block
-	-- has not consumed it: a lost write is no failure.
+	-- whose record the block's outbox no longer holds (`handle` forgets it) or
+	-- that this half knows nothing of (it loaded again) fails without opening
+	-- omp. A roster that reloads keeps the record, and its restored form waits
+	-- on it (roster.luau `adopt_outbox`), so it cannot start a second agent
+	-- beside it. An ended start keeps its ack, replayed while the block has
+	-- not consumed it: a lost write is no failure.
 	local waiting: { string } = {}
 	for id, ack in out.acks do
 		if ack.status == "making" then
@@ -2602,9 +2660,10 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			local wakes = d.literal or not omp_runs(ctx, d.pane, text, nil)
 			local listed = Model.by_pane(ctx.agents, d.pane)
 			local waking = listed ~= nil and listed.sleep == "asleep"
-			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
+			local fresh, why, now_state, row = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
 			local busy = now_state == "working" and not unstarted
-			if fresh and moved_session(listed, d.omp_session) then
+			-- The row read now: the list may predate a new session's file.
+			if fresh and moved_session(row, d.omp_session) then
 				fresh, why = false, "its session changed"
 			end
 			if not fresh then
@@ -2718,7 +2777,8 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 		d.state = state
 		local replaced: C.Ack = { status = state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }
 		out.acks[id] = replaced
-		-- A write that is lost brings back this ack, not the `sending` one.
+		-- If the window's write is lost, `handle` puts this ack back over the
+		-- stored `sending` one.
 		if memo[id] ~= nil then
 			memo[id] = replaced
 		end
@@ -2956,7 +3016,12 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		d.state, detail = "not_delivered", err
 	elseif receipt ~= nil then
 		d.receipt, d.lost = receipt.at, nil
-		if receipt.state == "taken" then
+		-- /new and /resume drop omp's queue, and a free omp then counts what
+		-- it held as taken: that is no delivery. A held one stays queued (an
+		-- in-place /fork keeps omp's queue).
+		if receipt.state == "taken" and receipt.via == "free" and left_session(Model.by_pane(ctx.agents, d.pane), d.omp_session) then
+			d.state, detail = "not_sent", "its session changed"
+		elseif receipt.state == "taken" then
 			d.state = "sent"
 		elseif receipt.state == "back" then
 			d.state, detail = "refused", "omp put it back in its composer"

@@ -77,7 +77,7 @@ interface AdoptionSnapshot { ids: Set<string>; closed: Set<string>; kept: NonNul
 function adoptionSnapshot(profile: string): AdoptionSnapshot {
 	const ids = new Set<string>(), closed = new Set<string>();
 	const kept: AdoptionSnapshot["kept"] = [];
-	for (const j of entries(localState(profile))) {
+	for (const j of entries(localState(profile), "adopt-bundle")) {
 		if (j.plan.op !== "adopt-bundle" || j.phase !== "done" || j.undo) continue;
 		if (j.closed) closed.add(j.plan.id);
 		else ids.add(j.plan.id);

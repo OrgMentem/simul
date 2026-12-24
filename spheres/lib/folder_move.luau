@@ -28,6 +28,9 @@ local GRACE_MS = 5000
 local JOB_WAIT_MS = 65000
 -- Search longer on the sheet: the file search's budget in ms (the CLI's own default is 3000).
 local LONGER_SEARCH_MS = 15000
+-- How long a finished move with open leftovers waits for its next check:
+-- while you may be at work on them, and once CHECK_SAME answers said the same.
+local CHECK_MS, CHECK_SLOW_MS, CHECK_SAME = 10000, 60000, 60
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true, ["rollback-blocked"] = true, ["resume-blocked"] = true }
 local PARKED = { ["rollback-blocked"] = true, ["resume-blocked"] = true }
@@ -1326,19 +1329,34 @@ function Move.new(io)
 			end
 		end
 		if #view.records > 0 and io.now() >= self.checked_at then
-			self.checked_at = io.now() + 10000
+			self.checked_at = io.now() + CHECK_MS
+			self.checks = self.checks or {}
 			for _ = 1, #view.records do
 				self.check_index = (self.check_index or 0) % #view.records + 1
 				local old = view.records[self.check_index]
 				if not (old.disk and old.disk.outcome == "success" and open_leftovers(old)) then continue end
+				-- A leftover can stay open for weeks, and each check starts a
+				-- process and searches the disk.
+				local pace = self.checks[old.id] or { same = 0, due = 0 }
+				if io.now() < pace.due then continue end
+				self.checks[old.id] = pace
+				pace.due = if pace.same >= CHECK_SAME then io.now() + CHECK_SLOW_MS else 0
 				job("check", function(check, _, shells_done)
 					if check and check.id == old.plan.id then
-						old.check = require("./move_search").merge(old, check)
-						old.plan.manual, old.plan.found, old.plan.inside, old.plan.searched = nil, nil, nil, nil
-						for i = #old.manual, 1, -1 do
-							if shells_done and old.manual[i].kind == "shells" then table.remove(old.manual, i) end
+						local Moves = require("./move_search")
+						local merged = Moves.merge(old, check)
+						local plan, changed = old.plan, not Moves.same(old.check, merged)
+						if plan.manual or plan.found or plan.inside or plan.searched then
+							plan.manual, plan.found, plan.inside, plan.searched = nil, nil, nil, nil
+							changed = true
 						end
+						for i = #old.manual, 1, -1 do
+							if shells_done and old.manual[i].kind == "shells" then table.remove(old.manual, i); changed = true end
+						end
+						if not changed then pace.same += 1; return end
+						old.check = merged
 						if not open_leftovers(old) then old.shells = nil end
+						pace.same, pace.due = 0, 0
 						save()
 					end
 				end, old)

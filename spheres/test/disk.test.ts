@@ -8,6 +8,7 @@ import {
 	projectFacts, whichExplain,
 } from "../src/index.ts";
 import { writeTextAtomic } from "../src/write.ts";
+import { replaceFile } from "../src/kit/engine/disk.ts";
 import seedF from "../../tests/fixtures/spheres/seed.json";
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "simul-spheres-test-")));
@@ -605,4 +606,20 @@ describe("cli", () => {
 		expect(r.code).toBe(3);
 		expect(r.err).toContain("locked by process");
 	});
+});
+
+test("a new file takes its place with one name, so a death during the write leaves no second one", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-replace-"));
+	const temp = path.join(dir, "temp"), file = path.join(dir, "file");
+	fs.writeFileSync(temp, "new");
+	// A writer that dies right after a link: the unlink never runs.
+	const link = fs.linkSync;
+	const spy = spyOn(fs, "linkSync").mockImplementation((from, to) => { link(from, to); throw new Error("died"); });
+	try {
+		expect(replaceFile(temp, file, null)).toBe(true);
+		expect(fs.statSync(file).nlink).toBe(1);
+	} finally {
+		spy.mockRestore();
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });

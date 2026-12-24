@@ -70,7 +70,9 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- than the line cap is cut to cap + 1 bytes (`advance` stubs it); an
 -- assistant entry that holds an ask call (`ask_cap`) may take the output cap,
 -- so the card can show the form even if it shares a large entry with
--- thinking text. A stub leaves only the clipped fields omp shows. When
+-- thinking text. Before the cut, the reader sets the provider's data on a
+-- long assistant entry to null (`slim`), which no card shows. A stub leaves
+-- only the clipped fields omp shows. When
 -- the candidates exceed the output cap, the reader drops the oldest but
 -- keeps the last todo result if it read one.
 local READER = [==[
@@ -86,8 +88,9 @@ fi
 if [ -z "$st" ]; then printf '@@ gone\n'; exit 0; fi
 size=${st%% *}
 id=${st#* }
-dir=$(mktemp -d) || exit 1
+dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-reader.XXXXXX") || exit 1
 trap 'rm -rf "$dir"' EXIT
+trap 'exit 1' HUP INT TERM
 restart=0; gap=0; skip=0
 start=$offset
 if [ "$id" != "$seen" ] || [ "$offset" -lt 0 ] || [ "$offset" -gt "$size" ]; then
@@ -202,10 +205,73 @@ index($0, "{\"type\":\"custom\",\"customType\":\"provider_refusal\"") == 1 {
   print "{\"type\":\"message\"," id ts "\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\",\"content\":[]" said "}}"
   next
 }
+# omp keeps data of the provider on an assistant entry that no card shows,
+# and it can make a short reply longer than the cap: `providerPayload` on the
+# message, and on a content block its signatures, `summary` and the streamed
+# `partialArgs`. `slim` returns the line with those values as null; a line
+# that is not one whole object, or that stays over the cap, comes back as it
+# is. The line is split at its quotes: after an odd number of backslashes a
+# quote is part of a string, else it opens or closes one. Only the pieces
+# outside strings, short in real entries, are read a character at a time.
+# `spent` counts the quotes over the whole read: past the limit the lines are
+# left alone, so the read stays within its time. (No `gsub` over the line: macOS awk takes quadratic time for
+# many matches.) `path[d]` is the key that opened depth d.
+function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, cuts, k, size, out, done, str, more, value) {
+  if (spent > 300000) return line
+  n = split(line, seg, "\"")
+  spent += n
+  if (spent > 300000) return line
+  at = 1; d = 0; cuts = 0; done = -1; size = length(line)
+  for (i = 1; i <= n; i++) {
+    s = seg[i]; len = length(s)
+    if (str) {
+      for (k = len; k > 0 && substr(s, k, 1) == "\\"; k--) {}
+      if ((len - k) % 2) more = 1
+      else {
+        str = 0; key = more ? "" : s; more = 0
+        if (value) { to[cuts] = at + len + 1; value = 0 }
+      }
+      at += len + 1
+      continue
+    }
+    str = 1
+    if (len > 256) return line
+    if (done < 0 && substr(s, 1, 1) == ":" && path[2] == "message" &&
+        ((d == 2 && key == "providerPayload") ||
+         (d == 4 && path[3] == "content" && key ~ /^(thinkingSignature|textSignature|thoughtSignature|summary|partialArgs)$/))) {
+      if (s == ":") {
+        from[++cuts] = at + 1; value = 1
+      } else if (s ~ /^:[[{]/) {
+        from[++cuts] = at + 1; done = d
+      }
+    }
+    for (j = 1; j <= len; j++) {
+      ch = substr(s, j, 1)
+      if (ch == "{" || ch == "[") path[++d] = (j == 2 && substr(s, 1, 1) == ":") ? key : ""
+      else if ((ch == "}" || ch == "]") && --d == done) { to[cuts] = at + j; done = -1 }
+    }
+    at += len + 1
+  }
+  # The last piece is outside every string, after the last brace.
+  if (!str || d != 0 || done >= 0) return line
+  for (k = 1; k <= cuts; k++) size -= to[k] - from[k] - 4
+  if (size > cap) return line
+  at = 1
+  for (k = 1; k <= cuts; k++) { out = out substr(line, at, from[k] - at) "null"; at = to[k] }
+  return out substr(line, at)
+}
+# omp\047s to-do list changed outside the tool, and `/clear`.
+index($0, "{\"type\":\"custom\",\"customType\":\"user_todo_edit\"") == 1 {
+  if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+  next
+}
+index($0, "{\"type\":\"reset_boundary\"") == 1 { print "{\"type\":\"reset_boundary\"}"; next }
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 (index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"simul_message\"") || index($0, "\"toolName\":\"simul_spawn\""))) {
   c = (index($0, "\"role\":\"assistant\"") && (index($0, "\"name\":\"ask\"") || index($0, "tool.ask("))) ? ask_cap : cap
-  if (length($0) > c) print substr($0, 1, c + 1); else print $0
+  if (length($0) <= c) { print $0; next }
+  line = slim($0, c)
+  print (length(line) > c ? substr(line, 1, c + 1) : line)
   next
 }
 match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"developer\"" || substr($0, RSTART, RLENGTH) == "\"role\":\"custom\"") {
@@ -226,7 +292,7 @@ if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
   gap=1
   tail -c $((out_cap + 1)) "$dir/cand" | tail -n +2 > "$dir/kept"
   hidden=$(( $(wc -l < "$dir/cand" | tr -d ' ') - $(wc -l < "$dir/kept" | tr -d ' ') ))
-  last=$(grep -nF '"toolName":"todo"' "$dir/cand" | tail -n 1 | cut -d: -f1)
+  last=$(grep -nE '"toolName":"todo"|^\{"type":"custom","customType":"user_todo_edit"' "$dir/cand" | tail -n 1 | cut -d: -f1)
   if [ -n "$last" ] && [ "$last" -le "$hidden" ]; then
     { sed -n "${last}p" "$dir/cand"; cat "$dir/kept"; } > "$dir/out"
   else
@@ -246,6 +312,20 @@ end
 -- A state for a file not read yet.
 function Transcript.start(path: string): ReadState
 	return { path = path, offset = -1, id = nil, size = 0 }
+end
+
+-- A reader that was killed outright leaves its folder, with up to
+-- `progress_first_bytes` of a session in it. Older ones go once per host VM,
+-- by a `find` that nobody waits for. A live read is done in seconds.
+local SWEEP = [==[
+find "${TMPDIR:-/tmp}/" -maxdepth 1 -type d -name 'simul-reader.??????' -mmin +5 -exec rm -rf {} + </dev/null >/dev/null 2>&1 &
+]==]
+local swept = false
+
+function Transcript.sweep(run: (...any) -> ...any)
+	if swept then return end
+	swept = true
+	pcall(run, { "/bin/sh", "-c", SWEEP }, { timeout_ms = 10000 }, function() end)
 end
 
 -- The reader's argv for the next read: `sh -c` with a byte cap on the read, a
@@ -285,7 +365,8 @@ end
 -- unavailable), a lost prompt (a new turn began), a lost ask answer (the
 -- turn's posts belong to the answered call), or a line of no consequence.
 local function stub(prefix: string): string
-	if string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"todo"', 1, true) then
+	if string.find(prefix, '{"type":"custom","customType":"user_todo_edit"', 1, true) == 1
+		or (string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"todo"', 1, true)) then
 		return '{"gap":"todo"}'
 	elseif string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"ask"', 1, true) then
 		return '{"gap":"answer"}'
@@ -2123,6 +2204,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	if prev ~= nil then
 		facts.turn = prev.turn
 		facts.turn_at = prev.turn_at
+		facts.cleared = prev.cleared
 		facts.progress = prev.progress
 		facts.tool = prev.tool
 		facts.handoffs = if prev.handoffs then Kv.shallow(prev.handoffs) else nil
@@ -2208,6 +2290,73 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		end
 	end
 
+	-- The turn and its conversation are unknown or over: the list, the blocked
+	-- tasks and the lineage stay.
+	local function forget()
+		facts.turn = nil
+		facts.turn_at = nil
+		facts.text = nil
+		facts.stop = nil
+		facts.error = nil
+		facts.handoffs = nil
+		table.clear(hand_seen)
+		facts.turn_started = nil
+		facts.prompt_from = nil
+		facts.prompt_env = nil
+		facts.steers = nil
+		facts.task = nil
+		facts.re_question = nil
+		table.clear(memo.pending_hands)
+		facts.dialog = nil
+		memo.ask = nil
+		memo.tools = {}
+		memo.started = nil
+		memo.prompt = nil
+		reset_work(memo, nil, false)
+		memo.stream = { items = {}, omitted = 0, whole = false }
+		memo.say = nil
+		memo.say_at = nil
+		memo.needs_you = nil
+		memo.subs = {}
+		memo.final = nil
+		memo.full_text = nil
+		memo.final_id = nil
+		memo.final_at = nil
+		memo.stop = nil
+		facts.cleared = nil
+		fold = new_fold()
+		posts[pane] = nil
+	end
+
+	-- `/clear`: the entries before this point stay on the branch, and omp
+	-- answers from none of them.
+	local function cleared()
+		forget()
+		memo.working = false
+		facts.tool = nil
+		facts.reason = nil
+		facts.midturn = nil
+		facts.cleared = ""
+		asked[pane] = nil
+		ended_asks[pane] = nil
+		local r = read_of(pane)
+		r.final_id, r.final = nil, nil
+	end
+
+	-- A to-do list omp saved: a `todo` result's details, or the data of its
+	-- `user_todo_edit` entry.
+	local function listed(details: any)
+		local full = Progress.from_details(details, true)
+		if full ~= nil then
+			memo.tasks = full.tasks
+			local r = read_of(pane)
+			r.tasks, r.tasks_seen = full.tasks, true
+			memo.blocked = Progress.blocked(details)
+			full.tasks = nil
+			facts.progress = full
+		end
+	end
+
 	for _, entry in entries do
 		if type(entry) ~= "table" then
 			continue
@@ -2219,40 +2368,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- Bytes before this point are unseen: the turn, its text, message,
 				-- prefix, question and tool calls may be from before the gap. Entries
 				-- after the gap rebuild them.
-				facts.turn = nil
-				facts.turn_at = nil
-				facts.text = nil
-				facts.stop = nil
-				facts.error = nil
-				facts.handoffs = nil
-				table.clear(hand_seen)
-				facts.turn_started = nil
-				facts.prompt_from = nil
-				facts.prompt_env = nil
-				facts.steers = nil
-				facts.task = nil
-				facts.re_question = nil
-				table.clear(memo.pending_hands)
-				facts.dialog = nil
-				memo.ask = nil
-				memo.tools = {}
-				memo.started = nil
-				memo.prompt = nil
-				reset_work(memo, nil, false)
-				memo.stream = { items = {}, omitted = 0, whole = false }
-				memo.say = nil
-				memo.say_at = nil
-				memo.needs_you = nil
-				memo.subs = {}
-				memo.final = nil
-				memo.full_text = nil
-				memo.final_id = nil
-				memo.final_at = nil
-				memo.stop = nil
+				forget()
 				memo.working = true
-				fold = new_fold()
 				reads[pane] = nil
-				posts[pane] = nil
 			end
 			if gap == "todo" or gap == "read" then
 				facts.progress = { done = 0, total = 0, unavailable = true }
@@ -2272,6 +2390,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- failure may no longer be the last turn's, so the card makes no claim.
 				if gap == "line" then facts.stop, facts.error = nil, nil end
 			end
+			continue
+		end
+		if entry.type == "reset_boundary" then
+			cleared()
+			continue
+		end
+		if entry.type == "custom" and entry.customType == "user_todo_edit" then
+			listed(entry.data)
 			continue
 		end
 		if entry.type == "tool_start" then
@@ -2534,6 +2660,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)
 				facts.turn_at = at
 				local text = text_of(message.content)
+				if text ~= "" then facts.cleared = nil end
 				memo.final = if text ~= "" then Progress.clip(text, C.LIMIT.full_text) else nil
 				memo.full = true
 				memo.full_text = nil
@@ -2635,15 +2762,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 			end
 			if message.toolName == "todo" then
-				local full = Progress.from_details(message.details, true)
-				if full ~= nil then
-					memo.tasks = full.tasks
-					local r = read_of(pane)
-					r.tasks, r.tasks_seen = full.tasks, true
-					memo.blocked = Progress.blocked(message.details)
-					full.tasks = nil
-					facts.progress = full
-				end
+				listed(message.details)
 			elseif message.toolName == "ask" or (message.toolName == "eval" and asked[pane] ~= nil and asked[pane].call ~= nil
 				and message.toolCallId == asked[pane].call) then
 				-- Its posts were what it asked about; later ones go with the next call.
@@ -2688,6 +2807,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	folds[pane] = fold
 	-- What the working card says beside its step (lib/steps.luau).
 	facts.step = if memo.stream ~= nil then Steps.facts(memo.stream.items) else nil
+	if facts.cleared ~= nil then facts.cleared = memo.say or "" end
 	memos[pane] = memo
 	return facts
 end

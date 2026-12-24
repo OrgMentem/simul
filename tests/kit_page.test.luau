@@ -807,6 +807,18 @@ do
 	check("a failed inverse keeps the set-aside's Undo", page.local_undo and page.local_undo.what == "Dismiss annotation")
 	page.local_undo = nil
 
+	-- "Lift for every sphere using L" is not the last deny turned back: it drafts.
+	reopen()
+	deny("d6")
+	page.write.form = { kind = "cell", item = page.model.items[4].key, column = "alpha", tone = "deny", list = "Off in alpha",
+		spheres = {}, buffers = {}, errors = {}, order = {}, original = {}, values = {}, presence = {}, conditions = {},
+		original_conditions = {}, lists = {} }
+	Kit.act(page, "kit-w-lift")
+	check("the lift for every sphere after a deny plans that lift and runs no Undo", sent("plan")
+		and inputs.request.op == "lift" and inputs.request.list == "Off in alpha")
+	finish({ version = 1, refused = "stop" })
+	Kit.act(page, "kit-w-close")
+
 	-- A list named in New list or Other list is no cell to turn back.
 	reopen()
 	deny("d7")

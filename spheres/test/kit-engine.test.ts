@@ -1142,3 +1142,22 @@ test("a replacement for an unchecked folder names new startup sources until the 
 		]));
 	} finally { f.close(); }
 });
+
+test("Undo across volumes can remove the folders that the move made", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const file = skill(f.a, "item");
+		const draft = f.plan({ op: "move", path: file, destination: f.b });
+		f.apply(draft);
+		// Another device number on record makes the Undo copy, as from a second volume.
+		const pathToJournal = f.rel("state/simul/kit-journal", `${draft.id}.json`), journal = JSON.parse(read(pathToJournal));
+		for (const step of journal.inverse) if (step?.type === "move") step.item.dev = "1";
+		json(pathToJournal, journal);
+		const undone = f.undo(draft);
+		expect(undone.steps.map(step => step.type)).toContain("retire");
+		expect(undone.phase).toBe("done");
+		expect(read(file)).toContain("name: item");
+		expect(fs.readdirSync(f.b)).toEqual([]);
+	} finally { f.close(); }
+});

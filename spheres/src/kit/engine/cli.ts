@@ -721,6 +721,7 @@ function inverse(ctx: LocalState, j: Journal) {
 		reversed.splice(reversed.indexOf(effect) + 1, 0, adapter);
 	}
 	const b = new StepBuilder();
+	const removed = new Set(reversed.flatMap(step => step.type === "rmdir" ? [step.path] : []));
 	const id = randomUUID();
 	if (j.plan.op === "new-sphere") {
 		const folders = reversed.filter(step => step.type === "rmdir");
@@ -733,7 +734,12 @@ function inverse(ctx: LocalState, j: Journal) {
 	}
 	for (const step of reversed) {
 		if (step.type === "rmdir" && j.plan.op === "new-sphere") continue;
-		if (step.type === "move") b.move(step.from, step.to, step.item, under(step.from, ctx.shelf) ? ctx.shelf : undefined);
+		if (step.type === "move") {
+			// A later step removes the folders that the change made: across volumes the original waits above them.
+			let hold = under(step.from, ctx.shelf) ? ctx.shelf : path.dirname(step.from);
+			while (removed.has(hold)) hold = path.dirname(hold);
+			b.move(step.from, step.to, step.item, hold);
+		}
 		else b.steps.push(protectLegacyRulePatch(j.plan, step));
 	}
 	const reach = j.plan.reach && { ...j.plan.reach, spheres: j.plan.reach.spheres.map(row => ({ ...row, before: row.after, after: row.before })) };

@@ -539,11 +539,13 @@ function simul.card_late(since: Since, agent: Agent, card: Card): boolean
 	if agent.unlisted then
 		return false
 	end
-	-- A parked card's state is "parked"; the stored spell keeps Tern's.
-	local state = if card.state == "parked" then agent.parked_state or card.state else card.state
+	-- A parked card's state is "parked"; the stored spell keeps Tern's. Once its
+	-- pane is back in a tab, the start alone names the spell.
+	local parked = card.state == "parked"
+	local state: string? = if parked then agent.parked_state else card.state
 	local entry = since[tostring(agent.pane)]
 	local same = if entry ~= nil then same_spell(acted(entry), card.since, state)
-		else agent.since == card.since and agent.state == card.state
+		else agent.since == card.since and (agent.state == card.state or (parked and agent.parked_state == nil))
 	local request = agent.midturn
 	return not same or (request ~= nil and simul.mid_turn(agent) and request.at ~= card.request)
 end

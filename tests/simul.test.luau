@@ -2118,6 +2118,9 @@ do
 	check("the first spell's card can show an earlier start", not simul.card_late(first, agent(1, "idle", 80), { since = 80, state = "idle" }))
 	local parked: simul.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working" } }
 	check("a parked card names Tern's state", not simul.card_late(parked, agent(1, "parked", 100, { parked_state = "idle" }), { since = 100, state = "parked" }))
+	check("a parked card whose pane is back in a tab is not late", not simul.card_late(parked, agent(1, "idle", 100), { since = 100, state = "parked" }))
+	check("nor with no stored spell", not simul.card_late({}, agent(1, "idle", 100), { since = 100, state = "parked" }))
+	check("a parked card of an earlier spell stays late", simul.card_late(parked, agent(1, "idle", 100), { since = 90, state = "parked" }))
 	local asking = agent(1, "working", 120, { midturn = { kind = "midturn", source = "signal", at = 140 } })
 	local working: simul.Since = { ["1"] = { state = "working", at = 120, seen = 120, from = "idle" } }
 	check("a request the card did not show makes it late", simul.card_late(working, asking, { since = 120, state = "working" }))

@@ -1960,7 +1960,7 @@ export type Draft = {
 -- queued or confirming while omp holds it; not_delivered, unconfirmed or
 -- failed when it did not go through (the text can come back to the field).
 -- `refusal`: why omp did not give a held one back (its row says it).
-export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string? } -- pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved)
+export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string?, console: { id: string, text: string }? } -- console: as Draft.console, on a row;  pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved)
 -- A long text pasted into a field (lib/pastes.luau): its file, its size,
 -- its first line, and how the send puts it in (`inline`, `wrapped`, `file`).
 export type Paste = { path: string, lines: number, chars: number, head: string, mode: string }

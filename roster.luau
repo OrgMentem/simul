@@ -1755,7 +1755,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	derive_search(roster)
 	-- A draft whose pane is gone goes to the pane its agent runs in now.
 	for _, draft in ui.drafts do
-		if find_agent(list, draft.pane) == nil and (not blank(Reply.typed(draft)) or draft.flights ~= nil) then
+		if find_agent(list, draft.pane) == nil and (not blank(Reply.typed(draft)) or draft.flights ~= nil or Reply.put_above(draft) ~= nil) then
 			local Moves = require("./lib/moves")
 			local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
 			local function cold(pane: number): boolean
@@ -1788,7 +1788,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 				require("./lib/form_answers").forget_secret(draft)
 			end
 		-- Queued rows are text too: they stay as long as a typed draft does.
-		elseif blank(Reply.typed(draft)) and draft.flights == nil and (draft.state == "draft" or draft.state == "sent") then
+		elseif blank(Reply.typed(draft)) and draft.flights == nil and Reply.put_above(draft) == nil and (draft.state == "draft" or draft.state == "sent") then
 			ui.drafts[key] = nil
 		end
 	end
@@ -2227,7 +2227,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		if record.act == "interrupt" and status ~= "done" and record.pane ~= nil then
 			local draft = ui.drafts[tostring(record.pane)]
 			if draft ~= nil and draft.stopping and draft.stop_id == id then
-				draft.stopping = nil
+				Reply.release(draft)
 			end
 		end
 		-- A stop's answer ends its breath (ctx.stopping).
@@ -2925,8 +2925,9 @@ local function look(roster: Roster): boolean
 	for _, draft in roster.ui.drafts do
 		if (draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s)
 			or (draft.resend ~= nil and draft.resend.going ~= nil) then
-			send_stopped(roster)
-			due = true
+			-- With the pane missing, only a change draws.
+			local shown = list == nil or Model.by_pane(list.agents, draft.pane) ~= nil
+			if send_stopped(roster) or shown then due = true end
 			break
 		end
 		-- A hold whose pane is missing ends in time, with no new list.
@@ -5017,7 +5018,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- the card still shows the message; the edited text goes once omp gave
 	-- the message back (`send_stopped`).
 	local resend = draft.resend
-	if prompt == nil and submitted == nil and resend ~= nil then
+	-- An answer to a question is no send of the edit.
+	if prompt == nil and submitted == nil and resend ~= nil and not Model.answer_field(ui, agent) then
 		-- Another send of this card's on its way, or held, keeps the field:
 		-- omp drops its queue when it rewinds.
 		if Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn then
@@ -5027,7 +5029,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			local record: C.Action? = nil
 			local wanted = C.reply_text(agent.program, draft.buf.text)
 			if require("./lib/resend").live(draft, if detail ~= nil then detail.stream else nil) == nil then
-				draft.resend = nil
+				Reply.end_edit(draft, "edit:" .. tostring(tern.now()))
 				notice(roster, "The card no longer shows that message; your text stays")
 			elseif C.is_slash(wanted) or C.runs_code(wanted) ~= nil then
 				-- A resend sends a message; omp runs a command or code beside
@@ -5092,7 +5094,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		elseif verdict == "hold" and prompt == nil then
 			-- The field's arrow carries it, not an earlier quick reply's chip.
 			-- The hold for the turn's end replaces one for a stop.
-			draft.stopping, draft.after_turn, draft.held_source, draft.quick = nil, true, source, nil
+			Reply.release(draft)
+			draft.after_turn, draft.held_source, draft.quick = true, source, nil
 			draft.held_session, draft.settle_at, draft.stop_at = agent.exact_session, nil, nil
 			draft.feed_working = agent.exact_session ~= nil
 				and require("./lib/feed").turn(tern, agent.exact_session, pane, os.time()) == "working"
@@ -5156,7 +5159,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if stop == nil then
 			return
 		end
-		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
+		Reply.release(draft)
+		draft.stopping, draft.held_source, draft.quick = true, source, nil
 		draft.stop_id = stop.id
 		draft.held_session, draft.settle_at = agent.exact_session, nil
 		draft.feed_working = agent.exact_session ~= nil
@@ -5235,6 +5239,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt == nil then
 			Reply.release(draft)
 		end
+		-- An answer took the field: an edit not started ends with it, or the
+		-- next reply would rewind the turn you answered.
+		if answer ~= nil then Reply.end_edit(draft, "edit:" .. tostring(tern.now())) end
 		if source ~= nil and answer == nil then
 			local kind, key = string.match(source, "^(action):(.+)$")
 			require("./lib/send_counts").add(tern, agent, kind or source, key, roster.settings.actions or {}, os.time())
@@ -5312,7 +5319,7 @@ send_stopped = function(roster: Roster): boolean
 				save_now(roster)
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
-				draft.resend = nil
+				draft.resend, changed = nil, true
 				local text = resend.text or draft.buf.text
 				if resend.key == nil then
 					draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
@@ -5327,12 +5334,13 @@ send_stopped = function(roster: Roster): boolean
 					end
 				end
 			elseif now - (resend.going or now) >= C.TIME.stop_wait_s + 15 then
-				draft.resend = nil
+				draft.resend, changed = nil, true
 				draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop: try again", now
 			end
 		elseif resend ~= nil and resend.going ~= nil and now - resend.going > 16 then
 			-- No rewind came back (a list that stands still draws no card).
 			draft.rewinding, resend.going, resend.record, resend.text = nil, nil, nil, nil
+			changed = true
 			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
@@ -5360,14 +5368,14 @@ send_stopped = function(roster: Roster): boolean
 				save_now(roster)
 				changed = true
 			elseif Reply.text(draft) == "" then
-				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
+				Reply.release(draft)
 				changed = true
 			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.
 				continue
 			elseif moved then
-				draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+				Reply.release(draft)
 				draft.state, draft.detail, draft.failed_at = "failed", "Not sent: its session changed", os.time()
 				save_now(roster)
 				changed = true
@@ -5407,7 +5415,7 @@ send_stopped = function(roster: Roster): boolean
 					if now - draft.stop_at < C.TIME.stop_wait_s then
 						draft.settle_at = tern.now() + C.TIME.feed_again_ms
 					else
-						draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+						Reply.release(draft)
 						draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop", now
 						save_now(roster)
 						changed = true
@@ -5437,7 +5445,7 @@ send_stopped = function(roster: Roster): boolean
 				local now = os.time()
 				draft.stop_at = draft.stop_at or now
 				if now - draft.stop_at >= C.TIME.stop_wait_s then
-					draft.stopping, draft.stop_at = nil, nil
+					Reply.release(draft)
 					draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop", now
 					changed = true
 				end
@@ -5759,6 +5767,10 @@ local function answer_note(roster: Roster, value: string?)
 	-- that text, which the send's ack then clears (Reply.on_ack).
 	if Reply.in_flight(Reply.draft(roster.ui, agent, os.time())) then
 		notice(roster, "The last note is still on its way")
+		return
+	end
+	if not Model.answer_field(roster.ui, agent) and Reply.field_waits(roster.ui.drafts[tostring(agent.pane)]) then
+		notice(roster, "Your last reply is still on its way")
 		return
 	end
 	if not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then

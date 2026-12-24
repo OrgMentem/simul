@@ -1088,4 +1088,80 @@ do
 	check("field waits: not for a command that omp works on", not Reply.field_waits(draft))
 end
 
+-- A console's text keeps its console through a dialog's field, a reload and
+-- the way back, and never turns into a reply.
+do
+	local function aside()
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(10), 1000)
+		typed(draft, "yes")
+		draft.console = { id = "c1", text = "yes" }
+		Reply.set_aside(draft, "a1")
+		return draft
+	end
+	local draft = aside()
+	check("set aside: the row keeps the console", draft.flights[1].console.id == "c1" and draft.console == nil)
+	local saved = Reply.restore(Reply.dump(draft))
+	Reply.take(saved, "a1")
+	check("take: a console text comes back bound", Reply.console(saved) == "c1"
+		and Reply.console_refusal(saved, nil) ~= nil, tostring(Reply.console(saved)))
+	draft = aside()
+	typed(draft, "and a reply")
+	Reply.take(draft, "a1")
+	check("take: a console text and a reply swap, never join", draft.buf.text == "yes" and Reply.console(draft) == "c1"
+		and #draft.flights == 1 and draft.flights[1].text == "and a reply" and draft.flights[1].console == nil, draft.buf.text)
+	Reply.take(draft, draft.flights[1].id)
+	check("take: and back, the reply goes as a reply", draft.buf.text == "and a reply" and Reply.console_refusal(draft, nil) == nil
+		and draft.flights[1].console.id == "c1", draft.buf.text)
+end
+
+-- An edit under way keeps its text in the field.
+do
+	local draft = Reply.draft(new_ui(), agent(12), 1000)
+	typed(draft, "the edit")
+	draft.resend = { going = 1, before = { buf = { text = "" } } }
+	Reply.set_aside(draft, "a1")
+	check("set aside: a resend under way is left alone", draft.resend ~= nil and draft.buf.text == "the edit" and draft.flights == nil)
+end
+
+-- A draft that joins a new pane's field keeps the reply its edit was above.
+do
+	local ui = new_ui()
+	ui.cursor = {}
+	local old = Reply.draft(ui, agent(13), 1000)
+	typed(old, "the edit alone")
+	old.resend = { before = { buf = { text = "earlier reply" } } }
+	local new = Reply.draft(ui, agent(14), 1000)
+	typed(new, "newer words")
+	Reply.carry(ui, { agents = { agent(14) } }, { [13] = 14 }, function() return false end)
+	local found = false
+	for _, flight in new.flights or {} do
+		if flight.text == "earlier reply" then found = true end
+	end
+	check("carry: the reply under an unstarted edit is not lost", found and string.find(new.buf.text, "the edit alone", 1, true) ~= nil, new.buf.text)
+end
+
+-- A moved console text stays a row above the new card's words.
+do
+	local ui = new_ui()
+	ui.cursor = {}
+	local old = Reply.draft(ui, agent(15), 1000)
+	typed(old, "yes")
+	old.console = { id = "c1", text = "yes" }
+	local new = Reply.draft(ui, agent(16), 1000)
+	typed(new, "newer words")
+	Reply.carry(ui, { agents = { agent(16) } }, { [15] = 16 }, function() return false end)
+	local flight = (new.flights or {})[1]
+	check("carry: a console text does not join other words", new.buf.text == "newer words" and flight ~= nil
+		and flight.text == "yes" and flight.console.id == "c1", new.buf.text)
+end
+
+-- A hold that ends forgets its wait for another send.
+do
+	local draft = Reply.draft(new_ui(), agent(11), 1000)
+	draft.stopping, draft.waits_at, draft.missed, draft.settle_at = true, 1, true, 5
+	Reply.unhold(draft)
+	check("unhold: no wait, absence or look time stays", draft.waits_at == nil and draft.missed == nil and draft.settle_at == nil)
+end
+
 T.done()

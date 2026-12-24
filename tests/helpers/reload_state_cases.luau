@@ -775,5 +775,59 @@ return { run = function(R)
 		end
 	end
 
+	-- A missing pane draws nothing while nothing changes, also with a stop's
+	-- limit running or a resend ready; a new hold starts its own wait.
+	for _, name in { "stop", "resend" } do
+		block, draft = holding(function(agent)
+			agent.state, agent.lane = "working", "working"
+		end)
+		Reply.replace(draft, "stop and do X")
+		if name == "stop" then
+			draft.waits_at = 1
+			R.send(block, 101, nil, "interrupt")
+			T.check("a new hold starts its own wait", draft.stopping == true and draft.waits_at == nil)
+			draft.stop_at = os.time() - C.TIME.stop_wait_s
+		else
+			draft.resend = { going = os.time(), ready = true, before = { buf = { text = "" } } }
+		end
+		R.adopt(block, copy(without), now)
+		R.stopped(block)
+		local drawn = 0
+		for _ = 1, 20 do
+			if R.look(block) then drawn += 1 end
+		end
+		T.check("a missing pane with a " .. name .. " asks for no render", drawn == 0, tostring(drawn))
+	end
+
+	-- An emptied edit still holds the reply it was put above, also when its
+	-- agent is gone.
+	block, draft = holding()
+	draft.resend = { before = { buf = { text = "earlier reply" } } }
+	R.adopt(block, copy(without), now)
+	T.check("an emptied edit's draft stays without its agent", block.ui.drafts["101"] == draft)
+	H.values[Moves.KEY] = Moves.record(nil, 101, 7777, os.time(), nil)
+	local elsewhere = copy(list)
+	for _, a in elsewhere.agents do
+		if a.pane == 101 then a.pane = 7777 end
+	end
+	R.adopt(block, elsewhere, os.time())
+	T.check("and moves with it", block.ui.drafts["7777"] == draft and block.ui.drafts["101"] == nil)
+	H.values[Moves.KEY] = nil
+
+	-- Each way a resend ends on its own asks for a render.
+	for name, resend in {
+		["no rewind"] = { going = os.time() - 20 },
+		["no key"] = { going = os.time(), ready = true },
+		["a turn that does not stop"] = { going = os.time() - 120, ready = true, key = "k" },
+	} do
+		block, draft = holding(function(agent)
+			if name == "a turn that does not stop" then agent.state, agent.lane = "working", "working" end
+			if name == "no key" then agent.state, agent.lane = "idle", "idle" end
+		end)
+		Reply.replace(draft, "the edit")
+		draft.resend = resend
+		T.check("a resend that ends (" .. name .. ") asks for a render", R.stopped(block) == true and draft.state == "failed", draft.detail)
+	end
+
 	T.done()
 end }

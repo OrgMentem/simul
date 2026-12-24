@@ -550,6 +550,75 @@ function Cases.run(R)
 	Reply.on_ack(draft, { status = "sent", gen = "g", at = os.time() })
 	check("and takes its late outcome", draft.state == "sent" and draft.flights[1].text == "next words", draft.state)
 
+	-- An open Edit message holds no answer back: the question's field ends it
+	-- and keeps the edit and the reply it was put above.
+	local Resend = require("../../lib/resend")
+	local function editing(own)
+		local roster = block(HTML)
+		R.adopt(roster, copy(choice), os.time())
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, "earlier reply")
+		Resend.start(draft, "the sent message", "1.000")
+		if own then TextEdit.set(draft.buf, "the message, edited") end
+		return roster, draft
+	end
+	local function answers(roster)
+		local n = 0
+		for _, r in roster.outbox do
+			if r.act == "answer" and r.payload.text == "my answer" then n += 1 end
+		end
+		return n
+	end
+	local asking_roster, edit = editing(true)
+	R.perform(asking_roster, "answer-other", "101")
+	local rows = edit.flights or {}
+	check("a question's field ends an unstarted edit and keeps both texts", edit.resend == nil and #rows == 2
+		and rows[1].text == "earlier reply" and rows[2].text == "the message, edited", tostring(#rows))
+	asking_roster, edit = editing(false)
+	R.perform(asking_roster, "answer-other", "101")
+	check("an unedited prompt holds the reply already", #edit.flights == 1
+		and string.find(edit.flights[1].text, "earlier reply", 1, true) ~= nil)
+
+	-- omp's own field already open, with the edit still there.
+	local custom = copy(choice)
+	for _, agent in custom.agents do
+		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
+	end
+	asking_roster, edit = editing(true)
+	R.adopt(asking_roster, custom, os.time())
+	TextEdit.set(edit.buf, "my answer")
+	R.send(asking_roster, 101, nil)
+	check("an answer goes while an edit is open", answers(asking_roster) == 1, asking_roster.ui.notice and asking_roster.ui.notice.text)
+	check("and ends the edit, the reply under it in a row", edit.resend == nil and edit.flights ~= nil
+		and edit.flights[1].text == "earlier reply", edit.resend and "still editing")
+
+	-- The card no longer shows the message: the edit ends, the reply stays.
+	asking_roster, edit = editing(true)
+	local idle_now = copy(list)
+	for _, agent in idle_now.agents do
+		if agent.pane == 101 then agent.state, agent.lane, agent.dialog = "idle", "idle", nil end
+	end
+	R.adopt(asking_roster, idle_now, os.time())
+	R.send(asking_roster, 101, nil)
+	check("a message gone at send keeps the earlier reply", edit.resend == nil and edit.flights ~= nil
+		and edit.flights[1].text == "earlier reply" and edit.buf.text == "the message, edited", edit.buf.text)
+
+	for _, stage in { "going", "ready" } do
+		for name, value in { ["answer-other"] = "101", ["answer-note"] = "101:1" } do
+			asking_roster, edit = editing(true)
+			edit.rewinding, edit.resend.going, edit.resend.ready = os.time(), os.time(), if stage == "ready" then true else nil
+			R.perform(asking_roster, name, value)
+			check("an edit " .. stage .. " keeps the field from " .. name, asking_roster.ui.answer_input == nil and edit.resend ~= nil
+				and edit.buf.text == "the message, edited" and edit.flights == nil, edit.buf.text)
+		end
+		-- omp's own field is open already: Back leaves the edit its text.
+		asking_roster, edit = editing(true)
+		edit.rewinding, edit.resend.going, edit.resend.ready = os.time(), os.time(), if stage == "ready" then true else nil
+		R.adopt(asking_roster, copy(custom), os.time())
+		R.perform(asking_roster, "answer-back", "101")
+		check("Back leaves an edit " .. stage .. " its text", edit.buf.text == "the message, edited", edit.buf.text)
+	end
+
 	-- Back from omp's own field keeps the reply that was there before it.
 	local own = copy(choice)
 	for _, agent in own.agents do

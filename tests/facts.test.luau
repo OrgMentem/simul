@@ -178,6 +178,7 @@ do
 	g.git["/w/a"].a = 0
 	local alone = Facts.columns(input({ git = true }, nil, g))[1].cells["/w/a"] :: Facts.Cell
 	check("git: a branch alone is quiet", alone.quiet and #alone.bits == 1)
+	check("git: no count to push at zero", alone.title == "topic · 0 changed · last commit 100s" and branch.title == "topic · 0 changed · 2 to push · last commit 100s")
 	check("git: tap opens the git block", a ~= nil and a.act == "git=/w/a")
 	check("git: title names the last commit only with one", a ~= nil and string.find(a.title, "last commit 100s", 1, true) ~= nil and c ~= nil and string.find(c.title, "last commit", 1, true) == nil)
 end

@@ -211,7 +211,9 @@ local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string
 	local bits = bits_of(parts, GIT_FACTS)
 	if #bits == 0 and not (last and age ~= nil) then return nil end
 	if age ~= nil then parts.last = { text = age } end
-	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
+	local title = string.format("%s · %d changed", g.b, g.d)
+	-- No count at zero: a branch with no upstream has none.
+	if g.a > 0 then title ..= string.format(" · %d to push", g.a) end
 	if age ~= nil then title ..= " · last commit " .. age end
 	local files: { Item } = {}
 	for _, f in g.f or {} do

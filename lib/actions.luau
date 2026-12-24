@@ -3017,8 +3017,9 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	elseif receipt ~= nil then
 		d.receipt, d.lost = receipt.at, nil
 		-- /new and /resume drop omp's queue, and a free omp then counts what
-		-- it held as taken: only a message it took stands there.
-		if (receipt.state ~= "taken" or receipt.via == "free") and left_session(Model.by_pane(ctx.agents, d.pane), d.omp_session) then
+		-- it held as taken: that is no delivery. A held one stays queued (an
+		-- in-place /fork keeps omp's queue).
+		if receipt.state == "taken" and receipt.via == "free" and left_session(Model.by_pane(ctx.agents, d.pane), d.omp_session) then
 			d.state, detail = "not_sent", "its session changed"
 		elseif receipt.state == "taken" then
 			d.state = "sent"

@@ -95,6 +95,22 @@ function T.run(api)
   local now="see @/tmp/a.png\n\nexisting pane draft"
   assert(#actions==2 and actions[2].len==#now and actions[2].to==#now and actions[2].text=="existing pane draft",
    "a recalled text that ends in white space leaves the pane's draft")
+  -- omp gives a follow-up back into an empty field as `=> text`. An edit
+  -- applies only with the field's own length.
+  row.p.title="After yield"
+  local back
+  local follow={session={surface=host.session.surface,event=function(_,_,ev)
+   if ev.act=="queue.edit" then editor.p.text=back
+   elseif ev.len==#editor.p.text then editor.p.text=ev.text end
+  end}}
+  for _, case in { {"", "=> see @/tmp/a.png"}, {"", "see @/tmp/a.png"}, {"draft", "see @/tmp/a.png\n\ndraft"} } do
+   editor.p.text, back = case[1], case[2]
+   assert(api.recall(follow,5,"see @/tmp/a.png\n"))
+   assert(editor.p.text==case[1], "the message leaves omp's field: "..editor.p.text)
+  end
+  editor.p.text="-> one"
+  assert(not api.recall(follow,5,"see @/tmp/a.png") and editor.p.text=="-> one")
+  editor.p.text="existing pane draft"
  end
  do
   local getenv, fs, data = T.tern.getenv, T.tern.fs, T.tern.plugin.data

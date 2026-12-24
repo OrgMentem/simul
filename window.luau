@@ -4014,18 +4014,34 @@ local real_verbs = {
 		local last = simul.queue_next(simul.queue(tree))
 		-- omp trimmed the message when it took it (JavaScript's trim): its row
 		-- and its Edit give it without the white space at its ends.
-		local queued = Contracts.composer_body(text, 1)
+		local held = Contracts.composer_body(text, 1)
 		if last == nil or last.edit == nil then
 			return false, "omp holds no queued message"
-		elseif last.text ~= require("./lib/omp_words").queue_text(queued) then
+		elseif last.text ~= require("./lib/omp_words").queue_text(held) then
 			return false, "it is not omp's newest queued message"
 		end
+		local saved = field.text
+		-- omp merges a follow-up with a queued draft into one numbered list.
+		if not last.steer and string.match(saved, "^%s*[-=]>") ~= nil then
+			return false, "omp's field holds a queued draft: send or clear it in the pane first"
+		end
 		return attempt(function()
-			local saved = field.text
-			local now = if string.find(saved, "%S") ~= nil then queued .. "\n\n" .. saved else queued
-			local len = Ask.utf16_len(now)
 			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit", sf = field.sf })
-			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })
+			local function put_back(now: string)
+				local len = Ask.utf16_len(now)
+				cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })
+			end
+			if saved ~= "" then
+				put_back(held .. "\n\n" .. saved)
+			else
+				-- omp gives a follow-up back into an empty field as `=> text`,
+				-- a command or skill as it is; only the edit with the field's
+				-- own length applies.
+				if not last.steer then
+					put_back("=> " .. held)
+				end
+				put_back(held)
+			end
 		end)
 	end,
 	-- omp's Edit & resend on its newest user message, when that message is

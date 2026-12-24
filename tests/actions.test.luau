@@ -1693,11 +1693,11 @@ do
 	check("working send: once omp takes it, it is sent", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.2").status == "queued", show(ack_of(acks, "900.b1.1")))
 
 	-- /new drops omp's queue, and the new session's feed carries the receipts
-	-- over: only a message omp took counts.
+	-- over: one a free omp counted as taken did not arrive.
 	for _, case in {
 		{ "taken for a free omp", "taken", "free", "not_sent" },
-		{ "still held", "held", nil, "not_sent" },
-		{ "put back in the composer", "back", "composer", "not_sent" },
+		{ "still held", "held", nil, "queued" },
+		{ "put back in the composer", "back", "composer", "refused", "omp put it back in its composer" },
 		{ "taken just before /new", "taken", "message", "sent" },
 	} do
 		for _, mode in { "follow_up", "steer" } do
@@ -1715,7 +1715,7 @@ do
 			local agent = moved_ctx.agents[1]
 			agent.omp_session, agent.omp_session_file = "s15", "/x/2_s15.jsonl"
 			local got = ack_of(tick(left, moved_ctx), "900.n.1")
-			check("new session, " .. case[1] .. ", " .. mode, got.status == case[4] and (case[4] == "sent" or got.detail == "its session changed"), show(got))
+			check("new session, " .. case[1] .. ", " .. mode, got.status == case[4] and got.detail == (case[5] or (if case[4] == "not_sent" then "its session changed" else nil)), show(got))
 		end
 	end
 

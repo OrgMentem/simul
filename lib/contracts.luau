@@ -942,7 +942,7 @@ export type Reason = {
 -- (lib/ask.luau), which the card answers (act `answer`).
 -- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
 -- the open card draws again (lib/v_drawer.luau); nil without one.
-export type Dialog = { question: string, options: { string }, live: Live?, tree: any? }
+export type Dialog = { question: string, options: { string }, live: Live?, tree: any?, call: string? } -- `call`: the ask call a form store answers
 
 -- What the dialog in the pane shows now (omp 18.15, read through
 -- `cx.session:surface`). `step`: question (its options), custom (omp's own
@@ -2096,7 +2096,7 @@ export type Ui = {
 	-- `before`: the options step the field opened from (a note or Other…).
 	-- `group`: a form option's note on the card, the field (in the shown tab)
 	-- it is on (lib/form_answers.luau).
-	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, ask: string?, seed: string? }?,
+	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, ask: string?, call: string?, seed: string? }?,
 	-- A tap on a form the card could not take (no `ask` call's form for it,
 	-- or one that does not match what the pane shows): the open card says
 	-- so above the drawer's buttons while that ask (its drawer's root `id`)

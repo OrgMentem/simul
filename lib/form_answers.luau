@@ -15,7 +15,7 @@
 -- refusal keeps the store for another Submit.
 --
 -- Pure apart from `FormAnswers.source`, which the roster sets: the whole form
--- of the pane's open ask (lib/transcript.luau `Transcript.ask_form`, or the
+-- (and its call id, when the feed names it) of the pane's open ask (lib/transcript.luau `Transcript.ask_form`, or the
 -- fixture's).
 
 local C = require("./contracts")
@@ -64,6 +64,7 @@ export type State = {
 	review: Review?,
 	truth: C.Dialog?, -- the dialog the list read from the pane
 	key: string, -- the form's key (`key_of`): a new ask's form has another
+	call: string?, -- the `ask` call it answers, when the feed names it
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
 	flat: boolean?,
 }
@@ -89,7 +90,7 @@ export type TargetField = {
 export type Target = { ask: string?, tabs: { string }, fields: { TargetField } }
 
 -- The whole form of a pane's open ask, or nil (set by the roster).
-FormAnswers.source = function(_pane: number): Form.Spec?
+FormAnswers.source = function(_pane: number): (Form.Spec?, string?)
 	return nil
 end
 
@@ -428,6 +429,7 @@ function FormAnswers.dialog(state: State): C.Dialog
 	(dialog :: any).answers = true
 	-- omp's drawer as the pane last drew it (lib/v_drawer.luau).
 	dialog.tree = if state.truth ~= nil then state.truth.tree else nil
+	dialog.call = state.call
 	-- omp 19's card keeps every field in one tab (`start`), as the card shows.
 	if state.flat and dialog.live ~= nil then
 		dialog.live.all = true
@@ -578,10 +580,20 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 end
 
 -- What tells one form from another: its tabs and their text, and each field's
--- name, words, kind and options (a parse of the same `html` gives the same
+-- name, words, context, kind and options (a parse of the same `html` gives the same
 -- key).
 local function key_of(spec: Form.Spec): string
 	local parts: { string } = {}
+	local function context(blocks: { Form.Lead }?)
+		for _, block in blocks or {} do
+			table.insert(parts, block.kind)
+			table.insert(parts, block.text or "")
+			table.insert(parts, table.concat(block.items or {}, "\3"))
+			for _, row in block.rows or {} do
+				table.insert(parts, table.concat(row, "\3"))
+			end
+		end
+	end
 	for _, tab in spec.tabs do
 		table.insert(parts, tab.label)
 		table.insert(parts, table.concat(tab.texts, "\3"))
@@ -592,6 +604,8 @@ local function key_of(spec: Form.Spec): string
 			table.insert(options, option.label)
 		end
 		table.insert(parts, table.concat({ field.name, field.label, field.question, field.kind, table.concat(options, "\3") }, "\2"))
+		context(field.lead)
+		context(field.after)
 	end
 	return table.concat(parts, "\1")
 end
@@ -606,7 +620,7 @@ end
 -- A store of the form the pane shows (`dialog`, as the list read it), from the
 -- whole form; nil when the form does not match what the pane shows. The shown
 -- tab's fields start as the pane shows them, the others as the form sets them.
-function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): State?
+function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live, call: string?): State?
 	if spec == nil or #spec.tabs == 0 then
 		return nil
 	end
@@ -620,7 +634,7 @@ function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): St
 		end
 		spec = { tabs = { { label = "", fields = all, texts = spec.tabs[1].texts } }, fields = spec.fields }
 	end
-	local state: State = { spec = spec :: Form.Spec, key = key, flat = live.all == true or nil, tab = 1, fields = {}, truth = dialog }
+	local state: State = { spec = spec :: Form.Spec, key = key, call = call, flat = live.all == true or nil, tab = 1, fields = {}, truth = dialog }
 	for fi, field in (spec :: Form.Spec).fields do
 		state.fields[fi] = { pane = new_value(field), known = false }
 	end
@@ -725,8 +739,8 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			if field.kind == "one" and other then
 				table.clear(value.picks)
 			elseif field.kind == "one" and next(value.picks) == nil and not entry.pane.other then
-				-- omp cannot clear a radio: the card shows what omp keeps.
-				entry.edit = nil
+				-- omp cannot clear a radio: the card shows the pick omp keeps.
+				value.picks = table.clone(entry.pane.picks)
 			end
 		else
 			return nil
@@ -845,6 +859,12 @@ end
 -- still shows its form (also omp's note on it, or its Review); it goes once
 -- the agent no longer waits, the pane shows no dialog or another one, or the
 -- ask's form is a new one. True when a store goes.
+--
+-- One ask is told by its call id when the store and the feed both know it
+-- (omp gives the card a new root id when it describes its surface again),
+-- else by the card's root id. The feed can name the last ask for a moment
+-- after the pane shows the next: the words of an identical form are all that
+-- tell those two apart until it catches up.
 function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.List?, number?) -> C.Agent?): boolean
 	local changed = false
 	for pane, state in table.clone(states) do
@@ -852,10 +872,16 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local shown = if agent ~= nil then agent.dialog else nil
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
-		local source = FormAnswers.source(pane)
-		local was, now = ask_of(state.truth), ask_of(truth)
+		local source, call = FormAnswers.source(pane)
+		local one: boolean
+		if state.call ~= nil and call ~= nil then
+			one = state.call == call
+		else
+			local was, now = ask_of(state.truth), ask_of(truth)
+			one = was == nil or now == nil or was == now
+		end
 		local same = live ~= nil
-			and (was == nil or now == nil or was == now)
+			and one
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
 			and source ~= nil and (source == state.spec or key_of(source) == state.key)
@@ -870,6 +896,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 				read_pane(state, truth, live, false)
 			end
 			state.truth = truth
+			state.call = state.call or call
 			agent.dialog = FormAnswers.dialog(state)
 		end
 	end

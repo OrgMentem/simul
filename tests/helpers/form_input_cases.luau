@@ -116,6 +116,36 @@ function Cases.run(R)
 	end
 	R.adopt(roster, following, os.time())
 	check("an open field does not pass to the next ask", not Model.form_field_open(roster.ui, card()))
+
+	-- An equal card id, a later field worded differently: the text goes with
+	-- its form.
+	open("yes, wipe staging")
+	R.perform(roster, "text-leave", "101")
+	local other = string.gsub(HTML, "<legend>Checks to run</legend>", "<legend>Checks to run</legend><p>Delete production?</p>")
+	FA.source = function() return Form.parse(other) end
+	R.adopt(roster, copy(list), os.time())
+	R.perform(roster, "drawer-submit", "101")
+	check("text typed for a form that went is never sent", sent() == nil and roster.ui.drafts["101"].buf.text == "", sent())
+	FA.source = function() return Form.parse(HTML) end
+
+	-- Another card's field that cannot be kept now names its agent.
+	local second
+	for _, agent in list.agents do
+		if second == nil and agent.pane ~= 101 and agent.crew == nil and agent.lane == "idle" then
+			agent.state, agent.lane, agent.dialog = "waiting_input", "needs", Ask.dialog(Ask.read(json.decode(cards.start)))
+			second = agent.pane
+		end
+	end
+	open("")
+	R.perform(roster, "drawer-submit", "101")
+	R.focus(roster, FIELD)
+	TextEdit.insert(roster.ui.drafts["101"].buf, "late")
+	R.select(roster, second)
+	roster.ui.notice = nil
+	R.focus(roster, "x.a" .. second .. ".scroll.inner.ask.g3.f3.editor")
+	local said = roster.ui.notice and roster.ui.notice.text
+	check("a field another card holds back names its agent and opens it",
+		roster.ui.open == 101 and said == "The answers are on their way (" .. card().title .. ")" and roster.ui.drafts["101"].buf.text == "late", said)
 end
 
 return Cases

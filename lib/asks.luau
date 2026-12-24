@@ -279,31 +279,39 @@ function Asks.pick_key(it: Item, k: number): string?
 	return hex(it.quote .. "\0" .. o)
 end
 
--- What tells one turn from the next: when it began (`turn_started`, from the
--- transcript) and two sums of the reply's text, which tell two turns that ask
--- in the same words apart (the state time alone does not: a turn that ends
--- between two polls keeps it). A chip's act names it, so a tap that comes
--- after the card shows another turn writes nothing.
-local function turn_words(agent: C.Agent): string
+-- Two sums of a text.
+local function sums(text: string): string
 	local a, b = 0, 0
-	local text = agent.text or ""
 	for i = 1, #text do
 		local c = string.byte(text, i)
 		a = (a * 31 + c) % 4294967296
 		b = (b * 131 + c) % 4294967291
 	end
-	return string.format("%s\0%08x%08x", tostring(agent.turn_started or ""), a, b)
+	return string.format("%08x%08x", a, b)
 end
 
+-- What tells one turn's asks from another's: when the turn began
+-- (`turn_started`, from the transcript) and each request's words and options.
+-- A chip's act names it, so a tap that comes after the card asks something
+-- else writes nothing; a new message of a working agent changes neither.
 function Asks.turn_key(agent: C.Agent): string
-	return hex(turn_words(agent))
+	local parts = { tostring(agent.turn_started or "") }
+	for _, it in Asks.items(agent) do
+		table.insert(parts, it.quote)
+		for _, option in it.options or {} do
+			table.insert(parts, option)
+		end
+	end
+	return sums(table.concat(parts, "\0"))
 end
 
 -- What the bar's "done" for a sign-in names, so a tap that comes after the
--- card asks another sign-in sends nothing: the sign-in's words and its turn's
--- (`turn_words`), in hex.
+-- card asks another sign-in sends nothing: the sign-in's words, when its turn
+-- began (`turn_started`, from the transcript) and two sums of the reply's
+-- text, which tell two turns that ask in the same words apart (the state
+-- time alone does not: a turn that ends between two polls keeps it); in hex.
 function Asks.signin_key(agent: C.Agent, it: Item): string
-	return hex(table.concat({ it.quote, it.need or "", turn_words(agent) }, "\0"))
+	return hex(table.concat({ it.quote, it.need or "", tostring(agent.turn_started or ""), sums(agent.text or "") }, "\0"))
 end
 
 -- The words an answer puts in the reply; nil for an id the request does

@@ -31,6 +31,8 @@ type Hooks = {
 	commit: (roster: any, agent: any) -> boolean,
 	find_agent: (list: any, pane: number?) -> any?,
 	drop_form: (roster: any, pane: number, agent: any?) -> (),
+	blocked: (roster: any, agent: any) -> (),
+	blocked: (roster: any, agent: any) -> (),
 }
 local hooks: Hooks? = nil
 
@@ -50,7 +52,8 @@ end
 -- the card's answers before anything acts on card `pane`. A caller that opens a
 -- field passes `any`: another card's field goes too. The field (`key`, `group`)
 -- of `pane` stays open. False when its text could not be kept (the answers are
--- on their way, a paste is gone): the caller stops.
+-- on their way, a paste is gone): the caller stops, and the card of another
+-- pane's such field opens (`blocked`).
 function Drawer.commit_open(roster: any, pane: number, key: string?, group: number?, any: boolean?): boolean
 	local held = roster.ui.answer_input
 	if held == nil or (held.pane ~= pane and not any) or (held.pane == pane and held.key == key and held.group == group) then
@@ -61,7 +64,11 @@ function Drawer.commit_open(roster: any, pane: number, key: string?, group: numb
 		return true
 	end
 	(hooks :: Hooks).commit(roster, agent)
-	return not Model.form_field_open(roster.ui, agent)
+	local kept = not Model.form_field_open(roster.ui, agent)
+	if not kept and held.pane ~= pane then
+		(hooks :: Hooks).blocked(roster, agent)
+	end
+	return kept
 end
 
 -- The dialog the pane shows (a form store's truth, else the list's own).

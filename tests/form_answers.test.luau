@@ -192,7 +192,12 @@ do
 		FormAnswers.apply(blank, { field = 1, text = "" })
 		local channel = ((FormAnswers.dialog(blank).live :: C.Live).fields or {})[1]
 		check("other: a radio's Other erased shows the pick omp keeps",
-			channel.picked[1] == true and channel.own == nil and #FormAnswers.target(blank).fields == 0)
+			channel.picked[1] == true and channel.own == nil)
+		FormAnswers.apply(blank, { field = 1, note = 1, text = "after the freeze" })
+		FormAnswers.apply(blank, { field = 1, text = "nightly" })
+		FormAnswers.apply(blank, { field = 1, text = "" })
+		local sent = FormAnswers.target(blank).fields[1]
+		check("other: erasing Other keeps the note on an option", sent ~= nil and sent.notes["1"] == "after the freeze" and sent.picks[1] == 1)
 	else
 		check("other: a store starts", false)
 	end
@@ -209,23 +214,38 @@ do
 		tree.id ..= suffix
 		return made
 	end
-	local function after(next_dialog: C.Dialog, next_intro: string): boolean
+	local function after(next_dialog: C.Dialog, next_intro: string, first_call: string?, next_call: string?): boolean
 		local first = shown("")
 		local source = form("Delete the staging database?")
-		FormAnswers.source = function() return source end
-		local state = assert(FormAnswers.start(source, first, first.live :: C.Live))
+		local call = first_call
+		FormAnswers.source = function() return source, call end
+		local state = assert(FormAnswers.start(source, first, first.live :: C.Live, call))
 		FormAnswers.apply(state, { field = 2, pick = 1 })
 		local agent = { pane = 5, state = "waiting_input", dialog = first } :: any
 		local states = { [5] = state }
-		source = form(next_intro)
+		source, call = form(next_intro), next_call
 		agent.dialog = next_dialog
 		FormAnswers.sync(states, { agents = { agent } } :: any, function() return agent end)
 		return states[5] == nil
 	end
 	check("sync: a new ask's card drops the edits", after(shown("-next"), "Delete the staging database?"))
+	check("sync: the same call keeps the edits when the card's id moves", not after(shown("-next"), "Delete the staging database?", "one", "one"))
+	check("sync: another call drops the edits on an equal card", after(shown(""), "Delete the staging database?", "one", "two"))
 	local bare = shown("")
 	bare.tree = nil
 	check("sync: a card with no tree is told by its words", after(bare, "Delete the production database?"))
+	local function code(command: string): any
+		return (Form.parse('<form><fieldset><legend>Pick one</legend><label><input type="radio" name="a" value="x"> X</label></fieldset><fieldset><legend>Run</legend><pre>' .. command .. '</pre><label><input type="radio" name="b" value="y"> Y</label></fieldset></form>'))
+	end
+	local first = shown("")
+	local state = FormAnswers.start(code("rm staging"), first, first.live :: C.Live)
+	if state ~= nil then
+		FormAnswers.source = function() return code("rm production") end
+		local agent = { pane = 5, state = "waiting_input", dialog = first } :: any
+		local states = { [5] = state }
+		FormAnswers.sync(states, { agents = { agent } } :: any, function() return agent end)
+		check("sync: a field's code tells two forms apart", states[5] == nil)
+	end
 end
 
 T.done()

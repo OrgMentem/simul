@@ -1666,7 +1666,22 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
 	if next(roster.forms) ~= nil then
+		local field = ui.answer_input
+		local open = field ~= nil and roster.forms[field.pane] ~= nil
 		require("./lib/form_answers").sync(roster.forms, list, find_agent)
+		-- A field of a form that went takes its text with it: the next ask
+		-- never gets it.
+		if field ~= nil and open and roster.forms[field.pane] == nil then
+			local draft = ui.drafts[tostring(field.pane)]
+			if draft ~= nil then
+				TextEdit.set(draft.buf, "")
+				draft.buf.pastes = nil
+			end
+			ui.answer_input = nil
+			if ui.editing == field.pane then
+				leave_editor(roster)
+			end
+		end
 	end
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
@@ -4590,7 +4605,8 @@ local function form_store(roster: Roster, agent: C.Agent): any?
 		notice(roster, "Answer this form in its pane")
 		return nil
 	end
-	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
+	local spec, call = FormAnswers.source(agent.pane)
+	local state = FormAnswers.start(spec, dialog, live, call)
 	if state ~= nil then
 		roster.forms[agent.pane] = state
 		roster.ui.form_refused = nil
@@ -4612,7 +4628,8 @@ end
 -- Submit with no error the card can see: the fields the card changed go as
 -- one `answer` record (`payload.form`), which the window brings into omp's
 -- form before it presses Submit (lib/actions.luau `act_form`). The card shows
--- them on their way until omp's form goes, or a refusal drops the store.
+-- them on their way until omp's form goes; a refusal with errors on omp's
+-- fields drops the store.
 local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil then
@@ -5295,7 +5312,7 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
 		seed = draft.buf.text
 	end
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed }
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, call = dialog.call, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed }
 	open_field(roster, agent)
 end
 
@@ -5363,7 +5380,7 @@ local function answer_note(roster: Roster, value: string?)
 		-- The field opens with the option's note, as omp's own note editor does.
 		local buf = Reply.draft(roster.ui, agent, os.time()).buf
 		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
-		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, call = dialog.call, ask = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
 		open_field(roster, agent)
 		return
 	end
@@ -8533,7 +8550,7 @@ end
 -- The whole form of a pane's open ask, which the cards' own answers to it
 -- start from (lib/form_answers.luau): the transcript's ask call, or the
 -- fixture's.
-require("./lib/form_answers").source = function(pane: number): any
+require("./lib/form_answers").source = function(pane: number): (any, string?)
 	if fixture.enabled then
 		return fixture.ask_form(pane)
 	end
@@ -8549,6 +8566,15 @@ end
 
 -- What the controls of omp's drawer in the open card call (lib/drawer.luau).
 require("./lib/drawer").wire({
+	-- Another card's field could not be kept: that card opens, and the line
+	-- that said why names its agent.
+	blocked = function(roster, agent)
+		local said = roster.ui.notice
+		select_pane(roster, agent.pane)
+		if said ~= nil then
+			notice(roster, said.text .. " (" .. agent.title .. ")")
+		end
+	end,
 	perform = perform,
 	form_change = form_change,
 	send_answer = send_answer,

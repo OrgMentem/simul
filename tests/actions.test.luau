@@ -3621,11 +3621,11 @@ do
 	local ctx = make_ctx(world)
 	local acks = cycle(box({
 		rec("900.b1.1", "interrupt", { pane = 5, identity = identity(5), at = NOW - C.TIME.action_expiry_s - 1 }),
-		rec("900.b1.2", "interrupt", { pane = 6, identity = identity(6), at = NOW - C.TIME.action_expiry_s }),
+		rec("900.b1.2", "close", { pane = 6, identity = identity(6), at = NOW - C.TIME.action_expiry_s }),
 	}), nil, ctx)
 	check("expiry: an old record is refused as expired", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "expired", show(ack_of(acks, "900.b1.1")))
 	check("expiry: an expired record has no effect", count(world, "interrupt", 5) == 0)
-	check("expiry: a record at the limit still runs", ack_of(acks, "900.b1.2").status == "done" and count(world, "interrupt", 6) == 1)
+	check("expiry: a record at the limit still runs", ack_of(acks, "900.b1.2").status == "done" and count(world, "stop", 6) == 1)
 
 	Actions.reset()
 	world = new_world()
@@ -4135,6 +4135,34 @@ do
 	check("rewound: the send that stands for the prompt says so", by_pane[5] ~= nil and by_pane[5].rewound == "14:0a1b2c3d" and by_pane[5].resend == nil, show(by_pane[5]))
 	check("rewound: another send does not", by_pane[6] ~= nil and by_pane[6].rewound == nil, show(by_pane[6]))
 	check("rewound: a resend's edit tells the verb to check the rewind", by_pane[7] ~= nil and by_pane[7].rewound == "15:0a1b2c3d" and by_pane[7].resend == true, show(by_pane[7]))
+end
+
+do
+	-- A record its block gave up on does not run late.
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(81, "idle", 100, { program = "omp" }), row(82, "working", 100, { program = "omp" }) })
+	local toasts, copied = {}, {}
+	ctx.toast = function(_cx, title, detail) table.insert(toasts, title .. ": " .. detail) end
+	ctx.copy = function(_cx, text) table.insert(copied, text) end
+	local function resume(id, age)
+		return rec(id, "resume", { at = NOW - age, payload = { cwd = CWD, file = "/s/a.jsonl", text = "Go on." } })
+	end
+	local acks = cycle(box({
+		rec("900.b1.1", "edit-turn", { pane = 81, identity = identity(81), payload = { text = "Go" }, at = NOW - 20 }),
+		resume("900.b1.2", 90),
+		resume("900.b1.3", C.TIME.action_expiry_s + 1),
+		rec("900.b1.4", "interrupt", { pane = 82, identity = identity(82, "working"), at = NOW - 40 }),
+		rec("900.b1.5", "answer", { pane = 81, identity = identity(81, "waiting_input"), payload = { option = 1 }, at = NOW - 90 }),
+	}), nil, ctx)
+	for i = 1, 5 do
+		local ack = ack_of(acks, "900.b1." .. i)
+		check("late: record " .. i .. " is refused", ack.status == "refused" and ack.detail == "it waited too long", show(ack))
+	end
+	check("late: nothing ran", count(world, "edit_turn") == 0 and count(world, "open") == 0 and count(world, "interrupt") == 0 and count(world, "event") == 0)
+	check("late: a resume's message goes to the clipboard", #copied == 2 and copied[1] == "Go on." and #toasts == 2 and string.find(toasts[1], "clipboard", 1, true) ~= nil, show(toasts))
+	cycle(box({ resume("900.b1.6", 20) }), nil, ctx)
+	check("late: a resume in time still opens", count(world, "open") == 1)
 end
 
 T.done()

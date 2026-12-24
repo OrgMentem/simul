@@ -950,6 +950,32 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return launch(cx, ctx, cwd, prompt, options, nil)
 end
 
+-- How old an edit's record may be: its block gives up WAKE_S and its own 15 s
+-- after the send (roster.luau), or those 15 s alone when it saw the pane
+-- awake.
+local EDIT_WAKE_S = 50
+local EDIT_LOOK_S = 8
+
+-- A record its block has given up on must not run late: omp would rewind
+-- after the card said it did not, a second resume would open the same session
+-- file, a stop would land after `The turn did not stop`, and a late answer
+-- would go before the one you gave next. The age (s) is just under the
+-- block's own limit. Nil: no limit but
+-- TIME.action_expiry_s.
+local function late_after(record: C.Action): number?
+	local act = record.act
+	if act == "resume" then
+		return C.TIME.resume_wait_s - 5
+	elseif act == "interrupt" then
+		return C.TIME.stop_wait_s - 5
+	elseif act == "answer" then
+		return C.TIME.receipt_timeout_s - 5
+	elseif act == "edit-turn" then
+		return if record.payload ~= nil and record.payload.wake == true then EDIT_WAKE_S else EDIT_LOOK_S
+	end
+	return nil
+end
+
 -- A resumed session's message that cannot reach omp: on the clipboard, whole,
 -- and the toast's words that say so ("" with no message or no clipboard).
 local function give_back(cx: any, ctx: Ctx, text: string?): string
@@ -1983,13 +2009,8 @@ local function needs_wake(cx: any, record: C.Action, ctx: Ctx): boolean
 	return agent.sleep == "asleep" or (agent.state == "idle" and ctx.verbs.unsure(cx, agent.pane, ctx.now))
 end
 
--- How old a record may be when its wake ends (s): each limit that applies.
--- An edit's block gives up WAKE_S and its own 15 s after the send
--- (roster.luau), or those 15 s alone when it saw the pane awake (`unsure`).
--- A block takes a record of another window as unanswered after
--- TIME.list_stale_s.
-local EDIT_WAKE_S = 50
-local EDIT_LOOK_S = 8
+-- How old a record of another window may be when its wake ends (s): its block
+-- takes it as unanswered after TIME.list_stale_s.
 local REMOTE_WAKE_S = C.TIME.list_stale_s - 5
 
 -- One look at a record's wake: nil while it goes on, else the record's ack.
@@ -2127,10 +2148,23 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		local ack: C.Ack?
 		-- A long text waits in a file beside the outbox (lib/spill.luau).
 		local full, gone = Spill.load(record, ctx.read, ctx.data or "")
-		if ctx.now - record.at > C.TIME.action_expiry_s then
+		-- A record already at work (a wait, a form, a wake) has its own limits.
+		local late = late_after(record)
+		if late ~= nil and (ctx.now - record.at <= late or waits[record.id] ~= nil or forms[record.id] ~= nil or wakes[record.id] ~= nil) then
+			late = nil
+		end
+		-- An expired resume is late too: its message goes to the clipboard.
+		if ctx.now - record.at > C.TIME.action_expiry_s and record.act ~= "resume" then
 			ack = make_ack(ctx, "refused", "expired")
 		elseif full == nil then
 			ack = make_ack(ctx, "failed", gone)
+		elseif late ~= nil then
+			local why = "it waited too long"
+			if full.act == "resume" and ctx.toast ~= nil then
+				local text = if full.payload ~= nil and type(full.payload.text) == "string" and trim(full.payload.text) ~= "" then full.payload.text else nil
+				ctx.toast(cx, "Simul could not resume a session", why .. give_back(cx, ctx, text))
+			end
+			ack = make_ack(ctx, "refused", why)
 		elseif ctx.listed == false and (full.identity ~= nil or full.act == "restart" or full.act == "read") then
 			-- A window half that just loaded has no list yet, so every agent
 			-- would read as gone: a send right after a release was refused as

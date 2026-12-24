@@ -560,6 +560,7 @@ local function read_agent(v: any): C.Agent?
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
 		cancelled = (C.read_report({ reports_to = "user", at = 0, cancelled = t.cancelled }) :: C.Report).cancelled,
+		turn_reason = if type(t.turn_reason) == "string" and KINDS[t.turn_reason] then t.turn_reason :: C.ReasonKind else nil,
 		prompt_sender = num(t.prompt_sender),
 		user_prompt_at = num(t.user_prompt_at),
 		crew = num(t.crew),

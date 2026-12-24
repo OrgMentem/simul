@@ -410,10 +410,13 @@ end
 
 -- Whether the live parent `p` no longer waits on its idle worker `a`: it
 -- neither works nor waits, ended its turn with a done report (no reason,
--- `done` or `finished`), and no message between them is open.
+-- `done` or `finished`), and no message between them is open. A dismissed
+-- parent has no reason on its row, so `turn_reason` says how its turn ended;
+-- a row without one (an older version's) does not release.
 local function finished(p: C.Agent, a: C.Agent, edges: { SavedEdge }): boolean
 	if busy(p) then return false end
-	local why = if p.reason ~= nil then p.reason.kind else nil
+	local why = if p.reason ~= nil then p.reason.kind else p.turn_reason
+	if why == nil and p.dismissed then return false end
 	if why ~= nil and why ~= "done" and why ~= "finished" then return false end
 	for _, e in edges do
 		if (e.from == p.pane and e.to == a.pane) or (e.from == a.pane and e.to == p.pane) then return false end
@@ -752,6 +755,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
+			turn_reason = if f.reason then f.reason.kind else "done",
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
 			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,

@@ -832,6 +832,7 @@ function WModel.build(input: Input): C.List?
 		if lane == "needs" then
 			row.reason = reason_of(agent, facts, d.need, live)
 		end
+		row.turn_reason = (row.reason or reason_of(agent, facts, nil, nil)).kind
 		if agent.state == "waiting_input" then
 			row.dialog = live or d.dialog
 			-- A prompt without a readable dialog can still have a question in
@@ -1074,7 +1075,7 @@ function WModel.key(list: C.List): string
 			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
 		end
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
-		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_reason) }, "\1"))
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage

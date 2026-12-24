@@ -1113,4 +1113,11 @@ do
 	end
 end
 
+-- The turn's reason kind reaches a merged window's list, in any lane.
+do
+	local list = list_of({ agent(1, "idle", "idle", NOW, { dismissed = true, turn_reason = "asks" }) })
+	local read = Model.read(list) :: C.List
+	check("a row keeps its turn's reason kind", read.agents[1].turn_reason == "asks", tostring(read.agents[1].turn_reason))
+end
+
 T.done()

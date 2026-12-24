@@ -1173,4 +1173,31 @@ do
 	check("the change key holds effort_configured", by_setting("auto") ~= by_setting("high"))
 end
 
+-- Released workers (CONTEXT.md): a lead whose turn did not end with a done
+-- report keeps its worker, also once you dismiss or snooze it off the needs lane.
+do
+	local function crew(kind: string, extra: { [string]: any }): C.Agent
+		local lead = { omp_session = "lead", turn_started = NOW - 150 }
+		for key, value in extra do
+			(lead :: any)[key] = value
+		end
+		local list = build({
+			finished(1, NOW - 100, lead),
+			mk(2, "idle", NOW - 200, { omp_session = "w1", reports_to = "parent",
+				lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "x", at = 1 } }),
+		}, { [1] = tf({ turn_at = NOW - 100, turn_started = NOW - 150, reason = { kind = kind, source = "classifier" } }) })
+		return find(list, 2)
+	end
+	local ways: { [string]: { [string]: any } } = {
+		dismissed = { dismissed = true, dismissed_at = NOW - 5 },
+		snoozed = { dismissed = true, dismissed_at = NOW - 5, snoozed = true },
+	}
+	for way, extra in ways do
+		local row = crew("asks", extra)
+		check("a " .. way .. " lead with a question keeps its worker", row.released == nil and row.unreported == nil,
+			"released " .. tostring(row.released))
+		check("a " .. way .. " lead with a done report releases its worker", crew("done", extra).released == true)
+	end
+end
+
 T.done()

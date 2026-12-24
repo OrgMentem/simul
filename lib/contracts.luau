@@ -1280,6 +1280,9 @@ export type Agent = {
 	prompt_env: PromptEnv?,
 	start_irc: IrcStart?, -- omp message that began this turn, independent of Simul routing
 	steers: { PromptEnv }?, -- TurnFacts.steers: messages that came into this turn, not its sender's
+	-- How the agent's turn ended (its reason's kind), in any lane: a dismissed
+	-- agent has no `reason` (Links.released).
+	turn_reason: ReasonKind?,
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	reported: string?, -- the id of this turn's reply that its turn sender took, kept for the whole turn (Links.prepare)

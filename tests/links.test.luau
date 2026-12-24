@@ -1002,4 +1002,12 @@ do
 	check("a ledger that names no moved pane is the same value", L.move(ledger, { [9] = 10 }) == ledger)
 end
 
+-- A dismissed parent's row without its turn's reason kind (a window of an
+-- older version wrote it) does not say how the turn ended: nothing is released.
+do
+	local lead = agent(1, "idle", 10, "LEAD"); lead.dismissed = true
+	local wk = spawned(agent(2, "idle", 10, "WK"), 1)
+	check("a dismissed parent of unknown outcome keeps its worker", not L.released(wk, { [1] = lead, [2] = wk }, {}))
+end
+
 T.done()

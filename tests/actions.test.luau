@@ -622,7 +622,7 @@ do
 		for k, v in extra or {} do record.payload[k] = v end
 		local acks, _, ids = Actions.handle(nil, roundtrip(box({ record })), nil, ctx)
 		if at_dispatch ~= nil then ctx.agents[1].omp_session_file = at_dispatch end
-		if at_read ~= nil then world.fresh[5] = { state = "idle", cwd = ctx.agents[1].cwd, omp_session_file = at_read } end
+		if at_read ~= nil then world.fresh[5] = { state = "idle", cwd = ctx.agents[1].cwd, session = ctx.agents[1].session, omp_session_file = at_read } end
 		acks = roundtrip((Actions.dispatch(nil, roundtrip(acks), ctx, ids)))
 		return ack_of(acks, "900.s.1"), count(world, "ask")
 	end

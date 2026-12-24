@@ -1285,13 +1285,12 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- only source: it catches `/shake`, which sends no event. An older
 			-- extension wrote the context only on an event or its 60 s
 			-- heartbeat (probe, omp 18.20.0, 2026-11-13: omp's line at 31.7 %
-			-- while the feed still said 72.3 %), so for it omp's own meter, read
-			-- in the last two rounds, still beats the feed.
-			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
+			-- while the feed still said 72.3 %), so for it omp's own meter, as
+			-- last read, still beats the feed.
 			if feed_context ~= nil and feed_context.polled then
 				agent.context = feed_context
 			else
-				agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
+				agent.context = if held and held.context then held.context else feed_context
 			end
 			if held then held.shown = agent.context end
 			-- The feed says whether the composer is empty (§4.14); the ghost

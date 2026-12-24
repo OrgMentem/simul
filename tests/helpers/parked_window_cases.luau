@@ -228,6 +228,18 @@ function reads(api)
 	end
 	check("a pane that waits for its rewound prompt is read at every poll", every)
 	Rewound.forget(1)
+	-- An older extension's feed does not poll usage: omp's own meter, read some
+	-- rounds ago, still beats it.
+	local turns = { panes = { ["2"] = { feed = { updated_at = os.time(), context = { percent = 72, window = 200000 } } } } }
+	local steady = true
+	for _ = 1, 6 do
+		T.ms += 3000
+		list = {}
+		for i = 1, n do table.insert(list, agent(i)) end
+		api.contexts(cx, list, turns)
+		steady = steady and list[2].context ~= nil and list[2].context.value == 0.42
+	end
+	check("an old feed writer does not make the meter change between two values", steady)
 	T.ms += 3000
 	local asleep = agent(1, "asleep")
 	api.contexts(cx, { asleep }, nil)

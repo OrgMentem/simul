@@ -1584,22 +1584,27 @@ local function commit_typed(st, sheet, only)
 	return #typed.ops
 end
 
--- The fields whose typed values `op` writes keep their text after the person
--- closes its question. The next close of the sheet drops those, unless typed
--- over, and does not ask about them again.
-local function decline(sheet, op)
-	if op.kind == "batch" then
-		for _, step in op.ops do decline(sheet, step) end
-		return
+-- After the person closes the question of `op`, the fields whose values could
+-- lift the deny keep their text. The next close of the sheet drops those,
+-- unless typed over, and does not ask about them again. The other values of a
+-- batch are not what the person refused: they still apply.
+local function decline(st, sheet, op)
+	local steps = if op.kind == "batch" then op.ops else { op }
+	local tree = J.copy(st.snap.reg.tree)
+	for _, step in steps do
+		if #steps > 1 then
+			local before = parse(tree, st.home)
+			if not Edits.apply(tree, step, st.home) or not can_lift(st, before, parse(tree, st.home)) then continue end
+		end
+		local key = if step.kind == "rename" then "field"
+			elseif step.kind == "folder" or step.kind == "logo" then step.kind
+			elseif step.kind == "auto_add" then "auto"
+			elseif step.kind == "list_item" and step.on then "item:" .. step.list
+			else nil
+		if key == nil then continue end
+		sheet.declined = sheet.declined or {}
+		sheet.declined[key] = sheet_buf(sheet, key).text
 	end
-	local key = if op.kind == "rename" then "field"
-		elseif op.kind == "folder" or op.kind == "logo" then op.kind
-		elseif op.kind == "auto_add" then "auto"
-		elseif op.kind == "list_item" and op.on then "item:" .. op.list
-		else nil
-	if key == nil then return end
-	sheet.declined = sheet.declined or {}
-	sheet.declined[key] = sheet_buf(sheet, key).text
 end
 
 local function drop_declined(sheet)
@@ -1885,7 +1890,7 @@ function Mode.act(st, act, value, ev)
 			return
 		end
 		if sheet and sheet.kind == "confirm" and sheet.job.back and sheet.job.control ~= "undo" then
-			decline(sheet.job.back, sheet.job.op)
+			decline(st, sheet.job.back, sheet.job.op)
 		end
 		st.sheet = if sheet and sheet.kind == "confirm" then sheet.job.back else nil
 		if st.sheet then st.sheet.focus = nil end

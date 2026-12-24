@@ -1227,6 +1227,23 @@ function Cases.run(R)
 	persist()
 	check("and applies the other typed values", st.sheet == nil and read().spheres[1].projects_folder == "/test/one"
 		and table.find(read().lists["client data"].items, "skill:kept") ~= nil)
+
+	-- One close writes an item and a folder: the question is about the folder.
+	for _, case in { { "mcp:slack", "/test/one" }, { "mcp:teams", "~/elsewhere" } } do
+		local item, folder = case[1], case[2]
+		act("sph:edit", "held")
+		type_over("add", item)
+		type_over("folder", "~/elsewhere")
+		act("sph:cancel")
+		check("a close that would lift a deny asks for " .. item, st.sheet.kind == "confirm" and pending == nil)
+		act("sph:cancel")
+		type_over("folder", folder)
+		act("sph:cancel")
+		check("the item typed beside the refused folder is written: " .. item, pending ~= nil)
+		persist()
+		check("and the folder stays: " .. item, st.sheet == nil and read().spheres[1].projects_folder == "/test/one"
+			and table.find(read().lists["client data"].items, item) ~= nil)
+	end
 end
 
 return Cases

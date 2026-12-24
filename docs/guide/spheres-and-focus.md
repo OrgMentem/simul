@@ -105,7 +105,7 @@ holds new projects. It also supplies the sphere's own bundle if it contains
 - If an edit might lift a deny, **Allow again?** lists the affected lists
   and projects. Simul [checks what it knows and asks when it is not sure](../reference/limits.md#edit-spheres).
   Close the question to keep the deny in place. When you then close the sheet,
-  Simul drops the typed values that the question was about and applies the rest.
+  Simul drops the typed values that could open that access and applies the rest.
 - After **Delete**, **Undo** restores the sphere with its references.
 - The Undo steps outlive a reload of Simul, and every Edit spheres shares
   them. A finished folder move ends the steps made before it. Undo refuses a

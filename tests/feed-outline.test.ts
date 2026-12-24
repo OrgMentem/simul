@@ -70,7 +70,7 @@ const ctx = {
 		// omp itself puts a rewound user message in an empty composer.
 		const message = target.message as { role?: string; content?: unknown } | undefined;
 		if (typedMeanwhile) editor = typedMeanwhile;
-		if (ompFills && message?.role === "user" && !editor.trim()) editor = String(message.content);
+		if (ompFills && message?.role === "user" && !editor.trim()) editor = String(message.content).replace(/agent:\/\/(\w+)/g, "$1"); // a link shows by its label
 		return { cancelled: false };
 	},
 	setTimeout(fn: () => void, ms: number) { const id = ++serial; timers.set(id, { fn, ms }); return id; },
@@ -348,6 +348,12 @@ try {
 	assert.deepEqual([answer.ok, answer.gave, answer.kept, editor], [true, undefined, undefined, ""]);
 	ompFills = false;
 	console.log("ok   shortcut: a rewind to another sender's message leaves the composer empty");
+
+	const linked = add({ type: "message", message: { role: "user", content: envelope("W").replace("All done.", "All done, see agent://Worker."), attribution: "agent" } });
+	ompFills = true;
+	await ask({ target: linked, last: linked });
+	ompFills = false;
+	assert.equal(editor, "", "also when omp shows a link in it by its label");
 
 	// What you type while omp redraws stays: only the message's own text goes.
 	const late = add({ type: "message", message: { role: "user", content: envelope("V"), attribution: "agent" } });

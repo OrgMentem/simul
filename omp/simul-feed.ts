@@ -5962,9 +5962,14 @@ export default function simulFeed(pi: FeedApi) {
 		}
 		// Only a message of yours comes back. omp itself puts any user-role
 		// message in an empty composer: another sender's leaves it, and only
-		// that text goes, not what you typed meanwhile.
+		// that text goes, not what you typed meanwhile. omp shows a link in the
+		// text by its label, so an envelope's own id names the message.
 		const mine = isUserEntry(entry) && otherSender(obj(entry?.message)) === undefined;
-		if (!mine && isUserEntry(entry) && !kept && ctx.ui?.getEditorText?.() === partsText(obj(entry?.message)?.content)) ctx.ui?.setEditorText?.("");
+		if (!mine && isUserEntry(entry) && !kept) {
+			const filled = ctx.ui?.getEditorText?.() ?? "", theirs = partsText(obj(entry?.message)?.content);
+			const id = promptEnv(theirs)?.id;
+			if (id === undefined ? filled === theirs : filled.startsWith(`[simul_message id: ${id};`)) ctx.ui?.setEditorText?.("");
+		}
 		const gave = mine ? partsText(obj(entry?.message)?.content) : undefined;
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);

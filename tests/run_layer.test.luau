@@ -378,7 +378,7 @@ do
 	local started, checked = "checks 0 opened 0 toasts 0 started 1", "checks 1 opened 1 toasts 1 started 0"
 	for _, dev_addr in {
 		"site.example:80", "203.0.113.7:8000", "127.0.0.1@site.example", "10.site.example:80", "127.0.0.1.site.example",
-		"site.local.example", "0177.0.0.1:8000", "0x7f.0.0.1:8000", "2130706433:8000", "172.32.0.1:80", "100.128.0.1:80",
+		"site.local.example", "0177.0.0.1:8000", "0x7f.0.0.1:8000", "2130706433:8000", "0x7f000001:8000", "[0:0:0:0:0:ffff:0:1]:80", "172.32.0.1:80", "100.128.0.1:80",
 		"[2001:db8::1]:80", "[::ffff:203.0.113.7]:80", "site.example\\@127.0.0.1", "{site.example,127.0.0.1}:80",
 	} do
 		local got = run_site(dev_addr, "mkdocs serve")
@@ -387,6 +387,7 @@ do
 	for _, dev_addr in {
 		"localhost:8000", "127.0.0.1:8100", "0.0.0.0:8000", "10.1.2.3:8000", "172.16.0.9:8000", "172.31.255.1:80",
 		"100.64.0.1:8000", "169.254.3.4:8000", "[::1]:8000", "[::]:8000", "[fd12:3456::1]:8000", "[fe80::1]:8000", "Studio.local:8000",
+		"docs.localhost:8000", "studio:8000", "[0:0:0:0:0:0:0:1]:8000",
 	} do
 		local got = run_site(dev_addr, "mkdocs serve")
 		check("start: a configured address on this machine or network is checked: " .. dev_addr, got == checked and calls[#calls][#calls[#calls]] == "http://" .. dev_addr .. "/", got)

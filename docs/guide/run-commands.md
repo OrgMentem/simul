@@ -99,7 +99,7 @@ empty the first server's site.
 
 A `dev_addr` in `mkdocs.yml` or `zensical.toml` comes from the repository, so
 Simul checks it only if it names this machine or a private network:
-`localhost`, a `.local` name, or a loopback, unspecified, private,
+a name without a dot, a `.localhost` or `.local` name, or a loopback, unspecified, private,
 carrier-grade NAT or link-local IP address. For any other host, Simul starts
 the command without a check. An address that you give the command with `-a` or
 `--dev-addr` is always checked.

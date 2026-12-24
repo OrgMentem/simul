@@ -204,7 +204,9 @@ end
 -- `text` with its relative link and image destinations made full paths under
 -- `cwd` (a `Code.folder`), so the card draws the pictures and opens the
 -- files the agent's own pane does. Reference definitions (`[a]: docs/a.md`)
--- count; fences and code spans stay as written. A path shown as text
+-- count; fences (`lib/md_fence.luau`) and code spans stay as written. An
+-- indented code block is rewritten: telling one from a list's text takes a
+-- whole Markdown parser. A path shown as text
 -- (`` `lib/a.luau:3` ``) keeps Tern's pane folder: rewriting it would change
 -- what the card shows. Text with no destination is returned as is.
 function Code.paths(text: string, cwd: string?): string
@@ -213,13 +215,36 @@ function Code.paths(text: string, cwd: string?): string
 		return text
 	end
 	local base = folder_base(cwd :: string)
-	local fenced = false
-	return (string.gsub(text, "[^\n]+", function(line: string): string
-		if string.find(line, "^%s*```") ~= nil or string.find(line, "^%s*~~~") ~= nil then
-			fenced = not fenced
-			return line
+	local fence: string?, containers: { number }?
+	-- An indented fence is a list item's, or text of an indented block: it
+	-- also ends at a line indented less than it (`deep`).
+	local deep = 0
+	return (string.gsub(text, "()([^\n]+)", function(pos: number, line: string): string
+		-- `gsub` passes over empty lines: two line ends before this one.
+		if containers and pos > 2 and string.byte(text, pos - 2) == 10 and table.find(containers, 0) then
+			fence = nil -- a blank line ends a quote
 		end
-		if fenced then
+		if fence then
+			-- A fence at the margin closes as Markdown says. For any other,
+			-- its own column is unsure: any indent and quote markers close it,
+			-- and the text after it counts as prose.
+			local closed = if containers == nil and deep == 0 then Fence.closes(line, 1, fence)
+				else string.find(line, "^[ \t>]*" .. fence .. string.sub(fence, 1, 1) .. "*[ \t\r]*$") ~= nil
+			if closed then
+				fence = nil
+				return line
+			end
+			local at = Fence.body(line, containers)
+			local word = if at then string.find(line, "%S", at) else nil
+			if at and (word == nil or word - at >= deep) then
+				return line
+			end
+			fence = nil
+		end
+		local run, parents = Fence.open(line)
+		if run then
+			local at = Fence.body(line, parents) or 1
+			fence, containers, deep = run, parents, (string.find(line, "%S", at) or at) - at
 			return line
 		end
 		-- A definition only when nothing but a quoted title follows: `[Note]: see

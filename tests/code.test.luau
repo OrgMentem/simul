@@ -93,6 +93,32 @@ check("fences and code spans keep their text; prose beside them resolves",
 check("a folder with a space takes the angle form; no folder changes nothing",
 	Code.paths("![a](x.png) [b](<y z.md>)", "/my dir") == "![a](</my dir/x.png>) [b](</my dir/y z.md>)"
 		and Code.paths("![a](x.png)", nil) == "![a](x.png)" and Code.paths("![a](x.png)", "rel") == "![a](x.png)")
+local untouched = {
+	"> ```sh\n> echo '[a](x.md)'\n> ```",
+	"````md\n```\n[a](x.md)\n```\n````",
+	"> ~~~\n> [a](x.md)",
+	"- ```sh\n  [a](x.md)\n\n  [b](y.md)\n  ```",
+}
+for i, sample in untouched do
+	check("fenced code is not rewritten: sample " .. i, Code.paths(sample, base) == sample)
+end
+for i, sample in {
+	"- ```sh\n  ls\n  ```\n[a](x.md)",
+	"> ```\n> ls\n\n> [a](x.md)",
+	"9. a\n   more\n10. b\n\n    See [a](x.md)",
+	"1. s\n\n   ```sh\n   ls\n    ```\n\n   See [a](x.md)",
+	"> - a\n>\n>     ```sh\n>     ls\n>     ```\n>\n> See [a](x.md)",
+	"- a\n\n  ```sh\n  ls\n\nSee [a](x.md)",
+	">     ```\n>\n> See [a](x.md)",
+	"```python\ndef f():\n    \"\"\"Example:\n    ```\n    f()\n    ```\n    \"\"\"\n```\n\nSee [a](x.md)",
+	"```yaml\nbody: |\n    ```sh\n    ls\n    ```\n```\n\nSee [a](x.md)",
+} do
+	check("prose after fenced code is rewritten: " .. i, Code.paths(sample, base) == (string.gsub(sample, "%(x%.md%)", "(/Users/me/proj/x.md)")))
+end
+local markers = string.rep("- ", 20000)
+local from = os.clock()
+check("thousands of list markers on one line read fast",
+	Code.paths(markers .. "[a](x.md)", base) == markers .. "[a](/Users/me/proj/x.md)" and os.clock() - from < 1)
 check("a cut card still resolves its paths", U.md("[a](x.md)", nil, "/repo", true).c[1].p.text == "[a](/repo/x.md)")
 check("the picture files of a text are its image paths, each once, without addresses, inline data and plain links",
 	table.concat(Code.pictures("![a](/a.gif) ![b](</my dir/b.png> \"t\") ![a](/a.gif) [c](/c.md)\n<img alt=\"x\" src=\"/d.png\" width=\"4\"> <IMG SRC='~/e.png'>"

@@ -463,7 +463,8 @@ describe("anchors", () => {
 			fs.writeFileSync(path.join(mount, "notes/a.md"), "");
 			fs.writeFileSync(path.join(plain, "a.md"), "");
 			// A placement of the source still applies, also to a file in it.
-			for (const p of ["notes", "notes/a.md"]) expect(projectFacts(path.join(mount, p)).project_keys).toEqual([mount, plain]);
+			fs.writeFileSync(path.join(mount, "notes/new.md"), "");
+			for (const p of ["notes", "notes/a.md", "notes/new.md"]) expect(projectFacts(path.join(mount, p)).project_keys).toEqual([mount, plain]);
 			fs.rmSync(path.join(mount, ".git"), { recursive: true });
 			// The name comes back with another source; then the source folder goes away.
 			save({ fix: linked });

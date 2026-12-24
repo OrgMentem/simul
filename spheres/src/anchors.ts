@@ -302,7 +302,7 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 	const keys = [root];
 	if (source !== undefined) {
 		// The checkout's root has no source when a repository around the mount holds a checkout without Git.
-		const sourceRoot = checkoutSource(root) ?? plainRoot(source);
+		const sourceRoot = checkoutSource(root) ?? checkoutSource(plainRoot(real)) ?? source;
 		const from = gitAnchors(sourceRoot);
 		keys.push(from.repo?.top ?? sourceRoot, ...(from.worktree ? [from.worktree.primary] : []));
 	}

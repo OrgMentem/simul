@@ -197,6 +197,7 @@ omp's startup messages and `simul why` help explain a spheres warning.
   A sphere with no allows for that folder can take away allows on a touch.
 - A write to a new path adds no denies, even if the same call reads it.
 - A session in an ovnfs checkout has the spheres of its source folder too. If ovnfs's folders are set in `~/.o2/ovnfs.yml` and not in the environment, or the source folder is gone, only the checkout's own path, remotes and markers count.
+- If a Git repository holds the checkouts folder and has a placement, that placement comes before the source folder's for a checkout without Git.
 - A normal subagent that starts in another folder than the session counts as a touch of that folder.
 - A read of an isolated task's copy counts as a read of the source path only in the main session or a subagent that runs in it.
 - An isolated task keeps the same restrictions throughout. Its tool calls do not count as touches.

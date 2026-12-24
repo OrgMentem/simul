@@ -143,6 +143,7 @@ function Cases.run()
 		feed.seq, feed.rev = feed.seq + 1, feed.rev + 1
 		feed.updated_at = now
 		change(feed)
+		H.files[FEED] = "fixture feed " .. feed.seq
 		for _ = 1, 2 do
 			H.clock += 1000
 			host.tick()

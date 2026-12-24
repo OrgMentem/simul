@@ -2319,8 +2319,16 @@ do
 	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), acks, ctx)
 	check("close parked: a handled record is not run again", count(world, "close_parked") == 1)
 
+	-- A parked agent the block saw at work closes: you confirmed it.
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(9, "parked", 100, { parked_state = "working" }) })
+	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), nil, ctx)
+	check("close parked: a confirmed close of a working one goes", count(world, "close_parked", 9) == 1, show(acks))
+
 	local cases = {
 		{ "brought back meanwhile", { row(9, "idle", 300) }, "its state changed" },
+		{ "at work since the block saw it", { row(9, "parked", 300, { parked_state = "working" }) }, "its state changed" },
 		{ "gone", { row(5) }, "the agent is gone" },
 		{ "moved directory", { row(9, "parked", 300, { cwd = "/work/other" }) }, "its directory changed" },
 	}

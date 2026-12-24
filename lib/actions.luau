@@ -1118,7 +1118,8 @@ end
 -- Close for a parked agent. The window cannot read a pane in no tab that
 -- another window parked (`cx.agents:get` raises), so there is no fresh read:
 -- the agent must still be in the list as parked, in the directory the block
--- saw. The host half lists parked panes again within seconds, and `tern close`
+-- saw, and not at work since a later time than the block saw (a confirmed
+-- close of one that already worked goes through). The host half lists parked panes again within seconds, and `tern close`
 -- itself fails on a pane that is gone.
 local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local identity = record.identity :: C.Identity
@@ -1131,6 +1132,9 @@ local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	if agent.cwd ~= identity.cwd then
 		return make_ack(ctx, "refused", "its directory changed")
+	end
+	if agent.parked_state == "working" and agent.since ~= identity.since then
+		return make_ack(ctx, "refused", "its state changed")
 	end
 	local worked, err = ctx.verbs.close_parked(cx, record.pane :: number)
 	return verb_ack(ctx, worked, err)

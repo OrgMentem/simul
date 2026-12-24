@@ -86,8 +86,23 @@ export function worktreeChanges(repos: Iterable<string>, from: string, to: strin
 	return [...changes.values()];
 }
 
+/** Whether a worktree that is not the planned folder still needs its repair: a file names the old repository, or a
+ * checkout that is away (an unmounted volume) has a record and can come back. After `git worktree remove`, also when
+ * another checkout took its path, neither is left. */
+function namesOldRepository(change: WorktreeChange, at: (file: string) => string) {
+	const slot = change.target.findIndex(file => file.slot === "gitfile");
+	// Only the repository's record names the old checkout, and removal takes the record with it.
+	if (slot < 0) return lstat(at(change.target[0].path)) !== undefined;
+	const gitfile = at(change.target[slot].path), actual = text(gitfile);
+	if (actual === change.expected[slot]) return true;
+	const admin = gitPath(change.desired[slot].replace(/^gitdir: */, "").replace(/\r?\n$/, ""), path.dirname(gitfile));
+	return actual === null && lstat(admin) !== undefined;
+}
+
 export function applyWorktree(change: WorktreeChange, at: (file: string) => string, effect: (id: string, fn: () => void) => void) {
 	const wt = at(change.path);
+	// A removed worktree leaves nothing to repair. A refusal here would keep the move, and its denies, open for ever.
+	if (!sameIdentity(dirIdentity(wt), change.identity) && !namesOldRepository(change, at)) return;
 	if (canonicalPath(wt) !== wt || !sameIdentity(dirIdentity(wt), change.identity)) throw new Error(`${wt} is not the planned worktree`);
 	const operands = change.target.map(({ path: file, parent, slot }, i) => {
 		file = at(file);

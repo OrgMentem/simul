@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { assertChanges, changesFixture, cli, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 import { kitCommand } from "./move-apply-fixture.ts";
-import type { Journal } from "../src/move/apply.ts";
+import type { Journal, Result } from "../src/move/apply.ts";
 import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
 import { updateSpheresFile } from "../src/write.ts";
 
@@ -394,4 +394,27 @@ test("a project entry that the destination already has refuses the move before t
 	expect(d.apply(d.plan(), "conflict")).toMatchObject({ outcome: "refused", refused: `A project entry already names ${d.to}` });
 	expect([fs.existsSync(d.from), d.callsCount()]).toEqual([true, 0]);
 	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy);
+});
+
+test.each(["removed", "unmounted"])("a move that stopped before the repair of a %s worktree", state => {
+	f = fixture();
+	const { from, to, spheres, root } = f, wt = path.join(root, "linked");
+	repo(from);
+	git(from, "worktree", "add", "-qb", "linked", wt);
+	put(spheres, { version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } }, projects: { [from]: { deny: ["Private"] } } });
+	const plan = f.plan();
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", state], plan, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	if (state === "removed") {
+		git(to, "worktree", "repair", wt);
+		git(to, "worktree", "remove", "--force", wt);
+	} else fs.renameSync(wt, `${wt}-away`);
+	const result = f.json<Result & { resume: { state: string } }>(["recover", "--exec-id", state]);
+	if (state === "removed") {
+		expect(result).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+		expect(result.done).toEqual(expect.arrayContaining([`wt:${wt}`, "spheres"]));
+		expect(JSON.parse(fs.readFileSync(spheres, "utf8")).projects).toEqual({ [to]: { deny: ["Private"] } });
+	} else {
+		expect(result.failed.map(row => row.id)).toEqual(expect.arrayContaining([`wt:${wt}`, "spheres"]));
+		expect(result.resume.state).toBe("blocked");
+	}
 });

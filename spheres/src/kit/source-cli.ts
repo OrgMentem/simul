@@ -665,11 +665,13 @@ function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolve
 	prepared?: { receipt: string; merge: ReturnType<typeof mergeUpdate> }) {
 	const { record, bundle, status } = source;
 	const pending = status.pending!, receipt = prepared?.receipt ?? randomUUID();
-	const paths = [...pending.skills, ...additions];
+	// Move to Kit can add a skill while an update waits, so the waiting update's own skill list can be short.
+	const current = inspectUpdate(ctx, source, next);
+	const paths = [...current.paths, ...additions];
 	const update = prepared?.merge ?? mergeUpdate(ctx, source, next, paths, receipt, choices, true);
 	const view = sourceLabel(record.id, bundle, next, reachSpheres(scan, bundle), update.skills);
-	view.renames = pending.renames;
-	view.available = pending.available && selectedSkills(next, pending.available);
+	view.renames = current.renames.length ? current.renames : undefined;
+	view.available = current.available.length ? selectedSkills(next, current.available) : undefined;
 	view.additions = additions;
 	const generation = `${next.commit}-${receipt}`;
 	Object.assign(view, { before: record.commit, files: update.changes, unresolved: update.unresolved, health: status.health,
@@ -769,10 +771,15 @@ export function settleSource(ctx: LocalState, j: Journal) {
 	const current = status.pending?.candidate === draft.candidate;
 	if (current) {
 		delete status.pending;
-		if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
+		dropPendingHealth(status);
 	}
 	if (j.plan.op === "undo-source-update") status.skipped = draft.commit;
 	putStatus(ctx, draft.id, status);
+}
+
+/** The warnings about a waiting update: they go when the person applies or skips it. */
+function dropPendingHealth(status: Status) {
+	if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed" || status.health?.kind === "check-refused") delete status.health;
 }
 
 function collect(ctx: LocalState, source: Managed) {
@@ -835,27 +842,32 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 	try {
 		status.health = next.archived ? { kind: "archived", message: "GitHub archived this repository" } : undefined;
 		if (next.commit === record.commit) delete status.pending;
-		else if (status.skipped !== next.commit && status.pending?.commit !== next.commit) {
-			const { paths, renames, missing, available } = inspectUpdate(ctx, source, next);
-			const renamed = renames.length > 0;
-			const force = !descends(path.join(root, "git"), record.commit, next.commit);
-			if (force) status.health = { kind: "ref-moved", message: "The tracked ref no longer descends from the accepted commit" };
-			if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
-			const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
-			if (merge.changes.length || renamed || missing || force || available.length) {
-				status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
-					force: force ? true : undefined,
-					renames: renamed ? renames : undefined, available: available.length ? available : undefined,
-					changes: merge.changes.length, conflicts: merge.unresolved };
-				putStatus(ctx, record.id, status);
-				keep = true;
-				if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
-					const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
-					bridge.apply(draft);
-					delete status.pending;
+		else if (status.pending?.commit !== next.commit) {
+			// Upstream moved on from the waiting commit: never offer what it withdrew, also when it went back to a skipped one.
+			delete status.pending;
+			if (status.skipped !== next.commit) {
+				const { paths, renames, missing, available } = inspectUpdate(ctx, source, next);
+				const renamed = renames.length > 0;
+				const force = !descends(path.join(root, "git"), record.commit, next.commit);
+				if (force) status.health = { kind: "ref-moved", message: "The tracked ref no longer descends from the accepted commit" };
+				if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
+				const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
+				if (merge.changes.length || renamed || missing || force || available.length) {
+					status.pending = { candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
+						force: force ? true : undefined,
+						renames: renamed ? renames : undefined, available: available.length ? available : undefined,
+						changes: merge.changes.length, conflicts: merge.unresolved };
+					putStatus(ctx, record.id, status);
+					keep = true;
+					if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
+						const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
+						bridge.apply(draft);
+						delete status.pending;
+					}
 				}
 			}
-		} else if (status.pending?.commit === next.commit && priorHealth && priorHealth.kind !== "unreachable") {
+		} else if (priorHealth?.kind === "ref-moved" || priorHealth?.kind === "renamed") {
+			// Only these two describe the waiting commit; any other warning of an earlier check is over.
 			status.health = priorHealth;
 		}
 		putStatus(ctx, record.id, status);
@@ -953,7 +965,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (verb === "skip") {
 		if (status.pending) status.skipped = status.pending.commit;
 		delete status.pending;
-		if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
+		dropPendingHealth(status);
 		for (const j of active) if (j.plan.op === "source-update") close(ctx, j);
 		return saveInfo();
 	}

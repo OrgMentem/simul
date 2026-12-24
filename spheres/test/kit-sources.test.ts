@@ -381,6 +381,76 @@ test("A daily check records a refused source and continues to the next source", 
 	} finally { f.close(); }
 });
 
+test("An update keeps a skill that Move to Kit added while it waited", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote();
+		write(path.join(remote.cwd, additionalPath, "SKILL.md"), `---\nname: ${additionalName}\ndescription: Added later.\n---\nText.\n`);
+		const accepted = remote.publish("Add a second skill");
+		const before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		remote.markdown();
+		f.check(before.id);
+		const installed = f.rel(".agents/skills", additionalName), lock = f.rel(".agents/.skill-lock.json");
+		fs.cpSync(path.join(remote.cwd, additionalPath), installed, { recursive: true });
+		write(lock, JSON.stringify({ version: 3, skills: { [additionalName]: { source: remote.url, sourceType: "git", sourceUrl: remote.url,
+			commit: accepted, skillPath: `${additionalPath}/SKILL.md`, ref: "main", installedAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z", skillFolderHash: f.git(remote.cwd, "rev-parse", `${accepted}:${additionalPath}`) } } }));
+		f.apply(f.source<{ draft: SourceDraft }>("adopt", { lock, name: additionalName, spheres: ["a"] }).draft);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		const row = f.current(before.id);
+		expect(row.skills.map(entry => entry.name)).toEqual([skillName, additionalName]);
+		expect(fs.existsSync(path.join(row.generation, "skills", additionalName, "SKILL.md"))).toBe(true);
+	} finally { f.close(); }
+});
+
+test("A check drops a waiting update that upstream withdrew", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		remote.markdown("Withdrawn text.");
+		f.check(before.id);
+		write(remote.file("SKILL.md"), remote.base);
+		remote.publish("Revert");
+		expect(f.check(before.id).row.pending).toBeUndefined();
+
+		// Upstream goes back to a commit that the person skipped.
+		const skipped = remote.markdown("Skipped text.");
+		f.check(before.id);
+		f.source("skip", { id: before.id });
+		remote.markdown("Another withdrawn text.");
+		f.check(before.id);
+		f.git(remote.cwd, "push", "-q", "--force", "origin", `${skipped}:refs/heads/main`);
+		expect(f.check(before.id).row.pending).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("A warning from an earlier check goes when the waiting update is checked again, skipped or applied", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		remote.markdown();
+		f.check(before.id);
+		// What a daily check records when it cannot apply an update, or for a repository that was archived then.
+		const file = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+		const warn = (kind: string) => write(file, JSON.stringify({ ...JSON.parse(read(file)), health: { kind, message: "Earlier warning" } }));
+		for (const kind of ["check-refused", "archived"]) {
+			warn(kind);
+			expect(f.check(before.id).row.health).toBeUndefined();
+		}
+		warn("check-refused");
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		expect(f.current(before.id).health).toBeUndefined();
+		remote.markdown("A later update.");
+		f.check(before.id);
+		warn("check-refused");
+		f.source("skip", { id: before.id });
+		expect(f.current(before.id).health).toBeUndefined();
+	} finally { f.close(); }
+});
+
 test("A source's add and update commit their generation in the Kit folder's Git, and Undo and cleanup leave it clean", () => {
 	const f = sourceFixture();
 	try {

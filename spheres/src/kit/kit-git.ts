@@ -992,7 +992,13 @@ function setRemote(ctx: LocalState, url: string | undefined) {
 	if (!url || url.startsWith("-") || url.trim() !== url || /[\0-\x1f\x7f]/.test(url)) refuse("Give a Git remote URL");
 	if (credentialUrl(url)) refuse(CREDENTIAL_URL);
 	if (!completeRemote(url)) refuse("Give a whole Git remote: scheme://host/path, host:path, or a folder path that starts with /, ./ or ../");
-	git(root, remoteUrl(root) === undefined ? ["remote", "add", REMOTE, url] : ["remote", "set-url", REMOTE, url]);
+	const before = remoteUrl(root);
+	git(root, before === undefined ? ["remote", "add", REMOTE, url] : ["remote", "set-url", REMOTE, url]);
+	// The tracking refs record what the old destination has; kept, they would count those commits as pushed to the new one.
+	// `remote remove` would drop them too, but with the branches' upstream and the remote's other settings.
+	if (before !== undefined && remoteUrl(root) !== before)
+		for (const ref of git(root, ["for-each-ref", "--format=%(refname)", `refs/remotes/${REMOTE}/`]).split("\n").filter(Boolean))
+			git(root, ["update-ref", "--no-deref", "-d", ref]);
 	return { remote: { name: REMOTE, url: scrub(url) } };
 }
 

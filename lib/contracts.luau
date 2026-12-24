@@ -569,6 +569,7 @@ Contracts.LIMIT = {
 	past_bytes = 49152, -- the host's `past` value in tern.kv, encoded
 	-- A session explorer's summaries (lib/past.luau SUMMARY_SCRIPT), per session file:
 	summary_tail = 262144, -- bytes read from the end (the last reply and the end time)
+	summary_tail_max = 4194304, -- the longest tail read, when a shorter one holds no reply
 	summary_text = 16384, -- bytes of the first prompt and of the last reply
 	summary_scan = 134217728, -- a larger file gets no turn count and no file list (no whole-file scan)
 	summary_files = 40, -- files edited or written, listed
@@ -1890,7 +1891,7 @@ export type ClosedSession = { file: string, at: number, cwd: string, title: stri
 -- edit and write calls named, first named first (`more`: there were more than
 -- LIMIT.summary_files). nil fields were not found; `turns` and `files` are nil
 -- for a file over LIMIT.summary_scan. `tail_cut`: the file is longer than
--- LIMIT.summary_tail and its tail held no assistant text, so `outcome` is nil
+-- LIMIT.summary_tail_max and its tail held no assistant text, so `outcome` is nil
 -- because the read was bounded, not because the session had no reply (one may
 -- cross the tail's cut).
 export type PastSummary = {

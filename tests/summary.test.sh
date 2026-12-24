@@ -69,7 +69,7 @@ run() {
 		prefix='. ./tests/helpers/byte-reads.sh
 '
 	fi
-	sh -c "$prefix$script" sh "$textb" "$scan" "$tailb" 40 "$os" "$@" > "$tmp/out"
+	sh -c "$prefix$script" sh "$textb" "$scan" "$tailb" $((tailb * 16)) 40 "$os" "$@" > "$tmp/out"
 }
 facts() { awk -v f="$1" '/^@@@ sum /{on = ($3 == f)} on' "$tmp/out"; }
 
@@ -92,8 +92,8 @@ cp "$tmp/out" "$tmp/cut.out"
 run 16384 1000
 check "a file over the scan cap gets no turns and no files" '! facts "$one" | grep -q "^[TF] " && facts "$two" | grep -q "^T 1$"'
 
-run 16384 134217728 100000
-check "only the last bytes are read backwards: a reply before a longer trailing entry is not found" '! facts "$one" | grep -q "^[OE] \"" && facts "$two" | grep -q "^O \"type\":\"text\",\"text\":\"Short"'
+run 16384 134217728 10000
+check "only the last bytes are read backwards: a reply before a trailing entry longer than the longest tail is not found" '! facts "$one" | grep -q "^[OE] \"" && facts "$two" | grep -q "^O \"type\":\"text\",\"text\":\"Short"'
 
 # A 40 MB session among small ones: its tail is read, not the whole file.
 big="$d/2026-11-02T10-00-00-000Z_0004.jsonl"
@@ -117,9 +117,24 @@ trail='{"type":"custom","customType":"pad","data":{"text":"yyyyyyyyyyyyyyyyyyyyy
 exact=$(( ${#reply} + ${#trail} + 2 ))
 run 16384 134217728 "$exact" "$edge"
 check "a tail that starts at a line start keeps that line's reply and time" 'facts "$edge" | grep -q "^O \"type\":\"text\",\"text\":\"Edge done\"" && facts "$edge" | grep -qx "E \"timestamp\":\"2026-11-01T11:00:00.000Z\""'
-run 16384 134217728 $(( exact - 1 )) "$edge"
+# The longest tail (16 times this one) starts a few bytes into the reply's line.
+run 16384 134217728 $(( (exact - 1) / 16 )) "$edge"
 check "a tail that splits the reply's line does not read it" '! facts "$edge" | grep -q "^O \""'
 rm -f "$edge"
+
+# A last reply whose line is longer than the first tail read (a reply can carry
+# large hidden provider data): the tail grows until it holds the line.
+for kb in 600 2000; do
+	long="$d/2026-10-30T10-00-00-000Z_$kb.jsonl"
+	{
+		printf '%s\n' '{"type":"session","version":3,"id":"0006","cwd":"/w/ledger"}'
+		printf '%s\n' '{"type":"message","id":"u1","timestamp":"2026-10-30T10:00:01.000Z","message":{"role":"user","content":"one"}}'
+		printf '{"type":"message","id":"a1","timestamp":"2026-10-30T11:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Long line done"}],"providerPayload":{"data":"%s"},"model":"gpt-6"}}\n' "$(printf '%*s' $((kb * 1000)) '' | tr ' ' 'z')"
+	} > "$long"
+	run 16384 134217728 262144 "$long"
+	check "a last reply line of $kb KB: the reply, its model and time" 'facts "$long" | grep -q "^O \"type\":\"text\",\"text\":\"Long line done\"" && facts "$long" | grep -qx "M \"model\":\"gpt-6\"" && facts "$long" | grep -qx "E \"timestamp\":\"2026-10-30T11:00:00.000Z\""'
+	rm -f "$long"
+done
 
 # The output read with Past.parse_summaries (the test helper's JSON decoder
 # stands in for tern.json.decode).

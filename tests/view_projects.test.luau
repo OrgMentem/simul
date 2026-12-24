@@ -1612,11 +1612,11 @@ do
 		return Fake.text(Fake.path(Sessions.render(ctx, sheet), "sheet.body.d" .. tostring(sheet.sel) .. ".detail") :: Fake.Node)
 	end
 	local cut_text = detail_text({ prompt = "split it", tail_cut = true })
-	check("sessions: a summary whose read stopped before the reply says so beside the prompt", string.find(cut_text, "split it", 1, true) ~= nil and string.find(cut_text, "Last reply", 1, true) ~= nil and string.find(cut_text, "no reply found in the last 256 KB read", 1, true) ~= nil and string.find(cut_text, "resume", 1, true) ~= nil, cut_text)
+	check("sessions: a summary whose read stopped before the reply says so beside the prompt", string.find(cut_text, "split it", 1, true) ~= nil and string.find(cut_text, "Last reply", 1, true) ~= nil and string.find(cut_text, "no reply found in the last 4 MB read", 1, true) ~= nil and string.find(cut_text, "resume", 1, true) ~= nil, cut_text)
 	local plain_text = detail_text({ prompt = "split it" })
-	check("sessions: a summary with no reply and a whole read says nothing of one", string.find(plain_text, "split it", 1, true) ~= nil and string.find(plain_text, "Last reply", 1, true) == nil and string.find(plain_text, "256 KB", 1, true) == nil, plain_text)
+	check("sessions: a summary with no reply and a whole read says nothing of one", string.find(plain_text, "split it", 1, true) ~= nil and string.find(plain_text, "Last reply", 1, true) == nil and string.find(plain_text, "4 MB", 1, true) == nil, plain_text)
 	local found_text = detail_text({ prompt = "split it", outcome = "Done", tail_cut = true })
-	check("sessions: a found reply is shown, not the notice", string.find(found_text, "Done", 1, true) ~= nil and string.find(found_text, "256 KB", 1, true) == nil, found_text)
+	check("sessions: a found reply is shown, not the notice", string.find(found_text, "Done", 1, true) ~= nil and string.find(found_text, "4 MB", 1, true) == nil, found_text)
 end
 
 T.done()

@@ -4342,7 +4342,8 @@ do
 	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":1:1")
 	Kit.act(page, "kit-w-other-list", "Review")
 	check("Other list… plans the list for the sphere in view", #requests == 1 and requests[1].argv[6] == "plan"
-		and inputs.request.op == "other-list" and inputs.request.list == "Review" and page.undo.id == "bundle")
+		and inputs.request.op == "other-list" and inputs.request.list == "Review" and inputs.request.action == "add"
+		and page.undo.id == "bundle")
 	finish({ version = 1, id = "list", op = "other-list", effect = "l", phase = "planned", surprises = {},
 		before = { projects = {} }, after = { projects = {} }, warnings = {}, steps = {} })
 	check("Other list… with no surprise applies at once, with no journal call for the last change", #requests == 1 and requests[1].argv[6] == "apply")

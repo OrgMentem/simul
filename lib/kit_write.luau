@@ -3076,7 +3076,8 @@ function Write.act(st, act, value, row_item)
 		local source = Write.item(st, sheet.item)
 		if not source then return true end
 		local draft = item_request(source, "other-list")
-		draft.list, draft.spheres = value, { sheet.column }
+		-- "add": without it, a list that holds the item loses the item.
+		draft.list, draft.spheres, draft.action = value, { sheet.column }, "add"
 		plan(st, draft, nil, true)
 	elseif act == "kit-w-new-list" and sheet then
 		sheet.kind = "new-list"

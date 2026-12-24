@@ -10,7 +10,7 @@ cp lib/*.luau "$work/lib/"
 cp tests/helpers/fake_ui.luau "$work/tests/helpers/"
 reg=$work/config/simul/spheres.json
 cat > "$reg" <<'JSON'
-{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev","allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"x":2}},{"name":"pim","projects_folder":"~/pim","modes":["Personal"]}],"lists":{"g":{"restricted":true,"items":[]},"l":{"items":[]}},"editors":{"simul":{"seeded":1}},"unknown_top":[2,1]}
+{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev","allow":["g"],"deny":["l"],"from":"pattern","unknown":{"x":2}},{"name":"pim","projects_folder":"~/pim","modes":["Personal"]}],"lists":{"g":{"restricted":true,"items":[]},"l":{"items":[]}},"editors":{"simul":{"seeded":1}},"unknown_top":[2,1]}
 JSON
 cp "$reg" "$work/original.json"
 cat > "$work/tap.luau" <<'LUA'

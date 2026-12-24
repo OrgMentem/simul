@@ -99,8 +99,8 @@ included, when Git's settings hide new files too. For a checkout whose folder
 is gone, or has no `.git` any more, Simul removes the record of that checkout
 only, and no file in the folder. The record stays when it is locked, when it
 keeps a submodule repository, when its index differs from its HEAD, or when its
-detached HEAD has a commit that no branch, tag, stash or other checkout holds. A second tap confirms
-removal of that folder only. If the folder leaves the list, Simul clears its
+HEAD is on no branch and has a commit that no branch, tag, stash or other
+checkout holds. A second tap confirms removal of that folder only. If the folder leaves the list, Simul clears its
 confirmation.
 
 When ovnfs is installed, **Checks** also reads `ovnfs ls`. It lists an

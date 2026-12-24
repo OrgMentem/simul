@@ -64,18 +64,25 @@ sleep 0.05
 git -C "$p" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm Again
 again > "$root/stale"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/stale" >/dev/null
+# Writes its input as the program FILE and starts it once, as an installed tern
+# or git has been. macOS checks a new program at its first start, over the
+# network: 0.3 s as a rule, up to 5.8 s on 2026-12-24. The worker waits only
+# 0.45 s for tern and 1.4 s for git, then reports its time limit.
+program() {
+  cat > "$1"
+  chmod +x "$1"
+  "$1" --version > /dev/null
+}
 # A pass where one git command fails caches nothing for that repository.
 mkdir "$root/flaky"
-printf '#!/bin/sh\n[ "$3" = worktree ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$root/flaky/git"
-chmod +x "$root/flaky/git"
+printf '#!/bin/sh\n[ "$3" = worktree ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/flaky/git"
 again "$root/flaky:$root/bin" > "$root/flaky.json"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/flaky.json" >/dev/null
 again > "$root/stale"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/stale" >/dev/null
 # A git that answers after its limit is the time limit, not a Git fault.
 mkdir "$root/slow"
-printf '#!/bin/sh\n[ "$3" = rev-parse ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" > "$root/slow/git"
-chmod +x "$root/slow/git"
+printf '#!/bin/sh\n[ "$3" = rev-parse ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/slow/git"
 again "$root/slow:$root/bin" > "$root/slow.json"
 jq -e '.gaps == ["Scan time limit"]' "$root/slow.json" >/dev/null
 printf 'ok a later pass reuses Git facts until the checkout changes\n'
@@ -87,11 +94,10 @@ b="$root/away/sessions/--$(printf %s "${p#/}" | tr / -)--"
 mkdir -p "$root/stub" "$root/found" "$b" "$root/away/sessions/-other"
 printf '{"type":"session","cwd":"%s"}\n' "$p" > "$b/live.jsonl"
 printf '{"type":"session","cwd":"%s"}\n' "$root/found" > "$root/away/sessions/-other/older.jsonl"
-cat > "$root/stub/tern" <<STUB
+program "$root/stub/tern" <<STUB
 #!/bin/sh
 printf '%s\n' '{"clients":[],"sessions":[{"name":"Default","tabs":[{"blocks":[{"id":7,"live":true}]}]}],"panes":[{"pane":7,"cwd":"$p","omp_session_file":"$b/live.jsonl","args":[]}]}'
 STUB
-chmod +x "$root/stub/tern"
 env -i HOME="$HOME" PATH="$root/stub:$PATH" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
   bun spheres/tools/project-inventory.ts > "$root/live" <<JSON
 {"v":1,"deep":true,"panes":[{"pane":7,"cwd":"$p","program":"omp"}],"roots":[],"fixed":[]}

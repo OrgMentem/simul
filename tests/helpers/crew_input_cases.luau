@@ -71,17 +71,33 @@ function Cases.run(R)
 			release = function() send(text) end
 			return true
 		end
-		local roster = crew()
-		R.perform(roster, "crew-pick", "101:101")
-		roster.ui.editing = 101
-		paste(roster, "plan the release")
-		R.send(roster, 101)
+		-- A second crew: LEAD 105 and worker 104.
+		local function held()
+			release = nil
+			local roster = crew()
+			for _, a in roster.list.agents do
+				if a.pane == 105 or a.pane == 104 then a.state, a.dialog, a.crew, a.program = "idle", nil, 105, "omp" end
+			end
+			table.insert(roster.list.crews, { root = 105, members = { 105, 104 }, edges = {}, lane = agent_of(roster, 105).lane, needs = {} })
+			R.perform(roster, "crew-pick", "101:101")
+			roster.ui.editing = 101
+			paste(roster, "plan the release")
+			R.send(roster, 101)
+			roster.ui.drafts["101"].state = "draft"
+			assert(release ~= nil, "the lead's send is not held")
+			return roster
+		end
+		local roster = held()
 		R.perform(roster, "crew-pick", "101:103")
-		roster.ui.drafts["101"].state = "draft"
 		release()
-		VCold.hold = real
 		check("a later send of the lead keeps the worker's tab", roster.outbox[1] ~= nil and roster.outbox[1].pane == 101 and roster.ui.crew_active == 103,
 			tostring(roster.ui.crew_active))
+		roster = held()
+		R.select(roster, 105)
+		release()
+		check("a later send gives up its own crew's pick while you are on another crew", roster.outbox[1] ~= nil and roster.ui.open == 105 and roster.ui.crew_pick[101] == nil,
+			tostring(roster.ui.open) .. " " .. tostring(roster.ui.crew_pick[101]))
+		VCold.hold = real
 	end
 
 	-- The lead's send waits for its cold cache; you then type to the worker.

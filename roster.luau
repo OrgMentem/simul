@@ -5195,8 +5195,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 		-- The crew card keeps the member you are on through a later send of
-		-- another one.
-		if not later or ui.crew_active == nil or ui.crew_active == pane then
+		-- another one of that crew.
+		local on = if later then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.crew_active) else nil
+		if on == nil or on.pane == pane or on.crew ~= agent.crew then
 			Route.Crew.clear(ui, Search.current(roster, os.time()), pane)
 		end
 		if ui.choosing == pane then ui.choosing = nil end

@@ -4282,6 +4282,11 @@ end
 -- good. A paste whose file is gone keeps the form open (the form says so).
 local function resume_from_form(roster: Roster, form: C.Sheet, file: string)
 	local fields = Route.extra(form).form
+	if fields ~= nil and roster.pasting[fields.prompt] ~= nil then
+		roster.ui.sheet = form
+		notice(roster, Images.PASTING)
+		return
+	end
 	local text = if fields ~= nil then string.match(fields.prompt.text, "^%s*(.-)%s*$") :: string else ""
 	local message: string? = nil
 	if fields ~= nil and text ~= "" then
@@ -4481,6 +4486,13 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	local sheet = held or ui.sheet
 	if sheet == nil or (sheet.kind == "new" and Route.extra(sheet).pending ~= nil) then
 		return
+	end
+	if sheet.kind == "new" then
+		local fields = Route.extra(sheet).form
+		if fields ~= nil and roster.pasting[fields.prompt] ~= nil then
+			notice(roster, Images.PASTING)
+			return
+		end
 	end
 	if Route.confirmation(sheet.kind) and sheet.cancel then
 		close_sheet(roster)
@@ -4683,6 +4695,10 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 		return not leaving
 	end
 	local draft = Reply.draft(ui, agent, os.time())
+	if roster.pasting[draft.buf] ~= nil then
+		notice(roster, Images.PASTING)
+		return true
+	end
 	-- TextEdit.set seeds the editor and clears its history. A Save is
 	-- explicit even when its text and the prefill look identical.
 	if leaving and draft.buf.undo == nil and draft.buf.text == (ui.answer_input :: any).seed then
@@ -4690,12 +4706,14 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 			form_change(roster, agent, { field = field, other = false })
 		end
 	else
-		-- A long paste goes into the answer as its text (lib/pastes.luau).
+		-- A long paste goes into the answer as its text (lib/pastes.luau), an
+		-- image as omp's mention (lib/images.luau).
 		local full, missing = require("./lib/pastes").expand(draft.buf.text, draft.buf.pastes)
 		if full == nil then
 			notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
 			return true
 		end
+		full = Images.expand(full, draft.buf.images)
 		local change = if field ~= nil then { field = field, text = full }
 			else { field = group, note = note, text = full }
 		if form_change(roster, agent, change) == nil then
@@ -4703,7 +4721,7 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 		end
 	end
 	TextEdit.set(draft.buf, "")
-	draft.buf.pastes = nil
+	draft.buf.images, draft.buf.pastes = nil, nil
 	ui.answer_input = nil
 	if ui.editing == agent.pane then
 		leave_editor(roster)
@@ -4747,6 +4765,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	if stale_now(roster) then
 		notice(roster, "Not updating, try again later")
+		return
+	end
+	-- The image would miss the message: a held send tries again at the next look.
+	if prompt == nil and submitted == nil and ui.drafts[tostring(pane)] ~= nil and roster.pasting[ui.drafts[tostring(pane)].buf] ~= nil then
+		notice(roster, Images.PASTING)
 		return
 	end
 	-- The window would deliver it with the wake, before the switch's first key.

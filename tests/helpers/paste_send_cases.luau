@@ -97,6 +97,55 @@ function Cases.run(R)
 	check("after a change of its way it waits again", #roster.outbox == at, tostring(#roster.outbox - at))
 	R.send(roster, third, nil, nil)
 	check("and the next send sends the command as it is now", #roster.outbox == at + 1 and string.match(roster.outbox[#roster.outbox].payload.text, "^!cat /tmp/simul/paste%-") ~= nil)
+
+	-- A send while a pasted image is still being saved would go without it.
+	local Images = require("../../lib/images")
+	local fourth = 101
+	roster.ui.open, roster.ui.editing = fourth, fourth
+	local waiting = roster.ui.drafts[tostring(fourth)]
+	waiting.state, waiting.id = "draft", nil
+	TextEdit.set(waiting.buf, "what is this?")
+	roster.pasting[waiting.buf] = 1
+	at = #roster.outbox
+	R.send(roster, fourth, nil, nil)
+	check("a reply waits for the image", #roster.outbox == at and waiting.buf.text == "what is this?" and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, Images.PASTING, 1, true) ~= nil, tostring(#roster.outbox - at) .. " " .. waiting.state .. " " .. tostring(roster.ui.notice and roster.ui.notice.text))
+	roster.pasting[waiting.buf] = nil
+	R.send(roster, fourth, nil, nil)
+	check("and goes once it is saved", #roster.outbox == at + 1)
+
+	R.perform(roster, "new-here", "/work/papyrus", nil, nil)
+	local sheet = roster.ui.sheet
+	local form = require("../../lib/route").extra(sheet).form
+	TextEdit.set(form.prompt, "look")
+	roster.pasting[form.prompt] = 1
+	roster.ui.notice = nil
+	at = #roster.outbox
+	R.perform(roster, "sheet-confirm", nil, nil, nil)
+	check("a new agent's first message waits for the image", #roster.outbox == at and roster.ui.sheet == sheet and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, Images.PASTING, 1, true) ~= nil)
+	roster.ui.sheet = nil
+
+	-- An image in a form's field goes as omp's mention, not as its token.
+	local FormAnswers = require("../../lib/form_answers")
+	local Form = require("../../lib/form")
+	local Ask = require("../../lib/ask")
+	local read = Ask.read(require("./json").decode(require("../samples/cards").pills))
+	local dialog = Ask.dialog(read)
+	local state = FormAnswers.start(Form.parse('<form><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'), dialog, dialog.live)
+	local fifth = 103
+	roster.ui.open, roster.ui.editing = fifth, fifth
+	local agent
+	for _, one in roster.list.agents do
+		if one.pane == fifth then agent = one end
+	end
+	agent.state, agent.dialog = "waiting_input", FormAnswers.dialog(state)
+	roster.forms[fifth] = state
+	roster.ui.answer_input = { pane = fifth, question = agent.dialog.question, key = "f3" }
+	local field = roster.ui.drafts[tostring(fifth)].buf
+	TextEdit.set(field, Images.ICON .. "#1")
+	field.images = { "/tmp/shot.png" }
+	R.send(roster, fifth, nil, nil)
+	local value = agent.dialog.live.fields[3].value
+	check("a form field's image goes as its path", value == "@/tmp/shot.png" and field.text == "" and field.images == nil, tostring(value))
 end
 
 return Cases

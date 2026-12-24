@@ -164,6 +164,10 @@ function Images.tokens(text: string): { number }
 	return out
 end
 
+-- What a send or a Save says while a pasted image is still being saved: it
+-- would go without the image.
+Images.PASTING = "The image is still being saved: try again in a moment"
+
 -- `text` as it is sent: each token of a known image becomes its mention.
 function Images.expand(text: string, images: { string }?): string
 	if images == nil or #images == 0 then

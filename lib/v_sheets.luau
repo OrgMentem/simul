@@ -340,6 +340,11 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		return ModelPick.row(ctx, sheet, i, field.label, field.hint)
 	end
 	local values: any = ctx.settings
+	-- Both act on what the classifier read (lib/asks.luau, lib/wmodel.luau).
+	if (field.name == "ask_marks" or field.name == "auto_dismiss") and values.classify_model == "off" then
+		field = table.clone(field)
+		field.hint = "Needs a classifier model; it is off"
+	end
 	local options = C.CHOICES[field.name]
 	local choice = options ~= nil
 	local on = values[field.name] == true
@@ -463,7 +468,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	for i, title in Sheets.PAGES do
 		local children = {}
 		local caps = row_for("settings-page-" .. i, "sheet:settings-pages")
-		if caps ~= nil then table.insert(children, U.keycap(caps)) end
+		-- A field with the caret types the digits.
+		if caps ~= nil and not editing_field then table.insert(children, U.keycap(caps)) end
 		table.insert(children, U.text("ar-btn-l", title))
 		table.insert(tabs, U.el("button", {
 			key = "page-" .. i,

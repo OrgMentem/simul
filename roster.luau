@@ -6522,6 +6522,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		act, value = "view-kit", nil
 	end
 	if act == "view-kit" or act == "sph:kit" then
+		-- The foot row stays over Settings and Keys: its Kit half closes them.
+		if act == "view-kit" and ui.sheet ~= nil and (ui.sheet.kind == "settings" or ui.sheet.kind == "keys") then close_sheet(roster) end
 		if ui.page and ui.page.edit or ui.sheet then return end
 		local spheres = SphereView.mode.get(ui)
 		if spheres then

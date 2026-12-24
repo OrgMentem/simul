@@ -1413,6 +1413,11 @@ do
 	ctx.ui.layers = { forge = true }
 	ctx.ui.layers_off = { agents = true }
 	ctx.layers = { git = {}, forge = { ["/work/alpha"] = { pr = 1, is = 0 }, ["/work/middle"] = { pr = 1, is = 0 } }, repos = {}, providers = {}, have = { forge = true } } :: any
+	do
+		local boxes = { { index = 1, project = { name = "zeta" } }, { index = 2, project = { name = "beta" } } }
+		require("../lib/project_sort").apply(boxes, { ui = { vm_sort = "name" }, settings = { display_names = { zeta = "Alpha" } } })
+		check("A to Z follows the title that the card shows", boxes[1].project.name == "zeta")
+	end
 	ctx.ui.vm_sort, ctx.ui.vm_sort_rev = "name", true
 	ctx.ui.vm_lines = { forge = { key = "project" } }
 	local lines = Fake.by_class(assert(Fake.by_key(tree(ctx), "l-forge")), "ar-lline")

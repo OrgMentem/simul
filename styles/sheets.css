@@ -35,15 +35,17 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	flex: 1 1 0;
-	min-width: 0;
+	/* It keeps its words; the hints beside it scroll in the rest. */
+	flex: none;
+	max-width: 70%;
 	font: 12px var(--sans);
 	color: var(--t2);
-	overflow: hidden;
-	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .ar-dock-notice {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	color: var(--t1);
 }
 
@@ -537,6 +539,8 @@
 		padding: 8px 12px;
 		& .ar-fill, & .ar-hints { display: none; }
 		& .ar-dock-summary {
+			max-width: none;
+			flex: 1 1 0;
 			font-size: 13px;
 			white-space: normal;
 		}
@@ -561,6 +565,8 @@
 		padding: 8px 12px;
 		& .ar-fill, & .ar-hints { display: none; }
 		& .ar-dock-summary {
+			max-width: none;
+			flex: 1 1 0;
 			font-size: 13px;
 			white-space: normal;
 		}

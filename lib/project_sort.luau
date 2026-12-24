@@ -12,6 +12,7 @@
 -- either way, in today's order. With spheres grouped, the sort works inside
 -- each sphere; the spheres keep your order. Cards by project only. Kept in
 -- `ui.vm_sort` and `ui.vm_sort_rev`, saved with the roster (`sort`).
+local C = require("./contracts")
 local U = require("./ui")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 local Sort = {}
@@ -105,8 +106,11 @@ function Sort.apply(boxes: { any }, ctx: any)
 		return
 	end
 	if key == "name" then
+		-- By the title the card shows, which a project's page can change.
+		local shown: { [any]: string } = {}
+		for _, box in boxes do shown[box] = string.lower(C.project_label(ctx.settings, box.project.name)) end
 		table.sort(boxes, function(a: any, b: any): boolean
-			local x, y = string.lower(a.project.name), string.lower(b.project.name)
+			local x, y = shown[a], shown[b]
 			if (x == "") ~= (y == "") then return y == "" end
 			if x == y then return a.index < b.index end
 			return if down then x > y else x < y

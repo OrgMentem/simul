@@ -52,7 +52,7 @@
    below it. Every sheet of both plugins, Spheres' non-Kit sheets included. */
 :is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .ar-sheet-layer .sf-ov-foot { --ov-face: transparent; }
 
-/* Notice gives way first; hints scroll; low-priority hints go at 1100px. */
+/* A notice keeps its words (sheets.css); hints scroll; low-priority hints go at 1100px. */
 .ar-hints {
 	display: flex;
 	flex-wrap: nowrap;

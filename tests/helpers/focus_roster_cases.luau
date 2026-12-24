@@ -1392,6 +1392,10 @@ function Cases.override_surfaces(R)
 		r.ui.view="projects"
 		R.perform(r,"show-tour",nil,nil,nil)
 		check(kind.." Show the tour goes to the lanes it points at",r.ui.view=="agents")
+		R.perform(r,"sheet-keys",nil,nil,nil)
+		R.perform(r,"view-kit",nil,nil,nil)
+		check(kind.." Kit in the foot row closes the Keys sheet and opens Kit",r.ui.sheet==nil and r.ui.arena_kit==true)
+		R.perform(r,"view-agents",nil,nil,nil)
 	end
 	Past.set({}); Layers.reset()
 end

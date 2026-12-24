@@ -331,7 +331,8 @@ On desktop, the [Settings sheet keys](../reference/keys.md#settings-sheet)
 select tabs, change settings and restore the selected setting to its
 default. **(default)** marks a setting at its default. On **Projects**,
 only **Start budget** and **Discovery** take the row cursor. The **Spheres**, **Kit** and
-**Focus** controls need direct selection.
+**Focus** controls, and the **Cold cache** rows on **Replies**, need direct
+selection and show no **(default)**.
 
 While you edit a quick action, digit keys enter text and the field-switch
 key moves between fields. The sheet has no **Save**, **Close** or **Cancel**

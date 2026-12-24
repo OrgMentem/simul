@@ -139,7 +139,7 @@ end
 -- on, then its grip (Tern's `grip` icon: it says the row drags). A div,
 -- not a button: Tern's `drag` starts from neither a button nor a field.
 -- The pen is a button, so a drag from it does nothing.
-local function line(layer: any): any
+local function line(ctx: any, layer: any): any
 	local title = (if layer.on then "Turn off " else "Turn on ") .. layer.label .. ": " .. layer.title
 	local kids: { any } = {
 		U.el("div", { key = "t", class = "ar-vm-row" .. (if layer.on then " is-on" else ""), title = title, attrs = { role = "button", ["aria-label"] = title }, actions = { click = "layer=" .. layer.name } }, {
@@ -148,7 +148,8 @@ local function line(layer: any): any
 			U.text("ar-vm-l", layer.label, "l"),
 		}),
 	}
-	if layer.on then
+	-- No pen for a layer with no column yet (Run without a command): its sheet has nothing to show.
+	if layer.on and require("./v_projects").column(ctx, layer.name) ~= nil then
 		table.insert(kids, button("e", "ar-vm-b", layer.label .. " sheet", "layer-edit=" .. layer.name, { U.icon("pen") }))
 	end
 	table.insert(kids, U.grip())
@@ -170,7 +171,7 @@ local function layers(ctx: any): any
 	local ids: { string } = {}
 	for _, l in list do table.insert(ids, l.name) end
 	local rows: { any } = {}
-	for _, l in list do table.insert(rows, line(l)) end
+	for _, l in list do table.insert(rows, line(ctx, l)) end
 	-- Touch and hold a row (a mouse: press), then drag it to its place;
 	-- M.dragged turns the drop into a layer-view order.
 	ctx.ui.vm_drag_ids = ids

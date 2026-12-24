@@ -22,6 +22,8 @@
 - Spheres: Kit no longer says **Not read in 30 days** for a skill that agents read with a line range or `:raw`, or by its file path, and no longer says that Git ignores a rule or command whose omp provider you switched off.
 - Spheres: An open Kit page reports a new file that it cannot read without a manual refresh, and **Check failed** goes away once a later check succeeds.
 - Spheres: A source update that waits for review keeps a skill that you added with **Move to Kit** after the check, and Kit no longer offers an update that the source has withdrawn. A warning from an earlier check goes away after a good check, **Skip** or an applied update.
+- Spheres: Checking a Kit source no longer deletes an earlier version that holds your edits. The source's details name its folder. An Undo that stops before it starts no longer makes the next check delete the installed source.
+- Spheres: Committing a large file in the Kit folder now stores its content.
 - Spheres: After you change the Kit folder's remote, Kit shows the commits to push again.
 - Simul no longer runs programs that a repository's own Git settings name when it lists projects, reads Git facts or removes a worktree.
 - A first update that is interrupted no longer blocks later updates.

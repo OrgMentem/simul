@@ -8920,6 +8920,10 @@ return {
           {
             "name": "__proto__",
             "base": "b_1"
+          },
+          {
+            "name": "fix",
+            "base": "b_9"
           }
         ]
       },
@@ -8986,6 +8990,31 @@ return {
       "queries": [
         {
           "name": "An empty state names no source",
+          "path": "/home/user/checkouts/fix",
+          "source": null
+        }
+      ]
+    },
+    {
+      "name": "Objects in place of lists",
+      "mount": "/home/user/checkouts",
+      "state": {
+        "bases": {
+          "a": {
+            "id": "b_1",
+            "dir": "/home/user/work/app"
+          }
+        },
+        "checkouts": {
+          "a": {
+            "name": "fix",
+            "base": "b_1"
+          }
+        }
+      },
+      "queries": [
+        {
+          "name": "Objects in place of lists name no source",
           "path": "/home/user/checkouts/fix",
           "source": null
         }

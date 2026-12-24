@@ -324,16 +324,17 @@ do
 	paths[home .. "/checkouts/fix"], paths[home .. "/checkouts/fix/src"] = "/mnt/checkouts/fix", "/mnt/checkouts/fix/src"
 	source("/repo-link")
 	active[5] = { pane = 5, cwd = home .. "/checkouts/fix" }
+	active[6], paths["/alias"] = { pane = 6, cwd = "/alias" }, "/mnt/checkouts/fix"
 	spare = home .. "/checkouts/fix/src"
 	clock += Store.CACHE_MS
 	poll()
 	poll()
 	poll()
-	assert(F.current.spheres[5][1] == "work" and F.current.folder_spheres[spare][1] == "work",
+	assert(F.current.spheres[5][1] == "work" and F.current.spheres[6][1] == "work" and F.current.folder_spheres[spare][1] == "work",
 		"an ovnfs checkout is in its source folder's sphere, through links")
 	source("/disk/other")
 	poll()
-	assert(F.current.spheres[5][1] == "other" and F.current.folder_spheres[spare][1] == "other",
+	assert(F.current.spheres[5][1] == "other" and F.current.spheres[6][1] == "other" and F.current.folder_spheres[spare][1] == "other",
 		"a checkout name that comes back with another source changes static membership")
 	-- The folder cache of past sessions and project cards keeps no old source either.
 	local View = require("../lib/focus_view")
@@ -341,9 +342,10 @@ do
 	Store.io = function() return fake end
 	local roster = { focus_view = {}, list = { focus_spheres_file = files[config], focus_home = home, agents = {} } }
 	local function folder()
-		View.prepare(roster, { [spare] = true }, nil)
-		View.prepare(roster, { [spare] = true }, nil)
-		return roster.focus_folders.folders[spare][1]
+		View.prepare(roster, { [spare] = true, ["/alias"] = true }, nil)
+		View.prepare(roster, { [spare] = true, ["/alias"] = true }, nil)
+		local folders = roster.focus_folders.folders
+		return if folders["/alias"][1] == folders[spare][1] then folders[spare][1] else "differ"
 	end
 	assert(folder() == "other")
 	source("/repo-link")

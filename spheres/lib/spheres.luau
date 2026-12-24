@@ -1299,7 +1299,7 @@ function Spheres.ovnfs_sources(text: string, decode: ((string) -> any)?): { [str
 	local function list(key: string): { any }
 		local value = if ok then get(state, key) else nil
 		if J.is_arr(value) then return value.items end
-		return if type(value) == "table" and value ~= J.null then value else {}
+		return if type(value) == "table" and value[1] ~= nil then value else {}
 	end
 	local dirs: { [string]: string } = {}
 	for _, base in list("bases") do
@@ -1309,7 +1309,7 @@ function Spheres.ovnfs_sources(text: string, decode: ((string) -> any)?): { [str
 	local out: { [string]: string } = {}
 	for _, checkout in list("checkouts") do
 		local name, base = get(checkout, "name"), get(checkout, "base")
-		if type(name) == "string" and type(base) == "string" then out[name] = dirs[base] end
+		if type(name) == "string" and type(base) == "string" and dirs[base] then out[name] = dirs[base] end
 	end
 	return out
 end
@@ -1458,10 +1458,11 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 	-- names the source's primary checkout.
 	local source = Spheres.checkout_source(path, fs, reg.home, by_root, real_folder)
 	local source_root = if source then Spheres.checkout_source(root, fs, reg.home, by_root, real_folder) else nil
-	if source and source_root then
+	if source then
 		local bare: any = { home = reg.home, markers = {}, has_remotes = false }
 		local from = Spheres.project_facts(source, nil, fs, bare, nil, nil, nil, real_folder)
-		local keys = if source_root ~= source then Spheres.project_facts(source_root, nil, fs, bare, nil, nil, nil, real_folder).project_keys else from.project_keys
+		-- No source root: the checkout has no Git and lies in a repository around the mount.
+		local keys = if source_root == nil then {} elseif source_root ~= source then Spheres.project_facts(source_root, nil, fs, bare, nil, nil, nil, real_folder).project_keys else from.project_keys
 		for _, anchor_path in from.anchors do
 			if not table.find(facts.anchors, anchor_path) then table.insert(facts.anchors, anchor_path) end
 		end

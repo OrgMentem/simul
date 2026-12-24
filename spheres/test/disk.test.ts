@@ -454,6 +454,11 @@ describe("anchors", () => {
 			expect(at(path.join(mount, "side/src")).deny).toEqual(["D", "P"]);
 			expect(at(path.join(mount, "notes/src"))).toEqual({ spheres: ["work"], allow: ["A"], deny: ["D"] });
 			expect(at(path.join(mount, "other/src"))).toEqual(none);
+			// A repository around the mount is the project root of a checkout without Git.
+			git(dir, "init", "-q");
+			const above = projectFacts(path.join(mount, "notes"));
+			expect([above.anchors, above.project_keys]).toEqual([[path.join(mount, "notes"), plain], [dir]]);
+			fs.rmSync(path.join(dir, ".git"), { recursive: true });
 			// The name comes back with another source; then the source folder goes away.
 			save({ fix: linked });
 			expect(projectFacts(path.join(mount, "fix")).anchors).toEqual([path.join(mount, "fix"), linked, repo]);

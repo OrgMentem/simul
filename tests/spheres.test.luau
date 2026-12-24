@@ -207,6 +207,10 @@ for _, case in cases("ovnfs") do
 	for _, query in J.get(case, "queries").items do
 		local got = Spheres.ovnfs_source(J.get(query, "path"), J.get(case, "mount"), sources)
 		check("ovnfs: " .. J.get(query, "name"), (got or J.null) == J.get(query, "source"), tostring(got))
+		-- Tern's decoder gives plain tables.
+		local bare = Spheres.ovnfs_sources(text(J.get(case, "state")), function(body) return plain(J.decode(body)) end)
+		got = Spheres.ovnfs_source(J.get(query, "path"), J.get(case, "mount"), bare)
+		check("ovnfs, plain tables: " .. J.get(query, "name"), (got or J.null) == J.get(query, "source"), tostring(got))
 	end
 end
 
@@ -243,6 +247,11 @@ do
 	local notes = at("/u/checkouts/notes/a", roots)
 	check("an ovnfs checkout without Git takes its source folder", shape(notes) == "/u/checkouts/notes/a /u/work/notes/a | /u/checkouts/notes/a /u/work/notes/a", shape(notes))
 	check("one poll reads the ovnfs state once", reads == 1, tostring(reads))
+	files["/u/.git"] = ""
+	local above = at("/u/checkouts/notes")
+	check("an ovnfs checkout without Git keeps its source when a repository holds the mount",
+		shape(above) == "/u/checkouts/notes /u/work/notes | /u" and Spheres.which(above, reg, "/u").display == "work", shape(above))
+	files["/u/.git"] = nil
 	files["/u/checkouts/fix/wt/.git"] = files["/u/linked/.git"]
 	files["/u/work/app"] = ""
 	files["/u/work/app/wt"], files["/u/work/app/wt/.git"] = "", files["/u/linked/.git"]

@@ -769,6 +769,25 @@ do
 	check("v1: the folder and its items have no tap", legacy.tap == nil and (Layers.provider("tracker") :: any).dirs["/work/a"].items == nil)
 end
 
+-- A changed file opens by its name; a quoted name, one that was not UTF-8
+-- (U+FFFD) and one cut or trimmed for drawing name no file.
+do
+	Layers.reset()
+	local Sources = require("../lib/layer_sources")
+	local raw = facts()
+	raw.git["/work/a"].f = { { x = "??", p = "Überblick.md" }, { x = "??", p = "bad\239\191\189name" }, { x = "??", p = '"ta\\tb"' },
+		{ x = "??", p = string.rep("a", 400) }, { x = "??", p = "trailing " } }
+	Layers.merge(raw, { git = true }, { dirs = { "/work/a" } } :: any)
+	local git = Sources.list(nil)[2]
+	local answer = git.answer({ layers = Layers.view(), ui = {}, working = function() return 0 end, age = tostring } :: any) :: any
+	local lines = answer.dirs["/work/a"].lines.changed
+	check("changed files: a name beyond ASCII opens; a quoted, non-UTF-8, cut or trimmed one does not",
+		#lines == 5 and lines[1].tap.path == "/work/a/Überblick.md" and lines[2].tap == nil and lines[3].tap == nil
+			and lines[4].tap == nil and lines[5].tap == nil)
+	Layers.merge({ git = Layers.view().git }, { git = true }, { dirs = { "/work/a" } } :: any)
+	check("a cut path stays cut when its own rows are read again", (Layers.view().git["/work/a"].f :: any)[4].cut == true)
+end
+
 -- Version 2: items, actions, a stacked col and a mark; version 1 drops them.
 do
 	Layers.reset()

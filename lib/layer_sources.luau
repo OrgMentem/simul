@@ -215,7 +215,9 @@ local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string
 	if age ~= nil then title ..= " · last commit " .. age end
 	local files: { Item } = {}
 	for _, f in g.f or {} do
-		local gone = string.find(f.x, "D", 1, true) ~= nil or string.sub(f.p, 1, 1) == '"'
+		local gone = string.find(f.x, "D", 1, true) ~= nil or string.sub(f.p, 1, 1) == '"' or f.cut == true
+			-- U+FFFD stands for bytes that are not UTF-8: no such file.
+			or string.find(f.p, "\239\191\189", 1, true) ~= nil
 		table.insert(files, {
 			key = "f:" .. f.p, lead = git_lead(f.x), text = f.p,
 			tap = if gone then nil else { kind = "open", label = "", title = "Open " .. f.p, path = cwd .. "/" .. f.p, key = "f:" .. f.p },

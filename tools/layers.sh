@@ -568,9 +568,11 @@ if [ "$want_git" = 1 ]; then
 		own_filter "$d" && continue
 		# Rename detection reads blobs, which a partial clone may not have
 		# (nothing is fetched): without it those changes still count.
-		s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null) ||
-			s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty --no-renames 2>/dev/null) || continue
-		b=$(printf '%s\n' "$s" | sed -n 's/^# branch\.head //p')
+		s=$(rgit -C "$d" -c core.quotePath=false status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null) ||
+			s=$(rgit -C "$d" -c core.quotePath=false status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty --no-renames 2>/dev/null) || continue
+		# Byte-wise (LC_ALL=C): a name need not be UTF-8, which BSD sed and
+		# awk refuse in a UTF-8 locale.
+		b=$(printf '%s\n' "$s" | LC_ALL=C sed -n 's/^# branch\.head //p')
 		def=false
 		if [ "$b" = '(detached)' ]; then
 			b=$(rgit -C "$d" rev-parse --short HEAD 2>/dev/null) || continue
@@ -582,14 +584,17 @@ if [ "$want_git" = 1 ]; then
 				case $b in main|master) def=true ;; esac
 			fi
 		fi
-		ab=$(printf '%s\n' "$s" | sed -n 's/^# branch\.ab //p')
+		ab=$(printf '%s\n' "$s" | LC_ALL=C sed -n 's/^# branch\.ab //p')
 		a=0
 		if [ -n "$ab" ]; then
 			a=${ab%% *}; a=${a#+}
 		fi
-		# Keep Git's path quoting; for a rename/copy, the path comes before
+		# Paths are as written (core.quotePath=false); Git still quotes one with
+		# a tab, a line break, a quote or a backslash, which keeps the rows
+		# whole. A name that is not UTF-8 reaches the host with U+FFFD (jq),
+		# and lib/layer_sources.luau opens no such path. For a rename/copy, the path comes before
 		# the tab and the source path after it. Count even past the list cap.
-		n=$(printf '%s\n' "$s" | LAYER_DIR=$d awk -v paths="$tmp/git.paths" '
+		n=$(printf '%s\n' "$s" | LAYER_DIR=$d LC_ALL=C awk -v paths="$tmp/git.paths" '
 			/^#/ || !NF { next }
 			{
 				count++

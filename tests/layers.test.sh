@@ -293,7 +293,7 @@ cat >"$tmp/git-bin/git" <<'SH'
 [ "$1 $2 $3 $4 $5 $6" = '--no-optional-locks -c core.fsmonitor=false -c log.showSignature=false -C' ] || exit 1
 shift 7
 case "$*" in
-'status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty')
+'-c core.quotePath=false status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty')
 	printf '%s\n' '# branch.head main' "# branch.ab +${GIT_TEST_AHEAD:-9} -0"
 	printf '%s\n' '1 .M N... 100644 100644 100644 aaa bbb  file with spaces'
 	printf '%s\t%s\n' '2 R. N... 100644 100644 100644 aaa bbb R100 new path' 'old path'
@@ -325,6 +325,16 @@ jq -e --arg d "$direct" '.git[$d] | .a == 9 and (.f | length) == 8 and (has("c")
 out=$(GIT_TEST_AHEAD=0 git_run)
 jq -e --arg d "$direct" '.git[$d] | .a == 0 and (has("c") | not)' >/dev/null <<<"$out"
 echo 'ok   git details: subject, ordered paths and commits, with no list on a failed or unnecessary upstream read'
+# A name beyond ASCII is shown as written; one that would break a row stays
+# quoted. A name that is not UTF-8 (only the index can hold it on macOS) comes
+# with U+FFFD, under any locale.
+git init -q "$tmp/names"
+: >"$tmp/names/Überblick ü.md"; : >"$tmp/names/q\"uote"; : >"$tmp/names/"$'ta\tb'
+git -C "$tmp/names" update-index --add --cacheinfo "100644,$(git -C "$tmp/names" hash-object -w --stdin </dev/null),"$'bad\351name'
+out=$(LC_ALL=en_US.UTF-8 sh tools/layers.sh 1 0 <<<"$tmp/names")
+jq -e --arg d "$tmp/names" '.git[$d] | .d == 4 and ([.f[].p] | sort) == (["Überblick ü.md", "\"q\\\"uote\"", "\"ta\\tb\"", "bad\ufffdname"] | sort)' >/dev/null <<<"$out" \
+	|| { echo "FAIL changed names: $out"; exit 1; }
+echo 'ok   changed names are shown as written; tab and quote names stay quoted'
 
 # Drive the real host scheduler, process callbacks and layer store with a fixture clock.
 cp -R lib "$tmp/lib"

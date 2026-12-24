@@ -2880,7 +2880,7 @@ export type Work = {
 -- updated first. Each list has at most eight entries.
 export type LayerGit = {
 	b: string, def: boolean, d: number, a: number, t: number,
-	s: string?, f: { { x: string, p: string } }?, c: { { h: string, s: string } }?,
+	s: string?, f: { { x: string, p: string, cut: boolean? } }?, c: { { h: string, s: string } }?,
 }
 export type LayerForge = {
 	pr: number, is: number, u: string?,

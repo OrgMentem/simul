@@ -6,7 +6,7 @@
 # and moves it into place only if the file's hash and mtime still match the
 # snapshot (else it chooses again from a new one, up to 5 times), keeping the
 # file's mode. Tern rewrites the whole file from its own copy, so --apply is
-# refused while Tern runs on that file: quit Tern first. The recipe is
+# refused while Tern runs on that file (quit Tern first) or when `ps` fails. The recipe is
 # runtime.md "kv and settings".
 #
 # Only keys no running code writes are safe to remove this way (a writer that
@@ -176,7 +176,7 @@ tern_root=${file%%/plugin-data/*}
 if [ "$tern_root" != "$file" ]; then
   # `ps`, not `pgrep`: pgrep leaves out the processes above it, and a sweep run
   # from a Tern pane has the daemon above it.
-  procs=$(ps -axo args= 2>/dev/null || true)
+  procs=$(ps -axo args= 2>/dev/null) || { echo "kv-sweep: cannot list processes, so Tern may be running; nothing changed" >&2; exit 1; }
   case $procs in
     *"tern daemon --socket $tern_root/"*)
       echo "kv-sweep: Tern is running on $tern_root; quit Tern first, then run --apply again (a roster that registers during the sweep would be lost)" >&2

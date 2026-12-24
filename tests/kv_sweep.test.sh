@@ -229,6 +229,12 @@ check "the refusal changes nothing and makes no backup" 'jq -e "has(\"roster_v2:
 check "the sweep asks ps for the running processes" '[ -s "$tmp/ps.log" ]'
 PATH="$tmp/psbin:$PATH" bash tools/kv-sweep.sh --file "$tr_root/plugin-data/simul/kv.json" roster_v2:31 >"$tmp/outtern" 2>&1
 check "a dry run is not refused while Tern runs" 'grep -q "^roster_v2:31	" "$tmp/outtern" && grep -q "dry run" "$tmp/outtern"'
+mkdir "$tmp/nops"
+printf '#!/bin/sh\necho "ps: Operation not permitted" >&2\nexit 126\n' >"$tmp/nops/ps"
+chmod +x "$tmp/nops/ps"
+PATH="$tmp/nops:$PATH" bash tools/kv-sweep.sh --file "$tr_root/plugin-data/simul/kv.json" --apply roster_v2:31 >"$tmp/outnops" 2>&1
+rc=$?
+check "apply changes nothing when the processes cannot be listed" '[ "$rc" -ne 0 ] && grep -q "cannot list processes" "$tmp/outnops" && jq -e "has(\"roster_v2:31\")" "$tr_root/plugin-data/simul/kv.json" >/dev/null'
 rm -f "$tmp/tern-runs"
 PATH="$tmp/psbin:$PATH" bash tools/kv-sweep.sh --file "$tr_root/plugin-data/simul/kv.json" --apply roster_v2:31 >"$tmp/outtern" 2>&1
 check "apply goes ahead once Tern is quit" '! jq -e "has(\"roster_v2:31\")" "$tr_root/plugin-data/simul/kv.json" >/dev/null'

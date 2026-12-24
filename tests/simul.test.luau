@@ -2294,4 +2294,18 @@ do
 		and simul.card_late({}, agent(1, "idle", 9), { since = 5, state = "idle" }))
 end
 
+-- A queued row's text (recall matches omp's newest row by it).
+do
+	local queued = require("../lib/omp_words").queue_text
+	local cases = {
+		{ "two spaces of an image token", "look at  @/tmp/a.png  now", "look at @/tmp/a.png now" },
+		{ "a tab", "a\tb \t c", "a b c" },
+		{ "blank lines", "one\n\ntwo \r\n  three\r", "one ↵ ↵ two ↵ three ↵" },
+		{ "wide spaces", "a\u{A0}\u{3000}b – café", "a b – café" },
+	}
+	for _, case in cases do
+		check("queue_text: " .. case[1], queued(case[2]) == case[3], queued(case[2]))
+	end
+end
+
 T.done()

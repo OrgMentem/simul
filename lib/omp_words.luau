@@ -120,14 +120,28 @@ end
 -- mode).
 OmpWords.QUEUE_STEERING = "Steering"
 
--- A message as omp's queue shows it: line breaks (and the space around them)
--- as " ↵ ", trimmed.
--- Checked: omp 18.16 (`queued-messages.ts`), 2026-11-04.
+-- The white space other than a line break that JavaScript's `\s` takes past
+-- ASCII, each as the space omp draws for it.
+local WIDE_SPACES: { [string]: string } = {}
+for _, range in { { 0xA0, 0xA0 }, { 0x1680, 0x1680 }, { 0x2000, 0x200A }, { 0x2028, 0x2029 }, { 0x202F, 0x202F }, { 0x205F, 0x205F }, { 0x3000, 0x3000 }, { 0xFEFF, 0xFEFF } } do
+	for code = range[1], range[2] do
+		WIDE_SPACES[utf8.char(code)] = " "
+	end
+end
+
+-- A message as omp's queue shows it, on one row: a tab and every run of
+-- white space as one space, each line break as " ↵ " (blank lines one each),
+-- trimmed. omp keeps and gives back the message as it was.
+-- Checked: omp 19.8.14 (`ui/dock/queue.tsx`, `atoms/format.ts`), 2026-12-25.
 -- Used by: window.luau `real_verbs.recall` (whether omp's newest queued row
 -- is the card's message).
 -- Structured source: none in omp 19.5.1's extension API.
 function OmpWords.queue_text(text: string): string
-	local shown = string.gsub(text, "%s*\r?\n%s*", " ↵ ")
+	local shown = if string.find(text, "[\128-\255]") then (string.gsub :: any)(text, utf8.charpattern, WIDE_SPACES) else text
+	shown = string.gsub(shown, "\r\n?", "\n")
+	shown = string.gsub(shown, "[ \t\v\f]+", " ")
+	shown = string.gsub(shown, " ?\n ?", " ↵ ")
+	shown = string.gsub(shown, "  +", " ")
 	return (string.match(shown, "^%s*(.-)%s*$") :: string)
 end
 

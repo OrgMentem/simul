@@ -800,6 +800,7 @@ do
 	local attached = require("../lib/omp_words").has_attachment
 	check("has_attachment: omp's markers", attached("look [Image #1, 800x600] here") and attached("[Paste #2 +40 lines]") and attached("[Video #1]"))
 	check("has_attachment: unicode, nerd and ASCII chips", attached("see \u{1F5BC} #1 now") and attached("\u{1F5BC}\u{FE0F} #2") and attached("\u{F03E} #3") and attached("img #1 then") and attached("a txt #2") and attached("vid #1"))
+	check("has_attachment: omp 19's unicode chips", attached("see \u{1F4F7} #1") and attached("\u{1F3AC} #1"))
 	check("has_attachment: plain text is not", not attached("fix issue #12 and #3") and not attached("check [Issue #12]") and not attached("[Paste] #1") and not attached("café #12") and not attached("→ #3") and not attached("img#1") and not attached("bigimg #1") and not attached(""))
 end
 

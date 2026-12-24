@@ -67,12 +67,14 @@ OmpWords.ASK_CANCELLED = "Ask tool was cancelled by the user"
 -- Whether a composer text holds an attachment: an image, a video or a folded
 -- paste, as omp shows it there: its `[Image #1…]`, `[Video #1…]` or
 -- `[Paste #1…]` marker, or the chip of its icon presets (`chip.image`,
--- `chip.video`, `chip.paste` in `symbols.ts`: 🖼 🎞 📄, the nerd font's
+-- `chip.video`, `chip.paste` in pi-tui's `symbols.json`: 📷 🎬 📄 (older
+-- omp: 🖼 🎞), the nerd font's
 -- U+F03E U+F008 U+F15C, the ASCII preset's `img`, `vid`, `txt`) and ` #1`. A
 -- send through the composer replaces the text and puts back the words only,
 -- and omp drops at its submit every attachment whose marker the submitted
 -- text lacks (`#compactDraftImages`), so such a draft would lose it.
--- Checked: omp 18.20.3 (`composer-attachments.ts`, `symbols.ts`), 2026-11-16.
+-- Checked: omp 18.20.3 (`composer-attachments.ts`, `symbols.ts`), 2026-11-16;
+-- the chips against omp 19.8.14 (`symbols.json`), 2026-12-25.
 -- Used by: window.luau `through_composer` and `real_verbs.ask`,
 -- lib/rewound.luau `Rewound.observe`.
 -- Structured source: none in omp 19.5.1's extension API
@@ -81,7 +83,7 @@ function OmpWords.has_attachment(text: string): boolean
 	if string.find(text, "%[Image #[1-9]") ~= nil or string.find(text, "%[Video #[1-9]") ~= nil or string.find(text, "%[Paste #[1-9]") ~= nil then
 		return true
 	end
-	for _, chip in { "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do
+	for _, chip in { "📷", "🎬", "🖼", "🎞", "📄", "\u{F03E}", "\u{F008}", "\u{F15C}" } do
 		local at = string.find(text, chip, 1, true)
 		while at ~= nil do
 			local rest = string.sub(text, at + #chip)

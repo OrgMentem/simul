@@ -57,7 +57,8 @@ export function layoutJson(text: string, pointer = false): { text: string; dupli
 
 /** Why a program must not rewrite this valid JSON: one object holds a key twice, and a rewrite keeps only the last. */
 export function duplicateKey(text: string): string | null {
-	const [twice] = layoutJson(text).duplicates;
+	// Kit takes a spheres file with a byte order mark, which the layout does not read past.
+	const [twice] = layoutJson(text.replace(/^\uFEFF/, "")).duplicates;
 	return twice ? `the key ${JSON.stringify(twice.key)} is there twice` : null;
 }
 

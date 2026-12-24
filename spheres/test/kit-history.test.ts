@@ -146,6 +146,16 @@ test.skipIf(process.platform !== "darwin")("An access list that denies delete le
 	}
 });
 
+test("A spheres file with a byte order mark and a key twice stays as it is", () => {
+	const f = fixture();
+	try {
+		const text = `\uFEFF${read(f.policy).replace("{", '{ "note": 1, "note": 2,')}`;
+		write(f.policy, text);
+		f.refuse(["plan", "-"], /is there twice/, { op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
+		expect(read(f.policy)).toBe(text);
+	} finally { f.close(); }
+});
+
 test("A later change to the same file blocks the older Undo and nothing changes", () => {
 	const f = fixture();
 	try {

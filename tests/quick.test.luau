@@ -55,22 +55,23 @@ end
 do
 	local list = C.default_actions()
 	local ask = agent({ reason = asks("Ship it?", { { quote = "Ship it?", kind = "decide", required = true } }), text = string.rep("x", 600) })
-	check("a long reply that asks: yes, no, explain, then the fallbacks go and recap, in list order", labels(Quick.items(list, ask)) == "yes|no|explain|go|recap", labels(Quick.items(list, ask)))
-	check("with two or more requests, yes and no stay off; explain (long) stays", labels(Quick.items(list, ask, true)) == "explain|go|recap", labels(Quick.items(list, ask, true)))
+	check("a long reply that asks: yes, no, explain, then the fallback go, in list order", labels(Quick.items(list, ask)) == "yes|no|explain|go", labels(Quick.items(list, ask)))
+	check("with two or more requests, yes and no stay off; explain (long) stays", labels(Quick.items(list, ask, true)) == "explain|go", labels(Quick.items(list, ask, true)))
 	local asleep = table.clone(ask)
 	asleep.sleep = "asleep"
 	check("a hibernated pane offers what a live one does, omp's commands too", labels(Quick.items(list, asleep)) == labels(Quick.items(list, ask)), labels(Quick.items(list, asleep)))
-	local keys = Quick.keys(ask, Quick.items(list, ask))
-	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[11] == 3 and keys[16] == 4 and keys[17] == nil)
-	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 11 and Quick.at_key(list, ask, true, 1) == 11 and Quick.at_key(list, ask, false, 5) == nil)
+	local report = agent({ reason = { kind = "done", source = "classifier" }, turn_chars = Quick.LONG })
+	local keys = Quick.keys(report, Quick.items(list, report))
+	check("⌃1..⌃4 on the first four buttons only", keys[7] == 1 and keys[8] == 2 and keys[9] == 3 and keys[10] == 4 and keys[11] == nil and labels(Quick.items(list, report)) == "review|show|ship|next?|explain")
+	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 11 and Quick.at_key(list, ask, true, 1) == 11 and Quick.at_key(list, report, false, 5) == nil)
 	local working = agent({ state = "working", context = 0.7 })
-	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "hand off|status|wrap up|test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
+	check("a working card: the working actions; no keys", labels(Quick.items(list, working)) == "status|wrap up" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
 	local function row_of(a: C.Agent): string
 		return labels(Quick.items(list, a, Quick.no_plain(a)))
 	end
-	check("a report: its next steps lead, in order, ⌃1 sends review", row_of(agent({ reason = { kind = "done", source = "classifier" } })) == "review|show|ship|next?|recap")
-	check("an offer: ship, then go", row_of(agent({ reason = asks("I can also do x.", { { quote = "Run the release.", kind = "run", required = false } }) })) == "ship|go|recap")
-	check("a failed turn: retry leads, go comes after the specific actions", row_of(agent({ reason = { kind = "failed", source = "signal" } })) == "retry|unblock|go|recap")
+	check("a report: its next steps lead, in order, ⌃1 sends review", row_of(agent({ reason = { kind = "done", source = "classifier" } })) == "review|show|ship|next?")
+	check("an offer: agree and ship, then go", row_of(agent({ reason = asks("I can also do x.", { { quote = "Run the release.", kind = "run", required = false } }) })) == "agree|ship|go")
+	check("a failed turn: retry leads, go comes after the specific actions", row_of(agent({ reason = { kind = "failed", source = "signal" } })) == "retry|go")
 	check("a short ask does not offer explain", not Quick.holds("long", agent({ reason = asks("Ship it?"), text = "Ship it?" })))
 end
 
@@ -96,21 +97,21 @@ do
 	local function row(a: C.Agent): string
 		return labels(Quick.items(list, a, Quick.no_plain(a)))
 	end
-	check("one yes-or-no request, or one with no answer word: yes and no, no pick buttons", row(one_of("yes_no")) == "yes|no|go|recap" and row(one_of(nil)) == "yes|no|go|recap", row(one_of("yes_no")))
-	check("one pick between options: decide and advise instead of yes and no", row(one_of("choice")) == "decide|advise|go|recap", row(one_of("choice")))
-	check("one open question: decide, neither yes and no nor advise", row(one_of("open")) == "decide|go|recap", row(one_of("open")))
+	check("one yes-or-no request, or one with no answer word: yes and no, no pick buttons", row(one_of("yes_no")) == "yes|no|go" and row(one_of(nil)) == "yes|no|go", row(one_of("yes_no")))
+	check("one pick between options: advise instead of yes and no", row(one_of("choice")) == "advise|go", row(one_of("choice")))
+	check("one open question: agree, neither yes and no nor advise", row(one_of("open")) == "agree|go", row(one_of("open")))
 	local pick_and_more = agent({ reason = asks("Keep it or drop it?", {
 		{ quote = "Keep it or drop it?", kind = "decide", required = true, answer = "choice" },
 		{ quote = "Give the name.", kind = "inform", required = true, answer = "open" },
 	}) })
-	check("a pick among two requests: no pick buttons, they would not say which they answer; decide answers them all", not Quick.holds("choice", pick_and_more) and Quick.holds("open", pick_and_more) and row(pick_and_more) == "decide|go|recap", row(pick_and_more))
-	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), Quick.no_plain(Quick.sample("choice", false)))) == "decide|advise|go|recap")
-	check("the settings preview of an open ask shows decide", labels(Quick.items(list, Quick.sample("open", false), Quick.no_plain(Quick.sample("open", false)))) == "decide|go|recap")
+	check("a pick among two requests: no pick buttons, they would not say which they answer; agree answers them all", not Quick.holds("choice", pick_and_more) and Quick.holds("open", pick_and_more) and row(pick_and_more) == "agree|go", row(pick_and_more))
+	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), Quick.no_plain(Quick.sample("choice", false)))) == "advise|go")
+	check("the settings preview of an open ask shows agree", labels(Quick.items(list, Quick.sample("open", false), Quick.no_plain(Quick.sample("open", false)))) == "agree|go")
 	-- 0.128.0: the agent's options lead the row; one it recommends stands
-	-- for decide and advise, and ⌃n follows the row as drawn.
+	-- for advise, and ⌃n follows the row as drawn.
 	local starred = agent({ since = 42, reason = asks("Keep it or drop it?", { { quote = "Keep it or drop it?", kind = "decide", required = true, answer = "choice",
 		options = { "1. Keep it", "2. Drop it" }, recommended = "1. Keep it" } }) })
-	check("a pick the agent recommends: you decide and advise me leave, ⌃1 goes to the first button left", row(starred) == "go|recap"
+	check("a pick the agent recommends: advise leaves, ⌃1 goes to the first button left", row(starred) == "go"
 		and C.ACTIONS[Quick.at_key(list, starred, Quick.no_plain(starred), 1) :: number].label == "go", row(starred))
 	local drawn = VQuick.row({ settings = { actions = list }, ui = { drafts = {} } } :: any, starred)
 	local first = if drawn ~= nil then Fake.by_key(drawn, "o1") else nil
@@ -118,14 +119,14 @@ do
 	check("the row's first buttons are the options, each sends its words for the pick it was drawn for",
 		first ~= nil and Fake.act(first) == "quick-opt=7:1:" .. fp and Fake.by_key(drawn, "o2") ~= nil and Fake.has_class(first, "is-rec") and Fake.has_class(first, "is-tagged"))
 	local several = agent({ reason = asks("Which?", { { quote = "Which?", kind = "decide", required = true, answer = "several", options = { "a", "b" } } }) })
-	check("which of these: decide, neither yes and no nor advise", row(several) == "decide|go|recap", row(several))
+	check("which of these: agree, neither yes and no nor advise", row(several) == "agree|go", row(several))
 	check("no button carries a guess chip, rules or not", Quick.chip(C.ACTIONS[1], agent({ reason = asks("Why did it fail?", nil, "rules") })) == nil)
 	local signin = agent({ reason = asks("Sign in again.", { { quote = "Sign in again with `gh auth login`.", kind = "sign_in", required = true, only_user = true, answer = "open" } }) })
 	local signin_and_open = agent({ reason = asks("Sign in, then name it.", {
 		{ quote = "Sign in again with `gh auth login`.", kind = "sign_in", required = true, only_user = true, answer = "open" },
 		{ quote = "What should I name it?", kind = "decide", required = true, answer = "open" },
 	}) })
-	check("a sign-in beside another ask: no you decide, it would hand the sign-in to the agent", not Quick.holds("open", signin_and_open) and not Quick.holds("open", signin))
+	check("a sign-in beside another ask: no agree, it would hand the sign-in to the agent", not Quick.holds("open", signin_and_open) and not Quick.holds("open", signin))
 	local signed = VQuick.row({ settings = { actions = list }, ui = { drafts = {} } } :: any, signin)
 	local signin_key = require("../lib/asks").signin_key(signin, require("../lib/asks").items(signin)[1])
 	check("one sign-in: no yes or no; done leads the row and sends that you signed in, for the sign-in it was drawn for", Quick.no_plain(signin)
@@ -206,9 +207,9 @@ do
 		end
 		return table.concat(out, "|")
 	end
-	check("the preview shows what a card in each state shows, in card order", mini("working") == "status|wrap up|test" and mini("failed") == "retry|unblock|go|recap", mini("working") .. " / " .. mini("failed"))
-	check("a line per action and the add line after the last", Fake.by_key(root, "row-37") ~= nil and Fake.has_class(Fake.by_key(root, "row-38") :: Fake.Node, "is-add") and Fake.by_key(root, "row-39") == nil)
-	check("the actions' lines drag by a grip, with no arrows", Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "grip") ~= nil and Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") == nil and Fake.by_key(Fake.by_key(root, "row-38") :: Fake.Node, "grip") == nil)
+	check("the preview shows what a card in each state shows, in card order", mini("working") == "status|wrap up" and mini("failed") == "retry|go", mini("working") .. " / " .. mini("failed"))
+	check("a line per action and the add line after the last", Fake.by_key(root, "row-34") ~= nil and Fake.has_class(Fake.by_key(root, "row-35") :: Fake.Node, "is-add") and Fake.by_key(root, "row-36") == nil)
+	check("the actions' lines drag by a grip, with no arrows", Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "grip") ~= nil and Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") == nil and Fake.by_key(Fake.by_key(root, "row-35") :: Fake.Node, "grip") == nil)
 	local off = page(ctx_of({ classify_model = "off" }))
 	check("with the classifier off the page says the rules decide asks, offers and done", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 3)
 	local no_turn = page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }))
@@ -227,7 +228,7 @@ do
 		check("each condition changes on click and only restores focus from its overlay", Fake.act(n) == "qa-when=1:" .. n.p.key and Fake.by_key(n, "keep-stay") ~= nil)
 	end
 	check("the edited line ticks its states", table.concat(on, ",") == "working,turn", table.concat(on, ","))
-	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Same button text as line 16", 1, true) ~= nil and string.find(Fake.text(line), "No agent lists /hanfoff", 1, true) ~= nil)
+	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Same button text as line 14", 1, true) ~= nil and string.find(Fake.text(line), "No agent lists /hanfoff", 1, true) ~= nil)
 	check("a command has no choice of how it goes to a working agent", Fake.by_key(line, "mode") == nil)
 	local plain = page(ctx_of(), 21, { field = "quick", edit = { label = { text = "x", cursor = 0 }, prompt = { text = "Go on.", cursor = 0 }, when = {}, mode = "after" }, part = "label" })
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node

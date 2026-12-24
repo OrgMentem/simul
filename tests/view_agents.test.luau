@@ -891,15 +891,15 @@ do
 		return quick, table.concat(acts, ","), table.concat(labels, "|"), table.concat(chips, ",")
 	end
 	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
-	check("an idle card that asks shows yes, no and the any-turn actions, in list order", labels == "yes|no|go|recap", labels)
-	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:16,quick=101:17", acts)
+	check("an idle card that asks shows yes, no and go, in list order", labels == "yes|no|go", labels)
+	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:14", acts)
 	check("the row goes while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"
 	end)
-	check("the first four buttons show ⌃1..⌃4", #caps == 4 and caps[4].p.keys[1] == "⌃" and caps[4].p.keys[2] == "4")
+	check("the buttons show ⌃1..⌃3", #caps == 3 and caps[3].p.keys[1] == "⌃" and caps[3].p.keys[2] == "3")
 	local _, _, working, chips = buttons(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } }), 105)
-	check("a working card shows the working actions, with their chips: btw, steer, and a clock for the one set to go after its turn", working == "status|wrap up|test" and chips == "btw,steer,clock", working .. " " .. chips)
+	check("a working card shows the working actions, with their chips: btw and steer", working == "status|wrap up" and chips == "btw,steer", working .. " " .. chips)
 	check("a working card's buttons have no keys", #Fake.all(Fake.by_key(card_of(app_of(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } })), by_pane(ctx_of().list, 105)), "quick") :: Fake.Node, function(n) return n.k == "kbd" end) == 0)
 	local none = buttons(ctx_of({ open = 101, settings = with_actions({ { label = "x", prompt = "x", when = { "failed" } } }) }))
 	check("no action whose states hold, no row", none == nil)
@@ -1559,7 +1559,7 @@ do
 	local steer_chips = Fake.by_key(open_card, "quick")
 	check("an open working card has an editor and its working actions, with no keys", #Fake.all(open_card, function(n)
 		return n.k == "editor" and n.p.class ~= nil
-	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(Fake.by_key(steer_chips, "q14") :: Fake.Node) == "quick=105:14" and Fake.find(steer_chips, function(n)
+	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(Fake.by_key(steer_chips, "q13") :: Fake.Node) == "quick=105:13" and Fake.find(steer_chips, function(n)
 		return n.k == "kbd"
 	end) == nil)
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })

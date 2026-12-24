@@ -101,16 +101,16 @@ cannot locate it in the reply.
   agent works.
 - For a single choice with a recommendation, Simul hides actions whose states
   include only **choice**, **open ask**, or both. An action that also matches
-  **any turn** can still appear. Without a recommendation, **decide** and
-  **advise** can apply to a single choice. **decide** can also apply to an
-  open question, a request for several picks or several asks, but not if any
-  ask is a sign-in.
-  The built-in **decide** asks the agent to choose and proceed.
+  **any turn** can still appear. Without a recommendation, **advise** can
+  apply to a single choice.
+- **agree** can apply to an offer, an open question, a request for several
+  picks or several asks, but not if any ask is a sign-in. It tells the agent
+  to follow its own recommendations, and to choose where it gave none.
 - On a card that is not working, `⌃1` to `⌃4` send the first four quick
   actions the card shows, even while you type. They do not pick an agent's
   option or confirm a sign-in.
 
-On an omp card, **continue** sends `.`. omp treats a lone `c` or `.` as a
+On an omp card, **go** sends `.`. omp treats a lone `c` or `.` as a
 request to continue without a new line in the transcript.
 [**after the turn**](replying.md#send-to-a-working-agent) queues that text
 instead. Other agents get the literal text.

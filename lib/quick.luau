@@ -127,7 +127,7 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 	elseif when == "open" then
 		-- An ask that yes, no or a pick does not answer: two or more asks, or
 		-- one open or pick-several ask. Not beside a sign-in: that gets
-		-- "done", and "decide" would hand the sign-in to the agent.
+		-- "done", and "agree" would hand the sign-in to the agent.
 		local asks = if k == "asks" then asks_of(agent) else nil
 		if asks == nil or #asks == 0 then
 			return false
@@ -187,12 +187,12 @@ export type Item = { n: number, a: C.QuickAction }
 -- plain "yes" or "no" would not answer the turn, so an action that shows only
 -- when it asks is left out (user, 2026-11-11: yes and no only when the
 -- classifier is off or the turn asks one thing; 2026-11-12: not for a pick
--- between options, which gets "decide" and "advise"; the marks,
+-- between options, which gets "advise"; the marks,
 -- lib/v_asks.luau, answer each request by name).
 function Quick.items(actions: { C.QuickAction }, agent: C.Agent, no_plain: boolean?): { Item }
-	-- An option the agent recommends stands for "decide", and the
-	-- recommendation answers "advise" (0.128.0): actions that show only
-	-- for a pick leave the row (lib/v_quick.luau draws the options).
+	-- An option the agent recommends answers "advise" (0.128.0): actions
+	-- that show only for a pick leave the row (lib/v_quick.luau draws the
+	-- options).
 	local q = single(agent)
 	local starred = q ~= nil and q.answer == "choice" and q.options ~= nil and q.recommended ~= nil
 	local out: { Item } = {}

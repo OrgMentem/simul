@@ -274,6 +274,50 @@ function Cases.run(R)
 	R.adopt_outbox(r)
 	R.absorb(r, kept, failed)
 	check("a start that fails after a reload gives the message back", copied == "kept over a reload", tostring(copied))
+
+	-- A message too long for the outbox waits in a file (lib/spill.luau).
+	local long = string.rep("a line of a long prompt ", 600) .. "end"
+	R.absorb(r, start_then_leave(long), failed)
+	check("a long first message comes back too", copied == long, tostring(copied and #copied))
+
+	local raise = (H.cx :: any).copy
+	;(H.cx :: any).copy = function() error("no clipboard") end
+	R.absorb(r, start_then_leave("nowhere to go"), failed)
+	check("a toast does not claim a copy that raised", said == "no folder", tostring(said))
+	;(H.cx :: any).copy = raise
+
+	-- No answer at all after a reload: the agent may have opened.
+	local title = nil
+	H.cx.toast = function(_self, _level, head, body) title, said = head, body end
+	local silent = start_then_leave("did it open")
+	for _, record in r.outbox do
+		if record.id == silent then record.gen, record.at = "before", os.time() - 3600 end
+	end
+	R.flush(r)
+	R.acks(r, os.time())
+	check("a lost answer is worded as unknown", title == "Simul does not know if the new agent opened" and copied == "did it open"
+		and said == "Simul reloaded before the answer came. Look for the agent before you try again. Your message is on the clipboard.", tostring(title) .. " / " .. tostring(said))
+
+	-- A reload with the form open: it waits on the same start again.
+	local ViewState = require("../../lib/view_state")
+	ui.sheet, ui.leaving, ui.page = nil, nil, nil
+	table.clear(r.outbox)
+	tap("new-here", "/work/papyrus")
+	TextEdit.set(Route.extra(ui.sheet).form.prompt, "in the form")
+	tap("sheet-do")
+	local waiting = Route.extra(ui.sheet).pending
+	R.flush(r)
+	local saved = ViewState.dump(ui, nil, nil, nil)
+	table.clear(r.outbox)
+	ui.sheet = nil
+	ViewState.restore(saved, ui, nil)
+	R.adopt_outbox(r)
+	tap("sheet-do")
+	check("the restored form cannot send twice", Route.extra(ui.sheet).pending == waiting and #r.outbox == 1, tostring(#r.outbox))
+	copied = nil
+	R.absorb(r, waiting, failed)
+	check("its failure shows in the form and leaves the clipboard alone", Route.extra(ui.sheet).pending == nil and Route.extra(ui.sheet).error == "no folder" and copied == nil, tostring(copied))
+	ui.sheet = nil
 	;(H.cx :: any).copy, H.cx.toast = copy_was, toast_was
 end
 

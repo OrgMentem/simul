@@ -1119,8 +1119,9 @@ end
 -- another window parked (`cx.agents:get` raises), so there is no fresh read:
 -- the agent must still be in the list as parked, in the directory the block
 -- saw, and not at work since a later time than the block saw (a confirmed
--- close of one that already worked goes through). The host half lists parked panes again within seconds, and `tern close`
--- itself fails on a pane that is gone.
+-- close of one that already worked goes through). The host half lists
+-- parked panes again within seconds, and `tern close` itself fails on a pane
+-- that is gone.
 local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local identity = record.identity :: C.Identity
 	local agent = Model.by_pane(ctx.agents, record.pane)
@@ -2521,11 +2522,12 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 	local changed = stale_header(acks, ctx)
 	-- The starts that wait for a process (git init, a sandbox's guard) go on
 	-- when it has ended: omp opens, or the start fails with the reason. A start
-	-- whose record the block no longer holds (the roster reloaded and dropped
-	-- it: `handle` forgets it) or that this half knows nothing of fails
-	-- without opening omp, so the sheet that came back cannot start a second
-	-- agent beside it. An ended start keeps its ack, replayed while the block
-	-- has not consumed it: a lost write is no failure.
+	-- whose record the block's outbox no longer holds (`handle` forgets it) or
+	-- that this half knows nothing of (it loaded again) fails without opening
+	-- omp. A roster that reloads keeps the record, and its restored form waits
+	-- on it (roster.luau `adopt_outbox`), so it cannot start a second agent
+	-- beside it. An ended start keeps its ack, replayed while the block has
+	-- not consumed it: a lost write is no failure.
 	local waiting: { string } = {}
 	for id, ack in out.acks do
 		if ack.status == "making" then

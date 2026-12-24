@@ -69,8 +69,11 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	if sheet ~= nil then
 		choices.sheet = copy(sheet)
 		-- A pending start/close is an action, not a view choice. Never replay
-		-- it or leave its form permanently disabled after its outbox is gone.
+		-- it or leave its form permanently disabled after its outbox is gone:
+		-- the roster disables it again only for a start whose record it still
+		-- holds (`reloaded`, roster.luau `adopt_outbox`).
 		if choices.sheet.pending ~= nil then
+			if sheet.kind == "new" then choices.sheet.reloaded = choices.sheet.pending end
 			choices.sheet.pending = nil
 			choices.sheet.error = "Simul reloaded; check the result before you try again"
 		end

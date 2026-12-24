@@ -2285,9 +2285,22 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- A finished start has no draft. Save the closed form before its ack goes.
 				save_now(roster)
 			elseif status ~= "done" then
-				-- No form holds the message now (Esc, ×, a reload): give it back.
-				copy_text(roster, record.payload and record.payload.prompt)
-				roster.cx:toast("error", "Simul could not open the new agent", (detail or status) .. ". Your message is on the clipboard.")
+				-- No form holds the message now (Esc, ×, a reload): give it
+				-- back, from its file when it was long (lib/spill.luau).
+				local full = require("./lib/spill").load(record, function(path: string, max: number): string?
+					local ok, text = pcall(tern.fs.read, path, max)
+					return if ok then text else nil
+				end, tern.plugin.data)
+				local prompt = if full ~= nil and full.payload ~= nil then full.payload.prompt else nil
+				local copied = type(prompt) == "string" and prompt ~= "" and pcall(function()
+					roster.cx:copy(prompt :: string)
+				end)
+				local unknown = (ack :: any).unknown == true
+				local said = if unknown then detail :: string else detail or status
+				if copied then
+					said ..= (if unknown then " " else ". ") .. "Your message is on the clipboard."
+				end
+				roster.cx:toast("error", if unknown then "Simul does not know if the new agent opened" else "Simul could not open the new agent", said)
 			end
 			-- The new agent's card drops in where it lands: the feedback of a
 			-- start (user, 2026-11-09, C11), so no notice says so.
@@ -2396,6 +2409,11 @@ local function sync_acks(roster: Roster, now: number): boolean
 					then (if record.act == "send" then "not sent: " else "") .. "window " .. tostring(record.window) .. " does not answer"
 					else (if record.act == "recall" then "" else "not sent: ") .. "Simul reloaded",
 			}
+			-- A start with no answer may have opened its agent: say only that.
+			if record.act == "start" and not unanswered then
+				ack.detail = "Simul reloaded before the answer came. Look for the agent before you try again.";
+				(ack :: any).unknown = true
+			end
 			-- A take-back's id is no draft's: `absorb` finds its row.
 			if unanswered or record.act == "recall" or record.act == "start" then
 				-- The same bookkeeping as for the window's own failure: the
@@ -8185,8 +8203,9 @@ end
 
 -- Adopts the outbox a previous generation of this block left: only the
 -- records whose sends are still in flight stay (their acks are still coming),
--- and a start's, which gives its message back if it fails; the new
--- generation's records are never handled by older ones.
+-- and a start's, which the restored new-agent form waits on again, or which
+-- gives its message back if it fails; the new generation's records are never
+-- handled by older ones.
 local function adopt_outbox(roster: Roster)
 	local ok, raw = pcall(tern.kv.get, C.out_key(roster.pane))
 	if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.records) == "table" then
@@ -8210,6 +8229,14 @@ local function adopt_outbox(roster: Roster)
 		end
 	end
 	flush_outbox(roster)
+	-- A new-agent form saved while its start waited (lib/view_state.luau).
+	local form: any = roster.ui.sheet
+	if form ~= nil and form.kind == "new" and form.reloaded ~= nil then
+		if record_of(roster, form.reloaded) ~= nil then
+			form.pending, form.error = form.reloaded, nil
+		end
+		form.reloaded = nil
+	end
 	-- A restored send with neither a record nor an ack never ran: the draft
 	-- comes back with its text and says so (a send whose ack shows `sent` is
 	-- cleared by the first look, with `last_sent`).

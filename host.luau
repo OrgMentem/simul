@@ -4970,7 +4970,7 @@ local function step()
 		end
 	end
 	listed = seen
-	if was_primary then
+	if was_primary and primary.in_daemon() then
 		local ok, why = pcall(require("./lib/daemon_panes").publish, host_api, seen)
 		if not ok then warn_once("daemon-panes", "cannot store the daemon's panes", tostring(why)) end
 	end

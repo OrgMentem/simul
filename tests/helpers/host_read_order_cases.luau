@@ -77,7 +77,6 @@ function Cases.run()
 	Transcript.wait_for(900, 9)
 	host = require("../../host")
 	pump()
-	check("the windows can tell the daemon's panes", table.concat(H.values.daemon_panes_v1.panes, " ") == "5 6 7 9")
 	local function again()
 		reads = {}
 		version += 1

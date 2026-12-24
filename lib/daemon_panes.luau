@@ -1,7 +1,7 @@
 --!strict
 -- The panes of this machine's session daemon, as the host half lists them (kv
--- `daemon_panes_v1`; the host half, which runs in the daemon, is the only
--- writer), and whether a window shows any of them.
+-- `daemon_panes_v1`; only the host half that runs in the daemon writes it, not
+-- the one of a window without a daemon), and whether a window shows any.
 --
 -- A window can lose its daemon, or open while the daemon does not answer. It
 -- then lists no panes, and after three minutes only those it runs itself, and

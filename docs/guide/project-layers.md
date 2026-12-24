@@ -125,7 +125,9 @@ Git block.
 
 See [Known limits](../reference/limits.md#find-and-project-history) for what
 Git reads. Simul shows no facts for a repository with a filter driver in its
-own Git settings. A timeout can leave the last result in place during a retry.
+own Git settings. It does not
+fetch a missing object in a partial clone. There, changes can show without rename
+detection. A timeout can leave the last result in place during a retry.
 A provider that asks for Git facts can read them with the **Git** layer off.
 
 ## Forge

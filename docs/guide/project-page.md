@@ -89,7 +89,10 @@ The Git worktree check offers up to three removal actions in total for
 leftover worktrees and confirmed task clones. Worktrees that another system
 manages have their own checks, without a removal action. Simul refuses to
 remove a task clone with uncommitted changes, a stash or a commit that no
-remote holds. A second tap confirms removal of that folder only. If the
+remote holds. It also refuses a worktree or task clone whose own Git settings
+define a filter driver, as `git lfs install --local` does. For a worktree, run
+`git worktree remove` yourself if you trust those settings. A task clone's work
+is not checked, so look before you delete it. A second tap confirms removal of that folder only. If the
 folder leaves the list, Simul clears its confirmation.
 
 When ovnfs is installed, **Checks** also reads `ovnfs ls`. It lists an

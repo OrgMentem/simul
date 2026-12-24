@@ -75,14 +75,14 @@ program() {
 }
 # A pass where one git command fails caches nothing for that repository.
 mkdir "$root/flaky"
-printf '#!/bin/sh\n[ "$3" = worktree ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/flaky/git"
+printf '#!/bin/sh\n[ "$7" = worktree ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/flaky/git"
 again "$root/flaky:$root/bin" > "$root/flaky.json"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/flaky.json" >/dev/null
 again > "$root/stale"
 jq -e '.gaps == ["Git checkout relationships"]' "$root/stale" >/dev/null
 # A git that answers after its limit is the time limit, not a Git fault.
 mkdir "$root/slow"
-printf '#!/bin/sh\n[ "$3" = rev-parse ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/slow/git"
+printf '#!/bin/sh\n[ "$7" = rev-parse ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/slow/git"
 again "$root/slow:$root/bin" > "$root/slow.json"
 jq -e '.gaps == ["Scan time limit"]' "$root/slow.json" >/dev/null
 printf 'ok a later pass reuses Git facts until the checkout changes\n'
@@ -107,7 +107,7 @@ age
 renewed 2
 # A recheck whose worktree list is too slow keeps the facts it had.
 mkdir "$root/late"
-printf '#!/bin/sh\n[ "$3" = worktree ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/late/git"
+printf '#!/bin/sh\n[ "$7" = worktree ] && /bin/sleep 3\nexec "%s" "$@"\n' "$(command -v git)" | program "$root/late/git"
 again > "$root/before.json"
 age
 again "$root/late:$root/bin" > "$root/late.json"
@@ -315,3 +315,30 @@ JSON
 jq -e --arg root "$root" '.gaps == [] and any(.rows[]; .path == ($root + "/found"))' "$root/live" >/dev/null
 printf 'ok a live pane names its session store, not its cwd folder\n'
 printf 'ok Git and omp headers cross the worker boundary without session bodies\n'
+
+# A repository's own config names no program that the look runs: not the
+# signature check of a signed HEAD, not the commands of a partial clone's fetch.
+signed="$root/hostile/signed" partial="$root/hostile/partial"
+printf '#!/bin/sh\ntouch "%s"\n' "$root/GPG_RAN" | program "$root/gpg"
+rm -f "$root/GPG_RAN"
+git init -q -b main "$signed"
+git -C "$signed" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm Fixture
+head=$(git -C "$signed" cat-file commit HEAD | awk '{ print } /^committer / { print "gpgsig -----BEGIN PGP SIGNATURE-----"; print " x"; print " -----END PGP SIGNATURE-----" }' | git -C "$signed" hash-object -t commit -w --stdin)
+git -C "$signed" update-ref HEAD "$head"
+git -C "$signed" config log.showSignature true
+git -C "$signed" config gpg.program "$root/gpg"
+git init -q -b main "$partial"
+git -C "$partial" config core.repositoryformatversion 1
+git -C "$partial" config extensions.partialClone origin
+git -C "$partial" config remote.origin.promisor true
+git -C "$partial" config remote.origin.url ssh://git@example.invalid/x
+git -C "$partial" config core.sshCommand "touch $root/FETCH_RAN; false"
+echo 1111111111111111111111111111111111111111 > "$partial/.git/refs/heads/main"
+env -i HOME="$HOME" PATH="$PATH" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
+  bun spheres/tools/project-inventory.ts > "$root/hostile.json" <<JSON
+{"v":1,"deep":true,"panes":[],"roots":[],"fixed":[{"path":"$signed","explicit":true},{"path":"$partial","explicit":true}]}
+JSON
+jq -e '[.repos[].primary | select(test("/hostile/"))] | length == 2' "$root/hostile.json" >/dev/null
+[ ! -e "$root/GPG_RAN" ]
+[ ! -e "$root/FETCH_RAN" ]
+printf 'ok a repository names no program that the look runs\n'

@@ -71,6 +71,20 @@ task stash2 && m=$WT/stash2/m \
 task tagged && c=$(git -C "$WT/tagged/m" commit-tree -p HEAD -m "tagged work" "HEAD^{tree}") && git -C "$WT/tagged/m" tag keep "$c" || exit 1
 task lonely && git -C "$WT/lonely/m" remote remove origin
 task dirty --branch v1 && commit "$WT/dirty/m" "detached work" && echo edit >"$WT/dirty/m/a.txt"
+# A partial clone whose HEAD commit is missing: `status` would fetch it, with
+# the command the clone's own config names.
+task partial && git -C "$WT/partial/m" config core.repositoryformatversion 1 \
+	&& git -C "$WT/partial/m" config extensions.partialClone origin \
+	&& git -C "$WT/partial/m" config remote.origin.promisor true \
+	&& git -C "$WT/partial/m" config remote.origin.url ssh://git@example.invalid/x \
+	&& git -C "$WT/partial/m" config core.sshCommand "touch $T/FETCH_RAN; false" \
+	&& echo 1111111111111111111111111111111111111111 >"$WT/partial/m/.git/refs/heads/main" || exit 1
+# A linked worktree of a repository whose own config defines a filter driver:
+# `worktree remove` runs `status` there, and so the filter.
+git init -q -b main "$T/filtered" && echo base >"$T/filtered/f" && git -C "$T/filtered" add f \
+	&& git -C "$T/filtered" commit -q -m f && git -C "$T/filtered" worktree add -q -b side "$T/filtered-side" \
+	&& git -C "$T/filtered" config filter.x.clean "sh -c 'touch $T/CLEAN_RAN; cat'" \
+	&& echo 'f filter=x' >"$T/filtered/.git/info/attributes" && touch -t 203001010000 "$T/filtered-side/f" || exit 1
 mkdir -p "$WT/nogit" && printf '{}\n' >"$WT/nogit/.omp-isolation-owner.json" && echo notes >"$WT/nogit/work.txt"
 # A submodule checked out in the clone, whose own config defines a filter
 # driver for a file whose stat differs from its index.
@@ -152,6 +166,11 @@ check "a clone whose work tree is another folder keeps it, --force or not" "$([ 
 out=$(remove pathconfig --force)
 # Git before 2.54 cannot read such a clone at all: refused either way.
 check "a clone that keeps submodule repositories where its config says keeps it" "$({ [ "$out" = "@@ refused it has a submodule, whose config and work this check does not read" ] || [[ $out == "@@ refused git cannot read it"* ]]; } && [ "$(kept pathconfig)" = ok ] && echo ok || echo bad)" "$out"
+
+out=$(remove partial)
+check "a partial clone with a missing commit keeps it and fetches nothing" "$([[ $out == "@@ refused git cannot read it"* ]] && [ "$(kept partial)" = ok ] && [ ! -e "$T/FETCH_RAN" ] && echo ok || echo bad)" "$out"
+out=$(/bin/bash "$PROBE" remove worktree "$T/bin/omp" "$T/filtered" "$T/filtered-side" 2>&1)
+check "a worktree of a repo with its own filter driver stays, the driver not run" "$([ "$out" = "@@ refused its own git config defines a filter driver, which git status would run: if you trust it, run \`git worktree remove\` yourself" ] && [ -d "$T/filtered-side" ] && [ ! -e "$T/CLEAN_RAN" ] && echo ok || echo bad)" "$out"
 
 # The operator's override.
 out=$(remove dirty --force)

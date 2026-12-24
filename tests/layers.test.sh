@@ -1119,3 +1119,29 @@ printf '[filter "lfs"]\n\tclean = cat\n' >"$HOME/.gitconfig"
 out=$(sh tools/layers.sh 1 0 <<<"$shared")
 forge_is "a filter driver that only ~/.gitconfig defines does not stop the read" ".git[\"$shared\"] != null"
 rm -f "$HOME/.gitconfig"
+# A partial clone's missing object stays missing: a fetch would run the
+# commands its own config names.
+partial="$tmp/partial"
+git init -q "$partial" && git_commit "$partial"
+git -C "$partial" config core.repositoryformatversion 1
+git -C "$partial" config extensions.partialClone origin
+git -C "$partial" config remote.origin.promisor true
+git -C "$partial" config remote.origin.url ssh://git@example.invalid/x
+git -C "$partial" config core.sshCommand "touch $tmp/FETCH_RAN; false"
+echo 1111111111111111111111111111111111111111 >"$partial/.git/$(git -C "$partial" symbolic-ref HEAD)"
+out=$(sh tools/layers.sh 1 0 <<<"$partial")
+[ ! -e "$tmp/FETCH_RAN" ] || { echo "FAIL a partial clone's own ssh command was run"; exit 1; }
+forge_is "a partial clone with a missing object is not fetched, and gets no git facts" ".git == {}"
+# Rename detection would fetch the old blob: the changes are read without it.
+git init -q "$tmp/blobs" && git_commit "$tmp/blobs"
+git -C "$tmp/blobs" config uploadpack.allowFilter true
+printf '%s\n' one two three four five >"$tmp/blobs/a" && git -C "$tmp/blobs" add a && git_commit "$tmp/blobs"
+git -C "$tmp/blobs" mv a b && echo six >>"$tmp/blobs/b" && git -C "$tmp/blobs" add b && git_commit "$tmp/blobs"
+soft="$tmp/soft"
+git clone -q --filter=blob:none "file://$tmp/blobs" "$soft"
+git -C "$soft" reset -q --soft HEAD~1
+git -C "$soft" config remote.origin.url ssh://git@example.invalid/x
+git -C "$soft" config core.sshCommand "touch $tmp/SOFT_FETCH_RAN; false"
+out=$(sh tools/layers.sh 1 0 <<<"$soft")
+[ ! -e "$tmp/SOFT_FETCH_RAN" ] || { echo "FAIL a partial clone's own ssh command was run"; exit 1; }
+forge_is "a partial clone that lacks a renamed file's blob still gets git facts" ".git[\"$soft\"].d == 2"

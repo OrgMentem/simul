@@ -178,9 +178,12 @@ for (const pane of panes.values()) {
 }
 
 // Keep explicit paths and live panes ahead of automatic roots and history.
-const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+	// A missing object stays missing: a partial clone's own config names the
+	// commands a fetch runs. Git before 2.45 knows only the protocol list.
+	GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" };
 for (const key of Object.keys(gitEnv)) if (["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CEILING_DIRECTORIES"].includes(key)) delete (gitEnv as Record<string, string | undefined>)[key];
-function git(dir: string, ...args: string[]) { return run(["git", "-C", dir, ...args], request.deep ? 1400 : 350, gitEnv); }
+function git(dir: string, ...args: string[]) { return run(["git", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-C", dir, ...args], request.deep ? 1400 : 350, gitEnv); }
 const repos = new Map<string, Repo>();
 const checked = new Map<string, Repo | null>();
 function gitRoot(dir: string) {

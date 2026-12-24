@@ -599,3 +599,16 @@ test("a file over core.bigFileThreshold is committed with its content", () => {
 		expect(f.sh(["show", `HEAD:${big}`])).toBe(content);
 	} finally { f.close(); }
 }, 60_000);
+
+test("Kit's Git calls start no file watcher that the repository's config names", () => {
+	const f = repo();
+	try {
+		const ran = f.rel("ran"), hook = f.rel("watch");
+		write(hook, `#!/bin/sh\ntouch '${ran}'\n`);
+		fs.chmodSync(hook, 0o755);
+		f.sh(["config", "core.fsmonitor", hook]);
+		f.gitOk("status");
+		f.gitOk("outside");
+		expect(fs.existsSync(ran)).toBe(false);
+	} finally { f.close(); }
+}, 60_000);

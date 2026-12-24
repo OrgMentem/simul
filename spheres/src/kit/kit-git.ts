@@ -44,7 +44,8 @@ function run(root: string, args: string[], options: Options = {}): Run {
 	if (options.objects) { env.GIT_OBJECT_DIRECTORY = options.objects.dir; env.GIT_ALTERNATE_OBJECT_DIRECTORIES = options.objects.repo; }
 	// Git packs a blob over core.bigFileThreshold in the store, and importObjects copies loose objects only.
 	const config = options.objects ? ["-c", "core.bigFileThreshold=2047m"] : [];
-	const p = Bun.spawnSync(["git", ...config, ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
+	// core.fsmonitor names a program in the repository's config, which reading the index would start.
+	const p = Bun.spawnSync(["git", "-c", "core.fsmonitor=false", ...config, ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
 		stdout: "pipe", stderr: "pipe" });
 	return { code: p.exitCode ?? 1, out: p.stdout.toString(), bytes: p.stdout, err: p.stderr.toString() };
 }

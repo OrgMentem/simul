@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { ignored } from "../src/kit/engine/plan";
 
 const chez = Bun.which("chezmoi"), stow = Bun.which("stow") ?? process.env.SIMUL_KIT_TEST_STOW;
 const isolatedChez = process.platform === "darwin" && Boolean(chez) && fs.existsSync("/usr/bin/sandbox-exec");
@@ -975,5 +976,18 @@ test.skipIf(!stow)("Replace in a split Stow folder publishes only the approved l
 		expect(read(replacement)).toContain("Shelf replacement");
 		expect(read(unrelated)).toBe("changed after preflight");
 		expect(fs.existsSync(path.join(dest, "unapproved.txt"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test("reading ignore rules starts no program that the repository's config names", () => {
+	const f = fixture();
+	try {
+		const repo = f.rel("repo"), ran = f.rel("ran"), hook = f.rel("watch");
+		write(hook, `#!/bin/sh\ntouch '${ran}'\n`);
+		fs.chmodSync(hook, 0o755);
+		write(path.join(repo, ".gitignore"), "hidden\n");
+		for (const args of [["init", "-q"], ["config", "core.fsmonitor", hook]]) Bun.spawnSync(["git", ...args], { cwd: repo, env: f.env });
+		expect(ignored(path.join(repo, "bundle/hidden"), path.join(repo, "bundle"))).toBe(true);
+		expect(fs.existsSync(ran)).toBe(false);
 	} finally { f.close(); }
 });

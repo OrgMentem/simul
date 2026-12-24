@@ -2074,7 +2074,7 @@ function policyProves(views: SphereView[], agentDir: string, items: readonly Ite
 export function ignored(file: string, bundle: string) {
 	let dir = path.dirname(file);
 	while (!exists(dir)) dir = path.dirname(dir);
-	const run = Bun.spawnSync(["git", "-C", real(dir), "check-ignore", "-q", "--", path.join(real(dir), path.relative(dir, file))],
+	const run = Bun.spawnSync(["git", "-C", real(dir), "-c", "core.fsmonitor=false", "check-ignore", "-q", "--", path.join(real(dir), path.relative(dir, file))],
 		{ stdout: "ignore", stderr: "ignore" });
 	if (run.exitCode === 0 || run.exitCode === 1) return run.exitCode === 0;
 	for (let at = path.dirname(file); ; at = path.dirname(at)) {

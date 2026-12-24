@@ -103,8 +103,9 @@ end
 
 -- What runs a due pick and a tap's pick alike: roster.luau sets it to its
 -- omp command and role switch, which do none of a tap's other effects (they
--- close no search, field or callout).
-function AfterDialog.perform(_roster: any, _act: string, _value: string) end
+-- close no search or callout). `later`: a due pick, which also leaves no
+-- field of another agent.
+function AfterDialog.perform(_roster: any, _act: string, _value: string, _later: boolean?) end
 
 -- Whether `roster`'s list is fresh (a stale one may be out of date, and a
 -- send refuses it), and whether its outbox takes one more record for
@@ -133,7 +134,7 @@ function AfterDialog.run(roster: any): boolean
 	if entry == nil then
 		return false
 	end
-	AfterDialog.perform(roster, entry.act, entry.value)
+	AfterDialog.perform(roster, entry.act, entry.value, true)
 	return true
 end
 

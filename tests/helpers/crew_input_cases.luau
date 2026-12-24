@@ -63,6 +63,27 @@ function Cases.run(R)
 		if typed ~= "" then check("Land keeps the lead's draft", roster.ui.drafts["101"].buf.text == typed) end
 	end
 
+	-- The lead's held send goes while you are on the worker's tab.
+	do
+		local real, release = VCold.hold, nil
+		VCold.hold = function(_, _, text, send)
+			if release ~= nil then return false end
+			release = function() send(text) end
+			return true
+		end
+		local roster = crew()
+		R.perform(roster, "crew-pick", "101:101")
+		roster.ui.editing = 101
+		paste(roster, "plan the release")
+		R.send(roster, 101)
+		R.perform(roster, "crew-pick", "101:103")
+		roster.ui.drafts["101"].state = "draft"
+		release()
+		VCold.hold = real
+		check("a later send of the lead keeps the worker's tab", roster.outbox[1] ~= nil and roster.outbox[1].pane == 101 and roster.ui.crew_active == 103,
+			tostring(roster.ui.crew_active))
+	end
+
 	-- The lead's send waits for its cold cache; you then type to the worker.
 	for _, how in { "edit", "focus" } do
 		local roster = crew(function(lead, worker)

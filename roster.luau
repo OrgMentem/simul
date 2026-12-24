@@ -1434,8 +1434,9 @@ local function advance_resumes(roster: Roster, now: number): boolean
 			resumes[file] = nil
 			Past.claim(file, now + C.TIME.past_claim_s)
 			-- A filter that hides the agent goes first, as `row-open` does, or
-			-- the card would open out of sight.
-			if not Search.Focus.hidden(roster, pane) then
+			-- the card would open out of sight. A field you type in keeps the
+			-- card you are on.
+			if not Search.Focus.hidden(roster, pane) and roster.ui.editing == nil then
 				if roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, pane) == nil then close_search(roster, true) end
 				select_pane(roster, pane, "start")
 			end
@@ -4867,8 +4868,20 @@ end
 -- (lib/send_counts.luau): "field" (the reply field: an unedited guess or
 -- typed), "option", "action:<key>", or a source a held or delayed send kept;
 -- nil (the card menu's commands, a crew's reminder) counts nothing.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?, after_stop: boolean?)
+-- `later`: no act of yours starts this send now (a held text at the turn's
+-- end, a resend after its rewind, a cold cache's release, a pick that waited
+-- on a dialog): it leaves no field but its own agent's, and moves no card of
+-- another agent.
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?, after_stop: boolean?, later: boolean?)
 	local ui = roster.ui
+	later = later or after_stop
+	-- A send leaves its own field, never one you type in for another agent.
+	-- With no field open, one of your own act also closes find.
+	local function leave(): boolean
+		if ui.editing ~= pane and (ui.editing ~= nil or later) then return false end
+		leave_editor(roster)
+		return true
+	end
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		notice(roster, "That agent is gone")
@@ -5018,7 +5031,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 				ui.choosing = nil
 			end
 			save_now(roster)
-			leave_editor(roster)
+			leave()
 			return
 		elseif verdict == "hold" then
 			-- Nothing holds this one: the field keeps its own text.
@@ -5057,7 +5070,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		mode = "follow_up"
 	elseif mode == nil then
 		ui.choosing = pane
-		reveal_reply(roster, agent)
+		if not later or C.open_pane(ui) == pane then reveal_reply(roster, agent) end
 		return
 	end
 	if mode == "interrupt" then
@@ -5101,10 +5114,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
-		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source, after_stop) end,
-		function(command) do_send(roster, pane, "/" .. command, nil) end, still) then
+		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source, after_stop, true) end,
+		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true) end, still) then
 		save_now(roster)
-		leave_editor(roster)
+		leave()
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
@@ -5181,16 +5194,21 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			or C.open_pane(ui) ~= open or ui.view ~= view or ui.sheet ~= sheet or ui.page ~= page or ui.search_open ~= search) then
 			return
 		end
-		Route.Crew.clear(ui, Search.current(roster, os.time()), pane)
+		-- The crew card keeps the member you are on through a later send of
+		-- another one.
+		if not later or ui.crew_active == nil or ui.crew_active == pane then
+			Route.Crew.clear(ui, Search.current(roster, os.time()), pane)
+		end
 		if ui.choosing == pane then ui.choosing = nil end
 		-- Leave the field so the card has its keys again.
-		if prompt == nil then
-			leave_editor(roster)
-			if mode ~= nil then place_open(roster) end
+		if prompt == nil and leave() and mode ~= nil then
+			place_open(roster)
 		end
 		-- Only a plain reply ends the wait and folds the card; the text of
-		-- "interrupt and send" does not (the card stays with its agent).
-		if answer == nil and mode == nil and not after_stop and (literal or not C.is_command(wanted)) then
+		-- "interrupt and send" does not (the card stays with its agent). A
+		-- later one folds nothing under find, a sheet or a page.
+		if answer == nil and mode == nil and not after_stop and (literal or not C.is_command(wanted))
+			and not (later and (ui.search_open or ui.sheet ~= nil or ui.page ~= nil)) then
 			fold_sent(roster, agent, record.id)
 		end
 	end
@@ -5225,7 +5243,7 @@ send_stopped = function(roster: Roster): boolean
 					-- window checks omp is still there (Reply.action takes
 					-- `resending` with it, also after a cold cache's wait).
 					draft.from_rewind, draft.resending = resend.key, true
-					do_send(roster, draft.pane, nil, nil, text, nil, nil, "field")
+					do_send(roster, draft.pane, nil, nil, text, nil, nil, "field", nil, true)
 					if Reply.in_flight(draft) then
 						require("./lib/resend").sent(draft.pane, text, now)
 					end
@@ -6215,8 +6233,8 @@ end
 -- omp's commands and role switches (`cmd`, `role-switch`, `role-level`):
 -- from a tap through `perform`, and with none of a tap's other effects
 -- (search, field, callout) once a dialog they waited for is answered
--- (lib/after_dialog.luau `run`).
-require("./lib/after_dialog").perform = function(roster: Roster, act: string, value: string)
+-- (lib/after_dialog.luau `run`, `later`).
+require("./lib/after_dialog").perform = function(roster: Roster, act: string, value: string, later: boolean?)
 	if act == "cmd" then
 		-- An omp command from a card's menu or the context row
 		-- (`cmd=<pane>:handoff`, `…:compact`, `…:compact <method>`,
@@ -6241,9 +6259,9 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 				notice(roster, Images.PASTING)
 			elseif not pasting and Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
 				Reply.replace(draft, text)
-				do_send(roster, agent.pane, nil)
+				do_send(roster, agent.pane, nil, nil, nil, nil, nil, nil, nil, later)
 			else
-				do_send(roster, agent.pane, text)
+				do_send(roster, agent.pane, text, nil, nil, nil, nil, nil, nil, later)
 			end
 		end
 	else
@@ -6334,6 +6352,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			reveal = function(agent: C.Agent) queue_frame(roster, { card_path(roster, agent) .. ".reply" }, nil, "nearest") end,
 			render = function() pcall(function() roster.cx:render(); roster.cx:save() end) end,
 		})
+		return
+	end
+	-- omp's own compaction before the next send stays out, by its composer
+	-- chip's cancel (lib/actions.luau `cold-skip`; lib/v_cold.luau
+	-- `run_choice`, before a pick's message). No tap of yours: none of a tap's
+	-- effects below.
+	if act == "cold-skip" then
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(value))
+		if agent ~= nil then make_action(roster, "cold-skip", agent.pane, identity_of(agent), nil, true) end
 		return
 	end
 	-- A text tap whose field has gone already (find, an earlier tap of the
@@ -6650,14 +6677,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
-	if act == "cold-skip" then
-		-- omp's own compaction before the next send stays out, by its
-		-- composer chip's cancel (lib/actions.luau `cold-skip`; lib/v_cold.luau
-		-- `run_choice`, before a pick's message).
-		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(value))
-		if agent ~= nil then make_action(roster, "cold-skip", agent.pane, identity_of(agent), nil, true) end
-		return
-	end
 	if string.sub(act, 1, 7) == "update-" then
 		-- The update row in Settings › Alerts (lib/update.luau).
 		if act == "update-restart" then

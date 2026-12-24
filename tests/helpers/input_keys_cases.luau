@@ -351,6 +351,123 @@ local function big_and_lost()
 	check("a lost file keeps its own token alone", out == small .. string.rep("0123456789abcde\n", 4000), string.sub(out, 1, 40))
 end
 
+-- A send that goes by itself leaves what you type elsewhere: another agent's
+-- field, find, the crew tab and the open card.
+local function away(R)
+	local function pair(a_state)
+		local list = copy(sample.list)
+		list.at = os.time()
+		for _, a in list.agents do
+			if a.pane == 101 then
+				a.state, a.lane, a.dialog, a.crew, a.program, a.omp_session = a_state, if a_state == "working" then "working" else "idle", nil, nil, "omp", "s101"
+			elseif a.pane == 103 then
+				a.state, a.lane, a.dialog, a.crew, a.program = "idle", "idle", nil, nil, "omp"
+			end
+		end
+		return list
+	end
+	local function start(a_state)
+		local r = R.init(H.cx, nil)
+		R.adopt(r, pair(a_state), os.time())
+		r.ui.view = "agents"
+		return r
+	end
+	local function sends(r)
+		local n = 0
+		for _, rec in r.outbox do
+			if rec.act == "send" and rec.pane == 101 then n += 1 end
+		end
+		return n
+	end
+	-- The turn of 101 has ended: its held text goes after the settle wait.
+	local function held(r)
+		R.adopt(r, pair("idle"), os.time())
+		for _ = 1, 20 do
+			H.clock += 200
+			R.stopped(r)
+		end
+	end
+	local function hold(r)
+		R.select(r, 101)
+		R.perform(r, "reply", "101")
+		key(R, r, { name = "paste", text = "/compact" })
+		R.send(r, 101)
+		assert(r.ui.drafts["101"].after_turn, "the command is not held")
+	end
+	local function other(r)
+		R.select(r, 103)
+		R.perform(r, "reply", "103")
+		for c in string.gmatch("hel", ".") do char(R, r, c) end
+	end
+	local function kept(r, what)
+		for c in string.gmatch("lo", ".") do char(R, r, c) end
+		check(what .. ": the text goes", sends(r) == 1, sends(r))
+		check(what .. ": the other agent's field keeps the keys and the card", r.ui.editing == 103 and r.ui.open == 103 and r.ui.drafts["103"].buf.text == "hello",
+			string.format("editing=%s open=%s text=%s", tostring(r.ui.editing), tostring(r.ui.open), r.ui.drafts["103"].buf.text))
+	end
+
+	local r = start("working")
+	hold(r)
+	other(r)
+	held(r)
+	kept(r, "a held command at the turn's end")
+
+	r = start("working")
+	hold(r)
+	H.block.key(r, { name = "f", text = "f", meta = true }, H.cx)
+	if not r.ui.search_open then R.perform(r, "search") end
+	assert(r.ui.search_open, "find did not open")
+	held(r)
+	check("a held command leaves find open", sends(r) == 1 and r.ui.search_open == true, tostring(r.ui.search_open))
+
+	r = start("idle")
+	R.select(r, 101)
+	R.perform(r, "reply", "101")
+	key(R, r, { name = "paste", text = "Go on." })
+	r.ui.drafts["101"].resend = { prompt = "Go", turn = "t", before = {}, ready = true, key = "k", text = "Go on." }
+	other(r)
+	R.stopped(r)
+	kept(r, "a resend after its rewind")
+
+	-- A cold cache holds the send and releases it later.
+	local V = require("../../lib/v_cold")
+	local real, release = V.hold, nil
+	V.hold = function(_, _, text, send)
+		if release ~= nil then return false end
+		release = function() send(text) end
+		return true
+	end
+	r = start("idle")
+	R.select(r, 101)
+	R.perform(r, "reply", "101")
+	key(R, r, { name = "paste", text = "Go on." })
+	R.send(r, 101)
+	check("your own send leaves its field", r.ui.editing == nil and sends(r) == 0)
+	other(r)
+	assert(release ~= nil, "the send was not held")
+	release()
+	V.hold = real
+	kept(r, "a cold cache's release")
+
+	-- A pick that waited for a dialog's answer.
+	r = start("idle")
+	for _, a in r.list.agents do
+		if a.pane == 101 then
+			require("../../lib/after_dialog").put(r.ui, a, "cmd", "101:compact", os.time())
+		end
+	end
+	other(r)
+	R.stopped(r)
+	kept(r, "a pick that waited for a dialog")
+
+	r = start("idle")
+	other(r)
+	r.ui.resumes = { ["/s/a.jsonl"] = { file = "/s/a.jsonl", cwd = "/work", title = "a", id = "x", pane = 101, at = os.time() } }
+	R.resumes(r, os.time())
+	for c in string.gmatch("lo", ".") do char(R, r, c) end
+	check("a resumed agent that arrives takes no field", r.ui.editing == 103 and r.ui.open == 103 and r.ui.drafts["103"].buf.text == "hello", tostring(r.ui.editing))
+end
+
 function Cases.run(R)
 	closes(R)
 	replaced(R)
@@ -360,6 +477,7 @@ function Cases.run(R)
 	drawer(R)
 	form_submit(R)
 	big_and_lost()
+	away(R)
 end
 
 return Cases

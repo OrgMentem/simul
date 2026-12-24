@@ -1338,7 +1338,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 		local lane: Contracts.Lane = if a.handing_off and not a.undrawn and not a.dismissed then "working" elseif simul.needs_you(a) then "needs" elseif simul.activity(a) == "working" then "working" else "idle"
 		rows[a.pane] = {
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
-			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
+			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, dismissed_at = a.dismissed_at, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
 			omp_session = a.omp_session, forked_from = a.forked_from, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,

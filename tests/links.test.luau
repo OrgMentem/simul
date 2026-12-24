@@ -1031,4 +1031,46 @@ do
 	check("a dismissed parent of unknown outcome keeps its worker", not L.released(wk, { [1] = lead, [2] = wk }, {}))
 end
 
+-- A dismissal closes the edges that were there to see: a message sent after it
+-- stays, also while the host publishes before a window records the receiver as
+-- working.
+do
+	local T0 = 1000
+	-- The ledger after the lead sends `m1` at `sent` to the worker, dismissed
+	-- or snoozed at `at`, and after the worker takes it.
+	local function send(pane, at, sent, snooze)
+		local ledger, lease_kv = nil, {}
+		local api = { kv = {
+			get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+			set = function(key, value) if key == C.LINKS_KEY then ledger = value else lease_kv[key] = value end end,
+		} }
+		local primary = Primary.new(api, "a")
+		primary.tick(T0); primary.tick(T0 + 4)
+		local since = simul.track({}, { { pane = 1, state = "working" }, { pane = 2, state = "working" } }, T0)
+		since = simul.track(since, { { pane = 1, state = "idle" }, { pane = 2, state = "idle" } }, T0 + 10)
+		since = simul.dismiss(since, pane, nil, nil, snooze)
+		since[tostring(pane)].dismissed_at = at
+		local lead = { at = T0 + 25, turn_started = T0 + 20, handoffs = { { to = 2, at = sent, id = "m1", expects_reply = true } } }
+		local worker = { at = T0 + 11, turn_started = T0 + 1, turn = "end", turn_at = T0 + 10 }
+		L.publish(api, { lead, worker }, since, { true, true }, T0 + 25)
+		local at_send = #L.read(ledger)
+		since = simul.track(since, { { pane = 1, state = "working" }, { pane = 2, state = "working" } }, T0 + 27)
+		worker = { at = T0 + 27, turn_started = T0 + 26, prompt_env = { id = "m1", from_pane = 1, expects_reply = true } }
+		L.publish(api, { lead, worker }, since, { true, true }, T0 + 27)
+		return at_send, #L.read(ledger)
+	end
+	for _, case in {
+		{ "a message to a dismissed receiver keeps its edge", 2, T0 + 15, false, 1 },
+		{ "a message to a snoozed receiver keeps its edge", 2, T0 + 15, true, 1 },
+		{ "a message from a sender dismissed before it keeps its edge", 1, T0 + 15, false, 1 },
+		{ "a dismissal after the message closes its edge", 2, T0 + 25, false, 0 },
+		-- `dismissed_at` is in whole seconds, the send is not.
+		{ "a dismissal in the message's second closes its edge", 2, T0 + 24, false, 0 },
+		{ "a dismissal with no time closes its edge", 2, nil, false, 0 },
+	} do
+		local at_send, after = send(case[2], case[3], T0 + 24.5, case[4])
+		check(case[1], at_send == case[5] and after == case[5], `{at_send} then {after}`)
+	end
+end
+
 T.done()

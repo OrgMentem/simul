@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalPath } from "../anchors.ts";
+import { canonicalPath, readText } from "../anchors.ts";
 import { isMap } from "../spheres-file.ts";
 import { projectKit, type KitScan } from "./scan.ts";
 import { ompProfileName } from "../move/common.ts";
@@ -117,9 +117,10 @@ function pickSettings(config: Record<string, unknown>, ids: readonly string[]) {
 
 /** A config file as omp's settings read it; an unreadable one exists without a config. */
 function layer(file: string, parse: (text: string) => unknown): Layer {
-	let text: string;
-	try { text = fs.readFileSync(file, "utf8"); }
-	catch { return { exists: false }; }
+	// The bounded reader: a plain read of a FIFO here would block Kit.
+	const text = readText(file, 1 << 20);
+	// A dangling link reads as null too; it names no config.
+	if (typeof text !== "string") return { exists: text === null && fs.existsSync(file) };
 	try {
 		const config = parse(text);
 		return { exists: true, config: isMap(config) ? config : undefined };

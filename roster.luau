@@ -2697,7 +2697,7 @@ end
 -- Sends each draft held for "interrupt and send", or held as a command omp
 -- refuses while it works, once its agent stopped working (defined after
 -- `do_send`).
-local send_stopped: (roster: Roster) -> ()
+local send_stopped: (roster: Roster) -> boolean
 
 -- One look at the keys. Returns whether the view must render. The list
 -- (about 22 KB) is stored only when it changes; its window's summary (a few
@@ -2775,10 +2775,17 @@ local function look(roster: Roster): boolean
 	-- the list stands still, as for an agent stuck at working.
 	for _, draft in roster.ui.drafts do
 		if (draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s)
-			or ((draft.stopping or draft.after_turn) and draft.settle_at ~= nil and draft.settle_at > 0 and tern.now() >= draft.settle_at)
 			or (draft.resend ~= nil and draft.resend.going ~= nil) then
 			send_stopped(roster)
 			due = true
+			break
+		end
+	end
+	-- A held text whose wait at omp's prompt is due (`send_stopped`): a new
+	-- look at omp's feed, with no new list.
+	for _, draft in roster.ui.drafts do
+		if (draft.stopping or draft.after_turn) and draft.settle_at ~= nil and draft.settle_at > 0 and tern.now() >= draft.settle_at then
+			if send_stopped(roster) then due = true end
 			break
 		end
 	end
@@ -4913,7 +4920,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		elseif verdict == "hold" and prompt == nil then
 			-- The field's arrow carries it, not an earlier quick reply's chip.
 			draft.after_turn, draft.held_source, draft.quick = true, source, nil
-			draft.held_session, draft.settle_at = agent.exact_session, nil
+			draft.held_session, draft.settle_at, draft.stop_at = agent.exact_session, nil, nil
+			draft.feed_working = agent.exact_session ~= nil
+				and require("./lib/feed").turn(tern, agent.exact_session, pane, os.time()) == "working"
 			Reply.keep_guess(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
@@ -4972,6 +4981,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
 		draft.stop_id = stop.id
 		draft.held_session, draft.settle_at = agent.exact_session, nil
+		draft.feed_working = agent.exact_session ~= nil
+			and require("./lib/feed").turn(tern, agent.exact_session, pane, os.time()) == "working"
 		-- The stop replaces an earlier hold for the turn's end.
 		draft.after_turn = nil
 		-- The guess is your pick now: a new one does not replace it.
@@ -5092,9 +5103,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if not waiting_for_note then dispatch() end
 end
 
-send_stopped = function(roster: Roster)
+send_stopped = function(roster: Roster): boolean
+	local changed = false
 	if roster.list == nil then
-		return
+		return changed
 	end
 	require("./lib/after_dialog").run(roster)
 	for _, draft in roster.ui.drafts do
@@ -5136,9 +5148,14 @@ send_stopped = function(roster: Roster)
 			-- The hold is for the omp session it began in (/new, /resume).
 			local held = draft.held_session
 			local moved = agent ~= nil and held ~= nil and agent.exact_session ~= nil and agent.exact_session ~= held
-			if agent == nil or Model.steers(agent) or not Model.can_send(agent) then draft.settle_at = nil end
+			if agent == nil or Model.steers(agent) or not Model.can_send(agent) then
+				draft.settle_at = nil
+				-- A hold for the turn's end counts its limit from the end.
+				if draft.after_turn then draft.stop_at = nil end
+			end
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
+				changed = true
 			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.
@@ -5147,17 +5164,39 @@ send_stopped = function(roster: Roster)
 				draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
 				draft.state, draft.detail, draft.failed_at = "failed", "Not sent: its session changed", os.time()
 				save_now(roster)
+				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				-- An image still being saved: the hold stays, "interrupt and
 				-- send" too.
 				if roster.pasting[draft.buf] ~= nil then continue end
 				-- Tern lists omp idle a little before it names a new
-				-- session's file (/new): the hold goes only if the agent is
-				-- still at its prompt, in this session, TIME.settle_ms later
-				-- (`look`; 0: that time passed). The window then reads the
-				-- session file again before it types.
-				draft.settle_at = draft.settle_at or tern.now() + C.TIME.settle_ms
-				if tern.now() < draft.settle_at then continue end
+				-- session's file (/new). omp's feed tells: a turn it ended
+				-- reads idle and the hold goes at once; through /new the old
+				-- feed stays working, then goes. With no fresh feed the hold
+				-- goes only if the agent is still at its prompt, in this
+				-- session, TIME.settle_ms later. The window then reads the
+				-- session file again before it types. `look` calls this again
+				-- at `settle_at` (0: nothing more to wait for).
+				local said = if held ~= nil then require("./lib/feed").turn(tern, held, draft.pane, os.time()) else nil
+				if said == "working" or (said == "gone" and draft.feed_working) then
+					draft.feed_working = true
+					local now = os.time()
+					draft.stop_at = draft.stop_at or now
+					if now - draft.stop_at < C.TIME.stop_wait_s then
+						draft.settle_at = tern.now() + C.TIME.feed_again_ms
+					else
+						draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+						draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop", now
+						save_now(roster)
+						changed = true
+					end
+					continue
+				end
+				draft.feed_working = nil
+				if said ~= "idle" then
+					draft.settle_at = draft.settle_at or tern.now() + C.TIME.settle_ms
+					if tern.now() < draft.settle_at then continue end
+				end
 				draft.settle_at = 0
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
@@ -5166,6 +5205,7 @@ send_stopped = function(roster: Roster)
 				-- while the agent worked: the card stays with its agent.
 				local after_stop = draft.stopping == true or draft.after_turn == true
 				draft.stopping, draft.stop_at = nil, nil
+				changed = true
 				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source, after_stop)
 			elseif draft.stopping then
 				-- The interrupt's ack says only that omp got its esc: a turn
@@ -5177,10 +5217,12 @@ send_stopped = function(roster: Roster)
 				if now - draft.stop_at >= C.TIME.stop_wait_s then
 					draft.stopping, draft.stop_at = nil, nil
 					draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop", now
+					changed = true
 				end
 			end
 		end
 	end
+	return changed
 end
 
 -- Answers ---------------------------------------------------------------------------------------

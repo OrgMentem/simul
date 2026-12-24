@@ -1612,6 +1612,61 @@ function Cases.held_sends(R)
 		idle(r, again, "idle", "a")
 		check(way .. ": a new turn starts the wait again", sent(r) == "", sent(r))
 	end
+	-- omp's feed says whether the turn ended.
+	local path, docs = "/test/.omp/run/simul/a.json", {}
+	local decode = H.tern.json.decode
+	H.tern.json.decode = function(raw) return docs[raw] end
+	local function feed(state, age)
+		if state == nil then H.files[path] = nil; return end
+		docs[state] = { schema = 1, writer = "tern-radar-feed", session_id = "a", pane = pane, state = state, updated_at = os.time() - (age or 0) }
+		H.files[path] = state
+	end
+	for _, way in { "after the turn", "interrupt" } do
+		local mode = if way == "interrupt" then "interrupt" else nil
+		local text = if way == "interrupt" then "Stop and do this." else "/compact"
+		local function held()
+			feed("working")
+			local r, list, d = setup(text)
+			R.send(r, pane, nil, mode)
+			return r, list, d
+		end
+		-- /loop: the next turn starts 800 ms after one ends.
+		local r, list, d = held()
+		feed("idle")
+		idle(r, list, "idle", "a")
+		check(way .. ": a turn omp ended sends at once", sent(r) == text, sent(r))
+		r, list, d = held()
+		local first = idle(r, list, "idle", "a")
+		H.clock += 5000
+		R.look(r)
+		check(way .. ": a feed still working keeps the hold", sent(r) == "" and d.buf.text == text, sent(r))
+		idle(r, first, "idle", "b")
+		check(way .. ": and the new session refuses it", sent(r) == "" and d.detail == "Not sent: its session changed", sent(r))
+		r, list, d = held()
+		idle(r, list, "idle", "a")
+		feed(nil)
+		H.clock += 5000
+		R.look(r)
+		check(way .. ": a working feed that is gone keeps the hold", sent(r) == "" and (d.stopping or d.after_turn) == true, sent(r))
+		d.stop_at -= C.TIME.stop_wait_s
+		H.clock += 200
+		R.look(r)
+		check(way .. ": and fails in time with its text", sent(r) == "" and d.buf.text == text and d.state == "failed"
+			and d.detail == "The turn did not stop" and not d.after_turn and not d.stopping, tostring(d.detail))
+		for _, none in { "no feed", "a stale feed" } do
+			feed(if none == "no feed" then nil else "working", 600)
+			r, list, d = setup(text)
+			R.send(r, pane, nil, mode)
+			idle(r, list, "idle", "a")
+			check(way .. ": " .. none .. " waits", sent(r) == "", sent(r))
+			H.clock += 1000
+			R.look(r)
+			check(way .. ": " .. none .. " sends after the wait", sent(r) == text, sent(r))
+		end
+	end
+	H.tern.json.decode = decode
+	feed(nil)
+
 	local r, list, d = setup("Stop and do this.")
 	R.send(r, pane, nil, "interrupt")
 	check("a saved stop keeps the session it was for", Reply.restore(Reply.dump(d)).held_session == "a")

@@ -625,6 +625,20 @@ function Feed.read_file(api: any, session: string): any?
 	return if decoded then value else nil
 end
 
+-- What the feed of `session` says about the turn of the omp in pane `pane`:
+-- "idle" once omp ended it, "working" until then (also while it waits for
+-- you), "gone" with no file; nil when the file cannot tell (stale, or another
+-- pane's).
+function Feed.turn(api: any, session: string, pane: number, now: number): string?
+	local value = Feed.read_file(api, session)
+	if value == nil then return "gone" end
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed" or value.session_id ~= session
+		or not Feed.fresh(value, now) or (value.pane ~= nil and value.pane ~= pane) then
+		return nil
+	end
+	return if value.state == "idle" then "idle" else "working"
+end
+
 function Feed.obs(value: Value): any
 	local cache = value.cache
 	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,

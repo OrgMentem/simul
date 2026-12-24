@@ -63,6 +63,20 @@ function Cases.run(R)
 		if typed ~= "" then check("Land keeps the lead's draft", roster.ui.drafts["101"].buf.text == typed) end
 	end
 
+	-- "Dismiss all that need you" on the project: a working lead stands in its
+	-- worker's lane, but does not need you.
+	do
+		local roster, lead = crew(function(lead, worker)
+			lead.state, lead.own_lane, lead.lane = "working", "working", "needs"
+			worker.lane, worker.project = "needs", lead.project
+		end)
+		roster.outbox = {}
+		R.perform(roster, "dismiss-all", "p:" .. lead.project)
+		local to = {}
+		for _, record in roster.outbox do to[record.pane] = record.act end
+		check("a project's dismissal takes the worker, not its working lead", to[103] == "dismiss" and to[101] == nil, tostring(to[103]) .. " " .. tostring(to[101]))
+	end
+
 	-- The lead's held send goes while you are on the worker's tab.
 	do
 		local real, release = VCold.hold, nil

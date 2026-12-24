@@ -1264,7 +1264,7 @@ end
 local function repair_projects(roster: Roster)
 	local ui = roster.ui
 	-- Cards by layer keep an agent's cursor for the way back; a cursor on a
-	-- layer's line that is gone (its layer turned off) moves to the first.
+	-- layer's line that is gone (its layer turned off) moves to the nearest.
 	if ui.view ~= "projects" or (Projects.pivot(ctx_of(roster)) == "layer" and string.sub(ui.cursor_file or "", 1, 6) ~= "layer:") then
 		return
 	end
@@ -7858,7 +7858,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local name = if value ~= nil and string.sub(value, 1, 2) == "p:" then string.sub(value, 3) else nil
 		if name ~= nil and roster.list ~= nil then
 			for _, agent in (Search.current(roster, os.time()) :: C.List).agents do
-				if agent.lane == "needs" and agent.project == name then
+				-- A crew's lead can stand in its worker's lane (lib/links.luau): it does not need you itself.
+				if (agent.own_lane or agent.lane) == "needs" and agent.project == name then
 					dismiss_soon(roster, agent.pane)
 				end
 			end

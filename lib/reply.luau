@@ -120,6 +120,27 @@ function Reply.release(draft: C.Draft)
 	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
 end
 
+-- Before a dialog's field takes the reply field: your reply waits in a row
+-- above it, which never goes by itself, with its attachments and any warning
+-- a send left on it. A password, a guess, a send on its way and the text a
+-- dialog's field opened with (`seed`) are no reply of yours.
+function Reply.set_aside(draft: C.Draft, id: string, seed: string?)
+	Reply.release(draft)
+	local text = draft.buf.text
+	if draft.secret or draft.predicted ~= nil or IN_FLIGHT[draft.state] or text == seed or string.find(text, "%S") == nil then
+		return
+	end
+	local warned = draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done"
+	local flights = draft.flights or {}
+	draft.flights = flights
+	table.insert(flights, { id = id, text = text, images = draft.buf.images, pastes = draft.buf.pastes,
+		state = if warned then draft.state else "not_sent",
+		detail = if warned then draft.detail else "Not sent: set aside for a question", at = os.time() } :: any)
+	draft.state, draft.detail, draft.armed = "draft", nil, nil
+	TextEdit.set(draft.buf, "")
+	draft.buf.images, draft.buf.pastes = nil, nil
+end
+
 -- Empties the field after a dialog's answer: what waited there is gone.
 function Reply.empty(draft: C.Draft)
 	Reply.release(draft)

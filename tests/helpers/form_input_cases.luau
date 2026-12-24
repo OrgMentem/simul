@@ -434,6 +434,74 @@ function Cases.run(R)
 	reply.stopping, reply.held_source = true, "typed"
 	R.perform(held, "answer-back", "101")
 	check("Back from a field ends a held reply", held.ui.answer_input == nil and reply.stopping == nil and reply.buf.text == "")
+
+	-- A dialog's field takes the reply field: a typed reply waits in a row.
+	local asking = copy(asked)
+	local function typed(html, open_with)
+		local roster, save = block(html)
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, "my long typed reply")
+		draft.buf.images = { "/tmp/shot.png" }
+		open_with(roster)
+		return roster, draft, save
+	end
+	local function row(draft)
+		local flight = (draft.flights or {})[1]
+		return flight ~= nil and flight.text == "my long typed reply" and flight.state == "not_sent" and flight.images ~= nil
+	end
+	for name, open_with in {
+		["text field"] = function(roster)
+			H.clock += 1000
+			R.focus(roster, FIELD)
+		end,
+		["note field"] = function(roster) R.perform(roster, "answer-note", "101:1:2") end,
+	} do
+		local roster, draft, save = typed(HTML, open_with)
+		check("a form's " .. name .. " keeps the typed reply in a row", row(draft) and draft.buf.text ~= "my long typed reply", draft.buf.text)
+		R.perform(roster, "answer-back", "101")
+		local sends = 0
+		for _, r in roster.outbox do
+			if r.act == "send" or r.act == "answer" then sends += 1 end
+		end
+		check("Back from the " .. name .. " leaves the row and sends nothing", row(draft) and draft.buf.text == "" and sends == 0, draft.buf.text)
+		local saved = save()
+		check("the row is saved (" .. name .. ")", holds(saved.drafts, "my long typed reply"))
+	end
+	-- Moving between fields never makes a row of a field's own text.
+	local roster, draft = typed(HTML, function(r)
+		H.clock += 1000
+		R.focus(r, FIELD)
+	end)
+	TextEdit.insert(draft.buf, "an answer")
+	R.perform(roster, "text-leave", "101")
+	H.clock += 1000
+	R.focus(roster, FIELD)
+	check("a tap back into the open field leaves its text there", #draft.flights == 1 and string.find(draft.buf.text, "an answer", 1, true) ~= nil, draft.buf.text)
+	R.perform(roster, "answer-note", "101:1:2")
+	check("a field's text does not become a row", #draft.flights == 1, tostring(#draft.flights))
+	-- omp's own questions: Other… and a note take the field the same way.
+	local choice = copy(list)
+	for _, agent in choice.agents do
+		if agent.pane == 101 then
+			agent.state, agent.lane = "waiting_input", "needs"
+			agent.dialog = { question = "Ship it?", options = { "no", "yes" }, live = { step = "question", multi = false, picked = {}, other = true } }
+		end
+	end
+	for name, open_with in {
+		["Other"] = function(r) R.perform(r, "answer-other", "101") end,
+		["an option's note"] = function(r) R.perform(r, "answer-note", "101:1") end,
+	} do
+		local roster = block(HTML)
+		R.adopt(roster, copy(choice), os.time())
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, "my long typed reply")
+		draft.buf.images = { "/tmp/shot.png" }
+		open_with(roster)
+		check(name .. " keeps the typed reply in a row", roster.ui.answer_input ~= nil and row(draft) and draft.buf.text == "", draft.buf.text)
+		R.perform(roster, "answer-back", "101")
+		check("Back from " .. name .. " leaves the row", row(draft))
+	end
+	FA.source = function() return Form.parse(HTML) end
 end
 
 return Cases

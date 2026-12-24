@@ -88,6 +88,11 @@ lines with the prompt last.
 Simul keeps the text on the card until you submit the form. See
 [Images and long pastes](replying.md#images-and-long-pastes) for paste rules.
 
+A reply that you typed before you opened such a field, a note or **Other…**
+does not become the answer. After the question, it shows above the reply field
+as **Not sent: set aside for a question**, with its images. Put it back in the
+field or drop it there.
+
 ![The field for your own answer](../assets/screenshots/dialog-own.png)
 
 ## Add a note to an option

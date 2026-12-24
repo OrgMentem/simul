@@ -5592,6 +5592,10 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
 		or (held ~= nil and held.form ~= nil and held.form ~= state.key)
 	local draft = Reply.draft(roster.ui, agent, os.time())
+	-- A reply in the field, no dialog's text, waits beside it.
+	if not Model.answer_field(roster.ui, agent) then
+		Reply.set_aside(draft, "aside:" .. tostring(tern.now()), if held ~= nil and held.pane == agent.pane then held.seed else nil)
+	end
 	local asked = state.spec.fields[state.spec.tabs[state.tab].fields[fi]]
 	draft.secret = if asked ~= nil and asked.password then true else nil
 	local seed = if not moved and held ~= nil then held.seed else nil
@@ -5627,10 +5631,13 @@ local function answer_other(roster: Roster, value: string?)
 		if target == nil or d == nil or l == nil then
 			return
 		end
+		local own = not Model.answer_field(roster.ui, agent)
 		send_answer(roster, target, d, l, { pick = "other" }, "other")
 		if Model.answering(roster.ui, agent) == nil then
 			return
 		end
+		-- Left in the field, a reply would go as the answer, or go with Back.
+		if own then Reply.set_aside(Reply.draft(roster.ui, agent, os.time()), "aside:" .. tostring(tern.now())) end
 		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "other", before = dialog }
 	elseif live.step ~= "custom" and live.step ~= "note" then
 		return
@@ -5668,6 +5675,10 @@ local function answer_note(roster: Roster, value: string?)
 		-- The field opens with the option's note, as omp's own note editor does.
 		local draft = Reply.draft(roster.ui, agent, os.time())
 		local buf = draft.buf
+		local input = roster.ui.answer_input
+		if not Model.answer_field(roster.ui, agent) then
+			Reply.set_aside(draft, "aside:" .. tostring(tern.now()), if input ~= nil and input.pane == agent.pane then input.seed else nil)
+		end
 		draft.secret = nil
 		Reply.release(draft)
 		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
@@ -5693,6 +5704,7 @@ local function answer_note(roster: Roster, value: string?)
 	if not require("./lib/drawer").commit_open(roster, agent.pane, nil, nil, true) then
 		return
 	end
+	local own = not Model.answer_field(roster.ui, agent)
 	send_answer(roster, agent, dialog, live, { note = at, label = label }, "note", at)
 	if Model.answering(roster.ui, agent) == nil then
 		return
@@ -5705,6 +5717,7 @@ local function answer_note(roster: Roster, value: string?)
 	-- The field opens with the option's note, as omp's own note editor does
 	-- (user, 2026-11-13: a second note on the same option opened blank).
 	local noted = Reply.draft(roster.ui, agent, os.time())
+	if own then Reply.set_aside(noted, "aside:" .. tostring(tern.now())) end
 	Reply.release(noted)
 	TextEdit.set(noted.buf, if live.note ~= nil and live.note.n == at then live.note.text else "")
 	open_field(roster, agent)

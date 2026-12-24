@@ -121,6 +121,11 @@ check("href: a relative path under the agent's folder, a full or ~ path and a UR
 		and Code.href("/x/y.md", nil) == "/x/y.md" and Code.href("~/y.md", nil) == "~/y.md"
 		and Code.href("https://a.io/x", nil) == "https://a.io/x" and Code.href("mailto:a@b.io", nil) == "mailto:a@b.io"
 		and Code.href("100%/a.md", "/w") == "/w/100%25/a.md")
+check("a # % or ? in the folder stays part of its name, in a link and an image; a position after the file stays",
+	Code.href("docs/a.md#L3", "/me/c#/100%41?") == "/me/c%23/100%2541%3F/docs/a.md#L3"
+		and Code.paths("[a](docs/a.md#L3) ![b](b.png)", "/me/c#/100%41?")
+			== "[a](/me/c%23/100%2541%3F/docs/a.md#L3) ![b](/me/c%23/100%2541%3F/b.png)"
+		and Code.href("/c#/a.md", "/c#") == "/c#/a.md" and Code.paths("[a](/c#/a.md)", "/c#") == "[a](/c#/a.md)")
 check("href: none for an anchor, or a relative path with no folder to put it under",
 	Code.href("#setup", "/w") == nil and Code.href("a.md", nil) == nil and Code.href("a.md", "rel") == nil and Code.href("", "/w") == nil)
 

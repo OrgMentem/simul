@@ -53,6 +53,16 @@ function Code.folder(cwd: string?): boolean
 	return cwd ~= nil and string.sub(cwd, 1, 1) == "/" and string.find(cwd, "[%c\\]") == nil
 end
 
+local ESCAPES = { ["%"] = "%25", ["#"] = "%23", ["?"] = "%3F" }
+
+-- A `Code.folder` as the start of a destination, with its `/`. What Tern
+-- reads there as more than a name is escaped: `%XX`, a `#` position and, in
+-- an image, a `?` query.
+local function folder_base(cwd: string): string
+	local dir = string.gsub(cwd, "[%%#%?]", ESCAPES)
+	return if string.sub(dir, -1) == "/" then dir else dir .. "/"
+end
+
 -- A link or image destination made a full path under `cwd` when it is
 -- relative. The node's `cwd` resolves images, path spans and most links, but
 -- Tern 1.0.2 draws `[b](docs/b.md)` (one name under `docs/` or `diagrams/`)
@@ -202,8 +212,7 @@ function Code.paths(text: string, cwd: string?): string
 		and string.find(text, "<[Ii][Mm][Gg]%s") == nil) then
 		return text
 	end
-	local dir = cwd :: string
-	local base = if string.sub(dir, -1) == "/" then dir else dir .. "/"
+	local base = folder_base(cwd :: string)
 	local fenced = false
 	return (string.gsub(text, "[^\n]+", function(line: string): string
 		if string.find(line, "^%s*```") ~= nil or string.find(line, "^%s*~~~") ~= nil then
@@ -274,7 +283,8 @@ end
 -- Where a link to `dest` opens for the agent at `cwd`: a URL, a full path or
 -- a `~` path as written; a relative path under `cwd` (`Code.folder`), since
 -- Tern opens a relative one beside the pane that draws it (Simul's). A `%`
--- is escaped, as Tern reads `%XX` in a path. nil for a `#` anchor, which has
+-- is escaped, as Tern reads `%XX` in a path, and so is the folder
+-- (`folder_base`). nil for a `#` anchor, which has
 -- no page of its own in a card, and for a relative path with no folder.
 function Code.href(dest: string, cwd: string?): string?
 	if dest == "" or string.sub(dest, 1, 1) == "#" then
@@ -284,16 +294,15 @@ function Code.href(dest: string, cwd: string?): string?
 	if string.find(dest, "^%a[%w+.%-]*:[^%d]") ~= nil then
 		return dest
 	end
-	local path = dest
+	local base, path = "", dest
 	if string.find(dest, "^[/~]") == nil then
 		if not Code.folder(cwd) then
 			return nil
 		end
-		local dir = cwd :: string
 		-- Not `full_path`: it keeps `a.rs:12` as written, read as a scheme.
-		path = (if string.sub(dir, -1) == "/" then dir else dir .. "/") .. (if string.sub(dest, 1, 2) == "./" then string.sub(dest, 3) else dest)
+		base, path = folder_base(cwd :: string), if string.sub(dest, 1, 2) == "./" then string.sub(dest, 3) else dest
 	end
-	return (string.gsub(path, "%%", "%%25"))
+	return base .. (string.gsub(path, "%%", "%%25"))
 end
 
 Code.shell = require("./move_panes").shell

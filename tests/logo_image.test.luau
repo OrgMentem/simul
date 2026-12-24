@@ -66,6 +66,10 @@ for name, text in {
 	check(name .. " is none", is(text, nil))
 end
 
+-- A long run of spaces before a stray mark costs one pass, not one per space.
+local long = '<svg width="1' .. string.rep(" ", 32000) .. '!" height="1"></svg>'
+local from = os.clock()
+check("a width with something after it counts as none, and reads fast", is(long, "image/svg+xml", 100, 100) and os.clock() - from < 0.5)
 check("an SVG without a size gets Tern's", is("<svg width='100%'></svg>", "image/svg+xml", 100, 100))
 check("base64", Logo.base64("a") == "YQ==" and Logo.base64("ab") == "YWI=" and Logo.base64("\0\255\254hello") == "AP/+aGVsbG8=" and Logo.base64("") == "")
 local clear = png(6)

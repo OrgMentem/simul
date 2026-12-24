@@ -70,13 +70,16 @@ old_id=$id
 old_next=$next
 
 # omp's restore runs a pending ask again: its start is a stub with its call
-# id (lib/transcript.luau `tool_start`); another tool's start is no candidate.
+# id (lib/transcript.luau `tool_start`), and so is that of an `eval` cell,
+# which can ask too; another tool's start is no candidate.
 XA='{"type":"custom","customType":"tool_execution_start","data":{"toolCallId":"call_1|fc_2","toolName":"ask","startedAt":"2026-11-19T03:42:32.145Z"},"id":"7c","timestamp":"2026-11-19T03:42:32.145Z"}'
 XB='{"type":"custom","customType":"tool_execution_start","data":{"toolCallId":"call_3","toolName":"bash","startedAt":"2026-11-19T03:42:32.145Z"},"id":"7d"}'
 XA_STUB='{"type":"tool_start","toolName":"ask","toolCallId":"call_1|fc_2"}'
-printf '%s\n' "$S" "$XB" "$XA" > "$tmp/start.jsonl"
+XE='{"type":"custom","customType":"tool_execution_start","data":{"toolCallId":"call_4","toolName":"eval","startedAt":"2026-11-19T03:42:33.145Z"},"id":"7e"}'
+XE_STUB='{"type":"tool_start","toolName":"eval","toolCallId":"call_4"}'
+printf '%s\n' "$S" "$XB" "$XA" "$XE" > "$tmp/start.jsonl"
 reader "$tmp/start.jsonl" -1 - $big 65536 262144
-check "an ask call's start is a stub with its call id; another tool's start is left out" 'body_is "$XA_STUB"'
+check "the start of an ask or an eval cell is a stub with its call id; another tool's start is left out" 'body_is "$XA_STUB" "$XE_STUB"'
 
 # The user's to-do edit and /clear.
 TE='{"type":"custom","customType":"user_todo_edit","data":{"phases":[]},"id":"e1"}'

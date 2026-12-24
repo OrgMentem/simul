@@ -1393,8 +1393,21 @@ do
 		msg("toolResult", nil, { toolCallId = "c1", details = { async = { state = "running" } } }),
 	}, facts, 69)
 	check("an eval cell in the background: its ask's text stays the open request", Transcript.say(pane) == "Pick the folder.")
+	-- The reader's stub of a cell's result names no tool.
+	facts = Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "c1" }) }, facts, 69)
+	check("a cell's end takes the form of its ask", Transcript.ask_form(pane) == nil and Transcript.ask_posts(pane) == nil)
+	facts = Transcript.parse(pane, { { type = "tool_start", toolName = "eval", toolCallId = "c0" } }, facts, 69)
+	check("another cell's start opens nothing", Transcript.ask_form(pane) == nil)
+	facts = Transcript.parse(pane, { { type = "tool_start", toolName = "eval", toolCallId = "c1" } }, facts, 69)
+	check("the same cell run again (/retry) asks with its form", Transcript.ask_form(pane) ~= nil and Transcript.ask_text(pane) == "Pick the folder.")
+	facts = Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "c1" }) }, facts, 69)
 	facts = Transcript.parse(pane, {
-		msg("toolResult", nil, { toolCallId = "c1", toolName = "eval" }),
+		msg("assistant", { { type = "text", text = "Pick the name." }, { type = "toolCall", id = "c2", name = "eval", arguments = { code = "await tool.ask({ html: `<form><input name=\"n\"></form>` })" } } }, { stopReason = "toolUse" }),
+	}, facts, 69)
+	local shown = Transcript.ask_posts(pane)
+	check("the next ask shows only its own text", shown ~= nil and #shown == 1 and Transcript.ask_text(pane) == "Pick the name.", tostring((Transcript.ask_text(pane))))
+	facts = Transcript.parse(pane, {
+		msg("toolResult", nil, { toolCallId = "c2" }),
 		read,
 	}, facts, 69)
 	check("an eval cell's ask answered: its text is no mid-turn request either", Transcript.say(pane) == nil)

@@ -342,3 +342,20 @@ jq -e '[.repos[].primary | select(test("/hostile/"))] | length == 2' "$root/host
 [ ! -e "$root/GPG_RAN" ]
 [ ! -e "$root/FETCH_RAN" ]
 printf 'ok a repository names no program that the look runs\n'
+
+# A FIFO where a git link file goes is no repository: the look neither reads it
+# nor waits for it, says so, and lists the others, also one whose git folder's
+# name ends in a space. The alarm ends a blocked look.
+odd="$root/odd"
+mkdir -p "$odd/pipe" "$odd/linked" "$odd/admin"
+mkfifo "$odd/pipe/.git" "$odd/admin/commondir"
+printf 'gitdir: %s\n' "$odd/admin" > "$odd/linked/.git"
+git init -q -b main "$odd/good"
+git init -q -b main --separate-git-dir "$odd/store " "$odd/spaced"
+perl -e 'alarm 60; exec @ARGV' env -i HOME="$HOME" PATH="$PATH" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
+  bun spheres/tools/project-inventory.ts > "$root/odd.json" <<JSON
+{"v":1,"deep":true,"panes":[],"roots":[{"path":"$odd","folders":false}],"fixed":[]}
+JSON
+jq -e '[.repos[].primary | select(test("/odd/")) | sub(".*/odd/"; "")] | sort == ["good", "spaced"]' "$root/odd.json" >/dev/null
+jq -e '.gaps == ["Git checkout relationships"]' "$root/odd.json" >/dev/null
+printf 'ok a FIFO for a git link file blocks no look\n'

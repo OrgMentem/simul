@@ -200,6 +200,13 @@ function gitRoot(dir: string) {
 const GIT_TTL = 3_600_000;
 const GIT_RECHECK_MS = 300;
 function mtime(p: string) { try { return fs.statSync(p).mtimeMs; } catch { return 0; } }
+// A git link file's text. An unpacked archive can hold a FIFO or a device
+// there, which would block the read: only a small regular file is read.
+function linkText(file: string) {
+	const stat = fs.statSync(file);
+	if (!stat.isFile() || stat.size > 4096) throw new Error(`not a git file: ${file}`);
+	return fs.readFileSync(file, "utf8");
+}
 // A checkout's own git folder and the repository's shared one (the same for
 // the primary checkout).
 function gitDirs(root: string) {
@@ -207,13 +214,14 @@ function gitDirs(root: string) {
 	try {
 		// Resolved, as linked checkouts name it, so all of them stamp one path.
 		if (fs.statSync(dot).isDirectory()) { const own = fs.realpathSync(dot); return { own, common: own }; }
-		const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, "utf8"))?.[1];
-		if (!link) return undefined;
-		const own = fs.realpathSync(path.resolve(root, link.trim()));
+		// As Git reads it: only the line ends after the path go.
+		const text = linkText(dot);
+		if (!text.startsWith("gitdir: ")) return undefined;
+		const own = fs.realpathSync(path.resolve(root, text.slice(8).replace(/[\r\n]+$/, "")));
 		// Only a linked checkout has a commondir: git init --separate-git-dir
 		// also leaves a .git file, and its git folder is the shared one.
 		const shared = path.join(own, "commondir");
-		return { own, common: fs.existsSync(shared) ? path.resolve(own, fs.readFileSync(shared, "utf8").trim()) : own };
+		return { own, common: fs.existsSync(shared) ? path.resolve(own, linkText(shared).trim()) : own };
 	} catch { return undefined; }
 }
 function ownStamp(own: string) {
@@ -240,6 +248,8 @@ function repository(dir: string, fresh = request.fresh) {
 	if (!root) return undefined;
 	if (checked.has(root)) return checked.get(root) ?? undefined;
 	const dirs = gitDirs(root);
+	// Not a repository, and Git is not asked: it would open the same file.
+	if (!dirs) { gaps.add("Git checkout relationships"); checked.set(root, null); return undefined; }
 	// The main checkout of a git folder that is not in it (an ovnfs checkout, a
 	// submodule, --separate-git-dir): only its .git names the two together.
 	// Git takes a folder named .git for the one inside a checkout.

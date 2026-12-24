@@ -137,9 +137,37 @@ local function valid(roster: any, pane: number, pending: any): boolean
 		and agent.state == "idle" and Cold.cold(agent, os.time())
 end
 
+-- Ends a held send that its agent's session no longer fits, and says so: on
+-- the field when it holds the message, else in a notice. Your own edit of the
+-- field, or a turn that asks no more (`still`), ends it with no word; the
+-- outcome of a step's command (another send than `last`) says its own.
+local function stop(roster: any, pane: number)
+	local pending = state(roster.ui).held[pane]
+	local told = pending ~= nil and (pending.still == nil or pending.still()) and draft_text(roster.ui, pane) == pending.draft_text
+	V.cancel(roster, pane)
+	local draft = roster.ui.drafts[tostring(pane)]
+	if told and agent_of(roster, pane) == nil then
+		-- Its card is gone too.
+		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list"), expires = os.time() + 4 }
+		return
+	end
+	if not told or draft == nil or Reply.in_flight(draft) then return end
+	local warned = draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done"
+	if warned and draft.id ~= pending.last then return end
+	local why = "the session changed or could not be read"
+	if draft.buf.text == pending.text or (pending.own and draft.predicted == nil and Reply.text(draft) ~= "") then
+		-- One that may have arrived still asks before another send.
+		if draft.state == "unconfirmed" then return end
+		Reply.keep_guess(draft)
+		draft.state, draft.detail, draft.failed_at = "failed", "Not sent: " .. why .. ". Send it again", os.time()
+	else
+		roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
+	end
+end
+
 function V.sync(roster: any)
 	for pane, pending in state(roster.ui).held do
-		if pending.stage == "offer" and not valid(roster, pane, pending) then V.cancel(roster, pane) end
+		if pending.stage == "offer" and not valid(roster, pane, pending) then stop(roster, pane) end
 	end
 end
 
@@ -221,7 +249,7 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 	local s = state(roster.ui)
 	pending.stage, pending.plan, pending.chosen = "compacting", plan, true
 	local function live(): boolean return s.held[pane] == pending end
-	local function fail() if live() then V.cancel(roster, pane); redraw(roster) end end
+	local function fail() if live() then stop(roster, pane); redraw(roster) end end
 	do
 		if not live() then return end
 		-- The step belongs to the summary it was picked for: another branch's cancels.
@@ -280,7 +308,7 @@ local CHOICE: { [string]: string } = {
 local function run_choice(roster: any, pane: number, pending: any)
 	local s = state(roster.ui)
 	local function live(): boolean return s.held[pane] == pending end
-	local function fail() if live() then V.cancel(roster, pane); redraw(roster) end end
+	local function fail() if live() then stop(roster, pane); redraw(roster) end end
 	local function send()
 		if not live() then return end
 		if s.perform ~= nil then s.perform("cold-skip", tostring(pane)) end
@@ -300,10 +328,10 @@ local function pick_held(roster: any, pane: number, way: string)
 	local s = state(roster.ui)
 	local pending = s.held[pane]
 	if pending == nil or pending.stage ~= "offer" then return end
-	if not valid(roster, pane, pending) then V.cancel(roster, pane); redraw(roster); return end
+	if not valid(roster, pane, pending) then stop(roster, pane); redraw(roster); return end
 	local agent = agent_of(roster, pane)
 	local f = if agent ~= nil then facts(context(roster), agent) else nil
-	if f == nil or f.summary == nil then V.cancel(roster, pane); redraw(roster); return end
+	if f == nil or f.summary == nil then stop(roster, pane); redraw(roster); return end
 	log(roster, pending.offer, "choice", way)
 	if pending.offer ~= nil and way == pending.offer.rule then count(0, 1, 0) end
 	s.pop[pane], s.plan[pane] = nil, nil
@@ -318,10 +346,14 @@ V.calls = function(_pane: number): number? return nil end
 -- the window, not the block that the phone shares with the Mac.
 -- `still`: the send was drawn for one turn (roster.luau do_send); it is
 -- checked again before the held message goes or comes back to the field.
-function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> (), still: (() -> boolean)?): boolean
+-- `own`: the message is the field's own text, not a quick reply beside it.
+function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> (), still: (() -> boolean)?, own: boolean?): boolean
 	local s, pane = state(roster.ui), agent.pane
 	if s.bypass[pane] == text then s.bypass[pane] = nil; return false end
 	if C.is_command(text) or string.find(text, "%S") == nil or agent.state ~= "idle" then return false end
+	-- The draft's last send: a step's command has another.
+	local now_draft = roster.ui.drafts[tostring(pane)]
+	local last = if now_draft ~= nil then now_draft.id else nil
 	local pending = s.held[pane]
 	if pending ~= nil then
 		if pending.text ~= text then V.cancel(roster, pane)
@@ -335,7 +367,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	if choice ~= nil then
 		s.choice[pane] = nil
 		if f ~= nil and f.summary == nil and choice.session == agent.omp_session then
-			pending = { text = text, session = agent.omp_session, send = send, command = run, draft_text = draft_text(roster.ui, pane),
+			pending = { text = text, session = agent.omp_session, send = send, command = run, own = own, last = last, draft_text = draft_text(roster.ui, pane),
 				still = still, stage = "compacting", plan = { way = choice.way }, chosen = true, doing = choice.way }
 			s.held[pane], s.pop[pane] = pending, nil
 			run_choice(roster, pane, pending)
@@ -344,13 +376,12 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		end
 	end
 	if f == nil or f.summary == nil or agent.omp_session == nil or agent.session_file == nil then return false end
-	for other, held in s.held do if held.stage == "waiting" then V.cancel(roster, other) end end
 	-- A plan picked in the drawer runs now, with no question.
 	local plan = plan_of(s, pane, f)
 	if plan ~= nil then
 		s.plan[pane], s.pop[pane] = nil, nil
 		pending = { text = text, session = agent.omp_session, compaction = (f.summary :: Cold.Compaction).id, send = send, command = run,
-			draft_text = draft_text(roster.ui, pane), still = still }
+			own = own, last = last, draft_text = draft_text(roster.ui, pane), still = still }
 		pending.offer = Cold.offer(f, agent, Cold.decide(f.summary :: Cold.Compaction, text, nil))
 		s.held[pane] = pending
 		log(roster, pending.offer, "choice", plan.way)
@@ -367,7 +398,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	if warm ~= nil then
 		local summary = f.summary :: Cold.Compaction
 		pending = { text = text, session = agent.omp_session, compaction = summary.id, send = send, command = run,
-			draft_text = draft_text(roster.ui, pane), still = still }
+			own = own, last = last, draft_text = draft_text(roster.ui, pane), still = still }
 		pending.offer = Cold.offer(f, agent, warm)
 		s.held[pane] = pending
 		local follow = data(context(roster)).settings.ask == "follow"
@@ -392,7 +423,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			end, function()
 				s.full_failed[pane] = summary.id
 				if s.held[pane] == pending then
-					V.cancel(roster, pane)
+					stop(roster, pane)
 					redraw(roster)
 				end
 			end, nil, "Full context not confirmed; the message stays in the field")
@@ -403,7 +434,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	s.sequence += 1
 	local id = tostring(roster.pane) .. ":" .. tostring(tern.now()) .. ":" .. tostring(s.sequence)
 	pending = { id = id, text = text, session = agent.omp_session, compaction = f.summary.id,
-		stage = "waiting", send = send, command = run, draft_text = draft_text(roster.ui, pane),
+		stage = "waiting", send = send, command = run, own = own, last = last, draft_text = draft_text(roster.ui, pane),
 		model = agent.current_model, role = agent.model_role, still = still }
 	s.held[pane], s.pop[pane] = pending, nil
 	Kv.set(tern, Bridge.request_key(roster.pane), { id = id, at = os.time(), pane = pane,
@@ -414,15 +445,21 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	local started = tern.now()
 	local function look()
 		if s.held[pane] ~= pending then return end
-		if not valid(roster, pane, pending) then V.cancel(roster, pane); redraw(roster); return end
 		local result = get(Bridge.result_key(roster.pane))
-		if type(result) == "table" and result.id == id and result.cancelled then V.cancel(roster, pane); redraw(roster); return end
+		if not valid(roster, pane, pending) or (type(result) == "table" and result.id == id and result.cancelled) then
+			stop(roster, pane)
+			redraw(roster)
+			return
+		end
 		local decision = if type(result) == "table" and result.id == id then result.decision else nil
 		if decision == nil and tern.now() - started < 8000 then tern.timer(100, look); return end
 		-- A paused window must not strand the draft. This is the same pure rule,
 		-- without Jev; the normal verdict and its eight-second timer are window-side.
+		-- A send to another cold agent meanwhile took the roster's one request:
+		-- the window answers that one, and this send goes by the rule.
 		decision = decision or Cold.decide(f.summary :: Cold.Compaction, text, nil)
-		Kv.set(tern, Bridge.request_key(roster.pane), nil)
+		local request = get(Bridge.request_key(roster.pane))
+		if type(request) == "table" and request.id == id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 		pending.offer = Cold.offer(f, agent, decision)
 		s.last = { pane = pane, compaction = pending.compaction, text = text, decision = decision }
 		-- The setting (Cold.Settings `ask`): ask every time; ask only when

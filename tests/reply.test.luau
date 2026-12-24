@@ -1163,5 +1163,7 @@ do
 	Reply.unhold(draft)
 	check("unhold: no wait, absence or look time stays", draft.waits_at == nil and draft.missed == nil and draft.settle_at == nil)
 end
+check("lost: a text of 40 characters is whole", Reply.lost("  " .. string.rep("é", 40) .. " \nmore", "why") == "Not sent, why: " .. string.rep("é", 40))
+check("lost: a longer one is cut", Reply.lost(string.rep("é", 41), "why") == "Not sent, why: " .. string.rep("é", 40) .. "…")
 
 T.done()

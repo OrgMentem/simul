@@ -1098,6 +1098,15 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	return true
 end
 
+-- The notice for a message that did not go, where no card can say so: why,
+-- and how its text begins.
+function Reply.lost(text: string, why: string): string
+	local words = string.gsub(string.match(text, "^%s*([^\n]*)") or "", "%s+$", "")
+	local cut = utf8.offset(words, 41)
+	if cut ~= nil and cut <= #words then words = string.sub(words, 1, cut - 1) .. "…" end
+	return "Not sent, " .. why .. ": " .. words
+end
+
 -- Ends a hold that can no longer send, with why (nothing where there is
 -- none): its text stays in the field and does not read as never sent.
 -- `agent`: its row, when the list still has one (it exited, or is parked).

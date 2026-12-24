@@ -582,6 +582,8 @@ return { run = function(R)
 		R.stopped(block)
 		T.check("a " .. name .. " text whose pane closed says so", old.after_turn == nil and old.resend == nil
 			and old.state == "failed" and old.detail == gone, old.detail)
+		local said = block.ui.notice and block.ui.notice.text
+		T.check("and a notice names the " .. name .. " text, whose card is gone", said == "Not sent, the agent left the list: First message.", said)
 	end
 	H.values[Moves.KEY] = nil
 

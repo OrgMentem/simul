@@ -5189,7 +5189,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
 		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source, after_stop, true) end,
-		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true) end, still) then
+		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true) end, still, prompt == nil) then
 		-- The cold cache holds the text now, for your pick: a hold for the
 		-- turn's end would send it again at the next look.
 		if prompt == nil then Reply.release(draft) end
@@ -5314,6 +5314,7 @@ send_stopped = function(roster: Roster): boolean
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" then
 				if agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
+				if agent == nil then notice(roster, Reply.lost(resend.text or Reply.text(draft), "the agent left the list")) end
 				draft.resend = nil
 				Reply.unhold(draft, agent)
 				save_now(roster)
@@ -5358,6 +5359,8 @@ send_stopped = function(roster: Roster): boolean
 				if agent == nil then draft.missed = true end
 				-- Another send of this draft's ends first.
 				if Reply.in_flight(draft) or (agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern)) then continue end
+				-- Its card is gone too.
+				if agent == nil then notice(roster, Reply.lost(Reply.text(draft), "the agent left the list")) end
 				Reply.unhold(draft, agent)
 				save_now(roster)
 				changed = true

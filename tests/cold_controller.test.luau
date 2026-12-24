@@ -297,6 +297,91 @@ do
 	check("cancelling keeps a later edit", draft.buf.text == "My new draft")
 end
 
+-- The session changed while the send waited for the judge, or while the sheet
+-- asked: the text stays and the card says why. Your own edit ends the send
+-- with no error; a quick reply beside your own draft says so in a notice.
+local WHY = "Not sent: the session changed or could not be read. Send it again"
+for _, how in { "window", "session", "edit", "sheet", "guess", "quick", "quick, empty field", "still", "quick, failed", "failed", "unconfirmed" } do
+	local roster, agent, calls, advance, _, _, store = make()
+	store[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
+	local quick = string.sub(how, 1, 5) == "quick"
+	local beside = how == "quick" or how == "quick, failed"
+	local typed = if beside then "half of my own draft" elseif quick then "" else "Go on."
+	local draft = Reply.draft(roster.ui, agent, 1)
+	if how == "guess" then
+		agent.prediction = "Go on."
+		Reply.sync(draft, "Go on.")
+	elseif typed ~= "" then
+		Reply.replace(draft, typed)
+	end
+	-- An earlier send's warning on the field.
+	local old = string.match(how, "failed") or string.match(how, "unconfirmed") or "draft"
+	draft.state, draft.detail = old, if old ~= "draft" then "earlier" else nil
+	local asks = true
+	V.hold(roster, agent, "Go on.", function(text) table.insert(calls, text) end, function() end, function() return asks end, not quick)
+	if how == "sheet" then
+		advance(9000)
+		assert(V.popped(roster.ui, 7), "the sheet does not ask")
+	end
+	if how == "window" then
+		store[Bridge.result_key(101)] = { id = store[Bridge.request_key(101)].id, cancelled = true }
+	elseif how == "edit" then
+		Reply.replace(draft, "Go on now.")
+	elseif how == "still" then
+		asks = false
+	else
+		agent.compaction = table.clone(agent.compaction)
+		agent.compaction.id = "another"
+	end
+	if how == "sheet" then V.sync(roster) end
+	advance(20000)
+	local kept = if how == "edit" then "Go on now." elseif beside then typed else "Go on."
+	check("a send ended by a change (" .. how .. ") goes nowhere", #calls == 0 and not V.held(roster.ui, 7) and draft.buf.text == kept, draft.buf.text)
+	local notice = roster.ui.notice
+	if how == "edit" or how == "still" then
+		check("and shows no error (" .. how .. ")", draft.state == "draft" and notice == nil, draft.state)
+	elseif how == "unconfirmed" then
+		check("and still asks before another send (" .. how .. ")", draft.state == "unconfirmed" and draft.detail == "earlier", draft.state)
+	elseif beside then
+		check("and leaves your draft alone (" .. how .. ")", draft.state == old and notice ~= nil
+			and notice.text == "Not sent, the session changed or could not be read: Go on.", notice and notice.text)
+	else
+		check("and the card says why (" .. how .. ")", draft.state == "failed" and draft.detail == WHY and notice == nil and draft.predicted == nil, draft.state .. " " .. tostring(draft.detail))
+	end
+end
+
+do
+	local roster, agent, calls, advance = make()
+	Reply.replace(Reply.draft(roster.ui, agent, 1), "Go on.")
+	V.hold(roster, agent, "Go on.", function(text) table.insert(calls, text) end, function() end, nil, true)
+	table.clear(roster.list.agents)
+	advance(9000)
+	check("a waiting send whose agent left says so in a notice", #calls == 0 and roster.ui.notice ~= nil and roster.ui.notice.text == "Not sent, the agent left the list: Go on.")
+end
+
+-- Two sends that wait for the judge: the second takes the request, and the
+-- first still goes, by the rule.
+do
+	local roster, agent, calls, advance, _, _, store = make()
+	store[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
+	local other = table.clone(agent)
+	other.pane, other.omp_session = 8, "other"
+	table.insert(roster.list.agents, other)
+	local function send(to, text)
+		Reply.replace(Reply.draft(roster.ui, to, 1), text)
+		V.hold(roster, to, text, function(said) table.insert(calls, said) end, function() end, nil, true)
+	end
+	send(agent, "First.")
+	advance(1000)
+	send(other, "Second.")
+	local request = store[Bridge.request_key(101)]
+	check("a second waiting send leaves the first one waiting", V.waiting(roster.ui, 7) and V.waiting(roster.ui, 8) and request.pane == 8)
+	advance(8500)
+	check("the first asks, and the second keeps its request", V.popped(roster.ui, 7) and V.waiting(roster.ui, 8) and store[Bridge.request_key(101)] == request)
+	advance(10000)
+	check("then the second asks", V.popped(roster.ui, 8) and store[Bridge.request_key(101)] == nil)
+end
+
 do
 	-- A send drawn for one turn (a sign-in's done, roster.luau `still`) held
 	-- by the cold cache: when the card asks something else, nothing goes, no

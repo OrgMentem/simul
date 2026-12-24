@@ -180,10 +180,11 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 	end
 	local draft = Reply.draft(ui, agent, os.time())
 	-- A console's field takes text as typed: a pasted path stays a path, not
-	-- an image mention, and a long paste stays text.
+	-- an image mention, and a long paste stays text. So does a form's password
+	-- field: no copy of it goes to a file.
 	local console = Model.console_input(agent)
 	local edit, image = ev, nil
-	if console == nil then
+	if console == nil and not draft.secret then
 		edit, image = prepared(roster, hooks, draft.buf, ev)
 	end
 	local before, was = draft.buf.text, Reply.console(draft)

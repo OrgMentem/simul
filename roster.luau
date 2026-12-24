@@ -6059,11 +6059,13 @@ local function paste_into(roster: Roster, key: any): boolean
 	if buf == nil then
 		return false
 	end
+	if draft ~= nil then require("./lib/text_leave").typed(roster, draft.pane, tern.now()) end
 	-- A console's field takes a paste as typed text (lib/native.luau): a
-	-- path stays a path, and a clipboard image goes nowhere.
+	-- path stays a path, and a clipboard image goes nowhere. So does a form's
+	-- password field: a long one must not go to a file.
 	local owner = if draft ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane) else nil
 	local console = if owner ~= nil then Model.console_input(owner) else nil
-	if draft ~= nil and console ~= nil then
+	if draft ~= nil and (console ~= nil or draft.secret) then
 		if text ~= "" then
 			local before, was = draft.buf.text, Reply.console(draft)
 			Reply.insert(draft, text)
@@ -6071,7 +6073,6 @@ local function paste_into(roster: Roster, key: any): boolean
 		end
 		return true
 	end
-	if draft ~= nil then require("./lib/text_leave").typed(roster, draft.pane, tern.now()) end
 	local path = Images.pasted_path(text)
 	local long = text ~= "" and path == nil and require("./lib/pastes").big(text)
 	if text ~= "" and path == nil and not long then

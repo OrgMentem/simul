@@ -350,6 +350,26 @@ function Cases.run(R)
 	for i, agent in away.agents do
 		if agent.pane == 101 then table.remove(away.agents, i); break end
 	end
+	-- A long password (a key, a token) stays text: a paste's file would keep it.
+	local long = "sk-SECRET-" .. string.rep("A1b2", 300)
+	local function on_disk()
+		for path, body in H.files do
+			if type(body) == "string" and string.find(body, "sk-SECRET-", 1, true) then return path end
+		end
+		return nil
+	end
+	require("../../lib/pastes").set_dir("/tmp/simul")
+	local pasted = block(secret_html)
+	R.perform(pasted, "answer-field", "101:2:1")
+	H.clock += 1000
+	R.focus(pasted, FIELD)
+	local draft = pasted.ui.drafts["101"]
+	H.block.key(pasted, { name = "paste", text = long }, H.cx)
+	check("a long paste into a password field makes no file", draft.secret and draft.buf.text == long and draft.buf.pastes == nil and on_disk() == nil, on_disk())
+	H.block.event(pasted, { ev = "edit", id = R.card(pasted, Model.by_pane(pasted.list.agents, 101)) .. ".scroll.inner.ask.g3.f3.editor", from = 0, to = #long, len = #long, text = long .. "2", cursor = #long + 1 }, H.cx)
+	check("nor does one over a selection", draft.buf.text == long .. "2" and draft.buf.pastes == nil and on_disk() == nil, on_disk())
+	H.block.key(pasted, { name = "paste", text = "" }, H.cx)
+	check("an image pasted into a password field goes nowhere", draft.buf.text == long .. "2" and draft.buf.images == nil)
 	FA.source = function() return Form.parse(HTML) end
 	local function answered()
 		local roster, save, reload = block(HTML)

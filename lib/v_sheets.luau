@@ -80,7 +80,7 @@ Sheets.SETTINGS = {
 	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },
 	{ name = "auto_dismiss", label = "Auto-dismiss reports (experimental)", hint = "Moves turns with no request to idle; it can miss one", default = false, page = 2 },
 } :: { Setting }
-Route.settings_rows = #Sheets.SETTINGS
+Route.settings_count = #Sheets.SETTINGS
 
 local SCOPE_NAMES: { [string]: string } = {
 	views = "Both views",

@@ -420,7 +420,7 @@ function Route.state(ctx: C.ViewCtx): State
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		quick_row = sheet ~= nil and sheet.kind == "settings" and Route.quick_row(sheet),
-		setting_row = sheet == nil or sheet.kind ~= "settings" or sheet.sel <= Route.settings_rows,
+		setting_row = sheet == nil or sheet.kind ~= "settings" or sheet.sel <= Route.settings_count,
 		editing = editing,
 		page = ui.page ~= nil,
 		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
@@ -476,12 +476,12 @@ end
 
 -- Whether the settings sheet's cursor is on a quick action (not on a setting
 -- nor on the line that adds one): its keys differ (lib/keys.luau).
--- `settings_rows`: the settings above them (lib/v_sheets.luau sets it).
-Route.settings_rows = math.huge
+-- `settings_count`: the settings above them (lib/v_sheets.luau sets it).
+Route.settings_count = math.huge
 
 function Route.quick_row(sheet: C.Sheet): boolean
 	local count = (Route.extra(sheet) :: any).qa_count or C.LIMIT.actions
-	return sheet.kind == "settings" and sheet.sel > Route.settings_rows and sheet.sel <= Route.settings_rows + count
+	return sheet.kind == "settings" and sheet.sel > Route.settings_count and sheet.sel <= Route.settings_count + count
 end
 
 -- Which KEYS rows apply ----------------------------------------------------------

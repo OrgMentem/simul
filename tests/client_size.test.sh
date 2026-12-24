@@ -27,7 +27,7 @@ ceiling() {
 	lib/v_sheets.luau) echo 4 ;;
 	lib/menus.luau | lib/run_layer.luau | lib/v_dock.luau) echo 4 ;;
 	lib/v_layer_sheet.luau | lib/v_recent_closed.luau | lib/v_spheres_edit.luau | spheres/lib/v_spheres_edit.luau) echo 3 ;;
-	lib/compact_sheet.luau | lib/kit_view.luau | lib/v_asks.luau | lib/v_move.luau | lib/v_new.luau | spheres/lib/kit_view.luau | spheres/lib/v_move.luau) echo 2 ;;
+	lib/kit_view.luau | lib/v_asks.luau | lib/v_new.luau | spheres/lib/kit_view.luau) echo 2 ;;
 	# Picks a frame op, not what is drawn: with another client's size the reveal goes out as before (field_shows).
 	lib/text_leave.luau) echo 2 ;;
 	lib/v_layer_cards.luau) echo 1 ;;

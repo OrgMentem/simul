@@ -129,8 +129,8 @@ do
 end
 -- Settings rows and quick actions have their own keys; the add line neither.
 do
-	local rows = Route.settings_rows
-	Route.settings_rows = 20
+	local rows = Route.settings_count
+	Route.settings_count = 20
 	local ctx = make("agents", "")
 	ctx.ui.search_open, ctx.ui.focus_panel = false, false
 	local sheet = Route.sheet("settings")
@@ -147,7 +147,7 @@ do
 	check("a quick action moves and does not reset", move and not reset)
 	reset, move = shown(23)
 	check("the add line does neither", not move and not reset)
-	Route.settings_rows = rows
+	Route.settings_count = rows
 end
 -- "Bright keys work now": the keys sheet marks Tern's chords in every view.
 do

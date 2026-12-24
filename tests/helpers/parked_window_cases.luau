@@ -173,6 +173,12 @@ function polls(api)
 	T.store.background_done = { ["10"] = os.time() }
 	local newer = poll()
 	check("a newer dismissal here outlasts that window's older snooze", newer.dismissed == true and newer.snoozed == nil)
+	-- A turn that ended after that window's dismissal is newer than it.
+	T.store.background_done = nil
+	T.store.since = { ["10"] = { state = "idle", at = t - 120, seen = os.time(), dismissed = true, dismissed_at = t - 60 } }
+	needs.since, needs.seen = t - 5, t - 50
+	local ended = poll()
+	check("an older dismissal in since does not hide a turn that ended after it", ended.dismissed == nil and ended.placed_lane == "needs")
 	T.store = {}
 end
 
@@ -187,7 +193,9 @@ function reads(api)
 		return { pane = pane, program = "omp", state = "idle", model = "m", sleep = sleep }
 	end
 	-- Each read takes a millisecond, so one poll's budget reaches 8 panes.
-	local cx = full_cx(panes, {}, function()
+	local read = {}
+	local cx = full_cx(panes, {}, function(pane)
+		read[pane] = true
 		T.ms += 1
 		return { dock = { p = {}, c = {
 			{ p = { role = "omp.composer.line" }, c = { { k = "editor", id = "ed", p = { text = "" } } } },

@@ -2383,7 +2383,8 @@ local function poll(cx: WindowCx)
 	-- A card built before another window stored the pane's exit acts on the
 	-- spell the exit holds (`simul.acted`).
 	-- An unlisted agent takes a dismissal or snooze another window keeps in
-	-- `since` at every poll, unless its own done mark is newer.
+	-- `since` at every poll, unless its own done mark is newer, or a turn
+	-- ended after it (`needs`, with lib/background.luau's 2 s of slack).
 	local current = times
 	if waited then
 		local ok, raw = require("./lib/kv").fresh(tern, SINCE_KEY)
@@ -2395,7 +2396,8 @@ local function poll(cx: WindowCx)
 			if entry ~= nil and agent.state ~= "exited" then
 				entry = simul.acted(entry)
 			end
-			if entry ~= nil and (not agent.unlisted or (entry.dismissed == true and (entry.dismissed_at or 0) >= (agent.dismissed_at or 0))) then
+			if entry ~= nil and (not agent.unlisted or (entry.dismissed == true and (entry.dismissed_at or 0) >= (agent.dismissed_at or 0)
+				and not (agent.from == "working" and agent.since > (entry.dismissed_at or 0) + 2))) then
 				agent.read = entry.read
 				agent.dismissed = entry.dismissed
 				agent.dismissed_at = entry.dismissed_at

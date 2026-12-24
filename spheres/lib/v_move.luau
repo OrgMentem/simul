@@ -851,7 +851,14 @@ end
 
 local function refusal_reason(r, refusal, short)
 	if refusal == "provider" or not (refusal or r.error) then return nil end
+	local parent = string.match(r.to, "^(.*)/[^/]*$")
 	return if refusal == "exists" then short(r.to) .. " already exists"
+		elseif refusal == "no_parent" and parent then short(parent) .. " does not exist. Make it, then open the move again"
+		elseif refusal == "cross_fs" and parent then short(parent) .. " is on another disk. The move works only within one disk"
+		elseif refusal == "not_dir" then short(r.from) .. " is not a folder now"
+		elseif refusal == "symlink" then "A link stands at " .. short(r.from) .. " or " .. short(r.to) .. ". The move takes only real folders"
+		elseif refusal == "same" then "The folder is already at " .. short(r.to)
+		elseif refusal == "inside" then short(r.to) .. " is inside the folder that would move"
 		elseif refusal == "kit_adoption" then "Finish the bundle move to Kit before moving this folder"
 		elseif refusal == "changes_incomplete" then (r.controller or "Simul") .. " could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
 		elseif refusal then (r.controller or "Simul") .. " cannot move this folder: " .. refusal else r.error

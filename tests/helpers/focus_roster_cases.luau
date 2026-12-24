@@ -1519,11 +1519,13 @@ end
 function Cases.held_sends(R)
 	local Model = require("../../lib/model")
 	local pane = 101
+	-- The real order: the idle state and the new session file come in one
+	-- list, the feed's id (`omp_session`) only later.
 	local function relist(r, list, state, session)
 		local l = copy(list)
 		l.at = os.time()
 		for _, a in l.agents do
-			if a.pane == pane then a.state, a.omp_session, a.since = state, session, a.since + 1 end
+			if a.pane == pane then a.state, a.exact_session, a.since = state, session, a.since + 1 end
 		end
 		R.adopt(r, l, os.time())
 		R.stopped(r)
@@ -1534,7 +1536,7 @@ function Cases.held_sends(R)
 		local list = copy(sample.list)
 		list.at = os.time()
 		for _, a in list.agents do
-			if a.pane == pane then a.state, a.omp_session, a.program, a.dialog, a.lane = "working", "a", "omp", nil, "working" end
+			if a.pane == pane then a.state, a.omp_session, a.exact_session, a.program, a.dialog, a.lane = "working", "a", "a", "omp", nil, "working" end
 		end
 		R.adopt(r, list, os.time())
 		r.ui.view, r.ui.lane, r.ui.open = "agents", "working", pane
@@ -1563,6 +1565,18 @@ function Cases.held_sends(R)
 	local r, list, d = setup("Stop and do this.")
 	R.send(r, pane, nil, "interrupt")
 	check("a saved stop keeps the session it was for", Reply.restore(Reply.dump(d)).held_session == "a")
+	r, list, d = setup("Stop and do this.")
+	R.send(r, pane, nil, "interrupt")
+	relist(r, list, "idle", nil)
+	check("a stop with the session file gone still sends", sent(r) == "Stop and do this.", sent(r))
+	r, list, d = setup("/compact")
+	R.send(r, pane)
+	Reply.replace(d, "!make deploy")
+	R.send(r, pane)
+	R.send(r, pane)
+	R.send(r, pane, nil, "interrupt")
+	relist(r, list, "idle", "a")
+	check("confirmed code runs after its interrupt", sent(r) == "!make deploy", sent(r))
 	for _, press in { false, true } do
 		r, list, d = setup("/compact")
 		R.send(r, pane)

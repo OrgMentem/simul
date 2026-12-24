@@ -702,6 +702,7 @@ function WModel.build(input: Input): C.List?
 			start_irc = agent.start_irc,
 			steers = agent.steers,
 			omp_session = agent.omp_session,
+			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,
@@ -972,7 +973,7 @@ function WModel.key(list: C.List): string
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
-		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.context_tokens) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens) }, "\1"))
 		if agent.omp_keys ~= nil then
 			local keys = agent.omp_keys
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))

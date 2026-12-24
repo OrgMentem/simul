@@ -82,6 +82,11 @@ end
 
 -- What a restart stops: from the feed to the row the roster reads.
 do
+	local list = build({ mk(1, "idle", 100, { omp_session = "old", omp_session_file = "/s/1_new.jsonl" }), mk(2, "idle", 100) })
+	check("a row carries the session Tern's file names, else none", find(list, 1).exact_session == "new" and find(list, 2).exact_session == nil)
+end
+
+do
 	local Feed = require("../lib/feed")
 	local Model = require("../lib/model")
 	local function stops(jobs: { any }?, subs: { any }?, at: number?): string?

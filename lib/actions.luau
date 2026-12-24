@@ -384,16 +384,13 @@ function Actions.identity_ok(agent: any?, id: C.Identity): (boolean, string?)
 	return true, nil
 end
 
--- Whether the pane runs another omp session than `seen`, the one the block's
--- list named. Only when Tern's session file and the feed agree on the new
--- one: without that file the id is a guess from the folder (host.luau
--- "cwd"), which can change while the pane's session does not.
-local function moved_session(agent: any?, seen: any): boolean
-	if type(seen) ~= "string" or agent == nil or agent.omp_session == nil or agent.omp_session == seen
-		or agent.omp_session_file == nil then
-		return false
-	end
-	return require("./move_panes").session_id(agent.omp_session_file) == agent.omp_session
+-- Whether Tern's session file names another omp session than `seen`, the
+-- one the block's list showed. False when either is unknown.
+local function moved_session(agent: any?, seen: string?): boolean
+	local file = if agent ~= nil then agent.omp_session_file else nil
+	if seen == nil or type(file) ~= "string" then return false end
+	local now = require("./move_panes").session_id(file)
+	return now ~= nil and now ~= seen
 end
 
 -- A send goes only to an agent at its prompt, or to a working one with a

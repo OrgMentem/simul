@@ -313,5 +313,23 @@ return { run = function(R)
 	R.absorb(queued, "902.g.2", { status = "done", gen = queued.ui.gen, at = now })
 	local back = queued.ui.drafts[tostring(d.pane)]
 	T.check("a take-back answered after a reload returns the message", back.flights == nil and back.buf.text == "Also run the linter.")
+
+	-- One nobody answers is given up: the pencil works again.
+	local lost = pane(903)
+	local stuck = lost()
+	local held = Reply.draft(stuck.ui, list.agents[3], now)
+	held.flights = { { id = "900.h.1", text = "Also run the linter.", mode = "steer", state = "queued", at = now } }
+	H.values[C.ack_key(903)] = { schema = C.SCHEMA, gen = "w", rev = 1, at = now, acks = { ["900.h.1"] = { status = "queued", gen = "w", at = now } } }
+	H.values[C.out_key(903)] = { schema = C.SCHEMA, block = 903, gen = "old", records = {
+		{ id = "903.h.2", gen = "old", act = "recall", pane = held.pane, at = now - 60, identity = held.identity,
+			payload = { draft = "900.h.1", text = "Also run the linter." } } } }
+	R.adopt_outbox(stuck)
+	local function asked()
+		for _, r in stuck.outbox do if r.id == "903.h.2" then return true end end
+		return false
+	end
+	local adopted = held.recalling == "900.h.1" and asked()
+	R.look(stuck)
+	T.check("a take-back nobody answers is given up", adopted and held.recalling == nil and not asked(), tostring(held.recalling))
 	T.done()
 end }

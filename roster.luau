@@ -2392,9 +2392,10 @@ local function sync_acks(roster: Roster, now: number): boolean
 				at = now,
 				detail = if unanswered
 					then (if record.act == "send" then "not sent: " else "") .. "window " .. tostring(record.window) .. " does not answer"
-					else "not sent: Simul reloaded",
+					else (if record.act == "recall" then "" else "not sent: ") .. "Simul reloaded",
 			}
-			if unanswered then
+			-- A take-back's id is no draft's: `absorb` finds its row.
+			if unanswered or record.act == "recall" then
 				-- The same bookkeeping as for the window's own failure: the
 				-- notice, the draft, the answer's card.
 				absorb(roster, record.id, ack)
@@ -4820,7 +4821,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		elseif verdict == "hold" and prompt == nil then
 			-- The field's arrow carries it, not an earlier quick reply's chip.
 			draft.after_turn, draft.held_source, draft.quick = true, source, nil
-			draft.held_session = agent.omp_session
+			draft.held_session = agent.exact_session
 			Reply.keep_guess(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
@@ -4876,7 +4877,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
-		draft.held_session = agent.omp_session
+		draft.held_session = agent.exact_session
+		-- The stop replaces an earlier hold for the turn's end.
+		draft.after_turn = nil
 		-- The guess is your pick now: a new one does not replace it.
 		Reply.keep_guess(draft)
 		ui.choosing = nil
@@ -4914,7 +4917,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	if literal and record.payload ~= nil then record.payload.literal = true end
 	-- The omp session the card showed: the window sends to no other.
-	if record.payload ~= nil then record.payload.omp_session = agent.omp_session end
+	if record.payload ~= nil then record.payload.omp_session = agent.exact_session end
 	-- A reply to a released worker (its lead closed or finished with it)
 	-- makes it report to you, as Leave crew does, with no button; a command
 	-- (`/…`) does not (CONTEXT.md: released worker).
@@ -5038,7 +5041,7 @@ send_stopped = function(roster: Roster)
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			-- The hold is for the omp session it began in (/new, /resume).
 			local held = draft.held_session
-			local moved = agent ~= nil and held ~= nil and agent.omp_session ~= nil and agent.omp_session ~= held
+			local moved = agent ~= nil and held ~= nil and agent.exact_session ~= nil and agent.exact_session ~= held
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then
@@ -5049,7 +5052,7 @@ send_stopped = function(roster: Roster)
 				draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
 				draft.state, draft.detail, draft.failed_at = "failed", "Not sent: its session changed", os.time()
 				save_now(roster)
-			elseif not Model.steers(agent) and Model.can_send(agent) and (held == nil or agent.omp_session ~= nil) then
+			elseif not Model.steers(agent) and Model.can_send(agent) then
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.

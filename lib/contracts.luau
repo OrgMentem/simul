@@ -1260,6 +1260,10 @@ export type Agent = {
 	-- role switch types (lib/role_switch.luau). nil without a feed.
 	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string } }?,
 	session_file: string?,
+	-- The id in the session file Tern names for the pane, nil without one.
+	-- Unlike `omp_session` it is never guessed from the folder and is as new as
+	-- `state`: what a send and a hold are checked against.
+	exact_session: string?,
 	context_tokens: number?,
 	-- The fresh feed's context window in tokens (`context.window`): set by
 	-- lib/wmodel.luau, read by lib/cold.luau when the model table has none.
@@ -1590,7 +1594,7 @@ export type Dispatch = {
 	-- ends and a follow-up until the turn ends (its receipt says `held`).
 	mode: Mode?,
 	literal: boolean?, -- a picked answer for the main agent, not composer input
-	omp_session: string?, -- the omp session the block's list showed for the send
+	omp_session: string?, -- the `exact_session` the block's list showed for the send
 	-- The prompt a rewind gave back to omp's composer that the text stands
 	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
 	-- omp's composer still holds it, does not come back after the send.
@@ -1824,7 +1828,7 @@ export type Draft = {
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
 	held_source: string?,
-	-- The omp session such a hold began in: it goes to no other.
+	-- The `exact_session` such a hold began in: it goes to no other.
 	held_session: string?,
 	-- The answer the marks on the reply last wrote into the field (lib/asks.luau):
 	-- sent as it is, it counts as the agent's option (not saved).

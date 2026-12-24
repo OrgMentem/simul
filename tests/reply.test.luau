@@ -961,4 +961,20 @@ do
 	check("unfill_rewound: a copy edited back to the same words is yours and stays", back.buf.text == "go on")
 end
 
+-- A rewind from the card to a message with images: the card says omp drops
+-- them; a message with attachment markers stays in omp's field.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(92), 1000)
+	check("fill_rewound: images dropped, the words fill and the mark says so", Reply.fill_rewound(draft, "look", "s", 1000, true, true)
+		and draft.buf.text == "look" and draft.armed ~= nil and string.find(draft.armed.said, "images", 1, true) ~= nil)
+	Reply.unfill_rewound(draft, "look")
+	check("fill_rewound: Undo ends the warning", draft.armed == nil and draft.buf.text == "")
+	local marked = Reply.draft(ui, agent(93), 1000)
+	check("fill_rewound: a marker text stays in omp's field", not Reply.fill_rewound(marked, "[Image #1] what?", "s", 1000, true)
+		and marked.buf.text == "" and marked.armed ~= nil and marked.from_rewind == nil)
+	local plain = Reply.draft(ui, agent(94), 1000)
+	check("fill_rewound: an older extension says nothing of images", Reply.fill_rewound(plain, "hi", "s", 1000, true) and plain.armed == nil)
+end
+
 T.done()

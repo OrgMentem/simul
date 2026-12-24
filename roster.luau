@@ -6239,9 +6239,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 						before = entry
 					end
 				end,
-				fill = function(agent: C.Agent, text: string, linked: boolean): boolean
+				fill = function(agent: C.Agent, text: string, linked: boolean, attached: boolean?): boolean
 					local now = os.time()
-					return Reply.fill_rewound(Reply.draft(roster.ui, agent, now), text, agent.omp_session, now, linked)
+					return Reply.fill_rewound(Reply.draft(roster.ui, agent, now), text, agent.omp_session, now, linked, attached)
 				end,
 				unfill = function(pane: number, text: string)
 					local draft = roster.ui.drafts[tostring(pane)]

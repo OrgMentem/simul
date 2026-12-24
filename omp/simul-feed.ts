@@ -790,7 +790,7 @@ function sideFiles(feedFile: string): string[] {
 }
 
 export type RewindAnswer =
-	| { ok: true; leaf: string | null; gave?: string; kept?: true; undo?: true }
+	| { ok: true; leaf: string | null; gave?: string; attached?: boolean; kept?: true; undo?: true }
 	| { ok: false; why: string };
 // The last rewind of this omp, while nothing moved since: Undo returns to `from`.
 // `nonce`: the request of that rewind, which its Undo names.
@@ -5833,7 +5833,12 @@ export default function simulFeed(pi: FeedApi) {
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);
 		undo = leaf === null ? undefined : { session: sessionId, nonce, from: leaf, to: now, gave: kept ? null : gave ?? null };
-		return kept && gave !== undefined ? { ok: true, leaf: now, gave, kept: true } : gave !== undefined ? { ok: true, leaf: now, gave } : { ok: true, leaf: now };
+		if (gave === undefined) return { ok: true, leaf: now };
+		// Images and other non-text parts: `gave` has no trace of them, and omp's
+		// composer drops them at its submit.
+		const content = obj(entry?.message)?.content;
+		const attached = Array.isArray(content) && content.some(part => obj(part)?.type !== "text");
+		return { ok: true, leaf: now, gave, attached, ...(kept ? { kept: true as const } : {}) };
 	}
 	pi.registerShortcut?.(REWIND_CHORD, {
 		description: "Simul: rewind to the point its card picked",

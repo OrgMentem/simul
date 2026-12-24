@@ -501,6 +501,11 @@ such a move: omp's own Undo and its rewind page undo it.
 | `tree.at` | T | When the writer saw the move. |
 | `tree.prompt` | S? | The user message omp put back in its composer (cut at `LIMIT.prompt` = 2000): the move's target (`session_before_tree`'s `preparation.targetId`) when that is a user message, which omp 19.5 gives back as it goes to its parent (Edit & resend, the rewind page, `/tree` on a prompt). `null` for any other target: a `/tree` pick of an answer, omp's Undo. |
 
+The card's **Rewind here** gets its answer in `<session>.rewound`. When it
+gives a message of yours back (`gave`, its text parts), `attached` says that
+the message also held parts that are not text, such as images. Older writers
+omit it, which means unknown.
+
 
 `tools/cold-recommend` accepts one JSON object on stdin:
 `{"session_file":"…","compaction_id":"…","message":"…"}`. It prints one JSON

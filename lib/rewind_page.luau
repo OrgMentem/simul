@@ -896,11 +896,12 @@ export type Hooks = {
 	-- card's text box (`…inner`, its rows' reveal), the card put back in its
 	-- place on screen after that reveal (`opening`: the rows came in, not a
 	-- move), the card's field taking the message omp gave back
-	-- (Reply.fill_rewound; `linked`: omp's composer holds it too), and an
+	-- (Reply.fill_rewound; `linked`: omp's composer holds it too; `attached`:
+	-- the message held images), and an
 	-- Undo taking that untouched copy out again (Reply.unfill_rewound).
 	box_path: (pane: number) -> string?,
 	place: (pane: number, opening: boolean) -> (),
-	fill: (agent: C.Agent, text: string, linked: boolean) -> boolean,
+	fill: (agent: C.Agent, text: string, linked: boolean, attached: boolean?) -> boolean,
 	unfill: (pane: number, text: string) -> (),
 }
 

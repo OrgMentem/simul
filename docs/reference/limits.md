@@ -441,7 +441,10 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A send waiting for an interrupt does not count if Simul reloads before the send goes.
 - With omp, a prompt that **Edit & resend** returns stays in the pane alone
   when it holds an image, a video or a folded paste, or more than 16,000
-  characters.
+  characters. The card's pen then says so.
+- **Rewind here** on a message of yours with images gives back its words only:
+  omp drops the images. The card says so; its undo button brings them back with
+  the message.
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
   10 seconds of the rewind. A Simul reload at that moment misses it.

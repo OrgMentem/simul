@@ -759,7 +759,7 @@ function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolea
 	if x ~= nil then h.close() end
 	local agent = h.agent(pane)
 	if agent ~= nil and going.user then
-		if gave ~= nil and h.fill(agent, gave, told.kept ~= true) then undo.fill = gave end
+		if gave ~= nil and h.fill(agent, gave, told.kept ~= true, told.attached) then undo.fill = gave end
 		h.field(agent)
 	end
 end

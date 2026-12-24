@@ -4176,6 +4176,7 @@ local real_verbs = {
 			Cross.poll_soon(0)
 			return status, detail, {
 				card = true, nonce = check.nonce, gave = gave, long = if long then true else nil,
+				attached = if type(answer.attached) == "boolean" then answer.attached else nil,
 				kept = if answer.kept == true then true else nil,
 			}
 		end

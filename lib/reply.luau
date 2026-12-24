@@ -8,6 +8,7 @@
 
 local C = require("./contracts")
 local Images = require("./images")
+local OmpWords = require("./omp_words")
 local Pastes = require("./pastes")
 local Commands = require("./commands")
 local TextEdit = require("./textedit")
@@ -252,8 +253,22 @@ end
 -- follows that composer as for a rewind in the pane (Reply.sync_rewound),
 -- and holds it until the window reads that composer, up to Rewound.ARM_S.
 -- An untouched linked copy of an earlier rewind's message counts as empty.
--- Whether the field took it.
-function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean): boolean
+-- `attached`: the message held images (the extension's answer; nil when it is
+-- too old to say). A message with attachment markers in its text stays in
+-- omp's composer; otherwise omp stores no marker and drops the images, so the
+-- field's mark says so (lib/composer_mark.luau). Whether the field took it.
+function Reply.fill_rewound(draft: C.Draft, text: string, session: string?, now: number, linked: boolean, attached: boolean?): boolean
+	local marked = attached ~= false and OmpWords.has_attachment(text)
+	if marked or attached then
+		-- The armed text is never sent: this warns, and gates nothing.
+		draft.armed = { text = "", said = if marked and linked
+			then "This message holds an attachment: send it from omp's field in the pane"
+			else "Rewound without the message's images: attach them again, or Undo" }
+	end
+	if marked or blank(text) then
+		return false
+	end
+	linked = linked and not OmpWords.has_attachment(text)
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
 		return false
 	end
@@ -282,6 +297,9 @@ end
 -- the field's untouched copy (Reply.fill_rewound) leaves too, before the
 -- window reads that composer again.
 function Reply.unfill_rewound(draft: C.Draft, text: string)
+	if draft.armed ~= nil and draft.armed.text == "" then
+		draft.armed = nil
+	end
 	if draft.rewound_fill ~= text or draft.buf.text ~= text or IN_FLIGHT[draft.state] then
 		return
 	end

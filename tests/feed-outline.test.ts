@@ -269,7 +269,7 @@ try {
 	editor = "";
 	answer = await ask({ target: u, last: u });
 	assert.deepEqual(calls, ["abort", "waitForIdle", `navigate ${u}`]);
-	assert.deepEqual([answer.ok, answer.gave, answer.kept, answer.leaf], [true, "second", undefined, branch.at(-1)!.id]);
+	assert.deepEqual([answer.ok, answer.gave, answer.attached, answer.kept, answer.leaf], [true, "second", false, undefined, branch.at(-1)!.id]);
 	assert.equal(editor, "second", "an empty composer gets the message");
 	file = readOutline();
 	assert.equal(file.leaf, branch.at(-1)!.id, "written at once, no debounce");
@@ -305,6 +305,11 @@ try {
 	assert.deepEqual([answer.ok, answer.gave, answer.kept], [true, "third", true]);
 	assert.equal(editor, "my draft", "the pane's draft stays");
 	console.log("ok   shortcut: a draft in omp's composer stays, the answer carries the message for the card");
+
+	editor = "";
+	answer = await ask({ target: user([text("look"), { type: "image", data: "", mimeType: "image/png" }]) });
+	assert.deepEqual([answer.ok, answer.gave, answer.attached], [true, "look", true]);
+	console.log("ok   shortcut: a message with an image says so in the answer");
 
 	handlers.get("session_shutdown")!({}, ctx);
 	assert.ok(!fs.existsSync(outlinePath), "the outline goes with the feed file");

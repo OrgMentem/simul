@@ -7,6 +7,7 @@ local Form = require("../../lib/form")
 local FA = require("../../lib/form_answers")
 local Model = require("../../lib/model")
 local Reply = require("../../lib/reply")
+local C = require("../../lib/contracts")
 local TextEdit = require("../../lib/textedit")
 local json = require("./json")
 local cards = require("../samples/cards")
@@ -500,6 +501,72 @@ function Cases.run(R)
 		check(name .. " keeps the typed reply in a row", roster.ui.answer_input ~= nil and row(draft) and draft.buf.text == "", draft.buf.text)
 		R.perform(roster, "answer-back", "101")
 		check("Back from " .. name .. " leaves the row", row(draft))
+	end
+	-- A send on its way keeps the reply field until it has an outcome.
+	local fields = {
+		["text field"] = function(r)
+			H.clock += 1000
+			R.focus(r, FIELD)
+		end,
+		["note field"] = function(r) R.perform(r, "answer-note", "101:1:2") end,
+		["Other"] = function(r) R.perform(r, "answer-other", "101") end,
+	}
+	for name, open_with in fields do
+		for _, outcome in { "sent", "not_sent" } do
+			local roster = block(HTML)
+			if name == "Other" then R.adopt(roster, copy(choice), os.time()) end
+			local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+			TextEdit.set(draft.buf, "first message and more")
+			draft.id, draft.state, draft.sent_text = "s.1", "sending", "first message"
+			open_with(roster)
+			check(name .. " waits for a send on its way (" .. outcome .. ")", roster.ui.answer_input == nil
+				and draft.buf.text == "first message and more" and roster.ui.notice.text == "Your last reply is still on its way", draft.buf.text)
+			Reply.on_ack(draft, { status = outcome, gen = "g", at = os.time() })
+			open_with(roster)
+			local flight = (draft.flights or {})[1]
+			check(name .. " opens after the outcome (" .. outcome .. ")", roster.ui.answer_input ~= nil and flight ~= nil
+				and string.find(flight.text, "and more", 1, true) ~= nil, draft.buf.text)
+		end
+	end
+
+	-- A card's draft is older than its send: age ends no wait and marks nothing.
+	local function sending(text, sent, state)
+		local roster = block(HTML)
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, text)
+		draft.id, draft.state, draft.sent_text, draft.at = "s.2", state, sent, os.time() - 3600
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		return roster, draft
+	end
+	local roster, draft = sending("first message and more", "first message", "sending")
+	check("an old draft just sent waits, with no warning", roster.ui.answer_input == nil and draft.state == "sending" and draft.flights == nil, draft.state)
+
+	-- A command omp works on has left the field: what is there waits in a row.
+	roster, draft = sending("next words", "/handoff", "confirming")
+	local flight = (draft.flights or {})[1]
+	check("a running /handoff keeps its state and the field opens", roster.ui.answer_input ~= nil and draft.state == "confirming"
+		and flight ~= nil and flight.text == "next words" and flight.state == "not_sent", draft.state)
+	Reply.on_ack(draft, { status = "sent", gen = "g", at = os.time() })
+	check("and takes its late outcome", draft.state == "sent" and draft.flights[1].text == "next words", draft.state)
+
+	-- Back from omp's own field keeps the reply that was there before it.
+	local own = copy(choice)
+	for _, agent in own.agents do
+		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
+	end
+	for _, before in { true, false } do
+		local roster = block(HTML)
+		R.adopt(roster, copy(choice), os.time())
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		if before then TextEdit.set(draft.buf, "my long typed reply") end
+		R.adopt(roster, copy(own), os.time())
+		if not before then TextEdit.set(draft.buf, "an answer I drop") end
+		R.adopt(roster, copy(own), os.time())
+		R.perform(roster, "answer-back", "101")
+		local flight = (draft.flights or {})[1]
+		check("Back from omp's field, a reply typed " .. (if before then "before it stays" else "in it goes"),
+			draft.buf.text == "" and (flight ~= nil) == before, draft.buf.text)
 	end
 	FA.source = function() return Form.parse(HTML) end
 end

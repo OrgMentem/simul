@@ -1921,6 +1921,7 @@ export type Draft = {
 	-- when lib/commands.luau `check` returns "hold".
 	missed: boolean?, -- a hold's agent was missing from a list (roster.luau `send_stopped`)
 	waits_at: number?, -- epoch s a hold began to wait for another send of this draft
+	before_field: string?, -- the reply that was in the field when omp opened its own (not saved)
 	after_turn: boolean?,
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).

@@ -91,7 +91,8 @@ Simul keeps the text on the card until you submit the form. See
 A reply that you typed before you opened such a field, a note or **Other…**
 does not become the answer. After the question, it shows above the reply field
 as **Not sent: set aside for a question**, with its images. Put it back in the
-field or drop it there.
+field or drop it there. While a reply is still on its way, the field does not
+open: tap it again when the reply has gone.
 
 ![The field for your own answer](../assets/screenshots/dialog-own.png)
 

@@ -1075,4 +1075,17 @@ for name, act in {
 	end
 end
 
+-- A dialog's field waits for a send that may still need the field's text: a
+-- command too, until it has left the field.
+do
+	local draft = Reply.draft(new_ui(), agent(9), 1000)
+	draft.state, draft.sent_text = "confirming", "/handoff"
+	Reply.replace(draft, "/handoff and more")
+	check("field waits: for a command still in the field", Reply.field_waits(draft))
+	Reply.set_aside(draft, "a")
+	check("set aside: not a command still in the field", draft.flights == nil and draft.buf.text == "/handoff and more")
+	Reply.replace(draft, "next words")
+	check("field waits: not for a command that omp works on", not Reply.field_waits(draft))
+end
+
 T.done()

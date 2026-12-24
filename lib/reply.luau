@@ -120,25 +120,41 @@ function Reply.release(draft: C.Draft)
 	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.waits_at = nil, nil, nil, nil, nil
 end
 
+-- Whether omp works on the command this draft sent and the command has left
+-- the field, so what the field holds is yours.
+local function working(draft: C.Draft): boolean
+	local sent = draft.sent_text
+	return draft.state == "confirming" and sent ~= nil and C.is_command(C.reply_text("omp", sent))
+		and string.sub(draft.buf.text, 1, #sent) ~= sent
+end
+
 -- Before a dialog's field takes the reply field: your reply waits in a row
 -- above it, which never goes by itself, with its attachments and any warning
 -- a send left on it. A password, a guess, a send on its way and the text a
 -- dialog's field opened with (`seed`) are no reply of yours.
 function Reply.set_aside(draft: C.Draft, id: string, seed: string?)
 	Reply.release(draft)
-	local text = draft.buf.text
-	if draft.secret or draft.predicted ~= nil or IN_FLIGHT[draft.state] or text == seed or string.find(text, "%S") == nil then
+	local text, command = draft.buf.text, working(draft)
+	if draft.secret or draft.predicted ~= nil or (IN_FLIGHT[draft.state] and not command) or text == seed or string.find(text, "%S") == nil then
 		return
 	end
-	local warned = draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done"
+	local warned = not command and draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done"
 	local flights = draft.flights or {}
 	draft.flights = flights
 	table.insert(flights, { id = id, text = text, images = draft.buf.images, pastes = draft.buf.pastes,
 		state = if warned then draft.state else "not_sent",
 		detail = if warned then draft.detail else "Not sent: set aside for a question", at = os.time() } :: any)
-	draft.state, draft.detail, draft.armed = "draft", nil, nil
+	-- The command's state stays: its outcome is still to come.
+	if not command then draft.state, draft.detail = "draft", nil end
+	draft.armed = nil
 	TextEdit.set(draft.buf, "")
 	draft.buf.images, draft.buf.pastes = nil, nil
+end
+
+-- Whether a dialog's field must wait for the reply field: a send on its way
+-- may fail and needs its text there. The window ends every send it takes.
+function Reply.field_waits(draft: C.Draft?): boolean
+	return draft ~= nil and IN_FLIGHT[draft.state] == true and not working(draft) and string.find(draft.buf.text, "%S") ~= nil
 end
 
 -- Empties the field after a dialog's answer: what waited there is gone.

@@ -891,6 +891,57 @@ try {
 	assert.deepEqual(flush().turn.hands, [], "a here-document in a bash -c script is data, not a hand");
 	console.log("ok   writer: fan-out keeps every target, finished turns retain hands, prompts reset them");
 
+	message("assistant", [{ type: "toolCall", id: "here-doc", name: "bash", arguments: { command: [
+		"cat > /tmp/notes.md <<'EOF'", "To ping the lead:", "tern run 9 'done'", "EOF",
+		"sudo bash <<-EOF", "\ttern run 12 go", "\tEOF", "n=$((1<<2))", "tern send 13 text <<<'hi'",
+	].join("\n") } }], { stopReason: "toolUse" });
+	assert.deepEqual(flush().turn.hands.map(hand => hand.to), [12, 13]);
+	message("user", "After the here-documents");
+	console.log("ok   writer: a here-document body is no handoff unless a shell reads it");
+
+	// Here-documents: tests/transcript.test.luau holds the same table.
+	const heredocs: [string, boolean][] = [
+		["bash <<'EOF' 2>&1\ntern run 9 'go'\nEOF", true],
+		["bash -s <<'EOF' 2>&1 | tail -5\ntern run 9 'go'\nEOF", true],
+		["bash <<'EOF' > out.log\ntern run 9 'go'\nEOF", true],
+		["bash 2>&1 <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["bash >& out.log <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["bash -euo pipefail <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["bash -o errexit <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["bash -s x <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["bash -s -- a b <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["{ bash <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["cat <<'EOF' | sh\ntern run 9 'go'\nEOF", true],
+		["cat <<'EOF' 2>&1 | sudo -u me bash -e\ntern run 9 'go'\nEOF", true],
+		["sudo -u me bash <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["timeout 60 bash <<'EOF'\ntern run 9 'go'\nEOF", true],
+		["cat <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["cat <<'EOF' > sh\ntern run 9 'go'\nEOF", false],
+		["bash -n <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["bash -o noexec <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["bash -c true <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["bash script.sh <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["cat <<'EOF' | grep sh\ntern run 9 'go'\nEOF", false],
+		["cat <<'EOF' || sh\ntern run 9 'go'\nEOF", false],
+		["ssh host bash <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["sudo cat bash <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["python3 - <<'EOF'\ntern run 9 'go'\nEOF", false],
+		["let x=1<<2\ntern run 9 'go'", true],
+		["echo $[1<<2]\ntern run 9 'go'", true],
+		["echo $((\n1<<2\n))\ntern run 9 'go'", true],
+		["cat <<EOF\ntern run 9 'go'", true],
+		["cat <<''\ntern run 9 'go'", true],
+	];
+	const wrong: string[] = [];
+	for (const [n, [command, runs]] of heredocs.entries()) {
+		message("user", `Here-document ${n}`);
+		message("assistant", [{ type: "toolCall", id: `doc-${n}`, name: "bash", arguments: { command } }], { stopReason: "toolUse" });
+		if (flush().turn.hands.some(hand => hand.to === 9) !== runs) wrong.push(command);
+	}
+	assert.deepEqual(wrong, []);
+	message("user", "After the table");
+	console.log("ok   writer: both readers follow one rule for here-documents");
+
 	message("user", "Count this turn");
 	message("assistant", [
 		{ type: "thinking" }, call("first", "bash"),

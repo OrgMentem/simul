@@ -1491,23 +1491,90 @@ const NESTED_FAILURES = 32;
 
 const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time", "{", "}"]);
 
+const REDIRECTION = /^(?:\d*[<>]|&>)/;
+// A redirection whose target is the next word (`>`, `2>`, `>&`).
+const REDIRECTION_ALONE = /^(?:\d*|&)[<>]+[&|]?$/;
+
+// Where a command's program or first launcher is: past redirections,
+// assignments and keywords.
+function programAt(words: string[]): number {
+	let i = 0;
+	while (i < words.length) {
+		if (REDIRECTION.test(words[i])) i += REDIRECTION_ALONE.test(words[i]) ? 2 : 1;
+		else if (ASSIGNMENT.test(words[i]) || SHELL_KEYWORDS.has(words[i])) i += 1;
+		else break;
+	}
+	return i;
+}
+
+// Whether a command is a shell that runs its standard input as its script,
+// also behind a launcher (`sudo -u me bash -euo pipefail`): no script operand
+// (unless `-s`), no `-c`, no `-n`.
+function readsScript(words: string[]): boolean {
+	let i = programAt(words);
+	let launched = false;
+	for (; i < words.length; i += 1) {
+		const name = path.basename(words[i]);
+		if (SHELLS.has(name)) break;
+		if (REDIRECTION.test(words[i])) {
+			if (REDIRECTION_ALONE.test(words[i])) i += 1;
+		} else if (LAUNCHERS.has(name)) launched = true;
+		// A launcher's options, their values, its operands.
+		else if (!launched || !(words[i].startsWith("-") || words[i - 1].startsWith("-") || ASSIGNMENT.test(words[i]) || /^\d+[smhd]?$/.test(words[i]))) return false;
+	}
+	if (i >= words.length) return false;
+	let stdin = false;
+	let ended = false;
+	for (i += 1; i < words.length; i += 1) {
+		const arg = words[i];
+		if (REDIRECTION.test(arg)) {
+			if (REDIRECTION_ALONE.test(arg)) i += 1;
+		} else if (arg === "--") ended = true;
+		else if (arg === "-") continue;
+		else if (!ended && /^[-+]./.test(arg)) {
+			if (arg === "--noexec" || /^-[A-Za-z]*[cn][A-Za-z]*$/.test(arg)) return false;
+			if (/^-[A-Za-z]*s[A-Za-z]*$/.test(arg)) stdin = true;
+			// `-o name`, also at the end of a cluster.
+			if (/^[-+][A-Za-z]*[oO]$/.test(arg) && words[++i] === "noexec") return false;
+		} else return stdin;
+	}
+	return true;
+}
+
 // The simple commands of this shell line, each as its words, in execution
-// order; null when the line cannot be read (an unclosed quote, or with
-// `textOnly` a here-doc with no delimiter). With `textOnly` a here-doc
-// (`<<EOF`, `<<-'EOF'`) leaves the words of its command, and its body is
-// skipped as data, except where a shell reads it as its script (`bash <<EOF`):
-// that body's commands follow.
+// order; null when the line cannot be read (an unclosed quote). A here-doc
+// (`<<EOF`, `<<-'EOF'`) with a later delimiter line leaves the words of its
+// command, and its body is skipped as data, except where a shell reads it as
+// its script (`readsScript`; `bash <<EOF`, `cat <<EOF | sh`): that body's
+// commands follow. lib/transcript.luau `shell_sends` follows the same rules.
 // `sub` reads a `$(…)` from `sub.at`, to its unmatched `)`, and leaves its index in `sub.at`.
 // `failed` counts the reads of a `$(…)` that did not end, over the whole line.
-function shellCommands(command: string, textOnly: boolean, sub?: { at: number }, failed = { reads: 0 }): string[][] | null {
+function shellCommands(command: string, sub?: { at: number }, failed = { reads: 0 }): string[][] | null {
 	const out: string[][] = [];
 	// The open `(` of a `sub`, and the end of the last `((…))`, in which `<<` is a shift.
 	let parens = 0;
 	let arithmetic = -1;
 	let words: string[] = [];
 	let word: string | null = null;
-	// The here-docs of this line whose bodies start after its newline, and the words of each one's command.
-	const docs: Array<{ end: string; tabs: boolean; owner: string[] }> = [];
+	// The here-docs of this line whose bodies start after its newline: the words
+	// of each one's command, and of the command it pipes into.
+	const docs: Array<{ end: string; tabs: boolean; owner: string[]; into?: string[] }> = [];
+	// Where the last line with each text starts, as written and without its
+	// leading tabs: whether a here-doc's delimiter line follows.
+	let last: Map<string, number> | undefined;
+	const closes = (from: number, end: string, tabs: boolean): boolean => {
+		if (last === undefined) {
+			last = new Map();
+			for (let at = command.indexOf("\n"); at >= 0;) {
+				const next = command.indexOf("\n", at + 1);
+				const text = command.slice(at + 1, next < 0 ? command.length : next);
+				last.set(` ${text}`, at);
+				last.set(`-${text.replace(/^\t+/, "")}`, at);
+				at = next;
+			}
+		}
+		return (last.get((tabs ? "-" : " ") + end) ?? -1) >= from;
+	};
 	const endWord = () => {
 		if (word !== null) {
 			words.push(word);
@@ -1538,37 +1605,42 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 			sub.at = i;
 			break;
 		}
-		if (textOnly && c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
+		if (c === "<" && command[i + 1] === "<" && command[i + 2] === "<") {
 			// A here-string (`<<< word`): its word stays with the command.
 			word = (word ?? "") + "<<<";
 			i += 3;
 			continue;
 		}
-		if (textOnly && c === "<" && command[i + 1] === "<" && i > arithmetic) {
-			endWord();
-			i += 2;
-			const tabs = command[i] === "-";
-			if (tabs) i += 1;
-			while (command[i] === " " || command[i] === "\t") i += 1;
+		if (c === "<" && command[i + 1] === "<" && i > arithmetic) {
+			const tabs = command[i + 2] === "-";
+			let j = i + (tabs ? 3 : 2);
+			while (command[j] === " " || command[j] === "\t") j += 1;
 			// The delimiter: one word, its quotes removed.
 			let end = "";
-			while (i < n && !" \t\r\n;&|()<>".includes(command[i])) {
-				const q = command[i];
+			while (j < n && !" \t\r\n;&|()<>".includes(command[j])) {
+				const q = command[j];
 				if (q === "'" || q === '"') {
-					const close = command.indexOf(q, i + 1);
+					const close = command.indexOf(q, j + 1);
 					if (close < 0) return null;
-					end += command.slice(i + 1, close);
-					i = close + 1;
+					end += command.slice(j + 1, close);
+					j = close + 1;
 				} else if (q === "\\") {
-					end += command[i + 1] ?? "";
-					i += 2;
+					end += command[j + 1] ?? "";
+					j += 2;
 				} else {
 					end += q;
-					i += 1;
+					j += 1;
 				}
 			}
-			if (end === "") return null;
-			docs.push({ end, tabs, owner: words });
+			if (end !== "" && closes(j, end, tabs)) {
+				endWord();
+				docs.push({ end, tabs, owner: words });
+				i = j;
+			} else {
+				// A shift (`let x=1<<2`), or no line ends it.
+				word = (word ?? "") + "<<";
+				i += 2;
+			}
 			continue;
 		}
 		if (c === "\n" && docs.length > 0) {
@@ -1585,11 +1657,9 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 					if ((doc.tabs ? text.replace(/^\t+/, "") : text) === doc.end) break;
 					to = i;
 				}
-				const { words: owner, at } = commandName(doc.owner);
-				const name = owner[at];
-				if (name !== undefined && SHELLS.has(path.basename(name))
-					&& owner.slice(at + 1).every(arg => arg.startsWith("-") && !/^-[A-Za-z]*c[A-Za-z]*$/.test(arg) && !NOEXEC.test(arg))) {
-					const script = shellCommands(command.slice(from, to), true);
+				const passes = ["cat", "tee"].includes(path.basename(doc.owner[programAt(doc.owner)] ?? ""));
+				if (readsScript(doc.owner) || passes && doc.into !== undefined && readsScript(doc.into)) {
+					const script = shellCommands(command.slice(from, to));
 					if (script) out.push(...script);
 				}
 			}
@@ -1632,9 +1702,8 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 				}
 				// A `$(…)` in quotes runs its commands too.
 				const inner = { at: j + 2 };
-				// Its here-documents are data in every mode (a commit message).
 				if (ch === "$" && after === "(" && failed.reads < NESTED_FAILURES) {
-					const ran = shellCommands(command, true, inner, failed);
+					const ran = shellCommands(command, inner, failed);
 					if (ran !== null && command[inner.at] === ")") {
 						out.push(...ran);
 						parts += command.slice(j, inner.at + 1);
@@ -1652,6 +1721,17 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 		} else if (c === " " || c === "\t" || c === "\r") {
 			endWord();
 			i += 1;
+		} else if (c === "&" && (command[i - 1] === ">" || command[i - 1] === "<" || command[i + 1] === ">")
+			|| c === "|" && command[i - 1] === ">") {
+			// Part of a redirection (`2>&1`, `&>file`, `>|file`), not the end of a command.
+			word = (word ?? "") + c;
+			i += 1;
+		} else if (c === "|" && command[i + 1] !== "|") {
+			endWord();
+			const owner = words;
+			endCommand();
+			for (const doc of docs) if (doc.owner === owner) doc.into = words;
+			i += command[i + 1] === "&" ? 2 : 1;
 		} else if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") {
 			endCommand();
 			i += 1;
@@ -1672,7 +1752,7 @@ function shellCommands(command: string, textOnly: boolean, sub?: { at: number },
 // Every `tern run|send <pane>` in this shell line, in execution order.
 function handsOf(command: string, textOnly = false, depth = 0): number[] {
 	const found: number[] = [];
-	for (const given of shellCommands(command, textOnly || depth > 0) ?? []) {
+	for (const given of shellCommands(command) ?? []) {
 		const { words, at: i } = commandName(given);
 		const script = scriptOf(words, i);
 		if (script !== null && depth < 3) found.push(...handsOf(script, textOnly, depth + 1));
@@ -1776,7 +1856,7 @@ function commandName(words: string[]): { words: string[]; at: number; sets: stri
 				}
 			}
 			if (env && value !== undefined && (key === "S" || key === "split-string")) {
-				words = [...words.slice(0, i), ...(shellCommands(value, false)?.[0] ?? []), ...words.slice(next)];
+				words = [...words.slice(0, i), ...(shellCommands(value)?.[0] ?? []), ...words.slice(next)];
 				continue;
 			}
 			i = next;
@@ -1837,7 +1917,7 @@ function startsOmp(given: string[], depth: number): boolean {
 
 function textStartsOmp(text: string, depth: number): boolean {
 	if (depth > 3) return false;
-	return (shellCommands(text, true) ?? []).some(words => startsOmp(words, depth));
+	return (shellCommands(text) ?? []).some(words => startsOmp(words, depth));
 }
 
 // A variable that points tern at another instance (a sandbox).
@@ -1860,7 +1940,7 @@ function spawnsOmp(command: string, depth = 0): boolean {
 	const marked = new Set<string>();
 	// Whether `set -a` (`set -o allexport`) is in effect: each assignment is exported.
 	let allexport = false;
-	for (const given of shellCommands(command, true) ?? []) {
+	for (const given of shellCommands(command) ?? []) {
 		const { words, at: i, sets } = commandName(given);
 		const builtin = words[i];
 		if (builtin === "export" || builtin === "declare" || builtin === "typeset") {

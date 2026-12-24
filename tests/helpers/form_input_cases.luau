@@ -332,6 +332,17 @@ function Cases.run(R)
 	R.adopt(ended, idle, os.time())
 	local left = ended.ui.drafts["101"]
 	check("a password does not stay as a reply when its ask ends", (left == nil or left.buf.text == "") and not holds(held(), "hunter2"))
+
+	-- A field opened again starts from the password it holds: nothing saved
+	-- keeps it once the ask ends, whether the draft is cleared there or moves.
+	local again, stored = block(secret_html)
+	open_field(again, "hunter2")
+	R.perform(again, "answer-field", "101:2:1")
+	H.clock += 1000
+	R.focus(again, FIELD)
+	check("the field opens with the password", again.ui.answer_input.seed == "hunter2", again.ui.answer_input.seed)
+	R.adopt(again, copy(idle), os.time())
+	check("an ended ask leaves no password in the saved state", not holds(stored(), "hunter2"))
 	FA.source = function() return Form.parse(HTML) end
 end
 

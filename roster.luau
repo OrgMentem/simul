@@ -1734,7 +1734,10 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		if find_agent(list, draft.pane) == nil and (not blank(Reply.typed(draft)) or draft.flights ~= nil) then
 			local Moves = require("./lib/moves")
 			local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
-			if ok_moves and Reply.carry(ui, list, (Moves.read(raw_moves, now))) then save_now(roster) end
+			local function cold(pane: number): boolean
+				return require("./lib/v_cold").pending(ui, pane)
+			end
+			if ok_moves and Reply.carry(ui, list, (Moves.read(raw_moves, now)), cold) then save_now(roster) end
 			break
 		end
 	end
@@ -5235,7 +5238,12 @@ send_stopped = function(roster: Roster): boolean
 			-- listed as working), or fails after TIME.stop_wait_s. The
 			-- window sends it only while omp is still at that rewind.
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
-			if agent == nil or agent.state == "exited" or agent.state == "parked" then
+			if agent == nil then
+				draft.resend = nil
+				Reply.unhold(draft)
+				save_now(roster)
+				changed = true
+			elseif agent.state == "exited" or agent.state == "parked" then
 				draft.resend = nil
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				draft.resend = nil
@@ -5270,7 +5278,13 @@ send_stopped = function(roster: Roster): boolean
 				-- A hold for the turn's end counts its limit from the end.
 				if draft.after_turn then draft.stop_at = nil end
 			end
-			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
+			if agent == nil and Reply.text(draft) ~= "" then
+				-- Another send of this draft's ends first.
+				if Reply.in_flight(draft) then continue end
+				Reply.unhold(draft)
+				save_now(roster)
+				changed = true
+			elseif agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 				changed = true
 			elseif (draft.after_turn or moved) and Reply.in_flight(draft) then
@@ -5542,7 +5556,7 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
 		seed = draft.buf.text
 	end
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed }
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed, secret = draft.secret }
 	open_field(roster, agent)
 end
 

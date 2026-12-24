@@ -67,9 +67,8 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	choices.picks = pane_map(ui.picks, false)
 	-- An open password field does not come back: its text is not saved, and
 	-- the text it opened with may be the password.
-	local input = ui.answer_input
-	local held = if input ~= nil then ui.drafts[tostring(input.pane)] else nil
-	if held ~= nil and held.secret then choices.answer_input = nil end
+	-- It says so itself: its seed stays after the draft forgot the text.
+	if ui.answer_input ~= nil and ui.answer_input.secret then choices.answer_input = nil end
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		choices.sheet = copy(sheet)

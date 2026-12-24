@@ -481,6 +481,93 @@ return { run = function(R)
 		local text = if draft ~= nil then draft.buf.text else ""
 		T.check("a password does not move into a reply (" .. i .. ")", text == typed and block.ui.drafts["101"] == nil, text)
 	end
+	-- Text that goes later by itself takes no old text with it, and the old
+	-- card's own hold ends with why.
+	local Cold = require("../../lib/v_cold")
+	local gone = "Not sent: the agent left the list"
+	local serial = 0
+	local function restarted(prepare)
+		H.values[Moves.KEY] = nil
+		serial += 1
+		cx = table.clone(H.cx)
+		cx.pane = 950 + serial
+		local block = H.block.init(cx, {}, nil)
+		R.adopt(block, copy(list), now)
+		local old = Reply.draft(block.ui, list.agents[2], now)
+		Reply.replace(old, "First message.")
+		local moved = copy(list)
+		for _, a in moved.agents do
+			if a.pane == 101 then a.pane = 7777 end
+		end
+		R.adopt(block, copy(moved), now)
+		local new = Reply.draft(block.ui, moved.agents[2], now)
+		Reply.replace(new, "/compact")
+		prepare(old, new)
+		local function record()
+			H.values[Moves.KEY] = Moves.record(nil, 101, 7777, os.time(), nil)
+			R.adopt(block, copy(moved), os.time())
+		end
+		return block, old, new, record
+	end
+	for name, hold in {
+		["held for the turn's end"] = function(_, new) new.after_turn = true end,
+		["held for a stop"] = function(_, new) new.stopping = true end,
+		["with a resend under way"] = function(_, new) new.resend = { going = os.time() } end,
+		["with a resend on the old card"] = function(old) old.resend = { going = os.time() } end,
+	} do
+		local block, old, new, record = restarted(hold)
+		record()
+		T.check("the old text waits, " .. name, new.buf.text == "/compact" and block.ui.drafts["101"] == old, new.buf.text)
+		new.after_turn, new.stopping, new.resend, old.resend = nil, nil, nil, nil
+		record()
+		T.check("and then moves, " .. name, new.buf.text == "First message.\n/compact" and block.ui.drafts["101"] == nil, new.buf.text)
+	end
+	-- An open message edit on the new card: Cancel leaves the old words.
+	do
+		local Resend = require("../../lib/resend")
+		local block, old, new, record = restarted(function(_, new)
+			Resend.start(new, "An earlier message.", "1.000")
+		end)
+		record()
+		T.check("the old text waits for an open edit", block.ui.drafts["101"] == old)
+		Resend.cancel(new)
+		record()
+		T.check("Cancel after a carry keeps the old words", new.buf.text == "First message.\n/compact", new.buf.text)
+	end
+	for _, side in { 101, 7777 } do
+		local pending = Cold.pending
+		Cold.pending = function(_, pane) return pane == side end
+		local block, _, new, record = restarted(function() end)
+		record()
+		T.check("the old text waits for a cold cache's hold on pane " .. side, new.buf.text == "/compact" and block.ui.drafts["101"] ~= nil)
+		Cold.pending = pending
+	end
+	for _, held in { "after_turn", "stopping" } do
+		local block, _, new, record = restarted(function(old, new)
+			old[held] = true
+			Reply.clear(new)
+		end)
+		record()
+		local draft = block.ui.drafts["7777"]
+		T.check("a carried " .. held .. " text holds no more, and says so", draft ~= nil and draft.buf.text == "First message."
+			and draft.after_turn == nil and draft.stopping == nil and draft.state == "failed" and draft.detail == gone, draft and draft.detail)
+	end
+	-- A failed send's warning stays with its text beside newer words.
+	local block, _, new, record = restarted(function(old)
+		old.state, old.detail = "unconfirmed", "Delivery not confirmed"
+	end)
+	record()
+	T.check("the old text keeps its warning", new.state == "unconfirmed" and new.detail == "Delivery not confirmed", new.state)
+	-- The old pane can leave the list before the restart records the move.
+	for name, hold in {
+		["held"] = function(old) old.after_turn = true end,
+		["resent"] = function(old) old.resend = { going = os.time(), ready = true } end,
+	} do
+		local block, old = restarted(hold)
+		R.stopped(block)
+		T.check("a " .. name .. " text whose pane closed says so", old.after_turn == nil and old.resend == nil
+			and old.state == "failed" and old.detail == gone, old.detail)
+	end
 	H.values[Moves.KEY] = nil
 
 	T.done()

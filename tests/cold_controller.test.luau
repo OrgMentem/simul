@@ -481,4 +481,18 @@ do
 		and Fake.find(arrow, function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil)
 end
 
+-- A hold whose agent's pane closed ends with why: its text does not stay as
+-- if it was never sent.
+do
+	local roster, agent, calls = make()
+	local draft = Reply.draft(roster.ui, agent, 1)
+	Reply.replace(draft, "Go on.")
+	V.hold(roster, agent, "Go on.", function(text) table.insert(calls, text) end, function() end)
+	check("a send that waits on the cold cache is pending", V.pending(roster.ui, agent.pane))
+	roster.list.agents = {}
+	V.cancel(roster, agent.pane)
+	check("a hold that ends with its pane says so", draft.buf.text == "Go on." and draft.state == "failed"
+		and draft.detail == "Not sent: the agent left the list" and not V.pending(roster.ui, agent.pane) and #calls == 0, draft.detail)
+end
+
 T.done()

@@ -974,18 +974,30 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	return true
 end
 
+-- Ends a hold that can no longer send, with why (nothing where there is
+-- none): its text stays in the field and does not read as never sent.
+function Reply.unhold(draft: C.Draft)
+	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.settle_at = nil, nil, nil, nil, nil
+	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent left the list", os.time()
+end
+
 -- Moves each draft whose pane left the list to the pane its agent runs in now
 -- (`moves`: Moves.read of kv `moves_v1`): a restart of an omp that is its
 -- pane's own program, and a folder move, give the agent a new pane. The whole
 -- draft goes, with its images, folded pastes and queued sends' rows. Text
 -- typed in the new card meanwhile stays, after the old text. A send on its
--- way, on either side, waits for its outcome: the next list tries again.
+-- way, on either side, waits for its outcome: the next list tries again. So
+-- does text that goes later by itself in the new card (held for the turn's
+-- end or a stop, a resend under way, `cold`: a cold cache's hold), which
+-- would take the old text with it, and while it edits a message (Cancel
+-- would take it out again). The old card's own hold ends (`unhold`).
 -- True when a draft moved.
-function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }): boolean
+function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: (pane: number) -> boolean): boolean
 	local listed: { [number]: boolean } = {}
 	for _, agent in list.agents do listed[agent.pane] = true end
 	local function busy(draft: C.Draft): boolean
-		if IN_FLIGHT[draft.state] then return true end
+		local resend = draft.resend
+		if IN_FLIGHT[draft.state] or (resend ~= nil and (resend.going ~= nil or resend.ready == true)) then return true end
 		for _, flight in draft.flights or {} do
 			if Reply.held(flight) then return true end
 		end
@@ -994,11 +1006,12 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }): boole
 	local moved = false
 	for key, draft in table.clone(ui.drafts) do
 		local old, to = draft.pane, moves[draft.pane]
-		if to == nil or listed[old] or not listed[to] or busy(draft) then continue end
+		if to == nil or listed[old] or not listed[to] or busy(draft) or cold(old) or cold(to) then continue end
 		local name = tostring(to)
 		local here = ui.drafts[name]
 		-- A field that holds a password now takes no other text.
-		if here ~= nil and (busy(here) or here.secret) then continue end
+		if here ~= nil and (busy(here) or here.secret or here.after_turn or here.stopping or here.resend ~= nil) then continue end
+		if draft.after_turn or draft.stopping then Reply.unhold(draft) end
 		-- A password never becomes part of a reply.
 		if draft.secret then
 			TextEdit.set(draft.buf, "")
@@ -1015,7 +1028,11 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }): boole
 				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes, state = "not_sent", at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil
-			Reply.take(here, id)
+			-- The old text keeps its warning: a send that failed or may have
+			-- arrived.
+			if Reply.take(here, id) and draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done" then
+				here.state, here.detail, here.failed_at = draft.state, draft.detail, draft.failed_at
+			end
 		end
 		moved = true
 		ui.drafts[key] = nil

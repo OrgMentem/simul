@@ -98,6 +98,11 @@ local function restore_text(roster: any, pane: number, text: string)
 	if draft ~= nil and draft.buf.text == "" then Reply.replace(draft, text) end
 end
 
+-- Whether a send of `pane`'s card waits on the cold cache.
+function V.pending(ui: any, pane: number): boolean
+	return state(ui).held[pane] ~= nil
+end
+
 function V.cancel(roster: any, pane: number)
 	local s = state(roster.ui)
 	local pending = s.held[pane]
@@ -106,6 +111,8 @@ function V.cancel(roster: any, pane: number)
 		-- A send drawn for a turn the card no longer asks (`still`: a quick
 		-- reply's option or a sign-in's done) leaves no text behind.
 		if pending.still == nil or pending.still() then restore_text(roster, pane, pending.text) end
+		local draft = roster.ui.drafts[tostring(pane)]
+		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 		-- The drawer that held the message closes with it.

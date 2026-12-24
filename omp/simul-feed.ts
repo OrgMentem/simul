@@ -2271,6 +2271,8 @@ type SubRow = {
 	started_at: number | null;
 	ended_at: number | null;
 	updated_at: number;
+	// A starting row's `spawnKey`: the id of the job that runs it. Not written.
+	key?: string | null;
 };
 
 type Wait = { kind: "ask" | "approval" | "plan_review"; label: string; since: number };
@@ -3250,13 +3252,22 @@ class Feed {
 		this.retryCancelled = false;
 		this.runFresh = null;
 		this.firstRunMessage = false;
-		if (!jobsKept) {
-			this.subs.clear();
-			this.spawns = [];
-		}
+		if (!jobsKept) this.subs.clear();
+		// A child that has not bound yet ends no row of its own: a starting row
+		// stays only while omp still runs its job (Edit and Retry cancel it).
+		this.spawns = jobsKept ? this.spawns.filter(spawn => this.#jobRuns(spawn.key)) : [];
 		this.taskLines.clear();
 		this.requested.clear();
 		this.#clearFacts();
+	}
+
+	#jobRuns(key: string | null | undefined): boolean {
+		try {
+			const running = obj(this.ctx.getAsyncJobSnapshot?.())?.running;
+			return key != null && Array.isArray(running) && running.some(job => job?.id === key || job?.agentId === key);
+		} catch {
+			return false;
+		}
 	}
 
 	#clearFacts(): void {
@@ -4217,6 +4228,7 @@ class Feed {
 			parent_id: null,
 			depth: null,
 			state: "starting",
+			key: str(event.spawnKey),
 			tool: null,
 			spawned_at: at,
 			started_at: null,

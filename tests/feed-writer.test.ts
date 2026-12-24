@@ -3172,6 +3172,18 @@ try {
 		assert.deepEqual(states(), [], "a new session cancels them");
 		child.get("session_shutdown")!({}, context);
 	});
+	await regression("after a tree move a starting row stays only while its job runs", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		emit("before_subagent_spawn", { agent: "explore", invocationKind: "task", spawnKey: "Cancelled" });
+		emit("before_subagent_spawn", { agent: "task", invocationKind: "eval", spawnKey: "Waits" });
+		// Edit and Retry cancel their jobs before the tree event; `Waits` goes on.
+		snapshot.running = [{ id: "Waits", agentId: "Waits", type: "task", label: "Waits" }];
+		emit("session_tree");
+		assert.deepEqual(flush().subagents.filter(row => row.state === "starting").map(row => row.agent), ["task"]);
+		snapshot.running = [];
+		emit("session_switch"); flush();
+	});
 	await regression("a switch back to the cache's model ends its reset, a compaction meanwhile does not", async () => {
 		branch = [];
 		emit("session_switch"); flush();

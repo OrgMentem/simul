@@ -316,8 +316,9 @@ See [Simul keys](keys.md) for lane navigation and
 - A pane of another machine loses its finished mark, dismissal and snooze if no
   window lists it for two minutes. Without Tern's session daemon, every pane
   has this limit.
-- After no window saw an agent for two minutes, a question or working turn that
-  has no current omp feed counts as new. It loses its dismissal, snooze and age.
+- If you close a window for two minutes or more while another stays open, a
+  question or working turn in it that has no current omp feed counts as new. It
+  loses its dismissal, snooze and age.
 - If omp ends in a closed window and you start it again in the same pane within
   two minutes of reopening, the new agent can show the old finished turn until
   omp names its session.

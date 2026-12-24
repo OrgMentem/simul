@@ -2256,7 +2256,7 @@ local function poll(cx: WindowCx)
 			cleared_at = if facts ~= nil then Feed.cleared_at(facts) else nil,
 			remote = locals ~= nil and not locals[item.pane],
 			unstarted = if Feed.unstarted(item.pane) then true else nil,
-			state_since = if facts ~= nil and Feed.fresh(facts.feed, now) then (facts.feed :: any).state_since else nil,
+			state_since = if facts ~= nil then Feed.state_since(facts.feed, str(item.state) or "unknown", now) else nil,
 			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
 	if prev == nil and since_read then
@@ -2267,7 +2267,7 @@ local function poll(cx: WindowCx)
 	-- its agents.
 	local ok_daemon, raw_daemon = pcall(tern.kv.get, require("./lib/daemon_panes").KEY)
 	local watched, away, held = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
-	local times, changed = simul.track(stored, states, now, watched, held)
+	local times, changed = simul.track(stored, states, now, watched, held, away ~= nil)
 	if since_read or Cross.since_good ~= nil then
 		Cross.since_good = times
 	end

@@ -852,6 +852,18 @@ do
 	check("a prompt just sent to an idle agent shows working at once", state == "working", state)
 end
 
+do
+	local asked = idle_feed(900, 1000)
+	asked.state = "waiting-for-input"
+	local working = idle_feed(900, 1000)
+	working.state = "working"
+	check("a feed dates the state that Tern also reports",
+		Feed.state_since(asked, "waiting_input", 1000) == 900 and Feed.state_since(working, "working", 1000) == 900)
+	-- A dialog the feed does not name: its time is the turn's, not the question's.
+	check("and no other state", Feed.state_since(working, "waiting_input", 1000) == nil)
+	check("a stale feed dates nothing", Feed.state_since(asked, "waiting_input", 1200) == nil)
+end
+
 local persisted = { loads = 0, writes = 0 }
 local durable, durableIO = rig(persisted)
 check("liveness load is lazy", persisted.loads == 0 and persisted.writes == 0)

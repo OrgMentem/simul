@@ -223,8 +223,8 @@ export type Spell = {
 	state: string,
 	at: number,
 	seen: number,
-	-- When a window last found the daemon holding the pane while no window
-	-- listed it.
+	-- When a window last kept this entry only because the daemon holds the
+	-- pane: no window had listed it for a while.
 	kept: number?,
 	from: string?,
 	from_at: number?,
@@ -428,9 +428,12 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- of 5 omps at first). Dropped there, an agent loses its spell (`from`,
 -- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. A kept
 -- working or waiting spell that no window saw for `KEEP_UNSEEN` seconds may
--- stand for a later turn or question: it stays only if the feed's
--- `state_since` shows that the state began by then, else a plain new one
--- starts. `state_since` has fractions and `seen` whole seconds. Returns the
+-- stand for a later turn or question: a plain new one starts if the feed's
+-- `state_since` is later, or, without one, if the entry was `kept`, as a
+-- closed window's is. `kept` marks an entry that would have gone without the
+-- daemon's list, so it is not written while the window is `away`: after a
+-- sleep, a relaunch or a silent daemon, an absent feed resets nothing.
+-- `state_since` has fractions and `seen` whole seconds. Returns the
 -- new map and whether it changed. The `result` of a finished turn stays while
 -- the pane is idle or exited and goes when it works or waits for input.
 --
@@ -460,7 +463,8 @@ function simul.track(
 		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number? } },
 	now: number,
 	watching: number?,
-	daemon: { [number]: boolean }?
+	daemon: { [number]: boolean }?,
+	away: boolean?
 ): (Since, boolean)
 	local out: Since = {}
 	local changed = false
@@ -537,7 +541,7 @@ function simul.track(
 			changed = true
 		elseif entry ~= nil and entry.state == row.state and (row.state == "working" or row.state == "waiting_input")
 			and now - entry.seen >= KEEP_UNSEEN
-			and (row.state_since == nil or math.floor(row.state_since) > entry.seen) then
+			and (if row.state_since ~= nil then math.floor(row.state_since) > entry.seen else (entry.kept or 0) > entry.seen) then
 			out[key] = {
 				state = row.state,
 				at = if row.state_since ~= nil then math.min(math.floor(row.state_since), now) else now,
@@ -616,8 +620,8 @@ function simul.track(
 			local pane = tonumber(key)
 			local holds: boolean? = nil
 			if daemon ~= nil and pane ~= nil then holds = daemon[pane] end
-			local kept = math.max(entry.seen, entry.kept or 0)
-			if holds == true and now - kept >= KEEP_RENEW then
+			local kept = entry.kept or 0
+			if holds == true and not away and now - math.max(last, kept) >= KEEP_RENEW then
 				local renewed = table.clone(entry)
 				renewed.kept = now
 				out[key] = renewed

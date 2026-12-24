@@ -789,6 +789,13 @@ function Feed.state(value: any, reported: string?, now: number): string
 	return reported or "unknown"
 end
 
+-- When the feed's state began, if the feed is fresh and reports `state`: a
+-- dialog it does not name leaves it `working` while Tern says `waiting_input`,
+-- and its time then is the turn's, not the question's.
+function Feed.state_since(value: any, state: string, now: number): number?
+	return if Feed.state(value, nil, now) == state and number(value.state_since) then value.state_since else nil
+end
+
 -- Tern's `working` that omp never began. Tern lists an agent as working from
 -- the moment it hands omp a prompt until omp ends a turn, so a prompt omp
 -- refuses before any turn starts leaves the agent working in Tern's list for

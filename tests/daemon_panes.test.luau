@@ -26,7 +26,7 @@ local function poll(since, rows, others, now, unread)
 	for _, pane in others do shown[pane] = {} end
 	local watched, away, held = Daemon.look(look, not unread, if unread then nil else store[Daemon.KEY], shown, now)
 	last_away = away
-	return (simul.track(since, rows, now, watched, held))
+	return (simul.track(since, rows, now, watched, held, away ~= nil))
 end
 
 local start = {
@@ -107,5 +107,39 @@ check("a newer turn counts its age from its start", turn.at == 4990, tostring(tu
 local unknown = reopened("waiting_input", nil, 1300)
 check("without a feed the question shows", unknown.dismissed == nil and unknown.at == 1300, tostring(unknown.dismissed))
 check("a short absence needs no feed", reopened("waiting_input", nil, 1100, 1040).dismissed == true)
+
+-- No window polled, or none could list: nothing was closed, so a feed that is
+-- stale or absent at the first poll after it changes nothing.
+Daemon.reset()
+Daemon.publish(api, { [A] = true, [B] = true })
+local asleep = {
+	["question"] = { state = "waiting_input", at = 900, seen = 1000, dismissed = true, dismissed_at = 950 },
+	["snoozed question"] = { state = "waiting_input", at = 900, seen = 1000, dismissed = true, dismissed_at = 950, snoozed = true },
+	["mid-turn request"] = { state = "working", at = 900, seen = 1000, request_dismissed = 950 },
+}
+local function unchanged(what, spell, got)
+	check(what, got ~= nil and got.at == 900 and got.dismissed == spell.dismissed and got.snoozed == spell.snoozed
+		and got.request_dismissed == spell.request_dismissed, if got == nil then "dropped" else "at " .. got.at)
+end
+local key = tostring(A)
+for name, spell in asleep do
+	local row = { { pane = A, state = spell.state } }
+	looks[1] = { raw = nil }
+	local since = window(1, { [key] = spell }, row, {}, 1003)
+	since = window(1, since, row, {}, 1603)
+	unchanged("a Mac sleep keeps a dismissed " .. name, spell, since[key])
+	looks[1] = { raw = nil }
+	since = window(1, { [key] = spell }, row, {}, 1003)
+	for now = 1006, 1306, 3 do since = window(1, since, {}, {}, now) end
+	since = window(1, since, row, {}, 1309)
+	unchanged("so does a daemon silent for five minutes: " .. name, spell, since[key])
+end
+-- The app relaunches: the first window polls well before the second one.
+local spell = asleep["question"]
+looks[1], looks[2] = { raw = nil }, { raw = nil }
+local since = { [tostring(B)] = spell }
+for now = 1603, 1609, 3 do since = window(1, since, { { pane = A, state = "idle" } }, {}, now) end
+since = window(2, since, { { pane = B, state = "waiting_input" } }, {}, 1612)
+unchanged("a window that opens second after a relaunch keeps a dismissed question", spell, since[tostring(B)])
 if failed then error("daemon panes: failed") end
 print("all checks passed")

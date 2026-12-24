@@ -179,6 +179,9 @@ function Cases.run()
 	local other = host.links()[7]
 	check("a second window's omp gets its exact link with the first look",
 		other ~= nil and other.via == "exact" and other.path == two, if other then other.via else "no link")
+	soon()
+	check("and neither it nor a closed window's running omp is a past session",
+		skipped ~= nil and string.find(skipped, "_two.jsonl", 1, true) ~= nil and string.find(skipped, "_closed.jsonl", 1, true) ~= nil, tostring(skipped))
 	answers = false
 	H.clock += 11000
 	host.tick()

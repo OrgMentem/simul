@@ -3060,6 +3060,16 @@ local function run_past(now: number)
 			table.insert(live, link.path)
 		end
 	end
+	-- A closed window's omps write theirs too (the last background look).
+	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
+	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
+		for key, row in bg.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and listed[pane] and exact[pane] == nil and type(row) == "table" and type(row.file) == "string" and row.file ~= "" then
+				table.insert(live, row.file)
+			end
+		end
+	end
 	table.sort(live)
 	require("./lib/archive").live(live)
 	-- The directories too: which directories share a session folder decides

@@ -43,9 +43,13 @@ mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
 		pinDefault() {}, assertWritable() {},
 	}),
 }));
+mock.module("@oh-my-pi/pi-coding-agent/cli-commands", () => ({
+	resolveCliArgv: (argv: string[]) => ({ argv: argv[0] === "acp" ? argv : ["launch", ...argv] }),
+}));
 mock.module("@oh-my-pi/pi-coding-agent/cli/args", () => ({
 	parseArgs(args: string[]) {
-		const result = { extensions: [] as string[], hooks: [] as string[], trustedExtensions: [] as string[] };
+		const mode = args.includes("--mode") ? args[args.indexOf("--mode") + 1] : undefined;
+		const result = { mode, extensions: [] as string[], hooks: [] as string[], trustedExtensions: [] as string[] };
 		for (let i = 0; i < args.length; i++) {
 			const match = /^(-e|--extension|--hook|--trusted-extension)(?:=(.*))?$/.exec(args[i]);
 			if (!match) continue;
@@ -78,7 +82,7 @@ mock.module("../src/kit/deny-policy.ts", () => ({
 const { default: extension } = await import("../extension/simul-spheres.ts");
 
 type Handler = (event: Raw, ctx: object) => unknown;
-function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: string[]; settingsCwd?: string } = {}) {
+function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: string; skills?: string[]; settingsCwd?: string; root?: FakeSettings } = {}) {
 	const settings: FakeSettings = {
 		base: {
 			modelRoles: { default: "studio/locked" }, "retry.fallbackChains": { default: ["studio/open", "local/safe"] },
@@ -96,7 +100,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: s
 	let current = models[0];
 	let command!: { handler(args: string, ctx: object): Promise<void> };
 	const ctx = {
-		cwd, sessionManager: { getEntries: () => [] }, agent: { id: opts.child ? "child" : "main", kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
+		cwd, sessionManager: { getEntries: () => [] }, agent: { id: opts.id ?? (opts.child ? "child" : "main"), kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
 		...(opts.skills ? { skills: opts.skills.map(name => ({ name })) } : {}),
 		modelRegistry: { getAvailable: () => models, awaitInitialBackgroundRefresh: () => Promise.resolve(), isBackgroundRefreshPending: () => false },
 		models: { current: () => current, list: () => models, resolve: (s: string) => {
@@ -105,7 +109,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; skills?: s
 		} },
 	};
 	const pi = {
-		pi: { settings }, logger: { warn: (message: string) => warnings.push(message) }, cwd, registerMessageRenderer() {},
+		pi: { settings: opts.root ?? settings }, logger: { warn: (message: string) => warnings.push(message) }, cwd, registerMessageRenderer() {},
 		on(name: string, f: Handler) { const list = events.get(name) ?? []; list.push(f); events.set(name, list); },
 		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; },
 		getActiveTools: () => {
@@ -425,6 +429,78 @@ test("an isolated task in an ovnfs checkout takes the parent folder's denies and
 		expect(await parent.emit("tool_call", { toolName: "write", input: { path: path.join(cwd, "new.txt"), content: "" } })).toBeUndefined();
 	} finally {
 		worktreesRoot = "/no-task-copies";
+		await parent.emit("session_shutdown");
+	}
+}));
+
+// An ACP host opens sessions of several folders in one process. omp names each `acp:<session id>`.
+for (const argv of [["acp"], ["--mode", "acp"]]) test(`omp ${argv.join(" ")}: a session of another folder joins like a touch, and each session hears what stays open`, () => scratch(async (dir, file) => {
+	const work = path.join(dir, "work"), sec = path.join(dir, "sec");
+	fs.mkdirSync(work); fs.mkdirSync(sec);
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: work, deny: ["no-work"] }, { name: "sec", projects_folder: sec, deny: ["no-sec"] }],
+		lists: { "no-work": { items: ["skill:w"] }, "no-sec": { items: ["tool:write", "model:studio/locked", "skill:s"] } },
+	}));
+	const realArgv = process.argv;
+	process.argv = [...realArgv.slice(0, 2), ...argv];
+	type Notice = { message?: { content: string; display: boolean } } | undefined;
+	const call = (h: ReturnType<typeof host>, toolName: string) => h.emit("tool_call", { toolName, input: {} });
+	const notice = async (h: ReturnType<typeof host>) => (await h.emit("before_agent_start") as Notice)?.message;
+	const first = host(work, { id: "acp:1" });
+	try {
+		await first.bind();
+		await first.emit("session_start");
+		expect([bindings[POLICY_BRIDGE]?.state, bindings[POLICY_BRIDGE]?.reason]).toEqual(["degraded", "deny_skipped"]);
+		const told = await notice(first);
+		expect([told?.display, told?.content.includes("skill:w"), told?.content.includes("skill:s")]).toEqual([true, true, false]);
+		expect(await notice(first)).toBeUndefined();
+
+		// The same folder: the settings writes reach its clone, and nothing changes.
+		const same = host(work, { id: "acp:2" });
+		await same.bind();
+		await same.emit("session_start");
+		expect(await notice(same)).toBeUndefined();
+		expect(await call(first, "write")).toBeUndefined();
+
+		// Its own settings are a clone that the tree's writes do not reach, as in omp.
+		const other = host(sec, { id: "acp:3", root: first.settings });
+		await other.bind();
+		await other.emit("session_start");
+		for (const h of [other, first, same]) expect(await call(h, "write")).toMatchObject({ block: true });
+		expect(other.changes).toEqual(["studio/open"]);
+		expect(readWorkerStartup()?.tools?.deny).toContain("no-sec");
+		const heard = await notice(other);
+		expect([heard?.content.includes("skill:s"), heard?.content.includes("skill:w")]).toEqual([true, false]);
+		expect([bindings[POLICY_BRIDGE]?.state, bindings[POLICY_BRIDGE]?.reason]).toEqual(["degraded", "deny_skipped"]);
+	} finally {
+		process.argv = realArgv;
+		await first.emit("session_shutdown");
+	}
+}));
+
+test("a subagent in another folder joins that folder, and one outside an ACP host hears nothing", () => scratch(async (dir, file) => {
+	const work = path.join(dir, "work"), sec = path.join(dir, "sec");
+	fs.mkdirSync(work); fs.mkdirSync(sec);
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "sec", projects_folder: sec, deny: ["no-sec"] }],
+		lists: { "no-sec": { items: ["tool:write", "skill:s"] } },
+	}));
+	const parent = host(work);
+	try {
+		await parent.bind();
+		await parent.emit("session_start");
+		const same = host(work, { child: true });
+		await same.bind();
+		await same.emit("session_start");
+		expect(await parent.emit("tool_call", { toolName: "write", input: {} })).toBeUndefined();
+		const away = host(sec, { child: true, id: "away" });
+		await away.bind();
+		await away.emit("session_start");
+		expect(await parent.emit("tool_call", { toolName: "write", input: {} })).toMatchObject({ block: true });
+		expect(await away.emit("before_agent_start")).toBeUndefined();
+		// As after any touch: the skill loaded at startup, and no ACP session is here to skip a deny.
+		expect([bindings[POLICY_BRIDGE]?.state, bindings[POLICY_BRIDGE]?.reason]).toEqual(["degraded", "needs_restart"]);
+	} finally {
 		await parent.emit("session_shutdown");
 	}
 }));

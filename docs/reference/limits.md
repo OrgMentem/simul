@@ -145,6 +145,17 @@ lists what you change after the move.
 In [Spheres in omp](../guide/spheres-in-omp.md), a tool deny does not isolate
 the session.
 
+### ACP hosts
+
+An ACP host is `omp acp` or `omp --mode acp`, which an editor such as Zed starts. One process holds its sessions.
+
+- In the first session, skill, rule, agent, MCP server and extension denies and restricted lists do not apply. Sphere bundles and settings do not load.
+- A later session in the same start folder gets the full policy.
+- A later session in another folder counts as a touch of that folder: its tool and model denies apply to every open session, and it gets the settings of the first folder. Its own skill, rule, agent, MCP server and extension denies, bundles and settings do not apply.
+- A session can therefore have denies of another folder that is open in the same process. A session in a folder outside all spheres keeps the allows of the first folder.
+- The session says at its first prompt what stays open, and the policy state is degraded.
+- When the first session closes, the other open sessions lose the sphere rules until a new session starts.
+
 ### Model restrictions
 
 omp's startup messages and `simul why` help explain a spheres warning.

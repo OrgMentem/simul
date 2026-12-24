@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { resolveCliArgv } from "@oh-my-pi/pi-coding-agent/cli-commands";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { injectOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
 import { discoverExtensionPaths, importExtensionModule } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -18,7 +19,7 @@ import { getAgentDir, getWorktreesDir } from "@oh-my-pi/pi-utils";
 import {
 	adopt, bundleModules, canonicalPath, canonicalSpheresFile, correct, type Entry, recount, register, unregister, files, moduleName, type ModelRef,
 	noModelPolicy, Overrides, planPolicy, planStartup, policyOverrides, reset, run, snapshot, spawn, start as startTree, startState,
-	taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
+	join, taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
 	watchRefresh, whyReport, whyText, type Write, type PolicyState, type PolicyBridge, type DegradedReason, type UnavailableReason,
 	POLICY_BRIDGE, policyState, hasSkippedDeny, itemDecision, modelAllowed, restartItems, projectFacts, type FactsCache, ReplaceError, type RestartItem,
 	type SpheresFile, spheresFileFrom, SPHERES_SKILLS,
@@ -42,6 +43,8 @@ interface StartupState {
 	modules: string[];
 	policyState: PolicyState;
 	warnings: string[];
+	/** An ACP session of this process holds a deny that no settings write reaches. */
+	acpSkipped?: boolean;
 }
 
 type Role = "main" | "child" | "isolated-child" | "worker";
@@ -76,6 +79,41 @@ function startFolder(cwd: string, settingsCwd: string): { start: string; isolate
 	if (settingsRel !== null && copyRoot(s, settingsRel) === copyRoot(c, rel)) return { start: c, isolated: false };
 	const root = gitTop(settingsCwd) ?? settingsCwd;
 	return { start: canonicalPath(path.join(root, rel)), isolated: true };
+}
+
+/** `omp --mode acp` or `omp acp`: one process serves sessions of many folders. */
+function acpHost(): boolean {
+	const routed = resolveCliArgv(process.argv.slice(2));
+	if ("error" in routed) return false;
+	const [command, ...args] = routed.argv;
+	// `omp acp --terminal-auth` is the sign-in terminal UI, not a host.
+	if (args.includes("--terminal-auth")) return false;
+	return command === "acp" || (command === "launch" && parseArgs(args).mode === "acp");
+}
+
+/** The items that a plan closes through settings at startup only; tool, model and provider checks run at each call. */
+function settingDenies(file: SpheresFile, { allow, deny }: Pick<Plan, "allow" | "deny">): string[] {
+	if (!file.present) return [];
+	return Object.entries(file.lists).flatMap(([name, list]) => deny.includes(name) || (list.restricted && !allow.includes(name))
+		? list.items.filter(item => /^(skill|rule|agent|mcp|extension):/.test(item)) : []);
+}
+
+/**
+ * omp clones an ACP session's settings before it binds extensions, so some of the plan never reaches that
+ * session. Say what stays open in it, once: ACP mode drops `ctx.ui.notify`, and shows a displayed message.
+ */
+function acpNotice(pi: ExtensionAPI, open: readonly string[], unloaded: boolean): void {
+	const parts = [
+		...(open.length ? [`these stay open: ${[...new Set(open)].join(", ")}`] : []),
+		...(unloaded ? ["sphere bundles and settings of this folder do not load"] : []),
+	];
+	if (!parts.length) return;
+	let told = false;
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (told || ctx.agent.kind !== "main") return undefined;
+		told = true;
+		return { message: { customType: "simul-spheres", content: `simul-spheres: in this ACP session ${parts.join("; ")}. Tool and model denies stay on.`, display: true } };
+	});
 }
 
 function isDir(p: string): boolean {
@@ -266,6 +304,27 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			return;
 		}
 		const modules = await bind(pi, prior!.status === "applied" && role === "child" ? prior!.modules : [], cwd, missing);
+		// A later session of the process (an ACP host opens several), or a subagent, in another folder.
+		if (role === "child" && start !== prior!.start) {
+			const other = acpHost() ? plan() : null;
+			if (other?.plan && prior!.plan) {
+				const first = prior!.plan;
+				const reached = new Set(settingDenies(other.spheresFile, first));
+				const open = settingDenies(other.spheresFile, other.plan).filter(item => !reached.has(item));
+				const bundles = new Set(first.bundles);
+				const settings = new Set(first.sources.settings.map(s => JSON.stringify([s.id, s.value])));
+				acpNotice(pi, open, other.plan.bundles.some(b => !bundles.has(b))
+					|| other.plan.sources.settings.some(s => !settings.has(JSON.stringify([s.id, s.value]))));
+				if (open.length) prior!.acpSkipped = true;
+			}
+			// After registerTouch's own handler, so the session has its entry in the tree.
+			pi.on("session_start", async () => {
+				const tree = gt[TREE];
+				if (!tree) return;
+				await join(tree, start);
+				if (prior!.acpSkipped) tree.onPolicy?.(undefined, "deny_skipped");
+			});
+		}
 		const fixed = role === "isolated-child" ? plan() : null;
 		if (fixed?.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
 		trace({ role, cwd, start, status: prior!.status, wrote: [], bound: modules, ...(fixed?.plan ? { spheres: fixed.plan.start.spheres } : {}) });
@@ -395,6 +454,15 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		for (const name of loaded) state.warnings.push(`extension ${name} was discovered before its deny applied`);
 		if (loaded.size) reasons.add("deny_skipped");
 		if (p.policyState.reason) reasons.add(p.policyState.reason);
+		// The first ACP session: its settings were cloned before any write below.
+		if (acpHost()) {
+			const open = settingDenies(spheresFile, p);
+			acpNotice(pi, open, p.bundles.length > 0 || p.sources.settings.length > 0);
+			if (open.length) {
+				state.acpSkipped = true;
+				reasons.add("deny_skipped");
+			}
+		}
 		state.policyState = policyState(spheresFile, reasons);
 		// A bundle module that failed to bind stays unbound for the life of the process; a reset must keep its restart.
 		let bindFailed = false;
@@ -407,7 +475,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				reasons.delete("rewrite_failed");
 				reasons.delete("rollback_failed");
 				reasons.delete("deny_skipped");
-				if (loaded.size) reasons.add("deny_skipped");
+				if (loaded.size || state.acpSkipped) reasons.add("deny_skipped");
 				if (bindFailed) reasons.add("needs_restart");
 				if (p.policyState.reason) reasons.add(p.policyState.reason);
 			}
@@ -617,6 +685,11 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishSta
 				selector: main ? "@default" : childSelector(ctx.sessionManager.getEntries()),
 				model: () => ctx.models.current(),
 				resolve: spec => ctx.models.resolve(spec),
+				resolveWritten: spec => {
+					const setting = lookup("modelRoles") as unknown as { get(s: unknown): Record<string, string> | undefined } | undefined;
+					const value = setting?.get(pi.pi.settings)?.[spec.slice(1)];
+					return value ? ctx.models.resolve(value) : undefined;
+				},
 				setModel: m => pi.setModel(asModel(m)),
 				notify: (line, kind) => (ctx.hasUI ? ctx.ui.notify(line, kind) : pi.logger.warn(line)),
 				filterTools,

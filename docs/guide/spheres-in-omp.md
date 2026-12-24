@@ -38,6 +38,7 @@ Run `simul doctor --extension FILE` for each installed copy; success prints `ok:
 In omp, `/why` reports the session's spheres, bundles, settings and
 restrictions. At startup, the extension uses all spheres that hold the
 folder, in [match order](../reference/spheres-file.md#3-which-spheres-hold-a-folder).
+[ACP host](../reference/limits.md#acp-hosts) sessions get only part of this.
 
 - **Bundles:** Bundles hold agent items such as skills, agents, commands,
   rules, prompts and MCP servers. For each sphere, omp takes `.agents` from

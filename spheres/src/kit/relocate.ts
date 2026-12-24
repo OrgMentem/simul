@@ -86,7 +86,7 @@ export function moveBundleSource(record: Raw, source: string): void {
 
 // Migrate only schema paths. User descriptions, list names, commands, item
 // bytes and the text of unmanaged files are never search-and-replace inputs.
-function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: NodeEvidence }) {
+export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: NodeEvidence }) {
 	const at = (file: string) => relocatedPath(file, route.from, route.to, route.home);
 	const folder = route.folderPath ?? at;
 	const bundle = route.bundlePath ?? at;
@@ -131,19 +131,29 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		enrollment(value.enrollment);
 		if (Array.isArray(value.anchors)) for (const anchor of value.anchors) fields(anchor, "path");
 	};
+	// The other folders of one Allow.
+	const others = (rows: unknown) => {
+		if (Array.isArray(rows)) for (const row of rows) {
+			fields(row, "target");
+			if (isMap(row)) grant(row.before);
+		}
+	};
 	const consent = (value: Raw) => {
 		if (Array.isArray(value.grants)) for (const row of value.grants) grant(row);
 		if (isMap(value.receipts)) for (const row of Object.values(value.receipts)) {
 			if (!isMap(row)) continue;
 			fields(row, "target");
 			grant(row.before);
+			others(row.with);
 			fields(row.request, "target", "source");
+			paths(row.request, "with");
 			if (isMap(row.request)) config(row.request.config);
 			fields(row.result, "target", "source");
 		}
 		if (isMap(value.undone)) fields(value.undone, ...Object.keys(value.undone));
 		fields(value, "target"); // consent-<id>.json receipts
 		grant(value.before);
+		others(value.with);
 	};
 	const basedOnEntry = (entry: unknown) => {
 		if (isMap(entry) && isMap(entry.overrides)) paths(entry.overrides.bundles, "add", "remove", "order");
@@ -305,6 +315,15 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 				fields(step, "path");
 				config(step.stow);
 				break;
+			case "secret-file": fields(step, "path"); break;
+			case "secret-ref":
+				fields(step, "path");
+				// Undo gets the removed value back from the store, with this host's key.
+				for (const side of [step.before, step.after]) if (side.kind === "plain") {
+					fields(side, "key");
+					fields(side.source.sops, "store");
+				}
+				break;
 			case "stow-check":
 				config(step.config);
 				for (const row of step.links) {
@@ -312,7 +331,8 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 					fields(row, "path");
 				}
 				break;
-			default: step satisfies never;
+			// A step this leaves behind names the old folder: refuse the move instead.
+			default: refuse(`Kit cannot move the record of a ${(step satisfies never as Step).type} step`);
 		}
 	};
 	const summary = (value: unknown) => {
@@ -371,6 +391,9 @@ function relocation(route: Route, movedPolicy?: { before: NodeEvidence; after: N
 		paths(plan.kitFolder, "missing");
 		fields(plan.shelfRelocation, "from", "to");
 		for (const row of plan.shelfRelocation?.nodes ?? []) fields(row, "path");
+		fields(plan.secret?.item, "path");
+		fields(plan.secret?.keychain, "keychain");
+		for (const image of Object.keys(j.git?.images ?? {})) fields(j.git!.images, image);
 		fields(plan.source, "bundle", "original");
 		for (const row of plan.source?.files ?? []) fields(row, "mine", "theirs");
 		for (const row of plan.selection ?? []) fields(row, "path");

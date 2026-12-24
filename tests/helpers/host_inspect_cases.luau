@@ -265,6 +265,29 @@ function Cases.run()
 	soon()
 	check("and a new session file there asks for a look at once", #looks == before + 1, tostring(#looks - before))
 
+	-- Another window answers late: a newer first window's answer stands.
+	local clients2 = '"clients":[{"kind":"window","window":""},{"kind":"window","window":"2"}]'
+	local old_file, new_file = dir .. "/2026-12-04T00-00-00-000Z_old.jsonl", dir .. "/2026-12-05T00-00-00-000Z_new.jsonl"
+	local late = nil
+	local run_now = H.tern.process.run
+	H.tern.process.run = function(argv, opts, callback)
+		if argv[1] == "/bin/sh" and string.find(argv[3], "inspect --window", 1, true) then
+			late = function() callback({ status = 0, stdout = '@@ [2] {"panes":[]}\n', stderr = "" }, H.cx) end
+		else
+			run_now(argv, opts, callback)
+		end
+	end
+	inspected = '{' .. clients2 .. ',"panes":[{"pane":5,"omp_session_file":"' .. old_file .. '"}]}'
+	H.clock += 11000
+	host.tick()
+	inspected = '{' .. clients2 .. ',"panes":[{"pane":5,"omp_session_file":"' .. new_file .. '"},{"pane":6,"omp_session_file":"' .. two .. '"}]}'
+	H.clock += 11000
+	host.tick()
+	late()
+	local five, six = host.links()[5], host.links()[6]
+	check("a late answer of another window keeps the first window's newer links",
+		five ~= nil and five.path == new_file and six ~= nil and six.via == "exact",
+		(if five then tostring(five.path) else "no link") .. " " .. (if six then six.via else "no link"))
 end
 
 return Cases

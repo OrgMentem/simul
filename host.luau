@@ -266,6 +266,8 @@ local Proc = {
 	window_keys = function(): { string } return {} end,
 	-- The panes of the other open windows' last answers, by window key.
 	others = {} :: { [string]: { any } },
+	-- The first window's newest answer: what a late one of theirs joins.
+	first = nil :: any,
 	every_pane = function(info: any): any return info end,
 	closed_windows = "", -- the open windows of the last look, encoded
 	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
@@ -711,6 +713,7 @@ local function run_inspect()
 		-- pane's facts blank until it is read again.
 		local all = info
 		if info ~= nil then
+			Proc.first = info
 			local open = simul.open_windows(info)
 			if open ~= nil then
 				for window in Proc.others do
@@ -2834,7 +2837,7 @@ function Proc.look_closed(info: any, started_s: number)
 					got += 1
 				end
 			end
-			local all = Proc.every_pane(info)
+			local all = Proc.every_pane(Proc.first)
 			local sessions = cache.sessions(all)
 			local ok_programs, failure_programs = pcall(note_programs, all)
 			if not ok_programs then

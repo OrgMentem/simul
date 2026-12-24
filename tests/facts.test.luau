@@ -223,4 +223,67 @@ do
 		t({ id = "a", label = "A", kind = "age" }, 10000 - 30) == "now" and t({ id = "a", label = "A", kind = "age" }, 10000 - 10 * 86400) == "1w ago")
 end
 
+-- Two lists of one folder can hold one key: a line's action is its own list's.
+do
+	local Fake = require("./helpers/fake_ui")
+	require("../lib/ui").use(Fake.ui)
+	local Layers = require("../lib/layers")
+	local LayerAct = require("../lib/layer_act")
+	local Shapes = require("../lib/v_layer_shapes")
+	LayerAct.sha256 = function(data: string): string return data end
+	local function link(url: string): any
+		return { key = "T1", text = "One", tap = { kind = "link", url = url }, actions = { { kind = "link", url = url, key = "go" }, { kind = "link", url = url } } }
+	end
+	local columns: { any } = {}
+	-- The provider's answer with these lists; the row picks `mine`, the start
+	-- panel `blocked`.
+	local function answer(lines: { [string]: any }): any
+		local cols = {}
+		for _, id in { "mine", "blocked", "review" } do table.insert(cols, { id = id, label = id, lines = true }) end
+		Layers.reset()
+		assert(Layers.provider_take("t", { simul_layer = 3, label = "T", cols = cols, dirs = { ["/w/a"] = { bits = { { text = "1" } }, lines = lines } } }, true) == nil)
+		local l = layers()
+		l.providers = { Layers.provider("t") :: any }
+		local with = input({ t = true }, nil, l)
+		with.ui = { layer_views = { t = { row = { "mine" }, start = { "blocked" } } } } :: any
+		columns = Facts.columns(with)
+		return columns[1]
+	end
+	local function clicks(col: any, items: any): { string }
+		local out: { string } = {}
+		local function walk(node: any)
+			local click = node.p and node.p.actions and node.p.actions.click
+			if click then table.insert(out, (string.sub(click, #"layer-act=" + 1))) end
+			for _, kid in node.c or {} do walk(kid) end
+		end
+		for _, node in Shapes.items(col, "/w/a", { items = items } :: any, {}) do walk(node) end
+		return out
+	end
+	local function opens(address: string): string
+		local url = "nothing"
+		LayerAct.run("layer-act", address, { columns = function() return columns end, open_new = function() end,
+			open_file = function() end, open_url = function(u: string) url = u end })
+		return url
+	end
+	local function all(addresses: { string }, url: string): boolean
+		for _, address in addresses do
+			if opens(address) ~= url then return false end
+		end
+		return #addresses > 0
+	end
+	local mine, blocked = "https://mine.example/", "https://blocked.example/"
+	local col = answer({ mine = { link(mine) }, blocked = { link(blocked) } })
+	local cell = col.cells["/w/a"]
+	local row, start = clicks(col, cell.items), clicks(col, cell.start_items)
+	check("lists: a row's tap and buttons run the line of the list the row shows", all(row, mine))
+	check("lists: the start panel's run the line of its own list", all(start, blocked))
+	answer({ blocked = { link(mine) } })
+	check("lists: a line that moved to one other list still runs there", all(row, mine))
+	answer({ blocked = { link(blocked) }, review = { link("https://review.example/") } })
+	check("lists: a line that left its list for two others does nothing", all(row, "nothing"))
+	answer({ mine = { link(mine) }, blocked = { link(blocked) } })
+	check("lists: an address that names no list does nothing when two hold the key",
+		opens("t|/w/a|T1|tT1") == "nothing" and opens("t|/w/a|T1|kgo") == "nothing")
+end
+
 T.done()

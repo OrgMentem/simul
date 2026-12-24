@@ -78,11 +78,11 @@ local WORDS: { [string]: string } = { draft = "Draft", open = "Open", link = "Op
 local function line_act(col: any, cwd: string, item: C.LayerItem): (string?, string?, string?)
 	local tap = item.tap
 	if tap ~= nil and WORDS[tap.kind] ~= nil then
-		return LayerAct.tap_id(col.id, cwd, item.key, tap), if tap.kind == "draft" and tap.label ~= "" then tap.label else WORDS[tap.kind], tap.kind
+		return LayerAct.tap_id(col.id, cwd, LayerAct.ref(item), tap), if tap.kind == "draft" and tap.label ~= "" then tap.label else WORDS[tap.kind], tap.kind
 	end
 	for n, a in item.actions or {} do
 		if WORDS[a.kind] ~= nil then
-			return LayerAct.id(col.id, cwd, item.key, n, a.key), if a.kind == "draft" and a.label ~= "" then a.label else WORDS[a.kind], a.kind
+			return LayerAct.id(col.id, cwd, LayerAct.ref(item), n, a.key), if a.kind == "draft" and a.label ~= "" then a.label else WORDS[a.kind], a.kind
 		end
 	end
 	return nil, nil, nil

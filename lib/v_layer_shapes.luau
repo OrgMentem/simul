@@ -303,7 +303,7 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 	for i = 1, count do
 		local item = items[i]
 		local tap = item.tap
-		local click = if tap then LayerAct.tap_id(col.id, cwd, item.key, tap) else act
+		local click = if tap then LayerAct.tap_id(col.id, cwd, LayerAct.ref(item), tap) else act
 		local lead = item.lead
 		local said = if lead ~= nil then lead.text .. "  " .. item.text else item.text
 		local title = (tap and tap.title) or said .. (if item.sub ~= nil then "\n" .. item.sub else "")
@@ -320,7 +320,7 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 			local label = STATE_TITLES[item.mark]
 			table.insert(kids, 1, U.el("span", { key = "state", title = label, attrs = { ["aria-label"] = label } }, { U.icon(item.mark) }))
 		end
-		local acts = Shapes.actions(col, cwd, item.key, item.actions)
+		local acts = Shapes.actions(col, cwd, LayerAct.ref(item), item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
 		local node = U.div("ar-prow ar-litem" .. (if tap then Shapes.mac(nil, tap.kind, col.id) else ""), kids, "i-" .. item.key)
 		if tap then node.p.title, node.p.actions = title, { click = click } end

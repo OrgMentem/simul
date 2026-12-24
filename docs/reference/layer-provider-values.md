@@ -70,7 +70,7 @@ Select **Header** to see a column's value in the header. Select **Row** to show 
 
 Put each folder's lists in `dirs.*.lines` by column ID. They use the same fields, actions and limits as [items](layer-provider-actions.md#items-and-actions). Simul ignores lists for columns without `lines: true`.
 
-Keep the items in each list separate. Simul combines the selected lists in a row and shows each item key only once. To show a total without a list, give the column a count in `vals` and omit `lines: true` and its list.
+Keep the items in each list separate. Simul combines the selected lists in a row and shows each item key only once. An action on a line runs the item of the list that the line came from, so two lists can use one key. A [requested draft](layer-provider-actions.md#request-a-draft-on-tap) does not name the list: if the two lists need different prompts, give their actions different keys. To show a total without a list, give the column a count in `vals` and omit `lines: true` and its list.
 
 ```json
 {

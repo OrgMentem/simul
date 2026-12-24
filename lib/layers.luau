@@ -694,6 +694,8 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: 
 		if c.lines and raw_lines ~= nil then
 			local items = items_of(raw_lines[c.id], runnable)
 			if items ~= nil then
+				-- An act names the list its line was drawn from.
+				for _, item in items do item.list = c.id end
 				lines = lines or {}
 				lines[c.id] = items
 			end

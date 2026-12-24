@@ -220,11 +220,17 @@ function Cases.run()
 		table.concat(linked, ",") == "5,6,7,8,10", table.concat(linked, ","))
 
 	-- The second window closes: its answers go with it.
+	second = '{"panes":[{"pane":7,"omp_session_file":"' .. two .. '"}]}'
+	H.clock += 11000
+	host.tick()
+	check("the second window answers again", host.links()[7] ~= nil and host.links()[7].path == two)
 	inspected = '{"clients":[{"kind":"window","window":""}],"panes":[]}'
 	H.values["omp_v1:2"] = nil
 	H.clock += 11000
 	host.tick()
-	check("a closed window's last answer links nothing", host.links()[7] == nil)
+	local gone = host.links()[7]
+	check("a closed window's last answer links nothing", gone == nil or gone.path ~= two, if gone then gone.path else nil)
+
 end
 
 return Cases

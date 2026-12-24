@@ -165,7 +165,37 @@ local function question_loading(R, crew: boolean)
 	getfenv(R.look).os = os
 end
 
+-- A card menu's Copy reads the held full-text answer only for the idle spell
+-- it was asked for, though the card closed and nothing has cleared it.
+local function copy_after_a_new_turn(R)
+	local cx = table.clone(H.cx)
+	local clip
+	cx.copy = function(_, text) clip = text end
+	local roster = H.block.init(cx, nil, nil)
+	local list = copy(sample.list)
+	list.at = os.time()
+	R.adopt(roster, list, os.time())
+	roster.ui.view, roster.ui.open = "agents", 101
+	R.full(roster)
+	answer_all(roster, "TURN A: tests fail")
+	R.look(roster)
+	R.perform(roster, "copy-text", "101")
+	check("Copy response gives the whole message the card asked for", clip == "TURN A: tests fail", tostring(clip))
+	R.perform(roster, "close-card")
+	local ended = copy(list)
+	ended.rev += 1
+	for _, agent in ended.agents do
+		if agent.pane == 101 then
+			agent.state, agent.lane, agent.since, agent.text = "idle", "needs", agent.since + 200, "TURN B: all fixed"
+		end
+	end
+	R.adopt(roster, ended, os.time())
+	R.perform(roster, "copy-text", "101")
+	check("Copy response after a new turn does not give the earlier turn's message", clip == "TURN B: all fixed", tostring(clip))
+end
+
 function Cases.run(R)
+	copy_after_a_new_turn(R)
 	local retries = #C.TIME.full_retry_s
 	local roster = R.init(H.cx, nil)
 	local list = copy(sample.list)

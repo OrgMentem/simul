@@ -2136,7 +2136,7 @@ export type Ui = {
 	-- under it as it fades for C.TIME.open_ms (`is-new-opening`); then nil.
 	-- Not saved.
 	opening: Sheet?,
-	full: { pane: number, id: string, text: string?, cut: boolean? }?, -- a pending or answered full-text request; cut: the window cut the text at LIMIT.full_text
+	full: { pane: number, since: number, id: string, text: string?, cut: boolean? }?, -- a pending or answered full-text request (`full_of`); since: the idle spell it asked in; cut: the window cut the text at LIMIT.full_text
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,
@@ -3167,6 +3167,14 @@ function Contracts.open_pane(ui: Ui): number?
 	end
 	if ui.view == "agents" and ui.open ~= nil and ui.crew_active ~= nil then return ui.crew_active end
 	return ui.open
+end
+
+--- The full-text request made in `agent`'s current spell: an answer from an
+--- earlier one is of an older turn, and nothing clears it once its card
+--- closed. Every reader of `ui.full` by pane goes through this.
+function Contracts.full_of(ui: Ui, agent: { pane: number, since: number })
+	local full = ui.full
+	return if full ~= nil and full.pane == agent.pane and full.since == agent.since then full else nil
 end
 
 -- Whether `pane`'s open card is what the view on screen draws: its open

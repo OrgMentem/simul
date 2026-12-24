@@ -156,7 +156,6 @@ type Roster = {
 	-- The open card's last failed message read: its idle spell, the reads that
 	-- failed in it and when the last one did (os.time; `retry_due`).
 	failed_full: { pane: number, since: number, tries: number, at: number }?,
-	full_since: number?,
 	full_local: { key: string, has: boolean }?, -- the open card's spell and whether the host held its message at the last look (`full_moved`)
 	-- The empty stored outbox (its gen, "" for none) that this roster's lost
 	-- text requests wait under, since when, and the last look that saw it
@@ -2568,13 +2567,12 @@ local function ensure_full(roster: Roster)
 	if agent == nil or not shows_full(agent) or fixture.enabled or local_text(agent.pane, if agent.state == "waiting_input" then agent else nil) ~= nil or stale_now(roster) then
 		return
 	end
-	local full = ui.full
-	if full ~= nil and full.pane == agent.pane and roster.full_since ~= agent.since then
+	local full = C.full_of(ui, agent)
+	if full == nil and ui.full ~= nil and ui.full.pane == agent.pane then
 		-- A new idle spell: the answer is of an older turn.
 		ui.full, roster.failed_full = nil, nil
-		full = nil
 	end
-	if full ~= nil and full.pane == agent.pane and (full.text ~= nil or record_of(roster, full.id) ~= nil) then
+	if full ~= nil and (full.text ~= nil or record_of(roster, full.id) ~= nil) then
 		return
 	end
 	local failed = roster.failed_full
@@ -2588,8 +2586,7 @@ local function ensure_full(roster: Roster)
 	-- has none, and an older turn's text is not what it asked with.
 	local record = make_action(roster, "text", agent.pane, nil, if agent.state == "waiting_input" then { newest = true } else nil)
 	if record ~= nil then
-		ui.full = { pane = agent.pane, id = record.id, text = nil }
-		roster.full_since = agent.since
+		ui.full = { pane = agent.pane, since = agent.since, id = record.id, text = nil }
 	elseif failed ~= nil and failed.pane == agent.pane and failed.since == agent.since then
 		-- A retry the outbox refused (full, or its write failed) waits its
 		-- wait again rather than being due at every look.
@@ -2616,8 +2613,8 @@ local function build_detail(roster: Roster): C.Detail?
 			earlier, after = Transcript.earlier(pane)
 		end
 		if text == nil and not fixture.enabled then
-			local full = ui.full
-			if full ~= nil and full.pane == pane and full.text ~= nil then
+			local full = C.full_of(ui, agent)
+			if full ~= nil and full.text ~= nil then
 				text, window_cut = full.text, full.cut == true
 			elseif roster.failed_full ~= nil and roster.failed_full.pane == pane and roster.failed_full.since == agent.since and not retries_left(roster.failed_full) then
 				unavailable = true
@@ -7423,8 +7420,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- The last message only: never a cancelled ask's posts.
 				text = if fixture.enabled then local_text(agent.pane)
 					elseif Transcript.finished(agent.pane) then Transcript.full_final_text(agent.pane) else nil
-				if text == nil and ui.full ~= nil and ui.full.pane == agent.pane then
-					text = ui.full.text
+				if text == nil then
+					local full = C.full_of(ui, agent)
+					text = if full ~= nil then full.text else nil
 				end
 				if text ~= nil then
 					text, shortened = cut_text(text)
@@ -8528,7 +8526,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		carousel = Carousel.new(),
 		pastes = 0,
 		pasting = {},
-		full_since = nil,
 		lost_seen = nil,
 		scroll_box = nil,
 		scroll_flash = nil,

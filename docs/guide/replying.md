@@ -130,11 +130,12 @@ If omp does not rewind, the card says why on the line at the pick. **×** at
 the left of the row (or `esc`) or a tap on the card's header closes the
 rewind.
 
-After a rewind, the card shows **Rewound from the card** with **Undo** over
-its field until the agent's next turn: Undo returns omp to where it was, once,
-and takes the message out of both fields. The list button in the row
-(**Every step**, or `p`) opens omp's own rewind page in Simul's place
-instead, with every step and fork, for a rewind to a step inside a turn.
+After a rewind from the card, an undo button shows in the reply field, until
+the agent's next turn or for 10 minutes. It returns omp to where it was,
+once, and takes the message out of both fields. While omp rewinds or undoes,
+a spinner shows in the field. The list button in the row (**Every step**, or
+`p`) opens omp's own rewind page in Simul's place instead, with every step and
+fork, for a rewind to a step inside a turn.
 
 ![The rewind on the card, with a message picked and what the rewind takes out dimmed](../assets/screenshots/reply-rewind-page.png)
 
@@ -278,16 +279,17 @@ omp config set composer.predictions true
 
 ## Commands
 
-omp slash commands skip the delivery choices; the send icon's tip shows their
-progress. A picker that omp opens runs in the pane, and the card names it. A
-command omp does not know goes as a message, and the card says so.
+omp slash commands skip the delivery choices. While omp works on a command, a
+[waiting mark](#what-the-reply-field-shows) in the reply field shows it. A
+picker that omp opens runs in the pane, and the card names it. A command omp
+does not know goes as a message, and the card says so.
 
 | Command | What happens |
 | --- | --- |
 | `/switch NAME` | Changes this session's model. |
 | `/model` | Opens the pane's model picker. Simul refuses `/model NAME`. |
 | `/handoff` or `/compact handoff` | Prepares a summary in the same session while the response continues. The card can show `Handing off the context`, then a line such as `✦ handoff 640K→54K`. You can draft meanwhile; the send waits for the handoff. |
-| `/compact` with another mode | Waits under **after the turn**; **×** cancels the wait. The card shows when omp starts and applies the compaction. If omp does not start it within about 3 seconds, the card shows it as refused. |
+| `/compact` with another mode | Waits for the turn to end; **×** cancels the wait. The card shows when omp starts and applies the compaction. If omp does not start it within about 3 seconds, the card shows it as refused. |
 | `?question` or `/btw question` | Asks a side question while the main turn continues. The **btw** box above the field shows the latest question and answer, also for questions asked in the pane. It can end **Cancelled**, **Stopped**, **Failed** or **No answer**. If omp does not start the question within about 3 seconds (another side question runs, or no model), the card shows it as refused. |
 
 The card's right-click menu has the same [context and model
@@ -298,8 +300,27 @@ actions](../reference/menus.md#change-omps-context-or-model).
 In omp, a message that starts with `!` runs in the shell, and one that starts
 with `$` or `$$` and a space runs Python. Simul warns before it sends one,
 also from a quick reply: the same text sent again confirms it, and an edit
-clears the warning. omp can take a pasted prompt such as `$ git status` as a
-message.
+clears the warning. A tap on the warning's amber mark takes it back. omp can
+take a pasted prompt such as `$ git status` as a message.
+
+## What the reply field shows
+
+Simul shows the state of a send in the reply field, so nothing on the card
+moves. The send arrow shows your text on its way. A mark in the field shows
+the rest.
+
+| In the field | What it means | A tap on it |
+| --- | --- | --- |
+| The send arrow breathes, as an arrow, a clock or a stop sign | Your text is on its way, omp holds it or it waits for the turn to end, or the turn stops first. When a step such as a compaction runs first, the arrow shows that step. Its tooltip says which. | Nothing. |
+| A red mark in place of **×** | A send, a role change or the undo of a rewind did not go through. A bubble above the context line says why. | Closes the bubble and brings **×** back, with your text kept. |
+| An amber mark in place of **×** | Simul asks before a send that may run code or arrive twice. A bubble above the context line says which. | Closes the bubble. Before code, it takes the warning back. After `Delivery not confirmed`, the next send still asks. |
+| A spinner or another waiting mark | Simul wakes the agent, omp works on a command, or a command from the card's menu waits. The empty field shows the words. | When you have typed, shows or hides the words in a bubble. |
+
+A mark can also keep what omp said after a command, and it works as a waiting
+mark does. The bubble for **Waking the agent** opens by itself when the field
+holds text. The bubble for a menu command that waits has **Do not run it**.
+While you edit a prompt, **×** stays and the mark sits beside it. Messages that
+omp holds in its queue keep their rows above the field.
 
 ## Check delivery
 

@@ -93,7 +93,8 @@ counts as idle, also while its card waits in **Needs you**.
 You can use the card as usual. A reply, a slash command, a quick action, **Edit
 & resend** and the rewind wake the agent first. The card shows **Waking the
 agent** while omp starts. When the agent does not wake, your text stays in the
-field, with the reason above it. Cards do not show which agents are hibernated.
+field, and a red [mark](replying.md#what-the-reply-field-shows) gives the
+reason. Cards do not show which agents are hibernated.
 
 **Compact context…**, **Effort** and **Switch to** in the menu wake the agent
 too. They show what the session ran on when Tern stopped it. When Simul does not

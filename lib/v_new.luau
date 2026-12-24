@@ -654,8 +654,7 @@ function V.form(ctx: C.ViewCtx): any
 			table.insert(kids[#kids].c, 3, inbox_chip)
 		end
 		-- The cause of a failed start stays as a line right above the field,
-		-- led by the failed glyph, where the reply field says its own
-		-- (lib/v_card.luau `outcome_rows`); nothing goes under the field.
+		-- led by the failed glyph; nothing goes under the field.
 		if extra.error ~= nil then
 			table.insert(body, U.el("div", { key = "error", class = "ar-naf-error" }, {
 				U.fail_glyph(U.fresh(ctx.now, extra.error_at), extra.error_at),

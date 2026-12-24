@@ -86,6 +86,7 @@ local KEEPS_EDITOR: { [string]: boolean } = {
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, ["paste-mode"] = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 	["stream-toggle"] = true, ["stream-pick"] = true, ["resend-cancel"] = true,
 	["guess-take"] = true, ["guess-next"] = true,
+	mark = true, ["rwp-undo"] = true, ["rwp-undo-drop"] = true, ["after-dialog-drop"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -4805,7 +4806,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			notice(roster, why or "omp would not run this")
 			return
 		elseif verdict == "hold" and prompt == nil then
-			draft.after_turn, draft.held_source = true, source
+			-- The field's arrow carries it, not an earlier quick reply's chip.
+			draft.after_turn, draft.held_source, draft.quick = true, source, nil
 			Reply.keep_guess(draft)
 			if ui.choosing == pane then
 				ui.choosing = nil
@@ -4860,7 +4862,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true) == nil then
 			return
 		end
-		draft.stopping, draft.stop_at, draft.held_source = true, nil, source
+		draft.stopping, draft.stop_at, draft.held_source, draft.quick = true, nil, source, nil
 		-- The guess is your pick now: a new one does not replace it.
 		Reply.keep_guess(draft)
 		ui.choosing = nil
@@ -5901,9 +5903,9 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 		-- (`cmd=<pane>:handoff`, `…:compact`, `…:compact <method>`,
 		-- `…:switch <model>`): it goes as
 		-- typed in the card's field, so it waits for a working agent's turn
-		-- to end where omp refuses it then, and its outcome shows under the
-		-- field (lib/commands.luau). Text you typed there stays: the command
-		-- goes beside it, now or not at all.
+		-- to end where omp refuses it then, and its outcome shows in the
+		-- field's mark (lib/commands.luau). Text you typed there stays: the
+		-- command goes beside it, now or not at all.
 		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
 		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
@@ -5964,8 +5966,8 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					local record = if agent ~= nil then make_action(roster, "wake-omp", pane, identity_of(agent)) else nil
 					return if record ~= nil then record.id else nil
 				end,
-				-- On the card above its reply field (C17), while the pane runs
-				-- the session the switch began in; a short notice too when that
+				-- On the card's reply field (C17), while the pane runs the
+				-- session the switch began in; a short notice too when that
 				-- field is not in sight: another card is open, or this one draws
 				-- a dialog or no field (lib/v_card.luau answer_area).
 				refuse = function(text: string)
@@ -6012,6 +6014,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- A text tap whose field has gone already (find, an earlier tap of the
 	-- same view) does nothing, and keeps the wait that tap started.
 	if act == "text-leave" and ui.editing ~= tonumber(value) then
+		return
+	end
+	-- The second tap on a mark's note (lib/composer_mark.luau) lands on what
+	-- the note hung over: the text, or the context line's compaction.
+	if (act == "text-leave" or act == "compact-open")
+		and require("./lib/composer_mark").settling(ui.drafts[string.match(value or "", "^%d+") or ""], tern.now()) then
 		return
 	end
 	-- Every other act ends the wait for keys after a click on the card's text
@@ -6123,7 +6131,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			}
 			held.rewind_hooks = hooks
 		end
-		leave_editor(roster)
+		-- The field's own Undo and failure mark keep the field.
+		if not KEEPS_EDITOR[act] or ui.search_open then
+			leave_editor(roster)
+		end
+		local drafted = ui.drafts[value or ""]
+		if act == "rwp-undo" and require("./lib/composer_mark").settling(drafted, tern.now()) then
+			-- The second tap on × or a mark, whose place Undo just took.
+			return
+		elseif act == "rwp-undo-drop" and drafted ~= nil then
+			drafted.mark_tap = tern.now()
+		end
 		require("./lib/rewind_page").act(ui, act, value, n, hooks)
 		return
 	end
@@ -7318,8 +7336,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		and require("./lib/after_dialog").waits(Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value, "^(%d+):"))), act) then
 		-- Picked while the agent waits on a dialog: what it would type now goes
 		-- to the dialog, so it runs once the dialog is answered
-		-- (lib/after_dialog.luau). The open card shows it with a ×; a card
-		-- not on screen has only the notice to say so.
+		-- (lib/after_dialog.luau). The open card shows it, with a way to drop
+		-- it; a card not on screen has only the notice to say so.
 		local AfterDialog = require("./lib/after_dialog")
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value, "^(%d+):"))) :: C.Agent
 		AfterDialog.put(ui, agent, act, value, os.time())
@@ -7330,6 +7348,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(value)
 		if pane ~= nil then
 			require("./lib/after_dialog").drop(ui, pane)
+			local draft = ui.drafts[tostring(pane)]
+			if draft ~= nil then draft.mark_tap = tern.now() end
 		end
 	elseif act == "cmd" or act == "role-switch" or act == "role-level" or act == "effort-set" then
 		require("./lib/after_dialog").perform(roster, act, value or "")
@@ -7611,6 +7631,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local draft = ui.drafts[value or tostring(ui.editing or "")]
 		if draft ~= nil then
 			require("./lib/resend").cancel(draft)
+			draft.mark_tap = tern.now()
 		end
 	elseif act == "rewind-undo" then
 		-- Undo on the mark of a rewind made in omp's pane
@@ -7670,14 +7691,25 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "clear" then
 		-- The × in the reply field empties it; a prediction there stays out.
 		-- The guess the take button just put in sits under the × now: a
-		-- second tap of a quick double tap does not take it out again.
+		-- second tap of a quick double tap does not take it out again. Nor
+		-- does the second tap on a mark whose end brought the × back.
 		local pane = tonumber(value) or ui.editing
 		local draft = if pane ~= nil then ui.drafts[tostring(pane)] else nil
-		if draft ~= nil and not (draft.predicted ~= nil and draft.guess_took ~= nil and tern.now() - draft.guess_took < Reply.GUESS_TAP_MS) then
+		if draft ~= nil and not (draft.predicted ~= nil and draft.guess_took ~= nil and tern.now() - draft.guess_took < Reply.GUESS_TAP_MS)
+			and not require("./lib/composer_mark").settling(draft, tern.now()) then
 			Reply.clear(draft)
+			draft.mark_tap = tern.now()
 			if ui.choosing == pane then
 				ui.choosing = nil
 			end
+		end
+	elseif act == "mark" then
+		-- The reply field's mark or its note (lib/composer_mark.luau):
+		-- `mark=<pane>:<id>`.
+		local pane_text, id = string.match(value or "", "^(%d+):(.+)$")
+		local pane = tonumber(pane_text)
+		if pane ~= nil and id ~= nil then
+			require("./lib/composer_mark").tap(ui, pane, id, tern.now())
 		end
 	elseif act == "guess-take" or act == "guess-next" then
 		-- The empty field's guess buttons (lib/v_card.luau `reply_area`): take
@@ -7687,7 +7719,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if draft ~= nil then
 			if act == "guess-next" then
 				Reply.step_guess(draft, 1)
-			elseif Reply.use_guess(draft) then
+			elseif not require("./lib/composer_mark").settling(draft, tern.now()) and Reply.use_guess(draft) then
 				draft.guess_took = tern.now()
 			end
 		end
@@ -8003,7 +8035,13 @@ local function on_focus(roster: Roster, id: string)
 	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.reply%.take%.tap%.editor$")
 		or string.match(id, "%.a(%d+)%.reply%.next%.tap%.editor$"))
-	local pane = cleared or tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
+	-- The overlays of the mark, Undo and the note lie there only while the
+	-- field is in use: they never open it.
+	local noted = tonumber(string.match(id, "%.a(%d+)%.reply%.mark%.tap%.editor$")
+		or string.match(id, "%.a(%d+)%.reply%.undo%.tap%.editor$")
+		or string.match(id, "%.a(%d+)%.note%.b%.tap%.editor$")
+		or string.match(id, "%.a(%d+)%.note%.b%.drop%.tap%.editor$"))
+	local pane = cleared or noted or tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
 	if pane ~= nil and ui.view == "agents" then
 		local crew = Route.Crew.find(list, pane)
 		if crew ~= nil then pane = Route.Crew.picked(ui, crew) end
@@ -8014,6 +8052,14 @@ local function on_focus(roster: Roster, id: string)
 	local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 	if ui.editing == pane then
 		return -- Tern echoing the focus we sent, or an overlay of the open field
+	end
+	if noted ~= nil then
+		return
+	end
+	if cleared ~= nil and require("./lib/composer_mark").settling(ui.drafts[tostring(pane)], tern.now()) then
+		-- The second tap on a mark in a field not in use: no keyboard.
+		queue_frame(roster, nil, "main.app")
+		return
 	end
 	if agent == nil or not Model.takes_text(ui, agent) then
 		if cleared ~= nil then
@@ -9266,7 +9312,7 @@ tern.block.define("roster", {
 				return
 			end
 			local tap = roster.tap
-			-- The field, or the overlay of one of its buttons (×, take, next).
+			-- The field, or the overlay of one of its buttons.
 			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$")
 				or string.match(ev.id, "%.a(%d+)%.reply%.%a+%.tap%.editor$"))
 			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then

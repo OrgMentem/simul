@@ -648,8 +648,9 @@ do
 	-- The card closes before omp answers: the answer still counts.
 	ui.open = nil
 	RewindPage.sync(ui, log.hooks)
-	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
-	check("card: a rewind whose card closed shows as on its way", ui.sheet == nil and string.find(text, "Rewinding", 1, true) ~= nil)
+	local said = RC.mark(ctx, agent())
+	check("card: a rewind whose card closed is on its way in the reply field's mark, with no row", ui.sheet == nil and said ~= nil
+		and said.words == "Rewinding" and not said.bad and not RC.offer(ctx, agent()) and RC.card(ctx, agent(), { main, reply })[2] == reply)
 	ui.open = 7
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
 	log.store.req = sent[#sent].id
@@ -664,19 +665,30 @@ do
 	check("card: its message fills the field, linked", log.field == 7
 		and log.fill ~= nil and log.fill.text == "fix the bug" and log.fill.linked == true)
 	kids = RC.card(ctx, agent(), { main, reply })
-	check("card: the Undo row goes over the reply area", kids[2] ~= nil and kids[2].p.key == "rwundo" and kids[3] == reply)
+	check("card: a done rewind adds no row: the reply field offers Undo", #kids == 2 and kids[2] == reply
+		and RC.offer(ctx, agent()) and RC.mark(ctx, agent()) == nil)
 	RewindPage.act(ui, "rwp-undo", "7", nil, log.hooks)
 	local undo = sent[#sent]
 	check("card: Undo asks the extension to undo that rewind", undo.act == "rewind-to" and undo.payload.card == true
 		and undo.payload.undo == true and undo.payload.of == "n9")
+	said = RC.mark(ctx, agent())
+	check("card: an Undo on its way is said by the mark, and is not offered twice", said ~= nil and said.words == "Undoing the rewind"
+		and not said.bad and not RC.offer(ctx, agent()))
 	RewindPage.absorb(ui, undo, { status = "done" }, true, log.hooks)
-	check("card: a done Undo takes the untouched copy out and the row goes", log.unfill ~= nil and log.unfill.text == "fix the bug"
-		and RC.card(ctx, agent(), { main, reply })[2] == reply)
+	check("card: a done Undo takes the untouched copy out and the offer goes", log.unfill ~= nil and log.unfill.text == "fix the bug"
+		and not RC.offer(ctx, agent()) and RC.mark(ctx, agent()) == nil)
 	RC.undos[7] = { at = 100, nonce = "n10" }
 	local turned = agent()
 	turned.turn_started = 200
-	check("card: the agent's next turn retires the row for good", RC.card(ctx, turned, { main, reply })[2] == reply
-		and RC.card(ctx, agent(), { main, reply })[2] == reply)
+	check("card: the agent's next turn retires the offer for good", not RC.offer(ctx, turned) and not RC.offer(ctx, agent()))
+	RC.undos[7] = { at = 100, nonce = "n11" }
+	RewindPage.act(ui, "rwp-undo", "7", nil, log.hooks)
+	RewindPage.absorb(ui, sent[#sent], { status = "failed", detail = "the branch moved" }, true, log.hooks)
+	said = RC.mark(ctx, agent())
+	check("card: a failed Undo says why on a bad mark, with no offer", said ~= nil and said.bad
+		and said.words == "Not undone: the branch moved" and not RC.offer(ctx, agent()))
+	RewindPage.act(ui, "rwp-undo-drop", "7", nil, log.hooks)
+	check("card: a tap on that mark keeps the rewind", RC.mark(ctx, agent()) == nil and not RC.offer(ctx, agent()))
 
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
 	log.store.req = sent[#sent].id

@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.475.0
+
+- A card no longer moves when the state of a send changes. The lines between the quick replies and the reply field are gone: the send arrow shows your text on its way, and a small mark in the field shows the rest, such as a wake or a send that did not go through.
+- A red or amber mark gives its reason in a bubble at the end of the card's text. Tap the mark to close the bubble: **×** comes back, and your text stays.
+- After a rewind from the card, an undo button in the reply field takes the place of **Rewound from the card**.
+- While Simul prepares the context before your message, the quick replies stay in place and do nothing.
+
 ## Changes in 0.474.1
 
 - One agent's text can no longer keep all cards from working. When Tern stops Simul in the middle of an agent's text, that agent's card shows its title without the text for a minute, or for 15 minutes if it happens again. The text comes back sooner when the agent's state changes.

@@ -1,6 +1,10 @@
 /* Quick actions (lib/v_quick.luau): the card's row, which scrolls sideways,
    and the Replies page. */
-.ar-quicks.ar-qa-row { display: flex; flex-wrap: nowrap; padding: 0 0 4px; min-width: 0; }
+.ar-quicks.ar-qa-row {
+	display: flex; flex-wrap: nowrap; padding: 0 0 4px; min-width: 0;
+	/* A held send's cold step runs (lib/v_cold.luau): no second send. */
+	&.is-off { opacity: 0.45; pointer-events: none; }
+}
 .ar-crew-hint {
 	flex: none; color: var(--t2); font-size: 12px; line-height: 1.25;
 	white-space: normal; text-align: right; padding: 4px var(--_c) 6px;

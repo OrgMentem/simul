@@ -1492,7 +1492,7 @@ html.tn-touch .ar-card.is-open {
 		align-items: center;
 		gap: 0;
 	}
-	& > :is(.sf-editor,.ar-reply-clear,.ar-reply-take,.ar-reply-send,.ar-reply-next,.ar-reply-stop) {
+	& > :is(.sf-editor,.ar-reply-clear,.ar-reply-take,.ar-reply-mark,.ar-reply-send,.ar-reply-next,.ar-reply-stop) {
 		grid-column: 1;
 		grid-row: 2;
 	}
@@ -1556,9 +1556,10 @@ html.tn-touch .ar-card.is-open {
 		background-clip: content-box;
 	}
 }
-/* Clear × (same in sheets.css), and the empty field's take of omp's guess in its place. */
+/* Clear × (same in sheets.css), the empty field's take of omp's guess, and a
+   mark (lib/composer_mark.luau) in its place. */
 .sf-region.sf-region {
-& :is(.ar-reply-clear,.ar-reply-take) {
+& :is(.ar-reply-clear,.ar-reply-take,.ar-reply-mark) {
 	justify-self: start;
 	position: relative;
 	z-index: 1;
@@ -1569,6 +1570,54 @@ html.tn-touch .ar-card.is-open {
 		color: var(--t1);
 	}
 }
+& .ar-reply-mark {
+	&.is-aside { margin-left: 34px; }
+	&.is-bad { color: var(--sf-c-error); }
+	&.is-warn { color: var(--sf-c-warning); }
+	& :is(.ar-wait,.ar-fail) .sf-icon { width: 15px; height: 15px; }
+}
+/* What a mark says, over the end of the text, 6px above the context line
+   (which the text runs under, 18px): nothing moves and no button is covered. */
+& .ar-reply-note {
+	flex: none;
+	position: relative;
+	z-index: 6; /* over the context line's tap area (cold.css), 5 */
+	height: 0;
+}
+& .ar-reply-note-b {
+	position: absolute;
+	left: var(--_c);
+	right: var(--_c);
+	bottom: 24px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-height: 30vh;
+	box-sizing: border-box;
+	padding: 8px 12px;
+	overflow-y: auto;
+	border: 1px solid var(--l2);
+	border-radius: var(--_b);
+	background: var(--bg-6);
+	box-shadow: 0 8px 20px -8px rgb(0 0 0 / 50%);
+	color: var(--t1);
+	font: 400 12.5px/1.45 var(--sans);
+	text-align: left;
+	white-space: normal;
+	--_iy: 4px;
+	animation: ar-i 140ms ease-out;
+	&.is-bad { border-color: rgb(from var(--sf-c-error) r g b / 45%); }
+	&.is-warn { border-color: rgb(from var(--sf-c-warning) r g b / 45%); }
+	& > .sf-icon { flex: none; width: 15px; height: 15px; color: var(--sf-c-error); }
+	&.is-warn > .sf-icon { color: var(--sf-c-warning); }
+	/* Its button's tap overlay covers the button alone. */
+	& > .ar-btn { position: relative; flex: none; }
+	& > .ar-reply-note-t { flex: auto; min-width: 0; overflow-wrap: anywhere; }
+}
+/* Clear of a working card's pill (`.ar-s-pill`, 22px up and 24px high). */
+& .ar-s-box + .ar-reply-note > .ar-reply-note-b { bottom: 52px; }
+/* And of an arrival's banner (arrival.css), 50px. */
+& .ar-ld-anchor + .ar-reply-note > .ar-reply-note-b { bottom: 56px; }
 /* The take's face: a ⇥ key cap, as the dock draws its keys. */
 & .ar-reply-cap {
 	display: inline-flex;
@@ -1608,8 +1657,8 @@ html.tn-touch .ar-card.is-open {
 	}
 }
 /* The tap overlay (new-agent.css `.ar-tap`) keeps the keyboard up; it must cover its button alone. */
-& :is(.ar-reply-clear,.ar-reply-take,.ar-reply-next) {
-	& > .ar-tap > .sf-editor {
+& :is(.ar-reply-clear,.ar-reply-take,.ar-reply-mark,.ar-reply-note-b,.ar-reply-next) {
+	& .ar-tap > .sf-editor {
 		flex: none;
 		align-self: auto;
 		width: 100%;
@@ -1687,6 +1736,19 @@ html.tn-touch .ar-card.is-open {
 	}
 	& .ar-reply.has-next .sf-editor {
 		padding-right: 58px;
+	}
+	& .ar-reply.has-aside .sf-editor {
+		padding-left: 67px;
+	}
+	/* A mark's words in the empty field keep it one line high. */
+	& .ar-reply.has-words .sf-ed-ph {
+		display: inline-block;
+		max-width: calc(100% - 4px);
+		overflow-x: hidden;
+		overflow-y: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		vertical-align: top;
 	}
 }
 /* `/btw` box (lib/btw.luau). */
@@ -1845,10 +1907,6 @@ html.tn-touch .ar-card.is-open {
 	overflow-wrap: anywhere;
 	&.is-bad {
 		color: var(--sf-c-error);
-	}
-	/* A send gate that the next send confirms (`Reply.arm`). */
-	&.is-armed {
-		color: var(--t1);
 	}
 }
 /* Pasted images (lib/images.luau). */
@@ -2357,11 +2415,12 @@ html.tn-touch .ar-card.is-open {
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
 	.sf-region.sf-region {
-& :is(.ar-reply-clear,.ar-reply-take) {
+& :is(.ar-reply-clear,.ar-reply-take,.ar-reply-mark) {
 		width: 34px;
 		height: 34px;
 		margin-left: 3px;
 	}
+	& .ar-reply-mark.is-aside { margin-left: 38px; }
 	& :is(.ar-reply-send,.ar-reply-stop) {
 		width: 34px;
 		height: 34px;
@@ -2385,6 +2444,9 @@ html.tn-touch .ar-card.is-open {
 		}
 		& .ar-reply.has-next .sf-editor {
 			padding-right: 66px;
+		}
+		& .ar-reply.has-aside .sf-editor {
+			padding-left: 77px;
 		}
 	}
 }
@@ -2394,11 +2456,12 @@ html.tn-touch .ar-card.is-open {
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
 	.sf-region.sf-region {
-& :is(.ar-reply-clear,.ar-reply-take) {
+& :is(.ar-reply-clear,.ar-reply-take,.ar-reply-mark) {
 		width: 34px;
 		height: 34px;
 		margin-left: 3px;
 	}
+	& .ar-reply-mark.is-aside { margin-left: 38px; }
 	& :is(.ar-reply-send,.ar-reply-stop) {
 		width: 34px;
 		height: 34px;
@@ -2422,6 +2485,9 @@ html.tn-touch .ar-card.is-open {
 		}
 		& .ar-reply.has-next .sf-editor {
 			padding-right: 66px;
+		}
+		& .ar-reply.has-aside .sf-editor {
+			padding-left: 77px;
 		}
 	}
 }
@@ -3468,7 +3534,8 @@ html.tn-touch .ar-card.is-open {
 		background: linear-gradient(180deg, var(--_a), color-mix(in srgb, var(--_a) 0%, transparent));
 	}
 }
-& .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] {
+& .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'],
+& .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .ar-reply-note + .sf-meter[data-role^='ar.context'] {
 	height: 18px;
 	margin-top: -18px;
 	margin-bottom: 0;

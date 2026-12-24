@@ -185,8 +185,9 @@ needs omp to report the level the session is set to, and a thinking key that
 Simul can type. If the model's cycle does not include the level, Simul stops.
 
 If omp's cycle cannot reach the role or its thinking level, Simul stops the
-switch. The reason stays above the reply field until the role, model or
-thinking level changes. If Simul cannot show the field, it gives a short notice.
+switch. A red [mark](../guide/replying.md#what-the-reply-field-shows) in the
+reply field gives the reason until you tap it, or the role, model or thinking
+level changes. If Simul cannot show the field, it gives a short notice.
 
 ### Read the context line
 

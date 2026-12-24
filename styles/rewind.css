@@ -115,7 +115,7 @@
 }
 /* The rewind on the card (lib/rewind_card.luau): the rows in the card's text
    box with the cut at the pick, one row of controls in its reply area's
-   place, the Undo row after a rewind. */
+   place. */
 .sf-main[data-surface='plugin.simul.roster'] .ar-card {
 	& .ar-rwc {
 		gap: 10px;
@@ -165,7 +165,6 @@
 	& .ar-rwc-answer > .ar-rwc-takes { padding: 0 4px 4px; border-top: none; border-bottom: 1px dashed rgb(from var(--accent) r g b / 60%); }
 	& .ar-rwc-stop { color: var(--sf-c-warning, var(--t2)); }
 	& .ar-rwc-again { display: flex; justify-content: center; gap: 8px; }
-	& .ar-rwc-undo-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	/* A Mac lane's card is narrower than the phone's: the row fits ~300px,
 	   and the button's label gives way before the row spills. */
 	& .ar-rwc-bar {
@@ -186,11 +185,4 @@
 		&.is-off { opacity: 0.45; }
 		&.is-flying { pointer-events: none; animation: ar-h 1600ms ease-in-out infinite; }
 	}
-	& .ar-rwc-undo {
-		display: flex; align-items: center; gap: 8px; margin: 0 var(--_c) 6px; padding: 3px 3px 3px 10px;
-		border-radius: 12px; font: 13px var(--sans); color: var(--t2); background: rgb(from var(--t1) r g b / 5%);
-		& > .sf-icon { width: 14px; height: 14px; color: var(--t3); }
-	}
-	& .ar-rwc-undo-t { flex: 1 1 auto; &.is-bad { color: var(--sf-c-error); } }
-	& .ar-rwc-undo-x { width: 28px; height: 28px; color: var(--t3); }
 }

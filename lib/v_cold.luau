@@ -13,7 +13,7 @@
 -- whether Simul asks (every time, when unsure, never) or follows the
 -- recommendation. A cold card without the summary sends as omp would
 -- (omp's own cold step runs first) unless a pick says otherwise (V.hold,
--- `run_choice`).
+-- `run_choice`). The reply field shows a held send (V.step, V.waiting).
 local Cold = require("./cold")
 local U = require("./ui")
 local Reply = require("./reply")
@@ -545,48 +545,34 @@ function V.line(ctx: any, agent: any): any
 	return node
 end
 
--- The held send's row names each step (V.decorate).
+-- A held send's words name its step (V.step).
 local NAMES = { snap = "Snapcompact", full = "Full context", shake = "Shake", snapcompact = "Snapcompact", compact = "Compact",
 	handoff = "Hand off", summary = "Summary", smolscan = "Smolscan", spotlight = "Spotlight" }
 
-local function find(nodes: { any }, key: string): (any, number?)
-	for i, node in nodes do if type(node) == "table" and node.p ~= nil and node.p.key == key then return node, i end end
-	return nil, nil
+-- The step a held send runs, for the reply field (lib/composer_mark.luau):
+-- its glyph, and words that name the whole sequence. `ui`: the roster's own,
+-- which V.act writes (`view_state`).
+function V.step(ui: any, pane: number): { glyph: string, label: string }?
+	local pending = state(ui).held[pane]
+	if pending == nil then return nil end
+	if pending.stage == "restoring" then
+		-- The cached full context comes back before the send ("Never" followed Cold.decide_warm).
+		return { glyph = "revert", label = "Restoring the full context, then sending · " .. pending.offer.reason }
+	end
+	if pending.stage ~= "compacting" or pending.plan == nil then return nil end
+	local way = pending.plan.way
+	local plain = way == "keep" or way == "none"
+	local label = if plain then "Sending your message" else (NAMES[way] or way) .. ", then your message"
+	-- Simul followed the recommendation without asking (the setting).
+	if pending.followed then label ..= " · Recommended: " .. pending.offer.reason end
+	return { glyph = if way == "full" then "revert" elseif plain then "send" else "shrink", label = label }
 end
 
-function V.decorate(ctx: any, agent: any, out: { any })
-	local s, pane = view_state(ctx), agent.pane
-	local pending = s.held[pane]
-	if pending ~= nil then
-		-- The row shows the current step; its title names the whole sequence.
-		local label: string? = nil
-		local glyph = "shrink"
-		if pending.stage == "restoring" then
-			-- The cached full context comes back before the send ("Never" followed Cold.decide_warm).
-			label, glyph = "Restoring the full context, then sending · " .. pending.offer.reason, "revert"
-		elseif pending.stage == "compacting" and pending.plan ~= nil then
-			local pl = pending.plan
-			local name = NAMES[pl.way] or pl.way
-			label = if pl.way == "keep" or pl.way == "none" then "Sending your message"
-				else name .. ", then your message"
-			-- Simul followed the recommendation without asking (the setting).
-			if pending.followed then label ..= " · Recommended: " .. pending.offer.reason end
-			if pl.way == "full" then glyph = "revert"
-			elseif pl.way == "keep" or pl.way == "none" then glyph = "send" end
-		end
-		local reply = find(out, "reply")
-		local send = if reply ~= nil then find(reply.c or {}, "send") else nil
-		if send ~= nil then
-			-- Only one glyph moves, and the reply cannot send twice.
-			send.p.class = (send.p.class or "") .. (if label == nil then " is-flying" else " is-off")
-			send.p.actions = nil
-		end
-		if label ~= nil then
-			local row = U.div("ar-cold-held", { U.wait_glyph(glyph, label, "g") }, "quick")
-			local _, at = find(out, "quick")
-			if at ~= nil then out[at] = row else local _, before = find(out, "reply"); table.insert(out, before or (#out + 1), row) end
-		end
-	end
+-- A held send with no step yet: it waits for the judge, or for your pick in
+-- the sheet.
+function V.waiting(ui: any, pane: number): boolean
+	local pending = state(ui).held[pane]
+	return pending ~= nil and (pending.stage == "waiting" or pending.stage == "offer")
 end
 
 local function segments(name: string, current: any, options: { { any } }): any
@@ -704,7 +690,7 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 	return false
 end
 
--- A held send runs its steps (the card keeps the room for their row).
+-- A held send runs its steps (the card's quick replies wait, inert).
 function V.held(ui: any, pane: number): boolean
 	local pending = state(ui).held[pane]
 	return pending ~= nil and (pending.stage == "compacting" or pending.stage == "restoring")

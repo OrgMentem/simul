@@ -463,8 +463,8 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   With messages in omp's queue it does not run. While one rewind is on its
   way, the card starts no other.
 - A rewind from the card asks omp no question about a summary of the
-  branch, and omp shows no "Rewound … · Undo" notice: the card's **Undo**
-  stands for it. It works once, until the agent's next turn or for 10
+  branch, and omp shows no "Rewound … · Undo" notice: the undo button in the
+  card's reply field stands for it. It works once, until the agent's next turn or for 10
   minutes, and only while nothing moved omp's branch since. It does not
   come back after Simul reloads. An Undo of a rewind made while omp's turn
   had no answer yet goes back to before your message, not after it.

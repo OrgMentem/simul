@@ -10,6 +10,7 @@ local Cold = require("../lib/cold")
 local Dock = require("../lib/v_dock")
 local Fake = require("./helpers/fake_ui")
 local Lanes = require("../lib/v_lanes")
+local Mark = require("../lib/composer_mark")
 local Model = require("../lib/model")
 local Reply = require("../lib/reply")
 local Top = require("../lib/v_top")
@@ -92,6 +93,18 @@ end
 
 local function card_of(root, agent)
 	return Fake.path(root, C.path_card(agent.lane, agent.pane))
+end
+
+-- The mark inside a card's reply field and the note over it. Only the reply
+-- node is searched: the header's tile has the key `mark` too.
+local function mark_of(card)
+	return Fake.by_key(Fake.by_key(card, "reply"), "mark")
+end
+local function note_of(card)
+	for _, node in card.c or {} do
+		if node.p ~= nil and node.p.class == "ar-reply-note" then return node end
+	end
+	return nil
 end
 
 local function text_of(node)
@@ -733,23 +746,25 @@ do
 		and Fake.act(Fake.by_key(Fake.by_key(clear, "tap"), "editor")) == nil)
 	-- 0.131.0 wrote the glyph as "Send", an icon name Tern does not know, and the button drew empty.
 	check("the send button draws Tern's send icon", Fake.find(send, function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil)
-	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)
+	check("a plain draft shows no mark and no note", mark_of(card) == nil and note_of(card) == nil)
 
 	local flows = {
-		{ "not_sent", "not sent: the agent changed", "Not sent: the agent changed" },
-		{ "not_delivered", "not delivered: no pane", "Not delivered: no pane" },
-		{ "unconfirmed", "delivery not confirmed", "Delivery not confirmed" },
+		{ "not_sent", "not sent: the agent changed", "Not sent: the agent changed", "is-bad" },
+		{ "not_delivered", "not delivered: no pane", "Not delivered: no pane", "is-bad" },
+		{ "unconfirmed", "delivery not confirmed", "Delivery not confirmed", "is-warn" },
 	}
 	for _, flow in flows do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
 		fill(d2, "continue")
 		d2.state, d2.detail = flow[1], flow[2]
-		local state = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
-		check("the draft state " .. flow[1] .. " shows " .. flow[3], state ~= nil and Fake.text(state) == flow[3], state and Fake.text(state))
+		local shown = card_of(app_of(c2), by_pane(c2.list, 101))
+		local mark, note = mark_of(shown), note_of(shown)
+		check("the draft state " .. flow[1] .. " shows " .. flow[3] .. " on the field's mark and in its open note",
+			mark ~= nil and Fake.has_class(mark, flow[4]) and mark.p.title == flow[3] and note ~= nil and Fake.text(note) == flow[3], note and Fake.text(note))
 	end
-	-- A plain send shows on the field's arrow, with no line: it pulses on its
-	-- way and flies off once sent; a mode or a detail keeps its line.
+	-- A plain send shows on the field's arrow, with no mark: it pulses on its
+	-- way and flies off once sent; only a detail gives it a mark.
 	local function arrow_of(state: string, text: string, mode: string?, detail: string?, sent_at: number?): (any, any)
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
@@ -757,22 +772,22 @@ do
 		d2.state, d2.mode, d2.detail = state, mode, detail
 		d2.sent_at = sent_at or (if state == "sent" then NOW else nil)
 		local reply = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply")
-		return Fake.by_key(reply, "send"), Fake.by_key(reply, "state")
+		return Fake.by_key(reply, "send"), Fake.by_key(reply, "mark")
 	end
 	local function glyph_of(node: any): string?
 		local icon = Fake.find(node, function(n) return n.k == "icon" end)
 		return if icon ~= nil then icon.p.name else nil
 	end
 	for _, state in { "sending", "confirming" } do
-		local arrow, line = arrow_of(state, "continue")
-		check("a plain " .. state .. " send pulses the send glyph with no line", line == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil and glyph_of(arrow) == "send")
+		local arrow, mark = arrow_of(state, "continue")
+		check("a plain " .. state .. " send pulses the send glyph with no mark", mark == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil and glyph_of(arrow) == "send")
 	end
 	-- A send omp holds shows a clock at the send control, breathing, no word;
 	-- a send to a working agent (a mode) breathes the arrow while it is sent.
-	local clock_arrow, clock_line = arrow_of("queued", "continue")
-	check("a send omp holds breathes a clock in the field's arrow, with no line", clock_line == nil and clock_arrow ~= nil and Fake.has_class(clock_arrow, "is-flying") and glyph_of(clock_arrow) == "clock" and Fake.act(clock_arrow) == nil)
-	local mode_arrow, mode_line = arrow_of("sending", "continue", "steer")
-	check("a send to a working agent breathes the send glyph with no `sending…` line", mode_line == nil and mode_arrow ~= nil and Fake.has_class(mode_arrow, "is-flying") and glyph_of(mode_arrow) == "send")
+	local clock_arrow, clock_mark = arrow_of("queued", "continue")
+	check("a send omp holds breathes a clock in the field's arrow, with no mark", clock_mark == nil and clock_arrow ~= nil and Fake.has_class(clock_arrow, "is-flying") and glyph_of(clock_arrow) == "clock" and Fake.act(clock_arrow) == nil)
+	local mode_arrow, mode_mark = arrow_of("sending", "continue", "steer")
+	check("a send to a working agent breathes the send glyph with no mark", mode_mark == nil and mode_arrow ~= nil and Fake.has_class(mode_arrow, "is-flying") and glyph_of(mode_arrow) == "send")
 	do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
@@ -780,49 +795,60 @@ do
 		d2.stopping = true
 		local reply = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply")
 		local stop = Fake.by_key(reply, "send")
-		check("the turn stopping first breathes a stop in the field's arrow, with no line", Fake.by_key(reply, "state") == nil and stop ~= nil and Fake.has_class(stop, "is-flying") and glyph_of(stop) == "stop" and Fake.act(stop) == nil)
+		check("the turn stopping first breathes a stop in the field's arrow, with no mark", Fake.by_key(reply, "mark") == nil and stop ~= nil and Fake.has_class(stop, "is-flying") and glyph_of(stop) == "stop" and Fake.act(stop) == nil)
 	end
-	local gone, sent_line = arrow_of("sent", "")
-	check("a sent reply's arrow flies off the emptied field, with no line and no act", sent_line == nil and gone ~= nil and Fake.has_class(gone, "is-sent") and Fake.act(gone) == nil)
+	local gone, sent_mark = arrow_of("sent", "")
+	check("a sent reply's arrow flies off the emptied field, with no mark and no act", sent_mark == nil and gone ~= nil and Fake.has_class(gone, "is-sent") and Fake.act(gone) == nil)
 	-- Stepping onto a card draws its reply area again: an old send flies nothing.
 	local stale = arrow_of("sent", "", nil, nil, NOW - 60)
 	check("an old sent reply's arrow does not fly off again", stale == nil)
-	local _, held = arrow_of("confirming", "continue", "steer")
-	check("a send omp holds for a mode shows a clock and omp's word for the mode, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "steer")
-	local said, detail_line = arrow_of("sent", "", nil, "omp opened Models in its pane")
-	check("a sent slash command with words keeps its line, and no arrow", detail_line ~= nil and said == nil)
+	local held_arrow, held_mark = arrow_of("confirming", "continue", "steer")
+	check("a send omp holds for a mode breathes a clock in the arrow, the mode in its title, with no mark",
+		held_mark == nil and held_arrow ~= nil and glyph_of(held_arrow) == "clock" and held_arrow.p.title == "Queued: omp takes it at its next step")
+	local said, detail_mark = arrow_of("sent", "", nil, "omp opened Models in its pane")
+	check("a sent slash command with words puts them on a mark, with no arrow",
+		detail_mark ~= nil and Fake.has_class(detail_mark, "is-info") and detail_mark.p.title == "omp opened Models in its pane" and said == nil)
 	do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
 		d2.state, d2.sent_text, d2.detail = "confirming", "/handoff", "Compacting context in the background…"
-		local running = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
-		check("a command omp works on breathes its glyph above the field, its progress in the title only",
-			running ~= nil and glyph_of(running) == "send" and Fake.text(running) == ""
-				and Fake.by_key(running, "g").p.title == "Compacting context in the background…")
+		local shown = card_of(app_of(c2), by_pane(c2.list, 101))
+		local running = mark_of(shown)
+		check("a command omp works on has a mark with a spinner, its progress as the title and the empty field's words, the note closed",
+			running ~= nil and Fake.find(running, function(n) return n.k == "spinner" end) ~= nil and running.p.title == "Compacting context in the background…"
+				and Fake.path(app_of(c2), C.path_editor("needs", 101)).p.placeholder == "Compacting context in the background…" and note_of(shown) == nil)
+		fill(d2, "next")
+		shown = card_of(app_of(c2), by_pane(c2.list, 101))
+		local plain = Fake.by_key(Fake.by_key(shown, "reply"), "send")
+		check("text typed while the command runs keeps a plain arrow that is off, beside the command's mark",
+			plain ~= nil and Fake.has_class(plain, "is-off") and not Fake.has_class(plain, "is-flying") and glyph_of(plain) == "send"
+				and Fake.act(plain) == nil and mark_of(shown) ~= nil)
+		fill(d2, "")
 		d2.state, d2.detail = "sent", nil
-		check("a command that succeeded leaves no line", Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state") == nil)
+		check("a command that succeeded leaves no mark", mark_of(card_of(app_of(c2), by_pane(c2.list, 101))) == nil)
 	end
 	-- A quick reply shows on its chip: it pulses on its way and flashes once
-	-- sent, with no line and no arrow flying off the field. While the field
-	-- has the keys (the chips are hidden), the send keeps its line.
+	-- sent, with no mark and no arrow flying off the field. While the field
+	-- has the keys (the chips are hidden), the field's mark carries the send.
 	local function quick_of(state: string, editing: number?, sent_at: number?): (any, any, any)
 		local c2 = ctx_of({ open = 101, editing = editing })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
 		d2.state, d2.quick, d2.sent_text = state, 2, "No, do not do that. Tell me in two sentences what you would do instead."
 		d2.sent_at = sent_at or (if state == "sent" then NOW else nil)
 		local card = card_of(app_of(c2), by_pane(c2.list, 101))
-		return Fake.by_key(Fake.by_key(card, "quick") or {}, "q2"), Fake.by_key(card, "state"), Fake.by_key(Fake.by_key(card, "reply"), "send")
+		return Fake.by_key(Fake.by_key(card, "quick") or {}, "q2"), mark_of(card), Fake.by_key(Fake.by_key(card, "reply"), "send")
 	end
-	local chip, line, arrow = quick_of("sending")
-	check("a quick reply on its way pulses its chip, with no line", chip ~= nil and Fake.has_class(chip, "is-flying") and line == nil and arrow == nil)
-	chip, line, arrow = quick_of("sent")
-	check("a sent quick reply flashes its chip, and no arrow flies off the empty field", chip ~= nil and Fake.has_class(chip, "is-sent") and line == nil and arrow == nil)
+	local chip, mark, arrow = quick_of("sending")
+	check("a quick reply on its way pulses its chip, with no mark", chip ~= nil and Fake.has_class(chip, "is-flying") and mark == nil and arrow == nil)
+	chip, mark, arrow = quick_of("sent")
+	check("a sent quick reply flashes its chip, and no arrow flies off the empty field", chip ~= nil and Fake.has_class(chip, "is-sent") and mark == nil and arrow == nil)
 	chip = quick_of("sent", nil, NOW - 60)
 	check("an old sent quick reply does not flash its chip again", chip ~= nil and not Fake.has_class(chip, "is-sent"))
-	chip, line = quick_of("confirming", 101)
-	check("a quick reply sent from the field with the keys breathes the send glyph in a line", chip == nil and line ~= nil and glyph_of(line) == "send" and Fake.text(line) == "")
-	local typed_arrow, typed_line = arrow_of("sent", "next")
-	check("text typed after a send brings the plain arrow back", typed_line == nil and typed_arrow ~= nil and not Fake.has_class(typed_arrow, "is-sent") and Fake.act(typed_arrow) == "send=101")
+	chip, mark = quick_of("confirming", 101)
+	check("a quick reply sent from the field with the keys breathes the send glyph on the field's mark",
+		chip == nil and mark ~= nil and glyph_of(mark) == "send" and mark.p.title == "Sent: waiting for omp to confirm")
+	local typed_arrow, typed_mark = arrow_of("sent", "next")
+	check("text typed after a send brings the plain arrow back", typed_mark == nil and typed_arrow ~= nil and not Fake.has_class(typed_arrow, "is-sent") and Fake.act(typed_arrow) == "send=101")
 	do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
@@ -831,10 +857,10 @@ do
 		local card2 = card_of(app_of(c2), by_pane(c2.list, 101))
 		check("a send in flight cannot be sent again from the card", not has_act(card2, "send=101"))
 		d2.state, d2.detail = "sent", "omp opened Models in its pane"
-		local kept = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
-		check("a sent command's words are muted, not a success colour", kept ~= nil and not Fake.has_class(kept, "is-ok") and not Fake.has_class(kept, "is-bad"))
+		local kept = mark_of(card_of(app_of(c2), by_pane(c2.list, 101)))
+		check("a sent command's words are on a muted mark, not a success colour", kept ~= nil and Fake.has_class(kept, "is-info") and not Fake.has_class(kept, "is-ok") and not Fake.has_class(kept, "is-bad"))
 		d2.state, d2.detail = "not_sent", "not sent: the agent changed"
-		check("a failed send is red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-bad"))
+		check("a failed send is red", Fake.has_class(mark_of(card_of(app_of(c2), by_pane(c2.list, 101))), "is-bad"))
 	end
 	do
 		local c2 = ctx_of()
@@ -1599,12 +1625,15 @@ do
 	local sleep_card = card_of(sleep_app, asleep)
 	check("a hibernated pane reads as any idle card and takes a reply, not a restart", string.find(Fake.text(sleep_card), "asleep", 1, true) == nil
 		and Fake.path(sleep_app, C.path_editor("idle", 108)) ~= nil and not has_act(sleep_card, "restart=108"))
-	check("a hibernated pane says nothing of a wake before you ask for one", string.find(Fake.text(sleep_card), "Waking", 1, true) == nil)
+	check("a hibernated pane says nothing of a wake before you ask for one", string.find(Fake.text(sleep_card), "Waking", 1, true) == nil and mark_of(sleep_card) == nil)
 	local waking = require("../lib/reply").draft(sleeping.ui, asleep, NOW)
 	waking.state, waking.sent_text, waking.id = "sending", "/compact", "900.b1.9"
-	check("a send to it says that the agent wakes", string.find(Fake.text(card_of(app_of(sleeping), asleep)), "Waking the agent", 1, true) ~= nil)
+	local wake = mark_of(card_of(app_of(sleeping), asleep))
+	check("a send to it gets a mark in the field that says the agent wakes", wake ~= nil and Fake.has_class(wake, "is-wait")
+		and wake.p.title == "Waking the agent" and Fake.find(wake, function(n) return n.k == "spinner" end) ~= nil)
 	asleep.sleep = nil
-	check("and no longer once omp is back", string.find(Fake.text(card_of(app_of(sleeping), asleep)), "Waking the agent", 1, true) == nil)
+	wake = mark_of(card_of(app_of(sleeping), asleep))
+	check("and no longer once omp is back", wake == nil or wake.p.title ~= "Waking the agent")
 	-- Needs-you and idle cards ignore stream data and subagents, and keep their message.
 	local subs = { { name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/a/b.md" } } }
 	for _, pane in { 108, 101 } do
@@ -2287,17 +2316,18 @@ do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
 		d2.state, d2.detail, d2.failed_at = "not_sent", "not sent: the agent changed", at
-		return Fake.by_key(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply"), "state")
+		return mark_of(card_of(app_of(c2), by_pane(c2.list, 101)))
 	end
-	check("a new failure on the same line is a new glyph node (its shake restarts)", Fake.by_class(failed_card(NOW - 1), "ar-fail")[1].p.key ~= Fake.by_class(failed_card(NOW - 2), "ar-fail")[1].p.key)
+	check("a new failure on the same mark is a new glyph node (its shake restarts)", Fake.by_class(failed_card(NOW - 1), "ar-fail")[1].p.key ~= Fake.by_class(failed_card(NOW - 2), "ar-fail")[1].p.key)
 	local fresh_fail = failed_card(NOW - 1)
 	check("a new failure shakes its x-circle once", icon_named(fresh_fail, "x-circle") ~= nil and #Fake.by_class(fresh_fail, "is-shake") == 1)
 	check("an old failure (a reload, a later render) plays nothing", icon_named(failed_card(NOW - 60), "x-circle") ~= nil and #Fake.by_class(failed_card(NOW - 60), "is-shake") == 0 and #Fake.by_class(failed_card(nil), "is-shake") == 0)
 	local c3 = ctx_of({ open = 101 })
 	local d3 = Reply.draft(c3.ui, by_pane(c3.list, 101), NOW)
 	d3.state, d3.detail, d3.failed_at = "unconfirmed", "delivery not confirmed", NOW
-	local unsure = Fake.by_key(Fake.by_key(card_of(app_of(c3), by_pane(c3.list, 101)), "reply"), "state")
-	check("an unconfirmed delivery keeps its words and draws no failed glyph", unsure ~= nil and Fake.text(unsure) == "Delivery not confirmed" and icon_named(unsure, "x-circle") == nil)
+	local unsure = mark_of(card_of(app_of(c3), by_pane(c3.list, 101)))
+	check("an unconfirmed delivery keeps its words and draws a warning, no failed glyph", unsure ~= nil and unsure.p.title == "Delivery not confirmed"
+		and icon_named(unsure, "warn") ~= nil and icon_named(unsure, "x-circle") == nil)
 
 	-- The queue: a clock leads a held send; a failed one leads with the x-circle.
 	local c4 = ctx_of({ open = 101 })
@@ -2316,28 +2346,32 @@ do
 	local pencil = Fake.find(queue, function(n) return n.k == "el" and n.p.title == "Taking it back" end)
 	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one steer two Not delivered: no pane")
 
-	-- Every line about a send sits above the field: the held sends, then the
-	-- field's own outcome; nothing under the field but the modes.
+	-- The stack over the field holds only the sends omp holds or lost; what the
+	-- field says of its own text is a mark inside it, with its words in a note.
 	d4.recalling = nil
 	fill(d4, "try again")
 	d4.state, d4.detail, d4.failed_at = "not_delivered", "not delivered: No API key found for groq.", NOW
-	local reply = Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply")
+	local shown = card_of(app_of(c4), by_pane(c4.list, 101))
+	local reply = Fake.by_key(shown, "reply")
 	queue = Fake.by_key(reply, "queue")
-	local own = Fake.by_key(queue, "state")
-	check("a send that failed before omp held it says so in the same stack as one that failed after", own ~= nil and Fake.has_class(own, "is-bad") and queue.c[#queue.c] == own and string.find(Fake.text(own), "No API key found for groq.", 1, true) ~= nil)
-	local below = 0
-	for i = 2, #reply.c do
-		below += #Fake.by_class(reply.c[i], "ar-draft-state")
-	end
-	check("the stack comes before the field and no outcome line follows it", reply.c[1] == queue and below == 0)
+	local own, note = mark_of(shown), note_of(shown)
+	check("a send that failed before omp held it says so on the field's mark and note, not as a queue row", queue ~= nil and #queue.c == 2
+		and own ~= nil and Fake.has_class(own, "is-bad") and note ~= nil and string.find(Fake.text(note), "No API key found for groq.", 1, true) ~= nil)
+	check("the held sends come first, then the field; the note hangs over the text, off the queue and the quick replies", reply.c[1] == queue and reply.c[2].p.key == "editor"
+		and Fake.by_key(reply, "note") == nil)
 	d4.state, d4.detail = "draft", nil
 	Reply.arm(d4, "try again", "May have arrived: send again to confirm")
-	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
-	local armed = Fake.by_key(queue, "armed")
-	check("an armed gate says what the next send does, in the stack too", armed ~= nil and Fake.has_class(armed, "is-armed") and Fake.text(armed) == "May have arrived: send again to confirm")
+	shown = card_of(app_of(c4), by_pane(c4.list, 101))
+	local armed = mark_of(shown)
+	check("an armed gate says what the next send does, on a warning mark and in its note", armed ~= nil and Fake.has_class(armed, "is-warn")
+		and armed.p.title == "May have arrived: send again to confirm" and Fake.text(note_of(shown)) == "May have arrived: send again to confirm"
+		and #Fake.by_key(shown, "queue").c == 2)
 	d4.state, d4.detail, d4.failed_at = "not_delivered", "not delivered: omp quit", NOW
-	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
-	check("a gate never hides the last send's failure: the failure, then the gate nearest the field", Fake.by_key(queue, "state") ~= nil and queue.c[#queue.c] == Fake.by_key(queue, "armed") and queue.c[#queue.c - 1] == Fake.by_key(queue, "state"))
+	armed = mark_of(card_of(app_of(c4), by_pane(c4.list, 101)))
+	check("the gate your last press armed shows before the send's failure", armed ~= nil and armed.p.title == "May have arrived: send again to confirm")
+	Mark.tap(c4.ui, 101, string.match(Fake.act(armed), "^mark=101:(.+)$"), NOW * 1000)
+	local after_tap = mark_of(card_of(app_of(c4), by_pane(c4.list, 101)))
+	check("and the failure shows once the gate is taken back", after_tap ~= nil and after_tap.p.title == "Not delivered: omp quit")
 	d4.state, d4.detail = "draft", nil
 	d4.flights[1].refusal = "Not taken back: omp's queue changed"
 	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
@@ -2636,9 +2670,9 @@ do
 	local open_draft = Reply.draft(open.ui, by_pane(open.list, 101), NOW)
 	open_draft.state, open_draft.detail = "not_sent", "not sent: the agent changed"
 	local open_card = card_of(app_of(open), by_pane(open.list, 101))
-	check("an open card with a reply area shows the state once", #Fake.all(open_card, function(n)
+	check("an open card with a reply area says the failure once, on the field's mark", #Fake.all(open_card, function(n)
 		return n.p.key == "state"
-	end) == 1 and Fake.by_key(Fake.by_key(open_card, "reply"), "state") ~= nil)
+	end) == 0 and #Fake.by_class(open_card, "ar-reply-mark") == 1 and Fake.has_class(mark_of(open_card), "is-bad"))
 
 	local projects = ctx_of({ view = "projects", lane = "working", cursor = { projects = 101, needs = 102 }, open = 101 })
 	projects.ui.open_in_projects = true
@@ -3208,6 +3242,156 @@ do
 		kept ~= nil and kept.p.hidden == true and string.find(Fake.text(kept), "KEPT:", 1, true) ~= nil
 			and string.find(copy, "Pick a migration path", 1, true) ~= nil and string.find(copy, "keep both readers for a week?", 1, true) ~= nil
 			and string.find(copy, "KEPT:", 1, true) == nil, copy)
+end
+
+-- The reply field's marks (lib/composer_mark.luau) on a card: where each sits,
+-- what the field says, and that no state adds a row to the card.
+do
+	local RC = require("../lib/rewind_card")
+	local ASKS = "Compact context when it can send"
+	-- Card 101 open. `setup` changes the agent or the draft before the draw.
+	local function drawn(setup: ((any, any, any) -> ())?, editing: boolean?): (any, any, any, any)
+		local ctx = ctx_of({ open = 101, editing = if editing then 101 else nil })
+		local agent = by_pane(ctx.list, 101)
+		local draft = Reply.draft(ctx.ui, agent, NOW)
+		if setup ~= nil then
+			setup(ctx, draft, agent)
+		end
+		local card = card_of(app_of(ctx), agent)
+		return card, Fake.by_key(card, "reply"), ctx, draft
+	end
+	local function waits(ctx)
+		ctx.ui.after_dialog = { ["101"] = { act = "cmd", value = "101:compact", label = "Compact context", at = NOW } }
+	end
+	local function failed(draft)
+		draft.state, draft.detail, draft.failed_at = "not_sent", "not sent: the agent changed", NOW
+	end
+
+	-- A failure or a warning takes the ×'s place; its tap gives the × back.
+	for _, case in {
+		{ "a failed send", function(_ctx, draft) fill(draft, "continue"); failed(draft) end },
+		{ "an unconfirmed delivery", function(_ctx, draft) fill(draft, "continue"); draft.state = "unconfirmed" end },
+		{ "an armed gate", function(_ctx, draft) fill(draft, "continue"); Reply.arm(draft, "continue", "Runs code: send again to run it") end },
+	} do
+		local _, reply, ctx = drawn(case[2])
+		local mark = Fake.by_key(reply, "mark")
+		check(case[1] .. " puts its mark where the × was", mark ~= nil and not Fake.has_class(mark, "is-aside") and Fake.by_key(reply, "clear") == nil
+			and Fake.has_class(reply, "has-clear") and Fake.act(Fake.by_key(reply, "send")) == "send=101")
+		Mark.tap(ctx.ui, 101, string.match(Fake.act(mark), "^mark=101:(.+)$"), NOW * 1000)
+		local after = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 101)), "reply")
+		check("a tap on the mark of " .. case[1] .. " gives the × back, with the text kept", Fake.by_key(after, "mark") == nil
+			and Fake.act(Fake.by_key(after, "clear")) == "clear=101" and Fake.by_key(after, "editor").p.text == "continue")
+	end
+
+	local _, resent = drawn(function(_ctx, draft)
+		fill(draft, "continue")
+		draft.resend = { prompt = "continue", turn = NOW - 60, before = { text = "" } }
+		failed(draft)
+	end)
+	local aside = Fake.by_key(resent, "mark")
+	check("with a resend the × keeps its place and the mark sits beside it", Fake.act(Fake.by_key(resent, "clear")) == "resend-cancel=101"
+		and aside ~= nil and Fake.has_class(aside, "is-aside") and Fake.has_class(resent, "has-clear") and Fake.has_class(resent, "has-aside"))
+
+	-- A wait or an info mark: its words stand in the empty field.
+	local _, empty = drawn(waits)
+	local lead = Fake.by_key(empty, "mark")
+	check("an empty field shows the waiting mark's words as its placeholder", Fake.by_key(empty, "editor").p.placeholder == ASKS
+		and lead ~= nil and not Fake.has_class(lead, "is-aside") and Fake.has_class(empty, "has-words") and Fake.has_class(empty, "has-clear")
+		and Fake.by_key(empty, "note") == nil)
+	local _, told = drawn(function(_ctx, draft) draft.state, draft.detail = "sent", "omp opened Models in its pane" end)
+	check("an empty field shows a sent command's words as its placeholder", Fake.by_key(told, "editor").p.placeholder == "omp opened Models in its pane"
+		and Fake.has_class(told, "has-words"))
+	local _, typed = drawn(function(ctx, draft) waits(ctx); fill(draft, "continue") end)
+	local beside = Fake.by_key(typed, "mark")
+	check("with typed text the × keeps its place and the waiting mark sits beside it", Fake.act(Fake.by_key(typed, "clear")) == "clear=101"
+		and beside ~= nil and Fake.has_class(beside, "is-aside") and Fake.has_class(typed, "has-aside") and not Fake.has_class(typed, "has-words"))
+	local _, offered = drawn(function(ctx, draft, agent)
+		waits(ctx)
+		agent.prediction = "Run the tests."
+		Reply.draft(ctx.ui, agent, NOW)
+		Reply.clear(draft)
+	end)
+	local second = Fake.by_key(offered, "mark")
+	check("with an offered guess the take button and the guess stay, and the mark sits beside them", Fake.act(Fake.by_key(offered, "take")) == "guess-take=101"
+		and Fake.by_key(offered, "editor").p.placeholder == "Run the tests." and second ~= nil and Fake.has_class(second, "is-aside")
+		and not Fake.has_class(offered, "has-words"))
+
+	-- The mark takes the keyboard's overlay only in a field already in use, so
+	-- a tap on it in a card you read never raises the phone's keyboard.
+	local function reading(editing: boolean): (any, any)
+		local _, reply = drawn(function(ctx, draft) waits(ctx); fill(draft, "continue") end, editing)
+		return Fake.by_key(reply, "mark"), Fake.by_key(reply, "clear")
+	end
+	local mark, clear = reading(false)
+	check("a mark in a field not in use has no keyboard overlay, the × has one", Fake.by_key(mark, "tap") == nil and Fake.by_key(clear, "tap") ~= nil)
+	mark, clear = reading(true)
+	check("a mark in the field in use has the overlay too", Fake.by_key(Fake.by_key(mark, "tap"), "editor") ~= nil and Fake.by_key(clear, "tap") ~= nil)
+
+	-- No state adds a row: the card has the parts of a card with a plain draft,
+	-- and the reply node no stack. A held cold send: cold_controller.test.luau.
+	local function parts(card): string
+		local keys = {}
+		for _, child in card.c do
+			-- The note has no height: it hangs over the text's end.
+			if child.p.class ~= "ar-reply-note" then table.insert(keys, tostring(child.p.key)) end
+		end
+		return table.concat(keys, ",")
+	end
+	local function asleep(agent)
+		agent.sleep = "asleep"
+	end
+	local bad = {}
+	for _, case in {
+		{ "armed", "Runs code: send again to run it", function(_ctx, draft) fill(draft, "continue"); Reply.arm(draft, "continue", "Runs code: send again to run it") end },
+		{ "state", "Not sent: the agent changed", function(_ctx, draft) fill(draft, "continue"); failed(draft) end },
+		{ "unsure", "Delivery not confirmed", function(_ctx, draft) fill(draft, "continue"); draft.state = "unconfirmed" end },
+		{ "rewind", "Not undone: the session moved on", function() RC.undos[101] = { at = NOW, cause = "Not undone: the session moved on", cause_at = NOW } end },
+		{ "role", "Role not switched: omp did not take the model-cycle key", function(ctx) ctx.ui.role_refused = { pane = 101, text = "Role not switched: omp did not take the model-cycle key", at = NOW, seen = "" } end },
+		{ "wake", "Waking the agent", function(_ctx, draft) draft.state, draft.sent_text = "sending", "continue" end, asleep },
+		{ "send", "Compacting context in the background…", function(_ctx, draft) draft.state, draft.sent_text, draft.detail = "confirming", "/handoff", "Compacting context in the background…" end },
+		{ "rewinding", "Rewinding", function() RC.goings[101] = { id = "r1", user = true } end },
+		{ "after", ASKS, waits },
+		{ "sent", "omp opened Models in its pane", function(_ctx, draft) draft.state, draft.detail = "sent", "omp opened Models in its pane" end },
+	} do
+		local plain = drawn(function(_ctx, _draft, agent)
+			if case[4] ~= nil then case[4](agent) end
+		end)
+		local card, reply = drawn(function(ctx, draft, agent)
+			if case[4] ~= nil then case[4](agent) end
+			case[3](ctx, draft)
+		end)
+		local shown = Fake.by_key(reply, "mark")
+		if shown == nil or shown.p.title ~= case[2] or Fake.by_key(reply, "queue") ~= nil or parts(card) ~= parts(plain) then
+			table.insert(bad, case[1] .. " " .. parts(card) .. " " .. tostring(shown and shown.p.title))
+		end
+		RC.undos[101], RC.goings[101] = nil, nil
+	end
+	check("no state of the field adds a row to the card: each is a mark in it", #bad == 0, table.concat(bad, "; "))
+
+	-- A gated quick reply goes on its second tap, so the note leaves the row free.
+	local gated = drawn(function(_ctx, draft) Reply.arm(draft, "!ls", "Runs code: send again to run it") end)
+	local said_at, ctx_at, quick_at = 0, 0, 0
+	for i, child in gated.c do
+		if child.p.class == "ar-reply-note" then said_at = i elseif child.p.key == "ctx" then ctx_at = i elseif child.p.key == "quick" then quick_at = i end
+	end
+	check("a gate's note hangs above the context line, off the quick replies", said_at > 0 and ctx_at == said_at + 1 and quick_at > ctx_at)
+
+	-- Undo of a rewind from the card is a button inside the field.
+	local function undoable()
+		RC.undos[101] = { at = NOW - 10, nonce = "n1" }
+	end
+	local _, offer = drawn(undoable)
+	local undo = Fake.by_key(offer, "undo")
+	check("an empty field offers Undo where the × sits, with no words and no ×", undo ~= nil and Fake.act(undo) == "rwp-undo=101"
+		and undo.p.title == "Undo the rewind" and Fake.has_class(undo, "is-undo") and not Fake.has_class(undo, "is-aside")
+		and Fake.by_key(offer, "clear") == nil and Fake.by_key(offer, "mark") == nil and Fake.has_class(offer, "has-clear"))
+	local _, returned = drawn(function(_ctx, draft) undoable(); fill(draft, "fix the bug") end)
+	undo = Fake.by_key(returned, "undo")
+	check("with the returned message in the field Undo sits beside the ×", undo ~= nil and Fake.has_class(undo, "is-aside")
+		and Fake.act(Fake.by_key(returned, "clear")) == "clear=101" and Fake.has_class(returned, "has-aside"))
+	local _, both = drawn(function(ctx, draft) undoable(); waits(ctx); fill(draft, "fix the bug") end)
+	check("a mark beside the × wins the place, and Undo waits", Fake.by_key(both, "mark") ~= nil and Fake.by_key(both, "undo") == nil)
+	RC.undos[101] = nil
 end
 
 T.done()

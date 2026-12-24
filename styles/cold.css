@@ -35,26 +35,3 @@
 .ar-cold-head { display: flex; flex: none; align-items: center; gap: 8px; }
 .ar-cold-title { flex: auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--t1); }
 .ar-cold-setting .ar-choice-segments { flex-wrap: wrap; justify-content: flex-end; }
-/* A held send's steps, in the quick replies' place. */
-.ar-cold-held {
-	flex: none; padding: 8px 12px; display: flex;
-
-	& > .ar-wait { color: var(--sf-c-accent); }
-}
-.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; min-height: 64px; }
-@media (max-width: 1100px) {
-	.ar-card.has-cold-held > .ar-card-body { flex: 0 1 auto; max-height: 120px; }
-}
-/* pane copy (tools/pane_css.py) */
-:where(.pw-1100) .ar-card.has-cold-held > .ar-card-body { flex: 0 1 auto; max-height: 120px; }
-/* end pane copy */
-
-@media (max-width: 640px) {
-	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
-}
-@media (max-width: 520px) {
-	.ar-cold-held { padding: 8px 10px; }
-}
-@media (max-height: 500px) {
-	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
-}

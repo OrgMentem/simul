@@ -165,11 +165,9 @@ do
 	local roster3, agent3, calls3, _, sent3 = judged(0.65, nil)
 	check("by default a sure snapcompact runs without asking, then the message waits for it",
 		#sent3 == 0 and not drawer(roster3, agent3) and calls3[1] == UNCOMPACT .. " snapcompact")
-	local node3 = Fake.find({ k = "col", p = {}, c = (function() local out = {}; agent3.lane = "needs"; V.decorate({ ui = roster3.ui, now = 1 }, agent3, out); return out end)() },
-		function(node) return Fake.has_class(node, "ar-cold-held") end)
-	local cue = if node3 ~= nil then Fake.by_key(node3, "g") else nil
-	check("the held row shows only a glyph, with its recommendation in the title", cue ~= nil
-		and Fake.text(node3) == "" and string.find(cue.p.title, "Recommended:", 1, true) ~= nil)
+	local step = V.step(roster3.ui, agent3.pane)
+	check("the held send's step names its recommendation for the reply field", step ~= nil and step.glyph == "shrink"
+		and string.find(step.label, "Recommended:", 1, true) ~= nil and not V.waiting(roster3.ui, agent3.pane), step and step.label)
 	local roster4, agent4, calls4, _, sent4 = judged(0.35, nil)
 	local node4 = sheet(roster4, agent4)
 	local go4 = if node4 ~= nil then Fake.by_key(node4, "go") else nil
@@ -399,6 +397,69 @@ do
 		and string.find(Fake.text(saved), "Snapcompact the full context: ≈181K, not the 37K summary.", 1, true) ~= nil
 		and Fake.has_class(Fake.by_key(open, "r-snap"), "is-on") and not Fake.has_class(Fake.by_key(open, "r-keep"), "is-on"),
 		if saved ~= nil then Fake.text(saved) else "")
+end
+
+-- The open card while a send is held: no row of its own. The reply field
+-- shows the step, and the quick row stays in place, inert.
+do
+	local Card = require("../lib/v_card")
+	local TextEdit = require("../lib/textedit")
+	local C = require("../lib/contracts")
+	local facts = require("./samples/model").list.facts
+	local function drawn(roster: any, agent: any): any
+		agent.lane, agent.project, agent.session = "needs", "fixture", 1
+		roster.ui.view, roster.ui.lane, roster.ui.cursor, roster.ui.open = "agents", "needs", { needs = agent.pane }, agent.pane
+		roster.list.facts = facts
+		return Card.render({ ui = roster.ui, list = roster.list, now = os.time(),
+			settings = { sound = true, all_windows = false, actions = C.default_actions() } }, agent)
+	end
+	local function parts(card: any): string
+		local keys = {}
+		for _, child in card.c do
+			table.insert(keys, tostring(child.p.key))
+		end
+		return table.concat(keys, ",")
+	end
+	local function actions_under(node: any): number
+		return #Fake.all(node, function(n) return Fake.act(n) ~= nil end)
+	end
+
+	local roster, agent = judged(0.65, nil)
+	local step = V.step(roster.ui, agent.pane) :: any
+	local card = drawn(roster, agent)
+	local reply, quick = Fake.by_key(card, "reply"), Fake.by_key(card, "quick")
+	local mark = Fake.by_key(reply, "mark")
+	check("a held send on an empty field is a mark with its step as the words", mark ~= nil and Fake.has_class(mark, "is-wait")
+		and mark.p.title == step.label and Fake.by_key(reply, "editor").p.placeholder == step.label
+		and Fake.find(mark, function(n) return n.k == "icon" and n.p.name == step.glyph end) ~= nil)
+	check("the quick row stays while the step runs, off, with no click on it", quick ~= nil and Fake.has_class(quick, "ar-quicks")
+		and Fake.has_class(quick, "is-off") and #Fake.by_class(quick, "ar-quick") > 0 and actions_under(quick) == 0)
+
+	TextEdit.set(Reply.draft(roster.ui, agent, 1).buf, "Use the earlier decision.")
+	local typed = Fake.by_key(drawn(roster, agent), "reply")
+	local send = Fake.by_key(typed, "send")
+	check("with text in the field the arrow breathes the step's glyph, with no mark", send ~= nil and Fake.has_class(send, "is-flying")
+		and send.p.title == step.label and Fake.act(send) == nil and Fake.by_key(typed, "mark") == nil
+		and Fake.find(send, function(n) return n.k == "icon" and n.p.name == step.glyph end) ~= nil)
+
+	TextEdit.set(Reply.draft(roster.ui, agent, 1).buf, "")
+	local held = drawn(roster, agent)
+	V.cancel(roster, agent.pane)
+	local plain = drawn(roster, agent)
+	check("a held send adds no row to the card", Fake.by_key(Fake.by_key(held, "reply"), "queue") == nil
+		and parts(held) == parts(plain), parts(held) .. " / " .. parts(plain))
+	check("the quick row acts again once no step runs", not Fake.has_class(Fake.by_key(plain, "quick"), "is-off")
+		and actions_under(Fake.by_key(plain, "quick")) > 0)
+
+	-- Before the judge's verdict there is no step: the arrow only says it sends.
+	local waiting, judge = make()
+	local message = "Use the earlier decision and preserve the field names in the agreed plan."
+	TextEdit.set(Reply.draft(waiting.ui, judge, 1).buf, message)
+	V.hold(waiting, judge, message, function() end, function() end)
+	local arrow = Fake.by_key(Fake.by_key(drawn(waiting, judge), "reply"), "send")
+	check("a send that waits for the judge breathes the send glyph and cannot go twice", V.waiting(waiting.ui, judge.pane)
+		and V.step(waiting.ui, judge.pane) == nil and arrow ~= nil and arrow.p.title == "Sending" and Fake.act(arrow) == nil
+		and Fake.find(arrow, function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil)
 end
 
 T.done()

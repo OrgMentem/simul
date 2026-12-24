@@ -100,6 +100,64 @@ function Cases.run(R)
 	R.tick(roster)
 	check("a worker that starts to need you does not take the card from the lead's reply",
 		roster.ui.editing == 101 and C.open_pane(roster.ui) == 101, C.open_pane(roster.ui))
+
+	-- That hold ends with the field.
+	for _, how in { "send", "esc" } do
+		local r = crew()
+		R.perform(r, "reply", "101")
+		if how == "send" then
+			paste(r, "ship it")
+			R.ctx(r)
+			R.send(r, 101)
+		else
+			R.ctx(r)
+			H.block.key(r, { name = "escape" }, H.cx)
+		end
+		local after = copy(r.list)
+		after.at, after.rev = os.time() + 1, (after.rev or 0) + 1
+		after.crews[1].needs = { 103 }
+		R.adopt(r, after, os.time() + 1)
+		R.tick(r)
+		check(how .. ", then another member needs you: the card shows it", C.open_pane(r.ui) == 103, C.open_pane(r.ui))
+	end
+
+	-- Focus hides a worker that needs you: a tap in the lead's field ends the
+	-- lead's held send, not the hidden worker's.
+	local hidden = crew(function(lead, worker)
+		for _, a in { lead, worker } do
+			a.own_lane = a.lane
+			a.omp_session, a.exact_session, a.session_file = "s" .. a.pane, "s" .. a.pane, "/tmp/s" .. a.pane .. ".jsonl"
+			a.cache = { deadline = os.time() - 100, ttl = 300, tone = "cold" }
+			a.context_tokens, a.context_window = 40000, 1000000
+			a.compaction = { id = "c" .. a.pane, method = "remote", reason = "idle", at = os.time() - 90, before = 400000, after = 40000, goals = {}, user_since = 0, undo = "ok" }
+		end
+	end)
+	local list = copy(hidden.list)
+	list.at, list.rev = os.time() + 1, (list.rev or 0) + 1
+	list.focus = { mode = "Work", view = { "dev" }, mapped = { "dev" } }
+	list.focus_home = "/test"
+	list.focus_spheres_file = '{"version":2,"spheres":[{"name":"dev","projects_folder":"/work","modes":["Work"]},{"name":"pim","projects_folder":"/personal","modes":["Personal"]}]}'
+	for _, a in list.agents do
+		a.spheres = if a.pane == 103 then { "pim" } else { "dev" }
+		if a.pane == 103 then a.hidden_in_crew = true end
+	end
+	list.crews[1].edges = { { from = 101, to = 103 } }
+	list.crews[1].lane, list.crews[1].needs = "needs", { 103 }
+	R.adopt(hidden, list, os.time() + 1)
+	R.ctx(hidden)
+	R.perform(hidden, "reply", "101")
+	paste(hidden, "plan the release")
+	R.send(hidden, 101)
+	R.ctx(hidden)
+	assert(VCold.waiting(hidden.ui, 101), "the lead's send is not held")
+	hidden.ui.crew_pick = nil
+	R.ctx(hidden)
+	local path
+	for _, a in hidden.list.agents do
+		if a.pane == 101 then path = R.card(hidden, a) end
+	end
+	R.focus(hidden, path .. ".reply.editor")
+	check("a tap in the lead's field ends its held send while Focus hides a worker", not VCold.waiting(hidden.ui, 101))
 end
 
 return Cases

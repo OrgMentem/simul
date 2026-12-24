@@ -161,6 +161,38 @@ function Cases.run(R)
 	TextEdit.set(edit().prompt, "")
 	key("escape")
 
+	-- Two actions with the same texts keep their own drafts; a states-only
+	-- change in another window keeps the draft on its line.
+	local saved_actions = r.settings.actions
+	r.settings.actions = {
+		{ label = "Go", prompt = "go on", when = { "turn" }, mode = "now" },
+		{ label = "Go", prompt = "go on", when = { "working" }, mode = "after" },
+	}
+	replies()
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "First edited")
+	fill()
+	key("escape")
+	r.outbox = {}
+	replies()
+	tap("qa-edit", "2")
+	check("a twin action does not open with the other's draft", edit().label.text == "Go" and edit().mode == "after", edit().label.text)
+	key("escape")
+	replies()
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "Kept")
+	local restated = C.copy_actions(r.settings.actions)
+	restated[1].when = { "question" }
+	r.settings.actions = restated
+	key("escape")
+	replies()
+	tap("qa-edit", "1")
+	check("a states-only change elsewhere keeps the draft on its line", edit().label.text == "Kept", edit().label.text)
+	TextEdit.set(edit().label, "Go")
+	key("escape")
+	r.outbox = {}
+	r.settings.actions = saved_actions
+
 	-- The classifier model row: what was typed saves on esc and a tap outside.
 	local row
 	for i, field in Sheets.SETTINGS do

@@ -35,10 +35,10 @@ function Drafts.take(owner: any, key: string): any
 	return value
 end
 
--- A quick action's key: its texts, so a draft follows its action when the
+-- A quick action's key: all it holds, so a draft follows its action when the
 -- list moves; `new` for the one the last row starts.
-function Drafts.quick_key(a: { label: string, prompt: string }?): string
-	return "settings:quick:" .. (if a ~= nil then a.label .. "\0" .. a.prompt else "new")
+function Drafts.quick_key(a: { label: string, prompt: string, when: { string }, mode: string? }?): string
+	return "settings:quick:" .. (if a ~= nil then a.label .. "\0" .. a.prompt .. "\0" .. table.concat(a.when, ",") .. "\0" .. (a.mode or "") else "new")
 end
 
 return Drafts

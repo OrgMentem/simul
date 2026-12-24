@@ -3977,7 +3977,7 @@ local function begin_quick(roster: Roster, n: number, part: string?, inactive: b
 			mode = if a ~= nil and a.mode == "after" then "after" else "now",
 		}
 	-- The action it opened on (nil: a new one): a save writes only what
-	-- changed, and only while its place still holds this action (commit_quick).
+	-- changed, to the line that holds this action then (commit_quick).
 	extra.edit.was = if a ~= nil then C.copy_actions({ a })[1] else nil
 	extra.part = if inactive then nil else part or "label"
 	focus_field(roster, sheet, "quick")
@@ -8090,7 +8090,7 @@ end
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
 	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
-	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(ui, roster.list, cold_pane)) end
+	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(ui, Search.current(roster, os.time()), cold_pane)) end
 	-- A tap in a reply field closes the choice after a send (lib/v_card.luau
 	-- `mode_row`); the field keeps the text and the arrow comes back.
 	if ui.choosing ~= nil and string.find(id, "%.reply%.editor$") ~= nil then
@@ -9614,7 +9614,7 @@ tern.block.define("roster", {
 			end
 		elseif ev.ev == "edit" then
 			local cold_pane = tonumber(string.match(ev.id or "", "%.a(%d+)%.reply%."))
-			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, roster.list, cold_pane)) end
+			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, Search.current(roster, os.time()), cold_pane)) end
 			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)

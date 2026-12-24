@@ -173,7 +173,7 @@ end
 -- phone's pull, a tap outside, another sheet). The roster passes
 -- `commit_quick`, which saves the quick action being edited. A value that
 -- cannot be saved stays as that field's draft (lib/form_drafts.luau: a
--- quick action by its place, the classifier model row; the spheres pattern
+-- quick action by what it holds, the classifier model row; the spheres pattern
 -- in its own `draft`) and opens again with its error. Returns why something
 -- was not saved, for the notice, else nil.
 function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: () -> boolean): string?
@@ -183,14 +183,17 @@ function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: ()
 		local edit = extra.edit
 		local a = edit.was
 		local why = extra.qa_error or "try again"
-		-- An action that another window changed or removed has no line left:
+		-- The draft goes with the action as listed now: the same one, else one
+		-- with its texts (another window changed its states). With neither,
 		-- its text waits as a new action's.
 		if a ~= nil then
-			local listed = false
+			local exact, texts = FormDrafts.quick_key(a), nil
+			local found = nil
 			for _, x in ctx.settings.actions do
-				if x.label == a.label and x.prompt == a.prompt then listed = true; break end
+				if FormDrafts.quick_key(x) == exact then found = x; break end
+				if texts == nil and x.label == a.label and x.prompt == a.prompt then texts = x end
 			end
-			if not listed then a = nil end
+			a = found or texts
 		end
 		FormDrafts.put(ctx.ui, FormDrafts.quick_key(a), {
 			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,

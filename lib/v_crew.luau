@@ -56,6 +56,11 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 	crew = Crew.shown(ui, crew)
 	local pane = if ui.crew_pick ~= nil then ui.crew_pick[crew.root] else nil
 	if pane ~= nil and table.find(crew.members, pane) ~= nil then return pane end
+	-- While a field of the open card is open (a key, the pen, a quote), its
+	-- member stays: another that starts to need you does not take the card
+	-- from the text you type.
+	local editing = ui.editing
+	if ui.view == "agents" and ui.open == crew.root and editing ~= nil and table.find(crew.members, editing) ~= nil then return editing end
 	for _, need in crew.needs do
 		local key = tostring(need)
 		local draft = ui.drafts[key]
@@ -74,14 +79,6 @@ end
 
 function Crew.sync(ui: C.Ui, list: C.List?)
 	local crew = if ui.view == "agents" then Crew.find(list, ui.open) else nil
-	-- A field opened by a key, the pen or a quote keeps its member, as a tap
-	-- does (`Crew.choose`): a member that starts to need you does not take
-	-- the card from the text you type.
-	if crew ~= nil and ui.editing ~= nil and table.find(crew.members, ui.editing) ~= nil then
-		local picks = ui.crew_pick or {}
-		picks[crew.root] = ui.editing
-		ui.crew_pick = picks
-	end
 	ui.crew_active = if crew ~= nil then Crew.picked(ui, crew) else nil
 end
 

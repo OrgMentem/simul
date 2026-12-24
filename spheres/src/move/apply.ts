@@ -616,6 +616,39 @@ function recoveryPosition(plan: Plan, journal: Journal): RecoveryPosition {
 	return { blocked: "Could not verify the original folder at the new path" };
 }
 
+/** A move over the same folders that still has work. A second move would strand that work: its repairs prove the first
+ * destination. A journal that `recover` cannot act on holds nothing, so the refusal always names a command that works. */
+export function unfinishedMove(from: string, to: string, except?: string): `Finish move ${string}` | null {
+	const dir = stateDir();
+	let names: string[];
+	try { names = fs.readdirSync(dir); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
+	}
+	for (const name of names) {
+		const id = name.slice(0, -".json".length);
+		if (!name.endsWith(".json") || name.startsWith(".") || id === except) continue;
+		try {
+			const move = readJournal(path.join(dir, name));
+			if (!move?.from || !move.to || move.outcome === "refused"
+				|| ![move.from, move.to].some(a => [from, to].some(b => isUnder(a, b) || isUnder(b, a)))) continue;
+			const plan = loadJournalPlan(move);
+			requireSupportedMove(plan, move);
+			let open: boolean;
+			// A failed step is a recorded answer; Retry stays on offer, but it holds nothing.
+			if (move.outcome === "success") open = move.steps.some(step =>
+				!step.startsWith("release:") && !move.done.includes(step) && !move.failed.some(row => row.id === step));
+			else {
+				const position = recoveryPosition(plan, move);
+				open = position === "moved" || position === "stayed";
+			}
+			if (open) return `Finish move ${id} first: run \`simul move recover --exec-id ${id}\``;
+		} catch { /* No journal with a plan that this release can read: recover has nothing to do with it. */ }
+	}
+	return null;
+}
+
 function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
 	const kit = change.kit!, ctx = localState(plan.omp_profile), route = kitRoute(plan, change);
 	// A worktree still names the old checkout until its repair; the fence keeps the moved project denies at both paths.
@@ -879,7 +912,8 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		save(file, j);
 		if (j.outcome === "pending") {
 			const spheres = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file");
-			const refused = plan.refuse ?? protectedStore(localState(plan.omp_profile), from, to) ?? subtreeCopyRefusal(spheres?.kit?.root, from, plan.changes);
+			const refused = plan.refuse ?? unfinishedMove(from, to, id) ?? protectedStore(localState(plan.omp_profile), from, to)
+				?? subtreeCopyRefusal(spheres?.kit?.root, from, plan.changes);
 			if (refused) { j.outcome = "refused"; j.refused = refused; j.adoption = plan.adoption; save(file, j); return reply(file, j); }
 			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
 			if (j.outcome === "pending") launchOmp(plan, j, file, lock);

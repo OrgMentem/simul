@@ -473,6 +473,21 @@ test("another letter case of the folder follows the move where the volume ignore
 	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).spheres[0]).toMatchObject({ projects_folder: to, bundles: [path.join(to, ".agents")] });
 });
 
+test("an unfinished move refuses another over its folders until recover settles it", () => {
+	f = fixture();
+	const { from, to, root, search } = f, third = path.join(root, "third"), link = path.join(search, "link");
+	fs.symlinkSync(from, link);
+	const first = f.plan();
+	const onward = () => f!.json<Plan>(["plan", "--from", to, "--to", third]);
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "first"], first, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	const refusal = "Finish move first first: run `simul move recover --exec-id first`";
+	expect(onward().refuse).toBe(refusal);
+	expect(f.apply(onward(), "second")).toMatchObject({ outcome: "refused", refused: refusal, moved: false });
+	expect(f.json<Result>(["recover", "--exec-id", "first"])).toMatchObject({ outcome: "success", failed: [] });
+	expect(f.apply(onward(), "third")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.readlinkSync(link)).toBe(third);
+});
+
 test("relative Git pointers that leave the folder are listed until fixed", () => {
 	f = fixture();
 	const { from, root } = f, outside = path.join(root, "store"), child = path.join(from, "child"), moved = path.join(root, "new", "deep", "app");
@@ -529,4 +544,22 @@ test("a plan without records of aliased adopted sources still recovers", () => {
 	const journal = path.join(moves, "older.json");
 	put(journal, { ...JSON.parse(fs.readFileSync(journal, "utf8")), id: plan.id });
 	expect(f.json<Result>(["recover", "--exec-id", "older"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+});
+
+test.each(["a missing plan", "a new parent folder"])("an unknown move that recover cannot settle holds no other: %s", state => {
+	f = fixture();
+	const { from, to, root, moves } = f, third = path.join(root, "third");
+	expect(f.apply(f.plan(), "lost", { MOVE_OUTCOME: "unknown" }).outcome).toBe("unknown");
+	fs.rmSync(path.join(to, ".project-move-incomplete.json"));
+	const onward = () => f!.json<Plan>(["plan", "--from", to, "--to", third]).refuse;
+	expect(onward()).toStartWith("Finish move lost first");
+	if (state === "a missing plan") fs.rmSync(path.join(moves, "lost.plan"));
+	else {
+		// The moved folder is still at the new path, under a parent that was made again.
+		fs.renameSync(path.dirname(to), `${path.dirname(to)}-was`);
+		fs.mkdirSync(path.dirname(to));
+		fs.renameSync(path.join(`${path.dirname(to)}-was`, "app"), to);
+		fs.mkdirSync(from);
+	}
+	expect(onward()).toBeNull();
 });

@@ -6,6 +6,7 @@ import { remoteFindings, worktreeChanges, pointerRows } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
 import { protectedStore, sphereChange } from "./spheres.ts";
+import { unfinishedMove } from "./apply.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
 import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./providers.ts";
 import { chezmoiRows } from "./chezmoi.ts";
@@ -120,6 +121,7 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 	const marker = plan.refuse ? null : markerAt(from, to, path.join(omp.sessions, markerName));
 	// omp would refuse to move, but only after the agents stopped.
 	if (marker) plan.refuse = markerRefusal(marker);
+	plan.refuse ??= unfinishedMove(from, to);
 	const ctx = plan.refuse ? undefined : localState(omp.dir);
 	if (ctx) plan.refuse = protectedStore(ctx, from, to);
 	if (ctx && !plan.refuse) {

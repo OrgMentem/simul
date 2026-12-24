@@ -136,7 +136,8 @@ lists what you change after the move.
 - The note about the new path reaches only prompts you send from the agent's Simul card.
 - Simul does not stop or restart runs because Tern cannot tell which processes a run started.
 - If you start a new session with `/new` while Simul stops an agent, Simul resumes the previous session at the new path. Both sessions stay on disk.
-- Simul handles one folder move at a time.
+- Simul handles one folder move at a time. A move over the folders of an unfinished one is refused. The refusal names the
+  command that finishes it: `simul move recover --exec-id ID`.
 - omp refuses to move a folder across filesystems.
 - Simul does not repair a Git alternates file, a `.git` file that names a separate Git directory, or a locked worktree
   that is away. The preview lists them under **You change after**. It finds them only for known projects and repositories in the folder.

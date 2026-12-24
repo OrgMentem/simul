@@ -13,6 +13,7 @@ local C = require("./contracts")
 local Limits = require("./layer_limits")
 local Sources = require("./layer_sources")
 local Checks = require("./checks")
+local trim = require("./trim")
 local Probe = require("./probe")
 
 local Layers = {}
@@ -165,7 +166,7 @@ local function text_of(v: any, max: number): string?
 	if type(v) ~= "string" then
 		return nil
 	end
-	local s = string.match((string.gsub(v, "%c", " ")), "^%s*(.-)%s*$") or ""
+	local s = trim((string.gsub(v, "%c", " ")))
 	local n = utf8.len(s)
 	if s == "" or n == nil then
 		return nil

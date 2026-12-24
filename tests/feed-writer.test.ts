@@ -294,10 +294,22 @@ try {
 				childTakes();
 				return { code: 0, stderr: "", stdout: spawnStdout ?? JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			}
+			// Pane 31's omp wakes and takes its inbox; pane 32 cannot wake; pane 33 is in window "2".
+			if (args[0] === "wake") {
+				if (args.join(" ") === "wake 31") takeInbox("asleep-lead");
+				else if (args.join(" ") === "wake --window 2 33") takeInbox("asleep-far");
+				else return { code: 1, stderr: args.at(-1) === "32" ? "tern: Session file was moved or deleted\n" : "tern: no block\n", stdout: "" };
+				return { code: 0, stderr: "", stdout: "" };
+			}
 			if (args[0] === "inspect") {
 				if (inspectFails) { if (inspectHold) await inspectHold; throw new Error("inspect unavailable"); }
 				if (inspectHold) await inspectHold;
-				return { code: 0, stderr: "", stdout: JSON.stringify({ panes: [
+				if (args.includes("--window")) return { code: 0, stderr: "", stdout: JSON.stringify({ sessions: [{ tabs: [{ blocks: [{ id: 33, hibernated: true }] }] }] }) };
+				return { code: 0, stderr: "", stdout: JSON.stringify({ clients: [{ window: "" }, { window: "2" }], panes: [
+					{ pane: 31, title: "Asleep", hibernated: true, exited: null, omp_session_file: path.join(root, "2026-11-07T00-00-00-000Z_asleep-named.jsonl") },
+					{ pane: 32, title: "Stuck", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_asleep-stuck.jsonl" },
+					{ pane: 33, title: "Far", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_asleep-far.jsonl" },
+					{ pane: 34, title: "Ended", exited: 0, cwd: "/work", omp_session_file: "/s/2026-11-07T00-00-00-000Z_ended-session.jsonl" },
 					{ pane: 7, title: "Sender; [世界]", omp_session_file: pane7Session },
 					{ pane: 9, title: "Receiver", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receiver-b.jsonl" },
 					{ pane: 11, title: "shell", omp_session_file: null },
@@ -1749,6 +1761,21 @@ try {
 	assert.equal(reply.expects_reply, false);
 	assert.equal(reply.reply_to, details.id);
 	assert.equal(taken.find(item => item.id === reply.id)?.kind, "reply");
+	// A hibernated pane has no live feed: its message waits in the inbox of the
+	// session its file's header names, without a pid, and Tern wakes the pane.
+	fs.writeFileSync(path.join(root, "2026-11-07T00-00-00-000Z_asleep-named.jsonl"), `${JSON.stringify({ type: "session", id: "asleep-lead" })}\n`);
+	const woken = record(await messageTool.execute("wake", { to: "31", text: "done" }));
+	const wokenDetails = record(woken.details);
+	assert.equal(wokenDetails.delivered, true);
+	assert.match(JSON.stringify(woken.content), /it started\. Tern had hibernated that agent and woke it\./);
+	const slept = record(taken.find(item => item.id === wokenDetails.id));
+	assert.equal(slept.session, "asleep-lead");
+	assert.ok(!("pid" in slept), "the woken omp takes it as its own");
+	await assert.rejects(messageTool.execute("stuck", { to: "32", text: "x" }), /hibernated.*could not wake it \(tern: Session file was moved or deleted\), so the message was not sent/);
+	assert.deepEqual(inboxFiles("asleep-stuck"), [], "a message that was not sent does not wait for a later wake");
+	const far = record(record(await messageTool.execute("far", { to: "33", text: "x" })).details);
+	assert.equal(taken.find(item => item.id === far.id)?.session, "asleep-far", "a pane of another window wakes with --window");
+	await assert.rejects(messageTool.execute("ended", { to: "34", text: "x" }), /has ended, so the message was not sent\. simul_spawn\(resume="ended-session", cwd="\/work"/);
 	const guard = async (command: string) => handlers.get("tool_call")!({ toolName: "bash", input: { command } }, ctx);
 	for (const command of ["tern send 9 text 'hello' && tern send 9 keys enter", "tern send 9 paste 'a\nb'", "tern run 9 'hello'"]) {
 		assert.match(String(record(await guard(command)).reason), /simul_message tool/, command);
@@ -1915,9 +1942,10 @@ try {
 	assert.deepEqual(spawnTaken.at(-1), { id: taskedResume.id, from_pane: 7, from_title: "Sender; [世界]", kind: "task", expects_reply: true, body: "Go on" });
 	assert.equal(taskedResume.delivered, true);
 	await assert.rejects(spawnTool.execute("s7b", { resume: "receiver", reports_to: "me" }, undefined, undefined, spawnCtx), /an open session matches receiver/);
+	await assert.rejects(spawnTool.execute("s7j", { resume: "asleep-far", reports_to: "me" }, undefined, undefined, spawnCtx), /pane 33\. Tern hibernated it: simul_message\(to="33"/);
 	await assert.rejects(spawnTool.execute("s7c", { resume: "a b", reports_to: "me" }, undefined, undefined, spawnCtx), /not an omp session id/);
 	// omp takes a prefix of the id or of the file name, without case; an id is never an option.
-	await assert.rejects(spawnTool.execute("s7e", { resume: "RECEIVER-B", reports_to: "me" }, undefined, undefined, spawnCtx), /already open in a pane/);
+	await assert.rejects(spawnTool.execute("s7e", { resume: "RECEIVER-B", reports_to: "me" }, undefined, undefined, spawnCtx), /already open in pane 9\.$/);
 	await assert.rejects(spawnTool.execute("s7f", { resume: "Recei", reports_to: "me" }, undefined, undefined, spawnCtx), /an open session matches Recei\. Give the full session id/);
 	await assert.rejects(spawnTool.execute("s7g", { resume: "--no-session", reports_to: "me" }, undefined, undefined, spawnCtx), /not an omp session id/);
 	const both = await Promise.allSettled(["s7h", "s7i"].map(call => spawnTool.execute(call, { resume: "01a19999", reports_to: "user" }, undefined, undefined, spawnCtx)));

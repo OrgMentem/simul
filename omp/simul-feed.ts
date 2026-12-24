@@ -941,9 +941,8 @@ function sessionFileIn(folder: string, id: string): string | undefined {
 // A header never changes it, so a read is kept; an unreadable file is read
 // again next time.
 const headerParents = new Map<string, string | null>();
-function headerParent(file: string): string | null {
-	const known = headerParents.get(file);
-	if (known !== undefined) return known;
+// A session file's header line, or undefined; null for an unreadable file.
+function sessionHeader(file: string): Obj | null | undefined {
 	let head: string;
 	try {
 		const fd = fs.openSync(file, "r");
@@ -952,12 +951,19 @@ function headerParent(file: string): string | null {
 			head = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
 		} finally { fs.closeSync(fd); }
 	} catch { return null; }
-	let found: string | null = null;
 	for (const line of head.split("\n")) {
 		let entry: Obj | undefined;
 		try { entry = obj(JSON.parse(line)); } catch { continue; }
-		if (entry?.type === "session") { found = str(entry.parentSession); break; }
+		if (entry?.type === "session") return entry;
 	}
+	return undefined;
+}
+function headerParent(file: string): string | null {
+	const known = headerParents.get(file);
+	if (known !== undefined) return known;
+	const header = sessionHeader(file);
+	if (header === null) return null;
+	const found = str(header?.parentSession);
 	headerParents.set(file, found);
 	return found;
 }
@@ -1142,7 +1148,7 @@ async function receiverTurn(file: string): Promise<Obj | undefined> {
 // session file Tern names, when that omp takes messages: the feed named by
 // the session id in the file name, else the feed that names this session
 // file (a session resumed from a file with another name).
-type InboxTarget = { feedFile: string; session: string; pid: number };
+type InboxTarget = { feedFile: string; session: string; pid?: number };
 function inboxTarget(sessionFile: string): InboxTarget | undefined {
 	const live = (feedFile: string): InboxTarget | undefined => {
 		try {
@@ -1164,6 +1170,15 @@ function inboxTarget(sessionFile: string): InboxTarget | undefined {
 		if (found !== undefined) return found;
 	}
 	return undefined;
+}
+
+// The inbox of a pane that Tern hibernated (FEED.md §9): its omp is stopped,
+// so no feed is live. The session comes from the file's header, as the woken
+// omp reads it; no pid, so that omp takes the message as its own.
+function sleepingTarget(sessionFile: string): InboxTarget | undefined {
+	const session = str(sessionHeader(sessionFile)?.id) ?? sessionOfFile(sessionFile);
+	if (session === undefined || !/^[A-Za-z0-9._-]+$/.test(session)) return undefined;
+	return { feedFile: path.join(FEED_DIR, `${session}.json`), session };
 }
 
 // A message file goes into its folder as a temp file and a rename in that
@@ -5222,6 +5237,22 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
+	// Runs a hibernated pane's omp again. `tern wake` sees the panes of one
+	// window, this pane's: for a pane of another, `--window` names it.
+	const wake = async (pane: string, signal?: AbortSignal) => {
+		try { await run(["wake", pane], signal); }
+		catch (err) {
+			const look = async (args: string[]) => obj(JSON.parse(await run(["inspect", "--json", ...args], signal)));
+			const clients = (await look([]))?.clients;
+			const keys = new Set(Array.isArray(clients) ? clients.map(client => str(obj(client)?.window)) : []);
+			for (const key of keys) {
+				if (key === null || !JSON.stringify((await look(["--window", key]))?.sessions ?? []).includes(`"id":${pane},`)) continue;
+				await run(["wake", "--window", key, pane], signal);
+				return;
+			}
+			throw err;
+		}
+	};
 	// Subagents cannot spawn another agent or send one a message. The pane and
 	// its inbox belong to the main session: a subagent's spawn named its own
 	// session as the lead, which no feed lists, so Simul showed the worker as
@@ -5251,12 +5282,23 @@ export default function simulFeed(pi: FeedApi) {
 			if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid simul_message reply_to id.");
 			const panes = await inspect(true, signal);
 			const target = panes.find(pane => String(pane.pane) === params.to);
+			if (target && target.exited != null && str(target.omp_session_file)) {
+				const ended = str(target.omp_session_file)!;
+				const session = str(sessionHeader(ended)?.id) ?? sessionOfFile(ended);
+				throw new Error(`Pane ${params.to}'s omp has ended, so the message was not sent.`
+					+ (session === undefined ? "" : ` simul_spawn(resume="${session}", cwd="${str(target.cwd) ?? "its folder"}", reports_to=...) reopens the session.`));
+			}
 			if (!target || !isOmp(target)) throw new Error(`Pane ${params.to} is not a running omp agent pane.`);
 			const id = randomBytes(8).toString("hex");
 			const expects = params.expects_reply === true;
 			const kind: MessageKind = ready ? "report" : expects ? "request" : params.reply_to !== undefined ? "reply" : "message";
 			// Only a live writer that announces this inbox takes messages (FEED.md §9).
-			const receiver = inboxTarget(target.omp_session_file);
+			// A hibernated pane has none until it wakes: its message waits for it.
+			const asleep = target.hibernated === true;
+			const receiver = asleep ? sleepingTarget(target.omp_session_file) : inboxTarget(target.omp_session_file);
+			if (receiver === undefined && asleep) {
+				throw new Error(`Tern hibernated the agent in pane ${params.to} and its session file names no session, so the message was not sent.`);
+			}
 			if (receiver === undefined) {
 				throw new Error(`Pane ${params.to} runs an omp without a current Simul inbox (it started before Simul 0.213.0, or it does not load Simul's extension), `
 					+ `so the message was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
@@ -5265,18 +5307,39 @@ export default function simulFeed(pi: FeedApi) {
 			if (ready && !ready(receiver.session, id)) return undefined;
 			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
 				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
-			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal);
+			if (asleep) {
+				try { await wake(params.to, signal); }
+				catch (err) {
+					// Not woken: take the message back, unless the omp woke by itself and has it.
+					let back = true;
+					try { fs.rmSync(file); }
+					catch (gone) {
+						if (obj(gone)?.code !== "ENOENT") throw gone;
+						back = false;
+					}
+					if (back) {
+						if (signal?.aborted) throw new Error("Message cancelled before delivery.");
+						const why = (err instanceof Error ? err.message : String(err)).trim();
+						throw new Error(`Tern hibernated the agent in pane ${params.to} and could not wake it (${why}), so the message was not sent.`);
+					}
+				}
+				inspected = undefined;
+			}
+			// A woken omp needs as long to start as a spawned one.
+			const within = asleep ? SPAWN_TAKE_MS : 3000;
+			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal, within);
 			if (outcome.kind === "refused") {
 				throw new Error(`Pane ${params.to} did not take message ${id}: ${outcome.reason}. `
 					+ `Check the pane (tern capture ${params.to}) before you send it again.`);
 			}
-			const receipt = outcome.kind === "started"
+			const sentence = outcome.kind === "started"
 				? `Sent message ${id} to pane ${params.to}; it started.`
 				: outcome.kind === "queued"
 					? `Sent message ${id} to pane ${params.to}. Its omp took it and reads it when it is free: after its running tool calls `
 						+ `(an open ask form waits for the user). Do not resend it.`
-					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within 3 s. `
+					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within ${within / 1000} s. `
 						+ `Do not resend it; if no answer comes, check the pane (tern capture ${params.to}).`;
+			const receipt = asleep ? `${sentence} Tern had hibernated that agent and woke it.` : sentence;
 			return { content: [{ type: "text", text: receipt }],
 				details: { id, to: Number(params.to), expects_reply: expects, delivered: outcome.kind === "started",
 					...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
@@ -5366,12 +5429,17 @@ export default function simulFeed(pi: FeedApi) {
 				// One omp per session. omp's session file is `<time>_<session id>.jsonl`, and its `--resume`
 				// takes a prefix of that name or of the id, without case.
 				if (wanted !== undefined) {
-					const open = panes.filter(isOmp).map(pane => path.basename(pane.omp_session_file, ".jsonl").toLowerCase())
-						.map(name => [name, name.slice(name.lastIndexOf("_") + 1)])
-						.find(names => names.some(name => name.startsWith(wanted)));
-					if (open !== undefined) throw new Error(open[1] === wanted
-						? `simul_spawn: session ${params.resume} is already open in a pane.`
-						: `simul_spawn: an open session matches ${params.resume}. Give the full session id.`);
+					const open = panes.filter(isOmp).map(pane => {
+						const name = path.basename(pane.omp_session_file, ".jsonl").toLowerCase();
+						return { pane, names: [name, name.slice(name.lastIndexOf("_") + 1)] };
+					}).find(({ names }) => names.some(name => name.startsWith(wanted)));
+					if (open !== undefined) {
+						const at = String(open.pane.pane);
+						throw new Error(open.names[1] !== wanted
+							? `simul_spawn: an open session matches ${params.resume}. Give the full session id.`
+							: `simul_spawn: session ${params.resume} is already open in pane ${at}.`
+								+ (open.pane.hibernated === true ? ` Tern hibernated it: simul_message(to="${at}", text=...) wakes it.` : ""));
+					}
 				}
 				const id = randomBytes(8).toString("hex");
 				const toParent = params.reports_to === "me";

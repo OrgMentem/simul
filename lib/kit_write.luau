@@ -2357,7 +2357,7 @@ local function run_left(st)
 			local name = table.remove(sheet.unsaved, 1)
 			if #sheet.unsaved == 0 then sheet.unsaved = nil end
 			if unattended(st, Write.commit_field, st, name, sheet) then return true end
-		elseif item and Write.can_edit(item) and sheet.always_queued ~= nil and not write.parked and not (write.picked and #write.picked > 0) then
+		elseif item and Write.can_edit(item) and sheet.always_queued ~= nil and not (write.picked and #write.picked > 0) then
 			local on = sheet.always_queued
 			sheet.always_queued = nil
 			if on ~= Write.always(sheet) then
@@ -2468,7 +2468,7 @@ local function always_act(st, value, item)
 		return true
 	end
 	local w = st.write
-	if st.recovery or st.consent_pending or w.form or w.request or w.parked or w.plan or (w.picked and #w.picked > 0) then
+	if st.recovery or st.consent_pending or w.form or w.request or w.parked and not st.unattended or w.plan or (w.picked and #w.picked > 0) then
 		sheet.errors.alwaysApply = "Apply or cancel the draft in the foot first"
 		return true
 	end
@@ -2801,7 +2801,8 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-details"
 		and act ~= "kit-w-refusal-open" then return true end
 	-- A form with typed text opens over a parked draft: each keeps its own (`reopen`).
-	if write.parked and not sheet and not write.request and not write.plan and act ~= "kit-w-resume" and act ~= "kit-w-discard"
+	-- A press that waited was taken before the draft was in its way: it runs.
+	if write.parked and not st.unattended and not sheet and not write.request and not write.plan and act ~= "kit-w-resume" and act ~= "kit-w-discard"
 		and act ~= "kit-w-undo" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
 		and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing" then return true end
 	if sheet and act ~= "kit-w-close" and act ~= "kit-w-refusal-open" and not form_actions[sheet.kind][act] then return true end
@@ -2832,6 +2833,7 @@ function Write.act(st, act, value, row_item)
 			else write.form = nil end
 		elseif sheet and sheet.kind == "journal" then write.form = nil
 		elseif Write.has_input(sheet) then
+			if write.parked then keep(st, write.parked, true) end
 			keep(st, sheet, true)
 			st.write = { parked = sheet, picked = write.picked }
 		else

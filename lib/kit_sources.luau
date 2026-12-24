@@ -257,7 +257,7 @@ local function take_back(st, form, planned)
 	s.busy = "undo"
 	Write.undo_source(st, id, function(raw, why)
 		s.busy = nil
-		if raw and not why then st.local_undo = nil end
+		if raw and not why and st.local_undo and st.local_undo.older then st.local_undo = nil end
 		if why and raw and raw.id == id and not raw.retryable then planned(); return end
 		if s.form == form then
 			if form.quiet then s.form = nil

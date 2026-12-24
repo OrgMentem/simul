@@ -5509,6 +5509,24 @@ do
 		skills = { { name = "router", path = "skills/router", files = {} } } })
 	check("a known remote opens its details with Use in for each sphere", page.sources.form.screen == "detail" and page.sources.form.id == id
 		and node(View.body(page, nil, cx), function(p) return p.text == "Kit has this source. Tap a sphere to use it there." end) ~= nil)
+	-- The exact Undo of a source change keeps a set-aside made while it runs, and takes an older one.
+	for i, older in { false, true } do
+		local Write = require("../lib/kit_write")
+		local id_ = "use-again-" .. i
+		tap("kit-s-use", "beta")
+		finish(draft("source-attach", id_, {}, { attachSpheres = { "beta" } }))
+		finish({ version = 1, id = id_, op = "source-attach", phase = "done", source = { id = id, attachSpheres = { "beta" } } })
+		settle_lists({ "alpha", "beta", "gamma" }, { "alpha", "beta" })
+		if older then Write.local_change(page, "Keep x in Learned", {}) end
+		tap("kit-s-use", "beta")
+		assert(table.find(requests[1].argv, "undo") and table.find(requests[1].argv, id_), "the tap runs that change's Undo")
+		if not older then Write.local_change(page, "Keep x in Learned", {}) end
+		finish({ version = 1, id = "undo-" .. id_, parent = id_, op = "undo-source-attach", phase = "done" })
+		check(if older then "a source Undo takes an older set-aside's Undo" else "a set-aside made during a source Undo keeps its Undo",
+			(page.local_undo == nil) == older)
+		settle_lists({ "alpha", "gamma" }, { "alpha" })
+		page.local_undo = nil
+	end
 	Kit.leave(page)
 end
 do

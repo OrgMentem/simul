@@ -772,3 +772,60 @@ do
 	end
 	print("ok only a set-aside older than the write loses its Undo")
 end
+
+do
+	local function buffer(text)
+		local buf = { text = "", cursor = 0 }
+		Edit.set(buf, text)
+		return buf
+	end
+	local function bundle_draft(name)
+		return { kind = "new-bundle", buffers = { name = buffer(name) }, order = { "name" }, original = { name = "" }, spheres = {} }
+	end
+	local function save_description(st)
+		local item = st.model.items[1]
+		st.fields = { item = item.key, order = { "description" }, conditions = {}, errors = {}, lists = {},
+			buffers = { description = buffer("new") }, original = { description = "old" }, values = { description = "old" },
+			presence = { description = true } }
+		st.selected = item.key
+		assert(Write.commit_field(st, "description"))
+	end
+
+	local st, calls = fixture(1)
+	local parked = bundle_draft("Demos")
+	st.drafts, st.write = {}, { parked = parked }
+	save_description(st)
+	delete(st, 1)
+	written(calls[1], direct_id(calls[1]))
+	st.optimistic = nil
+	Write.run_cell_queue(st)
+	assert(#calls == 2 and calls[2].input.op == "delete" and st.write.parked == parked, "a waiting Delete runs beside a parked draft")
+	print("ok a waiting Delete runs beside a parked draft")
+
+	-- Always pressed behind a write, on the open rule and on one the reader left.
+	for _, left in { false, true } do
+		st, calls = fixture(1)
+		local item = st.model.items[1]
+		item.kind = "rule"
+		item.key = Model.key(item)
+		st.model.by_key = { [item.key] = 1 }
+		st.drafts, st.write = {}, { parked = parked }
+		local sheet = { item = item.key, rule = true, order = {}, conditions = {}, errors = {}, lists = {}, buffers = {},
+			original = {}, values = { alwaysApply = false }, presence = {}, always_queued = true }
+		if left then st.left_fields = { sheet } else st.fields, st.selected = sheet, item.key end
+		st.model.columns, st.writes = {}, 0
+		Write.sync_fields(st)
+		assert(#calls >= 1 and calls[#calls].cmd == "plan" and calls[#calls].input.fields.alwaysApply == true
+			and st.write.parked == parked, "a waiting Always runs beside a parked draft")
+	end
+	print("ok a waiting Always runs beside a parked draft")
+
+	-- A second typed form closed over a parked draft keeps the first one.
+	st = fixture(1)
+	local other = bundle_draft("Folder")
+	other.kind = "init-existing"
+	st.drafts, st.write = {}, { parked = parked, form = other }
+	Write.act(st, "kit-w-close")
+	assert(st.write.parked == other and st.drafts["new-bundle"] == parked, "the replaced draft waits for its sheet")
+	print("ok a second typed form keeps the parked draft")
+end

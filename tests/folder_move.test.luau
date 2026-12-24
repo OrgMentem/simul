@@ -1135,8 +1135,12 @@ do
 end
 
 -- Preserve unrelated directories and destination values. Repeating a rebase
--- cannot overwrite a destination or drop history that has already moved.
-do
+-- cannot overwrite a destination or drop history that has already moved. The
+-- probe keys may be tables (an older release) or packed strings
+-- (lib/packed.luau), also when the move was planned before the value became one.
+for _, form in { "table", "packed" } do
+	local json = require("./helpers/json")
+	local move = { from = FROM, to = TO, project = "one", agents = {} }
 	local data = {
 		run_cmds_v1 = { [FROM .. "/sub"] = { "old" }, [TO .. "/sub"] = { "new" }, [FROM .. "_sibling"] = { "other" } },
 		run_pins_v1 = { [FROM] = { "b", "a" } },
@@ -1144,20 +1148,38 @@ do
 		probes_v1 = { schema = 1, projects = { [FROM] = { at = 3 }, [TO] = { at = 4 } } },
 		settings = { primary = { one = FROM .. "/sub" }, logos = { one = FROM .. "/logo.svg" } },
 	}
+	if form == "packed" then
+		data.probes_v1 = json.encode(data.probes_v1)
+		data.probe_history_v1 = json.encode(data.probe_history_v1)
+	end
+	local function probes(key)
+		local value = data[key]
+		return (if type(value) == "string" then json.decode(value) else value).projects
+	end
 	local api = {
+		json = json,
 		kv = { get = function(k) return copy(data[k], protected) end, set = function(k, v) data[k] = copy(v) end },
 		fs = { exists = function() return false end },
 	}
-	local move = { from = FROM, to = TO, project = "one", agents = {} }
 	local errors = Keys.apply(api, move)
 	assert(#errors == 1 and errors[1].file == TO .. "/sub")
 	assert(data.run_cmds_v1[FROM .. "/sub"][1] == "old" and data.run_cmds_v1[TO .. "/sub"][1] == "new")
 	assert(data.run_cmds_v1[FROM .. "_sibling"][1] == "other" and Kv.equal(data.run_pins_v1[TO], { "b", "a" }))
-	assert(data.probes_v1.projects[FROM] == nil and data.probes_v1.projects[TO].at == 4)
-	assert(data.probe_history_v1.projects[TO][1].items["f:" .. TO .. "/AGENTS.md"] == 20)
+	assert(probes("probes_v1")[FROM] == nil and probes("probes_v1")[TO].at == 4)
+	assert(probes("probe_history_v1")[TO][1].items["f:" .. TO .. "/AGENTS.md"] == 20)
 	assert(data.settings.primary.one == TO .. "/sub" and data.settings.logos.one == TO .. "/logo.svg")
 	Keys.apply(api, move)
-	assert(data.probe_history_v1.projects[TO][1].at == 3)
+	assert(probes("probe_history_v1")[TO][1].at == 3)
+	-- A value that does not decode has no path to move.
+	data.probes_v1 = "{broken"
+	assert(#Keys.apply(api, move) == 1 and data.probes_v1 == "{broken")
+	-- A read that fails ends the step, which then runs again.
+	local get = api.kv.get
+	api.kv.get = function(k)
+		if k == "probes_v1" then error("kv.json: read failed") end
+		return get(k)
+	end
+	assert(not pcall(Keys.apply, api, move))
 end
 
 -- A free-form command can detach children. Only an explicit stop can

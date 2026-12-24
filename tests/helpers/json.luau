@@ -191,4 +191,23 @@ function json.decode(text: string): any
 	return result
 end
 
+-- As `tern.json.encode`: compact, object keys sorted, an empty table `{}`
+-- (this helper has no array tag).
+function json.encode(value: any): string
+	local kind = type(value)
+	if kind == "string" then return json.quote(value) end
+	if value == json.null then return "null" end
+	if kind ~= "table" then return tostring(value) end
+	local out: { string } = {}
+	if #value > 0 then
+		for _, item in ipairs(value) do table.insert(out, json.encode(item)) end
+		return "[" .. table.concat(out, ",") .. "]"
+	end
+	local keys: { string } = {}
+	for key in pairs(value) do table.insert(keys, key) end
+	table.sort(keys)
+	for _, key in ipairs(keys) do table.insert(out, json.quote(key) .. ":" .. json.encode(value[key])) end
+	return "{" .. table.concat(out, ",") .. "}"
+end
+
 return json

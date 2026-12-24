@@ -15,7 +15,7 @@ local HELP = "https://orgmentem.github.io/simul/install/#install-spheres"
 local ready = false
 
 local function start_probes(roster)
-	local ok, raw = pcall(tern.kv.get, "probes_v1")
+	local ok, raw = pcall(require("./packed").cached, tern, "probes_v1")
 	if not ok or type(raw) ~= "table" or raw.schema ~= 1 or type(raw.projects) ~= "table" or not next(raw.projects) then return nil end
 	local list, snapshot = roster.list, roster.project_spheres
 	local home = list and list.focus_home or Store.home(tern.getenv)

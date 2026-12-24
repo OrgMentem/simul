@@ -468,8 +468,8 @@ local function away(R)
 	check("a resumed agent that arrives takes no field", r.ui.editing == 103 and r.ui.open == 103 and r.ui.drafts["103"].buf.text == "hello", tostring(r.ui.editing))
 end
 
--- A key held down sends a stream of presses: a card's verb acts once, moves
--- repeat, and a press after a pause acts again.
+-- A key held down sends a stream of presses: a card's verb takes the press and
+-- at most the first repeat, moves repeat, and your own quick presses all act.
 local function held_keys(R)
 	local function fresh(lane)
 		lane = lane or "needs"
@@ -509,10 +509,18 @@ local function held_keys(R)
 	end
 	local r = fresh()
 	hold(r, { name = "x", text = "x" }, 8)
-	check("a held x closes one agent", dismissals(r) == 1, dismissals(r))
-	H.clock += 700
-	H.block.key(r, { name = "x", text = "x" }, H.cx)
-	check("a second x after a pause closes the next", dismissals(r) == 2, dismissals(r))
+	check("a held x stops after its first repeat", dismissals(r) == 2, dismissals(r))
+	r = fresh()
+	for _ = 1, 4 do
+		H.block.key(r, { name = "x", text = "x" }, H.cx)
+		H.clock += 200
+	end
+	check("four quick presses of x close four agents", dismissals(r) == 4, dismissals(r))
+	r = fresh()
+	H.block.key(r, { name = "d", ctrl = true }, H.cx)
+	H.clock += 100
+	H.block.key(r, { name = "d", text = "d" }, H.cx)
+	check("a d right after the chord with d acts", dismissals(r) == 1, dismissals(r))
 	for _, k in { "d", "s" } do
 		r = fresh()
 		-- The open card hands on to the next one while the key is down.
@@ -521,7 +529,7 @@ local function held_keys(R)
 				if r.leaving_at[pane] == nil then R.select(r, pane) return end
 			end
 		end)
-		check("a held " .. k .. " acts on one card", dismissals(r) == 1, dismissals(r))
+		check("a held " .. k .. " stops after its first repeat", dismissals(r) == 2, dismissals(r))
 	end
 	r = fresh("idle")
 	local at = r.ui.open
@@ -538,7 +546,7 @@ local function held_keys(R)
 	r = fresh()
 	hold(r, { name = "right" }, 8)
 	Route.key, Drawer.act = key, real
-	check("a held deck key gives one verdict", #verdicts == 1 and verdicts[1] == "drawer-yes", #verdicts)
+	check("a held deck key stops after its first repeat", #verdicts == 2 and verdicts[1] == "drawer-yes", #verdicts)
 end
 
 -- An omp screen over Simul takes esc; no other key reaches the cards behind it.

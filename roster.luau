@@ -9334,11 +9334,19 @@ tern.block.define("roster", {
 			require("./lib/slow_render").drop_key()
 			return false
 		end
-		-- Notes the key: `hold.held` while it repeats the one before, as a
-		-- key held down does (Kit's rule, lib/kit_state.luau `Kit.repeats`).
-		local hold: any = (roster :: any).key_hold or { api = tern }
-		;(roster :: any).key_hold = hold
-		if type(key) == "table" and type(key.name) == "string" then require("./lib/kit_state").repeats(hold, key) end
+		-- Whether this key, with its modifiers, comes as fast after the one
+		-- before as a held key's repeats do. Your own presses in quick
+		-- succession must all act (lib/close_undo.luau), so the limit is well
+		-- under their pace. A held key's first repeat comes after the system's
+		-- longer delay and acts too: two cards at most.
+		local held = false
+		if type(key) == "table" and type(key.name) == "string" then
+			local stroke = (if key.ctrl then "c-" else "") .. (if key.alt then "a-" else "")
+				.. (if key.meta then "m-" else "") .. (if key.shift then "s-" else "") .. key.name
+			local last: any, now = (roster :: any).last_stroke, tern.now()
+			held = last ~= nil and last.stroke == stroke and now - last.at < 150
+			;(roster :: any).last_stroke = { stroke = stroke, at = now }
+		end
 		-- An omp screen floats over Simul, which has the focus (Tern's "Focus
 		-- follows mouse"): no key reaches the cards it covers. esc is the
 		-- card's, and a chord goes back to Tern.
@@ -9491,9 +9499,9 @@ tern.block.define("roster", {
 			require("./lib/slow_render").drop_key()
 			return false
 		end
-		-- A held key acts once on a card: the repeats of a close, a dismiss, a
-		-- snooze or a deck's verdict would go on to the next cards. Moves repeat.
-		if hold.held and (command.act == "sheet-close" or command.act == "dismiss" or command.act == "snooze"
+		-- A held key does not run down the cards: the repeats of a close, a
+		-- dismiss, a snooze or a deck's verdict end here. Moves repeat.
+		if held and (command.act == "sheet-close" or command.act == "dismiss" or command.act == "snooze"
 			or command.act == "deck" and command.value ~= "undo" and command.value ~= "restart") then
 			return true
 		end

@@ -14,6 +14,7 @@ import { patch, type Edit } from "../src/kit/engine/fields";
 import type { Plan } from "../src/kit/engine/steps";
 import { installedOmp, runHostedWorker } from "../src/kit/omp-host.ts";
 import "./omp-natives.ts";
+import { startOnce } from "./start-once.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { markProjectDenies } from "../src/kit/read-cli.ts";
 import { rpcSession } from "../src/rpc.ts";
@@ -63,18 +64,16 @@ const nativesEnv: Record<string, string> = process.env.PI_NATIVES_DIR ? { PI_NAT
  * runs only the executable it names. `body` runs in place of omp's startup. The
  * empty natives folder stands for the addon that a real omp unpacks.
  *
- * The fake starts once here, as an installed omp has. macOS checks a new
- * executable at its first start: about 2 s for this one, more under load.
- * In the CLI, that start is the `omp --version` probe of `installedOmp`,
- * which gives up at 2.5 s: the scan then has no omp and checks no project.
+ * The fake starts once here. In the CLI, the first start is the `omp --version`
+ * probe of `installedOmp`, which gives up at 2.5 s: the scan then has no omp
+ * and checks no project.
  */
 function fakeOmp(dir: string, body: string): Record<string, string> {
 	const source = put(path.join(dir, "fake-omp.ts"), `if (process.argv.includes("--version")) { console.log("omp/9.9.9"); process.exit(0); }\n${body}\n`);
 	const executable = path.join(dir, "bin", "omp");
 	const built = Bun.spawnSync([process.execPath, "build", "--compile", source, "--outfile", executable], { cwd: dir, stdout: "ignore", stderr: "pipe" });
 	if (!built.success) throw new Error(built.stderr.toString());
-	const started = Bun.spawnSync([executable, "--version"], { cwd: dir, stdin: "ignore", stdout: "ignore", stderr: "pipe" });
-	if (!started.success) throw new Error(started.stderr.toString());
+	startOnce(executable);
 	fs.mkdirSync(path.join(dir, "natives", "9.9.9"), { recursive: true });
 	return { PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`, PI_NATIVES_DIR: path.join(dir, "natives") };
 }
@@ -609,7 +608,8 @@ test("without omp, discovery returns unchecked cells and the scan names the miss
 test("the omp version and omp's own project sources are part of the fingerprint, and a light refresh agrees with a check", () => {
 	const f = fixture("omp-version");
 	const kit = (version: string, args: string[]) => {
-		const bin = path.dirname(put(f.p(`omp-${version}/omp`), `#!/bin/sh\necho omp/${version}\n`, 0o755));
+		const omp = put(f.p(`omp-${version}/omp`), `#!/bin/sh\necho omp/${version}\n`, 0o755), bin = path.dirname(omp);
+		startOnce(omp);
 		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
 			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: `${bin}:/usr/bin:/bin` } });
 		if (!run.success) throw new Error(run.stderr.toString());
@@ -726,6 +726,7 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("light r
 	const source = put(f.p("data/chezmoi/alpha/dot_agents/rules/timer-template.md.tmpl"), fs.readFileSync(deployed, "utf8"));
 	// A light refresh asks only the omp version, which the full scans got from the real omp.
 	const bin = path.dirname(put(f.p("light-bin/omp"), `#!/bin/sh\n[ "$1" = --version ] && ${exec ? `exec '${exec}' --version` : "exit 1"}\nprintf called > '${f.execMarker}'\n`, 0o755));
+	if (exec) startOnce(path.join(bin, "omp"));
 	put(path.join(bin, "chezmoi"), `#!/bin/sh\nprintf called > '${f.ownerMarker}'\n`, 0o755);
 	const linked = f.p("alpha/.agents/rules/stowed.md");
 	const a = put(f.p("stow/A/stowed.md"), fs.readFileSync(deployed, "utf8"));

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "bun:test";
 import { fixture, json, manifest, read, skill, write, type Fixture, type Reply } from "./kit-engine-fixture";
 import { isolatedCommand } from "../src/kit/discovery-isolation";
+import { startOnce } from "./start-once";
 
 const src = path.join(import.meta.dir, "../src/kit");
 const chez = Bun.which("chezmoi");
@@ -276,6 +277,7 @@ test.if(Boolean(isolatedCommand([process.execPath])))("one omp checks the folder
 	const f = fixture();
 	try {
 		const fake = write(f.rel("fake-omp.ts"), `import * as fs from "node:fs";
+if (process.argv.includes("--version")) process.exit(0);
 const request = JSON.parse(fs.readFileSync(process.env.SIMUL_KIT_REQUEST, "utf8"));
 const result = request.jobs.map(() => null);
 for (const [i, job] of request.jobs.entries()) {
@@ -288,6 +290,8 @@ await Bun.write(Bun.stdout, "\\u001esimul-kit " + JSON.stringify({ result }) + "
 		const executable = f.rel("bin", "omp");
 		const built = Bun.spawnSync([process.execPath, "build", "--compile", fake, "--outfile", executable], { cwd: f.root, stdout: "ignore", stderr: "pipe" });
 		if (!built.success) throw new Error(built.stderr.toString());
+		// The runner splits a batch that has not answered after 3 s.
+		startOnce(executable);
 		fs.mkdirSync(f.rel("natives", "9.9.9"), { recursive: true });
 		const check = async (folders: string[], budget = 4_000) => {
 			const jobs = folders.map(folder => ({ folder: f.rel(folder), input: { policy: null, remotes: [] } }));

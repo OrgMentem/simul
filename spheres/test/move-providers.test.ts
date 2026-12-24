@@ -5,6 +5,7 @@ import { afterEach, expect, test } from "bun:test";
 import { cli, fixture, git, put, repo, type Fixture } from "./move-fixture.ts";
 import { digest, type Manual } from "../src/move/common.ts";
 import type { Journal } from "../src/move/apply.ts";
+import { startOnce } from "./start-once.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -20,6 +21,7 @@ function provider(f: Fixture, name: string, settings: { changes?: object[]; manu
 	const events = path.join(f.root, `${name}.events`);
 	put(exe, `#!${process.execPath}
 import * as fs from "node:fs";
+if (process.argv[2] === "--version") process.exit(0);
 const request = JSON.parse(await Bun.stdin.text());
 const { move } = request;
 const exists = fs.existsSync;
@@ -33,6 +35,8 @@ else if (move.phase === "prepare") answer({ held: true });
 else if (move.phase === "apply") answer({ done: move.changes.map(({file}) => ({file})), failed: [] });
 else if (move.phase === "release") answer({ released: true });
 `, executable ? 0o755 : 0o644);
+	// Some tests give a phase less than a second.
+	if (executable) startOnce(exe);
 	return { exe, events: () => fs.existsSync(events) ? fs.readFileSync(events, "utf8").trim().split("\n").map(line => JSON.parse(line)) : [] };
 }
 

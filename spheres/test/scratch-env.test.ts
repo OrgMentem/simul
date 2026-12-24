@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { startOnce } from "./start-once.ts";
 
 const cwd = path.resolve(import.meta.dir, "..");
 
@@ -38,11 +39,17 @@ const doctorCapture = 'printf "%s|%s|%s|%s|%s\\n" "$1" "${OMP_PROFILE-unset}" "$
 
 test("doctor runs every scratch omp process without the caller's named profile, and stops each launch's own daemon", () => {
 	fixture((root, env) => {
-		const omp = path.join(root, "omp");
 		const seen = path.join(root, "seen");
-		fs.writeFileSync(path.join(root, "script"), '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 });
-		fs.writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-		fs.writeFileSync(omp, `#!/bin/sh\n${doctorCapture} >> "$CAPTURE"\nprintf '%s\\n' '{"agent":{"kind":"main"}}' > "$SIMUL_SPHERES_OBSERVE"\ntouch "$(dirname "$SIMUL_SPHERES_OBSERVE")/markers.txt" "$(dirname "$SIMUL_SPHERES_OBSERVE")/module-marker.txt"\n`, { mode: 0o755 });
+		// Each program starts once before the doctor, which gives a launch 1 s.
+		const program = (name: string, body: string) => {
+			const file = path.join(root, name);
+			fs.writeFileSync(file, `#!/bin/sh\n[ "$1" = --version ] && exit 0\n${body}\n`, { mode: 0o755 });
+			startOnce(file);
+			return file;
+		};
+		program("script", 'shift 2\nexec "$@"');
+		program("sleep", "exit 0");
+		const omp = program("omp", `${doctorCapture} >> "$CAPTURE"\nprintf '%s\\n' '{"agent":{"kind":"main"}}' > "$SIMUL_SPHERES_OBSERVE"\ntouch "$(dirname "$SIMUL_SPHERES_OBSERVE")/markers.txt" "$(dirname "$SIMUL_SPHERES_OBSERVE")/module-marker.txt"`);
 		const scratch = output([process.execPath, "-e", `
 			import { doctor } from "./src/doctor.ts";
 			const r = await doctor({ extension: "extension/simul-spheres.ts", observer: "probes/observer.ts",

@@ -625,4 +625,17 @@ check("request_options: markdown marks go, so a bold label reads and sends as it
 	table.concat(C.request_options({ "**A. Plain files**", "`B` SQLite", "[C](http://x) Automerge" }, "choice") :: { string }, "|") == "A. Plain files|B SQLite|C Automerge"
 		and C.request_recommended("**A. Plain files**", { "A. Plain files", "B SQLite" }, "choice") == "A. Plain files" and Asks.tag("A. Plain files") == "A")
 
+-- A long line is read in one pass (Tern stops a hook at 2 s): 16 KB of prose
+-- with a link and a code span per 72 bytes, and 16 KB of brackets after a
+-- path, took seconds each when every piece searched the rest of the line.
+for name, long in {
+	["links and code spans"] = string.rep("see [the file](src/a.rs) and `lib/b.luau` for more words about it here. ", 225) .. "Ship it?",
+	["unopened brackets"] = "Ship it? a/" .. string.rep(")", 16384),
+} do
+	local began = os.clock()
+	local layout, drawn = marked_reply(long, { "Ship it?" })
+	local took = os.clock() - began
+	check("reply: a long line of " .. name .. " draws quickly", layout ~= nil and drawn ~= nil and took < 1, tostring(took))
+end
+
 T.done()

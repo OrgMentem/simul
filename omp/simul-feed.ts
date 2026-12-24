@@ -4577,7 +4577,10 @@ class Feed {
 			const got = this.ctx.sessionManager?.getBranch?.();
 			if (Array.isArray(got)) branch = got;
 		} catch {}
-		const from = Math.max(0, branch.length - REPLAY_ENTRIES);
+		// `/clear` keeps the entries before it on the branch: the conversation
+		// starts at its boundary.
+		const boundary = branch.findLastIndex(entry => obj(entry)?.type === "reset_boundary");
+		const from = Math.max(0, boundary, branch.length - REPLAY_ENTRIES);
 		// The newest to-do list before the window, so a long turn keeps it.
 		for (let i = from - 1; i >= 0; i -= 1) {
 			const entry = obj(branch[i]);
@@ -5633,6 +5636,7 @@ export default function simulFeed(pi: FeedApi) {
 		f.outlineDirty();
 	};
 	main("session_switch", (f, _event, ctx) => resession(f, ctx));
+	main("session_clear", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
 	// The entry a tree move goes to (omp's `preparation.targetId`); the
 	// `session_tree` event names only the leaves.

@@ -132,6 +132,28 @@ function Cases.run()
 	assert(has("First answer before the asides.") and has("Last answer after the asides.")
 		and not has("Only this tail fit."), "the classifier gets both replies from the IRC turn only")
 	print("ok   host: older asides do not split an IRC turn")
+
+	local function write(change)
+		now += 1
+		feed = table.clone(feed)
+		feed.seq, feed.rev = feed.seq + 1, feed.rev + 1
+		feed.updated_at = now
+		change(feed)
+		for _ = 1, 2 do
+			H.clock += 1000
+			host.tick()
+		end
+		return host.links()[7]
+	end
+	-- What `/clear` leaves in the feed: an idle session with no turn.
+	host.links()[7].facts.reason = { kind = "asks", source = "rules" }
+	local cleared = write(function(value)
+		value.turn = { working = true, items = {}, hands = {}, steers = {}, answers = {} }
+	end).facts
+	assert(cleared.reason == nil and cleared.turn == nil and cleared.text == nil and cleared.cleared == true,
+		"/clear ends the turn and its reason")
+	print("ok   host: /clear ends the turn and its needs-you reason")
+
 end
 
 return Cases

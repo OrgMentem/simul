@@ -257,11 +257,12 @@ function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, 
   for (k = 1; k <= cuts; k++) { out = out substr(line, at, from[k] - at) "null"; at = to[k] }
   return out substr(line, at)
 }
-# omp\047s to-do list changed outside the tool.
+# omp\047s to-do list changed outside the tool, and `/clear`.
 index($0, "{\"type\":\"custom\",\"customType\":\"user_todo_edit\"") == 1 {
   if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
   next
 }
+index($0, "{\"type\":\"reset_boundary\"") == 1 { print "{\"type\":\"reset_boundary\"}"; next }
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 (index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"simul_message\"") || index($0, "\"toolName\":\"simul_spawn\""))) {
   c = (index($0, "\"role\":\"assistant\"") && (index($0, "\"name\":\"ask\"") || index($0, "tool.ask("))) ? ask_cap : cap
@@ -2186,6 +2187,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	if prev ~= nil then
 		facts.turn = prev.turn
 		facts.turn_at = prev.turn_at
+		facts.cleared = prev.cleared
 		facts.progress = prev.progress
 		facts.tool = prev.tool
 		facts.handoffs = if prev.handoffs then Kv.shallow(prev.handoffs) else nil
@@ -2226,6 +2228,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- Neither an omp message nor a guest's prompt is read as an envelope.
 	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?)
 		memo.started = at
+		facts.cleared = nil
 		facts.handoffs = nil
 		table.clear(hand_seen)
 		table.clear(memo.pending_hands)
@@ -2271,6 +2274,59 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		end
 	end
 
+	-- The turn and its conversation are unknown or over: the list, the blocked
+	-- tasks and the lineage stay.
+	local function forget()
+		facts.turn = nil
+		facts.turn_at = nil
+		facts.text = nil
+		facts.stop = nil
+		facts.error = nil
+		facts.handoffs = nil
+		table.clear(hand_seen)
+		facts.turn_started = nil
+		facts.prompt_from = nil
+		facts.prompt_env = nil
+		facts.steers = nil
+		facts.task = nil
+		facts.re_question = nil
+		table.clear(memo.pending_hands)
+		facts.dialog = nil
+		memo.ask = nil
+		memo.tools = {}
+		memo.started = nil
+		memo.prompt = nil
+		reset_work(memo, nil, false)
+		memo.stream = { items = {}, omitted = 0, whole = false }
+		memo.say = nil
+		memo.say_at = nil
+		memo.needs_you = nil
+		memo.subs = {}
+		memo.final = nil
+		memo.full_text = nil
+		memo.final_id = nil
+		memo.final_at = nil
+		memo.stop = nil
+		facts.cleared = nil
+		fold = new_fold()
+		posts[pane] = nil
+	end
+
+	-- `/clear`: the entries before this point stay on the branch, and omp
+	-- answers from none of them.
+	local function cleared()
+		forget()
+		memo.working = false
+		facts.tool = nil
+		facts.reason = nil
+		facts.midturn = nil
+		facts.cleared = true
+		asked[pane] = nil
+		ended_asks[pane] = nil
+		local r = read_of(pane)
+		r.final_id, r.final = nil, nil
+	end
+
 	-- A to-do list omp saved: a `todo` result's details, or the data of its
 	-- `user_todo_edit` entry.
 	local function listed(details: any)
@@ -2296,40 +2352,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- Bytes before this point are unseen: the turn, its text, message,
 				-- prefix, question and tool calls may be from before the gap. Entries
 				-- after the gap rebuild them.
-				facts.turn = nil
-				facts.turn_at = nil
-				facts.text = nil
-				facts.stop = nil
-				facts.error = nil
-				facts.handoffs = nil
-				table.clear(hand_seen)
-				facts.turn_started = nil
-				facts.prompt_from = nil
-				facts.prompt_env = nil
-				facts.steers = nil
-				facts.task = nil
-				facts.re_question = nil
-				table.clear(memo.pending_hands)
-				facts.dialog = nil
-				memo.ask = nil
-				memo.tools = {}
-				memo.started = nil
-				memo.prompt = nil
-				reset_work(memo, nil, false)
-				memo.stream = { items = {}, omitted = 0, whole = false }
-				memo.say = nil
-				memo.say_at = nil
-				memo.needs_you = nil
-				memo.subs = {}
-				memo.final = nil
-				memo.full_text = nil
-				memo.final_id = nil
-				memo.final_at = nil
-				memo.stop = nil
+				forget()
 				memo.working = true
-				fold = new_fold()
 				reads[pane] = nil
-				posts[pane] = nil
 			end
 			if gap == "todo" or gap == "read" then
 				facts.progress = { done = 0, total = 0, unavailable = true }
@@ -2349,6 +2374,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- failure may no longer be the last turn's, so the card makes no claim.
 				if gap == "line" then facts.stop, facts.error = nil, nil end
 			end
+			continue
+		end
+		if entry.type == "reset_boundary" then
+			cleared()
 			continue
 		end
 		if entry.type == "custom" and entry.customType == "user_todo_edit" then
@@ -2614,6 +2643,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local id = entry.id
 				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)
 				facts.turn_at = at
+				facts.cleared = nil
 				local text = text_of(message.content)
 				memo.final = if text ~= "" then Progress.clip(text, C.LIMIT.full_text) else nil
 				memo.full = true

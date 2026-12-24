@@ -1678,6 +1678,9 @@ export type TurnFacts = {
 	-- The text of `turn` as written, cut at LIMIT.text. Cards take it over Tern's
 	-- last message, which can be a notice omp wrote when it resumed the session.
 	text: string?,
+	-- `/clear` (or a new session) and no turn since: Tern's last message is not
+	-- this conversation's, so the card takes none.
+	cleared: boolean?,
 	progress: Progress?,
 	tool: Tool?,
 	step: Step?,

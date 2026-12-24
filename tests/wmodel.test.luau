@@ -1210,4 +1210,9 @@ do
 	end
 end
 
+do
+	local row = find(build({ finished(1, NOW - 60, { last_message = "The old reply." }) }, { [1] = tf({ cleared = true }) }), 1)
+	check("after /clear the card takes no last message from Tern", row.text == nil, tostring(row.text))
+end
+
 T.done()

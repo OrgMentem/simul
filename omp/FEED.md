@@ -276,6 +276,11 @@ subagent or from inside another call (an eval cell) is not in the main
 session's messages: the tool opens the request then, with the time of the
 call, and only while the main session's turn works and that outer call still runs. The transcript fold reads the call the same way (`Transcript.needs_you`).
 
+After `/clear` (omp's `session_clear`, a `reset_boundary` entry) the writer
+replays from the boundary: the turn is empty until the next prompt, and the
+to-do list stays. An idle feed with no `turn.started_at` and no `turn.last`
+tells the reader to show no last message.
+
 `turn.hands` resets at the next prompt that starts a turn and stays after the turn finishes.
 Shell hands track shell calls. A failed shell result retracts the attempted
 sends. Inbox tool entries appear only after the message reaches the
@@ -367,8 +372,8 @@ detail and keeps that stream through same-revision heartbeats.
 
 `todo` is `null` until a `todo` tool result with valid details, or a
 `user_todo_edit` entry (omp's own change outside the tool: `/todo`,
-`tool.todo()` in eval), was seen. The writer keeps the list across prompts;
-the reader drops one whose tasks all
+`tool.todo()` in eval), was seen. The writer keeps the list across prompts and
+`/clear`; the reader drops one whose tasks all
 closed before `turn.started_at` (`todo.at < turn.started_at`,
 `Feed.stale_todo`), as `Transcript.parse` does at a prompt: it is the last
 turn's plan, not this turn's progress.

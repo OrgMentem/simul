@@ -78,11 +78,12 @@ printf '%s\n' "$S" "$XB" "$XA" > "$tmp/start.jsonl"
 reader "$tmp/start.jsonl" -1 - $big 65536 262144
 check "an ask call's start is a stub with its call id; another tool's start is left out" 'body_is "$XA_STUB"'
 
-# The user's to-do edit.
+# The user's to-do edit and /clear.
 TE='{"type":"custom","customType":"user_todo_edit","data":{"phases":[]},"id":"e1"}'
-printf '%s\n' "$S" "$TE" > "$tmp/edit.jsonl"
+RB='{"type":"reset_boundary","id":"b1","parentId":"e1"}'
+printf '%s\n' "$S" "$TE" "$RB" > "$tmp/edit.jsonl"
 reader "$tmp/edit.jsonl" -1 - $big 65536 262144
-check "a to-do edit passes whole" 'body_is "$TE"'
+check "a to-do edit passes whole, /clear as its type" 'body_is "$TE" "{\"type\":\"reset_boundary\"}"'
 { printf '%s\n' "$TE"; numbered 60; } > "$tmp/edit.jsonl"
 reader "$tmp/edit.jsonl" -1 - $big 65536 2000
 check "a cut read keeps the last to-do edit" '[ "$(head -n 1 "$tmp/body")" = "$TE" ]'

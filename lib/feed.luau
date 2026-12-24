@@ -657,6 +657,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		-- `turn.last.by_user`, `turn.last.error`): omp's own aborts, an older
 		-- writer's and every other stop give none.
 		text = if last then last.text else nil,
+		cleared = if last == nil and value.turn.started_at == nil and value.state == "idle" then true else nil,
 		stop = if last ~= nil and last.stop == "aborted" and last.by_user == true then "aborted"
 			elseif last ~= nil and last.stop == "error" then "error" else nil,
 		error = if last ~= nil and last.stop == "error" then Failure.text(last.error) else nil,

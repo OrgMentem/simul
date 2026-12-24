@@ -2840,13 +2840,24 @@ do
 	Transcript.forget(pane)
 end
 
--- parse: the user's to-do edit ----------------------------------------------
+-- parse: the user's to-do edit and /clear --------------------------------------
 
 do
 	local todo_line = lines_of(todo_basic)[10]
 	local edit = '{"type":"custom","customType":"user_todo_edit","data":{"phases":[{"name":"Work","tasks":[{"content":"One","status":"completed"}]}]},"id":"e1"}'
 	local edited = Transcript.parse(61, decode({ todo_line, edit }), nil, 100)
 	check("a user_todo_edit entry replaces the list", edited.progress ~= nil and edited.progress.total == 1 and edited.progress.done == 1, show(edited.progress))
+
+	local asked = '{"type":"message","id":"u1","message":{"role":"user","content":"Old prompt.","attribution":"user"}}'
+	local reply = '{"type":"message","id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"Which one?"}],"stopReason":"stop"}}'
+	local prev = Transcript.parse(62, decode({ asked, edit, reply }), nil, 100)
+	prev.reason = { kind = "asks", source = "rules" }
+	local facts = Transcript.parse(62, decode({ '{"type":"reset_boundary"}' }), prev, 101)
+	check("/clear empties the conversation and its reason", facts.turn == nil and facts.text == nil and facts.reason == nil
+		and facts.turn_started == nil and facts.cleared == true and Transcript.final_text(62) == nil and Transcript.finished(62), show(facts))
+	check("/clear keeps the to-do list", facts.progress ~= nil and facts.progress.total == 1 and Transcript.tasks(62) ~= nil)
+	local next_turn = Transcript.parse(62, decode({ asked }), facts, 102)
+	check("the next prompt ends the cleared mark", next_turn.cleared == nil)
 end
 
 T.done()

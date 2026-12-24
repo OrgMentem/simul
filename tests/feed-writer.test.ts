@@ -3142,6 +3142,18 @@ try {
 		emit("session_tree"); flush();
 		assert.equal(shownFeed().todo.progress.done, 2, "after a replay");
 	});
+	await regression("/clear empties the conversation and keeps the to-do list", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		message("user", "Plan it");
+		message("toolResult", "ok", { toolName: "todo", toolCallId: "todo-2", details: list("completed", "in_progress") });
+		message("assistant", [{ type: "text", text: "Which one do you want?" }], { stopReason: "stop" });
+		flush();
+		persist({ type: "reset_boundary" });
+		emit("session_clear"); flush();
+		const cleared = shownFeed();
+		assert.deepEqual([cleared.turn.prompt ?? null, cleared.turn.started_at, cleared.turn.last, cleared.todo?.progress.total], [null, null, null, 2]);
+	});
 	await regression("the size guard holds 61 440 bytes for wide prompts, answers, job commands and the catalog", async () => {
 		const wide = (n: number) => "界".repeat(n);
 		const read = () => fs.readFileSync(path.join(dir, "fixture.json"), "utf8");

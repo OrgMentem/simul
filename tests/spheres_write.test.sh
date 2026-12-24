@@ -130,7 +130,7 @@ check "two writers on the same read: one writes, the other is told the file chan
 # Prepare requests through the production Luau writer, then execute its real
 # lock/compare/rename script. The CLI has no filesystem API, so only IO is fake.
 mkdir -p "$tmp/lib"
-cp "$package/lib/spheres.luau" "$package/lib/spheres_file.luau" "$package/lib/ojson.luau" "$package/lib/once.luau" "$tmp/lib/"
+cp "$package/lib/spheres.luau" "$package/lib/spheres_file.luau" "$package/lib/ojson.luau" "$package/lib/once.luau" "$package/lib/trim.luau" "$tmp/lib/"
 cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
 local Spheres = require("./lib/spheres")

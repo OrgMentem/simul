@@ -189,20 +189,20 @@ old
 asked_again "$c/side"; primary /cases/main
 rm -rf "$root/facts"
 # A second list that fails keeps the facts from the first.
-printf '#!/bin/sh\n[ "$2 $3" = "%s worktree" ] && exit 1\nexec "%s" "$@"\n' "$(cd "$c/main" && pwd -P)" "$(command -v git)" > "$root/half"
+printf '#!/bin/sh\n[ "$6 $7" = "%s worktree" ] && exit 1\nexec "%s" "$@"\n' "$(cd "$c/main" && pwd -P)" "$(command -v git)" > "$root/half"
 mkdir "$root/partly"; program "$root/partly/git" < "$root/half"
 ask "$root/partly:$root/bin" "$c/side" "$c/main"
 jq -e '.gaps == ["Git checkout relationships"] and any(.repos[0].trees[]; .branch == "side")' "$root/asked" >/dev/null
 rm -rf "$root/facts"
 # So does the primary one when only the commit time is missing.
-printf '#!/bin/sh\n[ "$3" = show ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$root/half"
+printf '#!/bin/sh\n[ "$7" = show ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$root/half"
 mkdir "$root/timeless"; program "$root/timeless/git" < "$root/half"
 ask "$root/timeless:$root/bin" "$c/side" "$c/main"; primary /cases/main
 rm -rf "$root/facts"
 # Old facts from the linked one alone: asking again from there keeps the primary
 # that an answer without a time gave.
 ask "$PATH" "$c/side"; old
-printf '#!/bin/sh\n[ "$3" = show ] && [ ! -e "%s" ] && { : > "%s"; exit 1; }\nexec "%s" "$@"\n' "$root/once" "$root/once" "$(command -v git)" > "$root/half"
+printf '#!/bin/sh\n[ "$7" = show ] && [ ! -e "%s" ] && { : > "%s"; exit 1; }\nexec "%s" "$@"\n' "$root/once" "$root/once" "$(command -v git)" > "$root/half"
 mkdir "$root/first"; program "$root/first/git" < "$root/half"
 ask "$root/first:$root/bin" "$c/main" "$c/side"; primary /cases/main
 rm -rf "$root/facts"

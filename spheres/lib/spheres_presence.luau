@@ -9,7 +9,7 @@ local Ready = {}
 local function plugins(api, done)
 	local found, cli = pcall(require("./inspect").cli, api)
 	if not found then return done(nil) end
-	local ok = pcall(api.process.run, { cli or "tern", "plugin", "list", "--json" }, { timeout_ms = 2000 }, function(res)
+	local ok = pcall(api.process.run, { cli or "tern", "plugin", "list", "--json" }, { timeout_ms = 5000 }, function(res)
 		if res.status ~= 0 then return done(nil) end
 		local parsed, list = pcall(api.json.decode, res.stdout)
 		done(if parsed and type(list) == "table" and type(list.plugins) == "table" then list.plugins else nil)
@@ -96,7 +96,7 @@ local function locate(api, done)
 	if not found then return done("Cannot find the Tern command") end
 	if not api.fs.exists(source .. "/plugin.toml") then return done("This Simul has no Spheres folder") end
 	cli = cli or "tern"
-	local ok = pcall(api.process.run, { cli, "plugin", "dir" }, { timeout_ms = 2000 }, function(res)
+	local ok = pcall(api.process.run, { cli, "plugin", "dir" }, { timeout_ms = 5000 }, function(res)
 		local dir = res.status == 0 and last_line(res.stdout)
 		if not dir then return done("Cannot find Tern's plugin folder") end
 		if api.fs.exists(dir .. "/spheres.path") then return done("Spheres is linked: update its folder") end

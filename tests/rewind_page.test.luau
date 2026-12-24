@@ -842,6 +842,34 @@ do
 	RC.goings[7] = nil
 end
 
+-- A row another sender wrote carries its name and is no message of yours.
+do
+	local RC = require("../lib/rewind_card")
+	local rows, last = RC.rows({
+		{ id = "u1", k = "user", text = "start" },
+		{ id = "a1", k = "answer", text = "Started.", steps = 0, edits = 0 },
+		{ id = "m1", k = "user", text = "All done.", from = "LEAD: x" },
+		{ id = "a2", k = "answer", text = "Noted.", steps = 0, edits = 0 },
+	})
+	local ui, sent, log = harness()
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[#sent].id, gen = "", card = true, last = last, users = 1, earlier = 0, rows = rows }
+	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+	local ctx: any = { ui = ui, now = 100, list = { agents = { agent() } } }
+	local function shown(): string
+		return Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { { k = "div", p = { key = "main" }, c = {} } }) })
+	end
+	check("card: another sender's row shows its name", string.find(shown(), "LEAD: x", 1, true) ~= nil and last == "m1")
+	RewindPage.act(ui, "rwp-pick", "1", nil, log.hooks)
+	check("card: another sender's message is not counted as yours", string.find(shown(), "Takes out 1 message of yours", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-pick", "2", nil, log.hooks)
+	check("card: an answer before another sender's message is a point to rewind to",
+		string.find(shown(), "omp is here now", 1, true) == nil and string.find(shown(), "Keeps every message of yours", 1, true) ~= nil)
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	check("card: and Rewind here asks for it", sent[#sent].act == "rewind-to" and sent[#sent].payload.target == "a1")
+	RC.goings[7] = nil
+end
+
 -- The card keeps its lane while its rewind is open (RC.keep_lane) ---------------------
 
 do

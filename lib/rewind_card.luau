@@ -37,8 +37,10 @@ local RC = {}
 export type Row = {
 	id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, tail: number?, tail_edits: number?, at: number?,
 	tokens: number?,
+	-- A user row another agent or omp wrote: its sender's name. Nil for yours.
+	from: string?,
 }
--- `last`: the newest message of yours the outline holds ("" for none); a
+-- `last`: the newest user row (yours or not) the outline holds ("" for none); a
 -- rewind runs only while it is still omp's newest (RC.MOVED).
 export type Data = {
 	schema: number, at: number, pane: number, req: string, gen: string, card: boolean,
@@ -207,7 +209,7 @@ end
 
 -- The card's rows from an outline's (omp/simul-feed.ts OutlineRow): a
 -- compaction with a `before` gives its `before` row first. Also the newest
--- message of yours among them ("" for none).
+-- user row among them ("" for none).
 function RC.rows(raw: { any }): ({ Row }, string)
 	local rows: { Row } = {}
 	local last = ""
@@ -221,7 +223,7 @@ function RC.rows(raw: { any }): ({ Row }, string)
 		table.insert(rows, {
 			id = r.id, k = r.k, text = text, more = r.more == true or nil,
 			steps = tonumber(r.steps), edits = tonumber(r.edits), tail = tonumber(r.tail), tail_edits = tonumber(r.tail_edits), at = tonumber(r.at),
-			tokens = tonumber(r.tokens),
+			tokens = tonumber(r.tokens), from = if type(r.from) == "string" then r.from else nil,
 		})
 	end
 	return rows, last
@@ -300,10 +302,11 @@ local function newest(data: Data): number?
 	return nil
 end
 
-type Takes = { messages: number, steps: number, edits: number }
+-- `others`: messages another agent or omp wrote, which are not yours.
+type Takes = { messages: number, others: number, steps: number, edits: number }
 
 local function takes_of(data: Data, pick: number): Takes
-	local t: Takes = { messages = 0, steps = 0, edits = 0 }
+	local t: Takes = { messages = 0, others = 0, steps = 0, edits = 0 }
 	local picked = data.rows[pick]
 	if picked.k == "answer" then
 		t.steps, t.edits = picked.tail or 0, picked.tail_edits or 0
@@ -311,7 +314,7 @@ local function takes_of(data: Data, pick: number): Takes
 	for i = pick, #data.rows do
 		local row = data.rows[i]
 		if row.k == "user" then
-			t.messages += 1
+			if row.from == nil then t.messages += 1 else t.others += 1 end
 		elseif row.k == "answer" and i > pick then
 			t.steps += row.steps or 0
 			t.edits += row.edits or 0
@@ -327,7 +330,7 @@ end
 local function idle_pick(data: Data, pick: number, agent: C.Agent?): boolean
 	if agent ~= nil and agent.state == "working" then return false end
 	local t = takes_of(data, pick)
-	return t.messages == 0 and t.steps == 0 and data.rows[pick].k ~= "before"
+	return t.messages == 0 and t.others == 0 and t.steps == 0 and data.rows[pick].k ~= "before"
 end
 
 -- The Undo of a rewind from the card, per pane, from when it went (`at`,
@@ -364,7 +367,8 @@ local function mark_of(i: number, pick: number?): string?
 end
 
 -- One row: your message in omp's own node kind and role, so Tern's omp
--- styles draw it as omp does; omp's answer as Markdown. `cut`, on the
+-- styles draw it as omp does; another sender's as the card shows its prompt
+-- (lib/v_prompt.luau), with the name; omp's answer as Markdown. `cut`, on the
 -- picked row: the line where the rewind cuts, over a message of yours (it
 -- goes, and comes back to the field) and under an answer (it stays), so
 -- the pick's reveal shows it too.
@@ -374,9 +378,17 @@ local function outline_row(row: Row, i: number, pick: number?, cut: any?): any
 	if row.k == "user" then
 		local kids: { any } = {}
 		if cut ~= nil then table.insert(kids, cut) end
-		table.insert(kids, U.node("card", { key = "c", role = "omp.user", tone = "user", mark = mark, actions = act }, {
-			U.node("md", { key = "m", text = row.text or "" }), U.picture_wake(row.text or ""),
-		}))
+		local md, wake = U.node("md", { key = "m", text = row.text or "" }), U.picture_wake(row.text or "")
+		if row.from == nil then
+			table.insert(kids, U.node("card", { key = "c", role = "omp.user", tone = "user", mark = mark, actions = act }, { md, wake }))
+		else
+			table.insert(kids, U.el("div", { key = "c", class = "ar-prompt is-agent" .. (if mark then " is-" .. mark else ""), actions = act }, {
+				U.div("ar-prompt-b", { md, wake }, "b"),
+				U.el("span", { key = "meta", class = "ar-prompt-meta" }, {
+					U.el("span", { key = "who", class = "ar-prompt-who", title = row.from, text = row.from }),
+				}),
+			}))
+		end
 		return U.div("ar-rwc-item", kids, "r" .. i)
 	elseif row.k == "answer" then
 		local kids: { any } = {}

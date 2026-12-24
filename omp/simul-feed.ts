@@ -579,7 +579,8 @@ function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: 
 }
 // The outline file (`<session>.outline`): the branch as you see it on Simul's
 // rewind page, your messages and omp's final answers, oldest first. A turn
-// starts at each user message; entries before the first one form a turn with
+// starts at each user message (another agent's too: its row names it in
+// `from`, and it is not one of yours); entries before the first one form a turn with
 // no user row. Each turn gives its user row, then one answer row: the last
 // assistant message with text (or, when the turn only ran tools, its last
 // assistant message with no text). A compaction splits its turn where it
@@ -597,7 +598,7 @@ const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: tr
 // An answer row's `tail` and `tail_edits`: the steps (and edits among them)
 // from that answer's own tool calls on, which a rewind to it takes out.
 export type OutlineRow =
-	| { id: string; k: "user"; text: string; at: number | null }
+	| { id: string; k: "user"; text: string; from?: string; at: number | null }
 	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; tail?: number; tail_edits?: number; at: number | null }
 	| { id: string; k: "compaction"; text: string; before?: string; tokens?: number };
 // The file's object less `at`, which the writer adds.
@@ -605,6 +606,27 @@ export type Outline = { schema: 1; session_id: string; leaf: string | null; user
 
 function isUserEntry(entry: Obj | undefined): boolean {
 	return entry?.type === "message" && obj(entry.message)?.role === "user";
+}
+
+// Who wrote a user-role message that is not yours, and its words: the sender
+// its Simul envelope names (without the transport, lib/transcript.luau
+// message_body), else the agent or omp that injected it. Undefined for yours.
+function otherSender(message: Obj | undefined): { from: string; text: string } | undefined {
+	const text = partsText(message?.content);
+	const env = promptEnv(text);
+	if (env === undefined) {
+		if (message?.attribution === "agent") return { from: "Agent", text };
+		return message?.synthetic === true ? { from: "omp", text } : undefined;
+	}
+	const newline = text.indexOf("\n");
+	let body = newline < 0 ? "" : text.slice(newline + 1);
+	const open = /^<simul-message [^\n]*>\n[^\n]*\n\n/.exec(body);
+	if (open !== null) {
+		body = body.slice(open[0].length);
+		const close = body.lastIndexOf("\n</simul-message>");
+		if (close >= 0) body = body.slice(0, close);
+	}
+	return { from: NON_WS.test(env.from_title) ? env.from_title : `Pane ${env.from_pane}`, text: body };
 }
 
 // The text parts of a message's content, joined; a string content is its text.
@@ -632,9 +654,16 @@ function entryAt(entry: Obj): number | null {
 }
 
 export function outlineOf(branch: readonly unknown[], sessionId: string): Outline {
+	// Every user-role message starts a turn; `users` counts only yours.
+	let starts = 0;
 	let users = 0;
-	for (const item of branch) if (isUserEntry(obj(item))) users += 1;
-	const earlier = Math.max(0, users - OUTLINE_TURNS);
+	for (const item of branch) {
+		const entry = obj(item);
+		if (!isUserEntry(entry)) continue;
+		starts += 1;
+		if (otherSender(obj(entry?.message)) === undefined) users += 1;
+	}
+	const earlier = Math.max(0, starts - OUTLINE_TURNS);
 	// Each turn's rows and their JSON bytes (a comma each), for the size cap.
 	const turns: Array<{ rows: OutlineRow[]; bytes: number }> = [];
 	let rows: OutlineRow[] = [];
@@ -704,7 +733,9 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 			if (!kept) continue;
 			endTurn();
 			const id = str(entry.id);
-			if (id !== null) rows.push({ id, k: "user", text: clip(partsText(obj(entry.message)?.content), OUTLINE_TEXT), at: entryAt(entry) });
+			const other = otherSender(obj(entry.message));
+			const text = clip(other?.text ?? partsText(obj(entry.message)?.content), OUTLINE_TEXT);
+			if (id !== null) rows.push({ id, k: "user", text, ...(other === undefined ? {} : { from: other.from }), at: entryAt(entry) });
 			continue;
 		}
 		if (!kept) continue;
@@ -5750,7 +5781,8 @@ export default function simulFeed(pi: FeedApi) {
 	// Simul's rewind (REWIND_CHORD): move the branch to an entry its card
 	// lists, or back to where the last rewind left (Undo).
 	let undo: RewindUndo | undefined;
-	// The newest message of yours on the branch (its id), "" for none.
+	// The newest user-role message on the branch (its id), "" for none: yours
+	// or another sender's, as the card shows both and its `last` names it.
 	const newestUser = (branch: readonly unknown[]): string => {
 		for (let i = branch.length - 1; i >= 0; i -= 1) {
 			const entry = obj(branch[i]);
@@ -5766,7 +5798,7 @@ export default function simulFeed(pi: FeedApi) {
 		const back = request.undo === true;
 		let target: string;
 		let entry: Obj | undefined;
-		// The card showed the branch up to its newest message of yours
+		// The card showed the branch up to its newest user-role message
 		// (`last`): a message since then (a turn it never showed, a prompt
 		// sent while a stopped turn winds down) would go too, unseen. omp
 		// drops its queue when it moves the branch, as its own page refuses.
@@ -5829,7 +5861,11 @@ export default function simulFeed(pi: FeedApi) {
 			undo = undefined;
 			return { ok: true, leaf: now, undo: true };
 		}
-		const gave = isUserEntry(entry) ? partsText(obj(entry?.message)?.content) : undefined;
+		// Only a message of yours comes back. omp itself puts any user-role
+		// message in an empty composer: another sender's leaves it.
+		const mine = isUserEntry(entry) && otherSender(obj(entry?.message)) === undefined;
+		if (!mine && isUserEntry(entry) && !kept) ctx.ui?.setEditorText?.("");
+		const gave = mine ? partsText(obj(entry?.message)?.content) : undefined;
 		// omp 19.7 fills an empty composer itself; an older omp may not.
 		if (gave !== undefined && !kept && !NON_WS.test(ctx.ui?.getEditorText?.() ?? "")) ctx.ui?.setEditorText?.(gave);
 		undo = leaf === null ? undefined : { session: sessionId, nonce, from: leaf, to: now, gave: kept ? null : gave ?? null };

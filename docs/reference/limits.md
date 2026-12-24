@@ -465,9 +465,10 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   card then says after 6 seconds that omp did not answer. In omp, `alt+z`
   does nothing else, and it does nothing without a rewind that Simul asked
   for in the last 4 seconds.
-- **Rewind here** runs only while your newest message in omp is still the
-  one the card shows, also after omp stops a working turn for it. After a
-  message the card did not show, it says so and reads the session again.
+- **Rewind here** runs only while the newest message to the agent, yours or
+  another agent's, is still the one the card shows, also after omp stops a
+  working turn for it. After a message the card did not show, it says so and
+  reads the session again.
   With messages in omp's queue it does not run. While one rewind is on its
   way, the card starts no other.
 - A rewind from the card asks omp no question about a summary of the

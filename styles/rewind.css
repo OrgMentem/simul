@@ -132,6 +132,9 @@
 		& .sf-card[data-role='omp.user'][data-mark='pick'] { outline: none; }
 		& .sf-card[data-mark='pick'] > .sf-card-body { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
 		& [data-mark='drop'], & .is-drop { opacity: 0.5; }
+		/* Another sender's message, as the card draws its prompt. */
+		& .ar-prompt.is-agent { cursor: pointer; }
+		& .ar-prompt.is-pick > .ar-prompt-b { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
 	}
 	& .ar-rwc-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 	& .ar-rwc-answer > .sf-md { padding: 2px 4px; border-radius: 10px; cursor: pointer; }

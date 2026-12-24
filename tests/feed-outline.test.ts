@@ -37,6 +37,7 @@ const timers = new Map<number, { fn: () => void; ms: number }>();
 let serial = 0;
 const notes: Array<[string, string | undefined]> = [];
 let editor = "";
+let ompFills = false;
 let idle = true;
 let queued = false;
 // What happens in omp while a stopped turn winds down (`waitForIdle`).
@@ -65,6 +66,9 @@ const ctx = {
 			leaf = entry.parentId;
 		}
 		branch = trail;
+		// omp itself puts a rewound user message in an empty composer.
+		const message = target.message as { role?: string; content?: unknown } | undefined;
+		if (ompFills && message?.role === "user" && !editor.trim()) editor = String(message.content);
 		return { cancelled: false };
 	},
 	setTimeout(fn: () => void, ms: number) { const id = ++serial; timers.set(id, { fn, ms }); return id; },
@@ -204,6 +208,27 @@ try {
 	assert.equal(outline.rows[0].id, `u${outline.earlier}`);
 	console.log("ok   outline: the 60-turn cap and the byte cap move the first row on and count `earlier`");
 
+	// A message another agent or omp wrote is no message of yours: its row
+	// names the sender and holds the words without the transport.
+	const envelope = (title: string) => `[simul_message id: m1; from: 7; title: ${title}; reply: no; re: -]\n<simul-message from-pane="7" kind="report">\nThe result of the agent in pane 7, not from the user.\n\nAll done.\n</simul-message>`;
+	const sent = (id: string, content: string, extra: Record<string, unknown>) => ({ type: "message", id, message: { role: "user", content, ...extra } });
+	const others = outlineOf([
+		sent("m0", "start", { attribution: "user" }),
+		sent("m1", envelope("LEAD: x"), { attribution: "agent" }),
+		sent("m2", envelope(""), { attribution: "user", steering: true }),
+		sent("m3", "no envelope", { attribution: "agent" }),
+		sent("m4", "go on", { synthetic: true }),
+	], "outline");
+	assert.equal(others.users, 1);
+	assert.deepEqual(others.rows.map(row => [row.id, (row as { from?: string }).from, row.text]), [
+		["m0", undefined, "start"],
+		["m1", "LEAD: x", "All done."],
+		["m2", "Pane 7", "All done."],
+		["m3", "Agent", "no envelope"],
+		["m4", "omp", "go on"],
+	]);
+	console.log("ok   outline: another sender's message names it, without the transport, and is not counted as yours");
+
 	// The writer: beside the feed file, debounced, skipped when unchanged.
 	branch = [];
 	user("first");
@@ -310,6 +335,17 @@ try {
 	answer = await ask({ target: user([text("look"), { type: "image", data: "", mimeType: "image/png" }]) });
 	assert.deepEqual([answer.ok, answer.gave, answer.attached], [true, "look", true]);
 	console.log("ok   shortcut: a message with an image says so in the answer");
+
+	// A rewind to another sender's message gives the composer nothing, also
+	// where omp itself put the message there.
+	editor = "";
+	ompFills = true;
+	const report = add({ type: "message", message: { role: "user", content: envelope("W"), attribution: "agent" } });
+	assistant([text("noted")]);
+	answer = await ask({ target: report, last: report });
+	assert.deepEqual([answer.ok, answer.gave, answer.kept, editor], [true, undefined, undefined, ""]);
+	ompFills = false;
+	console.log("ok   shortcut: a rewind to another sender's message leaves the composer empty");
 
 	handlers.get("session_shutdown")!({}, ctx);
 	assert.ok(!fs.existsSync(outlinePath), "the outline goes with the feed file");

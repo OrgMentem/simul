@@ -100,9 +100,11 @@ With omp, the rewind button beside the time under the prompt (or `w`) turns
 the card into a rewind. The card's text shows your messages and omp's final
 answer of each turn, with how many steps and file edits each turn took; no
 thinking and no tool cards, so it opens at once on a long session. It holds
-the newest 60 turns, the ones from before a compaction too. One row of
-controls takes the place of the reply field. While the rewind is open, the
-card stays in its lane, also when a crew's workers start or stop. After you
+the newest 60 turns, the ones from before a compaction too. A message from
+another agent shows on the left with its sender's name. It is not counted as
+yours, and a rewind to it puts nothing in omp's composer or the reply field.
+One row of controls takes the place of
+the reply field. While the rewind is open, the card stays in its lane, also when a crew's workers start or stop. After you
 answer or cancel a question, the button is beside the time under your answers.
 
 When Tern has hibernated the agent, the rewind wakes it first and shows your

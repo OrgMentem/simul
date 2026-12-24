@@ -1071,6 +1071,13 @@ for case_ in "200:{\"open_pr_counter\":2,\"open_issues_count\":4}:0" "404:{}:0" 
 	esac
 done
 
+# Any other answer that holds no counts is a failed read too: a redirect, a
+# refused request, or a 2xx with an empty or another body.
+for case_ in "301:" "307:" "400:{}" "408:" "200:" "200:{}" "204:"; do
+	out=$(CURL_CODE=${case_%%:*} CURL_BODY=${case_#*:} forge_run "$fj_repo")
+	forge_is "Forgejo ${case_%%:*} with no counts (${case_#*:}): the folder is named failed" ".forge == {} and .forge_failed == [\"$fj_repo\"]"
+done
+
 out=$(CURL_LISTS=1 forge_run "$fj_repo")
 forge_is 'Forgejo asks for recent updates and returns issue and PR lists with page links, alongside counts' '
 	.forge_failed == [] and (.forge[$d] | .pr == 2 and .is == 4 and .prs == [

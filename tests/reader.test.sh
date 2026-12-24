@@ -193,6 +193,14 @@ printf '%s\n' "$LONG" "$OPEN" > "$f"
 reader "$f" -1 - $big 700 262144
 check "hidden provider data: a line still over the cap or not whole is cut as before" 'body_is "$(printf %s "$LONG" | head -c 701)" "$(printf %s "$OPEN" | head -c 701)"'
 
+# Lines of very many quotes: the reader takes that data out only until the
+# read has split 300,000 of them, then cuts as before.
+quotes=$(head -c 55000 /dev/zero | tr '\0' q | sed 's/q/"",/g')
+MANY=$(reply '['"$quotes"'0]' null null)
+printf '%s\n' "$MANY" "$MANY" "$MANY" > "$f"
+reader "$f" -1 - $big 700 262144
+check "hidden provider data: the quote limit counts over the whole read" 'body_is "$BARE" "$BARE" "$(printf %s "$MANY" 2>/dev/null | head -c 701)"'
+
 # Over the output cap: the newest candidates, and the last todo result in front.
 { printf '%s\n' "$T"; numbered 60; } > "$f"
 reader "$f" -1 - $big 65536 1000

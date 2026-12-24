@@ -211,13 +211,15 @@ index($0, "{\"type\":\"custom\",\"customType\":\"provider_refusal\"") == 1 {
 # that is not one whole object, or that stays over the cap, comes back as it
 # is. The line is split at its quotes: after an odd number of backslashes a
 # quote is part of a string, else it opens or closes one. Only the pieces
-# outside strings, short in real entries, are read a character at a time, and
-# a line of very many quotes is left alone, so one line stays within the
-# read time. (No `gsub` over the line: macOS awk takes quadratic time for
+# outside strings, short in real entries, are read a character at a time.
+# `spent` counts the quotes over the whole read: past the limit the lines are
+# left alone, so the read stays within its time. (No `gsub` over the line: macOS awk takes quadratic time for
 # many matches.) `path[d]` is the key that opened depth d.
 function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, cuts, k, size, out, done, str, more, value) {
+  if (spent > 300000) return line
   n = split(line, seg, "\"")
-  if (n > 200000) return line
+  spent += n
+  if (spent > 300000) return line
   at = 1; d = 0; cuts = 0; done = -1; size = length(line)
   for (i = 1; i <= n; i++) {
     s = seg[i]; len = length(s)

@@ -113,6 +113,7 @@ type Roster = {
 	-- A layer whose sheet opened or changed (lib/v_layer_sheet.luau): the
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
+	project_lines: { any }?, -- the projects view's lines at the last list, by file or pane (`repair_projects`)
 	ask_shown: string?, -- where the dialog keys' cursor was last scrolled to
 	command_role: string?, -- the last rendered dock's scope for Tern's palette
 	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
@@ -1131,8 +1132,9 @@ end
 
 -- The list changed ---------------------------------------------------------------------------
 
--- The card nearest to `gone` among `current`, by the order `prev` had.
-local function nearest(prev: { number }, gone: number, current: { number }): number?
+-- The card (or projects line) nearest to `gone` among `current`, by the order
+-- `prev` had.
+local function nearest<K>(prev: { K }, gone: K, current: { K }): K?
 	if #current == 0 then
 		return nil
 	end
@@ -1142,11 +1144,11 @@ local function nearest(prev: { number }, gone: number, current: { number }): num
 	end
 	for step = 1, #prev do
 		local after = prev[at + step]
-		if after ~= nil and contains(current, after) then
+		if after ~= nil and table.find(current, after) ~= nil then
 			return after
 		end
 		local before = prev[at - step]
-		if before ~= nil and contains(current, before) then
+		if before ~= nil and table.find(current, before) ~= nil then
 			return before
 		end
 	end
@@ -1257,15 +1259,22 @@ local function repair_projects(roster: Roster)
 	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
 	if Search.Focus.keep_project(roster) then return end
 	local order = Projects.order(ctx_of(roster))
-	local pane, file = ui.cursor.projects, ui.cursor_file
+	local held: any = ui.cursor_file or ui.cursor.projects
+	local lines: { any } = {}
 	for _, entry in order do
-		if (file ~= nil and entry.file == file) or (file == nil and pane ~= nil and entry.pane == pane) then
-			return
-		end
+		table.insert(lines, entry.file or entry.pane)
 	end
-	local first = order[1]
-	ui.cursor_file = if first ~= nil then first.file else nil
-	set_cursor(ui, "projects", if first ~= nil then first.pane else nil)
+	local prev = roster.project_lines or {}
+	roster.project_lines = lines
+	if held ~= nil and table.find(lines, held) ~= nil then
+		return
+	end
+	-- The line left: its nearest one takes the cursor, as in a lane (`repair`),
+	-- so a second `x` never closes an agent at the other end of the view.
+	local near = if held ~= nil then nearest(prev, held, lines) else nil
+	local to = order[if near ~= nil then table.find(lines, near) or 1 else 1]
+	ui.cursor_file = if to ~= nil then to.file else nil
+	set_cursor(ui, "projects", if to ~= nil then to.pane else nil)
 end
 
 local function derive_search(roster: Roster, prepare_folders: boolean?)

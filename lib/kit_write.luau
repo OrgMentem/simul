@@ -3214,10 +3214,10 @@ function Write.secret_key(st)
 	return status and status.key
 end
 
--- Why this host cannot write a secret: an old tool, or a classic age key.
+-- Why this host cannot write a secret (an old tool, a classic age key), or why the status itself was refused.
 function Write.secret_problem(st)
-	local status = st.secrets and st.secrets.status
-	return status and status.problem
+	local sec = st.secrets
+	return sec and (sec.error or sec.status and sec.status.problem)
 end
 
 -- Detector findings of the status: by file and line, or all of an MCP server.

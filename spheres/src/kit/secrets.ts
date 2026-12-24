@@ -14,7 +14,7 @@ import { save } from "./journal";
 import { authorize, ConsentRequired, type LocalState } from "./owners/index";
 import { checkHostOwners } from "./scan-owners";
 import { ruleSecrets, secretValue } from "./rule-secrets";
-import { checkSecretStep, extractArg, keychainExists, mac, PlaintextSecret, seal, secretRefuse, sops, toolBinary, toolProblem, type Field, type Keychain, type SecretStep } from "./secret-steps";
+import { checkSecretStep, extractArg, keychainExists, mac, PlaintextSecret, seal, SecretRefusal, secretRefuse, sops, toolBinary, toolProblem, type Field, type Keychain, type SecretStep } from "./secret-steps";
 import { unavailableServers } from "./devbox-unavailable";
 
 export interface ItemRef { path: string; server: string; in: "env" | "headers"; key: string }
@@ -126,7 +126,8 @@ function configRecipients(text: string): string[] {
 	try { data = Bun.YAML.parse(text); } catch { /* refused below */ }
 	const rules = isMap(data) && Array.isArray(data.creation_rules) ? data.creation_rules : [];
 	const rule = rules.length === 1 && isMap(rules[0]) ? rules[0] : undefined;
-	if (!rule || typeof rule.age !== "string") secretRefuse("changed", "Kit cannot read the recipients in .sops.yaml", "Open in editor");
+	// sops uses `key_groups` over `age`, so a rule with both could hold a recipient that Kit does not see.
+	if (!rule || typeof rule.age !== "string" || rule.key_groups !== undefined) secretRefuse("changed", "Kit cannot read the recipients in .sops.yaml", "Open in editor");
 	return rule.age.split(",").map(r => r.trim()).filter(Boolean);
 }
 /** sops mixes classic and post-quantum recipients without a warning, so Kit refuses a file that has a classic one. */
@@ -245,14 +246,14 @@ function readCache(file: string): Cache {
 /** Whether this host can decrypt each name. One `sops -d --extract` per name, value to /dev/null, cached by mtime. */
 export function checkNames(files: SecretFiles, store: string, key: string, names?: string[]) {
 	const result = new Map<string, Readable>();
-	const keyInfo = stat(key), storeInfo = stat(store), usable = !toolProblem("sops");
+	const keyInfo = stat(key), storeInfo = stat(store), bin = Bun.which("sops");
 	const present = storeInfo?.isFile() ? storeNames(readText(store)) : [];
 	const cache = readCache(files.cache);
 	const stamp = storeInfo && keyInfo ? `${storeInfo.mtimeNs}:${storeInfo.size}:${keyInfo.mtimeNs}:${keyInfo.size}` : "";
 	const entry = cache.stores[store]?.stamp === stamp ? cache.stores[store] : { stamp, names: {} };
 	let dirty = cache.stores[store] !== entry;
 	for (const name of names ?? present) {
-		const reason: Reason | undefined = !keyInfo ? "no-key" : !usable ? "no-sops" : !storeInfo ? "no-store" : !present.includes(name) ? "missing-name" : undefined;
+		const reason: Reason | undefined = !keyInfo ? "no-key" : !bin || !Object.hasOwn(entry.names, name) && toolProblem("sops") ? "no-sops" : !storeInfo ? "no-store" : !present.includes(name) ? "missing-name" : undefined;
 		if (reason) { result.set(name, { state: "not-readable", reason }); continue; }
 		if (!Object.hasOwn(entry.names, name)) {
 			entry.names[name] = sops(key, ["-d", "--extract", extractArg(name), store], { stdout: "ignore", quiet: true }).ok;
@@ -348,7 +349,6 @@ function referenceState(files: SecretFiles, ref: Reference) {
 export function secretStatus(ctx: LocalState, mcpFiles: string[]) {
 	const files = secretFiles(ctx), key = keyView(files);
 	const config = current(files.config), store = current(files.store);
-	const recipients = store !== null ? storeRecipients(store) : config !== null ? configRecipients(config) : [];
 	const items: (ItemRef & { state: string; reason?: Reason; name?: string; keychain?: Keychain })[] = [];
 	const findings: Finding[] = [];
 	for (const file of new Set(mcpFiles)) {
@@ -378,8 +378,18 @@ export function secretStatus(ctx: LocalState, mcpFiles: string[]) {
 	}
 	const classic = key.recipient !== null && !RECIPIENT.test(key.recipient);
 	const sopsProblem = toolProblem("sops"), ageProblem = toolProblem("age-keygen") ?? toolProblem("age");
+	// A `.sops.yaml` that Kit cannot read stops writes only: the states and findings below still read.
+	let recipients: string[] = [], fileProblem: string | undefined;
+	try {
+		recipients = store !== null ? storeRecipients(store) : config !== null ? configRecipients(config) : [];
+		fileProblem = classicIn(config, store);
+	} catch (error) {
+		if (!(error instanceof SecretRefusal)) throw error;
+		if (store !== null) recipients = storeRecipients(store);
+		fileProblem = error.message;
+	}
 	// The first thing that stops a secret write on this host.
-	const problem = sopsProblem ?? ageProblem ?? (classic ? classicKey(files.key) : classicIn(config, store));
+	const problem = sopsProblem ?? ageProblem ?? (classic ? classicKey(files.key) : fileProblem);
 	return {
 		// A classic key has no recipient that another host can add.
 		key: classic ? { ...key, recipient: null } : key, tools: { sops: !sopsProblem, age: !ageProblem }, ...(problem && { problem }),

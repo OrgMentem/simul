@@ -66,7 +66,9 @@ export function toolProblem(tool: Tool): string | undefined {
 		// sops asks the network for a newer release unless told not to.
 		const out = Bun.spawnSync([bin, "--version", ...(tool === "sops" ? ["--disable-version-check"] : [])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
 		const found = out.success ? /(\d+)\.(\d+)/.exec(out.stdout.toString()) : null;
-		current.set(bin, ok = !!found && (Number(found[1]) > major || Number(found[1]) === major && Number(found[2]) >= minor));
+		// A run that fails or takes too long, or a build without a version number, says nothing about its age.
+		if (!found) return `Kit cannot read the version of ${name} on this host; it needs ${major}.${minor} or later`;
+		current.set(bin, ok = Number(found[1]) > major || Number(found[1]) === major && Number(found[2]) >= minor);
 	}
 	if (!ok) return `${name} on this host is older than ${major}.${minor}: update ${name}`;
 }

@@ -3439,6 +3439,13 @@ do
 	table.clear(calls)
 	Kit.leave(page)
 	check("leaving Kit drops the secret status and any open form", page.secrets == nil)
+
+	open_page(page, nil, calls)
+	while calls[1] and verb() ~= "status" do reply(servers()) end
+	reply({ version = 1, refused = "Fixture: the key file is not private", code = "no-key" })
+	Kit.progress(page)
+	Kit.act(page, "kit-row", page.stamp .. ":" .. #raw.items)
+	check("a refused secret status shows its reason on an MCP item", has(View.body(page, nil, wide), "Fixture: the key file is not private"))
 end
 
 do

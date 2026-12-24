@@ -415,6 +415,31 @@ test.skipIf(!tools)(`Kit refuses a classic age key and classic recipients${toolN
 	} finally { h.close(); }
 });
 
+test.skipIf(!tools)(`A .sops.yaml that Kit cannot read stops writes, not the status${toolNote}`, () => {
+	const h = harness();
+	try {
+		const ours = h.ok(["secret", "init-key", "-"], {}).key.recipient;
+		const { draft } = h.ok(["secret", "store", "-"], { name: "one", value: "a-value" });
+		h.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(h.ok(["secret", "check", "-"], {}).names).toEqual([{ name: "one", state: "set" }]);
+		const classic = classicKey(h.f.rel("classic.txt"));
+		for (const config of [
+			`creation_rules:\n  - age: ${ours}\n  - age: ${ours}\n`,
+			// sops uses the groups, and so the classic key, over the post-quantum `age`.
+			`creation_rules:\n  - age: ${ours}\n    key_groups:\n      - age: [${classic}, ${ours}]\n`,
+		]) {
+			write(h.config, config);
+			const status = h.ok(["secret", "status", "-"], {});
+			expect(status.problem).toContain(".sops.yaml");
+			expect(status.findings).toContainEqual(expect.objectContaining({ path: h.mcp, key: "GITHUB_TOKEN" }));
+			h.refused(["secret", "store", "-"], { name: "two", value: "b-value" }, "changed");
+		}
+		// A name that Kit already read needs no new run of sops, so a version run that fails changes nothing.
+		fs.writeFileSync(h.f.rel("shims/sops"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+		expect(h.ok(["secret", "check", "-"], {}).names).toEqual([{ name: "one", state: "set" }]);
+	} finally { h.close(); }
+});
+
 test("An age or sops too old for post-quantum keys counts as not installed", () => {
 	const h = harness();
 	try {
@@ -428,6 +453,10 @@ test("An age or sops too old for post-quantum keys counts as not installed", () 
 		expect(run(["secret", "status", "-"], {})).toMatchObject({ tools: { sops: false, age: false }, problem: expect.stringContaining("update sops") });
 		expect(run(["secret", "init-key", "-"], {})).toMatchObject({ code: "no-age", refused: expect.stringContaining("update age") });
 		expect(fs.existsSync(h.f.rel("state/simul/kit-age.txt"))).toBe(false);
+
+		// A tool that gives no version number is not called old.
+		fs.writeFileSync(path.join(old, "age-keygen"), "#!/bin/sh\necho '(devel)'\n", { mode: 0o755 });
+		expect(run(["secret", "init-key", "-"], {}).refused).toContain("cannot read the version of age");
 	} finally { h.close(); }
 });
 

@@ -43,6 +43,12 @@ function Pane.is_agent(model: string?, last_message: string?, program: string?):
 		or (program ~= nil and AGENT_PROGRAMS[program] == true)
 end
 
+-- Whether `program` is a known agent other than omp. Any other word of a
+-- command line (`fg`, a wrapper, an alias) can still have started omp.
+function Pane.other_agent(program: string?): boolean
+	return program ~= nil and program ~= "omp" and AGENT_PROGRAMS[program] == true
+end
+
 -- Both separators count, so Windows paths (`C:\work\repo`) split too.
 function Pane.basename(path: string): string
 	return string.match(path, "([^/\\]+)[/\\]*$") or path

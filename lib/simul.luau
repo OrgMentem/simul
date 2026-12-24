@@ -274,6 +274,7 @@ export type Counts = { working: number, waiting: number, idle: number }
 local RANK: { [string]: number } = { waiting_input = 1, working = 2, idle = 3, exited = 4, parked = 5 }
 
 simul.is_agent = Pane.is_agent
+simul.other_agent = Pane.other_agent
 
 -- How many agents are working, waiting for input and idle. Exited agents and
 -- states this version does not know are not counted. Only `state` counts, so

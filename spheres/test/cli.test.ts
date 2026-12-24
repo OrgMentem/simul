@@ -83,6 +83,16 @@ test("import merges a null-root sphere by its first folder and keeps its numeric
 	}]);
 }));
 
+test("doctor says that omp does not run, with its error", () => scratch(async (dir, _file, env) => {
+	const omp = path.join(dir, "bin", "omp");
+	fs.mkdirSync(path.dirname(omp), { recursive: true });
+	fs.writeFileSync(omp, "#!/bin/sh\necho 'error: cannot load native addon' >&2\nexit 1\n", { mode: 0o755 });
+	const result = Bun.spawnSync([cli, "doctor", "--timeout", "1", "--tmp", dir], { env: { ...env, PATH: `${path.dirname(omp)}:${env.PATH}` } });
+	expect(result.exitCode).toBe(1);
+	expect(result.stdout.toString()).toContain("error: cannot load native addon\nFAIL: omp does not run");
+	expect(result.stdout.toString()).not.toContain("launch 1");
+}));
+
 test("CLI readers write parser problems only to stderr", () => scratch(async (dir, file, env) => {
 	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "source", projects_folder: dir, allow: "allow", deny: "deny" }] }));
 	for (const args of [["which", dir, "--json"], ["explain", dir], ["list", "--json"], ["focus", "get", "--json"]]) {

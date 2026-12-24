@@ -267,7 +267,12 @@ async function cmdDoctor(args: string[]): Promise<number> {
 	if (!fs.existsSync(extension)) throw new Usage(`no extension file: ${extension}`);
 	const omp = Bun.which("omp");
 	if (!omp) throw new Usage("omp is not on PATH");
-	console.log(`doctor: ${omp} (${Bun.spawnSync([omp, "--version"]).stdout.toString().trim()}), extension ${path.resolve(extension)}`);
+	const version = Bun.spawnSync([omp, "--version"]);
+	if (!version.success) {
+		console.log(`${version.stderr.toString().trim()}\nFAIL: omp does not run: ${omp}`);
+		return 1;
+	}
+	console.log(`doctor: ${omp} (${version.stdout.toString().trim()}), extension ${path.resolve(extension)}`);
 	const r = await doctor({
 		extension,
 		observer: path.join(import.meta.dir, "..", "spheres", "probes", "observer.ts"),

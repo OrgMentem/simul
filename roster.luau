@@ -1671,7 +1671,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
 		local asked = Model.by_pane(if list ~= nil then list.agents else nil, ui.ask_keys.pane)
-		if asked == nil or asked.dialog == nil or require("./lib/ask_keys").stale(ui, asked.dialog) then
+		local answered = ui.answers ~= nil and ui.answers[tostring(ui.ask_keys.pane)] ~= nil
+		if asked == nil or asked.dialog == nil or require("./lib/ask_keys").stale(ui, asked.dialog, answered) then
 			ui.ask_keys = nil
 		end
 	end
@@ -5279,6 +5280,13 @@ local function answer_go(roster: Roster, value: string?)
 	end
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil then
+		return
+	end
+	-- `answer-go=<pane>:<id>` names the question its button was drawn for.
+	local refused = if live.key == nil and live.step ~= "console"
+		then Model.call_refusal(roster.ui, agent, live, string.match(value or "", "^%d+:(.+)$"), tern.now() :: number) else nil
+	if refused ~= nil then
+		notice(roster, refused)
 		return
 	end
 	if live.step == "question" and live.multi then

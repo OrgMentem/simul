@@ -546,10 +546,9 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	local act: string? = nil
 	if answer == nil then
 		act = string.format(if live.multi then "answer-check=%d:%d" else "answer=%d:%d", agent.pane, n)
-		-- An approval's row names its call, so a tap never goes to the next one.
-		if live.key ~= nil then
-			act = act .. ":" .. live.key
-		end
+		-- The row names its question (an approval's: its call), so a tap never
+		-- goes to the next one.
+		act = act .. ":" .. AskKeys.id(Model.live(agent) :: C.Dialog, live)
 	end
 	local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
 	local text: { any } = { U.text("ar-ask-label", label, "label") }
@@ -686,7 +685,9 @@ end
 -- ⌥⏎, or the Return key setting's send key while the dialog has the keys.
 local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?): any
 	local mine = answer ~= nil and answer.pick == nil and not answer.done
-	local node = U.button("go", label, if answer ~= nil then nil else "answer-go=" .. agent.pane, {
+	local dialog, live = Model.live(agent)
+	local node = U.button("go", label, if answer ~= nil then nil
+		else "answer-go=" .. agent.pane .. ":" .. AskKeys.id(dialog :: C.Dialog, live :: C.Live), {
 		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
 		caps = if AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
 		title = if mine then "Sending your answer" else nil,

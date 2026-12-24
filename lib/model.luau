@@ -3,6 +3,7 @@
 -- (lib/contracts.luau `List`) and derives what the views draw. Pure: no `tern`
 -- calls, so tests/model.test.luau runs it with plain `luau`.
 
+local AskKeys = require("./ask_keys")
 local C = require("./contracts")
 local Palette = require("./palette")
 local Cold = require("./cold")
@@ -1633,37 +1634,41 @@ function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
 	return answer
 end
 
--- When the list first showed each approval omp waits on (`ui.calls`), after a
--- new list. `ms`: tern.now().
+-- When the list first showed each question omp waits on (`ui.calls`), after a
+-- new list, and whether it took another one's place. `ms`: tern.now().
 function Model.note_calls(ui: C.Ui, agents: { C.Agent }?, ms: number)
 	local before, now = ui.calls or {}, {}
 	for _, agent in agents or {} do
-		local _, live = Model.live(agent)
-		if live ~= nil and live.key ~= nil then
+		local dialog, live = Model.live(agent)
+		if dialog ~= nil and live ~= nil then
 			local pane = tostring(agent.pane)
+			local id = AskKeys.id(dialog, live)
 			local held = before[pane]
-			now[pane] = if held ~= nil and held.key == live.key and held.since == agent.since then held else { key = live.key, since = agent.since, at = ms }
+			-- An equal call that omp asks for later is a new one.
+			now[pane] = if held ~= nil and held.key == id and (live.key == nil or held.since == agent.since) then held
+				else { key = id, since = agent.since, at = ms, replaced = held ~= nil }
 		end
 	end
 	ui.calls = now
 end
 
--- Why an option of the dialog takes no answer now, or nil. `drawn`: the key of
--- the approval the tapped row was drawn for ("" for another dialog's row, nil
--- for a key press).
+-- Why the dialog takes no answer now, or nil. `drawn`: what the tapped row or
+-- button was drawn for (AskKeys.id), nil for a key press; "" names no
+-- question, which an approval refuses.
 function Model.call_refusal(ui: C.Ui, agent: C.Agent, live: C.Live, drawn: string?, ms: number): string?
-	if drawn ~= nil and drawn ~= (live.key or "") then
+	local dialog = Model.live(agent) :: C.Dialog
+	local id = AskKeys.id(dialog, live)
+	local held = if ui.calls ~= nil then ui.calls[tostring(agent.pane)] else nil
+	local fresh = held == nil or held.key ~= id or ms - held.at < C.LIMIT.approval_arm_ms
+	if drawn ~= nil and drawn ~= id and (live.key ~= nil or drawn ~= "") then
 		return "Not answered: the agent asks something else now"
 	elseif live.key == nil then
-		return nil
+		-- A key pressed for the question this one took the place of.
+		return if fresh and held ~= nil and held.replaced then "Not answered: this question just appeared. Read it first" else nil
 	elseif Model.unread_call(ui, agent, live) then
 		return "Open the card to read the whole call first"
 	end
-	local held = if ui.calls ~= nil then ui.calls[tostring(agent.pane)] else nil
-	if held == nil or held.key ~= live.key or ms - held.at < C.LIMIT.approval_arm_ms then
-		return "Not answered: this call just appeared. Read it first"
-	end
-	return nil
+	return if fresh then "Not answered: this call just appeared. Read it first" else nil
 end
 
 -- Whether a closed card shows only the start of the call omp asks to approve

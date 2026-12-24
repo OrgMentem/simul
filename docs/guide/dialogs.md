@@ -47,6 +47,10 @@ tool and the call as its pane shows them, for example a bash command.
   call first, nothing goes and the card says so. A call that just appeared
   takes no answer for half a second.
 
+Other questions follow the same rule. A tap drawn for an earlier question does
+not answer the new one. A key in the first half second after a question takes
+another's place does nothing. In both cases the card says so.
+
 The card holds 6000 characters of what omp shows. When omp shows more, for
 example after **Show all**, the card offers **Deny**, **Show less** and
 **Answer in its pane**, but no **Approve**.

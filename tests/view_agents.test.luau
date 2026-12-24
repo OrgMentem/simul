@@ -488,7 +488,7 @@ do
 	local card = card_of(app_of(ctx), agent)
 	local ask = Fake.by_key(card, "ask")
 	check("a live dialog's rows sit under the header, out of its tap area", ask ~= nil and Fake.by_key(Fake.by_key(card, "main"), "o1") == nil)
-	check("a tap on an option answers with it", Fake.act(Fake.by_key(ask, "o1")) == "answer=102:1" and Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
+	check("a tap on an option answers with it", string.find(Fake.act(Fake.by_key(ask, "o1")) or "", "^answer=102:1:%x+%-%x+$") ~= nil and string.find(Fake.act(Fake.by_key(ask, "o2")) or "", "^answer=102:2:%x+%-%x+$") ~= nil)
 	check("the own-answer trigger is already an editor", Fake.by_key(Fake.by_key(ask, "other"), "editor").p.placeholder == "Your own answer…")
 	-- A tap on a closed card's field focuses it and opens the card: the field
 	-- must keep its node, or the focus (and the phone's keyboard) is lost.
@@ -516,7 +516,7 @@ do
 	ctx, agent = live_ctx({ step = "question", multi = false, picked = { false, false }, other = false, bare = true })
 	card = card_of(app_of(ctx), agent)
 	ask = Fake.by_key(card, "ask")
-	check("a selector's row answers with a tap", Fake.act(Fake.by_key(ask, "o1")) == "answer=102:1" and Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
+	check("a selector's row answers with a tap", string.find(Fake.act(Fake.by_key(ask, "o1")) or "", "^answer=102:1:%x+%-%x+$") ~= nil and string.find(Fake.act(Fake.by_key(ask, "o2")) or "", "^answer=102:2:%x+%-%x+$") ~= nil)
 	check("a selector takes no note and no own answer", Fake.by_key(ask, "note1") == nil and Fake.by_key(ask, "note2") == nil and Fake.by_key(ask, "other") == nil)
 	check("a selector does not send you to its pane", string.find(text_of(card), "Answer in its pane", 1, true) == nil)
 
@@ -524,8 +524,8 @@ do
 	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = QUESTION, picked = { false, true } } } })
 	card = card_of(app_of(ctx), agent)
 	ask = Fake.by_key(card, "ask")
-	check("a multi-select option is a check", Fake.act(Fake.by_key(ask, "o1")) == "answer-check=102:1" and Fake.has_class(ask, "is-multi"))
-	check("its button sends the checks with the dialog's label", Fake.act(Fake.by_key(ask, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(ask, "go")), "Next", 1, true) ~= nil)
+	check("a multi-select option is a check", string.find(Fake.act(Fake.by_key(ask, "o1")) or "", "^answer%-check=102:1:%x+%-%x+$") ~= nil and Fake.has_class(ask, "is-multi"))
+	check("its button sends the checks with the dialog's label", string.find(Fake.act(Fake.by_key(ask, "go")) or "", "^answer%-go=102:%x+%-%x+$") ~= nil and string.find(text_of(Fake.by_key(ask, "go")), "Next", 1, true) ~= nil)
 	check("the card's own checks show", not Fake.has_class(Fake.by_key(ask, "o1"), "is-picked") and Fake.has_class(Fake.by_key(ask, "o2"), "is-picked"))
 	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = "An older question?", picked = { false, true } } } })
 	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
@@ -550,7 +550,7 @@ do
 	ctx, agent = live_ctx({ step = "review", multi = false, picked = {}, other = false, submit = "Submit", notice = "All answered · Submit sends them", answers = { { k = "push", v = "Not yet" }, { k = "notes", v = "“after the merge”" } } }, { question = "push · notes", options = {} })
 	card = card_of(app_of(ctx), agent)
 	check("the review shows its line and each answer", string.find(text_of(card), "All answered · Submit sends them", 1, true) ~= nil and string.find(text_of(card), "Not yet", 1, true) ~= nil and string.find(text_of(card), "after the merge", 1, true) ~= nil)
-	check("the review's button submits", Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "Submit", 1, true) ~= nil)
+	check("the review's button submits", string.find(Fake.act(Fake.by_key(card, "go")) or "", "^answer%-go=102:%x+%-%x+$") ~= nil and string.find(text_of(Fake.by_key(card, "go")), "Submit", 1, true) ~= nil)
 	-- The button keeps its label while its own answer is on its way: an arrow in it breathes.
 	local review = { step = "review", multi = false, picked = {}, other = false, submit = "Submit", notice = "All answered", answers = { { k = "push", v = "Not yet" } } }
 	ctx, agent = live_ctx(review, { question = "push", options = {}, answers = { ["102"] = { id = "900.g1.6", question = "push", step = "review", pick = nil, done = false, at = NOW } } })
@@ -558,7 +558,7 @@ do
 	check("the review's button keeps its label and breathes an arrow while its answer goes", go ~= nil and string.find(text_of(go), "Submit", 1, true) ~= nil and string.find(text_of(go), "Sending", 1, true) == nil and #Fake.by_class(go, "ar-wait") == 1 and Fake.act(go) == nil)
 	ctx, agent = live_ctx({ step = "hidden", multi = false, picked = {}, other = false }, { options = {} })
 	card = card_of(app_of(ctx), agent)
-	check("a hidden question says so and shows it on a tap", string.find(text_of(card), "Hidden in its pane", 1, true) ~= nil and Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "Show", 1, true) ~= nil)
+	check("a hidden question says so and shows it on a tap", string.find(text_of(card), "Hidden in its pane", 1, true) ~= nil and string.find(Fake.act(Fake.by_key(card, "go")) or "", "^answer%-go=102:%x+%-%x+$") ~= nil and string.find(text_of(Fake.by_key(card, "go")), "Show", 1, true) ~= nil)
 
 	-- omp's own field is open: the open card's field takes the answer.
 	local custom = { step = "custom", multi = false, picked = {}, other = false, text = "" }
@@ -684,7 +684,7 @@ do
 	ctx, agent = live_ctx(question({ note = { n = 2, text = "after the tag" } }))
 	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
 	check("each option has a note editor", Fake.by_key(Fake.by_key(ask, "note1"), "editor") ~= nil and Fake.by_key(Fake.by_key(ask, "note2"), "editor") ~= nil)
-	check("the note field is not the option: the option still answers", Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
+	check("the note field is not the option: the option still answers", string.find(Fake.act(Fake.by_key(ask, "o2")) or "", "^answer=102:2:%x+%-%x+$") ~= nil)
 	local function noted(o: any): any
 		return Fake.find(o, function(n) return Fake.has_class(n, "ar-ask-noted") end)
 	end

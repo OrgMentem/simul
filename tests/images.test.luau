@@ -21,6 +21,7 @@ check("a sentence with a path is text", Images.pasted_path("see /tmp/a.png") == 
 
 -- A paste that could not be saved says why when the script did (its private folder).
 check("a save failure with nothing on stderr gets the plain notice", Images.save_failure("") == "Could not save the clipboard's image" and Images.save_failure("  \n") == "Could not save the clipboard's image")
+check("the script's own failure asks for the image file, not a folder check", Images.save_failure("clip-image: cannot read the clipboard\n") == "Could not save the clipboard's image: cannot read the clipboard. Paste the image file instead.")
 local refused = Images.save_failure("/var/folders/x/T/simul-501 is not this user's own folder (a folder of uid 501, mode 700)\nmore\n")
 check("a save failure shows the folder and why", string.find(refused, "/var/folders/x/T/simul-501 is not this user's own folder", 1, true) ~= nil and string.find(refused, "more", 1, true) == nil, refused)
 check("a save failure says what to do", string.find(refused, "owner and mode", 1, true) ~= nil and string.find(refused, "paste the image file", 1, true) ~= nil, refused)

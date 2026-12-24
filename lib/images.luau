@@ -49,11 +49,16 @@ end
 -- The notice for a paste that tools/clip-image.sh could not save. The script
 -- says why on stderr when its private folder fails (tools/private-dir.sh names
 -- the folder and what is wrong with it): that line is shown, with what to do.
+-- The script's own `clip-image:` lines name no folder.
 -- A failure that says nothing gets the plain notice.
 function Images.save_failure(stderr: string): string
 	local why = string.match(stderr, "^%s*(%S[^\n]*)")
 	if why == nil then
 		return "Could not save the clipboard's image"
+	end
+	local own = string.match(why, "^clip%-image: (.*)")
+	if own ~= nil then
+		return "Could not save the clipboard's image: " .. string.sub(own, 1, 200) .. ". Paste the image file instead."
 	end
 	return "Could not save the clipboard's image: " .. string.sub(why, 1, 200) .. ". Check that folder's owner and mode, or paste the image file instead."
 end

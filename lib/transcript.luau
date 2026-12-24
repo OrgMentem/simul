@@ -27,7 +27,9 @@
 -- A `custom_message` line ({ type = "custom_message", customType, content })
 -- is a hidden message an extension or omp added (`ttsr-injection` for a rule
 -- check, `advisor`, `async-result` for a background job's result); after a
--- complete reply it says what made omp go on (Contracts.AFTER).
+-- complete reply it says what made omp go on (Contracts.AFTER). One kind is no
+-- hidden message: `collab-prompt`, a `/collab` guest's prompt (`details.from`
+-- names the guest). It starts a turn, as yours does.
 -- The `ask` tool's arguments are `{ questions = { { question, options = {
 -- { label } } } } }`; the question is open until its toolResult arrives.
 
@@ -61,7 +63,7 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- identity); `gap` is 1 when bytes of the file or candidate lines were left
 -- out; `next offset` is -1 when no line boundary was seen in a read that began
 -- mid-file. Candidates are the lines the facts need: todo and ask results,
--- assistant entries (tool calls and final text), user prompts, hidden
+-- assistant entries (tool calls and final text), user and guest prompts, hidden
 -- messages as stubs of their kind, and an ask call's start as a stub
 -- (`tool_start`: omp's restore runs a pending ask again). A candidate longer
 -- than the line cap is cut to cap + 1 bytes (`advance` stubs it); an
@@ -148,6 +150,10 @@ function irc_id(line, tail, i) {
 }
 index($0, "{\"type\":\"custom_message\"") == 1 {
   kind = match($0, /"customType":"[^"]*"/) ? substr($0, RSTART, RLENGTH) "," : ""
+  if (kind == "\"customType\":\"collab-prompt\",") {
+    if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+    next
+  }
   if (kind == "\"customType\":\"irc:incoming\",") {
     opening = irc_id($0)
     if (opening != "") {
@@ -282,7 +288,7 @@ local function stub(prefix: string): string
 		return '{"gap":"todo"}'
 	elseif string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"ask"', 1, true) then
 		return '{"gap":"answer"}'
-	elseif string.find(prefix, '"role":"user"', 1, true) then
+	elseif string.find(prefix, '"role":"user"', 1, true) or string.find(prefix, '"customType":"collab-prompt"', 1, true) then
 		return '{"gap":"user"}'
 	end
 	return '{"gap":"line"}'
@@ -1161,7 +1167,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 			for _, row in answers do table.insert(rows :: { C.Answer }, { question = row.question, answer = row.answer }) end
 		end
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
-			prompt = turn.prompt, started = turn.started_at, start_irc = start_irc, answers = rows,
+			prompt = turn.prompt, started = turn.started_at, start_irc = start_irc, guest = turn.guest, answers = rows,
 			answers_at = if own then (seen :: Asked).at else turn.answers_at,
 			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out,
 			answers_cancelled = if own then (seen :: Asked).cancelled else turn.answers_cancelled }
@@ -2153,7 +2159,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	end
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
-	local function prompted(text: string?, at: number?, irc: C.IrcStart?)
+	-- Neither an omp message nor a guest's prompt is read as an envelope.
+	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?)
 		memo.started = at
 		facts.handoffs = nil
 		table.clear(hand_seen)
@@ -2170,7 +2177,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.working = true
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
-		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at, start_irc = irc,
+		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at, start_irc = irc, guest = guest,
 			prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil }
 		memo.say = nil
 		memo.say_at = nil
@@ -2183,8 +2190,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		fold.start_irc = if irc ~= nil then irc.id else nil
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
 		memo.prompt_whole = if text ~= nil and (utf8.len(text) or #text) > C.LIMIT.prompt then Progress.clip(text, C.LIMIT.rewound) else nil
-		facts.prompt_from = if text ~= nil and irc == nil then Transcript.prefix(text) else nil
-		facts.prompt_env = if text ~= nil and irc == nil then Transcript.envelope(text) else nil
+		local own = irc == nil and guest == nil
+		facts.prompt_from = if text ~= nil and own then Transcript.prefix(text) else nil
+		facts.prompt_env = if text ~= nil and own then Transcript.envelope(text) else nil
 		facts.steers = nil
 		facts.task = nil
 		-- Only omp's feed knows the requests a turn may still owe (`task`).
@@ -2285,6 +2293,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			continue
 		end
 		if entry.type == "custom_message" then
+			if entry.customType == "collab-prompt" and entry.attribution ~= "agent" then
+				-- simul-feed.ts `guestOf`
+				local from = if type(entry.details) == "table" then entry.details.from else nil
+				local name = if type(from) == "string" then Progress.line((string.gsub(from, "%c", " ")), 64) else ""
+				prompted(text_of(entry.content), entry_time(entry, entry) or now, nil, if name ~= "" then name else "Guest")
+				continue
+			end
 			if start_irc ~= nil and entry.customType == "irc:incoming" and type(entry.details) == "table" and entry.details.id == start_irc.id then
 				-- The live feed knows which native message woke omp. Replay alone does not.
 				local turn = live_turn :: Feed.Value

@@ -176,6 +176,13 @@ rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).
 
+A prompt from a `/collab` guest starts a turn as yours does, also while the
+agent works. omp keeps it as a custom message (`collab-prompt`,
+`attribution: "user"`, the guest's name in `details.from`). `turn.guest`
+names the guest. The guest chose that name, so it proves nothing, and the
+text is never read as an envelope or a `[NAME session]` prefix. The prompt
+also counts in `compaction.user_since`, so no undo of a compaction drops it.
+
 A native omp message (`irc:incoming`) from another omp process also starts
 a turn when it is the first message of a live omp run. omp names such a
 sender `<pid>` or `<pid>/<agent id>`. A message from an agent of the same
@@ -223,6 +230,7 @@ part of the work, not a kind.
 | `turn.start_env.expects_reply` | B | Whether the sender requests a reply. False never implies waiting. | edge `awaits` |
 | `turn.start_env.reply_to` | S? | Id of the message this message answers, with the same id syntax. | closes that edge |
 | `turn.start_irc` | object? | `{ id: S, from: S, label: S? }` for a native omp message that began a live turn. `id` and `from` are nonempty opaque strings, at most 64 code points each. `label` is a single line of at most 200 code points, absent when empty. | `TurnFacts.start_irc`, `Stream.start_irc` |
+| `turn.guest` | S? | The name of the `/collab` guest whose prompt began this turn: one line of at most 64 code points, `Guest` when omp gives none. Absent for every other turn, and from writers before 0.476.5. Never beside `turn.start_env` or `turn.start_irc`. | `Stream.guest`; the bubble says `<name> (guest)` |
 | `turn.task` | S? | The request this turn works on, fixed when the turn began: `turn.start_env.id` when that envelope expects a reply, else the request that the hand it answers was about while that request still waits for a reply (§4.3, the report's `re:`): the writer records, for every hand this agent sends to a turn's sender (before any steer from that sender in the turn), the request that turn worked on, so the answer to a question, and the reply to an acknowledgement of that answer, both work on it; `null` when there is none, also for a turn you began and for a follow-up to a report that answered its request. A later hand that answers it does not clear it. Writers before 0.225.1 omit it. | `TurnFacts.task`: only a reply to it keeps a worker reported (`Links.prepare`) |
 | `turn.re_question` | B? | Whether the prompt that began this turn answers a question of this agent, fixed when the turn began (like `turn.task`; a steer never changes it): `true` when `turn.start_env.reply_to` names a hand of this session that expected a reply, `false` when it names one that expected none (a report, a reply or a message, the automatic report included: its id is known before the delivery waits for the receipt, and a `simul-answered` entry keeps it across a replay), `null` when there is no start envelope, no `reply_to`, or a hand id this writer does not know (the writer keeps its newest 64 hands). Writers before this field omit it. | `TurnFacts.re_question`: used by `Links` `request`: `false` makes the turn's request known: none (an answer to a report asks for nothing, and no request closed), unless `turn.task` names an open one |
 | `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.start_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. The writer sends `[]` when there are none. Resets with `turn.hands`. | `TurnFacts.steers` |

@@ -25,12 +25,14 @@ const array = <T>(input: T[] | undefined): T[] => Array.isArray(input) ? input :
 if (request.v !== VERSION) throw new Error("Unsupported inventory request");
 const home = homedir();
 const gaps = new Set(array(request.gaps));
-const deadline = performance.now() + (request.deep ? 5600 : 2800);
+let deadline = performance.now() + (request.deep ? 5600 : 2800);
 const limit = request.deep ? 960 : 320;
 // What the last passes learned, so a pass reads only what changed and a
 // reload starts warm. Simul's and Spheres' workers share the file; each
 // writes under a lock only what it learned or dropped itself.
 const cacheFile = path.join(process.env.XDG_CACHE_HOME || path.join(home, ".cache"), "simul", "project-inventory.json");
+// The last whole answer: lib/inventory_host.luau shows it until its first scan ends.
+const lastFile = path.join(path.dirname(cacheFile), "project-inventory-last.json");
 type Cache = { headers: Record<string, Header>; checkouts: Record<string, GitCheckout>; repos: Record<string, GitRepo> };
 const CACHE_V = 2;
 function loadCache(): Cache | undefined {
@@ -43,7 +45,8 @@ const cache: Cache = loadCache() ?? { headers: {}, checkouts: {}, repos: {} };
 const { headers, checkouts } = cache;
 const gitRepos = cache.repos;
 // What this pass changed, for the merge under the lock.
-const touched = { headers: new Set<string>(), pruned: new Set<string>(), checkouts: new Set<string>(), repos: new Set<string>() };
+// `kept`: facts Git gave no new answer about, by the time of their last one.
+const touched = { headers: new Set<string>(), pruned: new Set<string>(), checkouts: new Set<string>(), repos: new Set<string>(), kept: new Map<string, number>() };
 const alive = () => performance.now() < deadline;
 // The one gap for a pass that ran out of time. lib/inventory.luau names it
 // as passing: the next pass starts with this pass's caches and goes further.
@@ -187,9 +190,11 @@ function gitRoot(dir: string) {
 }
 // Git facts stay valid while the git folders keep their times: a commit,
 // checkout, fetch, ref update or worktree add/move writes a lock or a file in
-// one of them. An hour bounds any change this misses; Scan again (deep) asks Git.
+// one of them. For any change this misses, each pass asks Git again about the
+// facts older than an hour, oldest first, for a short time; Scan again (deep)
+// asks about all of them.
 const GIT_TTL = 3_600_000;
-for (const [key, fact] of Object.entries(gitRepos)) if (!(Date.now() - fact?.checked < GIT_TTL)) delete gitRepos[key];
+const GIT_RECHECK_MS = 300;
 function mtime(p: string) { try { return fs.statSync(p).mtimeMs; } catch { return 0; } }
 // A checkout's own git folder and the repository's shared one (the same for
 // the primary checkout).
@@ -200,7 +205,10 @@ function gitDirs(root: string) {
 		const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, "utf8"))?.[1];
 		if (!link) return undefined;
 		const own = path.resolve(root, link.trim());
-		return { own, common: path.resolve(own, fs.readFileSync(path.join(own, "commondir"), "utf8").trim()) };
+		// Only a linked checkout has a commondir: git init --separate-git-dir
+		// also leaves a .git file, and its git folder is the shared one.
+		const shared = path.join(own, "commondir");
+		return { own, common: fs.existsSync(shared) ? path.resolve(own, fs.readFileSync(shared, "utf8").trim()) : own };
 	} catch { return undefined; }
 }
 function ownStamp(own: string) {
@@ -217,12 +225,12 @@ function sharedStamp(common: string) {
 }
 // One shared stamp per repository per pass for cache checks.
 const sharedSeen = new Map<string, string>();
-function repository(dir: string) {
+function repository(dir: string, fresh = request.fresh) {
 	const root = gitRoot(dir);
 	if (!root) return undefined;
 	if (checked.has(root)) return checked.get(root) ?? undefined;
 	const dirs = gitDirs(root);
-	const mine = request.fresh || !dirs ? undefined : checkouts[root];
+	const mine = fresh || !dirs ? undefined : checkouts[root];
 	const known = mine && gitRepos[mine.key];
 	if (dirs && known && Array.isArray(known.repo?.trees) && mine.stamp === ownStamp(dirs.own)) {
 		let shared = sharedSeen.get(dirs.common);
@@ -293,6 +301,8 @@ function repository(dir: string) {
 			const own = tree.exists ? gitDirs(tree.path)?.own : undefined;
 			if (own) owns.set(tree.path, ownStamp(own));
 		}
+		// Git lists a checkout with its git folder elsewhere by that folder.
+		if (complete && dirs) owns.set(root, ownStamp(dirs.own));
 		const shared = complete && dirs ? sharedStamp(dirs.common) : undefined;
 		if (dirs && shared && before === `${ownStamp(dirs.own)}\n${shared}`) {
 			gitRepos[key] = { stamp: shared, checked: Date.now(), repo: { ...repo, trees: trees.map(t => ({ ...t })) } };
@@ -441,6 +451,33 @@ if (![TIME, "omp history scan limit", "omp session folder limit", "omp session f
 	}
 }
 
+// Ask Git again about the oldest facts this pass used, those of omp history
+// too. It has time of its own, so a long history cannot keep it from running.
+for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }
+const roots = new Map<string, string>();
+for (const [root, repo] of checked) if (repo) roots.set(repo.key, root);
+const old = [...roots.keys()].filter(key => gitRepos[key] && Date.now() - gitRepos[key].checked >= GIT_TTL)
+	.sort((a, b) => gitRepos[a].checked - gitRepos[b].checked);
+deadline += GIT_RECHECK_MS;
+const recheckEnd = performance.now() + GIT_RECHECK_MS;
+const late = gaps.has(TIME);
+for (const key of old) {
+	if (!alive() || performance.now() >= recheckEnd) break;
+	const root = roots.get(key)!;
+	const [checkout, repo] = [checked.get(root)!, repos.get(key)!];
+	checked.delete(root);
+	repos.delete(key);
+	repository(root, true);
+	if (touched.repos.has(key)) continue;
+	// No whole answer (a slow Git, a write meanwhile): the facts matched their
+	// folders' stamps, so they stay, for another hour.
+	checked.set(root, checkout);
+	repos.set(key, repo);
+	touched.kept.set(key, gitRepos[key].checked);
+}
+// With the facts back, a recheck that ran out of time left nothing out.
+if (!late) gaps.delete(TIME);
+
 const rows = [];
 for (const src of sources.values()) {
 	if (rows.length === limit * 2) { gaps.add("Project evidence limit"); break; }
@@ -474,8 +511,9 @@ if (Object.values(touched).some(set => set.size > 0)) {
 		for (const file of touched.pruned) delete now.headers[file];
 		for (const place of touched.checkouts) now.checkouts[place] = checkouts[place];
 		for (const key of touched.repos) if (!(now.repos[key]?.checked > gitRepos[key].checked)) now.repos[key] = gitRepos[key];
-		for (const [key, fact] of Object.entries(now.repos)) if (!(Date.now() - fact?.checked < GIT_TTL)) delete now.repos[key];
-		for (const [place, entry] of Object.entries(now.checkouts)) if (!now.repos[entry?.key]) delete now.checkouts[place];
+		for (const [key, before] of touched.kept) if (now.repos[key]?.checked === before) now.repos[key].checked = Date.now();
+		for (const key of Object.keys(now.repos)) if (!fs.existsSync(key)) delete now.repos[key];
+		for (const [place, entry] of Object.entries(now.checkouts)) if (!now.repos[entry?.key] || !fs.existsSync(place)) delete now.checkouts[place];
 		const temp = `${cacheFile}.${process.pid}`;
 		fs.writeFileSync(temp, JSON.stringify({ v: CACHE_V, ...now }), { mode: 0o600 });
 		fs.renameSync(temp, cacheFile);
@@ -487,4 +525,14 @@ const answer = { v: VERSION, host: hostname(), at: Date.now(), rows, repos: [...
 // Tern buffers process output. Keep one fixed upper bound even for a bad tree.
 const output = JSON.stringify(answer);
 if (output.length > 2_000_000) throw new Error("Project inventory output limit");
+// A pass that stopped early lacks projects, so it replaces only an answer older
+// than a day. Without the file, a new pane waits for its scan: no gap to report.
+if (!(gaps.has(TIME) || gaps.has("omp history scan limit")) || Date.now() - mtime(lastFile) > 86_400_000) {
+	const temp = `${lastFile}.${process.pid}`;
+	try {
+		fs.mkdirSync(path.dirname(lastFile), { recursive: true });
+		fs.writeFileSync(temp, output, { mode: 0o600 });
+		fs.renameSync(temp, lastFile);
+	} catch { try { fs.rmSync(temp, { force: true }); } catch {} }
+}
 console.log(output);

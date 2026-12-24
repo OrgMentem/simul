@@ -1117,7 +1117,8 @@ export type IrcStart = { id: string, from: string, label: string? }
 -- whether omp's timeout submitted them, and whether the user cancelled that
 -- question instead (`answers` then empty; the open card's bubble shows them
 -- in place of the prompt).
-export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?, start_irc: IrcStart?,
+-- `guest`: the name of the `/collab` guest who wrote the prompt.
+export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?, start_irc: IrcStart?, guest: string?,
 	answers: { Answer }?, answers_at: number?, answers_timed_out: boolean?, answers_cancelled: boolean? }
 
 -- One field of an omp `ask` form as omp's result shows it: the question and
@@ -2257,6 +2258,11 @@ local function irc_text(value: any, limit: number): boolean
 	if type(value) ~= "string" or value == "" then return false end
 	local len = utf8.len(value)
 	return len ~= nil and len <= limit
+end
+
+-- The name of the `/collab` guest who began a turn, as the feed sends it.
+function Contracts.read_guest(value: any): string?
+	return if irc_text(value, 64) and string.find(value, "[%c]") == nil then value else nil
 end
 
 -- The same origin shape crosses the feed, the turn store and the agent list.

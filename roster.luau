@@ -8712,7 +8712,7 @@ tern.block.define("roster", {
 		require("./lib/slow_render").mark("detail")
 		-- The images the open card's prompt names (lib/images.luau `Images.sent`).
 		local stream = if ctx.detail ~= nil then ctx.detail.stream else nil
-		if stream ~= nil and stream.start_irc == nil and stream.prompt ~= nil then
+		if stream ~= nil and stream.start_irc == nil and stream.guest == nil and stream.prompt ~= nil then
 			for _, path in Images.mentioned(stream.prompt) do
 				local shown = image_of(roster, cx, path)
 				if shown ~= nil then

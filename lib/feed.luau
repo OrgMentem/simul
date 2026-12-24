@@ -268,6 +268,8 @@ function Feed.validate(value: any, path: string): Value?
 		or not optional(turn.work, work) or not optional(turn.task, Feed.message_id)
 		or not optional(turn.re_question, boolean) then return nil end
 	if turn.start_irc ~= nil and (C.read_start_irc(turn.start_irc) == nil or turn.start_env ~= nil or turn.started_at == nil) then return nil end
+	-- One turn has one author. Without a valid name the card would call the prompt yours.
+	if turn.guest ~= nil and (C.read_guest(turn.guest) == nil or turn.start_irc ~= nil or turn.start_env ~= nil or turn.started_at == nil) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
 		or (turn.answers ~= nil and not array(turn.answers, C.LIMIT.answered, answer))
 		or not optional(turn.answers_at, number) or not optional(turn.answers_timed_out, boolean)

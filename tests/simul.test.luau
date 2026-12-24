@@ -2180,6 +2180,31 @@ do
 		string.format("read %s at %d", tostring(newer.read), newer.at - t))
 end
 
+-- A session named after its turn ended, a turn that goes on, a remote pane.
+do
+	local function go(since: simul.Since, now: number, state: string, session: string?, turn_at: number?, extra: { [string]: any }?): simul.Since
+		local r: any = { pane = 7, state = state, program = "omp", omp_session = session, turn_at = turn_at }
+		for key, value in extra or {} do
+			r[key] = value
+		end
+		return (simul.track(simul.since(since), { r }, now, 0))
+	end
+	local function needs(since: simul.Since): boolean
+		local e = since["7"]
+		return simul.needs_you(agent(7, e.state, e.at, { from = e.from, dismissed = e.dismissed, alerted = e.alerted, program = "omp" }))
+	end
+
+	-- /new or a fresh omp: the facts of the new session come after the idle poll.
+	local s = go({}, 900, "idle", "a", 800)
+	s = go(s, 1100, "working", "a", 800)
+	local idle = go(s, 1130, "idle", "a", 800)
+	check("a turn named after its idle poll stays in needs you", needs(go(go(idle, 1132, "idle"), 1134, "idle", "b", 1129.5)))
+	local asked = go(s, 1110, "waiting_input", "a", 800)
+	check("so does one named with the idle row after a wait", needs(go(asked, 1130, "idle", "b", 1129.5)))
+	check("a new session with no turn still starts plain", not needs(go(idle, 1134, "idle", "b")))
+
+end
+
 -- A dismissal or snooze from a card names the spell the card showed, so a late
 -- one does nothing to a newer spell or to a request the card did not show.
 do

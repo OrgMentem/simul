@@ -353,9 +353,10 @@ local acted = simul.acted
 
 -- Whether a pane's row is another agent than the one `spell` belongs to:
 -- another agent program, or an omp session that does not continue the spell's
--- (`forked_from`). What either side does not know says nothing. A working
--- spell whose turn the row's session ran is that session's own (omp without
--- the feed names a new session at its first reply).
+-- (`forked_from`). What either side does not know says nothing. A session
+-- that wrote its last message after the spell's work began ran that work (omp
+-- names a new session at its first reply, often after the turn ended): the
+-- spell and its finished turn stay.
 local function replaced(spell: Spell, program: string?, session: string?, forked_from: { string }?, turn_at: number?): boolean
 	if spell.program ~= nil and program ~= nil and program ~= spell.program then
 		return true
@@ -364,7 +365,13 @@ local function replaced(spell: Spell, program: string?, session: string?, forked
 		or (forked_from ~= nil and table.find(forked_from, spell.session) ~= nil) then
 		return false
 	end
-	return not (spell.state == "working" and turn_at ~= nil and turn_at >= spell.at)
+	local ran: number? = nil
+	if spell.state == "working" or spell.state == "waiting_input" then
+		ran = spell.at
+	elseif spell.state == "idle" and spell.dismissed ~= true and (spell.from == "working" or spell.from == "waiting_input") then
+		ran = spell.from_at
+	end
+	return not (ran ~= nil and turn_at ~= nil and turn_at >= ran)
 end
 
 -- The fields of a dismissal or snooze (`simul.dismiss`).

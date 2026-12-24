@@ -530,11 +530,13 @@ function Model.groups(st)
 	local col = not st.review and st.only and model.columns[st.column]
 	local selected_sphere = col and col.name
 	local query = string.lower(st.query.text)
+	-- A review lists all that its count holds, also while the Shelf is hidden.
+	local hide_shelf = st.hide_shelf and not st.review
 	for _, source in sources do
-		if st.hide_shelf and source.kind == "shelf" then continue end
+		if hide_shelf and source.kind == "shelf" then continue end
 		local rows = {}
 		for _, item in source.rows do
-			if st.hide_shelf and item.group.kind == "shelf" then continue end
+			if hide_shelf and item.group.kind == "shelf" then continue end
 			if query ~= "" and not item.find:find(query, 1, true) then continue end
 			if st.review == "fault" and not Model.is_fault(st, item) then continue end
 			if st.review and st.review ~= "fault" and not Model.is_new(st, item) then continue end

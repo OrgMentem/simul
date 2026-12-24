@@ -187,6 +187,14 @@ local review_groups = Model.groups(state)
 check("Review shows learned items that the current sphere does not get",
 	review_groups[1] and review_groups[1].rows[1] == model.items[4] and review_groups[2] == nil)
 state.only, state.column, model.columns[2].checked = false, previous_column, false
+local parked, review = model.items[1], state.review
+local bundle, off = parked.group, parked.disabled
+parked.group, parked.disabled, state.hide_shelf, state.review = { kind = "shelf" }, true, true, "fault"
+local _, faults = Model.review(model, state.seen)
+local fault_groups = Model.groups(state)
+check("a review lists a hidden Shelf's fault, as its count does",
+	faults == 1 and fault_groups[1] ~= nil and fault_groups[1].rows[1] == parked)
+parked.group, parked.disabled, state.hide_shelf, state.review = bundle, off, false, review
 Kit.act(state, "kit-row", state.stamp .. ":4")
 Kit.act(state, "kit-seen", state.stamp .. ":4")
 check("Dismiss hides the review entry without changing the learned skill", Model.review(model, state.seen) == 0 and Model.cell(model.items[4], first).tone == "open" and #requests == 0)

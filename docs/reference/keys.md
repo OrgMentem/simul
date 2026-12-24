@@ -250,7 +250,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⏎` | Open item details |
 | `x` | Deny or allow in the sphere |
 | `o` | Choices for that sphere |
-| `r` | Reviews: faults, new skills, off |
+| `r` | Reviews: faults, new skills, all items |
 | `/` | Find items (⏎ goes to the first match) |
 | `a` | Add source or import skills |
 | `v` | Kit display: group, Shelf, Recent changes (on a Spheres page also the folder setup) |

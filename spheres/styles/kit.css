@@ -1011,7 +1011,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 .kit-mx-b .kit-nl { margin-top: 8px; }
 .kit-nl > .kit-kh { padding-top: 10px; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
 
-/* The phone's loadout: Notices, the line of bundles, then the kinds. */
+/* The phone's loadout: Notices, then the kinds. */
 .kit-mx-b .kit-ny { margin: 4px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--l1); }
 /* The phone's open review: its name, then × back to the loadout or the bundles. */
 .kit-mx-b .kit-rvh { margin: 4px 0 6px; padding: 0 10px 6px 14px; border-bottom: 1px solid var(--l1); }

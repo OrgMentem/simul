@@ -385,7 +385,8 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- a dismissal or snooze then stays on its card. A turn that ended where no
 -- poll saw it is dated by that message: an idle spell whose pane wrote one
 -- after it began (after its dismissal) gives way to a new one, and a working
--- or waiting pane first seen idle long after it starts there. Compaction, a
+-- or waiting pane first seen idle long after a message newer than its last
+-- listing starts there. Compaction, a
 -- resume and a handoff write no such message, and a rewind goes back to an
 -- older one. Keeps the time of a pane whose state did not change, stamps `now` on a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
@@ -515,7 +516,7 @@ function simul.track(
 			end
 			local at = now
 			if row.state == "idle" and entry ~= nil and (before == "working" or before == "waiting_input")
-				and turn_at ~= nil and turn_at >= entry.at and now - turn_at > TURN_LATE then
+				and turn_at ~= nil and turn_at >= entry.seen and now - turn_at > TURN_LATE then
 				at = math.floor(turn_at)
 			end
 			out[key] = {

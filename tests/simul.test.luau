@@ -2203,6 +2203,14 @@ do
 	check("so does one named with the idle row after a wait", needs(go(asked, 1130, "idle", "b", 1129.5)))
 	check("a new session with no turn still starts plain", not needs(go(idle, 1134, "idle", "b")))
 
+	-- A reply in the middle of a run is not the end of it.
+	local run = go({}, 1000, "working", "a", 900)
+	for at = 1060, 1780, 60 do
+		run = go(run, at, "working", "a", if at > 1200 then 1200.2 else 900)
+	end
+	run = go(run, 1800, "idle", "a", 1200.2)
+	check("an earlier reply of the run does not date its end", run["7"].at == 1800, tostring(run["7"].at))
+	check("nor does the end's own message begin a second spell", go(run, 1802, "idle", "a", 1799.6)["7"].at == 1800)
 end
 
 -- A dismissal or snooze from a card names the spell the card showed, so a late

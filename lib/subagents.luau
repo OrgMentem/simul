@@ -180,6 +180,10 @@ export type Entry = {
 	end_at: number?, -- its last reply (epoch s), once its turn ended
 	read: boolean?, -- a tail was read: tool, ended and end_at say what it showed
 	tailed: { mtime: number, at: number }?,
+	-- In the map by session folder (roster.luau look_subs), its `stat` listing:
+	files: { [string]: number }?,
+	listing: boolean?, -- one runs
+	listed_at: number?, -- when the last one began (`tern.now()`)
 	used: number,
 }
 export type Cache = { entries: { [string]: Entry }, count: number, clock: number, cap: number }

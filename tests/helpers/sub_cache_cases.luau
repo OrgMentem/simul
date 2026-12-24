@@ -117,6 +117,47 @@ function Cases.run(R)
 	cycle()
 	check("and only once", shown() == "" and read(F1) == 2, tostring(read(F1)))
 	check("so is the next one that went", visit(F2) == "" and read(F2) == 2, tostring(read(F2)))
+
+	-- Two blocks, each with a working agent's card open: each folder has its
+	-- own listing, so neither card's replaces the other's rows. The processes
+	-- answer a look later, as the real ones do.
+	local ONE, TWO = "/s/-w/one", "/s/-w/two"
+	Transcript.set_sessions({ [101] = ONE .. ".jsonl", [103] = TWO .. ".jsonl" })
+	local queue = {}
+	H.tern.process.run = function(argv, opts, callback)
+		if argv[3] == Subagents.ARGV_SCRIPT then
+			table.insert(queue, function() callback({ status = 0, stdout = string.format("%d %s/Scout.jsonl", t0, argv[5]), stderr = "" }, H.cx) end)
+		elseif argv[1] == "/usr/bin/tail" then
+			table.insert(queue, function() callback({ status = 0, stdout = '{"message":{"role":"assistant","stopReason":"toolUse","content":[]}}\n', stderr = "" }, H.cx) end)
+		else
+			run(argv, opts, callback)
+		end
+	end
+	local working = copy(list)
+	working.rev += 1
+	for _, agent in working.agents do
+		if agent.pane == 101 or agent.pane == 103 then
+			agent.state, agent.lane = "working", "working"
+		end
+	end
+	local b = H.block.init(setmetatable({ pane = 902 }, { __index = H.cx }), nil, nil)
+	R.adopt(a, copy(working), os.time())
+	R.adopt(b, copy(working), os.time())
+	b.ui.view = "agents"
+	a.ui.open, b.ui.open = 101, 103
+	local function rows(roster): number
+		return if roster.subs ~= nil then #roster.subs.rows else 0
+	end
+	local both = 0
+	for look = 1, 10 do
+		cycle()
+		local answers = queue
+		queue = {}
+		for _, answer in answers do answer() end
+		-- The first looks list and read; every one after them shows both.
+		if look > 3 and rows(a) == 1 and rows(b) == 1 then both += 1 end
+	end
+	check("two open cards each keep their subagent rows", both == 7, `{both} of 7 looks`)
 end
 
 return Cases

@@ -3150,10 +3150,10 @@ local btw_cached = 0
 -- reads never hold up another's. Returns whether the rows changed.
 local SUB_TAIL_BYTES = 65536
 local SUB_LIST_IDLE_MS = 5000
-local sub_files: { dir: string, files: { [string]: number } }? = nil
-local sub_listing, sub_reading = false, {} :: { [string]: boolean } -- folder -> a tail read runs
--- The folder last listed and when (`tern.now()`).
-local sub_look: { dir: string, at: number } = { dir = "", at = -math.huge }
+-- Each folder's last listing, so two windows' cards never replace each
+-- other's: a bounded map by folder (`Subagents.entry`).
+local sub_folders = Subagents.cache(8)
+local sub_reading: { [string]: boolean } = {} -- folder -> a tail read runs
 -- What the tails read, by the file's full path: its last tool call, whether its
 -- turn ended, and the record of its last tail (its mtime then, and when
 -- (`os.time()`) it began). One map, bounded, the least recently used out first
@@ -3176,22 +3176,23 @@ local function look_subs(roster: Roster): boolean
 	end
 	local here = dir :: string
 	local ms = tern.now()
-	if not sub_listing and (agent.state == "working" or sub_look.dir ~= here or ms - sub_look.at >= SUB_LIST_IDLE_MS) then
-		sub_listing = true
-		sub_look.dir, sub_look.at = here, ms
+	local folder = Subagents.entry(sub_folders, here)
+	if not folder.listing and (agent.state == "working" or folder.listed_at == nil or ms - folder.listed_at >= SUB_LIST_IDLE_MS) then
+		folder.listing = true
+		folder.listed_at = ms
 		local now = os.time()
 		local since = Subagents.since(Transcript.turn_start(pane), agent.state == "working", now)
 		local started = pcall(tern.process.run, Subagents.argv(here, since, now), { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
-			sub_listing = false
+			folder.listing = false
 			if result.status == 0 then
-				sub_files = { dir = here, files = Subagents.parse_stat(result.stdout, here) }
+				folder.files = Subagents.parse_stat(result.stdout, here)
 			end
 		end)
 		if not started then
-			sub_listing = false
+			folder.listing = false
 		end
 	end
-	local listed = if sub_files ~= nil and sub_files.dir == here then sub_files.files else {}
+	local listed = folder.files or {}
 	local tasks: { [string]: string } = {}
 	for _, sub in Transcript.subagents(pane) or {} do
 		if sub.task ~= nil then

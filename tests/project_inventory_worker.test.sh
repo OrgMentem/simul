@@ -126,7 +126,18 @@ git init -q -b main --separate-git-dir "$root/apart.git" "$root/projects/apart"
 git -C "$root/projects/apart" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm Fixture
 again "$PATH" > /dev/null
 again > "$root/apart.json"
-jq -e '.gaps == [] and any(.repos[]; .key | endswith("/apart.git"))' "$root/apart.json" >/dev/null
+# Its primary checkout is its folder, not the git folder that Git lists, also
+# when a linked checkout is read first.
+apart='.gaps == [] and any(.repos[]; (.key | endswith("/apart.git")) and (.primary | endswith("/projects/apart")) and all(.trees[]; .path | endswith("/apart.git") | not))'
+jq -e "$apart" "$root/apart.json" >/dev/null
+git -C "$root/projects/apart" worktree add -qb side "$root/projects/a-side"
+again "$PATH" > /dev/null
+again > "$root/side.json"
+jq -e "$apart and any(.repos[]; (.primary | endswith(\"/projects/apart\")) and (.trees | length) == 2)" "$root/side.json" >/dev/null
+rm -rf "$root/projects/a-side"
+git -C "$root/projects/apart" worktree prune
+again "$PATH" > /dev/null
+again > "$root/apart.json"
 # The last whole answer is saved for the next pane, for its owner only.
 last="$HOME/.cache/simul/project-inventory-last.json"
 [ "$(cat "$last")" = "$(cat "$root/apart.json")" ]

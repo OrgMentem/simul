@@ -42,7 +42,9 @@ function run(root: string, args: string[], options: Options = {}): Run {
 		delete env[key];
 	if (options.index) env.GIT_INDEX_FILE = options.index;
 	if (options.objects) { env.GIT_OBJECT_DIRECTORY = options.objects.dir; env.GIT_ALTERNATE_OBJECT_DIRECTORIES = options.objects.repo; }
-	const p = Bun.spawnSync(["git", ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
+	// Git packs a blob over core.bigFileThreshold in the store, and importObjects copies loose objects only.
+	const config = options.objects ? ["-c", "core.bigFileThreshold=2047m"] : [];
+	const p = Bun.spawnSync(["git", ...config, ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
 		stdout: "pipe", stderr: "pipe" });
 	return { code: p.exitCode ?? 1, out: p.stdout.toString(), bytes: p.stdout, err: p.stderr.toString() };
 }
@@ -421,6 +423,9 @@ function commitChanges(root: string, target: Target, changes: Change[], message:
 	if (target.old && tree === git(root, ["rev-parse", `${target.old}^{tree}`]).trim()) return undefined;
 	const commit = git(root, ["commit-tree", tree, ...(target.old ? ["-p", target.old] : []), "-F", "-"], { input: message, objects: store }).trim();
 	importObjects(root, store, commit, target.old);
+	// Without the store: the branch never moves to a commit that lacks an object, which a file over 2 GiB would still be.
+	if (run(root, ["rev-list", "--quiet", "--objects", commit, ...(target.old ? ["--not", target.old] : [])]).code !== 0)
+		throw new GitFailed("Git did not put every file of this commit into the repository");
 	publish?.(commit);
 	if (symbolicHead(root) !== target.ref) throw new GitFailed("The Kit folder switched to another branch; retry commits on the branch it is on now");
 	// Kit moves HEAD, not a branch by name: Git locks HEAD and the branch it names in one transaction, so a checkout

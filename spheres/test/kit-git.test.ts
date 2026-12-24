@@ -586,3 +586,16 @@ test("Save remote waits for the Kit lock that a push holds, so a push cannot be 
 		expect(f.sh(["remote", "get-url", "origin"]).trim()).toBe(bare);
 	} finally { f.close(); }
 });
+
+test("a file over core.bigFileThreshold is committed with its content", () => {
+	const f = repo();
+	try {
+		write(f.rel(".gitconfig"), `${fs.readFileSync(f.rel(".gitconfig"), "utf8")}[core]\n\tbigFileThreshold = 64k\n`);
+		const big = "bundles/new/skills/item/data.txt", content = "abcdefg\n".repeat(25_000);
+		write(path.join(f.kit, big), content);
+		const review = f.gitOk("outside");
+		f.gitOk("outside", review.token!, "--yes");
+		f.sh(["fsck", "--full"]);
+		expect(f.sh(["show", `HEAD:${big}`])).toBe(content);
+	} finally { f.close(); }
+}, 60_000);

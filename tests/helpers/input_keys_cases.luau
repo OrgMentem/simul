@@ -172,10 +172,142 @@ local function cuts(R)
 	check("undo brings the tokens back", draft.buf.text == before and Pastes.expand(draft.buf.text, draft.buf.pastes) ~= nil, draft.buf.text)
 end
 
+-- Your own esc or send closes the field: the next key acts.
+local function own_close(R)
+	for _, how in { { name = "escape" }, { name = "enter", meta = true } } do
+		local r = R.init(H.cx, nil)
+		local list = list_with(nil)
+		for _, a in list.agents do
+			if a.pane == 105 then a.state, a.lane = "idle", "idle" end
+		end
+		R.adopt(r, list, os.time())
+		r.ui.view = "agents"
+		R.select(r, 105)
+		R.perform(r, "reply", "105")
+		for c in string.gmatch("fix", ".") do char(R, r, c) end
+		key(R, r, how)
+		char(R, r, "?")
+		check("after your own " .. how.name .. " the next key acts", r.ui.editing == nil and r.ui.sheet ~= nil and r.ui.sheet.kind == "keys", string.format("editing=%s sheet=%s outbox=%d notice=%s", tostring(r.ui.editing), tostring(r.ui.sheet and r.ui.sheet.kind), #r.outbox, tostring(r.ui.notice and r.ui.notice.text)))
+	end
+end
+
+-- What is no replacement answers at once: your own answer's next question,
+-- a tap drawn for the question shown, the same question back.
+local function not_replaced(R)
+	local first, second = dialog("First?", { "a", "b" }), dialog("Second?", { "c", "d" })
+	local function asking()
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list_with(first), os.time())
+		r.ui.view = "agents"
+		R.select(r, 105)
+		H.clock += 2000
+		return r
+	end
+	first.live.at, first.live.of, second.live.at, second.live.of = 1, 2, 2, 2
+	local r = asking()
+	key(R, r, { name = "2", ctrl = true })
+	R.adopt(r, list_with(second), os.time())
+	H.clock += 100
+	key(R, r, { name = "1", ctrl = true })
+	check("the question your answer led to takes a key at once", #answers(r) == 2, r.ui.notice and r.ui.notice.text)
+
+	r = asking()
+	R.adopt(r, list_with(second), os.time())
+	H.clock += 100
+	local agent
+	for _, a in r.list.agents do
+		if a.pane == 105 then agent = a end
+	end
+	R.perform(r, "answer", "105:2:" .. require("../../lib/ask_keys").id(agent.dialog, agent.dialog.live))
+	check("a tap drawn for the question shown goes at once", #answers(r) == 1, r.ui.notice and r.ui.notice.text)
+
+	r = asking()
+	local hidden = dialog("First?", {})
+	hidden.live.step = "hidden"
+	R.adopt(r, list_with(hidden), os.time())
+	H.clock += 2000
+	R.adopt(r, list_with(first), os.time())
+	H.clock += 100
+	key(R, r, { name = "2", ctrl = true })
+	check("the same question back takes a key at once", #answers(r) == 1, r.ui.notice and r.ui.notice.text)
+end
+
+-- omp's drawer in the open card: its buttons and rows name their question.
+local function drawer(R)
+	local function asked(question, multi)
+		local root, items = "ask1", {}
+		for i, o in { "no", "yes" } do
+			items[i] = { id = root .. "/opts/option:" .. (i - 1), k = "item", p = { role = "omp.ask.option", label = o }, c = {} }
+		end
+		local tree = { id = root, k = "col", p = { role = "omp.editor.ask" }, c = {
+			{ id = root .. "/opts", k = "list", p = { role = "omp.ask.options" }, c = items },
+			{ id = root .. "/act", k = "row", p = { role = "omp.actions" }, c = { { id = root .. "/submit", k = "button", p = { role = "omp.btn", text = "Submit", actions = { click = "submit" } }, c = {} } } },
+		} }
+		return { question = question, options = { "no", "yes" }, tree = tree, live = { step = "question", multi = multi, picked = { true }, other = false } }
+	end
+	-- The submit click and the options list's path, as the card draws them.
+	local function drawn(r)
+		local click, list
+		local seen = {}
+		local function walk(node, path)
+			if type(node) ~= "table" or seen[node] then return end
+			seen[node] = true
+			local props = node.p or {}
+			local here = if type(props.key) == "string" then (if path == "" then props.key else path .. "." .. props.key) else path
+			if props.role == "omp.ask.options" then list = here end
+			local act = props.actions and props.actions.click
+			if type(act) == "string" and string.find(act, "^drawer%-submit") then click = act end
+			for _, kid in node do walk(kid, here) end
+		end
+		walk(H.block.view(r, H.cx), "")
+		list = if list ~= nil then "main." .. list else nil
+		return click, list
+	end
+	local function card(multi)
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list_with(asked("Delete A?", multi)), os.time())
+		r.ui.view = "agents"
+		R.select(r, 105)
+		H.clock += 2000
+		local click, list = drawn(r)
+		R.adopt(r, list_with(asked("Delete the database?", multi)), os.time())
+		H.clock += 2000
+		drawn(r)
+		return r, click, list
+	end
+	local r, click = card(true)
+	H.block.event(r, { ev = "action", act = string.match(click, "^[^=]+"), value = string.match(click, "=(.*)$"), id = "x" }, H.cx)
+	check("a late tap on the drawer's Submit answers nothing", #answers(r) == 0 and r.ui.notice ~= nil)
+	local r2, _, list = card(false)
+	H.block.event(r2, { ev = "select", id = list, item = list .. ".mask1_opts_option_1" }, H.cx)
+	check("a late tap on a drawer row answers nothing", #answers(r2) == 0 and r2.ui.notice ~= nil, list)
+	local _, now = drawn(r2)
+	r2.ui.notice = nil
+	H.block.event(r2, { ev = "select", id = now, item = now .. ".mask1_opts_option_1" }, H.cx)
+	check("a tap on a row of the question shown answers it", #answers(r2) == 1, r2.ui.notice and r2.ui.notice.text)
+end
+
+-- A field's decorations stay small, and one lost file keeps only its token.
+local function big_and_lost()
+	Pastes.set_dir("/tmp/simul")
+	local buf = { text = "", images = {} }
+	local small = Pastes.attach(buf, string.rep("AAA\n", 30), os.time(), 1, "g")
+	local big = Pastes.attach(buf, string.rep("0123456789abcde\n", 4000), os.time(), 2, "g")
+	local marks = Images.decor(small .. big, buf)
+	check("past the field's bound a token's copy is the file's path", marks[1].plain == string.rep("AAA\n", 30) and marks[2].plain == buf.pastes[2].path, #marks[2].plain)
+	H.files[buf.pastes[1].path] = nil
+	local out = Images.copied(small .. big, buf)
+	check("a lost file keeps its own token alone", out == small .. string.rep("0123456789abcde\n", 4000), string.sub(out, 1, 40))
+end
+
 function Cases.run(R)
 	closes(R)
 	replaced(R)
 	cuts(R)
+	own_close(R)
+	not_replaced(R)
+	drawer(R)
+	big_and_lost()
 end
 
 return Cases

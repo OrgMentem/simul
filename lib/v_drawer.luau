@@ -282,6 +282,11 @@ end
 
 -- A deck's acts name what they were drawn for: the card on top and the id of
 -- omp's card (each ask has its own), after the pane (lib/drawer.luau).
+local function question_tail(agent: C.Agent): string
+	local dialog, live = Model.live(agent)
+	return if dialog ~= nil and live ~= nil then ":" .. AskKeys.id(dialog, live) else ""
+end
+
 local function deck_tail(m: Ctx): string
 	local deck = m.live.deck
 	if deck == nil then
@@ -513,7 +518,9 @@ end
 -- Other's answer or a note once it opens, before omp's own field step shows
 -- (`g0`, the path that step's field keeps).
 local function plain_options(node: any, m: Ctx, path: string): any
-	local key = V.key(node.id)
+	-- omp's node ids may repeat from one question to the next: the key names the
+	-- question too, so a late tap on an old row finds none (lib/drawer.luau).
+	local key = V.key(node.id) .. "-q" .. AskKeys.id(m.dialog, m.live)
 	local mine = path .. ".opts." .. key
 	local p = table.clone(node.p or {})
 	p.key = key
@@ -741,7 +748,12 @@ local function button_node(node: any, m: Ctx): any?
 		end
 		return U.node("button", p)
 	end
-	p.actions = act(m, mapped .. "=" .. m.pane .. deck_tail(m))
+	local tail = deck_tail(m)
+	-- What answers names its question, as the card's own rows do.
+	if tail == "" and (click == "next" or click == "submit" or click == "cancel") then
+		tail = question_tail(m.agent)
+	end
+	p.actions = act(m, mapped .. "=" .. m.pane .. tail)
 	return U.node("button", p)
 end
 
@@ -1196,7 +1208,8 @@ end
 -- The drawer folded: omp's own hidden look, its summary the tab the card
 -- shows. `show`: the act of its Show; `cancel`: whether omp's Cancel shows
 -- (not on a closed card, where a stray tap would cancel the question).
-local function hidden(dialog: C.Dialog, live: C.Live, tree: any, pane: number, busy: boolean, show: string, cancel: boolean): any
+local function hidden(dialog: C.Dialog, live: C.Live, tree: any, agent: C.Agent, busy: boolean, show: string, cancel: boolean): any
+	local pane = agent.pane
 	local title = dialog.question
 	local _, items = tree_tab(tree)
 	local at = card_tab(live, #items)
@@ -1207,7 +1220,7 @@ local function hidden(dialog: C.Dialog, live: C.Live, tree: any, pane: number, b
 		U.node("text", { key = "sum", role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(title) }, truncate = "end" }),
 	}
 	if cancel then
-		table.insert(kids, U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = if busy then nil else { click = "drawer-cancel=" .. pane } }))
+		table.insert(kids, U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = if busy then nil else { click = "drawer-cancel=" .. pane .. (if live.deck == nil then question_tail(agent) else "") } }))
 	end
 	table.insert(kids, U.node("button", { key = "show", role = "omp.btn", text = "Show", tone = "accent", actions = if busy then nil else { click = show .. "=" .. pane } }))
 	return U.node("col", { key = "drawer", role = "omp.editor.ask.hidden", gap = "md" }, {
@@ -1291,7 +1304,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 	}
 	local node: any?
 	if s.hidden ~= nil and s.hidden == tostring(tree.id) and (live.step == "question" or live.step == "review") then
-		node = hidden(m.dialog, m.live, drawn, pane, m.busy, "drawer-show", true)
+		node = hidden(m.dialog, m.live, drawn, m.agent, m.busy, "drawer-show", true)
 	else
 		node = convert(drawn, m, card .. ".scroll.inner.ask", "drawer")
 		if node ~= nil and stale then
@@ -1344,7 +1357,7 @@ function V.folded(ctx: C.ViewCtx, agent: C.Agent): any?
 		return nil
 	end
 	local busy = Model.answering(ctx.ui, agent) ~= nil
-	return U.div("ar-dw", { hidden(dialog, live, tree, agent.pane, busy, "head", false) }, "ask")
+	return U.div("ar-dw", { hidden(dialog, live, tree, agent, busy, "head", false) }, "ask")
 end
 
 -- Hide folds the agent's drawer (the ask whose root id it names); Show opens it.

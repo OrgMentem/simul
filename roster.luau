@@ -1715,6 +1715,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			ui.drafts[key] = nil
 		end
 	end
+	-- The cards whose answer is on its way, before the passes below end it: the
+	-- question it leads to took no one's place (lib/model.luau `note_calls`).
+	local answered = table.clone(ui.answers or {})
 	-- esc while a note or Other… was on its way (`cancel`): omp's field now
 	-- shows, so the back goes (roster.luau `answer_back`).
 	for key, answer in table.clone(ui.answers or {}) do
@@ -1728,7 +1731,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	end
 	advance_answers(roster, now)
-	Model.note_calls(ui, if list ~= nil then list.agents else nil, tern.now() :: number)
+	Model.note_calls(ui, if list ~= nil then list.agents else nil, tern.now() :: number, answered)
 	-- A back on its way: the options it returns to stand in for omp's field
 	-- until the list shows them (roster.luau `answer_back`).
 	for key, answer in ui.answers or {} do
@@ -6195,6 +6198,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- Every other act ends the wait for keys after a click on the card's text
 	-- (lib/text_leave.luau).
 	require("./lib/text_leave").stop(roster)
+	-- Your own send or esc from the field, which closes it: your next keys act.
+	if act == "send" or act == "send-mode" or act == "leave-editor" or act == "answer-back" or act == "resend-cancel" then
+		require("./lib/text_leave").release(roster)
+	end
 	-- Taps outside a popover are filtered at the event boundary
 	-- (lib/pop.luau `outside`); here a trigger may replace the open one.
 	-- `pop-stay` (a tap inside a popover) and `pop-close` (the app root
@@ -8663,6 +8670,7 @@ require("./lib/drawer").wire({
 	open_field = open_field,
 	commit = function(roster, agent) return form_text(roster, agent, true) end,
 	find_agent = find_agent,
+	notice = notice,
 	drop_form = function(roster: any, pane: number, agent: any?)
 		require("./lib/form_answers").drop(roster.forms, pane, agent)
 	end,

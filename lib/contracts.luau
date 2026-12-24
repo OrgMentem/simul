@@ -1977,7 +1977,7 @@ export type Ui = {
 	return_touch: boolean?,
 	-- omp's approval each card asks for (C.Live.key) and when the list first
 	-- showed it (tern.now() ms): Model.call_refusal. Never saved.
-	calls: { [string]: { key: string, since: number, at: number, replaced: boolean } }?,
+	calls: { [string]: { key: string, question: string, since: number, at: number, replaced: boolean } }?,
 	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
 	closed_all: boolean?, -- the open fold shows every closed session, not the first five
 	loading_until: number?, -- when the first "Loading the question" a card drew lapses (lib/v_card.luau); the look draws again

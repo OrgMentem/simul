@@ -187,10 +187,9 @@ end
 -- What a cut or copy of `text` from the field `buf` puts on the clipboard:
 -- each image as its mention and each long paste as its text, so a token never
 -- names another field's image or paste. A paste whose file is gone keeps its
--- token.
+-- own token.
 function Images.copied(text: string, buf: any): string
-	local out = Images.expand(text, buf.images)
-	return Pastes.expand(out, buf.pastes) or out
+	return Pastes.expand_each(Images.expand(text, buf.images), buf.pastes)
 end
 
 -- `text` without the tokens of image `n` (and the space after each).

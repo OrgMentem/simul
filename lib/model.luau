@@ -1635,8 +1635,9 @@ function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
 end
 
 -- When the list first showed each question omp waits on (`ui.calls`), after a
--- new list, and whether it took another one's place. `ms`: tern.now().
-function Model.note_calls(ui: C.Ui, agents: { C.Agent }?, ms: number)
+-- new list, and whether it took another one's place with no answer of the
+-- card's on its way (`answered`, by pane). `ms`: tern.now().
+function Model.note_calls(ui: C.Ui, agents: { C.Agent }?, ms: number, answered: { [string]: any }?)
 	local before, now = ui.calls or {}, {}
 	for _, agent in agents or {} do
 		local dialog, live = Model.live(agent)
@@ -1645,8 +1646,15 @@ function Model.note_calls(ui: C.Ui, agents: { C.Agent }?, ms: number)
 			local id = AskKeys.id(dialog, live)
 			local held = before[pane]
 			-- An equal call that omp asks for later is a new one.
-			now[pane] = if held ~= nil and held.key == id and (live.key == nil or held.since == agent.since) then held
-				else { key = id, since = agent.since, at = ms, replaced = held ~= nil }
+			if held ~= nil and held.key == id and (live.key == nil or held.since == agent.since) then
+				now[pane] = held
+			elseif held ~= nil and live.key == nil and held.question == dialog.question then
+				-- The same question in another step or with other options.
+				now[pane] = { key = id, question = held.question, since = agent.since, at = held.at, replaced = held.replaced }
+			else
+				now[pane] = { key = id, question = dialog.question, since = agent.since, at = ms,
+					replaced = held ~= nil and (answered == nil or answered[pane] == nil) }
+			end
 		end
 	end
 	ui.calls = now
@@ -1663,8 +1671,9 @@ function Model.call_refusal(ui: C.Ui, agent: C.Agent, live: C.Live, drawn: strin
 	if drawn ~= nil and drawn ~= id and (live.key ~= nil or drawn ~= "") then
 		return "Not answered: the agent asks something else now"
 	elseif live.key == nil then
-		-- A key pressed for the question this one took the place of.
-		return if fresh and held ~= nil and held.replaced then "Not answered: this question just appeared. Read it first" else nil
+		-- A key pressed for the question this one took the place of. A tap
+		-- drawn for this question is meant for it.
+		return if drawn ~= id and fresh and held ~= nil and held.replaced then "Not answered: this question just appeared. Read it first" else nil
 	elseif Model.unread_call(ui, agent, live) then
 		return "Open the card to read the whole call first"
 	end

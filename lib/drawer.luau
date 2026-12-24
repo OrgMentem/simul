@@ -15,6 +15,7 @@ local VDrawer = require("./v_drawer")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Drawer = {}
+local STALE = "Not answered: the agent asks something else now"
 
 -- The roster's functions the drawer's controls call (roster.luau `wire`, after
 -- `perform`).
@@ -30,6 +31,7 @@ type Hooks = {
 	-- `form_text`); false when no form field is open.
 	commit: (roster: any, agent: any) -> boolean,
 	find_agent: (list: any, pane: number?) -> any?,
+	notice: (roster: any, text: string) -> (),
 	drop_form: (roster: any, pane: number, agent: any?) -> (),
 	blocked: (roster: any, agent: any) -> (),
 }
@@ -214,6 +216,13 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 			return true
 		end
 	end
+	-- A plain drawer's Next, Submit and Cancel name their question
+	-- (`<pane>:<AskKeys.id>`): a tap drawn for an earlier one answers nothing.
+	local named = string.match(value or "", "^%d+:(%x+%-[%x%-]+)$")
+	if named ~= nil and (dialog == nil or live == nil or named ~= AskKeys.id(dialog, live)) then
+		h.notice(roster, STALE)
+		return true
+	end
 	local field = tonumber(string.match(value or "", "^%d+:(%d+)$"))
 	-- Typed text in the card's open field stays: it goes into the answers
 	-- first, as omp's drawer keeps it.
@@ -248,7 +257,7 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 			h.perform(roster, "answer-note", if j ~= nil then string.format("%d:%d:%d", pane, j, n) else string.format("%d:%d", pane, n))
 		end
 	elseif act == "drawer-next" then
-		h.perform(roster, "answer-go", tostring(pane))
+		h.perform(roster, "answer-go", value)
 		local next_dialog, next_live = Model.live(agent)
 		if live.form and next_dialog ~= nil and next_live ~= nil and next_live.step == "question" and next_live.at ~= live.at then
 			for fi, field in next_live.fields or {} do
@@ -302,7 +311,7 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 				h.form_change(roster, agent, { submit = true })
 			end
 		else
-			h.perform(roster, "answer-go", tostring(pane))
+			h.perform(roster, "answer-go", value)
 		end
 	elseif act == "drawer-tab" then
 		local index = tonumber(string.match(value or "", ":(%d+)$"))
@@ -335,6 +344,11 @@ function Drawer.select(roster: any, ev: any): boolean
 	local h = hooks :: Hooks
 	local pane, node, row = VDrawer.target(roster.ui, ev.id, if type(ev.item) == "string" then ev.item else nil)
 	if pane == nil or node == nil then
+		-- A row or list of options that another question's replaced.
+		if string.match(ev.id, "%.opts%.m[%w_]*%-q%x[%x%-]*$") ~= nil then
+			h.notice(roster, STALE)
+			return true
+		end
 		return false
 	end
 	if node.kind == "tabs" then

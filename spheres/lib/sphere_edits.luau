@@ -1107,8 +1107,10 @@ end
 -- checks above do, and puts back every `before`. A path key is an object
 -- key, an array index, or `{ name = N }`: the one sphere called N, which a
 -- later reorder of the file does not change. An `order` change holds only the
--- names of the spheres, before and after a move.
-export type Change = { path: { any }, before: any, after: any, at_before: number?, at_after: number?, order: boolean? }
+-- names of the spheres, before and after a move. The first change also holds
+-- `live`: the IDs of the spheres that had a live link before and after the
+-- edit. A step saved before 0.481.0 has none.
+export type Change = { path: { any }, before: any, after: any, at_before: number?, at_after: number?, order: boolean?, live: { string }? }
 
 local function names_of(arr: any): any
 	local out = {}
@@ -1176,11 +1178,6 @@ local function diff(a: any, b: any, path: { any }, out: { Change }, at_before: n
 	end
 end
 
-function Edits.diff(before: any, after: any): { Change }
-	local out: { Change } = {}
-	diff(before, after, {}, out, nil, nil)
-	return out
-end
 
 -- The index an array key names: an index that exists, or the place of the
 -- one item called `key.name` (nil when none or several have that name).
@@ -1225,6 +1222,20 @@ local function live_links(tree: any): { [string]: any }
 			local id = J.get(link, "child_id")
 			if type(id) == "string" and J.get(link, "detached") ~= true then out[id] = link end
 		end
+	end
+	return out
+end
+
+function Edits.diff(before: any, after: any): { Change }
+	local out: { Change } = {}
+	diff(before, after, {}, out, nil, nil)
+	if out[1] then
+		local was, live = live_links(before), {}
+		for id in live_links(after) do
+			if was[id] then table.insert(live, id) end
+		end
+		table.sort(live)
+		out[1].live = live
 	end
 	return out
 end
@@ -1281,6 +1292,25 @@ local function put_back(work: any, c: Change)
 	end
 end
 
+-- The `also_use` that a link names: `current` while it holds those spheres,
+-- else the link's order first, as the resolver writes it.
+local function uses(link: any, current: any): any
+	local delta = J.get(J.get(link, "overrides"), "also_use")
+	local add, order = J.get(delta, "add"), J.get(delta, "order")
+	local named = if J.is_arr(add) then add.items else {}
+	local held = if J.is_arr(current) then current.items else {}
+	local same_members = #held == #named
+	for _, name in named do same_members = same_members and table.find(held, name) ~= nil end
+	if same_members then return current end
+	local out = {}
+	for _, list in { if J.is_arr(order) then order.items else {}, named } do
+		for _, name in list do
+			if table.find(named, name) and not table.find(out, name) then table.insert(out, name) end
+		end
+	end
+	return if #out > 0 then J.arr(out) else nil
+end
+
 function Edits.revert(changes: { Change }): Op
 	return restore(function(tree, home)
 		-- Removals first; then the old indices place the keys that return.
@@ -1291,7 +1321,14 @@ function Edits.revert(changes: { Change }): Op
 		end)
 		-- A link that is live now and after this Undo derives its sphere's
 		-- values. Saved steps hold them too: neither check nor put them back.
+		-- A sphere that had no live link at the edit owned what the step holds.
 		local live = live_links(tree)
+		local saved = changes[1] and changes[1].live
+		if saved then
+			for id in live do
+				if not table.find(saved, id) then live[id] = nil end
+			end
+		end
 		if next(live) ~= nil then
 			local linked = J.copy(tree)
 			local applied = pcall(function()
@@ -1350,9 +1387,7 @@ function Edits.revert(changes: { Change }): Op
 				local link = if type(id) == "string" then live[id] else nil
 				if not link then continue end
 				for _, field in inherited do
-					local value = if field == "also_use"
-						then J.get(J.get(J.get(link, "overrides"), field), "add")
-						else J.get(now[id], field)
+					local value = if field == "also_use" then uses(link, J.get(now[id], field)) else J.get(now[id], field)
 					if value == nil then J.del(node, field) else J.set(node, field, J.copy(value)) end
 				end
 			end
@@ -1371,10 +1406,13 @@ function Edits.revert(changes: { Change }): Op
 		-- Nor may it leave a reference to a sphere it renames or removes, or
 		-- any other value the file did not have wrong already.
 		if problems(work, home) > problems(tree, home) then return nil, changed end
+		-- Without the saved IDs a link made since the edit can hide all of it:
+		-- never report an Undo that changes nothing.
+		if not saved and same(work, tree) then return nil, changed end
 		tree.keys, tree.map = work.keys, work.map
 		local back: { Change } = {}
 		for i, c in changes do
-			back[i] = { path = c.path, before = c.after, after = c.before, at_before = c.at_after, at_after = c.at_before, order = c.order }
+			back[i] = { path = c.path, before = c.after, after = c.before, at_before = c.at_after, at_after = c.at_before, order = c.order, live = c.live }
 		end
 		return Edits.revert(back), nil
 	end)
@@ -1399,6 +1437,8 @@ function Edits.encode_changes(changes: { Change }): any
 		if c.at_before then J.set(row, "ab", J.num(c.at_before)) end
 		if c.at_after then J.set(row, "aa", J.num(c.at_after)) end
 		if c.order then J.set(row, "order", true) end
+		-- An older Edit spheres ignores this key.
+		if c.live then J.set(row, "live", J.arr(c.live)) end
 		table.insert(rows.items, row)
 	end
 	return rows
@@ -1420,7 +1460,8 @@ function Edits.decode_changes(rows: any): { Change }?
 		end
 		table.insert(out, { path = keys, before = J.get(row, "before"), after = J.get(row, "after"),
 			at_before = J.number(J.get(row, "ab")), at_after = J.number(J.get(row, "aa")),
-			order = J.get(row, "order") == true or nil })
+			order = J.get(row, "order") == true or nil,
+			live = if J.is_arr(J.get(row, "live")) then J.get(row, "live").items else nil })
 	end
 	return out
 end

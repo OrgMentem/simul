@@ -18,6 +18,8 @@ function Cases.run()
 	local one, two = H.block.save(first).scope, H.block.save(second).scope
 	T.check("A renamed sphere stays chosen in every page", one.work and not one.a and two.work and two.b and not two.a)
 
+	T.check("A saved empty choice shows all spheres", H.block.save(open({})).scope == nil)
+
 	local box = open(nil)
 	local function choose()
 		H.block.event(box, { ev = "action", act = "sph:scope-choice", value = "b" }, H.cx)

@@ -571,7 +571,7 @@ do
 	local function graph(parent: string, child: string, link: string?, names: string?): any
 		return tree('{"version":2,"owner":"tools","spheres":[{"name":"a","template_id":"a",' .. parent
 			.. '},{"name":"c","template_id":"c",' .. child .. '}' .. (names or "")
-			.. '],"lists":{"closed":{"items":[]},"quiet":{"items":[]}},"editors":{"simul":{"based_on":{"c":'
+			.. '],"lists":{"closed":{"restricted":true,"items":[]},"quiet":{"items":[]}},"editors":{"simul":{"based_on":{"c":'
 			.. (link or '{"sphere":"a","template_id":"a","child_id":"c"}') .. '}}}}')
 	end
 	local function saved(before: any, after: any): Edits.Op
@@ -622,6 +622,45 @@ do
 	local text = J.encode(t)
 	local _, why = Edits.apply(t, op, HOME)
 	check(why ~= nil and J.encode(t) == text, "Saved Undo refuses to link again a sphere whose values changed")
+
+	-- A sphere that had no live link at the edit owned its values, also when a
+	-- link has it by the time of Undo.
+	local own = '{"sphere":"a","template_id":"a","child_id":"c","detached":true}'
+	local joined = '{"sphere":"a","template_id":"a","child_id":"c"}'
+	for _, side in { "deny", "allow" } do
+		local field = '"' .. side .. '":["closed"]'
+		local before, after = graph('"y":0', field, own), graph('"y":0', '"x":1', own)
+		J.del((Spheres.find(after, "c")), "x")
+		local now = graph('"y":0', '"x":1', joined)
+		J.del((Spheres.find(now, "c")), "x")
+		local back = run(now, saved(before, after))
+		check(values(now, "c", side) == "closed", "Saved Undo restores what a detached sphere lost: " .. side)
+		run(now, back)
+		check(values(now, "c", side) == "", "Its redo takes it away again: " .. side)
+		-- A step saved without the IDs: a link hides it all, so it refuses.
+		local old = Edits.diff(before, after)
+		old[1].live = nil
+		local t = graph('"y":0', '"x":1', joined)
+		J.del((Spheres.find(t, "c")), "x")
+		local _, why = Edits.apply(t, Edits.revert(old), HOME)
+		check(why ~= nil, "An older saved step that would change nothing refuses: " .. side)
+	end
+
+	-- A sphere that its link fills again after a deleted sphere: the step holds
+	-- its own values too, so a newer link refuses it.
+	local x = ',{"name":"x"}'
+	local before = graph(one, '"also_use":["x"]', own, x)
+	local now = graph(one, one, joined)
+	local text = J.encode(now)
+	local _, why = Edits.apply(now, saved(before, graph(one, '"deny":[]', own)), HOME)
+	check(why ~= nil and J.encode(now) == text, "Saved Undo refuses rather than restore part of a sphere's own values")
+
+	-- An unrelated step keeps the order that a sphere's link gives its `also_use`.
+	local ordered = '{"sphere":"a","template_id":"a","child_id":"c","overrides":{"also_use":{"add":["x","y"],"order":["y","x"]}}}'
+	local others = ',{"name":"x"},{"name":"y"}'
+	local t = graph(two, '"also_use":["y","x"]', ordered, others)
+	run(t, saved(graph(one, '"also_use":["y","x"]', ordered, others), t))
+	check(values(t, "c", "also_use") == "y x", "Saved Undo leaves the order of a linked sphere's also_use")
 end
 
 print("ok " .. count .. " sphere edit checks")

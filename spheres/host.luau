@@ -256,8 +256,10 @@ local block = {
 	init = function(cx, args, saved)
 		saved = if type(saved) == "table" then saved else EMPTY
 		local page = saved.page or (args and args[1])
+		-- Older pages saved an empty choice, which hides every sphere.
+		local scope = if saved.scope and next(saved.scope) == nil then nil else saved.scope
 		local ctx = { ui = {}, settings = {}, cx = cx, page = if PAGES[page] then page else "projects",
-			active = saved.active, scope = saved.scope, moved_to = saved.moved_to, seen_moves = saved.seen_moves,
+			active = saved.active, scope = scope, moved_to = saved.moved_to, seen_moves = saved.seen_moves,
 			inventory_selected = saved.inventory_selected }
 		ctx.rerender = function() pcall(function() ctx.cx:render() end) end
 		ctx.inventory_wake = ctx.rerender

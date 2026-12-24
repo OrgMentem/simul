@@ -2239,7 +2239,7 @@ local function poll(cx: WindowCx)
 	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
 	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now, stored[tostring(item.pane)])
@@ -2256,6 +2256,7 @@ local function poll(cx: WindowCx)
 			cleared_at = if facts ~= nil then Feed.cleared_at(facts) else nil,
 			remote = locals ~= nil and not locals[item.pane],
 			unstarted = if Feed.unstarted(item.pane) then true else nil,
+			state_since = if facts ~= nil and Feed.fresh(facts.feed, now) then (facts.feed :: any).state_since else nil,
 			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
 	if prev == nil and since_read then

@@ -89,5 +89,23 @@ for now = 4000, 4300, 3 do since = window(1, since, mine, {}, now) end
 Daemon.publish(api, { [A] = true, [SHELL] = true })
 for now = 4303, 4423, 3 do since = window(1, since, mine, {}, now) end
 check("a closed window's pane that ended goes", since[tostring(B)] == nil)
+
+-- A spell no window saw for minutes may stand for another question or turn:
+-- only the feed's `state_since` says that it is the same one.
+local function reopened(state, state_since, now, seen)
+	local spell = { state = state, at = 1000, seen = seen or 1000, kept = now - 30, dismissed = true, dismissed_at = 1000 }
+	return simul.track({ ["5"] = spell }, { { pane = 5, state = state, state_since = state_since } }, now)["5"]
+end
+local same = reopened("waiting_input", 1000.6, 1300)
+check("the same question stays dismissed", same.dismissed == true and same.at == 1000)
+local other = reopened("waiting_input", 1090.2, 1300)
+check("another question shows", other.dismissed == nil and other.at == 1090 and other.from == nil, tostring(other.dismissed))
+local soon = reopened("waiting_input", 1001.2, 1300)
+check("so does one asked just after the last look", soon.dismissed == nil and soon.at == 1001)
+local turn = reopened("working", 4990.5, 5030)
+check("a newer turn counts its age from its start", turn.at == 4990, tostring(turn.at))
+local unknown = reopened("waiting_input", nil, 1300)
+check("without a feed the question shows", unknown.dismissed == nil and unknown.at == 1300, tostring(unknown.dismissed))
+check("a short absence needs no feed", reopened("waiting_input", nil, 1100, 1040).dismissed == true)
 if failed then error("daemon panes: failed") end
 print("all checks passed")

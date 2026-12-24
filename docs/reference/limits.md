@@ -314,7 +314,13 @@ See [Simul keys](keys.md) for lane navigation and
   clears the alert.
 - Reopening a Tern window clears alerts.
 - A pane of another machine loses its finished mark, dismissal and snooze if no
-  window lists it for two minutes.
+  window lists it for two minutes. Without Tern's session daemon, every pane
+  has this limit.
+- After no window saw an agent for two minutes, a question or working turn that
+  has no current omp feed counts as new. It loses its dismissal, snooze and age.
+- If omp ends in a closed window and you start it again in the same pane within
+  two minutes of reopening, the new agent can show the old finished turn until
+  omp names its session.
 - A failed turn shows at most 400 characters of omp's reason. A JSON error
   shows its `message` only if that field starts in the first 2,000
   characters. An omp session that started before this note existed takes

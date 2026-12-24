@@ -426,7 +426,11 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- a window that opens after none ran finds every `seen` old and lists some
 -- agents only from its second poll on (a relaunched sandbox window listed 2
 -- of 5 omps at first). Dropped there, an agent loses its spell (`from`,
--- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. Returns the
+-- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. A kept
+-- working or waiting spell that no window saw for `KEEP_UNSEEN` seconds may
+-- stand for a later turn or question: it stays only if the feed's
+-- `state_since` shows that the state began by then, else a plain new one
+-- starts. `state_since` has fractions and `seen` whole seconds. Returns the
 -- new map and whether it changed. The `result` of a finished turn stays while
 -- the pane is idle or exited and goes when it works or waits for input.
 --
@@ -453,7 +457,7 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean? } },
+		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number? } },
 	now: number,
 	watching: number?,
 	daemon: { [number]: boolean }?
@@ -526,6 +530,19 @@ function simul.track(
 				looked = if row.focused == true then true else nil,
 				alerted = if row.alert == true then true else nil,
 				unstarted = row.unstarted,
+				session = session or entry.session,
+				guess = guess or entry.guess,
+				program = program or entry.program,
+			}
+			changed = true
+		elseif entry ~= nil and entry.state == row.state and (row.state == "working" or row.state == "waiting_input")
+			and now - entry.seen >= KEEP_UNSEEN
+			and (row.state_since == nil or math.floor(row.state_since) > entry.seen) then
+			out[key] = {
+				state = row.state,
+				at = if row.state_since ~= nil then math.min(math.floor(row.state_since), now) else now,
+				seen = now,
+				looked = if row.focused == true then true else nil,
 				session = session or entry.session,
 				guess = guess or entry.guess,
 				program = program or entry.program,

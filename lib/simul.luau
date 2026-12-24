@@ -404,7 +404,7 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
 -- may still list a pane this one does not). `watching` is when this window
--- began to list panes: an entry also stays `KEEP_UNSEEN` seconds past it, as
+-- began to list its daemon's panes, or `now` while it lists none of them: an entry also stays `KEEP_UNSEEN` seconds past it, as
 -- a window that opens after none ran finds every `seen` old and lists some
 -- agents only from its second poll on (a relaunched sandbox window listed 2
 -- of 5 omps at first). Dropped there, an agent loses its spell (`from`,
@@ -422,7 +422,8 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 --     omp that exits, and that is no turn.
 --   * An idle spell that goes `exited` is held on the exited spell, and comes
 --     back whole (start, `from`, `looked`, dismissal) when the pane is idle
---     again within `KEEP_UNSEEN` seconds. On the user's Tern, 2026-11-16 12:49,
+--     again within `KEEP_UNSEEN` seconds, or later with the same omp
+--     session (a daemon that stood still for minutes). On the user's Tern, 2026-11-16 12:49,
 --     the window listed idle panes as exited for 2 to 3 s while the old
 --     daemon stopped, then idle under the new one. An omp that quits at a
 --     shell prompt leaves the list instead (sandbox, Tern 0.9.22), so a pane
@@ -525,7 +526,8 @@ function simul.track(
 			else
 				out[key] = entry
 			end
-		elseif entry and entry.state == "exited" and row.state == "idle" and entry.held ~= nil and now - entry.at < KEEP_UNSEEN then
+		elseif entry and entry.state == "exited" and row.state == "idle" and entry.held ~= nil
+			and (now - entry.at < KEEP_UNSEEN or (session ~= nil and session == entry.held.session)) then
 			local back = table.clone(entry.held :: Spell)
 			back.seen = now
 			back.looked = if back.looked or row.focused == true then true else nil

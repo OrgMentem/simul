@@ -237,6 +237,21 @@ do
 	check("then it goes", gone["2"] == nil and gone["3"] == nil)
 end
 
+-- track: a daemon that stands still for minutes. A running window shows its
+-- idle panes as exited, then idle again with the same omp session.
+do
+	local since: simul.Since = {
+		["1"] = { state = "idle", at = 900, seen = 1000, from = "working", session = "a" },
+	}
+	local out = simul.track(since, { { pane = 1, state = "exited" } }, 1010, 100)
+	local back = simul.track(out, { { pane = 1, state = "idle", omp_session = "a" } }, 1600, 100)
+	check("a finished turn comes back after a long daemon stop", back["1"].from == "working" and back["1"].at == 900, tostring(back["1"].from))
+	local other = simul.track(out, { { pane = 1, state = "idle", omp_session = "b" } }, 1600, 100)
+	check("another session does not bring it back", other["1"].from ~= "working")
+	local unnamed = simul.track(out, { { pane = 1, state = "idle" } }, 1600, 100)
+	check("nor does one that is not known", unnamed["1"].from ~= "working")
+end
+
 -- Track through a Tern update: the app starts again,
 -- which clears every Tern alert, and the session daemon starts again, which
 -- runs each omp again in its pane. The window listed idle panes as exited

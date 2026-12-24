@@ -260,7 +260,8 @@ local last_error: string? = nil
 local outage_open = false
 -- tern.now() of the last poll.
 local last_poll = -math.huge
--- os.time() of this window half's first poll: `simul.track` keeps the spells
+-- os.time() of the first poll since this window shows its daemon's panes, nil
+-- while it shows none (lib/daemon_panes.luau): `simul.track` keeps the spells
 -- of panes not listed yet for a while past it.
 local watching: number? = nil
 -- The newest omp binary, as the host half last found it (`versions`).
@@ -2236,8 +2237,12 @@ local function poll(cx: WindowCx)
 	if prev == nil and since_read then
 		prev = simul.stored_states(stored)
 	end
-	watching = watching or now
-	local times, changed = simul.track(stored, states, now, watching)
+	-- A window without its daemon drops no spell, and what it lists says
+	-- nothing about the daemon's agents.
+	local ok_daemon, raw_daemon = pcall(tern.kv.get, require("./lib/daemon_panes").KEY)
+	local attached = require("./lib/daemon_panes").attached(if ok_daemon then raw_daemon else { panes = {} }, infos)
+	watching = if attached then watching or now else nil
+	local times, changed = simul.track(stored, states, now, watching or now)
 	if since_read or Cross.since_good ~= nil then
 		Cross.since_good = times
 	end
@@ -2376,7 +2381,7 @@ local function poll(cx: WindowCx)
 	simul.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	-- The transcript may have moved a start back (`simul.state_began`).
 	simul.sort(list)
-	report_omp(cx:window_key(), list, locals)
+	if attached then report_omp(cx:window_key(), list, locals) end
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, view, found)
 	-- Experimental (the `auto_dismiss` setting): a finished turn the judge reads
@@ -2464,7 +2469,7 @@ local function poll(cx: WindowCx)
 	-- A poll for which Tern lists no agent says nothing about the history: after
 	-- a relaunch it polls a window before it has joined its daemon. The parked
 	-- agents it adds from kv do not count.
-	if #rows > 0 then
+	if attached and #rows > 0 then
 		recent = simul.remember(recent, focused_agent, alive, RECENT_KEEP)
 	end
 	-- Jumps change `back` between polls; the next poll stores it.

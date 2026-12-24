@@ -4920,7 +4920,7 @@ require("./lib/move_messages").install(tern, primary, Probing, require("./lib/v_
 -- Fence repairs as well as publishers, including Store's pointer and legacy
 -- keys. The separate host_api leaves the roster's own shared writes alone.
 primary.protect({
-	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY, Contracts.RECENT_CLOSED_KEY,
+	"cache", "parked", "cli", require("./lib/daemon_panes").KEY, BACKGROUND_KEY, Contracts.FEED_PIDS_KEY, Contracts.RECENT_CLOSED_KEY,
 	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
 	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY, Probing.Move.STOP_REPLY, Probing.Move.PARKED,
@@ -4937,6 +4937,7 @@ local function elect_primary()
 		Proc.restored = { turns = false, cache = false, past = fixture.enabled }
 		Proc.restore_at = -math.huge
 		published, turns_published, parked_published, versions_published, background_published, cli_published = "", "", "", "", "", ""
+		require("./lib/daemon_panes").reset()
 		turns_dirty, Proc.dirty = true, true
 		stored, settled, attempted, pending, missed_turns = {}, {}, {}, {}, {}
 		past_at, versions_at, background_at = -math.huge, -math.huge, -math.huge
@@ -4969,6 +4970,10 @@ local function step()
 		end
 	end
 	listed = seen
+	if was_primary then
+		local ok, why = pcall(require("./lib/daemon_panes").publish, host_api, seen)
+		if not ok then warn_once("daemon-panes", "cannot store the daemon's panes", tostring(why)) end
+	end
 	-- A new omp pane the windows reported counts as fresh, too.
 	local panes = omp_panes()
 	local key = tern.json.encode(panes)

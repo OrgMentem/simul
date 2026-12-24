@@ -2,7 +2,7 @@
 
 ## Changes in 0.477.0
 
-- A reply or command that waits for a turn to end no longer goes to another omp session after `/new` or `/resume` in the pane, and a reply no longer goes to an omp session that the card did not show.
+- Before Simul sends a reply, or a reply or command that waited for a turn to end, it now checks that the pane still has the omp session that the card showed. After `/new` or `/resume`, the text stays in the field and the card says why. In rare cases, a command that waits can still go to the new session if you change it just as the turn ends.
 - A waiting command that you edit into a shell or Python command now waits for your send.
 - A queued message that you take back during a reload returns to the field.
 - A quick command that cannot run beside your typed text now says why, and so does a second role or effort pick during a change.

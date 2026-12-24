@@ -395,6 +395,88 @@ rm "$copy/.tern-release.json"
 out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$fdata")
 check "after it, the copy updates from its new clone" has "$out" "kind=install"
 
+# The first download is killed, so no trap runs: no half-made release folder
+# stays, and the next run clears the temporary one and finishes.
+printf '{\n  "id": "simul",\n  "source": "%s",\n  "branch": "main"\n}\n' "$tmp/other-mac/simul" >"$copy/.tern-release.json"
+mkdir -p "$tmp/killer"
+# A git that stops at $KILL_AT: it marks the spot and waits, and the test kills
+# the process group of the run it started.
+cat >"$tmp/killer/git" <<EOF
+#!/bin/sh
+case " \$* " in *" \$KILL_AT "*)
+	[ -z "\${APPEAR:-}" ] || { mkdir -p "\$APPEAR" && echo mine >"\$APPEAR/mine"; exec "$(command -v git)" "\$@"; }
+	: >"$tmp/stopped"; exec sleep 30 ;;
+esac
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$tmp/killer/git"
+killed_run() {
+	local pid n=0
+	rm -f "$tmp/stopped"
+	set -m
+	PATH=$tmp/killer:$PATH /bin/sh "$script" run install "$1" "$2" "$cli" 1.6.1 >/dev/null 2>&1 &
+	pid=$!
+	set +m
+	while [ ! -e "$tmp/stopped" ] && kill -0 "$pid" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
+	[ ! -e "$tmp/stopped" ] || kill -9 -- "-$pid"
+	wait "$pid" 2>/dev/null
+}
+krel=$tmp/killed/simul-release
+kdata=$tmp/killed-data
+mkdir -p "$krel.simul-new.keep"
+KILL_AT=fetch killed_run "$krel" "$kdata"
+check "a killed first download leaves no release folder" test ! -e "$krel"
+out=$(SIMUL_RELEASE_DIR=$krel sh "$script" check "$copy" "$cli" "$kdata")
+check "and the copy still checks as an install" has "$out" "kind=install"
+killed_run "$krel" "$kdata"
+check "the next run finishes" test "$(field "$kdata/update-run.txt" state)" = done
+check "and clears the killed run's temporary folder only" test "$(cd "$tmp/killed" && echo *)" = "simul-release simul-release.simul-new.keep"
+# Killed after the clone is in place: the next run finishes from it.
+git -C "$src" show v1.2.3:plugin.toml >"$copy/plugin.toml"
+rm -rf "$krel" "$kdata"
+KILL_AT=ls-remote killed_run "$krel" "$kdata"
+out=$(SIMUL_RELEASE_DIR=$krel sh "$script" check "$copy" "$cli" "$kdata")
+check "a run killed after the clone is in place still checks as an install" has "$out" "kind=install"
+# A folder that appears meanwhile is left alone, with nothing moved into it.
+arel=$tmp/appear/simul-release
+APPEAR=$arel KILL_AT=checkout killed_run "$arel" "$tmp/appear-data"
+check "a release folder that appeared meanwhile stops the run" test "$(field "$tmp/appear-data/update-run.txt" state):$(field "$tmp/appear-data/update-run.txt" step)" = failed:start
+check "and stays as it was, with no temporary folder" test "$(ls -A "$arel"):$(ls "$tmp/appear")" = "mine:simul-release"
+# The half-made folder an earlier version left.
+hrel=$tmp/half/simul-release
+q init "$hrel"
+# age: nothing in the folder changed lately. kind: what check says of it.
+age() { find "$hrel" -exec touch -h -t 202001010000 {} +; }
+kind() { SIMUL_RELEASE_DIR=$hrel sh "$script" check "$copy" "$cli" "$tmp/half-data" | sed -n 's/^kind=//p'; }
+check "a folder a download may still write to stays manual" test "$(kind)" = manual
+age
+out=$(SIMUL_RELEASE_DIR=$hrel sh "$script" check "$copy" "$cli" "$tmp/half-data")
+check "a half-made release folder checks as an install" has "$out" "kind=install"
+q -C "$hrel" remote add origin "$remote"
+age
+check "with a remote, as a clone has, it stays manual" test "$(kind)" = manual
+q -C "$hrel" remote remove origin
+echo staged >"$hrel/staged" && q -C "$hrel" add staged && rm "$hrel/staged"
+age
+check "with an index it stays manual" test "$(kind)" = manual
+sh "$script" run install "$hrel" "$tmp/half-data" "$cli" 1.6.1 >/dev/null
+check "and a run keeps what was staged" test "$(git -C "$hrel" ls-files)" = staged
+rm "$hrel/.git/index"
+echo mine >"$hrel/mine"
+age
+check "with a file beside .git it stays manual" test "$(kind)" = manual
+sh "$script" run install "$hrel" "$tmp/half-data" "$cli" 1.6.1 >/dev/null
+check "and a run leaves it" test "$(field "$tmp/half-data/update-run.txt" step):$(cat "$hrel/mine")" = start:mine
+rm "$hrel/mine"
+q -C "$hrel" fetch --no-tags "$remote" "+refs/tags/v1.6.1:refs/keep/one"
+age
+check "with a ref it stays manual" test "$(kind)" = manual
+q -C "$hrel" update-ref -d refs/keep/one
+age
+sh "$script" run install "$hrel" "$tmp/half-data" "$cli" 1.6.1 >/dev/null
+check "a run replaces the half-made folder" test "$(field "$tmp/half-data/update-run.txt" state):$(git -C "$hrel" symbolic-ref --short HEAD)" = done:release
+rm "$copy/.tern-release.json"
+
 # Spheres links into another Mac's tern-release folder never move with an
 # update: a finished install points them at the installed copy.
 store=$HOME/.local/share/tern-plugins/simul/current

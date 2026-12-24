@@ -1314,15 +1314,17 @@ function Spheres.ovnfs_sources(text: string, decode: ((string) -> any)?): { [str
 	return out
 end
 
-type Ovnfs = { mount: string, file: string, sources: { [string]: string }? }
+type Ovnfs = { mount: string, real: string?, file: string, sources: { [string]: string }? }
 -- One read of the state for each root cache, so for each poll.
 local ovnfs_of: { [any]: Ovnfs } = setmetatable({}, { __mode = "k" }) :: any
 local ovnfs_text: string?, ovnfs_last: { [string]: string } = nil, {}
+local real_mounts: { [string]: string } = {}
 
 -- ovnfs_source with this machine's ovnfs folders; nil also when the source
 -- folder is gone. A caller that keeps an answer for `path` must keep this too:
--- a checkout's name can come back with another source.
-function Spheres.checkout_source(path: string, fs: any, home: string, by_root: { [string]: RootFacts }?): string?
+-- a checkout's name can come back with another source. `real_folder` follows
+-- links in the mount and in the source.
+function Spheres.checkout_source(path: string, fs: any, home: string, by_root: { [string]: RootFacts }?, real_folder: ((string) -> string?)?): string?
 	if fs == nil or home == "" then return nil end
 	local host: any = tern
 	local known: Ovnfs? = if by_root then ovnfs_of[by_root] else nil
@@ -1338,7 +1340,17 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 		if by_root then ovnfs_of[by_root] = known end
 	end
 	local ovnfs = known :: Ovnfs
-	if ovnfs.mount == "" or path == ovnfs.mount or not Spheres.under(path, ovnfs.mount) then return nil end
+	local mount = ovnfs.mount
+	if mount == "" then return nil end
+	if not Spheres.under(path, mount) then
+		if ovnfs.real == nil then
+			local real = if real_folder and exists(fs, mount) then real_folder(mount) else nil
+			if real then real_mounts[mount] = real end
+			ovnfs.real = real or real_mounts[mount] or mount
+		end
+		mount = ovnfs.real :: string
+	end
+	if path == mount or not Spheres.under(path, mount) then return nil end
 	if ovnfs.sources == nil then
 		local text = read_text(fs, ovnfs.file, 4 * 1024 * 1024)
 		if text ~= ovnfs_text then
@@ -1347,9 +1359,10 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 		end
 		ovnfs.sources = ovnfs_last
 	end
-	local sources = ovnfs.sources :: { [string]: string }
-	local name = string.match(string.sub(path, #ovnfs.mount + 2), "^[^/]+")
-	return if name and sources[name] and exists(fs, sources[name]) then Spheres.ovnfs_source(path, ovnfs.mount, sources) else nil
+	local name = string.match(string.sub(path, #mount + 2), "^[^/]+")
+	local source = if name then (ovnfs.sources :: { [string]: string })[name] else nil
+	if name == nil or source == nil or not exists(fs, source) then return nil end
+	return Spheres.ovnfs_source(path, mount, { [name] = real_folder and real_folder(source) or source })
 end
 
 -- Use the window's known primary anchor when it has one. A linked checkout
@@ -1439,11 +1452,12 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 	}
 	local anchor = counterpart or (if primary then primary .. current_suffix else nil)
 	if anchor and anchor ~= path then table.insert(facts.anchors, anchor) end
-	if primary and primary ~= root then table.insert(facts.project_keys, primary) end
 	-- An ovnfs checkout is also in the spheres of its source folder, with the
-	-- source's own primary checkout when that is a linked one.
-	local source = Spheres.checkout_source(path, fs, reg.home, by_root)
-	local source_root = if source then Spheres.checkout_source(root, fs, reg.home, by_root) else nil
+	-- source's own primary checkout when that is a linked one. The source comes
+	-- before a primary checkout: a worktree copied inside the checkout still
+	-- names the source's primary checkout.
+	local source = Spheres.checkout_source(path, fs, reg.home, by_root, real_folder)
+	local source_root = if source then Spheres.checkout_source(root, fs, reg.home, by_root, real_folder) else nil
 	if source and source_root then
 		local bare: any = { home = reg.home, markers = {}, has_remotes = false }
 		local from = Spheres.project_facts(source, nil, fs, bare, nil, nil, nil, real_folder)
@@ -1455,6 +1469,7 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 			if not table.find(facts.project_keys, key) then table.insert(facts.project_keys, key) end
 		end
 	end
+	if primary and not table.find(facts.project_keys, primary) then table.insert(facts.project_keys, primary) end
 	return facts, root_facts.marker_paths
 end
 

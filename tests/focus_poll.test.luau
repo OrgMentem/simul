@@ -312,4 +312,42 @@ do
 	assert(F.current.spheres[5][1] == "work" and F.current.folder_spheres[spare][1] == "work",
 		"a worktree matches its main checkout's sphere by the name on disk")
 	print("ok   a worktree's main checkout resolves like any folder")
+
+	-- An ovnfs checkout, its mount and its source all behind links.
+	local state = home .. "/.local/state/ovnfs/state.json"
+	local function source(dir)
+		files[state] = '{"bases":[{"id":"b","dir":"' .. dir .. '"}],"checkouts":[{"name":"fix","base":"b"}]}'
+	end
+	files[config] = [[{"version":2,"spheres":[{"name":"work","projects_folder":"/disk/repo"},{"name":"other","projects_folder":"/disk/other"}]}]]
+	files[home .. "/checkouts"], files["/repo-link"], files["/disk/other"] = "", "", ""
+	paths[home .. "/checkouts"], paths["/repo-link"] = "/mnt/checkouts", "/disk/repo"
+	paths[home .. "/checkouts/fix"], paths[home .. "/checkouts/fix/src"] = "/mnt/checkouts/fix", "/mnt/checkouts/fix/src"
+	source("/repo-link")
+	active[5] = { pane = 5, cwd = home .. "/checkouts/fix" }
+	spare = home .. "/checkouts/fix/src"
+	clock += Store.CACHE_MS
+	poll()
+	poll()
+	poll()
+	assert(F.current.spheres[5][1] == "work" and F.current.folder_spheres[spare][1] == "work",
+		"an ovnfs checkout is in its source folder's sphere, through links")
+	source("/disk/other")
+	poll()
+	assert(F.current.spheres[5][1] == "other" and F.current.folder_spheres[spare][1] == "other",
+		"a checkout name that comes back with another source changes static membership")
+	-- The folder cache of past sessions and project cards keeps no old source either.
+	local View = require("../lib/focus_view")
+	getfenv(View.prepare).tern = { fs = fake.fs, getenv = function() return nil end }
+	Store.io = function() return fake end
+	local roster = { focus_view = {}, list = { focus_spheres_file = files[config], focus_home = home, agents = {} } }
+	local function folder()
+		View.prepare(roster, { [spare] = true }, nil)
+		View.prepare(roster, { [spare] = true }, nil)
+		return roster.focus_folders.folders[spare][1]
+	end
+	assert(folder() == "other")
+	source("/repo-link")
+	assert(folder() == "work", "a past folder follows its checkout's new source")
+	Store.io = get_io
+	print("ok   an ovnfs checkout follows its source folder")
 end

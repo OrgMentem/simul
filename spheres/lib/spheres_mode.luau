@@ -365,7 +365,9 @@ local function same_roots(a, b)
 end
 
 local function record(st, path, entry, facts, paths, markers, path_unknown, markers_pending, old)
-	local root, primary = facts.project_keys[1], facts.project_keys[2]
+	-- The last key: the primary checkout, also of an ovnfs checkout's source.
+	local keys = facts.project_keys
+	local root, primary = keys[1], if #keys > 1 then keys[#keys] else nil
 	if old and old.counterpart == entry.primary and old.path_unknown == path_unknown and old.markers_pending == markers_pending
 		and equal_values(paths, old.paths) and equal_values(markers, old.marker_paths)
 		and equal_array(facts.anchors, old.facts.anchors) and equal_array(facts.project_keys, old.facts.project_keys)

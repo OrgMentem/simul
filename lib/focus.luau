@@ -251,7 +251,8 @@ function F.memberships(agents: { any }, io: any?, locals: { [number]: boolean }?
 				collect(reg, agent.cwd, now, awaiting)
 				collect(reg, agent.home, now, awaiting)
 			end
-			local source = if #reg.spheres > 0 then Spheres.checkout_source(agent.cwd or "", io.fs, reg.home, roots) else nil
+			local source = if #reg.spheres > 0 then Spheres.checkout_source(agent.cwd or "", io.fs, reg.home, roots,
+				if runtime then folder_resolver(now, awaiting) else nil) else nil
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "") .. "\0" .. (source or "")
 			local hit = used[anchor] or (if dynamic then nil else which_cache[anchor])
 			if hit == nil then
@@ -346,7 +347,8 @@ function F.folder_memberships(snapshot: any, places: { any }, background: { any 
 			if type(cwd) == "string" and out[cwd] == nil then
 				local hit = if snapshot.dynamic then nil else folder_cache[cwd]
 				local source = if snapshot.dynamic or #snapshot.reg.spheres == 0 then nil
-					else Spheres.checkout_source(cwd, snapshot.fs, snapshot.reg.home, snapshot.roots)
+					else Spheres.checkout_source(cwd, snapshot.fs, snapshot.reg.home, snapshot.roots,
+						if snapshot.real then folder_resolver(snapshot.now, snapshot.paths) else nil)
 				if hit and hit.source ~= source then hit = nil end
 				local counterpart = if hit then hit.counterpart else anchor(cwd)
 				if snapshot.real then

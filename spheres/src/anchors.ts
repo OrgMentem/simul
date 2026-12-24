@@ -88,10 +88,10 @@ export interface Anchors {
 	/** In an ovnfs checkout, the same place in the folder it was opened on. */
 	source?: string;
 	/**
-	 * In a worktree whose gitdir is gone, the same place in the primary checkout that its `.git` file still names.
-	 * Unverified, so it only keeps a project deny: it never places the path or grants an allow.
+	 * In a worktree whose gitdir is gone, the same place in the primary checkout that its `.git` file still names,
+	 * for the path and for its ovnfs source. Unverified, so it only keeps a project deny: it never places the path or grants an allow.
 	 */
-	denyAnchor?: string;
+	denyAnchors?: string[];
 }
 
 /** git's own test for a folder that is a git dir (setup.c is_git_directory): `HEAD`, `objects/` and `refs/`. */
@@ -155,12 +155,14 @@ export function ovnfsSources(text: string): Map<string, string> {
 	const out = new Map<string, string>();
 	try {
 		const state = JSON.parse(text);
-		const dirs = new Map<unknown, unknown>(state.bases.map((b: { id: unknown; dir: unknown }) => [b.id, b.dir]));
-		for (const { name, base } of state.checkouts) {
+		const rows = (x: unknown): Record<string, unknown>[] => Array.isArray(x) ? x.filter(row => typeof row === "object" && row !== null) : [];
+		const dirs = new Map<unknown, string>();
+		for (const { id, dir } of rows(state?.bases)) if (typeof id === "string" && typeof dir === "string" && dir.startsWith("/")) dirs.set(id, path.resolve(dir));
+		for (const { name, base } of rows(state?.checkouts)) {
 			const dir = dirs.get(base);
-			if (typeof name === "string" && typeof dir === "string" && dir.startsWith("/")) out.set(name, dir);
+			if (typeof name === "string" && dir !== undefined) out.set(name, dir);
 		}
-	} catch { return new Map(); }
+	} catch { /* Text that is not JSON names no source. */ }
 	return out;
 }
 
@@ -172,8 +174,9 @@ function checkoutSource(real: string): string | null {
 	const mount = canonicalPath(env.OVNFS_MOUNT || path.join(home, "checkouts"));
 	if (!isUnder(real, mount)) return null;
 	const file = path.join(env.OVNFS_STATE || path.join(env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
-	const info = fs.statSync(file, { throwIfNoEntry: false });
-	if (!info) return null;
+	let info: fs.Stats;
+	// Without a state that can be read, the checkout keeps its own spheres and denies.
+	try { info = fs.statSync(file); } catch { return null; }
 	const stamp = `${info.ino} ${info.size} ${info.mtimeMs}`;
 	if (ovnfsState?.file !== file || ovnfsState.stamp !== stamp) {
 		const text = readText(file, OVNFS_BYTES);
@@ -198,14 +201,14 @@ export function anchorsOfCanonical(first: string): Anchors {
 	const source = checkoutSource(first);
 	if (source === null) return own;
 	const from = gitAnchors(source);
-	return { ...own, source, anchors: [...new Set([...own.anchors, ...from.anchors])], ...(from.denyAnchor && { denyAnchor: from.denyAnchor }) };
+	return { ...own, source, anchors: [...new Set([...own.anchors, ...from.anchors])], denyAnchors: [...(own.denyAnchors ?? []), ...(from.denyAnchors ?? [])] };
 }
 
 function gitAnchors(first: string): Anchors {
 	const repo = repository(existingDir(first));
 	const worktree = repo?.worktree ?? null;
 	const stale = repo?.stale;
-	if (stale) return { anchors: [first], worktree: null, repo, denyAnchor: path.join(stale.primary, path.relative(stale.top, first)) };
+	if (stale) return { anchors: [first], worktree: null, repo, denyAnchors: [path.join(stale.primary, path.relative(stale.top, first))] };
 	if (!worktree) return { anchors: [first], worktree: null, repo };
 	const rel = path.relative(worktree.top, first);
 	return { anchors: [first, path.join(worktree.primary, rel)], worktree, repo };
@@ -236,7 +239,7 @@ function canonicalProjects(projects: Record<string, ProjectPolicy>): Record<stri
 	return out;
 }
 
-type RootFacts = Omit<ProjectFacts, "anchors"> & { kataUnavailable?: true };
+type RootFacts = Omit<ProjectFacts, "anchors" | "project_keys"> & { kataUnavailable?: true };
 export type FactsCache = Map<string, RootFacts>;
 
 function gitRemotes(common: string): string[] {
@@ -253,7 +256,7 @@ const initMarkers: Record<string, true> = { ".git": true, ".git/HEAD": true, ".g
 
 export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo = false): ProjectFacts & { worktree: Anchors["worktree"]; kataUnavailable?: true } {
 	const real = canonicalPath(p);
-	const { anchors, repo, worktree, denyAnchor, source }: Anchors = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
+	const { anchors, repo, worktree, denyAnchors, source }: Anchors = newRepo ? { anchors: [real], repo: null, worktree: null } : anchorsOfCanonical(real);
 	let root = repo?.top ?? real;
 	if (!repo) {
 		try {
@@ -270,14 +273,7 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 			if (typeof toml.project?.name === "string") kata_project = toml.project.name;
 		} catch { kataUnavailable = true; }
 		const markers = new Map<string, string | null>();
-		const keys = worktree ? [root, worktree.primary] : [root];
-		const sourceRoot = source === undefined ? null : checkoutSource(root);
-		if (sourceRoot !== null) {
-			const from = gitAnchors(sourceRoot);
-			keys.push(from.repo?.top ?? sourceRoot, ...(from.worktree ? [from.worktree.primary] : []));
-		}
 		facts = {
-			project_keys: keys,
 			remotes: git && repo ? gitRemotes(repo.common) : [],
 			kata_project,
 			...(kataUnavailable && { kataUnavailable: true as const }),
@@ -298,5 +294,14 @@ export function projectFacts(p: string, cache?: FactsCache, git = true, newRepo 
 		};
 		cache?.set(root, facts);
 	}
-	return { ...facts, anchors, worktree, ...(denyAnchor && { deny_anchors: [denyAnchor] }) };
+	// Outside the cache: a checkout's name can come back with another source. The source comes before a primary
+	// checkout, because a worktree copied inside the checkout still names the source's primary checkout.
+	const keys = [root];
+	const sourceRoot = source === undefined ? null : checkoutSource(root);
+	if (sourceRoot !== null) {
+		const from = gitAnchors(sourceRoot);
+		keys.push(from.repo?.top ?? sourceRoot, ...(from.worktree ? [from.worktree.primary] : []));
+	}
+	if (worktree) keys.push(worktree.primary);
+	return { ...facts, project_keys: [...new Set(keys)], anchors, worktree, ...(denyAnchors?.length && { deny_anchors: denyAnchors }) };
 }

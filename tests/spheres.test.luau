@@ -243,6 +243,13 @@ do
 	local notes = at("/u/checkouts/notes/a", roots)
 	check("an ovnfs checkout without Git takes its source folder", shape(notes) == "/u/checkouts/notes/a /u/work/notes/a | /u/checkouts/notes/a /u/work/notes/a", shape(notes))
 	check("one poll reads the ovnfs state once", reads == 1, tostring(reads))
+	files["/u/checkouts/fix/wt/.git"] = files["/u/linked/.git"]
+	files["/u/work/app"] = ""
+	files["/u/work/app/wt"], files["/u/work/app/wt/.git"] = "", files["/u/linked/.git"]
+	state("/u/work/app")
+	local inner = at("/u/checkouts/fix/wt")
+	check("a worktree copied inside a checkout names its own source before the primary checkout",
+		table.concat(inner.project_keys, " ") == "/u/checkouts/fix/wt /u/work/app/wt /u/work/app", shape(inner))
 	state("/u/gone")
 	check("a checkout whose source folder is gone is an ordinary folder", shape(at("/u/checkouts/fix")) == "/u/checkouts/fix | /u/checkouts/fix")
 end

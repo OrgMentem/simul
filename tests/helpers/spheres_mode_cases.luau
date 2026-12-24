@@ -1063,6 +1063,24 @@ function Cases.run(R)
 			and inherited and inherited.status == "opened" and pending == nil)
 	leave()
 
+	-- An ovnfs checkout of a linked worktree is placed by the primary checkout, as the worktree is.
+	local copy = "/test/checkouts/side"
+	H.files[worktree], H.files[copy .. "/.git"] = "", "gitdir: /test/.local/state/ovnfs/git/side\n"
+	H.files["/test/.local/state/ovnfs/state.json"] = '{"bases":[{"id":"b","dir":"' .. worktree .. '"}],"checkouts":[{"name":"side","base":"b"}]}'
+	local decode = H.tern.json.decode
+	H.tern.json.decode = function(body) return J.decode(body) or decode(body) end
+	scene('"projects_folder":"~/main"', { { name = "side", cwd = copy } })
+	flush_probes()
+	finish_paths()
+	draw()
+	flush_probes()
+	local side
+	for _, card in st.snap.cards do if card.root == copy then side = card end end
+	check("an ovnfs checkout's card is keyed by the primary checkout of its source", side.root == copy
+		and side.primary == main_root and side.group == "client")
+	H.tern.json.decode = decode
+	leave()
+
 	-- A sphere says "0 projects" only once the scan and the remotes are in.
 	local function count_of(name)
 		return Fake.by_key(Fake.by_key(Fake.by_key(draw(), "g-" .. name), "fold"), "count").p.text

@@ -112,6 +112,74 @@
       ]
     },
     {
+      "name": "Rows of another shape",
+      "mount": "/home/user/checkouts",
+      "state": {
+        "bases": [
+          null,
+          {
+            "id": "b_1",
+            "dir": "/home/user/checkouts/../work//app/"
+          },
+          {
+            "id": 2,
+            "dir": "/home/user/other"
+          },
+          {
+            "id": "b_3",
+            "dir": "relative"
+          }
+        ],
+        "checkouts": [
+          null,
+          "x",
+          {
+            "name": "fix",
+            "base": "b_1"
+          },
+          {
+            "name": "number",
+            "base": 2
+          },
+          {
+            "name": "relative",
+            "base": "b_3"
+          },
+          {
+            "name": "__proto__",
+            "base": "b_1"
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "A bad row leaves the good rows",
+          "path": "/home/user/checkouts/fix/a",
+          "source": "/home/user/work/app/a"
+        },
+        {
+          "name": "A numeric id is no id",
+          "path": "/home/user/checkouts/number",
+          "source": null
+        },
+        {
+          "name": "A relative source is no source",
+          "path": "/home/user/checkouts/relative",
+          "source": null
+        },
+        {
+          "name": "A name such as constructor is no checkout",
+          "path": "/home/user/checkouts/constructor",
+          "source": null
+        },
+        {
+          "name": "A checkout can have the name __proto__",
+          "path": "/home/user/checkouts/__proto__",
+          "source": "/home/user/work/app"
+        }
+      ]
+    },
+    {
       "name": "Text that is not JSON",
       "mount": "/home/user/checkouts",
       "state": "{\"checkouts\": [",

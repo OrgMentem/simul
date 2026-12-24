@@ -457,8 +457,27 @@ describe("anchors", () => {
 			// The name comes back with another source; then the source folder goes away.
 			save({ fix: linked });
 			expect(projectFacts(path.join(mount, "fix")).anchors).toEqual([path.join(mount, "fix"), linked, repo]);
+			// Also with the facts that a session keeps.
+			const cache = new Map();
+			save({ fix: repo });
+			expect(projectFacts(path.join(mount, "fix"), cache).project_keys).toEqual([path.join(mount, "fix"), repo]);
+			save({ fix: plain });
+			expect(projectFacts(path.join(mount, "fix"), cache).project_keys).toEqual([path.join(mount, "fix"), plain]);
+			// A worktree below the source: the copy's .git file names the primary checkout, and the worktree itself comes first.
+			const inner = path.join(repo, "wt");
+			git(repo, "worktree", "add", "-q", inner);
+			fs.cpSync(inner, path.join(mount, "fix/wt"), { recursive: true });
+			save({ fix: repo });
+			expect(projectFacts(path.join(mount, "fix/wt")).project_keys).toEqual([path.join(mount, "fix/wt"), inner, repo]);
 			save({ fix: path.join(dir, "gone") });
 			expect(at(path.join(mount, "fix/src"))).toEqual(none);
+			// A state that cannot be read leaves the checkout its own spheres; it never throws.
+			save({ fix: repo });
+			process.env.OVNFS_STATE = path.join(state, "state.json");
+			expect(at(path.join(mount, "fix/src"))).toEqual(none);
+			process.env.OVNFS_STATE = state;
+			fs.chmodSync(state, 0);
+			try { expect(at(path.join(mount, "fix/src"))).toEqual(none); } finally { fs.chmodSync(state, 0o700); }
 		} finally {
 			for (const [k, v] of Object.entries(keep)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
 		}

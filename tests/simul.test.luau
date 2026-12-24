@@ -2163,6 +2163,23 @@ do
 		and simul.track(moved, { { pane = 2, state = "idle", program = "omp", omp_session = "a" } }, t + 2)["2"].dismissed == true)
 end
 
+-- A turn that ended with no window open, or between two polls.
+do
+	local t = os.time()
+	local function row(state: string, turn_at: number?)
+		return { { pane = 1, state = state, turn_at = turn_at, omp_session = "a" } }
+	end
+	local working = simul.track({}, row("working"), t - 10000)
+	local ended = simul.track(working, row("idle", t - 9000.5), t)["1"]
+	check("it keeps the age of its end", ended.at == t - 9001 and ended.from == "working" and ended.from_at == t - 10000, tostring(ended.at - t))
+	check("a turn that just ended starts at the poll", simul.track(working, row("idle", t - 30), t)["1"].at == t)
+	check("a turn from before the working spell does not date its end", simul.track(working, row("idle", t - 20000), t)["1"].at == t)
+	local idle = simul.mark_read(simul.track(working, row("idle", t - 9000), t - 9000), 1, t - 9000, "idle")
+	local newer = simul.track(idle, row("idle", t - 3600), t)["1"]
+	check("a newer turn ends a read spell", newer.read == nil and newer.at == t - 3600 and newer.from == "working",
+		string.format("read %s at %d", tostring(newer.read), newer.at - t))
+end
+
 -- A dismissal or snooze from a card names the spell the card showed, so a late
 -- one does nothing to a newer spell or to a request the card did not show.
 do

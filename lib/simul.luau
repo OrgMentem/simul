@@ -257,6 +257,10 @@ local SEEN_EVERY = 60
 -- How long after a dismissal a turn's end, or its last message, must come to
 -- be another turn than the one dismissed, in seconds.
 local TURN_UNSEEN = 2
+-- How long before the first poll that sees it a turn's end must lie for the
+-- idle spell to start there, in seconds: the slack a card gives a turn's time
+-- (lib/wmodel.luau).
+local TURN_LATE = 60
 local KEEP_UNSEEN = 120
 
 export type Counts = { working: number, waiting: number, idle: number }
@@ -371,10 +375,11 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- a new omp session or another program, begins a plain spell with no state
 -- before it, so no finished turn, age or dismissal carries over. A session
 -- that has a last message (`turn_at`, the transcript's) is one you resumed:
--- a dismissal or snooze then stays on its card. A dismissed or snoozed idle
--- pane whose last message is newer than the dismissal ran a turn no poll saw,
--- also with no window open: a new idle spell begins. Compaction, a resume and
--- a handoff write no such message, and a rewind goes back to an
+-- a dismissal or snooze then stays on its card. A turn that ended where no
+-- poll saw it is dated by that message: an idle spell whose pane wrote one
+-- after it began (after its dismissal) gives way to a new one, and a working
+-- or waiting pane first seen idle long after it starts there. Compaction, a
+-- resume and a handoff write no such message, and a rewind goes back to an
 -- older one. Keeps the time of a pane whose state did not change, stamps `now` on a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
@@ -453,8 +458,8 @@ function simul.track(
 			end
 			out[key] = fresh
 			changed = true
-		elseif entry ~= nil and entry.state == "idle" and row.state == "idle" and entry.dismissed_at ~= nil
-			and turn_at ~= nil and turn_at >= entry.dismissed_at + TURN_UNSEEN then
+		elseif entry ~= nil and entry.state == "idle" and row.state == "idle"
+			and turn_at ~= nil and turn_at >= (entry.dismissed_at or entry.at) + TURN_UNSEEN then
 			local at = math.floor(turn_at)
 			out[key] = {
 				state = "idle",
@@ -501,9 +506,14 @@ function simul.track(
 				spell.held = nil
 				held = spell
 			end
+			local at = now
+			if row.state == "idle" and entry ~= nil and (before == "working" or before == "waiting_input")
+				and turn_at ~= nil and turn_at >= entry.at and now - turn_at > TURN_LATE then
+				at = math.floor(turn_at)
+			end
 			out[key] = {
 				state = row.state,
-				at = now,
+				at = at,
 				seen = now,
 				from = before,
 				from_at = if entry then entry.at else nil,

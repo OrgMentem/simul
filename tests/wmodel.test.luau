@@ -1227,4 +1227,23 @@ do
 	check("and shows the new turn's own text", text("Reading it.") == "Reading it.", tostring(text("Reading it.")))
 end
 
+-- A turn that ended while no window ran shows its question or failure and its
+-- age, from the spell `simul.track` records at the first poll.
+do
+	local ended = NOW - 10000
+	local function card(facts: C.TurnFacts): C.Agent
+		local since = simul.track({}, { { pane = 1, state = "working" } }, ended - 60)
+		since = simul.track(since, { { pane = 1, state = "idle", turn_at = ended } }, NOW)
+		local spell = since["1"]
+		return find(build({ mk(1, "idle", simul.state_began(spell.at, spell.from, spell.state, ended), { from = spell.from, program = "omp" }) }, { [1] = facts }), 1)
+	end
+	local asked = card(tf({ turn_at = ended, turn_started = ended - 65, reason = { kind = "asks", source = "classifier", need = "Ship it or wait?" } }))
+	local reason = asked.reason :: C.Reason
+	check("a turn ended unseen shows its question and age", reason.kind == "asks" and reason.need == "Ship it or wait?" and asked.since == ended,
+		string.format("reason %s, age %d", reason.kind, NOW - asked.since))
+	local failed = card(tf({ turn_at = ended, turn_started = ended - 65, stop = "error", error = "529 overloaded" }))
+	check("a turn that failed unseen shows its failure", (failed.reason :: C.Reason).kind == "failed" and failed.failed ~= nil,
+		(failed.reason :: C.Reason).kind)
+end
+
 T.done()

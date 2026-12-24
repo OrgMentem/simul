@@ -532,7 +532,7 @@ function Cases.run(R)
 	persist()
 	local items = read().lists["client data"].items
 	check("⏎ adds a list item in place", items[#items] == "skill:publish-*" and st.sheet.kind == "edit")
-	act("sph:item", "1|client data")
+	act("sph:item", "client%20data|mcp:notion")
 	check("removing an item from a deny list still asks before it lifts the deny", st.sheet.kind == "confirm" and pending == nil)
 	act("sph:confirm")
 	persist()
@@ -1305,6 +1305,101 @@ function Cases.run(R)
 		check("a worktree's main checkout matches its sphere by the name on disk",
 			viewer.focus_folders.folders["/test/wts/feature"][1] == "work")
 	end
+
+	-- An auto-add that moves a card goes to the draft. The other typed values apply.
+	local function held(adds, extra)
+		H.files[FILE] = [[{"version":2,"owner":"tools","spheres":[{"name":"held","auto_adds":[]] .. adds .. "]" .. (extra or "")
+			.. [[}],"lists":{"free":{"items":["mcp:a","mcp:b","mcp:c"]}}}]]
+		Store.forget()
+		Mode.forget()
+		act("sph:open")
+		st = Mode.get(roster.ui)
+		act("sph:edit", "held")
+	end
+	local function folders(...)
+		local out = {}
+		for _, path in { ... } do table.insert(out, '{"kind":"folder","value":"' .. path .. '"}') end
+		return table.concat(out, ",")
+	end
+	local function adds()
+		local out = {}
+		for _, add in read().spheres[1].auto_adds do table.insert(out, add.value) end
+		return table.concat(out, " ")
+	end
+	local function items() return table.concat(read().lists.free.items, " ") end
+
+	held(folders("~/two"))
+	type_over("add", "mcp:typed")
+	type_over("folder", "~/newf")
+	act("sph:auto-remove", "folder|/test/two")
+	check("a moving auto-add shows its draft", st.draft and st.draft.remove == "held" and pending ~= nil)
+	persist()
+	check("and the typed folder and item apply", st.sheet == nil and st.draft
+		and read().spheres[1].projects_folder == "~/newf" and items() == "mcp:a mcp:b mcp:c mcp:typed")
+
+	held(folders("~/two"))
+	type_over("auto", "~/other")
+	act("sph:auto-remove", "folder|/test/two")
+	check("a second typed auto-add keeps the sheet and says so", st.sheet and st.sheet.kind == "edit" and st.draft == nil
+		and st.error.control == "auto" and st.sheet.auto.text == "~/other" and pending == nil)
+
+	-- Text typed while the closing write runs keeps the sheet.
+	held("")
+	type_over("field", "kept")
+	act("sph:cancel")
+	type_over("add", "mcp:later")
+	persist()
+	check("text typed during the closing write stays in the sheet", st.sheet and st.sheet.kind == "edit"
+		and read().spheres[1].name == "kept" and st.sheet.items.free.text == "mcp:later")
+	act("sph:cancel")
+	persist()
+	check("and the next close writes it", st.sheet == nil and items() == "mcp:a mcp:b mcp:c mcp:later")
+
+	held("")
+	type_over("add", "mcp:one")
+	act("sph:cancel")
+	type_over("folder", "~/newf")
+	persist()
+	check("what the close wrote leaves its field", st.sheet and st.sheet.items.free.text == ""
+		and st.sheet.folder.text == "~/newf" and items() == "mcp:a mcp:b mcp:c mcp:one")
+
+	held("")
+	act("sph:delete")
+	type_over("add", "mcp:lost")
+	check("a sphere being deleted takes no text", pending ~= nil and (st.sheet.items.free == nil or st.sheet.items.free.text == ""))
+	persist()
+
+	-- A x names its entry: another writer may have moved it since it was drawn.
+	local function tap(title)
+		local x = Fake.find(View.layer(st, R.ctx(roster)), function(n) return n.p.title == title end)
+		return string.match(Fake.act(x), "^([^=]+)=(.*)$")
+	end
+	held("")
+	local name, value = tap("Remove mcp:b from free")
+	patch(function(tree) J.set(J.get(J.get(tree, "lists"), "free"), "items", J.decode('["mcp:b","mcp:c"]')) end)
+	act(name, value)
+	persist()
+	check("the x removes the item it names", items() == "mcp:c")
+	act(name, value)
+	check("and refuses an item that has gone, by name", pending == nil and st.error.text:find("mcp:b", 1, true) ~= nil)
+
+	held(folders("~/u1", "~/u2", "~/u3"))
+	name, value = tap("Remove the auto-add ~/u2")
+	patch(function(tree) table.remove(J.get(J.get(tree, "spheres").items[1], "auto_adds").items, 1) end)
+	act(name, value)
+	persist()
+	check("the x removes the auto-add it names", adds() == "/test/u3")
+	act(name, value)
+	check("and refuses an auto-add that has gone, by name", pending == nil and st.error.text:find("~/u2", 1, true) ~= nil)
+
+	held("", [=[,"bundles":["~/b1","~/b2","~/b3"]]=])
+	name, value = tap("Stop using ~/b2")
+	patch(function(tree) table.remove(J.get(J.get(tree, "spheres").items[1], "bundles").items, 1) end)
+	act(name, value)
+	persist()
+	check("the x removes the bundle it names", table.concat(read().spheres[1].bundles, " ") == "/test/b3")
+	act(name, value)
+	check("and refuses a bundle that has gone, by name", pending == nil and st.error.text:find("~/b2", 1, true) ~= nil)
 end
 
 return Cases

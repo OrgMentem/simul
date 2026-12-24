@@ -80,7 +80,8 @@ holds new projects. It also supplies the sphere's own bundle if it contains
   `github.com/acme`) or a marker (`.obsidian`, `kata:NAME`) under
   **Auto-adds** and press ⏎. If no card moves, the auto-add applies at once.
   If cards would move, the sheet closes and the board previews them with the
-  count. The × on an auto-add removes it the same way. If you close the
+  count; the other typed values apply as they do when you close the sheet. The
+  × on an auto-add removes it the same way. If you close the
   sheet before ⏎, the typed auto-add waits on the board as a draft.
 - **Discovery** chooses which folders in this sphere get a card
   with no agent in them. The line under the choice says what it means with

@@ -508,7 +508,7 @@ end
 local function list_items(st, sheet, name, list, live, kids)
 	local chips = {}
 	for i, item in list.items do
-		local mark = if live then U.ibutton("remove", "x", "Remove " .. item .. " from " .. name, if st.busy then nil else "sph:item=" .. i .. "|" .. name) else nil
+		local mark = if live then U.ibutton("remove", "x", "Remove " .. item .. " from " .. name, if st.busy then nil else "sph:item=" .. Mode.segment(name) .. "|" .. item) else nil
 		table.insert(chips, U.div("sph-item", { U.text("sph-item-t", item, "t"), mark }, "item-" .. i))
 	end
 	if #chips > 0 then table.insert(kids, U.div("sph-items", chips, "items")) end
@@ -597,7 +597,7 @@ local function edit_body(st, ctx, sheet, body)
 			if seen[id] then continue end
 			seen[id] = true
 			local text = Mode.signal_text(add, st.home)
-			local mark = if live then U.ibutton("remove", "x", "Remove the auto-add " .. text, if st.busy then nil else "sph:auto-remove=" .. i) else nil
+			local mark = if live then U.ibutton("remove", "x", "Remove the auto-add " .. text, if st.busy then nil else "sph:auto-remove=" .. add.kind .. "|" .. add.value) else nil
 			table.insert(adds, U.div("sph-item", { U.icon(ICON[add.kind] or "wand"), U.text("sph-item-t", text, "t"), mark }, "add-" .. i))
 		end
 		if #adds > 0 then table.insert(body, U.div("sph-items is-adds", adds, "adds")) end
@@ -641,7 +641,7 @@ local function edit_body(st, ctx, sheet, body)
 	local template_folder = template and Spheres.projects_folder(template, st.home)
 	for i, path in sheet.bundles do
 		local label = Spheres.short(path, st.home)
-		local mark = if ro then nil else U.ibutton("remove", "x", "Stop using " .. label, "sph:bundle=" .. i)
+		local mark = if ro then nil else U.ibutton("remove", "x", "Stop using " .. label, "sph:bundle=" .. path)
 		if sheet.template then
 			table.insert(also, row("bundle-" .. i, if template_folder and path == template_folder .. "/.agents" then sheet.template else label,
 				"box", mark, " sph-bundle-chip"))

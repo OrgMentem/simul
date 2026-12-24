@@ -165,7 +165,7 @@ function Cases.run(flavor, input)
 		if input.outsideEdit == "same" then
 			local bundles = s.editor.sheet.bundles
 			prior_bundle = assert(bundles[#bundles], "The free draft lost the template's bundles")
-			dispatch({ ev = "action", act = "sph:bundle", value = tostring(#bundles) })
+			dispatch({ ev = "action", act = "sph:bundle", value = prior_bundle })
 		end
 		local moved = "~/unclaimed"
 		dispatch({ ev = "edit", id = "layer.scrim.sheet.body.inner.folder", from = 0,

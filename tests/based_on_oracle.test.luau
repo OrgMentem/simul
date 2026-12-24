@@ -134,7 +134,7 @@ local function run(host, seed, trace)
 
 	Setup.adjust(s)
 	event("sph:list", "deny|" .. denied)
-	if template == "dev" then event("sph:bundle", tostring(cut)) end
+	if template == "dev" then event("sph:bundle", s.editor.sheet.bundles[cut]) end
 	local deletion = seed % 3
 	if deletion == 0 then
 		reg = Spheres.read(without_template, HOME)

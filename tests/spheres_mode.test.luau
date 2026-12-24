@@ -69,7 +69,7 @@ local function edit()
 		function(node) adjusted = node end, function() cancelled = true end)
 end
 local function off(sheet)
-	Mode.act(sheet, "sph:bundle", "2", {})
+	Mode.act(sheet, "sph:bundle", linked.spheres[1].bundles[2], {})
 	Mode.act(sheet, "sph:list", "off|restricted", {})
 	Mode.act(sheet, "sph:list", "off|private", {})
 end

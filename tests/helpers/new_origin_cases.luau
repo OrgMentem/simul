@@ -289,6 +289,18 @@ function Cases.run(R)
 	R.absorb(r, start_then_leave(long), failed)
 	check("a long first message comes back too", copied == long, tostring(copied and #copied))
 
+	-- A run's prompt and terminal show on the Mac: only a phone needs the words.
+	local function ran(op: string, touch: boolean): string?
+		local id = "run-" .. op .. tostring(touch)
+		r.ui.notice, r.ui.return_touch = nil, touch
+		table.insert(r.outbox, { id = id, gen = r.ui.gen, act = "run", at = os.time(), payload = { op = op, cwd = "/work" } })
+		R.absorb(r, id, { status = "done", gen = "window", at = os.time() })
+		return if r.ui.notice ~= nil then r.ui.notice.text else nil
+	end
+	check("a phone hears where a run's prompt and terminal are", ran("add", true) == "Type the command on the Mac" and ran("log", true) == "Opened on the Mac")
+	check("the Mac and a stop say nothing", ran("add", false) == nil and ran("stop", true) == nil)
+	r.ui.notice, r.ui.return_touch = nil, nil
+
 	local raise = (H.cx :: any).copy
 	;(H.cx :: any).copy = function() error("no clipboard") end
 	R.absorb(r, start_then_leave("nowhere to go"), failed)

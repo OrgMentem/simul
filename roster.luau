@@ -2381,6 +2381,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- shows Simul.
 			-- (`files` also closes a Files pane that is up.)
 			notice(roster, if record.act == "files" then "Files is on the Mac" else "Opened on the Mac")
+		elseif status == "done" and record.act == "run" and ui.return_touch == true and record.payload ~= nil
+			and (record.payload.op == "add" or record.payload.op == "log") then
+			-- The prompt and the run's terminal show in the Mac's window too.
+			notice(roster, if record.payload.op == "add" then "Type the command on the Mac" else "Opened on the Mac")
 		elseif record.act == "terminal" then
 			if status ~= "done" then
 				notice(roster, "No terminal: " .. (detail or status))

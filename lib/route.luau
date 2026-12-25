@@ -340,6 +340,35 @@ function Route.restart_at_once(targets: { Target }): boolean
 	return #targets == 1 and targets[1].identity.state == "idle" and targets[1].stops == nil
 end
 
+-- A restart's payload for each window that holds some of its targets (`false`:
+-- the roster's own): only that window can restart them.
+function Route.restart_by_window(payload: { [string]: any }, window_of: (number) -> string?): { { window: string?, payload: { [string]: any } } }
+	local out, by = {}, {} :: { [any]: any }
+	for _, target in payload.targets do
+		local window = window_of(target.pane)
+		local key: any = window or false
+		if by[key] == nil then
+			by[key] = table.clone(payload)
+			by[key].targets = {}
+			table.insert(out, { window = window, payload = by[key] })
+		end
+		table.insert(by[key].targets, target)
+	end
+	return out
+end
+
+-- Sends a restart's records, one for each such window (`send`). The first
+-- one; nil when it could not be stored (a later one has its own notice).
+function Route.send_restart(payload: { [string]: any }, window_of: (number) -> string?, send: ({ [string]: any }, string?) -> C.Action?): C.Action?
+	local first: C.Action? = nil
+	for _, part in Route.restart_by_window(payload, window_of) do
+		local record = send(part.payload, part.window)
+		first = first or record
+		if first == nil then break end
+	end
+	return first
+end
+
 -- Count idle restart targets from other windows in a merged roster, but
 -- only send targets from this window.
 function Route.feed_targets(list: C.List?): ({ Target }, number)

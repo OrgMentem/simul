@@ -1803,7 +1803,7 @@ export type AnswerCheck = { pane: number, sig: string, at: number, since: number
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check)
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any?, skipped: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `skipped`: the panes a restart left alone, since they changed
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 

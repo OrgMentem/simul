@@ -2119,7 +2119,7 @@ end
 -- One action for the window: an id `<pane>.<gen>.<counter>`. Nothing acts
 -- while the list is stale. `quiet`: an action you did not ask for (a read,
 -- lib/read.luau) shows no notice when it cannot be stored.
-local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?, stays: boolean?): C.Action?
+local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?, stays: boolean?, window: string?): C.Action?
 	if stale_now(roster) then
 		if not quiet then notice(roster, "Not updating, try again later") end
 		return nil
@@ -2133,6 +2133,7 @@ local function make_action(roster: Roster, act: C.ActKind, pane: number?, identi
 		identity = identity,
 		payload = payload,
 		at = os.time(),
+		window = window,
 	}
 	if not append(roster, record, quiet, stays) then
 		return nil
@@ -2378,8 +2379,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		-- A restart that went lights its agents' cards once (C11): the result
 		-- of an act that named them, with no sheet or notice to say so.
 		if record.act == "restart" and status == "done" and record.payload ~= nil then
+			local skipped = ack.skipped or {}
 			for _, target in record.payload.targets or {} do
-				roster.arrived_at[target.pane] = tern.now() :: number
+				if table.find(skipped, target.pane) == nil then roster.arrived_at[target.pane] = tern.now() :: number end
+			end
+			if #skipped > 0 then
+				notice(roster, if #skipped == 1 then "1 agent changed and was not restarted" else #skipped .. " agents changed and were not restarted")
 			end
 			require("./lib/fx").render_later(roster, ARRIVED_MS + 100)
 		end
@@ -4937,7 +4942,8 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		end
 		payload.prompt = prompt
 	end
-	local record = if hold then nil else make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload)
+	local record = if hold then nil elseif outcome.act == "restart" then Route.send_restart(outcome.payload, function(pane) return window_of(roster, pane) end, function(part, window) return make_action(roster, "restart", nil, nil, part, nil, nil, window) end)
+		else make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload)
 	if record == nil and not hold then
 		-- Busy or not updating: the sheet stays, so nothing is lost. A held
 		-- close has no sheet left: its card comes back.
@@ -7532,7 +7538,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane ~= nil then
 			local targets = Route.targets(Search.current(roster, os.time()), pane)
 			if Route.restart_at_once(targets) then
-				make_action(roster, "restart", nil, nil, { targets = { { pane = targets[1].pane, identity = targets[1].identity } }, idle = true })
+				Route.send_restart({ targets = { { pane = targets[1].pane, identity = targets[1].identity } }, idle = true },
+					function(pane) return window_of(roster, pane) end, function(part, window) return make_action(roster, "restart", nil, nil, part, nil, nil, window) end)
 			else
 				open_sheet(roster, "restart", tostring(pane))
 			end

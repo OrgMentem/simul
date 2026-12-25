@@ -4172,6 +4172,16 @@ end
 do
 	Actions.reset()
 	local world = new_world()
+	local ctx = make_ctx(world, { row(5), row(8) })
+	ctx.restart = function() return { 8 } end
+	local both = box({ rec("900.b1.2", "restart", { payload = { targets = { { pane = 5, identity = identity(5) }, { pane = 8, identity = identity(8) } } } }) })
+	local partly = ack_of(cycle(both, nil, ctx), "900.b1.2")
+	check("restart: a target the window left alone counts as skipped", partly.status == "done" and partly.detail == "skipped 1" and partly.skipped[1] == 8, show(partly))
+end
+
+do
+	Actions.reset()
+	local world = new_world()
 	local ctx = make_ctx(world, { row(5), row(6), row(7), row(8) })
 	world.fresh[6] = row(6, "working", 200)
 	local targets = {
@@ -4185,7 +4195,7 @@ do
 	local acks = cycle(box({ rec("900.b1.1", "restart", { payload = { targets = targets } }) }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	local call = last_call(world, "restart")
-	check("restart: done, with the skipped count", ack.status == "done" and ack.detail == "skipped 5", show(ack))
+	check("restart: done, with the skipped count", ack.status == "done" and ack.detail == "skipped 5" and #ack.skipped == 3, show(ack))
 	check("restart: the callback gets only the matching target", call ~= nil and #call.targets == 1 and call.targets[1].pane == 5 and call.targets[1].identity.since == 100, show(call))
 	check("restart: each listed target is read fresh once", count(world, "agent", 5) == 1 and count(world, "agent", 6) == 1 and count(world, "agent", 7) == 0)
 

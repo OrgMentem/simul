@@ -5532,7 +5532,7 @@ function Cross.restart_reader(named: { [number]: string }, polled: boolean?)
 		return if fresh == nil then nil else { state = fresh.state, new_work = Cross.new_work(pane, named[pane]) }
 	end
 end
-local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?)
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?): { number }
 	local idle_only = restart_reason == "feed" or idle == true
 	local named: { [number]: string } = {}
 	safe_poll(cx)
@@ -5540,7 +5540,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		error("cannot restart from a stale roster: " .. last_error, 0)
 	end
 	local ready: { Agent } = {}
-	local left_out = 0
+	local left_out: { number } = {}
 	local first_reason: string? = nil
 	for _, target in targets do
 		local fresh, failure = active_verbs.agent(cx, target.pane)
@@ -5567,18 +5567,17 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		if reason == nil and agent ~= nil then
 			table.insert(ready, agent)
 		else
-			left_out += 1
+			table.insert(left_out, target.pane)
 			first_reason = first_reason or reason
 		end
 	end
 	if #ready == 0 then
 		error("none of these agents can restart now" .. (if first_reason ~= nil then ": " .. first_reason else ""), 0)
 	end
-	if left_out > 0 then
-		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason) -- c11-ok: partial result.
-	end
 	restart(cx, ready, nil, if idle_only then Cross.restart_reader(named) else nil)
 	dirty = true
+	-- The roster says so (`ack.skipped`), and lights the others.
+	return left_out
 end
 
 -- Brings a parked agent back as the last tab of the current session. A

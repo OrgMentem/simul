@@ -63,6 +63,7 @@ end
 -- of yours: it goes). What the field held, and its link to a rewind made in
 -- the pane, wait for Cancel.
 function Resend.start(draft: C.Draft, prompt: string, turn: string)
+	require("./reply").park_console(draft)
 	local own = if draft.predicted ~= nil then "" else draft.buf.text
 	draft.resend = { prompt = prompt, turn = turn, before = {
 		buf = snapshot(draft.buf), rewound = draft.rewound, rewound_off = draft.rewound_off, from_rewind = draft.from_rewind,

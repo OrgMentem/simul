@@ -4913,7 +4913,7 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 		end
 	end
 	Reply.empty(draft)
-	draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
+	draft.buf.images, draft.buf.pastes = nil, nil
 	ui.answer_input = nil
 	if ui.editing == agent.pane then
 		leave_editor(roster)
@@ -5022,7 +5022,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if prompt == nil and submitted == nil and resend ~= nil and not Model.answer_field(ui, agent) then
 		-- Another send of this card's on its way, or held, keeps the field:
 		-- omp drops its queue when it rewinds.
-		if Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn then
+		-- A row that did not go waits beside the edit.
+		if Reply.in_flight(draft) or Reply.newest_held(draft) ~= nil or draft.stopping or draft.after_turn then
 			notice(roster, "Wait for the current send to finish, then send your edit")
 		elseif resend.going == nil and not blank(draft.buf.text) then
 			local detail = if C.open_pane(ui) == pane then build_detail(roster) else nil
@@ -5660,13 +5661,13 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 		Reply.set_aside(draft, "aside:" .. tostring(tern.now()), if held ~= nil and held.pane == agent.pane then held.seed else nil)
 	end
 	local asked = state.spec.fields[state.spec.tabs[state.tab].fields[fi]]
-	draft.secret = if asked ~= nil and asked.password then true else nil
 	local seed = if not moved and held ~= nil then held.seed else nil
 	if moved or (draft.buf.text == "" and draft.buf.undo == nil) then
-		Reply.release(draft)
+		Reply.empty(draft)
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
 		seed = draft.buf.text
 	end
+	if asked ~= nil and asked.password then draft.secret = true end
 	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = seed, secret = draft.secret }
 	open_field(roster, agent)
 end
@@ -5750,8 +5751,7 @@ local function answer_note(roster: Roster, value: string?)
 		if not Model.answer_field(roster.ui, agent) then
 			Reply.set_aside(draft, "aside:" .. tostring(tern.now()), if input ~= nil and input.pane == agent.pane then input.seed else nil)
 		end
-		draft.secret = nil
-		Reply.release(draft)
+		Reply.empty(draft)
 		TextEdit.set(buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
 		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group, form = state.key, card = if dialog.tree ~= nil then tostring(dialog.tree.id) else nil, seed = buf.text }
 		open_field(roster, agent)
@@ -5850,7 +5850,8 @@ answer_back = function(roster: Roster, value: string?)
 			Reply.set_aside(draft, "aside:" .. tostring(tern.now()))
 		end
 		draft.before_field = nil
-		Reply.empty(draft)
+		-- omp's own field was over the reply field: a reply on its way stays.
+		if Reply.holds_reply(draft) then Reply.release(draft) else Reply.empty(draft) end
 		local answer = if roster.ui.answers ~= nil then roster.ui.answers[tostring(agent.pane)] else nil
 		if before ~= nil and answer ~= nil then
 			local shown = table.clone(before);

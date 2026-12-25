@@ -166,6 +166,16 @@ end
 
 local ASIDE = "Not sent: set aside for a question"
 
+-- Before an edit of a sent message takes the field: text typed for a console
+-- waits in a row, with its console. Under the message it would go to the agent.
+function Reply.park_console(draft: C.Draft)
+	local console = Reply.console(draft)
+	if console == nil then return end
+	set_row(draft, "console:" .. #(draft.flights or {}) .. ":" .. tostring(os.time()), draft.buf, console, "Not sent: typed for a console")
+	TextEdit.set(draft.buf, "")
+	draft.buf.images, draft.buf.pastes, draft.console = nil, nil, nil
+end
+
 -- Ends an edit of a sent message that has not started: the reply it was put
 -- above, when the edit no longer holds it, waits in a row.
 function Reply.end_edit(draft: C.Draft, id: string)
@@ -213,13 +223,23 @@ function Reply.field_waits(draft: C.Draft?): boolean
 	return Reply.resending(draft) or (IN_FLIGHT[draft.state] == true and not working(draft) and string.find(draft.buf.text, "%S") ~= nil)
 end
 
--- Empties the field after a dialog's answer: what waited there is gone. A
--- resend under way keeps its text.
+-- Whether the field holds your reply that a send or a resend still needs:
+-- what omp's own field was over (roster.luau `answer_back`). A form's field
+-- never does: it opens only once the reply field is free.
+function Reply.holds_reply(draft: C.Draft): boolean
+	return Reply.resending(draft) or (IN_FLIGHT[draft.state] == true and not working(draft)
+		and draft.sent_text ~= nil and string.find(draft.buf.text, draft.sent_text, 1, true) ~= nil)
+end
+
+-- Empties the field: what waited there is gone. The one place that takes the
+-- password mark (`Draft.secret`) off, so never while the password is there.
 function Reply.empty(draft: C.Draft)
 	Reply.release(draft)
-	if Reply.resending(draft) then return end
 	unlink(draft)
 	TextEdit.set(draft.buf, "")
+	if draft.secret then
+		draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
+	end
 end
 
 -- A change of the text after a failed or finished send makes it a plain draft
@@ -1053,6 +1073,8 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	local flight, index = flight_of(draft, id)
 	if flight == nil then return false end
 	table.remove(draft.flights :: { C.Flight }, index :: number)
+	-- An edit not started ends first: its Cancel would undo what comes here.
+	Reply.end_edit(draft, flight.id .. "-before")
 	-- Text typed for a console and other text never join: the field's takes a
 	-- row, and the row's takes the field. (A send on its way keeps the field;
 	-- a command omp works on has left it.)
@@ -1149,10 +1171,7 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 		if here ~= nil and (busy(here) or here.secret or here.after_turn or here.stopping or here.resend ~= nil) then continue end
 		if draft.after_turn or draft.stopping then Reply.unhold(draft) end
 		-- A password never becomes part of a reply.
-		if draft.secret then
-			TextEdit.set(draft.buf, "")
-			draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
-		end
+		if draft.secret then Reply.empty(draft) end
 		if here == nil or (blank(Reply.typed(here)) and here.flights == nil) then
 			draft.pane, draft.identity.pane = to, to
 			ui.drafts[name] = draft

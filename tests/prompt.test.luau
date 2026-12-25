@@ -271,6 +271,18 @@ do
 	check("your answers have it", offers(answered, omp("working")))
 	check("a cancelled question has it", offers({ answers = {}, answers_cancelled = true, answers_at = NOW - 60 }, omp("idle")))
 	check("an open question has none", not offers(answered, omp("waiting_input")))
+
+	-- While you edit, the pen stays beside a row that did not go.
+	local function pen(resend: any): boolean
+		Prompt.begin()
+		local ctx = ctx_for(1, "Fix it.")
+		ctx.ui.drafts = { ["1"] = { pane = 1, state = "draft", resend = resend, flights = { { id = "r", text = "yes", state = "not_sent", at = 1 } } } :: any }
+		ctx.detail.stream.started = NOW - 60
+		local body = body_of(MID)
+		Prompt.decorate(ctx, omp("idle"), body)
+		return Fake.find(body, function(n) return n.p ~= nil and (n.p.title == "Cancel the edit" or n.p.title == "Edit this message") end) ~= nil
+	end
+	check("a row hides the pen, but not the way out of an edit", not pen(nil) and pen({ prompt = "Fix it.", turn = "1" }))
 end
 
 T.done()

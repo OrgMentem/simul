@@ -24,7 +24,7 @@ local Form = require("./form")
 local simul = require("./simul")
 local Progress = require("./progress")
 local OmpWords = require("./omp_words")
-local TextEdit = require("./textedit")
+local Reply = require("./reply")
 
 local FormAnswers = {}
 
@@ -1004,8 +1004,7 @@ end
 -- Takes a password field's text out of the reply draft that held it while the
 -- card's field was open (`Draft.secret`).
 function FormAnswers.forget_secret(draft: C.Draft)
-	TextEdit.set(draft.buf, "")
-	draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
+	Reply.empty(draft)
 end
 
 return FormAnswers

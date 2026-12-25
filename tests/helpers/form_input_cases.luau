@@ -619,6 +619,122 @@ function Cases.run(R)
 		check("Back leaves an edit " .. stage .. " its text", edit.buf.text == "the message, edited", edit.buf.text)
 	end
 
+	-- The pen over text typed for a console: it waits in a row with its
+	-- console, and the edit starts in an empty field.
+	local console_roster = block(HTML)
+	local console_draft = Reply.draft(console_roster.ui, Model.by_pane(console_roster.list.agents, 101), os.time())
+	TextEdit.set(console_draft.buf, "yes")
+	console_draft.console = { id = "c1", text = "yes" }
+	Resend.start(console_draft, "the sent message", "1.000")
+	local parked = (console_draft.flights or {})[1]
+	check("an edit leaves console text in a row with its console", console_draft.buf.text == "the sent message"
+		and parked ~= nil and parked.text == "yes" and parked.console.id == "c1", console_draft.buf.text)
+	Resend.cancel(console_draft)
+	check("Cancel keeps it in the row", console_draft.buf.text == "" and #console_draft.flights == 1, console_draft.buf.text)
+
+	-- An edit beside such a row still goes.
+	local sends_roster = block(HTML)
+	local idle_one = copy(list)
+	for _, agent in idle_one.agents do
+		if agent.pane == 101 then agent.state, agent.lane, agent.dialog = "idle", "idle", nil end
+	end
+	R.adopt(sends_roster, idle_one, os.time())
+	local beside = Reply.draft(sends_roster.ui, Model.by_pane(sends_roster.list.agents, 101), os.time())
+	beside.flights = { { id = "r", text = "yes", state = "not_sent", at = 1 } }
+	Resend.start(beside, "the sent message", "1.000")
+	R.send(sends_roster, 101, nil)
+	check("a row that did not go holds no edit back", sends_roster.ui.notice == nil
+		or sends_roster.ui.notice.text ~= "Wait for the current send to finish, then send your edit", sends_roster.ui.notice and sends_roster.ui.notice.text)
+
+	-- Back never empties a reply that is on its way.
+	local away = block(HTML)
+	R.adopt(away, copy(choice), os.time())
+	local sending = Reply.draft(away.ui, Model.by_pane(away.list.agents, 101), os.time())
+	TextEdit.set(sending.buf, "my whole long reply")
+	sending.id, sending.state, sending.sent_text = "s.3", "sending", "my whole long reply"
+	local custom_now = copy(choice)
+	for _, agent in custom_now.agents do
+		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
+	end
+	R.adopt(away, custom_now, os.time())
+	R.perform(away, "answer-back", "101")
+	check("Back keeps a reply on its way", sending.buf.text == "my whole long reply", sending.buf.text)
+
+	-- A quick reply on its way is not in the field: a form's field empties all
+	-- the same, and a password never stays, is saved or goes with a Send.
+	local secret_html2 = string.gsub(HTML, 'type="text" name="comment"', 'type="password" name="comment"')
+	for name, close in {
+		["Save"] = function(r) R.perform(r, "answer-field", "101:2:1") end,
+		["Back"] = function(r) R.perform(r, "answer-back", "101") end,
+		["a replaced ask"] = function(r)
+			local next_ask = copy(asked)
+			for _, agent in next_ask.agents do
+				if agent.pane == 101 then agent.state, agent.lane, agent.dialog = "idle", "idle", nil end
+			end
+			R.adopt(r, next_ask, os.time())
+		end,
+		["a reload"] = function() end,
+	} do
+		local roster, save, reload = block(secret_html2)
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		draft.id, draft.state, draft.sent_text = "q.1", "sending", "continue"
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		TextEdit.insert(draft.buf, "hunter2")
+		close(roster)
+		local saved = save()
+		if name == "a reload" then
+			roster = reload()
+			R.adopt(roster, copy(asked), os.time())
+			draft = roster.ui.drafts["101"]
+		end
+		local left = if draft ~= nil then draft.buf.text else ""
+		check("a password is gone after " .. name .. " with a quick reply on its way", left == "" and not holds(saved, "hunter2"), left)
+		if draft ~= nil then
+			Reply.on_ack(draft, { status = "sent", gen = "g", at = os.time() })
+			R.send(roster, 101, nil)
+		end
+		local sent = false
+		for _, r in roster.outbox do
+			if r.payload ~= nil and r.act == "send" and r.payload.text == "hunter2" then sent = true end
+		end
+		check("and no Send holds it (" .. name .. ")", not sent)
+	end
+
+	-- omp's own field, with a quick reply on its way, holds no reply of yours.
+	local own_field = block(HTML)
+	R.adopt(own_field, copy(choice), os.time())
+	local quick_draft = Reply.draft(own_field.ui, Model.by_pane(own_field.list.agents, 101), os.time())
+	quick_draft.id, quick_draft.state, quick_draft.sent_text = "q.2", "sending", "continue"
+	local custom_quick = copy(choice)
+	for _, agent in custom_quick.agents do
+		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
+	end
+	R.adopt(own_field, custom_quick, os.time())
+	TextEdit.set(quick_draft.buf, "an answer I drop")
+	R.perform(own_field, "answer-back", "101")
+	check("Back from omp's field empties it beside a quick reply on its way", quick_draft.buf.text == "", quick_draft.buf.text)
+
+	-- A field after a password field takes no password mark along.
+	local marked = block(secret_html2)
+	H.clock += 1000
+	R.focus(marked, FIELD)
+	R.perform(marked, "answer-field", "101:2:1")
+	local unmarked = marked.ui.drafts["101"]
+	check("a saved password field leaves no mark on the reply field", unmarked == nil or unmarked.secret == nil)
+
+	-- The pencil on a row ends an unstarted edit: no Cancel undoes it.
+	local pencil = block(HTML)
+	local edited = Reply.draft(pencil.ui, Model.by_pane(pencil.list.agents, 101), os.time())
+	TextEdit.set(edited.buf, "yes")
+	edited.console = { id = "c1", text = "yes" }
+	Resend.start(edited, "the sent message", "1.000")
+	TextEdit.set(edited.buf, "the edit")
+	Reply.take(edited, edited.flights[1].id)
+	Resend.cancel(edited)
+	check("Cancel after the pencil deletes no console text", edited.resend == nil and edited.buf.text == "yes"
+		and Reply.console(edited) == "c1" and edited.flights[1].text == "the edit", edited.buf.text)
+
 	-- Back from omp's own field keeps the reply that was there before it.
 	local own = copy(choice)
 	for _, agent in own.agents do

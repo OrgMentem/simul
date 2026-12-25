@@ -277,10 +277,12 @@ function Cases.run(R)
 	first.outbox = {}
 	check("an update waits while a form holds answers", guard() == true, busy)
 	Guard.publish_busy = publish
+	first.forms[101].pictures = { ["/tmp/shot.png"] = true }
 	save()
 	local again = reload()
 	R.adopt(again, copy(asked), os.time())
 	local back = again.forms[101]
+	check("and so do the files their texts name", back ~= nil and back.pictures ~= nil and back.pictures["/tmp/shot.png"] == true)
 	check("answers on the card come back after a reload", back ~= nil and back.fields[1].edit.picks[2]
 		and back.fields[2].edit.picks[1] and back.fields[3].edit.text == "after the backup")
 	check("a reload sends nothing by itself", #again.outbox == 0)

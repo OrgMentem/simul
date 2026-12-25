@@ -998,7 +998,9 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			table.insert(edits, { f = fi, picks = picks, other = value.other, own = value.own, text = value.text, notes = table.clone(value.notes), touched = state.fields[fi].touched })
 		end
 		if #edits > 0 then
-			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, edits = edits })
+			-- `pictures`: the files its texts name, so a Submit after a reload
+			-- still knows them.
+			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, edits = edits, pictures = (state :: any).pictures })
 		end
 	end
 	return out
@@ -1060,6 +1062,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			update_review(state, edit.f)
 		end
 		state.session, state.since = item.session, item.since
+		if type(item.pictures) == "table" then (state :: any).pictures = item.pictures end
 		if type(item.tab) == "number" and item.tab >= 1 and item.tab <= tab_count(state) + 1 then state.tab = item.tab end
 		states[item.pane] = state
 	end

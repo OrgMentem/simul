@@ -535,6 +535,7 @@ local function read_agent(v: any): C.Agent?
 		project = project,
 		home = str(t.home),
 		spheres = read_spheres(t.spheres),
+		parked_state = if type(t.parked_state) == "string" and STATES[t.parked_state] then t.parked_state :: C.State else nil,
 		sphere_local = if t.sphere_local == true then true else nil,
 		sphere_policy = C.read_sphere_policy(t.sphere_policy),
 		cwd = cwd,

@@ -2980,6 +2980,19 @@ do
 	end
 end
 
+-- A crew card whose lead is parked looks as the lead's work does, not as a
+-- parked agent's one-line row.
+do
+	local ctx = ctx_of({ open = 108, lane = "needs", cursor = { needs = 108 } })
+	local root, member = by_pane(ctx.list, 108), by_pane(ctx.list, 109)
+	root.crew, root.lane, root.own_lane, root.state, root.parked, root.parked_state = 108, "needs", "idle", "parked", true, "idle"
+	member.crew, member.hidden_in_crew, member.lane = 108, true, "needs"
+	ctx.list.crews = { { root = 108, members = { 108, 109 }, needs = { 109 }, lane = "needs", edges = {} } }
+	local card = card_of(app_of(ctx), root)
+	check("a parked lead's crew card keeps its lane's look", card ~= nil and Fake.has_class(card, "ar-crew") and Fake.has_class(card, "is-needs")
+		and not Fake.has_class(card, "is-parked") and not Fake.has_class(card, "is-row"))
+end
+
 -- One top edge for every card (Card.top_edge, 0.267.0): the cache line on
 -- each card whose agent is not working, in every lane; a working agent's
 -- cache renews with each call, so its card has none.

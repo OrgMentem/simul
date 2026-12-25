@@ -218,4 +218,33 @@ do
 		W.key(build("2", { worker(nil) })) ~= W.key(build("2", { worker("R1") })))
 end
 
+-- What a parked lead does there travels with the stored list: a view and another
+-- window's merge decide from it as the lead's own window does.
+do
+	local W = require("../lib/wmodel")
+	local V = require("../lib/focus_view")
+	local function raw(pane, state, more)
+		local a = { pane = pane, state = state, name = "A" .. pane, project = "p", cwd = "/p", since = 90, focused = false, alert = false,
+			omp_session = "s" .. pane }
+		for k, v in more do a[k] = v end
+		return a
+	end
+	local function build(window, agents)
+		return W.build({ window = window, gen = window, now = 100, agents = agents, queue = {}, others = {}, places = {} })
+	end
+	local lead = raw(1, "parked", { parked = true, parked_state = "working" })
+	local worker = raw(2, "idle", { reports_to = "parent",
+		lineage = { parent_session = "s1", parent_pane = 1, reports_to = "parent", spawn_id = "sp", at = 1 } })
+	local built = build("2", { lead, worker })
+	local read = assert(Model.read(built))
+	local function released(l)
+		for _, a in l.agents do if a.pane == 2 then return a.released end end
+		error("no worker")
+	end
+	check("a view of the stored list keeps a parked lead at work", not released(built) and not released(V.list(read, { "b" }, nil)))
+	local snapshot = M.build(nil, "holder", { build("main", { raw(3, "idle", {}) }), read }, 100)
+	local lease = { owner = "holder", at = 100, dir = "/state", rev = snapshot.rev, merged_at = 100, merged_until = 200 }
+	check("the shared merge of a window with a parked agent is taken", M.select(snapshot, lease, built, 101) ~= nil)
+end
+
 T.done()

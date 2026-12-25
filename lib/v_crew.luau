@@ -443,9 +443,12 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	if stamp ~= nil then table.insert(kids, U.copied_mark(stamp)) end
 	-- A crew that a worker's snooze holds takes a snoozed card's look too.
 	local look = root
-	if sleeper ~= nil and not root.snoozed then
+	if (sleeper ~= nil and not root.snoozed) or root.state == "parked" then
 		look = table.clone(root)
-		look.snoozed = true
+		look.snoozed = root.snoozed or sleeper ~= nil
+		-- The card holds its workers too: it looks as the lead's work does, not
+		-- as a parked agent's row (Card.classes).
+		if root.state == "parked" then look.state = root.parked_state or "idle" end
 	end
 	local class = Card.classes(ctx, look, place, edge, false) .. " ar-crew" .. (if listing then " is-listing" else "")
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then

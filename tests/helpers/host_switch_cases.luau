@@ -69,6 +69,21 @@ function Cases.run()
 	H.clock += 11000
 	again()
 	check("a look at Tern, which still names the old one, does not bring it back", host.links()[5].path == NEW, host.links()[5].path)
+	-- A second one before Tern named the first: no older session comes back.
+	feed("third", "/s/2026_third.jsonl", 42, 5, nil)
+	H.files[DIR .. "/new.json"] = nil
+	again()
+	H.clock += 11000
+	again()
+	again()
+	check("two switches in a row stay at the newest", host.links()[5].path == "/s/2026_third.jsonl", host.links()[5].path)
+	-- And back to the first one of the two.
+	feed("new", NEW, 42, 5, nil)
+	H.files[DIR .. "/third.json"] = nil
+	again()
+	H.clock += 11000
+	again()
+	check("and a way back to one of them holds", host.links()[5].path == NEW, host.links()[5].path)
 	named[5] = NEW
 	H.clock += 11000
 	again()

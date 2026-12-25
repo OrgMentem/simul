@@ -197,6 +197,9 @@ export type Verbs = {
 	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
 	-- The same from the feed the omp in `pane` writes now, whatever its session.
 	newest_receipts: ((cx: any, pane: number) -> { Feed.Receipt }?)?,
+	-- The session of the omp in `pane` by the feed it writes now, when that omp
+	-- keeps back a text for another one; nil else.
+	session_now: ((cx: any, pane: number) -> string?)?,
 	-- Says to the omp in `pane` which session a text is for (lib/send_guard.luau).
 	expect: ((cx: any, session: string, pane: number, want: SendGuard.Want) -> ((() -> ())?, string?))?,
 	-- What omp did with each /handoff and /compact of session `session` in
@@ -448,6 +451,14 @@ local function moved_session(agent: any?, seen: string?): boolean
 	if seen == nil or type(file) ~= "string" then return false end
 	local now = require("./move_panes").session_id(file)
 	return now ~= nil and now ~= seen
+end
+
+-- Whether a text for the session `seen` must stay back: Tern names another one.
+-- Not when omp itself is in `seen` now (its feed names a new session some
+-- seconds before Tern does): that omp checks the text once more
+-- (lib/send_guard.luau).
+local function elsewhere(cx: any, ctx: Ctx, pane: number, agent: any?, seen: string?): boolean
+	return moved_session(agent, seen) and (ctx.verbs.session_now == nil or ctx.verbs.session_now(cx, pane) ~= seen)
 end
 
 -- Whether omp's feed and Tern's session file both name another session than
@@ -872,7 +883,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	-- A resend has its own guard (the rewind), which can start a session.
 	local seen = if payload ~= nil and payload.rewound == nil and type(payload.omp_session) == "string" then payload.omp_session else nil
-	if moved_session(agent, seen) then
+	if elsewhere(cx, ctx, record.pane, agent, seen) then
 		return make_ack(ctx, "not_sent", "its session changed")
 	end
 	local unseen = images_refusal(cx, record, ctx)
@@ -2144,7 +2155,7 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		-- does nothing (`simul.card_late`); an older roster's names none.
 		local card = if (mode == nil or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.since) == "number" and type(payload.state) == "string"
 			then { since = payload.since, state = payload.state, request = if type(payload.request) == "number" then payload.request else nil,
-				waits = simul.waits(payload.waits) }
+				waits = simul.waits(payload.waits), waits_at = if type(payload.waits_at) == "number" then payload.waits_at else nil }
 			else nil
 		return call(ctx, function()
 			ctx.dismiss(cx, pane :: number, mode, alert, group, at, card)
@@ -2954,7 +2965,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			local fresh, why, now_state, row = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
 			local busy = now_state == "working" and not unstarted
 			-- The row read now: the list may predate a new session's file.
-			if fresh and moved_session(row, d.omp_session) then
+			if fresh and elsewhere(cx, ctx, d.pane, row, d.omp_session) then
 				fresh, why = false, "its session changed"
 			end
 			if not fresh then

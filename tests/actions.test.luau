@@ -1899,6 +1899,19 @@ do
 		end
 	end
 
+	-- The card already shows the session omp is in, and Tern still names the old
+	-- one: the message goes. With no word of omp it stays back.
+	for _, case in { { "s6", "queued" }, { "s7", "not_sent" }, { nil, "not_sent" } } do
+		Actions.reset()
+		local ahead = new_world()
+		local ahead_ctx = make_ctx(ahead, { row(5, "idle", 100, { omp_session = "s6", omp_session_file = "/x/1_s5.jsonl", program = "omp" }) })
+		ahead_ctx.verbs.session_now = function() return case[1] end
+		local record = send_rec("900.b1.8", 5, "Carry on")
+		record.payload.omp_session = "s6"
+		local got = ack_of(cycle(box({ record }), nil, ahead_ctx), "900.b1.8")
+		check("omp is in " .. tostring(case[1]) .. " and the card shows s6: " .. case[2], got.status == case[2], show(got))
+	end
+
 	-- omp writes the receipt of `/new` in the new session's feed, which Tern
 	-- names only seconds later. A message waits for Tern's word.
 	for _, case in { { "/new", true }, { "Carry on", false } } do

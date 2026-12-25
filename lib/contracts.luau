@@ -1412,8 +1412,10 @@ export type Agent = {
 	-- The `snooze_alert` setting when it was dismissed, which judges whether
 	-- that came after its wake time (Snooze.to_wake); nil before 0.378.3.
 	dismissed_alert: string?,
-	-- What it waits for now (FEED.md `wait.ids`): a dismissal names them.
+	-- What it waits for now (FEED.md `wait.ids`), and when omp's feed said so: a
+	-- dismissal names both.
 	waits: { string }?,
+	waits_at: number?,
 	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
 	-- a finished turn the classifier read as a report out of the queue. Nil otherwise.
 	auto_dismissed: boolean?,

@@ -184,9 +184,9 @@ do
 	local agent = table.clone(sample.list.agents[2])
 	agent.prediction = "run the tests"
 	r.list = { agents = { agent } }
-	r.ui.editing = agent.pane
 	local h = hooks(log)
 	local draft = Reply.draft(r.ui, agent, sample.now)
+	r.ui.editing = agent.pane
 	check("the prediction fills the empty field", draft.buf.text == "run the tests" and draft.predicted == "run the tests", draft.buf.text)
 	local path = Native.path(r, h)
 	local pasted = "/tmp/simul/a.png"

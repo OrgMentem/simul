@@ -2393,7 +2393,7 @@ local function poll(cx: WindowCx)
 			agent.program = pane_program(infos[item.pane]) or agent.program
 		end
 		agent.read = entry.read
-		agent.waits = states[i].waits
+		agent.waits, agent.waits_at = states[i].waits, states[i].waits_at
 		agent.dismissed = entry.dismissed
 		agent.dismissed_at = entry.dismissed_at
 		agent.dismissed_alert = entry.dismissed_alert
@@ -3329,9 +3329,9 @@ end
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
 -- or a snooze back, so the agent is in the queue again (simul.wake); "alert"
 -- sets a snoozed agent's own wake time to `alert` (0.83.0). A wake's `at`
--- is the dismissal it judged: a newer `background_done` mark stays. `waits`:
--- what the card you pressed showed the agent waiting for, when it said so.
-local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?, waits: { string }?)
+-- is the dismissal it judged: a newer `background_done` mark stays. `card`:
+-- what the card you pressed showed.
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?, card: simul.Card?)
 	-- A mid-turn request's card (simul.mid_turn): you dismiss that request
 	-- alone (`request_dismissed`, by its `at`), not the working spell, so
 	-- its crew links stay and a later request or the turn's end shows again.
@@ -3411,7 +3411,8 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			end)
 		else
 			Cross.change_since(function(stored)
-				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert, waits or agent.waits)
+				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert,
+					if card ~= nil then card.waits else agent.waits, if card ~= nil then card.waits_at else agent.waits_at)
 				if mode == "snooze" and alert ~= nil then
 					since = simul.snooze_alert(since, agent.pane, alert)
 				end
@@ -5093,6 +5094,11 @@ local real_verbs = {
 		local value = require("./lib/send_guard").by_pane(tern, pane, now)
 		return if value ~= nil then require("./lib/feed").receipts(value, value.session_id, now, pane) else nil
 	end,
+	session_now = function(cx: any, pane: number): string?
+		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
+		local value = require("./lib/send_guard").by_pane(tern, pane, os.time())
+		return if value ~= nil then value.session_id else nil
+	end,
 	-- Says to that omp which session the text typed next is for (FEED.md §4.17).
 	expect = function(cx: any, session: string, pane: number, want: any): ((() -> ())?, string?)
 		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
@@ -5554,7 +5560,7 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 	end
 	if crew and agent ~= nil and not simul.needs_you(agent) then
 		if agent.state == "idle" and agent.dismissed ~= true then
-			dismiss_pane(cx, agent, mode, alert, group, nil, if card ~= nil then card.waits else nil)
+			dismiss_pane(cx, agent, mode, alert, group, nil, card)
 			dirty = true
 		end
 		return
@@ -5593,7 +5599,7 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent :: Agent, mode, alert, group, at, if card ~= nil then card.waits else nil)
+	dismiss_pane(cx, agent :: Agent, mode, alert, group, at, card)
 	dirty = true
 end
 
@@ -6195,9 +6201,10 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 		error(string.format("cannot read the actions of roster %d", pane), 0)
 	end
 	-- You closed Simul right after a form's Submit: some answers are in omp
-	-- already, so the rest follow. Not once another window wrote these acks:
-	-- the roster moved there, and that window fills the form.
-	if require("./lib/actions").forming(pane) and (held == nil or held.gen == OWNER) then
+	-- already, so the rest follow. Only once the pane left the registry: until
+	-- then it can be a roster that moved to another window, which fills the
+	-- form itself from this one's outbox.
+	if require("./lib/actions").forming(pane) and table.find(roster_blocks(true), pane) == nil then
 		act_for(cx, pane, remote)
 		return
 	end

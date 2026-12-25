@@ -524,8 +524,8 @@ function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?, t
 		end
 		draft.dropped = offered
 	elseif offered ~= nil and draft.late == offered then
-		draft.late = nil
 		Reply.use_guess(draft)
+		draft.late = nil
 	elseif offered ~= nil and offered ~= draft.dropped then
 		TextEdit.set(draft.buf, offered)
 		draft.predicted, draft.armed = offered, nil
@@ -537,7 +537,8 @@ end
 -- omp still offers them. Nil while the field has text or a send is on its way
 -- or just went.
 function Reply.ghost(draft: C.Draft): string?
-	if draft.dropped == nil or draft.buf.text ~= "" or draft.state ~= "draft" or draft.stopping or draft.after_turn then
+	local free = draft.state == "draft" or (draft.late ~= nil and not IN_FLIGHT[draft.state])
+	if draft.dropped == nil or draft.buf.text ~= "" or not free or draft.stopping or draft.after_turn then
 		return nil
 	end
 	local list = draft.guesses

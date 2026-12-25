@@ -17,6 +17,7 @@ local simul = {}
 export type Agent = {
 	pane: number,
 	waits: { string }?, -- what it waits for (FEED.md `wait.ids`)
+	waits_at: number?, -- when omp's feed said so
 	state: string, -- "working", "waiting_input", "idle", "exited", "parked" or a newer value
 	name: string,
 	project: string,
@@ -242,6 +243,7 @@ export type Spell = {
 	-- What the agent waited for when you dismissed it (FEED.md `wait.ids`):
 	-- the dismissal ends when one of them is answered and it still waits.
 	dismissed_waits: { string }?,
+	dismissed_waits_at: number?, -- when the feed that named them was written
 	auto: boolean?,
 	snoozed: boolean?,
 	snooze_alert: string?,
@@ -335,6 +337,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		dismissed_at = if entry.dismissed == true and type(entry.dismissed_at) == "number" then entry.dismissed_at else nil,
 		dismissed_alert = if entry.dismissed == true and Contracts.read_choice("snooze_alert", entry.dismissed_alert) == entry.dismissed_alert then entry.dismissed_alert else nil,
 		dismissed_waits = if entry.dismissed == true then simul.waits(entry.dismissed_waits) else nil,
+		dismissed_waits_at = if entry.dismissed == true and type(entry.dismissed_waits_at) == "number" then entry.dismissed_waits_at else nil,
 		auto = if entry.dismissed == true and entry.auto == true then true else nil,
 		snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
 		snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
@@ -413,7 +416,7 @@ local function replaced(spell: Spell, program: string?, session: string?, forked
 end
 
 -- The fields of a dismissal or snooze (`simul.dismiss`).
-local DISMISSAL = { "dismissed", "dismissed_alert", "dismissed_waits", "auto", "snoozed", "snooze_alert", "snoozed_at", "snooze_group", "snooze_panes" }
+local DISMISSAL = { "dismissed", "dismissed_alert", "dismissed_waits", "dismissed_waits_at", "auto", "snoozed", "snooze_alert", "snoozed_at", "snooze_group", "snooze_panes" }
 
 -- The ids of what an agent waits for, as read from kv or a record; nil for none.
 function simul.waits(value: any): { string }?
@@ -427,10 +430,11 @@ end
 
 -- Whether a dismissed agent waits for something else now: one of the waits you
 -- dismissed (`dismissed_waits`) is over, and `open` are the ones since, from a
--- feed written (`at`) after the dismissal. A further one that opens behind the
+-- feed written (`at`) after the one your card showed: another window can still
+-- hold an older feed. A further one that opens behind the
 -- question you dismissed does not bring that question back.
 function simul.waits_on(entry: Spell, open: { string }?, at: number?): boolean
-	if entry.dismissed ~= true or entry.dismissed_waits == nil or open == nil or at == nil or at < (entry.dismissed_at or 0) then
+	if entry.dismissed ~= true or entry.dismissed_waits == nil or open == nil or at == nil or at <= (entry.dismissed_waits_at or 0) then
 		return false
 	end
 	for _, id in entry.dismissed_waits do
@@ -742,7 +746,7 @@ end
 -- when the pane has no entry. During an exit, the held idle spell is the one
 -- dismissed (`acted`). The mark keeps its time and `alert`, the `snooze_alert`
 -- setting then (`dismissed_alert`).
-function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?, alert: string?, waits: { string }?): Since
+function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?, alert: string?, waits: { string }?, waits_at: number?): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	if entry == nil then
@@ -760,6 +764,7 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	if marked.unsure ~= nil then marked.seen, marked.unsure = now, nil end
 	marked.dismissed_alert = alert
 	marked.dismissed_waits = if target.state == "waiting_input" then waits else nil
+	marked.dismissed_waits_at = if marked.dismissed_waits ~= nil then waits_at else nil
 	marked.auto = if auto == true then true else nil
 	marked.snoozed = if snooze == true then true else nil
 	marked.snooze_alert = nil
@@ -778,7 +783,7 @@ end
 
 -- The spell a card showed when you pressed its dismiss or snooze, with the
 -- mid-turn request it showed, by its `at`.
-export type Card = { since: number, state: string, request: number?, waits: { string }? }
+export type Card = { since: number, state: string, request: number?, waits: { string }?, waits_at: number? }
 
 -- Whether that press is too late: the pane has moved to another spell, or
 -- asks mid-turn for something the card did not show. It then does nothing.
@@ -898,7 +903,7 @@ function simul.wake(since: Since, pane: number): Since
 	end
 	local marked = table.clone(acted(entry))
 	marked.woke_group = marked.snooze_group or marked.woke_group
-	marked.dismissed_waits = nil
+	marked.dismissed_waits, marked.dismissed_waits_at = nil, nil
 	marked.dismissed, marked.dismissed_at, marked.dismissed_alert, marked.auto, marked.snoozed, marked.snooze_alert, marked.snoozed_at = nil, nil, nil, nil, nil, nil, nil
 	marked.snooze_group, marked.snooze_panes = nil, nil
 	return put_acted(since, key, entry, marked)

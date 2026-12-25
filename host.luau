@@ -261,9 +261,9 @@ local Proc = {
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
 	look_due = false,
-	-- By pane: the session omp left and the one its feed names since
+	-- By pane: the sessions omp left and the one its feed names since
 	-- (`Proc.sessions`), for the seconds in which Tern still names the old one.
-	switched = {} :: { [number]: { from: string, to: string, at: number } },
+	switched = {} :: { [number]: { from: { [string]: boolean }, to: string, at: number } },
 	identify_at = nil :: number?, -- tern.now() of the last identity probe
 	identify = nil :: any,
 	latest_at = -math.huge,
@@ -759,7 +759,7 @@ Proc.SWITCH_S = 30
 function Proc.sessions(all: any): { [number]: string }
 	local out = cache.sessions(all)
 	for pane, switch in Proc.switched do
-		if out[pane] == switch.from and os.time() - switch.at < Proc.SWITCH_S then
+		if out[pane] ~= nil and switch.from[out[pane]] and os.time() - switch.at < Proc.SWITCH_S then
 			out[pane] = switch.to
 		else
 			Proc.switched[pane] = nil
@@ -4164,7 +4164,12 @@ local function poll_feeds(now: number)
 		if link.via == "exact" and link.path ~= nil and link.feed_value ~= nil and feed_reader:read(link.path, now) == nil then
 			local to = feed_reader:successor(link.path, pane, now)
 			if to ~= nil then
-				Proc.switched[pane] = { from = link.path, to = to, at = now }
+				-- Two switches in a row: Tern can still name the first session.
+				local last = Proc.switched[pane]
+				local from = if last ~= nil and last.to == link.path then table.clone(last.from) else {}
+				from[link.path] = true
+				from[to] = nil
+				Proc.switched[pane] = { from = from, to = to, at = now }
 				exact[pane] = to
 				moved = true
 			end

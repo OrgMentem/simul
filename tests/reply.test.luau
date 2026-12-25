@@ -106,6 +106,17 @@ do
 	Reply.draft(ui, guessed("New", { "New" }), 1003)
 	check("the field you left empty takes the guess", draft.buf.text == "New" and draft.predicted == "New", draft.buf.text)
 
+	-- The same after a send that went: its draft says `sent` until you type.
+	ui = new_ui()
+	draft = Reply.draft(ui, agent(5), 1000)
+	draft.state, draft.last_sent = "sent", "yes"
+	ui.editing = 5
+	Reply.draft(ui, guessed("Go on"), 1001)
+	check("after a send the hint shows too", draft.buf.text == "" and Reply.ghost(draft) == "Go on")
+	ui.editing = nil
+	Reply.draft(ui, guessed("Go on"), 1002)
+	check("and fills the field you left empty", draft.buf.text == "Go on" and draft.predicted == "Go on", draft.buf.text)
+
 	-- The × passes a guess over, also one that came while you were there.
 	ui = new_ui()
 	draft = Reply.draft(ui, agent(5), 1000)

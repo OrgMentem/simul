@@ -69,16 +69,19 @@ do
 	end
 	local clock = os.time()
 	local first = waiting({ "a1" }, clock, clock, {})
-	local dismissed = simul.dismiss(first, 1, nil, nil, nil, nil, { "a1" })
+	local dismissed = simul.dismiss(first, 1, nil, nil, nil, nil, { "a1" }, clock)
 	check("waits: a dismissal keeps what it covered", dismissed["1"].dismissed == true and dismissed["1"].dismissed_waits[1] == "a1")
 	check("waits: the same question stays dismissed", waiting({ "a1" }, clock + 2, clock + 2, dismissed)["1"].dismissed == true)
 	check("waits: a further one behind it does not bring it back", waiting({ "a1", "b2" }, clock + 2, clock + 2, dismissed)["1"].dismissed == true)
 	local next_one = waiting({ "b2" }, clock + 2, clock + 2, dismissed)["1"]
 	check("waits: the next question is a new spell in Needs you", next_one.dismissed == nil and next_one.at == clock + 2 and next_one.from == "working")
 	check("waits: an old writer's feed ends nothing", waiting(nil, nil, clock + 2, dismissed)["1"].dismissed == true)
-	check("waits: a feed from before the dismissal ends nothing", waiting({ "z9" }, clock - 3, clock + 2, dismissed)["1"].dismissed == true)
-	local both = simul.dismiss(waiting({ "a1", "b2" }, clock, clock, {}), 1, nil, nil, nil, nil, { "a1", "b2" })
+	check("waits: a feed from before the card ends nothing", waiting({ "z9" }, clock - 3, clock + 2, dismissed)["1"].dismissed == true)
+	local both = simul.dismiss(waiting({ "a1", "b2" }, clock, clock, {}), 1, nil, nil, nil, nil, { "a1", "b2" }, clock)
 	check("waits: of two that you dismissed, one answered brings the card back", waiting({ "b2" }, clock + 2, clock + 2, both)["1"].dismissed == nil)
+	-- The next question's feed can be older than your press on the first one's card.
+	local late = simul.dismiss(first, 1, nil, nil, nil, nil, { "a1" }, clock - 5)
+	check("waits: a press on a card that was behind hides nothing", waiting({ "b2" }, clock - 1, clock + 2, late)["1"].dismissed == nil)
 	check("waits: kv keeps them", simul.since(both)["1"].dismissed_waits[2] == "b2")
 end
 

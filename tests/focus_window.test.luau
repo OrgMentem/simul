@@ -671,11 +671,13 @@ function T.run(api)
   submit("9.b.2")
   api.wind_down(fcx,9); api.wind_down(fcx,9); api.wind_down(fcx,9)
   assert(#sent==2 and sent[2]=="submit","the action loop goes on with it")
-  -- The roster moved to another window, which wrote its acks: that one fills it.
+  -- The roster moved to another window: it stays in the registry, and that
+  -- window fills the form.
   submit("9.b.3")
-  T.store[C.ack_key(9)]={schema=C.SCHEMA,window="other",gen="theirs",acks={}}
+  T.store[C.BLOCKS_KEY]={panes={9}}
   api.act_now(fcx,9); api.wind_down(fcx,9)
-  assert(#sent==1,"a moved roster's form is left to its new window")
+  assert(#sent==1 and T.store[C.ack_key(9)]==nil,"a moved roster's form is left to its new window, with no ack of this one")
+  T.store[C.BLOCKS_KEY]=nil
   api.actions.reset()
   api.verbs.agent,api.verbs.dialog,api.verbs.event=agent,dialog,event
   asker.state,asker.cwd=state,cwd

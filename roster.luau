@@ -5422,6 +5422,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
+	-- The next text waits in its field until the last send ends. (A handoff
+	-- says its own words, below.)
+	if prompt == nil and submitted == nil and not later and Reply.in_flight(draft) and not Reply.handing_off(draft) then
+		notice(roster, "The last send is still on its way")
+		return
+	end
 	-- Told apart now: a hold or a cold cache's delay can change the field
 	-- before the text goes (Reply.replace, the interrupt drop the guess).
 	local source = if via ~= "field" then via
@@ -6761,8 +6767,7 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 				table.insert(panes, member.pane)
 			end
 			for _, member in targets do
-				local request = Model.mid_turn(member)
-				sent = make_action(roster, "dismiss", member.pane, nil, Model.on_card(member, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes, request = if request ~= nil then request.at else nil })) ~= nil or sent
+				sent = make_action(roster, "dismiss", member.pane, nil, Model.on_card(member, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes })) ~= nil or sent
 			end
 		else
 			local request = Model.mid_turn(agent)
@@ -6777,9 +6782,12 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
 	-- a shorter wake time when the cache has less than the setting's left.
 	local payload: any = if mode ~= nil then { mode = mode } else nil
+	if mode == "snooze" and agent ~= nil and Model.mid_turn(agent) ~= nil then
+		return -- the request came after the button was drawn (Snooze.targets)
+	end
 	-- A mid-turn request's card dismisses that request alone, so a finished
 	-- turn that came meanwhile stays (window.luau dismiss_agent).
-	local request = if agent ~= nil and (mode == nil or mode == "snooze") then Model.mid_turn(agent) else nil
+	local request = if agent ~= nil and mode == nil then Model.mid_turn(agent) else nil
 	if request ~= nil and request.at ~= nil then
 		payload = { mode = "request", at = request.at }
 	elseif agent ~= nil then
@@ -8998,20 +9006,21 @@ local function on_focus(roster: Roster, id: string)
 	local list = Search.current(roster, os.time())
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
 	-- `ask`, a form's under its field's group; Model.editor_suffix).
-	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.(%w+)%.editor$")
+	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.(%w+)%.editor$")
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.(note%d+)%.target%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.g%d+%.(f%d+)%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.g%d+%.(f%d+)%.editor$")
 	end
 	-- A form option's pencil, under its field's group g<n>: that field's note.
 	local note_group: string? = nil
 	if dialog_pane == nil then
-		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.g(%d+)%.(note%d+)%.target%.editor$")
+		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.g(%d+)%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane ~= nil then
-		local pane = Route.Crew.of_card(ui, list, tonumber(dialog_pane) :: number)
+		-- A crew worker's question names the worker (C.ask_key).
+		local pane = tonumber(string.match(id, "%.ask%-(%d+)%.")) or tonumber(dialog_pane) :: number
 		dialog_pane = tostring(pane)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		local form_field = tonumber(string.match(field_key, "^f(%d+)$"))
@@ -9914,7 +9923,7 @@ tern.block.define("roster", {
 				else
 					-- An end scroll still queued for this box would undo it.
 					if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
-					queue_frame(roster, { card_path(roster, agent) .. "." .. C.ask_box(ui, agent.pane) .. ".inner.ask" }, nil, "start")
+					queue_frame(roster, { card_path(roster, agent) .. "." .. C.ask_box(ui, agent.pane) .. ".inner." .. C.ask_key(agent) }, nil, "start")
 				end
 			end
 		end

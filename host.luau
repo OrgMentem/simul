@@ -261,6 +261,9 @@ local Proc = {
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
 	look_due = false,
+	-- By pane: the sessions omp left and the one its feed names since
+	-- (`Proc.sessions`), for the seconds in which Tern still names the old one.
+	switched = {} :: { [number]: { from: { [string]: boolean }, to: string, at: number } },
 	identify_at = nil :: number?, -- tern.now() of the last identity probe
 	identify = nil :: any,
 	latest_at = -math.huge,
@@ -750,6 +753,21 @@ function Proc.every_pane(info: any): any
 	return { panes = rows }
 end
 
+-- The session file of each pane as Tern names it, but the one omp's own feed
+-- names while Tern is behind it (`poll_feeds`).
+Proc.SWITCH_S = 30
+function Proc.sessions(all: any): { [number]: string }
+	local out = cache.sessions(all)
+	for pane, switch in Proc.switched do
+		if out[pane] ~= nil and switch.from[out[pane]] and os.time() - switch.at < Proc.SWITCH_S then
+			out[pane] = switch.to
+		else
+			Proc.switched[pane] = nil
+		end
+	end
+	return out
+end
+
 local function run_inspect()
 	inspect_busy = true
 	Proc.look_due = false
@@ -779,7 +797,7 @@ local function run_inspect()
 				end
 			end
 			all = Proc.every_pane(info)
-			exact = cache.sessions(all)
+			exact = Proc.sessions(all)
 			inspected = true
 		else
 			-- No answer: the live sessions of every window are unknown.
@@ -2958,7 +2976,7 @@ function Proc.look_closed(info: any, started_s: number)
 				end
 			end
 			local all = Proc.every_pane(Proc.first)
-			local sessions = cache.sessions(all)
+			local sessions = Proc.sessions(all)
 			local ok_programs, failure_programs = pcall(note_programs, all)
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
@@ -4128,7 +4146,7 @@ local feed_reader: any = nil
 local function poll_feeds(now: number)
 	if feed_reader == nil then
 		feed_reader = Feed.new({
-			read = tern.fs.read, decode = tern.json.decode, run = tern.process.run,
+			read = tern.fs.read, list = tern.fs.list, decode = tern.json.decode, run = tern.process.run,
 			dir = tern.getenv("SIMUL_FEED_DIR") or (HOME .. "/.omp/run/simul"),
 			load_liveness = function()
 				return tern.kv.get(Contracts.FEED_PIDS_KEY)
@@ -4139,6 +4157,25 @@ local function poll_feeds(now: number)
 			end,
 		})
 	end
+	-- After `/new` or `/resume` omp's feed names the new session some seconds
+	-- before Tern does: the card must not show the old reply until then.
+	local moved = false
+	for pane, link in links do
+		if link.via == "exact" and link.path ~= nil and link.feed_value ~= nil and feed_reader:read(link.path, now) == nil then
+			local to = feed_reader:successor(link.path, pane, now)
+			if to ~= nil then
+				-- Two switches in a row: Tern can still name the first session.
+				local last = Proc.switched[pane]
+				local from = if last ~= nil and last.to == link.path then table.clone(last.from) else {}
+				from[link.path] = true
+				from[to] = nil
+				Proc.switched[pane] = { from = from, to = to, at = now }
+				exact[pane] = to
+				moved = true
+			end
+		end
+	end
+	if moved then relink() end
 	local paths: { string } = {}
 	for _, link in links do
 		if link.via == "exact" and link.path ~= nil then
@@ -4789,7 +4826,8 @@ end
 -- ovnfs mounts are no Git removal; a checkout ovnfs lists is judged by
 -- ovnfs's list (Probing.checkouts), not by omp's. `ovnfs_why`: why ovnfs
 -- could not be read.
-function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?, ovnfs_why: string?) -> ())
+-- `first`: the leftover a removal is for, whose ignored files are read first.
+function Probing.scan(cwd: string, bin: string, first: string?, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?, ovnfs_why: string?) -> ())
 	Probing.run("worktrees", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
 		local refusal = Probing.refusal(result, why, "the worktree look")
 		if refusal ~= nil or result == nil then
@@ -4802,7 +4840,7 @@ function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (lef
 		end
 		local porcelain = Probe.porcelain(porcelain_text)
 		Probing.checkouts(cwd, repo, porcelain, answer, fail, function(ovnfs, ovnfs_why, live_key)
-			Probing.owners(cwd, repo, from_omp, porcelain, ovnfs, fail, function(leftovers, owners_why)
+			Probing.owners(cwd, repo, from_omp, porcelain, ovnfs, first, fail, function(leftovers, owners_why)
 				-- The looks took a while: a pane may have resumed a session, or
 				-- a session whose subagents they did not read may have started.
 				-- Then the ovnfs rows wait for the next look: this callback is
@@ -4824,8 +4862,21 @@ function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (lef
 	end)
 end
 
+-- The files that Git ignores in each Git leftover (tools/probe.sh ignored): a
+-- look that fails is on the leftover, and stops nothing.
+function Probing.ignored(cwd: string, leftovers: { Probe.Leftover }, first: string?, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+	local args = Probe.ignored_args(leftovers, first)
+	if #args == 0 then
+		return done(leftovers, nil)
+	end
+	Probing.run("ignored", args, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		Probe.read_ignored(leftovers, if result ~= nil then result.stdout else "", Probing.refusal(result, why, "Git"))
+		done(leftovers, nil)
+	end)
+end
+
 -- The identity look of the folders that may be Git leftovers, then the list.
-function Probing.owners(cwd: string, repo: Probe.Identity, from_omp: { any }, porcelain: { { path: string, prunable: string? } }, ovnfs: Probe.Ovnfs, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+function Probing.owners(cwd: string, repo: Probe.Identity, from_omp: { any }, porcelain: { { path: string, prunable: string? } }, ovnfs: Probe.Ovnfs, first: string?, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
 	local paths: { string } = {}
 	if repo.common ~= nil or repo.origin ~= nil then
 		local seen: { [string]: boolean } = {}
@@ -4852,14 +4903,14 @@ function Probing.owners(cwd: string, repo: Probe.Identity, from_omp: { any }, po
 		end
 	end
 	if #paths == 0 then
-		return done(Probe.orphans(cwd, repo, from_omp, porcelain, {}, ovnfs), nil)
+		return Probing.ignored(cwd, Probe.orphans(cwd, repo, from_omp, porcelain, {}, ovnfs), first, fail, done)
 	end
 	Probing.run("owners", paths, cwd, Probing.TIMEOUT_MS, fail, function(owners, owners_why)
 		local owners_refusal = Probing.refusal(owners, owners_why, "the owner look")
 		if owners_refusal ~= nil or owners == nil then
 			return done(nil, owners_refusal)
 		end
-		done(Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout), ovnfs), nil)
+		Probing.ignored(cwd, Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout), ovnfs), first, fail, done)
 	end)
 end
 
@@ -4926,7 +4977,7 @@ function Probing.probe(cwd: string, done: () -> ())
 			end
 			return done()
 		end
-		Probing.scan(cwd, bin, fail, function(leftovers, scan_why, ovnfs_why)
+		Probing.scan(cwd, bin, nil, fail, function(leftovers, scan_why, ovnfs_why)
 			if scan_why ~= nil then
 				warn_once("probe-scan", "worktree look failed", cwd, scan_why)
 			end
@@ -4978,7 +5029,7 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 		return done()
 	end
 	Probing.mark(cwd, true)
-	Probing.scan(cwd, bin, fail, function(leftovers, why, ovnfs_why)
+	Probing.scan(cwd, bin, path, fail, function(leftovers, why, ovnfs_why)
 		if leftovers == nil then
 			Probing.settle(cwd, nil, "could not list the worktrees: " .. (why or "no answer"))
 			return done()
@@ -5002,7 +5053,7 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 			else
 				note = run_why or ("removing " .. name .. " took too long")
 			end
-			Probing.scan(cwd, bin, fail, function(after, scan_why, after_ovnfs_why)
+			Probing.scan(cwd, bin, nil, fail, function(after, scan_why, after_ovnfs_why)
 				if after == nil and note == nil then
 					note = "Could not refresh the worktree list: " .. (scan_why or "no answer")
 				end

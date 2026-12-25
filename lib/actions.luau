@@ -195,6 +195,10 @@ export type Verbs = {
 	-- nil when that session has no fresh feed of that pane's omp, or its
 	-- extension keeps no receipts. Optional: without it no omp keeps receipts.
 	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
+	-- The same from the feed the omp in `pane` writes now, whatever its session.
+	newest_receipts: ((cx: any, pane: number) -> { Feed.Receipt }?)?,
+	-- The session of the omp in `pane` by the feed it writes now; nil unknown.
+	session_now: ((cx: any, pane: number) -> string?)?,
 	-- Says to the omp in `pane` which session a text is for (lib/send_guard.luau).
 	expect: ((cx: any, session: string, pane: number, want: SendGuard.Want) -> ((() -> ())?, string?))?,
 	-- What omp did with each /handoff and /compact of session `session` in
@@ -448,10 +452,21 @@ local function moved_session(agent: any?, seen: string?): boolean
 	return now ~= nil and now ~= seen
 end
 
--- Whether omp's feed and Tern's session file both name another session than
--- `seen`: the feed read now is the new session's.
-local function left_session(agent: any?, seen: string?): boolean
-	return agent ~= nil and agent.omp_session ~= seen and moved_session(agent, seen)
+-- Whether a text for the session `seen` must stay back: Tern names another one.
+-- Not when the list and omp's own feed both have `seen` now: omp names a new
+-- session some seconds before Tern does.
+local function elsewhere(cx: any, ctx: Ctx, pane: number, agent: any?, seen: string?): boolean
+	if not moved_session(agent, seen) then return false end
+	local listed = Model.by_pane(ctx.agents, pane)
+	return listed == nil or listed.omp_session ~= seen or ctx.verbs.session_now == nil or ctx.verbs.session_now(cx, pane) ~= seen
+end
+
+-- Whether omp left the session `seen`: the feed read now is another one's, and
+-- Tern's session file or omp's own newest feed says the same.
+local function left_session(cx: any, ctx: Ctx, agent: any?, seen: string?): boolean
+	if agent == nil or seen == nil or agent.omp_session == seen then return false end
+	return moved_session(agent, seen)
+		or (type(agent.omp_session) == "string" and ctx.verbs.session_now ~= nil and ctx.verbs.session_now(cx, agent.pane) == agent.omp_session)
 end
 
 -- A send goes only to an agent at its prompt, or to a working one with a
@@ -785,6 +800,18 @@ end
 -- began, and what `verbs.wake` keeps.
 local wakes: { [string]: { session: string?, state: { [string]: any } } } = {}
 
+-- Whether a form's answers from this roster are on their way: some steps are
+-- in omp, and its Submit is not confirmed (`act_form`).
+function Actions.forming(roster_pane: number): boolean
+	local mine = tostring(roster_pane) .. "."
+	for id in forms do
+		if string.sub(id, 1, #mine) == mine then
+			return true
+		end
+	end
+	return false
+end
+
 -- Forgets what this half remembers of roster `roster_pane`'s records, once
 -- the window stops serving it (window.luau `wind_down`): no `handle` of its
 -- outbox runs again to prune them, and the other rosters' prunes leave them.
@@ -858,7 +885,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	-- A resend has its own guard (the rewind), which can start a session.
 	local seen = if payload ~= nil and payload.rewound == nil and type(payload.omp_session) == "string" then payload.omp_session else nil
-	if moved_session(agent, seen) then
+	if elsewhere(cx, ctx, record.pane, agent, seen) then
 		return make_ack(ctx, "not_sent", "its session changed")
 	end
 	local unseen = images_refusal(cx, record, ctx)
@@ -2129,7 +2156,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		-- A dismissal or snooze names the spell its card showed, so a late one
 		-- does nothing (`simul.card_late`); an older roster's names none.
 		local card = if (mode == nil or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.since) == "number" and type(payload.state) == "string"
-			then { since = payload.since, state = payload.state, request = if type(payload.request) == "number" then payload.request else nil }
+			then { since = payload.since, state = payload.state, request = if type(payload.request) == "number" then payload.request else nil,
+				waits = simul.waits(payload.waits), waits_at = if type(payload.waits_at) == "number" then payload.waits_at else nil }
 			else nil
 		return call(ctx, function()
 			ctx.dismiss(cx, pane :: number, mode, alert, group, at, card)
@@ -2691,6 +2719,18 @@ end
 -- sets the session's model while it runs the command.
 local SWITCH_S = 3
 
+-- omp's receipts for the command `d`: after one that leaves the session
+-- (`/new`), those in the feed omp writes now, which Tern names only seconds
+-- later. Not for a message: what omp took since is no answer to one of the old
+-- session.
+local function command_receipts(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): { Feed.Receipt }?
+	local list = receipts_for(cx, ctx, d.pane, d.told)
+	if ctx.verbs.newest_receipts == nil or not Commands.leaves_session((d.command :: any).text) then return list end
+	local found = if list ~= nil then claim(list, d, id, acks) else nil
+	if found ~= nil and found.state ~= "held" then return list end
+	return ctx.verbs.newest_receipts(cx, d.pane) or list
+end
+
 -- One look at another command's receipt (FEED.md §4.11): `back` when omp's
 -- composer holds it again; `taken` once omp ran it (`via` "free") or put it
 -- in the conversation (`via` "message": omp has no such command, or code
@@ -2713,7 +2753,7 @@ local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 	if facts ~= nil and (facts.model ~= command.model or (command.effort ~= nil and facts.effort ~= command.effort)) then
 		return "sent", nil
 	end
-	local list = receipts_for(cx, ctx, d.pane, d.told)
+	local list = command_receipts(cx, ctx, d, id, acks)
 	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
 	if receipt ~= nil then
 		d.receipt = stamp(receipt)
@@ -2789,7 +2829,7 @@ end
 local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
 	local command = assert(d.command)
 	-- Refused for its session: omp never got it, so it has no run.
-	local list = receipts_for(cx, ctx, d.pane, d.told)
+	local list = command_receipts(cx, ctx, d, id, acks)
 	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
 	if receipt ~= nil and receipt.state == "refused" then
 		d.receipt = stamp(receipt)
@@ -2927,7 +2967,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			local fresh, why, now_state, row = fresh_ok(cx, ctx, d.pane, d.identity, true, not d.literal and (d.mode ~= nil or unstarted), wakes)
 			local busy = now_state == "working" and not unstarted
 			-- The row read now: the list may predate a new session's file.
-			if fresh and moved_session(row, d.omp_session) then
+			if fresh and elsewhere(cx, ctx, d.pane, row, d.omp_session) then
 				fresh, why = false, "its session changed"
 			end
 			if not fresh then
@@ -3354,7 +3394,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		-- /new and /resume drop omp's queue, and a free omp then counts what
 		-- it held as taken: that is no delivery. A held one stays queued (an
 		-- in-place /fork keeps omp's queue).
-		if receipt.state == "taken" and receipt.via == "free" and left_session(Model.by_pane(ctx.agents, d.pane), d.omp_session) then
+		if receipt.state == "taken" and receipt.via == "free" and left_session(cx, ctx, Model.by_pane(ctx.agents, d.pane), d.omp_session) then
 			d.state, detail = "not_sent", "its session changed"
 		elseif receipt.state == "refused" then
 			Feed.refused(d.pane)

@@ -1412,6 +1412,10 @@ export type Agent = {
 	-- The `snooze_alert` setting when it was dismissed, which judges whether
 	-- that came after its wake time (Snooze.to_wake); nil before 0.378.3.
 	dismissed_alert: string?,
+	-- What it waits for now (FEED.md `wait.ids`), and when omp's feed said so: a
+	-- dismissal names both.
+	waits: { string }?,
+	waits_at: number?,
 	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
 	-- a finished turn the classifier read as a report out of the queue. Nil otherwise.
 	auto_dismissed: boolean?,
@@ -2000,6 +2004,9 @@ export type Draft = {
 	-- its placeholder and ⇥ puts it back (Reply.ghost). With more guesses
 	-- (Agent.guesses), it names them by the first.
 	dropped: string?,
+	-- The guess that came while you were in the empty field: it is offered
+	-- there, and fills the field when you leave it empty (Reply.sync; not saved).
+	late: string?,
 	-- The agent's guesses as the field last took them (Reply.sync; not
 	-- saved), and which one it holds or offers (1-based; nil is the first).
 	guesses: { string }?,
@@ -3428,6 +3435,13 @@ function Contracts.ask_box(ui: Ui, pane: number): string
 	local all: any = (ui :: any).history
 	local st: any = if all ~= nil and all.shown == pane then all.cards[pane] else nil
 	return if st ~= nil and st.base == "scroll" and st.box ~= nil then st.box else "scroll"
+end
+
+-- The key of a question's node in that scroller. A crew card shows one member
+-- after the other at the same path, so a worker's question names its pane: a tap
+-- on its field never opens the field of the member that the card shows next.
+function Contracts.ask_key(agent: Agent): string
+	return if agent.crew ~= nil and agent.crew ~= agent.pane then "ask-" .. tostring(agent.pane) else "ask"
 end
 
 -- Whether `pane`'s open card is what the view on screen draws: its open

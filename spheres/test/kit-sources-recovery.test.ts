@@ -208,7 +208,7 @@ test("Source fetches do not run a fixture hook, Git filter, or credential helper
 		fs.rmSync(hookMarker, { force: true });
 		expect(f.check(installed.id).row.commit).toBe(commit);
 		expect(called()).toEqual([]);
-		f.source("configure", { id: installed.id, login: true });
+		f.useLogin(installed.id);
 		const next = remote.markdown("A file fixture still does not need a login.");
 		fs.rmSync(hookMarker, { force: true });
 		expect(f.check(installed.id).row.commit).toBe(next);
@@ -223,7 +223,7 @@ test("A fetch refuses several individually small objects that exceed the cache b
 		const git = path.join(import.meta.dir, "../src/kit/source-git.ts"), budget = 8 * 1024 * 1024;
 		const run = () => Bun.spawnSync([process.execPath, "-e", `
 			import { fetchSource, FetchFailure } from ${JSON.stringify(git)};
-			try { console.log(fetchSource(process.argv[1], process.argv[2], "refs/heads/main", false, ${budget}).commit); }
+			try { console.log(fetchSource(process.argv[1], process.argv[2], "refs/heads/main", undefined, ${budget}).commit); }
 			catch (error) { if (!(error instanceof FetchFailure)) throw error; console.error(error.message); process.exit(1); }
 		`, cache, remote.url], { env: f.env, stdout: "pipe", stderr: "pipe" });
 		const small = run();

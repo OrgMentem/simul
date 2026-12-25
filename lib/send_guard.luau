@@ -19,6 +19,12 @@ Guard.UNTIL_S = 50
 
 export type Want = { id: string, session: string, fp: string, loose: string? }
 
+-- Whether the decoded feed file `value` is a fresh one of an omp in `pane`.
+local function writes(value: any, pane: number, now: number): boolean
+	return type(value) == "table" and value.schema == 1 and value.writer == "tern-radar-feed" and value.pane == pane
+		and type(value.session_id) == "string" and Feed.fresh(value, now)
+end
+
 -- The process of the omp in `pane` that wrote the decoded feed file `value`;
 -- nil for another's, a stale one, or an omp without the guard.
 local function guarded(value: any, pane: number, now: number): number?
@@ -31,8 +37,9 @@ local function guarded(value: any, pane: number, now: number): number?
 end
 
 -- The pane's newest feed file of this machine: omp's feed has the new
--- session's name some seconds before Tern does.
-local function by_pane(api: any, pane: number, now: number): any?
+-- session's name some seconds before Tern does. `any_omp`: also of one that
+-- keeps no text back.
+function Guard.by_pane(api: any, pane: number, now: number, any_omp: boolean?): any?
 	local best: any = nil
 	local ok, names = pcall(api.fs.list, Feed.dir(api))
 	for _, name in if ok and type(names) == "table" then names else {} do
@@ -41,7 +48,7 @@ local function by_pane(api: any, pane: number, now: number): any?
 		local read, raw = pcall(api.fs.read, Feed.dir(api) .. "/" .. name, 65536)
 		if not read or type(raw) ~= "string" or string.find(raw, string.format("\"pane\":%d[^%%d]", pane)) == nil then continue end
 		local decoded, value = pcall(api.json.decode, raw)
-		if decoded and guarded(value, pane, now) ~= nil and (best == nil or value.updated_at > best.updated_at) then best = value end
+		if decoded and (if any_omp then writes(value, pane, now) else guarded(value, pane, now) ~= nil) and (best == nil or value.updated_at > best.updated_at) then best = value end
 	end
 	return best
 end
@@ -52,7 +59,7 @@ end
 -- the feed that omp's receipt for it comes in; nil when that omp has no guard.
 function Guard.expect(api: any, value: any, pane: number, want: Want): ((() -> ())?, string?)
 	local now = os.time()
-	if guarded(value, pane, now) == nil then value = by_pane(api, pane, now) end
+	if guarded(value, pane, now) == nil then value = Guard.by_pane(api, pane, now) end
 	local pid = guarded(value, pane, now)
 	if pid == nil then return nil, nil end
 	local name = string.gsub(want.id, "[^%w]", "-")

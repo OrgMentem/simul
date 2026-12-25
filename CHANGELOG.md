@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.491.0
+
+- If you close Simul right after a form's Submit, the rest of the answers still reach omp.
+- omp's guess no longer comes into the empty field you are in: it shows as a hint, and fills the field when you leave it empty.
+- On a crew card, a late tap on a question's field never opens another member's question.
+- After `/new` or `/resume` in the pane, the card shows the new session within some seconds. After `/new` from the card, the next message can go sooner, and Return says why while the last send is still on its way.
+- A question you dismissed no longer hides the next one that opens right after it (agents started with this version).
+- **Snooze** no longer shows on a card that waits for you in the middle of its turn, where it only dismissed the card.
+- On a project's page, **Remove** names files that Git ignores, such as an `.env`, before it deletes them with a leftover worktree or task clone. On the phone, the buttons of a check stay inside its card.
+- The Git layer counts and lists commits to push on a branch that you never pushed.
+- Spheres: Kit's **Use my Git login** now works with the `gh` helper. The credential helpers that you approve run with your home folder, and Kit asks again when the list changes. If the switch was on before, approve it once more.
+
 ## Changes in 0.490.0
 
 - When the session in a pane changes at the moment that you send from its card (`/new`, `/resume`, a fork), omp refuses the text, and the card keeps it and says why. Press Send again to send it to the session that is there now. Restart the omp session to get all of this.

@@ -9,7 +9,7 @@ import { createGenerationLease, GENERATION_ID, leaseGeneration, SOURCE_DRAFT_MAR
 import { membership } from "./deny";
 import { entries, journalPath, load, save, type Journal } from "./journal";
 import { combine, discover, diskSkills, fingerprint, installedName, materialize, script, skillFiles, type Files, type Skill } from "./source-files";
-import { descends, fetchSource, FetchFailure, gitFiles, parseSource, type Ref, type SourceTrack } from "./source-git";
+import { descends, fetchSource, FetchFailure, gitFiles, loginConsent, LoginChanged, parseSource, type Ref, type SourceTrack } from "./source-git";
 import { importInventory, installAt, type Install } from "./source-import";
 import type { Health, SourceDraft, SourceRename } from "./source-plan";
 import type { LocalState } from "./owners/index";
@@ -25,7 +25,7 @@ const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const DAY = 86_400_000;
 const SETTINGS = ["off", "tell", "text", "everything"] as const;
 type Setting = typeof SETTINGS[number];
-type Resolved = { candidate: string; remote: string; name: string; ref: Ref; commit: string; skills: Skill[]; selected?: string; login: boolean; archived: boolean; fellBack?: true };
+type Resolved = { candidate: string; remote: string; name: string; ref: Ref; commit: string; skills: Skill[]; selected?: string; login: boolean; helpers?: string; archived: boolean; fellBack?: true };
 interface Record {
 	version: 1; kind: "kit-source"; id: string; name: string; remote: string; ref: Ref; commit: string; cache: string;
 	generation: string; skills: string[]; receipt: string; removed?: true; updatedAt?: number; changedFiles?: number;
@@ -39,7 +39,7 @@ interface Pending {
 	available?: string[];
 }
 interface Status {
-	setting?: Setting; login?: boolean; ref?: Ref; checkedAt?: number; health?: Health; pending?: Pending; skipped?: string; seen?: string;
+	setting?: Setting; login?: boolean; helpers?: string; ref?: Ref; checkedAt?: number; health?: Health; pending?: Pending; skipped?: string; seen?: string;
 	/** Old generations that stay because this host cannot show that their files are all Kit's. */
 	kept?: string[];
 	/** Those of them where it found a difference; of the others it knows nothing. */
@@ -157,7 +157,7 @@ function accepted(ctx: LocalState, { record, status }: Managed): Resolved {
 	fs.rmSync(candidateRoot(ctx, record.cache), { recursive: true, force: true });
 	try {
 		return fetch(ctx, { name: record.name, remote: parseSource(record.remote).remote }, { kind: "commit", name: record.commit },
-			status.login ?? false, record.cache, record.ref);
+			consent(status), record.cache, record.ref);
 	} catch (error) {
 		if (!(error instanceof FetchFailure)) throw error;
 		refuse(`Kit cannot get the installed commit of ${record.name}: ${error.message}`);
@@ -173,13 +173,23 @@ function shownSkills(ctx: LocalState, { bundle, record }: Managed) {
 	catch (error) { if (!(error instanceof KitRefusal)) throw error; return []; }
 }
 
-function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string; prefix?: string }, tracking: SourceTrack | undefined, login: boolean,
+/** The approval that a fetch of this source holds. A grant without one is older than the list and matches none. */
+const consent = (status: Status) => status.login ? status.helpers ?? "" : undefined;
+
+/** The approval that a request with `login` names: the mark of the helper list that the user saw. */
+function requested(request: Raw) {
+	if (request.login !== true) return undefined;
+	if (typeof request.helpers !== "string") refuse("Review your Git credential helpers first");
+	return request.helpers;
+}
+
+function fetch(ctx: LocalState, address: { name: string; remote: string; selected?: string; prefix?: string }, tracking: SourceTrack | undefined, approved: string | undefined,
 	id: string = randomUUID(), within?: Ref) {
 	fs.mkdirSync(plainPath(candidates(ctx)), { recursive: true, mode: 0o700 });
 	const root = candidateRoot(ctx, id), repo = path.join(root, "git");
 	fs.mkdirSync(root, { mode: 0o700 });
 	try {
-		const revision = fetchSource(repo, address.remote, tracking, login, undefined, undefined, within);
+		const revision = fetchSource(repo, address.remote, tracking, approved, undefined, undefined, within);
 		let { skills } = discover(repo, revision.commit);
 		if (address.prefix) {
 			const prefix = address.prefix;
@@ -188,7 +198,7 @@ function fetch(ctx: LocalState, address: { name: string; remote: string; selecte
 		}
 		const selected = address.selected && skills.find(skill => skill.name === address.selected || path.posix.basename(skill.path) === address.selected)?.path;
 		if (address.selected && !selected) refuse(`The source does not have the skill ${address.selected}`);
-		const result: Resolved = { remote: address.remote, name: address.name, ...revision, candidate: id, skills, login, selected };
+		const result: Resolved = { remote: address.remote, name: address.name, ...revision, candidate: id, skills, login: approved !== undefined, helpers: approved, selected };
 		save(path.join(root, "candidate.json"), result);
 		return result;
 	} catch (error) { fs.rmSync(root, { recursive: true, force: true }); throw error; }
@@ -300,7 +310,7 @@ function notices(ctx: LocalState, scan: Scan, sources: Managed[], waiting = fals
 		}
 		if (health && health.kind !== "renamed" && health.kind !== "ref-moved") {
 			const { kind, message } = health;
-			const action = kind === "archived" ? { verb: "open", label: "Source details" } : { verb: "check", label: "Check now" };
+			const action = kind === "archived" || kind === "login-changed" ? { verb: "open", label: "Source details" } : { verb: "check", label: "Check now" };
 			rows.push({ kind, bundle, sphere: null, urgency: "warning", message, action: { ...action, request: { id } } });
 		}
 		if (updatedAt && status.seen !== generation) rows.push({ kind: "updated", bundle, sphere: null, urgency: "info", message: `Updated · ${changedFiles} ${changedFiles === 1 ? "file" : "files"}`,
@@ -646,7 +656,7 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 	const proof = stage(bundle, generation, files);
 	source.generation = generation;
 	source.candidate = resolved.candidate;
-	if (!previous && (resolved.login || resolved.archived)) putStatus(ctx, id, { login: resolved.login || undefined,
+	if (!previous && (resolved.login || resolved.archived)) putStatus(ctx, id, { login: resolved.login || undefined, helpers: resolved.helpers,
 		...(resolved.archived && { health: { kind: "archived", message: "GitHub archived this repository" } }) });
 	// Move to Kit always drafts: it moves the original install to the Trash. The check reads the files this
 	// generation holds, the local ones of an installed source included.
@@ -979,10 +989,10 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 	if (status.setting === "off" || drafts.some(j => !j.closed) || !manual && Date.now() - (status.checkedAt ?? 0) < DAY) return false;
 	status.checkedAt = Date.now();
 	let next: Resolved;
-	try { next = fetch(ctx, record, ref, status.login ?? false); }
+	try { next = fetch(ctx, record, ref, consent(status)); }
 	catch (error) {
 		if (!(error instanceof FetchFailure)) throw error;
-		status.health = { kind: "unreachable", message: error.message };
+		status.health = { kind: error instanceof LoginChanged ? "login-changed" : "unreachable", message: error.message };
 		putStatus(ctx, record.id, status);
 		return true;
 	}
@@ -1046,19 +1056,21 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 			track = { kind: "prefer-tag", name: hint.tag };
 			source.prefix = hint.prefix;
 		}
-		const resolved = fetch(ctx, source, track, request.login === true);
+		const resolved = fetch(ctx, source, track, requested(request));
 		const tags = resolved.skills.filter(skill => !resolved.selected || resolved.selected === skill.path).flatMap(skill => skill.stacks ?? []);
 		// A remote that Kit already has is no new source: Add offers Use in for its spheres instead.
 		const known = managed(ctx, scan).find(source => source.record.remote === resolved.remote);
 		return { ...resolved, suggestedSpheres: suggestedSpheres(scan, resolved.remote, tags), ...(known && { existing: known.record.id }) };
 	}
+	// The consent sheet of a new source names an address; the sheet of a known one names its ID.
+	if (verb === "helpers" && request.id === undefined) return loginConsent(parseSource(request.input).remote);
 	if (verb === "close") { close(ctx, load(ctx, token(request.draft))); return { closed: true }; }
 	const sources = managed(ctx, scan);
 	if (verb === "list") return list(ctx, scan, sources, request.projects === undefined ? [] : names(request.projects, "projects"));
 	if (verb === "add") return { draft: bridge.draft(startAdd(ctx, scan, candidate(ctx, token(request.candidate)), names(request.skills, "skills"), approvedSpheres(scan, request.spheres))) };
 	if (verb === "adopt") {
 		const install = installAt(absolute(request.lock), scan.home, typeof request.name === "string" ? request.name : "");
-		const address = parseSource(install.remote), resolved = fetch(ctx, address, install.commit, request.login === true);
+		const address = parseSource(install.remote), resolved = fetch(ctx, address, install.commit, requested(request));
 		const skills = resolved.skills.filter(skill => skill.path === install.skill || !install.skill && skill.name === install.name);
 		if (skills.length !== 1) refuse("The lock does not identify one skill at the recorded commit");
 		return { draft: bridge.draft(startAdd(ctx, scan, resolved, [skills[0].path], approvedSpheres(scan, request.spheres), install)) };
@@ -1087,6 +1099,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	}
 	const source = chosen!, { record, status, bundle } = source;
 	const active = openDrafts(ctx, record.id);
+	if (verb === "helpers") return loginConsent(parseSource(record.remote).remote);
 	const saveInfo = () => { putStatus(ctx, record.id, status); return { source: sourceInfo(ctx, scan, source) }; };
 	if (verb === "configure") {
 		if (request.setting !== undefined) {
@@ -1095,7 +1108,14 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		}
 		if (request.login !== undefined) {
 			if (typeof request.login !== "boolean") refuse("Choose whether to use your Git login");
+			if (request.login && requested(request) !== loginConsent(parseSource(record.remote).remote).approve)
+				refuse("Your Git credential helpers changed. Review them again.");
 			status.login = request.login;
+			status.helpers = requested(request);
+			if (status.health?.kind === "login-changed") {
+				delete status.health;
+				delete status.checkedAt;
+			}
 		}
 		return saveInfo();
 	}
@@ -1103,7 +1123,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 	if (active.some(j => j.phase === "pending")) refuse("Recover the pending source operation first", "Recover");
 	if (verb === "pin") {
 		if (request.ref !== undefined && typeof request.ref !== "string") refuse("Choose a Git ref");
-		const ref = request.ref && fetch(ctx, record, request.ref, status.login ?? false);
+		const ref = request.ref && fetch(ctx, record, request.ref, consent(status));
 		status.ref = ref ? ref.ref : { kind: "commit", name: record.commit };
 		if (ref) fs.rmSync(candidateRoot(ctx, ref.candidate), { recursive: true, force: true });
 		closeDrafts(ctx, active);
@@ -1199,5 +1219,5 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		closeDrafts(ctx, active);
 		return { draft: bridge.draft(store(ctx, "clash", receipt, view, policy.steps, policy.access, policy.warnings)) };
 	}
-	refuse("Use kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close");
+	refuse("Use kit source list|resolve|add|adopt|attach|detach|check|configure|helpers|pin|remove|skip|review|follow|clash|open|close");
 }

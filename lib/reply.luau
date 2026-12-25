@@ -317,6 +317,7 @@ end
 -- text, it was sent, or a held send took it. Its guesses do not fill the field
 -- again (`dropped` names them by the first, the one omp's composer shows).
 function Reply.keep_guess(draft: C.Draft)
+	draft.late = nil
 	if draft.predicted ~= nil then
 		draft.dropped = if draft.guesses ~= nil then draft.guesses[1] else draft.predicted
 		draft.predicted = nil
@@ -474,16 +475,19 @@ end
 -- prediction, and the field empties when the prediction goes (the agent works
 -- again). An edit (`touched`) keeps the text as your own. A dropped guess is
 -- the empty field's placeholder, and ⇥ puts it back (`Reply.ghost`; user,
--- 2026-11-15: "if i backspace the last character, it reappears").
+-- 2026-11-15: "if i backspace the last character, it reappears"). A field you
+-- are in (`typing`) gets a new guess that way too: it would land under your
+-- fingers and go out with what you type. Left empty, it takes that guess
+-- (`late`).
 --
 -- `guesses` (Agent.guesses) are all of omp's guesses, the first being
 -- `prediction` (user, 2026-12-14: "places guesses only in the composer and
 -- allows the user to next/previous"). The field holds or offers one of them
 -- (`guess_n`); a new first guess is a new set, which starts at its first.
-function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?)
+function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?, typing: boolean?)
 	local offered = if prediction ~= nil and not blank(prediction) then prediction else nil
 	if offered == nil then
-		draft.dropped = nil
+		draft.dropped, draft.late = nil, nil
 	end
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
 		return
@@ -505,13 +509,23 @@ function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?)
 	draft.guess_n = if at ~= nil and at > 1 then at else nil
 	if draft.predicted ~= nil then
 		if at == nil then
-			TextEdit.set(draft.buf, offered or "")
-			draft.predicted, draft.armed = offered, nil
+			-- The new guess never swaps under the one you are about to edit.
+			TextEdit.set(draft.buf, if typing then "" else offered or "")
+			draft.predicted, draft.armed = if typing then nil else offered, nil
+			if typing then draft.dropped, draft.late = offered, offered end
 		end
-	elseif offered ~= nil and draft.buf.text ~= "" then
-		-- Your own text passes the guess over: emptied later, the field
-		-- offers it as its placeholder, not as text.
+	elseif offered ~= nil and (typing or draft.buf.text ~= "") then
+		-- Your own text, or you in the field, passes the guess over: the
+		-- empty field offers it as its placeholder, not as text.
+		if draft.buf.text ~= "" then
+			draft.late = nil
+		elseif offered ~= draft.dropped then
+			draft.late = offered
+		end
 		draft.dropped = offered
+	elseif offered ~= nil and draft.late == offered then
+		Reply.use_guess(draft)
+		draft.late = nil
 	elseif offered ~= nil and offered ~= draft.dropped then
 		TextEdit.set(draft.buf, offered)
 		draft.predicted, draft.armed = offered, nil
@@ -523,7 +537,8 @@ end
 -- omp still offers them. Nil while the field has text or a send is on its way
 -- or just went.
 function Reply.ghost(draft: C.Draft): string?
-	if draft.dropped == nil or draft.buf.text ~= "" or draft.state ~= "draft" or draft.stopping or draft.after_turn then
+	local free = draft.state == "draft" or (draft.late ~= nil and not IN_FLIGHT[draft.state])
+	if draft.dropped == nil or draft.buf.text ~= "" or not free or draft.stopping or draft.after_turn then
 		return nil
 	end
 	local list = draft.guesses
@@ -558,7 +573,7 @@ function Reply.use_guess(draft: C.Draft): boolean
 		return false
 	end
 	TextEdit.set(draft.buf, ghost)
-	draft.predicted, draft.dropped, draft.armed = ghost, nil, nil
+	draft.predicted, draft.dropped, draft.armed, draft.late = ghost, nil, nil, nil
 	return true
 end
 
@@ -721,7 +736,7 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 		draft.detail = nil
 	end
 	Reply.sync_rewound(draft, agent.rewound, now, agent.rewound_in)
-	Reply.sync(draft, agent.prediction, agent.guesses)
+	Reply.sync(draft, agent.prediction, agent.guesses, ui.editing == agent.pane)
 	return draft
 end
 
@@ -866,7 +881,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	if text == nil and images ~= nil and #Images.tokens(sent) > 0 then
 		draft.sent_images = table.clone(images)
 	end
-	draft.quick, draft.armed = nil, nil
+	draft.quick, draft.armed, draft.late = nil, nil, nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = if draft.guesses ~= nil then draft.guesses[1] else draft.predicted
 	end

@@ -169,6 +169,11 @@ export function sourceFixture() {
 	function source<T = unknown>(verb: string, input: object = {}): T {
 		return ok<T>(["source", verb, "-", "--json"], input);
 	}
+	/** Turns on Use my Git login as the consent sheet does: read the helpers, then approve that list. */
+	function useLogin(id: string) {
+		const { approve } = source<{ approve: string }>("helpers", { id });
+		return source("configure", { id, login: true, helpers: approve });
+	}
 	function prepare(input: string, spheres = ["a"]) {
 		const resolved = source<Resolve>("resolve", { input });
 		const { draft } = source<{ draft: SourceDraft }>("add", {
@@ -245,7 +250,7 @@ export default function (pi) {
 		if (!result.responses.after) throw new Error(`Scratch omp did not finish: ${JSON.stringify(result)}`);
 		return loaded as string | null;
 	}
-	return { ...f, env, git, gitConfig, remote, run, ok, source, session, prepare, list, current, apply, undo, install, check };
+	return { ...f, env, git, gitConfig, remote, run, ok, source, session, prepare, useLogin, list, current, apply, undo, install, check };
 }
 
 export { json, write };

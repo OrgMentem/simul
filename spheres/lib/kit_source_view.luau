@@ -52,6 +52,20 @@ local function section(key, label, rows)
 	return U.div("ks-section", { U.text("kit-g-t ks-section-title", label, "title"), U.div("ks-rows", rows, "rows") }, key)
 end
 
+-- What the user approves: the helpers as the Git config names them.
+local function helper_rows(form, body)
+	local consent = form.consent
+	if not consent then return end
+	local rows = {}
+	for i, helper in consent.helpers do table.insert(rows, U.text("kit-ro is-mono", helper, "h" .. i)) end
+	if #rows == 0 then
+		table.insert(body, U.text("kit-ro", "Your Git config has no credential helper for this address.", "none"))
+		return
+	end
+	table.insert(body, section("helpers", "Credential helpers", rows))
+	table.insert(body, U.text("kit-ro", "These credential helpers run with your home folder and can read the files in it.", "home"))
+end
+
 local function short(sha)
 	return sha and sha:sub(1, 7) or "—"
 end
@@ -301,7 +315,8 @@ local function detail(st, source)
 		U.div("kit-field ks-scope", { U.div("ks-scope-h", { U.text("kit-fl", "Also use", "label"), V.update(source) }, "head"),
 			U.div("kit-chips", spheres, "chips"), if form.use_error then U.text("kit-write-error", form.use_error, "error") else nil }, "scope"),
 		U.div("kit-field", { U.text("kit-fl", "Updates", "label"), U.div("kit-acts ks-settings", settings, "options"),
-			choice("login", "Use my Git login", nil, if not busy then act("login") else nil, source.login == true) }, "settings"),
+			choice("login", "Use my Git login", nil, if not busy then act("login") else nil,
+				source.login == true and not (source.health and source.health.kind == "login-changed")) }, "settings"),
 		section("included", U.plural(#source.skills, "skill", "skills"), rows),
 		if source.log then U.text("kit-meta-p", log_text(source.log), "log") else nil,
 	}
@@ -539,16 +554,22 @@ function V.sheet(st, launch)
 			editor("Track a branch or tag", form.input, "tracking-ref", "refs/tags/v1.0.0", nil,
 				if form.error_at == "ref" then form.error else nil),
 		}, { back }, true, source.name)
-	elseif screen == "login" and source then
-		return sheet(st, "Use my Git login?", "lock", {
-			field("Remote", source.remote, "remote", true),
-			U.text("kit-ro", "Kit will use your Git login for this host when it checks this source.", "scope"),
-		}, { back, button("confirm", "Use my Git login", if not busy then act("login-confirm") else nil, "is-primary") }, true, source.name)
-	elseif screen == "resolve-login" then
-		return sheet(st, "Use my Git login?", "lock", {
-			field("Source", form.input.text, "remote", true),
-			U.text("kit-ro", "Kit will use your Git login to find skills on this host.", "scope"),
-		}, { back, button("confirm", "Use my Git login", if not busy then act("resolve-confirm") else nil, "is-primary") }, true)
+	elseif screen == "login" and source or screen == "resolve-login" then
+		local saved = screen == "login"
+		local body = {
+			field(if saved then "Remote" else "Source", if saved then source.remote else form.input.text, "remote", true),
+			U.text("kit-ro", "Kit will use your Git login " .. (if saved
+				then "for this host when it checks this source." else "to find skills on this host."), "scope"),
+		}
+		helper_rows(form, body)
+		local ready = not busy and form.consent ~= nil and #form.consent.helpers > 0
+		local foot = { back }
+		-- A grant can always go: with no list, or a list that the user does not approve.
+		if saved and source.login then table.insert(foot, button("off", "Turn off", if not busy then act("login-off") else nil)) end
+		if form.asking then table.insert(foot, U.wait_spinner("Read credential helpers")) end
+		table.insert(foot, button("confirm", "Use my Git login",
+			if ready then act(if saved then "login-confirm" else "resolve-confirm") else nil, "is-primary"))
+		return sheet(st, "Use my Git login?", "lock", body, foot, true, if saved then source.name else nil)
 	elseif screen == "remove" then
 		local draft = form.draft.source
 		local body = {

@@ -144,13 +144,13 @@ function Cases.run(R)
 	R.perform(roster, "rwp-undo-drop", "105", nil, nil)
 	check("a later tap closes it", RC.undos[105] == nil)
 	-- Dropping a command that waits: the tap after it opens no sheet.
-	Model.by_pane(roster.list.agents, 105).sleep = nil
+	local omp = Model.by_pane(roster.list.agents, 105)
+	omp.sleep, omp.program, omp.omp = nil, "omp", { version = "19.5.1" }
 	H.clock = 24000
 	R.perform(roster, "after-dialog-drop", "105", nil, nil)
 	H.clock = 24150
 	R.perform(roster, "compact-open", "105:auto", nil, nil)
-	-- Esc says whether that sheet is open (lib/compact_sheet.luau `key`).
-	local function compacting() return require("../../lib/compact_sheet").key(roster, { name = "escape" }, function() end) end
+	local function compacting() return require("../../lib/compact_sheet").up(roster.ui, roster.list) end
 	check("the second tap on Do not run it opens no compaction sheet", not compacting())
 	H.clock = 25000
 	R.perform(roster, "compact-open", "105:auto", nil, nil)

@@ -96,6 +96,11 @@ open: tap it again when the reply has gone. Such a field also ends an edit of a
 sent message that you have not sent: the edited text and your earlier reply
 both wait there.
 
+omp can also open its field from its pane, over the reply that you were typing.
+**Back to the options** or `esc` then keeps what the field holds, as such a
+row, also when you changed it there. Only text that you typed into the field
+while it was empty goes.
+
 ![The field for your own answer](../assets/screenshots/dialog-own.png)
 
 ## Add a note to an option

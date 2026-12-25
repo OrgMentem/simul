@@ -756,6 +756,78 @@ function Cases.run(R)
 	check("Cancel after the pencil deletes no console text", edited.resend == nil and edited.buf.text == "yes"
 		and Reply.console(edited) == "c1" and edited.flights[1].text == "the edit", edited.buf.text)
 
+	-- However the reply is changed under omp's field, Back keeps what stands
+	-- there: also after a reload, and after an earlier field of the card.
+	local noted = copy(choice)
+	for _, agent in noted.agents do
+		if agent.pane == 101 then agent.dialog.live = { step = "note", multi = false, picked = {}, other = true } end
+	end
+	for name, case in {
+		["a backspace"] = { "my whole long repl" },
+		["a change in the middle"] = { "my whole x long reply" },
+		["a reload"] = { "my whole long repl", reload = true },
+		["an earlier field of the card"] = { "my whole long repl", earlier = true },
+	} do
+		local roster, save, reload = block(HTML)
+		R.adopt(roster, copy(choice), os.time())
+		if case.earlier then
+			R.perform(roster, "answer-other", "101")
+			R.adopt(roster, copy(custom_quick), os.time())
+			R.perform(roster, "answer-back", "101")
+			R.adopt(roster, copy(choice), os.time())
+			roster.ui.answers = nil
+		end
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, "my whole long reply")
+		R.adopt(roster, copy(noted), os.time())
+		TextEdit.set(draft.buf, case[1])
+		if case.reload then
+			save()
+			roster = reload()
+			R.adopt(roster, copy(noted), os.time())
+			draft = roster.ui.drafts["101"]
+		end
+		R.perform(roster, "answer-back", "101")
+		local flight = (draft.flights or {})[1]
+		check("Back keeps a reply after " .. name, flight ~= nil and flight.text == case[1], flight and flight.text or draft.buf.text)
+	end
+
+	-- A field this card asked for had its reply set aside: the text typed into
+	-- it, also before omp shows it, goes with Back.
+	local own_card = block(HTML)
+	R.adopt(own_card, copy(choice), os.time())
+	R.perform(own_card, "answer-other", "101")
+	-- A list that still shows the question comes before omp's field.
+	R.adopt(own_card, copy(choice), os.time())
+	local card_draft = own_card.ui.drafts["101"]
+	TextEdit.set(card_draft.buf, "an answer I drop")
+	R.adopt(own_card, copy(custom_quick), os.time())
+	-- omp took the pick: the answer is no longer on its way.
+	for _, r in own_card.outbox do
+		if r.act == "answer" then R.absorb(own_card, r.id, { status = "done", gen = r.gen, at = os.time() }) end
+	end
+	R.adopt(own_card, copy(custom_quick), os.time())
+	R.perform(own_card, "answer-back", "101")
+	check("Back drops an answer typed into the card's own field", card_draft.buf.text == "" and card_draft.flights == nil, card_draft.buf.text)
+
+	-- A second Back, after the changed reply's send failed, keeps it too.
+	local twice = block(HTML)
+	R.adopt(twice, copy(choice), os.time())
+	local failed_draft = Reply.draft(twice.ui, Model.by_pane(twice.list.agents, 101), os.time())
+	TextEdit.set(failed_draft.buf, "my own reply")
+	failed_draft.id, failed_draft.state, failed_draft.sent_text = "s.5", "sending", "my reply"
+	R.adopt(twice, copy(custom_quick), os.time())
+	R.perform(twice, "answer-back", "101")
+	-- omp refuses the Back, and the send does not arrive.
+	for _, r in twice.outbox do
+		if r.act == "answer" then R.absorb(twice, r.id, { status = "refused", gen = r.gen, at = os.time() }) end
+	end
+	Reply.on_ack(failed_draft, { status = "not_sent", gen = "g", at = os.time() })
+	R.adopt(twice, copy(custom_quick), os.time())
+	R.perform(twice, "answer-back", "101")
+	local moved_row = (failed_draft.flights or {})[1]
+	check("a second Back keeps a changed reply whose send failed", moved_row ~= nil and moved_row.text == "my own reply", failed_draft.buf.text)
+
 	-- Back from omp's own field keeps the reply that was there before it.
 	local own = copy(choice)
 	for _, agent in own.agents do

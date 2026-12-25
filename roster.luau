@@ -1774,8 +1774,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, draft.pane)
 		if agent ~= nil then
 			Reply.draft(ui, agent, now)
-			-- A reply that was there when omp opened its own field stays one:
-			-- Back keeps it (`answer_back`).
+			-- A reply that was there when omp opened its own field stays one,
+			-- however you change it: Back keeps it (`answer_back`). A field that
+			-- this card asked for had its reply set aside already.
 			local _, live = Model.live(agent)
 			if live == nil or (live.step ~= "custom" and live.step ~= "note") then
 				draft.before_field = nil
@@ -1783,7 +1784,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 				local was = Model.by_pane(if previous ~= nil then previous.agents else nil, draft.pane)
 				local shown = if was ~= nil and was.dialog ~= nil then was.dialog.live else nil
 				local opened = shown == nil or (shown.step ~= "custom" and shown.step ~= "note")
-				if opened and (ui.answer_input == nil or ui.answer_input.pane ~= draft.pane) then
+				local sent = if ui.answers ~= nil then ui.answers[tostring(draft.pane)] else nil
+				if opened and (sent == nil or (sent.pick ~= "note" and sent.pick ~= "other")) then
 					draft.before_field = Reply.typed(draft)
 				end
 			end
@@ -5856,14 +5858,16 @@ answer_back = function(roster: Roster, value: string?)
 	local before = if held ~= nil and held.pane == agent.pane and held.before ~= nil and held.before.question == dialog.question then held.before else nil
 	if send_answer(roster, agent, dialog, live, { back = true }, "back") then
 		local draft = Reply.draft(roster.ui, agent, os.time())
+		-- The field held your reply: what stands there now is never deleted.
 		local reply = draft.before_field
-		local typed = reply ~= nil and reply ~= "" and string.find(draft.buf.text, reply, 1, true) ~= nil
+		local typed = reply ~= nil and reply ~= "" and string.find(draft.buf.text, "%S") ~= nil
 		-- On its way, perhaps changed since: the send may fail and need it.
 		local needed = typed and Reply.in_flight(draft)
 		if typed then
 			Reply.set_aside(draft, "aside:" .. tostring(tern.now()))
 		end
-		draft.before_field = nil
+		-- A reply kept in the field stays yours for the next Back.
+		if not needed then draft.before_field = nil end
 		-- omp's own field was over the reply field: a reply on its way stays.
 		if needed or Reply.holds_reply(draft) then Reply.release(draft) else Reply.empty(draft) end
 		local answer = if roster.ui.answers ~= nil then roster.ui.answers[tostring(agent.pane)] else nil

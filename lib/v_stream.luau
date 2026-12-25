@@ -166,6 +166,9 @@ local function group(items: { C.StreamItem }, offset: number): { Group }
 	return out
 end
 
+-- A call omp ended that is no failure (`item.halt`).
+local HALT: { [string]: string } = { skipped = "Skipped", stopped = "Stopped" }
+
 local function as_tool(item: C.StreamItem): C.Tool
 	return { name = item.name or "", target = item.target, full = item.full, failed = item.failed }
 end
@@ -253,6 +256,8 @@ local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, 
 	}
 	if item.failed then
 		table.insert(kids, U.text("ar-s-bad", "Failed", "x"))
+	elseif item.halt ~= nil then
+		table.insert(kids, U.text("ar-s-dur", HALT[item.halt :: string], "x"))
 	end
 	-- A background job ran on after its call returned (`ended`).
 	local ended = item.job_end or item.ended
@@ -318,7 +323,8 @@ local function messages_node(ui: C.Ui, pane: number, items: { C.StreamItem }, id
 	local isopen = group_open(ui, pane, id, idx)
 	local names: { string } = {}
 	local seen: { [string]: boolean } = {}
-	local failed = 0
+	local failed, halted = 0, 0
+	local halt: string? = nil
 	for _, item in items do
 		local _, to = Steps.agent_call(as_tool(item))
 		local address = item.target :: string
@@ -328,6 +334,9 @@ local function messages_node(ui: C.Ui, pane: number, items: { C.StreamItem }, id
 		end
 		if item.failed then
 			failed += 1
+		elseif item.halt ~= nil then
+			halted += 1
+			halt = item.halt
 		end
 	end
 	local kids: { any } = {
@@ -336,6 +345,9 @@ local function messages_node(ui: C.Ui, pane: number, items: { C.StreamItem }, id
 	}
 	if failed > 0 then
 		table.insert(kids, U.text("ar-s-bad", if failed == #items then "Failed" else tostring(failed) .. "\u{a0}failed", "x"))
+	elseif halt ~= nil then
+		local word = HALT[halt :: string]
+		table.insert(kids, U.text("ar-s-dur", if halted == #items then word else tostring(halted) .. "\u{a0}" .. string.lower(word), "x"))
 	end
 	local row = U.el("button", {
 		key = "r",
@@ -349,7 +361,7 @@ local function messages_node(ui: C.Ui, pane: number, items: { C.StreamItem }, id
 	for k, item in items do
 		local _, to = Steps.agent_call(as_tool(item))
 		local n = tostring(idx[k])
-		table.insert(io, U.text("ar-s-io-k", Steps.recipient(to :: string) .. (if item.failed then " · failed" else ""), "k" .. n))
+		table.insert(io, U.text("ar-s-io-k", Steps.recipient(to :: string) .. (if item.failed then " · failed" elseif item.halt ~= nil then " · " .. item.halt :: string else ""), "k" .. n))
 		local body = message_text(item)
 		if body ~= nil then
 			table.insert(io, U.text("ar-s-io", body, "in" .. n))

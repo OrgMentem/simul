@@ -272,6 +272,9 @@ index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
     job = match($0, /"async":\{"state":"running","jobId":"[^"\\]*"/) ? "," substr($0, RSTART + 27, RLENGTH - 27) : ""
     bg = "\"details\":{\"async\":{\"state\":\"running\"" job "}},"
   }
+  # omp ended a call that never ran, or cut one that ran: no failure.
+  if (index($0, "\"__synthetic\":true") || index($0, "\"text\":\"Tool was not executed because the run was aborted")) bg = "\"details\":{\"__synthetic\":true,\"executed\":false},"
+  else if (index($0, "\"__interrupted\":true")) bg = "\"details\":{\"__interrupted\":true},"
   ts = match($0, /^\{[^{]*"timestamp":"[^"]*"/) ? substr($0, RSTART, RLENGTH) : ""
   if (ts != "" && match(ts, /"timestamp":"[^"]*"/)) ts = substr(ts, RSTART, RLENGTH) ","; else ts = ""
   print "{\"type\":\"message\"," ts "\"message\":{\"role\":\"toolResult\"," err bg id "}}"

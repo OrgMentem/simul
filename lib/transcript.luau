@@ -1172,6 +1172,24 @@ local function count_failure(memo: Memo, id: string)
 	end
 end
 
+-- How omp ended a call that is no failure (its agent-loop.ts): "skipped",
+-- one it never ran (a queued message, your abort, a turn that ended first),
+-- or "stopped", one it cut while it ran.
+local function halt_of(message: any): string?
+	local details = message.details
+	if type(details) == "table" then
+		if details.__synthetic == true and details.executed == false then
+			return "skipped"
+		elseif details.__interrupted == true then
+			return "stopped"
+		end
+	end
+	if string.find(text_of(message.content), "^Tool was not executed because the run was aborted") then
+		return "skipped"
+	end
+	return nil
+end
+
 local function stream_of(memo: Memo): C.Stream
 	if memo.stream == nil then memo.stream = { items = {}, omitted = 0, whole = false } end
 	return memo.stream :: C.Stream
@@ -2806,12 +2824,15 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 			end
 			if message.isError == true and type(message.toolCallId) == "string" then
-				count_failure(memo, message.toolCallId)
+				local halt = halt_of(message)
+				if halt == nil then count_failure(memo, message.toolCallId) end
 				for _, item in stream_of(memo).items do
-					if item.k == "call" and item.id == message.toolCallId then item.failed = true end
+					if item.k == "call" and item.id == message.toolCallId then
+						if halt == nil then item.failed = true else item.halt = halt end
+					end
 				end
 				for i = #memo.tools, 1, -1 do
-					if memo.tools[i].id == message.toolCallId then
+					if halt == nil and memo.tools[i].id == message.toolCallId then
 						memo.tools[i].failed = true
 						break
 					end

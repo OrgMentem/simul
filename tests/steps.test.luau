@@ -156,4 +156,27 @@ end
 check("tests fail: a plain failed run", tests_of("bun test", true) == "fail")
 check("no claim: a chain that failed after its tests", tests_of("bun test && ./deploy.sh", true) == nil)
 
+do
+	local tested = call("bash", "bun test", nil, 1, 2)
+	local skipped = call("write", "a.ts", nil, 3, 4)
+	skipped.target, skipped.halt = "a.ts", "skipped"
+	local kept = Steps.facts({ tested, skipped })
+	check("a skipped edit changes no file and keeps the pass", kept ~= nil and kept.files == nil and kept.tests == "pass")
+	local cut = call("bash", "bun test", nil, 3, 4)
+	cut.halt = "stopped"
+	local stopped = Steps.facts({ tested, cut })
+	check("a stopped test run leaves the tests unknown", stopped == nil or stopped.tests == nil)
+end
+
+do
+	local Resend = require("../lib/resend")
+	local function edit(halt: string?): any
+		return { k = "call", name = "edit", target = "a.ts", halt = halt, started = 1, ended = 2 }
+	end
+	local _, edits, unsure = Resend.counts({ items = { edit(nil), edit("skipped") }, omitted = 0, whole = true }, nil)
+	check("a rewind counts no skipped edit", edits == 1 and not unsure, tostring(edits))
+	local _, _, cut = Resend.counts({ items = { edit("stopped") }, omitted = 0, whole = true }, nil)
+	check("a rewind is unsure of a cut edit", cut)
+end
+
 T.done()

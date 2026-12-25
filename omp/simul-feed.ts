@@ -616,16 +616,17 @@ export type OutlineRow =
 export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
 
 // What a call changed, by lib/steps.luau's rules: an edit, nothing, or not
-// known. `failed`: its result's error flag, undefined while it has none.
-function editOf(part: Obj, failed: boolean | undefined, running: boolean): "edit" | "none" | "unsure" {
+// known. `failed`: its result's error flag, or how omp ended it, undefined
+// while it has no result.
+function editOf(part: Obj, failed: boolean | Halt | undefined, running: boolean): "edit" | "none" | "unsure" {
 	const name = part.name;
 	if (typeof name !== "string" || !Object.hasOwn(EDIT_TOOLS, name)) return "none";
 	const path = str(obj(part.arguments)?.path);
 	// A write to agent:// is a message, one to proc:// stops or feeds a job.
-	if (name === "write" && path !== null && /^(agent|proc):\/\//.test(path)) return "none";
+	if (failed === "skipped" || (name === "write" && path !== null && /^(agent|proc):\/\//.test(path))) return "none";
 	// A failed call may have landed: a part of an `edit`, a `write` stopped
 	// after the file was written.
-	return failed === true || (failed === undefined && running) ? "unsure" : "edit";
+	return failed === true || failed === "stopped" || (failed === undefined && running) ? "unsure" : "edit";
 }
 
 function isUserEntry(entry: Obj | undefined): boolean {
@@ -701,13 +702,13 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	let before = { steps: 0, edits: 0, unsure: 0 };
 	let beforeLast = { steps: 0, edits: 0, unsure: 0 };
 	// Each call's result, and the newest reply: only its calls can still run.
-	const results = new Map<string, boolean>();
+	const results = new Map<string, boolean | Halt>();
 	let newest: Obj | undefined;
 	for (const item of branch) {
 		const message = obj(obj(item)?.message);
 		if (message?.role === "assistant") newest = obj(item);
 		const id = message?.role === "toolResult" ? str(message.toolCallId) : null;
-		if (id !== null) results.set(id, message?.isError === true);
+		if (id !== null) results.set(id, haltOf(message?.details, message?.content) ?? message?.isError === true);
 	}
 	// The answer row of the turn's part so far (its id, or null for none),
 	// and a fresh count for the next part.
@@ -1524,6 +1525,15 @@ function isEmpty(content: unknown): boolean {
 		}
 	}
 	return true;
+}
+
+// transcript.luau halt_of: how omp ended a call that is no failure.
+type Halt = "skipped" | "stopped";
+function haltOf(details: unknown, content: unknown): Halt | undefined {
+	const d = obj(details);
+	if (d?.__synthetic === true && d.executed === false) return "skipped";
+	if (d?.__interrupted === true) return "stopped";
+	return textOf(content).startsWith("Tool was not executed because the run was aborted") ? "skipped" : undefined;
 }
 
 // transcript.luau target_of: a command's first line, else a path, pattern,
@@ -2451,6 +2461,8 @@ type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: 
 type StreamItem = {
 	k: "text" | "think" | "call";
 	text?: string; title?: string; id?: string; name?: string; target?: string;
+	// How omp ended a call that is no failure.
+	halt?: Halt;
 	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
 	// How many agents a `task` call starts, when more than one.
 	agents?: number;
@@ -4227,18 +4239,20 @@ class Feed {
 		// A cell omp moved to the background still waits for it.
 		if (message.toolName === "ask" || (typeof message.toolCallId === "string" && this.askCalls.has(message.toolCallId)
 			&& backgroundJob(message.details) === null)) this.heard();
+		const halt = message.isError === true ? haltOf(message.details, message.content) : undefined;
 		this.streamCall(message.toolCallId, item => {
 			const out = outputTail(message.content);
 			if (out !== undefined) item.out = out;
-			if (message.isError === true) item.failed = true;
+			if (halt !== undefined) item.halt = halt;
+			else if (message.isError === true) item.failed = true;
 		});
 		this.markBackground(message.toolCallId, message.details);
 		if (message.isError === true && typeof message.toolCallId === "string") {
 			const attempted = this.bashHands.get(message.toolCallId);
 			if (attempted) this.hands = this.hands.filter(hand => !attempted.includes(hand));
-			this.countFailure(message.toolCallId);
+			if (halt === undefined) this.countFailure(message.toolCallId);
 			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
-				if (this.tools[i].id === message.toolCallId) {
+				if (halt === undefined && this.tools[i].id === message.toolCallId) {
 					this.tools[i].failed = true;
 					break;
 				}
@@ -6993,16 +7007,19 @@ export default function simulFeed(pi: FeedApi) {
 		if (r !== "main" || feed === undefined || feed.closed) return;
 		const f = feed;
 		const at = nowS();
-		if (event.isError === true) f.countFailure(event.toolCallId);
+		const halt = event.isError === true ? haltOf(obj(event.result)?.details, obj(event.result)?.content) : undefined;
+		const failed = event.isError === true && halt === undefined;
+		if (failed) f.countFailure(event.toolCallId);
 		f.toolTimes(event.toolCallId, row => {
 			row.ended_at = at;
-			if (event.isError === true) row.failed = true;
+			if (failed) row.failed = true;
 		});
 		f.streamCall(event.toolCallId, item => {
 			item.ended = at;
 			const out = outputTail(obj(event.result)?.content);
 			if (out !== undefined) item.out = out;
-			if (event.isError === true) item.failed = true;
+			if (halt !== undefined) item.halt = halt;
+			else if (failed) item.failed = true;
 		});
 		// omp gives a cell it moves to the background a result while the cell
 		// runs on: its ask stays open until its own `tool_result` or the job's end.

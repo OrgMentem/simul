@@ -122,6 +122,7 @@ local function stream_item(value: any): boolean
 		and optional(value.failed, boolean) and optional(value.started, number) and optional(value.ended, number)
 		and optional(value.bg, text) and optional(value.job_end, number)
 		and optional(value.agents, integer)
+		and (value.halt == nil or value.halt == "skipped" or value.halt == "stopped")
 end
 
 -- What came before a later reply: omp's kinds of hidden message (Contracts.AFTER).

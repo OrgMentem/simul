@@ -1043,6 +1043,19 @@ try {
 	assert.equal(value.turn.work.kinds[0].name, "edit");
 	console.log("ok   writer: prompt resets counts and failure ids");
 
+	message("user", "Run tests omp skips");
+	message("assistant", [
+		call("never", "bash"), call("cut", "bash"),
+	], { stopReason: "toolUse" });
+	const never = { __synthetic: true, source: "interrupt_skipped", executed: false };
+	emit("tool_execution_end", { toolCallId: "never", isError: true, result: { content: [], details: never } });
+	message("toolResult", [], { toolCallId: "never", isError: true, details: never });
+	message("toolResult", [], { toolCallId: "cut", isError: true, details: { __interrupted: true, source: "interrupt_skipped", execution: "started" } });
+	value = flush();
+	assert.deepEqual(value.turn.items.map(item => [item.halt, item.failed]), [["skipped", undefined], ["stopped", undefined]]);
+	assert.equal(value.turn.work.failed, 0, "a call omp skipped or cut is no failure");
+	console.log("ok   writer: a skipped or cut call is no failure");
+
 	message("user", "Run the tests in the background");
 	message("assistant", [call("bg-pass", "bash"), call("bg-fail", "bash")], { stopReason: "toolUse" });
 	for (const [id, job] of [["bg-pass", "bg_p"], ["bg-fail", "bg_f"]]) {

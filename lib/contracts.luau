@@ -1191,6 +1191,9 @@ export type StreamItem = {
 	full: string?,
 	out: string?,
 	failed: boolean?,
+	-- omp ended the call, which is no failure: "skipped" (it never ran) or
+	-- "stopped" (cut while it ran).
+	halt: string?,
 	started: number?,
 	ended: number?,
 	-- How many agents a `task` call starts, when more than one.

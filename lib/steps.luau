@@ -434,7 +434,9 @@ end
 --   fails  failed runs of the last call's input this turn, when 2 or more
 --   files  distinct files edited or written
 --   tests  "pass" or "fail": the last test run; nil while that run is in the
---          background and its end is unknown (`item.bg`), and when its exit status is not the tests'
+--          background and its end is unknown (`item.bg`), when it was cut
+--          while it ran, and when its exit status is not the tests'
+-- A call omp never ran (`item.halt` "skipped") changed and tested nothing.
 function Steps.facts(items: { C.StreamItem }?): C.Step?
 	if items == nil or #items == 0 then
 		return nil
@@ -472,13 +474,13 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 	local edited: { [string]: boolean } = {}
 	local files, fails = 0, 0
 	for _, item in items do
-		if item.k ~= "call" or item.name == nil then
+		if item.k ~= "call" or item.name == nil or item.halt == "skipped" then
 			continue
 		end
 		local name = string.lower(item.name :: string)
 		local running = item == last and item.ended == nil and not item.failed
 		local edits = item.target ~= nil and Steps.edit_call({ name = name, target = item.target })
-		if edits and not running and not item.failed then
+		if edits and not running and not item.failed and item.halt == nil then
 			local file = short_path(item.target :: string)
 			if not edited[file] then
 				edited[file] = true
@@ -486,7 +488,7 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 			end
 		end
 		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then
-			local known = item.bg == nil and tests_status(item.full or item.target or "", item.failed)
+			local known = item.bg == nil and item.halt == nil and tests_status(item.full or item.target or "", item.failed)
 			out.tests = if not known then nil elseif item.failed then "fail" else "pass"
 		end
 		-- The target too: a message's input is its text, the same text can go to several agents.

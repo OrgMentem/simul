@@ -3046,4 +3046,28 @@ do
 	check("a cancelled job leaves the tests unknown", cancelled == nil, show(cancelled))
 end
 
+-- A result omp made for a call that never ran, or cut, is no failure.
+do
+	local Steps = require("../lib/steps")
+	for i, case in {
+		{ { __synthetic = true, source = "interrupt_skipped", executed = false }, "Skipped due to queued user message.", "skipped" },
+		{ { __synthetic = true, source = "assistant_stop_aborted", executed = false }, "Tool execution was aborted.", "skipped" },
+		{ {}, "Tool was not executed because the run was aborted: Interrupted by user.", "skipped" },
+		{ { __interrupted = true, source = "interrupt_skipped", execution = "started" }, "Skipped due to queued user message.", "stopped" },
+	} :: { { any } } do
+		local entries: { any } = { { type = "message", id = "u1", message = { role = "user", content = "Test." } } }
+		for n = 1, 3 do
+			table.insert(entries, { type = "message", id = "a" .. n, message = { role = "assistant", stopReason = "toolUse", content = {
+				{ type = "toolCall", id = "c" .. n, name = "bash", arguments = { command = "bun test" } } } } })
+			table.insert(entries, { type = "message", message = { role = "toolResult", toolCallId = "c" .. n, isError = true, details = case[1], content = { { type = "text", text = case[2] } } } })
+		end
+		local facts = Transcript.parse(9520 + i, entries, nil, 100)
+		local step: any = facts.step or {}
+		local work: any = Transcript.work(9520 + i)
+		local item = (Transcript.stream(9520 + i) :: any).items[1]
+		check("never a failure " .. i, step.tests == nil and step.fails == nil and work.failed == 0 and not item.failed and item.halt == case[3],
+			show({ Steps.outcome(facts.step), work.failed, item }))
+	end
+end
+
 T.done()

@@ -300,5 +300,14 @@ RES_STUB='{"customType":"async-result","timestamp":"2026-11-07T01:00:05.000Z","t
 printf '%s\n' "$BG" "$RES" > "$f"
 reader "$f" -1 - $big 65536 262144
 check "background jobs: the stubs keep the job id and how each job ended" 'body_is "$BG_STUB" "$RES_STUB"'
+# A call omp never ran, or cut while it ran, keeps that mark in its stub.
+SK='{"type":"message","id":"s1","message":{"role":"toolResult","toolCallId":"s1","toolName":"bash","content":[{"type":"text","text":"Skipped due to queued user message."}],"details":{"__synthetic":true,"source":"interrupt_skipped","executed":false},"isError":true}}'
+AB='{"type":"message","id":"s2","message":{"role":"toolResult","toolCallId":"s2","toolName":"bash","content":[{"type":"text","text":"Tool was not executed because the run was aborted: Interrupted by user."}],"details":{},"isError":true}}'
+CUT='{"type":"message","id":"s3","message":{"role":"toolResult","toolCallId":"s3","toolName":"bash","content":[{"type":"text","text":"x"}],"details":{"__interrupted":true,"source":"interrupt_skipped","execution":"started"},"isError":true}}'
+printf '%s\n' "$SK" "$AB" "$CUT" > "$f"
+reader "$f" -1 - $big 65536 262144
+never='{"type":"message","message":{"role":"toolResult","isError":true,"details":{"__synthetic":true,"executed":false},"toolCallId":'
+check "halted calls: the stubs keep that they never ran, or were cut" 'body_is "$never\"s1\"}}" "$never\"s2\"}}" "{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"isError\":true,\"details\":{\"__interrupted\":true},\"toolCallId\":\"s3\"}}"'
+
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 echo "all checks passed"

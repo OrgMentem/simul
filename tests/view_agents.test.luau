@@ -1493,6 +1493,19 @@ do
 	table.insert(together.detail.stream.items, { k = "call", name = "bash", target = "true", started = NOW - 2, ended = NOW - 1 })
 	local together_body = Fake.by_key(open_card_of(together), "body")
 	check("stream: a call still runs after a later call ended", Fake.by_key(Fake.by_key(together_body, "i8"), "r") ~= nil and Fake.has_class(Fake.by_key(Fake.by_key(together_body, "i8"), "r"), "is-live") and string.sub(Fake.text(Fake.by_key(together_body, "g8")), 1, 7) == "Working")
+	-- A call omp never ran, or cut, says so in place of "Failed".
+	for _, case in { { "skipped", "Skipped" }, { "stopped", "Stopped" } } do
+		local halted = open_ctx()
+		halted.detail.stream.items = { { k = "call", name = "bash", target = "true", halt = case[1], started = NOW - 2, ended = NOW - 1 }, { k = "text", text = "Done." } }
+		Stream.toggle(halted.ui, "105:f1")
+		local halted_line = Fake.by_key(Fake.by_key(open_card_of(halted), "body"), "i1")
+		check("stream: a " .. case[1] .. " call says " .. case[2], halted_line ~= nil and Fake.text(Fake.by_key(halted_line, "x")) == case[2])
+		local unsent = open_ctx()
+		unsent.detail.stream.items = { { k = "call", name = "write", target = "agent://Access", full = "Go.", halt = case[1], started = NOW - 2, ended = NOW - 1 }, { k = "text", text = "Sent." } }
+		Stream.toggle(unsent.ui, "105:f1")
+		local unsent_line = Fake.by_key(Fake.by_key(open_card_of(unsent), "body"), "i1")
+		check("stream: a " .. case[1] .. " message is not shown as sent", unsent_line ~= nil and Fake.text(Fake.by_key(unsent_line, "x")) == case[2])
+	end
 	-- Messages to subagents (omp's write to agent://<id>): a run of them is
 	-- one line; each opens to its text, and its result shows unless it is
 	-- the plain "Delivered to X." receipt.

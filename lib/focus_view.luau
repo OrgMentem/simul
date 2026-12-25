@@ -372,7 +372,7 @@ function V.prepare(roster: any, past: any, layers: any)
 	if cache == nil or cache.text ~= list.focus_spheres_file or cache.home ~= list.focus_home then
 		cache = {
 			text = list.focus_spheres_file, home = list.focus_home, reg = Spheres.read(list.focus_spheres_file, list.focus_home),
-			spheres = {}, real = Store.path_cache(), markers = Store.path_cache(), config_paths = {},
+			spheres = {}, real = Store.path_cache(), markers = Store.path_cache(), config_paths = {}, facts_until = 0,
 		}
 		roster.focus_folders = cache
 	end
@@ -410,7 +410,10 @@ function V.prepare(roster: any, past: any, layers: any)
 		for _, path in cache.config_paths do resolve(path) end
 	end
 	local reg = cache.canonical
-	local dynamic = reg.has_remotes or next(reg.markers) ~= nil
+	-- A remote or a marker file changes with no event: such facts last a while.
+	if (reg.has_remotes or next(reg.markers) ~= nil) and now >= cache.facts_until then
+		cache.spheres, cache.facts_until = {}, now + Store.PATH_MS
+	end
 	local function folder(cwd: string, anchor: string?)
 		if spheres[cwd] ~= nil then return end
 		local cwd_real, anchor_real, source = cwd, anchor, nil
@@ -420,7 +423,7 @@ function V.prepare(roster: any, past: any, layers: any)
 			source = Spheres.checkout_source(cwd_real, fs, reg.home, roots, resolve)
 		end
 		local key = cwd .. "\0" .. (anchor or "") .. "\0" .. (source or "")
-		local hit = if dynamic then nil else cache.spheres[key]
+		local hit = cache.spheres[key]
 		if hit == nil then
 			local misses = fs and fs.misses
 			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil,
@@ -430,7 +433,7 @@ function V.prepare(roster: any, past: any, layers: any)
 				hit, check_at = {}, math.min(check_at or math.huge, now + 1000)
 			else
 				hit = Spheres.display_names(facts, reg, cache.home or "")
-				if not dynamic then cache.spheres[key] = hit end
+				cache.spheres[key] = hit
 			end
 		end
 		spheres[cwd] = hit
@@ -450,7 +453,7 @@ function V.prepare(roster: any, past: any, layers: any)
 			cache.canonical, cache.spheres, cache.dirty = nil, {}, true
 		end)
 		Store.refresh_paths(io, cache.markers, markers, true, function()
-			cache.dirty = true
+			cache.spheres, cache.dirty = {}, true
 		end)
 	end
 end

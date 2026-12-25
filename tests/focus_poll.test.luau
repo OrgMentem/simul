@@ -351,6 +351,23 @@ do
 	assert(folder() == "other")
 	source("/repo-link")
 	assert(folder() == "work", "a past folder follows its checkout's new source")
+	-- With a remote or marker sphere the facts of a past folder last PATH_MS.
+	files["/past/guide"], files["/past/.git"] = "", ""
+	files["/past/.git/config"] = '[remote "origin"]\nurl = https://example.com/private/repo\n'
+	local kept = { focus_view = {}, list = { focus_spheres_file = [[{"version":2,"spheres":[
+		{"name":"marked","auto_adds":[{"kind":"marker","value":"guide"}]},
+		{"name":"remote","auto_adds":[{"kind":"remote","value":"example.com/shared/*"}]}]}]], focus_home = home, agents = {} } }
+	local function past()
+		View.prepare(kept, { ["/past"] = true }, nil)
+		return table.concat(kept.focus_folders.folders["/past"], ",")
+	end
+	past()
+	assert(past() == "marked", "a marker answer drops the kept facts")
+	local reads_before = seen["read:/past/.git/config"]
+	files["/past/.git/config"] = '[remote "origin"]\nurl = https://example.com/shared/repo\n'
+	assert(past() == "marked" and seen["read:/past/.git/config"] == reads_before, "a list change reads no kept folder again")
+	clock += Store.PATH_MS
+	assert(past() == "remote", "a changed remote shows after PATH_MS")
 	Store.io = get_io
 	print("ok   an ovnfs checkout follows its source folder")
 

@@ -693,3 +693,12 @@ test.each(["deleted", "moved on"])("Recover opens the spheres file when the move
 	expect(JSON.parse(Bun.spawnSync([process.execPath, cli, "which", third, "--json"], { env: f.env }).stdout.toString()).deny).toEqual(["Private"]);
 	expect(f.json<Plan>(["plan", "--from", third, "--to", to]).refuse).toBeNull();
 });
+
+test("a folder move takes Discovery's choices to the new path", () => {
+	f = fixture();
+	const { from, to, spheres } = f;
+	const choices = (folder: string) => ({ [`repo-out:${folder}/x`]: true, [`repo-in:${folder}/y`]: true, "repo-out:/elsewhere": true });
+	put(spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: choices(from) } });
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).editors.simul).toEqual(choices(to));
+});

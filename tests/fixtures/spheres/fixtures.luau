@@ -9266,6 +9266,34 @@ return {
     {
       "text": "[project]\nname = \"a\" # \"\"\"",
       "name": "a"
+    },
+    {
+      "text": "[x]\na = [\n[\"project\"]\n]\nname = \"wrong\"",
+      "name": null
+    },
+    {
+      "text": "[x]\na = [\n[\"project\"]\n, [\"b\"]]\nname = \"wrong\"",
+      "name": null
+    },
+    {
+      "text": "[project]\no = {\nname = \"wrong\"\n}",
+      "name": null
+    },
+    {
+      "text": "[project]\nname = \"a\"\nm = [\n1,\n]",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nm = [\n1,\n]\nname = \"a\"",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nm = [\"[\", '{'] # [\nname = \"a\"",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nkeywords = [\n  \"x\",\n  [\"y\"]\n]\nname = \"a\"",
+      "name": "a"
     }
   ],
   "git": [
@@ -9331,6 +9359,12 @@ return {
       "text": "[remote \"o\"]\r\n url = \"c\\\r\n#d\"\r\n",
       "urls": [
         "c#d"
+      ]
+    },
+    {
+      "text": "[remote \"o\"]\n url = a\\",
+      "urls": [
+        "a"
       ]
     }
   ]

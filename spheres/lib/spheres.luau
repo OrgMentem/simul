@@ -1306,9 +1306,10 @@ function Spheres.git_remotes(text: string): { string }
 	local remotes: { string } = {}
 	local remote, quoted = false, false
 	local parts: { string } = {}
-	for _, raw in string.split(without_bom(text), "\n") do
+	local lines = string.split(without_bom(text), "\n")
+	for n, raw in lines do
 		local line = if string.sub(raw, -1) == "\r" then string.sub(raw, 1, -2) else raw
-		if string.sub(line, -1) == "\\" then
+		if n < #lines and string.sub(line, -1) == "\\" then
 			local goes_on
 			goes_on, quoted = git_goes_on(line, quoted)
 			if goes_on then
@@ -1369,9 +1370,36 @@ local function kata_value(line: string, project: boolean, top: boolean): string?
 	return if top then string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.*)$") else nil
 end
 
+-- How many `[` and `{` the line leaves open, less those it closes.
+local function nesting(line: string): (number, number)
+	local square, curly, i = 0, 0, 1
+	while true do
+		local at = string.find(line, "[\"'#%[%]{}]", i)
+		if not at then break end
+		local c = string.sub(line, at, at)
+		if c == "#" then break end
+		i = at + 1
+		if c == "[" then
+			square += 1
+		elseif c == "]" then
+			square -= 1
+		elseif c == "{" then
+			curly += 1
+		elseif c == "}" then
+			curly -= 1
+		else
+			while i <= #line and string.sub(line, i, i) ~= c do
+				i += if c == '"' and string.sub(line, i, i) == "\\" then 2 else 1
+			end
+			i += 1
+		end
+	end
+	return square, curly
+end
+
 function Spheres.kata_project(text: string): string?
 	local lines = string.split(without_bom(text), "\n")
-	local project, top = false, true
+	local project, top, array = false, true, 0
 	for _, line in lines do
 		-- A multi-line string can hold what reads as a header or a name, so a
 		-- name after one is unsure. A complete `name` value is no such string.
@@ -1383,6 +1411,15 @@ function Spheres.kata_project(text: string): string?
 				return if value then toml_string(value) else nil
 			end
 		end
+		local square, curly = nesting(line)
+		-- An inline table over several lines holds names of its own: give up.
+		if curly > 0 then return nil end
+		-- A line of an open array is a value: `["project"]` there is no header.
+		if array > 0 then
+			array += square
+			continue
+		end
+		array = math.max(square, 0)
 		if string.match(line, "^%s*%[") then
 			-- Only a comment may follow a header. Any other line that starts
 			-- with `[` leaves the table unknown.

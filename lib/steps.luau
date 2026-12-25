@@ -59,6 +59,7 @@ local function bare(command: string): string
 	local out = command
 	local patterns = {
 		"^%s*set%s+[%+%-]%a+%f[%A]%s*[;&]+%s*(.*)$",
+		"^%s*set%s+%-%a*o%s+pipefail%f[%A][ \t]*[;&\n]+%s*(.*)$",
 		"^%s*cd%s[^;&|]*&&%s*(.*)$",
 		"^%s*cd%s[^;&|]*;%s*(.*)$",
 		"^%s*export%s[^;&|]*[;&]+%s*(.*)$",
@@ -132,6 +133,26 @@ local function runs_tests(lower: string): boolean
 		end
 	end
 	return false
+end
+
+-- Whether a test command's exit status is that of its tests, so that the card
+-- may say how they went: not behind a pipe without pipefail, not before
+-- another command (`;`, `||`), not in the background, and not when the input
+-- was cut. A failed `a && b` may be b's failure.
+local function tests_status(command: string, failed: boolean?): boolean
+	if string.sub(command, -3) == "…" then
+		return false
+	end
+	local rest = string.gsub(bare(command), "\\\n", " ")
+	rest = string.gsub(rest, "[%s;]+$", "")
+	rest = string.gsub(rest, "%d*>&[%d%-]+", " ")
+	rest = string.gsub(rest, "&>", ">")
+	if string.find(rest, "||", 1, true) or string.find(rest, "[;\n]")
+		or (string.find(rest, "|", 1, true) and not string.find(command, "o pipefail", 1, true))
+		or (failed and string.find(rest, "&&", 1, true)) then
+		return false
+	end
+	return string.find((string.gsub(rest, "&&", " ")), "&", 1, true) == nil
 end
 
 -- A shell command in plain words. Only its first part counts: `a | b` and
@@ -413,7 +434,7 @@ end
 --   fails  failed runs of the last call's input this turn, when 2 or more
 --   files  distinct files edited or written
 --   tests  "pass" or "fail": the last test run; nil while that run is in the
---          background and its end is unknown (`item.bg`)
+--          background and its end is unknown (`item.bg`), and when its exit status is not the tests'
 function Steps.facts(items: { C.StreamItem }?): C.Step?
 	if items == nil or #items == 0 then
 		return nil
@@ -456,7 +477,8 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 		end
 		local name = string.lower(item.name :: string)
 		local running = item == last and item.ended == nil and not item.failed
-		if not running and not item.failed and item.target ~= nil and Steps.edit_call({ name = name, target = item.target }) then
+		local edits = item.target ~= nil and Steps.edit_call({ name = name, target = item.target })
+		if edits and not running and not item.failed then
 			local file = short_path(item.target :: string)
 			if not edited[file] then
 				edited[file] = true
@@ -464,7 +486,8 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 			end
 		end
 		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then
-			out.tests = if item.bg ~= nil then nil elseif item.failed then "fail" else "pass"
+			local known = item.bg == nil and tests_status(item.full or item.target or "", item.failed)
+			out.tests = if not known then nil elseif item.failed then "fail" else "pass"
 		end
 		-- The target too: a message's input is its text, the same text can go to several agents.
 		if last ~= nil and item.failed and item.full ~= nil and item.full == last.full and item.name == last.name and item.target == last.target then

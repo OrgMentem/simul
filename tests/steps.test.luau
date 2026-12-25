@@ -137,8 +137,23 @@ for _, case in {
 	{ "npm run test:unit", "Running tests" },
 	{ "python3 -m pytest -q", "Running tests" },
 	{ "luau tests/steps.test.luau", "Running tests" },
+	{ "set -euo pipefail; bun test | tail -3", "Running tests" },
 } do
 	check("words: " .. case[1], words(case[1]) == case[2], words(case[1]))
 end
+
+-- "tests pass" only when the command's status is the tests' own.
+local function tests_of(command: string, failed: boolean?): string?
+	local step = Steps.facts({ call("bash", command, failed, 1, 2) })
+	return step and step.tests
+end
+for _, command in { "bun test", "cd app && bun test 2>&1", "bun test && echo ok", "set -o pipefail; bun test | tail -20", "bun test &> log.txt" } do
+	check("tests pass: " .. command, tests_of(command) == "pass", tests_of(command))
+end
+for _, command in { "bun test 2>&1 | tail -20", "bun test || true", "bun test; echo done", "bun test\necho done", "bun test &", "nohup bun test > log 2>&1 &" } do
+	check("no claim: " .. command, tests_of(command) == nil and tests_of(command, true) == nil, tests_of(command))
+end
+check("tests fail: a plain failed run", tests_of("bun test", true) == "fail")
+check("no claim: a chain that failed after its tests", tests_of("bun test && ./deploy.sh", true) == nil)
 
 T.done()

@@ -455,10 +455,11 @@ export function kitMoveReceipts(ctx: LocalState, route: Route): KitReceipt[] {
 	return receipts.sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** Replay each receipt once, even if the process stops after its rename. */
+/** Replay each receipt once, even if the process stops after its rename. `proofs`: every policy evidence that an
+ * interrupted run can have prepared a receipt with. A save of the spheres file between the two runs changes which one
+ * a new receipt takes, never what an already prepared digest says. */
 export function rebaseKitReceipts(ctx: LocalState, route: Route, planned: KitRelocation, currentPolicy: NodeEvidence,
-	prepared: Record<string, string>, mark: (key: string, digest: string) => void, written: (key: string) => void) {
-	const rebase = relocation(route, { before: planned.policy, after: currentPolicy });
+	proofs: readonly NodeEvidence[], prepared: Record<string, string>, mark: (key: string, digest: string) => void, written: (key: string) => void) {
 	for (const row of planned.receipts) {
 		const consent = row.key.startsWith("consent");
 		const file = consent ? consentFile(ctx, row.key) : journalPath(ctx, row.key);
@@ -466,11 +467,17 @@ export function rebaseKitReceipts(ctx: LocalState, route: Route, planned: KitRel
 		const digest = hash(JSON.stringify(value));
 		if (digest === prepared[row.key]) continue;
 		if (digest !== row.digest) refuse(`The Kit receipt changed: ${file}`);
-		if (consent) rebase.consent(value as Raw); else rebase.journal(value as Journal);
-		const next = hash(JSON.stringify(value));
-		if (prepared[row.key] && prepared[row.key] !== next) refuse(`The move no longer proves the Kit receipt: ${file}`);
-		mark(row.key, next);
-		save(file, value);
+		const rebased = (policy: NodeEvidence) => {
+			const next = structuredClone(value), rebase = relocation(route, { before: planned.policy, after: policy });
+			if (consent) rebase.consent(next as Raw); else rebase.journal(next as Journal);
+			return { next, digest: hash(JSON.stringify(next)) };
+		};
+		const want = prepared[row.key];
+		let found = rebased(currentPolicy);
+		for (let i = 0; want && found.digest !== want && i < proofs.length; i++) found = rebased(proofs[i]);
+		if (want && found.digest !== want) refuse(`The move no longer proves the Kit receipt: ${file}`);
+		mark(row.key, found.digest);
+		save(file, found.next);
 		written(row.key);
 	}
 }

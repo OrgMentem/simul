@@ -715,8 +715,11 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				// After an outside save only the operands decide, and they did.
 				if (!current || !j.kit_policy_outside && !matches(current, j.kit_policy?.published ?? kit.policy)) throw new Error(`The spheres file changed: ${target}`);
 				const receipts = j.kit_receipts ??= {};
-				// After an outside save the receipts keep the policy that they know, so Undo sees that change.
-				rebaseKitReceipts(ctx, route, kit, j.kit_policy_outside ? kit.policy : current, receipts, (key, hash) => {
+				// After an outside save the receipts keep the policy that they know, so Undo sees that change. A run that
+				// stopped here prepared with the written policy or the planned one, so both stay proofs.
+				const published = j.kit_policy?.published, written = published ?? kit.policy;
+				rebaseKitReceipts(ctx, route, kit, j.kit_policy_outside ? kit.policy : written,
+					published ? [kit.policy, published, current] : [kit.policy, current], receipts, (key, hash) => {
 					receipts[key] = hash;
 					save(file, j);
 					hook("prepared:kit-receipt");

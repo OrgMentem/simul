@@ -1035,6 +1035,7 @@ try {
 
 	message("user", "Next turn");
 	value = flush();
+	assert.equal(value.tool, null, "a new turn has no call of the last one");
 	assert.deepEqual(value.turn.work, { kinds: [], calls: 0, failed: 0, thoughts: 0 });
 	message("assistant", [call("first", "edit")], { stopReason: "toolUse" });
 	emit("tool_execution_end", { toolCallId: "first", isError: true });

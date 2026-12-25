@@ -2356,6 +2356,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		asked[pane] = nil
 		posts[pane] = nil
 		memo.working = true
+		facts.tool = nil
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
 		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at, start_irc = irc, guest = guest,
@@ -2409,6 +2410,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		table.clear(memo.pending_hands)
 		facts.dialog = nil
 		memo.ask = nil
+		facts.tool = nil
 		memo.tools = {}
 		memo.started = nil
 		memo.prompt = nil
@@ -2433,7 +2435,6 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	local function cleared()
 		forget()
 		memo.working = false
-		facts.tool = nil
 		facts.reason = nil
 		facts.midturn = nil
 		facts.cleared = ""

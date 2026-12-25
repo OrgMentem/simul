@@ -1191,7 +1191,7 @@ do
 	check("tools: the caller gets a copy", #(Transcript.tools(pane) or {}) == C.LIMIT.tools)
 
 	local reset = Transcript.parse(pane, { prompt }, more, 3)
-	check("tools: a new prompt resets them, facts.tool stays", Transcript.tools(pane) == nil and reset.tool ~= nil)
+	check("tools: a new prompt resets them, and the last turn's call", Transcript.tools(pane) == nil and reset.tool == nil, show(reset.tool))
 	local again = Transcript.parse(pane, { call(8) }, reset, 4)
 	local fresh = Transcript.tools(pane)
 	check("tools: the new turn starts its own list", fresh ~= nil and #fresh == 1 and fresh[1].target == "src/f8.ts" and again.tool ~= nil)

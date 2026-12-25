@@ -3912,6 +3912,7 @@ class Feed {
 		this.dialog = null;
 		this.askId = null;
 		this.working = true;
+		this.tool = null;
 		this.tools = [];
 		this.work = { kinds: [], calls: 0, failed: 0, thoughts: 0 };
 		this.workKinds.clear();

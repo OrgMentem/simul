@@ -2736,7 +2736,7 @@ function Contracts.action(label: string, prompt: string, when: { any }?, mode: a
 	end
 	return {
 		label = trim(clip(l, Contracts.LIMIT.action_label)),
-		prompt = clip(p, Contracts.LIMIT.action_prompt),
+		prompt = trim(clip(p, Contracts.LIMIT.action_prompt)),
 		when = states,
 		mode = if mode == "after" then "after" else nil,
 	}

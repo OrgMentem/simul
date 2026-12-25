@@ -947,6 +947,7 @@ do
 	check("actions: an empty list stays empty (the user removed them all)", #C.read_actions({ actions = {} }) == 0)
 	local long = C.action(string.rep("é", 40), string.rep("x", 700)) :: C.QuickAction
 	check("actions: label and prompt are cut to their limits", utf8.len(long.label) == C.LIMIT.action_label and #long.prompt == C.LIMIT.action_prompt)
+	check("actions: a message cut after a space keeps no space", (C.action("a", string.rep("x", C.LIMIT.action_prompt - 1) .. " y") :: C.QuickAction).prompt == string.rep("x", C.LIMIT.action_prompt - 1))
 	check("actions: two empty texts make no action", C.action(" ", "\n") == nil)
 	local many = {}
 	for i = 1, C.LIMIT.actions + 5 do

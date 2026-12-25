@@ -5711,12 +5711,10 @@ local function change_setting(_cx: WindowCx, name: string, value: any, base: str
 	local saved = if type(kept) == "table" then table.clone(kept) else {}
 	-- A whole list built on another one than the stored would drop what
 	-- another window or Simul tab saved. An older block names no base.
+	local stored: string? = nil
 	if base ~= nil and (name == "actions" or name == "pins" or name == "primary") then
-		local stored: any = if name == "actions" then Contracts.read_actions(kept)
-			else (Contracts :: any)["read_" .. name](if type(kept) == "table" then kept[name] else nil)
-		if Contracts.built_on(name, stored) ~= base then
-			error("the list changed in another window", 0)
-		end
+		stored = Contracts.built_on(name, if name == "actions" then Contracts.read_actions(kept)
+			else (Contracts :: any)["read_" .. name](if type(kept) == "table" then kept[name] else nil))
 	end
 	if name == "actions" then
 		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
@@ -5782,6 +5780,11 @@ local function change_setting(_cx: WindowCx, name: string, value: any, base: str
 		if value == nil or value ~= current then
 			settings = simul.toggle(settings, name)
 		end
+	end
+	if stored ~= nil and stored ~= base then
+		-- What it would write is there already (the same change twice).
+		if stored == Contracts.built_on(name, saved[name]) then return end
+		error("the list changed in another window", 0)
 	end
 	-- Keep unrelated keys, including ones this version does not know.
 	for key, current in settings do

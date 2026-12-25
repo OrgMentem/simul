@@ -6,6 +6,7 @@ import { hash, stat, sync } from "./engine/disk";
 import { checkpoint } from "./journal";
 import { scanBlobs } from "./secrets";
 import { parseWriterJson } from "../json-text";
+import { lockHeld } from "../write";
 
 /** Spheres file history (slice 15, design option D). The live spheres file never moves. Each program writer records
  * an ordered after-image under its policy lock in `kit-journal/policy-images/<seq>.json`, and Kit publishes one
@@ -182,7 +183,8 @@ export function withQueue<T>(journal: string, fn: () => T): T {
 	if (mine()) return fn();
 	fs.mkdirSync(imagesDir(journal), { recursive: true, mode: 0o700 });
 	const got = Bun.spawnSync(["/bin/sh", LOCK_HELPER, "--lock", lock, String(process.pid), ""], { stdout: "pipe", stderr: "pipe" });
-	if (got.exitCode !== 0) throw new Error(got.stdout.toString().trim() || got.stderr.toString().trim() || `The spheres file history queue is busy: ${lock}`);
+	if (got.exitCode === 3) throw lockHeld(got.stdout.toString().trim(), "spheres file history queue", lock);
+	if (got.exitCode !== 0) throw new Error(got.stderr.toString().trim() || `Could not lock ${lock}`);
 	try { return fn(); }
 	finally { if (mine()) fs.rmSync(lock, { recursive: true, force: true }); }
 }

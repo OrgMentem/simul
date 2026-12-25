@@ -2,7 +2,7 @@
 # The shell and Bun writer use the same directory lock implementation.
 # Usage: spheres-write.sh REG LOCK TMP present|absent [RESOLVER [FROM TO]] (stdin: prior text)
 #        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
-# Exit: 0 complete; 3 held (stdout: pid); 4 changed; 1 error (stdout: cause).
+# Exit: 0 complete; 3 held (stdout: the holder's pid of REG.lock, else what to show); 4 changed; 1 error (stdout: cause).
 PATH=/usr/bin:/bin
 tmp= prior= work= held= lock=
 
@@ -369,7 +369,13 @@ if [ -f "${XDG_STATE_HOME:-"$HOME/.local/state"}/simul/kit-journal/policy-images
 	queue_result=$(spheres_lock "$queue" "$$")
 	case $? in
 		0) queue_held=1 ;;
-		3) fail 3 "$queue_result" ;;
+		3)
+			# Status 3 with digits alone means the lock of the spheres file: name this one.
+			case $queue_result in
+				'' | '?') fail 3 "The spheres file history queue lock $queue is busy" ;;
+				*[!0-9]*) fail 3 "$queue_result" ;;
+				*) fail 3 "The spheres file history queue is locked by process $queue_result ($queue)" ;;
+			esac ;;
 		*) fail 1 "could not lock $queue" ;;
 	esac
 	history=$(dirname "$0")/../src/kit/policy-image.ts

@@ -333,6 +333,18 @@ check "a linked parent folder still asks for host consent" $([ "$rc" = 1 ] && [ 
 	ln -s "$tmp/one.json" "$window_reg"
 	window present ln -sfn "$tmp/two.json" "$window_reg"
 	check "a link that names another file by the time of the rename: exit 4, both files stay ($rc)" $([ "$rc" = 4 ] && cmp -s "$tmp/one.json" "$tmp/start" && cmp -s "$tmp/two.json" "$tmp/start" && echo 0 || echo 1)
+	# A held history queue is named: a number alone would read as the holder of the spheres file.
+	sleep 30 &
+	holder=$!
+	mkdir "$q/queue.lock" && echo "$holder" >"$q/queue.lock/pid"
+	cp "$tmp/start" "$reg"
+	t=$(newtmp '{"version":2,"owner":"tools","spheres":[{"name":"board"}]}')
+	out=$(PERL5LIB="$PWD/tests/helpers" PERL5OPT=-MSimulTestLock SIMUL_TEST_SLEEP_LOG="$tmp/queue-sleep-ms" \
+		sh "$SCRIPT" "$reg" "$lock" "$t" present <"$tmp/start")
+	rc=$?
+	check "a held history queue: exit 3, its holder and lock named, nothing written ($out)" $([ "$rc" = 3 ] && [ "$out" = "The spheres file history queue is locked by process $holder ($q/queue.lock)" ] && cmp -s "$reg" "$tmp/start" && [ ! -e "$t" ] && echo 0 || echo 1)
+	kill "$holder"; wait "$holder" 2>/dev/null
+	rm -rf "$q/queue.lock"
 	rm -f "$q/enabled"
 	exit $fail
 ) || fail=1

@@ -66,6 +66,13 @@ export function pidAlive(pid: number): boolean {
 
 const lockHelper = path.resolve(import.meta.dir, "../tools/spheres-write.sh");
 
+/** The refusal for a lock that stays held. `words` is what the lock helper printed: the holder's process ID, nothing,
+ * or a sentence of its own. */
+export function lockHeld(words: string, what: string, lockDir: string): Refused {
+	return new Refused("lock-busy", !words || words === "?" ? `The ${what} lock ${lockDir} is busy`
+		: /^\d+$/.test(words) ? `The ${what} is locked by process ${words} (${lockDir})` : words);
+}
+
 /** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
 export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number; movedTo?: string; move?: string } = {}): T {
 	const timeout = opts.timeoutMs === undefined ? "" : String(Math.max(0, opts.timeoutMs));
@@ -79,11 +86,7 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: nu
 	checkFence();
 	if (!fs.existsSync(parent)) fs.mkdirSync(parent, { recursive: true });
 	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), timeout]);
-	if (acquired.exitCode === 3) {
-		const message = acquired.stdout.toString().trim();
-		throw new Refused("lock-busy", !message || message === "?" ? `The spheres file lock ${lockDir} is busy`
-			: /^\d+$/.test(message) ? `The spheres file is locked by process ${message} (${lockDir})` : message);
-	}
+	if (acquired.exitCode === 3) throw lockHeld(acquired.stdout.toString().trim(), "spheres file", lockDir);
 	if (acquired.exitCode !== 0) throw new Error(acquired.stderr.toString().trim() || `Could not lock ${lockDir}`);
 	const identity = opts.movedTo && fs.lstatSync(lockDir, { bigint: true });
 	try {

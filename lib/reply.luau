@@ -1107,7 +1107,11 @@ end
 
 -- Takes queued send `id` out of the queue and back into the field, before
 -- any text there (as omp's own Edit does); its images come along, their
--- tokens numbered after the field's own. Returns whether it was there.
+-- tokens numbered after the field's own. While a send of the field is on its
+-- way it goes after that text instead, so the ack can still take the sent text
+-- out (`release`). The row's warning comes back with it: one that may have
+-- arrived before the field's own, another only where the field has none.
+-- Returns whether it was there.
 function Reply.take(draft: C.Draft, id: string): boolean
 	local flight, index = flight_of(draft, id)
 	if flight == nil then return false end
@@ -1120,7 +1124,7 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	local bound = (flight :: any).console
 	local held = if bound ~= nil then bound.id else nil
 	if not blank(Reply.typed(draft)) and Reply.console(draft) ~= held and (not IN_FLIGHT[draft.state] or working(draft)) then
-		set_row(draft, flight.id .. "-swap", draft.buf, Reply.console(draft), "Not sent: swapped for the text you took back")
+		set_row(draft, flight.id .. "-swap", draft.buf, Reply.console(draft), SWAPPED)
 		TextEdit.set(draft.buf, "")
 		draft.buf.images, draft.buf.pastes = nil, nil
 	end
@@ -1149,13 +1153,28 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	-- omp's guess in the field is not your text.
 	local rest = Reply.typed(draft)
 	local console = held or (if blank(rest) then nil else Reply.console(draft))
-	local joined = if blank(rest) then text else text .. "\n" .. rest
+	local after = IN_FLIGHT[draft.state] and not blank(rest)
+	local joined = if blank(rest) then text elseif after then rest .. "\n" .. text else text .. "\n" .. rest
+	-- An empty field has no warning of its own (a swap emptied it, maybe).
+	local state: C.Status, detail: string?, failed_at: number? = "draft", nil, nil
+	if not blank(rest) then
+		state, detail = state_of(draft, draft.buf.text)
+		failed_at = draft.failed_at
+	end
+	if warns(flight.state, flight.detail) and state ~= "unconfirmed" and (flight.state == "unconfirmed" or not warns(state, detail)) then
+		state, detail, failed_at = flight.state, flight.detail, flight.failed_at
+	end
 	Reply.release(draft)
 	TextEdit.set(draft.buf, joined)
-	draft.buf.cursor = utf8.len(text) or #text
+	draft.buf.cursor = utf8.len(if after then joined else text) or #text
 	draft.buf.images = if #images > 0 then images else nil
 	draft.buf.pastes = if #pastes > 0 then pastes else nil
 	touched(draft)
+	-- What the field said of a text that is gone goes too.
+	if blank(rest) and not IN_FLIGHT[draft.state] then draft.state, draft.detail = "draft", nil end
+	if warns(state, detail) and not IN_FLIGHT[draft.state] then
+		draft.state, draft.detail, draft.failed_at = state, detail, failed_at or os.time()
+	end
 	draft.console = if console ~= nil then { id = console, text = joined } else nil
 	return true
 end
@@ -1226,30 +1245,18 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 			if not blank(Reply.typed(draft)) then
 				-- Only the binding that still holds for this text.
 				local console = Reply.console(draft)
+				local state, detail = state_of(draft, draft.buf.text)
+				local warned = warns(state, detail)
 				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes,
-					console = if console ~= nil then { id = console, text = draft.buf.text } else nil, state = "not_sent", at = draft.at } :: any)
+					console = if console ~= nil then { id = console, text = draft.buf.text } else nil,
+					state = if warned then state else "not_sent", detail = if warned then detail else nil,
+					failed_at = if warned then draft.failed_at else nil, at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil
-			local function warns(state: string): boolean
-				return state ~= "draft" and state ~= "sent" and state ~= "done"
-			end
-			local row = flights[#flights]
-			if not blank(Reply.typed(here)) and Reply.console(draft) ~= Reply.console(here) then
-				-- Text for another console, or for none, stays a row above the
-				-- new card's, with its own warning.
-				if row ~= nil and row.id == id and warns(draft.state) then
-					row.state, row.detail = draft.state :: any, draft.detail
-				end
-			else
-				-- Either text keeps its warning: a send that failed or may have
-				-- arrived. The latter goes first: another send of it asks.
-				local state, detail, failed_at = here.state, here.detail, here.failed_at
-				if warns(draft.state) and state ~= "unconfirmed" then
-					state, detail, failed_at = draft.state, draft.detail, draft.failed_at
-				end
-				if Reply.take(here, id) and warns(state) then
-					here.state, here.detail, here.failed_at = state, detail, failed_at
-				end
+			-- Text for another console, or for none, stays a row above the new
+			-- card's; the rest joins it, warning and all.
+			if blank(Reply.typed(here)) or Reply.console(draft) == Reply.console(here) then
+				Reply.take(here, id)
 			end
 		end
 		moved = true

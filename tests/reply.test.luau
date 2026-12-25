@@ -1191,6 +1191,58 @@ end
 check("lost: a text of 40 characters is whole", Reply.lost("  " .. string.rep("é", 40) .. " \nmore", "why") == "Not sent, why: " .. string.rep("é", 40))
 check("lost: a longer one is cut", Reply.lost(string.rep("é", 41), "why") == "Not sent, why: " .. string.rep("é", 40) .. "…")
 
+-- A row's warning comes back with its text: an unconfirmed one first, another
+-- only when the field has none. A row that only says why it waits has none.
+do
+	local function field(state, detail, text)
+		local draft = Reply.draft(new_ui(), agent(17), 1000)
+		typed(draft, text)
+		draft.state, draft.detail = state, detail
+		return draft
+	end
+	local draft = field("unconfirmed", "Delivery not confirmed", "deploy now")
+	Reply.set_aside(draft, "a1")
+	Reply.take(draft, "a1")
+	check("take: a text that may have arrived asks again", draft.state == "unconfirmed" and draft.detail == "Delivery not confirmed", draft.state)
+	local function joined(state, detail, row)
+		local to = field(state, detail, "words")
+		to.flights = { row }
+		Reply.take(to, row.id)
+		return to
+	end
+	local lost = { id = "f", text = "queued words", state = "unconfirmed", detail = "Delivery not confirmed", at = 1 }
+	local failed = { id = "f", text = "queued words", state = "not_delivered", detail = "Not delivered: full", at = 1 }
+	local to = joined("failed", "Not sent: own", table.clone(lost))
+	check("take: an unconfirmed row comes before the field's warning", to.state == "unconfirmed", to.state)
+	to = joined("draft", nil, table.clone(failed))
+	check("take: a row's warning comes back to a field with none", to.state == "not_delivered" and to.detail == "Not delivered: full", to.state)
+	to = joined("failed", "Not sent: own", table.clone(failed))
+	check("take: the field's warning stays before a row's other one", to.state == "failed" and to.detail == "Not sent: own", to.detail)
+	-- A swap takes the field's warning into its row with its text.
+	local swapped = field("unconfirmed", "Delivery not confirmed", "a password step")
+	swapped.console = { id = "c1", text = "a password step" }
+	swapped.flights = { { id = "f", text = "queued words", state = "not_sent", detail = "Not sent: set aside for a question", at = 1 } }
+	Reply.take(swapped, "f")
+	check("take: a swapped row keeps the warning, the field none", swapped.state == "draft" and swapped.flights[1].state == "unconfirmed", swapped.state)
+	local aside = field("draft", nil, "a reply")
+	Reply.set_aside(aside, "a2")
+	Reply.take(aside, "a2")
+	check("take: a set-aside reply comes back with no warning", aside.state == "draft" and aside.detail == nil, aside.state)
+end
+
+-- A take-back that ends while a send of the field is on its way goes after the
+-- field's text, so the sent text can still leave it.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(18), 1000)
+	typed(draft, "second message")
+	draft.flights = { { id = "old", text = "first", state = "queued", mode = "steer", at = 1 } }
+	local record = Reply.action(ui, draft, 9, 1000, nil, nil, "steer")
+	Reply.take(draft, "old")
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 1001, dispatch = { draft = record.id } })
+	check("take: during a send, only the row's text stays", draft.buf.text == "first", draft.buf.text)
+end
+
 -- A quick reply beside a field that may have arrived leaves its warning.
 do
 	for _, mode in { false, "steer" } do

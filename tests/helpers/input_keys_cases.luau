@@ -687,6 +687,13 @@ local function field_rules(R)
 	local function row() return { id = "f", text = "queued words", state = "not_sent", detail = "Not sent: it failed", at = 1 } end
 
 	local r, draft = card()
+	draft.flights = { row() }
+	draft.state, draft.id, draft.sent_text = "sending", "900.b1.9", "fix"
+	R.perform(r, "recall", "105:f")
+	check("a row waits for the send on its way", draft.buf.text == "fix" and #draft.flights == 1 and r.ui.notice ~= nil
+		and r.ui.notice.text == "Wait for the current send to finish", draft.buf.text)
+
+	r, draft = card()
 	draft.state, draft.detail = "unconfirmed", "Delivery not confirmed"
 	R.send(r, 105, "continue")
 	local sends = 0

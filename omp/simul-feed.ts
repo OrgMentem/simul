@@ -914,6 +914,19 @@ function readKv(): Obj | undefined {
 	if (file === undefined) return undefined;
 	try { return obj(JSON.parse(fs.readFileSync(file, "utf8"))); } catch { return undefined; }
 }
+// The pane an agent runs in now, and the session it had when it moved: a
+// restart moved it out of `pane` (kv `moves_v1`, lib/moves.luau, whose rule
+// this is: a move counts for a day). The caller checks what the pane runs.
+function movedPane(pane: number, kv = readKv()): { pane: number; session?: string } {
+	const rows = obj(obj(kv?.moves_v1)?.panes);
+	let now: { pane: number; session?: string } = { pane };
+	for (let i = 0; i < 16; i += 1) {
+		const row = obj(rows?.[String(now.pane)]), to = num(row?.to), at = num(row?.at);
+		if (to === null || at === null || !Number.isSafeInteger(to) || to <= 0 || nowS() - at >= 86400) break;
+		now = { pane: to, session: str(row?.session) ?? undefined };
+	}
+	return now;
+}
 // Whom a session reports to now, and the parent's requests a leave cancelled
 // (`Links.edge_key`, kept after a join): your leave or join choice in Simul's
 // kv (`reports_v1.<session>`) when it is newer than the lineage, else the
@@ -5624,6 +5637,13 @@ export default function simulFeed(pi: FeedApi) {
 			if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid simul_message reply_to id.");
 			const panes = await inspect(true, signal);
 			const target = panes.find(pane => String(pane.pane) === params.to);
+			if (target === undefined) {
+				// A restart moved the agent: name its new pane while it runs the session it had.
+				const moved = movedPane(Number(params.to));
+				const now = moved.session === undefined ? undefined : panes.find(pane => num(pane.pane) === moved.pane);
+				if (now !== undefined && isOmp(now) && leads(sessionOfFile(str(now.omp_session_file) ?? ""), moved.session!))
+					throw new Error(`Pane ${params.to}'s agent runs in pane ${moved.pane} now, so the message was not sent. Send it to pane ${moved.pane}.`);
+			}
 			if (target && target.exited != null && str(target.omp_session_file)) {
 				const ended = str(target.omp_session_file)!;
 				const session = str(sessionHeader(ended)?.id) ?? sessionOfFile(ended);
@@ -6475,17 +6495,20 @@ export default function simulFeed(pi: FeedApi) {
 			// The request the report answers: the request the turn began on (`turnTask`, fixed then),
 			// or, once this turn answered that, the parent's newest steer that still waits for a reply,
 			// else `Feed.task`. Open while no hand has answered it yet (`Feed.asks`).
+			// The parent's pane: another one than the envelope names once a restart moved it.
+			const lead = movedPane(env.from_pane).pane;
 			const reportTask = (): string | undefined => {
 				const began = f.turnTask;
-				const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(env.from_pane);
+				const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(lead) ?? f.openSteer(env.from_pane);
 				return open ?? f.task();
 			};
 			// A message to the parent since its newest steer stands in for the report only when it
 			// leaves no request open, or when the worker waits for the parent's answer to a question:
 			// a status message that leaves the request open is no reply, and placement would find
 			// the worker silent.
-			const toldParent = (task: string | undefined) => f.messaged(env.from_pane, failureReports)
-				&& (task === undefined || f.asking(env.from_pane, task) || !f.asks.some(item => item.id === task));
+			const toldParent = (task: string | undefined) => (lead === env.from_pane || f.openSteer(lead) === undefined || f.messaged(lead, failureReports))
+				&& [env.from_pane, lead].some(pane => f.messaged(pane, failureReports)
+					&& (task === undefined || f.asking(pane, task) || !f.asks.some(item => item.id === task)));
 			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent
 			// since the parent's newest steer. Returns why the report is stale, else undefined.
 			const stale = (): string | undefined => {
@@ -6519,14 +6542,15 @@ export default function simulFeed(pi: FeedApi) {
 			// Say here that the lead did not get it.
 			const lost = (err: unknown) => {
 				pi.sendMessage?.({ customType: "simul-report", display: true,
-					content: simulNote(`Your report to pane ${env.from_pane} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
+					content: simulNote(`Your report to pane ${lead} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
 			};
-			const sender = (await inspect(true).catch(err => {
+			const panes = await inspect(true).catch(err => {
 				// A turn that went on keeps its report for its new end.
 				if (stale() === undefined) lost(err);
 				throw err;
-			})).find(pane => num(pane.pane) === env.from_pane);
+			});
+			const sender = panes.find(pane => num(pane.pane) === lead);
 			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
 			if (!leads(sessionOfFile(sender.omp_session_file), lineage.parent_session)) return skip("sender pane runs another session");
 			const checked = stale();
@@ -6542,7 +6566,7 @@ export default function simulFeed(pi: FeedApi) {
 			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
 			// A cancelled request leaves nothing open for the report to answer.
 			if (replyTo === undefined && toldParent(undefined)) return skip("already messaged the parent");
-			const to = String(env.from_pane);
+			const to = String(lead);
 			// The last check, right before the message goes (the delivery reads the pane list again):
 			// the lead's pane still runs the lead, the report still answers the same request, your
 			// leave or join choice still sends it to the lead, and the turn counts as reported and its

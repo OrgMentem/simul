@@ -8,8 +8,9 @@ reporting chain.
 
 Simul matches a parent by its omp session. A parent that resumes in
 another pane is still the parent, but a different session in the same pane
-does not take its place. Messages and waits can change lanes, but do not
-change who belongs to the crew.
+does not take its place. A parent resumed in another pane does not get the
+result of a turn that it asked for earlier: ask the worker for it. Messages
+and waits can change lanes, but do not change who belongs to the crew.
 
 Sphere filters can split a crew by hiding an agent in its reporting chain.
 If a parent leaves the list, its child can head a crew with its own workers.

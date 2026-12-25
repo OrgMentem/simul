@@ -2393,6 +2393,31 @@ try {
 	outsideTern.delete("lead-session");
 	receiverFeed("lead-session");
 	console.log("ok   report: a lead that went on in a new session (an edit of its own prompt) still gets its worker's report");
+	// A lead that Simul restarted, or that you resumed, runs in another pane (16) than the envelope names.
+	{
+		const kvFile = path.join(socketDir, "plugin-data", "simul", "kv.json");
+		const stored = fs.readFileSync(kvFile, "utf8");
+		const from = async (id: string, pane: number) => {
+			message("user", `[simul_message id: ${id}; from: ${pane}; title: LEAD; reply: yes; re: -]\nBuild it.`);
+			message("assistant", [{ type: "text", text: `Built for ${id}.` }], { stopReason: "stop" });
+			emit("agent_end", {});
+		};
+		mark = taken.length;
+		await from("gone1", 735);
+		await turns();
+		assert.deepEqual(skipped("gone1").map(item => item.why), ["sender pane not found"], "a pane with no move and no parent gets no report");
+		fs.writeFileSync(kvFile, JSON.stringify({ ...JSON.parse(stored), moves_v1: { schema: 1, panes: { 735: { to: 736, at: Date.now() / 1000 }, 736: { to: 16, at: Date.now() / 1000 } } } }));
+		await from("moved1", 735);
+		await until(() => reports("lead-session", mark).length > 0);
+		assert.deepEqual(reports("lead-session", mark).map(item => ({ reply_to: item.reply_to, body: item.body })), [{ reply_to: "moved1", body: "Built for moved1." }]);
+		const movedAs = (session: string) => fs.writeFileSync(kvFile, JSON.stringify({ moves_v1: { schema: 1, panes: { 735: { to: 16, at: Date.now() / 1000, session } } } }));
+		movedAs("lead-session");
+		await assert.rejects(messageTool!.execute("moved", { to: "735", text: "Which tone?" }), /runs in pane 16 now/, "a message to the old pane names the new one");
+		movedAs("another-session");
+		await assert.rejects(messageTool!.execute("moved", { to: "735", text: "Which tone?" }), /not a running omp/, "but not once that pane is another agent");
+		fs.writeFileSync(kvFile, stored);
+	}
+	console.log("ok   report: a lead in a new pane still gets its worker's report");
 	// A task whose question the lead answered in between: the turn that the
 	// answer started reports, and its report answers that task, still open,
 	// not a newer request the lead sent meanwhile (here a steer). Once a

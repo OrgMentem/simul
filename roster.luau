@@ -1300,7 +1300,11 @@ local function repair(roster: Roster, prev: { [string]: { number } }, seen: numb
 			followed = function()
 				if ui.editing == moved.pane then
 					-- The field is a new node on the new card: the keys go back to it.
-					local editor = card_path(roster, moved) .. Model.editor_suffix(ui, moved) .. ".editor"
+					-- A field omp's drawer draws keeps its place inside the card;
+					-- the drawer knows it by the old card until the next frame.
+					local drawn = require("./lib/v_drawer").field_base(ui, moved)
+					local inside = if drawn ~= nil then string.sub(drawn, #C.path_card(lane_was, open_was) + 1) else Model.editor_suffix(ui, moved)
+					local editor = card_path(roster, moved) .. inside .. ".editor"
 					queue_frame(roster, { editor }, editor)
 				end
 			end

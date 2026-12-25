@@ -294,13 +294,17 @@ local function save_now(roster: Roster): boolean
 	return ok
 end
 
--- Text cut in an editor goes to the clipboard (⌘X).
-local function copy_text(roster: Roster, text: any)
-	if type(text) == "string" and text ~= "" then
-		pcall(function()
-			roster.cx:copy(text)
-		end)
+-- Puts `text` on the clipboard (a copy entry, or text cut in an editor, ⌘X);
+-- false when that failed, which the notice says.
+local function copy_text(roster: Roster, text: any): boolean
+	if type(text) ~= "string" or text == "" then return false end
+	local ok = pcall(function()
+		roster.cx:copy(text)
+	end)
+	if not ok then
+		roster.ui.notice = { text = "Could not copy to the clipboard", expires = os.time() + 4 }
 	end
+	return ok
 end
 
 local function new_gen(): string
@@ -7927,8 +7931,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		for _, flight in (if draft ~= nil then draft.flights else nil) or {} do
 			if flight.id == fid then
 				local shown = Images.expand(flight.text, flight.images)
-				copy_text(roster, require("./lib/pastes").expand(shown, flight.pastes) or shown)
-				notice(roster, "Message copied")
+				if copy_text(roster, require("./lib/pastes").expand(shown, flight.pastes) or shown) then
+					notice(roster, "Message copied")
+				end
 			end
 		end
 	elseif act == "copy-path" then
@@ -7937,8 +7942,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if value ~= nil and value ~= "" then
 			local Fx = require("./lib/fx")
 			local origin, path = Fx.origin(value)
-			copy_text(roster, path)
-			if origin ~= nil then
+			if copy_text(roster, path) and origin ~= nil then
 				Fx.copied(roster, origin)
 			end
 		end
@@ -7958,8 +7962,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			else
 				text = TurnCopy.answers(pane)
 			end
-			if text ~= nil and text ~= "" then
-				copy_text(roster, text)
+			if copy_text(roster, text) then
 				if whole then
 					require("./lib/fx").copied(roster, origin or "a" .. tostring(pane))
 				else
@@ -8003,8 +8006,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				text = if prompt ~= nil then TurnCopy.turn(prompt, TurnCopy.answers(agent.pane), text) else nil
 				shortened = shortened or not whole
 			end
-			if text ~= nil and text ~= "" then
-				copy_text(roster, text)
+			if copy_text(roster, text) then
 				-- A cut message changes what a paste gives: that stays a notice.
 				if shortened then
 					notice(roster, if act == "copy-turn" then "Turn copied (shortened)" else "Message copied (shortened)")
@@ -8030,8 +8032,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if simul.has_control(cwd) or simul.has_control(session.file) then
 				notice(roster, "no resume command: a name has a control character")
 			else
-				copy_text(roster, "cd -- " .. simul.shell_quote(cwd) .. " && omp --resume " .. simul.shell_quote(session.file))
-				if origin ~= nil then
+				if copy_text(roster, "cd -- " .. simul.shell_quote(cwd) .. " && omp --resume " .. simul.shell_quote(session.file)) and origin ~= nil then
 					Fx.copied(roster, origin)
 				end
 			end
@@ -8128,13 +8129,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			make_action(roster, "files", nil, nil, { pane = agent.pane })
 		end
 	elseif act == "dismiss-all" then
-		-- A right-click entry on a project card (`dismiss-all=p:<name>`): the
-		-- check of every card in its needs-you lane.
-		local name = if value ~= nil and string.sub(value, 1, 2) == "p:" then string.sub(value, 3) else nil
+		-- A right-click entry on a project card (`dismiss-all=p:<panes>:<name>`):
+		-- the check of the cards that needed you when the menu was built, so one
+		-- that arrives meanwhile keeps its place.
+		local panes, name = string.match(value or "", "^p:([%d,]*):(.*)$")
 		if name ~= nil and roster.list ~= nil then
+			local listed: { [string]: boolean } = {}
+			for pane in string.gmatch(panes :: string, "%d+") do listed[pane] = true end
 			for _, agent in (Search.current(roster, os.time()) :: C.List).agents do
 				-- A crew's lead can stand in its worker's lane (lib/links.luau): it does not need you itself.
-				if (agent.own_lane or agent.lane) == "needs" and agent.project == name then
+				if listed[tostring(agent.pane)] and (agent.own_lane or agent.lane) == "needs" and agent.project == name then
 					dismiss_soon(roster, agent.pane)
 				end
 			end

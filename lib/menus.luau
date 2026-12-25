@@ -703,8 +703,8 @@ export type ProjectFacts = {
 	-- The project card's number in the view: the copy entries name the row
 	-- they came from, so a check pops on that one row (lib/fx.luau).
 	key: string?,
-	-- How many of its agents are in the needs lane.
-	needs: number,
+	-- The panes of its agents in the needs lane.
+	needs: { number },
 	-- The Run submenu's entries (RunLayer.menu); nil: no submenu.
 	run: { Entry }?,
 }
@@ -738,9 +738,9 @@ function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
 		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "Copy path"))
 	end
 	table.insert(out, COPY)
-	if facts.needs >= 2 then
+	if #facts.needs >= 2 then
 		table.insert(out, "-")
-		table.insert(out, item("dismiss-all=p:" .. facts.name, "Dismiss all that need you"))
+		table.insert(out, item("dismiss-all=p:" .. table.concat(facts.needs, ",") .. ":" .. facts.name, "Dismiss all that need you"))
 	end
 	return finish(out, place)
 end

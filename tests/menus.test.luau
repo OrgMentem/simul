@@ -371,23 +371,23 @@ check("a blank title falls back to a plain word", agent_menu(agent(14, "needs", 
 
 -- Project and past-line menus -------------------------------------------------------
 
-local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 1 }
+local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = { 1 } }
 local pmenu = Menus.project(facts) or {}
 local move = entry(pmenu, "sph:pick-open=12:/work/ledgerledger")
 check("the project card can open Edit spheres with that folder picked", move ~= nil and move.label == "Move to a sphere")
 check("project card: keep terminal, git, path and text commands", has(pmenu, "terminal=/work/ledger")
 	and has(pmenu, "git=/work/ledger") and has(pmenu, "copy-path=/work/ledger") and has(pmenu, "copy"))
 check("the project header names it and separates command groups", pmenu[1].header == "ledger" and tidy(pmenu))
-local many = ids(Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {})
-check("two or more agents that need you: dismiss all of them, after the copy group", many[#many] == "dismiss-all=p:ledger")
-check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
+local many = ids(Menus.project({ name = "ledger", cwd = "/work/ledger", needs = { 4, 7 } }) or {})
+check("two or more agents that need you: dismiss all of them, after the copy group", many[#many] == "dismiss-all=p:4,7:ledger")
+check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:1:ledger"))
 do
 	local run = { { id = "layer-act=run|%2Fwork%2Fledger|docs|mrun", label = "docs" } }
-	local with = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 0, run = run }) or {}
+	local with = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = {}, run = run }) or {}
 	local at, sub = 0, nil
 	for i, e in with do if type(e) == "table" and e.label == "Run" then at, sub = i, e.items end end
 	check("a project with commands: a Run submenu with them, before the terminal", sub == run and with[at + 1].id == "terminal=/work/ledger")
-	local small = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 0, run = run }, { narrow = true }) or {}
+	local small = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = {}, run = run }, { narrow = true }) or {}
 	local small_ids = table.concat(ids(small), " ")
 	check("a small pane keeps a single command in the menu itself",
 		small_ids == "sph:pick-open=12:/work/ledgerledger layer-act=run|%2Fwork%2Fledger|docs|mrun copy-path=/work/ledger copy", small_ids)
@@ -411,7 +411,7 @@ do
 	check("two Run entries on a small pane: under one Run submenu", submenu(phone_two, "Run") == two and wellformed(phone_two))
 end
 -- A copy entry names the row it came from, so one check pops on that row only.
-local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }
+local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = {}, key = "3" }
 check("a project card's copy entry names the card", has(Menus.project(keyed) or {}, "copy-path=p3|/work/ledger"))
 do
 	local Fx = require("../lib/fx")
@@ -420,10 +420,10 @@ do
 	origin, text = Fx.origin("/work/a|b/c")
 	check("a plain path, even with a bar in it, names no row", origin == nil and text == "/work/a|b/c")
 end
-local bare = Menus.project({ name = "", cwd = nil, needs = 0 })
+local bare = Menus.project({ name = "", cwd = nil, needs = {} })
 check("the unknown project with nothing to offer has no menu (not a header alone)", bare == nil)
-local bare_many = Menus.project({ name = "", cwd = nil, needs = 3 }) or {}
-check("the unknown project with several needs-you agents: dismiss all", table.concat(ids(bare_many), " ") == "copy dismiss-all=p:")
+local bare_many = Menus.project({ name = "", cwd = nil, needs = { 1, 2, 3 } }) or {}
+check("the unknown project with several needs-you agents: dismiss all", table.concat(ids(bare_many), " ") == "copy dismiss-all=p:1,2,3:")
 local past: C.PastSession = { file = "/s/b.jsonl", title = "an older chat", at = NOW - 99 } :: any
 local past_menu = Menus.past(past, facts)
 check(

@@ -89,7 +89,9 @@ function Cases.run(R)
 			worker.lane, worker.project = "needs", lead.project
 		end)
 		roster.outbox = {}
-		R.perform(roster, "dismiss-all", "p:" .. lead.project)
+		R.perform(roster, "dismiss-all", "p::" .. lead.project)
+		check("a project's dismissal leaves a card that the menu did not list", #roster.outbox == 0, tostring(#roster.outbox))
+		R.perform(roster, "dismiss-all", "p:101,103:" .. lead.project)
 		local to = {}
 		for _, record in roster.outbox do to[record.pane] = record.act end
 		check("a project's dismissal takes the worker, not its working lead", to[103] == "dismiss" and to[101] == nil, tostring(to[103]) .. " " .. tostring(to[101]))

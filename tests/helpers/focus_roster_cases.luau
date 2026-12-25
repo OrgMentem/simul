@@ -1050,7 +1050,7 @@ function Cases.boundaries(R)
 	local mixed=scene("Work")
 	mixed.agents[1].project="ledger-app"
 	r,u=fresh(mixed)
-	act(r,"dismiss-all","p:ledger-app")
+	act(r,"dismiss-all","p:101,102:ledger-app")
 	check("project dismiss leaves hidden member",r.leaving_at[102]==nil and r.leaving_at[101]~=nil)
 	r,u=fresh()
 	u.lane="idle"; u.cursor.idle=nil; u.open=nil

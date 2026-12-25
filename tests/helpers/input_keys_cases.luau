@@ -1051,6 +1051,10 @@ local function field_rules(R)
 	draft.flights[1].state = "queued"
 	R.perform(r, "copy-row", "105:f")
 	check("the row's words are copied", copied == "queued words", copied)
+	H.cx.copy = function() error("no clipboard") end
+	r.ui.notice = nil
+	R.perform(r, "copy-row", "105:f")
+	check("a copy that failed is never called copied", r.ui.notice ~= nil and r.ui.notice.text == "Could not copy to the clipboard", r.ui.notice and r.ui.notice.text)
 	R.perform(r, "unqueue", "105:f")
 	check("an exited agent's queued row can be dropped", draft.flights == nil)
 	H.cx.copy = copy

@@ -2562,6 +2562,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- start (user, 2026-11-09, C11), so no notice says so, except when
 			-- the shown spheres hide the card (here or in `adopt`).
 			if status == "done" and tonumber(detail) ~= nil then
+				require("./lib/way_back").started(roster, tonumber(detail) :: number, if record.payload ~= nil then record.payload.prompt else nil)
 				if require("./lib/fx").started(roster, tonumber(detail) :: number) then
 					notice(roster, STARTED_HIDDEN)
 				end
@@ -6554,9 +6555,9 @@ local function jump_to(roster: Roster, pane: number)
 	if Search.Focus.hidden(roster, pane) then return end
 	if not fixture.enabled and require("./lib/return_key").away((roster :: any).client, roster.ui) then
 		local window = if agent ~= nil and agent.window ~= nil then agent.window elseif roster.list ~= nil then roster.list.window else "main"
-		require("./lib/way_back").opened(roster, agent, os.time())
+		local back = require("./lib/way_back").opened(roster, agent, os.time())
 		require("./lib/jump").follow(tern, pane, C.window_arg(window), function(why: string)
-			require("./lib/way_back").touched(roster)
+			require("./lib/way_back").failed(roster, back)
 			notice(roster, "Cannot open the pane: " .. why)
 			pcall(function() roster.cx:render() end)
 		end)

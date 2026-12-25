@@ -100,8 +100,11 @@ end
 
 -- A message Simul sends: waiting in omp's queue, or still in the outbox.
 for name, set in {
-	["a queued message of the card's"] = function(r: any, on: boolean) r.ui.drafts[tostring(PANE)] = { flights = if on then { {} } else nil } end,
-	["a send on its way"] = function(r: any, on: boolean) r.outbox = if on then { { pane = PANE } } else {} end,
+	["a queued message of the card's"] = function(r: any, on: boolean) r.ui.drafts[tostring(PANE)] = { flights = if on then { { state = "queued" } } else nil } end,
+	["a send on its way"] = function(r: any, on: boolean) r.outbox = if on then { { pane = PANE, act = "send" } } else {} end,
+	["the new-agent form's message"] = function(r: any, on: boolean)
+		if on then WayBack.started(r, PANE, "go") else r.list.agents[1].turn_started = 121 end
+	end,
 } do
 	local r = roster(agent(nil))
 	WayBack.opened(r, r.list.agents[1], 100)
@@ -112,6 +115,30 @@ for name, set in {
 	check(name .. " is no message typed in the pane", not WayBack.due(r, 122) and r.way_back ~= nil)
 	r.list.agents[1].user_prompt_at = 140
 	check("the next one is, after " .. name, WayBack.due(r, 141))
+end
+
+-- What the card keeps or does beside its messages holds nothing back.
+do
+	local r = roster(agent(nil))
+	r.ui.drafts[tostring(PANE)] = { flights = { { state = "failed" } } }
+	r.outbox = { { pane = PANE, act = "read" }, { pane = PANE, act = "text" }, { pane = PANE, act = "dismiss" }, { pane = 5, act = "send" } }
+	WayBack.started(r, PANE, "")
+	WayBack.opened(r, r.list.agents[1], 100)
+	WayBack.due(r, 119)
+	r.list.agents[1].user_prompt_at = 120
+	check("a failed message, a read and a form without a message hold nothing back", WayBack.due(r, 120))
+end
+
+do
+	local r = roster(agent(100.2))
+	WayBack.opened(r, r.list.agents[1], 100)
+	check("a prompt of the second before the pane opened is not yours in the pane", not WayBack.due(r, 101))
+	local first = WayBack.opened(r, r.list.agents[1], 200)
+	local second = WayBack.opened(r, r.list.agents[1], 201)
+	WayBack.failed(r, first)
+	check("a late failure of an earlier pane leaves the next one's way back", r.way_back == second and second ~= nil)
+	WayBack.failed(r, second)
+	check("its own failure ends it", r.way_back == nil)
 end
 
 T.done()

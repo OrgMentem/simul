@@ -390,7 +390,9 @@ for history outside the project's folder.
   bring the phone back from an agent of another Tern window, or from a pane
   that has the size of a computer's, as on a tablet. Simul cannot see which
   tab the phone shows. If you leave the pane for another tab and the agent
-  then takes your message, the phone still goes to Simul.
+  then takes your message, the phone still goes to Simul. While a message
+  from the card still waits for the agent, one that you type in the pane does
+  not bring you back.
 - On the phone, a terminal, git block, Files pane or a run's terminal that you
   open from Simul also opens in a tab on the Mac. Simul then says so. To see it
   on the phone, select its tab in Tern's sidebar. The prompt for a new command

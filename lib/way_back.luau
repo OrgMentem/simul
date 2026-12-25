@@ -25,11 +25,29 @@ local OWN_S = 3
 -- `till`: when the way back ends; `going`: the look at the phone is under way.
 export type Back = { pane: number, since: number, till: number, going: boolean? }
 
--- You opened the pane of `agent` on the phone at `now` (epoch s).
-function WayBack.opened(roster: any, agent: C.Agent?, now: number)
+-- You opened the pane of `agent` on the phone at `now` (epoch s, whole: a
+-- prompt of the same second is an earlier one).
+function WayBack.opened(roster: any, agent: C.Agent?, now: number): Back?
 	roster.way_back = if agent ~= nil and agent.window == nil and roster.settings.phone_return ~= false
-		then { pane = agent.pane, since = now, till = now + C.TIME.way_back_s } :: Back
+		then { pane = agent.pane, since = now + 1, till = now + C.TIME.way_back_s } :: Back
 		else nil
+	return roster.way_back
+end
+
+-- A pane that did not open has no way back: `back` is what `opened` gave.
+function WayBack.failed(roster: any, back: Back?)
+	if back ~= nil and roster.way_back == back then
+		roster.way_back = nil
+	end
+end
+
+-- The new-agent form opened `pane` with the message `prompt`: Tern holds it
+-- until omp can take it, and the agent's first turn is that message.
+function WayBack.started(roster: any, pane: number, prompt: any)
+	if type(prompt) == "string" and prompt ~= "" then
+		roster.way_started = roster.way_started or {}
+		roster.way_started[pane] = true
+	end
 end
 
 -- Your tap or key in Simul.
@@ -39,13 +57,24 @@ end
 
 -- Whether a message from Simul to `pane` is still on its way: the prompt it
 -- becomes is not one you typed in the pane.
-local function sending(roster: any, pane: number): boolean
-	local draft = roster.ui.drafts[tostring(pane)]
-	if draft ~= nil and draft.flights ~= nil then
+local function sending(roster: any, agent: C.Agent): boolean
+	local pane = agent.pane
+	local new = roster.way_started
+	if new ~= nil and new[pane] then
+		if agent.turn_started ~= nil then
+			new[pane] = nil
+		end
 		return true
 	end
+	local draft = roster.ui.drafts[tostring(pane)]
+	for _, flight in if draft ~= nil then draft.flights or {} else {} do
+		if require("./reply").held(flight) then
+			return true
+		end
+	end
+	-- A dismissal or a read of the card's text sends nothing.
 	for _, record in roster.outbox do
-		if record.pane == pane then
+		if record.pane == pane and C.MOVING_ACTS[record.act] and record.act ~= "dismiss" then
 			return true
 		end
 	end
@@ -60,11 +89,11 @@ function WayBack.due(roster: any, now: number): boolean
 		return false
 	end
 	local agent = require("./model").by_pane(if roster.list ~= nil then roster.list.agents else nil, back.pane)
-	if now > back.till or agent == nil or roster.settings.phone_return == false then
+	if agent == nil or now > back.till or roster.settings.phone_return == false then
 		roster.way_back = nil
 		return false
 	end
-	if sending(roster, back.pane) then
+	if sending(roster, agent) then
 		back.since = now + OWN_S
 		return false
 	end

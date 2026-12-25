@@ -878,6 +878,8 @@ type Memo = {
 	-- The newest reply ended as your stop, and no turn began since
 	-- (simul-feed.ts `userStopped`).
 	user_stopped: boolean?,
+	-- A native message woke omp after a finished turn, and no prompt began since.
+	woken: boolean?,
 	say: string?, -- omp's newest text of the current turn, while it works
 	say_at: number?, -- when omp wrote `say` (epoch s)
 	-- The agent's open `needs_you` request while the turn works (omp/FEED.md
@@ -2333,7 +2335,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- reach; an entry that came after the next prompt names another turn. An
 	-- older writer's entry has the id and `reply_to` alone.
 	local function reported(data: any, at: number)
-		if type(data) ~= "table" then return end
+		if type(data) ~= "table" or memo.woken then return end
 		local turn, to = data.turn, data.to
 		if type(turn) == "table" then
 			if not Feed.prompt_env(turn.env) or type(turn.started_at) ~= "number" then return end
@@ -2370,6 +2372,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 
 	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?)
 		memo.started = at
+		memo.woken = nil
 		facts.handoffs = nil
 		table.clear(hand_seen)
 		table.clear(memo.pending_hands)
@@ -2584,10 +2587,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			if entry.customType == "irc:incoming" then
 				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
 				-- With no turn working it woke omp: what the agent said since is
-				-- not in the report of the turn before (`reported`).
-				if not memo.working and facts.handoffs ~= nil then
+				-- not in the report of the turn before (`reported`), whose entry
+				-- can still follow.
+				if not memo.working then
+					memo.woken = true
 					local kept: { C.Hand } = {}
-					for _, hand in facts.handoffs do
+					for _, hand in facts.handoffs or {} do
 						if not hand.recalled then table.insert(kept, hand) end
 					end
 					facts.handoffs = if #kept > 0 then kept else nil

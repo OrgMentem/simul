@@ -201,7 +201,8 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - The extension cannot see paths that a shell script, `eval` or an MCP server reads internally.
 - An absolute or home-relative path in the input to a custom tool or an MCP tool can count as a touch.
 - Text you paste does not count as a touch.
-- A path outside every sphere does not change what the session can use.
+- A path outside every sphere changes what the session can use only if a
+  project entry with a deny holds it.
   A sphere with no allows for that folder can take away allows on a touch.
 - A write to a new path adds no denies, even if the same call reads it.
 - Simul reads the kata project name in `.kata.toml` line by line. From a layout that it does not read, such as an inline table with more keys, or a name after another multi-line string, it takes no name. omp and the CLI read it.
@@ -210,7 +211,7 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - A normal subagent that starts in another folder than the session counts as a touch of that folder.
 - A read of an isolated task's copy counts as a read of the source path only in the main session or a subagent that runs in it.
 - An isolated task keeps the same restrictions throughout. Its tool calls do not count as touches.
-- A subagent in a worker thread takes its parent's updated tool denies at its next tool call. It keeps the last set it could read.
+- A subagent in a worker thread takes its parent's updated tool denies at its next tool call. If it cannot read them, it refuses every tool call.
 - A subagent in a worker thread cannot add denies or lose allows through its own tool calls.
 
 ## Other windows and agent detection
@@ -239,7 +240,7 @@ See [Simul keys](keys.md) for lane navigation and
   change in the minute after your act on the card in Simul. After a later
   change, the open card follows the agent to its new lane. A prompt that
   you type in the agent's pane counts as yours only if you went there from
-  the card with `⏎` and did not tap or press a key in Simul since, for at
+  Simul (with `⏎` or **Open pane**, for example) and did not tap or press a key in Simul since, for at
   most 10 minutes.
 - If the whole message for an open idle card or a card with an open dialog
   is missing locally, Simul can ask the agent's home window for it. The
@@ -269,8 +270,9 @@ See [Simul keys](keys.md) for lane navigation and
 - The reply field's **×** keeps the images and folded pastes. While they stay,
   the field does not offer omp's guess as a hint, and `⇥` does not take it.
   Remove the attachments to see the hint again.
-- An inbox image that you remove from the field goes back to the inbox as a
-  copy. The attached file stays in Simul's paste folder until macOS clears it.
+- An inbox image that you remove with its **×** goes back to the inbox as a
+  copy. One whose text you delete from the field does not. The attached file
+  stays in Simul's paste folder until macOS clears it.
 - Simul looks in the inbox folder once a second, so a new image can take up to
   two seconds to show on the chip. Simul checks the ages once a minute, so an
   image can stay on the chip up to a minute past its 30 minutes.
@@ -280,8 +282,6 @@ See [Simul keys](keys.md) for lane navigation and
 - Simul moves expired files to the Trash with `/usr/bin/trash` (macOS 14 and
   later). Without it, expired files stay in the folder, off the chip, and
   Simul logs one warning.
-- An image that you attach and then remove from the field is not offered
-  again. It stays in Simul's paste folder until macOS clears it.
 - The chip shows in only one field at a time. A crew member's reply shows it
   only while you type in it.
 - On the phone, while you type, a tap on an image's tile under the reply field
@@ -354,7 +354,7 @@ for history outside the project's folder.
 
 - A project card's history omits sessions in subfolders and worktrees.
 - A session open outside Tern can appear closed. Resuming it opens another omp, which can write later turns to a new file.
-- Without an agent or matching Tern session, only Find shows a project's history.
+- A folder without a card has its history only in Find.
 - The time on a history line shows the last write to the session, which can precede the close.
 - On the phone, a new agent's tab opens on the Mac. The same applies when
   you [resume a past session](../guide/find-sessions.md#resume-a-past-session).

@@ -267,8 +267,8 @@ agents ran: repositories active in the last 7 or 30 days, or none.
 _Avoid_: repository cards (the old row's name), autodiscovery, scan
 
 **Repository card**:
-The card of a project that only Discovery shows: a repository with no agent
-sessions. In Other these cards fold behind "N repositories".
+The card of a project that only Discovery shows: a repository where no agent
+runs. In Other these cards fold behind "N repositories".
 _Avoid_: repo card, suggestion
 
 **Edit spheres**:

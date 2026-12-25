@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.481.1
+
+- Simul no longer waits for the ovnfs folder when no agent works in it. Before, a slow ovnfs could freeze the window.
+
 ## Changes in 0.481.0
 
 - When a window closes and opens again, its agents keep their dismissal, snooze, unread turn and age. A dismissed card for a prompt that omp refused stays dismissed after a reload.

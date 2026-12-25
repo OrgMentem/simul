@@ -146,6 +146,12 @@ lists what you change after the move.
   Look at that interrupted omp move first, then delete the file.
 - Simul does not move a folder if it cannot check every link and worktree that the folder move changes.
 
+## Kit's skill use
+
+- **Not read in 30 days** needs a whole scan of the omp session folders. A scan
+  has 42 seconds and reads at most 32,768 transcripts of the last 30 days. When
+  it cannot finish, Kit shows no such notice and tries again later.
+
 ## Kit's Git commits
 
 - If Simul or the Mac stops in the middle of a Kit commit, the staging area can

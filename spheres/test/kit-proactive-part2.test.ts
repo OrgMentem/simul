@@ -362,3 +362,26 @@ test("Only verified successful omp skill reads use the cached observation, and a
 		expect(refresh(now + 42 * 3_600_000, 4096).bytes).toBe(0);
 	} finally { f.close(); }
 });
+
+test("A session folder with a long history is walked whole, and a scan that cannot finish waits an hour", () => {
+	const f = fixture();
+	try {
+		const now = Date.now() + 34 * 86_400_000, start = new Date(now - 86_400_000);
+		skill(f.a, "unread");
+		for (const id of ["first", "second"]) {
+			const header = { type: "session", version: 3, id, cwd: f.aProject, timestamp: start.toISOString() };
+			fs.utimesSync(write(f.rel("omp/sessions/cwd", `${id}.jsonl`), JSON.stringify(header) + "\n"), start, start);
+		}
+		// Old transcripts outnumber any round entry cap after some months.
+		const old = f.rel("omp/sessions/old");
+		fs.mkdirSync(old, { recursive: true });
+		for (let index = 0; index < 60_001; index++) fs.closeSync(fs.openSync(`${old}/${index}.jsonl`, "w"));
+		const whole = refreshUsage(f, now);
+		expect(whole.complete).toBe(true);
+		expect(whole.notices.filter(n => n.kind === "unused-skill").map(n => n.skill)).toEqual(["unread"]);
+		const at = now + 7 * 3_600_000;
+		expect(refreshUsage(f, at, 200).complete).toBe(false);
+		expect(refreshUsage(f, at + 300_000, 200)).toMatchObject({ unchanged: true });
+		expect(refreshUsage(f, at + 3_600_000, 200).complete).toBe(false);
+	} finally { f.close(); }
+}, 120_000);

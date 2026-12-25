@@ -2395,7 +2395,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		-- names the agent, since the card's own line is out of sight. It does
 		-- not replace a notice still showing (an answer's refusal).
 		local shown = ui.notice ~= nil and ui.notice.expires > os.time()
-		if record.act == "send" and failed and record.pane ~= nil and not C.card_on_screen(ui, record.pane) and not shown then
+		-- Beside a text that waits (a stop and send, a command held for the
+		-- turn's end) the field's mark is the waiting text's, which goes soon
+		-- and takes this send's state: the notice is the only place for it.
+		local held = ui.drafts[tostring(record.pane)]
+		local waits = held ~= nil and (held.stopping or held.after_turn) == true and (failed or status == "unconfirmed")
+		if record.act == "send" and record.pane ~= nil and (waits or failed and not C.card_on_screen(ui, record.pane) and not shown) then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
 			local line = Reply.failure(status, detail) or "Not sent"
 			notice(roster, if agent ~= nil then line .. " (" .. agent.title .. ")" else line)
@@ -5255,6 +5260,13 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if composer and C.is_command(wanted) then
 		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent))
 		if verdict == "refuse" then
+			-- A held command edited into one omp refuses: its wait ends.
+			if after_stop and draft.after_turn then
+				Reply.release(draft)
+				draft.state, draft.detail, draft.failed_at = "failed", why or "omp would not run this", os.time()
+				save_now(roster)
+				if C.card_on_screen(ui, pane) then return end
+			end
 			notice(roster, why or "omp would not run this")
 			return
 		elseif verdict == "hold" and prompt == nil then

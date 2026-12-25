@@ -160,7 +160,7 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "⌃", "1–4" }, label = "Send a quick action; the draft stays", when = "reply" },
 	-- A working agent's send asks how omp takes it (lib/contracts.luau Mode):
 	-- omp's words, in the dock's sentence case (tests/case.test.luau).
-	{ scope = "editor", keys = { "⌃", "1" }, label = "Steer (also ⏎)", when = "choosing" },
+	{ scope = "editor", keys = { "⌃", "1" }, label = "Steer (also ⏎ when it sends)", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "2" }, label = "After the turn", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "3" }, label = "Interrupt and send", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "Close the choice; the text stays", act = "unchoose", when = "choosing" },

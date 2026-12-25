@@ -101,7 +101,8 @@ function Mark.label(draft: C.Draft): string
 	if draft.stopping then
 		return "Stopping its turn, then sending"
 	elseif draft.after_turn then
-		return "omp refuses this while it works: it goes when this turn ends"
+		return if C.is_command(draft.buf.text) then "omp refuses this while it works: it goes when this turn ends"
+			else "It goes when this turn ends"
 	elseif Mark.glyph(draft) == "clock" then
 		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "Queued: omp has it and has not taken it yet"
 	elseif draft.state == "confirming" and Mark.commanding(draft) then

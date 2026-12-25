@@ -440,4 +440,14 @@ do
 		and not of(ctx, agent, draft, { step = { glyph = STEP.glyph, label = STEP.label, id = "held-2" } }).open)
 end
 
+do
+	local ctx, agent, draft = make()
+	agent.state = "working"
+	draft.after_turn = true
+	TextEdit.set(draft.buf, "/compact")
+	check("a command held for the turn's end says omp refuses it", Mark.label(draft) == "omp refuses this while it works: it goes when this turn ends", Mark.label(draft))
+	TextEdit.set(draft.buf, "please do not compact")
+	check("edited to a message it says only when it goes", Mark.label(draft) == "It goes when this turn ends", Mark.label(draft))
+end
+
 T.done()

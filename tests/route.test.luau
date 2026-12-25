@@ -1106,4 +1106,21 @@ check("Edit spheres distinguishes slash from the typed question mark",
 	sphere_key({ name = "/", text = "?", shift = true }) == "sph:keys"
 		and sphere_key({ name = "/", text = "/" }) == "sph:find")
 
+do
+	local d = draft(101, "hello")
+	d.resend = { prompt = "Go", turn = "t", before = { buf = { text = "" } } }
+	local ctx = make({ editing = 101, open = 101, drafts = { ["101"] = d } })
+	local list = table.clone(sample.list)
+	list.agents = table.clone(list.agents)
+	for i, agent in list.agents do
+		if agent.pane == 101 then
+			list.agents[i] = table.clone(agent)
+			list.agents[i].state = "working"
+		end
+	end
+	ctx.list = list
+	ctx.ui.choosing = 101
+	check("no send choice keys while an edit of a sent message is open", Route.state(ctx).choosing ~= true)
+end
+
 T.done()

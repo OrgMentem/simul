@@ -1241,6 +1241,69 @@ local function crew_switch(R)
 	end
 end
 
+-- Sends from a working agent's card: a refusal beside a waiting text, and a
+-- held command edited into a refused one.
+local function working_sends(R)
+	local V = require("../../lib/composer_mark")
+	local function card(program)
+		local list = list_with(nil)
+		for _, a in list.agents do
+			if a.pane == 105 then
+				a.state, a.lane, a.program, a.omp_session, a.exact_session, a.dialog = "working", "working", program, nil, nil, nil
+			end
+		end
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list, os.time())
+		r.ui.view, r.ui.lane, r.ui.open = "agents", "working", 105
+		R.select(r, 105)
+		R.perform(r, "reply", "105")
+		local agent
+		for _, a in r.list.agents do
+			if a.pane == 105 then agent = a end
+		end
+		return r, agent, list
+	end
+	local function type_(r, text)
+		for c in string.gmatch(text, ".") do char(R, r, c) end
+	end
+	local function sends(r)
+		local out = {}
+		for _, rec in r.outbox do
+			if rec.act == "send" then table.insert(out, rec) end
+		end
+		return out
+	end
+
+	local r, agent, list = card("omp")
+	type_(r, "/compact")
+	R.send(r, 105)
+	local draft = r.ui.drafts["105"]
+	check("a command waits for the turn's end", draft.after_turn == true and #sends(r) == 0)
+	R.send(r, 105, "/btw how far?")
+	local record = sends(r)[1]
+	r.ui.notice = nil
+	R.absorb(r, record.id, { status = "refused", detail = "omp did not start the side question", gen = record.gen, at = os.time(), dispatch = { draft = record.id } })
+	check("a send refused beside the waiting command says why", r.ui.notice ~= nil and string.find(r.ui.notice.text, "did not start the side question", 1, true) ~= nil,
+		r.ui.notice and r.ui.notice.text)
+
+	r, agent, list = card("omp")
+	type_(r, "/compact")
+	R.send(r, 105)
+	draft = r.ui.drafts["105"]
+	require("../../lib/reply").replace(draft, "/model opus")
+	for _, a in list.agents do
+		if a.pane == 105 then a.state, a.lane = "idle", "idle" end
+	end
+	list.at += 1
+	R.adopt(r, list, os.time())
+	R.stopped(r)
+	H.clock += 60000
+	R.stopped(r)
+	check("a waiting command edited into a refused one ends its wait with why", draft.after_turn == nil and draft.state == "failed"
+		and string.find(draft.detail or "", "/model", 1, true) ~= nil and draft.buf.text == "/model opus", tostring(draft.after_turn) .. " " .. draft.state .. " " .. tostring(draft.detail))
+
+end
+
 function Cases.run(R)
 	compaction(R)
 	folded(R)
@@ -1262,6 +1325,7 @@ function Cases.run(R)
 	crew_switch(R)
 	close_unsent(R)
 	two_closes(R)
+	working_sends(R)
 end
 
 return Cases

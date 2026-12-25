@@ -172,8 +172,8 @@ of when the message lands. **steer** and **after the turn** need omp.
 | **interrupt and send** | `⌃3` | Simul stops the turn, then sends. The stop symbol shows that your message waits. |
 
 `esc` closes the choices and keeps the draft, and **×** cancels a pending
-send. A waiting message goes as you edit it. Another Send of the field, or
-emptying the field, ends the wait. If the turn does not stop, the draft stays and the card says
+send. A waiting message goes as you edit it. To end the wait, empty the field
+or select **×**. If the turn does not stop, the draft stays and the card says
 `The turn did not stop`.
 
 With the field empty, its send button is a stop: a tap interrupts the turn
@@ -189,7 +189,7 @@ Messages waiting in omp show above the field: steers first, then follow-ups,
 oldest first in each list. A row leaves when the message shows in the
 transcript. The pencil on a row takes the message out of omp's queue and puts
 its text back in the field as your draft, with the row's warning if it has
-one. A row that did not go waits while a send from the field is on its way.
+one. It joins any text there, and a text that waits stops waiting. A row that did not go waits while a send from the field is on its way.
 
 A card with no reply field, such as one that asks a question or is parked,
 shows the messages omp does not hold, each with a copy button and **×**. When

@@ -580,4 +580,42 @@ do
 		and draft.detail == "Not sent: the agent left the list" and not V.pending(roster.ui, agent.pane) and #calls == 0, draft.detail)
 end
 
+-- A step's command is on its way: the field is "sending" until the test says.
+local function slow(roster: any, agent: any, calls: { any }): (string) -> ()
+	return function(text)
+		table.insert(calls, text)
+		local draft = Reply.draft(roster.ui, agent, 1)
+		draft.id, draft.state, draft.sent_text = "c" .. #calls, "sending", "/" .. text
+	end
+end
+-- A send with a picked step, held while the step runs.
+local function stepping(): (any, any, { string }, { string }, (number) -> ())
+	local roster, agent, calls, advance = make()
+	agent.compaction, agent.context_tokens = nil, 369000
+	Reply.replace(Reply.draft(roster.ui, agent, 1), "Go on.")
+	V.act(roster, "cold-pick", "7:summary", function() end)
+	local sent = {}
+	assert(V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text) end, slow(roster, agent, calls), nil, true))
+	return roster, agent, calls, sent, advance
+end
+-- A hold you ended leaves the step's command to its own receipt: the wait for
+-- it says nothing later.
+do
+	local roster, agent, _, sent, advance = stepping()
+	local draft = Reply.draft(roster.ui, agent, 1)
+	V.cancel(roster, 7)
+	draft.state = "sent"
+	advance(600000)
+	check("an ended hold's step says nothing later", draft.state == "sent" and draft.detail == nil and #sent == 0, draft.state .. " " .. tostring(draft.detail))
+end
+do
+	local roster, agent, calls, advance, sent = judged(0.65, nil)
+	local draft = Reply.draft(roster.ui, agent, 1)
+	V.cancel(roster, 7)
+	agent.compaction = nil
+	agent.restore = { from = "summary", outcome = "refused", at = 3 }
+	advance(600000)
+	check("an ended hold shakes nothing and shows nothing", #calls == 1 and #sent == 0 and draft.state ~= "unconfirmed", #calls .. " " .. draft.state)
+end
+
 T.done()

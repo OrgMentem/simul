@@ -188,8 +188,10 @@ local function deliver(roster: any, pane: number, pending: any)
 end
 
 -- Keep the draft intact. Require both the command receipt and fresh feed facts
--- before a second command or the held message can follow it.
-local function command(roster: any, pane: number, text: string, run: (string) -> (), ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
+-- before a second command or the held message can follow it. Once the hold has
+-- ended (`live`), the wait ends too and says nothing: the command's own
+-- receipt settles the draft.
+local function command(roster: any, pane: number, text: string, run: (string) -> (), live: () -> boolean, ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
 	local before = roster.ui.drafts[tostring(pane)]
 	if before ~= nil and Reply.in_flight(before) then failed(); return end
 	run(text)
@@ -198,6 +200,7 @@ local function command(roster: any, pane: number, text: string, run: (string) ->
 	if id == nil then failed(); return end
 	local start = tern.now()
 	local function look()
+		if not live() then return end
 		local current = roster.ui.drafts[tostring(pane)]
 		if current == nil or current.id ~= id then failed(); return end
 		if not Reply.in_flight(current) and current.state ~= "sent" then failed(); return end
@@ -226,12 +229,12 @@ end
 
 -- Snapcompact first; when it refuses, `/shake` (no model call) before `done`.
 local function snap_or_shake(roster: any, pane: number, session: string?, from: string, run: (string) -> (), live: () -> boolean, done: () -> (), failed: () -> (), detail: string?)
-	command(roster, pane, Cold.UNCOMPACT_SNAP, run, function(agent: any): boolean
-		return live() and restored(agent, session, from) ~= nil
+	command(roster, pane, Cold.UNCOMPACT_SNAP, run, live, function(agent: any): boolean
+		return restored(agent, session, from) ~= nil
 	end, function()
 		if restored(agent_of(roster, pane), session, from) ~= "refused" then done(); return end
-		command(roster, pane, "shake", run, function(agent: any): boolean
-			return live() and agent ~= nil and agent.omp_session == session
+		command(roster, pane, "shake", run, live, function(agent: any): boolean
+			return agent ~= nil and agent.omp_session == session
 		end, done, failed, nil, detail)
 	end, failed, nil, detail)
 end
@@ -265,8 +268,8 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 			-- An unconfirmed restore of this summary sends the next try down
 			-- the ordinary path, as V.hold's own restore does: its resend would
 			-- wait on a confirmation.
-			command(roster, pane, Cold.UNCOMPACT_FULL, pending.command, function(a: any): boolean
-				return live() and restored(a, pending.session, pending.compaction) ~= nil
+			command(roster, pane, Cold.UNCOMPACT_FULL, pending.command, live, function(a: any): boolean
+				return restored(a, pending.session, pending.compaction) ~= nil
 			end, function() deliver(roster, pane, pending) end, function()
 				s.full_failed[pane] = pending.compaction
 				fail()
@@ -274,8 +277,8 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 		elseif plan.cmd ~= nil then
 			-- A summary with no size before it offers the steps of a card with
 			-- none (Cold.prices): the step's own command, then the message.
-			command(roster, pane, plan.cmd, pending.command, function(a: any): boolean
-				return live() and a ~= nil and a.omp_session == pending.session
+			command(roster, pane, plan.cmd, pending.command, live, function(a: any): boolean
+				return a ~= nil and a.omp_session == pending.session
 			end, function() deliver(roster, pane, pending) end, fail)
 		else fail() end
 	end
@@ -318,8 +321,8 @@ local function run_choice(roster: any, pane: number, pending: any)
 	if cmd == nil or cmd == "" then send(); return end
 	-- The command's outcome comes from omp's own run (lib/actions.luau); a
 	-- compaction can take minutes.
-	command(roster, pane, cmd, pending.command, function(a: any): boolean
-		return live() and a ~= nil and a.omp_session == pending.session
+	command(roster, pane, cmd, pending.command, live, function(a: any): boolean
+		return a ~= nil and a.omp_session == pending.session
 	end, send, fail, 300000, "Compaction not confirmed; the message stays in the field")
 end
 
@@ -416,8 +419,10 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			pending.stage, pending.chosen, pending.followed = "restoring", true, true
 			s.pop[pane] = nil
 			log(roster, pending.offer, "choice", "full")
-			command(roster, pane, Cold.UNCOMPACT_FULL, run, function(current: any): boolean
-				return s.held[pane] == pending and restored(current, pending.session, summary.id) ~= nil
+			command(roster, pane, Cold.UNCOMPACT_FULL, run, function(): boolean
+				return s.held[pane] == pending
+			end, function(current: any): boolean
+				return restored(current, pending.session, summary.id) ~= nil
 			end, function()
 				deliver(roster, pane, pending)
 			end, function()

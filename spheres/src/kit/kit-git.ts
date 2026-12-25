@@ -784,6 +784,15 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 	return { head, ref, tree, files, chain, token: hash(JSON.stringify([ref, head ?? null, files])) };
 }
 
+/** Whether nothing of the record is left to commit: none of its files shows in `view`. A record of the spheres file
+ * also needs the live file in HEAD, as a detached HEAD or a writer at work shows no row for it. */
+function nothingLeft(ctx: LocalState, root: string, view: { head: string | undefined; files: Outside[]; chain?: Chain }, record: KitCommit) {
+	if (view.files.some(file => owns(record, file.path))) return false;
+	if (!record.policy || !historyOn(ctx, root)) return true;
+	const { chain, head } = view, saved = snapshotAt(root, head);
+	return !!chain && !chain.busy && (chain.live && saved ? chain.live.equals(saved) : chain.live === saved);
+}
+
 function commitOutside(ctx: LocalState, token: string) {
 	return withJournal(ctx, () => {
 		const root = requireRepo(ctx);
@@ -832,17 +841,17 @@ function commitOutside(ctx: LocalState, token: string) {
 					for (const { file } of [...chain.settled, ...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting, ...chain.ambiguous]) dropImage(file);
 				}
 				const settled: string[] = [];
-				const next = treeOf(root, commit), left = outsideFiles(ctx, root, store).files;
+				const next = treeOf(root, commit), left = outsideFiles(ctx, root, store);
 				for (const j of pending(ctx, root)) {
 					const record = j.git!, { before, after } = record;
-					// The commit holds Kit's recorded result, or nothing of the operation is left to commit: none of its files
-					// differs, and the record is missing or the review listed one of them.
+					// The commit holds Kit's recorded result, or nothing of the operation is left to commit, and the record is
+					// missing or the review listed one of its files. Only a listed file makes this commit the operation's.
+					const listed = files.some(file => owns(record, file.path));
 					const recorded = before && after && [...new Set([...Object.keys(before), ...Object.keys(after)])]
 						.every(name => same(after[name], before[name]) || same(next.get(name), after[name]));
-					if (!recorded && (left.some(file => owns(record, file.path))
-						|| before && after && !files.some(file => owns(record, file.path)))) continue;
-					record.state = "committed";
-					record.commit = commit;
+					if (!recorded && (before && after && !listed || !nothingLeft(ctx, root, left, record))) continue;
+					record.state = listed ? "committed" : "unchanged";
+					if (listed) record.commit = commit;
 					delete record.reason; delete record.secrets;
 					dropImages(j);
 					save(journalPath(ctx, j.plan.id), j);
@@ -866,10 +875,11 @@ function retryCommit(ctx: LocalState, id: string) {
 		if (j.phase !== "done") refuse(`Operation ${id} is ${j.phase}; use kit recover`);
 		if (kitRepo(ctx) !== record.root) refuse("The Kit folder no longer has this Git history");
 		attempt(ctx, j);
-		// A record that only a review can settle, with no file left to review (someone committed them): nothing to commit.
-		if (record.state === "not-committed" && needsReview(record.reason) && !outsideFiles(ctx, record.root).files.some(file => owns(record, file.path))) {
+		// A record that only a review can settle, or that a secret blocked, with nothing left (someone committed its
+		// files, or the secret went with the change): nothing to commit.
+		if (record.state === "not-committed" && (needsReview(record.reason) || record.secrets) && nothingLeft(ctx, record.root, outsideFiles(ctx, record.root), record)) {
 			record.state = "unchanged";
-			delete record.reason;
+			delete record.reason; delete record.secrets;
 			dropImages(j);
 		}
 		save(journalPath(ctx, id), j);
@@ -1484,10 +1494,13 @@ function status(ctx: LocalState) {
 	}
 	const head = headOf(root), branch = branchOf(root), url = remoteUrl(root);
 	const ahead = url === undefined ? undefined : head ? Number(git(root, ["rev-list", "--count", head, "--not", `--remotes=${REMOTE}`]).trim()) : 0;
+	const { files } = outsideFiles(ctx, root);
 	return { repo: true, root, ...(branch && { branch }), ...(head && { head }), remote: url === undefined ? null : { name: REMOTE, url: scrub(url) }, suggested,
 		...(ahead !== undefined && { ahead }),
-		pending: pending(ctx, root).map(j => ({ id: j.plan.id, op: j.plan.op, reason: j.git!.reason ?? "Kit has not committed this operation yet", ...(needsReview(j.git!.reason) && { review: true }), ...(j.git!.secrets && { secrets: j.git!.secrets }) })),
-		outside: outsideFiles(ctx, root).files.length, policy: policyView(ctx, root) };
+		// `review`: Commit outside changes is the way out, and it lists a file of the operation.
+		pending: pending(ctx, root).map(j => ({ id: j.plan.id, op: j.plan.op, reason: j.git!.reason ?? "Kit has not committed this operation yet",
+			...((needsReview(j.git!.reason) || j.git!.secrets) && files.some(file => owns(j.git!, file.path)) && { review: true }), ...(j.git!.secrets && { secrets: j.git!.secrets }) })),
+		outside: files.length, policy: policyView(ctx, root) };
 }
 
 /** `kit git VERB …`. `show` renders an operation the way apply does. */

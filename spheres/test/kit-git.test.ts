@@ -670,3 +670,62 @@ test("Commit outside changes settles a change whose lines an outside commit over
 		expect(f.gitOk("outside", list.token!, "--yes").settled).toEqual([id]);
 	} finally { f.close(); }
 });
+
+test("a change of the spheres file does not settle while HEAD is detached", () => {
+	const f = repo();
+	try {
+		const draft = f.plan({ op: "deny", path: f.file, spheres: ["a"] });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "effect:0").crash).toBeTruthy();
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		f.sh(["checkout", "--detach"]);
+		expect(f.kitGit("retry", draft.id, "--yes").reply?.refused).toMatch(/use Commit outside changes/);
+		expect(f.gitOk("status").pending?.map(row => row.id)).toEqual([draft.id]);
+	} finally { f.close(); }
+});
+
+test("an outside commit of another file does not become the commit of a change that someone committed", () => {
+	const f = repo();
+	try {
+		const id = stoppedApply(f);
+		f.sh(["commit", "-am", "by hand"]);
+		write(path.join(f.kit, "notes.md"), "Unrelated\n");
+		expect(f.gitOk("status").pending?.[0].review).toBeUndefined();
+		const list = f.gitOk("outside");
+		const done = f.gitOk("outside", list.token!, "--yes");
+		expect(done.settled).toEqual([id]);
+		expect(JSON.parse(fs.readFileSync(f.rel(`state/simul/kit-journal/${id}.json`), "utf8")).git).toMatchObject({ state: "unchanged" });
+	} finally { f.close(); }
+});
+
+/** An Undo of Remove that brings back a folder with a token in it: its commit is blocked. */
+function blockedBySecret(f: ReturnType<typeof repo>) {
+	const notes = path.join(path.dirname(f.file), "notes.md");
+	write(notes, `Fixture token ${TOKEN}\n`);
+	const remove = f.plan({ op: "remove", path: f.file });
+	f.apply(remove);
+	const undone = f.undo(remove) as unknown as Reply;
+	expect(f.gitOk("status").pending).toEqual([expect.objectContaining({ id: undone.id, review: true })]);
+	return { id: undone.id, notes };
+}
+
+test("a change that a secret blocked settles with the outside commit once the secret is gone", () => {
+	const f = repo();
+	try {
+		const { id, notes } = blockedBySecret(f);
+		fs.rmSync(notes);
+		const list = f.gitOk("outside");
+		expect(f.gitOk("outside", list.token!, "--yes").settled).toEqual([id]);
+		expect(f.gitOk("status").pending).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("a change that a secret blocked settles on retry once nothing of it is left", () => {
+	const f = repo();
+	try {
+		const { id } = blockedBySecret(f);
+		fs.rmSync(path.dirname(f.file), { recursive: true });
+		expect(f.gitOk("status").pending?.[0].review).toBeUndefined();
+		expect((f.gitOk("retry", id, "--yes") as unknown as Reply).git?.state).toBe("unchanged");
+		expect(f.gitOk("status").pending).toEqual([]);
+	} finally { f.close(); }
+});

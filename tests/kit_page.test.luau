@@ -3720,14 +3720,14 @@ do
 	check("a retry that commits closes its sheet", page.git.form == nil)
 
 	-- A record that only a review can settle offers that review, not a Retry that always fails.
-	local function stopped(outside)
-		refresh(status({ head = "abc1234def", branch = "main", outside = outside,
-			pending = { { id = "plan-8", op = "move", reason = "use Commit outside changes", review = true } } }))
+	local function stopped(review)
+		refresh(status({ head = "abc1234def", branch = "main", outside = 1,
+			pending = { { id = "plan-8", op = "move", reason = "use Commit outside changes", review = review } } }))
 	end
-	stopped(1)
+	stopped(true)
 	check("it offers Commit", chip("Applied, not committed · Commit") ~= nil)
-	stopped(0)
-	check("with no file to review, Retry settles it", chip("Applied, not committed · Retry") ~= nil)
+	stopped(nil)
+	check("with none of its files to review, Retry settles it", chip("Applied, not committed · Retry") ~= nil)
 	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main" })) end
 	check("and the chip names the commit", chip("Committed · fedcba9 · Git") ~= nil)
 

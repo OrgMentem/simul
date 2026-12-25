@@ -100,8 +100,8 @@ See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres).
   Simul has not seen can still move when the auto-add applies.
 - **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
 - A reload of Simul ends Edit spheres. It drops a draft and the picks. The
-  newest Undo steps stay, up to 32 KB of changed values; the reload drops
-  older steps.
+  Undo steps stay.
+- Edit spheres keeps the newest 10 Undo steps, up to 32 KB of changed values.
 - A list cannot be created, renamed or restricted in Edit spheres. Use
   [Kit](../guide/kit.md) or [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file).
 

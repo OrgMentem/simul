@@ -869,19 +869,40 @@ function Cases.boundaries(R)
 	local jumped=false
 	for i=opened+1,#H.opened do if C.parse_jump(H.opened[i])~=nil then jumped=true end end
 	check("hidden jump sends no jump URL",not jumped)
-	-- The phone follows only a jump that names its roster (Jump.on_phone).
-	local function last_jump(): (number?,number?)
-		local pane,_,roster=C.parse_jump(H.opened[#H.opened] or "")
-		return pane,roster
+	do
+		-- A tap in the Mac's window goes by the link, one on the phone by Tern's `focus`.
+		local clients=require("../../lib/return_key").clients
+		local was,run,cli=clients.macs,H.tern.process.run,H.values.cli
+		local runs,answer={},{status=0,stdout="",stderr=""}
+		H.tern.process.run=function(argv,_,done) table.insert(runs,table.concat(argv," ")); done(answer,H.cx) end
+		H.values.cli={path="/opt/tern"}; clients.macs={[1]=true}
+		r=H.block.init(H.cx,{},nil)
+		local function jumps() -- the panes of the jump links; an action opens a link of its own
+			local out={}
+			for _,url in H.opened do local to=C.parse_jump(url); if to~=nil then table.insert(out,to) end end
+			return table.concat(out," ")
+		end
+		local function tap(client,value)
+			R.adopt(r,scene("Work"),os.time())
+			table.clear(runs); H.opened={}
+			H.block.event(r,{ev="action",id="main.app",act="jump",value=value,client=client},H.cx)
+			return #runs,jumps()
+		end
+		local ran,links=tap(1,"101")
+		check("a jump from the Mac's window opens the link alone",ran==0 and links=="101",links)
+		ran,links=tap(7,"101")
+		check("a jump from the phone focuses the pane, without a link",ran==1 and links=="" and runs[1]=="/opt/tern focus 101 --window ",tostring(runs[1]))
+		ran,links=tap(7,"102")
+		check("a hidden agent's jump from the phone does nothing",ran==0 and links=="")
+		answer={status=1,stdout="",stderr="block 101 is in no tab\n"}
+		tap(7,"101")
+		check("the roster says why the pane did not open",r.ui.notice~=nil and string.find(r.ui.notice.text,"block 101 is in no tab",1,true)~=nil)
+		r.ui.notice=nil; answer={status=0,stdout="",stderr=""}
+		table.clear(runs); H.opened={}
+		require("../../lib/queue_open").consume(r,{pane=102,at=2^50,time=os.time()})
+		check("Hyper+A on the Mac goes by the link also after a tap on the phone",#runs==0 and jumps()=="102",jumps())
+		clients.macs,H.tern.process.run,H.values.cli=was,run,cli
 	end
-	act(r,"jump","101")
-	local to,by=last_jump()
-	check("a tapped jump names its roster",to==101 and by==r.pane,tostring(to).." "..tostring(by))
-	r=H.block.init(H.cx,{},nil) -- the queue serves only rosters their block registered
-	R.adopt(r,scene("Work"),os.time())
-	require("../../lib/queue_open").consume(r,{pane=102,at=2^50,time=os.time()})
-	to,by=last_jump()
-	check("a jump of Hyper+A to a hidden agent names no roster",to==102 and by==nil,tostring(to).." "..tostring(by))
 	r,u=fresh(); u.open=101
 	u.view="projects"
 	act(r,"row-open","102")

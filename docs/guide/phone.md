@@ -78,9 +78,9 @@ On a crew card, hold the member's tab and choose **Open pane**.
   keyboard away. A tap on the message puts it away too. A drag on the
   message scrolls it and keeps the keyboard. A touch and hold there keeps
   the field.
-- **Open pane** shows the pane on the phone. It needs
-  [Simul on the iPhone](#open-simul-on-the-iphone). A parked agent does not
-  have it.
+- **Open pane** shows the pane on the phone, and the Mac's window goes to it
+  too. The phone needs no copy of Simul for it. To come back, select Simul's
+  tab in Tern's sidebar. A parked agent does not have it.
 - Tap a nearby header to switch cards. A double tap does not open a pane.
   You can copy text as soon as the card opens.
 

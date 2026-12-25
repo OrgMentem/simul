@@ -6376,18 +6376,27 @@ local function unattach(roster: Roster, value: string?)
 	end
 end
 
--- Jumps to an agent by opening the jump link (`C.jump_url`): the window whose
--- tap or key this is shows the agent (lib/jump.luau), on the phone too.
+-- Jumps to an agent (lib/jump.luau): a window of this machine by the jump link
+-- (`C.jump_url`), the phone by Tern's own `focus`. The fixture's agents have
+-- no panes to focus.
 local function jump_to(roster: Roster, pane: number)
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if Search.Focus.hidden(roster, pane) then return end
-	local url = C.jump_url(pane, if agent ~= nil then agent.session else nil, require("./lib/jump").window_number(roster.pane))
-	local ok, err = pcall(function()
-		roster.cx:open(url)
-	end)
-	if not ok then
-		notice(roster, "Cannot jump: " .. tostring(err))
-		return
+	if not fixture.enabled and require("./lib/return_key").away((roster :: any).client, roster.ui) then
+		local window = if agent ~= nil and agent.window ~= nil then agent.window elseif roster.list ~= nil then roster.list.window else "main"
+		require("./lib/jump").follow(tern, pane, C.window_arg(window), function(why: string)
+			notice(roster, "Cannot open the pane: " .. why)
+			pcall(function() roster.cx:render() end)
+		end)
+	else
+		local url = C.jump_url(pane, if agent ~= nil then agent.session else nil)
+		local ok, err = pcall(function()
+			roster.cx:open(url)
+		end)
+		if not ok then
+			notice(roster, "Cannot jump: " .. tostring(err))
+			return
+		end
 	end
 	-- A prompt you type in the pane is your act until your next tap or key
 	-- in Simul: the open card then hands on (lib/own_moves.luau).
@@ -9199,9 +9208,8 @@ require("./lib/queue_open").wire({
 		return SphereView.mode.get(roster.ui) ~= nil or (page ~= nil and page.edit ~= nil)
 	end,
 	-- As `jump_to`, without its Focus check: Hyper+A's head comes from the
-	-- window's queue, which the roster's own Focus choice may hide. It names no
-	-- roster: the tick can open it, for every window, and the phone must not
-	-- follow a key on the Mac (Jump.on_phone).
+	-- window's queue, which the roster's own Focus choice may hide. A key on
+	-- the Mac: always by the link, which the phone does not follow.
 	jump = function(roster: Roster, pane: number)
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		local ok, err = pcall(function()
@@ -9634,7 +9642,8 @@ tern.block.define("roster", {
 	end,
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
-		roster.cx = cx
+		roster.cx = cx;
+		(roster :: any).client = if type(key) == "table" then key.client else nil -- whose key it is (jump_to)
 		require("./lib/slow_render").key(if type(key) == "table" then key.name or key.char else nil)
 		roster.input_rev += 1
 		ViewState.cancel(roster.view_state)
@@ -9872,7 +9881,8 @@ tern.block.define("roster", {
 	end,
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
-		roster.cx = cx
+		roster.cx = cx;
+		(roster :: any).client = (ev :: any).client -- whose tap it is (jump_to)
 		-- The home window stored this roster's list or acks: look now. Not
 		-- input: no double tap, scroll restore or settle changes.
 		if ev.ev == "action" and ev.act == C.WAKE_ACT then

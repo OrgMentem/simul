@@ -33,8 +33,7 @@
 
 -- The phone reads the host's shared roster. It must never start desktop
 -- polling, inspect the phone's HOME, or launch a process (including sleep).
--- It registers the jump route too (lib/jump.luau), for a phone that Tern hands
--- the roster's jump link to.
+-- It claims Simul's own links too (lib/jump.luau).
 if tern.runtime.os == "ios" then
 	local Jump = require("./lib/jump")
 	tern.command({
@@ -48,7 +47,9 @@ if tern.runtime.os == "ios" then
 			end
 		end,
 	})
-	tern.route.link(Jump.route(Jump.on_phone))
+	-- File previews. A jump link here is not the phone's (Jump.follow): it is
+	-- claimed, and the phone stays where it is.
+	tern.route.link(Jump.route(function() end))
 	return
 end
 

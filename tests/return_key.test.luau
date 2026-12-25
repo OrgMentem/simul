@@ -48,6 +48,29 @@ do
 	check("an answer with no client list tells nothing", ReturnKey.phone_attached({ panes = {} }) == nil and ReturnKey.phone_attached(nil) == nil)
 end
 
+-- Whose tap it is: the phone needs another way to an agent's pane (roster.luau jump_to).
+do
+	local function look(list: { any }?, at: number)
+		local info = if list ~= nil then { clients = list } else nil
+		ReturnKey.note(ReturnKey.phone_attached(info), at, ReturnKey.mac_windows(info))
+	end
+	reset()
+	ReturnKey.clients.macs = nil
+	local small, wide = { return_touch = true }, {}
+	check("before any look a tap is the Mac's", not ReturnKey.away(7, small) and not ReturnKey.away(nil, small))
+	local mac, other = { kind = "window", window = "", conn = 1 }, { kind = "window", window = "2", conn = 2 }
+	local phone, cli = { kind = "remote", window = "", conn = 7 }, { kind = "cli", window = "", conn = 9 }
+	look({ phone, mac, other, cli }, 10)
+	check("the Mac's windows are here, the phone is away", not ReturnKey.away(1, small) and not ReturnKey.away(2, wide) and ReturnKey.away(7, small) and ReturnKey.away(7, wide))
+	check("a phone that just came back, with a new connection, is away", ReturnKey.away(12, small))
+	check("a Tern that names no client: the phone's size with a phone attached", ReturnKey.away(nil, small) and not ReturnKey.away(nil, wide))
+	look(nil, 20)
+	check("a failed look keeps the known windows", not ReturnKey.away(1, small) and ReturnKey.away(7, small))
+	look({ mac, { kind = "window", window = "", conn = 3 }, other }, 30)
+	check("a web client shares a window's key: both go the phone's way", ReturnKey.away(1, wide) and ReturnKey.away(3, small) and not ReturnKey.away(2, wide))
+	ReturnKey.clients.macs = nil
+end
+
 -- The phone leaves and Tern keeps its size on the pane.
 do
 	reset()

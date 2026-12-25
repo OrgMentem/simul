@@ -23,11 +23,14 @@ local ReturnKey = {}
 -- (tern.now() ms); `look`: the host's way to look now, false when a look is
 -- under way (nil in a VM without one); `asked`: when ReturnKey.check or
 -- ReturnKey.watch last started a look;
+-- `macs`: the connections that are windows of this machine, by the last look
+-- that listed any (ReturnKey.away);
 -- `small`: the rosters' `ui` tables whose pane has a phone's size
 -- (Contracts.note_size); `changed`: runs when a look changes the Return key
 -- of such a pane, so its roster draws the new hints before the next key.
 local clients: {
 	phone: boolean?,
+	macs: { [number]: boolean }?,
 	at: number,
 	look: (() -> boolean)?,
 	asked: number,
@@ -35,6 +38,7 @@ local clients: {
 	changed: (() -> ())?,
 } = {
 	phone = nil,
+	macs = nil,
 	at = -math.huge,
 	look = nil,
 	asked = -math.huge,
@@ -77,13 +81,51 @@ function ReturnKey.phone_attached(info: any): boolean?
 	return false
 end
 
--- Notes what a look that started at `at` found (ReturnKey.phone_attached; nil
--- when the look failed), and runs `changed` when it changes the Return key of
--- a pane with a phone's size.
-function ReturnKey.note(attached: boolean?, at: number)
+-- The connections a `tern inspect --json` answer lists that are windows of
+-- this machine. Two windows of one key: one is a web client and nothing says
+-- which, so neither counts. nil when the answer has no client list.
+function ReturnKey.mac_windows(info: any): { [number]: boolean }?
+	if type(info) ~= "table" or type(info.clients) ~= "table" then
+		return nil
+	end
+	local by_key: { [string]: { number } } = {}
+	for _, client in info.clients do
+		if type(client) == "table" and client.kind == "window" and type(client.conn) == "number" then
+			local key = tostring(client.window)
+			by_key[key] = by_key[key] or {}
+			table.insert(by_key[key], client.conn)
+		end
+	end
+	local out: { [number]: boolean } = {}
+	for _, conns in by_key do
+		if #conns == 1 then
+			out[conns[1]] = true
+		end
+	end
+	return out
+end
+
+-- Whether a tap or key came from a phone (or a web client) rather than a
+-- window of this machine. `client`: the connection Tern names on the event. A
+-- connection no look has listed yet counts as away: a phone gets a new one
+-- each time it comes back. Before the first look, and without a name, the
+-- pane's size and an attached phone say it.
+function ReturnKey.away(client: any, ui: any): boolean
+	if type(client) == "number" and clients.macs ~= nil then
+		return clients.macs[client] ~= true
+	end
+	return clients.phone == true and ui.return_touch == true
+end
+
+-- Notes what a look that started at `at` found (ReturnKey.phone_attached and
+-- ReturnKey.mac_windows; nil when the look failed: known windows then stay),
+-- and runs `changed` when it changes the Return key of a pane with a phone's
+-- size.
+function ReturnKey.note(attached: boolean?, at: number, macs: { [number]: boolean }?)
 	if at < clients.at then
 		return
 	end
+	clients.macs = macs or clients.macs
 	local before: { [any]: boolean } = {}
 	for ui in clients.small do
 		before[ui] = ReturnKey.key_touch(ui)

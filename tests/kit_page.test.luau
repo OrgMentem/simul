@@ -5218,6 +5218,20 @@ do
 	local own = View.sheet(page)
 	check("that sheet names each item with its verbs", visible(own, "second") and visible(own, over.items[1].name)
 		and visible(own, "Deny in alpha") and has_heavy(own))
+	local function shelves()
+		local n = 0
+		any_node(View.sheet(page), function(p)
+			if p.actions and tostring(p.actions.click):find("kit-heavy=shelf", 1, true) then n += 1 end
+			return false
+		end)
+		return n
+	end
+	local before, group = shelves(), page.model.items[6].group
+	local was = group.kind
+	group.kind = "learned"
+	local after = shelves()
+	group.kind = was
+	check("a heavy learned skill offers no Shelf, which the planner refuses", before == 2 and after < before)
 	check("a narrow Mac pane, with no Needs you, has its own way to that sheet",
 		any_node({ c = View.footer(page) }, function(p) return p.key == "budget" and p.actions and p.actions.click == "kit-budget"
 			and (p.class or ""):find("kit-ch-dk", 1, true) ~= nil end))

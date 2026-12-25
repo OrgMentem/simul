@@ -532,6 +532,23 @@ do
 	check("mark: a saved path with no kind still selects File when the PNG is missing", Fake.has_class(tile(), "is-missing"))
 end
 
+-- A card's lines by lane, also a crew's: its lead's row is a copy with the
+-- lead's own lane (Model.projects), and its members are in no lane.
+do
+	local function one(pane: number, lane: C.Lane, extra: any?): any
+		local a: any = { pane = pane, lane = lane, state = if lane == "working" then "working" else "idle", since = sample.now - 600,
+			title = "agent " .. pane, project = "p", cwd = "/work/p", seen = false, dismissed = false, alert = false }
+		for k, v in extra or {} do a[k] = v end
+		return a
+	end
+	local list: any = { places = {}, agents = { one(4, "idle"), one(3, "working"), one(5, "idle", { crew = 1, hidden_in_crew = true }),
+		one(2, "working", { crew = 1, hidden_in_crew = true }), one(1, "needs", { queue = 1, own_lane = "needs", crew = 1 }) },
+		crews = { { root = 1, members = { 1, 2, 5 }, needs = { 1 }, lane = "needs", edges = {}, queue = 1 } } }
+	local panes = {}
+	for _, entry in Projects.order(ctx_of(list)) do table.insert(panes, tostring(entry.pane)) end
+	check("order: a crew's lead that needs you comes first and its members with their lanes", table.concat(panes, " ") == "1 3 2 4 5", table.concat(panes, " "))
+end
+
 -- Projects.order: each pane once, in the cards' reading order.
 do
 	local order = Projects.order(sample_ctx)

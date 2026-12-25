@@ -910,7 +910,7 @@ no `.json`.
 A row of the outline is one of these, oldest first:
 
 - `{ id, k: "user", text, from?, at }`: a message. `from` names another sender; without it the message is yours.
-- `{ id, k: "answer", text, more?, steps, edits, tail?, tail_edits?, at }`: the last answer of the turn, or of its part before a compaction. `more` is `true` when `text` is cut. `steps` counts the tool calls, `edits` those of `edit`, `write` and `ast_edit`; `tail` and `tail_edits` count those from the answer's own on, which a rewind to it takes out. An empty `text` means that the turn only ran tools.
+- `{ id, k: "answer", text, more?, steps, edits, unsure?, tail?, tail_edits?, tail_unsure?, at }`: the last answer of the turn, or of its part before a compaction. `more` is `true` when `text` is cut. `steps` counts the tool calls, `edits` those of `edit`, `write` and `ast_edit`, a `write` to `agent://` or `proc://` not among them. `unsure` is `true` when one of them failed (it may have changed its file all the same) or, in the newest reply, has no result yet; it counts in `edits`, and the card then gives no number of the edits that stay. `tail`, `tail_edits` and `tail_unsure` say the same of the calls from the answer's own on, which a rewind to it takes out. An empty `text` means that the turn only ran tools.
 - `{ id, k: "compaction", text, before?, tokens? }`: a compaction. `text` is its summary's first goal, else its first line that is not a heading. `before` is the last message or compaction before it (an empty reply does not count); it is absent when a row already stands for that point, or when that entry is a user-role message. `tokens` is the context before it.
 
 In an answer to a rewind, `gave` is the text of a message of yours that the

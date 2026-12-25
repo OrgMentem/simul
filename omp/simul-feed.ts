@@ -605,12 +605,27 @@ const OUTLINE_COMPACTION = 200;
 const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true };
 // An answer row's `tail` and `tail_edits`: the steps (and edits among them)
 // from that answer's own tool calls on, which a rewind to it takes out.
+// `unsure` (`tail_unsure`): an edit among them runs or failed, so it may have
+// changed nothing; `edits` counts it all the same, so the card gives no number then.
 export type OutlineRow =
 	| { id: string; k: "user"; text: string; from?: string; at: number | null }
-	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; tail?: number; tail_edits?: number; at: number | null }
+	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; unsure?: true; tail?: number; tail_edits?: number; tail_unsure?: true; at: number | null }
 	| { id: string; k: "compaction"; text: string; before?: string; tokens?: number };
 // The file's object less `at`, which the writer adds.
 export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
+
+// What a call changed, by lib/steps.luau's rules: an edit, nothing, or not
+// known. `failed`: its result's error flag, undefined while it has none.
+function editOf(part: Obj, failed: boolean | undefined, running: boolean): "edit" | "none" | "unsure" {
+	const name = part.name;
+	if (typeof name !== "string" || !Object.hasOwn(EDIT_TOOLS, name)) return "none";
+	const path = str(obj(part.arguments)?.path);
+	// A write to agent:// is a message, one to proc:// stops or feeds a job.
+	if (name === "write" && path !== null && /^(agent|proc):\/\//.test(path)) return "none";
+	// A failed call may have landed: a part of an `edit`, a `write` stopped
+	// after the file was written.
+	return failed === true || (failed === undefined && running) ? "unsure" : "edit";
+}
 
 function isUserEntry(entry: Obj | undefined): boolean {
 	return entry?.type === "message" && obj(entry.message)?.role === "user";
@@ -677,12 +692,22 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	let rows: OutlineRow[] = [];
 	let steps = 0;
 	let edits = 0;
+	let unsure = 0;
 	let answer: Obj | undefined; // the last assistant entry with text
 	let lastAssistant: Obj | undefined;
 	// The turn's steps and edits before the answer's own tool calls, and
 	// before the last assistant entry's: a rewind to that row drops the rest.
-	let before = { steps: 0, edits: 0 };
-	let beforeLast = { steps: 0, edits: 0 };
+	let before = { steps: 0, edits: 0, unsure: 0 };
+	let beforeLast = { steps: 0, edits: 0, unsure: 0 };
+	// Each call's result, and the newest reply: only its calls can still run.
+	const results = new Map<string, boolean>();
+	let newest: Obj | undefined;
+	for (const item of branch) {
+		const message = obj(obj(item)?.message);
+		if (message?.role === "assistant") newest = obj(item);
+		const id = message?.role === "toolResult" ? str(message.toolCallId) : null;
+		if (id !== null) results.set(id, message?.isError === true);
+	}
 	// The answer row of the turn's part so far (its id, or null for none),
 	// and a fresh count for the next part.
 	const endPart = (): string | null => {
@@ -696,13 +721,16 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 			if (text !== full) row.more = true;
 			if (steps > kept.steps) row.tail = steps - kept.steps;
 			if (edits > kept.edits) row.tail_edits = edits - kept.edits;
+			if (unsure > 0) row.unsure = true;
+			if (unsure > kept.unsure) row.tail_unsure = true;
 			rows.push(row);
 		}
 		steps = 0;
 		edits = 0;
+		unsure = 0;
 		answer = undefined;
 		lastAssistant = undefined;
-		before = beforeLast = { steps: 0, edits: 0 };
+		before = beforeLast = { steps: 0, edits: 0, unsure: 0 };
 		return pick !== undefined ? id : null;
 	};
 	const endTurn = () => {
@@ -763,7 +791,7 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		}
 		if (message?.role !== "assistant") continue;
 		lastAssistant = entry;
-		beforeLast = { steps, edits };
+		beforeLast = { steps, edits, unsure };
 		if (hasText(message.content)) {
 			answer = entry;
 			before = beforeLast;
@@ -773,7 +801,10 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 				const part = obj(item);
 				if (part?.type !== "toolCall") continue;
 				steps += 1;
-				if (typeof part.name === "string" && Object.hasOwn(EDIT_TOOLS, part.name)) edits += 1;
+				const id = str(part.id);
+				const edit = editOf(part, id === null ? undefined : results.get(id), entry === newest);
+				if (edit !== "none") edits += 1;
+				if (edit === "unsure") unsure += 1;
 			}
 		}
 	}

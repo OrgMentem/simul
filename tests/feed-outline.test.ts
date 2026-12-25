@@ -179,6 +179,33 @@ try {
 	]);
 	console.log("ok   outline: a turn before the first user message; a long answer whole; a user text clipped at 32000");
 
+	// Messages edit nothing; a failed call may have landed, and a call of the
+	// newest reply without a result still runs.
+	{
+		const saved = branch;
+		branch = [];
+		const made = (name: string, id: string, path: string) => ({ type: "toolCall", id, name, arguments: { path } });
+		const result = (toolCallId: string, isError: boolean) => add({ type: "message", message: { role: "toolResult", toolCallId, isError, content: "" } });
+		user("one");
+		assistant([made("write", "m1", "agent://FixA"), made("write", "m2", "proc://bash-1/kill"), made("write", "m3", "a.luau")]);
+		result("m1", false); result("m2", false); result("m3", true);
+		const n1 = assistant([text("Nothing changed.")]);
+		user("two");
+		assistant([made("edit", "p1", "a.luau"), made("write", "p2", "b.luau")]);
+		result("p1", true); result("p2", false);
+		const n2 = assistant([text("Partly.")]);
+		user("three");
+		const n3 = assistant([made("edit", "r1", "c.luau")]);
+		const rows = outlineOf(branch, "outline").rows.filter(row => row.k === "answer");
+		assert.deepEqual(rows, [
+			{ id: n1, k: "answer", text: "Nothing changed.", steps: 3, edits: 1, unsure: true, at: at(n1) },
+			{ id: n2, k: "answer", text: "Partly.", steps: 2, edits: 2, unsure: true, at: at(n2) },
+			{ id: n3, k: "answer", text: "", steps: 1, edits: 1, unsure: true, tail: 1, tail_edits: 1, tail_unsure: true, at: at(n3) },
+		]);
+		branch = saved;
+	}
+	console.log("ok   outline: messages are no edits, and a call that may have changed nothing is marked");
+
 	// The newest 60 turns with a user row; `earlier` counts the dropped user messages.
 	const long: Entry[] = [{ type: "message", id: "a-lead", message: { role: "assistant", content: [text("lead")] } }];
 	for (let i = 0; i < 70; i += 1) {

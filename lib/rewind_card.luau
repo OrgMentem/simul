@@ -24,18 +24,20 @@
 
 local C = require("./contracts")
 local U = require("./ui")
+local Steps = require("./steps")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local RC = {}
 
 -- An answer row's `tail`, `tail_edits`: the steps (and edits) from that
--- answer's own tool calls on, which a rewind to it takes out too. A
+-- answer's own tool calls on, which a rewind to it takes out too; `unsure`
+-- (`tail_unsure`): an edit among them may be missing from that number. A
 -- compaction gives two rows, both rewind points: `before` (the entry just
 -- before it, when no answer row above stands for that) and `compaction`
 -- (the compaction itself: omp goes on from its summary); `tokens`: the
 -- context it compacted.
 export type Row = {
-	id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, tail: number?, tail_edits: number?, at: number?,
+	id: string, k: string, text: string?, more: boolean?, steps: number?, edits: number?, tail: number?, tail_edits: number?, unsure: boolean?, tail_unsure: boolean?, at: number?,
 	tokens: number?,
 	-- A user row another agent or omp wrote: its sender's name. Nil for yours.
 	from: string?,
@@ -222,7 +224,7 @@ function RC.rows(raw: { any }): ({ Row }, string)
 		end
 		table.insert(rows, {
 			id = r.id, k = r.k, text = text, more = r.more == true or nil,
-			steps = tonumber(r.steps), edits = tonumber(r.edits), tail = tonumber(r.tail), tail_edits = tonumber(r.tail_edits), at = tonumber(r.at),
+			steps = tonumber(r.steps), edits = tonumber(r.edits), tail = tonumber(r.tail), tail_edits = tonumber(r.tail_edits), unsure = r.unsure == true or nil, tail_unsure = r.tail_unsure == true or nil, at = tonumber(r.at),
 			tokens = tonumber(r.tokens), from = if type(r.from) == "string" then r.from else nil,
 		})
 	end
@@ -303,13 +305,13 @@ local function newest(data: Data): number?
 end
 
 -- `others`: messages another agent or omp wrote, which are not yours.
-type Takes = { messages: number, others: number, steps: number, edits: number }
+type Takes = { messages: number, others: number, steps: number, edits: number, unsure: boolean }
 
 local function takes_of(data: Data, pick: number): Takes
-	local t: Takes = { messages = 0, others = 0, steps = 0, edits = 0 }
+	local t: Takes = { messages = 0, others = 0, steps = 0, edits = 0, unsure = false }
 	local picked = data.rows[pick]
 	if picked.k == "answer" then
-		t.steps, t.edits = picked.tail or 0, picked.tail_edits or 0
+		t.steps, t.edits, t.unsure = picked.tail or 0, picked.tail_edits or 0, picked.tail_unsure == true
 	end
 	for i = pick, #data.rows do
 		local row = data.rows[i]
@@ -318,6 +320,7 @@ local function takes_of(data: Data, pick: number): Takes
 		elseif row.k == "answer" and i > pick then
 			t.steps += row.steps or 0
 			t.edits += row.edits or 0
+			t.unsure = t.unsure or row.unsure == true
 		end
 	end
 	return t
@@ -445,7 +448,8 @@ local function cut_node(x: X, data: Data, agent: C.Agent): any
 		else "Takes out " .. t.messages .. " messages of yours"
 	if t.others > 0 then words ..= " and takes out " .. U.plural(t.others, "message", "messages") .. " from others" end
 	if t.steps > 0 then words ..= " and " .. U.plural(t.steps, "step", "steps") end
-	if t.edits > 0 then words ..= " · " .. U.plural(t.edits, "file edit stays", "file edits stay") .. " on disk" end
+	local stay = Steps.edits_stay(t.edits, t.unsure)
+	if stay ~= nil then words ..= " · " .. stay end
 	local lines: { any } = {}
 	if agent.state == "working" then table.insert(lines, U.text("ar-rwc-stop", "Stops the current turn", "s")) end
 	local kind = data.rows[x.pick :: number].k

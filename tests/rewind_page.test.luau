@@ -834,6 +834,24 @@ do
 		and RC.session_of({ omp_session = "s1", omp_session_file = "/s/x_y.jsonl" }) == "s1")
 end
 
+-- An edit that failed, or still runs, leaves no number to claim.
+do
+	local RC = require("../lib/rewind_card")
+	for _, edits in { 0, 1 } do
+		local ui, sent, log = harness()
+		RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+		log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[#sent].id, gen = "", card = true, last = "u1", users = 1, earlier = 0, rows = RC.rows({
+			{ id = "u1", k = "user", text = "fix" },
+			{ id = "a1", k = "answer", text = "Fixed.", steps = 2, edits = edits, unsure = true },
+		}) }
+		RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+		RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+		local kids = RC.card({ ui = ui, now = 100, list = { agents = { agent() } } } :: any, agent(), { { k = "div", p = { key = "main" }, c = {} }, { k = "div", p = { key = "reply" }, c = {} } })
+		local text = Fake.text({ k = "div", p = {}, c = kids })
+		check("card: an unsure edit gives no number (" .. edits .. " known)", string.find(text, if edits > 0 then " · File edits stay on disk" else " · Any file edits stay on disk", 1, true) ~= nil, text)
+	end
+end
+
 -- A compaction on the card: two rewind points, before it and after it.
 do
 	local RC = require("../lib/rewind_card")

@@ -631,6 +631,12 @@ local function cold_held(R)
 
 	local r, draft = asked()
 	check("a held text that meets a cold cache waits for your pick", #r.outbox == 0 and V.popped(r.ui, 101), #r.outbox)
+	local own
+	for _, a in r.list.agents do
+		if a.pane == 101 then own = a end
+	end
+	H.block.event(r, { ev = "edit", id = R.card(r, own) .. ".reply.editor", from = 3, to = 3, text = "", cursor = 3, len = #draft.buf.text }, H.cx)
+	check("a move of the caret keeps the message that waits", V.popped(r.ui, 101) and draft.buf.text == "Go on with the release.")
 	V.cancel(r, 101)
 	looks(r)
 	judged()

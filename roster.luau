@@ -10178,7 +10178,8 @@ tern.block.define("roster", {
 			end
 		elseif ev.ev == "edit" then
 			local cold_pane = tonumber(string.match(ev.id or "", "%.a(%d+)%.reply%."))
-			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, Search.current(roster, os.time()), cold_pane), "the draft changed") end
+			-- A move of the caret changes nothing of a message that waits.
+			if cold_pane ~= nil and (ev.text ~= "" or ev.from ~= ev.to) then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, Search.current(roster, os.time()), cold_pane), "the draft changed") end
 			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)

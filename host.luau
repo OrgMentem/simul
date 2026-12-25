@@ -149,9 +149,11 @@ local BACKGROUND_KEY = "background"
 local BACKGROUND_REQUEST_KEY = "background_request"
 
 type Link = {
-	-- "exact", "cwd" or "ambiguous".
+	-- "exact", "cwd", "ambiguous", or "remote" (lib/remote_feed.luau: `path`
+	-- opens nothing on this machine).
 	via: string,
 	path: string?,
+	host: string?, -- of a "remote" one
 	-- Index into TAIL_BYTES.
 	level: number,
 	-- Size and mtime when the transcript was last read.
@@ -286,6 +288,13 @@ local Proc = {
 	-- (Classify.settle_mid), so it neither asks the classifier again nor
 	-- leaves the queue for a moment.
 	mid_seed = {} :: { [number]: Contracts.Reason },
+	-- The omps on other hosts whose panes a window here shows
+	-- (lib/remote_feed.luau), and their panes at this tick.
+	remote = require("./lib/remote_feed").new(tern),
+	remote_rows = {} :: { [number]: any },
+	-- Until then (tern.now() ms) what the last run stored for a remote pane
+	-- stands though no window named the pane yet: its host can be offline.
+	carry_until = 0,
 }
 local versions_at = -math.huge
 local versions_busy = false
@@ -529,8 +538,15 @@ local function relink()
 		-- A link that goes keeps its facts a while; drop_pane adds its reason
 		-- (lib/moves.luau).
 		for pane, link in links do
-			if out[pane] == nil and link.facts ~= nil then
+			if out[pane] == nil and link.facts ~= nil and link.via ~= "remote" then
 				Proc.parted[pane] = { facts = link.facts, at = os.time() }
+			end
+		end
+		-- Tern's inspect sees this machine's panes only: a remote pane's link
+		-- comes from the windows (`step`).
+		for pane, link in links do
+			if link.via == "remote" and out[pane] == nil then
+				out[pane] = link
 			end
 		end
 		links = out
@@ -539,20 +555,21 @@ local function relink()
 		Proc.dirty = true
 		local paths: { [number]: string } = {}
 		for pane, link in out do
-			if link.path ~= nil then
+			if link.path ~= nil and link.via ~= "remote" then
 				paths[pane] = link.path
 			end
 		end
 		Transcript.set_sessions(paths)
 		if inspected then
 			-- This run has looked: a pane with no transcript has nothing to carry.
-			for pane in carried_cache do
-				if out[pane] == nil then
+			-- It says nothing about another host's panes (`step`).
+			for pane, entry in carried_cache do
+				if out[pane] == nil and entry.via ~= "remote" then
 					carried_cache[pane] = nil
 				end
 			end
-			for pane in carried_turns do
-				if out[pane] == nil then
+			for pane, facts in carried_turns do
+				if out[pane] == nil and facts.remote == nil then
 					carried_turns[pane] = nil
 				end
 			end
@@ -1025,7 +1042,12 @@ local function sources(): { [number]: Link }
 	return if FIXTURE then fx_links else links
 end
 
-local extracting = false
+-- One transcript read at a time from this machine's disk, and one from each
+-- other host: a slow one holds up no other's cards.
+local extracting: { [string]: boolean } = {}
+local function lane_of(link: Link): string
+	return if link.via == "remote" then "remote:" .. (link.host or "") else "local"
+end
 local turns_at = -math.huge
 local turns_published = ""
 -- The `at` of the last `turns_v2` stored: each store takes a later one, so a
@@ -1068,7 +1090,7 @@ local function restore_values()
 				for key, facts in value.panes do
 					local pane = tonumber(key)
 					local link = if pane ~= nil then sources()[pane] else nil
-					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) then
+					if pane ~= nil and not FIXTURE and (not inspected or listed[pane] or facts.remote ~= nil) then
 						if link == nil or link.facts == nil then carried_turns[pane] = facts end
 						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
 							stored[pane] = { turn = facts.turn, reason = facts.reason, session = facts.omp_session, forked = facts.forked_from, at = facts.turn_at }
@@ -1091,7 +1113,7 @@ local function restore_values()
 				for key, entry in value.panes do
 					local pane = tonumber(key)
 					local link = if pane ~= nil then links[pane] else nil
-					if pane ~= nil and type(entry) == "table" and (not inspected or listed[pane]) and (link == nil or link.checked == nil) then
+					if pane ~= nil and type(entry) == "table" and (not inspected or listed[pane] or entry.via == "remote") and (link == nil or link.checked == nil) then
 						carried_cache[pane] = entry
 					end
 				end
@@ -1190,7 +1212,7 @@ local function publish_turns()
 	if not Proc.restored.turns then
 		if not FIXTURE and not inspected then return end
 		for _, link in sources() do
-			if link.facts == nil then return end
+			if link.facts == nil and link.via ~= "remote" then return end
 		end
 		if not FIXTURE then
 			for pane in exact do
@@ -1782,7 +1804,7 @@ kick_classify = function()
 			link.want_blocks, link.xseen = best.turn, nil
 			best.wait = true
 			kick_extract()
-			if not extracting then
+			if not extracting[lane_of(link)] then
 				-- Nothing started (no read to wait for): go on with what is known.
 				link.want_blocks, link.blocks_for = nil, best.turn
 				best.wait = nil
@@ -1980,13 +2002,20 @@ local function extract_key(link: Link): string?
 	end
 	return stat_key(link)
 end
+-- Whether a read that was started for `key` is out of date: its file changed.
+-- A remote link's key is its feed's last write, which says nothing about the
+-- transcript: such a read stands, and the new key asks for the next one.
+local function outdated(link: Link, key: string): boolean
+	if extract_key(link) == key then return false end
+	return link.via ~= "remote" or link.want_blocks ~= nil or stat_key(link) == nil or string.sub(key, 1, 7) == "blocks:"
+end
 -- `started_gen`: the link's read_gen when the read started. A read from a
 -- kept offset that a new feed binding started over meanwhile is dropped,
 -- even when a stat has brought back the same key: its offset belongs to the
 -- old read. A read from the file's start stays good.
 local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, started_gen: number?, result: ProcessResult, done: () -> ())
 	local now = os.time()
-	if sources()[pane] ~= link or extract_key(link) ~= key or (link.read_gen ~= started_gen and state.offset >= 0) or (link.feed_fresh and not link.feed_detail and link.want_blocks == nil) then
+	if sources()[pane] ~= link or outdated(link, key) or (link.read_gen ~= started_gen and state.offset >= 0) or (link.feed_fresh and not link.feed_detail and link.want_blocks == nil) then
 		-- A file that changed under its read waits behind the others again,
 		-- so a file that changes during every read cannot keep the reader.
 		if sources()[pane] == link then link.xat = now end
@@ -2004,7 +2033,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 	local at = 1
 	local first = true
 	local function slice()
-		if sources()[pane] ~= link or extract_key(link) ~= key or link.read_gen ~= gen then
+		if sources()[pane] ~= link or outdated(link, key) or link.read_gen ~= gen then
 			-- A read of a feed's detail that stopped after some of its lines
 			-- were folded: its offset did not move, so going on from it would
 			-- fold them twice. It starts over instead (a new read_gen already
@@ -2092,7 +2121,7 @@ end
 -- read, a file whose last read failed since its retry fell due. A retry so
 -- never jumps ahead of a file that changed before it fell due, and a stream
 -- of changes elsewhere never starves it.
-local function next_extract(): (number?, Link?, string?)
+local function next_extract(lane: string): (number?, Link?, string?)
 	local best_pane: number? = nil
 	local best: Link? = nil
 	local best_key: string? = nil
@@ -2100,6 +2129,10 @@ local function next_extract(): (number?, Link?, string?)
 	local best_open = false
 	local now = os.time()
 	for pane, link in sources() do
+		-- A remote transcript is read only for a fresh feed's detail.
+		if lane_of(link) ~= lane or (lane ~= "local" and not link.feed_fresh) then
+			continue
+		end
 		local key = extract_key(link)
 		local retry = key == link.xseen
 		local due = not retry or (link.xretry ~= nil and now >= link.xretry)
@@ -2120,11 +2153,11 @@ end
 
 -- Reads the next changed transcript, one process at a time; the callback starts
 -- the next one, so a burst of changes drains without waiting for the tick.
-kick_extract = function()
-	if extracting then
+local function kick_lane(lane: string)
+	if extracting[lane] then
 		return
 	end
-	local found_pane, found_link, found_key = next_extract()
+	local found_pane, found_link, found_key = next_extract(lane)
 	if found_pane == nil or found_link == nil or found_key == nil or found_link.path == nil then
 		return
 	end
@@ -2133,13 +2166,20 @@ kick_extract = function()
 	local gen = link.read_gen
 	local wanted = link.want_blocks
 	local began = tern.now()
-	extracting = true
+	extracting[lane] = true
 	Proc.last_read = pane
 	Transcript.sweep(tern.process.run)
 	local started, err = pcall(function()
-		require("./lib/deadline").run(tern, Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
+		local function run(take: (result: ProcessResult, cx: any) -> ())
+			if lane ~= "local" then
+				Proc.remote.run(Proc.remote_rows[pane], state, take)
+			else
+				require("./lib/deadline").run(tern, Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, take)
+			end
+		end
+		run(function(result: ProcessResult, _cx: any)
 			local function done()
-				extracting = false
+				extracting[lane] = false
 				if wanted ~= nil and link.want_blocks == wanted then
 					-- The classifier's read is over, whatever it found: the turn goes on.
 					link.want_blocks, link.blocks_for = nil, wanted
@@ -2161,7 +2201,7 @@ kick_extract = function()
 		end)
 	end)
 	if not started then
-		extracting = false
+		extracting[lane] = false
 		link.xseen = key
 		if wanted ~= nil and link.want_blocks == wanted then
 			link.want_blocks, link.blocks_for = nil, wanted
@@ -2171,6 +2211,16 @@ kick_extract = function()
 			end
 		end
 		warn_once("extract-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+kick_extract = function()
+	kick_lane("local")
+	local asked: { [string]: boolean } = {}
+	for _, row in Proc.remote_rows do
+		if not asked[row.host] then
+			asked[row.host] = true
+			kick_lane("remote:" .. row.host)
+		end
 	end
 end
 
@@ -2186,7 +2236,7 @@ local function drop_pane(pane: number)
 		elseif prior ~= nil then prior.facts
 		else nil
 	local reason = settled[pane] or (if prior ~= nil then prior.settled else nil)
-	if facts ~= nil or reason ~= nil then
+	if (facts ~= nil or reason ~= nil) and not (link ~= nil and link.via == "remote") then
 		Proc.parted[pane] = { facts = facts, settled = reason, at = os.time() }
 	end
 	Transcript.forget(pane)
@@ -2344,7 +2394,7 @@ local function publish_cache(now: number, since: { [string]: any })
 	if not Proc.restored.cache then
 		if not inspected then return end
 		for _, link in links do
-			if link.checked == nil then return end
+			if link.checked == nil and link.via ~= "remote" then return end
 		end
 	end
 	local panes: { [string]: any } = {}
@@ -2353,6 +2403,7 @@ local function publish_cache(now: number, since: { [string]: any })
 		local entry = carried_cache[pane]
 		if entry == nil then
 			entry = { via = link.via, written = link.written }
+			if link.via == "remote" and link.path ~= nil then entry.session = Feed.session_id(link.path) end
 			local obs = link.obs
 			if obs ~= nil then
 				entry.at = obs.at
@@ -3213,7 +3264,7 @@ local function run_past(now: number)
 		end
 	end
 	for pane, link in links do
-		if listed[pane] and link.path ~= nil and link.via ~= "exact" then
+		if listed[pane] and link.path ~= nil and link.via ~= "exact" and link.via ~= "remote" then
 			table.insert(live, link.path)
 		end
 	end
@@ -4056,10 +4107,14 @@ local function poll_feeds(now: number)
 		end
 	end
 	feed_reader:poll(paths, now)
+	Proc.remote.poll(Proc.remote_rows, now)
 	for pane, link in links do
 		local value, key = nil, nil
+		local row = if link.via == "remote" then Proc.remote_rows[pane] else nil
 		if link.via == "exact" and link.path ~= nil then
 			value, key = feed_reader:read(link.path, now)
+		elseif row ~= nil then
+			value, key = Proc.remote.read(row, now)
 		end
 		-- Two panes on one session share the file: the feed of the other one is
 		-- not this pane's. A `pane` that no such pane matches is a stale TERN_PANE
@@ -4074,7 +4129,9 @@ local function poll_feeds(now: number)
 		local ask_file = if value ~= nil and key ~= nil then value.ask_file else nil
 		local ask_call = if ask_file ~= nil then ask_file.call else nil
 		if Transcript.feed_ask_due(pane, ask_call, now) then
-			Transcript.feed_ask(pane, ask_call, if ask_call ~= nil then feed_reader:ask(link.path :: string, ask_call) else nil, now,
+			Transcript.feed_ask(pane, ask_call, if ask_call == nil then nil
+				elseif row ~= nil then Proc.remote.ask(row, ask_call)
+				else feed_reader:ask(link.path :: string, ask_call), now,
 				if ask_file ~= nil then ask_file.cell else nil)
 		end
 		if value ~= nil and key ~= nil then
@@ -4123,12 +4180,26 @@ local function poll_feeds(now: number)
 					preserve = same
 				end
 				link.feed_value, link.feed_key, link.feed_seq = value, key, value.seq
+				if row ~= nil then
+					-- No stat of a remote file: each write of its feed asks for
+					-- the transcript's new lines, when the feed needs them.
+					link.size, link.mtime = tostring(value.seq), tostring(value.bound_at)
+				end
 				link.obs, link.written = Feed.obs(value), value.written_at
 				if link.version ~= value.omp_version then
 					link.version = value.omp_version
 					Proc.dirty = true
 				end
-				link.facts = Feed.facts(value, now, link.facts or carried_turns[pane])
+				local before = link.facts or carried_turns[pane]
+				link.facts = Feed.facts(value, now, before)
+				if row ~= nil then
+					-- One difference for a whole turn: its start names it in the windows.
+					-- Only a smaller one replaces it: a slow answer makes it too large.
+					local skew = Proc.remote.skew(row)
+					local same = before ~= nil and before.remote ~= nil and before.omp_session == link.facts.omp_session and before.turn_started == link.facts.turn_started
+						and skew >= (before :: any).remote.skew
+					link.facts.remote = if same then (before :: any).remote else { skew = skew }
+				end
 				require("./lib/failure").adopt(link.facts, link.detail_facts)
 				Transcript.adopt_feed(pane, value, not changed or preserve)
 				carried_cache[pane], carried_turns[pane] = nil, nil
@@ -4630,7 +4701,7 @@ function Probing.live_sessions(): { ids: { [string]: boolean }, dirs: { string }
 		add(path)
 	end
 	for _, link in links do
-		add(link.path)
+		if link.via ~= "remote" then add(link.path) end
 	end
 	local sorted = table.clone(dirs)
 	table.sort(sorted)
@@ -5000,6 +5071,8 @@ function Probing.poll()
 end
 
 require("./lib/move_messages").install(tern, primary, Probing, require("./lib/v_page"))
+-- The same Simul answers another machine's window for the omps here.
+require("./lib/remote_service").install(tern)
 
 -- Fence repairs as well as publishers, including Store's pointer and legacy
 -- keys. The separate host_api leaves the roster's own shared writes alone.
@@ -5020,6 +5093,7 @@ local function elect_primary()
 		-- other VM's tenure. Keep local transcript/detail models intact.
 		Proc.restored = { turns = false, cache = false, past = fixture.enabled }
 		Proc.restore_at = -math.huge
+		Proc.carry_until = tern.now() + require("./lib/remote_feed").WINDOW_S * 1000
 		published, turns_published, parked_published, versions_published, background_published, cli_published = "", "", "", "", "", ""
 		require("./lib/daemon_panes").reset()
 		turns_dirty, Proc.dirty = true, true
@@ -5070,24 +5144,50 @@ local function step()
 			warn_once("relink", "cannot link transcripts", tostring(failure))
 		end
 	end
-	for pane in links do
-		if not seen[pane] then
-			drop_pane(pane)
-			links[pane] = nil
+	-- The remote panes the windows show, each with the session its host runs.
+	Proc.remote_rows = if fixture.enabled then {} else Proc.remote.panes()
+	Transcript.set_remote(Proc.remote_rows)
+	for pane, row in Proc.remote_rows do
+		if seen[pane] then
+			Proc.remote_rows[pane] = nil
+			continue
+		end
+		local link = links[pane]
+		if link == nil or link.path ~= row.path or link.host ~= row.host then
+			if link ~= nil then drop_pane(pane) end
+			links[pane] = { via = "remote", path = row.path, host = row.host, level = 1 }
 		end
 	end
-	-- A pane that closed before this run linked it carries nothing.
-	for pane in carried_cache do
-		if not seen[pane] then
+	-- The closed panes first: what they leave (drop_pane) takes the facts that
+	-- the last run stored for them.
+	for pane, link in links do
+		local row = Proc.remote_rows[pane]
+		if (link.via == "remote" and row == nil) or (row == nil and not seen[pane]) then
+			drop_pane(pane)
+			links[pane] = nil
+			if seen[pane] then fresh = true end
+		end
+	end
+	-- Whether what the last run stored for a pane still stands for it: a number
+	-- can pass from a remote pane to a local one, and back.
+	local function carries(pane: number, session: any?): boolean
+		local row = Proc.remote_rows[pane]
+		if session == nil then return seen[pane] == true end
+		if row ~= nil then return session == row.session end
+		return not seen[pane] and tern.now() < Proc.carry_until
+	end
+	for pane, entry in carried_cache do
+		if not carries(pane, if entry.via == "remote" then entry.session or "" else nil) then
 			carried_cache[pane] = nil
 		end
 	end
-	for pane in carried_turns do
-		if not seen[pane] then
+	for pane, facts in carried_turns do
+		if not carries(pane, if facts.remote ~= nil then facts.omp_session or "" else nil) then
 			carried_turns[pane] = nil
 			turns_dirty = true
 		end
 	end
+	for pane in Proc.remote_rows do seen[pane] = true end
 	-- A changed report of session files asks for a look. One already running may
 	-- be older than the change, so the wish stays until a look starts. The map
 	-- found at the first step needs none: the first look follows anyway.
@@ -5120,7 +5220,7 @@ local function step()
 	poll_feeds(now)
 	local catalog_feeds: { any } = {}
 	for _, link in links do
-		if link.feed_fresh and link.feed_value ~= nil then table.insert(catalog_feeds, link.feed_value) end
+		if link.feed_fresh and link.feed_value ~= nil and link.via ~= "remote" then table.insert(catalog_feeds, link.feed_value) end
 	end
 	ColdCatalog.tick(tern, host_api, primary, now, catalog_feeds)
 	if not tail_busy then
@@ -5153,10 +5253,10 @@ local function step()
 	-- the window records the move.
 	local crew_facts: { [number]: Contracts.TurnFacts } = {}
 	for pane, facts in carried_turns do
-		crew_facts[pane] = Moves.facts(facts, Proc.moves)
+		if facts.remote == nil then crew_facts[pane] = Moves.facts(facts, Proc.moves) end
 	end
 	for pane, link in sources() do
-		if link.facts then crew_facts[pane] = Moves.facts(link.facts, Proc.moves) end
+		if link.facts and link.via ~= "remote" then crew_facts[pane] = Moves.facts(link.facts, Proc.moves) end
 	end
 	local present = seen
 	local function hold(pane: number, gone: any)

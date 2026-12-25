@@ -409,7 +409,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		-- their `@` paths (lib/images.luau). A guest's paths are of another
 		-- machine.
 		local thumbs: any
-		if not raw then
+		if not raw and agent.remote == nil then
 			local text: string
 			thumbs, text = Images.sent(ctx, prompt)
 			prompt = if thumbs ~= nil then (string.match(text, "^%s*(.-)%s*$") or text) else text
@@ -417,7 +417,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		cuttable = long and text_lines(prompt, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
 			U.div("ar-prompt-b" .. (if string.find(prompt, "%S") == nil then " is-empty" else ""), {
-				U.md(prompt, "md", agent.cwd, clipped or (cuttable and not opened) or thumbs ~= nil),
+				U.agent_md(agent, prompt, "md", clipped or (cuttable and not opened) or thumbs ~= nil),
 			}, "b"),
 			meta_line(ctx, from or "You", stream.started),
 		}, "p-prompt")
@@ -498,6 +498,29 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		where[agent.pane] = child.p.key
 		if answered and pre_at > 1 then top[agent.pane] = true end
 	end
+end
+
+-- Why an open card of an agent on another host shows less than a local one,
+-- or something older, over its text. Nothing while its feed comes.
+local REMOTE: { [string]: string } = {
+	offline = "%s is offline. This is what it last sent.",
+	silent = "Simul on %s does not answer. This is what it last sent.",
+	mute = "Simul on %s does not answer. Install or update it there to see your prompt, to-dos and tools here.",
+	here = "Update Tern on this computer to 1.0.3 or later to see your prompt, to-dos and tools here.",
+	missing = "Install Simul on %s to see your prompt, to-dos and tools here.",
+	old = "Update Simul on %s to see your prompt, to-dos and tools here.",
+	tern = "Update Tern on %s to see your prompt, to-dos and tools here.",
+	nofeed = "Restart omp on %s with Simul's feed to see your prompt, to-dos and tools here.",
+	clock = "The clock on %s is wrong by more than 30 seconds. Correct it to see your prompt, to-dos and tools here.",
+}
+
+function Prompt.remote(agent: C.Agent, child: any)
+	local remote = agent.remote
+	local words = if remote ~= nil then REMOTE[remote.state] else nil
+	if remote == nil or words == nil then return end
+	child.c = child.c or {}
+	-- A host's name can hold a `%`: it goes in as the argument, never the pattern.
+	table.insert(child.c, 1, U.text("ar-card-note", string.format(words, remote.host), "remote"))
 end
 
 -- After the roster's render: the dot path of the open card's text box to

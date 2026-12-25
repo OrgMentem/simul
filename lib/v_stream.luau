@@ -396,7 +396,8 @@ local function cut_message(text: string): (string, boolean)
 	return if lines ~= nil and string.find(lines, "%S") then lines else text, true
 end
 
-local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C.Stream, kit: Kit, working: boolean, blank: boolean): { any }
+local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, kit: Kit, working: boolean, blank: boolean): { any }
+	local pane = agent.pane
 	local items, offset, ui = stream.items, stream.omitted, ctx.ui
 	local owner = ctx.ui_root or ui
 	local groups = group(items, offset)
@@ -415,7 +416,7 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C
 		end
 		if g.kind == "text" then
 			local text, cut = cut_message(g.items[1].text or "")
-			local msg: { any } = { U.md(text, "md", cwd, cut) }
+			local msg: { any } = { U.agent_md(agent, text, "md", cut) }
 			if cut then
 				table.insert(msg, U.text("ar-s-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
 			end
@@ -763,7 +764,7 @@ function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }, l
 		return false
 	end
 	local stream = detail.stream
-	local kids = stream_nodes(ctx, agent.pane, agent.cwd, stream, kit, agent.state == "working" and last == nil, agent.undrawn == true)
+	local kids = stream_nodes(ctx, agent, stream, kit, agent.state == "working" and last == nil, agent.undrawn == true)
 	if stream.omitted > 0 then
 		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
 	end

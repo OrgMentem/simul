@@ -110,6 +110,7 @@ export type Agent = {
 	-- The session file of its omp, when Tern's agent list names one; the
 	-- window reports it to the host half (window.luau `report_omp`).
 	omp_session_file: string?,
+	remote: Contracts.Remote?, -- its host and how that host's feed does; nil on this machine
 	-- What is known about its prompt cache; nil when nothing is.
 	cache: cache.Facts?,
 	-- How the omp behind it runs (its process, version and session file), from
@@ -1430,6 +1431,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
 			omp_session = a.omp_session, forked_from = a.forked_from, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
+			remote = a.remote,
 			reason = if simul.mid_turn(a) then a.midturn
 				elseif a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" }
 				else nil,

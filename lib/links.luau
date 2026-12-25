@@ -450,11 +450,11 @@ end
 
 -- Every window's omp sessions and the sessions each one continues, from the
 -- host's facts (they cover the machine): a parent only another window lists
--- is alive.
+-- is alive. One on another host leads nobody here (Contracts.stands_for).
 function L.sessions(panes: { [string]: C.TurnFacts }): { [string]: boolean }
 	local sessions: { [string]: boolean } = {}
 	for _, facts in panes do
-		if type(facts) == "table" and type(facts.omp_session) == "string" then
+		if type(facts) == "table" and type(facts.omp_session) == "string" and facts.remote == nil then
 			sessions[facts.omp_session] = true
 			for _, old in C.read_forked_from(facts.forked_from) or {} do sessions[old] = true end
 		end
@@ -476,6 +476,7 @@ function L.released(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: 
 	if parent == nil then
 		local listed = false
 		for _, other in agents do
+			if other.remote ~= nil then continue end
 			if other.omp_session == session or (other.forked_from ~= nil and table.find(other.forked_from :: { string }, session) ~= nil) then listed = true end
 		end
 		-- Listed but exited: closed. Else ask the machine's sessions

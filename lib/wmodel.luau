@@ -764,6 +764,7 @@ function WModel.build(input: Input): C.List?
 			rewound_undo = if agent.rewound_undo == true then true else nil,
 			resend_undo = if agent.resend_undo == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
+			remote = agent.remote,
 			sleep = agent.sleep,
 			interrupted = d.interrupted,
 			failed = d.failed,
@@ -822,7 +823,7 @@ function WModel.build(input: Input): C.List?
 			row.cold_plan = if settings == nil or plan == nil or row.context_tokens == nil then nil
 				elseif settings.enabled and settings.threshold > 0 and (row.context_tokens or 0) >= settings.threshold and not plan.persistent then plan.cold
 				else {}
-			if idle_settings == nil or (idle_settings.order == nil and settings ~= nil and settings.order ~= nil) then
+			if agent.remote == nil and (idle_settings == nil or (idle_settings.order == nil and settings ~= nil and settings.order ~= nil)) then
 				idle_settings = settings
 			end
 			if cached ~= nil and cached.deadline ~= nil then
@@ -849,6 +850,8 @@ function WModel.build(input: Input): C.List?
 			row.compaction, row.compact_server = last.compaction, last.compact_server
 			row.model_key = last.model or row.model_key
 		end
+		-- A path on another host opens nothing here.
+		if agent.remote ~= nil then row.session_file = nil end
 		-- The context from before any compaction stays cached until its own
 		-- deadline (cache.State `undo_until`), but Simul restores it only behind
 		-- omp's idle summary (Cold.summary): only then does the line run on
@@ -1009,6 +1012,7 @@ function WModel.key(list: C.List): string
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), if agent.guesses ~= nil then table.concat(agent.guesses, "\1") else "", field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.rewound_undo), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
+			if agent.remote ~= nil then agent.remote.state .. "\1" .. agent.remote.host else "",
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))

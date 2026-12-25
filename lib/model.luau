@@ -621,6 +621,7 @@ local function read_agent(v: any): C.Agent?
 		rewound_undo = if bool(t.rewound_undo) == true then true else nil,
 		resend_undo = if bool(t.resend_undo) == true then true else nil,
 		undrawn = if bool(t.undrawn) == true then true else nil,
+		remote = C.read_remote(t.remote),
 		sleep = if t.sleep == "asleep" then "asleep" else nil,
 		interrupted = num(t.interrupted),
 		failed = num(t.failed),

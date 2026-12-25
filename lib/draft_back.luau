@@ -34,11 +34,11 @@ function DraftBack.watch(api: any, pane: number, text: string, back: string, lis
 		if type(session) ~= "string" then
 			return {}
 		end
-		return Feed.receipts(Feed.read_file(api, session), session, os.time(), pane) or {}
+		return Feed.receipts(require("./remote_window").file(api, session, pane), session, os.time(), pane) or {}
 	end
 	local floor = 0
 	for _, receipt in receipts() do
-		floor = math.max(floor, receipt.at)
+		floor = math.max(floor, receipt.key or receipt.at)
 	end
 	local function moved(cx: any): boolean
 		local file = if listed ~= nil then listed.omp_session_file else nil
@@ -57,7 +57,7 @@ function DraftBack.watch(api: any, pane: number, text: string, back: string, lis
 	local function sent(): boolean
 		local fp, loose = Actions.fingerprint(back), Actions.loose(back)
 		for _, receipt in receipts() do
-			if receipt.at > floor and (receipt.fp == fp or (loose ~= nil and receipt.loose == loose)) then
+			if (receipt.key or receipt.at) > floor and (receipt.fp == fp or (loose ~= nil and receipt.loose == loose)) then
 				return true
 			end
 		end

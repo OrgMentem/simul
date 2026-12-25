@@ -891,7 +891,11 @@ end
 local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: string, size: string?, fresh: boolean? } }?
 	local ui = roster.ui
 	local bufs: { any } = {}
+	local away: { [any]: boolean } = {}
+	local agents = if roster.list ~= nil then roster.list.agents else nil
 	for _, draft in Route.Field.all(ui) do
+		local agent = Model.by_pane(agents, draft.pane)
+		away[draft.buf] = agent ~= nil and agent.remote ~= nil
 		table.insert(bufs, draft.buf)
 	end
 	local sheet = ui.sheet
@@ -905,7 +909,7 @@ local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: strin
 	-- The inbox image the field's chip shows (lib/inbox_offer.luau).
 	local lists: { { string } } = { require("./lib/inbox_offer").paths() }
 	for _, buf in bufs do
-		table.insert(lists, Images.paths(buf))
+		table.insert(lists, Images.paths(buf, away[buf]))
 	end
 	for _, paths in lists do
 		for _, path in paths do
@@ -9571,7 +9575,9 @@ tern.block.define("roster", {
 		require("./lib/slow_render").mark("detail")
 		-- The images the open card's prompt names (lib/images.luau `Images.sent`).
 		local stream = if ctx.detail ~= nil then ctx.detail.stream else nil
-		if stream ~= nil and stream.start_irc == nil and stream.guest == nil and stream.prompt ~= nil then
+		-- One on another host names that host's files.
+		local shows = if ctx.detail ~= nil then Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, ctx.detail.pane) else nil
+		if stream ~= nil and stream.start_irc == nil and stream.guest == nil and stream.prompt ~= nil and not (shows ~= nil and shows.remote ~= nil) then
 			for _, path in Images.mentioned(stream.prompt) do
 				local shown = image_of(roster, cx, path)
 				if shown ~= nil then

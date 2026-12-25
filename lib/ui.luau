@@ -93,10 +93,12 @@ end
 -- one parser. Path spans resolve under the node's `cwd`, a cut text's too; link
 -- and image destinations are written in full (Code.paths). Run never falls back
 -- to the roster pane's folder and never runs a cut text. omp's `:::` blocks take
--- Tern's syntax (Directives.tern).
-function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
+-- Tern's syntax (Directives.tern). `away`: `cwd` is a folder of another host,
+-- so nothing runs here, and base.css hides each picture (Tern draws every one, an
+-- `<img>` too, in a `.md-img`): its path names another file on this machine.
+function U.md(text: string, key: string?, cwd: string?, cut: boolean?, away: boolean?): any
 	local folder = if Code.folder(cwd) then cwd else nil
-	local runs = folder ~= nil and not cut
+	local runs = folder ~= nil and not cut and not away
 	local md = Code.paths(Directives.tern(text), cwd)
 	local kids: { any } = { U.builders().md(if runs then Code.path_runs(md) else md, {
 		cwd = folder,
@@ -104,13 +106,18 @@ function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
 		icons = true,
 		head = "always",
 	}) }
-	local wake = U.picture_wake(md)
+	local wake = if away then nil else U.picture_wake(md)
 	if wake ~= nil then
 		table.insert(kids, wake)
 	end
-	return U.div("ar-md", kids, key)
+	return U.div(if away then "ar-md is-away" else "ar-md", kids, key)
 end
 
+-- What `agent` wrote or got. The paths of one on another host keep its own
+-- folder: without one Tern would look in the roster pane's.
+function U.agent_md(agent: C.Agent, text: string, key: string?, cut: boolean?): any
+	return U.md(text, key, agent.cwd, cut, agent.remote ~= nil)
+end
 
 -- A row's drag handle in a list with Tern's `drag` (the eye menu's layers,
 -- the settings lists): Tern's `grip` icon in a span, since a drag starts

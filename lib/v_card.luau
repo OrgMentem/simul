@@ -996,7 +996,7 @@ local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key
 	end
 	-- A reply that lost its start may also have lost a fence's opener.
 	if Prompt.text_lines(text) <= Prompt.CLAMP_LINES then
-		table.insert(kids, U.md(text, "md", agent.cwd, reply.cut))
+		table.insert(kids, U.agent_md(agent, text, "md", reply.cut))
 		return U.div("ar-earlier", kids, key)
 	end
 	local id = reply_id(reply.text)
@@ -1004,7 +1004,7 @@ local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key
 	-- A chevron under the text says it opens (down) or cuts again (up), as
 	-- the `asks` tray's fold does; on the cut reply it sits on the fade. The
 	-- cut preview hides part of the code, so Run waits until it opens.
-	table.insert(kids, U.md(text, "md", agent.cwd, reply.cut or not opened))
+	table.insert(kids, U.agent_md(agent, text, "md", reply.cut or not opened))
 	table.insert(kids, U.el("span", { class = "ar-earlier-chev", key = "chev" }, { U.icon(if opened then "chev-up" else "chev") }))
 	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), kids, key)
 	node.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
@@ -1014,7 +1014,7 @@ end
 -- The list's own text on an open card. It is drawn as the whole message is, so
 -- the message that takes its place only adds to it.
 local function list_text(agent: C.Agent): any
-	return U.md(agent.markdown or agent.text or "", "text", agent.cwd, true)
+	return U.agent_md(agent, agent.markdown or agent.text or "", "text", true)
 end
 
 -- The whole message of the open card, from the detail the block read for it.
@@ -1061,7 +1061,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		end
 		if detail.text ~= nil and (detail.text ~= "" or cancelled == nil) then
 			-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
-			table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", agent.cwd, detail.cut))
+			table.insert(out, VAsks.reply(ctx, agent, "text") or U.agent_md(agent, detail.text, "text", detail.cut))
 			if detail.cut then
 				table.insert(out, U.text("ar-card-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
 			end
@@ -1571,7 +1571,7 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	end
 	if answer ~= "" then
 		-- An unfinished answer or error can end halfway through a command.
-		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", agent.cwd, record.status ~= "complete" or record.error ~= nil) }, "body"))
+		table.insert(kids, U.div("ar-btw-body", { U.agent_md(agent, answer, "md", record.status ~= "complete" or record.error ~= nil) }, "body"))
 	end
 	-- A question asked a moment ago grows in; one read later (a reload, a card
 	-- opened again) is just there.
@@ -2603,7 +2603,10 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 			if in_crew and child.p.key == "body" then child.p.key = Card.box_key(agent, true) end
 			-- The turn's prompt first, above the response (lib/v_prompt.luau);
 			-- not over the rewind's rows.
-			if open and string.find(child.p.class or "", "ar-rwc", 1, true) == nil then Prompt.decorate(ctx, agent, child) end
+			if open and string.find(child.p.class or "", "ar-rwc", 1, true) == nil then
+				Prompt.decorate(ctx, agent, child)
+				Prompt.remote(agent, child)
+			end
 			if open and scroll_box ~= nil then
 				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end

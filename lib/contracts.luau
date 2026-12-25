@@ -20,6 +20,7 @@ local Cold = require("./cold")
 local Mark = require("./project_mark")
 local LogoImage = require("./logo_image")
 local StartBudget = require("./start_budget")
+local TranscriptReader = require("./transcript_reader")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Contracts = {}
@@ -631,9 +632,9 @@ Contracts.TIME = {
 	-- Such a read that got no answer is read again after this
 	-- (LIMIT.classify_tries reads in all): the request is urgent.
 	midturn_retry_s = 30,
-	progress_first_bytes = 4194304, -- first read of a transcript
-	progress_line_bytes = 65536,
-	progress_out_bytes = 262144,
+	progress_first_bytes = TranscriptReader.FIRST_BYTES, -- first read of a transcript
+	progress_line_bytes = TranscriptReader.LINE_BYTES,
+	progress_out_bytes = TranscriptReader.OUT_BYTES,
 	progress_process_s = 2,
 	past_s = 600, -- the past sessions are looked at again at least this often (and on each change trigger)
 	past_claim_s = 60, -- a session being resumed stays off its card's last line this long, unless a look sees it run first
@@ -1442,6 +1443,8 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
+	-- It runs on another host; nil on this machine.
+	remote: Remote?,
 	-- Tern hibernated this pane (not Simul's Snooze).
 	sleep: "asleep"?,
 	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
@@ -1739,6 +1742,9 @@ export type Dispatch = {
 	-- an older Simul): the send's receipt comes after it
 	-- (FEED.md §4.11).
 	floor: number?,
+	-- `floor` is this machine's time, not that of the omp's receipts: the send
+	-- read no feed. Another host's clock can differ.
+	floor_here: boolean?,
 	-- The `at` of the receipt it claimed, so a later send of the same text
 	-- takes the next one.
 	receipt: number?,
@@ -1860,7 +1866,16 @@ export type TurnFacts = {
 	-- What the session ran on when its feed ended (Feed.last), for the card of
 	-- an agent Tern hibernated; nil while a feed runs, and unknown before one did.
 	last: LastRun?,
+	-- Of an omp on another host (lib/remote_feed.luau): what this machine's
+	-- clock shows more than that one's. The turn's times here are that host's.
+	remote: { skew: number }?,
 }
+
+-- An agent on another host (lib/remote_window.luau): the host's name, and how
+-- the feed that host sends for it does: `ready`, or why the card shows less
+-- or something older (`offline`, `silent`, `mute`, `missing`, `old`, `tern`, `here`,
+-- `nofeed`, `clock`).
+export type Remote = { host: string, state: string }
 
 -- The feed's own words for the session's model, role, thinking level, chords
 -- and context size (omp/FEED.md). Only for showing: an act reads the live feed.
@@ -2562,14 +2577,20 @@ function Contracts.read_forked_from(v: any): { string }?
 	return if #out > 0 then out else nil
 end
 
+function Contracts.read_remote(v: any): Remote?
+	if type(v) ~= "table" or type(v.host) ~= "string" or type(v.state) ~= "string" then return nil end
+	return { host = v.host, state = v.state }
+end
+
 -- The agent that stands for omp session `session` among those `ok` takes:
 -- the one that runs it, else the one that continues it most closely
 -- (`forked_from`; on a tie the lower pane), else nil. A lead's edit of its
 -- own prompt moves it to a new session, and its workers still report to it.
+-- Never one on another host: a copy of the lead's session there leads nobody here.
 function Contracts.stands_for(agents: { [any]: Agent }, session: string, ok: (Agent) -> boolean): Agent?
 	local best: Agent?, depth = nil, math.huge
 	for _, a in agents do
-		if not ok(a) then continue end
+		if a.remote ~= nil or not ok(a) then continue end
 		if a.omp_session == session then return a end
 		local at = if a.forked_from ~= nil then table.find(a.forked_from, session) else nil
 		if at ~= nil and (at < depth or (at == depth and best ~= nil and a.pane < best.pane)) then best, depth = a, at end

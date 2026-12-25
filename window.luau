@@ -659,21 +659,7 @@ end
 function Cross.refresh_model_roles(now: number)
 	local Kv = require("./lib/kv")
 	local Feed = require("./lib/feed")
-	-- The most recently started omp decides (its `bound_at`, then its session
-	-- id), never the most recently written: two omps that read different
-	-- keybindings at their starts would take turns otherwise.
-	local roles: any, keys: any, cycle: any = nil, nil, nil
-	local roles_rank, keys_rank, cycle_rank = "", "", ""
-	local view = turns_view
-	for _, facts in if view ~= nil then view.panes else {} do
-		local feed = facts.feed
-		if Feed.fresh(feed, now) and type(feed.bound_at) == "number" then
-			local rank = string.format("%020.3f", feed.bound_at) .. tostring(feed.session_id)
-			if feed.roles ~= nil and rank > roles_rank then roles, roles_rank = feed.roles, rank end
-			if feed.keys ~= nil and rank > keys_rank then keys, keys_rank = feed.keys, rank end
-			if feed.cycle ~= nil and rank > cycle_rank then cycle, cycle_rank = feed.cycle, rank end
-		end
-	end
+	local roles, keys, cycle = Feed.machine_settings(if turns_view ~= nil then turns_view.panes else {}, now)
 	local function store(key: string, value: any, last: string?): string?
 		local encoded, text = pcall(tern.json.encode, value)
 		if not encoded or text == last then return last end
@@ -1476,6 +1462,7 @@ local function make_agent(
 		model = str(item.model),
 		program = simul.program(str(item.command) or str((item :: any).program)),
 		omp_session_file = str(extra.omp_session_file),
+		remote = if locals ~= nil and not locals[item.pane] then require("./lib/remote_window").where(cx, item.pane) else nil,
 		session = if type(extra.session) == "number" then extra.session else nil,
 		since = since,
 		from = from,
@@ -1630,8 +1617,8 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 end
 
 -- The cache facts of each agent, from what the host half stored for its pane
--- and the sourced rules (`cache.facts`). Only this machine's panes are looked
--- up: a remote pane can share its id with a local one. `ttl_override` in the
+-- and the sourced rules (`cache.facts`). Only this machine's panes and the
+-- remote ones it relays (lib/remote_window.luau) are looked up. `ttl_override` in the
 -- plugin's `tern.kv` replaces every lifetime, for trying Simul. The
 -- transcript also corrects when an agent's state began (`simul.state_began`).
 local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
@@ -1641,7 +1628,9 @@ local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 	local ttl = if ok_ttl and type(override) == "number" then override else nil
 	for _, agent in list do
 		if agent.state ~= "exited" then
-			local link = if locals == nil or locals[agent.pane] == true or agent.state == "parked" then links[agent.pane] else nil
+			local link = links[agent.pane]
+			if link ~= nil and locals ~= nil and not locals[agent.pane] and agent.state ~= "parked"
+				and not require("./lib/remote_window").reads(agent.pane, { omp_session = link.session }) then link = nil end
 			if link ~= nil then
 				agent.since = simul.state_began(agent.since, agent.from, agent.state, link.written)
 			end
@@ -1715,17 +1704,20 @@ end
 
 -- Copies messages and prompt provenance onto each agent for crew placement,
 -- and returns the facts of this window's own panes for
--- the list. The host keys them by this machine's panes, like the cache, so a
--- remote pane that shares an id with a local one gets none.
+-- the list. A remote pane gets its facts only when they are of the session it
+-- shows now (lib/remote_window.luau `facts`).
 local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, turns: Contracts.Turns?): Contracts.Turns?
 	if turns == nil then
 		return nil
 	end
 	local panes: { [string]: Contracts.TurnFacts } = {}
 	for _, agent in list do
-		if locals == nil or locals[agent.pane] == true or agent.state == "parked" or agent.parked == true then
-			local key = tostring(agent.pane)
-			local facts = turns.panes[key]
+		local key = tostring(agent.pane)
+		local facts: any = turns.panes[key]
+		if not (locals == nil or locals[agent.pane] == true or agent.state == "parked" or agent.parked == true) then
+			facts = require("./lib/remote_window").facts(agent.pane, facts)
+		end
+		if facts ~= nil then
 			if type(facts) == "table" then
 				panes[key] = facts
 				agent.hands = if facts.turn_started ~= nil then facts.handoffs else nil
@@ -2285,7 +2277,8 @@ local function poll(cx: WindowCx)
 	local Feed = require("./lib/feed")
 	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number? } } = {}
 	for i, item in rows do
-		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
+		local facts = if turns ~= nil then turns.panes[tostring(item.pane)] else nil
+		if locals ~= nil and not locals[item.pane] then facts = require("./lib/remote_window").facts(item.pane, facts) end
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now, stored[tostring(item.pane)])
 		if state ~= item.state then
 			local updated: any = table.clone(item)
@@ -4150,7 +4143,7 @@ local real_verbs = {
 		-- whichever omp wrote last.
 		local listed = Model.by_pane(agents, pane)
 		local session = if listed ~= nil then listed.omp_session else nil
-		local feed = if session ~= nil then require("./lib/feed").read_file(tern, session) else nil
+		local feed = if session ~= nil then require("./lib/remote_window").file(tern, session, pane) else nil
 		if type(feed) == "table" and (feed.pane == nil or feed.pane == pane) and type(feed.keys) == "table" then
 			found, record = true, feed.keys
 		end
@@ -5020,22 +5013,22 @@ local real_verbs = {
 	-- here at once: the host's feed poll runs on its own clock.
 	receipts = function(_cx: any, session: string, pane: number): { any }?
 		local Feed = require("./lib/feed")
-		return Feed.receipts(Feed.read_file(tern, session), session, os.time(), pane)
+		return Feed.receipts(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
 	end,
 	-- What omp did with each compaction it was asked for (FEED.md §4.12), from the same file.
 	compactions = function(_cx: any, session: string, pane: number): ({ any }?, number?, boolean?)
 		local Feed = require("./lib/feed")
-		return Feed.compactions(Feed.read_file(tern, session), session, os.time(), pane)
+		return Feed.compactions(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
 	end,
 	-- What omp did with each `/btw <question>` it got (FEED.md §4.13).
 	side_runs = function(_cx: any, session: string, pane: number): ({ any }?, number?)
 		local Feed = require("./lib/feed")
-		return Feed.side_runs(Feed.read_file(tern, session), session, os.time(), pane)
+		return Feed.side_runs(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
 	end,
 	-- The model and run start from the same file (lib/feed.luau `Feed.live_facts`).
 	live_facts = function(_cx: any, session: string, pane: number): { model: string?, run_started: number?, effort: string? }?
 		local Feed = require("./lib/feed")
-		return Feed.live_facts(Feed.read_file(tern, session), session, os.time(), pane)
+		return Feed.live_facts(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
 	end,
 	-- A fresh read of one agent before an unsafe verb: `cx.agents:get` raises
 	-- when the pane runs no agent, and the listing gives its state and
@@ -6393,3 +6386,4 @@ tern.timer(500, function(cx: WindowCx?)
 	pcall(migrate, cx)
 end)
 tern.timer(750, function() require("./lib/inventory_window").install(tern) end)
+if not fixture.enabled then require("./lib/remote_window").start(tern, function() return agents end) end

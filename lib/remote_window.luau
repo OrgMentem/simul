@@ -1,0 +1,322 @@
+--!strict
+-- The window's side of the remote feed (omp/FEED.md §10). Only a window can
+-- call another host, and only the host half draws cards, so this relays: it
+-- asks the host what changed, hands the answer to this machine's host half,
+-- and gets the next request back. It never decodes a feed on the way (a
+-- window half has 50 ms a call); it keeps the newest one of each session for
+-- the actions that read omp's receipts from it.
+--
+-- Short requests on a clock, not one held open: while a call waits, Tern
+-- looks at it every 16 ms on the window's thread.
+local Feed = require("./feed")
+local Kv = require("./kv")
+local RemoteClock = require("./remote_clock")
+local Service = require("./remote_service")
+
+local Window = {
+	STEP_MS = 1000, -- while an agent there works or waits
+	IDLE_MS = 3000,
+	MISSING_MS = 15000,
+	OFFLINE_MS = 10000,
+	SEND_MS = 5000,
+	READ_MS = 10000,
+	-- Answers lost in a row before the card says so.
+	LOST = 3,
+	SKEW_S = 30,
+}
+
+type Relay = {
+	key: string, name: string, state: string, answered: boolean?, busy_until: number, due: number, lost: number,
+	request: any?, reading: string?, clock: RemoteClock.Clock, gone: { [string]: boolean },
+}
+type Known = { relay: Relay, session: string }
+
+local relays: { [string]: Relay } = {}
+local known: { [number]: Known } = {}
+-- By host and session: two hosts can run copies of one session.
+local kept: { [string]: { raw: string, cursor: string, relay: Relay, value: any?, skew: number? } } = {}
+
+-- Whether what the host half stored for `pane` (`facts`: its `omp_session`) is
+-- of the session that remote pane shows now. False for every local pane.
+function Window.reads(pane: number, facts: any): boolean
+	local row = known[pane]
+	return row ~= nil and type(facts) == "table" and facts.omp_session == row.session
+end
+
+local function kept_key(relay: Relay, session: string): string
+	return relay.key .. "\n" .. session
+end
+
+-- The facts the host half stored for a remote `pane`, with the turn's times in
+-- this machine's time, which the window compares them with; nil when they are
+-- not of the session it shows now. The same table for the same facts.
+local shifted: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+function Window.facts(pane: number, facts: any): any?
+	if not Window.reads(pane, facts) then return nil end
+	local by = if type(facts.remote) == "table" then facts.remote.skew else nil
+	if type(by) ~= "number" or by == 0 then return facts end
+	local out = shifted[facts]
+	if out == nil then
+		out = Kv.shallow(facts)
+		for _, name in { "turn_at", "turn_started" } do
+			if type(out[name]) == "number" then out[name] += by end
+		end
+		shifted[facts] = out
+	end
+	return out
+end
+
+-- The host of a remote omp and how its feed does (Contracts.Remote); nil for
+-- a local pane.
+function Window.status(pane: number): { host: string, state: string }?
+	local row = known[pane]
+	if row == nil then return nil end
+	local relay = row.relay
+	return { host = relay.name, state = if relay.state == "ready" and relay.gone[row.session] then "nofeed" else relay.state }
+end
+
+-- The same for any agent: one the relay does not know (yet), or that is no
+-- omp, still is another host's when that host lists its pane and this machine
+-- does not. A pane that nobody lists just opened: nil.
+function Window.where(cx: any, pane: number): { host: string, state: string }?
+	local status = Window.status(pane)
+	if status ~= nil then return status end
+	local ok, hosts = pcall(function() return cx.hosts:list() end)
+	for _, host in if ok and type(hosts) == "table" then hosts else {} do
+		if type(host.panes) == "table" and table.find(host.panes, pane) ~= nil then
+			if host.kind ~= "remote" then return nil end
+			status = { host = tostring(host.name), state = "ready" }
+		end
+	end
+	return status
+end
+
+local function shift(rows: any, by: number)
+	if type(rows) ~= "table" then return end
+	for _, row in rows do
+		if type(row) == "table" then
+			row.key = row.at
+			for _, name in { "at", "started_at", "done_at" } do
+				if type(row[name]) == "number" then row[name] += by end
+			end
+		end
+	end
+end
+
+-- The decoded feed file of the omp in `pane`, whose session is `session`, as
+-- Feed.read_file, wherever it runs. A remote one's write time and its
+-- receipts' times are in this machine's time: a send is matched by when it
+-- went. The pane decides, never the session alone: a host could name a
+-- session of this machine's.
+function Window.file(api: any, session: string, pane: number): any?
+	local row = known[pane]
+	if row == nil then return Feed.read_file(api, session) end
+	local held = if row.session == session then kept[kept_key(row.relay, session)] else nil
+	if held == nil then return nil end
+	local by = held.relay.clock.value or 0
+	if held.value == nil or held.skew ~= by then
+		local ok, value = pcall(api.json.decode, held.raw)
+		if not ok or type(value) ~= "table" then return nil end
+		value.pane = nil
+		if type(value.updated_at) == "number" then value.updated_at += by end
+		for _, name in { "sends", "compactions", "handoffs", "side_runs" } do shift(value[name], by) end
+		if type(value.run) == "table" and type(value.run.started_at) == "number" then value.run.started_at += by end
+		held.value, held.skew = value, by
+	end
+	local value = held.value
+	-- The host's clock has whole seconds: a fresh write can read as a moment ahead.
+	if type(value.updated_at) == "number" then value.updated_at = math.min(value.updated_at, os.time()) end
+	return value
+end
+
+local function refused(err: string): string?
+	if string.find(err, "isn't running on this host", 1, true) or string.find(err, "has no `message` handler", 1, true) then return "missing" end
+	if string.find(err, "too old", 1, true) then return "tern" end
+	return nil
+end
+
+-- Takes in the answer to `asked` (the sessions of the request). Returns what
+-- the host half gets of it: only those sessions, each at most its size.
+local function take(relay: Relay, answer: any, asked: { [string]: string }): any?
+	relay.lost, relay.answered = 0, true
+	if type(answer) ~= "table" or answer.v ~= Service.VERSION or answer.error ~= nil or type(answer.sessions) ~= "table" or type(answer.now) ~= "number" then
+		relay.state = "old"
+		return nil
+	end
+	RemoteClock.note(relay.clock, os.time() - answer.now)
+	relay.state = if math.abs(relay.clock.value or 0) > Window.SKEW_S then "clock" else "ready"
+	local rows: { [string]: any } = {}
+	for session in asked do
+		local row = answer.sessions[session]
+		if type(row) ~= "table" then continue end
+		relay.gone[session] = if row.gone == true then true else nil
+		if row.gone == true then
+			kept[kept_key(relay, session)] = nil
+			-- With the write the host half held when it asked: a feed that
+			-- reached it since is newer than this answer.
+			rows[session] = { gone = true, cursor = asked[session] }
+			continue
+		end
+		local out: any = { cursor = row.cursor, live = row.live }
+		if type(row.feed) == "string" and #row.feed <= Service.FEED_BYTES and type(row.cursor) == "string" then
+			kept[kept_key(relay, session)] = { raw = row.feed, cursor = row.cursor, relay = relay }
+			out.feed = row.feed
+			out.ask = if type(row.ask) == "string" and #row.ask <= Service.ASK_BYTES then row.ask else nil
+		end
+		rows[session] = out
+	end
+	return { v = answer.v, now = answer.now, sessions = rows }
+end
+
+-- Has the host read a transcript for the host half, once for each request.
+local function fetch(cx: any, id: any, relay: Relay, read: any)
+	if type(read) ~= "table" or read.token == relay.reading then return end
+	relay.reading = read.token
+	cx.hosts:send(id, { op = "remote_read", v = Service.VERSION, session = read.session, offset = read.offset, id = read.id }, { timeout_ms = Window.READ_MS }):next(function(result: any, err: any, cx2: any)
+		local fits = err == nil and type(result) == "table" and type(result.stdout) == "string" and #result.stdout <= Service.READ_BYTES
+		cx2.hosts:send("local", { op = "remote_read_done", host = relay.key, token = read.token, result = if fits
+			then { status = result.status, timed_out = result.timed_out, stdout = result.stdout } else nil })
+	end)
+end
+
+-- One round for one host: ask it, hand the answer over, keep the next request.
+local function round(api: any, cx: any, id: any, relay: Relay, panes: { [string]: string }, every: number)
+	-- From this round's start, less half a step: the loop's steps are never
+	-- exactly STEP_MS apart.
+	local start = api.now()
+	local function finish(ms: number)
+		relay.busy_until, relay.due = 0, start + ms - Window.STEP_MS / 2
+	end
+	local function hand(cx2: any, answer: any, first: boolean?)
+		cx2.hosts:send("local", { op = "remote_sync", host = relay.key, panes = panes, answer = answer, up = id ~= nil }, { timeout_ms = Window.SEND_MS }):next(function(request: any, err: any, cx3: any)
+			relay.request = if err == nil and type(request) == "table" and type(request.sessions) == "table" then request else nil
+			-- The host half holds a feed only of a host that answered: this window
+			-- can have reloaded since.
+			for _, cursor in if relay.request ~= nil then relay.request.sessions else {} do
+				if cursor ~= "" then relay.answered = true end
+			end
+			if relay.request ~= nil and id ~= nil then fetch(cx3, id, relay, relay.request.read) end
+			local soon = first and relay.request ~= nil and id ~= nil
+			finish(if soon then 0
+				elseif id == nil then Window.OFFLINE_MS
+				elseif relay.state == "missing" or relay.state == "old" or relay.state == "tern" then Window.MISSING_MS
+				else every)
+		end)
+	end
+	relay.busy_until = start + 3 * Window.SEND_MS
+	local request = relay.request
+	if id == nil or request == nil then return hand(cx, nil, true) end
+	-- The host half names the write it holds. This window needs that write too,
+	-- for the receipts: a window that opened or reloaded since asks for it.
+	local asked: { [string]: string } = {}
+	for session, cursor in request.sessions do
+		asked[session] = cursor
+	end
+	for _, file in panes do
+		local session = Feed.session_id(file) :: string
+		local held = kept[kept_key(relay, session)]
+		if asked[session] ~= nil and (held == nil or held.cursor ~= asked[session]) then asked[session] = "" end
+	end
+	cx.hosts:send(id, { op = "remote_feed", v = Service.VERSION, sessions = asked }, { timeout_ms = Window.SEND_MS }):next(function(answer: any, err: any, cx2: any)
+		if err ~= nil then
+			local why = refused(tostring(err))
+			relay.lost += 1
+			if why ~= nil then relay.state = why elseif relay.lost >= Window.LOST then relay.state = if relay.answered then "silent" else "mute" end
+			-- Tell the host half the panes are still shown, without an answer.
+			relay.request = nil
+			return finish(if why ~= nil then Window.MISSING_MS else every)
+		end
+		hand(cx2, take(relay, answer, request.sessions))
+	end)
+end
+
+-- `asks`: false when this Tern must hold no request open (Window.start); the
+-- cards then say so.
+function Window.step(api: any, cx: any, agents: { any }, asks: boolean?)
+	local seen: { [string]: boolean } = {}
+	local shown: { [number]: Known } = {}
+	local sessions: { [string]: boolean } = {}
+	local has_local = false
+	local rows = cx.hosts:list()
+	-- A pane number that this machine lists, or a second host, names no remote
+	-- agent: whose it is cannot be told.
+	local owners: { [number]: number } = {}
+	for _, host in rows do
+		if host.kind == "local" then has_local = true end
+		for _, pane in if type(host.panes) == "table" then host.panes else {} do
+			owners[pane] = (owners[pane] or 0) + 1
+		end
+	end
+	if not has_local then return end
+	for _, host in rows do
+		if host.kind ~= "remote" or type(host.panes) ~= "table" then continue end
+		local here: { [number]: boolean } = {}
+		for _, pane in host.panes do
+			if owners[pane] == 1 then here[pane] = true end
+		end
+		local key = if type(host.address) == "string" and host.address ~= "" then host.address else tostring(host.name)
+		local relay = relays[key]
+		local panes: { [string]: string } = {}
+		local active = false
+		for _, agent in agents do
+			local file = agent.omp_session_file
+			local session = if here[agent.pane] and agent.state ~= "exited" and type(file) == "string" then Feed.session_id(file) else nil
+			if session == nil then continue end
+			if relay == nil then
+				relay = { key = key, name = tostring(host.name), state = "ready", busy_until = 0, due = 0, lost = 0, clock = RemoteClock.new(), gone = {} }
+				relays[key] = relay
+			end
+			panes[tostring(agent.pane)] = file
+			shown[agent.pane] = { relay = relay :: Relay, session = session }
+			sessions[kept_key(relay :: Relay, session)] = true
+			active = active or agent.state == "working" or agent.state == "waiting_input"
+		end
+		if relay == nil or next(panes) == nil then continue end
+		seen[key] = true
+		relay.name = tostring(host.name)
+		if asks == false then
+			relay.state = "here"
+			continue
+		end
+		local up = host.state == "connected"
+		if not up then
+			relay.state, relay.request, relay.reading = "offline", nil, nil
+		elseif relay.state == "offline" then
+			relay.state, relay.due, relay.lost, relay.busy_until = "ready", 0, 0, 0
+		end
+		local now = api.now()
+		if now >= relay.busy_until and now >= relay.due then
+			round(api, cx, if up then host.id else nil, relay, panes, if active then Window.STEP_MS else Window.IDLE_MS)
+		end
+	end
+	known = shown
+	for key in relays do
+		if not seen[key] then relays[key] = nil end
+	end
+	for key in kept do
+		if not sessions[key] then kept[key] = nil end
+	end
+end
+
+-- The loop. `agents`: the window's newest list. The phone's window half has
+-- no host half of its own to relay to.
+function Window.start(api: any, agents: () -> { any })
+	if api.runtime.os == "ios" then return end
+	-- Tern before 1.0.3 quits the window when a plugin unloads while another
+	-- one's request to a host is open, and here one often is. This event came
+	-- with 1.0.3; an older Tern raises for it.
+	local asks = pcall(api.on, "review_changed", function() end)
+	local warned = false
+	local function loop(cx: any)
+		api.timer(Window.STEP_MS, loop)
+		if cx == nil then return end
+		local ok, err = pcall(Window.step, api, cx, agents(), asks)
+		if not ok and not warned then
+			warned = true
+			api.log.warn("simul: cannot relay a remote feed", tostring(err))
+		end
+	end
+	api.timer(Window.STEP_MS, loop)
+end
+
+return Window

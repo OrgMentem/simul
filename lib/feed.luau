@@ -407,7 +407,10 @@ end
 -- `via` says how it left `held` (from 0.395.0): `message`, `free` or
 -- `composer`. `loose` is the fingerprint of the text's words alone (FEED.md
 -- §4.11; none without words, or from an older writer).
-export type Receipt = { fp: string, loose: string?, at: number, state: string, done_at: number?, via: string? }
+-- `key`: only for an omp on another host, whose times lib/remote_window.luau
+-- moves to this machine's: `at` as that omp wrote it. It names the row, as
+-- `at` does for a local one, and stays when the clocks' difference moves.
+export type Receipt = { fp: string, loose: string?, at: number, key: number?, state: string, done_at: number?, via: string? }
 local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true }
 local RECEIPT_VIAS: { [string]: boolean } = { message = true, free = true, composer = true }
 
@@ -427,7 +430,7 @@ function Feed.receipts(value: any, session: string, now: number, pane: number?):
 	for _, row in sends do
 		if type(row) == "table" and text(row.fp) and #row.fp <= 40 and string.match(row.fp, "^%d+:%x+$") ~= nil
 			and number(row.at) and text(row.state) and RECEIPT_STATES[row.state] and optional(row.done_at, number) then
-			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, done_at = row.done_at,
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, key = if number(row.key) then row.key else nil, state = row.state, done_at = row.done_at,
 				loose = if fingerprint(row.loose) then string.lower(row.loose) else nil,
 				via = if text(row.via) and RECEIPT_VIAS[row.via] then row.via else nil })
 		end
@@ -440,14 +443,14 @@ end
 -- `failed` (with omp's `error` where omp gives one) or `not_started` (omp
 -- refused it). `fp` and `at` are those of the input's receipt; `asked` is the
 -- method the command named, `method` the one omp applied.
-export type Compaction = { fp: string, at: number, asked: string?, state: string, started_at: number?, done_at: number?, method: string?, error: string? }
+export type Compaction = { fp: string, at: number, key: number?, asked: string?, state: string, started_at: number?, done_at: number?, method: string?, error: string? }
 local COMPACTION_STATES: { [string]: boolean } = {
 	waiting = true, running = true, done = true, cancelled = true, failed = true, not_started = true,
 }
 
 -- What omp did with one `/btw <question>` (FEED.md §4.13): `waiting`,
 -- `started` (omp made the topic `topic`) or `not_started` (omp refused it).
-export type SideRun = { fp: string, at: number, state: string, topic: string?, started_at: number?, qfp: string? }
+export type SideRun = { fp: string, at: number, key: number?, state: string, topic: string?, started_at: number?, qfp: string? }
 local SIDE_STATES: { [string]: boolean } = { waiting = true, started = true, not_started = true }
 
 
@@ -493,7 +496,7 @@ function Feed.compactions(value: any, session: string, now: number, pane: number
 		if type(row) == "table" and fingerprint(row.fp) and number(row.at) and text(row.state)
 			and COMPACTION_STATES[row.state] and optional(row.started_at, number) and optional(row.done_at, number) then
 			local why = if text(row.error) and row.error ~= "" then row.error else nil
-			table.insert(out, { fp = string.lower(row.fp), at = row.at,
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, key = if number(row.key) then row.key else nil,
 				asked = if legacy then "handoff" else method_name(row.asked), state = row.state,
 				started_at = row.started_at, done_at = row.done_at, method = if legacy then nil else method_name(row.method),
 				error = if why ~= nil then Progress.clip(why, 300) else nil })
@@ -512,7 +515,7 @@ function Feed.side_runs(value: any, session: string, now: number, pane: number?)
 		if type(row) == "table" and fingerprint(row.fp) and number(row.at) and text(row.state)
 			and SIDE_STATES[row.state] and optional(row.started_at, number) then
 			local topic = if text(row.topic) and row.topic ~= "" and #row.topic <= 200 then row.topic else nil
-			table.insert(out, { fp = string.lower(row.fp), at = row.at, state = row.state, topic = topic, started_at = row.started_at,
+			table.insert(out, { fp = string.lower(row.fp), at = row.at, key = if number(row.key) then row.key else nil, state = row.state, topic = topic, started_at = row.started_at,
 				qfp = if fingerprint(row.qfp) then string.lower(row.qfp) else nil })
 		end
 	end
@@ -863,6 +866,27 @@ function Feed.unstarted(pane: number): boolean
 	return spell ~= nil and spell.unstarted
 end
 
+-- omp's model roles, keybindings and role order on this machine, from the
+-- published facts by pane: each from the most recently started omp that
+-- carries it (its `bound_at`, then its session id), never the most recently
+-- written: two omps that read different keybindings at their starts would
+-- take turns otherwise. An omp on another host (`remote`, lib/remote_feed.luau)
+-- has that host's settings and does not count.
+function Feed.machine_settings(panes: { [any]: any }, now: number): (any, any, any)
+	local roles: any, keys: any, cycle: any = nil, nil, nil
+	local roles_rank, keys_rank, cycle_rank = "", "", ""
+	for _, facts in panes do
+		local feed = facts.feed
+		if Feed.fresh(feed, now) and type(feed.bound_at) == "number" and feed.remote ~= true then
+			local rank = string.format("%020.3f", feed.bound_at) .. tostring(feed.session_id)
+			if feed.roles ~= nil and rank > roles_rank then roles, roles_rank = feed.roles, rank end
+			if feed.keys ~= nil and rank > keys_rank then keys, keys_rank = feed.keys, rank end
+			if feed.cycle ~= nil and rank > cycle_rank then cycle, cycle_rank = feed.cycle, rank end
+		end
+	end
+	return roles, keys, cycle
+end
+
 function Feed.new(io: IO)
 	local entries: { [string]: Entry } = {}
 	local reader = {}
@@ -1005,7 +1029,9 @@ function Feed.new(io: IO)
 		return nil, nil
 	end
 
-	function reader:poll(paths: { string }, now: number)
+	-- `ready`: whether a look at the process of `path` can answer now (nil: any
+	-- can); one that cannot must not use up the minute until the next.
+	function reader:poll(paths: { string }, now: number, ready: ((path: string) -> boolean)?)
 		clock = now
 		restore(now)
 		local present: { [string]: boolean } = {}
@@ -1017,6 +1043,7 @@ function Feed.new(io: IO)
 			local entry = load(path, now)
 			entry.active = true
 			if not restore_ok or not entry.candidate or (entry.checked ~= nil and now - entry.checked < 60) then continue end
+			if ready ~= nil and not ready(path) then continue end
 			-- The last answer holds while this check runs (Feed.LIVE_S).
 			entry.checked = now
 			local pid = entry.candidate.pid

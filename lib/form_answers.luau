@@ -1095,8 +1095,12 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 				ch.text = if type(saved.text) == "string" then saved.text else nil
 			else
 				-- Answers an earlier Simul saved as whole values: take only what
-				-- they add to the pane, and untick nothing.
+				-- they add to the pane, and untick only an option you changed.
 				saved = edit
+				for n, on in if field.kind == "many" and type(edit.touched) == "table" and type(edit.picks) == "table" then edit.touched else {} do
+					local at = tonumber(n)
+					if on == true and at ~= nil and entry.pane.picks[at] and table.find(edit.picks, at) == nil then ch.picks[at] = false end
+				end
 				for _, i in if type(edit.picks) == "table" then edit.picks else {} do
 					if field.options[i] ~= nil and not entry.pane.picks[i] then ch.picks[i] = true end
 				end

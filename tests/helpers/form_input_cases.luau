@@ -808,7 +808,7 @@ function Cases.run(R)
 		FA.show(roster.forms[101], Model.by_pane(roster.list.agents, 101))
 		roster = R.init(H.cx, copy(H.block.save(roster)))
 		R.adopt(roster, copy(asked), os.time())
-		check("nor does a tap in that look lose them", roster.forms[101] ~= nil and roster.forms[101].fields[1].edit.picks[2])
+		check("nor does a tap in that look lose them", roster.forms[101] ~= nil and roster.forms[101].fields[1].ch.picks[2])
 
 		-- An answer ends an edit of a sent message that did not start.
 		local deck = copy(choice)

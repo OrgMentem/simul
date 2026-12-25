@@ -506,6 +506,13 @@ do
 	local ago = { pane = 5, state = "waiting_input", omp_session = "s", since = 1, dialog = Ask.dialog(open({})) } :: any
 	FormAnswers.restore(upgraded, old, { agents = { ago } } :: any, function() return ago end, function() return false end)
 	check("changes: an old saved answer adds its ticks, not a cut Other", upgraded[5] ~= nil and after(upgraded[5], open({})) == "c/f0/o1", upgraded[5] ~= nil and after(upgraded[5], open({})) or "no store")
+	local untick = { { pane = 5, key = old[1].key, session = "s", since = 1, tab = 1,
+		edits = { { f = 1, picks = {}, other = false, own = "", text = "", notes = {}, touched = { ["1"] = true } } } } }
+	local kept: { [number]: FormAnswers.State } = {}
+	local two = { pane = 5, state = "waiting_input", omp_session = "s", since = 1, dialog = Ask.dialog(open({ 1, 3 })) } :: any
+	FormAnswers.restore(kept, untick, { agents = { two } } :: any, function() return two end, function() return false end)
+	check("changes: an old saved answer unticks only the option you changed", kept[5] ~= nil and after(kept[5], open({ 1, 3 })) == "c/f0/o0",
+		if kept[5] ~= nil then after(kept[5], open({ 1, 3 })) else "no store")
 	-- Mixed halves of a reload: an old roster's target, and an old window's read of this one.
 	local _, status = Ask.converge(open({}), { tabs = { "" }, fields = { { t = 1, j = 1, f = 0, kind = "many", multi = true, picks = {}, own = "", text = "", notes = {}, labels = {} } } }, { submitted = false })
 	check("changes: an old roster's whole fields are refused", status == "refused", status)

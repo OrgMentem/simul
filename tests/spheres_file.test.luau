@@ -730,6 +730,8 @@ do
 	-- New project stops only on a link issue.
 	check("a linked child's bad list is a problem of the file, not a link issue", view.link_issue == nil
 		and #view.reg.problems == 1 and problem.code == "unknown_list" and problem.at == "/spheres/1/deny")
+	local seeded = Store.view(w.io, { J.decode('{"name":"x","projects_folder":"~/x"}') }, HOME)
+	check("a pending seed keeps the problem", seeded.pending.x == true and #seeded.reg.problems == 1)
 end
 
 do

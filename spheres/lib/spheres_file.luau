@@ -498,6 +498,7 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 				local merged, added = Store.seed(tree, entries, home)
 				if #added > 0 then
 					view.reg = Spheres.read(J.encode(merged), home)
+					for _, problem in (if view.effective_text and graph then graph.bad else nil) or {} do table.insert(view.reg.problems, problem) end
 					for _, name in added do
 						view.pending[name] = true
 					end

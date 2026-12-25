@@ -2929,10 +2929,20 @@ local function run_background(asked: boolean)
 	end
 	-- A closed window the numbers miss (quick, a key past them after a reload)
 	-- while the closed sessions hold one of its sessions, which only its answer
-	-- can close.
-	for _, key in require("./lib/recent_closed").windows() do
-		if not open[key] and not table.find(args, key, 6) then
+	-- can close, or the stored look has a row of it, which only its answer can
+	-- drop.
+	local function probe(key: any)
+		if type(key) == "string" and not open[key] and not table.find(args, key, 6) then
 			table.insert(args, key)
+		end
+	end
+	for _, key in require("./lib/recent_closed").windows() do
+		probe(key)
+	end
+	local ok_stored, stored = pcall(tern.kv.get, BACKGROUND_KEY)
+	if ok_stored and type(stored) == "table" and type(stored.panes) == "table" then
+		for _, row in stored.panes do
+			if type(row) == "table" then probe(row.window) end
 		end
 	end
 	background_busy = true
@@ -3032,7 +3042,10 @@ local function run_background(asked: boolean)
 					-- change, not the last answer): 0.
 					local stale = row.stale or Proc.background_read[row.window] or 0
 					local closed_at = if ok_shut and type(shut) == "table" then shut[key] else nil
-					if type(closed_at) == "number" and closed_at >= stale then continue end
+					-- With no answer's time, a mark from before the value was written
+					-- says nothing: that look still stored the row.
+					local since_at = if stale > 0 then stale elseif type(raw.at) == "number" then raw.at else 0
+					if type(closed_at) == "number" and closed_at >= since_at then continue end
 					found[key] = { window = row.window, title = row.title, cwd = row.cwd, file = row.file, working = row.working,
 						since = row.since, seen = row.seen, needs = row.needs, stale = stale }
 					since[pane] = background_since[pane]

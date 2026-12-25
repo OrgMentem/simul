@@ -999,6 +999,17 @@ local function forget_console(draft: C.Draft)
 	end
 end
 
+-- The mark of a console's or a password's text ends once no such text is left:
+-- an empty field with no edit to undo, no row, no text that can come back to
+-- it, and no send on its way. In doubt it stays.
+function Reply.lapse(draft: C.Draft)
+	if draft.private and draft.buf.text == "" and draft.buf.undo == nil and draft.buf.redo == nil and not draft.secret
+		and draft.flights == nil and draft.resend == nil and draft.asked == nil and draft.sent_console == nil and draft.before_field == nil
+		and draft.doubt == nil and not IN_FLIGHT[draft.state] then
+		draft.private = nil
+	end
+end
+
 -- Applies an ack to its draft: sending, queued, confirming, sent (the draft
 -- clears), not_sent, not_delivered, unconfirmed (the text stays; no retry).
 -- A steer or follow-up that omp holds (queued, confirming) leaves the field
@@ -1057,6 +1068,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			-- the send: the ack again (as after a reload) finds no draft and
 			-- leaves the field's new text alone.
 			draft.sent_text, draft.id, draft.asked = nil, nil, nil
+			Reply.lapse(draft)
 		end
 	elseif status == "not_delivered" then
 		restore(draft, released)
@@ -1446,8 +1458,8 @@ function Reply.bind_console(draft: C.Draft, shown: string?, before: string, was:
 	draft.asked = if next(asked) ~= nil then asked else nil
 	-- Attachments alone are for nothing: they go as a reply, or nowhere.
 	draft.console = if id ~= nil and Reply.has_words(draft) then { id = id, text = draft.buf.text } else nil
-	-- The field held or may hold a console's text: from here on no notice
-	-- repeats this draft's words.
+	-- The field held or may hold a console's text: until none of it is left
+	-- (`Reply.lapse`), no notice repeats this draft's words.
 	if shown ~= nil or id ~= nil then draft.private = true end
 end
 

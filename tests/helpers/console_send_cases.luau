@@ -263,6 +263,40 @@ local function undone(R)
 		check(name, sends(r) == case[3], sends(r) .. " / " .. r.ui.drafts["101"].buf.text)
 	end
 
+	-- With the answer gone and none of its text left, your next words are your
+	-- own again: a notice says them, and a summary takes them as its focus.
+	for name, case in {
+		["after the answer went"] = { function(r)
+			key(r, { name = "z", meta = true })
+			r.outbox = {}
+			R.send(r, 101, nil, nil)
+			check("the answer went", sends(r) == "answer:hunter2", sends(r))
+			R.absorb(r, r.outbox[1].id, { status = "done", gen = "window", at = os.time() })
+		end, "go on" },
+		["after × "] = { function(r)
+			key(r, { name = "z", meta = true })
+			Reply.clear(r.ui.drafts["101"])
+		end, "go on" },
+		["wiped, but one undo away"] = { function() end, "your text" },
+		["in a row"] = { function(r)
+			key(r, { name = "z", meta = true })
+			Reply.set_aside(r.ui.drafts["101"], "question:1")
+		end, "your text" },
+		["an answer still on its way"] = { function(r)
+			key(r, { name = "z", meta = true })
+			R.send(r, 101, nil, nil)
+		end, "your text" },
+	} do
+		local r = field(true)
+		case[1](r)
+		R.adopt(r, list_with(nil), os.time())
+		r.ui.editing = 101
+		type_text(r, "go on")
+		local draft = r.ui.drafts["101"]
+		local told = Reply.lost("go on", "the agent is closed", draft)
+		check("your next words, " .. name, told == "Not sent, the agent is closed: " .. case[2], told)
+	end
+
 	-- A reply whose words stand in a console's text stays a reply.
 	do
 		local r = R.init(H.cx, nil)

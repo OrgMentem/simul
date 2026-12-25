@@ -1840,7 +1840,7 @@ export type Draft = {
 	-- The field's text that a notice said did not go (not saved).
 	told: string?,
 	-- The field was edited for a console, or held a form's password: no notice
-	-- repeats this draft's words any more (lib/reply.luau `Reply.lost`).
+	-- repeats this draft's words (`Reply.lost`) until `Reply.lapse`.
 	private: boolean?,
 	-- The field's earlier texts that were for a console, each to its console, for
 	-- an undo (not saved).

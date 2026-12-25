@@ -58,6 +58,9 @@ describe("paths of a tool call", () => {
 		const near = "/w/dev/pub/b";
 		expect(paths("lsp", { action: "symbols", file: "../b/x.ts" })).toEqual([`${near}/x.ts`]);
 		expect(paths("lsp", { action: "diagnostics", file: "../b/**/*.ts" })).toEqual([`tree ${near}`]);
+		expect(paths("lsp", { action: "diagnostics", file: "a.ts;../b/x.ts" })).toEqual([`tree ${CWD}/a.ts`, `tree ${near}/x.ts`]);
+		expect(paths("lsp", { action: "diagnostics", file: "a.ts;../b/**/*.ts" })).toEqual([`tree ${CWD}/a.ts`, `tree ${near}`]);
+		expect(paths("tts", { text: "hi", output_path: "../b/say.wav" })).toEqual([`${near}/say.wav`]);
 		expect(paths("lsp", { action: "rename_file", file: "x.ts", new_name: "../b/y.ts" })).toEqual([`${CWD}/x.ts`, `${near}/y.ts`]);
 		expect(paths("lsp", { action: "rename", file: "x.ts", new_name: "other" })).toEqual([`${CWD}/x.ts`]);
 		expect(paths("lsp", { action: "symbols", file: "*", query: "name" })).toEqual([]);

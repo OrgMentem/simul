@@ -394,8 +394,8 @@ export function toolPaths(tool: string, input: unknown, cwd: string, env: PathsE
 		// its path (omp `resolveToCwd`); their other strings are searched as a custom tool's are.
 		switch (tool) {
 			case "lsp":
-				// `diagnostics` takes a glob; `*` is the workspace and names no file.
-				if (a.file !== "*") one(a.file, opts("lsp.file", { tree: a.action === "diagnostics", shallowGlob: true }));
+				// `diagnostics` takes a glob or a `;` list; `*` is the workspace and names no file.
+				if (a.file !== "*") one(a.file, opts("lsp.file", { tree: a.action === "diagnostics", list: a.action === "diagnostics", shallowGlob: true }));
 				// A bare `new_name` stays beside `file`; for a symbol rename it is no path.
 				if (a.action === "rename_file" && typeof a.new_name === "string" && /[\\/]/.test(a.new_name)) one(a.new_name, opts("lsp.new_name", {}));
 				walk();
@@ -412,6 +412,7 @@ export function toolPaths(tool: string, input: unknown, cwd: string, env: PathsE
 				if (Array.isArray(a.input)) for (const image of a.input) one(image?.path, opts("generate_image.input", {}));
 				walk();
 				break;
+			case "tts": one(a.output_path, opts("tts.output_path", {})); walk(); break;
 			case "read":
 				each(a.path, opts("read.path", { list: true, selectors: true, query: true, members: true }));
 				break;

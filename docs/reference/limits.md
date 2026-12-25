@@ -208,7 +208,8 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - In a shell command, the extension checks existing absolute or `~` paths other than `/`. It also recognises `$HOME` and `${HOME}`.
 - The extension cannot see paths that a shell script, `eval` or an MCP server reads internally.
 - An absolute or home-relative path in the input to a custom tool or an MCP tool can count as a touch.
-- `lsp`, `debug` and image generation check the files that they name. A relative path in their other input, such as a program argument, does not count.
+- `lsp`, `debug` and image generation check the files that they name. A relative path in their other input, such as a program argument, does not count. A `file://` address in an `lsp` request payload does not count.
+- An `lsp` call for the workspace (`*`) names no folder. It does not add the denies of the sphere folders below the session folder, as a search does.
 - Text you paste does not count as a touch.
 - A path outside every sphere changes what the session can use only if a
   project entry with a deny holds it, or if a search tool searches a folder

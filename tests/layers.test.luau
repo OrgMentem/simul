@@ -692,7 +692,7 @@ do
 	a.bits = { { text = "first", kind = "branch" }, { text = "second", kind = "branch", tone = "bad" }, { text = "plain", kind = "nonsense" } }
 	raw.dirs["/work/b"] = { bits = { { text = "review", kind = "pr" } }, weight = 3 }
 	local run = { kind = "draft", key = "explain", prompt_from = "run" }
-	a.tap = run
+	a.tap, a.title = run, "3 open tickets"
 	raw.dirs["/work/b"].tap = { kind = "refresh" }
 	raw.actions = { run }
 	a.actions = { { kind = "draft", prompt_from = "run" }, run }
@@ -726,6 +726,8 @@ do
 	local folder = p.dirs["/work/a"]
 	check("v2: a folder and item keep their tap without adding a button", folder.tap.key == "explain" and folder.tap.prompt_from == "run"
 		and folder.items[1].tap.path == "/work/a/issue" and folder.items[1].tap.title == "Read issue" and #folder.actions == 1)
+	check("v2: with a tap, the facts' tooltip is the folder's title and what the tap does",
+		(string.find(col.cells["/work/a"].title, "^3 open tickets · ")) ~= nil and folder.tap.title == col.cells["/work/a"].title, col.cells["/work/a"].title)
 	check("v2: a refresh tap has a default tooltip", p.dirs["/work/b"].tap.title == "Ask the layer again")
 	check("v2: invalid taps do not remove the lines", folder.items[2].tap == nil and folder.items[3].tap == nil)
 	local blank = folder.items[6]

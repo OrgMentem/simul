@@ -71,7 +71,7 @@ Write one JSON object to standard output and exit with status `0` to give Simul 
 | `dirs.*.bits[].kind` | No | In versions 2 and 3, use `branch`, `dirty`, `push`, `pr`, `issue` or `age` to give the fact the same look as that built-in fact. Simul ignores other names. |
 | `dirs.*.bits[].solo` | No | In versions 2 and 3, use `true` to keep a fact on its own in a project header. Use this for a name or a long label. |
 | `dirs.*.weight` | No | In versions 2 and 3, use a whole number from 0 to 3. Cards by layer can sort heavier lines first. Bars sort by value. Without a valid weight, the strongest tone sets it: `bad` 3, `warn` 2, `accent` 1, otherwise 0. |
-| `dirs.*.title` | No | The tooltip for the folder's facts, up to 200 characters. The default combines the label and facts. |
+| `dirs.*.title` | No | The tooltip for the folder's facts, up to 200 characters. The default combines the label and facts. If the folder has a `tap`, what the tap does follows it, and shows alone without a `title`. |
 | `dirs.*.quiet` | No | Use `true` if the facts need no look now. In cards by layer, quiet folders share one line. The default is `false`. |
 | `forge` | No | Counts by folder for paths in the request's `forge` list: `pr` for open pull requests and `is` for open issues. Each count must be a number from 0 to below `1e9`. Simul rounds counts down. Its own counts take precedence. Provider counts do not supply links. |
 
@@ -116,7 +116,7 @@ Set `wants` in the describe answer to read facts that Simul already has. Simul a
 | `past` | For folders with past omp sessions, `sessions` is their count. `last_at` gives the newest session's time in epoch seconds, and `last_title` gives its title, up to 120 characters. |
 | `carded` | `true` if any Simul pane shows a project card from an agent or session in this folder. `false` if no pane shows the card or only Discovery adds the folder. Every folder in `dirs` has an entry. |
 | `spheres` | The sphere's display name. Simul omits folders in **Other**. If panes give different names, Simul uses the name from the lowest pane number that supplies one. |
-| `checks` | `total` tokens that a new agent starts with. `shared` counts tokens common to projects, `above` counts tokens from parent folders and `own` counts tokens from this folder. `failing` counts failed checks, including the start budget when on. `at` gives the time of the check in epoch seconds. Simul omits folders without a completed check. |
+| `checks` | `total` tokens that a new agent starts with. `shared` counts tokens common to projects, `above` counts tokens from parent folders and `own` counts tokens from this folder. `failing` counts failed checks, including the start budget when on. `at` gives the time of the check in epoch seconds. Simul omits a folder if it has no completed check, if its last check failed or while Simul checks it again. |
 
 Asking for `checks` does not start a check. Open the project page or turn on **Health** or **Context** to ask for one.
 When context changes, Simul can run the provider again. A change to context alone waits until at least 30 seconds after the last run.
@@ -172,7 +172,7 @@ Answer:
 - `manual` lists files you leave for someone else to update. Simul shows the file, `todo`, the provider and `why` under **You change after**.
 - Set `holds` to `true` if you need a `prepare` call. Otherwise, use `false`.
 - Set `refuse` to a reason if the folder move cannot go ahead. Simul shows the reason and disables the button that starts the folder move. Use `null` if you have no objection.
-- If the call fails or times out, Simul shows **Did not answer** with the provider's name under **You change after**. This row does not stop the folder move.
+- If the call fails or times out, Simul shows the provider's name and `did not answer` under **You change after**, for example `Tracker did not answer`. This row does not stop the folder move.
 
 ### Prepare
 
@@ -289,7 +289,7 @@ Make `prepare`, `apply` and `release` idempotent: Simul can repeat an unanswered
 - Use absolute or `~/` paths for `file`, with at most 1,024 bytes per path. Simul expands `~/` and compares canonical paths. Except for `undo`, limit display text to 200 characters.
 - Keep the answer within 1 MiB. Simul rejects excess rows, duplicates and files that it did not ask you to change in `apply`.
 - Simul allows 8 seconds total for describe and plan, with up to four programs at once. It allows 10 seconds for `prepare`, 30 for `apply` and 10 for `release` per provider.
-- Do not leave background processes running after you answer. Simul ends the program's process group at the deadline.
+- Do not leave background processes running after you answer. Simul ends the program's process group when the program exits or at the deadline.
 - Approval covers the provider program's real path and file hash, the changes and edits, the manual rows, the hold and refusal, and the chezmoi rows. If these change during the final recheck, Simul asks for a new review.
 - Simul runs each phase from the program's real path that it checked when it made the plan. It checks the file hash before and after each call. If the program changes during a call, the call fails. Simul does not run a replacement program, even to release a hold.
-- If two providers claim the same file, neither updates it. The same rule applies if Simul also plans to update the file. The sheet puts the conflict under **You change after**.
+- If two providers claim the same file, neither updates it. The same rule applies if Simul also plans to update the file. If Kit needs Simul's change to that file, Simul refuses the folder move. The sheet puts the conflict under **You change after**.

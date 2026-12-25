@@ -31,7 +31,7 @@ export function discoverPrograms(): LayerProgram[] {
 	for (const name of names.sort((a, b) => cmp(a.name, b.name))) {
 		const id = name.name.split(".", 1)[0];
 		// Match the host: a symlink reserves its ID even if its target is unusable.
-		if (name.isDirectory() || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id) || /^(?:agents|git|forge|run|repos|history)$/.test(id) || reserved.has(id)) continue;
+		if (name.isDirectory() || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id) || /^(?:agents|git|forge|health|context|run|repos|history)$/.test(id) || reserved.has(id)) continue;
 		reserved.add(id);
 		const entry = path.join(dir, name.name);
 		try {

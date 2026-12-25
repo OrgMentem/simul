@@ -301,7 +301,7 @@ case "$*" in
 	for i in 1 2 3 4 5 6; do printf '? untracked%s\n' "$i"; done
 	;;
 'log -1 --format=%ct%x09%s') printf '1720000000\tA subject\twith tabs\n' ;;
-'log --format=%h%x09%s -n 8 @{upstream}..HEAD')
+'log --format=%h%x09%s -n 8 @{upstream}..HEAD --')
 	if [ "${GIT_TEST_FAIL:-0}" = 1 ]; then printf 'deadbee\tPartial output\n'; exit 1; fi
 	for i in 9 8 7 6 5 4 3 2; do printf 'abc000%s\tCommit %s\n' "$i" "$i"; done
 	;;
@@ -325,6 +325,44 @@ jq -e --arg d "$direct" '.git[$d] | .a == 9 and (.f | length) == 8 and (has("c")
 out=$(GIT_TEST_AHEAD=0 git_run)
 jq -e --arg d "$direct" '.git[$d] | .a == 0 and (has("c") | not)' >/dev/null <<<"$out"
 echo 'ok   git details: subject, ordered paths and commits, with no list on a failed or unnecessary upstream read'
+# A branch with no upstream counts the commits that no remote's branch has; one
+# whose upstream is gone, a detached HEAD, and a repository with no remote none.
+(
+	set -e
+	export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+	p="$tmp/push"
+	mkdir "$p"
+	git init -q --bare -b main "$p/o.git"
+	git init -q -b main "$p/r"
+	save() { git -C "$1" commit -q --allow-empty -m "$2"; }
+	save "$p/r" base
+	facts() { printf '%s\n' "$1" "$p/r" | sort -u | sh tools/layers.sh 1 0 | jq -c --arg d "$1" '.git[$d] | [.a, [.c[]?.s]]'; }
+	want() { [ "$2" = "$3" ] || { echo "FAIL $1: $2"; exit 1; }; }
+	want 'no remote' "$(facts "$p/r")" '[0,[]]'
+	git -C "$p/r" remote add origin "$p/o.git"
+	want 'a remote that has nothing' "$(facts "$p/r")" '[1,["base"]]'
+	git -C "$p/r" push -q origin main
+	want 'pushed without an upstream' "$(facts "$p/r")" '[0,[]]'
+	git -C "$p/r" switch -q -c topic
+	: >"$p/r/head"; git -C "$p/r" add head # a file that Git could take for HEAD
+	save "$p/r" one; save "$p/r" two
+	want 'a branch never pushed' "$(facts "$p/r")" '[2,["two","one"]]'
+	git -C "$p/r" worktree add -q --detach "$p/d" topic
+	want 'a detached HEAD' "$(facts "$p/d")" '[0,[]]'
+	git -C "$p/r" push -q -u origin topic
+	save "$p/r" three
+	want 'an upstream' "$(facts "$p/r")" '[1,["three"]]'
+	git -C "$p/r" update-ref -d refs/remotes/origin/topic
+	want 'an upstream that is gone' "$(facts "$p/r")" '[0,[]]'
+	git clone -q --single-branch -b main "$p/o.git" "$p/s"
+	git -C "$p/s" switch -q -c new
+	save "$p/s" new
+	want 'a single-branch clone' "$(facts "$p/s")" '[0,[]]'
+	git clone -q --bare "$p/o.git" "$p/b.git"
+	git -C "$p/b.git" worktree add -q "$p/bw" main
+	want 'a worktree of a bare clone' "$(facts "$p/bw")" '[0,[]]'
+) || exit 1
+echo 'ok   commits to push on a branch with no upstream'
 # A name beyond ASCII is shown as written; one that would break a row stays
 # quoted. A name that is not UTF-8 (only the index can hold it on macOS) comes
 # with U+FFFD, under any locale.

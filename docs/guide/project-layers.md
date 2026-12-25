@@ -121,7 +121,10 @@ Git block.
   letters. Green marks additions, renames and copies. The warning colour
   marks changes, red marks deletions and conflicts, and untracked files use
   muted text. A file opens in Tern's editor when available.
-- **Commits to push** lists up to eight commit identifiers and subjects.
+- **Commits to push** lists up to eight commit identifiers and subjects. On a
+  branch with no upstream, these are the commits that no remote branch has. Simul
+  counts none if the upstream is set but gone, or if Git does not track every
+  branch of the remote, as in a bare or single-branch clone.
   **Last commit** shows the last subject. The count of remaining files or
   commits opens the Git block.
 

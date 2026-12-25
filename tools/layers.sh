@@ -588,6 +588,17 @@ if [ "$want_git" = 1 ]; then
 		a=0
 		if [ -n "$ab" ]; then
 			a=${ab%% *}; a=${a#+}
+			range='@{upstream}..HEAD'
+		elif ! printf '%s\n' "$s" | LC_ALL=C grep -q '^# branch\.head (detached)$' &&
+			[ -z "$(rgit -C "$d" config --get-all "branch.$b.merge" 2>/dev/null)" ] &&
+			[ -n "$(rgit -C "$d" config --get-regexp '^remote\..*\.fetch$' '^\+?refs/heads/\*:refs/remotes/' 2>/dev/null)" ]; then
+			# A branch never pushed: the commits that no remote's branch
+			# holds. Not when an upstream is set but gone: a branch merged by a
+			# squash and deleted there would show commits that are not to push.
+			# Only where Git keeps every branch of a remote in refs/remotes: a
+			# bare or a single-branch clone cannot tell what is pushed.
+			range='HEAD --not --remotes'
+			a=$(rgit -C "$d" rev-list --count $range -- 2>/dev/null) || a=0
 		fi
 		# Paths are as written (core.quotePath=false); Git still quotes one with
 		# a tab, a line break, a quote or a backslash, which keeps the rows
@@ -619,7 +630,7 @@ if [ "$want_git" = 1 ]; then
 		case $last in
 			*"$tab"?*) printf '%s\t%s\n' "$d" "${last#*"$tab"}" >>"$tmp/git.subjects" ;;
 		esac
-		if [ "$a" -gt 0 ] && commits=$(rgit -C "$d" log --format='%h%x09%s' -n 8 '@{upstream}..HEAD' 2>/dev/null); then
+		if [ "$a" -gt 0 ] && commits=$(rgit -C "$d" log --format='%h%x09%s' -n 8 $range -- 2>/dev/null); then
 			printf '%s\n' "$commits" | while IFS= read -r commit; do
 				case $commit in *"$tab"*) printf '%s\t%s\n' "$d" "$commit" ;; esac
 			done >>"$tmp/git.commits"

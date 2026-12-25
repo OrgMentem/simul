@@ -940,6 +940,9 @@ do
 	check("the crew header's entries are acts the roster runs, its header the lead's title", wellformed(crew) and crew[1].header == "agent 31")
 	local away = table.clone(lead)
 	away.window = "2"
+	local parked = table.clone(away)
+	parked.window, parked.state = nil, "parked"
+	check("a parked agent is not offered Files, whose focus would unpark it", string.find(table.concat(ids(Menus.agent(parked, "agents", NOW) or {}), " "), "files-agent", 1, true) == nil)
 	check("another window's agent has no pane here to follow in Files", string.find(table.concat(ids(Menus.agent(away, "agents", NOW) or {}), " "), "files-agent", 1, true) == nil)
 	local tab = Menus.agent(lead, "agents", NOW, nil, nil, nil, nil, nil, nil, true) or {}
 	check("a member's tab: its own menu without the crew's snooze",

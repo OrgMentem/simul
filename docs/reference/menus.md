@@ -78,7 +78,7 @@ act on one agent of the crew. They appear only in the menu of its tab.
 | **Run** | Lists the project's [commands](../guide/run-commands.md#run-from-a-header-menu). Active runs offer **Stop**, and runs with a URL also offer **Open**. An agent's menu uses its project's folder. |
 | **Open terminal here** | Open and focus a shell tab in the item's folder. If the folder no longer exists, Simul shows an error. |
 | **Open in git block** | Open the repository in Tern's git block. This works when the **Git** chip is off or the repository has no changes. |
-| **Show in Files pane** | Open the agent's folder in Tern's file tree. This also works outside a repository. |
+| **Show in Files pane** | Open the agent's folder in Tern's file tree. This also works outside a repository. A parked agent does not have it. |
 
 The folder actions need a known folder. **Open in git block** and
 **Show in Files pane** also need an absolute path.

@@ -632,6 +632,15 @@ do
 	saved, placed, list = step(agents, saved, 101)
 	check("a report the lead took stays taken after you prompt the lead", placed[2].lane == "idle")
 	check("so the crew of a working lead and its reported worker works", list.crews[1] ~= nil and list.crews[1].lane == "working")
+	-- The worker's omp ends (hibernated, quit): a transcript read has no
+	-- automatic report among the hands and does not know the turn's request.
+	local live_hands, live_env = agents[2].hands, agents[2].prompt_env
+	for _, env in { live_env, envelope("f1", 1, false, "rep1") } do
+		agents[2].hands, agents[2].prompt_env = {}, env
+		saved, placed = step(agents, saved, 105)
+		check("a taken report stays taken when the worker's feed ends", placed[2].lane == "idle" and saved.turns["2"].reported == "r9" and agents[2].reported == "r9")
+	end
+	agents[2].hands, agents[2].prompt_env = live_hands, live_env
 	-- The lead's next request starts a new worker turn; that turn ends
 	-- without a reply, the lead is idle, and the worker needs you again.
 	agents[1].hands = { { to = 2, at = 110, id = "fix", expects_reply = true } }

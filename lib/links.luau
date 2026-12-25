@@ -318,6 +318,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 			if res == nil and a.prompt_sender then
 				local receiver = agents[a.prompt_sender]
 				local want, known = request(a)
+				if a.reported ~= nil then res = { lane = "idle" } end
 				for _, hand in a.hands or {} do
 					if hand.to ~= a.prompt_sender then continue end
 					-- Kept in the ledger, so also where this list lacks the sender
@@ -654,18 +655,26 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	-- two places differs by milliseconds (a transcript read or a feed replay
 	-- takes the prompt entry's time, the live feed its clock at omp's
 	-- message_end): a flip must not drop the mark (2026-12-11: a worker's
-	-- report its lead took went back to needs you). The mark still names a
-	-- hand of this turn's own `hands`, which each turn's start clears.
+	-- report its lead took went back to needs you).
 	for pane, a in agents do
 		a.reported, a.reported_to = nil, nil
 		local sender, started = a.prompt_sender, a.turn_started
 		if sender == nil or started == nil then continue end
 		local want, known = request(a)
-		if not known then continue end
 		local prev, receiver = old[tostring(pane)], agents[sender]
 		local kept = if type(prev) == "table" and type(prev.started) == "number" and math.abs(prev.started - started) < L.SAME_TURN
 			then prev.reported else nil
 		local kept_to = if kept ~= nil then prev.reported_to else nil
+		-- Once the feed has gone (a hibernated or quit omp), a transcript read
+		-- has no automatic report among the hands and does not know the
+		-- request: the mark set while the feed lived stands.
+		local listed = false
+		for _, hand in a.hands or {} do listed = listed or hand.id == kept end
+		if kept ~= nil and not (known and listed) then
+			a.reported, a.reported_to = kept, kept_to
+			turns[tostring(pane)].reported, turns[tostring(pane)].reported_to = kept, kept_to
+		end
+		if not known then continue end
 		for _, hand in a.hands or {} do
 			if hand.id ~= nil and hand.to == sender and reports_on(hand, want)
 				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then

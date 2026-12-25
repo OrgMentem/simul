@@ -822,4 +822,85 @@ do
 	check("a command with a tab is refused", Runs.parse("make\tx") == nil)
 end
 
+-- The folders' files, read outside the render -------------------------------------
+
+-- A render that makes a file call waits with the whole window when the mount
+-- hangs: this api has no `fs` at all, and its process answers when the test says so.
+do
+	local runs: { any } = {}
+	local api = {
+		runtime = { os = "macos" },
+		kv = { get = function(): any return nil end },
+		json = { encode = function(): string return "" end, decode = io({}).decode },
+		process = { run = function(argv: { string }, opts: any, done: any)
+			local folders, from = {}, table.find(argv, "sh") :: number
+			for i = from + 1, #argv do table.insert(folders, argv[i]) end
+			table.insert(runs, { folders = folders, opts = opts, done = done })
+		end },
+	}
+	local clock = 5000
+	getfenv(RunLayer.look).tern = api
+	getfenv(RunLayer.look).os = { time = function() return clock end }
+	RunLayer.set({}, {}, {})
+	local function pkg(name: string): string
+		local text = '{"scripts":{"' .. name .. '":"x"}}'
+		return "f " .. #text .. " package.json\n" .. text .. "e\n"
+	end
+	local function buttons(cwd: string): string return labels((RunLayer.commands(cwd))) end
+
+	check("files: a folder not read yet shows no commands", RunLayer.fact("/w/a", clock, false, "main") == nil and buttons("/w/b") == "")
+	check("files: the page says so", select(2, RunLayer.commands("/w/a")) == false)
+	RunLayer.look()
+	check("files: one process reads every folder, with a limit and off the mount",
+		#runs == 1 and table.concat(runs[1].folders, " ") == "/w/a /w/b" and runs[1].opts.timeout_ms == RunLayer.READ_MS and runs[1].opts.cwd == "/")
+	RunLayer.commands("/w/c")
+	clock += 50
+	RunLayer.look()
+	check("files: no second process while one hangs", #runs == 1)
+	runs[1].done({ status = 0, stdout = pkg("dev") .. "e\n" })
+	local told = RunLayer.look()
+	check("files: a folder asked for meanwhile is read next", #runs == 2 and table.concat(runs[2].folders, " ") == "/w/c")
+	runs[2].done({ status = 0, stdout = "e\n" })
+	check("files: the answer shows at the next tick", told and buttons("/w/a") == "dev"
+		and select(2, RunLayer.commands("/w/b")) == true)
+	RunLayer.look()
+	check("files: then nothing new", RunLayer.look() == false)
+
+	local function round(out: string, status: number?): string
+		clock += 61
+		for _, cwd in { "/w/a", "/w/b", "/w/c" } do RunLayer.commands(cwd) end
+		RunLayer.look()
+		local run = runs[#runs]
+		run.done({ status = status or 0, stdout = out })
+		return table.concat(run.folders, " ")
+	end
+	local before = #runs
+	clock += 5
+	RunLayer.commands("/w/a")
+	RunLayer.look()
+	check("files: not again within a minute", #runs == before)
+	check("files: a folder that hangs keeps its commands", round('f 99 package.json\n{"scr', -1) == "/w/a /w/b /w/c" and buttons("/w/a") == "dev")
+	check("files: it goes last, and the others are read at once", (function()
+		clock += 1
+		for _, cwd in { "/w/a", "/w/b", "/w/c" } do RunLayer.commands(cwd) end
+		RunLayer.look()
+		runs[#runs].done({ status = 0, stdout = pkg("b") .. pkg("c") })
+		return table.concat(runs[#runs].folders, " ") == "/w/b /w/c" and buttons("/w/b") == "b" and buttons("/w/c") == "c"
+	end)())
+	round(pkg("b") .. pkg("c"), -1)
+	clock += 61
+	RunLayer.commands("/w/a")
+	RunLayer.look()
+	runs[#runs].done({ status = 0, stdout = "e\n" })
+	RunLayer.look()
+	check("files: a folder that is gone has no commands", runs[#runs].folders[1] == "/w/a" and buttons("/w/a") == "")
+	api.process.run = function() error("no process") end
+	clock += 61
+	RunLayer.commands("/w/b")
+	RunLayer.look()
+	check("files: a process that does not start keeps the commands", buttons("/w/b") == "b")
+	getfenv(RunLayer.look).tern, getfenv(RunLayer.look).os = nil, os
+	RunLayer.set({}, {}, {})
+end
+
 T.done()

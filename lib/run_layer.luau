@@ -32,12 +32,13 @@ RunLayer.ROW = 3
 -- on its side (402 px high) shows about 8.
 RunLayer.MENU_ROWS = 8
 RunLayer.DETECT_S = 60 -- a folder's files are read again after this
+RunLayer.READ_MS = 5000 -- the limit for one read of the folders
 RunLayer.LABEL_MAX = 40
 
 export type Cmd = { key: string, label: string, cmd: string, yours: boolean, also: { string }? }
 export type Run = C.Run & { window: string }
 
--- What detection reads (tern.fs and tern.json, or a test's fake).
+-- What detection reads: the files `RunLayer.refresh` got, or a test's fake.
 export type Io = {
 	read: (path: string) -> string?,
 	exists: (path: string) -> boolean,
@@ -182,28 +183,106 @@ local state = {
 	own = {} :: { [string]: any },
 	pins = nil :: { [string]: { string } }?,
 	pins_text = "" :: string, -- your pins, as JSON, as read last
-	detected = {} :: { [string]: { at: number, cmds: { Cmd } } },
+	detected = {} :: { [string]: Found },
+	reading = false, -- `refresh` waits for its child process
+	found = false, -- it changed a folder's commands since the last `look`
 }
 
--- Tests and the fixture replace these.
-RunLayer.io = nil :: Io?
+-- A folder's commands as read last (`cmds`; nil before the first answer),
+-- when a read began last, how many reads in a row stopped at this folder,
+-- and whether a view asked for it since.
+type Found = { cmds: { Cmd }?, at: number?, failed: number, asked: boolean }
+
+-- The fixture replaces this.
 RunLayer.fixture = nil :: ((cwd: string) -> { Cmd }?)?
 
-local function io(): Io
-	if RunLayer.io ~= nil then return RunLayer.io end
-	local real: Io = {
-		read = function(path: string): string?
-			local ok, text = pcall(function() return tern.fs.read(path, 262144) end)
-			return if ok and type(text) == "string" then text else nil
-		end,
-		exists = function(path: string): boolean
-			local ok, yes = pcall(function() return tern.fs.exists(path) end)
-			return ok and yes == true
-		end,
-		decode = function(text: string): any return tern.json.decode(text) end,
-	}
-	RunLayer.io = real
-	return real
+-- Prints, for each folder argument, `f BYTES NAME` and the content of each
+-- file that detection reads or looks for (a lock file's content stays out),
+-- then `e`: a folder without its `e` was not read to the end.
+RunLayer.READER = [==[
+LC_ALL=C; export LC_ALL
+for d in "$@"; do
+	for f in mkdocs.yml zensical.toml docs/requirements.txt requirements.txt requirements-docs.txt pyproject.toml \
+		package.json pnpm-lock.yaml bun.lock bun.lockb yarn.lock justfile Justfile .justfile; do
+		[ -f "$d/$f" ] || continue
+		case $f in
+			pnpm-lock.yaml|bun.lock|bun.lockb|yarn.lock) t= ;;
+			*) t=$(head -c 262144 "$d/$f" 2>/dev/null; printf x); t=${t%x} ;;
+		esac
+		printf 'f %s %s\n%s' "${#t}" "$f" "$t"
+	done
+	printf 'e\n'
+done
+]==]
+
+-- The files of each folder that READER read to the end, in its order.
+function RunLayer.files(out: string): { { [string]: string } }
+	local folders: { { [string]: string } } = {}
+	local files: { [string]: string } = {}
+	local at = 1
+	while true do
+		if string.sub(out, at, at + 1) == "e\n" then
+			table.insert(folders, files)
+			files, at = {}, at + 2
+			continue
+		end
+		local _, stop, bytes, name = string.find(out, "^f (%d+) ([^\n]+)\n", at)
+		if stop == nil then return folders end
+		local last = stop + (tonumber(bytes) :: number)
+		if last > #out then return folders end
+		files[name :: string] = string.sub(out, stop + 1, last)
+		at = last + 1
+	end
+end
+
+-- Reads the files of the folders that a view asked for, each at most once in
+-- DETECT_S. Never in a render: a file call on a network or ovnfs mount can
+-- wait without limit, and the whole Tern window waits with it. One child
+-- process reads them all under a limit. A folder that stops it keeps its last
+-- commands, goes to the end of the next read and is tried less often.
+function RunLayer.refresh(api: any, now: number)
+	if state.reading then return end
+	local due: { string } = {}
+	for cwd, hit in state.detected do
+		local wait = RunLayer.DETECT_S * 2 ^ math.min(hit.failed, 3)
+		if hit.asked and (hit.at == nil or now - hit.at >= wait or now < hit.at) then table.insert(due, cwd) end
+	end
+	if #due == 0 then return end
+	table.sort(due, function(x: string, y: string): boolean
+		local fx, fy = state.detected[x].failed, state.detected[y].failed
+		return if fx ~= fy then fx < fy else x < y
+	end)
+	local hits: { Found } = {}
+	for i, cwd in due do
+		hits[i] = state.detected[cwd]
+		hits[i].at, hits[i].asked = now, false
+	end
+	local argv = { "/bin/sh", "-c", RunLayer.READER, "sh" }
+	table.move(due, 1, #due, #argv + 1, argv)
+	state.reading = true
+	local started = pcall(require("./deadline").run, api, argv, { timeout_ms = RunLayer.READ_MS, cwd = "/" }, function(result: any)
+		state.reading = false
+		local read = RunLayer.files(if type(result.stdout) == "string" then result.stdout else "")
+		for i, files in read do
+			local cwd, hit = due[i], hits[i]
+			if hit == nil then break end
+			local cmds = RunLayer.detect(cwd, {
+				read = function(path: string): string? return files[string.sub(path, #cwd + 2)] end,
+				exists = function(path: string): boolean return files[string.sub(path, #cwd + 2)] ~= nil end,
+				decode = function(text: string): any return api.json.decode(text) end,
+			})
+			hit.failed = 0
+			if hit.cmds == nil or not require("./kv").equal(hit.cmds, cmds) then
+				hit.cmds, state.found = cmds, true
+			end
+		end
+		-- The folder it stopped at; those behind it are due again at once.
+		for i = #read + 1, #due do
+			if i == #read + 1 then hits[i].failed += 1 else hits[i].at = nil end
+			hits[i].asked = true
+		end
+	end)
+	if not started then state.reading = false end
 end
 
 -- Your pins (kv `run_pins_v1`) as read last. Only the windows write them:
@@ -260,6 +339,8 @@ function RunLayer.look(): boolean
 		end
 	end
 	if read_pins() then changed = true end
+	if state.found then state.found, changed = false, true end
+	RunLayer.refresh(tern, os.time())
 	return changed
 end
 
@@ -269,17 +350,20 @@ function RunLayer.set(runs: { Run }, own: { [string]: any }?, pin: { [string]: {
 	state.detected = {}
 end
 
-function RunLayer.commands(cwd: string, now: number): { Cmd }
+-- Your commands and the folder's as read last, and whether it was read yet.
+-- Runs in renders: it only asks (`RunLayer.refresh`).
+function RunLayer.commands(cwd: string): ({ Cmd }, boolean)
 	local found: { Cmd }? = if RunLayer.fixture ~= nil then RunLayer.fixture(cwd) else nil
 	if found == nil then
 		local hit = state.detected[cwd]
-		if hit == nil or now - hit.at >= RunLayer.DETECT_S or now < hit.at then
-			hit = { at = now, cmds = RunLayer.detect(cwd, io()) }
+		if hit == nil then
+			hit = { failed = 0, asked = true }
 			state.detected[cwd] = hit
 		end
+		hit.asked = true
 		found = hit.cmds
 	end
-	return RunLayer.merge(state.own[cwd], found :: { Cmd })
+	return RunLayer.merge(state.own[cwd], found or {}), found ~= nil
 end
 
 -- The run of `cwd`'s command `key` that `window` started (each window
@@ -349,7 +433,7 @@ end
 -- holds `commands`, so the buttons show (nil: they do).
 function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?, commands: boolean?): any?
 	local LayerAct = require("./layer_act")
-	local cmds = RunLayer.commands(cwd, now)
+	local cmds = RunLayer.commands(cwd)
 	local runs: { Run } = {}
 	for _, r in state.runs do
 		if r.cwd == cwd and r.window == window then table.insert(runs, r) end
@@ -453,7 +537,7 @@ function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolea
 	local function clip(s: string): string
 		return if #s > RunLayer.LABEL_MAX then string.sub(s, 1, RunLayer.LABEL_MAX - 1) .. "…" else s
 	end
-	local cmds = RunLayer.commands(cwd, now)
+	local cmds = RunLayer.commands(cwd)
 	local going: { Run } = {}
 	for _, r in state.runs do
 		if r.cwd == cwd and r.window == window and live(r) then table.insert(going, r) end
@@ -577,7 +661,8 @@ local function pin_op(op: string, cwd: string, key: string, on: boolean?, hooks:
 end
 
 local function command(cwd: string, key: string): Cmd?
-	for _, c in RunLayer.commands(cwd, os.time()) do
+	local cmds = RunLayer.commands(cwd)
+	for _, c in cmds do
 		if c.key == key then return c end
 	end
 	return nil
@@ -643,7 +728,7 @@ function RunLayer.page_card(cwd: string, h: any): any
 	local U = require("./ui")
 	local LayerAct = require("./layer_act")
 	local canon = require("./probe").canon
-	local cmds = RunLayer.commands(cwd, h.now)
+	local cmds, known = RunLayer.commands(cwd)
 	local mine = pins()[cwd] or {}
 	local shown = RunLayer.shown(cmds, mine)
 	local order: { Cmd } = table.clone(shown)
@@ -685,7 +770,11 @@ function RunLayer.page_card(cwd: string, h: any): any
 		if c.yours then table.insert(right, h.button("forget", "Forget", "run-page=forget" .. arg, nil, "x")) end
 		table.insert(rows, h.setting("c" .. tostring(i), c.label, hint, right))
 	end
-	if #cmds == 0 then table.insert(rows, U.text("ar-pg-m", "No command yet. Add one, or add a package.json, justfile or mkdocs.yml.", "none")) end
+	if not known then
+		table.insert(rows, U.text("ar-pg-m", "Simul has not read this folder's files yet.", "none"))
+	elseif #cmds == 0 then
+		table.insert(rows, U.text("ar-pg-m", "No command yet. Add one, or add a package.json, justfile or mkdocs.yml.", "none"))
+	end
 	return h.block("run", "Commands", rows, { h.button("add", "Add", "run-page=add||" .. cwd, nil, "plus") })
 end
 

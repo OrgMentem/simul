@@ -1,0 +1,3 @@
+-- For tests/run_layer_reader.test.sh: `-a reader` or `-a wrapper`.
+local what = ...
+print(if what == "wrapper" then require("../../lib/deadline").WRAPPER else require("../../lib/run_layer").READER)

@@ -180,13 +180,28 @@ do
 		opened(w)
 		project = nil
 		PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side", "/u", fail)
+		-- Seen once where it opened, before you act.
+		tick(w.cx)
+		table.clear(failed)
 		act()
 		project = "side"
 		for _ = 1, PS.LOOKS + 5 do tick(w.cx) end
 		local want = if what == "target" then "move 300 20 false" else ""
 		check("late move, " .. what .. ": " .. (if want == "" then "nothing moves" else "it still moves"),
 			table.concat(w.calls, "|") == want and #timers == 0, table.concat(w.calls, "|"))
+		check("late move, " .. what .. ": the log has the reason only when nothing moved", #failed == (if want == "" then 1 else 0), table.concat(failed, "|"))
 	end
+	-- Tern lists the new pane late.
+	w = window({ { id = 10, name = "tern-plugins", host = 1 }, { id = 20, name = "side", host = 1 } })
+	project = nil
+	table.clear(failed)
+	PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side", "/u", fail)
+	project = "side"
+	tick(w.cx); tick(w.cx)
+	check("a pane that is not listed yet does not end the wait", #w.calls == 0 and #timers == 1 and #failed == 0)
+	opened(w)
+	tick(w.cx)
+	check("and moves once it is listed", table.concat(w.calls, "|") == "move 300 20 false" and #timers == 0, table.concat(w.calls, "|"))
 	table.clear(failed)
 	w = window({ { id = 10, name = "tern-plugins", host = 1 } })
 	opened(w)

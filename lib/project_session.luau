@@ -72,17 +72,17 @@ function ProjectSession.named(list: { Row }, project: string, host: number?): nu
 	return best
 end
 
--- The session that holds `pane`; nil when the window does not list it, or
--- when it has the focus: a tab does not go away from under your hands.
-local function session_of(cx: any, pane: number): number?
+-- The session that holds `pane`, nil while the window does not list it; and
+-- whether the pane has the focus.
+local function session_of(cx: any, pane: number): (number?, boolean)
 	for _, row in cx.session:panes() do
-		if row.pane == pane and row.focused ~= true then
+		if row.pane == pane then
 			for _, info in cx.session:sessions() do
-				if row.tab ~= nil and table.find(info.tabs, row.tab) then return info.id end
+				if row.tab ~= nil and table.find(info.tabs, row.tab) then return info.id, row.focused == true end
 			end
 		end
 	end
-	return nil
+	return nil, false
 end
 
 -- The blocks of session `id` other than `pane`.
@@ -160,30 +160,38 @@ end
 ProjectSession.FIRST_MS, ProjectSession.LOOK_MS, ProjectSession.LOOKS = 100, 500, 20
 
 function ProjectSession.move_known(timer: any, cx: any, pane: number, look: (cx: any) -> string?, cwd: string, home: string?,
-	failed: (why: string) -> (), wait: { left: number, from: number, host: number? }?): (boolean, string?)
-	if wait ~= nil then
-		local ok, at = pcall(session_of, cx, pane)
-		if not ok or at ~= wait.from then return false, "it is not where it opened, or you are in it" end
-	end
-	local project = look(cx)
-	if project ~= nil and (wait == nil or cx.sessions:current().host == wait.host) then
-		local ok, moved, why = pcall(ProjectSession.move, cx, pane, project, cwd, home, if wait then wait.from else nil)
-		if ok and moved == true then return true, nil end
-		local reason = tostring(if ok then why else moved)
-		failed(reason)
-		return false, reason
-	end
-	local current = cx.sessions:current()
-	local next_wait = if wait then { left = wait.left - 1, from = wait.from, host = wait.host }
-		else { left = ProjectSession.LOOKS, from = current.id, host = current.host }
-	if next_wait.left < 0 then
-		local why = if project == nil then "its folder did not answer" else "the window shows another host"
+	failed: (why: string) -> (), wait: { left: number, from: number, host: number?, seen: boolean }?): (boolean, string?)
+	local function stop(why: string): (boolean, string?)
 		failed(why)
 		return false, why
 	end
+	local listed = true
+	if wait ~= nil then
+		local ok, at, focused = pcall(session_of, cx, pane)
+		-- Tern can list a new pane late.
+		listed = ok and at ~= nil
+		if not listed and wait.seen then return stop("it is gone") end
+		if listed and at ~= wait.from then return stop("it is in another session now") end
+		-- A tab does not go away from under your hands.
+		if listed and focused then return stop("you are in it") end
+	end
+	local project = look(cx)
+	local current = cx.sessions:current()
+	if project ~= nil and listed and (wait == nil or current.host == wait.host) then
+		local ok, moved, why = pcall(ProjectSession.move, cx, pane, project, cwd, home, if wait then wait.from else nil)
+		if ok and moved == true then return true, nil end
+		return stop(tostring(if ok then why else moved))
+	end
+	local left = if wait then wait.left - 1 else ProjectSession.LOOKS
+	if left < 0 then
+		return stop(if project == nil then "its folder did not answer" elseif not listed then "the window does not list it"
+			else "the window shows another host")
+	end
+	local again = { left = left, from = if wait then wait.from else current.id, host = if wait then wait.host else current.host,
+		seen = wait ~= nil and (wait.seen or listed) }
 	timer(if wait then ProjectSession.LOOK_MS else ProjectSession.FIRST_MS, function(late: any)
 		if late == nil then return failed("no window to move it in") end
-		ProjectSession.move_known(timer, late, pane, look, cwd, home, failed, next_wait)
+		ProjectSession.move_known(timer, late, pane, look, cwd, home, failed, again)
 	end)
 	return true, nil
 end

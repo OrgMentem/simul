@@ -5,7 +5,6 @@ local Model = require("./kit_model")
 local J = require("./ojson")
 local Spheres = require("./spheres")
 local Store = require("./spheres_file")
-local Text = require("./textedit")
 local U = require("./view_ui")
 
 local Setup = {}

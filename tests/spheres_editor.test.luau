@@ -175,7 +175,7 @@ check("a typed path is used as typed", (function()
 	TextEdit.set(sheet.filter, "/srv/x")
 	return B.resolve(ctx, sheet).cwd == "/srv/x"
 end)())
-check("the home folder and / are never a projects folder", B.valid_path("~") == nil and B.valid_path("/") == nil and B.valid_path("~/@x/../y") == nil and B.valid_path("~/code/") == "~/code")
+check("the home folder and / are never a projects folder", Store.valid_folder("~", B.home()) == nil and Store.valid_folder("/", B.home()) == nil and Store.valid_folder("~/@x/../y", B.home()) == nil and Store.valid_folder("~/code/", B.home()) == "~/code")
 
 -- Settings opens Edit spheres, with a separate prompt and no per-sphere
 -- controls. The existing last-used choice is still the new-project default.

@@ -1690,17 +1690,4 @@ function Spheres.display_names(facts: ProjectFacts, reg: SpheresFile, home: stri
 	return if name then { name } else {}
 end
 
--- Focus writes retain only the fields in the Focus format.
-function Spheres.focus_write(text: string?, kind: string, value: any, at: number, by: string): string
-	local raw, out = Spheres.focus_file(text), J.obj()
-	J.set(out, "version", J.num(2))
-	for _, key in { "mode", "modes", "looks", "spheres" } do
-		local v = if key == kind then value elseif key ~= "spheres" then J.get(raw, key) else nil
-		if v ~= nil then J.set(out, key, v) end
-	end
-	J.set(out, "at", J.num(at))
-	J.set(out, "by", by)
-	return J.encode(out)
-end
-
 return Spheres

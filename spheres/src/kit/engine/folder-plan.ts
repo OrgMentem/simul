@@ -7,7 +7,7 @@ import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, ki
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
-import { absolute, accessList, attributes, equal, evidence, exists, KitRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under, type AccessEntry } from "./disk";
+import { absolute, accessList, attributes, equal, evidence, exists, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under, type AccessEntry } from "./disk";
 import { linkedEntries, linkFolder } from "../../paths";
 import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";

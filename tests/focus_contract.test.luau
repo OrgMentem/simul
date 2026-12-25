@@ -55,11 +55,6 @@ for _, case in cases("focus") do
 				check("focus card: " .. name .. " #" .. i, shown == J.get(card, "expect"))
 			end
 		end
-		local write = J.get(query, "write")
-		if J.is_obj(write) then
-			local out = Spheres.focus_write(input, J.get(write, "kind"), J.get(write, "value"), J.number(J.get(write, "at")), J.get(write, "by"))
-			check("focus write: " .. name, J.equal(J.decode(out), J.get(write, "expect")), out)
-		end
 	end
 end
 

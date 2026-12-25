@@ -490,7 +490,6 @@ end
 -- move; a hit in a past commit says that editing the file cannot remove it.
 function G.secret_rows(st, secrets, button)
 	local rows = {}
-	local root = st.model.kit_folder
 	for i, secret in secrets or {} do
 		local where = secret.path .. " · line " .. tostring(secret.line)
 			.. (if secret.commit then " · " .. secret.commit else "")

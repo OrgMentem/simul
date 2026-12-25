@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
 import { files, isUnder, linkTarget } from "../paths.ts";
-import { type Change, type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, markerAt, markerName, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile, text, markerRefusal, stateDir } from "./common.ts";
+import { type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, markerAt, markerName, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile, text, markerRefusal, stateDir } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { projectedRelays } from "./search.ts";

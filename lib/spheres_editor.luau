@@ -137,10 +137,6 @@ local function projects_folder_of(d: Spheres.Sphere): string?
 	return d.projects_folder
 end
 
-function B.valid_path(text: string): (string?, string?)
-	return Store.valid_folder(text, B.home())
-end
-
 -- Known projects ------------------------------------------------------------------------
 
 -- The projects Simul knows (agents and Tern sessions), by folder.

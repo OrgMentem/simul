@@ -185,7 +185,7 @@ _Avoid_: integration, plugin, provider (only for the programs you install)
 **Run** (a run):
 A command that Simul started for you from the Run layer: a shell in the
 project's folder, parked in Tern's deck, that Simul keeps track of until
-you close it or start the same command there again. A command is what you can run; a run is one start of it.
+you close it or, after it ended, run its command there again. A command is what you can run; a run is one start of it.
 _Avoid_: process, job (omp's background jobs), task (omp's tool), service
 
 **Fact**:
@@ -266,7 +266,7 @@ _Avoid_: repo (a project need not be one), workspace, directory
 **Discovery**:
 The setting for which folders Simul shows as projects besides those where
 agents ran: repositories active in the last 7 or 30 days, or none.
-A sphere can choose its own: none, Git repositories, or each folder directly
+While the setting is on, a sphere can choose its own: none, Git repositories, or each folder directly
 in its projects folder at any age.
 _Avoid_: repository cards (the old row's name), autodiscovery, scan
 
@@ -287,10 +287,10 @@ and Undo takes it back.
 _Avoid_: place, assign, file, move folder (that is the disk)
 
 **Folder move**:
-Moving a project's folder on disk with `omp mv`, with its sessions. Every
-button that does it says "Move folder" ("Move folder to …", "Move folder when
-it finishes"); Undo cannot
-take it back.
+Moving a project's folder on disk with `omp mv`, with its sessions. The
+button that opens its review says "Move folder" ("Move folder to …", "Move
+folder when it finishes"). The review names both folders, and its button
+starts the move. Undo cannot take it back.
 _Avoid_: move (alone), relocate, rename
 
 **Bundle**:

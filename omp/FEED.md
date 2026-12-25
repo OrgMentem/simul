@@ -430,7 +430,7 @@ turn's plan, not this turn's progress.
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
 | `cache.reset` | S? | `"compaction"` or `"model"` after a compaction, or while the model differs from the cached request's (a switch back clears it; a compaction meanwhile stays); `"miss"` after a confirmed refresh miss without a cache write, also through a later compaction. | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
-| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100: omp 19.5.1 reports more than 100 after a large tool result, so the writer clamps it to 0..100, and a reader takes a `context` with a `percent` above 100 as absent). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. The watcher never reads `getContextUsage()` itself: that call can be costly on a long session, so an unchanged tick reads no usage. From 0.395.0 omp's compaction marker (a `message_start` of a custom message with `customType` `idle-compaction-marker`, any `trigger`; §4.12) also refreshes usage through the same coalesced write: omp 19.5.1 sends it after a `/shake`, a `/compact shake` or `/compact spotlight` and an idle compaction that changed the history. `context.at` (T) is when the writer read the usage. A reader takes a feed with `context.at` as the source and omp's meter only without it. | the window's context meter |
+| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100: omp 19.5.1 reports more than 100 after a large tool result, so the writer clamps it to 0..100, and a reader takes a `context` with a `percent` above 100 as absent). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. The watcher never reads `getContextUsage()` itself: that call can be costly on a long session, so an unchanged tick reads no usage. From 0.395.0 omp's compaction marker (a `message_start` of a custom message with `customType` `idle-compaction-marker`, any `trigger`; §4.12) also refreshes usage through the same coalesced write: omp 19.5.1 sends it after a `/shake`, a `/compact shake` or `/compact spotlight` and an idle compaction that changed the history. `context.at` (T) is when the writer first read this usage (a later read of the same values keeps it, so it is no proof of life: use `updated_at`). A reader takes a feed with `context.at` as the source and omp's meter only without it. | the window's context meter |
 
 The settings live in omp under `contextIndicators`: `warningPercent`,
 `warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
@@ -443,8 +443,9 @@ Writers on older omp builds emit `thresholds: null`; older writers omit it.
 The reader accepts either, keeps the percentage/window/model displays, uses
 explicit meter steps of `1/1` and a neutral role that suppresses renderer
 warning colours even at 100%, and adds no context warning marks or counts.
-Malformed present steps, like any other bad field in it, make the whole `context`
-read as absent; the rest of the feed still holds.
+Malformed present steps, or a bad `tokens`, `window` or `percent`, make the whole
+`context` read as absent. A bad `at` alone reads as absent. The rest of the feed
+still holds.
 Tern-managed omp 18.22.0 did not supply these steps. An installed omp that
 exposes resolved thresholds supplies them; editing the source checkout
 alone does not update the installed omp.
@@ -726,7 +727,8 @@ holds such a run. Simul uses `loose` only when no `fp` matches and the text it
 sent can hold an emoticon.
 
 Simul matches a send by `fp` and an `at` later than the newest receipt that the
-feed held when Simul took the send (the send's own second when it read no feed).
+feed held when Simul took the send. When it read no feed, `at` must be later than
+one second before the send.
 Simul claims each matching receipt only once.
 
 - `held`: omp has the text in its queue or is about to take it. The receipt
@@ -1060,8 +1062,8 @@ This example uses a fictional session.
 3. **BTW side questions** (`/btw`): omp keeps them in
    `<session>/btw-history/entry-*.json`; the roster keeps reading those files
    (lib/btw.luau). Extensions get no BTW event.
-4. **Subagents that had no turn since the extension bound**, and the result
-   `.md` files of subagents: not listed. A subagent from before gets its row at
+4. **Subagents from before the extension bound that had no turn since**, and the
+   result `.md` files of subagents: not listed. Such a subagent gets its row at
    its next turn, or at once when it binds again during one.
 5. **Streaming text**: `message_update` is not observed on purpose; `turn.say`
    comes at each `message_end`. The transcript has no streaming text either.

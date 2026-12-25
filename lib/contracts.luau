@@ -294,13 +294,13 @@ end
 
 -- What kv `classifier_v1` holds after a classifier call, from what it held
 -- (`prev`): returns the value and whether to write it. `kind` nil is an
--- answer: the failure is cleared. `skipped` is the script's pause after an
--- earlier failure (it never asked omp): it records nothing, so the failure
+-- answer: the failure is cleared. `skipped` is the classifier's rest after an
+-- earlier failure (omp was not asked): it records nothing, so the failure
 -- that set the pause keeps its text and its time. Any other kind is a
 -- failure; `at` (when this failure began) stays when the same kind, text and
--- model failed before. `pause_until` is the end of the pause the script
--- started with this failure (its marker), nil when it started none (no omp, a
--- state folder it cannot write, a model error): it is stored as given, so a
+-- model failed before. `pause_until` is the end of the rest that
+-- this failure started (lib/gateway.luau), nil when it started none (a timeout
+-- before the last of its row, a refused request or model, a bad answer): it is stored as given, so a
 -- failure that comes back after a pause ended and starts a new one replaces
 -- the old end. `recheck` marks the failure of the second request that a
 -- merged pick asks for: the first answer stood, so no turn was left to the
@@ -415,10 +415,10 @@ Contracts.LAYER_CHOICES_KEY = "layer_choices_v1"
 
 -- A window half's paused hooks, as Tern's `budget` events told it (a block
 -- hears no such event): `{ schema, gen, hook, paused_until, at }`, the hook
--- of the longest pause and when (`os.time()`) that pause ends. The roster
+-- of the pause written last and when (`os.time()`) the longest pause ends. The roster
 -- reloads no plugin while its home window's hooks are paused
--- (`Model.revive_hold`). Written on a pause that ends later than the one
--- stored, never on a resume. Writer: that window.
+-- (`Model.revive_hold`). Written on a pause that ends later than those
+-- this window half saw and on every `load` pause, never on a resume. Writer: that window.
 function Contracts.pause_key(window_key: string?): string
 	return "roster_pause_v1:" .. Contracts.window_name(window_key)
 end
@@ -524,9 +524,8 @@ Contracts.LIMIT = {
 	option = 80,
 	answers = 8, -- a dialog review's rows
 	answer = 200, -- one review row's answer, or a question's name
-	full_text = 65536, -- the open card's whole message
+	full_text = 65536, -- bytes: the open card's whole message
 	posts = 8, -- of each kind (a message's text, an `out://` write): the posts of a turn an asking card shows above the text it asked with (the newest kept)
-	list_bytes = 4194304, -- bounded file-backed roster list
 	out_records = 20,
 	out_bytes = 8192,
 	-- The room a pick that waited on a dialog keeps free in the outbox beside
@@ -573,10 +572,10 @@ Contracts.LIMIT = {
 	project_key = 1024, -- bytes in a canonical project name in the settings
 	display_name = 80, -- Unicode code points in a project display name
 	logo_path = LogoImage.PATH_BYTES,
-	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
+	roster_blocks = 2, -- one per window; a third block shows `One Simul per window`
 	past = 10, -- past sessions per project directory: the last closed one and the nine before it
 	past_head = 4096, -- bytes read from the start of a session file for its title (omp's picker reads as many)
-	past_bytes = 49152, -- the host's `past` value in tern.kv, encoded
+	past_bytes = 49152, -- the host's `past` value in its store file (lib/store.luau), encoded
 	-- A session explorer's summaries (lib/past.luau SUMMARY_SCRIPT), per session file:
 	summary_tail = 262144, -- bytes read from the end (the last reply and the end time)
 	summary_tail_max = 4194304, -- the longest tail read, when a shorter one holds no reply
@@ -585,7 +584,7 @@ Contracts.LIMIT = {
 	summary_files = 40, -- files edited or written, listed
 	summary_keep = 40, -- summaries kept in memory beyond the ones an open explorer shows
 	places = 32, -- Tern sessions whose project a window remembers and lists
-	place_path = 1024, -- a session project's directory
+	place_path = 1024, -- bytes: a session project's directory
 	revive_tries = 3, -- reloads of the plugin for one stale list (Model.revive_next)
 	folded = 64, -- folded project cards a roster remembers
 	background = 20, -- agents in the sessions of closed windows that a list carries
@@ -600,7 +599,7 @@ Contracts.TIME = {
 	heartbeat_s = 10, -- the summary is rewritten at least this often
 	list_stale_s = 30, -- a list with no newer beat shows `not updating` and turns actions off
 	summary_stale_s = 60, -- an older summary drops out of the other-window note
-	write_min_ms = 1000, -- at most one list write per second
+	write_min_ms = 1000, -- at most one list write per second, except after an act of yours and for a roster that just opened
 	action_expiry_s = 600,
 	receipt_poll_ms = 500,
 	settle_ms = 1000, -- a held text with no fresh feed waits this long at omp's prompt (roster.luau `send_stopped`)
@@ -831,8 +830,8 @@ local function option_words(v: string): string
 end
 
 -- The options of a pick (`answer` choice or several): strings with words,
--- in option_words's form, each once, at most LIMIT.options of at most
--- LIMIT.option characters; nil for any other answer, or when fewer than two
+-- in option_words's form, each once, at most LIMIT.request_options of at
+-- most LIMIT.request_option characters; nil for any other answer, or when fewer than two
 -- are left.
 function Contracts.request_options(v: any, answer: RequestAnswer?): { string }?
 	if (answer ~= "choice" and answer ~= "several") or type(v) ~= "table" then
@@ -1011,7 +1010,7 @@ export type Dialog = { question: string, options: { string }, live: Live?, tree:
 -- and answers; `text`: what omp's own field holds; `more`: options the list
 -- left out (LIMIT.options). `form`: an omp 18.18 HTML form (lib/ask.luau),
 -- whose question step shows `fields` (the shown tab's, at most
--- LIMIT.options) in place of `options`; its taps change the form in the
+-- LIMIT.fields) in place of `options`; its taps change the form in the
 -- pane, and `submit` (Next or Submit) moves on. `all`: omp 19's ask card,
 -- which has no tabs: `fields` holds every field of the form, in order.
 -- `deck`: omp 19.4's swipe deck (lib/ask.luau `read_deck`), its card on top
@@ -1673,7 +1672,8 @@ export type Dispatch = {
 	-- none has `text_fp` (omp changed an emoticon).
 	loose_fp: string?,
 	-- When omp got its newest submission before this record was made (0:
-	-- none; nil: no receipts then): the send's receipt comes after it
+	-- none; a second before the send when it read no feed; nil: a record of
+	-- an older Simul): the send's receipt comes after it
 	-- (FEED.md §4.11).
 	floor: number?,
 	-- The `at` of the receipt it claimed, so a later send of the same text
@@ -2721,7 +2721,7 @@ function Contracts.read_pins(raw: any): { [string]: boolean }
 	end)
 end
 
--- Primary folders: an absolute path of at most LIMIT.logo_path characters.
+-- Primary folders: an absolute path of at most LIMIT.logo_path bytes.
 function Contracts.read_primary(raw: any): { [string]: string }
 	return read_marks(raw, function(value: any): any?
 		return if type(value) == "string" and string.sub(value, 1, 1) == "/" and #value <= Contracts.LIMIT.logo_path then value else nil
@@ -3185,9 +3185,9 @@ export type ViewCtx = {
 -- `cx:frame({ { "reveal", path, "nearest" | "start" } })` needs DOT paths of
 -- keyed nodes; slash paths do nothing and still return success (wave 0). Tern
 -- applies one reveal per frame (the roster sends them one per tick). The keys:
--- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
--- > a<pane>; the projects view: main > app > body > projects > c<k> (a
--- column) > p<i> > new (the plus's hidden editor) | r<n> (a session being
+-- main > app (class ar-app) > note | row (the one row) | body > lanes > a | b >
+-- <lane> > body > inner > a<pane>; the projects view: main > app > body >
+-- projects > inner > c<k> (a column) > p<i> > new (the plus's hidden editor) | r<n> (a session being
 -- resumed) | a<pane> | past (the last past session, with its `N older`
 -- button) (a card open in place has the key of its line, `a<pane>`, in the
 -- same parent).

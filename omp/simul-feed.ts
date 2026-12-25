@@ -6619,7 +6619,7 @@ export default function simulFeed(pi: FeedApi) {
 	// runs when Simul's kv file changed, and every CREW_RESCAN ticks (a
 	// child feed that was missing then); one look runs at a time. A look that
 	// cannot finish (the kv file unreadable, the omp working) runs again on the
-	// next tick, so a working omp hears the change when its turn ends, and a
+	// next tick when the kv file changed, else CREW_RESCAN ticks on, so a working omp hears the change when its turn ends, and a
 	// leave and a join before then cancel out. Notes go to an idle omp only:
 	// they show at once and start no turn. omp checks for a running turn after
 	// a short await of its own; a turn that starts inside it takes the note as

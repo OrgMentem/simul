@@ -2375,7 +2375,7 @@ local STARTED: { [string]: boolean } = { running = true, done = true, failed = t
 -- §4.12), so a /compact typed in the pane with another method is not it.
 -- A side question's runs match by its question's fingerprint (`qfp`, FEED.md
 -- §4.13) when any run that could be the send's has one (writers from
--- 0.393.0); else, as a compaction's, by time, not by text. omp turns a typed
+-- 0.395.0); else, as a compaction's, by time, not by text. omp turns a typed
 -- emoticon into an emoji before its input hook, so when no `qfp` is the
 -- send's, a run whose input has its words (`worded`, as a receipt's
 -- `loose`) and whose question no other send asks is, unless runs of two

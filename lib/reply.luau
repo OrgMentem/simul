@@ -1003,8 +1003,10 @@ end
 -- an empty field with no edit to undo, no row, no text that can come back to
 -- it, and no send on its way. In doubt it stays.
 function Reply.lapse(draft: C.Draft)
-	if draft.private and draft.buf.text == "" and draft.buf.undo == nil and draft.buf.redo == nil and not draft.secret
-		and draft.flights == nil and draft.resend == nil and draft.asked == nil and draft.sent_console == nil and draft.before_field == nil
+	if not draft.private or draft.buf.text ~= "" or draft.buf.undo ~= nil or draft.buf.redo ~= nil then return end
+	-- No undo is left to bring one of these back.
+	draft.asked = nil
+	if not draft.secret and draft.flights == nil and draft.resend == nil and draft.sent_console == nil and draft.before_field == nil
 		and draft.doubt == nil and not IN_FLIGHT[draft.state] then
 		draft.private = nil
 	end

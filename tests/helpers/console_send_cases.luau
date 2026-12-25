@@ -277,6 +277,14 @@ local function undone(R)
 			key(r, { name = "z", meta = true })
 			Reply.clear(r.ui.drafts["101"])
 		end, "go on" },
+		["after a message of your own went"] = { function(r)
+			R.adopt(r, list_with(nil), os.time())
+			r.ui.editing = 101
+			type_text(r, "try again")
+			r.outbox = {}
+			R.send(r, 101, nil, nil)
+			R.absorb(r, r.outbox[1].id, { status = "done", gen = "window", at = os.time() })
+		end, "go on" },
 		["wiped, but one undo away"] = { function() end, "your text" },
 		["in a row"] = { function(r)
 			key(r, { name = "z", meta = true })

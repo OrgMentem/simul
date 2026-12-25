@@ -3,10 +3,13 @@
 local C = require("./contracts")
 local Kv = require("./kv")
 local Primary = require("./primary")
+local Feed = require("./feed")
 local L = { GRACE = 60, KEEP = 86400, SAME_TURN = 1 }
 -- `delivered`: the sender's receipt says the receiver's turn took it (Hand.delivered).
 -- `moved`: Links.move carried the edge to a pane an agent moved to.
-export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean?, moved: boolean? }
+-- `from_session`, `to_session`: the omp sessions that had the message.
+export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean?, moved: boolean?,
+	from_session: string?, to_session: string? }
 export type Placement = { lane: C.Lane, under: number?, kind: C.ReasonKind?, target: number? }
 type Agents = { [number]: C.Agent }
 
@@ -115,6 +118,14 @@ local function dismissed_over(s: any, at: number): boolean
 	return s ~= nil and s.dismissed == true and (type(s.dismissed_at) ~= "number" or at < s.dismissed_at + 1)
 end
 
+-- Whether `a`'s pane went on from session `session` to another one that does
+-- not continue it (`/new`, `/resume`). An unknown session says nothing.
+local function left(a: C.Agent, session: string?): boolean
+	local now = a.omp_session
+	return session ~= nil and now ~= nil and now ~= session
+		and (a.forked_from == nil or table.find(a.forked_from :: { string }, session) == nil)
+end
+
 -- The two tests of a message's age. They alone make a merge depend on the
 -- time: lib/merged.luau builds again when one of them flips.
 function L.fresh(at: number, now: number): boolean
@@ -127,6 +138,15 @@ end
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
 	if not live(a) or not live(r) or dismissed_over(a, e.at) or dismissed_over(r, e.at) or L.expired(e.at, now) then return "closed" end
+	if a.cleared or left(a, e.from_session) then return "closed" end
+	-- The receiver's conversation that took the message is gone. A message it
+	-- did not take waits in that session's inbox, so another session never
+	-- takes it. A shell message is typed into the pane, whatever runs there.
+	if e.id ~= nil then
+		local other = left(r, e.to_session)
+		if (other or r.cleared) and (e.to_turn ~= nil or e.delivered) then return "closed" end
+		if other then return if L.fresh(e.at, now) then "pending" else "not_taken" end
+	end
 	-- A prompt of yours whose own turn took the message ends no edge.
 	if (a.user_prompt_at and a.user_prompt_at > e.at)
 		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or (e.to_turn ~= nil and r.user_prompt_at > e.to_turn))) then return "closed" end
@@ -189,6 +209,9 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 	local out: { SavedEdge } = {}
 	for _, e in all do
 		local a, r = agents[e.from], agents[e.to]
+		-- Set once: a new message, or a ledger saved without them.
+		if a then e.from_session = e.from_session or a.omp_session end
+		if r then e.to_session = e.to_session or r.omp_session end
 		if e.from == e.to or L.edge(e, agents, now) == "closed" then continue end
 		if L.cancelled(e, agents) then continue end
 		if e.id then
@@ -816,6 +839,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = if failed then nil else f.reason,
 			turn_reason = if failed then "failed" elseif f.reason then f.reason.kind else "done",
+			cleared = Feed.cleared_at(f) ~= nil,
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
 			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,

@@ -1306,6 +1306,7 @@ export type Agent = {
 	program: string?, -- the pane's program; only omp expands its reply shortcuts
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
 	forked_from: { string }?, -- the omp sessions it continues, nearest first (Contracts.read_forked_from)
+	cleared: boolean?, -- `/clear` emptied its session and nothing followed (Feed.cleared_at); the host's ledger only
 	lineage: Lineage?,
 	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
 	cancelled: { string }?, -- the lead's messages your leave cancelled (Links.edge_key), kept after a join

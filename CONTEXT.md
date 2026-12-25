@@ -110,7 +110,8 @@ _Avoid_: give back, hand back, hand over (close to omp's `/handoff`), attach, as
 
 **Message**:
 Text that one agent sends to another agent. Each message either expects a
-reply or does not.
+reply or does not. It is between the two sessions that had it: an agent that goes on
+to another conversation (`/new`, `/resume`, `/clear`) neither owes nor waits for it.
 _Avoid_: ask/tell (as message kinds), handoff (omp's `/handoff` compacts an
 agent's context), one-shot
 

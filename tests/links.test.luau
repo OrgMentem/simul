@@ -1177,4 +1177,86 @@ do
 	check("a child of a closed parent can still leave", (join({ child }, sessions("s7"), true)))
 end
 
+-- A message is between two sessions, not two panes.
+do
+	local function hand(to, id) return { to = to, at = 20, id = id, expects_reply = true } end
+	local function took(a, from, id)
+		a.prompt_env = { id = id, from_pane = from, from_title = "x", expects_reply = true }
+		return a
+	end
+	local function ledger_of(agents) return (step(agents, nil, 30)) end
+	local function fresh(pane, session) local a = agent(pane, "idle", nil, "NEW"); a.omp_session = session; return a end
+	-- The receiver took the request and stopped; then its pane began `/new`.
+	local saved = ledger_of({ agent(1, "working", 10, "A", { hand(2, "r") }), took(agent(2, "working", 21, "B"), 1, "r") })
+	check("the ledger names both sessions", L.read(saved)[1].from_session == "s1" and L.read(saved)[1].to_session == "s2")
+	local function after(a, b, now)
+		local next_saved, placed = step({ a, b }, saved, now or 700)
+		return placed, L.read(next_saved)
+	end
+	local a = agent(1, "idle", 10, "A", { hand(2, "r") }, "done")
+	local placed, edges = after(a, fresh(2, "new"))
+	check("the receiver's new session owes no reply", placed[2].kind == nil and placed[2].lane == "idle" and #edges == 0)
+	-- `/clear` keeps the session and empties it.
+	local emptied = fresh(2, "s2"); emptied.cleared = true
+	placed, edges = after(agent(1, "idle", 10, "A", { hand(2, "r") }, "done"), emptied)
+	check("a cleared receiver owes no reply", placed[2].kind == nil and placed[2].lane == "idle" and #edges == 0)
+	-- The sender's pane began `/new`: that session waits for nobody.
+	for _, state in { "working", "idle" } do
+		placed, edges = after(fresh(1, "new"), took(agent(2, state, 21, "B"), 1, "r"))
+		check("the sender's new session waits for nobody while the receiver is " .. state, placed[1].lane == "idle" and placed[1].kind == nil and #edges == 0)
+	end
+	-- Sessions that are the same conversation, or not yet known, keep the edge.
+	for label, session in { rewound = { "fork", { "s2" } }, unknown = {}, same = { "s2" } } do
+		local b = took(agent(2, "idle", 21, "B", nil, "done"), 1, "r")
+		b.omp_session, b.forked_from = session[1], session[2]
+		placed, edges = after(agent(1, "idle", 10, "A", { hand(2, "r") }, "done"), b)
+		check("a receiver with a " .. label .. " session still owes the reply", placed[2].kind == "unanswered" and #edges == 1)
+	end
+	-- The receiver began `/new` before it took the message, which stays in the
+	-- old session's inbox: it is not taken, whatever the new session does.
+	local waiting = ledger_of({ agent(1, "working", 10, "A", { hand(2, "q") }), agent(2, "working", 11, "B") })
+	for _, state in { "working", "idle" } do
+		local b = fresh(2, "new"); b.state = state
+		local next_saved, now_placed = step({ agent(1, "idle", 10, "A", { hand(2, "q") }, "done"), b }, waiting, 200)
+		check("a message left in the old inbox is not taken, the new session " .. state, now_placed[1].kind == "not_taken"
+			and now_placed[2].kind == nil and #L.read(next_saved) == 1)
+		-- Back in that session, its turn takes the message.
+		local back = took(agent(2, "working", 210, "B"), 1, "q")
+		local _, resumed = step({ agent(1, "idle", 10, "A", { hand(2, "q") }, "done"), back }, next_saved, 220)
+		check("the resumed receiver takes it", resumed[1].lane == "working" and resumed[1].under == 2)
+	end
+	-- A ledger saved without sessions takes the present ones, once.
+	local old = { schema = 1, turns = {}, panes = { ["1"] = { { from = 1, to = 2, at = 20, id = "o", awaits = true, expects_reply = true, to_turn = 21 } } } }
+	local b = took(agent(2, "idle", 21, "B", nil, "done"), 1, "o")
+	local adopted = step({ agent(1, "idle", 10, "A", {}, "done"), b }, old, 100)
+	check("an old edge takes the sessions that run", L.read(adopted)[1].from_session == "s1" and L.read(adopted)[1].to_session == "s2")
+	local later = step({ agent(1, "idle", 10, "A", {}, "done"), fresh(2, "new") }, adopted, 101)
+	check("and then ends with them", #L.read(later) == 0)
+end
+
+-- The host reads `/clear` from the feed: the session stays, its turn is gone.
+-- A second poll with the same sessions writes nothing.
+do
+	local ledger
+	local writes = 0
+	local lease_kv = {}
+	local api = { kv = {
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value)
+			if key == C.LINKS_KEY then ledger, writes = value, writes + 1 else lease_kv[key] = value end
+		end,
+	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
+	local lead = { at = 30, turn_started = 20, omp_session = "s1", handoffs = { { to = 2, at = 25, id = "r", expects_reply = true } } }
+	local worker = { at = 30, turn_started = 26, omp_session = "s2", prompt_env = envelope("r", 1, true) }
+	local states = { ["1"] = { state = "working", at = 20 }, ["2"] = { state = "working", at = 26 } }
+	L.publish(api, { [1] = lead, [2] = worker }, states, { [1] = true, [2] = true }, 30)
+	L.publish(api, { [1] = lead, [2] = worker }, states, { [1] = true, [2] = true }, 32)
+	check("an edge that holds writes once", writes == 1 and exact(ledger, "r") ~= nil)
+	states["2"] = { state = "idle", at = 33 }
+	L.publish(api, { [1] = lead, [2] = { at = 34, omp_session = "s2", cleared = "", feed = { state = "idle" } } }, states, { [1] = true, [2] = true }, 34)
+	check("a receiver that cleared drops the edge it took", exact(ledger, "r") == nil)
+end
+
 T.done()

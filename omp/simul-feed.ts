@@ -1541,12 +1541,23 @@ function editPaths(input: string): string[] {
 	if (sloppy) {
 		for (const match of input.matchAll(/(?:^|\n)@@:open ([^\n]*)/g)) {
 			const path = match[1].trim();
-			const quoted = /^"(.*)"$/.exec(path);
-			if (quoted) paths.add(quoted[1].replace(/\\(.)/g, "$1"));
-			else if (!/(?:^|\s)all$/i.test(path)) paths.add(path);
+			// As omp reads it: `… all` is no path, a quoted one is a JSON string.
+			if (/(?:^|\s)all$/i.test(path)) continue;
+			if (!path.startsWith('"')) paths.add(path);
+			else try {
+				const decoded = JSON.parse(path);
+				if (typeof decoded === "string") paths.add(decoded);
+			} catch {}
 		}
 	} else {
-		for (const match of input.matchAll(/(?:^|\n)\*\*\* [A-Za-z]+ File: ([^\r\n]+)/g)) paths.add(match[1]);
+		// apply_patch: a header may be indented, but not inside an update's body,
+		// where such a line is context.
+		let updating = false;
+		for (const match of input.matchAll(/(?:^|\n)([ \t]*)\*\*\* ([A-Za-z]+) File: ([^\r\n]+)/g)) {
+			if (match[1] && updating) continue;
+			updating = match[2] === "Update";
+			paths.add(match[3].trim());
+		}
 		if (paths.size === 0) for (const match of input.matchAll(/(?:^|\n)\[([^\]\n]*?)#[0-9A-Fa-f]+\]/g)) paths.add(match[1]);
 	}
 	paths.delete("");

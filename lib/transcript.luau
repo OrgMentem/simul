@@ -35,6 +35,7 @@
 
 local C = require("./contracts")
 local Progress = require("./progress")
+local J = require("./ojson")
 local Subagents = require("./subagents")
 local Feed = require("./feed")
 local Failure = require("./failure")
@@ -638,18 +639,27 @@ local function edit_paths(input: string): { string }
 	end
 	if string.match(input, "^%s*@@:open[ \r\n]") then
 		for raw in string.gmatch(text, "\n@@:open ([^\n]*)") do
-			local path = string.match(raw, "^%s*(.-)%s*$") :: string
-			local quoted = string.match(path, "^\"(.*)\"$")
-			if quoted ~= nil then
-				add((string.gsub(quoted, "\\(.)", "%1")))
-			elseif not string.match(path, "%f[%S][Aa][Ll][Ll]$") then
-				add(path)
+			-- As omp reads it: `… all` is no path, a quoted one is a JSON string.
+			local path = trim(raw)
+			if string.lower(path) ~= "all" and not string.match(path, "%s[Aa][Ll][Ll]$") then
+				if string.sub(path, 1, 1) == '"' then
+					local decoded = J.decode(path)
+					add(if type(decoded) == "string" then decoded else nil)
+				else
+					add(path)
+				end
 			end
 		end
 		return paths
 	end
-	for path in string.gmatch(text, "\n%*%*%* %a+ File: ([^\r\n]+)") do
-		add(path)
+	-- apply_patch: a header may be indented, but not inside an update's body,
+	-- where such a line is context.
+	local updating = false
+	for indent, kind, path in string.gmatch(text, "\n([ \t]*)%*%*%* (%a+) File: ([^\r\n]+)") do
+		if indent == "" or not updating then
+			updating = kind == "Update"
+			add(trim(path))
+		end
 	end
 	if #paths == 0 then
 		for path in string.gmatch(text, "\n%[([^%]\n]-)#%x+%]") do

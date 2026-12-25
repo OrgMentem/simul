@@ -3063,10 +3063,21 @@ do
 		{ "@@:open src/a.ts\n@@:find\n\\@@:open no.ts\n@@:rep\ny\n@@:open \"my file.ts\"\n@@:find\nx\n@@:rep\ny\n@@:open src/a.ts", 2, "Editing a.ts and 1 more" },
 		{ "*** Begin Patch\n*** Update File: a.ts\n*** Move to: b.ts\n*** Delete File: c.ts\n*** Add File: d.ts\n+x\n*** End Patch", 3, "Editing a.ts and 2 more" },
 		{ "[src/a.ts#1A2B]\nREM\n[b.ts#3C4D]\nMV c.ts", 2, "Editing a.ts and 1 more" },
+		{ "*** Begin Patch\n  *** Update File: a.ts  \n@@\n *** Update File: context.ts\n*** End Patch", 1, "Editing a.ts" },
+		{ "@@:open \"caf\\u00e9.ts\"\n@@:find\nx", 1, "Editing café.ts" },
+		{ "@@:open all\n@@:open a.ts\n@@:open b.ts All\n@@:open \"c.ts\n@@:open \"d\" x \"e\"", 1, "Editing a.ts" },
 	} :: { { any } } do
 		local got = edit(9500 + i, case[1])
 		check("edit files " .. i, got[1] == case[2] and got[2] == case[3], show(got))
 	end
+end
+
+-- A header full of spaces takes no quadratic time.
+do
+	local began = os.clock()
+	Transcript.parse(9519, { { type = "message", id = "a1", message = { role = "assistant", stopReason = "toolUse", content = {
+		{ type = "toolCall", id = "c1", name = "edit", arguments = { input = "@@:open a" .. string.rep(" ", 40000) .. "b" } } } } } }, nil, 100)
+	check("a long header is read fast", os.clock() - began < 1, tostring(os.clock() - began))
 end
 
 -- A result omp made for a call that never ran, or cut, is no failure.

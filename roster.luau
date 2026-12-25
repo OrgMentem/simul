@@ -114,6 +114,7 @@ type Roster = {
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
 	project_lines: { any }?, -- the projects view's lines, by file or pane (`project_order`)
+	line_chosen: number?, -- the agent whose projects line you last selected
 	run_hold: boolean?, -- the cursor waits on a Run row for its folder's first read (`repair_projects`)
 	ask_shown: string?, -- where the dialog keys' cursor was last scrolled to
 	command_role: string?, -- the last rendered dock's scope for Tern's palette
@@ -1121,7 +1122,7 @@ local function select_pane(roster: Roster, pane: number, align: string?, own: ("
 		end)
 	end
 	if ui.view == "projects" then
-		ui.cursor.projects = pane
+		ui.cursor.projects, roster.line_chosen = pane, pane
 		ui.cursor_file = nil
 		ui.open, ui.open_in_projects = pane, true
 		local reveals: { string } = {}
@@ -3948,6 +3949,7 @@ local function set_view(roster: Roster, view: C.View)
 	require("./lib/cursor_mark").hide(ui)
 	ui.cursor_file = nil
 	if view == "projects" then
+		roster.line_chosen = nil
 		-- Cards by layer have no agent lines. Keep the agent left in Agents
 		-- as the cursor for cards by project.
 		local order = project_order(roster)
@@ -3967,18 +3969,28 @@ local function set_view(roster: Roster, view: C.View)
 		local shown = Search.current(roster, os.time())
 		local agents = if shown ~= nil then shown.agents else nil
 		local opened = Model.by_pane(agents, ui.open)
-		if opened ~= nil and opened.crew ~= nil and opened.crew ~= opened.pane then
+		if opened ~= nil and opened.crew ~= nil and opened.crew ~= opened.pane and Model.by_pane(agents, opened.crew) ~= nil then
 			Route.Crew.choose(ui, shown, opened.crew, opened.pane)
 		end
 		local agent = Model.by_pane(agents, ui.cursor.projects)
-		if agent ~= nil then
-			local card = agent
-			if agent.crew ~= nil and agent.crew ~= agent.pane then
-				card = Model.by_pane(agents, agent.crew) :: C.Agent
-				local picks = ui.crew_pick or {}
-				picks[card.pane] = agent.pane
-				ui.crew_pick = picks
+		local card = agent
+		if agent == nil then
+			-- One a sphere hides stays the selection, by its own row.
+			card = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.cursor.projects)
+		elseif agent.crew ~= nil and agent.crew ~= agent.pane then
+			local lead = Model.by_pane(agents, agent.crew)
+			if lead ~= nil then
+				card = lead
+				-- Its tab, when you selected the line; not one the view put the
+				-- cursor on.
+				if roster.line_chosen == agent.pane then
+					local picks = ui.crew_pick or {}
+					picks[lead.pane] = agent.pane
+					ui.crew_pick = picks
+				end
 			end
+		end
+		if card ~= nil then
 			ui.lane = card.lane
 			ui.cursor[card.lane] = card.pane
 		end
@@ -8974,7 +8986,7 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	if ui.view == "projects" then
-		ui.cursor.projects = pane
+		ui.cursor.projects, roster.line_chosen = pane, pane
 	elseif agent.crew ~= nil then
 		Route.Crew.choose(ui, list, agent.crew, pane)
 	else

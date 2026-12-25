@@ -456,6 +456,46 @@ return { run = function(R)
 	R.perform(r, "view-agents", nil, nil, nil)
 	check("the open card's lane shows after Projects", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
 
+	-- A visit to Projects with no line selected changes no tab: not of the
+	-- open card, not of a closed one.
+	r = start(R, { [101] = 106, [103] = 106 }, 106, "needs", false)
+	r.ui.layer_views = { agents = { row = { "needs" } } }
+	R.perform(r, "crew-pick", "106:103", nil, nil)
+	R.perform(r, "view-projects", nil, nil, nil)
+	R.perform(r, "view-agents", nil, nil, nil)
+	check("a visit to Projects keeps the tab", r, "lane=needs open=106 shows=103 editing=nil text=nil@nil")
+	r = start(R, { [101] = 108, [103] = 108 }, 106, "working", false)
+	r.ui.layer_views = { agents = { row = { "needs" } } }
+	R.perform(r, "view-projects", nil, nil, nil)
+	R.perform(r, "view-agents", nil, nil, nil)
+	assert((r.ui.crew_pick or {})[108] == nil, "a closed crew gets no tab pick")
+
+	-- A card that a sphere hid keeps the lane and the cursor on it.
+	local function sphere(hidden)
+		return function(list)
+			list.focus = { mode = "Work", view = { "dev" }, mapped = { "dev" } }
+			for _, agent in list.agents do agent.spheres = if agent.pane == hidden then { "pim" } else { "dev" } end
+			list.focus_spheres_file = '{"version":2,"spheres":[{"name":"dev","modes":["Work"]},{"name":"pim","modes":["Personal"]}]}'
+		end
+	end
+	r = start(R, {}, 103, "needs", false, sphere(nil))
+	R.perform(r, "view-projects", nil, nil, nil)
+	R.perform(r, "head", "106", nil, nil)
+	step(R, r, {}, sphere(106))
+	R.perform(r, "view-agents", nil, nil, nil)
+	check("a hidden card stays the selection", r, "lane=working open=106 shows=106 editing=nil text=nil@nil")
+	assert(r.ui.cursor.working == 106, `the cursor stays on it: {r.ui.cursor.working}`)
+
+	-- A held list can keep a worker whose lead left: it is a card of its own.
+	r = start(R, {}, 104, "needs", false)
+	local held = make({ [101] = 108 })
+	gone(108)(held)
+	R.adopt(r, held, os.time())
+	R.perform(r, "view-projects", nil, nil, nil)
+	R.perform(r, "head", "101", nil, nil)
+	R.perform(r, "view-agents", nil, nil, nil)
+	check("a worker with no lead listed opens as itself", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
+
 	-- The lead you dismissed earlier: the card you type on still follows its
 	-- crew, and so does one you read in Idle.
 	local function crew_idle(dismiss, works)

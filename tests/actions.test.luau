@@ -1923,6 +1923,23 @@ do
 	check("send: a sent dispatch is never read, asked or handled again", receipt_reads(world) == reads and count(world, "ask") == 1 and ack_of(acks, "900.b1.1").status == "sent")
 end
 
+-- A send that read no feed never takes an older receipt of the same text.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	world.sends[5] = { { fp = Actions.fingerprint("continue"), at = NOW - 300, state = "taken" } }
+	local receipts = ctx.verbs.receipts
+	ctx.verbs.receipts = function() return nil end
+	local acks = roundtrip(Actions.handle(nil, roundtrip(box({ send_rec("900.b1.1", 5, "continue") })), nil, ctx))
+	ctx.verbs.receipts = receipts
+	world.unreceipted = true
+	acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("send: with no feed at the send, a receipt from before is not its own", ack_of(acks, "900.b1.1").status ~= "sent", show(ack_of(acks, "900.b1.1")))
+end
+
 -- An agent that is not omp (Claude Code) has no transcript in Tern: a send
 -- it takes is sent at once, and no receipt waits for it.
 do

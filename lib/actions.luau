@@ -838,8 +838,9 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		identity = identity,
 		text_fp = Actions.fingerprint(text),
 		loose_fp = Actions.loose(text),
-		-- omp's receipts so far: the send's own comes after them.
-		floor = newest(receipts_for(cx, ctx, record.pane)),
+		-- omp's receipts so far: the send's own comes after them. With no
+		-- feed to read, an older receipt of the same text is not the send's.
+		floor = newest(receipts_for(cx, ctx, record.pane)) or (ctx.now - 1),
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",

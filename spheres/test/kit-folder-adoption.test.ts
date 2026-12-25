@@ -627,3 +627,20 @@ test.each([false, true])("Move to Kit keeps a marker deny (marker is a link: %s)
 		expect(JSON.parse(read(f.policy)).editors.simul.adopted_bundles.a.entries).toEqual(["extra.ts", "skills"]);
 	} finally { f.close(); }
 });
+
+test.each([
+	["a Kit bundle file", /The Kit bundle changed since Move to Kit/, (f: ReturnType<typeof layout>) => fs.appendFileSync(path.join(f.destination, "skills/item/SKILL.md"), "Edited after the move\n")],
+	["a bundle link", /The bundle link changed/, (f: ReturnType<typeof layout>) => { fs.unlinkSync(f.module); fs.symlinkSync("elsewhere.ts", f.module); }],
+	["the attachment link", /The bundle link changed/, (f: ReturnType<typeof layout>) => { const link = f.rel("config/simul/kit/bundles/.attach/a/.agents"); fs.unlinkSync(link); fs.symlinkSync("elsewhere", link); }],
+])("Undo of Move to Kit moves nothing after %s changed", (_what, refusal, change) => {
+	const f = layout();
+	try {
+		const draft = adopt(f);
+		f.applyPlan(draft);
+		change(f);
+		const policy = read(f.policy);
+		f.refuse(["undo", draft.id, "--yes"], refusal);
+		expect(read(f.policy)).toBe(policy);
+		expect(fs.existsSync(path.join(f.destination, "skills/item/SKILL.md"))).toBe(true);
+	} finally { f.close(); }
+});

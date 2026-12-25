@@ -733,3 +733,30 @@ for (const [left, replaced, leave] of [
 		expect(notices.some(notice => notice.kind === "kept")).toBe(false);
 	} finally { f.close(); }
 }, 300_000);
+
+test.each([
+	["the waiting commit was skipped", /The source candidate changed; review it again/,
+		(f: ReturnType<typeof sourceFixture>, draft: SourceDraft & { source: { id: string; commit: string } }) => {
+			const file = f.rel("state/simul/kit-sources/status", `${draft.source.id}.json`);
+			write(file, JSON.stringify({ ...JSON.parse(read(file)), skipped: draft.source.commit }));
+		}],
+	["another sphere took the bundle", /The spheres that use this source changed; review it again/,
+		(f: ReturnType<typeof sourceFixture>, draft: SourceDraft & { source: { bundle: string } }) => {
+			const raw = JSON.parse(read(f.policy));
+			raw.spheres[1].bundles.push(draft.source.bundle);
+			write(f.policy, JSON.stringify(raw));
+		}],
+])("A reviewed update does not apply after %s", (_what, refusal, change) => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		remote.markdown();
+		f.check(before.id);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		change(f, draft as never);
+		const result = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(result.stdout).toMatch(refusal);
+		expect(f.current(before.id).commit).toBe(remote.initial);
+	} finally { f.close(); }
+});

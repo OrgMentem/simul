@@ -179,7 +179,7 @@
 
 @media (max-height:500px){.ar-pg-head{padding:2px 4px 4px}.ar-pg{overflow-y:auto}.ar-pg-scroll{flex:none;overflow:visible}}
 @media (max-width:520px) {
-	.ar-pg-fa{margin-left:26px}
+	.ar-pg-fa{max-width:calc(100% - 26px);margin-left:26px}
 	.ar-pg-card{padding:8px 10px 10px}
 	.ar-pg-scroll{padding:10px 4px 24px 2px}
 	.ar-pg-head {

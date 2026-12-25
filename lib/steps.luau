@@ -426,8 +426,10 @@ end
 -- The first sentence of a message.
 local function first_sentence(text: string): string
 	local flat = string.gsub(text, "%s+", " ")
+	-- "e.g. " and "i.e. " end no sentence.
+	flat = string.gsub(flat, "%f[%a]([ei]%.[ge]%.) ", "%1\1")
 	local sentence = string.match(flat, "^%s*(.-[%.!?])%s") or flat
-	return one_line(sentence, LEAD)
+	return one_line((string.gsub(sentence, "\1", " ")), LEAD)
 end
 
 -- `facts.step` from the turn's stream items, oldest first, or nil when they

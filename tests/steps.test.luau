@@ -197,4 +197,6 @@ do
 	check("a rewind is unsure of a cut edit", cut)
 end
 
+check("lead: e.g. does not end the sentence", (Steps.facts({ { k = "text", text = "Check the files, e.g. the config. Then stop." } }) :: any).lead == "Check the files, e.g. the config.")
+
 T.done()

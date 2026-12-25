@@ -339,8 +339,11 @@ function T.run(api)
  assert(legacy.agents[1].domains~=nil and legacy_summary.focus_agents[1].spheres==nil,"read boundaries do not mutate old records")
  -- A closed window's last list stays fresh for a while; its agents are in the
  -- closed-window rows by then.
- T.store.background={closed={"2"}}
+ T.store.background={closed={"2"},at=100}
  assert(#api.read("main",100)==0,"the list of a closed window is not merged")
+ -- One open again stores a list newer than the look that found it closed.
+ T.store.background.at=99
+ assert(#api.read("main",100)==1,"a reopened window's list is merged before the next look")
  T.store.background=nil
  T.store[C.win_key("2")]=nil;T.store[C.win_list_key("2")]=nil
  api.cached(cx,100)

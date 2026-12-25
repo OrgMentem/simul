@@ -829,7 +829,8 @@ end
 -- A list is stored only on a change, so its age is the newer of its own `at`
 -- and its window's summary beat (`Model.beat`). A closed window's last list and
 -- summary stay fresh for a while: the host half's look names it.
-function Cross.closed_windows(): { [string]: boolean }
+-- Also when that look was.
+function Cross.closed_windows(): ({ [string]: boolean }, number)
 	local closed: { [string]: boolean } = {}
 	local ok, raw = pcall(tern.kv.get, "background")
 	if ok and type(raw) == "table" and type(raw.closed) == "table" then
@@ -839,7 +840,7 @@ function Cross.closed_windows(): { [string]: boolean }
 			end
 		end
 	end
-	return closed
+	return closed, if ok and type(raw) == "table" and type(raw.at) == "number" then raw.at else math.huge
 end
 
 function Cross.read(window: string, now: number): { Contracts.List }
@@ -851,9 +852,9 @@ function Cross.read(window: string, now: number): { Contracts.List }
 		end
 	else
 		local Model = require("./lib/model")
-		local closed = Cross.closed_windows()
+		local closed, looked = Cross.closed_windows()
 		for _, name in Contracts.WINDOW_NAMES do
-			if name ~= window and not closed[name] then
+			if name ~= window then
 				local ok, raw = pcall(require("./lib/store").get, tern, Contracts.win_list_key(name))
 				local list = if ok then Model.read(raw) else nil
 				if list ~= nil and list.window == name then
@@ -862,7 +863,8 @@ function Cross.read(window: string, now: number): { Contracts.List }
 					if beat ~= nil and beat > list.at then
 						list.at = beat
 					end
-					if now - list.at < TIME.list_stale_s then
+					-- One open again since the look beats past it.
+					if now - list.at < TIME.list_stale_s and not (closed[name] and list.at <= looked) then
 						table.insert(out, list)
 					end
 				end

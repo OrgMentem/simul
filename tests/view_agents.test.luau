@@ -3687,6 +3687,9 @@ do
 		{ identity = { pane = 101, state = "idle" }, title = "with messages" }, { identity = { pane = 104, state = "idle" }, title = "with none" } } } :: any
 	local crew = Sheets.render(ctx)
 	local one, none = Fake.by_key(crew, "member-101"), Fake.by_key(crew, "member-104")
+	ctx.ui.drafts["104"] = { pane = 104, identity = { pane = 104 }, state = "draft", buf = { text = "go on", cursor = 5 }, predicted = "go on" } :: any
+	check("omp's guess is no draft of yours", string.find(text_of(Fake.by_key(Sheets.render(ctx), "member-104")), "Draft", 1, true) == nil)
+	ctx.ui.drafts["104"] = nil
 	check("the crew's close sheet counts each agent's", one ~= nil and none ~= nil and string.find(text_of(one), "2 waiting messages", 1, true) ~= nil
 		and string.find(text_of(none), "waiting", 1, true) == nil, crew and text_of(crew))
 end

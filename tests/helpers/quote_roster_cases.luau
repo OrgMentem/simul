@@ -32,6 +32,12 @@ function Cases.run(R)
 	Quote.take(roster, 105, "> picked\n\n")
 	check("a free field takes it", draft.buf.text == "> picked\n\n", draft.buf.text)
 
+	roster, draft = held("", nil)
+	TextEdit.set(draft.buf, "Why did it fail?")
+	draft.predicted, draft.guesses = "Why did it fail?", { "Why did it fail?" }
+	Quote.take(roster, 105, "> picked\n\n")
+	check("omp's guess makes room for it", draft.buf.text == "> picked\n\n" and draft.predicted == nil, draft.buf.text)
+
 	roster, draft = held("Stop and check the logs", "interrupt")
 	check("the text waits for the stop", draft.stopping == true)
 	Quote.take(roster, 105, "> picked\n\n")

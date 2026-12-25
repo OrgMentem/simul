@@ -104,8 +104,31 @@ local soon = reopened("waiting_input", 1001.2, 1300)
 check("so does one asked just after the last look", soon.dismissed == nil and soon.at == 1001)
 local turn = reopened("working", 4990.5, 5030)
 check("a newer turn counts its age from its start", turn.at == 4990, tostring(turn.at))
-local unknown = reopened("waiting_input", nil, 1300)
-check("without a feed the question shows", unknown.dismissed == nil and unknown.at == 1300, tostring(unknown.dismissed))
+-- The host has no facts of a closed window's panes: the first polls after the
+-- reopen come before the feed.
+local function polls(state_since, act)
+	local since = { ["5"] = { state = "waiting_input", at = 1000, seen = 1000, kept = 1270, dismissed = true, dismissed_at = 1000 } }
+	local early
+	for now = 1300, 1342, 3 do
+		since = simul.track(since, { { pane = 5, state = "waiting_input", state_since = if now >= 1318 then state_since else nil } }, now)
+		if now == 1306 and act ~= nil then act(since["5"], now) end
+		if now == 1312 then early = since["5"].dismissed end
+	end
+	return since["5"], early
+end
+local late, early = polls(1000.4)
+check("the same question stays dismissed while its feed comes late", early == true and late.dismissed == true and late.at == 1000
+	and late.seen > 1300 and late.unsure == nil, tostring(late.dismissed) .. " at " .. late.at)
+late = polls(1200.4)
+check("another question shows once its feed comes", late.dismissed == nil and late.at == 1200, tostring(late.dismissed))
+late = polls(nil)
+check("without a feed the question shows after half a minute", late.dismissed == nil and late.at == 1330, tostring(late.dismissed) .. " at " .. late.at)
+late = polls(nil, function(spell, now) spell.dismissed_at = now end)
+check("one you dismiss meanwhile stays dismissed", late.dismissed == true)
+-- Closed again before the feed came: the wait begins anew.
+local again = simul.track({ ["5"] = { state = "waiting_input", at = 1000, seen = 1000, unsure = 1300, kept = 1500, dismissed = true, dismissed_at = 1000 } },
+	{ { pane = 5, state = "waiting_input" } }, 1520)["5"]
+check("a second reopen waits again", again.dismissed == true and again.unsure == 1520)
 check("a short absence needs no feed", reopened("waiting_input", nil, 1100, 1040).dismissed == true)
 
 -- No window polled, or none could list: nothing was closed, so a feed that is

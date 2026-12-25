@@ -226,6 +226,9 @@ export type Spell = {
 	-- When a window last kept this entry only because the daemon holds the
 	-- pane: no window had listed it for a while.
 	kept: number?,
+	-- When a window listed a `kept` working or waiting pane again but had no
+	-- feed yet to say whether its state is the one this entry holds.
+	unsure: number?,
 	from: string?,
 	from_at: number?,
 	looked: boolean?,
@@ -274,6 +277,10 @@ local KEEP_UNSEEN = 120
 -- How old `kept` is before a window writes it again: short of KEEP_UNSEEN, so
 -- a daemon that lists nothing for a moment drops no entry.
 local KEEP_RENEW = 90
+-- How long a window that lists a kept pane again waits for its feed: the host
+-- has no facts of a closed window's panes and reads them anew (6 to 18 s in a
+-- sandbox, 2026-12-25).
+local FEED_LATE = 30
 
 export type Counts = { working: number, waiting: number, idle: number }
 
@@ -313,6 +320,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		at = entry.at,
 		seen = if type(entry.seen) == "number" then entry.seen else entry.at,
 		kept = if type(entry.kept) == "number" then entry.kept else nil,
+		unsure = if type(entry.unsure) == "number" then entry.unsure else nil,
 		from = if type(entry.from) == "string" then entry.from else nil,
 		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 		looked = if entry.looked == true then true else nil,
@@ -428,8 +436,9 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. A kept
 -- working or waiting spell that no window saw for `KEEP_UNSEEN` seconds may
 -- stand for a later turn or question: a plain new one starts if the feed's
--- `state_since` is later, or, without one, if the entry was `kept`, as a
--- closed window's is. `kept` marks an entry that would have gone without the
+-- `state_since` is later, or, without one for `FEED_LATE` seconds, if the
+-- entry was `kept`, as a closed window's is; what you dismissed meanwhile
+-- stays dismissed. `kept` marks an entry that would have gone without the
 -- daemon's list, so it is not written while the window is `away`: after a
 -- sleep, a relaunch or a silent daemon, an absent feed resets nothing in a
 -- window that polls again within that time of the first one.
@@ -501,6 +510,16 @@ function simul.track(
 		local emptied = last ~= nil and row.state == "idle" and last.state == "idle" and not row.guessed
 			and (last.from ~= nil or last.alerted == true or last.turn == true)
 			and row.cleared_at ~= nil and row.cleared_at >= last.at + TURN_UNSEEN
+		-- The entry, when its working or waiting state can be another one than
+		-- the pane's now, and since when a window waits for the feed to tell.
+		local doubt: Spell?, unsure: number? = nil, nil
+		if entry ~= nil and entry.state == row.state and (row.state == "working" or row.state == "waiting_input")
+			and now - entry.seen >= KEEP_UNSEEN then
+			local kept = entry.kept or 0
+			unsure = if entry.unsure ~= nil and entry.unsure >= kept then entry.unsure else nil
+			local other = if row.state_since ~= nil then math.floor(row.state_since) > entry.seen else kept > entry.seen
+			if other and not (unsure ~= nil and entry.dismissed_at ~= nil and entry.dismissed_at >= unsure) then doubt = entry end
+		end
 		if last ~= nil and row.state ~= "exited" and (emptied or replaced(last, program, session, row.forked_from, turn_at)) then
 			local fresh: Spell = {
 				state = row.state,
@@ -539,9 +558,16 @@ function simul.track(
 				program = program or entry.program,
 			}
 			changed = true
-		elseif entry ~= nil and entry.state == row.state and (row.state == "working" or row.state == "waiting_input")
-			and now - entry.seen >= KEEP_UNSEEN
-			and (if row.state_since ~= nil then math.floor(row.state_since) > entry.seen else (entry.kept or 0) > entry.seen) then
+		elseif doubt ~= nil and row.state_since == nil and (unsure == nil or now - unsure < FEED_LATE) then
+			if unsure ~= nil then
+				out[key] = doubt
+			else
+				local waits = table.clone(doubt)
+				waits.unsure = now
+				out[key] = waits
+				changed = true
+			end
+		elseif doubt ~= nil then
 			out[key] = {
 				state = row.state,
 				at = if row.state_since ~= nil then math.min(math.floor(row.state_since), now) else now,
@@ -565,6 +591,7 @@ function simul.track(
 				renewed.looked = if looked then true else nil
 				renewed.alerted = if marked then true else nil
 				renewed.unstarted = row.unstarted
+				renewed.unsure = nil
 				if renamed then
 					renewed.session = session or entry.session
 					renewed.program = program or entry.program

@@ -2194,7 +2194,7 @@ export type Ui = {
 	-- caught up (lib/drawer.luau `send_undos`): the ask (its root id), the
 	-- card omp shows once they land (`next`), Start over's (`all`), and when
 	-- the last tap went (`at`, epoch s). Not saved.
-	deck_undo: { [string]: { ask: string, next: number, all: boolean?, at: number } }?,
+	deck_undo: { [string]: { ask: string, next: number, all: boolean?, behind: number?, at: number } }?,
 	-- The tapped dialog field keeps its key while omp changes dialog steps.
 	-- One active field is enough: the roster has one text cursor. Saved.
 	-- `before`: the options step the field opened from (a note or Other…).

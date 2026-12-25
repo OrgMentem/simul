@@ -877,6 +877,35 @@ do
 		check("an Undo on a deck with no tree in the list still goes, one at a time",
 			#sent == before + 1 and sent[#sent].undo == true and sent[#sent].after == nil and read(DECK).deck.at == 1 and held_of(roster.ui) == nil)
 	end
+	-- Two Undos while a verdict is still on its way take back two cards, and a
+	-- verdict waits for them.
+	act("drawer-yes")
+	act("drawer-yes")
+	do
+		local roster = roster_now()
+		local ui = roster.ui
+		local question = Ask.dialog(read(DECK)).question
+		local before = #sent
+		-- The list shows card 3, the last one.
+		local third = DECK .. ":3:d" .. DECK
+		Drawer.act(roster, "drawer-yes", third)
+		ui.answers = { [tostring(DECK)] = { id = "r9", question = question, step = "question", done = false, at = 0 } }
+		Drawer.after(roster)
+		Drawer.act(roster, "drawer-undo", third)
+		Drawer.after(roster)
+		Drawer.act(roster, "drawer-undo", third)
+		check("a second Undo during a verdict takes back the card before", #sent == before + 3 and sent[before + 2].at == 4 and sent[before + 3].at == 3
+			and sent[before + 3].after == true, tostring(sent[before + 2].at) .. " " .. tostring(sent[before + 3] and sent[before + 3].at))
+		Drawer.act(roster, "drawer-yes", third)
+		check("and a verdict waits for both", #sent == before + 3)
+		ui.answers = nil
+		fresh(roster)
+		Drawer.after(roster)
+		check("then the queue is gone", held_of(ui) == nil and read(DECK).deck.at == 2)
+		Drawer.act(roster, "drawer-undo", DECK .. ":2:d" .. DECK)
+		check("an Undo after the list caught up goes from its card", sent[#sent].at == 2 and sent[#sent].after == nil and read(DECK).deck.at == 1,
+			tostring(sent[#sent].at))
+	end
 	act("drawer-submit")
 	check("Submit sends the deck: the agent works", Ask.read(fixture.verbs.dialog(DECK)) == nil and sent[#sent].submit == true)
 end

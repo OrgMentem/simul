@@ -136,11 +136,13 @@ end
 --
 -- `ui.deck_undo[pane]` remembers the queue while the list has not caught up:
 -- `next`, the card omp shows once the queued undos land. A tap goes on from
--- there, Start over down to the first card. Verdicts wait for it.
+-- there, Start over down to the first card. Verdicts wait for it. A queue
+-- begun behind another answer starts on the card the list still shows
+-- (`behind`), which the list reads until that answer lands.
 local UNDO_HOLD_S = 10 -- a queue the list never caught up with (refused undos) is let go
 
 -- The pane's queued undos, while they are still on their way.
-local function undo_queue(roster: any, pane: number, live: C.Live?, ask: string?): { ask: string, next: number, all: boolean?, at: number }?
+local function undo_queue(roster: any, pane: number, live: C.Live?, ask: string?): { ask: string, next: number, all: boolean?, behind: number?, at: number }?
 	local held = roster.ui.deck_undo
 	local key = tostring(pane)
 	local entry = if held ~= nil then held[key] else nil
@@ -148,7 +150,10 @@ local function undo_queue(roster: any, pane: number, live: C.Live?, ask: string?
 		return nil
 	end
 	local deck = if live ~= nil then live.deck else nil
-	if deck == nil or ask == nil or entry.ask ~= ask or deck.at <= entry.next or os.time() - entry.at > UNDO_HOLD_S then
+	local agent = agent_of(roster, pane)
+	-- On `behind` with the answer still on its way, the list has not moved.
+	local waits = deck ~= nil and entry.behind == deck.at and agent ~= nil and Model.answering(roster.ui, agent) ~= nil
+	if deck == nil or ask == nil or entry.ask ~= ask or (deck.at <= entry.next and not waits) or os.time() - entry.at > UNDO_HOLD_S then
 		held[key] = nil
 		return nil
 	end
@@ -182,7 +187,8 @@ local function send_undos(roster: any, agent: C.Agent, dialog: C.Dialog, live: C
 	local held = roster.ui.deck_undo or {}
 	roster.ui.deck_undo = held
 	local key = tostring(agent.pane)
-	held[key] = { ask = ask, next = to - 1, all = all or (queued ~= nil and queued.all) or nil, at = os.time() }
+	held[key] = { ask = ask, next = to - 1, all = all or (queued ~= nil and queued.all) or nil,
+		behind = if queued ~= nil then queued.behind elseif behind then deck.at else nil, at = os.time() }
 	for at = from, to, -1 do
 		local payload: { [string]: any } = { undo = true, at = at, ask = ask, after = if behind or at < from then true else nil }
 		if not (hooks :: Hooks).send_answer(roster, agent, dialog, live, payload, nil) then

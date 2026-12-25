@@ -739,3 +739,33 @@ test.each([false, true])("a session outside every checkout asks the ovnfs mount 
 		fs.rmSync(root, { recursive: true, force: true });
 	}
 });
+
+test("a linked ovnfs mount is resolved again after a failed call and after its link moves", () => {
+	const root = canonicalPath(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-mount-")));
+	const state = path.join(root, "state"), mount = path.join(root, "mount"), first = path.join(root, "first"), second = path.join(root, "second");
+	const env = { OVNFS_MOUNT: process.env.OVNFS_MOUNT, OVNFS_STATE: process.env.OVNFS_STATE };
+	try {
+		fs.mkdirSync(state);
+		fs.mkdirSync(path.join(root, "work"));
+		fs.mkdirSync(path.join(first, "fix"), { recursive: true });
+		fs.mkdirSync(path.join(second, "fix"), { recursive: true });
+		fs.symlinkSync(first, mount);
+		fs.writeFileSync(path.join(state, "state.json"), JSON.stringify({ bases: [{ id: "b", dir: path.join(root, "work") }], checkouts: [{ name: "fix", base: "b" }] }));
+		Object.assign(process.env, { OVNFS_MOUNT: mount, OVNFS_STATE: state });
+		const source = (dir: string) => anchorsFor(path.join(dir, "fix")).source;
+		const realpath = fs.realpathSync;
+		const failing = spyOn(fs, "realpathSync").mockImplementation(((p: string, ...rest: []) => {
+			if (p === mount) throw Object.assign(new Error("stale handle"), { code: "ESTALE" });
+			return realpath(p, ...rest);
+		}) as typeof fs.realpathSync);
+		try { expect(source(first)).toBeUndefined(); }
+		finally { failing.mockRestore(); }
+		expect(source(first)).toBe(path.join(root, "work"));
+		fs.unlinkSync(mount);
+		fs.symlinkSync(second, mount);
+		expect(source(second)).toBe(path.join(root, "work"));
+	} finally {
+		for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});

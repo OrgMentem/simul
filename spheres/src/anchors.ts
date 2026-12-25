@@ -168,17 +168,6 @@ export function ovnfsSources(text: string): Map<string, string> {
 
 let ovnfsState: { file: string; stamp: string; sources: Map<string, string> } | undefined;
 
-/** The mount behind links, resolved once it exists: ovnfs serves it over NFS, and a call into it can wait for minutes. */
-let ovnfsMount: { raw: string; real: string } | undefined;
-function realMount(raw: string): string {
-	if (ovnfsMount?.raw !== raw) {
-		const real = canonicalExisting(raw);
-		if (!real.exists) return real.path;
-		ovnfsMount = { raw, real: real.path };
-	}
-	return ovnfsMount.real;
-}
-
 /** ovnfsSource with this machine's ovnfs folders; null also when the source folder is gone. */
 function checkoutSource(real: string): string | null {
 	const env = process.env, home = os.homedir();
@@ -199,7 +188,8 @@ function checkoutSource(real: string): string | null {
 		// Only a linked mount can hold the path, and then a checkout's name is one of its parts.
 		const { sources } = ovnfsState;
 		if (!real.split("/").some(part => sources.has(part))) return null;
-		mount = realMount(raw);
+		// Not kept: a failed call or a new target must not decide for the whole session.
+		mount = canonicalPath(raw);
 		if (!isUnder(real, mount)) return null;
 	}
 	const root = ovnfsSource(path.join(mount, path.relative(mount, real).split("/")[0]), mount, ovnfsState.sources);

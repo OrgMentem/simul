@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.493.0
+
+- A worker whose omp quits or hibernates before its busy lead has read the report no longer comes back to Needs you.
+- After Simul restarts a lead, a worker that asks it a question and then finishes no longer shows as if it had not answered. Agents need a restart to get this.
+
 ## Changes in 0.492.0
 
 - Restarting an agent, or bringing one from a closed window, now counts as done only when it has ended: a card lights only if its agent restarted, and a card you closed stays away until the close has ended.

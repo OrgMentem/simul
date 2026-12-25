@@ -438,7 +438,6 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 .kit-write-error { color: var(--sf-c-error); }
 .kit-note-text { color: var(--t2); overflow-wrap: anywhere; }
 .kit-folder-path { display: block; color: var(--t2); font: 11.5px/1.4 var(--mono); overflow-wrap: anywhere; }
-.kit-folder-reach { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--l1); padding: 8px 0 2px; }
 
 /* The native sheet uses the same item body and shared sheet foot as the pane. */
 .sf-layer:has([data-role='kit-sheet']) { z-index: 50; }
@@ -918,7 +917,7 @@ html:not(.tn-touch) .sf-region.sf-region .ar-app.is-kit .ar-row .kit-find { flex
 
 @media (max-width: 640px) {
 	:where(html.tn-touch) {
-		& :is(.sf-region.sf-region,.sf-layer.sf-layer) :is(.ks-choice,.ks-example,.ks-notice .ar-btn,.ks-acts .ar-btn), & .sf-region.sf-region :is(button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash), & .sf-layer.sf-layer .ks-file.is-link { min-height: 44px; }
+		& :is(.sf-region.sf-region,.sf-layer.sf-layer) :is(.ks-choice,.ks-example,.ks-notice .ar-btn), & .sf-region.sf-region :is(button.ks-bundle-caption,button.ks-fold,.ks-update,button.ks-clash), & .sf-layer.sf-layer .ks-file.is-link { min-height: 44px; }
 		& .sf-region.sf-region button.ks-log { padding-left: 38px; min-height: 44px; }
 		& .sf-region.sf-region button.ks-fold { width: 44px; }
 		& .ks-example > .kit-o { width: 47px; }

@@ -491,7 +491,7 @@
 /* The idle lane's fold line of closed sessions (0.354.0, lib/v_recent_closed.luau): one quiet line at the foot; a tap unfolds History rows. A row the open fold has not shown makes it louder (is-new, 0.358.0). */
 .sf-region.sf-region .ar-rc-fold { display: flex; flex: none; align-items: center; gap: 7px; min-height: 30px; margin-top: 6px; padding: 0 10px; border-radius: 8px; color: var(--t3); font: 500 12px/1 var(--sans); }
 .sf-region.sf-region .ar-rc-fold:hover { background: var(--sf-shade); color: var(--t2); }
-.ar-rc-fold-icon, .ar-rc-fold-chev { display: flex; flex: none; }
+.ar-rc-fold-chev { display: flex; flex: none; }
 .ar-rc-fold-t { display: flex; flex: auto; align-items: center; gap: 4px; }
 .ar-rc-fold-age { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .ar-rc-fold-chev { transform: rotate(-90deg); }

@@ -213,7 +213,7 @@ function Dock.render(ctx: C.ViewCtx): any
 	local notice = live_notice(ctx)
 	local children: { any } = {}
 	if notice ~= nil then
-		table.insert(children, U.div("ar-dock-summary is-notice", { U.text("ar-dock-notice", notice) }, "summary"))
+		table.insert(children, U.div("ar-dock-summary is-notice", { U.el("span", { class = "ar-dock-notice", text = notice, title = notice }) }, "summary"))
 	end
 	table.insert(children, U.div("ar-fill", nil, "fill"))
 	table.insert(children, U.div("ar-hints", hints, "hints"))

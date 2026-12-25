@@ -524,7 +524,7 @@
 	/* + short: tools/short_css.py */
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-sheet-layer {
-			bottom: 0;
+			&.ar-sheet-layer { bottom: 0; }
 			& .kbds { display: none; }
 			& .ar-btn { min-height: 34px; padding: 0 14px; }
 		}
@@ -550,7 +550,7 @@
 @media (max-height: 500px) {
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-sheet-layer {
-			bottom: 0;
+			&.ar-sheet-layer { bottom: 0; }
 			& .kbds { display: none; }
 			& .ar-btn { min-height: 34px; padding: 0 14px; }
 		}

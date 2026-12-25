@@ -142,7 +142,7 @@ check("the picture files of a text are its image paths, each once, without addre
 do
 	local card = U.md("<img src=\"docs/a.gif\" alt=\"A\">", nil, "/repo", true)
 	check("a text with a picture holds a hidden link to its file, so a phone loads it; one without holds none",
-		#card.c == 2 and card.c[2].p.class == "ar-wake" and card.c[2].c[1].p.spans[1].href == "/repo/docs/a.gif"
+		#card.c == 2 and card.c[2].p.class == "ar-pw" and card.c[2].c[1].p.spans[1].href == "/repo/docs/a.gif"
 			and #U.md("See [a](/a.md) and ![b](https://x.io/b.png)", nil, "/repo", true).c == 1)
 end
 

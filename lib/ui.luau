@@ -86,7 +86,7 @@ function U.picture_wake(text: string): any?
 	for _, path in Code.pictures(text) do
 		table.insert(spans, { t = ".", href = path })
 	end
-	return if #spans > 0 then U.div("ar-wake", { U.node("text", { key = "t", spans = spans }) }, "wake") else nil
+	return if #spans > 0 then U.div("ar-pw", { U.node("text", { key = "t", spans = spans }) }, "wake") else nil
 end
 
 -- Keep the text in one Markdown node so references, lists and fences share

@@ -1254,14 +1254,23 @@ local function unquote_git(raw: string): string
 	return string.match(table.concat(value), "^%s*(.-)%s*$") :: string
 end
 
+-- Both scanners read a few layouts of a file that the TypeScript reader parses
+-- in full (Bun.TOML, git config); tests/fixtures/spheres/scanners.json holds
+-- both. For a kata layout they do not read, they give no name, not a wrong one.
+local function without_bom(text: string): string
+	return (string.gsub(text, "^\239\187\191", ""))
+end
+
 function Spheres.git_remotes(text: string): { string }
 	local remotes: { string } = {}
 	local remote = false
-	for _, line in string.split((string.gsub(text, "\\\r?\n", "")), "\n") do
-		local section = string.match(line, "^%s*%[([^%]]+)%]")
+	for _, line in string.split((string.gsub(without_bom(text), "\\\r?\n", "")), "\n") do
+		local section, rest = string.match(line, "^%s*%[([^%]]+)%](.*)$")
 		if section then
 			remote = string.match(string.lower(section), '^remote%s+"') ~= nil or string.match(string.lower(section), "^remote%.") ~= nil
-		elseif remote then
+			line = rest :: string
+		end
+		if remote then
 			local key, value = string.match(line, "^%s*([%w%-]+)%s*=%s*(.-)%s*$")
 			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(value :: string)) end
 		end
@@ -1269,31 +1278,64 @@ function Spheres.git_remotes(text: string): { string }
 	return remotes
 end
 
+-- A TOML string value and nothing after it but a comment; nil for any other.
+local function toml_string(rhs: string): string?
+	for _, quote in { '"""', "'''" } do
+		if string.sub(rhs, 1, 3) == quote then
+			local body = "^" .. quote .. (if quote == '"""' then '([^"\\]*)' else "([^']*)") .. quote
+			return string.match(rhs, body .. "%s*$") or string.match(rhs, body .. "%s*#")
+		end
+	end
+	local literal = string.match(rhs, "^'([^']*)'%s*$") or string.match(rhs, "^'([^']*)'%s*#")
+	if literal then return literal end
+	local basic = string.match(rhs, '^(".-")%s*$') or string.match(rhs, '^(".-")%s*#')
+	local decoded = if basic then J.decode(basic) else nil
+	return if type(decoded) == "string" then decoded else nil
+end
+
+-- The quote of a multi-line string that `line` opens and does not close.
+local function opens_string(line: string): string?
+	local basic, literal = string.find(line, '"""', 1, true), string.find(line, "'''", 1, true)
+	local at = if basic and (not literal or basic < literal) then basic else literal
+	if not at or string.find(string.sub(line, 1, at - 1), "#", 1, true) then return nil end
+	local quote = string.sub(line, at, at + 2)
+	return if string.find(line, quote, at + 3, true) then nil else quote
+end
+
 function Spheres.kata_project(text: string): string?
-	local project = false
-	for _, line in string.split(text, "\n") do
+	local project, top = false, true
+	local open: string? = nil
+	for _, line in string.split(without_bom(text), "\n") do
+		if open then
+			-- A header or a name inside a string is not one.
+			if string.find(line, open, 1, true) then open = nil end
+			continue
+		end
+		open = opens_string(line)
 		local section = string.match(line, "^%s*%[([^%]]+)%]")
 		if section then
 			section = trim(section)
-			project = section == "project" or section == '"project"' or section == "'project'"
-		elseif project then
-			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$")
-				or string.match(line, "^%s*'name'%s*=%s*(.*)$")
+			project, top = section == "project" or section == '"project"' or section == "'project'", false
+			continue
+		end
+		local rhs: string? = nil
+		if project then
+			rhs = string.match(line, "^%s*name%s*=%s*(.-)%s*$")
+				or string.match(line, "^%s*'name'%s*=%s*(.-)%s*$")
 			if rhs == nil then
-				local key, value = string.match(line, '^%s*(".-")%s*=%s*(.*)$')
+				local key, value = string.match(line, '^%s*(".-")%s*=%s*(.-)%s*$')
 				if key then
 					key = string.gsub(key, "\\U0000(%x%x%x%x)", "\\u%1")
 					if J.decode(key) == "name" then rhs = value end
 				end
 			end
-			if rhs then
-				local literal = string.match(rhs, "^'([^']*)'%s*[#]?.*$")
-				if literal then return literal end
-				local basic = string.match(rhs, '^(".-")%s*$') or string.match(rhs, '^(".-")%s*#')
-				local decoded = if basic then J.decode(basic) else nil
-				return if type(decoded) == "string" then decoded else nil
-			end
+		elseif top then
+			rhs = string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.-)%s*$")
+			local inline = string.match(line, '^%s*project%s*=%s*{%s*name%s*=%s*"([^"\\]*)"%s*}%s*$')
+				or string.match(line, "^%s*project%s*=%s*{%s*name%s*=%s*'([^']*)'%s*}%s*$")
+			if inline then return inline end
 		end
+		if rhs then return toml_string(rhs) end
 	end
 	return nil
 end

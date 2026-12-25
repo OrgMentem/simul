@@ -1,0 +1,99 @@
+{
+  "about": "What both readers take from .kata.toml and a Git config. `luau` is the answer of the Luau line scanner where it reads less.",
+  "kata": [
+    {
+      "text": "[project]\nname = \"a\"",
+      "name": "a"
+    },
+    {
+      "text": "\ufeff[project]\nname = \"a\"",
+      "name": "a"
+    },
+    {
+      "text": "project.name = \"a\"",
+      "name": "a"
+    },
+    {
+      "text": "project = { name = \"a\" }",
+      "name": "a"
+    },
+    {
+      "text": "project = { name = 'a' }",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nname = \"\"\"a\"\"\"",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nname = '''a'''",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nname = 'a' # c",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nname = 'a' junk",
+      "name": null
+    },
+    {
+      "text": "d = \"\"\"\n[project]\nname = \"x\"\n\"\"\"\n[project]\nname = \"a\"",
+      "name": "a"
+    },
+    {
+      "text": "d = '''\n[project]\nname = 'x'\n'''\n",
+      "name": null
+    },
+    {
+      "text": "[x]\nproject.name = \"n\"",
+      "name": null
+    },
+    {
+      "text": "project = { id = 1, name = \"a\" }",
+      "name": "a",
+      "luau": null
+    },
+    {
+      "text": "[project]\nname = \"\"\"\na\"\"\"",
+      "name": "a",
+      "luau": null
+    }
+  ],
+  "git": [
+    {
+      "text": "[remote \"o\"]\n\turl = a",
+      "urls": [
+        "a"
+      ]
+    },
+    {
+      "text": "\ufeff[remote \"o\"]\nurl=a",
+      "urls": [
+        "a"
+      ]
+    },
+    {
+      "text": "[remote \"o\"] url = b",
+      "urls": [
+        "b"
+      ]
+    },
+    {
+      "text": "[remote \"o\"]url = \"c d\" # x",
+      "urls": [
+        "c d"
+      ]
+    },
+    {
+      "text": "[core] a = 1\n[remote \"o\"] # z\n url = f",
+      "urls": [
+        "f"
+      ]
+    },
+    {
+      "text": "[core] url = no",
+      "urls": []
+    }
+  ]
+}

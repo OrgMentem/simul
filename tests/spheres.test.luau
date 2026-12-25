@@ -300,6 +300,20 @@ do
 	check("seed keeps auto_adds that are not a list", J.get(Spheres.find(merged, "dev"), "auto_adds") == "~/kept")
 end
 
+do
+	local shared = J.decode(F["scanners"])
+	for _, case in J.get(shared, "kata").items do
+		local source, want = J.get(case, "text"), J.get(case, "luau")
+		if want == nil then want = J.get(case, "name") end
+		if want == J.null then want = nil end
+		check("kata name: " .. J.quote(source), Spheres.kata_project(source) == want, tostring(Spheres.kata_project(source)))
+	end
+	for _, case in J.get(shared, "git").items do
+		local source = J.get(case, "text")
+		check("git remotes: " .. J.quote(source), table.concat(Spheres.git_remotes(source), "|") == table.concat(J.get(case, "urls").items, "|"))
+	end
+end
+
 -- The editor's changes keep what it does not own.
 do
 	local home = "/Users/u"

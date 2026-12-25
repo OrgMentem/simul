@@ -3594,4 +3594,42 @@ do
 	RC.undos[101] = nil
 end
 
+--- The arrow carries the field's own send only: another message that flies or
+--- waits on the cold cache shows on its own mark.
+do
+	local V = require("../lib/v_cold")
+	local function drawn(setup: (any, any) -> ()): (any, any, any)
+		local ctx = ctx_of({ open = 101, editing = 101 })
+		local agent = by_pane(ctx.list, 101)
+		local draft = Reply.draft(ctx.ui, agent, NOW)
+		fill(draft, "my unsent notes")
+		setup(ctx, draft)
+		local reply = Fake.by_key(card_of(app_of(ctx), agent), "reply")
+		return Fake.by_key(reply, "send"), Fake.by_key(reply, "mark"), reply
+	end
+	local send, mark = drawn(function(ctx, draft) Reply.action(ctx.ui, draft, 3, NOW, "(a) Ship it") end)
+	check("another message on its way leaves the arrow still, which says why it waits", not Fake.has_class(send, "is-flying")
+		and Fake.has_class(send, "is-off") and Fake.act(send) == nil and send.p.title == "The last send is still on its way", send.p.class .. " " .. send.p.title)
+	check("and shows on its own mark", mark ~= nil and mark.p.title == "Sending", mark and mark.p.title)
+	send = drawn(function(ctx, draft)
+		draft.stopping, draft.sent_text, draft.beside = true, "(a) Ship it", true
+	end)
+	check("a text held to go after a stop is on the arrow, also after a quick reply", Fake.has_class(send, "is-flying"), send.p.class)
+
+	local step, waiting, own = V.step, V.waiting, V.own
+	local STEP = { glyph = "shrink", label = "Snapcompact, then your message", id = "held-1" }
+	for _, case in { { "step", STEP.label }, { "wait", "Another message waits to go" } } do
+		V.step = function() return if case[1] == "step" then STEP else nil end
+		V.waiting = function() return case[1] == "wait" end
+		send, mark = drawn(function() end)
+		check("a held quick reply's " .. case[1] .. " is not on your unsent text's arrow", not Fake.has_class(send, "is-flying") and Fake.act(send) == nil, send.p.title)
+		check("and has its mark: " .. case[1], mark ~= nil and mark.p.title == case[2], mark and mark.p.title)
+		V.own = function() return true end
+		send = drawn(function() end)
+		check("your own held message's " .. case[1] .. " stays on the arrow", Fake.has_class(send, "is-flying"), send.p.class)
+		V.own = own
+	end
+	V.step, V.waiting = step, waiting
+end
+
 T.done()

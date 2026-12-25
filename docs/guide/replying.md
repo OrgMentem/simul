@@ -331,7 +331,8 @@ take a pasted prompt such as `$ git status` as a message.
 
 Simul shows the state of a send in the reply field, so nothing on the card
 moves. The send arrow shows your text on its way. A mark in the field shows
-the rest.
+the rest. When another message goes first, such as a quick reply, the arrow
+stays still and a mark or the quick reply's button shows that message.
 
 | In the field | What it means | A tap on it |
 | --- | --- | --- |

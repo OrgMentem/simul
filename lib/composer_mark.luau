@@ -32,6 +32,8 @@ export type Field = {
 	filled: boolean,
 	chips: boolean,
 	step: { glyph: string, label: string, id: string }?,
+	-- The step holds another message than the field's: it has the mark.
+	beside_step: boolean?,
 	rewind: { words: string, bad: boolean, at: number? }?,
 }
 
@@ -113,9 +115,11 @@ function Mark.label(draft: C.Draft): string
 end
 
 -- Whether the field's arrow shows this send: it carries the field's own text,
--- which a quick reply's send and a command omp works on do not.
+-- which a quick reply's send, another message beside it and a command omp
+-- works on do not. A hold for a stop or a turn's end is of the field's text.
 function Mark.arrow(draft: C.Draft, filled: boolean): boolean
-	return filled and draft.quick == nil and Mark.glyph(draft) ~= nil
+	local beside = not (draft.stopping or draft.after_turn) and Reply.foreign(draft, draft.buf.text)
+	return filled and not beside and draft.quick == nil and Mark.glyph(draft) ~= nil
 		and not (draft.state == "confirming" and Mark.commanding(draft))
 end
 
@@ -215,8 +219,8 @@ function Mark.of(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, o: Field): Mark
 		return mark
 	end
 	if step ~= nil then
-		-- With text in the field the arrow shows the step.
-		if not o.filled then
+		-- With its own text in the field the arrow shows the step.
+		if not o.filled or o.beside_step then
 			return make(ui, pane, "cold", id_of("cold", step.id), "wait", U.wait_glyph(step.glyph, step.label), step.label)
 		end
 	else

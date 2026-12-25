@@ -1311,9 +1311,15 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	-- A held cold send's step, by the roster's own state: a crew member's view
 	-- draws with a copy of it.
 	local ui = ctx.ui_root or ctx.ui
-	local step = VCold.step(ui, agent.pane)
+	local step, waiting = VCold.step(ui, agent.pane), VCold.waiting(ui, agent.pane)
+	-- The arrow shows it only when it holds the field's own message.
+	local mine = VCold.own(ui, agent.pane)
+	local another = not mine and (step ~= nil or waiting)
+	if another and step == nil and filled then
+		step = { glyph = "clock", label = "Another message waits to go", id = "waiting" }
+	end
 	local RewindCard = require("./rewind_card")
-	local mark = ComposerMark.of(ctx, agent, draft, { filled = filled, chips = chips, step = step, rewind = RewindCard.mark(ctx, agent) })
+	local mark = ComposerMark.of(ctx, agent, draft, { filled = filled, chips = chips, step = step, beside_step = another, rewind = RewindCard.mark(ctx, agent) })
 	local clear_act, clear_label = nil, nil
 	if resend ~= nil then
 		if resend.going == nil then
@@ -1398,7 +1404,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		local glyph, label = "send", Route.editor_hint(ctx)
 		-- The arrow carries the send of the field's text: a held cold send's
 		-- step, the judge's wait before it, or the send on its way.
-		local held = step ~= nil or VCold.waiting(ui, agent.pane)
+		local held = mine and (step ~= nil or waiting)
 		if held or ComposerMark.arrow(draft, filled) then
 			if step ~= nil then
 				glyph, label = step.glyph, step.label
@@ -1410,6 +1416,10 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 			send_act = nil
 			send_class ..= " is-flying"
 			if glyph ~= "send" then send_class ..= " is-held" end
+		elseif another then
+			send_act, send_class, label = nil, "is-off", "Another message waits to go"
+		elseif flying then
+			label = "The last send is still on its way"
 		end
 		if resend ~= nil and not held then
 			label = if agent.state == "working" then "Stop, rewind and send" else "Rewind and send"

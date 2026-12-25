@@ -124,12 +124,12 @@ do
 end
 
 -- A send with no plan: the judge's verdict, then the drawer or the send.
-local function judged(jev: number, ask: string?, message: string?)
+local function judged(jev: number, ask: string?, message: string?, own: boolean?)
 	local roster, agent, calls, advance, _, _, store = make()
 	if ask ~= nil then store[Cold.SETTINGS_KEY] = { cost = 1, ask = ask } end
 	local sent = {}
 	message = message or "Use the earlier decision and preserve the field names in the agreed plan."
-	V.hold(roster, agent, message, function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
+	V.hold(roster, agent, message, function(text) table.insert(sent, text) end, receipts(roster, agent, calls), nil, own)
 	local request = store[Bridge.request_key(roster.pane)]
 	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, message :: string, { ok = true, unrecoverable = jev }) }
 	advance(100)
@@ -529,7 +529,7 @@ do
 		return #Fake.all(node, function(n) return Fake.act(n) ~= nil end)
 	end
 
-	local roster, agent = judged(0.65, nil)
+	local roster, agent = judged(0.65, nil, nil, true)
 	local step = V.step(roster.ui, agent.pane) :: any
 	local card = drawn(roster, agent)
 	local reply, quick = Fake.by_key(card, "reply"), Fake.by_key(card, "quick")
@@ -560,7 +560,7 @@ do
 	local waiting, judge = make()
 	local message = "Use the earlier decision and preserve the field names in the agreed plan."
 	TextEdit.set(Reply.draft(waiting.ui, judge, 1).buf, message)
-	V.hold(waiting, judge, message, function() end, function() end)
+	V.hold(waiting, judge, message, function() end, function() end, nil, true)
 	local arrow = Fake.by_key(Fake.by_key(drawn(waiting, judge), "reply"), "send")
 	check("a send that waits for the judge breathes the send glyph and cannot go twice", V.waiting(waiting.ui, judge.pane)
 		and V.step(waiting.ui, judge.pane) == nil and arrow ~= nil and arrow.p.title == "Sending" and Fake.act(arrow) == nil
